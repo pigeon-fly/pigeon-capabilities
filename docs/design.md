@@ -61,7 +61,9 @@ pigeon-capabilities/
 │   ├── src/
 │   │   ├── lib.rs
 │   │   ├── version.rs                  Version, Requirement (from pigeon_core::versions)
-│   │   ├── component.rs                Component, Entry, Kind, the declaration rules
+│   │   ├── component.rs                Component, Entry, Kind
+│   │   ├── declare.rs                  Declaration, Depends, Placement, catalogue![] (from catalogue.rs: the types, not the list)
+│   │   ├── options.rs                  OptionSpec, Kind, Default, validate() (from console/options.rs: the engine, not the entries)
 │   │   ├── pins.rs                     pin_status, upgrade steps
 │   │   ├── pure.rs                     trait Pure, Tool, Error
 │   │   ├── machine.rs                  trait Machine, Step, Snapshot
@@ -134,6 +136,13 @@ pigeon-capabilities/
 │   │   ├── rebase/                     pigeon-git-rebase          git.rebase
 │   │   └── history/                    pigeon-git-history         git.history
 │   │
+│   ├── spaces/                         a space: what it is, and its life (the platform's `instances`)
+│   │   ├── core/                       pigeon-spaces              spaces (the record, its layout, digest and diff)
+│   │   ├── catalogue/                  pigeon-spaces-catalogue    spaces.catalogue (resolve: what this space runs)
+│   │   ├── plan/                       pigeon-spaces-plan         spaces.plan (set up and keep in step)
+│   │   ├── retire/                     pigeon-spaces-retire       spaces.retire (shut down, with a journal)
+│   │   └── tenancy/                    pigeon-spaces-tenancy      spaces.tenancy (shared accounts, adoption, moves)
+│   │
 │   ├── identity/
 │   │   ├── oauth/                      pigeon-identity-oauth      identity.oauth (PKCE, metadata, redirect rules)
 │   │   └── passkeys/                   pigeon-identity-passkeys   identity.passkeys (WebAuthn verification)
@@ -200,7 +209,7 @@ The platform hosts each tool as an MCP tool; Rust callers use the crate's typed 
 
 ```rust
 pub trait Pure {
-    fn component() -> Component;           // from Cargo.toml and CHANGELOG.toml
+    fn declaration() -> &'static Declaration;   // see "Declarations, the catalogue and spaces"
     fn tools() -> Vec<Tool>;                // names and JSON Schemas
     fn call(tool: &str, args: &Value) -> Result<Value, Error>;   // deterministic
 }
@@ -216,7 +225,7 @@ pub trait Machine {
     type Effect;    // what it asks the host to do
     type Outcome;   // what the host reports back
     type Receipt;   // what it ends with
-    fn component() -> Component;
+    fn declaration() -> &'static Declaration;
     fn step(&mut self, outcome: Option<Self::Outcome>) -> Step<Self::Effect, Self::Receipt>;
     fn snapshot(&self) -> Snapshot;                       // a checkpoint the host saves
     fn resume(snapshot: Snapshot) -> Result<Self, Error>; // and restores
@@ -262,6 +271,127 @@ replies, so each host owns only its socket:
 - **Hosts stay thin**: a loop of `step` → execute effects → `step(outcome)`. The executors (TLS
   socket, HTTP, storage) are a host's own code and stay in the host's repository.
 
+## Declarations, the catalogue and spaces
+
+The platform keeps its catalogue by hand: `catalogue.rs` (910 lines) lists every capability's
+name, summary, components, dependencies and placements, and `console/options.rs` (1.4k) lists
+every setting. Both sit apart from the code they describe, so they drift, and a new capability
+means editing them. The space's record (`instances/record.rs`) then has to know each capability's
+settings by name: `CapabilitySettings` has fields for Backblaze, Scaleway and DigitalOcean.
+
+The catalogue does three jobs. Each goes to the part that knows the answer:
+
+| Job | Question | Owner |
+|---|---|---|
+| **Declaration** | What is `email.import`? Which settings, with which values, does it take? | the capability, in the shape `kit` defines |
+| **Offer** | What does this host carry, at which versions, and where may each run? | the host (the platform, the CLI) |
+| **Selection** | What does *this* space turn on, pinned how, placed where, with which values? | the space |
+
+### Declaration: in each capability, typed by `kit`
+
+```rust
+// capabilities/email/import/src/declare.rs
+pub const DECLARATION: Declaration = Declaration {
+    name: "email.import",                    // checked against the path
+    summary: "Import historical mail into a space",
+    version: version!(),                     // from Cargo.toml, so it cannot drift
+    serves: &["1.0"],
+    depends: &[req("email", "^1"), req("transfer", "^1")],
+    options: &[
+        OptionSpec::enumeration("mailboxes", &["all", "inbox", "chosen"]).default("all"),
+        OptionSpec::bytes("max_message").default(mib(50)).max(mib(150)),
+    ],
+    effects: &[Effect::Upload, Effect::Network],   // what its machine may ask a host to do
+};
+```
+
+`kit` gives every crate the same checks: `options::validate(&DECLARATION, &values)`, which the
+console and the CLI both run before saving, and `declare::check`, which `xtask check` runs (the
+name matches the path, the version matches `Cargo.toml` and `CHANGELOG.toml`, every dependency
+names a real crate). Long help text can sit in a `declare.toml` beside the crate, so a typo fix
+is not a code change.
+
+### Offer: one macro call in each host
+
+```rust
+// in the platform
+pub static OFFER: Offer = catalogue![
+    blog_v1 => Placement::Inline,
+    blog_v2 => Placement::Inline,
+    email_import => Placement::OwnWorker | Placement::Inline,
+    …
+];
+```
+
+The host lists the crates it links and where each may run (home only, inline, its own Worker).
+It cannot list a capability it does not carry, or miss one it does. Two majors of `blog` are two
+entries, so the offer replaces the `carried!` table. The CLI's offer is short: `email.import`
+and its providers. `xtask catalogue` writes `catalogue.json` for the whole repository, for docs.
+Platform settings become the platform's own declaration, checked by the same `options` engine.
+
+### Selection: in the space
+
+A space's record (`spaces/core`) stops knowing about providers. Each capability it turns on
+carries its own pin, placement and settings, as data:
+
+```toml
+[capabilities."buckets.import"]
+pin = "^2"
+placement = "own_worker"
+options = { source = "backblaze", bucket = "example-source-bucket" }
+```
+
+`pins` is no longer a separate map. `spaces/catalogue` puts the three together:
+
+```
+ declarations (kit types, in each crate)
+        +  offer (the host)  +  selection (the space's record)
+        │
+        ▼
+ spaces.catalogue::resolve() → Resolved { version picked per pin, placement, checked settings }
+                                or Problems [ "data-email runs where data runs", … ]
+        │
+        ├──► the console's pages and capabilities_versions
+        ├──► the CLI (what this space accepts)
+        └──► spaces.plan (works from the resolved catalogue, not the raw record)
+```
+
+`catalogue::problems` (no home-only capability off home, only offered placements) becomes part
+of `resolve`. There is no `catalogue/` domain.
+
+### The cost
+
+- **Approvals are bound to the record's digest**, and the record's stored form "must not change"
+  without a migration. Reshaping `capabilities` is done as `layout.rs` did the last reshape: read
+  both forms, write the new one once, refuse a setting given in both. `spaces/core` moves at a new
+  major.
+- **`kit` is under every crate**, so a breaking change there is a major for all of them. It holds
+  types and checks only, never entries, and changes rarely.
+
+### A space's life: `plan`, `retire`, `tenancy`
+
+All three work the same way: the host observes the account, the pure crate decides the steps,
+the host applies them, and the person's passkey approves the plan's digest first. All three
+work from pigeon's **ledger** (what pigeon made): anything with pigeon's names that the ledger
+does not hold is a conflict, listed and never touched.
+
+- **`spaces.plan`**: from the resolved catalogue, what the account has and the ledger, the
+  ordered steps to set the space up and keep it in step: its Worker, custom domains and pigeon
+  subdomain, R2 bucket, data store and email. DNS is reviewed before mail (a live MX that is not
+  Cloudflare's stops the plan; an old provider's records are listed as stale, to replace). It
+  never deletes, and never plans the home space's platform parts.
+- **`spaces.retire`**: the reverse, in a fixed order: turn off the Worker's workers.dev address
+  and remove the Worker, detach domains and subdomains, empty and delete the bucket, then remove
+  pigeon's own state (site users with their passkeys and sessions, publishing queue, ledger,
+  link, and the record last). Each step is journalled, so a stopped run resumes. It refuses the
+  home space and any space another depends on.
+- **`spaces.tenancy`**: which account a space lives in. A shared account's reservation index
+  (who holds which Worker, bucket, zone and secret slot, with no overlaps); adopting an existing
+  account from read-only evidence, pinned by digest; moving a space to another account (record
+  and link in one step, so neither account sees half a move); and the zone move (snapshot the
+  DNS, copy the data store and verify it, recreate missing records; the registrar move stays the
+  owner's).
+
 ## Purity, enforced
 
 `xtask check` runs these, and so does CI:
@@ -297,11 +427,11 @@ replies, so each host owns only its socket:
 1. **Build pin: which versions a host carries.**
    `pigeon-email-import = { git = "https://github.com/pigeon-fly/pigeon-capabilities", tag = "email.import-v1.0.0" }`.
    `Cargo.lock` records the commit. Bumping is a one-line PR that shows the changelog in between.
-2. **Space pin: which carried version a space runs.** Unchanged from `versioning.md`:
-   `Instance.pins` such as `{"email.import": "^1", "blog": "^2"}`, set only with the person's
-   passkey.
-3. **Carrying two majors**: two renamed dependencies on two tags, registered in the platform's
-   `carried![…]` table. Dispatch picks the newest carried version the space's pin allows, so a
+2. **Space pin: which carried version a space runs.** Set only with the person's passkey. Today
+   it is `Instance.pins` (`{"email.import": "^1", "blog": "^2"}`); once `spaces/core` moves, each
+   capability the space turns on carries its own `pin` (see "Selection: in the space").
+3. **Carrying two majors**: two renamed dependencies on two tags, registered as two entries in the platform's
+   offer (`catalogue![…]`). `spaces.catalogue::resolve` picks the newest offered version the space's pin allows, so a
    space can stay on `email.import` 1.x while another moves to 2.x. Carry at most two majors, and
    the older one only while a space pins it (`capabilities_upgrade_plan` reports when it can go).
 4. **The CLI checks before it runs.** `pigeon data import` asks the space which `email.import`
@@ -317,8 +447,8 @@ lives in `docs/moving.md`:
    `CHANGELOG.toml` and fixture skeleton. Bring the code in with its history (`git subtree split`
    on its old directory) when it comes as a whole crate; copy it when it's part of a bigger one.
    Strip anything impure back to the host. Turn its smoke tests into fixtures. Release.
-2. **Host:** replace the old code with the tagged dependency, keep only the executors, register
-   it in `carried!`, and land as usual (through the Lander for the platform, a PR for the CLI).
+2. **Host:** replace the old code with the tagged dependency, keep only the executors, add it
+   to the host's `catalogue![]` offer, and land as usual (through the Lander for the platform, a PR for the CLI).
 
 ### Order
 
@@ -327,7 +457,7 @@ machine shape on a native host before the Worker switches over.
 
 | # | Path | From | Notes |
 |---|---|---|---|
-| 0 | `kit`, `kit/testing` | `pigeon_core::versions` (582 lines) | The contract. The platform re-exports `versions`, so its 101 references keep working. |
+| 0 | `kit` (with `declare`, `options`), `kit/testing` | `pigeon_core::versions` (582 lines); the types of `catalogue.rs` and the engine of `console/options.rs` | The contract. The platform re-exports `versions`, so its 101 references keep working. Every crate moved after this is born with its declaration. |
 | 1 | `email/core` | the platform's `src/email` | Already pure. The CLI's monorepo pin becomes a tag. |
 | 2 | `email/providers/imap` | `pigeon-cli`'s `mail-sync::proto`, plus the platform's `mail_backfill::imap` | Merge the two parsers; add the gmail, fastmail, icloud and generic presets. |
 | 3 | `transfer/core`, `transfer/signing`, `content/manifest` | the CLI's `wire.rs`; the platform's `protocol`, `audit` | Frames, signing and receipts both hosts share. |
@@ -338,6 +468,8 @@ machine shape on a native host before the Worker switches over.
 | 8 | `buckets/*`, `content/core`, `content/archive` | `pigeon-ingest` | Split as it moves: S3 signing and listing, provider quirks, the engine as a machine. |
 | 9 | `identity/oauth` | `pigeon_core::oauth` plus the CLI's client side | The CLI and the platform share one PKCE and redirect rule set. |
 | 10 | `git/*`, `policy/*`, `approvals/*`, `identity/passkeys`, `models/pricing` | pure modules of `pigeon-core` | One at a time, when a second host wants one. |
+| 11 | `spaces/core`, `spaces/catalogue` | `instances/{record,layout,tools}.rs`, `catalogue::problems` | A new major: the record's `capabilities` become generic and `pins` fold into them, with a one-time migration. The platform's offer replaces `catalogue.rs`. |
+| 12 | `spaces/{plan,retire,tenancy}` | `instances/{plan,data_plan,retire}.rs`, the tenancy modules (extract) | The executors (`*_apply`, `retiring.rs`, the Directory writes) stay. |
 
 ## Ownership and CI
 
@@ -364,6 +496,11 @@ machine shape on a native host before the Worker switches over.
 5. **Approval**: should a major build-pin bump in the platform wait for your passkey?
 6. **`buckets`** (decided): the earlier draft said `storage/` to keep connector names, but
    those are `data.read.*`, so no name fitted unchanged. `buckets/` says what it is.
+7. **`spaces` or `instances`**: `spaces` is the word the CLI and the console use, but it can be
+   confused with DigitalOcean Spaces (under `buckets/providers/digitalocean`). `instances` keeps
+   the platform's own word.
+8. **The record's migration**: making `capabilities` generic changes every record's digest once.
+   Should that one-time migration wait for your passkey per space, or once for all?
 
 ## Log
 
@@ -374,3 +511,9 @@ machine shape on a native host before the Worker switches over.
   finding the IMAP import written three times (Data Worker, Python client, `pigeon-cli`).
 - 2026-12-03: areas dropped at the person's ask: domains side by side, the same role folders in
   each (`core`, `providers`, jobs, `templates`), names derived from the path with no overrides.
+- 2026-12-03: the bucket domain is `buckets`, not `storage` (the connectors are `data.read.*`).
+  `timeline` and `fly` sit under `web/templates`. Added [mapping.md](mapping.md).
+- 2026-12-03: the catalogue is no longer a domain. Its types and the settings engine go to `kit`
+  (`declare`, `options`), each capability carries its own declaration, each host its offer
+  (`catalogue![]`, replacing `carried!`), and the space its selection, resolved by
+  `spaces.catalogue`. Described `spaces.plan`, `spaces.retire` and `spaces.tenancy`.

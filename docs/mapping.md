@@ -27,8 +27,7 @@ already, against about 112,000 that do I/O. That excludes the pure crates (`emai
 | `content` | what pigeon keeps, whatever it came from: addresses, dedupe, manifests, archives, browse |
 | `transfer` | moving bytes into a space: frames, multipart publishing, signing |
 | `web` | rendered pages: templates, site config, redirects, mounts |
-| `spaces` | a space's record, plan, layout, tenancy, retirement (the platform's `instances`) |
-| `catalogue` | what capabilities exist, where they run, their options and settings |
+| `spaces` | a space's record and its resolved catalogue, and its life: plan, retire, tenancy (the platform's `instances`) |
 | `architecture` | the drawn model of a space: scan, layout, draw, check |
 | `identity` | people, passkeys, OAuth, membership |
 | `approvals` | what waits for a passkey, grants and delegation |
@@ -38,7 +37,11 @@ already, against about 112,000 that do I/O. That excludes the pure crates (`emai
 | `models` | model calls: request shaping, streaming, caching, billing, pricing |
 | `agents` | coding-agent sessions: budgets, limits, prompts, transcripts |
 | `cloud` | cloud providers' APIs as data: provider catalogue, IAM, redaction |
-| `kit` | versions and pins, the `Pure` and `Machine` traits, fixtures |
+| `kit` | versions and pins, declarations and the settings engine, the `Pure` and `Machine` traits, fixtures |
+
+There is no `catalogue` domain. Each capability declares itself in the shape `kit` defines, each
+host lists what it carries (its offer), and each space resolves what it runs
+(`spaces.catalogue`). See design.md, "Declarations, the catalogue and spaces".
 
 `storage` was the earlier draft's name for `buckets`. It was chosen to keep the platform's
 connector names, but those are really `data.read.backblaze`, `data.read.scaleway` and
@@ -53,7 +56,7 @@ connector names, but those are really `data.read.backblaze`, `data.read.scaleway
 | template `branding` | 1.1.0 | `src/branding` (3.1k, the `branding@1` part) → `web/templates/branding` | — |
 | template `fly` | 1.2.0 | the `fly@1` part of `src/branding` → `web/templates/fly` (split from `branding`) | — |
 | template `landing` | 1.1.0 | `src/landing` (1.2k) → `web/templates/landing` | — |
-| capability `sites` | 1.0.0 | `sites/src/templates.rs` (500, selecting a template by pin) → `web/core`, replaced by `carried!` | `deploy`, `mount`, `public`, `queued`, `context` |
+| capability `sites` | 1.0.0 | `sites/src/templates.rs` (500, selecting a template by pin) → `web/core`; its table of templates becomes entries in the host's offer, picked by `spaces.catalogue` | `deploy`, `mount`, `public`, `queued`, `context` |
 
 ## Data (`data`, `data-ingest`, `data-email`, `data-ingest-email`, connectors)
 
@@ -73,14 +76,19 @@ connector names, but those are really `data.read.backblaze`, `data.read.scaleway
 
 | Component | Moves here | Stays in the host |
 |---|---|---|
-| `instances` 1.1.0 | `instances/record.rs` (1.5k) → `spaces/core`; `plan.rs` (1.8k), `data_plan.rs` (1.6k), `layout.rs` → `spaces/plan`; `retire.rs` → `spaces/retire`; `tenancy/moving.rs` → `spaces/tenancy`; `tools.rs` (tool shapes) → `spaces/core` | `instances.rs`, `*_apply`, `account_move`, `zone_move`, `rename*`, `publishing`, the JS site and mount Workers |
+| `instances` 1.1.0: the record | `instances/record.rs` (1.5k), `layout.rs` (record layout and migration), `tools.rs` (tool shapes) → `spaces/core`. Reshaped as it moves: `CapabilitySettings`' provider fields (`backblaze`, `team_id`, Scaleway) and `pins` become each capability's `{pin, placement, options}`, checked against declarations; a one-time migration, at a new major | `instances.rs` (the Directory's reads and writes), `rename*`, `publishing` |
+| `instances`: plan | `plan.rs` (1.8k), `data_plan.rs` (1.6k) → `spaces/plan` | `*_apply`, `data_apply.rs`, `data_mint.rs`, `data_publisher.rs` |
+| `instances`: retire | `retire.rs` (560) → `spaces/retire` | `retiring.rs` (the reads, writes and journal) |
+| `instances`: tenancy | `tenancy/moving.rs` (190) → `spaces/tenancy`; extract the pure parts of `tenancy.rs` (2.5k: reservations, overlaps, slots, profile checks), `tenancy/evidence.rs` (750: evidence checks), `conversion.rs` (730: adoption), `zone.rs` (340: zone reservations), `account_move.rs` (670: `move_problem`, `moved_record`) and `zone_move.rs` (1.2k: snapshot, `portable`, `dns_actions`, batches) → `spaces/tenancy`, about 4–5k lines in all | `tenancy/secret_write.rs`, provider reads for evidence, the Directory's move writes, the copy and recreate applies |
 | installed `instances.site_worker` 1.1.0 | — (it's code installed into a space's account, uploaded by the host) | `instances/site_worker.js` |
 | `redirects` | `instances/redirects.rs` → `web/redirects` | the record writes |
 | `multi-instance` | uses `spaces/*` | listing, creating, linking, retiring |
 | `linked` 1.0.0, `linked.cloudflare` | — (mostly OAuth and account calls) | `linked.rs` (extract the scope rules → `identity/oauth`) |
 | `architecture` 1.1.0 | `architecture/{scan,layout,draw,check,inventory}.rs` (3.2k) → `architecture/{scan,layout,draw,check}` | `architecture.rs` (reads manifests and records) |
-| `console` (plumbing) | `console/options.rs` (1.4k), `platform_settings.rs` → `catalogue/options`; `catalogue.rs` (910) → `catalogue/core`; `row_text.rs` → `catalogue/core` | pages, sessions, writes, `options_read` |
-| `versioning` (plumbing) | `pigeon_core::versions` (580) → `kit` | `versioning.rs` (the tools) |
+| `console` (plumbing): the catalogue | `catalogue.rs` (910): its types → `kit/declare`; its entries → each capability's own `DECLARATION`; `catalogue::problems` → `spaces/catalogue` (`resolve`) | the host's offer (`catalogue![]`: which crates, where each may run), replacing the list |
+| `console` (plumbing): settings | `console/options.rs` (1.4k): the engine → `kit/options`; each setting → its capability's declaration; `platform_settings.rs` → the platform's own declaration | pages, sessions, writes, `options_read` |
+| `console` (plumbing): rows | `row_text.rs` → `spaces/catalogue` (how a resolved entry reads) | — |
+| `versioning` (plumbing) | `pigeon_core::versions` (580) → `kit/version` | `versioning.rs` (the tools) |
 | `public_host`, `split`, `dispatch` (plumbing) | — | all (routing and dispatch) |
 | `observability` 1.2.0 | (extract) query building and summaries → `cloud/observability` | `observability*`, `cost.rs`, `expiry.rs` |
 | `jobs` | (extract) job rows and their states → `content/manifest` | `jobs.rs`, `jobs_audit.rs` |
@@ -131,14 +139,14 @@ bindings, secrets and sessions, and call what moved.
 ## The result, as a tree
 
 ```
+kit/          version  declare  options  pure  machine  fixtures  testing
 capabilities/
   email/      core  receive  import  providers/{imap, protonmail}
   buckets/    core  import  providers/{s3, backblaze, scaleway, digitalocean}
   content/    core  browse  manifest  archive  retention
   transfer/   core  multipart  destinations  signing
   web/        core  redirects  templates/{blog, timeline, branding, fly, landing}
-  spaces/     core  plan  retire  tenancy
-  catalogue/  core  options
+  spaces/     core  catalogue  plan  retire  tenancy
   architecture/  scan  layout  draw  check
   identity/   core  membership  oauth  passkeys
   approvals/  core  grants  cards
@@ -155,4 +163,5 @@ One name changes with the move, and needs a changelog entry in the platform: the
 its own crate, `pigeon-fly-template` (it ships inside `pigeon-branding` today).
 
 Every other component keeps its name or is new: `email.imap`, `buckets.import`,
-`spaces.plan` and the rest did not exist before.
+`spaces.plan` and the rest did not exist before. `instances` itself becomes `spaces` (open
+question 7 in design.md).
