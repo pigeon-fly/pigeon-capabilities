@@ -4,7 +4,7 @@ Status: **designed** (2026-12-03). Nothing moved yet.
 
 This repository holds Pigeon's **pure capabilities**: code that parses, checks, renders, plans
 and decides, but never reads or writes anything itself. Each one is a crate with **its own
-version, changelog and release tag**, grouped by **domain** (`email`, `storage`, `web`, `git`,
+version, changelog and release tag**, grouped by **domain** (`email`, `buckets`, `web`, `git`,
 …) and, within a domain, by **role** (`core`, `providers`, `import`, `templates`). The platform (`pigeon-security/pigeon`), `pigeon-cli` and any other
 **host** pin the versions they use and supply the I/O.
 
@@ -28,7 +28,7 @@ one in").
 
 There are no areas (no `site/`, `data/`, `platform/`). The tree is **domain / role**:
 
-- A **domain** is what the code is about: `email`, `storage`, `content`, `web`, `git`, and so on.
+- A **domain** is what the code is about: `email`, `buckets`, `content`, `web`, `git`, and so on.
   Domains sit side by side, directly under `capabilities/`.
 - Inside every domain, the **same few role folders** say what each crate does. A reader who knows
   one domain knows where to look in all of them.
@@ -100,14 +100,14 @@ pigeon-capabilities/
 │   │       │   └── {start.json, transcript.json, receipt.json}
 │   │       └── tests/fixtures.rs
 │   │
-│   ├── storage/                        objects in buckets
-│   │   ├── core/                       pigeon-storage             storage
+│   ├── buckets/                        the person's object storage at other providers
+│   │   ├── core/                       pigeon-buckets             buckets
 │   │   ├── providers/
-│   │   │   ├── s3/                     pigeon-storage-s3          storage.s3   (SigV4, ListObjectsV2, ranges)
-│   │   │   ├── backblaze/              pigeon-storage-backblaze   storage.backblaze
-│   │   │   ├── scaleway/               pigeon-storage-scaleway    storage.scaleway
-│   │   │   └── digitalocean/           pigeon-storage-digitalocean storage.digitalocean
-│   │   └── import/                     pigeon-storage-import      storage.import (listing, decide, shards, estimate)
+│   │   │   ├── s3/                     pigeon-buckets-s3          buckets.s3   (SigV4, ListObjectsV2, ranges)
+│   │   │   ├── backblaze/              pigeon-buckets-backblaze   buckets.backblaze
+│   │   │   ├── scaleway/               pigeon-buckets-scaleway    buckets.scaleway
+│   │   │   └── digitalocean/           pigeon-buckets-digitalocean buckets.digitalocean
+│   │   └── import/                     pigeon-buckets-import      buckets.import (listing, decide, shards, estimate)
 │   │
 │   ├── content/                        what pigeon keeps, whatever it came from
 │   │   ├── core/                       pigeon-content             content (addresses, sightings, dedupe decisions)
@@ -120,10 +120,12 @@ pigeon-capabilities/
 │   │
 │   ├── web/                            pages pigeon renders
 │   │   ├── core/                       pigeon-web                 web (site.toml, routes, design tokens)
-│   │   ├── timeline/                   pigeon-web-timeline        web.timeline
+│   │   ├── redirects/                  pigeon-web-redirects       web.redirects
 │   │   └── templates/
 │   │       ├── blog/                   pigeon-blog                blog
+│   │       ├── timeline/               pigeon-timeline            timeline
 │   │       ├── branding/               pigeon-branding            branding
+│   │       ├── fly/                    pigeon-fly-template        fly   (split from pigeon-branding)
 │   │       └── landing/                pigeon-landing             landing
 │   │
 │   ├── git/
@@ -163,19 +165,20 @@ pigeon-capabilities/
 | `email/providers/imap` | `pigeon-email-imap` | `email.imap` | `email.imap-v1.0.0` |
 | `email/providers/protonmail` | `pigeon-email-protonmail` | `email.protonmail` | `email.protonmail-v1.0.0` |
 | `email/import` | `pigeon-email-import` | `email.import` | `email.import-v1.0.0` |
-| `storage/providers/backblaze` | `pigeon-storage-backblaze` | `storage.backblaze` | `storage.backblaze-v1.0.0` |
-| `storage/import` | `pigeon-storage-import` | `storage.import` | `storage.import-v1.0.0` |
+| `buckets/providers/backblaze` | `pigeon-buckets-backblaze` | `buckets.backblaze` | `buckets.backblaze-v1.0.0` |
+| `buckets/import` | `pigeon-buckets-import` | `buckets.import` | `buckets.import-v1.0.0` |
 | `web/templates/blog` | `pigeon-blog` | `blog` | `blog-v2.0.3` |
 
 - **Rule**: `core` takes the domain's bare name; `providers/` drops out; `templates/<name>` takes
   the bare name, because templates are already named on their own (`blog@2`); anything else is
   `<domain>.<folder>`. The crate is `pigeon-` plus the same parts joined with `-`.
-- **Existing names fit with no overrides**: the platform already declares `storage.backblaze`,
-  `storage.scaleway`, `storage.digitalocean` and `blog`. That is why bucket code lives under
-  `storage/` and not `bucket/`.
+- **One rename**: the platform declares its bucket connectors as `data.read.backblaze`,
+  `data.read.scaleway` and `data.read.digitalocean`. They become `buckets.<provider>`, with a
+  changelog entry in the platform. `blog` and the other templates keep their names. See
+  [mapping.md](mapping.md) for every component.
 - **Crates keep their platform names** (`pigeon-email`, `pigeon-blog`, `pigeon-branding`,
-  `pigeon-landing`). The one exception is `pigeon-timeline`, which becomes `pigeon-web-timeline`:
-  a one-line rename in the platform's `Cargo.toml`.
+  `pigeon-landing`, `pigeon-timeline`). The `fly` template, inside `pigeon-branding` today, gets
+  its own crate, `pigeon-fly-template`.
 - `xtask check` refuses a crate whose names break the rule, duplicates, and empty role folders.
 
 ### Gmail, Fastmail and iCloud are presets
@@ -272,7 +275,7 @@ replies, so each host owns only its socket:
 4. `#![forbid(unsafe_code)]` everywhere.
 5. **The layer rule**: a crate depends only on `kit` and on crates in lower layers; across
    domains, only on another domain's `core` and layer-2 parts (`email.import` may use `content`
-   and `transfer`; `email.protonmail` may not use `storage.s3`). `xtask graph` draws the graph
+   and `transfer`; `email.protonmail` may not use `buckets.s3`). `xtask graph` draws the graph
    and fails on a breach or a cycle.
 
 ## Versions, changelogs and releases
@@ -330,9 +333,9 @@ machine shape on a native host before the Worker switches over.
 | 3 | `transfer/core`, `transfer/signing`, `content/manifest` | the CLI's `wire.rs`; the platform's `protocol`, `audit` | Frames, signing and receipts both hosts share. |
 | 4 | `email/providers/protonmail` | the CLI's Bridge setup; `mail-export-manifest.py`; the Worker's export manifest | Bridge and the export method. |
 | 5 | `email/import` | the CLI's run engine, recast as a machine | The CLI switches first, then the Data Worker's backfill; the Python client retires. |
-| 6 | `web/timeline`, `web/templates/blog` | `src/timeline`, `src/blog` | First case of two majors: `blog-v1.x` and `blog-v2.x` replace `TEMPLATES`. |
-| 7 | `web/templates/{branding,landing}`, `web/core` | the platform | The same pattern. |
-| 8 | `storage/*`, `content/core`, `content/archive` | `pigeon-ingest` | Split as it moves: S3 signing and listing, provider quirks, the engine as a machine. |
+| 6 | `web/templates/{timeline,blog}` | `src/timeline`, `src/blog` | First case of two majors: `blog-v1.x` and `blog-v2.x` replace `TEMPLATES`. |
+| 7 | `web/templates/{branding,fly,landing}`, `web/core` | the platform | The same pattern. |
+| 8 | `buckets/*`, `content/core`, `content/archive` | `pigeon-ingest` | Split as it moves: S3 signing and listing, provider quirks, the engine as a machine. |
 | 9 | `identity/oauth` | `pigeon_core::oauth` plus the CLI's client side | The CLI and the platform share one PKCE and redirect rule set. |
 | 10 | `git/*`, `policy/*`, `approvals/*`, `identity/passkeys`, `models/pricing` | pure modules of `pigeon-core` | One at a time, when a second host wants one. |
 
@@ -356,11 +359,11 @@ machine shape on a native host before the Worker switches over.
    would allow `version = "^1"` requirements.
 3. **Which host leads `email.import`**: this plan switches the CLI first and the Data Worker
    second. Or should the Worker lead, since it holds the running backfills and their checkpoints?
-4. **Space-pinned import logic**: should `email.import` and `storage.import` be pinned per space
+4. **Space-pinned import logic**: should `email.import` and `buckets.import` be pinned per space
    (as above), or follow whatever the platform carries, as most components do today?
 5. **Approval**: should a major build-pin bump in the platform wait for your passkey?
-6. **`storage` or `bucket`**: this plan says `storage/` so the platform's existing component names
-   (`storage.backblaze`, …) fit unchanged. `bucket/` reads better for imports but needs overrides.
+6. **`buckets`** (decided): the earlier draft said `storage/` to keep connector names, but
+   those are `data.read.*`, so no name fitted unchanged. `buckets/` says what it is.
 
 ## Log
 
