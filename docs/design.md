@@ -38,7 +38,7 @@ There are no areas (no `site/`, `data/`, `platform/`). The tree is **domain / ro
 | `core/` | the domain's types and formats | 1 | `<domain>` (`email`) |
 | `providers/<name>/` | how to talk to one service or protocol (sans-I/O), plus presets | 2 (protocol) or 3 (service) | `<domain>.<name>` (`email.protonmail`) |
 | `<job>/` (`import/`, `export/`, `publish/`, `sync/`) | a whole job, as a machine | 4 | `<domain>.<job>` (`email.import`) |
-| `templates/<name>/` | something a person picks and pins by name | 3 | `<name>` (`blog`) |
+| `templates/<name>/` | something a person picks and pins by name | 3 | `<name>` (`site`) |
 | `<part>/` (any other name) | a library part of the domain | 2 | `<domain>.<part>` (`git.merge`) |
 
 `kit/` is layer 0. Dependencies only point to a lower layer. Across domains, a crate may use
@@ -124,12 +124,9 @@ pigeon-capabilities/
 │   ├── web/                            pages pigeon renders
 │   │   ├── core/                       pigeon-web                 web (site.toml, routes, design tokens)
 │   │   ├── redirects/                  pigeon-web-redirects       web.redirects
+│   │   ├── blocks/                     pigeon-web-blocks          web.blocks (hero, prose, tiles, steps, posts, timeline, …)
 │   │   └── templates/
-│   │       ├── blog/                   pigeon-blog                blog
-│   │       ├── timeline/               pigeon-timeline            timeline
-│   │       ├── branding/               pigeon-branding            branding
-│   │       ├── fly/                    pigeon-fly-template        fly   (split from pigeon-branding)
-│   │       └── landing/                pigeon-landing             landing
+│   │       └── site/                   pigeon-site                site  (the one template: a repo of blocks in, a static site out)
 │   │
 │   ├── git/
 │   │   ├── core/                       pigeon-git                 git (objects, pack)
@@ -179,18 +176,18 @@ pigeon-capabilities/
 | `email/import` | `pigeon-email-import` | `email.import` | `email.import-v1.0.0` |
 | `buckets/providers/backblaze` | `pigeon-buckets-backblaze` | `buckets.backblaze` | `buckets.backblaze-v1.0.0` |
 | `buckets/import` | `pigeon-buckets-import` | `buckets.import` | `buckets.import-v1.0.0` |
-| `web/templates/blog` | `pigeon-blog` | `blog` | `blog-v2.0.3` |
+| `web/blocks` | `pigeon-web-blocks` | `web.blocks` | `web.blocks-v1.0.0` |
+| `web/templates/site` | `pigeon-site` | `site` | `site-v1.0.0` |
 
 - **Rule**: `core` takes the domain's bare name; `providers/` drops out; `templates/<name>` takes
-  the bare name, because templates are already named on their own (`blog@2`); anything else is
+  the bare name, because templates are already named on their own (`site@1`); anything else is
   `<domain>.<folder>`. The crate is `pigeon-` plus the same parts joined with `-`.
 - **One rename**: the platform declares its bucket connectors as `data.read.backblaze`,
   `data.read.scaleway` and `data.read.digitalocean`. They become `buckets.<provider>`, with a
-  changelog entry in the platform. `blog` and the other templates keep their names. See
-  [mapping.md](mapping.md) for every component.
-- **Crates keep their platform names** (`pigeon-email`, `pigeon-blog`, `pigeon-branding`,
-  `pigeon-landing`, `pigeon-timeline`). The `fly` template, inside `pigeon-branding` today, gets
-  its own crate, `pigeon-fly-template`.
+  changelog entry in the platform. The platform's five templates do not move: they are replaced
+  by `site` (see "Web: one template, built from blocks"). See [mapping.md](mapping.md) for every
+  component.
+- **Crates keep their platform names** where they move whole (`pigeon-email`).
 - `xtask check` refuses a crate whose names break the rule, duplicates, and empty role folders.
 
 ### Gmail, Fastmail and iCloud are presets
@@ -319,15 +316,15 @@ is not a code change.
 ```rust
 // in the platform
 pub static OFFER: Offer = catalogue![
-    blog_v1 => Placement::Inline,
-    blog_v2 => Placement::Inline,
+    site_v1 => Placement::Inline,
+    site_v2 => Placement::Inline,          // a second major, carried only while a space pins site@1
     email_import => Placement::OwnWorker | Placement::Inline,
     …
 ];
 ```
 
 The host lists the crates it links and where each may run (home only, inline, its own Worker).
-It cannot list a capability it does not carry, or miss one it does. Two majors of `blog` are two
+It cannot list a capability it does not carry, or miss one it does. Two majors of `site` are two
 entries, so the offer replaces the `carried!` table. The CLI's offer is short: `email.import`
 and its providers. `xtask catalogue` writes `catalogue.json` for the whole repository, for docs.
 Platform settings become the platform's own declaration, checked by the same `options` engine.
@@ -394,6 +391,128 @@ does not hold is a conflict, listed and never touched.
   and link in one step, so neither account sees half a move); and the zone move (snapshot the
   DNS, copy the data store and verify it, recreate missing records; the registrar move stays the
   owner's).
+
+## Web: one template, built from blocks
+
+### Today
+
+The platform carries five templates in four crates: `blog` (two majors, a Zola theme and a
+native one), `branding` and `fly` (two families in one crate), `landing` and `timeline`. Each
+reads its own repository layout and renders its own fixed page. They repeat the same parts:
+`site.toml`, Markdown, safe links, a footer, a header, digests. Fly's hero cannot go on a blog,
+a blog's post list cannot go on fly's site, and a timeline is a template of its own, not
+something a page can include.
+
+### The design
+
+**One template, `site`, and a library of blocks.** A site's repository describes its pages as
+blocks; the template lays them out. Both the blog's repository and fly's say what they are in
+their own content, with the same blocks. `blog`, `branding`, `fly`, `landing` and `timeline` do
+not move here.
+
+```
+web/
+├── core/              site.toml, theme tokens, Markdown, safe links, the no-script rule, digests
+├── blocks/            the blocks: each a typed content shape, a renderer, its CSS, fixtures
+├── redirects/
+└── templates/
+    └── site/          the one template: reads a repo, builds pages from blocks, collections, feeds
+```
+
+| Block | What it renders | Comes from |
+|---|---|---|
+| `hero` | mark, wordmark, headline; `style = "dots" \| "walks" \| "plain"`; a headline whose last word types itself | `branding` (`dots`, `typing`), `fly` (walks) |
+| `prose` | Markdown, raw HTML shown as text | `landing`, `blog` |
+| `tiles` | a grid of feature tiles | `branding` |
+| `steps` | numbered steps | `branding` |
+| `posts` | a list of a collection's entries, newest first, paged | `blog` |
+| `article` | one entry: title, date, body, tags | `blog` |
+| `timeline` | dated events, spans and groups on one spine | `timeline` (its renderer, now a block) |
+| `links` | buttons and link rows | `landing` |
+| `header`, `footer` | site-wide; nav from `site.toml` | all of them |
+
+The template, `site`, owns what is about a whole site: pages from `content/*.toml`,
+**collections** (a folder of Markdown entries with a permalink pattern, such as posts), feeds,
+the sitemap, 404, static paths and the digest.
+
+### How a repository describes itself
+
+The blog:
+
+```
+.pigeon/site.toml        template = "site@1"; theme; nav; [collections.posts]
+content/index.toml       [[block]] type = "posts", collection = "posts"
+content/posts/*.md       entries, each rendered by the article block
+content/pages/about.md   a prose page
+static/
+```
+
+```toml
+# .pigeon/site.toml
+template = "site@1"
+title = "Example blog"
+theme = { accent = "#3b5bdb", font = "serif" }
+nav = [{ label = "About", href = "/about/" }]
+
+[collections.posts]
+path = "content/posts"
+permalink = "/:year/:slug/"
+feed = true
+```
+
+Fly:
+
+```toml
+# content/index.toml
+[[block]]
+type = "hero"
+style = "walks"
+mark = "/mark.svg"
+headline = "Your data, at home"
+typed = ["mail", "photos", "files"]
+
+[[block]]
+type = "tiles"
+tiles = [{ title = "Import", body = "…" }, { title = "Own it", body = "…" }]
+
+[[block]]
+type = "steps"
+steps = ["Authorize", "Import", "Done"]
+
+[[block]]
+type = "timeline"
+source = "content/timeline.toml"
+```
+
+What was a template's fixed page is now a few lines in the site's own repository, so a site
+changes its page without a template release, and a new kind of site is new blocks, not a new
+template.
+
+### Rules that carry over
+
+- **Pure and deterministic**: the same repository renders the same bytes; static files are
+  seen by path only.
+- **Scripts are per block, and off by default where the origin is shared.** Only `hero`'s
+  typing and `timeline`'s interactions have a script. `scripts = false` in `site.toml` (which a
+  site sharing the console's origin must set, as `landing` does today) renders their static
+  fallback; every other block is script-free always.
+- **Safe links**: a site path, a fragment, or an `http(s)` or `mailto` URL; anything else is
+  refused when the site is built, with the file and line.
+- **One version for the template, blocks inside it**: a site pins `site@1`; a block change is a
+  release of `web.blocks` and then of `site`, with the changelog naming the block.
+
+### Leaving the old templates
+
+The old templates promise the same bytes to the sites that pin them, so they are not changed or
+moved. They stay frozen in the platform's `pigeon-sites` until no space pins them:
+
+1. `site::convert` (pure) reads a `blog@1`, `blog@2`, `branding@1`, `fly@1`, `landing@1` or
+   `timeline@1` repository and writes the equivalent `site.toml` and `content/*.toml`.
+2. The platform's site migration stages the converted site beside the live one and shows both;
+   the person approves the switch with their passkey. Pages will not be byte-identical, so this
+   is a reviewed change, not a silent one.
+3. The blog's repository and fly's go first. When `capabilities_upgrade_plan` shows no space
+   pins an old template, it is removed from the platform.
 
 ## Federation: every call names a space
 
@@ -583,7 +702,7 @@ flowchart LR
    `pigeon-email-import = { git = "https://github.com/pigeon-fly/pigeon-capabilities", tag = "email.import-v1.0.0" }`.
    `Cargo.lock` records the commit. Bumping is a one-line PR that shows the changelog in between.
 2. **Space pin: which carried version a space runs.** Set only with the person's passkey. Today
-   it is `Instance.pins` (`{"email.import": "^1", "blog": "^2"}`); once `spaces/core` moves, each
+   it is `Instance.pins` (`{"email.import": "^1", "site": "^1"}`); once `spaces/core` moves, each
    capability the space turns on carries its own `pin` (see "Selection: in the space").
 3. **Carrying two majors**: two renamed dependencies on two tags, registered as two entries in the platform's
    offer (`catalogue![…]`). `spaces.catalogue::resolve` picks the newest offered version the space's pin allows, so a
@@ -618,8 +737,8 @@ machine shape on a native host before the Worker switches over.
 | 3 | `transfer/core`, `transfer/signing`, `content/manifest` | the CLI's `wire.rs`; the platform's `protocol`, `audit` | Frames, signing and receipts both hosts share. |
 | 4 | `email/providers/protonmail` | the CLI's Bridge setup; `mail-export-manifest.py`; the Worker's export manifest | Bridge and the export method. |
 | 5 | `email/import` | the CLI's run engine, recast as a machine | The CLI switches first, then the Data Worker's backfill; the Python client retires. |
-| 6 | `web/templates/{timeline,blog}` | `src/timeline`, `src/blog` | First case of two majors: `blog-v1.x` and `blog-v2.x` replace `TEMPLATES`. |
-| 7 | `web/templates/{branding,fly,landing}`, `web/core` | the platform | The same pattern. |
+| 6 | `web/core`, `web/blocks` | the shared parts of `src/{blog,branding,landing,timeline}` (see mapping.md) | Each block with fixtures; the safe-link and no-script rules from `landing` in `web/core`. |
+| 7 | `web/templates/site` | new, with `convert` from each old template | The blog's repo and fly's repo move to `site@1` first, through the platform's site migration (plan, stage, verify, passkey). Then the other sites; each old template retires when no space pins it. |
 | 8 | `buckets/*`, `content/core`, `content/archive` | `pigeon-ingest` | Split as it moves: S3 signing and listing, provider quirks, the engine as a machine. |
 | 9 | `identity/oauth` | `pigeon_core::oauth` plus the CLI's client side | The CLI and the platform share one PKCE and redirect rule set. |
 | 10 | `git/*`, `policy/*`, `approvals/*`, `identity/passkeys`, `models/pricing` | pure modules of `pigeon-core` | One at a time, when a second host wants one. |
@@ -658,6 +777,8 @@ machine shape on a native host before the Worker switches over.
    the platform's own word.
 8. **The record's migration**: making `capabilities` generic changes every record's digest once.
    Should that one-time migration wait for your passkey per space, or once for all?
+11. **The template's name**: `site` (as here), or another word? It is what each `site.toml`
+    names, so it should be settled before the first site moves.
 9. **Federation's direction**: keep "home to linked only" as the default policy rule, or allow
    linked spaces to share with each other once both sides grant?
 10. **Federation across platforms**: wanted at all, and if so, which platforms are trusted, and
@@ -682,3 +803,6 @@ machine shape on a native host before the Worker switches over.
   (`kit::address`), tools declare whether they are shareable (`ToolSpec`), grants are the
   record's `share` and `accept`, `spaces.federation` decides, `spaces.catalogue` gives one view
   across spaces, `approvals.audit` records every call, and transport is the host's executor.
+- 2026-12-03: one template, `site`, with a library of blocks (`web.blocks`). `blog`,
+  `branding`, `fly`, `landing` and `timeline` do not move; their repositories describe their
+  pages with blocks, and each old template retires from the platform once no space pins it.

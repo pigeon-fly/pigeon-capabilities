@@ -26,7 +26,7 @@ already, against about 112,000 that do I/O. That excludes the pure crates (`emai
 | `buckets` | the person's object storage at other providers: S3 protocol, provider quirks, import |
 | `content` | what pigeon keeps, whatever it came from: addresses, dedupe, manifests, archives, browse |
 | `transfer` | moving bytes into a space: frames, multipart publishing, signing |
-| `web` | rendered pages: templates, site config, redirects, mounts |
+| `web` | rendered pages: site config, blocks, the one template `site`, redirects |
 | `spaces` | a space's record and its resolved catalogue, calls across spaces (federation), and its life: plan, retire, tenancy (the platform's `instances`) |
 | `architecture` | the drawn model of a space: scan, layout, draw, check |
 | `identity` | people, passkeys, OAuth, membership |
@@ -53,14 +53,18 @@ connector names, but those are really `data.read.backblaze`, `data.read.scaleway
 
 ## Templates (`pigeon-sites`)
 
+None of the five templates moves. Their shared parts become `web/core` and `web/blocks`, the
+one template `site` replaces them, and each stays frozen in the platform until no space pins it
+(design.md, "Web: one template, built from blocks").
+
 | Component | Version (serves) | Moves here | Stays in the host |
 |---|---|---|---|
-| template `blog` | 2.0.2 (2.0.2, 1.0.0) | `src/blog` (3.5k) → `web/templates/blog`, released as `blog-v1.0.0` and `blog-v2.0.2`; `TEMPLATES` goes | — |
-| template `timeline` | 1.0.2 | `src/timeline` (2.6k) → `web/templates/timeline` | — |
-| template `branding` | 1.1.0 | `src/branding` (3.1k, the `branding@1` part) → `web/templates/branding` | — |
-| template `fly` | 1.2.0 | the `fly@1` part of `src/branding` → `web/templates/fly` (split from `branding`) | — |
-| template `landing` | 1.1.0 | `src/landing` (1.2k) → `web/templates/landing` | — |
-| capability `sites` | 1.0.0 | `sites/src/templates.rs` (500, selecting a template by pin) → `web/core`; its table of templates becomes entries in the host's offer, picked by `spaces.catalogue` | `deploy`, `mount`, `public`, `queued`, `context` |
+| template `blog` | 2.0.2 (2.0.2, 1.0.0) | `markdown.rs` → `web/core`; `content.rs`, `pages2.rs`, `feeds.rs` → `web/templates/site` (collections, feeds) and `web/blocks` (`posts`, `article`); `repo.rs`, `site.rs` → `site::convert` (reads `blog@1`, `blog@2` repositories) | `blog@1`, `blog@2` frozen until unpinned, then removed |
+| template `branding` | 1.1.0 | `dots.rs`, `typing.rs` → `web/blocks` (`hero` styles `dots`, typing); `pages.rs` tiles and steps → `web/blocks` (`tiles`, `steps`); `repo.rs` → `site::convert` | `branding@1` frozen until unpinned |
+| template `fly` | 1.2.0 | `fly1/` hero walks → `web/blocks` (`hero` style `walks`); fly's page → fly's own repository, as blocks | `fly@1` frozen until fly's site moves (first) |
+| template `landing` | 1.1.0 | safe links and the no-script rule → `web/core`; `content.rs` → `web/blocks` (`prose`, `links`); `repo.rs` → `site::convert` | `landing@1` frozen until unpinned |
+| template `timeline` | 1.0.2 | `model.rs`, `layout.rs`, `html.rs`, `redact.rs` → `web/blocks` (`timeline`); `repo.rs` → `site::convert` | `timeline@1` frozen until unpinned |
+| capability `sites` | 1.0.0 | `sites/src/templates.rs` (500, selecting a template by pin) → the host's offer, picked by `spaces.catalogue` | `deploy`, `mount`, `public`, `queued`, `context`, the site migration (stage, verify) |
 
 ## Data (`data`, `data-ingest`, `data-email`, `data-ingest-email`, connectors)
 
@@ -149,7 +153,7 @@ capabilities/
   buckets/    core  import  providers/{s3, backblaze, scaleway, digitalocean}
   content/    core  browse  manifest  archive  retention
   transfer/   core  multipart  destinations  signing
-  web/        core  redirects  templates/{blog, timeline, branding, fly, landing}
+  web/        core  blocks  redirects  templates/site
   spaces/     core  catalogue  federation  plan  retire  tenancy
   architecture/  scan  layout  draw  check
   identity/   core  membership  oauth  passkeys
@@ -163,8 +167,8 @@ capabilities/
 ```
 
 One name changes with the move, and needs a changelog entry in the platform: the connectors
-`data.read.<provider>` become `buckets.<provider>`. The `fly` template keeps its name but gets
-its own crate, `pigeon-fly-template` (it ships inside `pigeon-branding` today).
+`data.read.<provider>` become `buckets.<provider>`. The templates `blog`, `branding`, `fly`,
+`landing` and `timeline` are replaced by `site`, not renamed: sites move to it one at a time.
 
 Every other component keeps its name or is new: `email.imap`, `buckets.import`,
 `spaces.plan` and the rest did not exist before. `instances` itself becomes `spaces` (open
