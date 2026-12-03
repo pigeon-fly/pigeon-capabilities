@@ -27,21 +27,25 @@ already, against about 112,000 that do I/O. That excludes the pure crates (`emai
 | `content` | what pigeon keeps, whatever it came from: addresses, dedupe, manifests, archives, browse |
 | `transfer` | moving bytes into a space: frames, multipart publishing, signing |
 | `web` | rendered pages: templates, site config, redirects, mounts |
-| `spaces` | a space's record and its resolved catalogue, and its life: plan, retire, tenancy (the platform's `instances`) |
+| `spaces` | a space's record and its resolved catalogue, calls across spaces (federation), and its life: plan, retire, tenancy (the platform's `instances`) |
 | `architecture` | the drawn model of a space: scan, layout, draw, check |
 | `identity` | people, passkeys, OAuth, membership |
-| `approvals` | what waits for a passkey, grants and delegation |
+| `approvals` | what waits for a passkey, grants and delegation, the audit record of every call |
 | `policy` | the policy file, the public-mirror privacy scanner |
 | `git` | objects, packs, merge, rebase, history, landing, the changelog |
 | `ci` | job classes, CI config, routing, job state |
 | `models` | model calls: request shaping, streaming, caching, billing, pricing |
 | `agents` | coding-agent sessions: budgets, limits, prompts, transcripts |
 | `cloud` | cloud providers' APIs as data: provider catalogue, IAM, redaction |
-| `kit` | versions and pins, declarations and the settings engine, the `Pure` and `Machine` traits, fixtures |
+| `kit` | versions and pins, addresses, declarations (with each tool's access and whether it is shareable) and the settings engine, the `Pure` and `Machine` traits, fixtures |
 
 There is no `catalogue` domain. Each capability declares itself in the shape `kit` defines, each
 host lists what it carries (its offer), and each space resolves what it runs
 (`spaces.catalogue`). See design.md, "Declarations, the catalogue and spaces".
+
+There is no federation capability either. Every call carries an `Address`, and a call into
+another space is decided by `spaces.federation`. See design.md, "Federation: every call names a
+space".
 
 `storage` was the earlier draft's name for `buckets`. It was chosen to keep the platform's
 connector names, but those are really `data.read.backblaze`, `data.read.scaleway` and
@@ -92,7 +96,7 @@ connector names, but those are really `data.read.backblaze`, `data.read.scaleway
 | `public_host`, `split`, `dispatch` (plumbing) | — | all (routing and dispatch) |
 | `observability` 1.2.0 | (extract) query building and summaries → `cloud/observability` | `observability*`, `cost.rs`, `expiry.rs` |
 | `jobs` | (extract) job rows and their states → `content/manifest` | `jobs.rs`, `jobs_audit.rs` |
-| `mcp-federation` | (extract) grant matching → `approvals/grants` | `federation.rs` |
+| `mcp-federation` | Stops being a capability. `federation.rs` (410): `permitted`, `valid_grants`, `grant_problems` and `Available::load`'s decisions → `spaces/federation` (`permitted`, `reach`); `Grant` → the record's `share`/`accept` in `spaces/core`; `READS` → each tool's `ToolSpec` (`read().shareable()`) in its own declaration; the patched `instance` argument → `kit::Address`; `federated_instances` → the space list of `spaces/catalogue`'s resolved view; the log line's fields → `approvals/audit`; `OPTIONS` → the record's settings, checked by `kit/options` | the reads of records, membership and OAuth registration; dispatch in the destination's scope (`local` executor); writing the audit record |
 
 ## People, access and approvals
 
@@ -139,17 +143,17 @@ bindings, secrets and sessions, and call what moved.
 ## The result, as a tree
 
 ```
-kit/          version  declare  options  pure  machine  fixtures  testing
+kit/          version  address  declare  options  pure  machine  fixtures  testing
 capabilities/
   email/      core  receive  import  providers/{imap, protonmail}
   buckets/    core  import  providers/{s3, backblaze, scaleway, digitalocean}
   content/    core  browse  manifest  archive  retention
   transfer/   core  multipart  destinations  signing
   web/        core  redirects  templates/{blog, timeline, branding, fly, landing}
-  spaces/     core  catalogue  plan  retire  tenancy
+  spaces/     core  catalogue  federation  plan  retire  tenancy
   architecture/  scan  layout  draw  check
   identity/   core  membership  oauth  passkeys
-  approvals/  core  grants  cards
+  approvals/  core  grants  cards  audit
   policy/     core  privacy  proxy
   git/        core  history  merge  rebase  land  changelog
   ci/         core  providers/buildkite

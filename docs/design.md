@@ -62,7 +62,8 @@ pigeon-capabilities/
 │   │   ├── lib.rs
 │   │   ├── version.rs                  Version, Requirement (from pigeon_core::versions)
 │   │   ├── component.rs                Component, Entry, Kind
-│   │   ├── declare.rs                  Declaration, Depends, Placement, catalogue![] (from catalogue.rs: the types, not the list)
+│   │   ├── address.rs                  Address { space, capability, tool }, SpaceRef { platform?, id }
+│   │   ├── declare.rs                  Declaration, ToolSpec (read/write/approve, shareable), Depends, Placement, catalogue![]
 │   │   ├── options.rs                  OptionSpec, Kind, Default, validate() (from console/options.rs: the engine, not the entries)
 │   │   ├── pins.rs                     pin_status, upgrade steps
 │   │   ├── pure.rs                     trait Pure, Tool, Error
@@ -138,7 +139,8 @@ pigeon-capabilities/
 │   │
 │   ├── spaces/                         a space: what it is, and its life (the platform's `instances`)
 │   │   ├── core/                       pigeon-spaces              spaces (the record, its layout, digest and diff)
-│   │   ├── catalogue/                  pigeon-spaces-catalogue    spaces.catalogue (resolve: what this space runs)
+│   │   ├── catalogue/                  pigeon-spaces-catalogue    spaces.catalogue (resolve: what this space runs, and what a caller reaches)
+│   │   ├── federation/                 pigeon-spaces-federation   spaces.federation (permitted, reach: calls across spaces)
 │   │   ├── plan/                       pigeon-spaces-plan         spaces.plan (set up and keep in step)
 │   │   ├── retire/                     pigeon-spaces-retire       spaces.retire (shut down, with a journal)
 │   │   └── tenancy/                    pigeon-spaces-tenancy      spaces.tenancy (shared accounts, adoption, moves)
@@ -149,7 +151,8 @@ pigeon-capabilities/
 │   │
 │   ├── approvals/
 │   │   ├── core/                       pigeon-approvals           approvals (who may approve what)
-│   │   └── grants/                     pigeon-approvals-grants    approvals.grants
+│   │   ├── grants/                     pigeon-approvals-grants    approvals.grants
+│   │   └── audit/                      pigeon-approvals-audit     approvals.audit (what every call records, and what it never does)
 │   │
 │   ├── policy/
 │   │   ├── core/                       pigeon-policy              policy (the policy file and its rules)
@@ -392,6 +395,158 @@ does not hold is a conflict, listed and never touched.
   DNS, copy the data store and verify it, recreate missing records; the registrar move stays the
   owner's).
 
+## Federation: every call names a space
+
+### Today
+
+The platform's `mcp-federation` capability (`federation.rs`, 412 lines; `docs/plans/mcp-federation.md`)
+lets one OAuth MCP connection to the home space read a linked space. Its rules are right:
+
+- **bilateral**: each record grants the peer, the person, the app (or all the person's apps) and
+  the tools; each half is approved with a passkey on its own space;
+- **membership on both sides**: the same person, Viewer or higher, on both;
+- **re-read on every call**: discovery and calls read both records and memberships again, so a
+  revoke takes effect at once, even for a client with an old tool list;
+- **no forwarded credentials**: the platform dispatches with the destination's scope; client
+  tokens and keys never cross;
+- **logged**: destination, source, person, app, tool and outcome; never arguments or results.
+
+Its shape is a special case: one direction (home → linked, in code), three tools (`READS`, all
+from one capability), one platform (the plan says another "would require a separate transport
+design"), its own discovery tool (`federated_instances`), an `instance` argument patched into
+each shared tool's schema, and grants in another hand-written field of `CapabilitySettings`.
+
+### The tenet
+
+**Every call is addressed to a space, and every crossing between spaces is a grant.**
+
+```
+caller (person + app) ──► Address { space, capability, tool } ──► decision ──► host executes
+```
+
+A local call is an address whose space is the caller's own. Grants, re-reading, audit and
+"never forward credentials" are the rules of every call, not of a capability. Federation stops
+being a capability and becomes how calls are addressed.
+
+### `kit`: the vocabulary
+
+`kit::address` holds `Address { space, capability, tool }` and `SpaceRef { platform?, id }`.
+`kit::declare` adds a `ToolSpec` to each declaration: its access and whether a peer may be
+granted it.
+
+```rust
+tools: &[
+    tool("droplet_jobs").read().shareable(),
+    tool("droplet_job").read().shareable(),
+    tool("droplet_create").write(),           // never shared
+],
+```
+
+`READS` goes: any tool declared read-and-shareable can be granted. Tools are not shareable
+unless declared so. Writes are never shared; a write in another space goes through that
+space's own approvals.
+
+### `spaces/core`: grants are part of the record
+
+```toml
+[[share]]                      # this space lets a peer's callers read these tools
+peer   = "tenant-a"
+person = "person-b"
+app    = "*"                   # or one app's id
+tools  = ["digitalocean.droplet_jobs"]
+
+[[accept]]                     # this space's callers may reach the peer
+peer   = "tenant-a"
+person = "person-b"
+```
+
+Both halves are still needed, and each is approved on its own space. Direction is which space
+shares and which accepts. "Home to linked only" becomes a `policy` rule, not code.
+
+### `spaces/federation`: the decision, pure
+
+```rust
+pub fn permitted(call: &Address, caller: &Caller, source: &Record, destination: &Record,
+                 access: &Access, tool: &ToolSpec) -> Decision;
+pub fn reach(caller: &Caller, home: &Record, peers: &[Record], access: &Access,
+             offers: &Offers) -> Reach;   // every space and tool this connection may call
+```
+
+`permitted` and `Available::load` with the I/O removed: the host reads the records and
+memberships, the crate decides, the host dispatches and logs. Its fixtures are the plan's
+canary: a missing grant, an app outside the grant, a revoke on either side, a demoted member.
+
+### `spaces/catalogue`: one view across spaces
+
+`resolve` also takes a caller's `Reach`, so the console, the MCP tool list and the CLI see one
+catalogue whose tools are already addressed. `federated_instances` becomes that catalogue's list
+of spaces; the patched `instance` argument becomes the address's `space`, the same on every
+tool; `pigeon space list` shows every space the connection reaches.
+
+### Machines reach spaces the same way
+
+```rust
+Effect::Call { to: Address, args: Value }
+```
+
+`email.import` on a Mac can write into any space the connection reaches, and the same
+`permitted` runs whichever host executes it.
+
+### Transport: the host's, and replaceable
+
+| Executor | When | What crosses |
+|---|---|---|
+| `local` | the same platform and Directory (today) | nothing; the platform dispatches in the destination's scope |
+| `binding` | another Worker of the same platform (`remote.rs`) | the bound Worker's own caller signature, as now |
+| `platform` (later) | a space on another Pigeon platform | a short-lived assertion signed by the source platform, exchanged at the destination for a scoped token (OAuth token exchange, RFC 8693); never the client's token |
+
+The assertion's format and checks are pure and live in `identity/oauth`; only the HTTP is the
+host's.
+
+### Audit: one record per call
+
+Every dispatch records source space, destination space, person, app, tool and outcome, never
+arguments, results or credentials. That rule belongs to every call, so it lives in
+`approvals/audit`, and each host writes the record where it keeps logs.
+
+```mermaid
+flowchart LR
+  subgraph CALLER["caller"]
+    APP["app: CLI, iOS, MCP client"] --> PERSON["person (OAuth)"]
+  end
+  subgraph PURE["pigeon-capabilities (pure)"]
+    ADDR["kit::Address"]
+    DECL["ToolSpec: access, shareable"]
+    REC["spaces.core: share / accept"]
+    MEM["identity.membership"]
+    FED["spaces.federation: permitted / reach"]
+    RES["spaces.catalogue: one catalogue across spaces"]
+    AUD["approvals.audit"]
+  end
+  subgraph HOST["host executors"]
+    LOCAL["local"]
+    BIND["binding"]
+    PLAT["platform (later)"]
+  end
+  PERSON --> ADDR --> FED
+  DECL --> FED
+  REC --> FED
+  MEM --> FED
+  FED --> RES
+  FED -->|allowed| LOCAL & BIND & PLAT
+  FED --> AUD
+```
+
+### The cost
+
+- **Wider than today.** Any read tool may be marked shareable. The guards are the same as
+  today's, applied generally: not shareable unless declared, both sides grant, re-read per call.
+- **The record changes shape again**: `share` and `accept` replace `federation`. It rides the
+  same one-time migration as generic `capabilities` (Order, step 11).
+- **Across platforms is new work**: trust between platforms, their identities, revocation over a
+  network. The design leaves room for it; it comes last, after the same-platform path runs on the
+  pure decision.
+
 ## Purity, enforced
 
 `xtask check` runs these, and so does CI:
@@ -457,7 +612,7 @@ machine shape on a native host before the Worker switches over.
 
 | # | Path | From | Notes |
 |---|---|---|---|
-| 0 | `kit` (with `declare`, `options`), `kit/testing` | `pigeon_core::versions` (582 lines); the types of `catalogue.rs` and the engine of `console/options.rs` | The contract. The platform re-exports `versions`, so its 101 references keep working. Every crate moved after this is born with its declaration. |
+| 0 | `kit` (with `address`, `declare` and its `ToolSpec`, `options`), `kit/testing` | `pigeon_core::versions` (582 lines); the types of `catalogue.rs` and the engine of `console/options.rs` | The contract. The platform re-exports `versions`, so its 101 references keep working. Every crate moved after this is born with its declaration. |
 | 1 | `email/core` | the platform's `src/email` | Already pure. The CLI's monorepo pin becomes a tag. |
 | 2 | `email/providers/imap` | `pigeon-cli`'s `mail-sync::proto`, plus the platform's `mail_backfill::imap` | Merge the two parsers; add the gmail, fastmail, icloud and generic presets. |
 | 3 | `transfer/core`, `transfer/signing`, `content/manifest` | the CLI's `wire.rs`; the platform's `protocol`, `audit` | Frames, signing and receipts both hosts share. |
@@ -468,8 +623,10 @@ machine shape on a native host before the Worker switches over.
 | 8 | `buckets/*`, `content/core`, `content/archive` | `pigeon-ingest` | Split as it moves: S3 signing and listing, provider quirks, the engine as a machine. |
 | 9 | `identity/oauth` | `pigeon_core::oauth` plus the CLI's client side | The CLI and the platform share one PKCE and redirect rule set. |
 | 10 | `git/*`, `policy/*`, `approvals/*`, `identity/passkeys`, `models/pricing` | pure modules of `pigeon-core` | One at a time, when a second host wants one. |
-| 11 | `spaces/core`, `spaces/catalogue` | `instances/{record,layout,tools}.rs`, `catalogue::problems` | A new major: the record's `capabilities` become generic and `pins` fold into them, with a one-time migration. The platform's offer replaces `catalogue.rs`. |
-| 12 | `spaces/{plan,retire,tenancy}` | `instances/{plan,data_plan,retire}.rs`, the tenancy modules (extract) | The executors (`*_apply`, `retiring.rs`, the Directory writes) stay. |
+| 11 | `spaces/federation`, `approvals/audit` | `federation.rs` (`permitted`, `Available::load` without I/O; `grant_problems`) | The platform keeps today's behaviour, now decided by the pure crate. Fixtures from the federation canary. |
+| 12 | `spaces/core`, `spaces/catalogue` | `instances/{record,layout,tools}.rs`, `catalogue::problems` | A new major: the record's `capabilities` become generic, `pins` fold into them, and `share`/`accept` replace `federation`, in one migration. The platform's offer replaces `catalogue.rs`; `READS` becomes "read and shareable"; home → linked becomes a policy rule; `resolve` takes the caller's reach, so `federated_instances` and the patched `instance` argument go. |
+| 13 | `spaces/{plan,retire,tenancy}` | `instances/{plan,data_plan,retire}.rs`, the tenancy modules (extract) | The executors (`*_apply`, `retiring.rs`, the Directory writes) stay. |
+| 14 | the `platform` executor; token exchange in `identity/oauth` | new | Federation across Pigeon platforms. Last, once the same-platform path runs on the pure decision. |
 
 ## Ownership and CI
 
@@ -501,6 +658,10 @@ machine shape on a native host before the Worker switches over.
    the platform's own word.
 8. **The record's migration**: making `capabilities` generic changes every record's digest once.
    Should that one-time migration wait for your passkey per space, or once for all?
+9. **Federation's direction**: keep "home to linked only" as the default policy rule, or allow
+   linked spaces to share with each other once both sides grant?
+10. **Federation across platforms**: wanted at all, and if so, which platforms are trusted, and
+    who approves that trust (a passkey on each side)?
 
 ## Log
 
@@ -517,3 +678,7 @@ machine shape on a native host before the Worker switches over.
   (`declare`, `options`), each capability carries its own declaration, each host its offer
   (`catalogue![]`, replacing `carried!`), and the space its selection, resolved by
   `spaces.catalogue`. Described `spaces.plan`, `spaces.retire` and `spaces.tenancy`.
+- 2026-12-03: federation becomes a tenet, not a capability: every call has an `Address`
+  (`kit::address`), tools declare whether they are shareable (`ToolSpec`), grants are the
+  record's `share` and `accept`, `spaces.federation` decides, `spaces.catalogue` gives one view
+  across spaces, `approvals.audit` records every call, and transport is the host's executor.
