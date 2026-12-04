@@ -1,6 +1,6 @@
 //! The record's shape: what a space is, what it runs and whom it trusts (design.md,
 //! "Selection: in the space", "`spaces/core`: grants are part of the record", "Zones",
-//! "Routes", "Leases", "On or off, in the record").
+//! "Routes", "Leases", "On or off, in the record"); `[[trust]]` is [`crate::trust`]'s.
 //!
 //! ```toml
 //! id      = "tenant-a"
@@ -103,6 +103,9 @@ pub struct Record {
     /// Names this space serves that another space lent it: `[[borrow]]`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub borrow: Vec<Borrow>,
+    /// Other platforms this one trusts: `[[trust]]`, the home space's only (`crate::trust`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trust: Vec<crate::trust::Trust>,
 }
 
 impl Record {
@@ -127,6 +130,7 @@ impl Record {
             accept: Vec::new(),
             lend: Vec::new(),
             borrow: Vec::new(),
+            trust: Vec::new(),
         }
     }
 

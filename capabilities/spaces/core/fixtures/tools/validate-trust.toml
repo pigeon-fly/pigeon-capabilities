@@ -1,0 +1,16 @@
+summary = "A trust row is the home space's only, and names a platform, its home space, an HTTPS issuer and P-256 keys."
+tool = "validate"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+
+[[input.record.trust]]
+platform = "platform-b.example.test"
+owner = "home-b"
+issuer = "https://platform-b.example.test"
+keys = [{ kid = "k1", public = "BJqZivj_I0AisOMo6Zvfju7ZHcwg1yTw35QgJkA1tdyH_DHAjCq4SfEDmFZi4F6jLSJRSnPJnX1ib0OWg4zRpiY" }]
+
+[expect]
+problems = ["spaces.trust"]

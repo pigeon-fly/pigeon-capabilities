@@ -1,0 +1,11 @@
+summary = "A share may name a space on another platform as its peer (`id@platform`); whether that platform is trusted is decided per call."
+tool = "validate"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+share = [{ peer = "tenant-b@platform-b.example.test", person = "person-b", app = "app-b", tools = ["cloud.digitalocean.droplet_jobs"] }]
+
+[expect.output]
+valid = true

@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use pigeon_kit::address::ToolRef;
+use pigeon_kit::address::{SpaceRef, ToolRef};
 use pigeon_kit::address::{valid_component, valid_space_id};
 use pigeon_kit::{Problem, Problems, Requirement, codes as kit};
 use serde::{Deserialize, Serialize};
@@ -185,6 +185,7 @@ pub fn validate(record: &Record, others: &[Record], rules: &Rules) -> Problems {
     check_grants(record, &mut out);
     check_leases(record, &others, rules, &mut out);
     check_console(record, &mut out);
+    crate::trust::check(record, &mut out);
     out
 }
 
@@ -773,11 +774,18 @@ fn check_access(r: &Record, out: &mut Problems) {
     }
 }
 
+/// A peer is a space here (`tenant-a`) or on a platform the home space trusts
+/// (`tenant-b@platform-b.example.test`); whether that trust exists is decided per call
+/// (`spaces.federation`), since only the home space's record holds it.
 fn check_peer(r: &Record, peer: &str, at: &str, code: pigeon_kit::Code, out: &mut Problems) {
     if peer.eq_ignore_ascii_case(&r.id) {
         out.push(problem(code, at, "a space does not grant itself"));
-    } else if !valid_space_id(peer) {
-        out.push(problem(code, at, format!("`{peer}` is not a space id")));
+    } else if !valid_space_id(peer) && SpaceRef::parse(peer).is_err() {
+        out.push(problem(
+            code,
+            at,
+            format!("`{peer}` is not a space id, or `id@platform`"),
+        ));
     }
 }
 

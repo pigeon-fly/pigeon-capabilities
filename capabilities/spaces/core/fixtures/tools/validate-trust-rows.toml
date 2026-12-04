@@ -1,0 +1,22 @@
+summary = "Each part of a trust row is checked: a DNS platform, trusted once, a space id, an HTTPS origin, distinct key ids and P-256 points."
+tool = "validate"
+
+[input.record]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+
+[[input.record.trust]]
+platform = "platform-b.example.test"
+owner = "Home B"
+issuer = "http://platform-b.example.test/oauth"
+keys = [{ kid = "k1", public = "BJqZivj_I0AisOMo6Zvfju7ZHcwg1yTw35QgJkA1tdyH_DHAjCq4SfEDmFZi4F6jLSJRSnPJnX1ib0OWg4zRpiY" }, { kid = "k1", public = "AAAA" }]
+
+[[input.record.trust]]
+platform = "platform-b.example.test"
+owner = "home-b"
+issuer = "https://platform-b.example.test"
+keys = []
+
+[expect]
+problems = ["spaces.trust", "spaces.trust", "spaces.trust", "spaces.trust", "spaces.trust", "spaces.trust"]

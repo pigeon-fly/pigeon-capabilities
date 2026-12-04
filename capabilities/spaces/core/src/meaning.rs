@@ -3,7 +3,7 @@
 //! An approval is bound to a record's digest, so the digest is over what the record means, not
 //! how it is written: the canonical encoding (`kit::change`), the version left out (it is not
 //! part of a change), and every list whose order means nothing (zones, sites, routes, access,
-//! shares, accepts, leases, and the hosts, people and tools inside them) sorted. Two records
+//! shares, accepts, leases, trusted platforms, and the hosts, people and tools inside them) sorted. Two records
 //! that differ only in such order, or in a default written out or left out, have one digest.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,9 +20,9 @@ pub const DIGEST_KIND: &str = "spaces.record";
 
 /// The row lists of a record, and the lists inside a row, whose order means nothing.
 const SETS: &[&str] = &[
-    "zone", "site", "route", "access", "share", "accept", "lend", "borrow",
+    "zone", "site", "route", "access", "share", "accept", "lend", "borrow", "trust",
 ];
-const INNER: &[&str] = &["hosts", "allow", "tools", "for"];
+const INNER: &[&str] = &["hosts", "allow", "tools", "for", "keys"];
 
 fn sort_set(v: &mut Value) {
     if let Value::Array(items) = v {
