@@ -1,0 +1,29 @@
+summary = "The run finished: one run record with its key."
+tool = "records"
+
+[input.before]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" }, change = { mailboxes = "all", password = { sealed = "v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "executed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+rule = "writes"
+decisions = [{ by = "person-b", party = "owner:home-a", approve = true, via = "passkey", at_ms = 1796378460000 }]
+run = { key = "apr-0000000000000001/aaaaaaaaaaaaaaaa", status = "running", started_ms = 1796378470000 }
+[input.after]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" }, change = { mailboxes = "all", password = { sealed = "v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "executed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+rule = "writes"
+decisions = [{ by = "person-b", party = "owner:home-a", approve = true, via = "passkey", at_ms = 1796378460000 }]
+run = { key = "apr-0000000000000001/aaaaaaaaaaaaaaaa", status = "done", started_ms = 1796378470000, finished_ms = 1796378480000, results = [{ started = true }] }
+[expect]
+output = [{ kind = "run", at_ms = 1796378480000, run = "done", key = "apr-0000000000000001/aaaaaaaaaaaaaaaa", ran = 1, line = "home-a:email.import.start ran, once" }]

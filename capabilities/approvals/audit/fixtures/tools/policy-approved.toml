@@ -1,0 +1,18 @@
+summary = "The policy needed no one: proposed, approved by the policy, and run, from nothing kept to done."
+tool = "records"
+
+
+[input.after]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" }, change = { mailboxes = "all", password = { sealed = "v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = []
+proposer = "ai-agent:planner"
+state = "executed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+rule = "writes"
+decisions = [{ by = "policy", approve = true, via = "policy", at_ms = 1796378400000, reason = "landings" }]
+run = { key = "apr-0000000000000001/aaaaaaaaaaaaaaaa", status = "done", started_ms = 1796378470000, finished_ms = 1796378480000, results = [{ started = true }] }
+[expect]
+output = [{ kind = "proposed", line = "ai-agent:planner proposed home-a:email.import.start (the policy needs no approver)" }, { kind = "decision", via = "policy", line = "the policy approved home-a:email.import.start (rule landings)" }, { kind = "run", run = "done" }]

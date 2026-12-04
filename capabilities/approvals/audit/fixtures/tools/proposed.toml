@@ -1,0 +1,18 @@
+summary = "A new approval: one record, naming who must approve. No change values, so the sealed password is nowhere."
+tool = "records"
+
+
+[input.after]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" }, change = { mailboxes = "all", password = { sealed = "v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "proposed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+rule = "writes"
+
+[expect]
+output = [{ kind = "proposed", at_ms = 1796378400000, approval = "apr-0000000000000001", digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", subjects = ["home-a:email.import.start"], actor = "ai-agent:planner", rule = "writes", state = "proposed", line = "ai-agent:planner proposed home-a:email.import.start (for the owner of home-a)" }]
+exact = true
