@@ -1,0 +1,6 @@
+summary = "The browser comes back to the CLI's loopback callback with the code."
+tool = "callback"
+input = { path = "/callback", query = "code=pgn_code_example&state=st", state = "st" }
+
+[expect]
+output = { callback = "code", code = "pgn_code_example" }

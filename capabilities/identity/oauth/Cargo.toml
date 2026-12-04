@@ -1,0 +1,22 @@
+[package]
+name = "pigeon-identity-oauth"
+description = "OAuth for the platform and its clients: metadata, PKCE, redirect checks, codes and tokens, and a client per console origin."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

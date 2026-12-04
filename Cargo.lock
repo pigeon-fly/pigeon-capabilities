@@ -282,6 +282,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-identity-oauth"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "pigeon-identity-passkeys"
 version = "0.1.0"
 dependencies = [

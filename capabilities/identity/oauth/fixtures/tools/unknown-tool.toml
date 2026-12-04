@@ -1,0 +1,5 @@
+summary = "A tool it does not declare."
+tool = "exchange"
+
+[expect]
+problems = ["wire.unknown_tool"]

@@ -1,0 +1,7 @@
+summary = "A wrong PKCE verifier."
+env = { now = "2026-12-04T10:01:00Z" }
+tool = "token"
+input = { form = "grant_type=authorization_code&code=pgn_code_example&client_id=c1&redirect_uri=https%3A%2F%2Fconsole.example.test%2Fcallback&code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXkx", code = { hash = "3H1bqwVtBydccZx_4qe66NBtbRZnDDT3DBCwHgkUYpg", client_id = "c1", redirect_uri = "https://console.example.test/callback", challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", expires_ms = 1796378700000 } }
+
+[expect]
+problems = ["identity.oauth.invalid_grant"]

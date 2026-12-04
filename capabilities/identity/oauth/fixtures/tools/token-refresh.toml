@@ -1,0 +1,8 @@
+summary = "A live refresh token of the same client is rotated into a new pair."
+env = { now = "2026-12-04T10:01:00Z" }
+tool = "token"
+input = { form = "grant_type=refresh_token&refresh_token=pgn_rt_example&client_id=c1", refresh = { hash = "IwfzImDq7iriXLhcfJ3brH7qRvvi6ko7f7-Pr4LFxw8", kind = "refresh", client_id = "c1", service_user_id = "su-1", expires_ms = 1796378700000 } }
+
+[expect.output]
+grant = "refresh_token"
+keep = [{ kind = "access", service_user_id = "su-1" }, { kind = "refresh", service_user_id = "su-1" }]

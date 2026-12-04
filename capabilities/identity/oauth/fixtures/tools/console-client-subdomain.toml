@@ -1,0 +1,11 @@
+summary = "A console on its own subdomain is a client with one redirect on its origin."
+tool = "console_client"
+input = { origin = "https://console.example.test", mount = "/" }
+
+[expect.output.client]
+client_name = "Console (console.example.test)"
+redirect_uri = "https://console.example.test/callback"
+
+[expect.output.registration]
+redirect_uris = ["https://console.example.test/callback"]
+token_endpoint_auth_method = "none"

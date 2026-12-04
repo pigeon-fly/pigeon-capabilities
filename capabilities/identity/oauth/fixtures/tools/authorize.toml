@@ -1,0 +1,7 @@
+summary = "An authorization request with the exact redirect and an S256 challenge is kept."
+tool = "authorize"
+input = { client = { id = "c1", name = "Console (console.example.test)", redirect_uris = ["https://console.example.test/callback"] }, query = "response_type=code&client_id=c1&redirect_uri=https%3A%2F%2Fconsole.example.test%2Fcallback&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=st" }
+
+[expect]
+output = { client_id = "c1", redirect_uri = "https://console.example.test/callback", challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", state = "st" }
+exact = true

@@ -1,0 +1,6 @@
+summary = "A console on a path: its redirect is under its mount."
+tool = "console_client"
+input = { origin = "https://example.test", mount = "/console/" }
+
+[expect.output.client]
+redirect_uri = "https://example.test/console/callback"
