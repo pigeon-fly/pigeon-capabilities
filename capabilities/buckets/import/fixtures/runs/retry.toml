@@ -1,0 +1,54 @@
+summary = "A read that fails is tried again after a pause; an upload that fails three times records the file failed, and the run goes on."
+start = { job = { run = "20261204-backblaze-home-a-example-source-bucket-0a1b2c", instance = "home-a", source = { kind = "s3", account = "backblaze:home-a", endpoint = "https://s3.us-west-004.backblazeb2.com", region = "us-west-004", bucket = "example-source-bucket", prefix = "example/takeout-2025-12-29/" }, dest = { endpoint = "https://00000000000000000000000000000001.r2.cloudflarestorage.com", bucket = "example-backup-bucket" }, keys = ["example/takeout-2025-12-29/a.txt"] } }
+
+[[step]]
+expect.do = [{ effect = "record", file = "status" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/a.txt", size = 0 }]
+
+[[step]]
+outcome = { reply = "failed", problems = [{ code = "host.unavailable", message = "the source did not answer" }] }
+expect.do = [{ effect = "sleep", ms = 2000 }]
+
+[[step]]
+at = "+2s"
+outcome = { reply = "done" }
+expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/a.txt" }]
+
+[[step]]
+outcome = { answer = "staged", metrics = { size = 12, sha256 = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", mime = "text/plain", kind = "text" } }
+expect.do = [{ effect = "head" }]
+
+[[step]]
+outcome = { answer = "head" }
+expect.do = [{ effect = "put" }]
+
+[[step]]
+outcome = { reply = "failed", problems = [{ code = "host.unavailable", message = "the space did not answer", next = { retry = { after_ms = 30000 } } }] }
+expect.do = [{ effect = "sleep", ms = 30000 }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "put" }]
+
+[[step]]
+outcome = { reply = "failed", problems = [{ code = "host.unavailable", message = "the space did not answer" }] }
+expect.do = [{ effect = "sleep", ms = 10000 }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "put" }]
+
+[[step]]
+outcome = { reply = "failed", problems = [{ code = "host.unavailable", message = "the space did not answer" }] }
+expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/a.txt", counters = { failed = 1 } } }, { effect = "checkpoint" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "record", file = "status" }, { effect = "record", file = "report" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "done", counters = { listed = 1, failed = 1, uploaded = 0 }, failures = [{ verdict = "failed", reason = "error", error = "host.unavailable: the space did not answer" }] }

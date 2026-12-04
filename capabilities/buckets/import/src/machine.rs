@@ -1,0 +1,992 @@
+//! The ingest engine as a [`Machine`]: list a page, look its keys up in the index, then for
+//! each object stage (read and hash), decide, upload (single or multipart) and record its
+//! manifest line; cut manifest parts with a checkpoint between pages, and end with a report.
+//! It stops itself, checkpointed, before its approved time ends or its write budget runs out,
+//! and retries the host's failures with a pause. Ported from the platform's `ingest/engine.rs`,
+//! one object at a time: the host may run effects of different runs side by side.
+//!
+//! Every write it asks for is create-only: a blob's key is its SHA-256, a conflict goes aside
+//! under `quarantine/`, and a manifest part is written once under its run.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use pigeon_buckets::Object;
+use pigeon_content::{
+    Decision, Head, Kind, Known, Lookup, Metrics, Reason, Verdict, blob_key, decide, normalise,
+    quarantine_key, unchanged,
+};
+use pigeon_content_archive::Flag;
+use pigeon_content_manifest::{
+    Checkpoint, DUP_CAP, Ending, ManifestLine, Origin, PART_LINES, Report, RunState, Status, Tally,
+    checkpoint_key, cut, line_id, rate, report_key, status_key,
+};
+use pigeon_kit::machine::{Common, Machine, Progress, Reply, SchemaRange, Snapshot, Step};
+use pigeon_kit::problem::Next;
+use pigeon_kit::{Declaration, Env, Problem, Problems};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::codes;
+use crate::job::JobSpec;
+
+/// Tries of one effect before it counts as failed.
+pub const ATTEMPTS: u32 = 3;
+/// The pause before each retry, by retry.
+pub const BACKOFF_MS: [u64; 2] = [2_000, 10_000];
+/// Keys a page asks for.
+pub const PAGE_KEYS: u32 = 1000;
+/// Objects larger than this are uploaded in parts.
+pub const SINGLE_MAX: u64 = pigeon_transfer::PART_BYTES;
+
+/// Which run file a [`Ask::Record`] writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum File {
+    /// `status.json`.
+    Status,
+    /// `checkpoint.json`.
+    Checkpoint,
+    /// `report.json`.
+    Report,
+}
+
+/// What the import asks its host. On the wire: `{"effect": "<kind>", …}`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "effect", rename_all = "snake_case")]
+pub enum Ask {
+    /// List one page of the source, signed with the run's keys ([`pigeon_buckets_s3`]):
+    /// `start-after` `after` on the first page, the continuation `token` after it. Answered
+    /// [`Answer::Listed`].
+    List {
+        account: String,
+        bucket: String,
+        prefix: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token: Option<String>,
+        max_keys: u32,
+    },
+    /// Ask the space's index what it knows of these source keys. Answered [`Answer::Known`].
+    Lookup {
+        account: String,
+        bucket: String,
+        keys: Vec<String>,
+    },
+    /// Read one object into the host's scratch and hash it. Answered [`Answer::Staged`].
+    Stage {
+        key: String,
+        size: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        etag: Option<String>,
+    },
+    /// `HEAD` a key at the destination. Answered [`Answer::Head`].
+    Head { key: String },
+    /// Write the staged bytes of `from` to `key`, create-only, single or in parts
+    /// (`transfer.multipart`'s plan), and verify size and SHA-256 at the destination.
+    /// Answered `done`.
+    Put {
+        from: String,
+        key: String,
+        size: u64,
+        sha256: String,
+        multipart: bool,
+    },
+    /// Write a manifest part, create-only. Answered `done`.
+    Write { key: String, body: String },
+    /// Write a run file. Answered `done`.
+    Record {
+        file: File,
+        key: String,
+        value: Value,
+    },
+}
+
+/// Every effect: the kit's common ones and the import's own.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Effect {
+    Common(Common),
+    Ask(Ask),
+}
+
+/// What the host answers to an [`Ask`] that reads. On the wire: `{"answer": "<kind>", …}`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+pub enum Answer {
+    /// One page; `next` is the continuation token, none on the last page.
+    Listed {
+        objects: Vec<Object>,
+        #[serde(default)]
+        next: Option<String>,
+    },
+    /// What the index holds of the keys asked, by key; a key it does not know is left out.
+    Known {
+        #[serde(default)]
+        known: BTreeMap<String, Known>,
+    },
+    /// The staged object's bytes.
+    Staged { metrics: Metrics },
+    /// The destination's answer; none when nothing is at the key.
+    Head {
+        #[serde(default)]
+        head: Option<Head>,
+    },
+}
+
+/// Every outcome: a common reply (`done`, `failed`) or an [`Answer`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Outcome {
+    Reply(Reply),
+    Answer(Answer),
+}
+
+/// What a run may still write, from its grant: none is no limit.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Budget {
+    pub writes: Option<u64>,
+    pub bytes: Option<u64>,
+}
+
+/// What a run has written.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Spent {
+    pub writes: u64,
+    pub bytes: u64,
+}
+
+/// Where the run is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    #[default]
+    Start,
+    Starting,
+    Listing,
+    LookingUp,
+    Staging,
+    Heading,
+    Putting,
+    /// Pausing before asking again.
+    Retrying,
+    Flushing,
+    Reporting,
+    Done,
+}
+
+/// The object in hand.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Current {
+    pub object: Object,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metrics: Option<Metrics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<Decision>,
+    /// The key it is written to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// How the run is ending.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct End {
+    pub state: RunState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub budget_spent: bool,
+}
+
+/// An import run's state (snapshot schema 2). Only `job` is needed to start one: the rest
+/// defaults.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Import {
+    pub job: JobSpec,
+    pub budget: Budget,
+    pub spent: Spent,
+    pub phase: Phase,
+    pub started_ms: i64,
+    pub stop_at_ms: Option<i64>,
+    /// This run's own checkpoint to resume from (a run recorded by the platform).
+    pub own: Option<Checkpoint>,
+    /// The run this one continues.
+    pub continues: Option<String>,
+    /// The checkpoint at the end of the last part written.
+    pub settled: Checkpoint,
+    /// The last listing key finished.
+    pub after: Option<String>,
+    pub tally: Tally,
+    /// Lines of finished objects not yet in a part.
+    pub open: Vec<ManifestLine>,
+    pub page: VecDeque<Object>,
+    pub token: Option<String>,
+    pub listed_all: bool,
+    pub known: BTreeMap<String, Known>,
+    pub current: Option<Current>,
+    /// SHA-256 values stored or confirmed in this run.
+    pub seen: BTreeSet<String>,
+    pub attempt: u32,
+    /// The phase and effects a retry asks again.
+    pub retry: Option<(Phase, Vec<Effect>)>,
+    /// The effects asked and not yet answered.
+    pub asked: Vec<Effect>,
+    pub ending: Option<End>,
+    pub report: Option<Report>,
+}
+
+impl Default for JobSpec {
+    fn default() -> Self {
+        serde_json::from_value(json!({
+            "run": "", "instance": "",
+            "source": {"kind": "local", "account": "", "root": ""},
+            "dest": {"endpoint": "", "bucket": ""}
+        }))
+        .unwrap_or_else(|_| unreachable!("a literal job"))
+    }
+}
+
+impl Default for Import {
+    fn default() -> Self {
+        Import::new(JobSpec::default(), Budget::default())
+    }
+}
+
+impl Import {
+    /// A run of `job` within `budget`.
+    pub fn new(job: JobSpec, budget: Budget) -> Self {
+        Import {
+            job,
+            budget,
+            spent: Spent::default(),
+            phase: Phase::Start,
+            started_ms: 0,
+            stop_at_ms: None,
+            own: None,
+            continues: None,
+            settled: Checkpoint::default(),
+            after: None,
+            tally: Tally::default(),
+            open: Vec::new(),
+            page: VecDeque::new(),
+            token: None,
+            listed_all: false,
+            known: BTreeMap::new(),
+            current: None,
+            seen: BTreeSet::new(),
+            attempt: 0,
+            retry: None,
+            asked: Vec::new(),
+            ending: None,
+            report: None,
+        }
+    }
+
+    /// A run the platform stopped, resumed from its own `checkpoint` (schema 1's state).
+    pub fn resuming(job: JobSpec, checkpoint: Checkpoint) -> Self {
+        Import {
+            own: Some(checkpoint),
+            ..Import::new(job, Budget::default())
+        }
+    }
+
+    fn ask(&mut self, phase: Phase, effects: Vec<Effect>) -> Step<Effect, Report> {
+        self.phase = phase;
+        self.asked = effects.clone();
+        Step::Do(effects)
+    }
+
+    fn account_bucket(&self) -> (String, String) {
+        let (a, b) = self.job.source.account_bucket();
+        (a.to_owned(), b.to_owned())
+    }
+
+    fn checkpoint_now(&self) -> Checkpoint {
+        Checkpoint {
+            seq: self.settled.seq,
+            after_key: self.after.clone(),
+            counters: self.tally.counters.clone(),
+            inside: None,
+        }
+    }
+
+    fn status(&self, env: &Env, state: RunState) -> Status {
+        let c = &self.tally.counters;
+        Status {
+            run: self.job.run.clone(),
+            state,
+            dry_run: self.job.dry_run,
+            counters: c.clone(),
+            started_ms: self.started_ms,
+            updated_ms: env.now_ms,
+            read_rate: rate(
+                c.bytes_read.saturating_sub(self.tally.base.2),
+                env.now_ms - self.started_ms,
+            ),
+            eta_s: None,
+            last_error: self.ending.as_ref().and_then(|e| e.error.clone()),
+            timings: None,
+            activity: None,
+            log: Vec::new(),
+        }
+    }
+
+    fn record(&self, file: File, value: Value) -> Effect {
+        let run = &self.job.run;
+        let key = match file {
+            File::Status => status_key(run),
+            File::Checkpoint => checkpoint_key(run),
+            File::Report => report_key(run),
+        };
+        Effect::Ask(Ask::Record { file, key, value })
+    }
+
+    fn start(&mut self, env: &Env) -> Step<Effect, Report> {
+        self.started_ms = env.now_ms;
+        let problems = self.job.check();
+        if !problems.is_empty() {
+            let codes: Vec<&str> = problems.codes();
+            return self.end(
+                env,
+                RunState::Failed,
+                Some(format!("the job is not well formed: {}", codes.join(", "))),
+                false,
+            );
+        }
+        self.stop_at_ms = self.job.stop_at_ms(self.started_ms);
+        if let Some(own) = self.own.take() {
+            self.after = own.after_key.clone();
+            self.tally = Tally::resume(own.counters.clone(), DUP_CAP);
+            self.settled = Checkpoint {
+                inside: None,
+                ..own
+            };
+        } else {
+            self.after = self.job.start_after();
+            if let Some(r) = &self.job.resume {
+                self.continues = Some(r.run.clone());
+                if self.after.is_some() {
+                    self.tally = Tally::resume(r.checkpoint.counters.clone(), DUP_CAP);
+                }
+            }
+            self.settled = self.checkpoint_now();
+        }
+        if let Some(keys) = &self.job.keys {
+            let after = self.after.clone();
+            self.page = keys
+                .iter()
+                .filter(|k| after.as_deref().is_none_or(|a| k.as_str() > a))
+                .map(|k| Object {
+                    key: k.clone(),
+                    size: 0,
+                    etag: String::new(),
+                    last_modified: String::new(),
+                })
+                .collect();
+            self.listed_all = true;
+        }
+        let status = self.status(env, RunState::Running);
+        let effects = vec![self.record(File::Status, json!(status))];
+        self.ask(Phase::Starting, effects)
+    }
+
+    fn started(&mut self, env: &Env) -> Step<Effect, Report> {
+        self.attempt = 0;
+        if self.listed_all {
+            self.next(env)
+        } else {
+            self.list(env)
+        }
+    }
+
+    fn list(&mut self, env: &Env) -> Step<Effect, Report> {
+        let (account, bucket) = self.account_bucket();
+        let list = Ask::List {
+            account,
+            bucket,
+            prefix: self.job.source.prefix().to_owned(),
+            after: if self.token.is_none() {
+                self.after.clone()
+            } else {
+                None
+            },
+            token: self.token.clone(),
+            max_keys: PAGE_KEYS,
+        };
+        let progress = Common::Progress(Progress {
+            unit: "objects".into(),
+            done: self.tally.counters.listed,
+            total: None,
+            label: pigeon_kit::env::format_time(env.now_ms),
+        });
+        self.ask(
+            Phase::Listing,
+            vec![Effect::Ask(list), Effect::Common(progress)],
+        )
+    }
+
+    fn listed(
+        &mut self,
+        env: &Env,
+        objects: Vec<Object>,
+        next: Option<String>,
+    ) -> Step<Effect, Report> {
+        self.attempt = 0;
+        self.listed_all = next.is_none();
+        self.token = next;
+        let after = self.after.clone();
+        let mut page: Vec<Object> = objects
+            .into_iter()
+            .filter(|o| after.as_deref().is_none_or(|a| o.key.as_str() > a))
+            .collect();
+        page.sort_by(|a, b| a.key.cmp(&b.key));
+        page.dedup_by(|a, b| a.key == b.key);
+        if let Some(i) = page.iter().position(|o| self.job.past_last_key(&o.key)) {
+            page.truncate(i + 1);
+            self.listed_all = true;
+        }
+        self.page = page.into();
+        self.lookup_or_next(env)
+    }
+
+    fn lookup_or_next(&mut self, env: &Env) -> Step<Effect, Report> {
+        self.known.clear();
+        let keys: Vec<String> = self
+            .page
+            .iter()
+            .filter(|o| self.job.takes(&o.key, o.size))
+            .map(|o| o.key.clone())
+            .collect();
+        if self.job.revalidate || keys.is_empty() {
+            return self.next(env);
+        }
+        let (account, bucket) = self.account_bucket();
+        self.ask(
+            Phase::LookingUp,
+            vec![Effect::Ask(Ask::Lookup {
+                account,
+                bucket,
+                keys,
+            })],
+        )
+    }
+
+    fn origin(&self, o: &Object) -> Origin {
+        let (account, bucket) = self.account_bucket();
+        Origin {
+            account,
+            bucket,
+            key: o.key.clone(),
+            etag: Some(o.etag.clone()).filter(|e| !e.is_empty()),
+            listed_size: o.size,
+            modified: Some(o.last_modified.clone()).filter(|m| !m.is_empty()),
+            mail: None,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn line(
+        &self,
+        env: &Env,
+        o: &Object,
+        m: Option<&Metrics>,
+        d: Decision,
+        flags: Vec<Flag>,
+        key: Option<String>,
+        error: Option<String>,
+    ) -> ManifestLine {
+        let origin = self.origin(o);
+        ManifestLine {
+            id: line_id(&origin, &[]),
+            origin,
+            member: None,
+            sha256: m.map(|m| m.sha256.clone()).unwrap_or_default(),
+            blake3: m.and_then(|m| m.blake3.clone()).unwrap_or_default(),
+            size: m.map_or(o.size, |m| m.size),
+            mime: m.map_or_else(|| "application/octet-stream".to_owned(), |m| m.mime.clone()),
+            kind: m.map_or(Kind::Other, |m| m.kind),
+            norm_name: normalise(&o.key).0,
+            simhash: None,
+            verdict: d.verdict,
+            reason: d.reason,
+            flags,
+            hints: Vec::new(),
+            r2_key: key,
+            error,
+            at_ms: env.now_ms,
+            not_opened: None,
+            transform: Vec::new(),
+            extracted: None,
+        }
+    }
+
+    /// Records a finished object's line.
+    fn finish(&mut self, o: &Object, line: ManifestLine, read: bool) {
+        let c = &mut self.tally.counters;
+        c.listed += 1;
+        c.listed_bytes += o.size.max(line.size);
+        if read {
+            c.bytes_read += line.size;
+        }
+        let not_opened = line.flags.contains(&Flag::NotOpened);
+        self.tally.record(&line, not_opened, false);
+        if line.verdict.held() && !line.sha256.is_empty() && line.verdict != Verdict::Unchanged {
+            self.seen.insert(line.sha256.clone());
+        }
+        self.open.push(line);
+        self.after = Some(o.key.clone());
+    }
+
+    fn next(&mut self, env: &Env) -> Step<Effect, Report> {
+        loop {
+            if self.open.len() >= PART_LINES {
+                return self.flush();
+            }
+            if self.stop_at_ms.is_some_and(|s| env.now_ms >= s) {
+                return self.end(env, RunState::Stopped, None, false);
+            }
+            let Some(o) = self.page.pop_front() else {
+                if self.listed_all {
+                    return self.end(env, RunState::Done, None, false);
+                }
+                if !self.open.is_empty() {
+                    return self.flush();
+                }
+                return self.list(env);
+            };
+            if !self.job.takes(&o.key, o.size) {
+                self.after = Some(o.key.clone());
+                continue;
+            }
+            if self.job.skip_over.is_some_and(|max| o.size > max) {
+                let d = Decision {
+                    verdict: Verdict::Skipped,
+                    reason: Reason::Flagged,
+                };
+                let line = self.line(env, &o, None, d, vec![Flag::TooLarge], None, None);
+                self.finish(&o, line, false);
+                continue;
+            }
+            let known = self.known.get(&o.key).cloned();
+            if let Some(k) = known.filter(|k| {
+                !self.job.revalidate
+                    && unchanged(k, Some(o.etag.as_str()), o.size)
+                    && !self.job.reopen_kept_archives.reopens(k)
+            }) {
+                let m = Metrics {
+                    size: k.size,
+                    sha256: k.sha256.clone(),
+                    blake3: k.blake3.clone(),
+                    mime: k.mime.clone(),
+                    kind: k.kind,
+                };
+                let d = Decision {
+                    verdict: Verdict::Unchanged,
+                    reason: Reason::SameSource,
+                };
+                let key = blob_key(&k.sha256).ok();
+                let flags = pigeon_content_archive::Flag::parse_list(&k.flags.join(","));
+                let line = self.line(env, &o, Some(&m), d, flags, key, None);
+                self.finish(&o, line, false);
+                continue;
+            }
+            let stage = Ask::Stage {
+                key: o.key.clone(),
+                size: o.size,
+                etag: Some(o.etag.clone()).filter(|e| !e.is_empty()),
+            };
+            self.current = Some(Current {
+                object: o,
+                metrics: None,
+                decision: None,
+                key: None,
+            });
+            return self.ask(Phase::Staging, vec![Effect::Ask(stage)]);
+        }
+    }
+
+    fn staged(&mut self, env: &Env, metrics: Metrics) -> Step<Effect, Report> {
+        self.attempt = 0;
+        let sha = metrics.sha256.clone();
+        let Some(c) = self.current.as_mut() else {
+            return self.next(env);
+        };
+        c.metrics = Some(metrics);
+        if self.seen.contains(&sha) {
+            return self.decided(env, &Lookup::SeenInRun);
+        }
+        match blob_key(&sha) {
+            Ok(key) => self.ask(Phase::Heading, vec![Effect::Ask(Ask::Head { key })]),
+            Err(p) => self.failed_object(env, &p),
+        }
+    }
+
+    fn decided(&mut self, env: &Env, lookup: &Lookup) -> Step<Effect, Report> {
+        self.attempt = 0;
+        let dry = self.job.dry_run;
+        let run = self.job.run.clone();
+        let Some(c) = self.current.as_mut() else {
+            return self.next(env);
+        };
+        let Some(m) = c.metrics.clone() else {
+            return self.next(env);
+        };
+        let d = decide(&m, lookup, dry);
+        c.decision = Some(d);
+        let blob = blob_key(&m.sha256).ok();
+        let write = match (d.verdict, dry) {
+            (Verdict::Upload, false) => blob.clone(),
+            (Verdict::Conflict, false) => quarantine_key(&run, &m.sha256).ok(),
+            _ => None,
+        };
+        let Some(key) = write else {
+            c.key = blob;
+            return self.settle(env);
+        };
+        c.key = Some(key.clone());
+        let over_writes = self
+            .budget
+            .writes
+            .is_some_and(|w| self.spent.writes.saturating_add(1) > w);
+        let over_bytes = self
+            .budget
+            .bytes
+            .is_some_and(|b| self.spent.bytes.saturating_add(m.size) > b);
+        if over_writes || over_bytes {
+            // Not finished: put back, so the checkpoint stops before it.
+            if let Some(c) = self.current.take() {
+                self.page.push_front(c.object);
+            }
+            return self.end(env, RunState::Stopped, None, true);
+        }
+        let put = Ask::Put {
+            from: c.object.key.clone(),
+            key,
+            size: m.size,
+            sha256: m.sha256.clone(),
+            multipart: m.size > SINGLE_MAX,
+        };
+        self.ask(Phase::Putting, vec![Effect::Ask(put)])
+    }
+
+    fn put_done(&mut self, env: &Env) -> Step<Effect, Report> {
+        self.attempt = 0;
+        if let Some(m) = self.current.as_ref().and_then(|c| c.metrics.as_ref()) {
+            self.spent.writes += 1;
+            self.spent.bytes += m.size;
+        }
+        self.settle(env)
+    }
+
+    /// Records the object in hand as decided, and goes on.
+    fn settle(&mut self, env: &Env) -> Step<Effect, Report> {
+        let Some(c) = self.current.take() else {
+            return self.next(env);
+        };
+        let (Some(m), Some(d)) = (c.metrics.as_ref(), c.decision) else {
+            return self.next(env);
+        };
+        // Members are not walked here yet: a zip is kept whole, flagged for a later reopen.
+        let flags = if m.mime == "application/zip" {
+            vec![Flag::NotOpened]
+        } else {
+            Vec::new()
+        };
+        let line = self.line(env, &c.object, Some(m), d, flags, c.key.clone(), None);
+        self.finish(&c.object, line, true);
+        self.next(env)
+    }
+
+    fn failed_object(&mut self, env: &Env, problems: &Problems) -> Step<Effect, Report> {
+        self.attempt = 0;
+        let Some(c) = self.current.take() else {
+            return self.next(env);
+        };
+        let d = Decision {
+            verdict: Verdict::Failed,
+            reason: Reason::Error,
+        };
+        let error = problems
+            .iter()
+            .next()
+            .map(|p| format!("{}: {}", p.code, p.message));
+        let line = self.line(
+            env,
+            &c.object,
+            c.metrics.as_ref(),
+            d,
+            Vec::new(),
+            None,
+            error,
+        );
+        self.finish(&c.object, line, c.metrics.is_some());
+        self.next(env)
+    }
+
+    fn flush(&mut self) -> Step<Effect, Report> {
+        let now = self.checkpoint_now();
+        let parts = cut(&self.job.run, &self.open, self.open.len(), &now, Some(&now));
+        let next = parts.last().map_or(now, |p| p.checkpoint.clone());
+        let mut effects: Vec<Effect> = parts
+            .into_iter()
+            .map(|p| {
+                Effect::Ask(Ask::Write {
+                    key: p.key,
+                    body: p.body,
+                })
+            })
+            .collect();
+        effects.push(self.record(File::Checkpoint, json!(next)));
+        effects.push(Effect::Common(Common::Checkpoint));
+        self.ask(Phase::Flushing, effects)
+    }
+
+    fn flushed(&mut self, env: &Env) -> Step<Effect, Report> {
+        self.attempt = 0;
+        let now = self.checkpoint_now();
+        self.settled = Checkpoint {
+            seq: self.settled.seq + parts_of(&self.job.run, &self.open, &now),
+            ..now
+        };
+        self.open.clear();
+        if self.ending.is_some() {
+            return self.report(env);
+        }
+        self.next(env)
+    }
+
+    fn end(
+        &mut self,
+        env: &Env,
+        state: RunState,
+        error: Option<String>,
+        budget_spent: bool,
+    ) -> Step<Effect, Report> {
+        self.ending = Some(End {
+            state,
+            error,
+            budget_spent,
+        });
+        if !self.open.is_empty() {
+            return self.flush();
+        }
+        self.report(env)
+    }
+
+    fn report(&mut self, env: &Env) -> Step<Effect, Report> {
+        let end = self.ending.clone().unwrap_or(End {
+            state: RunState::Done,
+            error: None,
+            budget_spent: false,
+        });
+        let report = self.tally.report(&Ending {
+            run: self.job.run.clone(),
+            state: end.state,
+            dry_run: self.job.dry_run,
+            started_ms: self.started_ms,
+            finished_ms: env.now_ms,
+            continues: self.continues.clone(),
+            budget_spent: end.budget_spent,
+            error: end.error.clone(),
+        });
+        let status = self.status(env, end.state);
+        self.report = Some(report.clone());
+        let effects = vec![
+            self.record(File::Status, json!(status)),
+            self.record(File::Report, json!(report)),
+        ];
+        self.ask(Phase::Reporting, effects)
+    }
+
+    fn receipt(&self) -> Report {
+        self.report.clone().unwrap_or_else(|| {
+            self.tally.report(&Ending {
+                run: self.job.run.clone(),
+                state: RunState::Failed,
+                dry_run: self.job.dry_run,
+                started_ms: self.started_ms,
+                finished_ms: self.started_ms,
+                continues: self.continues.clone(),
+                budget_spent: false,
+                error: Some("the run ended without a report".into()),
+            })
+        })
+    }
+
+    /// A failed effect: asked again after a pause, up to [`ATTEMPTS`] tries; then what the
+    /// phase does with a failure.
+    fn failed(
+        &mut self,
+        env: &Env,
+        asked: Vec<Effect>,
+        problems: Problems,
+    ) -> Step<Effect, Report> {
+        self.attempt += 1;
+        if self.attempt < ATTEMPTS {
+            let i = usize::try_from(self.attempt - 1).unwrap_or(0);
+            let ms = problems
+                .iter()
+                .filter_map(|p| match p.next {
+                    Some(Next::Retry { after_ms }) => Some(after_ms),
+                    _ => None,
+                })
+                .max()
+                .unwrap_or(BACKOFF_MS[i.min(BACKOFF_MS.len() - 1)]);
+            self.retry = Some((self.phase, asked));
+            return self.ask(Phase::Retrying, vec![Effect::Common(Common::Sleep { ms })]);
+        }
+        self.attempt = 0;
+        let first = problems
+            .iter()
+            .next()
+            .map(|p| format!("{}: {}", p.code, p.message))
+            .unwrap_or_default();
+        match self.phase {
+            Phase::Staging | Phase::Heading | Phase::Putting => self.failed_object(env, &problems),
+            Phase::LookingUp => self.next(env),
+            // The status is for the person's eyes: the run goes on without it.
+            Phase::Starting => self.started(env),
+            Phase::Listing => self.end(
+                env,
+                RunState::Failed,
+                Some(format!(
+                    "{}: the source could not be listed ({first})",
+                    codes::LIST
+                )),
+                false,
+            ),
+            Phase::Flushing => {
+                // The parts were not written: the run ends at its last checkpoint.
+                self.open.clear();
+                self.ending = Some(End {
+                    state: RunState::Failed,
+                    error: Some(format!("the manifest could not be written ({first})")),
+                    budget_spent: false,
+                });
+                self.report(env)
+            }
+            _ => {
+                self.phase = Phase::Done;
+                Step::Done(self.receipt())
+            }
+        }
+    }
+}
+
+/// How many parts `lines` cut into.
+fn parts_of(run: &str, lines: &[ManifestLine], now: &Checkpoint) -> u64 {
+    cut(run, lines, lines.len(), now, Some(now)).len() as u64
+}
+
+impl Machine for Import {
+    type Effect = Effect;
+    type Outcome = Outcome;
+    type Receipt = Report;
+    const SNAPSHOT_SCHEMA: u32 = 2;
+    const RESUMES: SchemaRange = SchemaRange::new(1, 2);
+
+    fn declaration() -> Declaration {
+        crate::declaration()
+    }
+
+    fn step(&mut self, env: &Env, outcome: Option<Outcome>) -> Step<Effect, Report> {
+        let Some(outcome) = outcome else {
+            if !self.asked.is_empty() {
+                return Step::Do(self.asked.clone());
+            }
+            return match self.phase {
+                Phase::Start => self.start(env),
+                Phase::Done => Step::Done(self.receipt()),
+                _ => Step::Wait,
+            };
+        };
+        let asked = std::mem::take(&mut self.asked);
+        match (self.phase, outcome) {
+            (Phase::Done, _) => Step::Done(self.receipt()),
+            (_, Outcome::Reply(Reply::Failed { problems })) if !asked.is_empty() => {
+                self.failed(env, asked, problems)
+            }
+            (Phase::Starting, Outcome::Reply(Reply::Done)) => self.started(env),
+            (Phase::Listing, Outcome::Answer(Answer::Listed { objects, next })) => {
+                self.listed(env, objects, next)
+            }
+            (Phase::LookingUp, Outcome::Answer(Answer::Known { known })) => {
+                self.attempt = 0;
+                self.known = known;
+                self.next(env)
+            }
+            (Phase::Staging, Outcome::Answer(Answer::Staged { metrics })) => {
+                self.staged(env, metrics)
+            }
+            (Phase::Heading, Outcome::Answer(Answer::Head { head })) => {
+                let lookup = head.map_or(Lookup::Absent, Lookup::Present);
+                self.decided(env, &lookup)
+            }
+            (Phase::Putting, Outcome::Reply(Reply::Done)) => self.put_done(env),
+            (Phase::Retrying, Outcome::Reply(Reply::Done)) => match self.retry.take() {
+                Some((phase, effects)) => self.ask(phase, effects),
+                None => self.next(env),
+            },
+            (Phase::Flushing, Outcome::Reply(Reply::Done)) => self.flushed(env),
+            (Phase::Reporting, Outcome::Reply(Reply::Done)) => {
+                self.phase = Phase::Done;
+                Step::Done(self.receipt())
+            }
+            (_, _) => {
+                // An answer this point does not expect: ask again for what it waits on.
+                if asked.is_empty() {
+                    Step::Wait
+                } else {
+                    self.asked = asked.clone();
+                    Step::Do(asked)
+                }
+            }
+        }
+    }
+
+    fn save(&self) -> Value {
+        serde_json::to_value(self).unwrap_or(Value::Null)
+    }
+
+    fn load(state: Value) -> Result<Self, Problems> {
+        serde_json::from_value(state).map_err(|e| {
+            Problems::one(Problem::error(
+                codes::STATE,
+                format!("an import's state does not read: {e}"),
+            ))
+        })
+    }
+
+    /// Schema 1 is a run the platform stopped: `{"job": job.json, "checkpoint":
+    /// checkpoint.json}`. It becomes a run that resumes from that checkpoint, under the same
+    /// run id, its next part the checkpoint's.
+    fn migrate(snapshot: Snapshot) -> Result<Snapshot, Problems> {
+        #[derive(Deserialize)]
+        struct One {
+            job: JobSpec,
+            checkpoint: Checkpoint,
+        }
+        if snapshot.schema != 1 {
+            return Err(Problems::one(Problem::error(
+                pigeon_kit::problem::codes::snapshot::NO_MIGRATION,
+                format!("there is no migration from schema {}", snapshot.schema),
+            )));
+        }
+        let one: One = serde_json::from_value(snapshot.state.clone()).map_err(|e| {
+            Problems::one(Problem::error(
+                codes::STATE,
+                format!("a schema 1 import does not read: {e}"),
+            ))
+        })?;
+        let state = Import::resuming(one.job, one.checkpoint).save();
+        Ok(Snapshot {
+            schema: 2,
+            state,
+            pending: false,
+            ..snapshot
+        })
+    }
+}

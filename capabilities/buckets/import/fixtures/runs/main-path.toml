@@ -1,0 +1,49 @@
+summary = "Lists one page, looks it up, uploads a new file, leaves a copy of it and an unchanged file, writes the part and the checkpoint, and reports."
+start = { job = { run = "20261204-backblaze-home-a-example-source-bucket-0a1b2c", instance = "home-a", source = { kind = "s3", account = "backblaze:home-a", endpoint = "https://s3.us-west-004.backblazeb2.com", region = "us-west-004", bucket = "example-source-bucket", prefix = "example/takeout-2025-12-29/" }, dest = { endpoint = "https://00000000000000000000000000000001.r2.cloudflarestorage.com", bucket = "example-backup-bucket" } } }
+
+[[step]]
+expect.do = [{ effect = "record", file = "status", value = { state = "running" } }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "list", bucket = "example-source-bucket", prefix = "example/takeout-2025-12-29/", max_keys = 1000 }, { effect = "progress", done = 0 }]
+
+[[step]]
+outcome = { answer = "listed", objects = [
+  { key = "example/takeout-2025-12-29/a.txt", size = 12, etag = "e1", last_modified = "2025-12-29T10:00:00Z" },
+  { key = "example/takeout-2025-12-29/b.txt", size = 12, etag = "e2", last_modified = "2025-12-29T10:00:00Z" },
+  { key = "example/takeout-2025-12-29/c.txt", size = 3, etag = "e3", last_modified = "2025-12-29T10:00:00Z" },
+] }
+expect.do = [{ effect = "lookup", account = "backblaze:home-a", keys = ["example/takeout-2025-12-29/a.txt", "example/takeout-2025-12-29/b.txt", "example/takeout-2025-12-29/c.txt"] }]
+
+[[step]]
+outcome = { answer = "known", known = { "example/takeout-2025-12-29/c.txt" = { etag = "e3", size = 3, sha256 = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae", mime = "text/plain", kind = "text" } } }
+expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/a.txt", size = 12, etag = "e1" }]
+
+[[step]]
+outcome = { answer = "staged", metrics = { size = 12, sha256 = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", mime = "text/plain", kind = "text" } }
+expect.do = [{ effect = "head", key = "blobs/sha256/a9/48/a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447" }]
+
+[[step]]
+outcome = { answer = "head" }
+expect.do = [{ effect = "put", from = "example/takeout-2025-12-29/a.txt", key = "blobs/sha256/a9/48/a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", size = 12, multipart = false }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/b.txt" }]
+
+[[step]]
+outcome = { answer = "staged", metrics = { size = 12, sha256 = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", mime = "text/plain", kind = "text" } }
+expect.do = [
+  { effect = "write", key = "ingest/runs/20261204-backblaze-home-a-example-source-bucket-0a1b2c/manifest/00000000.jsonl" },
+  { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/c.txt", counters = { listed = 3, uploaded = 1, duplicates = 1, unchanged = 1 } } },
+  { effect = "checkpoint" },
+]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "record", file = "status", value = { state = "done" } }, { effect = "record", file = "report", value = { state = "done" } }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "done", dry_run = false, counters = { listed = 3, files = 3, bytes_read = 24, uploaded = 1, uploaded_bytes = 12, duplicates = 1, unchanged = 1, unchanged_bytes = 3 } }

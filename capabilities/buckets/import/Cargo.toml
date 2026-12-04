@@ -1,0 +1,27 @@
+[package]
+name = "pigeon-buckets-import"
+description = "Copies a bucket's objects into the space: list, look up, stage, decide, upload, verify and record, resumable across versions."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-buckets.workspace = true
+pigeon-buckets-s3.workspace = true
+pigeon-content.workspace = true
+pigeon-content-archive.workspace = true
+pigeon-content-manifest.workspace = true
+pigeon-kit.workspace = true
+pigeon-transfer.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true
