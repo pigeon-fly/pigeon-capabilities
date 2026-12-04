@@ -59,7 +59,9 @@ deny = [
     { crate = "uuid", reason = "uuid v4 reads OS randomness; derive ids from Env" },
     # kit/env alone expands Env's entropy, without getrandom.
     { crate = "rand_chacha", wrappers = ["pigeon-kit-env"], reason = "only kit/env expands Env's entropy" },
-    { crate = "rand_core", wrappers = ["pigeon-kit-env", "rand_chacha"], reason = "only kit/env expands Env's entropy" },
+    # The RustCrypto curve crates p256 needs (identity.passkeys verifies ES256) name rand_core's
+    # traits for signing and key generation, which no capability calls; getrandom stays banned.
+    { crate = "rand_core", wrappers = ["pigeon-kit-env", "rand_chacha", "elliptic-curve", "crypto-bigint", "ff", "group", "ecdsa", "signature", "primeorder"], reason = "only kit/env expands Env's entropy" },
     # Clocks.
     { crate = "chrono", reason = "its clock features read the OS clock; time is kit::env::Env::now_ms" },
 ]

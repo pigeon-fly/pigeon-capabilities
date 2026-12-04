@@ -75,6 +75,9 @@ hmac = "0.12"
 subtle = { version = "2", default-features = false }
 crc32fast = { version = "1", default-features = false }
 md-5 = { version = "0.10", default-features = false }
+# Passkeys (identity.passkeys): ES256 signature checks only. No `getrandom`: verifying needs
+# no randomness (its `rand_core` traits are linked, never an OS source; see deny.toml).
+p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 
 # Randomness: only `kit/env` may use these, to expand `Env::entropy` (deny.toml, xtask check).
 rand_chacha = { version = "0.9", default-features = false }
