@@ -1,0 +1,20 @@
+summary = "The lender ends a lease with one passkey: a subject in its own space, naming no peer."
+tool = "end"
+input.asker = "home-a"
+input.host = "rough-pear.example.test"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "tenant-a", for = ["site"] }]
+
+[input.borrower]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+
+[expect]
+output = { subject = { to = { space = { id = "home-a" }, capability = "spaces.names", tool = "end" }, change = { host = "rough-pear.example.test" }, basis = [{ what = "record:home-a" }] } }

@@ -1,0 +1,19 @@
+summary = "A rename keeps its borrower: a lease to another space is never passed on."
+tool = "lease"
+input.for = ["site"]
+input.replaces = "rough-pear.example.test"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "tenant-a", for = ["site"] }]
+
+[input.borrower]
+id = "tenant-b"
+title = "Tenant B"
+account = { kind = "linked" }
+
+[expect]
+problems = ["spaces.names.transfer"]

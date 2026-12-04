@@ -1,0 +1,19 @@
+summary = "A lent name never moves to another space by a record edit."
+tool = "check_change"
+
+[input.current]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "tenant-a", for = ["site"] }]
+
+[input.next]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "tenant-b", for = ["site"] }]
+
+[expect]
+problems = ["spaces.names.transfer"]

@@ -1,0 +1,12 @@
+summary = "Reserved labels are never lent."
+tool = "check"
+input.name = "www"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[expect]
+problems = ["spaces.names.reserved"]

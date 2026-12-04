@@ -1,0 +1,12 @@
+summary = "Another seed, another name: never derived from the borrower, a person or an order."
+env = { seed = "02" }
+tool = "generate"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[expect]
+output = { name = "slim-hail" }

@@ -1,0 +1,19 @@
+summary = "Narrowing what a name is for keeps its borrower: no transfer."
+tool = "check_change"
+
+[input.current]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "tenant-a", for = ["site", "console"] }]
+
+[input.next]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "tenant-a", for = ["site"] }]
+
+[expect]
+output = { ok = true }

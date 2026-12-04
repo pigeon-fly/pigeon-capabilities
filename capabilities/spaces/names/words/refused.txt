@@ -1,0 +1,21 @@
+# Pairs refused because they are common compounds or phrases, not odd: `first-second`.
+blue-moon
+blue-sky
+clean-plate
+flat-bread
+full-moon
+full-plate
+gold-card
+gold-dust
+hot-dog
+new-moon
+new-wave
+old-hat
+open-road
+red-card
+royal-jelly
+short-bread
+short-cake
+short-straw
+sweet-pea
+sweet-tea

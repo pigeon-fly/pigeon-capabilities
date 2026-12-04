@@ -1,0 +1,16 @@
+summary = "A name given back is kept aside for 180 days, and says until when."
+env = { now = "2026-12-04T10:00:00Z" }
+tool = "check"
+input.name = "rough-pear"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[input.ledger]
+aside = [{ host = "rough-pear.example.test", returned = "2026-10-01" }]
+
+[expect]
+problems = ["spaces.names.aside"]

@@ -1,0 +1,12 @@
+summary = "A lent name is one label: first level only."
+tool = "check"
+input.name = "a.b"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[expect]
+problems = ["spaces.names.label"]

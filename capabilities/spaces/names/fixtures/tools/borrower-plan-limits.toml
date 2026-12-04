@@ -1,0 +1,28 @@
+summary = "A borrowed name serves at its own name only, a site only if lent for one, the console only at a path and only if lent for it, and is never lent onward."
+tool = "borrower_plan"
+
+[input.borrower]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+zone = [{ name = "example-c.test", primary = true }]
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+site = [{ name = "main", bucket = "example-c-site" }]
+route = [
+  { hosts = ["blog.rough-pear.example.test"], site = "main" },
+  { hosts = ["rough-pear.example.test"], site = "main" },
+]
+lend = [{ name = "dim-jar", zone = "rough-pear.example.test", to = "tenant-b", for = ["site"] }]
+
+[input.borrower.capabilities."web.console"]
+options = { mount = "subdomain", subdomain = "console", zone = "rough-pear.example.test" }
+
+[[input.lenders]]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "tenant-a", for = ["console"] }]
+
+[expect]
+problems = ["spaces.names.limit", "spaces.names.limit", "spaces.names.limit", "spaces.names.onward"]

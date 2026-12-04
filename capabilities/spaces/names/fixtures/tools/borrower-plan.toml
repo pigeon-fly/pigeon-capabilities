@@ -1,0 +1,28 @@
+summary = "The borrower's plan input: each borrowed name a zone with what its lease allows, and its limits."
+tool = "borrower_plan"
+
+[input.borrower]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+site = [{ name = "main", bucket = "rough-pear-site" }]
+route = [{ hosts = ["rough-pear.example.test"], site = "main" }]
+
+[input.borrower.capabilities."web.console"]
+options = { mount = "path", path = "/console/", host = "rough-pear.example.test" }
+
+[[input.lenders]]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "tenant-a", for = ["site", "console"], until = "2027-06-01" }]
+
+[expect]
+exact = true
+
+[expect.output]
+space = "tenant-a"
+zones = [{ name = "rough-pear.example.test", borrowed_for = ["site", "console"] }]
+limits = [{ host = "rough-pear.example.test", lender = "home-a", for = ["site", "console"], until = "2027-06-01", site = true, console_path = true, subdomains = false, mail = false, lend = false, domain_cookies = false, seen_by_lender = true }]

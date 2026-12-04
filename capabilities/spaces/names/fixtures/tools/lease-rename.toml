@@ -1,0 +1,23 @@
+summary = "Renaming is a new name for the same borrower, approved by both; the old one is named to go aside."
+env = { seed = "01" }
+tool = "lease"
+input.for = ["site"]
+input.replaces = "rough-pear.example.test"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "tenant-a", for = ["site"] }]
+
+[input.borrower]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+
+[expect.output.subject.change]
+peer = "tenant-a"
+replaces = "rough-pear.example.test"
+lease = { name = "lone-quill", borrower = "tenant-a" }

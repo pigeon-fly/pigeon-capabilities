@@ -1,0 +1,29 @@
+summary = "A lease is one subject in the lender's space, with the borrower as its peer, both records and the ledger as its basis, and the card's words in its change."
+env = { seed = "01" }
+tool = "lease"
+input.for = ["console", "site"]
+input.until = "2027-06-01"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[input.borrower]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+
+[expect.output.lease]
+name = "lone-quill"
+zone = "example.test"
+lender = "home-a"
+borrower = "tenant-a"
+for = ["site", "console"]
+until = "2027-06-01"
+
+[expect.output.subject]
+to = { space = { id = "home-a" }, capability = "spaces.names", tool = "lease" }
+change = { peer = "tenant-a", lease = { name = "lone-quill" } }
+basis = [{ what = "record:home-a" }, { what = "record:tenant-a" }, { what = "names:home-a" }]

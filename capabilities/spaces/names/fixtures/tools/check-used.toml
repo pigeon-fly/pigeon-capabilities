@@ -1,0 +1,14 @@
+summary = "A label the lender's routes, private paths or console use is taken, at any depth."
+tool = "check"
+input.name = "soft-car"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+site = [{ name = "main", bucket = "example-a-site" }]
+route = [{ hosts = ["www.soft-car.example.test"], site = "main" }]
+
+[expect]
+problems = ["spaces.names.used"]

@@ -1,0 +1,20 @@
+summary = "Visitor sign-in posts to the Worker's own path, on any lent name."
+tool = "forward"
+input.host = "rough-pear.example.test"
+input.method = "POST"
+input.path = "/_pigeon/sign-in"
+
+[input.table]
+lender_cookies = ["zone_hint"]
+
+[input.table.rows."rough-pear.example.test"]
+to = "tenant-a"
+for = ["site"]
+
+[input.table.rows."soft-car.example.test"]
+to = "tenant-b"
+for = ["site", "console"]
+until = "2027-01-01"
+
+[expect]
+output = { answer = "forward", to = "tenant-a" }

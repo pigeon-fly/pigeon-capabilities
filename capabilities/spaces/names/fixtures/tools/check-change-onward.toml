@@ -1,0 +1,12 @@
+summary = "A borrowed name is never lent onward by a record edit."
+tool = "check_change"
+
+[input.next]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+lend = [{ name = "dim-jar", zone = "rough-pear.example.test", to = "tenant-b", for = ["site"] }]
+
+[expect]
+problems = ["spaces.names.onward"]
