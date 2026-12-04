@@ -1,0 +1,7 @@
+summary = "A grant issued an hour ago for a day is live, with 23 hours left."
+env = { now = "2026-12-04T10:00:00Z" }
+tool = "grant"
+input = { grant = { instance = "home-a", run = "20261204-backblaze-archive-example-source-bucket-000001", issued_ms = 1796374800000, expires_ms = 1796461200000, dry_run = false, max_bytes = 1073741824, max_objects = 10000 } }
+
+[expect]
+output = { ok = true, left_ms = 82800000 }

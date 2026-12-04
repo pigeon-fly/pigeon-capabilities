@@ -1,0 +1,6 @@
+summary = "Method, path, time and the body's SHA-256, one per line."
+tool = "message"
+input = { method = "POST", path = "/ingest/start", at_ms = 1796378400000, body = "abc" }
+
+[expect]
+output = { message = "POST\n/ingest/start\n1796378400000\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" }

@@ -1,0 +1,7 @@
+summary = "A grant may live 25 hours at most."
+env = { now = "2026-12-04T10:00:00Z" }
+tool = "grant"
+input = { grant = { instance = "home-a", run = "run-1", issued_ms = 1796378400000, expires_ms = 1796500000000, dry_run = true, max_bytes = 1, max_objects = 1 } }
+
+[expect]
+problems = ["transfer.signing.grant"]
