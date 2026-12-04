@@ -1,0 +1,6 @@
+summary = "An archive this crate does not open (a tar) is kept unopened and flagged."
+tool = "fate"
+input = { facts = { archive = true }, verdict = "upload", depth = 0 }
+
+[expect]
+output = { fate = { flags = ["not_opened"], not_opened = true }, holds = false }

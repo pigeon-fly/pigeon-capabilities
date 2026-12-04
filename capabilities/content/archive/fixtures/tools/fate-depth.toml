@@ -1,0 +1,6 @@
+summary = "A zip nested deeper than the limit is kept unopened with depth_limit."
+tool = "fate"
+input = { facts = { zip = true, archive = true }, verdict = "upload", depth = 4 }
+
+[expect]
+output = { fate = { flags = ["depth_limit"], not_opened = true, open = false }, holds = false }

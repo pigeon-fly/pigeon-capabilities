@@ -1,0 +1,6 @@
+summary = "A zip the space already holds is not opened again."
+tool = "fate"
+input = { facts = { zip = true, archive = true }, verdict = "duplicate", depth = 0 }
+
+[expect]
+output = { fate = { open = false }, holds = false }

@@ -1,0 +1,6 @@
+summary = "A member name that climbs out of the archive is made relative and flagged."
+tool = "safe_path"
+input = { name = "../../etc/passwd" }
+
+[expect]
+output = { path = "etc/passwd", unsafe = true }

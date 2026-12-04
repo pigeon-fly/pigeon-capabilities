@@ -1,0 +1,7 @@
+summary = "A manifest alone does not make a plain zip a jar: weak signatures need the extension."
+tool = "classify"
+input = { name = "photos.zip", names = ["META-INF/MANIFEST.MF", "a.jpg"] }
+
+[expect]
+output = { kept_whole = false }
+exact = true

@@ -1,0 +1,6 @@
+summary = "A new zip within the depth limit is opened, and its own write waits on its members."
+tool = "fate"
+input = { facts = { zip = true, archive = true }, verdict = "upload", depth = 0 }
+
+[expect]
+output = { fate = { open = true, not_opened = false }, holds = true }

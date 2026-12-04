@@ -1,0 +1,6 @@
+summary = "Content decides, not the name: an Office document named .zip is still kept whole."
+tool = "classify"
+input = { name = "report.zip", names = ["[Content_Types].xml", "xl/workbook.xml"] }
+
+[expect]
+output = { kept_whole = true, container = { container = "office", mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", document = true } }

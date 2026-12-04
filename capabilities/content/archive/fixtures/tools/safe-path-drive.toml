@@ -1,0 +1,6 @@
+summary = "A drive letter and backslashes are taken out."
+tool = "safe_path"
+input = { name = 'C:\docs\report.txt' }
+
+[expect]
+output = { path = "docs/report.txt", unsafe = true }

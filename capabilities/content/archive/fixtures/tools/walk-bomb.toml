@@ -1,0 +1,12 @@
+summary = "A member inflating far past the ratio stops the walk: the zip is not opened completely."
+tool = "walk"
+input = { own = 2000, capacity = 4294967296, entries = [
+  { name = "a.txt", size = 10, compressed = 10 },
+  { name = "bomb.bin", size = 1073741824, compressed = 1000 },
+  { name = "c.txt", size = 10, compressed = 10 },
+] }
+
+[expect]
+output = { complete = false, walk = { flags = ["bomb_suspect"], members = [
+  { do = "read", entry = { path = "a.txt" } },
+] } }

@@ -1,0 +1,6 @@
+summary = "A zip with [Content_Types].xml is an Office document, kept whole."
+tool = "classify"
+input = { name = "report.docx", names = ["[Content_Types].xml", "_rels/.rels", "word/document.xml"] }
+
+[expect]
+output = { kept_whole = true, container = { container = "office", mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document", document = true } }

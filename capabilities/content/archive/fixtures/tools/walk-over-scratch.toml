@@ -1,0 +1,6 @@
+summary = "A zip whose own bytes and largest member do not fit the scratch is kept whole."
+tool = "walk"
+input = { own = 600, capacity = 1000, entries = [ { name = "big.bin", size = 500, compressed = 400 } ] }
+
+[expect]
+output = { complete = false, walk = { flags = ["over_scratch"] } }

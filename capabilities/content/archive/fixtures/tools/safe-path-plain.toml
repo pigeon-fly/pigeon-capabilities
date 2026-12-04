@@ -1,0 +1,6 @@
+summary = "A plain member name is kept as it is."
+tool = "safe_path"
+input = { name = "example/takeout-2025-12-29/photos/a.jpg" }
+
+[expect]
+output = { path = "example/takeout-2025-12-29/photos/a.jpg", unsafe = false }
