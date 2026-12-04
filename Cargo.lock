@@ -157,6 +157,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-architecture-check"
+version = "0.1.0"
+dependencies = [
+ "pigeon-architecture-scan",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-architecture-scan"
 version = "0.1.0"
 dependencies = [

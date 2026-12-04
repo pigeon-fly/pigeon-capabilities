@@ -1,0 +1,67 @@
+{
+  "summary": "With `strict`, findings are problems.",
+  "tool": "check",
+  "input": {
+    "model": {
+      "workers": [
+        {
+          "name": "core",
+          "routes": [
+            "GET /health",
+            "POST /hooks"
+          ],
+          "tools": []
+        },
+        {
+          "name": "lonely"
+        }
+      ],
+      "hostnames": [
+        {
+          "host": "example.test",
+          "worker": "core"
+        }
+      ],
+      "externals": [
+        {
+          "name": "Relay",
+          "kind": "smtp",
+          "by": "",
+          "through": "Gateway"
+        }
+      ],
+      "tool_calls": [
+        {
+          "from": "core",
+          "to": "ghost",
+          "tools": [
+            "x_run"
+          ],
+          "sites": 1,
+          "at": "a.rs:1"
+        }
+      ],
+      "route_kinds": [
+        {
+          "method": "GET",
+          "path": "/health",
+          "kind": "guessed",
+          "worker": "core",
+          "at": "a.rs:2"
+        }
+      ]
+    },
+    "strict": true
+  },
+  "expect": {
+    "problems": [
+      "architecture.check.findings",
+      "architecture.check.findings",
+      "architecture.check.findings",
+      "architecture.check.findings",
+      "architecture.check.findings",
+      "architecture.check.findings",
+      "architecture.check.findings"
+    ]
+  }
+}

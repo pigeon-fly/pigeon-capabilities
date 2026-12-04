@@ -1,0 +1,76 @@
+{
+  "summary": "A model the drawing can place whole has no findings.",
+  "tool": "check",
+  "input": {
+    "model": {
+      "workers": [
+        {
+          "name": "core",
+          "routes": [
+            "GET /health"
+          ],
+          "tools": [
+            "land_status"
+          ],
+          "uses": [
+            "mail"
+          ]
+        },
+        {
+          "name": "mail",
+          "tools": [
+            "mail_send"
+          ]
+        }
+      ],
+      "hostnames": [
+        {
+          "host": "example.test",
+          "worker": "core"
+        }
+      ],
+      "links": [
+        {
+          "from": "core",
+          "to": "mail",
+          "via": "MAIL",
+          "kind": "service binding"
+        }
+      ],
+      "externals": [
+        {
+          "name": "Relay",
+          "kind": "smtp",
+          "by": "mail",
+          "place": "outside"
+        }
+      ],
+      "tool_calls": [
+        {
+          "from": "mail",
+          "to": "core",
+          "tools": [
+            "land_status"
+          ],
+          "sites": 1,
+          "at": "a.rs:1"
+        }
+      ],
+      "route_kinds": [
+        {
+          "method": "GET",
+          "path": "/health",
+          "kind": "open",
+          "worker": "core",
+          "at": "a.rs:2"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "output": {
+      "findings": []
+    },
+    "exact": true
+  }
+}
