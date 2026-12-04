@@ -55,7 +55,7 @@ pub fn declaration() -> Declaration {
         "Blocks a page is built from: content and data blocks, and the console's forms, as HTML.",
         pigeon_kit::version!(),
     )
-    .depends("web", "^0.1")
+    .depends("web", "^0.2")
     .tool(
         tool("render")
             .read()

@@ -47,8 +47,8 @@ pub fn declaration() -> Declaration {
         "The one site template: pages from blocks, collections, permalinks, feeds and the sitemap, with private pages kept out.",
         pigeon_kit::version!(),
     )
-    .depends("web", "^0.1")
-    .depends("web.blocks", "^0.1")
+    .depends("web", "^0.2")
+    .depends("web.blocks", "^0.2")
     .depends("web.routes", "^0.1")
     .depends("web.console", "^0.1")
     .tool(

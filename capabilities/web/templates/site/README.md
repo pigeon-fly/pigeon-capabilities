@@ -122,26 +122,24 @@ what it may read and write are `web.console`'s.
 ## Convert
 
 `convert` turns an old template's repository into `site@1`'s, keeping its URLs, and notes what
-it leaves out (`site.dropped`):
+it leaves out (`site.dropped`). The files an old template served itself (branding's and fly's
+icons and mark) cannot be written by `convert`: a `site.static` note names those missing from
+`static/`, and the site does not build until they are there. `cargo run -p pigeon-site --example
+convert -- <repo> <out>` converts a repository on disk.
 
 | Old | Becomes |
 | --- | --- |
 | `blog@1` | collections `posts` (`/posts/:slug/`, feeds) and `pages` (`/pages/:slug/`); home: a hero (avatar, intro) and the posts. Front matter: `taxonomies.tags` as `tags`, `extra.og_image` as `image`, aliases as site paths |
 | `blog@2` | the same collections; home: the hero (picture, headline, typed words, bio, links) and a timeline of the posts, with `content/timeline.toml`'s tracks |
 | `landing@1` | the hero (pill, lede and fine print, actions); sections as steps, tiles (status rows), prose and links; `content/pages/*.md` at `/:slug/`; the console button in the nav |
-| `branding@1`, `fly@1` | the hero (`walks`: `both` for branding, `wandering` in the accent for fly) with wordmark and its accent, lines, typed words shuffled with the last kept last, intro, status and contact (the mark, embedded in the old template, is not carried); familiar, before, story (with its photo) and closing as prose; outcomes as steps (`style = "list"`) and steps as steps; features as tiles; the footer |
+| `branding@1`, `fly@1` | the whole page, in the old order and layout, with nothing dropped. `.pigeon/site.toml`: the old look (every colour token light and dark, Inter and JetBrains Mono stacks, `width = "1072px"`, `text_size = "13px"`, `line_height = "1.5"`, `radius` 6px and `radius_small` 3px, `density = "compact"`), `header = false`, `scripts = false`, `[icons]` (`/favicon-32.png`, `/apple-touch-icon.png`) and the footer (`style = "swap"`). `content/index.toml`: the hero (`walks`: `both` for branding, `wandering` in the accent for fly) with the mark `/mark/head.webp`, wordmark and accent, lines, typed words shuffled with the last kept last, intro, status and contact; `familiar` as `quotes`; `outcomes` as `columns` (`wide-right`) of `steps` (`style = "list"`) and `events` (its timeline), or the list alone; `before` as a `checklist`; `steps` as `connected` steps with their `number`, `wide` and `visual`; `features` as tiles with their pictures (the vault's with the mark); `story` beside `closing` (with its contact and note) as `columns` (`halves`), or whichever there is |
 | `timeline@1` | a hero (title, intro) and a timeline block reading `content/timeline.toml`, unchanged |
 
 ## Deferred
 
 - Tag pages (`/tags/<tag>/`): tags show on entries and in feeds and search only.
-- The blog's `math`, `banner`, `changelog` and `icons`, the landing's sample panel, the
-  branding's tile and step pictures (the blocks draw them now: `visual`), steps' `number` and
-  `wide`, and sample timeline: noted by `convert`, not carried. `convert` gives a branding
-  site's footer `style = "swap"`.
-- `convert` still writes `branding`'s familiar, before, story and closing as prose and drops the
-  sample timeline, though `web.blocks` now draws them (`quotes`, `checklist`, `story`,
-  `closing`, `events`, `columns`); a site can be moved to those by hand.
+- The blog's `math`, `banner`, `changelog` and `icons`, and the landing's sample panel: noted
+  by `convert`, not carried.
 - `blog@1`'s feed moves from `/posts/posts_feed.xml` to `/posts/feed.xml`; a per-path redirect
   for the old address waits for redirects inside a site.
-- The commit in the footer, the web manifest and icons.
+- The commit in the footer and the web manifest.

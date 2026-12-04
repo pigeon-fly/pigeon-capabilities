@@ -675,6 +675,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
 fn with_source(b: &Block, repo: &Repo) -> Block {
     match b {
         Block::Prose {
+            label,
             title,
             source: Some(src),
             ..
@@ -685,7 +686,7 @@ fn with_source(b: &Block, repo: &Repo) -> Block {
                 _ => text.to_owned(),
             };
             Block::Prose {
-                label: None,
+                label: label.clone(),
                 title: title.clone(),
                 markdown: body,
                 source: Some(src.clone()),

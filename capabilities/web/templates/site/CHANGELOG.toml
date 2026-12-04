@@ -2,5 +2,11 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.0"
+breaking = true
+summary = "Draws everything fly@1 did (blocks 0.2, web 0.2). `convert` from fly@1 and branding@1 keeps the whole page: the old look (tokens, fonts, width, compact density, no header, no script), the icons and the mark, the quotes, the outcomes beside their timeline, the checklist, connected steps and tiles with their pictures, the story beside the closing; a `site.static` note names the old files to put under static/. A prose block that reads a source keeps its label."
+migration = "Pin `site@1` at `^0.2`. A typing hero now writes a per-page stylesheet and no `hero.js`. Convert a fly@1 or branding@1 repository again (0.1 left much of its page out), then put `/favicon-32.png`, `/apple-touch-icon.png` and `/mark/head.webp` under static/: the site does not build without the icons it names."
+
+[[entry]]
 version = "0.1.0"
 summary = "The public variant: pages of blocks, collections at their permalinks, Atom and RSS feeds, the sitemap, robots, search and aliases, private pages written apart; convert from blog@1, blog@2, branding@1, fly@1, landing@1 and timeline@1; the console variant from each capability's console.toml, with its one runtime script."

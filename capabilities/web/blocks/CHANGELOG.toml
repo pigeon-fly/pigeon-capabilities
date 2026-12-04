@@ -2,5 +2,11 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.0"
+breaking = true
+summary = "fly@1's design: the hero (walks, `wordmark_accent`, `lines`, `shuffle`, `intro`, `status`, `contact`) typing in CSS alone, in a cycle; a `label` on every content block; `quotes`, `checklist`, `story`, `closing`, `events` and `columns`; pictures (`visual`) on tiles and steps; a step's `number` and `wide`; `steps` `style` (`plain`, `list`, `connected`); the footer's swap; `css(&Block, &Context)` for a page's own rules."
+migration = "The hero's typed words type in CSS and cycle, with no script: `assets` no longer has `hero.js`, so drop any link to it, and write `css(&Block, &Context)` into the page's own stylesheet. A hero's email button is `contact = { label, email, subject }`, which shows the address. Steps draw as before unless `style` is `list` or `connected`. Rust callers: `Context` has `seed` and `index`; `Block::Steps` has `style`, `Step::Full` `number`, `wide` and `visual`, `Tile` `visual`, every content block `label`."
+
+[[entry]]
 version = "0.1.0"
 summary = "Content blocks (hero, prose, tiles, steps, posts, timeline, links, article, header, footer), data blocks for sites and the console, and the secret and approval forms."
