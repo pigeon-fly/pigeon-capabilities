@@ -1659,8 +1659,8 @@ hosts, migrates and tests.
    linked spaces to share with each other once both sides grant?
 10. **Federation across platforms**: wanted at all, and if so, which platforms are trusted, and
     who approves that trust (a passkey on each side)?
-11. **The template's name**: `site` (as here), or another word? It is what each `site.toml`
-    names, so it should be settled before the first site moves.
+11. **The template's name** (decided): `site`. Each `site.toml` names `site@1`; `convert`
+    moves blog, branding, fly, landing and timeline sites onto it.
 12. **Who proposes changes** now the console cannot: the CLI and MCP (agents included) as
     here, or also the iOS app? Every proposal still ends as a card approved in the console.
 13. **Secret input**: one passkey per secret (as here), or one passkey for a batch of secrets
@@ -1679,10 +1679,10 @@ hosts, migrates and tests.
     (Cloudflare for SaaS custom hostnames)?
 20. **Words**: two words of three to five letters (as here), or allow a third word from the
     start for more names?
-21. **A second zone's default**: answer 404 until a route says otherwise (as here), or redirect
-    to the primary zone by default?
-22. **Who a private path admits**: members and invited visitors (as here), or also people of
-    federated spaces you choose?
+21. **A second zone's default** (decided): 404 until a route says otherwise. `web.routes`
+    notes each unrouted zone (`web.routes.zone_unrouted`); a redirect is one route away.
+22. **Who a private path admits** (decided): `members`, `visitor:<id>` and `group:<name>`.
+    People of federated spaces are invited as visitors; `space:<name>` is refused.
 23. **`Expose` under delegation**: allowed when a grant names it (as here), or never delegable?
 24. **The default hold**: none (run and notify) or a short window such as 15 minutes?
 25. **Revoking**: a passkey (as here), or also a signed-in session alone, to stop things quickly
