@@ -1,0 +1,23 @@
+{
+  "summary": "A key a turn may not carry is refused.",
+  "tool": "turn",
+  "input": {
+    "request": {
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ],
+      "service_tier": "x"
+    },
+    "default_model": "claude-sonnet-5-5",
+    "dialect": "anthropic",
+    "ids": "claude"
+  },
+  "expect": {
+    "problems": [
+      "models.refused"
+    ]
+  }
+}

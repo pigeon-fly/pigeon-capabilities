@@ -1,0 +1,37 @@
+{
+  "summary": "A Messages answer's text blocks are joined.",
+  "tool": "reply",
+  "input": {
+    "dialect": "anthropic",
+    "answer": {
+      "model": "claude-sonnet-5-5",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "x"
+        },
+        {
+          "type": "text",
+          "text": "a"
+        },
+        {
+          "type": "text",
+          "text": "b"
+        }
+      ],
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 3,
+        "output_tokens": 2
+      }
+    }
+  },
+  "expect": {
+    "output": {
+      "text": "ab",
+      "stop_reason": "end_turn",
+      "tokens_in": 3,
+      "tokens_out": 2
+    }
+  }
+}

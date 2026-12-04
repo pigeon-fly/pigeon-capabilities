@@ -1,0 +1,23 @@
+{
+  "summary": "A model id that breaks the provider's rule is refused by the rule.",
+  "tool": "turn",
+  "input": {
+    "request": {
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ],
+      "model": "gpt-6"
+    },
+    "default_model": "claude-sonnet-5-5",
+    "dialect": "anthropic",
+    "ids": "claude"
+  },
+  "expect": {
+    "problems": [
+      "models.model"
+    ]
+  }
+}

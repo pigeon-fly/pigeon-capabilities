@@ -1,0 +1,12 @@
+{
+  "summary": "A model the table does not know gets the safe row.",
+  "tool": "capabilities",
+  "input": {
+    "model": "example-model-1"
+  },
+  "expect": {
+    "output": {
+      "endpoint": "chat"
+    }
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "summary": "A turn names the default model, the default limit, streams, and joins its betas.",
+  "tool": "turn",
+  "input": {
+    "request": {
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ]
+    },
+    "betas": [
+      "compact-2026-01-12",
+      "compact-2026-01-12"
+    ],
+    "default_model": "claude-sonnet-5-5",
+    "dialect": "anthropic",
+    "ids": "claude"
+  },
+  "expect": {
+    "output": {
+      "body": {
+        "model": "claude-sonnet-5-5",
+        "max_tokens": 8192,
+        "stream": true,
+        "messages": [
+          {
+            "role": "user",
+            "content": "hello"
+          }
+        ]
+      },
+      "model": "claude-sonnet-5-5",
+      "beta": "compact-2026-01-12"
+    },
+    "exact": true
+  }
+}

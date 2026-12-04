@@ -1,0 +1,17 @@
+{
+  "summary": "A turn needs a message.",
+  "tool": "turn",
+  "input": {
+    "request": {
+      "messages": []
+    },
+    "default_model": "claude-sonnet-5-5",
+    "dialect": "anthropic",
+    "ids": "claude"
+  },
+  "expect": {
+    "problems": [
+      "models.refused"
+    ]
+  }
+}

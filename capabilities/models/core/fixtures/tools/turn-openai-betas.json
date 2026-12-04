@@ -1,0 +1,25 @@
+{
+  "summary": "OpenAI takes no betas.",
+  "tool": "turn",
+  "input": {
+    "request": {
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ]
+    },
+    "betas": [
+      "compact-2026-01-12"
+    ],
+    "default_model": "gpt-6.1-terra",
+    "dialect": "openai",
+    "ids": "plain"
+  },
+  "expect": {
+    "problems": [
+      "models.refused"
+    ]
+  }
+}

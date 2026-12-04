@@ -80,6 +80,7 @@ rand_core = { version = "0.9", default-features = false }
 pigeon-git = { path = "capabilities/git/core" }
 pigeon-git-merge = { path = "capabilities/git/merge" }
 pigeon-git-rebase = { path = "capabilities/git/rebase" }
+pigeon-models = { path = "capabilities/models/core" }
 pigeon-policy-privacy = { path = "capabilities/policy/privacy" }
 
 # The shared dependencies above are offered ahead of the phases that use them.
