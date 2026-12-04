@@ -1,0 +1,7 @@
+summary = "A stored changelog behind the tip fetches only what is new."
+tool = "plan"
+input = { tip = "e666e16914ab59abb79c694bf02895e44903e948", stored = { version = 1, main = "709199ec9e9d50c28d01f183e795a884651cf60f", entries = [] } }
+
+[expect.output]
+plan = "since"
+have = "709199ec9e9d50c28d01f183e795a884651cf60f"

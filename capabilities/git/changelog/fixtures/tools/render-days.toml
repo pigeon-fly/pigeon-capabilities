@@ -1,0 +1,12 @@
+summary = "`days = 1` keeps the newest date only."
+tool = "render"
+
+[input]
+days = 1
+entries = [
+  { sha = "e666e16914ab59abb79c694bf02895e44903e948", unix = 1796378400, subject = "Second" },
+  { sha = "709199ec9e9d50c28d01f183e795a884651cf60f", unix = 1796292000, subject = "First" },
+]
+
+[expect.output]
+markdown = "# Changelog of main\n\n## 2026-12-04\n\n- Second (`e666e16`)\n"

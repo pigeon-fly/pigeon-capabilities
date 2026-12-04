@@ -1,0 +1,6 @@
+summary = "A state of another version is rebuilt, not trusted."
+tool = "plan"
+input = { tip = "e666e16914ab59abb79c694bf02895e44903e948", stored = { version = 0, main = "e666e16914ab59abb79c694bf02895e44903e948", entries = [] } }
+
+[expect]
+output = { plan = "full" }

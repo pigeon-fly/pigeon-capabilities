@@ -150,6 +150,7 @@ dependencies = [
 name = "pigeon-git-changelog"
 version = "0.1.0"
 dependencies = [
+ "pigeon-git",
  "pigeon-kit",
  "pigeon-kit-testing",
  "serde",
