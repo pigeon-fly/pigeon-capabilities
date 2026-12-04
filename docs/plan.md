@@ -201,17 +201,21 @@ ledger move into it as they are.
 |---|---|---|---|---|
 | R0: fill the gaps (**done**) | this repository | `email/receive`; mail and DNS steps in `spaces/plan`; adopting what already exists; three kit fixes | none | crates and fixtures pass |
 | R1: release | this repository | The host pins a commit of `main` (tags once they can be pushed) | none | the host builds against the pin |
-| I0: the host's repository | pigeon-fly's repository | A Rust workspace under `host/` (the Worker and a command line), the space record `.pigeon/space.toml`, the site's content, a workflow whose apply job waits in a GitHub environment | the owner adds the Cloudflare token as that environment's secret | the workspace builds; the workflow plans on every push |
+| I0: the host's repository | pigeon-fly's repository | A Rust workspace under `host/` (the Worker and a command line), the space record `.pigeon/space.toml`, the site's content | none | the workspace builds and its tests pass |
 | I1: the Worker | `host/worker` | Serves the `site` output from R2 by `web.routes`; receives mail by `email.receive` | none | fixtures replayed against the Worker locally |
 | I2: the command line | `host/cli` | Reads the record, builds the site (`convert` from `fly@1` once), reads the account, plans with `spaces/plan`, applies exactly the approved plan, keeps the ledger in R2 | none | a plan against the live account lists the expected steps |
-| I3: preview | the account | Apply: the Worker and its bucket, the site published, on its workers.dev address | the owner, in the GitHub environment | the preview matches the old site page by page |
-| I4: the domains | the account | Apply: the zone and `www` attached to the Worker | the owner | both serve the new build |
-| I5: email | the account | Apply: Email Routing, MX, SPF, DKIM, the catch-all to the Worker, `hello@` forwarded; any leftover rule is adopted or stops the plan | the owner; the destination verified | mail to `hello@` is forwarded and stored; other addresses stored |
-| I6: settle | both | A week of watching; GitHub becomes this repository's mirror once the platform hosts its source | the owner | no errors or bounces |
+| I3: preview | the account | Apply: the Worker and its bucket, the site published, on its workers.dev address | none (initial stand-up) | the preview matches the old site page by page |
+| I4: the domains | the account | Apply: the zone and `www` attached to the Worker | none (initial stand-up) | both serve the new build |
+| I5: email | the account | Apply: Email Routing, MX, SPF, DKIM, the catch-all to the Worker, `hello@` forwarded; any leftover rule is adopted or stops the plan | none (initial stand-up); the owner verifies the destination | mail to `hello@` is forwarded and stored; other addresses stored |
+| I6: approvals on pigeon-fly | the host | pigeon-fly's console (`web.console`), passkeys (`identity.passkeys`) and approvals (`approvals/core` and its executor) in the host Worker; from then on every apply is proposed there and runs only once approved | the owner enrols a passkey | an apply waits for the owner's passkey and runs exactly the approved plan |
+| I7: settle | both | A week of watching | none | no errors or bounces |
 
-Approvals while the host stands alone: the apply job runs in a GitHub environment that requires
-the owner's review. It prints the plan and its digest, waits, then applies exactly that plan, and
-refuses if the account changed in between. Passkey approvals return with the console.
+Approvals: the initial stand-up (I3 to I5) runs without them, applied directly by the command
+line with the account's token. `plan` prints the steps and their digest; `apply` re-reads the
+account and refuses unless it still gives that digest, so what runs is what was read. From I6 on,
+approvals go through pigeon-fly itself: `apply` proposes the plan as an approvals subject to
+pigeon-fly's console and runs only once the owner approves it with a passkey. GitHub stays a plain
+remote: nothing in the stand-up depends on its workflows.
 
 The account is shared with other spaces, so a Workers token reaches their Workers too; the host
 only ever writes the names in its own ledger, and adopts nothing it is not given.
