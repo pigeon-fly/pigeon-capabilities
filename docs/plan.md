@@ -192,8 +192,8 @@ So nothing is lost in the move: the site is rebuilt from git and there is no mai
 
 | Phase | Where | What | Approval | Done when |
 |---|---|---|---|---|
-| R0: fill the gaps | this repository | `email/receive`; mail and DNS steps in `spaces/plan`; adopting what already exists; three kit fixes | none | crates and fixtures pass; a plan for a pigeon-fly-shaped record lists the mail steps and adopts its live Worker, bucket and domains |
-| R1: release | this repository | Release the crates by git tag (open question 2) | none | the platform can pin a released version |
+| R0: fill the gaps (**done**) | this repository | `email/receive`; mail and DNS steps in `spaces/plan`; adopting what already exists; three kit fixes | none | crates and fixtures pass; a plan for a pigeon-fly-shaped record lists the mail steps and adopts its live Worker, bucket and domains |
+| R1: release | this repository | Release the crates by git tag (open question 2), or by commit until tags can be pushed | none | the platform can pin a released version |
 | R2: platform wiring, off | the platform, through the Lander | New records read; `spaces/plan` and `site` behind a per-space switch, off for every space | the delegate (it touches `ci/`) | every existing instance's plan unchanged |
 | R3: landing page on preview | pigeon-fly's repository and the platform | `convert` from `fly@1` to `site`; migrate pigeon-fly's record; the switch on for pigeon-fly only; build to the preview address | the owner's passkey (the migration) | the preview matches today's site page by page; the old site still serves |
 | R4: cut over | the platform | Apply the new plan, adopting the live Worker, bucket and domains; retire the old instance's ledger rows | the owner's passkey | the zone and `www` serve the new build |
@@ -217,6 +217,17 @@ So nothing is lost in the move: the site is rebuilt from git and there is no mai
   cutover has no gap. One that exists but differs is a stop, never an overwrite.
 - **kit**: `snapshot::no_migration` public; `decide_resume` also tries the older versions on
   offer before it strands a snapshot; xtask's string-error scan reads nested generics.
+
+R0 left for later: retire and tenancy do not read the new mail ledger rows; mail on a subdomain;
+adopting OAuth clients and relying parties; a forward destination shared by two spaces of one
+account; a received message's manifest line names no mailbox (`content.manifest`'s `MailLocation`
+has no routed-mail variant); BLAKE3 left to the host.
+
+### R1: release
+
+The platform pins a released version. Tags cannot be pushed from the build sessions yet, so until
+they can, the platform pins a commit of `main` (`git = …, rev = …`); tags follow, and the pin moves
+to them, with no change to the code.
 
 ### R2: platform wiring, off
 
