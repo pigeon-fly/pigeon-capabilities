@@ -10,11 +10,14 @@
 //!
 //! Ported from the platform's `pigeon_core::oauth` and its `oauth` capability, and from
 //! `pigeon-cli`'s `auth.rs` (its pure parts). Randomness (PKCE verifiers, states, tokens,
-//! ports) comes from the [`Env`]; storing clients, codes and tokens is the host's. The token
-//! exchange between platforms is phase 8's: [`server::grant`] refuses it for now.
+//! ports) comes from the [`Env`]; storing clients, codes and tokens is the host's.
+//! - [`exchange`]: the token exchange between platforms (RFC 8693): the assertion a platform
+//!   signs, and every check the other makes before it issues a short, scoped token. Off until
+//!   a platform is trusted (open question 10: it stays off until the stand-up).
 #![forbid(unsafe_code)]
 
 pub mod client;
+pub mod exchange;
 pub mod server;
 pub mod urls;
 
@@ -50,6 +53,22 @@ pub mod codes {
     pub const URL: Code = Code::new("identity.oauth.url");
     /// The server's metadata is not usable: no S256, or an endpoint that is not HTTPS.
     pub const METADATA: Code = Code::new("identity.oauth.metadata");
+    /// An exchange's audience is not this platform (RFC 8693).
+    pub const INVALID_TARGET: Code = Code::new("identity.oauth.invalid_target");
+    /// An exchange asks for more than its assertion grants, or for nothing shared.
+    pub const INVALID_SCOPE: Code = Code::new("identity.oauth.invalid_scope");
+    /// An assertion's issuer is not a platform this one trusts.
+    pub const EXCHANGE_UNTRUSTED: Code = Code::new("identity.oauth.exchange.untrusted");
+    /// An assertion's key is unknown, not ES256, or its signature does not verify.
+    pub const EXCHANGE_SIGNATURE: Code = Code::new("identity.oauth.exchange.signature");
+    /// An assertion has expired, lives too long, or is issued ahead.
+    pub const EXCHANGE_EXPIRED: Code = Code::new("identity.oauth.exchange.expired");
+    /// An assertion's `jti` was used already.
+    pub const EXCHANGE_REPLAYED: Code = Code::new("identity.oauth.exchange.replayed");
+    /// An assertion names no app it acts for.
+    pub const EXCHANGE_ACTOR: Code = Code::new("identity.oauth.exchange.actor");
+    /// A subject token that is not an assertion.
+    pub const EXCHANGE_MALFORMED: Code = Code::new("identity.oauth.exchange.malformed");
 
     pub const ALL: &[(Code, &str)] = &[
         (
@@ -72,6 +91,26 @@ pub mod codes {
         ),
         (URL, "Not an HTTPS origin."),
         (METADATA, "The server's metadata is not usable."),
+        (INVALID_TARGET, "The assertion is for another platform."),
+        (
+            INVALID_SCOPE,
+            "The exchange asks for more than its assertion grants, or for nothing shared.",
+        ),
+        (
+            EXCHANGE_UNTRUSTED,
+            "The assertion's issuer is not a trusted platform.",
+        ),
+        (
+            EXCHANGE_SIGNATURE,
+            "The assertion's key is unknown, or its signature does not verify.",
+        ),
+        (
+            EXCHANGE_EXPIRED,
+            "The assertion has expired, lives too long, or is issued ahead.",
+        ),
+        (EXCHANGE_REPLAYED, "The assertion was used already."),
+        (EXCHANGE_ACTOR, "The assertion names no app it acts for."),
+        (EXCHANGE_MALFORMED, "The subject token is not an assertion."),
     ];
 }
 
@@ -113,9 +152,9 @@ pub fn declaration() -> Declaration {
     .tool(
         tool("token")
             .read()
-            .describe("Checks a token request against the stored code or refresh token, and issues the pair.")
+            .describe("Checks a token request against the stored code or refresh token, and issues the pair; or checks another platform's assertion (RFC 8693) and issues a short, scoped token.")
             .input(json!({"type": "object", "required": ["form"], "properties": {
-                "form": s, "code": obj, "refresh": obj, "service_user_id": s
+                "form": s, "code": obj, "refresh": obj, "service_user_id": s, "exchange": obj
             }})),
     )
     .tool(
@@ -180,6 +219,10 @@ struct TokenArgs {
     refresh: Option<TokenRecord>,
     #[serde(default)]
     service_user_id: String,
+    /// What a token exchange is checked against: this platform's issuer, the trusted
+    /// platforms, the `jti`s seen, the tools shared. Absent: no platform is trusted.
+    #[serde(default)]
+    exchange: exchange::Expect,
 }
 
 #[derive(Deserialize)]
@@ -239,6 +282,16 @@ impl Pure for OAuth {
                         let su = a.refresh.map(|r| r.service_user_id).unwrap_or_default();
                         (client_id.clone(), su)
                     }
+                    Grant::TokenExchange(r) => {
+                        let v = exchange::check(r, &a.exchange, env.now_ms)?;
+                        let (record, answer) = exchange::issue(env, &v);
+                        return output(&json!({
+                            "grant": g_type(&g),
+                            "keep": record,
+                            "seen": { "jti": v.jti, "until_ms": v.jti_until_ms },
+                            "answer": answer,
+                        }));
+                    }
                 };
                 let (rows, answer) = issue_pair(env, &client_id, &service_user);
                 output(&json!({ "grant": g_type(&g), "keep": rows, "answer": answer }))
@@ -256,6 +309,7 @@ fn g_type(g: &Grant) -> &'static str {
     match g {
         Grant::AuthorizationCode { .. } => "authorization_code",
         Grant::RefreshToken { .. } => "refresh_token",
+        Grant::TokenExchange(_) => "token_exchange",
     }
 }
 

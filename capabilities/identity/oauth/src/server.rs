@@ -285,14 +285,18 @@ pub enum Grant {
         refresh_token: String,
         client_id: String,
     },
+    /// Another platform's assertion, exchanged for a scoped token (RFC 8693).
+    TokenExchange(crate::exchange::Request),
 }
 
-/// The URN of RFC 8693's token exchange: federation across platforms (phase 8) adds it.
-pub const TOKEN_EXCHANGE: &str = "urn:ietf:params:oauth:grant-type:token-exchange";
+/// The URN of RFC 8693's token exchange: federation across platforms ([`crate::exchange`]).
+pub const TOKEN_EXCHANGE: &str = crate::exchange::GRANT_TYPE;
 
-/// Reads a token request's form. The token exchange is a seam for phase 8: refused now.
+/// Reads a token request's form. A token exchange is read here and checked by
+/// [`crate::exchange::check`], which refuses it while no platform is trusted.
 pub fn grant(form: &[(String, String)]) -> Result<Grant, Problems> {
     let f = |k: &str| field(form, k).unwrap_or("").to_owned();
+    let opt = |k: &str| field(form, k).map(str::to_owned);
     match field(form, "grant_type").unwrap_or("") {
         "authorization_code" => Ok(Grant::AuthorizationCode {
             code: f("code"),
@@ -304,13 +308,13 @@ pub fn grant(form: &[(String, String)]) -> Result<Grant, Problems> {
             refresh_token: f("refresh_token"),
             client_id: f("client_id"),
         }),
-        TOKEN_EXCHANGE => Err(Problems::one(
-            Problem::error(
-                codes::UNSUPPORTED_GRANT_TYPE,
-                "the token exchange between platforms is not offered yet",
-            )
-            .with("grant_type", TOKEN_EXCHANGE),
-        )),
+        TOKEN_EXCHANGE => Ok(Grant::TokenExchange(crate::exchange::Request {
+            subject_token: f("subject_token"),
+            subject_token_type: f("subject_token_type"),
+            audience: opt("audience"),
+            scope: opt("scope"),
+            requested_token_type: opt("requested_token_type"),
+        })),
         other => Err(Problems::one(
             Problem::error(
                 codes::UNSUPPORTED_GRANT_TYPE,
@@ -432,8 +436,10 @@ pub fn issued_days(asked: Option<i64>) -> i64 {
 /// The OAuth error word (RFC 6749) for a problem of this crate, and the body a host sends.
 pub fn error_body(problems: &Problems) -> Value {
     let p = problems.iter().next();
+    // An exchange's own refusals are a bad subject token: RFC 8693 answers invalid_request.
     let word = p
         .and_then(|p| p.code.as_str().strip_prefix("identity.oauth."))
+        .filter(|w| !w.starts_with("exchange."))
         .unwrap_or("invalid_request");
     json!({
         "error": word,
@@ -475,5 +481,7 @@ mod tests {
     fn error_words() {
         let p = refuse(codes::INVALID_GRANT, "gone");
         assert_eq!(error_body(&p)["error"], "invalid_grant");
+        let p = refuse(codes::EXCHANGE_REPLAYED, "again");
+        assert_eq!(error_body(&p)["error"], "invalid_request");
     }
 }

@@ -1,0 +1,21 @@
+summary = "Trusting another platform is a two-party `trust` write (never delegable): its subject names the other platform's home space as its `peer`, so both platforms' owners approve."
+tool = "trust"
+
+[input.current]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+
+[input.next]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+
+[[input.next.trust]]
+platform = "platform-b.example.test"
+owner = "home-b"
+issuer = "https://platform-b.example.test"
+keys = [{ kid = "k1", public = "BJqZivj_I0AisOMo6Zvfju7ZHcwg1yTw35QgJkA1tdyH_DHAjCq4SfEDmFZi4F6jLSJRSnPJnX1ib0OWg4zRpiY" }]
+
+[expect.output]
+subjects = [{ to = { space = { id = "home-a" }, capability = "spaces", tool = "trust" }, change = { peer = "home-b@platform-b.example.test" } }]

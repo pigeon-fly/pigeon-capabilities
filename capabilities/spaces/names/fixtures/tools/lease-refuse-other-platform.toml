@@ -1,4 +1,4 @@
-summary = "A borrower on another platform is not lent to (federation across platforms is not on)."
+summary = "A borrower on another platform is not lent to: a lent name would be served by another platform's Worker."
 tool = "lease"
 input.for = ["site"]
 

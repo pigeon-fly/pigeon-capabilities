@@ -1,0 +1,18 @@
+summary = "Even when the home space trusts the borrower's platform, no name is lent across platforms (open question 10)."
+tool = "lease"
+input.for = ["site"]
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+trust = [{ platform = "platform-b.example.test", owner = "home-b", issuer = "https://platform-b.example.test", keys = [{ kid = "k1", public = "BJqZivj_I0AisOMo6Zvfju7ZHcwg1yTw35QgJkA1tdyH_DHAjCq4SfEDmFZi4F6jLSJRSnPJnX1ib0OWg4zRpiY" }] }]
+
+[input.borrower]
+id = "tenant-b@platform-b.example.test"
+title = "Tenant B"
+account = { kind = "linked" }
+
+[expect]
+problems = ["spaces.names.peer"]

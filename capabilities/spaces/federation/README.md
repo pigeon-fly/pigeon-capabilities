@@ -16,7 +16,21 @@ crate decides; the host dispatches in the destination's scope and logs the `Perm
   (`*`: apps the person registered) and the tool, and the direction `Rules` allow.
 - `reach(caller, source, peers, access, offers, rules) -> Reach`: every space and tool the
   connection may call (replaces `federated_instances`).
-- `Rules { direction }`: `home_to_linked` (default, today's rule) or `any` (open question 9).
+- `Rules { direction, across_platforms }`: `home_to_linked` (default, today's rule) or `any`
+  (open question 9); `across_platforms` is false by default and stays so until the stand-up
+  (open question 10).
+- `platform`: calls across platforms, built pure and off. `permitted_out(call, caller, source,
+  home, access, rules) -> Outbound` (the home space's `[[trust]]` for the platform, an exact
+  role in the source, its `[[accept]]` naming `id@platform`, the person, the app by name and
+  the tool; `Outbound::claims(env, issuer)` is what the host signs). `exchange(request, home,
+  destination, incoming, rules, now_ms) -> Verified` (the assertion checked in full by
+  `identity.oauth::exchange::check` against the home space's trusted platforms, then the
+  destination's `[[share]]` for `space@platform`, the person as that platform names them and
+  the app by name; scope narrowed to what is shared). `permitted_in(call, token, home,
+  destination, tool, rules, now_ms) -> Permit { via: platform }` on every call: the token
+  live, the trust still there, the tool read and shareable, in the token's scope and still
+  shared. `*` grants never cross platforms; the direction rule is within one platform.
+- Tools: `permitted`, `permitted_out`, `exchange`, `permitted_in`, `reach`.
 
 Refusals use kit's `federation.*` codes: `not_granted`, `not_member`, `not_shareable`, `app`,
 `unknown_space`, `platform`.
@@ -24,10 +38,15 @@ Refusals use kit's `federation.*` codes: `not_granted`, `not_member`, `not_share
 Fixtures (`fixtures/tools`) port the platform's canary (`tests/smoke/federation.rs`): a missing
 grant on either side, a revoke on either side, an app outside the grant, all-apps grants and
 unregistered apps, another person, a demoted member, an admin without an exact role, the
-reverse direction, writes never shared.
+reverse direction, writes never shared. Across platforms (`platform-*`): off, untrusted, no
+trust at all, the wrong audience, expired, a replayed `jti`, scope widening, `*` grants, another
+space, a revoked trust or share, a tool outside the token's scope, writes; and
+`tests/platform.rs` runs both sides end to end with a fixture key.
 
 ## Deferred
 
-- Calls to another platform (`SpaceRef` with a platform) are refused with `federation.platform`
-  until open question 10 is settled.
+- Calls across platforms are off (`federation.platform`) until the stand-up decides open
+  question 10. `reach` lists this platform's spaces only; another platform's offers would come
+  over the network. Revocation is by re-reading records on every call and five-minute tokens;
+  telling the other platform of a revoke is the host's.
 - The audit record's home is `approvals.audit`; `Permit` carries its fields.

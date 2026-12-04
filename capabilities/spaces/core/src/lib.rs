@@ -5,6 +5,7 @@
 //! - [`record`]: the shape. Generic `capabilities` (each with its `pin`, `placement` and
 //!   `options`), `[[zone]]`, `[[site]]`, `[[route]]`, `[[access]]`, `[[share]]` and
 //!   `[[accept]]`, `[[lend]]` and `[[borrow]]`; the console is `capabilities."web.console"`.
+//! - [`trust`]: `[[trust]]`, the other platforms the home space trusts.
 //! - [`parse`] and [`to_toml`]: the record as a person writes it.
 //! - [`check`]: every problem with a record, alone and against the other spaces'.
 //! - [`meaning`]: its digest over meaning, and its diff.
@@ -29,6 +30,7 @@ pub mod check;
 pub mod meaning;
 pub mod migrate;
 pub mod record;
+pub mod trust;
 
 use pigeon_kit::declare::{Approvers, Effect, code};
 use pigeon_kit::machine::{args, output, unknown_tool};
@@ -43,6 +45,7 @@ pub use record::{
     Accept, AccessRule, Account, Borrow, Lend, Mount, Place, Record, Redirect, Repo, Route,
     Selection, Share, Site, Who, Zone,
 };
+pub use trust::{Trust, TrustKey, trust_changed, trust_peers};
 
 /// The component's name.
 pub const NAME: &str = "spaces";
@@ -89,6 +92,8 @@ pub mod codes {
     pub const LEND: Code = Code::new("spaces.lend");
     /// A borrow row is not well formed.
     pub const BORROW: Code = Code::new("spaces.borrow");
+    /// A trust row is not well formed, or not the home space's.
+    pub const TRUST: Code = Code::new("spaces.trust");
     /// A setting is given in both of today's layouts.
     pub const MIGRATE_BOTH: Code = Code::new("spaces.migrate.both");
     /// A stored record holds a field neither of today's layouts knows.
@@ -131,6 +136,10 @@ pub mod codes {
         (ACCEPT, "An accept row is not well formed."),
         (LEND, "A lend row is not well formed."),
         (BORROW, "A borrow row is not well formed."),
+        (
+            TRUST,
+            "A trust row is not well formed, or not the home space's.",
+        ),
         (MIGRATE_BOTH, "A setting is given in both layouts."),
         (
             MIGRATE_UNKNOWN_FIELD,
@@ -187,8 +196,8 @@ pub fn to_toml(record: &Record) -> Result<String, Problems> {
 }
 
 /// The write a change from `current` to `next` is: `share` when it changes what the space
-/// shares or accepts, `lease` when it changes what it lends or borrows (both are two-party),
-/// else `set`. A change of both is proposed as both.
+/// shares or accepts, `lease` when it changes what it lends or borrows, `trust` when it
+/// changes which platforms it trusts (all three are two-party), else `set`. A change of both is proposed as both.
 pub fn writes_for(current: Option<&Record>, next: &Record) -> Vec<&'static str> {
     let mut out = Vec::new();
     if federation_changed(current, next) {
@@ -196,6 +205,9 @@ pub fn writes_for(current: Option<&Record>, next: &Record) -> Vec<&'static str> 
     }
     if leases_changed(current, next) {
         out.push("lease");
+    }
+    if trust_changed(current, next) {
+        out.push("trust");
     }
     if out.is_empty() {
         out.push("set");
@@ -226,6 +238,13 @@ pub fn propose(current: Option<&Record>, next: &Record) -> Result<Vec<Subject>, 
                 _ => Vec::new(),
             };
             if let [peer] = peers.as_slice() {
+                change["peer"] = json!(peer);
+            }
+            // Trusting a platform is approved by both platforms' owners: its `peer` is the
+            // other platform's home space, when the change concerns one platform.
+            if w == "trust"
+                && let [peer] = trust_peers(current, next).as_slice()
+            {
                 change["peer"] = json!(peer);
             }
             Subject::new(Address::new(next.id.as_str(), NAME, w), change)
@@ -336,18 +355,27 @@ pub fn declaration() -> Declaration {
             Approvers::BothSpaces,
         ),
         (
+            "trust",
+            "Trust another platform, change how, or stop",
+            &[Effect::Update, Effect::Expose][..],
+            Approvers::BothSpaces,
+        ),
+        (
             "migrate",
             "Write today's stored records in the new form, once",
             &[Effect::Update][..],
             Approvers::Person,
         ),
     ] {
-        d = d.tool(tool(name).write().describe(summary)).write(
-            write(name)
-                .summary(summary)
-                .effects(effects)
-                .approvers(approvers),
-        );
+        let mut w = write(name)
+            .summary(summary)
+            .effects(effects)
+            .approvers(approvers);
+        // Trusting another platform changes who may call in: never delegable.
+        if name == "trust" {
+            w = w.trust();
+        }
+        d = d.tool(tool(name).write().describe(summary)).write(w);
     }
     for (c, summary) in codes::ALL {
         d = d.problem(code(c.clone()).summary(*summary));
@@ -460,7 +488,7 @@ impl Pure for Spaces {
                     "bundle": bundle.digest(),
                 }))
             }
-            "set" | "share" | "lease" => {
+            "set" | "share" | "lease" | "trust" => {
                 let a: SetArgs = args(input)?;
                 checked(&a.next, a.current.as_ref(), &a.others, &a.rules).check()?;
                 let subjects = propose(a.current.as_ref(), &a.next)?;
