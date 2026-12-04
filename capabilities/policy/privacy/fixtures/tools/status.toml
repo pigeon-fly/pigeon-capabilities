@@ -1,0 +1,8 @@
+summary = "Counts only, and SHA-256 prefixes when asked: never a term."
+tool = "status"
+input = { hashes = true, basis = { lists = { exempt = ["incumbent"], terms = ["zebra-q"] }, sources = { fixed = ["tenant-a"] } } }
+
+[expect.output]
+deny_terms = 2
+terms = { entries = 1 }
+exempt = { entries = 1 }

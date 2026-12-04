@@ -1,0 +1,15 @@
+{
+  "summary": "A paused run looks again in 15 seconds.",
+  "tool": "next",
+  "input": {
+    "state": "running",
+    "paused": true
+  },
+  "expect": {
+    "output": {
+      "action": "check",
+      "after_ms": 15000
+    },
+    "exact": true
+  }
+}

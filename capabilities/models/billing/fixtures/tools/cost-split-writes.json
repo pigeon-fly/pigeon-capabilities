@@ -1,0 +1,19 @@
+{
+  "summary": "A cache_creation split prices 1-hour writes apart.",
+  "tool": "cost",
+  "input": {
+    "model": "claude-haiku-5-5",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 1000000,
+        "ephemeral_1h_input_tokens": 1000000
+      }
+    }
+  },
+  "expect": {
+    "output": {
+      "cost_micros": 325000,
+      "cache_micros": 325000
+    }
+  }
+}

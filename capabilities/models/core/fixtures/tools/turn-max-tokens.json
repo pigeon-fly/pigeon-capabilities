@@ -1,0 +1,23 @@
+{
+  "summary": "max_tokens past the limit is refused.",
+  "tool": "turn",
+  "input": {
+    "request": {
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ],
+      "max_tokens": 128001
+    },
+    "default_model": "claude-sonnet-5-5",
+    "dialect": "anthropic",
+    "ids": "claude"
+  },
+  "expect": {
+    "problems": [
+      "models.refused"
+    ]
+  }
+}

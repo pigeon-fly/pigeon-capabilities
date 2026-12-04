@@ -1,0 +1,17 @@
+{
+  "summary": "Known secrets and access-key shapes are hidden.",
+  "tool": "redact",
+  "input": {
+    "text": "key SCW00000000000000000 failed with token tok-secret-1",
+    "known": [
+      "tok-secret-1",
+      ""
+    ]
+  },
+  "expect": {
+    "output": {
+      "text": "key <redacted> failed with token <redacted>"
+    },
+    "exact": true
+  }
+}

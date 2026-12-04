@@ -1,0 +1,30 @@
+{
+  "summary": "A combine of owned branches answers the listing script first.",
+  "tool": "branch_combine",
+  "input": {
+    "input": {
+      "branches": [
+        "claude/ai-agent-run2",
+        "claude/ai-agent-run3",
+        "claude/ai-agent-run2"
+      ]
+    },
+    "own": "claude/ai-agent-run1",
+    "children": [
+      {
+        "run": "run2"
+      },
+      {
+        "run": "run3"
+      }
+    ]
+  },
+  "expect": {
+    "output": {
+      "branches": [
+        "claude/ai-agent-run2",
+        "claude/ai-agent-run3"
+      ]
+    }
+  }
+}

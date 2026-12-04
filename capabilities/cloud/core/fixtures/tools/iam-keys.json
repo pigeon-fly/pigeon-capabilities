@@ -1,0 +1,33 @@
+{
+  "summary": "A page of keys reads with its total.",
+  "tool": "iam_read",
+  "input": {
+    "kind": "keys",
+    "answer": {
+      "api_keys": [
+        {
+          "access_key": "SCW00000000000000000",
+          "application_id": "app-1",
+          "description": "reader",
+          "default_project_id": "proj-1",
+          "editable": true,
+          "deletable": true,
+          "managed": false
+        }
+      ],
+      "total_count": 1
+    }
+  },
+  "expect": {
+    "output": {
+      "total": 1,
+      "keys": [
+        {
+          "access_key": "SCW00000000000000000",
+          "application_id": "app-1",
+          "expires_at": null
+        }
+      ]
+    }
+  }
+}

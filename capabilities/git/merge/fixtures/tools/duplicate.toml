@@ -1,0 +1,6 @@
+summary = "Both sides add the same four lines at different places: refused, the result would hold them twice."
+tool = "merge3"
+input = { base = "a\nb\nc\nd\ne\nf\ng\n", ours = "a\nw\nx\ny\nz\nb\nc\nd\ne\nf\ng\n", theirs = "a\nb\nc\nd\ne\nf\nw\nx\ny\nz\ng\n" }
+
+[expect]
+problems = ["git.merge.duplicate"]

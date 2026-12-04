@@ -1,0 +1,6 @@
+summary = "A parent not known is asked for, unless this is the last answer."
+tool = "walk"
+input = { old = "a", new = "c", known = { c = ["x"] } }
+
+[expect]
+output = { walk = "need", need = ["x"] }

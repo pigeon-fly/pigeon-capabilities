@@ -1,0 +1,7 @@
+summary = "A blob's id is git's: `hello\\n` is ce0136…"
+tool = "object_id"
+input = { blob = "hello\n" }
+
+[expect]
+output = { id = "ce013625030ba8dba906f756967f9e9ca394464a" }
+exact = true

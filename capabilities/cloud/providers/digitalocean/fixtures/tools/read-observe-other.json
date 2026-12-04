@@ -1,0 +1,16 @@
+{
+  "summary": "Another Droplet under that id is refused.",
+  "tool": "read",
+  "input": {
+    "op": "observe",
+    "name": "pigeon-health-00000000000000000000000000000001",
+    "id": 42,
+    "status": 200,
+    "body": "{\"droplet\": {\"id\": 42, \"name\": \"web-1\", \"tags\": [\"pigeon-health-check\"], \"status\": \"active\"}}"
+  },
+  "expect": {
+    "problems": [
+      "cloud.digitalocean.answer"
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "summary": "The proxy host serves nothing but the proxies and health.",
+  "tool": "reaches",
+  "input": {
+    "kind": "access",
+    "path": "/mcp",
+    "host": "proxy.example.test",
+    "proxy_host": "proxy.example.test"
+  },
+  "expect": {
+    "output": {
+      "reaches": true,
+      "served": false
+    }
+  }
+}

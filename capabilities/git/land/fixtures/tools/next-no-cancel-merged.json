@@ -1,0 +1,16 @@
+{
+  "summary": "A merged landing cannot be cancelled.",
+  "tool": "next",
+  "input": {
+    "state": "merged",
+    "seen": {
+      "seen": "cancel"
+    }
+  },
+  "expect": {
+    "output": {
+      "state": null
+    },
+    "exact": true
+  }
+}

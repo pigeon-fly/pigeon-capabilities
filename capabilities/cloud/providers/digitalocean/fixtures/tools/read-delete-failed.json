@@ -1,0 +1,15 @@
+{
+  "summary": "A failed delete is a problem.",
+  "tool": "read",
+  "input": {
+    "op": "delete",
+    "name": "pigeon-health-00000000000000000000000000000001",
+    "id": 42,
+    "status": 500
+  },
+  "expect": {
+    "problems": [
+      "cloud.digitalocean.answer"
+    ]
+  }
+}

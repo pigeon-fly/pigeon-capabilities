@@ -1,0 +1,19 @@
+{
+  "summary": "On the last attempt it is an error.",
+  "tool": "job_next",
+  "input": {
+    "state": "running",
+    "attempt": 2,
+    "report": {
+      "kind": "infra",
+      "why": "runner lost"
+    }
+  },
+  "expect": {
+    "output": {
+      "next": "move",
+      "state": "error"
+    },
+    "exact": true
+  }
+}

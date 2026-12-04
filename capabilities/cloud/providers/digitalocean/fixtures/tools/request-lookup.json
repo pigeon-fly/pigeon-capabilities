@@ -1,0 +1,16 @@
+{
+  "summary": "A lookup asks for the job's name under the tag.",
+  "tool": "request",
+  "input": {
+    "op": "lookup",
+    "name": "pigeon-health-00000000000000000000000000000001"
+  },
+  "expect": {
+    "output": {
+      "method": "GET",
+      "url": "https://api.digitalocean.com/v2/droplets?tag_name=pigeon-health-check&per_page=2&name=pigeon-health-00000000000000000000000000000001",
+      "body": ""
+    },
+    "exact": true
+  }
+}

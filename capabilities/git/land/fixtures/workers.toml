@@ -1,0 +1,48 @@
+# A workers map with placeholder Workers, for the fixtures and tests.
+version = 1
+
+[docs]
+paths = ["docs/*", "README.md"]
+
+[shared]
+paths = ["Cargo.toml", "kit/*"]
+core_first = ["contract/*"]
+proxy_first = ["proxy/allow.rs"]
+
+[checks]
+paths = ["ci/*"]
+
+[[worker]]
+name = "core"
+script = "example-core"
+dir = "workers/core"
+paths = ["workers/core/*", "contract/*", "lib/models/*"]
+test_job = "test-core"
+deploy_job = "deploy-core"
+after = ["portal_sync"]
+
+[[worker]]
+name = "proxy"
+script = "example-proxy"
+dir = "workers/proxy"
+paths = ["workers/proxy/*", "proxy/*"]
+test_job = "test-proxy"
+deploy_job = "deploy-proxy"
+
+[[worker]]
+name = "mail"
+script = "example-mail"
+dir = "workers/mail"
+paths = ["workers/mail/*", "lib/models/*"]
+test_job = "test-mail"
+deploy_job = "deploy-mail"
+queues = ["example-mail-queue"]
+
+[[worker]]
+name = "data-build"
+script = "example-source-bucket"
+dir = "workers/data"
+paths = ["workers/data/*"]
+test_job = "test-data"
+deploy_job = "deploy-data"
+artifact = { prefix = "data-build" }

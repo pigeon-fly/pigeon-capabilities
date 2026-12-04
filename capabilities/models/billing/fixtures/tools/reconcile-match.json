@@ -1,0 +1,45 @@
+{
+  "summary": "Costs within the floor match; a recent day with nothing from the provider is pending.",
+  "tool": "reconcile",
+  "input": {
+    "gateway": {
+      "claude-opus-5-5": {
+        "2026-12-02": {
+          "cost_usd": 1.0,
+          "tokens_in": 10,
+          "tokens_out": 5
+        }
+      }
+    },
+    "provider": {
+      "by_day": {
+        "2026-12-02": {
+          "cost_usd": 1.02,
+          "tokens": {
+            "uncached_input": 10,
+            "output": 5
+          }
+        }
+      }
+    },
+    "days": [
+      "2026-12-02",
+      "2026-12-04"
+    ],
+    "today": "2026-12-04"
+  },
+  "expect": {
+    "output": {
+      "days": [
+        {
+          "day": "2026-12-02",
+          "status": "match"
+        },
+        {
+          "day": "2026-12-04",
+          "status": "anthropic_pending"
+        }
+      ]
+    }
+  }
+}

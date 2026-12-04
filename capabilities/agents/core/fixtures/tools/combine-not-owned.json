@@ -1,0 +1,25 @@
+{
+  "summary": "A branch the planner does not own is refused.",
+  "tool": "branch_combine",
+  "input": {
+    "input": {
+      "branches": [
+        "claude/ai-agent-other"
+      ]
+    },
+    "own": "claude/ai-agent-run1",
+    "children": [
+      {
+        "run": "run2"
+      },
+      {
+        "run": "run3"
+      }
+    ]
+  },
+  "expect": {
+    "problems": [
+      "agents.refused"
+    ]
+  }
+}

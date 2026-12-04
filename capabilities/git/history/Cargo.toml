@@ -1,0 +1,26 @@
+[package]
+name = "pigeon-git-history"
+description = "git.history: a whole history rewritten to take strings out of it, and its plan."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+miniz_oxide.workspace = true
+base64.workspace = true
+pigeon-git.workspace = true
+pigeon-policy-privacy.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

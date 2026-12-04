@@ -1,0 +1,76 @@
+{
+  "summary": "Past the wait limit any ranked connector with room takes the job.",
+  "tool": "route",
+  "input": {
+    "needs": {
+      "os": "linux",
+      "arch": "amd64",
+      "cpu": 4,
+      "memory_gb": 16,
+      "disk_gb": 10,
+      "docker": true,
+      "gpu": false,
+      "network": "egress"
+    },
+    "fallback": true,
+    "candidates": [
+      {
+        "name": "b",
+        "rank": 1,
+        "offers": [
+          {
+            "class": {
+              "os": "linux",
+              "arch": "amd64",
+              "size": "medium",
+              "docker": true,
+              "gpu": false
+            },
+            "cpu": 4,
+            "memory_gb": 16,
+            "disk_gb": 50,
+            "max_timeout_min": 120,
+            "network_none": true
+          }
+        ],
+        "availability": {
+          "configured": true,
+          "healthy": true,
+          "free": 1,
+          "queued": 0
+        }
+      },
+      {
+        "name": "c",
+        "rank": 0,
+        "offers": [
+          {
+            "class": {
+              "os": "linux",
+              "arch": "amd64",
+              "size": "medium",
+              "docker": true,
+              "gpu": false
+            },
+            "cpu": 4,
+            "memory_gb": 16,
+            "disk_gb": 50,
+            "max_timeout_min": 120,
+            "network_none": true
+          }
+        ],
+        "availability": {
+          "configured": true,
+          "healthy": true,
+          "free": 0,
+          "queued": 0
+        }
+      }
+    ]
+  },
+  "expect": {
+    "output": {
+      "chosen": "b"
+    }
+  }
+}

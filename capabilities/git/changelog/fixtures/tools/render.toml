@@ -1,0 +1,23 @@
+summary = "Two days, newest first; a landing id where a note names the commit."
+tool = "render"
+
+[input]
+days = 5
+landings = { "e666e16914ab59abb79c694bf02895e44903e948" = "l-0001" }
+entries = [
+  { sha = "e666e16914ab59abb79c694bf02895e44903e948", unix = 1796378400, subject = "Second" },
+  { sha = "709199ec9e9d50c28d01f183e795a884651cf60f", unix = 1796292000, subject = "First" },
+]
+
+[expect.output]
+markdown = """
+# Changelog of main
+
+## 2026-12-04
+
+- Second (`e666e16`, landing `l-0001`)
+
+## 2026-12-03
+
+- First (`709199e`)
+"""

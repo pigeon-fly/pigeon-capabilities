@@ -1,0 +1,21 @@
+[package]
+name = "pigeon-agents"
+description = "agents: an AI agent run as a machine: states, next actions, turns, transcripts and branches."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+pigeon-models.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

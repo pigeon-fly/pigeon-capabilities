@@ -1,0 +1,13 @@
+{
+  "summary": "A branch under claude/ lands as its full ref.",
+  "tool": "branch_ref",
+  "input": {
+    "branch": "claude/fix-a"
+  },
+  "expect": {
+    "output": {
+      "ref": "refs/heads/claude/fix-a"
+    },
+    "exact": true
+  }
+}

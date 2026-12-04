@@ -1,0 +1,23 @@
+{
+  "summary": "A started call that is not safe to repeat is answered as interrupted.",
+  "tool": "next",
+  "input": {
+    "state": "running",
+    "turns": 1,
+    "calls": [
+      {
+        "id": "a",
+        "name": "commit_push",
+        "started": true,
+        "done": false
+      }
+    ]
+  },
+  "expect": {
+    "output": {
+      "action": "interrupted",
+      "index": 0
+    },
+    "exact": true
+  }
+}

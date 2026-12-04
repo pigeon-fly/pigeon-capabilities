@@ -1,0 +1,21 @@
+[package]
+name = "pigeon-architecture-check"
+description = "architecture.check: findings about the platform model the drawing would show wrong."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-architecture-scan.workspace = true
+pigeon-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

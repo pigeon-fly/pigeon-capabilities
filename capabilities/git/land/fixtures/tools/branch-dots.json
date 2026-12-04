@@ -1,0 +1,12 @@
+{
+  "summary": "A name with .. is refused.",
+  "tool": "branch_ref",
+  "input": {
+    "branch": "claude/a..b"
+  },
+  "expect": {
+    "problems": [
+      "git.land.branch"
+    ]
+  }
+}

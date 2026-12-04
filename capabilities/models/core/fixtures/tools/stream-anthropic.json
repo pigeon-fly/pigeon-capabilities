@@ -1,0 +1,23 @@
+{
+  "summary": "A Messages stream folds into its text, stop reason and usage.",
+  "tool": "stream",
+  "input": {
+    "dialect": "anthropic",
+    "events": "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"model\": \"claude-sonnet-5-5\", \"usage\": {\"input_tokens\": 10, \"cache_read_input_tokens\": 4}}}\n\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"Hel\"}}\n\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"lo\"}}\n\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\"}, \"usage\": {\"output_tokens\": 2}}\n\ndata: {\"type\": \"message_stop\"}\n\n"
+  },
+  "expect": {
+    "output": {
+      "reply": {
+        "model": "claude-sonnet-5-5",
+        "text": "Hello",
+        "stop_reason": "end_turn",
+        "tokens_in": 10,
+        "tokens_out": 2
+      },
+      "usage": {
+        "cache_read_input_tokens": 4
+      },
+      "done": true
+    }
+  }
+}

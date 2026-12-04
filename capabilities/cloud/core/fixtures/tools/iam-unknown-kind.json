@@ -1,0 +1,13 @@
+{
+  "summary": "An unknown answer kind is refused.",
+  "tool": "iam_read",
+  "input": {
+    "kind": "buckets",
+    "answer": {}
+  },
+  "expect": {
+    "problems": [
+      "cloud.invalid"
+    ]
+  }
+}

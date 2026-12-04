@@ -1,0 +1,29 @@
+{
+  "summary": "A job at a commit is a ci.submit subject naming its class.",
+  "tool": "submit_plan",
+  "input": {
+    "space": "home-a",
+    "repo": "example/pigeon",
+    "commit": "1111111111111111111111111111111111111111",
+    "config": "[jobs.test]\nrun = \"ci/runner/test.sh\"\ntimeout_min = 45\n[jobs.test.needs]\ncpu = 4\nmemory_gb = 16\ndocker = true\n\n[jobs.deploy]\nrun = \"ci/deploy/deploy.sh\"\ntoken = true\n",
+    "job": "test"
+  },
+  "expect": {
+    "output": {
+      "subject": {
+        "to": {
+          "space": {
+            "id": "home-a"
+          },
+          "capability": "ci",
+          "tool": "submit"
+        },
+        "change": {
+          "job": "test",
+          "class": "linux-amd64-medium-docker",
+          "timeout_min": 45
+        }
+      }
+    }
+  }
+}

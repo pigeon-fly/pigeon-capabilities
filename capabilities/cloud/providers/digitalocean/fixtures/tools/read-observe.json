@@ -1,0 +1,18 @@
+{
+  "summary": "A read of the job's Droplet answers its status.",
+  "tool": "read",
+  "input": {
+    "op": "observe",
+    "name": "pigeon-health-00000000000000000000000000000001",
+    "id": 42,
+    "status": 200,
+    "body": "{\"droplet\": {\"id\": 42, \"name\": \"pigeon-health-00000000000000000000000000000001\", \"tags\": [\"pigeon-health-check\"], \"status\": \"active\"}}"
+  },
+  "expect": {
+    "output": {
+      "presence": "present",
+      "status": "active"
+    },
+    "exact": true
+  }
+}

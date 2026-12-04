@@ -1,0 +1,18 @@
+{
+  "summary": "info/refs for upload-pack is a fetch's refs.",
+  "tool": "git_route",
+  "input": {
+    "method": "GET",
+    "path": "/git/example/pigeon.git/info/refs",
+    "query": "service=git-upload-pack",
+    "namespace": "example",
+    "repo": "pigeon"
+  },
+  "expect": {
+    "output": {
+      "call": "refs",
+      "service": "upload_pack"
+    },
+    "exact": true
+  }
+}

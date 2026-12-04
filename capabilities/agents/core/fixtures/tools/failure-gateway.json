@@ -1,0 +1,20 @@
+{
+  "summary": "A gateway that refused its own token is waited on.",
+  "tool": "on_failure",
+  "input": {
+    "state": "failed",
+    "error": "answered 401: 2009 AiGatewayError",
+    "failures": 1,
+    "models": [
+      "claude-opus-5-5",
+      "claude-sonnet-5-5"
+    ]
+  },
+  "expect": {
+    "output": {
+      "kind": "wait_gateway",
+      "after_ms": 15000
+    },
+    "exact": true
+  }
+}

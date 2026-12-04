@@ -1,0 +1,71 @@
+{
+  "summary": "Usage and cost report pages are read into days; cost is in cents.",
+  "tool": "report",
+  "input": {
+    "days": [
+      "2026-12-03"
+    ],
+    "usage": [
+      {
+        "data": [
+          {
+            "starting_at": "2026-12-03T00:00:00Z",
+            "results": [
+              {
+                "model": "claude-opus-5-5",
+                "uncached_input_tokens": 10,
+                "output_tokens": 5
+              }
+            ]
+          }
+        ],
+        "has_more": false
+      }
+    ],
+    "cost": [
+      {
+        "data": [
+          {
+            "starting_at": "2026-12-03T00:00:00Z",
+            "results": [
+              {
+                "model": "claude-opus-5-5",
+                "amount": "150"
+              }
+            ]
+          }
+        ],
+        "has_more": true,
+        "next_page": "p2"
+      }
+    ]
+  },
+  "expect": {
+    "output": {
+      "total_usd": 1.5,
+      "by_day": {
+        "2026-12-03": {
+          "cost_usd": 1.5,
+          "by_model": {
+            "claude-opus-5-5": {
+              "cost_usd": 1.5
+            }
+          }
+        }
+      },
+      "pages": [
+        {
+          "usage": {
+            "has_more": false
+          }
+        },
+        {
+          "cost": {
+            "has_more": true,
+            "next_page": "p2"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,4 @@
+tool = "branch_ref"
+input = { branch = "claude/phase-7" }
+[expect]
+output = { ref = "refs/heads/claude/phase-7" }

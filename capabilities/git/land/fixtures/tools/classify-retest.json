@@ -1,0 +1,24 @@
+{
+  "summary": "Main moving a path a Worker the branch affects owns tests the branch again.",
+  "tool": "classify",
+  "input": {
+    "map": "# A workers map with placeholder Workers, for the fixtures and tests.\nversion = 1\n\n[docs]\npaths = [\"docs/*\", \"README.md\"]\n\n[shared]\npaths = [\"Cargo.toml\", \"kit/*\"]\ncore_first = [\"contract/*\"]\nproxy_first = [\"proxy/allow.rs\"]\n\n[checks]\npaths = [\"ci/*\"]\n\n[[worker]]\nname = \"core\"\nscript = \"example-core\"\ndir = \"workers/core\"\npaths = [\"workers/core/*\", \"contract/*\", \"lib/models/*\"]\ntest_job = \"test-core\"\ndeploy_job = \"deploy-core\"\nafter = [\"portal_sync\"]\n\n[[worker]]\nname = \"proxy\"\nscript = \"example-proxy\"\ndir = \"workers/proxy\"\npaths = [\"workers/proxy/*\", \"proxy/*\"]\ntest_job = \"test-proxy\"\ndeploy_job = \"deploy-proxy\"\n\n[[worker]]\nname = \"mail\"\nscript = \"example-mail\"\ndir = \"workers/mail\"\npaths = [\"workers/mail/*\", \"lib/models/*\"]\ntest_job = \"test-mail\"\ndeploy_job = \"deploy-mail\"\nqueues = [\"example-mail-queue\"]\n\n[[worker]]\nname = \"data-build\"\nscript = \"example-source-bucket\"\ndir = \"workers/data\"\npaths = [\"workers/data/*\"]\ntest_job = \"test-data\"\ndeploy_job = \"deploy-data\"\nartifact = { prefix = \"data-build\" }\n",
+    "changed": [
+      "workers/mail/a.rs"
+    ],
+    "main_moved": [
+      "lib/models/b.rs",
+      "workers/mail/a.rs"
+    ]
+  },
+  "expect": {
+    "output": {
+      "overlap": {
+        "retest": true,
+        "same_paths": [
+          "workers/mail/a.rs"
+        ]
+      }
+    }
+  }
+}

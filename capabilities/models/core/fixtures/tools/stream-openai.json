@@ -1,0 +1,18 @@
+{
+  "summary": "A Chat Completions stream ends at [DONE].",
+  "tool": "stream",
+  "input": {
+    "dialect": "openai",
+    "events": "data: {\"model\": \"gpt-6.1-terra\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"Hi\"}}]}\n\ndata: {\"model\": \"gpt-6.1-terra\", \"choices\": [{\"index\": 0, \"delta\": {}, \"finish_reason\": \"stop\"}], \"usage\": {\"prompt_tokens\": 5, \"completion_tokens\": 1}}\n\ndata: [DONE]\n\n"
+  },
+  "expect": {
+    "output": {
+      "reply": {
+        "text": "Hi",
+        "stop_reason": "end_turn",
+        "tokens_in": 5
+      },
+      "done": true
+    }
+  }
+}

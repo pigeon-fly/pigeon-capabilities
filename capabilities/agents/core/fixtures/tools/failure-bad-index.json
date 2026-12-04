@@ -1,0 +1,18 @@
+{
+  "summary": "An index outside the model list is refused.",
+  "tool": "on_failure",
+  "input": {
+    "state": "failed",
+    "failures": 1,
+    "index": 2,
+    "models": [
+      "claude-opus-5-5",
+      "claude-sonnet-5-5"
+    ]
+  },
+  "expect": {
+    "problems": [
+      "agents.invalid"
+    ]
+  }
+}

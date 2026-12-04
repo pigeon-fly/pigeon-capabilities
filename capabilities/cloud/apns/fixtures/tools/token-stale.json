@@ -1,0 +1,17 @@
+{
+  "summary": "A token older than 50 minutes is replaced.",
+  "tool": "token",
+  "input": {
+    "key_id": "KEY0000001",
+    "team_id": "TEAM000001",
+    "cached_issued_at": 1796374800,
+    "same_key": true
+  },
+  "expect": {
+    "output": {
+      "reuse": false,
+      "may_refresh": true,
+      "signing_input": "eyJhbGciOiJFUzI1NiIsImtpZCI6IktFWTAwMDAwMDEifQ.eyJpYXQiOjE3OTYzNzg0MDAsImlzcyI6IlRFQU0wMDAwMDEifQ"
+    }
+  }
+}

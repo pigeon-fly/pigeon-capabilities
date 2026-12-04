@@ -1,0 +1,18 @@
+{
+  "summary": "A forced refresh of a token younger than 20 minutes signs nothing.",
+  "tool": "token",
+  "input": {
+    "key_id": "KEY0000001",
+    "team_id": "TEAM000001",
+    "cached_issued_at": 1796377800,
+    "same_key": true,
+    "forced": true
+  },
+  "expect": {
+    "output": {
+      "reuse": false,
+      "may_refresh": false,
+      "signing_input": null
+    }
+  }
+}

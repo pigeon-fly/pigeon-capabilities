@@ -1,0 +1,14 @@
+{
+  "summary": "A today that is not a date is refused.",
+  "tool": "daily",
+  "input": {
+    "today": "2026-13-01",
+    "days": 2,
+    "logs": []
+  },
+  "expect": {
+    "problems": [
+      "models.billing.day"
+    ]
+  }
+}

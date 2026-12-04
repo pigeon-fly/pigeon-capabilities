@@ -1,0 +1,16 @@
+{
+  "summary": "A lookup finds the one Droplet of the job.",
+  "tool": "read",
+  "input": {
+    "op": "lookup",
+    "name": "pigeon-health-00000000000000000000000000000001",
+    "status": 200,
+    "body": "{\"droplets\": [{\"id\": 42, \"name\": \"pigeon-health-00000000000000000000000000000001\", \"tags\": [\"pigeon-health-check\"], \"status\": \"active\"}], \"links\": {}}"
+  },
+  "expect": {
+    "output": {
+      "id": 42
+    },
+    "exact": true
+  }
+}

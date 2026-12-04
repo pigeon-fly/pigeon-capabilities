@@ -1,0 +1,5 @@
+summary = "A branch name holding `..` is refused."
+tool = "branch_ref"
+input = { branch = "claude/../main" }
+[expect]
+problems = ["git.merge.branch_name"]

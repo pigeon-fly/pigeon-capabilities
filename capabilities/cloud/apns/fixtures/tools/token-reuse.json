@@ -1,0 +1,17 @@
+{
+  "summary": "A 10-minute-old token for the same key is reused.",
+  "tool": "token",
+  "input": {
+    "key_id": "KEY0000001",
+    "team_id": "TEAM000001",
+    "cached_issued_at": 1796377800,
+    "same_key": true
+  },
+  "expect": {
+    "output": {
+      "reuse": true,
+      "may_refresh": false,
+      "signing_input": null
+    }
+  }
+}

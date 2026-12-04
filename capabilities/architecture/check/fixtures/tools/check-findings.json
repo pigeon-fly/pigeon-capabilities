@@ -1,0 +1,91 @@
+{
+  "summary": "Each rule finds what the drawing would get wrong, in order.",
+  "tool": "check",
+  "input": {
+    "model": {
+      "workers": [
+        {
+          "name": "core",
+          "routes": [
+            "GET /health",
+            "POST /hooks"
+          ],
+          "tools": []
+        },
+        {
+          "name": "lonely"
+        }
+      ],
+      "hostnames": [
+        {
+          "host": "example.test",
+          "worker": "core"
+        }
+      ],
+      "externals": [
+        {
+          "name": "Relay",
+          "kind": "smtp",
+          "by": "",
+          "through": "Gateway"
+        }
+      ],
+      "tool_calls": [
+        {
+          "from": "core",
+          "to": "ghost",
+          "tools": [
+            "x_run"
+          ],
+          "sites": 1,
+          "at": "a.rs:1"
+        }
+      ],
+      "route_kinds": [
+        {
+          "method": "GET",
+          "path": "/health",
+          "kind": "guessed",
+          "worker": "core",
+          "at": "a.rs:2"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "output": {
+      "findings": [
+        {
+          "rule": "external_place",
+          "subject": "Relay"
+        },
+        {
+          "rule": "external_by",
+          "subject": "Relay"
+        },
+        {
+          "rule": "external_through",
+          "subject": "Relay"
+        },
+        {
+          "rule": "worker_unreached",
+          "subject": "lonely"
+        },
+        {
+          "rule": "tool_host",
+          "subject": "core \u2192 x_run",
+          "message": "core calls x_run, which no Worker hosts."
+        },
+        {
+          "rule": "route_unknown_kind",
+          "subject": "GET /health"
+        },
+        {
+          "rule": "route_kind",
+          "subject": "core POST /hooks",
+          "message": "POST /hooks on core declares no kind; add `// route: <kind>` beside it."
+        }
+      ]
+    }
+  }
+}

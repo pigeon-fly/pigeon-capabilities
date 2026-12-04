@@ -1,0 +1,13 @@
+{
+  "summary": "Observing needs the Droplet's id.",
+  "tool": "request",
+  "input": {
+    "op": "observe",
+    "name": "pigeon-health-00000000000000000000000000000001"
+  },
+  "expect": {
+    "problems": [
+      "cloud.digitalocean.invalid"
+    ]
+  }
+}

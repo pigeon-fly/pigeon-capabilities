@@ -1,0 +1,28 @@
+{
+  "summary": "A job file's jobs, with defaults filled in and each job's class.",
+  "tool": "config",
+  "input": {
+    "text": "[jobs.test]\nrun = \"ci/runner/test.sh\"\ntimeout_min = 45\n[jobs.test.needs]\ncpu = 4\nmemory_gb = 16\ndocker = true\n\n[jobs.deploy]\nrun = \"ci/deploy/deploy.sh\"\ntoken = true\n"
+  },
+  "expect": {
+    "output": {
+      "jobs": {
+        "test": {
+          "timeout_min": 45,
+          "needs": {
+            "cpu": 4,
+            "docker": true
+          }
+        },
+        "deploy": {
+          "timeout_min": 30,
+          "token": true
+        }
+      },
+      "classes": {
+        "test": "linux-amd64-medium-docker",
+        "deploy": "linux-amd64-small"
+      }
+    }
+  }
+}

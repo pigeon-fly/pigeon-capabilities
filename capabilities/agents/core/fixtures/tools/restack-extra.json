@@ -1,0 +1,14 @@
+{
+  "summary": "An input with keys is refused.",
+  "tool": "branch_restack",
+  "input": {
+    "input": {
+      "onto": "main"
+    }
+  },
+  "expect": {
+    "problems": [
+      "agents.invalid"
+    ]
+  }
+}

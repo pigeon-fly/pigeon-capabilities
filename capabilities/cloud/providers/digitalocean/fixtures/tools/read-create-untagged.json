@@ -1,0 +1,16 @@
+{
+  "summary": "A Droplet without the tag is not the job's.",
+  "tool": "read",
+  "input": {
+    "op": "create",
+    "name": "pigeon-health-00000000000000000000000000000001",
+    "status": 202,
+    "body": "{\"droplet\": {\"id\": 42, \"name\": \"pigeon-health-00000000000000000000000000000001\", \"tags\": [], \"status\": \"active\"}}"
+  },
+  "expect": {
+    "output": {
+      "created": "unknown"
+    },
+    "exact": true
+  }
+}

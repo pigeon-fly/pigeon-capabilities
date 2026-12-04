@@ -1,0 +1,13 @@
+{
+  "summary": "A short SCW run is not a key.",
+  "tool": "redact",
+  "input": {
+    "text": "SCW123 is fine"
+  },
+  "expect": {
+    "output": {
+      "text": "SCW123 is fine"
+    },
+    "exact": true
+  }
+}

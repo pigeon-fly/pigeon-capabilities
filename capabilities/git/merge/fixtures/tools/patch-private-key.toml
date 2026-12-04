@@ -1,0 +1,11 @@
+summary = "A file holding a PEM private key never travels in a patch."
+tool = "patch"
+
+[[input.files]]
+path = "config/tls.txt"
+new = { text = "-----BEGIN PRIVATE KEY-----\nplaceholder\n-----END PRIVATE KEY-----\n" }
+
+[expect.output]
+files = 0
+patch = ""
+skipped = [{ path = "config/tls.txt", why = "holds a private key" }]

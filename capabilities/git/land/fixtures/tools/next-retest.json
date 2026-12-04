@@ -1,0 +1,15 @@
+{
+  "summary": "Main moving under a merging landing sends it back to testing.",
+  "tool": "next",
+  "input": {
+    "state": "merging",
+    "seen": {
+      "seen": "retest"
+    }
+  },
+  "expect": {
+    "output": {
+      "state": "testing"
+    }
+  }
+}

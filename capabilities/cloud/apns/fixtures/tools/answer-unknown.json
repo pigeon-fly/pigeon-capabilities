@@ -1,0 +1,13 @@
+{
+  "summary": "An answer not in the table is reported.",
+  "tool": "answer",
+  "input": {
+    "status": 418,
+    "reason": "Teapot"
+  },
+  "expect": {
+    "output": {
+      "action": "report"
+    }
+  }
+}

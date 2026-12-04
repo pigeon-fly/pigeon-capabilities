@@ -1,0 +1,15 @@
+{
+  "summary": "Hours are capped at a week.",
+  "tool": "errors",
+  "input": {
+    "metrics": {},
+    "logs": {},
+    "hours": 1000
+  },
+  "expect": {
+    "output": {
+      "window_hours": 168,
+      "workers": []
+    }
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "summary": "A recorded cluster whose description drifted is updated, naming the field.",
+  "tool": "setup_plan",
+  "input": {
+    "declared": {
+      "org": "example",
+      "cluster": "pigeon",
+      "pipeline": "pigeon-ci",
+      "queues": [],
+      "macos": null,
+      "repository": "https://example.test/git/example/pigeon.git",
+      "steps": "steps: []\n",
+      "hook_url": "https://platform.example.test/ci/hook",
+      "host": "platform.example.test",
+      "portal": null
+    },
+    "hook_key": "h",
+    "seen": [
+      {
+        "kind": "cluster",
+        "key": "pigeon",
+        "id": "c1",
+        "description": "managed by pigeon, edited",
+        "body": {
+          "name": "pigeon",
+          "description": "managed by pigeon, edited"
+        }
+      }
+    ],
+    "owned": [
+      {
+        "kind": "cluster",
+        "key": "pigeon",
+        "id": "c1"
+      }
+    ],
+    "scopes": [
+      "read_builds",
+      "write_builds",
+      "read_clusters",
+      "write_clusters",
+      "read_pipelines",
+      "write_pipelines",
+      "read_notification_services",
+      "write_notification_services"
+    ]
+  },
+  "expect": {
+    "output": {
+      "steps": [
+        {
+          "step": "update",
+          "kind": "cluster",
+          "fields": [
+            "description"
+          ]
+        },
+        {
+          "step": "create"
+        },
+        {
+          "step": "create"
+        }
+      ]
+    }
+  }
+}

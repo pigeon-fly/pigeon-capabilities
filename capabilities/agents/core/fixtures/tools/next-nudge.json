@@ -1,0 +1,15 @@
+{
+  "summary": "A model that stopped without reporting is reminded.",
+  "tool": "next",
+  "input": {
+    "state": "running",
+    "turns": 3,
+    "stop_reason": "end_turn"
+  },
+  "expect": {
+    "output": {
+      "action": "nudge"
+    },
+    "exact": true
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "summary": "A background push asks for content and goes at priority 5.",
+  "tool": "send_plan",
+  "input": {
+    "apps": [
+      [
+        "app-a",
+        "test.example.app"
+      ]
+    ],
+    "app": "app-a",
+    "environment": "development",
+    "device_token": "abababababababababababababababababababababababababababababababab",
+    "push_type": "background"
+  },
+  "expect": {
+    "output": {
+      "url": "https://api.sandbox.push.apple.com/3/device/abababababababababababababababababababababababababababababababab",
+      "headers": [
+        [
+          "apns-topic",
+          "test.example.app"
+        ],
+        [
+          "apns-push-type",
+          "background"
+        ],
+        [
+          "apns-priority",
+          "5"
+        ]
+      ],
+      "payload": "{\"aps\":{\"content-available\":1}}"
+    },
+    "exact": true
+  }
+}

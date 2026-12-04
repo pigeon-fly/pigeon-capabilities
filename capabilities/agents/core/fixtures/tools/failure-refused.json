@@ -1,0 +1,19 @@
+{
+  "summary": "A request the provider refused fails the run.",
+  "tool": "on_failure",
+  "input": {
+    "state": "failed",
+    "error": "answered 400 invalid_request_error",
+    "failures": 1,
+    "models": [
+      "claude-opus-5-5",
+      "claude-sonnet-5-5"
+    ]
+  },
+  "expect": {
+    "output": {
+      "kind": "fail"
+    },
+    "exact": true
+  }
+}

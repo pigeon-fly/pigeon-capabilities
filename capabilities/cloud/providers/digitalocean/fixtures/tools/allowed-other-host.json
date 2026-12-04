@@ -1,0 +1,14 @@
+{
+  "summary": "Another API is not.",
+  "tool": "allowed",
+  "input": {
+    "method": "DELETE",
+    "url": "https://api.digitalocean.com/v2/volumes/1"
+  },
+  "expect": {
+    "output": {
+      "allowed": false
+    },
+    "exact": true
+  }
+}

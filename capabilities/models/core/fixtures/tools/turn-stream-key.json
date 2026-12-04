@@ -1,0 +1,23 @@
+{
+  "summary": "A request may not set stream: a job always streams.",
+  "tool": "turn",
+  "input": {
+    "request": {
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ],
+      "stream": false
+    },
+    "default_model": "claude-sonnet-5-5",
+    "dialect": "anthropic",
+    "ids": "claude"
+  },
+  "expect": {
+    "problems": [
+      "models.refused"
+    ]
+  }
+}

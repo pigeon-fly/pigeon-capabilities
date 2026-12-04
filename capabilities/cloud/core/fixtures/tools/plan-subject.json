@@ -1,0 +1,33 @@
+{
+  "summary": "A planned change is approved as a `cloud.apply` subject.",
+  "tool": "plan_subject",
+  "input": {
+    "space": "home-a",
+    "plan": {
+      "provider": "scaleway",
+      "kind": "api_key",
+      "action": "create",
+      "args": {
+        "application_id": "app-1",
+        "description": "example-source-bucket reader"
+      },
+      "before": {
+        "keys": 0
+      }
+    }
+  },
+  "expect": {
+    "output": {
+      "line": "cloud:scaleway:api_key:create",
+      "subject": {
+        "to": {
+          "space": {
+            "id": "home-a"
+          },
+          "capability": "cloud",
+          "tool": "apply"
+        }
+      }
+    }
+  }
+}

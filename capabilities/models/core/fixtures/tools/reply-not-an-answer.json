@@ -1,0 +1,15 @@
+{
+  "summary": "An answer in neither shape is refused.",
+  "tool": "reply",
+  "input": {
+    "dialect": "anthropic",
+    "answer": {
+      "error": "x"
+    }
+  },
+  "expect": {
+    "problems": [
+      "models.answer"
+    ]
+  }
+}

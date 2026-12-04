@@ -1,0 +1,15 @@
+{
+  "summary": "An unknown model gets the dearest price, so it is never under-counted.",
+  "tool": "cost",
+  "input": {
+    "model": "example-model"
+  },
+  "expect": {
+    "output": {
+      "price": {
+        "input": 8000000,
+        "output": 40000000
+      }
+    }
+  }
+}

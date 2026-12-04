@@ -1,0 +1,40 @@
+{
+  "summary": "A model that takes `tool` keeps it.",
+  "tool": "request",
+  "input": {
+    "body": {
+      "model": "claude-opus-5",
+      "max_tokens": 10,
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "tools": [
+        {
+          "name": "read",
+          "description": "r",
+          "input_schema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "tool_choice": {
+        "type": "tool",
+        "name": "read"
+      }
+    }
+  },
+  "expect": {
+    "output": {
+      "body": {
+        "tool_choice": {
+          "type": "tool",
+          "name": "read"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "summary": "Moving main by a push is what the policy refuses.",
+  "tool": "git_update",
+  "input": {
+    "command": {
+      "old": "1111111111111111111111111111111111111111",
+      "new": "2222222222222222222222222222222222222222",
+      "name": "refs/heads/main"
+    },
+    "protected": "refs/heads/main",
+    "push": {
+      "allow": false,
+      "reason": "main moves only by a landing",
+      "rule": "main-forward-only"
+    }
+  },
+  "expect": {
+    "problems": [
+      "policy.proxy.policy"
+    ]
+  }
+}

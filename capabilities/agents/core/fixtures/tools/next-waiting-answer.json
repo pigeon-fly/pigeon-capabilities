@@ -1,0 +1,19 @@
+{
+  "summary": "A run waiting for an answer looks again in 15 seconds.",
+  "tool": "next",
+  "input": {
+    "state": "waiting",
+    "waiting": {
+      "for": "answer",
+      "call": "c",
+      "question": "Which one?"
+    }
+  },
+  "expect": {
+    "output": {
+      "action": "check",
+      "after_ms": 15000
+    },
+    "exact": true
+  }
+}

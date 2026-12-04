@@ -1,0 +1,13 @@
+{
+  "summary": "A running run with no turns asks its model.",
+  "tool": "next",
+  "input": {
+    "state": "running"
+  },
+  "expect": {
+    "output": {
+      "action": "turn"
+    },
+    "exact": true
+  }
+}

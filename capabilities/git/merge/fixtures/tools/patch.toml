@@ -1,0 +1,34 @@
+summary = "A changed file and a new file become one patch; a secret-shaped file is named, not sent."
+tool = "patch"
+
+[[input.files]]
+path = "src/a.txt"
+old = { text = "one\ntwo\n" }
+new = { text = "one\nthree\n" }
+
+[[input.files]]
+path = "notes/new.md"
+new = { text = "hello\n" }
+
+[[input.files]]
+path = ".env"
+new = { text = "TOKEN=placeholder\n" }
+
+[expect.output]
+files = 2
+skipped = [{ path = ".env", why = "secret-shaped file name" }]
+patch = """
+diff --git a/notes/new.md b/notes/new.md
+new file mode 100644
+--- /dev/null
++++ b/notes/new.md
+@@ -0,0 +1,1 @@
++hello
+diff --git a/src/a.txt b/src/a.txt
+--- a/src/a.txt
++++ b/src/a.txt
+@@ -1,2 +1,2 @@
+ one
+-two
++three
+"""

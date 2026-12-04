@@ -1,0 +1,19 @@
+summary = "Placeholders, a GitHub owner and words of the platform's own vocabulary are not findings."
+tool = "scan"
+input.file = "README.md"
+input.text = """
+Spaces home-b and incumbent-a run the data-worker.
+See github.com/tenant-a/pigeon for the mirror.
+Account 00000000000000000000000000000001, bucket example-source-bucket, user@example.test.
+Commit trailer: Claude-Session: placeholder
+"""
+
+[input.basis]
+vocabulary = ["data-worker"]
+sources = { fixed = ["tenant-a"], words = ["data-worker", "incumbent-a"] }
+lists = { exempt = ["incumbent-a"] }
+
+[expect.output]
+clean = true
+findings = []
+deny_terms = 1

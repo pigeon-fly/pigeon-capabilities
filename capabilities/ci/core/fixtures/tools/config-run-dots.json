@@ -1,0 +1,12 @@
+{
+  "summary": "A run path with a .. segment is refused.",
+  "tool": "config",
+  "input": {
+    "text": "[jobs.test]\nrun = \"ci/../x.sh\"\n"
+  },
+  "expect": {
+    "problems": [
+      "ci.config"
+    ]
+  }
+}

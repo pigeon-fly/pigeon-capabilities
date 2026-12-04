@@ -1,0 +1,18 @@
+{
+  "summary": "A finished turn is read.",
+  "tool": "next",
+  "input": {
+    "state": "running",
+    "turns": 1,
+    "job": {
+      "state": "succeeded",
+      "elapsed_ms": 10000
+    }
+  },
+  "expect": {
+    "output": {
+      "action": "read"
+    },
+    "exact": true
+  }
+}

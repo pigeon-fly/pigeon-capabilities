@@ -1,0 +1,30 @@
+{
+  "summary": "A cheap turn within the budget goes ahead; past 75% of the cost warns.",
+  "tool": "check",
+  "input": {
+    "budget": {
+      "turns": 60,
+      "cost_micros": 5000000,
+      "wall_ms": 5400000,
+      "sandbox_ms": 3600000,
+      "executors": 0
+    },
+    "spent": {
+      "turns": 3,
+      "cost_micros": 4900000,
+      "sandbox_ms": 0,
+      "executors": 0
+    },
+    "started_at": 1796378340000,
+    "next": {
+      "kind": "turn",
+      "estimate_micros": 50000
+    }
+  },
+  "expect": {
+    "output": {
+      "ok": true,
+      "warn": "cost"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "summary": "A conflict names the branch and its paths.",
+  "tool": "branch_outcome",
+  "input": {
+    "tool": "branch_combine",
+    "answer": "exit 1 after 2s\n@@CONFLICT@@ claude/ai-agent-run3\nsrc/a.rs\n@@END@@\n"
+  },
+  "expect": {
+    "output": {
+      "exit": 1,
+      "done": false,
+      "conflict": {
+        "branch": "claude/ai-agent-run3",
+        "paths": [
+          "src/a.rs"
+        ]
+      },
+      "text": "branch_combine stopped on a conflict while picking `claude/ai-agent-run3`; nothing was pushed and the checkout is as it was. Conflicting files: src/a.rs"
+    },
+    "exact": true
+  }
+}

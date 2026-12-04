@@ -1,0 +1,6 @@
+summary = "With union_insertions, two balanced insertions at one place join, ours then theirs."
+tool = "merge3"
+input = { base = "a\nz\n", ours = "a\nfn one() {}\nz\n", theirs = "a\nfn two() {}\nz\n", union_insertions = true }
+
+[expect]
+output = { merged = "a\nfn one() {}\nfn two() {}\nz\n" }

@@ -1,0 +1,15 @@
+{
+  "summary": "A deleted Droplet is estimated to its deletion.",
+  "tool": "estimate",
+  "input": {
+    "start_ms": 1796371200000,
+    "deleted_ms": 1796374800000
+  },
+  "expect": {
+    "output": {
+      "duration_ms": 3600000,
+      "estimated_usd_micros": 35710,
+      "deletion_confirmed": true
+    }
+  }
+}

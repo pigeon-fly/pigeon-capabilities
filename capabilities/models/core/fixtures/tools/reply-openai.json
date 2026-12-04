@@ -1,0 +1,28 @@
+{
+  "summary": "A Chat Completions finish reason is said in Anthropic's words.",
+  "tool": "reply",
+  "input": {
+    "dialect": "openai",
+    "answer": {
+      "model": "gpt-6.1-terra",
+      "choices": [
+        {
+          "message": {
+            "content": "hi"
+          },
+          "finish_reason": "length"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 3,
+        "completion_tokens": 2
+      }
+    }
+  },
+  "expect": {
+    "output": {
+      "text": "hi",
+      "stop_reason": "max_tokens"
+    }
+  }
+}

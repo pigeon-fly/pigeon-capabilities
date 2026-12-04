@@ -1,0 +1,14 @@
+{
+  "summary": "An error body reads as its message.",
+  "tool": "iam_read",
+  "input": {
+    "kind": "error",
+    "answer": "{\"message\":\"permission denied\",\"type\":\"denied\"}"
+  },
+  "expect": {
+    "output": {
+      "message": "permission denied"
+    },
+    "exact": true
+  }
+}

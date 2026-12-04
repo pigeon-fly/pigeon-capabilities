@@ -1,0 +1,6 @@
+summary = "Text that is not base64 is refused, not guessed at."
+tool = "bundle_inspect"
+input = { bundle = "not*base64" }
+
+[expect]
+problems = ["git.malformed"]

@@ -1,0 +1,18 @@
+{
+  "summary": "A planner asks for dollars and executors.",
+  "tool": "budget",
+  "input": {
+    "role": "planner",
+    "asked": {
+      "cost_usd": 10,
+      "executors": 5
+    }
+  },
+  "expect": {
+    "output": {
+      "cost_micros": 10000000,
+      "executors": 5,
+      "turns": 200
+    }
+  }
+}

@@ -68,6 +68,8 @@ percent-encoding = "2"
 quoted_printable = "0.5"
 encoding_rs = "0.8"
 mail-parser = { version = "0.11", default-features = false }
+# zlib streams in git objects and packs, gzip in tarballs (git/*). Pure, no I/O.
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 
 # Hashing and signing.
 sha2 = { version = "0.10", default-features = false }
@@ -95,6 +97,16 @@ pigeon-identity-oauth = { path = "capabilities/identity/oauth" }
 pigeon-web-console = { path = "capabilities/web/console" }
 # The console checks every catalogue entry it ships a schema for (a test).
 pigeon-spaces-catalogue = { path = "capabilities/spaces/catalogue" }
+
+# Capabilities that other capabilities use (phase 7a: git, ci, models, agents, cloud,
+# architecture, policy.privacy, policy.proxy).
+pigeon-architecture-scan = { path = "capabilities/architecture/scan" }
+pigeon-git = { path = "capabilities/git/core" }
+pigeon-git-merge = { path = "capabilities/git/merge" }
+pigeon-git-rebase = { path = "capabilities/git/rebase" }
+pigeon-models = { path = "capabilities/models/core" }
+pigeon-models-billing = { path = "capabilities/models/billing" }
+pigeon-policy-privacy = { path = "capabilities/policy/privacy" }
 
 # The shared dependencies above are offered ahead of the phases that use them.
 [workspace.lints.cargo]

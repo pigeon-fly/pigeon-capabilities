@@ -1,0 +1,16 @@
+{
+  "summary": "A run that reported ends in its reported state.",
+  "tool": "next",
+  "input": {
+    "state": "running",
+    "turns": 3,
+    "reported": "done"
+  },
+  "expect": {
+    "output": {
+      "action": "end",
+      "state": "done"
+    },
+    "exact": true
+  }
+}

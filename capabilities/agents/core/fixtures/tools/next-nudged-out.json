@@ -1,0 +1,17 @@
+{
+  "summary": "After two reminders the run fails.",
+  "tool": "next",
+  "input": {
+    "state": "running",
+    "turns": 5,
+    "stop_reason": "end_turn",
+    "nudges": 2
+  },
+  "expect": {
+    "output": {
+      "action": "end",
+      "state": "failed"
+    },
+    "exact": true
+  }
+}

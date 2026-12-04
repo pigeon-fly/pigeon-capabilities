@@ -1,0 +1,13 @@
+{
+  "summary": "At least one Worker prefix is needed.",
+  "tool": "tool_calls",
+  "input": {
+    "sources": [],
+    "workers": []
+  },
+  "expect": {
+    "problems": [
+      "architecture.scan.invalid"
+    ]
+  }
+}

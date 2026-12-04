@@ -1,0 +1,21 @@
+{
+  "summary": "An unknown environment is refused.",
+  "tool": "send_plan",
+  "input": {
+    "apps": [
+      [
+        "app-a",
+        "test.example.app"
+      ]
+    ],
+    "app": "app-a",
+    "environment": "staging",
+    "device_token": "abababababababababababababababababababababababababababababababab",
+    "push_type": "background"
+  },
+  "expect": {
+    "problems": [
+      "cloud.apns.refused"
+    ]
+  }
+}

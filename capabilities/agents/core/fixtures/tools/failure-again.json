@@ -1,0 +1,19 @@
+{
+  "summary": "A first overload sends the turn again.",
+  "tool": "on_failure",
+  "input": {
+    "state": "failed",
+    "error": "answered 529 overloaded",
+    "failures": 1,
+    "models": [
+      "claude-opus-5-5",
+      "claude-sonnet-5-5"
+    ]
+  },
+  "expect": {
+    "output": {
+      "kind": "again"
+    },
+    "exact": true
+  }
+}

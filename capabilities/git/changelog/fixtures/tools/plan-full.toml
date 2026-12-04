@@ -1,0 +1,7 @@
+summary = "Nothing stored: everything is fetched."
+tool = "plan"
+input = { tip = "e666e16914ab59abb79c694bf02895e44903e948" }
+
+[expect]
+output = { plan = "full" }
+exact = true

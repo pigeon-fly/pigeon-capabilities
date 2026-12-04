@@ -1,0 +1,13 @@
+{
+  "summary": "An ended run does nothing.",
+  "tool": "next",
+  "input": {
+    "state": "done"
+  },
+  "expect": {
+    "output": {
+      "action": "idle"
+    },
+    "exact": true
+  }
+}

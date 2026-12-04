@@ -1,0 +1,13 @@
+{
+  "summary": "Queries, emails and token-like strings are taken out.",
+  "tool": "redact",
+  "input": {
+    "text": "GET https://example.test/a?key=1 by user@example.test with abcdef0123456789abcdef"
+  },
+  "expect": {
+    "output": {
+      "text": "GET https://example.test/a?[query] by [email] with [redacted]"
+    },
+    "exact": true
+  }
+}

@@ -1,0 +1,6 @@
+summary = "A map that is not [real, placeholder] pairs is refused before anything is read."
+tool = "plan"
+input = { space = "home-a", repo = "pigeon", branch = "main", pack = "", tip = "", map = [["only-one"]] }
+
+[expect]
+problems = ["git.history.invalid"]

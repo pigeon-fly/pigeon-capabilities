@@ -1,0 +1,27 @@
+{
+  "summary": "A push the policy allows but not as a rewrite must move forward.",
+  "tool": "git_update",
+  "input": {
+    "command": {
+      "old": "1111111111111111111111111111111111111111",
+      "new": "2222222222222222222222222222222222222222",
+      "name": "refs/heads/claude/x"
+    },
+    "protected": "refs/heads/main",
+    "push": {
+      "allow": true
+    },
+    "rewrite": {
+      "allow": false,
+      "reason": "no"
+    }
+  },
+  "expect": {
+    "output": {
+      "kind": "push_branch",
+      "target": "claude/x",
+      "may_rewrite": true,
+      "rule": "fast_forward"
+    }
+  }
+}

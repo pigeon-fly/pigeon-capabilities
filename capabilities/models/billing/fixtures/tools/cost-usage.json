@@ -1,0 +1,20 @@
+{
+  "summary": "A turn's cost from its usage: fresh input, output and cache reads at the model's prices.",
+  "tool": "cost",
+  "input": {
+    "model": "anthropic/claude-sonnet-5.5",
+    "usage": {
+      "input_tokens": 1000000,
+      "output_tokens": 100000,
+      "cache_read_input_tokens": 1000000
+    }
+  },
+  "expect": {
+    "output": {
+      "model": "claude-sonnet-5-5",
+      "cost_micros": 3100000,
+      "cache_micros": 100000
+    },
+    "exact": true
+  }
+}

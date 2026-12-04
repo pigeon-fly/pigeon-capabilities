@@ -1,0 +1,24 @@
+{
+  "summary": "Another queue's name is refused.",
+  "tool": "cf_call",
+  "input": {
+    "method": "GET",
+    "path": "/cf/client/v4/accounts/00000000000000000000000000000001/queues",
+    "query": "name=other",
+    "scope": {
+      "account": "00000000000000000000000000000001",
+      "script": "example-core",
+      "queues": [
+        "example-mail-queue"
+      ],
+      "namespaces": [
+        "ns1"
+      ]
+    }
+  },
+  "expect": {
+    "problems": [
+      "policy.proxy.query"
+    ]
+  }
+}

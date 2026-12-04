@@ -1,0 +1,12 @@
+{
+  "summary": "An unknown key is an error, never a quiet default.",
+  "tool": "config",
+  "input": {
+    "text": "[jobs.test]\nrun = \"a.sh\"\ntimeot_min = 5\n"
+  },
+  "expect": {
+    "problems": [
+      "ci.config"
+    ]
+  }
+}

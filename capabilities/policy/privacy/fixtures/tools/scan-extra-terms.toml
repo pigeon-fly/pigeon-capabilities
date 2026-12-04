@@ -1,0 +1,9 @@
+summary = "The owner's extra terms are denied like the records' own; short ones and platform names never become terms."
+tool = "scan"
+input.file = "notes.txt"
+input.text = "zebra-q\npigeon\nzq\n"
+input.basis.lists = { terms = ["zebra-q", "pigeon-x", "zq"] }
+
+[expect.output]
+deny_terms = 1
+findings = [{ file = "notes.txt", line = 1, kind = "deny-list" }]

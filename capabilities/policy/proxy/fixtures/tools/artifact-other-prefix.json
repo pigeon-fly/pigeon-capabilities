@@ -1,0 +1,18 @@
+{
+  "summary": "Outside the lane's prefix is refused.",
+  "tool": "artifact_call",
+  "input": {
+    "method": "PUT",
+    "path": "/cf/client/v4/accounts/00000000000000000000000000000001/r2/buckets/example-source-bucket/objects/other/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/index.js",
+    "account": "00000000000000000000000000000001",
+    "lane": {
+      "bucket": "example-source-bucket",
+      "prefix": "data-build"
+    }
+  },
+  "expect": {
+    "problems": [
+      "policy.proxy.refused"
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+summary = "A term already on the list changes nothing."
+tool = "propose"
+input = { space = "home-a", list = "terms", ask = { term = "zebra-q" }, entries = ["Zebra-Q"] }
+
+[expect.output]
+applies = "nothing"
+note = "The entry is already on the list."

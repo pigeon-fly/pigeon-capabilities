@@ -1,0 +1,13 @@
+{
+  "summary": "A state that does not exist is refused.",
+  "tool": "job_next",
+  "input": {
+    "state": "done",
+    "cancel": true
+  },
+  "expect": {
+    "problems": [
+      "ci.invalid"
+    ]
+  }
+}

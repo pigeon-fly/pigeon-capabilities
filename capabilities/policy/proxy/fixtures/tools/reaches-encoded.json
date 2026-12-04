@@ -1,0 +1,13 @@
+{
+  "summary": "An encoded separator reaches nothing.",
+  "tool": "reaches",
+  "input": {
+    "kind": "proxy",
+    "path": "/git/a%2Fb"
+  },
+  "expect": {
+    "output": {
+      "reaches": false
+    }
+  }
+}

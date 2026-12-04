@@ -1,0 +1,53 @@
+{
+  "summary": "A landing that changes ci/ is a git.land subject observed on main, needing the delegate.",
+  "tool": "subject",
+  "input": {
+    "space": "home-a",
+    "branch": "claude/gate",
+    "commit": "2222222222222222222222222222222222222222",
+    "base": "1111111111111111111111111111111111111111",
+    "main": "1111111111111111111111111111111111111111",
+    "changed": [
+      "ci/runner/test.sh",
+      "src/a.rs"
+    ],
+    "gated": [
+      [
+        "ci/runner/test.sh",
+        [
+          "100755",
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        [
+          "100755",
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ]
+      ]
+    ]
+  },
+  "expect": {
+    "output": {
+      "subject": {
+        "to": {
+          "space": {
+            "id": "home-a"
+          },
+          "capability": "git.land",
+          "tool": "land"
+        },
+        "change": {
+          "branch": "refs/heads/claude/gate",
+          "guarded": [
+            "ci"
+          ],
+          "needs": {
+            "passkey": [],
+            "delegate": [
+              "ci/"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

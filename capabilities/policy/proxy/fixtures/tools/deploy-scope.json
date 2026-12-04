@@ -1,0 +1,18 @@
+{
+  "summary": "A Worker's queues and container classes come from its wrangler.toml.",
+  "tool": "deploy_scope",
+  "input": {
+    "wrangler": "name = \"x\"\n[[queues.producers]]\nqueue = \"example-mail-queue\"\nbinding = \"Q\"\n[[containers]]\nclass_name = \"Runner\"\n"
+  },
+  "expect": {
+    "output": {
+      "queues": [
+        "example-mail-queue"
+      ],
+      "containers": [
+        "Runner"
+      ]
+    },
+    "exact": true
+  }
+}

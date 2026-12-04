@@ -1,0 +1,19 @@
+{
+  "summary": "Creating the lane's bucket by name alone is allowed; a location hint is not.",
+  "tool": "artifact_call",
+  "input": {
+    "method": "POST",
+    "path": "/cf/client/v4/accounts/00000000000000000000000000000001/r2/buckets",
+    "account": "00000000000000000000000000000001",
+    "lane": {
+      "bucket": "example-source-bucket",
+      "prefix": "data-build"
+    },
+    "body": "{\"name\": \"example-source-bucket\", \"locationHint\": \"weur\"}"
+  },
+  "expect": {
+    "problems": [
+      "policy.proxy.body"
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "summary": "A recorded deploy's calls outside the allowlist are listed with why.",
+  "tool": "unlisted",
+  "input": {
+    "recorded": [
+      "GET /accounts/00000000000000000000000000000001/workers/services/example-core",
+      "DELETE /accounts/00000000000000000000000000000001/workers/scripts/example-core",
+      ""
+    ],
+    "scope": {
+      "account": "00000000000000000000000000000001",
+      "script": "example-core",
+      "queues": [
+        "example-mail-queue"
+      ],
+      "namespaces": [
+        "ns1"
+      ]
+    }
+  },
+  "expect": {
+    "output": {
+      "refused": [
+        "DELETE /accounts/00000000000000000000000000000001/workers/scripts/example-core: pigeon's proxy does not allow DELETE /accounts/00000000000000000000000000000001/workers/scripts/example-core"
+      ]
+    },
+    "exact": true
+  }
+}

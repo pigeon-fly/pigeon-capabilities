@@ -1,0 +1,6 @@
+summary = "Both sides change line 2 differently: refused, never guessed."
+tool = "merge3"
+input = { base = "a\nb\nc\n", ours = "a\nB1\nc\n", theirs = "a\nB2\nc\n" }
+
+[expect]
+problems = ["git.merge.overlap"]

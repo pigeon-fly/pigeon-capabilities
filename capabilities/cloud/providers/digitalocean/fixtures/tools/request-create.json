@@ -1,0 +1,15 @@
+{
+  "summary": "The create request makes a tagged Droplet of the fixed size.",
+  "tool": "request",
+  "input": {
+    "op": "create",
+    "name": "pigeon-health-00000000000000000000000000000001",
+    "script": "#!/bin/sh\necho ok"
+  },
+  "expect": {
+    "output": {
+      "method": "POST",
+      "url": "https://api.digitalocean.com/v2/droplets"
+    }
+  }
+}

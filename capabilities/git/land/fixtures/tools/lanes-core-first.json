@@ -1,0 +1,37 @@
+{
+  "summary": "An ordered landing holds the other lanes until core deploys it.",
+  "tool": "lanes",
+  "input": {
+    "landings": [
+      {
+        "id": "l1",
+        "merged_at": 10,
+        "commit": "1111111111111111111111111111111111111111",
+        "workers": [
+          "core",
+          "mail"
+        ],
+        "ordered": true
+      }
+    ],
+    "deploys": []
+  },
+  "expect": {
+    "output": {
+      "starts": [
+        {
+          "worker": "core",
+          "landing": "l1",
+          "covers": 10,
+          "carries": [
+            "l1"
+          ]
+        }
+      ],
+      "outcomes": {
+        "l1": null
+      }
+    },
+    "exact": false
+  }
+}

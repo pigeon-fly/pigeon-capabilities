@@ -1,0 +1,13 @@
+{
+  "summary": "An expired provider token is refreshed once.",
+  "tool": "answer",
+  "input": {
+    "status": 403,
+    "reason": "ExpiredProviderToken"
+  },
+  "expect": {
+    "output": {
+      "action": "refresh_token"
+    }
+  }
+}

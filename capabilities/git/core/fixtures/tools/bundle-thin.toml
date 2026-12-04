@@ -1,0 +1,10 @@
+summary = "A bundle of one commit on a base: the base is its prerequisite."
+tool = "bundle_inspect"
+input = { bundle = "IyB2MiBnaXQgYnVuZGxlCi03MDkxOTllYzllOWQ1MGMyOGQwMWYxODNlNzk1YTg4NDY1MWNmNjBmIEZpcnN0CmU2NjZlMTY5MTRhYjU5YWJiNzljNjk0YmYwMjg5NWU0NDkwM2U5NDggcmVmcy9oZWFkcy9tYWluCgpQQUNLAAAAAgAAAAWVIHiclZBLb6MwFIX3/hXeR53a5mEszYwaHklJCC0B0padMSZDwis82ml+/UArdTWbftKVjo50jq7O0EkJCc/zVFMMzhVF13AmSIqpjkTOMVUxIxojma7nGWh5J+sBUsQwY1IwyTINCWJkCOfYUCRlGjcMdeoQuY5ywMfhT9PBR9n1TQ1N+HPsZXcn//KqLeWPQfbDb4gp0xVqqAjBBZoAoqmqYhjkd3PH9tgXR3gzYzpr14dheA9Dd+0vo3jvfPgAxth3Y1TeL2eC6ezdrDyh+I33dDjvTjHeRefZO3betc9XbrhS03cjWKy2V0Jf2vMWx2FvmosKQF6NODhv6tTu54SdkBItv0iufO1Mbe6kzWh2LMW/cguXie1iP3K0jyceXg/1hUYAbtZGmhxOy01RhYWeBOxiRoM6WuLwMibFbXh635PsrRXS2+rJm/34PGo8sGiWkdy7fb6U1gMN+g3db9tBAZAEwS/wOYfj2/8bA4RSNHUG/gGrZpenrQN4nDM0MDAzMVFI1CupKGGYMtVr75K5LxKjWPp79VK23mvpU19oYgAECikMa69U+s6Z0q497WBmDWv+Dq0H1zUaAM31GQQ8eJzLSM3Jyecqzy/KSeECAB3YBFGhAnicMzQwMDMxUUjSK6koYYiofrbl8E/7yUc6DwhK7wqdJlKldhoAzEgNmDJ4nKvgAgAA/ACDqLePqxGvu2YQV3aqhjF5BsOVN4E=" }
+
+[expect.output]
+prerequisites = ["709199ec9e9d50c28d01f183e795a884651cf60f"]
+tip = "e666e16914ab59abb79c694bf02895e44903e948"
+commits = [
+  { id = "e666e16914ab59abb79c694bf02895e44903e948", parents = ["709199ec9e9d50c28d01f183e795a884651cf60f"] },
+]

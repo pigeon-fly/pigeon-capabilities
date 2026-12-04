@@ -1,0 +1,13 @@
+{
+  "summary": "A path must start with a slash.",
+  "tool": "iam_request",
+  "input": {
+    "method": "GET",
+    "path": "api-keys"
+  },
+  "expect": {
+    "problems": [
+      "cloud.invalid"
+    ]
+  }
+}

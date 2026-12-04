@@ -1,0 +1,6 @@
+summary = "main moved to m2, the branch is at b1; both come from m1."
+tool = "merge_base"
+input = { a = "b1", b = "m2", parents = { b1 = ["m1"], m2 = ["m1"], m1 = ["m0"] } }
+
+[expect]
+output = { base = "m1" }

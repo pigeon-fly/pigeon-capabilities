@@ -1,0 +1,16 @@
+{
+  "summary": "Without similar past runs the suggestion is the role's default.",
+  "tool": "estimate",
+  "input": {
+    "role": "executor",
+    "brief": "Fix the failing parser test.",
+    "past": []
+  },
+  "expect": {
+    "output": {
+      "samples": 0,
+      "kind": "fix",
+      "kind_source": "classified"
+    }
+  }
+}

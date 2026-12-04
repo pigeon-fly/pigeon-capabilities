@@ -1,0 +1,14 @@
+{
+  "summary": "A limit that is not a whole number is refused.",
+  "tool": "errors",
+  "input": {
+    "metrics": {},
+    "logs": {},
+    "limit": "five"
+  },
+  "expect": {
+    "problems": [
+      "cloud.observability.invalid"
+    ]
+  }
+}

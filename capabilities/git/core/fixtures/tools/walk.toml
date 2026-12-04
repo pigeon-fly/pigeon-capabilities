@@ -1,0 +1,6 @@
+summary = "c descends from a through b."
+tool = "walk"
+input = { old = "a", new = "c", known = { c = ["b"], b = ["a"] } }
+
+[expect]
+output = { walk = "forward" }

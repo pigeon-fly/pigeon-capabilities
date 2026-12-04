@@ -1,0 +1,22 @@
+{
+  "summary": "The services query counts every event by Worker.",
+  "tool": "logs_query",
+  "input": {
+    "id": "q2",
+    "from_ms": 1000,
+    "to_ms": 2000,
+    "services": true
+  },
+  "expect": {
+    "output": {
+      "limit": 100,
+      "parameters": {
+        "groupBys": [
+          {
+            "value": "$metadata.service"
+          }
+        ]
+      }
+    }
+  }
+}

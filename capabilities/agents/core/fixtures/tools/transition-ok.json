@@ -1,0 +1,14 @@
+{
+  "summary": "A running run may wait.",
+  "tool": "transition",
+  "input": {
+    "from": "running",
+    "to": "waiting"
+  },
+  "expect": {
+    "output": {
+      "allowed": true
+    },
+    "exact": true
+  }
+}

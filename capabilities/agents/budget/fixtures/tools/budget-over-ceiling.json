@@ -1,0 +1,15 @@
+{
+  "summary": "Nothing past the hard ceiling.",
+  "tool": "budget",
+  "input": {
+    "role": "planner",
+    "asked": {
+      "cost_usd": 1000
+    }
+  },
+  "expect": {
+    "problems": [
+      "agents.budget.invalid"
+    ]
+  }
+}

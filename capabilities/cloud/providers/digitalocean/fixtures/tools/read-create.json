@@ -1,0 +1,17 @@
+{
+  "summary": "A 202 with the job's Droplet is accepted.",
+  "tool": "read",
+  "input": {
+    "op": "create",
+    "name": "pigeon-health-00000000000000000000000000000001",
+    "status": 202,
+    "body": "{\"droplet\": {\"id\": 42, \"name\": \"pigeon-health-00000000000000000000000000000001\", \"tags\": [\"pigeon-health-check\"], \"status\": \"active\"}}"
+  },
+  "expect": {
+    "output": {
+      "created": "accepted",
+      "id": 42
+    },
+    "exact": true
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "summary": "Past 272,000 input tokens an OpenAI model is estimated at its long-context price.",
+  "tool": "cost",
+  "input": {
+    "model": "gpt-6.1-terra",
+    "input_tokens": 300000,
+    "max_tokens": 1000
+  },
+  "expect": {
+    "output": {
+      "estimate_micros": 607500,
+      "price": {
+        "input": 2000000
+      }
+    }
+  }
+}

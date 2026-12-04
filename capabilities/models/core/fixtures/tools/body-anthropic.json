@@ -1,0 +1,26 @@
+{
+  "summary": "An Anthropic body carries its version header.",
+  "tool": "body",
+  "input": {
+    "dialect": "anthropic",
+    "ask": {
+      "model": "claude-sonnet-5-5",
+      "system": null,
+      "messages": [
+        {
+          "role": "user",
+          "content": "hello"
+        }
+      ],
+      "max_tokens": 100
+    }
+  },
+  "expect": {
+    "output": {
+      "path": "v1/messages",
+      "headers": {
+        "anthropic-version": "2023-06-01"
+      }
+    }
+  }
+}

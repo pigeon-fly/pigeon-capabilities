@@ -1,0 +1,27 @@
+{
+  "summary": "Reading its own Worker is allowed, with read permissions only.",
+  "tool": "cf_call",
+  "input": {
+    "method": "GET",
+    "path": "/cf/client/v4/accounts/00000000000000000000000000000001/workers/services/example-core",
+    "scope": {
+      "account": "00000000000000000000000000000001",
+      "script": "example-core",
+      "queues": [
+        "example-mail-queue"
+      ],
+      "namespaces": [
+        "ns1"
+      ]
+    }
+  },
+  "expect": {
+    "output": {
+      "allowed": true,
+      "permissions": [
+        "Workers Scripts Read"
+      ],
+      "body": "any"
+    }
+  }
+}

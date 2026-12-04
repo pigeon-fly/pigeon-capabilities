@@ -1,0 +1,7 @@
+summary = "Changes at different places merge cleanly."
+tool = "merge3"
+input = { base = "a\nb\nc\nd\ne\n", ours = "A\nb\nc\nd\ne\n", theirs = "a\nb\nc\nd\nE\n" }
+
+[expect]
+output = { merged = "A\nb\nc\nd\nE\n" }
+exact = true

@@ -1,0 +1,15 @@
+{
+  "summary": "A state that does not exist is refused.",
+  "tool": "next",
+  "input": {
+    "state": "flying",
+    "seen": {
+      "seen": "checked"
+    }
+  },
+  "expect": {
+    "problems": [
+      "git.land.invalid"
+    ]
+  }
+}

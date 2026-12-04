@@ -1,0 +1,12 @@
+{
+  "summary": "A body that is not an object is refused.",
+  "tool": "request",
+  "input": {
+    "body": []
+  },
+  "expect": {
+    "problems": [
+      "models.openai.refused"
+    ]
+  }
+}

@@ -1,0 +1,107 @@
+{
+  "summary": "The drawable view keeps where each service runs and what it is reached through.",
+  "tool": "public",
+  "input": {
+    "model": {
+      "parts": [
+        {
+          "name": "site",
+          "capability": true,
+          "summary": "Sites.",
+          "interface": [
+            "site_render"
+          ],
+          "calls": [
+            "git"
+          ],
+          "permissions": [
+            "Workers Scripts Write"
+          ],
+          "bindings": [
+            "SITES"
+          ]
+        }
+      ],
+      "workers": [
+        {
+          "name": "core",
+          "lane": "core",
+          "source": "src/core/wrangler.toml",
+          "routes": [
+            "example.test/*"
+          ],
+          "tools": [
+            "site_render"
+          ]
+        }
+      ],
+      "hostnames": [
+        {
+          "host": "www.example.test",
+          "worker": "core",
+          "by": "site",
+          "access": [
+            "token-a"
+          ],
+          "public_paths": [
+            "/health"
+          ]
+        },
+        {
+          "host": "example-b.test",
+          "worker": "core",
+          "by": "site",
+          "access": [],
+          "public_paths": []
+        }
+      ],
+      "externals": [
+        {
+          "name": "Mail relay",
+          "kind": "smtp",
+          "detail": "user@example.test",
+          "by": "mail",
+          "place": "outside",
+          "through": "relay"
+        }
+      ],
+      "resources": {
+        "zone": "example.test",
+        "repos": [
+          "example/repo"
+        ],
+        "permissions": [
+          "Workers Scripts Write"
+        ],
+        "buckets": [
+          "example-source-bucket"
+        ]
+      },
+      "route_kinds": [
+        {
+          "method": "GET",
+          "path": "/health",
+          "kind": "open",
+          "worker": "core",
+          "at": "src/x.rs:1"
+        }
+      ],
+      "files": 3,
+      "digest": "0000abcd",
+      "commit": ""
+    },
+    "drawable": true
+  },
+  "expect": {
+    "output": {
+      "externals": [
+        {
+          "name": "Mail relay",
+          "detail": "",
+          "place": "outside",
+          "through": "relay"
+        }
+      ]
+    }
+  }
+}

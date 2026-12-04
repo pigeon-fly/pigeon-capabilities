@@ -1,0 +1,35 @@
+{
+  "summary": "A turn without tools goes to Chat Completions, its system first.",
+  "tool": "request",
+  "input": {
+    "body": {
+      "model": "gpt-6.1-terra",
+      "max_tokens": 10,
+      "system": "be brief",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "output": {
+      "endpoint": "chat",
+      "body": {
+        "model": "gpt-6.1-terra",
+        "messages": [
+          {
+            "role": "system",
+            "content": "be brief"
+          },
+          {
+            "role": "user",
+            "content": "hi"
+          }
+        ]
+      }
+    }
+  }
+}

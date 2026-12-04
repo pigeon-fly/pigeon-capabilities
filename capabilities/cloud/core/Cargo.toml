@@ -1,0 +1,20 @@
+[package]
+name = "pigeon-cloud"
+description = "cloud: cloud providers' APIs as data: planned changes, differences, redaction and IAM answers."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

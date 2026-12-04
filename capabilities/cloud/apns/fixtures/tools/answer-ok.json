@@ -1,0 +1,14 @@
+{
+  "summary": "A 200 is sent.",
+  "tool": "answer",
+  "input": {
+    "status": 200
+  },
+  "expect": {
+    "output": {
+      "action": "ok",
+      "drop": false
+    },
+    "exact": true
+  }
+}

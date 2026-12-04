@@ -1,0 +1,24 @@
+{
+  "summary": "A query pair the call does not take is refused.",
+  "tool": "cf_call",
+  "input": {
+    "method": "PUT",
+    "path": "/cf/client/v4/accounts/00000000000000000000000000000001/workers/scripts/example-core",
+    "query": "excludeScript=false",
+    "scope": {
+      "account": "00000000000000000000000000000001",
+      "script": "example-core",
+      "queues": [
+        "example-mail-queue"
+      ],
+      "namespaces": [
+        "ns1"
+      ]
+    }
+  },
+  "expect": {
+    "problems": [
+      "policy.proxy.query"
+    ]
+  }
+}

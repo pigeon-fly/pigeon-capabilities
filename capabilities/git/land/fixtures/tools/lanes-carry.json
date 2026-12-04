@@ -1,0 +1,59 @@
+{
+  "summary": "A lane deploys the newest landing it may and carries the older; a covered landing has landed.",
+  "tool": "lanes",
+  "input": {
+    "landings": [
+      {
+        "id": "l1",
+        "merged_at": 10,
+        "commit": "1111111111111111111111111111111111111111",
+        "workers": [
+          "mail"
+        ]
+      },
+      {
+        "id": "l2",
+        "merged_at": 20,
+        "commit": "2222222222222222222222222222222222222222",
+        "workers": [
+          "mail"
+        ]
+      },
+      {
+        "id": "l0",
+        "merged_at": 5,
+        "commit": "3333333333333333333333333333333333333333",
+        "workers": [
+          "proxy"
+        ]
+      }
+    ],
+    "deploys": [
+      {
+        "worker": "proxy",
+        "covers": 5,
+        "state": "succeeded"
+      }
+    ]
+  },
+  "expect": {
+    "output": {
+      "starts": [
+        {
+          "worker": "mail",
+          "landing": "l2",
+          "carries": [
+            "l1",
+            "l2"
+          ]
+        }
+      ],
+      "outcomes": {
+        "l0": {
+          "seen": "job_ended",
+          "passed": true
+        }
+      }
+    }
+  }
+}

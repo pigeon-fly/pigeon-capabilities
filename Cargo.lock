@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "adler2"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
+
+[[package]]
 name = "base16ct"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -213,6 +219,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "miniz_oxide"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
+dependencies = [
+ "adler2",
+]
+
+[[package]]
 name = "p256"
 version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -222,6 +237,29 @@ dependencies = [
  "elliptic-curve",
  "primeorder",
  "sha2",
+]
+
+[[package]]
+name = "pigeon-agents"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-models",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-agents-budget"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-models",
+ "pigeon-models-billing",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -267,6 +305,165 @@ dependencies = [
  "pigeon-kit",
  "pigeon-kit-testing",
  "pigeon-policy",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-architecture-check"
+version = "0.1.0"
+dependencies = [
+ "pigeon-architecture-scan",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-architecture-scan"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-ci"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "pigeon-ci-buildkite"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "pigeon-cloud"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-cloud-apns"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-cloud-digitalocean"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-cloud-observability"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-git"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "miniz_oxide",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha1",
+]
+
+[[package]]
+name = "pigeon-git-changelog"
+version = "0.1.0"
+dependencies = [
+ "pigeon-git",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-git-history"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "miniz_oxide",
+ "pigeon-git",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-policy-privacy",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+]
+
+[[package]]
+name = "pigeon-git-land"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml",
+]
+
+[[package]]
+name = "pigeon-git-merge"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-git-rebase"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "hex",
+ "pigeon-git",
+ "pigeon-kit",
+ "pigeon-kit-testing",
  "serde",
  "serde_json",
 ]
@@ -474,9 +671,76 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-models"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-models-anthropic"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-models",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-models-billing"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-models-openai"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-models",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-policy"
 version = "0.1.0"
 dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "pigeon-policy-privacy"
+version = "0.1.0"
+dependencies = [
+ "pigeon-git",
+ "pigeon-git-rebase",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "pigeon-policy-proxy"
+version = "0.1.0"
+dependencies = [
+ "base64",
  "pigeon-kit",
  "pigeon-kit-testing",
  "serde",
@@ -762,6 +1026,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "sha1"
+version = "0.10.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
 ]
 
 [[package]]

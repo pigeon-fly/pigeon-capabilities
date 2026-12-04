@@ -1,0 +1,6 @@
+{
+  "summary": "Unrelated histories have no base.",
+  "tool": "merge_base",
+  "input": {"a": "x", "b": "y", "parents": {"x": [], "y": []}},
+  "expect": {"output": {"base": null}, "exact": true}
+}

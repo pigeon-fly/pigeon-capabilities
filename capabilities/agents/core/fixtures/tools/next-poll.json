@@ -1,0 +1,19 @@
+{
+  "summary": "A turn in flight for 10 seconds is polled every 2 seconds.",
+  "tool": "next",
+  "input": {
+    "state": "running",
+    "turns": 1,
+    "job": {
+      "state": "pending",
+      "elapsed_ms": 10000
+    }
+  },
+  "expect": {
+    "output": {
+      "action": "poll",
+      "after_ms": 2000
+    },
+    "exact": true
+  }
+}

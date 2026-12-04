@@ -1,0 +1,15 @@
+{
+  "summary": "Another repository is refused.",
+  "tool": "git_route",
+  "input": {
+    "method": "POST",
+    "path": "/git/example/other.git/git-receive-pack",
+    "namespace": "example",
+    "repo": "pigeon"
+  },
+  "expect": {
+    "problems": [
+      "policy.proxy.refused"
+    ]
+  }
+}

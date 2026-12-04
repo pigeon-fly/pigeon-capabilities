@@ -1,0 +1,6 @@
+summary = "A word that only came from a record's word-derived values may be exempt."
+tool = "add_check"
+input = { list = "exempt", term = "incumbent", sources = { words = ["incumbent"] } }
+
+[expect.output]
+allowed = true

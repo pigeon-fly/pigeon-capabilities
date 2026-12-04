@@ -1,0 +1,15 @@
+{
+  "summary": "The paths a brief names, and the command that checks them.",
+  "tool": "preflight",
+  "input": {
+    "brief": "Change `src/lib.rs`, then see docs/plan.md."
+  },
+  "expect": {
+    "output": {
+      "paths": [
+        "src/lib.rs",
+        "docs/plan.md"
+      ]
+    }
+  }
+}

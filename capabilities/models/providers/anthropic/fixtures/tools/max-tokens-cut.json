@@ -1,0 +1,23 @@
+{
+  "summary": "max_tokens is cut to the model's largest output; an unknown model gets the safe row's.",
+  "tool": "request",
+  "input": {
+    "body": {
+      "model": "example-model",
+      "max_tokens": 100000,
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "output": {
+      "body": {
+        "max_tokens": 16384
+      }
+    }
+  }
+}

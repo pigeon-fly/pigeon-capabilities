@@ -1,0 +1,4 @@
+tool = "add_check"
+input = { list = "terms", term = "ab" }
+[expect]
+problems = ["policy.privacy.too_short"]

@@ -1,0 +1,24 @@
+{
+  "summary": "Data may not use the `aps` key.",
+  "tool": "send_plan",
+  "input": {
+    "apps": [
+      [
+        "app-a",
+        "test.example.app"
+      ]
+    ],
+    "app": "app-a",
+    "environment": "production",
+    "device_token": "abababababababababababababababababababababababababababababababab",
+    "push_type": "background",
+    "data": {
+      "aps": "x"
+    }
+  },
+  "expect": {
+    "problems": [
+      "cloud.apns.refused"
+    ]
+  }
+}

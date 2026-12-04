@@ -1,0 +1,6 @@
+summary = "Two different insertions at one place conflict, as in git's diff3."
+tool = "merge3"
+input = { base = "a\nz\n", ours = "a\nfn one() {}\nz\n", theirs = "a\nfn two() {}\nz\n" }
+
+[expect]
+problems = ["git.merge.overlap"]

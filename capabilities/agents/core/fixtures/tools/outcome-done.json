@@ -1,0 +1,17 @@
+{
+  "summary": "A script that went through is done.",
+  "tool": "branch_outcome",
+  "input": {
+    "tool": "branch_restack",
+    "answer": "exit 0 after 1s\n@@DONE@@\n"
+  },
+  "expect": {
+    "output": {
+      "exit": 0,
+      "done": true,
+      "conflict": null,
+      "text": null
+    },
+    "exact": true
+  }
+}

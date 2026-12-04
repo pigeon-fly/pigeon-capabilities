@@ -1,0 +1,52 @@
+{
+  "summary": "Usage sums per service and unit and drops the billing account.",
+  "tool": "summary",
+  "input": {
+    "metrics": {},
+    "billing": [
+      {
+        "ServiceName": "Workers",
+        "ConsumedUnit": "",
+        "PricingUnit": "Requests",
+        "ConsumedQuantity": "1000",
+        "BilledCost": 0.5,
+        "BillingAccountName": "Person B",
+        "BillingAccountId": "x"
+      },
+      {
+        "ServiceName": "Workers",
+        "ConsumedUnit": "",
+        "PricingUnit": "Requests",
+        "ConsumedQuantity": 500,
+        "BilledCost": "0.25"
+      },
+      {
+        "ServiceName": "Workers",
+        "ConsumedUnit": "CPU ms",
+        "ConsumedQuantity": 10,
+        "BilledCost": 0.1
+      }
+    ]
+  },
+  "expect": {
+    "output": {
+      "workers": {},
+      "estimate_usd": 0.0,
+      "billing": [
+        {
+          "ServiceName": "Workers",
+          "ConsumedUnit": "CPU ms",
+          "ConsumedQuantity": 10.0,
+          "BilledCost": 0.1
+        },
+        {
+          "ServiceName": "Workers",
+          "ConsumedUnit": "Requests",
+          "ConsumedQuantity": 1500.0,
+          "BilledCost": 0.75
+        }
+      ]
+    },
+    "exact": true
+  }
+}

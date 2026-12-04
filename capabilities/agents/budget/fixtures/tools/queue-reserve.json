@@ -1,0 +1,17 @@
+{
+  "summary": "Planners leave slots for executors.",
+  "tool": "queue",
+  "input": {
+    "role": "planner",
+    "live": 5
+  },
+  "expect": {
+    "output": {
+      "start": false,
+      "limits": {
+        "max_live": 8,
+        "reserve": 3
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+summary = "Bytes that are not a pack are refused."
+tool = "plan"
+input = { space = "home-a", repo = "pigeon", branch = "main", pack = "aGVsbG8=", tip = "", map = [["tenant-a", "tenant-x"]] }
+
+[expect]
+problems = ["git.history.invalid"]
