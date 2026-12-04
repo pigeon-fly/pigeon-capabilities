@@ -1,0 +1,10 @@
+summary = "An unused, unexpired enrolment link names the user it adds a passkey to."
+env = { now = "2027-02-01T10:05:00Z" }
+tool = "enrol"
+
+[input]
+code = "code-1"
+enrolment = { code = "code-1", user_id = "user-c", expires_ms = 1801476900000 }
+
+[expect.output]
+user_id = "user-c"

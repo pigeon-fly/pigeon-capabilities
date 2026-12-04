@@ -1,0 +1,24 @@
+summary = "What removing a person takes away, in plain words, ending with that it cannot be undone."
+tool = "removal_lines"
+
+[input.removal]
+user = { id = "user-c", kind = "standard", name = "Person C", created_ms = 2000 }
+passkeys = 2
+sessions = 1
+roles = [{ space = "tenant-a", role = "owner" }]
+last_owner_of = ["tenant-a"]
+apps = ["Agent"]
+
+[expect]
+exact = true
+
+[expect.output]
+lines = [
+  "Person C is removed and can no longer sign in or approve.",
+  "Deletes 2 passkeys.",
+  "Ends 1 console session.",
+  "Removes their roles: tenant-a (owner).",
+  "They are the last owner of tenant-a; admins stay owners there.",
+  "Disconnects 1 app acting for them, revoking their tokens: Agent.",
+  "This cannot be undone.",
+]

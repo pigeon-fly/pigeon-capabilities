@@ -1,0 +1,12 @@
+summary = "An admin invites a person: a trust write, its subject made in the home space."
+tool = "invite"
+
+[input]
+home = "home-a"
+admin = true
+name = "Person C"
+actor = { user = { id = "user-b", kind = "standard", name = "Person B", created_ms = 1000 } }
+
+[expect.output.subject]
+to = { space = { id = "home-a" }, capability = "identity", tool = "invite" }
+change = { name = "Person C", kind = "standard" }

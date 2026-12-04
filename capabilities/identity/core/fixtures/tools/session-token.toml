@@ -1,0 +1,9 @@
+summary = "A new session token, from the platform's randomness (here the fixture seed), carries the prefix; its cookie has the host-only attributes and an 8-hour lifetime."
+tool = "session_token"
+
+[input]
+user_id = "user-b"
+
+[expect.output]
+token = "pgn_ss_MDlaT0OvblYvEKB2jIY3eZsNuoLqphWl"
+cookie = "__Host-pigeon_session=pgn_ss_MDlaT0OvblYvEKB2jIY3eZsNuoLqphWl; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=28800"

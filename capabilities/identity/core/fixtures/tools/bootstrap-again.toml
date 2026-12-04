@@ -1,0 +1,10 @@
+summary = "Once there is a person, no one else is an admin from the start: later admins are made by an admin."
+tool = "bootstrap"
+
+[input]
+home = "home-a"
+name = "Person C"
+people = 1
+
+[expect]
+problems = ["identity.bootstrap"]

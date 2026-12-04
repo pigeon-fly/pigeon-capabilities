@@ -1,0 +1,12 @@
+summary = "A service user asks to act for a person: a request valid for 15 minutes."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "link_request"
+
+[input]
+service = { id = "user-agent", kind = "service", name = "Agent", created_ms = 3000 }
+person = { id = "user-b", kind = "standard", name = "Person B", created_ms = 1000 }
+
+[expect.output]
+service_user_id = "user-agent"
+standard_user_id = "user-b"
+expires_ms = 1801476900000

@@ -1,0 +1,8 @@
+summary = "A name is trimmed, and must be 1 to 64 characters with no control characters."
+tool = "check_name"
+
+[input]
+name = "  Person C  "
+
+[expect.output]
+name = "Person C"

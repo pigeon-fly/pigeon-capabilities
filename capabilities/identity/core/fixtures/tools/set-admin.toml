@@ -1,0 +1,14 @@
+summary = "An admin makes another person an admin."
+tool = "set_admin"
+
+[input]
+home = "home-a"
+admin = true
+admins = ["user-b"]
+make = true
+actor = { user = { id = "user-b", kind = "standard", name = "Person B", created_ms = 1000 } }
+target = { id = "user-c", kind = "standard", name = "Person C", created_ms = 2000 }
+
+[expect.output.subject]
+change = { user_id = "user-c", admin = true }
+basis = [{ what = "admins" }]

@@ -469,6 +469,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-identity"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "pigeon-approvals",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-identity-membership"
 version = "0.1.0"
 dependencies = [

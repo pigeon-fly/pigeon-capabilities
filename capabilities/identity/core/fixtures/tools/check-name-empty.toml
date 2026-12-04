@@ -1,0 +1,8 @@
+summary = "An empty name is refused."
+tool = "check_name"
+
+[input]
+name = "   "
+
+[expect]
+problems = ["identity.name"]

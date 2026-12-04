@@ -1,0 +1,11 @@
+summary = "An agent acting for no one is no person, and invites no one."
+tool = "invite"
+
+[input]
+home = "home-a"
+admin = true
+name = "Person D"
+actor = { user = { id = "user-agent", kind = "service", name = "Agent", created_ms = 3000 } }
+
+[expect]
+problems = ["identity.not_person"]

@@ -1,0 +1,16 @@
+summary = "The people list: persons oldest first, admins marked, each with their passkeys and the apps acting for them; a service user linked to no one is counted."
+tool = "people"
+
+[input]
+users = [{ id = "user-c", kind = "standard", name = "Person C", created_ms = 2000 }, { id = "user-agent", kind = "service", name = "Agent", created_ms = 3000 }, { id = "user-b", kind = "standard", name = "Person B", created_ms = 1000 }, { id = "user-loose", kind = "service", name = "Loose", created_ms = 4000 }, { id = "user-v", kind = "site:example.test", name = "Visitor", created_ms = 5000 }]
+links = [{ service_user_id = "user-agent", standard_user_id = "user-b" }]
+passkeys = [{ id = "key-1", user_id = "user-b", name = "Laptop", created_ms = 1500 }]
+clients = ["user-agent"]
+admins = ["user-b"]
+
+[expect.output]
+unlinked = 1
+people = [
+  { id = "user-b", initials = "PB", role = "Admin", admin = true, passkeys = [{ id = "key-1" }], acting_for_me = [{ id = "user-agent", kind = "app" }] },
+  { id = "user-c", initials = "PC", role = "Person", admin = false, passkeys = [], acting_for_me = [] },
+]

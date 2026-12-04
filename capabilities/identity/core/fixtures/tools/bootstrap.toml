@@ -1,0 +1,12 @@
+summary = "The platform's first person is its first admin; the subject observes that there were no people."
+tool = "bootstrap"
+
+[input]
+home = "home-a"
+name = "Person B"
+people = 0
+
+[expect.output.subject]
+to = { space = { id = "home-a" }, capability = "identity", tool = "bootstrap" }
+change = { name = "Person B", admin = true }
+basis = [{ what = "people", digest = "0" }]

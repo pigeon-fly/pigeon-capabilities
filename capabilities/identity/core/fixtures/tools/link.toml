@@ -1,0 +1,13 @@
+summary = "The person a link request names approves it: the agent acts for them."
+env = { now = "2027-02-01T10:05:00Z" }
+tool = "link"
+
+[input]
+home = "home-a"
+passkey_id = "key-1"
+approver = { id = "user-b", kind = "standard", name = "Person B", created_ms = 1000 }
+request = { id = "req-1", service_user_id = "user-agent", standard_user_id = "user-b", expires_ms = 1801476900000 }
+
+[expect.output.subject]
+to = { space = { id = "home-a" }, capability = "identity", tool = "link" }
+change = { service_user_id = "user-agent", standard_user_id = "user-b" }

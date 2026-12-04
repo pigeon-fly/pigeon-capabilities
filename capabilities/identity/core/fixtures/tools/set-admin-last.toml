@@ -1,0 +1,13 @@
+summary = "The last admin is not made a member again: make another person an admin first."
+tool = "set_admin"
+
+[input]
+home = "home-a"
+admin = true
+admins = ["user-b"]
+make = false
+actor = { user = { id = "user-b", kind = "standard", name = "Person B", created_ms = 1000 } }
+target = { id = "user-b", kind = "standard", name = "Person B", created_ms = 1000 }
+
+[expect]
+problems = ["identity.last_admin"]

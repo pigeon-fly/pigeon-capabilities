@@ -1,0 +1,11 @@
+summary = "A person disconnects an agent acting for them."
+tool = "unlink"
+
+[input]
+home = "home-a"
+actor = { user = { id = "user-b", kind = "standard", name = "Person B", created_ms = 1000 } }
+link = { service_user_id = "user-agent", standard_user_id = "user-b" }
+
+[expect.output.subject]
+to = { tool = "unlink" }
+change = { service_user_id = "user-agent", standard_user_id = "user-b" }

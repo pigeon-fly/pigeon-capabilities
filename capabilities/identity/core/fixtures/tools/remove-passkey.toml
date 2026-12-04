@@ -1,0 +1,13 @@
+summary = "A person removes one of their own passkeys while another stays."
+tool = "remove_passkey"
+
+[input]
+home = "home-a"
+owner = "user-c"
+owner_keys = 2
+passkey_id = "key-3"
+actor = { user = { id = "user-c", kind = "standard", name = "Person C", created_ms = 2000 } }
+
+[expect.output.subject]
+change = { user_id = "user-c", passkey_id = "key-3" }
+basis = [{ what = "passkeys:user-c", digest = "2" }]

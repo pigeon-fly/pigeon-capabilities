@@ -1,0 +1,13 @@
+summary = "A person's last passkey stays, even for an admin."
+tool = "remove_passkey"
+
+[input]
+home = "home-a"
+admin = true
+owner = "user-c"
+owner_keys = 1
+passkey_id = "key-3"
+actor = { user = { id = "user-b", kind = "standard", name = "Person B", created_ms = 1000 } }
+
+[expect]
+problems = ["identity.last_passkey"]

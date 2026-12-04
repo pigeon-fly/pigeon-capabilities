@@ -1,0 +1,8 @@
+summary = "A service user has no passkeys to enrol."
+tool = "enrolment"
+
+[input]
+user = { id = "user-agent", kind = "service", name = "Agent", created_ms = 3000 }
+
+[expect]
+problems = ["identity.kind"]
