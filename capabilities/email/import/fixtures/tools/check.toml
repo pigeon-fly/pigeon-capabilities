@@ -1,0 +1,10 @@
+summary = "A Fastmail job checks: its provider, where it connects, its largest message and when it stops."
+tool = "check"
+input = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "imap", preset = "fastmail" }, max_minutes = 60 }, started_ms = 1796378400000 }
+
+[expect.output]
+ok = true
+provider = "fastmail"
+max_message = 52428800
+endpoint = { port = 993, tls = "implicit" }
+stop_at_ms = 1796381700000

@@ -1,0 +1,89 @@
+summary = "Fastmail, every mailbox: lists, leaves junk and trash out with a line each, reads Archive and INBOX a window at a time, uploads a new message, keeps one copy of a message in two mailboxes, skips one too large, writes the part and the checkpoint, and reports each mailbox."
+start = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "imap", preset = "fastmail" } } }
+
+[[step]]
+expect.do = [{ effect = "record", file = "status", value = { state = "running" } }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "connect", account = "user@example.test", endpoint = { port = 993, tls = "implicit" } }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "mail", request = { op = "list" } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "listed", mailboxes = [
+  { raw = "Archive", name = "Archive", special_use = ["\\Archive"] },
+  { raw = "INBOX", name = "INBOX" },
+  { raw = "Junk Mail", name = "Junk Mail", special_use = ["\\Junk"] },
+  { raw = "Sent Items", name = "Sent Items", special_use = ["\\Sent"] },
+  { raw = "Trash", name = "Trash", special_use = ["\\Trash"] },
+] } }
+expect.do = [{ effect = "mail", request = { op = "examine", mailbox = "Archive" } }, { effect = "progress", unit = "messages", done = 0 }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "examined", exists = 1, uid_validity = 7, uid_next = 2 } }
+expect.do = [{ effect = "mail", request = { op = "search", first = 1, last = 1 } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "found", uids = [1] } }
+expect.do = [{ effect = "mail", request = { op = "size", uid = 1 } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "sized", uid = 1, size = 12 } }
+expect.do = [{ effect = "stage", message = { kind = "imap", mailbox = "Archive", uid_validity = 7, uid = 1 }, size = 12 }]
+
+[[step]]
+outcome = { answer = "staged", metrics = { size = 12, sha256 = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", mime = "message/rfc822", kind = "email" } }
+expect.do = [{ effect = "head", key = "blobs/sha256/a9/48/a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447" }]
+
+[[step]]
+outcome = { answer = "head" }
+expect.do = [{ effect = "put", from = { kind = "imap", mailbox = "Archive", uid = 1 }, key = "blobs/sha256/a9/48/a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", size = 12, multipart = false }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "mail", request = { op = "examine", mailbox = "INBOX" } }, { effect = "progress", done = 1, total = 1 }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "examined", exists = 2, uid_validity = 9, uid_next = 3 } }
+expect.do = [{ effect = "mail", request = { op = "search", first = 1, last = 2 } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "found", uids = [2, 1] } }
+expect.do = [{ effect = "mail", request = { op = "size", uid = 1 } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "sized", uid = 1, size = 12 } }
+expect.do = [{ effect = "stage", message = { kind = "imap", mailbox = "INBOX", uid_validity = 9, uid = 1 } }]
+
+[[step]]
+outcome = { answer = "staged", metrics = { size = 12, sha256 = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", mime = "message/rfc822", kind = "email" } }
+expect.do = [{ effect = "mail", request = { op = "size", uid = 2 } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "sized", uid = 2, size = 60000000 } }
+expect.do = [{ effect = "mail", request = { op = "examine", mailbox = "Sent Items" } }, { effect = "progress", done = 3, total = 3 }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "examined", exists = 0, uid_validity = 3, uid_next = 1 } }
+expect.do = [
+  { effect = "write", key = "ingest/runs/email-home-a-0a1b2c/manifest/00000000.jsonl" },
+  { effect = "record", file = "checkpoint", value = { seq = 1, counters = { listed = 3, uploaded = 1, duplicates = 1, skipped = 1 }, mail = { folders = { INBOX = { last_uid = 2, high_uid = 2, done = true }, "Junk Mail" = { skip = "excluded", noted = "excluded" } } } } },
+  { effect = "checkpoint" },
+]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "record", file = "status", value = { state = "done" } }, { effect = "record", file = "report", value = { state = "done", provider = "fastmail" } }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "done", provider = "fastmail", counters = { listed = 3, files = 3, uploaded = 1, uploaded_bytes = 12, duplicates = 1, skipped = 1 }, folders = [
+  { raw = "Archive", mailbox = "Archive", done = true, expected = 1, counts = { examined = 1, stored = 1, bytes_written = 12 } },
+  { raw = "INBOX", done = true, expected = 2, counts = { examined = 2, duplicates = 1, skipped = 1 } },
+  { raw = "Junk Mail", done = true, skip = "excluded" },
+  { raw = "Sent Items", done = true, expected = 0 },
+  { raw = "Trash", done = true, skip = "excluded" },
+] }

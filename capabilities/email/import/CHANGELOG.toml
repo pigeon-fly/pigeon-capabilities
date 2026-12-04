@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0).
+
+[[entry]]
+version = "0.1.0"
+summary = "The mail import as a machine: IMAP by preset (Bridge pinned) or a Proton export, per-mailbox cursors with UIDVALIDITY resets, retries with reconnects, time, budget and batch stops, and schema 1 from the platform's run or the CLI's cursors."

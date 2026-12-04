@@ -1,0 +1,85 @@
+summary = "iCloud, the inbox alone: the connection drops mid-mailbox; examined again, its UIDVALIDITY has changed, so it is read again from its start, with a notice, and the message already stored is kept once."
+start = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "imap", preset = "icloud", selection = { mailboxes = "inbox" } } } }
+
+[[step]]
+expect.do = [{ effect = "record", file = "status" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "connect" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "mail", request = { op = "list" } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "listed", mailboxes = [{ raw = "INBOX", name = "INBOX" }, { raw = "Notes", name = "Notes" }] } }
+expect.do = [{ effect = "mail", request = { op = "examine", mailbox = "INBOX" } }, { effect = "progress" }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "examined", exists = 2, uid_validity = 5, uid_next = 3 } }
+expect.do = [{ effect = "mail", request = { op = "search", first = 1, last = 2 } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "found", uids = [1, 2] } }
+expect.do = [{ effect = "mail", request = { op = "size", uid = 1 } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "sized", uid = 1, size = 12 } }
+expect.do = [{ effect = "stage", message = { uid_validity = 5, uid = 1 } }]
+
+[[step]]
+outcome = { answer = "staged", metrics = { size = 12, sha256 = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", mime = "message/rfc822", kind = "email" } }
+expect.do = [{ effect = "head" }]
+
+[[step]]
+outcome = { answer = "head" }
+expect.do = [{ effect = "put" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "mail", request = { op = "size", uid = 2 } }]
+
+[[step]]
+outcome = { reply = "failed", problems = [{ code = "email.imap.closed", message = "the server closed the connection", next = { retry = { after_ms = 5000 } } }] }
+expect.do = [{ effect = "sleep", ms = 5000 }]
+
+[[step]]
+at = "+5s"
+outcome = { reply = "done" }
+expect.do = [{ effect = "connect" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "mail", request = { op = "examine", mailbox = "INBOX" } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "examined", exists = 1, uid_validity = 6, uid_next = 2 } }
+expect.do = [{ effect = "mail", request = { op = "search", first = 1, last = 1 } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "found", uids = [1] } }
+expect.do = [{ effect = "mail", request = { op = "size", uid = 1 } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "sized", uid = 1, size = 12 } }
+expect.do = [{ effect = "stage", message = { uid_validity = 6, uid = 1 } }]
+
+[[step]]
+outcome = { answer = "staged", metrics = { size = 12, sha256 = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", mime = "message/rfc822", kind = "email" } }
+expect.do = [
+  { effect = "write" },
+  { effect = "record", file = "checkpoint", value = { seq = 1, counters = { files = 2, uploaded = 1, duplicates = 1 }, mail = { folders = { INBOX = { uid_validity = 6, high_uid = 1, last_uid = 1, done = true }, Notes = { skip = "not_chosen" } } } } },
+  { effect = "checkpoint" },
+]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "record", file = "status" }, { effect = "record", file = "report" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "done", provider = "icloud", counters = { files = 2, uploaded = 1, duplicates = 1 }, notices = [{ code = "email.import.uidvalidity_changed", mailbox = "INBOX" }], folders = [
+  { raw = "INBOX", expected = 1, done = true, counts = { examined = 2, stored = 1, duplicates = 1 } },
+  { raw = "Notes", skip = "not_chosen", done = true },
+] }

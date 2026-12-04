@@ -1,0 +1,15 @@
+summary = "A run's state: where it is, and each mailbox."
+tool = "status"
+input = { state = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "imap", preset = "fastmail" }, max_minutes = 60 }, phase = "searching", tally = { dup_cap = 100, counters = { files = 1, uploaded = 1, bytes_read = 12 } }, folders = { INBOX = { mailbox = "INBOX", uid_validity = 9, high_uid = 2, last_uid = 1, expected = 2, epoch_examined = 1, counts = { examined = 1, stored = 1, bytes_read = 12, bytes_written = 12 } }, Trash = { mailbox = "Trash", special_use = ["\\Trash"], skip = "excluded", noted = "excluded", done = true } } } }
+
+[expect.output]
+run = "email-home-a-0a1b2c"
+provider = "fastmail"
+state = "running"
+phase = "searching"
+messages = 1
+stored = 1
+folders = [
+  { raw = "INBOX", mailbox = "INBOX", left_out = "", expected = 2, done = false, counts = { examined = 1, stored = 1 } },
+  { raw = "Trash", skip = "excluded", left_out = "excluded", done = true },
+]

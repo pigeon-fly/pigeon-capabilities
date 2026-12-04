@@ -1,0 +1,32 @@
+{
+  "component": "email.import",
+  "version": "0.0.0",
+  "schema": 1,
+  "run": "email-home-a-0a1b2c",
+  "step": 0,
+  "pending": false,
+  "at_ms": 1796374800000,
+  "state": {
+    "cursors": [
+      {
+        "account": "user@example.test",
+        "endpoint": "imap.example.test:993",
+        "mailbox": "INBOX",
+        "provider": "fastmail",
+        "uid": 1,
+        "uid_validity": 9
+      }
+    ],
+    "from": "cli",
+    "job": {
+      "account": "user@example.test",
+      "instance": "home-a",
+      "run": "email-home-a-0a1b2c",
+      "source": {
+        "kind": "imap",
+        "preset": "fastmail"
+      }
+    }
+  },
+  "digest": "v1:5e741dff08b400fafedfefcaf1d32adcb81f833b6eb24c42ecd04545ec5fc144"
+}

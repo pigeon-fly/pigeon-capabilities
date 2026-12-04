@@ -1,0 +1,20 @@
+summary = "A run recorded by this version, waiting on INBOX's search: resumed, it asks the search again, under the same key, and goes on."
+
+[[step]]
+expect.do = [{ effect = "mail", request = { op = "search", first = 1, last = 2 } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "found", uids = [] } }
+expect.do = [{ effect = "mail", request = { op = "examine", mailbox = "Sent Items" } }, { effect = "progress" }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "examined", exists = 0, uid_validity = 3, uid_next = 1 } }
+expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { seq = 1 } }, { effect = "checkpoint" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "record", file = "status" }, { effect = "record", file = "report" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "done", counters = { files = 1, uploaded = 1 } }

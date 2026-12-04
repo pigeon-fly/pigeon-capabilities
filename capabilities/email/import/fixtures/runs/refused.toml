@@ -1,0 +1,17 @@
+summary = "The server refuses the password: the run stops at once for the person, writing nothing."
+start = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "imap", preset = "gmail" } } }
+
+[[step]]
+expect.do = [{ effect = "record", file = "status" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "connect" }]
+
+[[step]]
+outcome = { reply = "failed", problems = [{ code = "email.imap.auth", message = "the server refused the login", next = "ask_person" }] }
+expect.do = [{ effect = "record", file = "status", value = { state = "failed", last_error = "email.imap.auth: the server refused the login" } }, { effect = "record", file = "report" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "failed", error = "email.imap.auth: the server refused the login", counters = { files = 0 } }

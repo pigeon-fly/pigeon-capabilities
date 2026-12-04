@@ -1,0 +1,6 @@
+summary = "Starting an import is one subject: the job, addressed to the space's email.import start. The password is not in it."
+tool = "start"
+input = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "imap", preset = "fastmail" }, max_minutes = 60 } }
+
+[expect]
+output = { subjects = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" } }] }
