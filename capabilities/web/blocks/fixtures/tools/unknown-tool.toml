@@ -1,0 +1,4 @@
+tool = "draw"
+
+[expect]
+problems = ["wire.unknown_tool"]

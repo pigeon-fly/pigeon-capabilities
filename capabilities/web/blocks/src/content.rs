@@ -1,0 +1,704 @@
+//! Content blocks: what a page is built from (design.md, "Web: one template, built from
+//! blocks"). Each is a typed shape a page's `content/*.toml` writes as `[[block]]`, checked when
+//! the site is built and rendered to HTML.
+//!
+//! | Block | Comes from |
+//! |---|---|
+//! | `hero` | `branding` (`dots`, typing), `fly` (`walks`), `landing` (pill, actions), `blog@2` (picture, bio) |
+//! | `prose` | `landing`, `blog` |
+//! | `tiles`, `steps` | `branding` |
+//! | `posts`, `article` | `blog` |
+//! | `timeline` | `timeline` |
+//! | `links` | `landing` |
+//! | `stat`, `table`, `list`, `status`, `keyvalue`, `diff`, `chart` | the console's data blocks |
+
+use std::collections::BTreeMap;
+
+use pigeon_kit::console::{ChartKind, Column, Format};
+use pigeon_kit::{Problem, Problems};
+use pigeon_web::Entry;
+use pigeon_web::html::{anchor, esc, external, href, safe_link};
+use pigeon_web::markdown;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{codes, data, timeline};
+
+/// How a hero draws behind its headline.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HeroStyle {
+    #[default]
+    Plain,
+    /// `branding`'s field of dots.
+    Dots,
+    /// `fly`'s walking paths.
+    Walks,
+}
+
+/// A button or link.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Action {
+    pub label: String,
+    pub href: String,
+    /// `primary` or `ghost`; plain when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+}
+
+/// A tile of a grid.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tile {
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub href: Option<String>,
+}
+
+/// A numbered step: a line, or a title and a body.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Step {
+    Line(String),
+    Full {
+        title: String,
+        #[serde(default)]
+        body: String,
+    },
+}
+
+/// A block, as a page's `[[block]]` writes it; `type` names it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Block {
+    /// Mark, wordmark, headline; the headline's last words may type themselves.
+    Hero {
+        #[serde(default)]
+        style: HeroStyle,
+        /// A small label above the headline.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pill: Option<String>,
+        /// An image, a site path.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mark: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mark_alt: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wordmark: Option<String>,
+        headline: String,
+        /// Words typed after the headline, one after another; the last one stays (and is all a
+        /// page without scripts shows).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        typed: Vec<String>,
+        /// Markdown under the headline.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lede: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        actions: Vec<Action>,
+    },
+    /// Markdown, raw HTML shown as text: written here, or read from `source`.
+    Prose {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        markdown: String,
+        /// A Markdown file of the repository (`content/about.md`); the site reads it in.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
+    },
+    /// A grid of feature tiles.
+    Tiles {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        tiles: Vec<Tile>,
+    },
+    /// Numbered steps.
+    Steps {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        steps: Vec<Step>,
+    },
+    /// A collection's entries, newest first.
+    Posts {
+        collection: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<usize>,
+        /// Only entries with this tag.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tag: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        empty: Option<String>,
+        /// Show each entry's summary.
+        #[serde(default = "yes")]
+        summaries: bool,
+    },
+    /// Dated events, spans and groups on one spine: from `source` (a timeline file), and the
+    /// entries of `collection` as an events track.
+    Timeline {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        collection: Option<String>,
+    },
+    /// Buttons and link rows.
+    Links {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        links: Vec<Action>,
+    },
+    /// One value, large, from `data`.
+    Stat {
+        data: Value,
+        #[serde(default)]
+        field: String,
+        #[serde(default)]
+        label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        format: Option<Format>,
+    },
+    /// Rows under columns, from `data`.
+    Table {
+        data: Value,
+        #[serde(default)]
+        rows: String,
+        columns: Vec<Column>,
+        #[serde(default)]
+        empty: String,
+    },
+    /// Items with a title and a detail line, from `data`.
+    List {
+        data: Value,
+        #[serde(default)]
+        items: String,
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+        #[serde(default)]
+        empty: String,
+    },
+    /// A state word with its colour, and a line, from `data`.
+    Status {
+        data: Value,
+        field: String,
+        #[serde(default)]
+        label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+    },
+    /// Labelled values, from `data`.
+    #[serde(rename = "keyvalue")]
+    KeyValue { data: Value, rows: Vec<Column> },
+    /// Before and after, from `data`.
+    Diff {
+        data: Value,
+        before: String,
+        after: String,
+    },
+    /// A series, from `data`.
+    Chart {
+        data: Value,
+        #[serde(default)]
+        series: String,
+        x: String,
+        y: String,
+        #[serde(default)]
+        kind: ChartKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        format: Option<Format>,
+    },
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Block {
+    /// Its type's name.
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Block::Hero { .. } => "hero",
+            Block::Prose { .. } => "prose",
+            Block::Tiles { .. } => "tiles",
+            Block::Steps { .. } => "steps",
+            Block::Posts { .. } => "posts",
+            Block::Timeline { .. } => "timeline",
+            Block::Links { .. } => "links",
+            Block::Stat { .. } => "stat",
+            Block::Table { .. } => "table",
+            Block::List { .. } => "list",
+            Block::Status { .. } => "status",
+            Block::KeyValue { .. } => "keyvalue",
+            Block::Diff { .. } => "diff",
+            Block::Chart { .. } => "chart",
+        }
+    }
+
+    /// The script it runs when scripts are allowed: the hero's typing, the timeline's switches.
+    pub fn script(&self, scripts: bool) -> Option<&'static str> {
+        if !scripts {
+            return None;
+        }
+        match self {
+            Block::Hero { typed, .. } if typed.len() > 1 => Some(crate::assets::HERO_JS_PATH),
+            Block::Timeline { .. } => Some(crate::assets::TIMELINE_JS_PATH),
+            _ => None,
+        }
+    }
+
+    /// The files it reads: a prose or timeline `source`.
+    pub fn source(&self) -> Option<&str> {
+        match self {
+            Block::Prose { source, .. } | Block::Timeline { source, .. } => source.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// The collection it lists, if any.
+    pub fn collection(&self) -> Option<&str> {
+        match self {
+            Block::Posts { collection, .. } => Some(collection),
+            Block::Timeline { collection, .. } => collection.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Every link it writes, as written (for safe-link and private-path checks).
+    pub fn links(&self) -> Vec<&str> {
+        match self {
+            Block::Hero { mark, actions, .. } => mark
+                .iter()
+                .map(String::as_str)
+                .chain(actions.iter().map(|a| a.href.as_str()))
+                .collect(),
+            Block::Tiles { tiles, .. } => tiles.iter().filter_map(|t| t.href.as_deref()).collect(),
+            Block::Links { links, .. } => links.iter().map(|a| a.href.as_str()).collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// What a block reads besides itself.
+#[derive(Clone, Debug, Default)]
+pub struct Context<'a> {
+    /// The page's site path, for `#anchor` links.
+    pub page_path: &'a str,
+    /// Whether blocks may run their scripts.
+    pub scripts: bool,
+    /// Each collection's entries this page may list, newest first. A public page is given only
+    /// public entries, so nothing private reaches a public file.
+    pub collections: Option<&'a BTreeMap<String, Vec<Entry>>>,
+    /// Timeline files, by repository path, already parsed.
+    pub timelines: Option<&'a BTreeMap<String, timeline::Timeline>>,
+    /// The time, for `ago`; none on a static site.
+    pub now_ms: Option<i64>,
+}
+
+/// What is wrong with `block` before it renders: unsafe links (`web.blocks.link`), and what it
+/// must have (`web.blocks.empty`). `at` names it in problems (`content/index.toml`, block 2).
+pub fn check(block: &Block) -> Problems {
+    let mut out = Problems::new();
+    for l in block.links() {
+        if !safe_link(l) {
+            out.push(
+                Problem::error(
+                    codes::LINK,
+                    format!(
+                        "{}: `{l}` is not a site path, a #fragment, or an http(s) or mailto URL",
+                        block.type_name()
+                    ),
+                )
+                .with("link", l),
+            );
+        }
+    }
+    let empty =
+        |what: &str| Problem::error(codes::EMPTY, format!("{} has no {what}", block.type_name()));
+    match block {
+        Block::Hero { headline, .. } if headline.trim().is_empty() => out.push(empty("headline")),
+        Block::Prose {
+            markdown, source, ..
+        } => {
+            if markdown.trim().is_empty() && source.is_none() {
+                out.push(empty("markdown or source"));
+            }
+            for (line, link) in markdown::unsafe_links(markdown) {
+                out.push(
+                    Problem::error(
+                        codes::LINK,
+                        format!("prose links to `{link}`: use a site path, a #fragment, or an http(s) or mailto URL"),
+                    )
+                    .with("line", line)
+                    .with("link", link),
+                );
+            }
+        }
+        Block::Tiles { tiles, .. } if tiles.is_empty() => out.push(empty("tiles")),
+        Block::Steps { steps, .. } if steps.is_empty() => out.push(empty("steps")),
+        Block::Links { links, .. } if links.is_empty() => out.push(empty("links")),
+        Block::Timeline {
+            source, collection, ..
+        } if source.is_none() && collection.is_none() => {
+            out.push(empty("source or collection"));
+        }
+        Block::Table { columns, .. } if columns.is_empty() => out.push(empty("columns")),
+        Block::KeyValue { rows, .. } if rows.is_empty() => out.push(empty("rows")),
+        _ => {}
+    }
+    for style in match block {
+        Block::Hero { actions, .. } | Block::Links { links: actions, .. } => actions
+            .iter()
+            .filter_map(|a| a.style.as_deref())
+            .collect::<Vec<_>>(),
+        _ => Vec::new(),
+    } {
+        if !["primary", "ghost"].contains(&style) {
+            out.push(Problem::error(
+                codes::EMPTY,
+                format!("style `{style}`: use primary or ghost"),
+            ));
+        }
+    }
+    out
+}
+
+fn heading(label: &Option<String>, title: &Option<String>) -> String {
+    let mut o = String::new();
+    if let Some(l) = label {
+        o.push_str(&format!("<p class=\"label\">{}</p>", esc(l)));
+    }
+    if let Some(t) = title {
+        o.push_str(&format!("<h2>{}</h2>", esc(t)));
+    }
+    o
+}
+
+fn action(a: &Action) -> String {
+    let class = match a.style.as_deref() {
+        Some(s) => format!("button button-{s}"),
+        None => "button".into(),
+    };
+    anchor(&a.href, &a.label, Some(&class))
+}
+
+/// The date line of an entry.
+pub fn dateline(e: &Entry) -> String {
+    match &e.date {
+        Some(d) => format!(
+            "<time datetime=\"{}\">{}</time>",
+            esc(&d.lastmod()),
+            esc(&d.long())
+        ),
+        None => String::new(),
+    }
+}
+
+/// `article`: one entry, whole.
+pub fn article(e: &Entry) -> String {
+    let mut o = String::from("<article class=\"block article\">\n<header>");
+    o.push_str(&format!("<h1>{}</h1>", esc(&e.title)));
+    let date = dateline(e);
+    if !date.is_empty() {
+        o.push_str(&format!("<p class=\"muted\">{date}</p>"));
+    }
+    o.push_str("</header>\n<div class=\"prose\">\n");
+    o.push_str(&e.html);
+    o.push_str("</div>\n");
+    if !e.tags.is_empty() {
+        o.push_str("<ul class=\"tags\">");
+        for t in &e.tags {
+            o.push_str(&format!("<li>{}</li>", esc(t)));
+        }
+        o.push_str("</ul>\n");
+    }
+    o.push_str("</article>");
+    o
+}
+
+/// Renders `block` (checked with [`check`]) to HTML.
+pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
+    let now = ctx.now_ms;
+    Ok(match block {
+        Block::Hero {
+            style,
+            pill,
+            mark,
+            mark_alt,
+            wordmark,
+            headline,
+            typed,
+            lede,
+            actions,
+        } => {
+            let style = match style {
+                HeroStyle::Plain => "plain",
+                HeroStyle::Dots => "dots",
+                HeroStyle::Walks => "walks",
+            };
+            let mut o = format!("<section class=\"block hero hero-{style}\">\n");
+            if let Some(m) = mark {
+                o.push_str(&format!(
+                    "<img class=\"hero-mark\" src=\"{}\" alt=\"{}\">",
+                    href(m),
+                    esc(mark_alt.as_deref().unwrap_or(""))
+                ));
+            }
+            if let Some(w) = wordmark {
+                o.push_str(&format!("<p class=\"wordmark\">{}</p>", esc(w)));
+            }
+            if let Some(p) = pill {
+                o.push_str(&format!("<p class=\"pill\">{}</p>", esc(p)));
+            }
+            let last = typed.last().map(String::as_str).unwrap_or("");
+            let sentence = if last.is_empty() {
+                headline.trim_end().to_owned()
+            } else {
+                format!("{} {last}", headline.trim_end())
+            };
+            if ctx.scripts && typed.len() > 1 {
+                let words = serde_json::to_string(typed).unwrap_or_default();
+                o.push_str(&format!(
+                    "<h1 aria-label=\"{}\"><span aria-hidden=\"true\">{} <span class=\"typed\" data-typed=\"{}\">{}</span></span></h1>",
+                    esc(&sentence),
+                    esc(headline.trim_end()),
+                    esc(&words),
+                    esc(last)
+                ));
+            } else {
+                o.push_str(&format!("<h1>{}</h1>", esc(&sentence)));
+            }
+            if let Some(l) = lede {
+                o.push_str(&format!(
+                    "<div class=\"lede\">{}</div>",
+                    markdown::render(l, ctx.page_path)
+                ));
+            }
+            if !actions.is_empty() {
+                o.push_str("<p class=\"actions\">");
+                o.push_str(&actions.iter().map(action).collect::<Vec<_>>().join(" "));
+                o.push_str("</p>");
+            }
+            o.push_str("\n</section>");
+            o
+        }
+        Block::Prose {
+            title,
+            markdown: md,
+            ..
+        } => {
+            let mut o = String::from("<section class=\"block prose\">\n");
+            if let Some(t) = title {
+                o.push_str(&format!("<h2>{}</h2>\n", esc(t)));
+            }
+            o.push_str(&markdown::render(md, ctx.page_path));
+            o.push_str("</section>");
+            o
+        }
+        Block::Tiles {
+            label,
+            title,
+            tiles,
+        } => {
+            let mut o = format!(
+                "<section class=\"block tiles\">{}\n<ul class=\"tile-grid\">\n",
+                heading(label, title)
+            );
+            for t in tiles {
+                let name = match &t.href {
+                    Some(h) => anchor(h, &t.title, None),
+                    None => esc(&t.title),
+                };
+                o.push_str(&format!(
+                    "<li class=\"tile\"><h3>{name}</h3><p>{}</p></li>\n",
+                    esc(&t.body)
+                ));
+            }
+            o.push_str("</ul>\n</section>");
+            o
+        }
+        Block::Steps {
+            label,
+            title,
+            steps,
+        } => {
+            let mut o = format!(
+                "<section class=\"block steps\">{}\n<ol class=\"step-list\">\n",
+                heading(label, title)
+            );
+            for s in steps {
+                match s {
+                    Step::Line(l) => o.push_str(&format!("<li>{}</li>\n", esc(l))),
+                    Step::Full { title, body } => o.push_str(&format!(
+                        "<li><h3>{}</h3><p>{}</p></li>\n",
+                        esc(title),
+                        esc(body)
+                    )),
+                }
+            }
+            o.push_str("</ol>\n</section>");
+            o
+        }
+        Block::Posts {
+            collection,
+            title,
+            limit,
+            tag,
+            empty,
+            summaries,
+        } => {
+            let entries = ctx
+                .collections
+                .and_then(|c| c.get(collection))
+                .ok_or_else(|| {
+                    Problems::one(Problem::error(
+                        codes::MISSING,
+                        format!("posts: there is no collection `{collection}`"),
+                    ))
+                })?;
+            let shown: Vec<&Entry> = entries
+                .iter()
+                .filter(|e| tag.as_ref().is_none_or(|t| e.tags.contains(t)))
+                .take(limit.unwrap_or(usize::MAX))
+                .collect();
+            let mut o = format!("<section class=\"block posts\">{}\n", heading(&None, title));
+            if shown.is_empty() {
+                o.push_str(&format!(
+                    "<p class=\"empty muted\">{}</p>\n",
+                    esc(empty.as_deref().unwrap_or("Nothing here yet."))
+                ));
+            } else {
+                o.push_str("<ol class=\"post-list\">\n");
+                for e in shown {
+                    o.push_str(&format!(
+                        "<li><a href=\"{}\">{}</a> {}",
+                        href(&e.path),
+                        esc(&e.title),
+                        dateline(e)
+                    ));
+                    let summary = e.description.as_deref().unwrap_or(&e.summary);
+                    if *summaries && !summary.is_empty() {
+                        o.push_str(&format!("<p class=\"muted\">{}</p>", esc(summary)));
+                    }
+                    o.push_str("</li>\n");
+                }
+                o.push_str("</ol>\n");
+            }
+            o.push_str("</section>");
+            o
+        }
+        Block::Timeline {
+            title,
+            source,
+            collection,
+        } => {
+            let mut t = match source {
+                Some(s) => ctx
+                    .timelines
+                    .and_then(|ts| ts.get(s))
+                    .cloned()
+                    .ok_or_else(|| {
+                        Problems::one(Problem::error(
+                            codes::MISSING,
+                            format!("timeline: the file {s} is not in the repository"),
+                        ))
+                    })?,
+                None => timeline::Timeline::default(),
+            };
+            if let Some(c) = collection {
+                let entries = ctx.collections.and_then(|cs| cs.get(c)).ok_or_else(|| {
+                    Problems::one(Problem::error(
+                        codes::MISSING,
+                        format!("timeline: there is no collection `{c}`"),
+                    ))
+                })?;
+                t.tracks.insert(
+                    0,
+                    timeline::Track {
+                        id: c.clone(),
+                        label: c.clone(),
+                        colour: "accent".into(),
+                        toggle: "fixed".into(),
+                    },
+                );
+                for e in entries {
+                    let Some(d) = &e.date else { continue };
+                    t.items.push(timeline::Item {
+                        track: c.clone(),
+                        colour: "accent".into(),
+                        label: e.title.clone(),
+                        sublabel: None,
+                        from: timeline::When::parse(&d.ymd()),
+                        to: None,
+                        span: false,
+                        href: Some(e.path.clone()),
+                        hide_month: false,
+                        redact: None,
+                        children: Vec::new(),
+                    });
+                }
+            }
+            timeline::render(&t, title.as_deref(), ctx.scripts)
+        }
+        Block::Links { title, links } => {
+            let mut o = format!(
+                "<section class=\"block links\">{}\n<ul class=\"link-row\">",
+                heading(&None, title)
+            );
+            for l in links {
+                let arrow = if external(&l.href) { " ↗" } else { "" };
+                o.push_str(&format!("<li>{}{arrow}</li>", action(l)));
+            }
+            o.push_str("</ul>\n</section>");
+            o
+        }
+        Block::Stat {
+            data: d,
+            field,
+            label,
+            format,
+        } => data::stat(d, field, label, *format, now),
+        Block::Table {
+            data: d,
+            rows,
+            columns,
+            empty,
+        } => data::table(d, rows, columns, empty, now),
+        Block::List {
+            data: d,
+            items,
+            title,
+            detail,
+            empty,
+        } => data::list(d, items, title, detail.as_deref(), empty),
+        Block::Status {
+            data: d,
+            field,
+            label,
+            detail,
+        } => data::status(d, field, label, detail.as_deref()),
+        Block::KeyValue { data: d, rows } => data::keyvalue(d, rows, now),
+        Block::Diff {
+            data: d,
+            before,
+            after,
+        } => data::diff(d, before, after),
+        Block::Chart {
+            data: d,
+            series,
+            x,
+            y,
+            kind,
+            format,
+        } => data::chart(d, series, x, y, *kind, *format),
+    })
+}

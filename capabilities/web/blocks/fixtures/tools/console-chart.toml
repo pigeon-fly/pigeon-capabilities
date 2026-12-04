@@ -1,0 +1,8 @@
+summary = "A bar chart as an inline SVG, with a table for screen readers."
+tool = "render_data"
+input.block = { type = "chart", source = { tool = "models.cost.daily" }, series = "days", x = "day", y = "usd", kind = "bar", format = "money" }
+input.answer = { days = [{ day = "2026-12-01", usd = 1.5 }, { day = "2026-12-02", usd = 3 }] }
+
+[expect]
+output.html = '''
+<figure class="block chart"><svg class="chart-svg" viewBox="0 0 600 200" role="img" aria-hidden="true"><rect x="37.2" y="100.0" width="233.6" height="92.0"><title>2026-12-01: $1.50</title></rect><rect x="329.2" y="8.0" width="233.6" height="184.0"><title>2026-12-02: $3.00</title></rect></svg><table class="sr"><tbody><tr><th scope="row">2026-12-01</th><td>$1.50</td></tr><tr><th scope="row">2026-12-02</th><td>$3.00</td></tr></tbody></table></figure>'''

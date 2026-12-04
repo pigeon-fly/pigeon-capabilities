@@ -1,0 +1,12 @@
+summary = "branding's tiles."
+tool = "render"
+input.block = { type = "tiles", label = "Features", title = "What it does", tiles = [{ title = "Import", body = "Mail and photos.", href = "/import/" }, { title = "Own it", body = "On your own account." }] }
+
+[expect]
+output.html = '''
+<section class="block tiles"><p class="label">Features</p><h2>What it does</h2>
+<ul class="tile-grid">
+<li class="tile"><h3><a href="/import/">Import</a></h3><p>Mail and photos.</p></li>
+<li class="tile"><h3>Own it</h3><p>On your own account.</p></li>
+</ul>
+</section>'''

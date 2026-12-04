@@ -1,0 +1,11 @@
+summary = "With scripts off (a site sharing the console's origin), the hero shows its sentence with the last typed word, and no script."
+tool = "render"
+input.scripts = false
+input.block = { type = "hero", style = "dots", wordmark = "pigeon", headline = "Your data, at", typed = ["mail", "home"], lede = "Run by *you*. <b>Raw</b> HTML is text." }
+
+[expect]
+output.html = '''
+<section class="block hero hero-dots">
+<p class="wordmark">pigeon</p><h1>Your data, at home</h1><div class="lede"><p>Run by <em>you</em>. &lt;b&gt;Raw&lt;/b&gt; HTML is text.</p>
+</div>
+</section>'''

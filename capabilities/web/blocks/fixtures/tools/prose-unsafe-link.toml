@@ -1,0 +1,6 @@
+summary = "A prose link that is not safe is refused with its line, before anything renders."
+tool = "render"
+input.block = { type = "prose", markdown = "fine\n\n[x](javascript:alert(1))\n" }
+
+[expect]
+problems = ["web.blocks.link"]

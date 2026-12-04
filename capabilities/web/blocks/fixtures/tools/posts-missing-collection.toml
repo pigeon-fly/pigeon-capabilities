@@ -1,0 +1,5 @@
+tool = "render"
+input.block = { type = "posts", collection = "notes" }
+
+[expect]
+problems = ["web.blocks.missing"]

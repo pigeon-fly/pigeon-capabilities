@@ -1,0 +1,33 @@
+summary = "A posts block lists only the entries it is given: a public page is given only public entries."
+tool = "render"
+input.block = { type = "posts", collection = "posts", title = "Posts" }
+
+[[input.collections.posts]]
+collection = "posts"
+file = "content/posts/2025-02-01-second.md"
+slug = "second"
+path = "/blog/posts/second/"
+title = "Second post"
+date = { ymdhms = [2025, 2, 1, 0, 0, 0], offset_min = 0, has_time = false }
+html = "<p>Two.</p>\n"
+summary = "Two."
+
+[[input.collections.posts]]
+collection = "posts"
+file = "content/posts/2025-01-02-hello.md"
+slug = "hello"
+path = "/blog/posts/hello/"
+title = "Hello"
+description = "The first one."
+date = { ymdhms = [2025, 1, 2, 0, 0, 0], offset_min = 0, has_time = false }
+html = "<p>Hi.</p>\n"
+summary = "Hi."
+
+[expect]
+output.html = '''
+<section class="block posts"><h2>Posts</h2>
+<ol class="post-list">
+<li><a href="/blog/posts/second/">Second post</a> <time datetime="2025-02-01">1 February 2025</time><p class="muted">Two.</p></li>
+<li><a href="/blog/posts/hello/">Hello</a> <time datetime="2025-01-02">2 January 2025</time><p class="muted">The first one.</p></li>
+</ol>
+</section>'''

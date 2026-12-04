@@ -1,0 +1,12 @@
+summary = "landing's example panel as a public table block: its data written in the page."
+tool = "render"
+input.block = { type = "table", rows = "rows", columns = [{ field = "date", label = "Date" }, { field = "what", label = "What" }, { field = "amount", label = "Amount", format = "money" }], data = { rows = [{ date = "May 2023", what = "Gym", amount = 39.5 }, { date = "Jun 2023", what = "Gym" }] } }
+
+[expect]
+output.html = '''
+<div class="block table"><table>
+<thead><tr><th scope="col">Date</th><th scope="col">What</th><th scope="col">Amount</th></tr></thead>
+<tbody>
+<tr><td>May 2023</td><td>Gym</td><td>$39.50</td></tr>
+<tr><td>Jun 2023</td><td>Gym</td><td><span class="muted">–</span></td></tr>
+</tbody></table></div>'''
