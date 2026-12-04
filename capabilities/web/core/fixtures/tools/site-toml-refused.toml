@@ -1,0 +1,14 @@
+summary = "An old template's name, an empty title, an unsafe nav link and a bad permalink are each refused, with their line."
+tool = "site_toml"
+input.text = '''
+template = "blog@2"
+title = " "
+nav = [{ label = "Run", href = "javascript:alert(1)" }]
+
+[collections.posts]
+path = "content/posts"
+permalink = "/blog/posts/"
+'''
+
+[expect]
+problems = ["web.template", "web.empty", "web.link", "web.permalink"]

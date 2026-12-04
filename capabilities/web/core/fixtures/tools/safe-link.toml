@@ -1,0 +1,5 @@
+tool = "safe_link"
+input.link = "mailto:user@example.test"
+
+[expect]
+output.safe = true

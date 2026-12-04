@@ -1,0 +1,5 @@
+tool = "front_matter"
+input = { file = "content/posts/x.md", text = "no front matter" }
+
+[expect]
+problems = ["web.front_matter"]
