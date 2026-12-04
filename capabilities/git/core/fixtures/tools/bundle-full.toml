@@ -1,0 +1,13 @@
+summary = "A whole bundle of two commits: no prerequisites, one ref, both commits resolved."
+tool = "bundle_inspect"
+input = { bundle = "IyB2MiBnaXQgYnVuZGxlCmU2NjZlMTY5MTRhYjU5YWJiNzljNjk0YmYwMjg5NWU0NDkwM2U5NDggcmVmcy9oZWFkcy9tYWluCgpQQUNLAAAAAgAAAAiVIHiclZBLb6MwFIX3/hXeR53a5mEszYwaHklJCC0B0padMSZDwis82ml+/UArdTWbftKVjo50jq7O0EkJCc/zVFMMzhVF13AmSIqpjkTOMVUxIxojma7nGWh5J+sBUsQwY1IwyTINCWJkCOfYUCRlGjcMdeoQuY5ywMfhT9PBR9n1TQ1N+HPsZXcn//KqLeWPQfbDb4gp0xVqqAjBBZoAoqmqYhjkd3PH9tgXR3gzYzpr14dheA9Dd+0vo3jvfPgAxth3Y1TeL2eC6ezdrDyh+I33dDjvTjHeRefZO3betc9XbrhS03cjWKy2V0Jf2vMWx2FvmosKQF6NODhv6tTu54SdkBItv0iufO1Mbe6kzWh2LMW/cguXie1iP3K0jyceXg/1hUYAbtZGmhxOy01RhYWeBOxiRoM6WuLwMibFbXh635PsrRXS2+rJm/34PGo8sGiWkdy7fb6U1gMN+g3db9tBAZAEwS/wOYfj2/8bA4RSNHUG/gGrZpen7AmBe3ica2W5wqxbUpSaqmCUamFoaG5oYmKRmmSZZpSaamxhZJhqnGJiYp6YaJZklAZkpyQlGm6MVWeMcg4zyXdMC+BSSI30y64odAkp9/cJqCopDCrJKPI3cfWpDCgzCK6wdMwrcdYuLjQ0NDAMrnL38U2tNDJOd0zTD3OKzKoqyMkNMvZ1MTbxNc8zCvYrLOdSKEovnnyPUYHNLbOouIQLAMvlMUKtA3icMzQwMDMxUUjUK6koYZgy1WvvkrkvEqNY+nv1Urbea+lTX2hiAAQKKQxrr1T6zpnSrj3tYGYNa/4OrQfXNRoAzfUZBKECeJwzNDAwMzFRSNIrqShhiKh+tuXwT/vJRzoPCErvCp0mUqV2GgDMSA2YoQJ4nDM0MDAzMVFI1CupKGE4x2imysy94vZKtu9h0+rnzVk8xc0LAKnzDAw8eJzLSM3Jyecqzy/KSeECAB3YBFEyeJyr4AIAAPwAgzZ4nMtIzcnJ5wIACEsCH/O50cMS3vzduPsyaeQXpLHflWky" }
+
+[expect.output]
+prerequisites = []
+refs = [["e666e16914ab59abb79c694bf02895e44903e948", "refs/heads/main"]]
+tip = "e666e16914ab59abb79c694bf02895e44903e948"
+unresolved = 0
+commits = [
+  { id = "709199ec9e9d50c28d01f183e795a884651cf60f", parents = [] },
+  { id = "e666e16914ab59abb79c694bf02895e44903e948", parents = ["709199ec9e9d50c28d01f183e795a884651cf60f"] },
+]

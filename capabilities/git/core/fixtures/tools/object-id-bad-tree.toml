@@ -1,0 +1,6 @@
+summary = "A tree entry whose name holds a slash is refused."
+tool = "object_id"
+input = { tree = { "d/a.txt" = "ce013625030ba8dba906f756967f9e9ca394464a" } }
+
+[expect]
+problems = ["git.malformed"]

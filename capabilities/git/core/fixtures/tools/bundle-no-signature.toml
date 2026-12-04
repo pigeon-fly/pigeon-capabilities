@@ -1,0 +1,6 @@
+summary = "Bytes with no bundle signature (`hello`) are refused."
+tool = "bundle_inspect"
+input = { bundle = "aGVsbG8K" }
+
+[expect]
+problems = ["git.malformed"]

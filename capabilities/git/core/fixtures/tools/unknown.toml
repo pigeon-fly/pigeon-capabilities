@@ -1,0 +1,3 @@
+tool = "clone"
+[expect]
+problems = ["wire.unknown_tool"]
