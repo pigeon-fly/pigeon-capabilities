@@ -1,0 +1,8 @@
+summary = "The same plan with only create steps passes the floor: a grant may cover it."
+tool = "floor"
+input.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "spaces.plan", tool = "apply" }, change = { steps = [{ name = "add zone", effects = ["create"] }] } }] }
+input.current = { writes = [{ tool = "spaces.plan.apply", write = { name = "apply", effects = ["create", "update", "delete"], computed = true, delegable = ["steps"] } }] }
+
+[expect]
+output = { delegable = true, bars = [] }
+exact = true

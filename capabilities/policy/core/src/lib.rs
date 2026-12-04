@@ -37,7 +37,7 @@ use pigeon_kit::{Declaration, Env, tool};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub use file::{NO_MATCH, Rule, RuleDecision, VERSION, When};
+pub use file::{Exclusion, NO_MATCH, Rule, RuleDecision, VERSION, When};
 pub use party::{ApproverSet, Need, Party};
 pub use pattern::{AddressPattern, NamePattern, PathPattern, glob};
 pub use request::Request;
@@ -47,11 +47,24 @@ pub use request::Request;
 /// person and those that touch what the gate runs for a delegate.
 pub const DEFAULT: &str = include_str!("default.toml");
 
-/// A checked policy: its rules in file order.
+/// A checked policy: its rules in file order, and what it adds to the fixed floor.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Policy {
     pub version: u32,
     pub rules: Vec<Rule>,
+    /// `[[floor]]`: what a delegate never approves, beyond the fixed floor in
+    /// `approvals/core`. It only adds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub floor: Vec<Exclusion>,
+}
+
+/// A subject the policy keeps from delegates: its index in the bundle and the entry.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Kept {
+    pub index: usize,
+    /// The `[[floor]]` entry's id.
+    pub rule: String,
+    pub reason: String,
 }
 
 /// What the policy answers.
@@ -119,10 +132,33 @@ impl Policy {
     /// Parses and checks `.pigeon/policy.toml`'s text. Every problem is `policy.invalid`; any
     /// refuses the whole file.
     pub fn parse(text: &str) -> Result<Policy, Problems> {
+        let (rules, floor) = file::parse_file(text)?;
         Ok(Policy {
             version: VERSION,
-            rules: file::parse_rules(text)?,
+            rules,
+            floor,
         })
+    }
+
+    /// The `[[floor]]` entry that keeps `r` from a delegate, if any does. The fixed floor
+    /// (`approvals/core`) applies whatever this answers.
+    pub fn undelegable(&self, r: &Request) -> Option<&Exclusion> {
+        self.floor.iter().find(|e| e.matches(r))
+    }
+
+    /// Each request of a bundle the policy keeps from delegates.
+    pub fn kept_from_delegates(&self, requests: &[Request]) -> Vec<Kept> {
+        requests
+            .iter()
+            .enumerate()
+            .filter_map(|(index, r)| {
+                self.undelegable(r).map(|e| Kept {
+                    index,
+                    rule: e.id.clone(),
+                    reason: e.reason.clone(),
+                })
+            })
+            .collect()
     }
 
     /// [`DEFAULT`], parsed.
@@ -132,6 +168,7 @@ impl Policy {
         Policy::parse(DEFAULT).unwrap_or(Policy {
             version: VERSION,
             rules: Vec::new(),
+            floor: Vec::new(),
         })
     }
 
@@ -289,6 +326,14 @@ pub fn declaration() -> Declaration {
                 "requests": {"type": "array"}}})),
     )
     .tool(
+        tool("undelegable")
+            .read()
+            .describe("The subjects of a bundle the policy's [[floor]] keeps from delegates, beyond the fixed floor.")
+            .input(json!({"type": "object", "properties": {
+                "policy": {"type": "string"}, "request": {"type": "object"},
+                "requests": {"type": "array"}}})),
+    )
+    .tool(
         tool("check_again")
             .read()
             .describe("Checks requests again before they run, with the parties that approved them.")
@@ -345,11 +390,16 @@ impl Pure for PolicyCapability {
                 let a: ParseArgs = args(input)?;
                 let p = Policy::parse(&a.text)?;
                 let ids: Vec<&str> = p.rules.iter().map(|r| r.id.as_str()).collect();
-                output(&json!({"version": p.version, "rules": ids}))
+                let floor: Vec<&str> = p.floor.iter().map(|e| e.id.as_str()).collect();
+                output(&json!({"version": p.version, "rules": ids, "floor": floor}))
             }
             "decide" => {
                 let a: DecideArgs = args(input)?;
                 output(&a.policy()?.decide_all(&a.requests()))
+            }
+            "undelegable" => {
+                let a: DecideArgs = args(input)?;
+                output(&a.policy()?.kept_from_delegates(&a.requests()))
             }
             "check_again" => {
                 let a: DecideArgs = args(input)?;
@@ -462,6 +512,30 @@ reason = "reads run"
         assert_eq!(p.decide(&del).rule.as_deref(), Some("agents-no-delete"));
         let problems = p.decide(&del).problems(del.to.location());
         assert_eq!(problems.codes(), ["policy.denied"]);
+    }
+
+    #[test]
+    fn trust_writes_and_the_floor_entries() {
+        let p = Policy::default_policy();
+        let s = Subject::new(
+            Address::new("home-a", "identity.membership", "set"),
+            json!({"member": "person-c"}),
+        );
+        let spec = write("set").effects(&[Effect::Update]).trust();
+        let d = p.decide(&Request::subject("ai-agent:planner", &s, &spec));
+        assert_eq!(d.rule.as_deref(), Some("trust-writes"));
+        assert!(
+            p.floor.is_empty(),
+            "the default adds nothing to the fixed floor"
+        );
+        let mine = Policy::parse(
+            "version = 2\n[[rule]]\nid = \"w\"\nreason = \"r\"\n\
+             [[floor]]\nid = \"all\"\nreason = \"no delegation here\"\n",
+        )
+        .unwrap();
+        let r = Request::subject("ai-agent:planner", &s, &spec);
+        assert_eq!(mine.undelegable(&r).map(|e| e.id.as_str()), Some("all"));
+        assert_eq!(mine.kept_from_delegates(&[r.clone(), r])[1].index, 1);
     }
 
     #[test]

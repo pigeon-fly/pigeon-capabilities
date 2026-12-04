@@ -16,7 +16,11 @@
 //! | `propose { subjects, after }` | files a follow-up proposal (a flow of its own), answers `done` |
 //!
 //! While it waits, the host steps it with `decided` (an approver's answer, verified by the
-//! host) or `tick` (time passing, so it can expire).
+//! host) or `tick` (time passing, so it can expire). A delegate's approval under a grant is
+//! held ([`Approval::held_until_ms`]): the flow waits, the person may stop it with a refusal,
+//! and the first `tick` after the hold checks everything again (the grant, the floor, the
+//! policy, the basis) before it runs. A subject's `ran` answer may carry `undo`, the subject
+//! that reverses it, which the run records ([`crate::undo`]).
 
 use pigeon_kit::change::Subject;
 use pigeon_kit::declare::Declaration;
@@ -221,15 +225,10 @@ impl Flow {
     }
 
     fn plan(&mut self, env: &Env, current: &Current) -> Step<Effect, Receipt> {
-        let (decision, schemas) = match executor::plan(&self.proposal, current) {
-            Ok(d) => d,
+        let a = match executor::file(env, &self.proposal, current) {
+            Ok(a) => a,
             Err(p) => return self.refuse_and_end(p),
         };
-        let writes = current
-            .writes_for(&self.proposal.subjects)
-            .unwrap_or_default();
-        let filed = executor::sealed(&self.proposal, &writes);
-        let a = Approval::new(env, filed, decision.approvers, decision.rule, schemas);
         let approved = a.state == State::Approved;
         self.approval = Some(a);
         if approved {
@@ -283,6 +282,11 @@ impl Flow {
                 reason,
             } => match a.decide(&approver, approve, &digest, &reason, env.now_ms) {
                 Ok(()) => match a.state {
+                    State::Approved if a.is_held(env.now_ms) => {
+                        // Approved for the person by a delegate: held, and it may be stopped.
+                        let save = self.saving();
+                        self.ask(Phase::Telling, save)
+                    }
                     State::Approved => {
                         let mut effects = self.saving();
                         effects.push(Effect::Current { what: self.whats() });
@@ -305,6 +309,13 @@ impl Flow {
                     }
                 }
             },
+            Outcome::Tick if a.state == State::Approved && !a.is_held(env.now_ms) => {
+                // The hold has passed: check everything again, then run.
+                self.ask(
+                    Phase::Rechecking,
+                    vec![Effect::Current { what: self.whats() }],
+                )
+            }
             _ => Step::Wait,
         }
     }

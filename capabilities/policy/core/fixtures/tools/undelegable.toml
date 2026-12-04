@@ -1,0 +1,35 @@
+summary = "A [[floor]] entry adds to the fixed floor: delegates never approve models, except the cheap one; other subjects are left to the fixed floor and grants."
+tool = "undelegable"
+input.policy = """
+version = 2
+
+[[rule]]
+id = "writes"
+when = { access = "write" }
+need = "person"
+reason = "every change is approved once"
+
+[[floor]]
+id = "models-are-mine"
+when = { address = "models.*" }
+except = { address = "models.cheap" }
+reason = "I decide which models run"
+
+[[floor]]
+id = "no-trust"
+when = { trust = true }
+reason = "trust changes are mine (the fixed floor says so too)"
+"""
+input.requests = [
+  { actor = "ai-agent:planner", to = "home-a:buckets.import.start", access = "write", effects = ["create"] },
+  { actor = "ai-agent:planner", to = "home-a:models.run", access = "write", effects = ["spend"] },
+  { actor = "ai-agent:planner", to = "home-a:models.cheap", access = "write", effects = ["spend"] },
+  { actor = "ai-agent:planner", to = "home-a:approvals.grants.grant", access = "write", effects = ["create"], trust = true },
+]
+
+[expect]
+output = [
+  { index = 1, rule = "models-are-mine", reason = "I decide which models run" },
+  { index = 3, rule = "no-trust", reason = "trust changes are mine (the fixed floor says so too)" },
+]
+exact = true

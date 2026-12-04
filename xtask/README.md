@@ -6,7 +6,9 @@ root and is left out of the wasm build (`--exclude xtask`).
 
 - `check`: every crate's name derives from its path (`kit::declare::names_for_path`); each has
   `README.md`, a `CHANGELOG.toml` that parses and whose top entry is the crate's version, and
-  `#![forbid(unsafe_code)]` in `src/lib.rs`; no public function returns `Result<_, String>`; no
+  `#![forbid(unsafe_code)]` in `src/lib.rs`; no public function returns `Result<_, String>`;
+  every `write(..)` declaration in a capability's source declares its effects (`.effects(..)`
+  in its builder chain, `xtask.effects`; tests and files with their own `fn write` aside); no
   banned crate (from `deny.toml`'s `[bans]`, wrappers honoured) in any crate's normal or build
   dependencies, transitively; the layer rule (`kit::declare::dependency_problem`); no
   `pigeon-kit-testing` outside dev-dependencies; no stray `src` folder inside a crate, no folder

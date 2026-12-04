@@ -14,7 +14,8 @@
 //!     └───── past expires_ms ──▶ expired ◀───────┘      policy refuses ──▶ denied
 //! ```
 
-use pigeon_kit::change::{Bundle, Digest};
+use pigeon_kit::change::{Bundle, Digest, Subject};
+use pigeon_kit::declare::Effect;
 use pigeon_kit::env::{DAY_MS, Env, MINUTE_MS};
 use pigeon_kit::problem::{Code, Problem, Problems, codes};
 use pigeon_policy::{ApproverSet, Party};
@@ -42,8 +43,15 @@ pub const CALL_TTL_MS: i64 = 10 * MINUTE_MS;
 pub const PLAN_TTL_MS: i64 = 30 * MINUTE_MS;
 /// A draft or a card waits 7 days.
 pub const DRAFT_TTL_MS: i64 = 7 * DAY_MS;
-/// Once approved, it must run within 10 minutes.
+/// Once approved, it must run within 10 minutes (after its hold, when a delegate approved it).
 pub const USE_TTL_MS: i64 = 10 * MINUTE_MS;
+/// How long a delegated approval is held before it may run, unless its grant says otherwise
+/// (open question 24): long enough to read the notice and stop it.
+pub const DEFAULT_HOLD_MS: i64 = 15 * MINUTE_MS;
+/// The shortest hold a grant may set: every delegated decision can be stopped.
+pub const MIN_HOLD_MS: i64 = MINUTE_MS;
+/// The longest hold a grant may set.
+pub const MAX_HOLD_MS: i64 = DAY_MS;
 /// The most proposals one proposer may have waiting at once.
 pub const MAX_PENDING_PER_PROPOSER: usize = 5;
 /// The most subjects in one bundle.
@@ -98,7 +106,7 @@ impl State {
 
 /// How an approver approved.
 ///
-/// On the wire: `"passkey"`, `"policy"`, `{"grant": "<grant id>"}`.
+/// On the wire: `"passkey"`, `"policy"`, `"session"`, `{"grant": "<grant id>"}`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Via {
@@ -109,6 +117,9 @@ pub enum Via {
     Policy,
     /// A delegate, under a delegation grant (`approvals.grants`), standing in for a party.
     Grant(String),
+    /// Signed in, without a passkey: enough to refuse or stop, which only narrow (open
+    /// question 25), never to approve.
+    Session,
 }
 
 /// Who answers, as the host has verified them: an id and the parties they hold.
@@ -120,6 +131,13 @@ pub struct Approver {
     pub holds: Vec<Party>,
     #[serde(default)]
     pub via: Via,
+    /// Under a grant: how long its approval is held before it may run
+    /// ([`DEFAULT_HOLD_MS`] when not given).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<i64>,
+    /// Under a grant: the waivable bars it lifts (only `expose`, when the grant names it).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waives: Vec<Effect>,
 }
 
 impl Approver {
@@ -129,7 +147,14 @@ impl Approver {
             id: id.into(),
             holds: vec![Party::Owner(space.clone())],
             via: Via::Passkey,
+            hold_ms: None,
+            waives: Vec::new(),
         }
+    }
+
+    /// Whether they answer under a grant.
+    pub fn delegated(&self) -> bool {
+        matches!(self.via, Via::Grant(_))
     }
 }
 
@@ -147,6 +172,9 @@ pub struct Decided {
     /// Why, in the approver's words (a delegate always gives one).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,
+    /// Under a grant: the bars it lifted, checked again when it runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waives: Vec<Effect>,
 }
 
 /// How an approval ended other than by running: a code and a line for people.
@@ -182,6 +210,21 @@ pub struct RunRecord {
     /// Why it failed.
     #[serde(default, skip_serializing_if = "Problems::is_empty")]
     pub problems: Problems,
+    /// How to reverse what ran, subject by subject ([`crate::undo`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub undo: Vec<Undo>,
+}
+
+/// How one subject that ran is reversed: by an ordinary proposal of `subject`, which the
+/// write's answer gave (`undo` in its answer). None when it gave no way.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Undo {
+    pub index: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<Subject>,
+    /// In words, when there is no subject.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
 }
 
 /// One approval.
@@ -219,6 +262,14 @@ pub struct Approval {
     /// The approval whose run proposed this one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
+    /// What keeps it from delegates ([`crate::floor`]), worked out when it was filed; none
+    /// when it was not, and then no delegate may approve it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floor: Option<Vec<crate::floor::Bar>>,
+    /// When a delegate's approval completed it: it may not run before this, and the person
+    /// may stop it until then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_until_ms: Option<i64>,
 }
 
 /// What a proposer files.
@@ -281,6 +332,8 @@ impl Approval {
             run: None,
             ended: None,
             after: proposal.after,
+            floor: None,
+            held_until_ms: None,
         };
         if a.approvers.is_empty() {
             a.state = State::Approved;
@@ -292,6 +345,7 @@ impl Approval {
                 via: Via::Policy,
                 at_ms: now,
                 reason: a.rule.clone().unwrap_or_default(),
+                waives: Vec::new(),
             });
         }
         a
@@ -314,6 +368,49 @@ impl Approval {
     /// The parties still to approve.
     pub fn missing(&self) -> Vec<Party> {
         self.approvers.missing(&self.filled())
+    }
+
+    /// Whether it is approved and held at `now_ms`: a delegate approved it, and its hold
+    /// has not passed.
+    pub fn is_held(&self, now_ms: i64) -> bool {
+        self.state == State::Approved && self.held_until_ms.is_some_and(|t| now_ms < t)
+    }
+
+    /// The approving decisions made under a grant.
+    pub fn delegated(&self) -> impl Iterator<Item = &Decided> {
+        self.decisions
+            .iter()
+            .filter(|d| d.approve && matches!(d.via, Via::Grant(_)))
+    }
+
+    /// The person (an owner of the set) stops it while it is held: it is refused before it
+    /// runs. Signed in is enough (stopping only narrows); `approvals.held` when it is not
+    /// held, `approval.approver` when they hold no owner's party of it.
+    pub fn stop(&mut self, by: &Approver, reason: &str, now_ms: i64) -> Result<(), Problems> {
+        self.open(now_ms)?;
+        if !self.is_held(now_ms) {
+            return Err(Problems::one(problem(
+                crate::codes::HELD,
+                self,
+                format!("approval {} is not held: there is nothing to stop", self.id),
+            )));
+        }
+        let owner = self
+            .approvers
+            .parties()
+            .iter()
+            .find(|p| matches!(p, Party::Owner(_)) && by.holds.contains(p) && !by.delegated());
+        if owner.is_none() {
+            return Err(Problems::one(
+                problem(
+                    codes::approval::APPROVER,
+                    self,
+                    format!("only the person stops {}", self.id),
+                )
+                .with("approver", by.id.as_str()),
+            ));
+        }
+        self.decide(by, false, &self.digest.to_string(), reason, now_ms)
     }
 
     /// Ends it in `state` with `code` and a message; answers the problem to report.
@@ -408,6 +505,22 @@ impl Approval {
         now_ms: i64,
     ) -> Result<(), Problems> {
         self.open(now_ms)?;
+        if approve && approver.via == Via::Session {
+            return Err(Problems::one(
+                problem(
+                    codes::approval::APPROVER,
+                    self,
+                    format!(
+                        "approving {} takes a passkey; signed in, {} may only refuse or stop it",
+                        self.id, approver.id
+                    ),
+                )
+                .with("approver", approver.id.as_str()),
+            ));
+        }
+        if approve && approver.delegated() {
+            self.may_delegate(approver, reason)?;
+        }
         if approve && digest != self.digest.to_string() {
             return Err(Problems::one(
                 problem(
@@ -447,6 +560,7 @@ impl Approval {
                         approver.id, self.id
                     ))
                 })?;
+            let held = self.is_held(now_ms);
             self.decisions.push(Decided {
                 by: approver.id.clone(),
                 party: Some(party),
@@ -454,12 +568,18 @@ impl Approval {
                 via: approver.via.clone(),
                 at_ms: now_ms,
                 reason: reason.to_owned(),
+                waives: Vec::new(),
             });
+            let message = if held {
+                format!("{} stopped it during its hold, before it ran", approver.id)
+            } else {
+                format!("{} refused it", approver.id)
+            };
             self.end(
                 State::Denied,
                 codes::approval::DENIED,
-                format!("{} refused it", approver.id),
-                json!({"by": approver.id}),
+                message,
+                json!({"by": approver.id, "held": held}),
             );
             return Ok(());
         }
@@ -498,12 +618,68 @@ impl Approval {
             via: approver.via.clone(),
             at_ms: now_ms,
             reason: reason.to_owned(),
+            waives: if approver.delegated() {
+                approver.waives.clone()
+            } else {
+                Vec::new()
+            },
         });
         if self.missing().is_empty() {
             self.state = State::Approved;
-            self.expires_ms = now_ms.saturating_add(USE_TTL_MS);
+            let from = if self.delegated().next().is_some() {
+                let hold = approver
+                    .hold_ms
+                    .unwrap_or(DEFAULT_HOLD_MS)
+                    .clamp(MIN_HOLD_MS, MAX_HOLD_MS);
+                let until = now_ms.saturating_add(hold);
+                self.held_until_ms = Some(until);
+                until
+            } else {
+                now_ms
+            };
+            self.expires_ms = from.saturating_add(USE_TTL_MS);
         }
         Ok(())
+    }
+
+    /// Whether a delegate may approve it at all: a reason given, the floor worked out when it
+    /// was filed, no bar the delegate's grant does not lift, and the person alone asked for.
+    fn may_delegate(&self, approver: &Approver, reason: &str) -> Result<(), Problems> {
+        if reason.trim().is_empty() {
+            return Err(Problems::one(
+                problem(
+                    crate::codes::REASON,
+                    self,
+                    format!("{} must say why it approves {}", approver.id, self.id),
+                )
+                .with("approver", approver.id.as_str()),
+            ));
+        }
+        let Some(bars) = &self.floor else {
+            return Err(Problems::one(problem(
+                codes::approval::FLOOR,
+                self,
+                format!(
+                    "{} was filed without its floor worked out, so it stays with the person",
+                    self.id
+                ),
+            )));
+        };
+        if !matches!(self.approvers.parties(), [Party::Owner(_)]) {
+            return Err(Problems::one(
+                problem(
+                    codes::approval::FLOOR,
+                    self,
+                    format!(
+                        "{} needs {}: a delegate stands in only for the person alone",
+                        self.id,
+                        self.approvers.words()
+                    ),
+                )
+                .with("why", "parties"),
+            ));
+        }
+        crate::floor::refuse(&self.id, bars, &approver.waives)
     }
 }
 

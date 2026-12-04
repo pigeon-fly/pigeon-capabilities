@@ -16,10 +16,16 @@ in its tests with `check` (or `check_at_path`).
   with `.read()`, `.write()`, `.approve()`, `.shareable()`, `.callerless()`, `.describe(..)`,
   `.input(schema)`. `Access::{Read, Write, Approve}`.
 - `write(name)` → `WriteSpec { name, summary, change_schema, effects, sensitive, delegable,
-  approvers }` with `.effects(&[Effect::Create])`, `.sensitive(&[..])`, `.delegable(&[..])`,
-  `.approvers(..)`, `.change(schema)`; `destructive()` is derived from the effects,
-  `delegable_at_all()`. `Effect::{Create, Update, Overwrite, Delete, Purge, Revoke, Expose,
-  Spend}`, `Approvers::{Person, PersonAndDelegate, BothSpaces}`.
+  approvers, trust, computed }` with `.effects(&[Effect::Create])`, `.sensitive(&[..])`,
+  `.delegable(&[..])`, `.approvers(..)`, `.change(schema)`, `.trust()` (it changes who may do
+  what: policy, grants, identity, trust between spaces; never delegable) and `.computed()`
+  (the effects are an upper bound; each subject's change lists its steps' effects, and the
+  floor judges those); `destructive()` is derived from the effects, `delegable_at_all()`.
+  `Effect::{Create, Update, Overwrite, Delete, Purge, Revoke, Expose, Spend}` with
+  `is_destructive`, `is_reversible`, `name`, `parse`, `ALL`; `Approvers::{Person,
+  PersonAndDelegate, BothSpaces}`. Every write declares at least one effect, each once
+  (`check`, and `xtask check` over the sources); a write no delegate ever approves declares no
+  delegable fields.
 - `code("email.import.x")` → `CodeSpec { code, summary, next }`, `.retry()`, `.next(NextKind)`.
 - `secret(name)` → `SecretSpec`; `MachineSpec { effects, max_idle_ms }`; `Depend`.
 - `Placement::{Inline, OwnWorker, Remote { worker, routes }}`; `Placements { allowed,

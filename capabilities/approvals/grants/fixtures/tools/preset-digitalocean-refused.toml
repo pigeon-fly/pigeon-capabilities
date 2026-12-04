@@ -1,0 +1,6 @@
+summary = "The preset keeps today's limits: no prefix (keys are exact), at most $100 a run, three uses and a day."
+tool = "preset"
+input = { preset = "digitalocean", id = "grant-1", person = "person-b", space = "home-a", delegate = "ai-agent:executor", connection = "conn-1", keys = [], max_live_bytes = "500 GB", cost_usd = 150, uses = 5, expires_ms = 1796551200000 }
+
+[expect]
+problems = ["approval.grant", "approval.grant", "approval.grant", "approval.grant"]

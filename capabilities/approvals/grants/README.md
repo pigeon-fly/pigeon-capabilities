@@ -1,28 +1,52 @@
 # pigeon-approvals-grants
 
-Delegation grants, generally (design.md, "Delegation, generally"). Component
-`approvals.grants`, layer 2. Ported from the platform's `pigeon_core::approval_grant`, which
-allowed one hard-coded DigitalOcean shape; that grant is now a fixture
-(`fixtures/tools/check-digitalocean.toml`).
+Delegation grants (design.md, "Delegation, generally"; "Delegation: agents deciding for you").
+Component `approvals.grants`, layer 2. Ported from the platform's
+`pigeon_core::approval_grant`, which allowed one hard-coded DigitalOcean shape; that grant is
+now a preset (`presets::digitalocean`).
 
-- `Grant { id, person, space, delegate, allow: [Allow { address, limits }], created_ms,
-  expires_ms, uses_left, used, revoked_ms, revoked_by, rules }`. `Allow.address` is a
-  `pigeon_policy::AddressPattern`; `limits` bound fields the write declares `delegable`, by
-  dotted path: `Limit { max (a number or a size), equals (lists as sets), one_of, per_day }`.
+- `Grant { id, person, space, delegate, allow: [Allow { address, limits, expose }],
+  created_ms, expires_ms, uses_left, used, used_ms, revoked_ms, revoked_by, rules:
+  Delegation }`. `Allow.address` is a `pigeon_policy::AddressPattern`; `limits` bound fields
+  the write declares `delegable`, by dotted path: `Limit { max (a number or a size), equals
+  (lists as sets), one_of, per_day }`; `expose` names publishing or sharing (otherwise never
+  delegated). `Delegation { proposers (name patterns; empty: anyone but the delegate),
+  self_approve (off), approvals_per_hour, hold (`15m` by default, 1 minute to 1 day), notify
+  (each | daily | none) }`.
 - `Grant::validate(now)` (a delegate, something allowed, each limit bounding something, at
-  most 30 days, 1 to 1000 uses), `validate_against(&Current)` (each allow matches a delegable
-  write; each limit names a declared delegable field), `usable`, `covers`.
+  most 30 days, 1 to 1000 uses, a hold of 1 minute to 1 day, never an address covering the
+  policy, grants, identity or trust between spaces), `validate_against(&Current)`, `usable`,
+  `stands` (revoked, expired, delegate: what is checked again at run time), `now()` (its
+  `GrantNow` for the executor), `covers`, `rules_refuse`.
 - `check(grant, approver_id, &Approval, &Current, &Usage, &dyn Rules, now) -> Approver`: the
-  owner's slot, `via` the grant; refusals `approval.revoked`, `approval.grant` (with `why`:
-  expired, used_up, delegate, space, address, undeclared, limit) and `approval.floor`
-  (destructive, sensitive, more than the person, nothing delegable).
-- `take` (one use, after the decision), `revoke` (at once), `spend` (today's `per_day` totals),
-  `lines` (the grant in words, with what is never allowed apart).
-- As a `Pure` capability (`Grants`): `validate`, `check`, `describe`.
+  owner's slot, `via` the grant, its `hold_ms` and the bars it lifts (`waives`: `expose`
+  where an allow names it). Refusals: `approval.revoked`; `approval.grant` with `why`
+  (expired, used_up, delegate, space, address, undeclared, limit, unbounded_spend,
+  self_approve, proposer, rate); `approval.floor` (the fixed floor of `approvals/core`, more
+  than the person alone, the policy's `[[floor]]`, nothing delegable). `Rules` is the host's
+  own hook; it only adds refusals.
+- `recheck(grant, approver_id, &Approval, &Current, &Usage, now)`: after the hold, the grant
+  still stands and still covers it, within today's limits.
+- `proposal(grant, proposer)`: the grant as a subject of the `grant` write (a trust change:
+  the floor keeps it from every delegate; the default policy asks for the person's passkey).
+  `take` (one use, after the decision), `revoke(grant, by, now)` (at once, by the person, who
+  may be signed in without a passkey: it only narrows), `spend` (today's `per_day` totals),
+  `lines` (the grant in words: allowed, how it runs, and apart, what is never allowed).
+- Writes: `grant` (`create`, `update`, trust) and `revoke` (`revoke`, trust).
+- As a `Pure` capability (`Grants`): `validate`, `check`, `recheck`, `describe`, `propose`,
+  `preset`, `grant`, `revoke`.
+
+Fixtures (`fixtures/tools`): today's DigitalOcean grant (`check-digitalocean`,
+`preset-digitalocean`, `preset-digitalocean-refused`), a delegated approve within limits
+(`check-within-limits`), over limits (`check-over-cost`, `check-per-day`,
+`check-unbounded-spend`), the floor (`check-floor-*`, `check-expose-*`,
+`check-policy-floor`), the rules (`check-self-approve`, `check-proposer`, `check-rate`),
+expiry, revocation and uses (`check-expired`, `check-revoked`, `check-used-up`,
+`recheck-*`, `revoke*`), and the grant's own approval (`propose`, `validate-*`).
+`tests/delegated.rs` runs it end to end through the record.
 
 ## Deferred
 
-- Delegation's own rules (P6): proposers, `self_approve`, the hold, rates, notices, presets.
-  They plug in through the `Rules` trait (`NoRules` today) and are kept in `Grant::rules`.
-- The fixed floor as code in `approvals/core` (P6); here a write that is not
-  `delegable_at_all()` is refused, which covers destructive, sensitive and multi-party writes.
+- Notices (`notify`) are the host's to send; the grant only keeps the choice.
+- One delegate and one space per grant: a person delegating to several agents or spaces
+  makes several grants.

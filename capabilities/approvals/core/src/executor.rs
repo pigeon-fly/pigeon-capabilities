@@ -9,12 +9,14 @@
 use pigeon_kit::address::Address;
 use pigeon_kit::change::{Digest, Observed, Subject};
 use pigeon_kit::declare::WriteSpec;
+use pigeon_kit::env::Env;
 use pigeon_kit::problem::{Problem, Problems, codes};
 use pigeon_policy::{Decision, Policy, Request, Verdict};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::record::{Approval, Proposal, RunRecord, RunStatus, State, kept_result};
+use crate::floor;
+use crate::record::{Approval, Proposal, RunRecord, RunStatus, State, Undo, Via, kept_result};
 use crate::sensitive;
 
 /// A write the host carries, by its tool's full name (`buckets.import.start`).
@@ -48,6 +50,19 @@ pub struct Current {
     /// What it observes now of each `what` the subjects' bases name.
     #[serde(default)]
     pub observed: Vec<Observed>,
+    /// The grants its delegated decisions were made under, as the host keeps them now: a
+    /// grant revoked, expired or missing since stops the approval before it runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grants: Vec<GrantNow>,
+}
+
+/// A delegation grant as the host keeps it now: enough to tell it still stands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrantNow {
+    pub id: String,
+    pub expires_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revoked_ms: Option<i64>,
 }
 
 fn default_policy() -> String {
@@ -141,6 +156,13 @@ pub fn sealed(proposal: &Proposal, writes: &[&WriteSpec]) -> Proposal {
 pub fn plan(proposal: &Proposal, current: &Current) -> Result<(Decision, Vec<Digest>), Problems> {
     let policy = current.parsed_policy().map_err(|p| p.under("policy"))?;
     let writes = current.writes_for(&proposal.subjects)?;
+    let mut shown = Problems::new();
+    for (i, (s, w)) in proposal.subjects.iter().zip(&writes).enumerate() {
+        if let Err(p) = floor::effects_of(s, w) {
+            shown.extend(p.under(&format!("subjects.{i}")));
+        }
+    }
+    shown.check()?;
     stale(&proposal.subjects, &current.observed).check()?;
     let reqs = requests(&proposal.proposer, &proposal.subjects, &writes);
     let decision = policy.decide_all(&reqs);
@@ -150,6 +172,37 @@ pub fn plan(proposal: &Proposal, current: &Current) -> Result<(Decision, Vec<Dig
     }
     let schemas = writes.iter().map(|w| schema_digest(w)).collect();
     Ok((decision, schemas))
+}
+
+/// A proposal filed: decided by the policy ([`plan`]), each change sealed, and the floor
+/// worked out (the fixed one and the policy's `[[floor]]`), so a delegate may be asked.
+pub fn file(env: &Env, proposal: &Proposal, current: &Current) -> Result<Approval, Problems> {
+    let (decision, schemas) = plan(proposal, current)?;
+    let writes = current.writes_for(&proposal.subjects)?;
+    let bars = floor_of(
+        &proposal.proposer,
+        &proposal.subjects,
+        &writes,
+        current,
+        &decision,
+    )?;
+    let filed = sealed(proposal, &writes);
+    let mut a = Approval::new(env, filed, decision.approvers, decision.rule, schemas);
+    a.floor = Some(bars);
+    Ok(a)
+}
+
+/// The bars of a bundle, by the fixed floor and the policy's `[[floor]]`.
+pub fn floor_of(
+    actor: &str,
+    subjects: &[Subject],
+    writes: &[&WriteSpec],
+    current: &Current,
+    decision: &Decision,
+) -> Result<Vec<floor::Bar>, Problems> {
+    let policy = current.parsed_policy().map_err(|p| p.under("policy"))?;
+    let kept = policy.kept_from_delegates(&requests(actor, subjects, writes));
+    floor::bars(subjects, writes, &decision.approvers, &kept)
 }
 
 /// One subject to run, once. A host that has run `key` answers its result again rather than
@@ -191,6 +244,28 @@ pub fn claim(a: &mut Approval, current: &Current, now_ms: i64) -> Result<Vec<Ord
         ));
     }
     a.open(now_ms)?;
+    if let Some(until) = a.held_until_ms.filter(|t| now_ms < *t) {
+        return Err(Problems::one(
+            Problem::error(
+                crate::codes::HELD,
+                format!(
+                    "approval {} was approved for the person by a delegate and is held until {}",
+                    a.id,
+                    pigeon_kit::env::format_time(until)
+                ),
+            )
+            .with("id", a.id.as_str())
+            .with("until_ms", until)
+            .with("runs_in_ms", until - now_ms),
+        ));
+    }
+    if let Err(p) = grants_stand(a, current, now_ms) {
+        let first = p.iter().next().cloned();
+        if let Some(f) = first {
+            a.end(State::Denied, f.code, f.message, json!(f.data));
+        }
+        return Err(p);
+    }
     let subjects = a.bundle.0.clone();
     let writes = match current.writes_for(&subjects) {
         Ok(w) => w,
@@ -236,6 +311,25 @@ pub fn claim(a: &mut Approval, current: &Current, now_ms: i64) -> Result<Vec<Ord
         }
     };
     let reqs = requests(&a.proposer, &subjects, &writes);
+    if a.delegated().next().is_some() {
+        let kept = policy.kept_from_delegates(&reqs);
+        let checked = floor::bars(&subjects, &writes, &a.approvers, &kept).and_then(|bars| {
+            a.delegated()
+                .try_for_each(|d| floor::refuse(&a.id, &bars, &d.waives))
+        });
+        if let Err(p) = checked {
+            let first = p
+                .iter()
+                .next()
+                .map_or_else(String::new, |p| p.message.clone());
+            let code = p
+                .iter()
+                .next()
+                .map_or(codes::approval::FLOOR, |p| p.code.clone());
+            a.end(State::Denied, code, first, Value::Null);
+            return Err(p);
+        }
+    }
     if let Err(p) = policy.check_again(&reqs, &a.filled()) {
         let first = p
             .iter()
@@ -271,6 +365,7 @@ pub fn claim(a: &mut Approval, current: &Current, now_ms: i64) -> Result<Vec<Ord
         finished_ms: None,
         results: Vec::new(),
         problems: Problems::new(),
+        undo: Vec::new(),
     });
     Ok(subjects
         .into_iter()
@@ -284,9 +379,51 @@ pub fn claim(a: &mut Approval, current: &Current, now_ms: i64) -> Result<Vec<Ord
         .collect())
 }
 
-/// Records subject `index`'s answer: `Ok` keeps it (bounded), and the run is done when it was
-/// the last; `Err` fails the run, and the subjects after it do not run. Only a running run
-/// changes, in order; answers whether it changed.
+/// Whether every grant its delegated decisions were made under still stands at `now_ms`, as
+/// the host keeps them now: known, not revoked, not expired.
+pub fn grants_stand(a: &Approval, current: &Current, now_ms: i64) -> Result<(), Problems> {
+    for d in a.delegated() {
+        let Via::Grant(id) = &d.via else { continue };
+        let refuse = |code, why: &str, message: String| {
+            Err(Problems::one(
+                Problem::error(code, message)
+                    .with("grant", id.as_str())
+                    .with("why", why)
+                    .with("id", a.id.as_str()),
+            ))
+        };
+        match current.grants.iter().find(|g| g.id == *id) {
+            None => {
+                return refuse(
+                    codes::approval::GRANT,
+                    "unknown",
+                    format!("grant {id}, which approved {}, is no longer kept", a.id),
+                );
+            }
+            Some(g) if g.revoked_ms.is_some() => {
+                return refuse(
+                    codes::approval::REVOKED,
+                    "revoked",
+                    format!("grant {id} was revoked before {} ran", a.id),
+                );
+            }
+            Some(g) if now_ms >= g.expires_ms => {
+                return refuse(
+                    codes::approval::GRANT,
+                    "expired",
+                    format!("grant {id} expired before {} ran", a.id),
+                );
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// Records subject `index`'s answer: `Ok` keeps it (bounded), with how to reverse it when the
+/// answer gives `undo` (a subject; [`crate::undo`]), and the run is done when it was the last;
+/// `Err` fails the run, and the subjects after it do not run. Only a running run changes, in
+/// order; answers whether it changed.
 pub fn finish(
     a: &mut Approval,
     index: usize,
@@ -294,6 +431,7 @@ pub fn finish(
     now_ms: i64,
 ) -> bool {
     let total = a.bundle.len();
+    let delegated = a.delegated().next().is_some();
     let Some(run) = a.run.as_mut().filter(|r| r.status == RunStatus::Running) else {
         return false;
     };
@@ -302,6 +440,22 @@ pub fn finish(
     }
     match answer {
         Ok(v) => {
+            let undo = v
+                .get("undo")
+                .and_then(|u| serde_json::from_value::<Subject>(u.clone()).ok());
+            match undo {
+                Some(subject) => run.undo.push(Undo {
+                    index,
+                    subject: Some(subject),
+                    note: String::new(),
+                }),
+                None if delegated => run.undo.push(Undo {
+                    index,
+                    subject: None,
+                    note: "its write gave no way to reverse it: undo it by hand".into(),
+                }),
+                None => {}
+            }
             run.results.push(kept_result(v));
             if run.results.len() == total {
                 run.status = RunStatus::Done;

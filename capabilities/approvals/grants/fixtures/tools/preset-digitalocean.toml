@@ -1,0 +1,6 @@
+summary = "Today's DigitalOcean grant as a preset: one connection, the exact keys (sorted), live within 500 GB, at most $50 a run, three uses within a day."
+tool = "preset"
+input = { preset = "digitalocean", id = "grant-1", person = "person-b", space = "home-a", delegate = "ai-agent:executor", connection = "conn-1", keys = ["example/takeout-2025-12-29/b.zip", "example/takeout-2025-12-29/a.zip"], max_live_bytes = "500 GB", cost_usd = 50, uses = 3, expires_ms = 1796421600000 }
+
+[expect]
+output = { grant = { id = "grant-1", space = "home-a", uses_left = 3, allow = [{ address = "buckets.import.start", limits = { provider = { equals = "digitalocean" }, connection = { equals = "conn-1" }, keys = { equals = ["example/takeout-2025-12-29/a.zip", "example/takeout-2025-12-29/b.zip"] }, dry_run = { equals = false }, keep_archives = { equals = false }, max_live_bytes = { max = 500000000000.0 }, cost_usd = { max = 50.0 } } }] } }

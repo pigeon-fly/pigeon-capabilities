@@ -1,0 +1,34 @@
+summary = "The person, signed in, stopped a delegate's approval during its hold: one stopped record, and nothing ran."
+tool = "records"
+
+[input.before]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+created_ms = 1796378400000
+rule = "writes"
+floor = []
+state = "approved"
+expires_ms = 1796379960000
+held_until_ms = 1796379360000
+decisions = [{ by = "ai-agent:executor", party = "owner:home-a", approve = true, via = { grant = "grant-1" }, at_ms = 1796378460000, reason = "within the day's 500 GB" }]
+
+[input.after]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+created_ms = 1796378400000
+rule = "writes"
+floor = []
+state = "denied"
+expires_ms = 1796379960000
+held_until_ms = 1796379360000
+decisions = [{ by = "ai-agent:executor", party = "owner:home-a", approve = true, via = { grant = "grant-1" }, at_ms = 1796378460000, reason = "within the day's 500 GB" }, { by = "person-b", party = "owner:home-a", approve = false, via = "session", at_ms = 1796378640000, reason = "not tonight" }]
+ended = { code = "approval.denied", message = "person-b stopped it during its hold, before it ran", data = { by = "person-b", held = true } }
+
+[expect]
+output = [{ kind = "stopped", by = "person-b", via = "session", approve = false, line = "person-b stopped home-a:buckets.import.start during its hold, before it ran: not tonight" }]

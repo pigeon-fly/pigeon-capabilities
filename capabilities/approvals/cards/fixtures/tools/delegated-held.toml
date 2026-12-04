@@ -1,0 +1,18 @@
+summary = "Held: approved for the person by a delegate 10 minutes ago, with its reason; the console shows it runs in 5 minutes and can be stopped until then."
+tool = "render"
+input.current = { writes = [{ tool = "buckets.import.start", write = { name = "start", summary = "Import {bucket}", effects = ["create"], delegable = ["bytes"] } }] }
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+created_ms = 1796378400000
+floor = []
+decisions = [{ by = "ai-agent:executor", party = "owner:home-a", approve = true, via = { grant = "grant-1" }, at_ms = 1796377800000, reason = "within the day's 500 GB" }]
+state = "approved"
+expires_ms = 1796379300000
+held_until_ms = 1796378700000
+
+[expect]
+output = { title = "Import example-source-bucket", state = "approved", status = "Approved for you by ai-agent:executor; runs in 5 min, unless you stop it", delegable = true, delegated = { by = "ai-agent:executor", grant = "grant-1", reason = "within the day's 500 GB", runs_at = "2026-12-04T10:05:00Z", runs_in_min = 5, line = "decided for you by ai-agent:executor under grant grant-1; runs in 5 min unless you stop it" }, undo = { how = "stop", until_ms = 1796378700000 }, subjects = [{ effects = ["create"], does = ["creates"], destructive = false }] }

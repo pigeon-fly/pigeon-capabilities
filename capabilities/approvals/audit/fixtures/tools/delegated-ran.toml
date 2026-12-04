@@ -1,0 +1,35 @@
+summary = "A delegated approval ran, once: the record says it was decided for the person, under which grant, and how many ways back it recorded."
+tool = "records"
+
+[input.before]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+created_ms = 1796378400000
+rule = "writes"
+floor = []
+state = "executed"
+expires_ms = 1796379960000
+held_until_ms = 1796379360000
+decisions = [{ by = "ai-agent:executor", party = "owner:home-a", approve = true, via = { grant = "grant-1" }, at_ms = 1796378460000, reason = "within the day's 500 GB" }]
+run = { key = "apr-0000000000000001/aaaaaaaaaaaaaaaa", status = "running", started_ms = 1796379400000 }
+
+[input.after]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+created_ms = 1796378400000
+rule = "writes"
+floor = []
+state = "executed"
+expires_ms = 1796379960000
+held_until_ms = 1796379360000
+decisions = [{ by = "ai-agent:executor", party = "owner:home-a", approve = true, via = { grant = "grant-1" }, at_ms = 1796378460000, reason = "within the day's 500 GB" }]
+run = { key = "apr-0000000000000001/aaaaaaaaaaaaaaaa", status = "done", started_ms = 1796379400000, finished_ms = 1796379460000, results = [{ import = "imp-1" }], undo = [{ index = 0, subject = { to = { space = { id = "home-a" }, capability = "buckets.import", tool = "forget" }, change = { import = "imp-1" } } }] }
+
+[expect]
+output = [{ kind = "run", grant = "grant-1", undo = 1, line = "home-a:buckets.import.start ran, once; decided for you under grant grant-1; 1 way(s) back recorded" }]

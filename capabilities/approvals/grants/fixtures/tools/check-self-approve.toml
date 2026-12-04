@@ -1,0 +1,25 @@
+summary = "Agents check each other: with self_approve off (the default), the executor may not approve what it proposed."
+tool = "check"
+input.approver = "ai-agent:executor"
+input.current = { writes = [{ tool = "models.run", write = { name = "run", effects = ["spend"], delegable = ["spend_usd", "model"] } }, { tool = "web.publish", write = { name = "publish", effects = ["update", "expose"], delegable = ["page"] } }] }
+[input.grant]
+id = "grant-2"
+person = "person-b"
+space = "home-a"
+delegate = "ai-agent:executor"
+created_ms = 1796378400000
+expires_ms = 1796464800000
+uses_left = 20
+allow = [{ address = "models.*", limits = { spend_usd = { max = 20 } } }]
+[input.approval]
+id = "apr-0000000000000002"
+bundle = [{ to = { space = { id = "home-a" }, capability = "models", tool = "run" }, change = { model = "example", spend_usd = 8 } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:executor"
+state = "proposed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+
+[expect]
+problems = ["approval.grant"]

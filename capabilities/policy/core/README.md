@@ -6,10 +6,15 @@ The policy: rules over declared attributes that allow, deny or ask for approver 
 `ACTIONS`' policy field and the Lander's path rules fold into one rule set.
 
 - `Policy::parse(text)`: `.pigeon/policy.toml`, **version 2** (`file`): `[[rule]]` with `id`,
-  `when` and `except` (`access`, `destructive`, `sensitive`, `effects`, `approvers`, `address`,
+  `when` and `except` (`access`, `destructive`, `sensitive`, `trust`, `effects`, `approvers`, `address`,
   `actor`, `paths`), `decision` (`allow`, the default, or `deny`), `need` (`person`/`passkey`,
   `delegate`, `person+delegate`, `both-spaces`) and `reason`. Anything unknown refuses the
   whole file; every problem is `policy.invalid`, at its rule's path or the file's line.
+- `[[floor]]` entries (`id`, `when`, `except`, `reason`): what a delegate never approves,
+  beyond the fixed floor in `approvals/core`; they only add. `Policy::undelegable(&Request)`,
+  `kept_from_delegates(&[Request]) -> Vec<Kept { index, rule, reason }>`. `when` also takes
+  `trust` (the write declares it changes who may do what); the default policy sends trust
+  writes to the person (`trust-writes`).
 - `Policy::decide(&Request) -> Decision { verdict: allow | deny | approve, approvers, rule,
   reason }`: the first matching rule decides; none is deny, `not in policy`. A write that
   declares `PersonAndDelegate` or `BothSpaces` always waits for those approvers.
@@ -24,7 +29,7 @@ The policy: rules over declared attributes that allow, deny or ask for approver 
 - `pattern`: `AddressPattern` (`home-a:buckets.import.*`; a last `*` covers everything below,
   `**` any parts), `PathPattern` (`ci/**`), `NamePattern` (`ai-agent:*`), `glob`.
 - `DEFAULT`: the policy a space starts with (`src/default.toml`).
-- As a `Pure` capability (`PolicyCapability`): `parse`, `decide`, `check_again`, with fixtures
+- As a `Pure` capability (`PolicyCapability`): `parse`, `decide`, `undelegable`, `check_again`, with fixtures
   in `fixtures/tools` (the old tool-call gate, landings by path, a card's bundle, federation's
   two owners, refusals).
 
@@ -32,5 +37,4 @@ The policy: rules over declared attributes that allow, deny or ask for approver 
 
 - Reading today's version 1 file (actions and targets, `@session/`): the stand-up moves its
   rules to addresses (`git.land`, `agents.*`) and paths.
-- The fixed floor (P6, in `approvals/core`): rules may add exclusions, never remove it.
 - `policy/privacy` and `policy/proxy` are other crates (P7).

@@ -339,6 +339,18 @@ pub enum Effect {
 }
 
 impl Effect {
+    /// Every effect, in order.
+    pub const ALL: [Effect; 8] = [
+        Effect::Create,
+        Effect::Update,
+        Effect::Overwrite,
+        Effect::Delete,
+        Effect::Purge,
+        Effect::Revoke,
+        Effect::Expose,
+        Effect::Spend,
+    ];
+
     /// Whether it is destructive: `Overwrite`, `Delete`, `Purge`, `Revoke`. A delegate never
     /// approves these (the floor, in `approvals/core`).
     pub fn is_destructive(&self) -> bool {
@@ -346,6 +358,31 @@ impl Effect {
             self,
             Effect::Overwrite | Effect::Delete | Effect::Purge | Effect::Revoke
         )
+    }
+
+    /// Whether what it does can be reversed by an ordinary proposal: `Create` and `Update`
+    /// (the previous value is kept). `Spend` and `Expose` cannot be taken back.
+    pub fn is_reversible(&self) -> bool {
+        matches!(self, Effect::Create | Effect::Update)
+    }
+
+    /// Its name on the wire and in policy files: `create`, `delete`, …
+    pub fn name(&self) -> &'static str {
+        match self {
+            Effect::Create => "create",
+            Effect::Update => "update",
+            Effect::Overwrite => "overwrite",
+            Effect::Delete => "delete",
+            Effect::Purge => "purge",
+            Effect::Revoke => "revoke",
+            Effect::Expose => "expose",
+            Effect::Spend => "spend",
+        }
+    }
+
+    /// The effect named `name` (see [`Effect::name`]).
+    pub fn parse(name: &str) -> Option<Effect> {
+        Effect::ALL.into_iter().find(|e| e.name() == name)
     }
 }
 
@@ -384,6 +421,16 @@ pub struct WriteSpec {
     pub delegable: Vec<String>,
     #[serde(default)]
     pub approvers: Approvers,
+    /// It changes who may do what: the policy, delegation grants, identity, membership,
+    /// passkeys, or trust between spaces. Never delegable, whatever its effects.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trust: bool,
+    /// Its effects are an upper bound: each subject's change lists the effects of the steps it
+    /// computed (`effects`, or each of `steps[].effects`), each among the declared, and is
+    /// judged by those (a plan with no delete step is not destructive). Without it, a subject
+    /// is judged by the declared effects.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub computed: bool,
 }
 
 /// A write named `name`, creating, approved by the person; set the rest with the methods.
@@ -396,6 +443,8 @@ pub fn write(name: impl Into<String>) -> WriteSpec {
         sensitive: Vec::new(),
         delegable: Vec::new(),
         approvers: Approvers::Person,
+        trust: false,
+        computed: false,
     }
 }
 
@@ -425,18 +474,31 @@ impl WriteSpec {
         self.approvers = approvers;
         self
     }
+    /// It changes who may do what (see [`WriteSpec::trust`]).
+    pub fn trust(mut self) -> Self {
+        self.trust = true;
+        self
+    }
+    /// Its subjects list their computed effects (see [`WriteSpec::computed`]).
+    pub fn computed(mut self) -> Self {
+        self.computed = true;
+        self
+    }
 
-    /// Whether any effect is destructive.
+    /// Whether any declared effect is destructive (for a computed write: whether it may be).
     pub fn destructive(&self) -> bool {
         self.effects.iter().any(Effect::is_destructive)
     }
 
-    /// Whether a grant may approve it at all: some field delegable, nothing destructive or
-    /// sensitive, and the person the only approver. Grants and the floor decide the rest.
+    /// Whether a grant may approve any subject of it at all: some field delegable, nothing
+    /// sensitive, not a trust change, the person the only approver, and not destructive
+    /// (unless computed, when each subject is judged by its own steps). The floor in
+    /// `approvals/core` decides each subject.
     pub fn delegable_at_all(&self) -> bool {
         !self.delegable.is_empty()
-            && !self.destructive()
+            && (self.computed || !self.destructive())
             && self.sensitive.is_empty()
+            && !self.trust
             && self.approvers == Approvers::Person
     }
 }
@@ -526,8 +588,10 @@ pub struct MachineSpec {
 /// - each dependency names a component, once, not itself, with a requirement that parses;
 /// - options are sound ([`check_specs`]);
 /// - tools are named well and once; writes and approvals are never shareable;
-/// - each write names a write tool, once, with at least one effect; sensitive fields are not
-///   delegable; each write tool has a write;
+/// - each write names a write tool, once, with at least one effect, each once; sensitive
+///   fields are not delegable; a write no delegate ever approves (a trust change, destructive
+///   and not computed, or approved by more than the person) declares no delegable fields;
+///   each write tool has a write;
 /// - problem codes are well formed, once, under the capability's name;
 /// - secrets are named once.
 pub fn check(d: &Declaration) -> Problems {
@@ -673,6 +737,37 @@ pub fn check(d: &Declaration) -> Problems {
                 format!("{} declares no effects", w.name),
             );
         }
+        let mut once = BTreeSet::new();
+        if let Some(e) = w.effects.iter().find(|e| !once.insert(**e)) {
+            err(
+                &mut out,
+                codes::declare::DUPLICATE,
+                format!("{at}.effects"),
+                format!("{} declares {} twice", w.name, e.name()),
+            );
+        }
+        if !w.delegable.is_empty() && !w.computed {
+            let never = if w.trust {
+                Some("it changes who may do what")
+            } else if w.destructive() {
+                Some("it is destructive")
+            } else if w.approvers != Approvers::Person {
+                Some("more than the person approves it")
+            } else {
+                None
+            };
+            if let Some(why) = never {
+                err(
+                    &mut out,
+                    codes::declare::WRITE,
+                    format!("{at}.delegable"),
+                    format!(
+                        "{} declares delegable fields, but no delegate ever approves it: {why}",
+                        w.name
+                    ),
+                );
+            }
+        }
         for f in &w.delegable {
             if w.sensitive.contains(f) {
                 err(
@@ -813,6 +908,43 @@ mod tests {
                 .delegable(&["bytes"])
                 .delegable_at_all()
         );
+    }
+
+    #[test]
+    fn trust_and_computed_writes() {
+        assert!(
+            !write("grant")
+                .effects(&[Effect::Create])
+                .delegable(&["x"])
+                .trust()
+                .delegable_at_all()
+        );
+        let plan = write("plan")
+            .effects(&[Effect::Create, Effect::Delete])
+            .computed()
+            .delegable(&["steps"]);
+        assert!(plan.destructive() && plan.delegable_at_all());
+        let d = Declaration::new("spaces.plan", "Plans", Version::new(1, 0, 0))
+            .tool(tool("plan").write())
+            .tool(tool("grant").write())
+            .write(plan)
+            .write(
+                write("grant")
+                    .effects(&[Effect::Create, Effect::Create])
+                    .trust()
+                    .delegable(&["x"]),
+            );
+        let p = check(&d);
+        let mut codes = p.codes();
+        codes.sort_unstable();
+        assert_eq!(codes, ["declare.duplicate", "declare.write"], "{p}");
+        let wire = serde_json::to_value(write("w").effects(&[Effect::Update])).unwrap();
+        assert!(wire.get("trust").is_none() && wire.get("computed").is_none());
+        for e in Effect::ALL {
+            assert_eq!(Effect::parse(e.name()), Some(e));
+            assert_eq!(serde_json::to_value(e).unwrap(), e.name());
+        }
+        assert!(Effect::Update.is_reversible() && !Effect::Spend.is_reversible());
     }
 
     #[test]

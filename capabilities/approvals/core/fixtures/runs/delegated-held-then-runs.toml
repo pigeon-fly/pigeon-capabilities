@@ -1,0 +1,52 @@
+summary = """
+A delegated approval within its grant: the planner proposes an import, the executor approves it
+for the person under grant-1 with a reason, and it is held for 15 minutes. Before the hold has
+passed nothing runs; after it, the grant, the floor, the policy and the basis are checked
+again, it runs once, and its answer records how to undo it."""
+start.proposal = { proposer = "ai-agent:planner", reason = "the nightly import", subjects = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }] }
+
+[[step]]
+expect.do = [{ effect = "current", what = [] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "buckets.import.start", write = { name = "start", effects = ["create"], delegable = ["bytes"] } }] }
+expect.do = [{ effect = "save", approval = { state = "proposed", approvers = ["owner:home-a"], rule = "writes", floor = [] } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+at = "+2m"
+outcome = { outcome = "decided", approver = { id = "ai-agent:executor", holds = ["owner:home-a"], via = { grant = "grant-1" }, hold_ms = 900000 }, approve = true, digest = "v1:96ef3c4a5fdf340aadc84a8930ae8a1ce2649cfa1c7de90c61ecf6ccead9352e", reason = "within the day's 500 GB" }
+expect.do = [{ effect = "save", approval = { state = "approved", held_until_ms = 1796379420000, expires_ms = 1796380020000, decisions = [{ by = "ai-agent:executor", party = "owner:home-a", via = { grant = "grant-1" }, reason = "within the day's 500 GB" }] } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+at = "+8m"
+outcome = { outcome = "tick" }
+expect.wait = true
+
+[[step]]
+at = "+7m"
+outcome = { outcome = "tick" }
+expect.do = [{ effect = "current", what = [] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "buckets.import.start", write = { name = "start", effects = ["create"], delegable = ["bytes"] } }], grants = [{ id = "grant-1", expires_ms = 1796464800000 }] }
+expect.do = [{ effect = "save", approval = { state = "executed", run = { status = "running" } } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.do = [{ effect = "run", index = 0, subject = { change = { bytes = 4000000000 } } }]
+
+[[step]]
+outcome = { outcome = "ran", value = { import = "imp-1", undo = { to = { space = { id = "home-a" }, capability = "buckets.import", tool = "forget" }, change = { import = "imp-1" } } } }
+expect.do = [{ effect = "save", approval = { state = "executed", run = { status = "done", undo = [{ index = 0, subject = { to = { space = { id = "home-a" }, capability = "buckets.import", tool = "forget" }, change = { import = "imp-1" } } }] } } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.done = { state = "executed", run = "done", ran = 1 }

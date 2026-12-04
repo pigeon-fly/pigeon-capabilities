@@ -1726,9 +1726,19 @@ hosts, migrates and tests.
 22. **Who a private path admits** (decided): `members`, `visitor:<id>` and `group:<name>`.
     People of federated spaces are invited as visitors; `space:<name>` is refused.
 23. **`Expose` under delegation**: allowed when a grant names it (as here), or never delegable?
+    **Decided (P6): only where a grant names it.** `Expose` is the one bar of the fixed floor
+    a grant can lift, by `expose = true` on an `[[delegation.allow]]`; the delegate's approver
+    carries what it lifted, and the executor checks it again when it runs. A trust change
+    (`share`, `accept`, leases) stays with the people whatever a grant says.
 24. **The default hold**: none (run and notify) or a short window such as 15 minutes?
+    **Decided (P6): 15 minutes.** A grant may set 1 minute to 1 day, never none, so every
+    delegated decision can be stopped; the console shows "runs in N min", and a waiting
+    machine is answered once the hold has passed and everything is checked again.
 25. **Revoking**: a passkey (as here), or also a signed-in session alone, to stop things quickly
     from a phone?
+    **Decided (P6): a signed-in session is enough** to revoke a grant or stop a held
+    approval, since both only narrow (`Via::Session`, kept on the record); approving, and
+    making, renewing or widening a grant, always take the passkey.
 
 ## Log
 
