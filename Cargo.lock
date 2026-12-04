@@ -190,6 +190,9 @@ dependencies = [
 name = "pigeon-git-rebase"
 version = "0.1.0"
 dependencies = [
+ "base64",
+ "hex",
+ "pigeon-git",
  "pigeon-kit",
  "pigeon-kit-testing",
  "serde",

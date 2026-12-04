@@ -75,6 +75,12 @@ md-5 = { version = "0.10", default-features = false }
 rand_chacha = { version = "0.9", default-features = false }
 rand_core = { version = "0.9", default-features = false }
 
+# Capabilities that other capabilities use (phase 7a: git, ci, models, agents, cloud,
+# architecture, policy.privacy, policy.proxy).
+pigeon-git = { path = "capabilities/git/core" }
+pigeon-git-merge = { path = "capabilities/git/merge" }
+pigeon-git-rebase = { path = "capabilities/git/rebase" }
+
 # The shared dependencies above are offered ahead of the phases that use them.
 [workspace.lints.cargo]
 unused_workspace_dependencies = "allow"
