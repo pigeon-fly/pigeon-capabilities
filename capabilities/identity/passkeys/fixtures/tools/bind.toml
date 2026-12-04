@@ -1,0 +1,11 @@
+summary = "A secret's write binds the person, the space, the capability, the slot and the value's hash."
+tool = "bind"
+
+[input]
+action = "secret"
+person = "person-b"
+target = { space = "home-a", capability = "buckets.backblaze", slot = "application_key" }
+change = { hash = "n4bQgYhMfWWaL-qgxVrQFaO_TxsrC4Is0V1sFbDwCgg" }
+
+[expect]
+output = {}

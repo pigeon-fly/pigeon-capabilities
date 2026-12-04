@@ -1,0 +1,7 @@
+summary = "A challenge past its five minutes is refused."
+env = { now = "2026-12-04T10:05:00Z" }
+tool = "redeem"
+input = { purpose = "console:write:secret:v1:00", stored = { purpose = "console:write:secret:v1:00", challenge = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", expires_ms = 1796378700000 } }
+
+[expect]
+problems = ["identity.passkeys.challenge"]

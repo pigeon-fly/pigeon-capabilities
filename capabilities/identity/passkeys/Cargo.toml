@@ -1,0 +1,23 @@
+[package]
+name = "pigeon-identity-passkeys"
+description = "Passkeys per domain: credentials by RP ID, exact origin checks and WebAuthn verification (ES256)."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+sha2.workspace = true
+p256.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

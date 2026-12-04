@@ -1,0 +1,27 @@
+{
+  "summary": "A page on a lent subdomain cannot enrol a passkey for its parent's domain.",
+  "tool": "register",
+  "input": {
+    "registration": {
+      "id": "cGFzc2tleS1vbmUtMDAwMQ",
+      "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EeEFSRWhNVUZSWVhHQmthR3h3ZEhoOCIsIm9yaWdpbiI6Imh0dHBzOi8vcm91Z2gtcGVhci5leGFtcGxlLnRlc3QiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+      "authenticatorData": "myY_vLWJhTE3sz3cr6W8xUA0ZOrU2nZtD4GTSL-NRywFAAAAAA",
+      "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERxw-dYxJBChbun5TEY7Q9SSt6wdX0lvS-Oew1236cUzdUg96yoqLkXrMN_Ud6PDJu-OthYOC5wLcJaEtCfeoWA",
+      "publicKeyAlgorithm": -7
+    },
+    "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "rp": {
+      "id": "example.test",
+      "name": "example.test",
+      "origins": [
+        "https://console.example.test"
+      ]
+    },
+    "person": "person-b"
+  },
+  "expect": {
+    "problems": [
+      "identity.passkeys.origin"
+    ]
+  }
+}
