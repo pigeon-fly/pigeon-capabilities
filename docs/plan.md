@@ -206,6 +206,9 @@ So nothing is lost in the move: the site is rebuilt from git and there is no mai
   `capabilities/email.rs`: addresses and the catch-all, forwarding (`listed` or everything),
   storing a received message as content, large messages, reparsing; its declaration, writes with
   their effects, `console.toml` and fixtures.
+- **Mail settings** are the `email.receive` capability's options, flat keys:
+  `domain` (the primary zone when unset), `addresses`, `catch_all`, `forward_to` and
+  `forward_scope` (`listed` or `all`).
 - **Mail in `spaces/plan`**: Email Routing on, MX, SPF and DKIM records, the catch-all rule to a
   Worker, forward destinations and their verification. Creates stay delegable; removals stay
   with the person.
