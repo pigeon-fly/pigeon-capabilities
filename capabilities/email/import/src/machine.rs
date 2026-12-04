@@ -1666,10 +1666,7 @@ impl Machine for Import {
     /// "cursors"}`). It becomes a run that resumes from those cursors ([`crate::migrate`]).
     fn migrate(snapshot: Snapshot) -> Result<Snapshot, Problems> {
         if snapshot.schema != 1 {
-            return Err(Problems::one(Problem::error(
-                pigeon_kit::problem::codes::snapshot::NO_MIGRATION,
-                format!("there is no migration from schema {}", snapshot.schema),
-            )));
+            return Err(pigeon_kit::machine::no_migration(snapshot.schema));
         }
         let state = crate::migrate::from_one(snapshot.state.clone())?.save();
         Ok(Snapshot {

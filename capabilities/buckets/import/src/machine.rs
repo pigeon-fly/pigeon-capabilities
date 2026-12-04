@@ -970,10 +970,7 @@ impl Machine for Import {
             checkpoint: Checkpoint,
         }
         if snapshot.schema != 1 {
-            return Err(Problems::one(Problem::error(
-                pigeon_kit::problem::codes::snapshot::NO_MIGRATION,
-                format!("there is no migration from schema {}", snapshot.schema),
-            )));
+            return Err(pigeon_kit::machine::no_migration(snapshot.schema));
         }
         let one: One = serde_json::from_value(snapshot.state.clone()).map_err(|e| {
             Problems::one(Problem::error(

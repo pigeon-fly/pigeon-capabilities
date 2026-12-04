@@ -70,7 +70,9 @@ use serde_json::Value;
 
 pub use effects::{Common, Progress, Reply};
 pub use pure::{Pure, args, output, unknown_tool};
-pub use snapshot::{Offered, Resume, SNAPSHOT_KIND, Snapshot, decide_resume, migrate_chain};
+pub use snapshot::{
+    Offered, Resume, SNAPSHOT_KIND, Snapshot, decide_resume, migrate_chain, no_migration,
+};
 
 /// A range of snapshot schemas, both ends included. `SchemaRange::NONE` holds none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

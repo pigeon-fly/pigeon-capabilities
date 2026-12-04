@@ -263,3 +263,27 @@ fn common_effects_on_the_wire() {
         json!({"reply": "done"})
     );
 }
+
+#[test]
+fn a_run_moves_forward_on_an_older_offered_version_before_it_strands() {
+    let now = Env::test().now_ms;
+    let snap = Snapshot::new("demo.copy", Version::parse("0.0.3").unwrap(), 1, json!({}))
+        .with_run("run-1", 2, true, now);
+    let v01 = offered("0.1.0", 2, SchemaRange::new(1, 2));
+    let v1 = offered("1.0.0", 3, SchemaRange::only(3));
+
+    // The newest (1.0.0) cannot read schema 1, but 0.1.0, newer than its writer, can.
+    assert_eq!(
+        decide_resume(&snap, None, &[v01, v1], now, None),
+        Resume::On {
+            version: v01.version,
+            migrate: true
+        }
+    );
+    // A pin that leaves 0.1.0 out still strands it.
+    let pin_1 = Requirement::parse("^1").unwrap();
+    assert!(matches!(
+        decide_resume(&snap, Some(&pin_1), &[v01, v1], now, None),
+        Resume::Stranded(p) if p.codes() == ["snapshot.stranded"]
+    ));
+}

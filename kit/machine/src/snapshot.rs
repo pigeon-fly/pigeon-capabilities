@@ -125,7 +125,8 @@ impl Snapshot {
     }
 }
 
-pub(crate) fn no_migration(schema: u32) -> Problems {
+/// The problem a machine's `migrate` answers for a schema it has no migration from.
+pub fn no_migration(schema: u32) -> Problems {
     Problems::one(Problem::error(
         codes::snapshot::NO_MIGRATION,
         format!("there is no migration from schema {schema}"),
@@ -212,7 +213,8 @@ impl Offered {
 /// Where a host resumes a snapshot.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Resume {
-    /// On `version`, the newest the pin allows, migrating first when the schema differs.
+    /// On `version`, the newest the pin allows that takes it, migrating first when the schema
+    /// differs.
     On { version: Version, migrate: bool },
     /// On the version that wrote it (or the newest of its major that takes it), until Done:
     /// the newest allowed version does not resume it. The host keeps carrying that version.
@@ -232,9 +234,11 @@ pub enum Resume {
 /// 3. The newest offered version `pin` allows (any, with no pin): if it takes the snapshot
 ///    (within its major, a schema no newer than its own; across majors, one its `RESUMES`
 ///    covers), [`Resume::On`] it.
-/// 4. Otherwise [`Resume::Drain`] on the version that wrote it, or the newest of that major
+/// 4. Otherwise the newest allowed version, no older than the one that wrote it, that takes it:
+///    [`Resume::On`] it, so a run moves forward rather than drains when it can.
+/// 5. Otherwise [`Resume::Drain`] on the version that wrote it, or the newest of that major
 ///    that takes it; no silent major crossing.
-/// 5. None: [`Resume::Stranded`].
+/// 6. None: [`Resume::Stranded`].
 pub fn decide_resume(
     snapshot: &Snapshot,
     pin: Option<&Requirement>,
@@ -266,6 +270,17 @@ pub fn decide_resume(
         .filter(|o| pin.is_none_or(|r| r.matches(&o.version)))
         .max_by_key(|o| o.version);
     if let Some(o) = newest.filter(|o| o.takes(snapshot)) {
+        return Resume::On {
+            version: o.version,
+            migrate: o.schema != snapshot.schema,
+        };
+    }
+    let forward = offered
+        .iter()
+        .filter(|o| pin.is_none_or(|r| r.matches(&o.version)))
+        .filter(|o| o.version >= snapshot.version && o.takes(snapshot))
+        .max_by_key(|o| o.version);
+    if let Some(o) = forward {
         return Resume::On {
             version: o.version,
             migrate: o.schema != snapshot.schema,
