@@ -1,0 +1,6 @@
+summary = "Rule 3: another size at the key is a conflict, copied aside."
+tool = "decide"
+input = { metrics = { size = 10, sha256 = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90" }, lookup = { lookup = "present", size = 11, sha256 = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90" } }
+
+[expect]
+output = { verdict = "conflict", reason = "mismatch" }

@@ -1,0 +1,6 @@
+summary = "Rule 1: seen earlier in this run."
+tool = "decide"
+input = { metrics = { size = 10, sha256 = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90" }, lookup = { lookup = "seen_in_run" } }
+
+[expect]
+output = { verdict = "duplicate", reason = "seen_in_run" }

@@ -1,0 +1,154 @@
+//! The decision for one file: left behind only when the space certainly holds the same bytes,
+//! otherwise copied (the platform's decision 13.1).
+//!
+//! Ported from the platform's `ingest/decide.rs`.
+
+use serde::{Deserialize, Serialize};
+
+use crate::kind::Metrics;
+
+/// What a `HEAD` on the blob's key answered, when the object exists.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Head {
+    /// Its `content-length`.
+    pub size: u64,
+    /// Its `x-amz-meta-sha256`, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    /// Its `x-amz-meta-blake3`, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blake3: Option<String>,
+}
+
+impl Head {
+    /// An attested match: equal size and SHA-256 (any case), and BLAKE3 too when both sides
+    /// carry one.
+    pub fn matches_bytes(&self, size: u64, sha256: &str, blake3: Option<&str>) -> bool {
+        self.size == size
+            && self
+                .sha256
+                .as_deref()
+                .is_some_and(|sha| sha.eq_ignore_ascii_case(sha256))
+            && self
+                .blake3
+                .as_deref()
+                .zip(blake3)
+                .is_none_or(|(held, incoming)| held.eq_ignore_ascii_case(incoming))
+    }
+}
+
+/// What is known about the blob's key before deciding.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "lookup", rename_all = "snake_case")]
+pub enum Lookup {
+    /// This run already stored or confirmed this SHA-256.
+    SeenInRun,
+    /// The space has no object at the key.
+    Absent,
+    /// The space has an object at the key.
+    Present(Head),
+}
+
+/// What happens to the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    /// Copied to its blob key.
+    Upload,
+    /// Would be copied, in a dry run.
+    WouldUpload,
+    /// Left behind: the space certainly holds the same bytes.
+    Duplicate,
+    /// The space holds something else at the key: copied aside to `quarantine/`, reported.
+    Conflict,
+    /// Reading or hashing failed after retries.
+    Failed,
+    /// Not read, with a flag saying why (an encrypted member, a limit).
+    Skipped,
+    /// Not read: the index holds a stored sighting of the same source key with the same ETag
+    /// and size, whose blob the space holds.
+    Unchanged,
+    /// An archive opened completely in a run that does not keep archives: every member held,
+    /// so its own bytes were not written.
+    NotKept,
+}
+
+impl Verdict {
+    /// Whether the space holds the bytes after it (`upload`, `would_upload`, `duplicate`,
+    /// `unchanged`, `not_kept`): what an archive's completeness counts as held.
+    pub fn held(self) -> bool {
+        matches!(
+            self,
+            Verdict::Upload
+                | Verdict::WouldUpload
+                | Verdict::Duplicate
+                | Verdict::Unchanged
+                | Verdict::NotKept
+        )
+    }
+}
+
+/// Why, in one word, for the manifest and the report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    /// Rule 1: seen earlier in this run.
+    SeenInRun,
+    /// Rule 2: equal size and SHA-256 (and BLAKE3 when both have it) on the stored object.
+    InR2,
+    /// Rule 3: the stored object differs in size or a hash.
+    Mismatch,
+    /// Rule 4: the stored object carries no SHA-256 to compare.
+    Unattested,
+    /// Rule 5: nothing at the key.
+    New,
+    /// The read failed.
+    Error,
+    /// Not opened, for a flag's reason.
+    Flagged,
+    /// The same key, ETag and size as an indexed sighting of a stored blob.
+    SameSource,
+    /// Opened completely and every member stored or already held (`not_kept`).
+    Extracted,
+}
+
+/// One decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Decision {
+    pub verdict: Verdict,
+    pub reason: Reason,
+}
+
+/// Decides for a file with `metrics` given `lookup`:
+///
+/// 1. `SeenInRun` is `Duplicate` (`SeenInRun`).
+/// 2. `Present` with equal size, equal SHA-256 metadata and, when both sides have a BLAKE3,
+///    equal BLAKE3 is `Duplicate` (`InR2`).
+/// 3. `Present` with any other difference is `Conflict` (`Mismatch`).
+/// 4. `Present` with no SHA-256 metadata is `Upload` (`Unattested`).
+/// 5. `Absent` is `Upload` (`New`).
+///
+/// Nothing else ever produces `Duplicate`. In a dry run every `Upload` is `WouldUpload` (the
+/// reason is kept) and a `Conflict` stays `Conflict` (nothing is written).
+pub fn decide(metrics: &Metrics, lookup: &Lookup, dry_run: bool) -> Decision {
+    let (verdict, reason) = match lookup {
+        Lookup::SeenInRun => (Verdict::Duplicate, Reason::SeenInRun),
+        Lookup::Absent => (Verdict::Upload, Reason::New),
+        Lookup::Present(head) => match &head.sha256 {
+            None => (Verdict::Upload, Reason::Unattested),
+            Some(_) => {
+                if head.matches_bytes(metrics.size, &metrics.sha256, metrics.blake3.as_deref()) {
+                    (Verdict::Duplicate, Reason::InR2)
+                } else {
+                    (Verdict::Conflict, Reason::Mismatch)
+                }
+            }
+        },
+    };
+    let verdict = if dry_run && verdict == Verdict::Upload {
+        Verdict::WouldUpload
+    } else {
+        verdict
+    };
+    Decision { verdict, reason }
+}

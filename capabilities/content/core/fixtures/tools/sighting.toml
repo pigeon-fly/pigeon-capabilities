@@ -1,0 +1,6 @@
+summary = "A sighting's id and its normalised path."
+tool = "sighting"
+input = { source = { account = "backblaze:archive", bucket = "example-source-bucket", key = "example/takeout-2025-12-29/Copy of Photo (2).JPEG" } }
+
+[expect]
+output = { norm_name = "photo.jpg", norm_path = "example/takeout-2025-12-29/photo.jpg" }
