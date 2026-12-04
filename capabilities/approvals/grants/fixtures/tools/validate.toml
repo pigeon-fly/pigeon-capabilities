@@ -1,0 +1,24 @@
+summary = "A grant is checked before the person approves it, against the writes the host carries, and shown in words."
+tool = "validate"
+input.current = { writes = [{ tool = "buckets.import.start", write = { name = "start", effects = ["create"], delegable = ["provider", "connection", "keys", "dry_run", "max_live_bytes", "cost_usd"] } }] }
+[input.grant]
+id = "grant-1"
+person = "person-b"
+space = "home-a"
+delegate = "ai-agent:executor"
+created_ms = 1796378400000
+expires_ms = 1796464800000
+uses_left = 3
+
+[[input.grant.allow]]
+address = "buckets.import.*"
+limits.max_live_bytes = { max = "500 GB", per_day = true }
+limits.cost_usd = { max = 50 }
+
+[expect]
+output = { ok = true, lines = [
+  "Let ai-agent:executor approve, for the owner of home-a, without you:",
+  "- buckets.import.*, with `cost_usd` at most 50; `max_live_bytes` at most 500000000000 a day",
+  "At most 3 approval(s), until 2026-12-05T10:00:00Z. Revoke any time.",
+  "Never, whatever this grant says: anything that overwrites, deletes, purges or revokes; anything with a secret; anything another party must approve too. Those wait for you.",
+] }

@@ -1,0 +1,59 @@
+# The policy a space starts with (`pigeon_policy::DEFAULT`). Rules match what tools and writes
+# declare, not their names: the first rule that matches decides, and a request no rule matches
+# is denied, "not in policy". A write that declares more approvers than the person (a delegate
+# too, or both spaces) always waits for them, whatever a rule here says.
+
+version = 2
+
+# Landings: a `git.land` subject's change lists the paths it touches.
+[[rule]]
+id = "landing-policy"
+when = { address = "git.land.*", paths = [".pigeon/policy.toml", ".claude/settings.json"] }
+need = "person"
+reason = "the policy is the person's: a landing that changes it waits for their passkey"
+
+[[rule]]
+id = "landing-gate"
+when = { address = "git.land.*", paths = ["ci/**", ".pigeon/ci.toml", "rust-toolchain.toml"] }
+need = "delegate"
+reason = "what the gate runs changes with the approval of the person's delegate"
+
+[[rule]]
+id = "landings"
+when = { address = "git.land.*" }
+reason = "a session branch lands through the gate"
+
+# The policy and delegation grants: only the person widens what others may do.
+[[rule]]
+id = "policy-is-yours"
+when = { access = "write", address = ["policy.*", "approvals.grants.*"] }
+need = "person"
+reason = "the policy and delegation grants change only with the person's passkey"
+
+[[rule]]
+id = "destructive-writes"
+when = { access = "write", destructive = true }
+need = "person"
+reason = "a write that overwrites, deletes, purges or revokes waits for the person's passkey"
+
+[[rule]]
+id = "sensitive-writes"
+when = { access = "write", sensitive = true }
+need = "person"
+reason = "a write that carries a secret waits for the person's passkey"
+
+[[rule]]
+id = "writes"
+when = { access = "write" }
+need = "person"
+reason = "every change is approved once, with the person's passkey"
+
+[[rule]]
+id = "answers"
+when = { access = "approve" }
+reason = "answers to approvals are checked by the approvals capability"
+
+[[rule]]
+id = "reads"
+when = { access = "read" }
+reason = "reads run"

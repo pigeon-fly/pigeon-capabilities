@@ -1,0 +1,16 @@
+summary = "Approved by the person, but the policy now also asks for the delegate: refused, naming what is missing."
+tool = "check_again"
+input.policy = """
+version = 2
+
+[[rule]]
+id = "imports-two-eyes"
+when = { address = "email.import.*" }
+need = "person+delegate"
+reason = "imports need two approvers now"
+"""
+input.request = { actor = "ai-agent:planner", to = "home-a:email.import.start", access = "write", effects = ["create"] }
+input.filled = ["owner:home-a"]
+
+[expect]
+problems = ["policy.needs_approval"]

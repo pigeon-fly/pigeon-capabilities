@@ -1,0 +1,29 @@
+summary = "The policy refuses the proposal: no approval is filed, and the proposer is told why."
+start.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "content.retention", tool = "purge" }, change = { before = "2020-01-01" } }] }
+
+[[step]]
+expect.do = [{ effect = "current", what = [] }]
+
+[[step]]
+outcome.outcome = "current"
+outcome.writes = [{ tool = "content.retention.purge", write = { name = "purge", effects = ["purge"] } }]
+outcome.policy = """
+version = 2
+
+[[rule]]
+id = "agents-never-purge"
+when = { actor = "ai-agent:*", effects = ["purge"] }
+decision = "deny"
+reason = "agents never purge"
+
+[[rule]]
+id = "writes"
+when = { access = "write" }
+need = "person"
+reason = "writes wait for the person"
+"""
+expect.do = [{ effect = "refused", problems = [{ code = "policy.denied", data = { rule = "agents-never-purge" } }] }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.done = { state = "denied", ran = 0, problems = ["policy.denied"] }

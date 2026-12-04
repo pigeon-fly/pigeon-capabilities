@@ -1,0 +1,7 @@
+summary = "The old card: a bundle of console writes, one decision for all of them."
+tool = "plan"
+input.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "buckets.backblaze", tool = "connect" }, change = { name = "archive", key = "example-secret" } }, { to = { space = { id = "home-a" }, capability = "email.import", tool = "configure" }, change = { mailboxes = "all" } }] }
+input.current.writes = [{ tool = "buckets.backblaze.connect", write = { name = "connect", effects = ["create"], sensitive = ["key"] } }, { tool = "email.import.configure", write = { name = "configure", effects = ["update"] } }]
+
+[expect]
+output = { verdict = "approve", approvers = ["owner:home-a"], rule = "sensitive-writes" }

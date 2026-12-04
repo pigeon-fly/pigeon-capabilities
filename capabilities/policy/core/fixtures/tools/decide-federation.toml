@@ -1,0 +1,6 @@
+summary = "Federation's share is one subject with two approvers: the owners of both spaces."
+tool = "decide"
+input.request = { actor = "person:b", to = "home-a:spaces.core.share", access = "write", effects = ["expose"], approvers = "both_spaces", peer = "tenant-a" }
+
+[expect]
+output = { verdict = "approve", approvers = ["owner:home-a", "owner:tenant-a"], rule = "writes" }

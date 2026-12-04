@@ -1,0 +1,7 @@
+summary = "A refused call keeps its code."
+tool = "call"
+input.request = { actor = "ai-agent:x", to = "home-a:platform.source_token", access = "write" }
+input.decision = { verdict = "deny", reason = "not in policy" }
+
+[expect]
+output = { kind = "call", verdict = "deny", codes = ["policy.denied"], line = "ai-agent:x called home-a:platform.source_token: refused, not in policy" }

@@ -1,0 +1,16 @@
+summary = "A card: two subjects, one title; the declared sensitive key is hidden in its fields, its diff and its summary."
+tool = "render"
+input.current = { writes = [{ tool = "buckets.backblaze.connect", write = { name = "connect", summary = "Connect Backblaze as {name}, key {key}", effects = ["create"], sensitive = ["key"] } }, { tool = "email.import.configure", write = { name = "configure", effects = ["update"] } }] }
+input.before = [{}, { mailboxes = "inbox" }]
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.backblaze", tool = "connect" }, change = { name = "archive", key = { sealed = "v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }, { to = { space = { id = "home-a" }, capability = "email.import", tool = "configure" }, change = { mailboxes = "all" } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "proposed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+
+[expect]
+output = { title = "2 changes in home-a", subjects = [{ summary = "Connect Backblaze as archive, key ‹hidden›", fields = [{ path = "key", value = "‹hidden›" }, { path = "name", value = "archive" }], diff = [{ path = "key", hidden = true }, { path = "name", after = "archive" }] }, { summary = "email.import.configure in home-a", diff = [{ path = "mailboxes", before = "inbox", after = "all" }] }] }

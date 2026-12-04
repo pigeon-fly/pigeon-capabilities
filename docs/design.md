@@ -1665,10 +1665,21 @@ hosts, migrates and tests.
     here, or also the iOS app? Every proposal still ends as a card approved in the console.
 13. **Secret input**: one passkey per secret (as here), or one passkey for a batch of secrets
     entered together while setting up a capability?
-14. **Approver sets**: should anything beyond federation and `ci/` landings need more than one
-    approver (retiring a space, a major pin bump)?
-15. **Basis strictness**: refuse whenever anything observed has changed (as here), or let a
-    write declare which observations matter, so unrelated changes do not void an approval?
+14. **Approver sets** (decided): an approver set is a list of parties, each the owner of a
+    space or that owner's delegate (`owner:home-a`, `delegate:home-a`); an owner fills their
+    own delegate's slot, and one approver fills one slot. A write declares its approvers
+    (`person`, `person+delegate`, `both-spaces`, the peer read from the change's `peer`), and a
+    policy rule's `need` is unioned with it. In code only the writes that declare more need
+    more than one approver: federation and leases (both spaces) and `ci/` and policy landings
+    (person and delegate). Anything else, such as retiring a space or a major pin bump, takes
+    a policy rule with `need = "person+delegate"`, with no code change. The executor checks
+    the policy again at run time, so a stricter policy refuses an approval it no longer covers.
+15. **Basis strictness** (decided): strict on what is recorded. The executor refuses
+    (`approval.stale`) when anything a subject's basis observed has changed, or can no longer
+    be observed; it ignores what the basis does not name. So strictness is narrowed by what
+    the proposer records: a write observes only what its change depends on (the object's
+    version, not the whole space), and unrelated changes do not void it. A change of a
+    write's change schema expires the approval (`approval.expired`), whatever the basis.
 16. **Abandoned runs**: is 30 days the right default `max_idle` for an import's snapshot before
     it waits for you to restart or abandon it?
 17. **The console's default mount**: a subdomain (as here) or a path?

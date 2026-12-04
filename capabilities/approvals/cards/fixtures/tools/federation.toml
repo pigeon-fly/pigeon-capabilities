@@ -1,0 +1,16 @@
+summary = "Federation's share: two owners, one filled."
+tool = "render"
+input.current = { writes = [{ tool = "spaces.core.share", write = { name = "share", summary = "Share {tools} with {peer}", effects = ["expose"], approvers = "both_spaces" } }] }
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "spaces.core", tool = "share" }, change = { peer = "tenant-a", tools = ["buckets.list", "buckets.read"] } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a", "owner:tenant-a"]
+proposer = "ai-agent:planner"
+state = "proposed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+decisions = [{ by = "person-b", party = "owner:home-a", approve = true, via = "passkey", at_ms = 1796378460000 }]
+[expect]
+output = { title = "Share buckets.list, buckets.read with tenant-a", status = "Waits for the owner of tenant-a", subjects = [{ does = ["publishes or shares"] }] }

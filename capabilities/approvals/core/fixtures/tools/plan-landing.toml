@@ -1,0 +1,8 @@
+summary = "The old landing: a git.land write whose change lists the paths it touches; under ci/ it waits for the delegate."
+tool = "plan"
+input.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "git.land", tool = "start" }, change = { branch = "claude/gate", base = "commit-a", head = "commit-b", paths = ["ci/runner/test.sh"] }, basis = [{ what = "branch.main", digest = "commit-a" }] }] }
+input.current.writes = [{ tool = "git.land.start", write = { name = "start", effects = ["update"] } }]
+input.current.observed = [{ what = "branch.main", digest = "commit-a" }]
+
+[expect]
+output = { verdict = "approve", approvers = ["delegate:home-a"], rule = "landing-gate" }

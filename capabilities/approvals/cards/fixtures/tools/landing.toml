@@ -1,0 +1,16 @@
+summary = "A landing: the paths it touches, waiting for the person and a delegate, the delegate's slot filled."
+tool = "render"
+input.current = { writes = [{ tool = "git.land.start", write = { name = "start", summary = "Land {branch} onto main", effects = ["update"] } }] }
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "git.land", tool = "start" }, change = { branch = "claude/gate", paths = [".pigeon/policy.toml", "ci/runner/test.sh"] } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a", "delegate:home-a"]
+proposer = "ai-agent:planner"
+state = "proposed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+decisions = [{ by = "ai-agent:reviewer", party = "delegate:home-a", approve = true, via = "passkey", at_ms = 1796378460000 }]
+[expect]
+output = { title = "Land claude/gate onto main", status = "Waits for the owner of home-a", approvers = [{ party = "owner:home-a" }, { party = "delegate:home-a", by = "ai-agent:reviewer" }], subjects = [{ fields = [{ path = "branch", value = "claude/gate" }, { path = "paths.0", value = ".pigeon/policy.toml" }, { path = "paths.1", value = "ci/runner/test.sh" }] }] }

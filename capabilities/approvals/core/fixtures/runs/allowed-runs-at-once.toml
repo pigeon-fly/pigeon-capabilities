@@ -1,0 +1,21 @@
+summary = "A write the policy allows without approvers is filed approved by the policy and runs at once, still checked and claimed first."
+start.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "git.land", tool = "start" }, change = { branch = "claude/approvals", paths = ["capabilities/approvals/core/src/lib.rs"] }, basis = [{ what = "branch.main", digest = "commit-a" }] }] }
+
+[[step]]
+expect.do = [{ effect = "current", what = ["branch.main"] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "git.land.start", write = { name = "start", effects = ["update"] } }], observed = [{ what = "branch.main", digest = "commit-a" }] }
+expect.do = [{ effect = "save", approval = { state = "executed", approvers = [], rule = "landings", decisions = [{ by = "policy", approve = true, via = "policy" }] } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.do = [{ effect = "run", index = 0 }]
+
+[[step]]
+outcome = { outcome = "ran", value = { landed = "commit-b" } }
+expect.do = [{ effect = "save", approval = { run = { status = "done" } } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.done = { state = "executed", run = "done", ran = 1 }

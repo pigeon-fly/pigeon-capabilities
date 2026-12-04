@@ -1,0 +1,18 @@
+summary = "An approval under a digest schema other than this build's expires rather than migrating."
+tool = "decide"
+input.approve = true
+input.approver = { id = "person-b", holds = ["owner:home-a"] }
+input.digest = "v2:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "identity.passkeys", tool = "remove" }, change = { credential = "cred-1" } }]
+digest = "v2:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:executor"
+state = "proposed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+
+[expect]
+problems = ["approval.expired"]

@@ -1,0 +1,16 @@
+summary = "A subject of a write the host does not carry cannot be shown."
+tool = "render"
+input.current = { writes = [] }
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "spaces.core", tool = "set" }, change = {} }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "proposed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+
+[expect]
+problems = ["approvals.unknown_write"]

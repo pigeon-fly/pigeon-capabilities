@@ -1,0 +1,6 @@
+summary = "A landing that touches neither the policy nor the gate lands (the default policy)."
+tool = "decide"
+input.request = { actor = "ai-agent:planner", to = "home-a:git.land.start", access = "write", effects = ["update"], paths = ["capabilities/approvals/core/src/lib.rs"] }
+
+[expect]
+output = { verdict = "allow", rule = "landings" }

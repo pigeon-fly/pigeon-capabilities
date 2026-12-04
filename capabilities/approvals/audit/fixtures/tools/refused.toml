@@ -1,0 +1,28 @@
+summary = "The person refuses: the decision is the record; no separate ending."
+tool = "records"
+
+[input.before]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" }, change = { mailboxes = "all", password = { sealed = "v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "proposed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+rule = "writes"
+
+[input.after]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" }, change = { mailboxes = "all", password = { sealed = "v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "denied"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+rule = "writes"
+decisions = [{ by = "person-b", party = "owner:home-a", approve = false, via = "passkey", at_ms = 1796378460000, reason = "not now" }]
+ended = { code = "approval.denied", message = "person-b refused it" }
+[expect]
+output = [{ kind = "decision", approve = false, reason = "not now", state = "denied" }]

@@ -1,0 +1,27 @@
+summary = "Decided for the person by a delegate under a grant, with its reason."
+tool = "records"
+
+[input.before]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" }, change = { mailboxes = "all", password = { sealed = "v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "proposed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+rule = "writes"
+
+[input.after]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" }, change = { mailboxes = "all", password = { sealed = "v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "approved"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+rule = "writes"
+decisions = [{ by = "ai-agent:executor", party = "owner:home-a", approve = true, via = { grant = "grant-1" }, at_ms = 1796378460000, reason = "within the day's budget" }]
+[expect]
+output = [{ kind = "decision", by = "ai-agent:executor", via = { grant = "grant-1" }, reason = "within the day's budget", line = "ai-agent:executor approved home-a:email.import.start for you, under grant grant-1: within the day's budget" }]

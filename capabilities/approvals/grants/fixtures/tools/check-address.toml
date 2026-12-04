@@ -1,0 +1,35 @@
+summary = "An address the grant does not allow waits for the person."
+tool = "check"
+input.approver = "ai-agent:executor"
+input.current = { writes = [{ tool = "email.import.start", write = { name = "start", effects = ["create"], delegable = ["provider"] } }] }
+
+[input.grant]
+id = "grant-1"
+person = "person-b"
+space = "home-a"
+delegate = "ai-agent:executor"
+created_ms = 1796378400000
+expires_ms = 1796464800000
+uses_left = 3
+
+[[input.grant.allow]]
+address = "buckets.import.start"
+limits.provider = { equals = "digitalocean" }
+limits.connection = { equals = "conn-1" }
+limits.keys = { equals = ["example/takeout-2025-12-29/a.zip", "example/takeout-2025-12-29/b.zip"] }
+limits.dry_run = { equals = false }
+limits.max_live_bytes = { max = "500 GB" }
+limits.cost_usd = { max = 100 }
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" }, change = { provider = "digitalocean" } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "proposed"
+created_ms = 1796378400000
+expires_ms = 1796380200000
+
+[expect]
+problems = ["approval.grant"]

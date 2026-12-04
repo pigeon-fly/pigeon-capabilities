@@ -1,0 +1,27 @@
+summary = "The person approves with their passkey: one decision record."
+tool = "records"
+
+[input.before]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" }, change = { mailboxes = "all", password = { sealed = "v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "proposed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+rule = "writes"
+
+[input.after]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" }, change = { mailboxes = "all", password = { sealed = "v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "approved"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+rule = "writes"
+decisions = [{ by = "person-b", party = "owner:home-a", approve = true, via = "passkey", at_ms = 1796378460000 }]
+[expect]
+output = [{ kind = "decision", at_ms = 1796378460000, by = "person-b", party = "owner:home-a", approve = true, via = "passkey", state = "approved", line = "person-b approved home-a:email.import.start as the owner of home-a" }]

@@ -1,0 +1,18 @@
+summary = "A card's bundle: one decision, the union of every subject's approvers (here the person, once)."
+tool = "decide"
+
+[[input.requests]]
+actor = "person:b"
+to = "home-a:buckets.backblaze.connect"
+access = "write"
+effects = ["create"]
+sensitive = true
+
+[[input.requests]]
+actor = "person:b"
+to = "home-a:email.import.configure"
+access = "write"
+effects = ["update"]
+
+[expect]
+output = { verdict = "approve", approvers = ["owner:home-a"], rule = "sensitive-writes" }

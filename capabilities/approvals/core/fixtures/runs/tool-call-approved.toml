@@ -1,0 +1,37 @@
+summary = """
+The old tool-call gate: removing a passkey revokes, so the policy asks for the person. The
+person approves its digest with their passkey; the executor checks again, claims it, and runs
+it once."""
+start.proposal = { proposer = "ai-agent:executor", subjects = [{ to = { space = { id = "home-a" }, capability = "identity.passkeys", tool = "remove" }, change = { credential = "cred-1" } }] }
+
+[[step]]
+expect.do = [{ effect = "current", what = [] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "identity.passkeys.remove", write = { name = "remove", effects = ["revoke"] } }] }
+expect.do = [{ effect = "save", approval = { state = "proposed", approvers = ["owner:home-a"], rule = "destructive-writes", lifetime = "call", expires_ms = 1796379000000 } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+at = "+2m"
+outcome = { outcome = "decided", approver = { id = "person-b", holds = ["owner:home-a"] }, approve = true, digest = "v1:92d56207015a0a95d0c8376155ee8fdb341c51c1baaceb3e9ca3410be2bc7e4b" }
+expect.do = [{ effect = "save", approval = { state = "approved", expires_ms = 1796379120000 } }, { effect = "current", what = [] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "identity.passkeys.remove", write = { name = "remove", effects = ["revoke"] } }] }
+expect.do = [{ effect = "save", approval = { state = "executed", run = { status = "running" } } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.do = [{ effect = "run", index = 0, subject = { to = { space = { id = "home-a" }, capability = "identity.passkeys", tool = "remove" }, change = { credential = "cred-1" } } }]
+
+[[step]]
+outcome = { outcome = "ran", value = { removed = 1 } }
+expect.do = [{ effect = "save", approval = { state = "executed", run = { status = "done", results = [{ removed = 1 }] } } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.done = { state = "executed", run = "done", ran = 1 }

@@ -46,6 +46,10 @@ pigeon-kit-machine = { path = "kit/machine" }
 pigeon-kit-fixtures = { path = "kit/fixtures" }
 pigeon-kit-testing = { path = "kit/testing" }
 
+# Capabilities other capabilities use, by path (layer rule: cores and parts only).
+pigeon-policy = { path = "capabilities/policy/core" }
+pigeon-approvals = { path = "capabilities/approvals/core" }
+
 # Data and formats.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

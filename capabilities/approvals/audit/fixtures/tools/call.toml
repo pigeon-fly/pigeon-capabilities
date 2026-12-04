@@ -1,0 +1,7 @@
+summary = "A call the policy decided with no approval: one record, as the old audit line."
+tool = "call"
+input.request = { actor = "ai-agent:x", to = "home-a:buckets.list", access = "read" }
+input.decision = { verdict = "allow", rule = "reads", reason = "reads run" }
+
+[expect]
+output = { kind = "call", at_ms = 1796378400000, subjects = ["home-a:buckets.list"], actor = "ai-agent:x", rule = "reads", verdict = "allow", line = "ai-agent:x called home-a:buckets.list: allowed" }

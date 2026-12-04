@@ -1,0 +1,16 @@
+summary = "A tool call, in words: what it does, and who approves."
+tool = "render"
+input.current = { writes = [{ tool = "identity.passkeys.remove", write = { name = "remove", summary = "Remove the passkey {credential}", effects = ["revoke"] } }] }
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "identity.passkeys", tool = "remove" }, change = { credential = "cred-1" } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "proposed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+
+[expect]
+output = { title = "Remove the passkey cred-1", state = "proposed", status = "Waits for the owner of home-a", destructive = true, expires = "2026-12-04T10:10:00Z", approvers = [{ party = "owner:home-a", words = "the owner of home-a" }], subjects = [{ address = "home-a:identity.passkeys.remove", does = ["revokes access"], destructive = true, fields = [{ path = "credential", value = "cred-1" }] }] }

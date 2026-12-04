@@ -1,0 +1,33 @@
+summary = "A run that proposes what comes next: the follow-up is filed after this approval, as a proposal of its own."
+start.proposal = { proposer = "ai-agent:planner", lifetime = "plan", subjects = [{ to = { space = { id = "home-a" }, capability = "spaces.plan", tool = "apply" }, change = { steps = [{ create = "zone", name = "example.test" }] } }] }
+
+[[step]]
+expect.do = [{ effect = "current", what = [] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "spaces.plan.apply", write = { name = "apply", effects = ["create"] } }] }
+expect.do = [{ effect = "save", approval = { state = "proposed" } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+outcome = { outcome = "decided", approver = { id = "person-b", holds = ["owner:home-a"] }, approve = true, digest = "v1:8dc472396f2b697b68680f01483b6c1a6e0c7edcdbf76571fef61b52f00c9ba7" }
+expect.do = [{ effect = "save", approval = { state = "approved" } }, { effect = "current", what = [] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "spaces.plan.apply", write = { name = "apply", effects = ["create"] } }] }
+expect.do = [{ effect = "save", approval = { state = "executed" } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.do = [{ effect = "run", index = 0 }]
+
+[[step]]
+outcome = { outcome = "ran", value = { zone = "example.test" }, propose = [{ to = { space = { id = "home-a" }, capability = "web.routes", tool = "set" }, change = { host = "example.test", site = "site" } }] }
+expect.do = [{ effect = "save", approval = { run = { status = "done" } } }, { effect = "propose", subjects = [{ change = { host = "example.test" } }] }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.done = { state = "executed", run = "done", ran = 1 }

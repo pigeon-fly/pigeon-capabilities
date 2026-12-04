@@ -1,0 +1,8 @@
+summary = "The old linked plan: a spaces.plan write; what was observed of the account in its basis."
+tool = "plan"
+input.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "spaces.plan", tool = "apply" }, change = { steps = [{ create = "worker", name = "home-a-console" }, { create = "route", pattern = "console.example.test/*" }] }, basis = [{ what = "account.workers", digest = "etag-1" }] }] }
+input.current.writes = [{ tool = "spaces.plan.apply", write = { name = "apply", effects = ["create", "update"] } }]
+input.current.observed = [{ what = "account.workers", digest = "etag-1" }]
+
+[expect]
+output = { verdict = "approve", approvers = ["owner:home-a"] }

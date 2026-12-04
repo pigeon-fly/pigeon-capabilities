@@ -1,0 +1,38 @@
+summary = """
+Another space's owner tries to approve: refused (approval.approver), and it keeps waiting. No
+one else answers; past its ten minutes it expires."""
+start.proposal = { proposer = "ai-agent:executor", subjects = [{ to = { space = { id = "home-a" }, capability = "identity.passkeys", tool = "remove" }, change = { credential = "cred-1" } }] }
+
+[[step]]
+expect.do = [{ effect = "current", what = [] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "identity.passkeys.remove", write = { name = "remove", effects = ["revoke"] } }] }
+expect.do = [{ effect = "save", approval = { state = "proposed" } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+at = "+1m"
+outcome = { outcome = "decided", approver = { id = "person-c", holds = ["owner:tenant-a"] }, approve = true, digest = "v1:92d56207015a0a95d0c8376155ee8fdb341c51c1baaceb3e9ca3410be2bc7e4b" }
+expect.do = [{ effect = "refused", problems = [{ code = "approval.approver", data = { approver = "person-c", missing = ["owner:home-a"] } }] }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+at = "+5m"
+outcome = { outcome = "tick" }
+expect.wait = true
+
+[[step]]
+at = "+5m"
+outcome = { outcome = "tick" }
+expect.do = [{ effect = "save", approval = { state = "expired", ended = { code = "approval.expired" } } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.done = { state = "expired", ran = 0, problems = ["approval.expired"] }

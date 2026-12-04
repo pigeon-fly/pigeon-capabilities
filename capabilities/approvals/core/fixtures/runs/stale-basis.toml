@@ -1,0 +1,29 @@
+summary = """
+A plan of steps against what was observed of the account. Approved, but the account changed
+before it ran: the executor refuses it, "the space changed since you approved", and it is
+stale."""
+start.proposal = { proposer = "ai-agent:planner", lifetime = "plan", subjects = [{ to = { space = { id = "home-a" }, capability = "spaces.plan", tool = "apply" }, change = { steps = [{ create = "worker", name = "home-a-console" }] }, basis = [{ what = "account.workers", digest = "etag-1" }, { what = "record", digest = "v1:0000000000000000000000000000000000000000000000000000000000000009" }] }] }
+
+[[step]]
+expect.do = [{ effect = "current", what = ["account.workers", "record"] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "spaces.plan.apply", write = { name = "apply", effects = ["create", "update"] } }], observed = [{ what = "account.workers", digest = "etag-1" }, { what = "record", digest = "v1:0000000000000000000000000000000000000000000000000000000000000009" }] }
+expect.do = [{ effect = "save", approval = { state = "proposed", lifetime = "plan", expires_ms = 1796380200000 } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+at = "+10m"
+outcome = { outcome = "decided", approver = { id = "person-b", holds = ["owner:home-a"] }, approve = true, digest = "v1:cb80f074e5a0277ae140ef1c4327394479092cd08ce3d07bdc48848065c90f2f" }
+expect.do = [{ effect = "save", approval = { state = "approved" } }, { effect = "current", what = ["account.workers", "record"] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "spaces.plan.apply", write = { name = "apply", effects = ["create", "update"] } }], observed = [{ what = "account.workers", digest = "etag-2" }, { what = "record", digest = "v1:0000000000000000000000000000000000000000000000000000000000000009" }] }
+expect.do = [{ effect = "save", approval = { state = "stale", ended = { code = "approval.stale", message = "the space changed since you approved", data = { what = ["account.workers"] } } } }, { effect = "refused", problems = [{ code = "approval.stale", data = { what = "account.workers", expected = "etag-1", observed = "etag-2" } }] }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.done = { state = "stale", ran = 0, problems = ["approval.stale"] }

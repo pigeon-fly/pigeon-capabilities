@@ -1,0 +1,14 @@
+summary = "A request no rule matches is denied, not in policy."
+tool = "decide"
+input.policy = """
+version = 2
+
+[[rule]]
+id = "reads"
+when = { access = "read" }
+reason = "reads run"
+"""
+input.request = { actor = "ai-agent:x", to = "home-a:email.import.start", access = "write", effects = ["create"] }
+
+[expect]
+output = { verdict = "deny", reason = "not in policy" }

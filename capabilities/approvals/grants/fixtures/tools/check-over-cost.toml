@@ -1,0 +1,35 @@
+summary = "The plan's cost bound is over the granted one."
+tool = "check"
+input.approver = "ai-agent:executor"
+input.current = { writes = [{ tool = "buckets.import.start", write = { name = "start", effects = ["create"], delegable = ["provider", "connection", "keys", "dry_run", "max_live_bytes", "cost_usd"] } }] }
+
+[input.grant]
+id = "grant-1"
+person = "person-b"
+space = "home-a"
+delegate = "ai-agent:executor"
+created_ms = 1796378400000
+expires_ms = 1796464800000
+uses_left = 3
+
+[[input.grant.allow]]
+address = "buckets.import.start"
+limits.provider = { equals = "digitalocean" }
+limits.connection = { equals = "conn-1" }
+limits.keys = { equals = ["example/takeout-2025-12-29/a.zip", "example/takeout-2025-12-29/b.zip"] }
+limits.dry_run = { equals = false }
+limits.max_live_bytes = { max = "500 GB" }
+limits.cost_usd = { max = 100 }
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { provider = "digitalocean", connection = "conn-1", keys = ["example/takeout-2025-12-29/b.zip", "example/takeout-2025-12-29/a.zip"], dry_run = false, max_live_bytes = 400000000000, cost_usd = 150 } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "proposed"
+created_ms = 1796378400000
+expires_ms = 1796380200000
+
+[expect]
+problems = ["approval.grant"]
