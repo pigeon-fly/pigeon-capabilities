@@ -291,6 +291,23 @@ fn check_offer(
             "borrower",
             "a space does not lend a name to itself",
         ));
+    } else if let Some((_, platform)) = borrower.id.split_once('@') {
+        // Across platforms a lent name would be served by another platform's Worker, which
+        // this platform's forwarding cannot reach: refused even when the home space trusts
+        // that platform (open question 10).
+        let why = if lender.trusts(platform).is_some() {
+            "even trusted, another platform is not lent names"
+        } else {
+            "another platform is not lent names"
+        };
+        out.push(
+            err(
+                codes::PEER,
+                "borrower",
+                format!("`{}` is a space on {platform}: {why}", borrower.id),
+            )
+            .with("platform", platform),
+        );
     } else if !valid_space_id(&borrower.id) {
         out.push(err(
             codes::PEER,

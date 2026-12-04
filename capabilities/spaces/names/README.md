@@ -44,5 +44,7 @@ Decided here: forwarded traffic (question 19) and the words (question 20); see d
 
 - Mail on a lent name (`for = ["mail"]`) is refused until MX records and routing in the
   lender's zone exist.
-- Leases across platforms wait for P8 (a borrower id with `@platform` is refused).
+- Leases across platforms stay refused (`spaces.names.peer`), even to a platform the home
+  space trusts: a lent name would be served by another platform's Worker, which the
+  forwarding here cannot reach. Revisit with open question 10 at the stand-up.
 - Running the ledger, the expiry sweep and the Workers is the host's, at the stand-up.
