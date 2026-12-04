@@ -143,6 +143,7 @@ pigeon-capabilities/
 │   │   ├── core/                       pigeon-spaces              spaces (the record, its layout, digest and diff)
 │   │   ├── catalogue/                  pigeon-spaces-catalogue    spaces.catalogue (resolve: what this space runs, and what a caller reaches)
 │   │   ├── federation/                 pigeon-spaces-federation   spaces.federation (permitted, reach: calls across spaces)
+│   │   ├── names/                      pigeon-spaces-names        spaces.names (lent subdomains: generated names, leases, reserved labels)
 │   │   ├── plan/                       pigeon-spaces-plan         spaces.plan (set up and keep in step)
 │   │   ├── retire/                     pigeon-spaces-retire       spaces.retire (shut down, with a journal)
 │   │   └── tenancy/                    pigeon-spaces-tenancy      spaces.tenancy (shared accounts, adoption, moves)
@@ -961,6 +962,194 @@ flowchart LR
   network. The design leaves room for it; it comes last, after the same-platform path runs on the
   pure decision.
 
+## The console, per space
+
+The console is a capability a space turns on or off. On, the space's own Worker serves it on the
+space's own zone. Off, the space is headless: the CLI (and MCP) is how you reach it. Either way,
+any console shows every space you reach, headless ones included, limited by your access.
+
+### On or off, in the record
+
+```toml
+[capabilities.console]
+pin     = "^1"
+options = { mount = "subdomain", subdomain = "console" }   # console.example.test
+# or
+options = { mount = "path", path = "/console" }            # example.test/console
+```
+
+- **Off by default.** A space without it serves no console, no routes and no console sign-in.
+- **Turning it on, moving it or turning it off** is a proposal from the CLI
+  (`pigeon space set console mount=subdomain subdomain=console`), approved with a passkey.
+- **Checks**, as problems with codes: the subdomain is a valid label in one of the space's
+  zones (`console.zone`); the path does not clash with a site's routes or redirects
+  (`console.path_taken`); a path mount needs every site on that host script-free
+  (`console.shared_origin_scripts`), the rule `landing` follows today.
+- **A subdomain is the default**: its own origin, so its cookie can be `__Host-` and never
+  reaches the public site, and its CSP is its own. A path mount shares the site's origin, hence
+  the script-free rule. On a lent name (see "Names"), only a path mount is possible.
+
+### The space serves it
+
+`spaces.plan` turns the record into steps in the space's own account:
+
+1. **Install the bundle**: `site`'s `console` variant at the pinned version, installed into the
+   space's account as `site_worker.js` is today. Upgrading it is a plan, approved.
+2. **Route it**: the custom domain or route on the space's one Worker, and DNS if needed.
+3. **Register it**: the console is an **OAuth client of the platform** for its origin
+   (`https://console.example.test/callback`), like the CLI and the iOS app.
+4. **Enrol a passkey** for its domain (below).
+
+Turning it off is the reverse, under the ledger rule. **Requests stay same-origin**: the page
+talks only to its own host (`/api/*`); the space's Worker keeps the OAuth tokens in an HttpOnly
+cookie and forwards calls to the platform, so no token reaches script and the CSP keeps
+`connect-src 'self'`. The platform's `/app` becomes the home space's console, mounted on the
+platform's domain by the same means; old bookmarks redirect.
+
+### Passkeys on the space's domain
+
+A passkey belongs to one RP ID, so the platform's passkeys do not work on `example.test`.
+
+| Option | How | Limit |
+|---|---|---|
+| Related Origin Requests (WebAuthn L3) | the platform lists console origins in `/.well-known/webauthn` | about five distinct domains per list; not in older browsers |
+| **A passkey per console domain** (chosen) | turning a console on enrols a passkey for its domain, approved with one the person already has | one enrolment per domain |
+
+Approvals are bound to the person and the digest, not to a domain: the platform keeps each
+person's credentials for every domain and accepts any. It verifies `clientDataJSON.origin`
+exactly against the origins it knows, so a page on a lent subdomain cannot use an assertion for
+its parent's RP ID. `site_passkeys` already keeps per-space passkeys for visitors; this extends
+it to owners and members (`identity.passkeys`).
+
+### Off: the CLI is the entry point
+
+| Console | CLI |
+|---|---|
+| panels | read commands generated from the same declarations (`pigeon space show`, `pigeon data status`) |
+| approvals | `pigeon approvals`; `pigeon approve <id>` |
+| secret input | `pigeon secret set buckets.backblaze application_key` (value on stdin) |
+
+`approve` and `secret set` take the passkey on a **small fixed ceremony page of the platform**:
+one card or one slot, then back to the terminal, as `pigeon space authorize` does. It is not the
+console. The iOS app approves as it does today.
+
+### Every space you reach, in one console
+
+```
+the console's space          every panel it runs; approvals you answer
+spaces you are a member of   its panels, as far as your role allows (Viewer reads, Owner approves)
+spaces shared with it        only the tools granted by share/accept
+```
+
+- **The console's space is the source**: `spaces.federation::reach(caller, source)` lists the
+  spaces, `spaces.catalogue::resolve` each space's panels, and every read is an `Address` checked
+  by `permitted` on each call, so a revoke hides a space at once.
+- **A headless space needs nothing**: its panels are in the declarations and the bundle carries
+  every panel the platform offers; another space's console shows them, limited by your role.
+- **A space switcher** labels how you reach each space (`this console`, `member · Owner`,
+  `member · Viewer`, `shared · 3 reads`).
+- **Approvals across spaces**: one list of every card you must answer, each naming its space;
+  a two-party approval shows your half.
+
+## Names: lending a subdomain to another space
+
+Not everyone has a domain, and some features need one: a site, a console, later mail. A space
+with a zone can lend a first-level subdomain of it to a space it federates with. The names do
+not say who they are for: two short words, oddly paired.
+
+```
+rough-pear.example.test     soft-car.example.test     blue-night.example.test
+```
+
+### What exists today
+
+The platform already serves **platform subdomains**: a hostname in the platform's own zone,
+served by `pigeon-sites`, forwarded to the space Worker's protected `workers.dev` origin, which
+accepts only requests bearing its origin key (`site_origin.js`, `PIGEON_ORIGIN_KEY`); the plan
+keeps them (`SeenSubdomain`, `subdomain:{hostname}`), and `instance_subdomains` lists them. Their
+names follow the space's id, so they say whose they are. Lending generalizes this: any space's
+zone can lend, and every lent name is generated.
+
+### `spaces.names`: the names
+
+```rust
+pub fn generate(env: &Env, taken: &Taken, words: &Words) -> Label;   // "rough-pear"
+pub fn check(label: &str, zone: &Zone, taken: &Taken) -> Result<(), Problems>;
+```
+
+- **Two words, short and unrelated**: a first word from one list (textures, colours,
+  temperatures, moods: `rough`, `soft`, `blue`, `dim`, `wry`) and a second from another
+  (foods, objects, weather, places: `pear`, `car`, `night`, `fig`, `jar`). Words of three to five
+  letters, labels of at most eleven. **Odd on purpose**: the two words come from different
+  categories, and a short list of common compounds (`hot-dog`, `blue-sky`) is refused.
+- **Clean lists**: no names of people, places or brands; nothing offensive in common languages;
+  no confusable pairs (`l`/`1`, `rn`/`m`); no homophones of reserved labels. The lists live in the
+  crate (`words/first.txt`, `words/second.txt`); changing them is a minor release and never
+  changes a name already given.
+- **Reserved labels** are never generated or accepted: `www`, `mail`, `mx`, `api`, `app`,
+  `console`, `admin`, `login`, `auth`, `oauth`, `id`, `sso`, `status`, `cdn`, `_dmarc`, and any
+  label the lending space already uses.
+- **Random, never derived**: from `Env`'s entropy, not from a space's id, a person or an order,
+  so nothing about the borrower can be read from the name. With lists of a few hundred words
+  each there are a few hundred thousand names; a zone close to full gets a third word.
+- **Not reused**: a name returned is kept aside for 180 days before it can be given again, so
+  links to the old borrower never reach a new one.
+- **Renaming** is a new name and an approval; the old one is kept aside as above.
+
+### Leases: one approval, two parties
+
+```toml
+# the lending space's record
+[[lend]]
+name = "rough-pear"           # generated, shown on the card
+to   = "tenant-a"
+for  = ["site", "console"]    # what the borrower may serve there; "mail" later
+
+# the borrowing space's record
+[[borrow]]
+name = "rough-pear.example.test"
+from = "home-a"
+```
+
+A lease is one subject with two approvers, the owners of both spaces (approvals' approver
+sets), as federation's `share` and `accept` are. The lender can end it, and the borrower can
+release it; ending it is a narrowing change and takes one passkey. A lease needs the two spaces
+to federate (the borrower must be a space the lender can name), but grants no tool access: a
+name is not a share.
+
+### How a lent name is served
+
+```
+ visitor ──► rough-pear.example.test ──► lending space's Worker (wildcard route on *.example.test)
+                                             │  looks up the lease
+                                             ▼
+                           borrower's protected origin (its Worker, origin key, as today)
+```
+
+- **Not enumerable**: one wildcard DNS record and one wildcard route on `*.example.test`, and
+  the zone's wildcard certificate, so no lent name appears in DNS or in certificate transparency
+  logs. An unknown name answers exactly as a name never given.
+- **First level only**: a wildcard certificate covers one level, so a borrower serves its site
+  at `rough-pear.example.test` and its console at a path (`rough-pear.example.test/console`),
+  never at `console.rough-pear.example.test`.
+- **Cookies stay apart**: the lender's Worker strips `Set-Cookie` with a `Domain` attribute from
+  the borrower's answers and drops the lender's own cookies from forwarded requests; the
+  lender's console uses `__Host-` cookies, which a sibling subdomain cannot set or read.
+- **What the borrower is told**: TLS ends at the lender's zone, so the lender's Worker sees the
+  traffic it forwards. The lease card says so in words before either side approves.
+- **Inside the borrower**, a borrowed name is a zone like its own for what `for` allows: `site`
+  mounts there, the console mounts at a path, `spaces.plan` routes it. Features that need more
+  (mail, which needs MX records and routing in the lender's zone) come later, each as a `for`
+  value the lender grants.
+
+### Where it lives
+
+`spaces/names` (pure): generation, word lists, reserved labels, the lease model and its checks,
+with fixtures fixing `Env`. `spaces/plan`: the lender's wildcard DNS, route and lease table; the
+borrower's origin and its mounts. `spaces/core`: `lend` and `borrow` in the record.
+`approvals`: the two-party lease. The platform's own subdomains become leases from the platform's
+zone, and new ones get generated names.
+
 ## Foundations in `kit`: wire, env, snapshots, problems
 
 Four things every crate relies on, settled before the crates that use them move.
@@ -1233,6 +1422,8 @@ machine shape on a native host before the Worker switches over.
 | 14 | the `platform` executor; token exchange in `identity/oauth` | new | Federation across Pigeon platforms. Last, once the same-platform path runs on the pure decision. |
 | 14a | the Lander and federation join approvals | `land.rs`'s waits, the record's `share`/`accept` | Landings become `git.land` subjects under the same rules; a federation grant becomes one approval with two approvers. |
 | 15 | `kit::console`, data blocks, `site`'s `console` variant | `sections.rs`, `areas.rs`, the views; `write.rs`'s pure parts → `approvals`, `identity` | Each capability's `console.toml` arrives with its move; panels replace views one area at a time. When every view is a panel, settings forms and `ACTIONS` go, leaving secret input and approvals. |
+| 16 | the console as a capability | `console.rs`, `page.rs`, `session.rs`; `/app` | Turned on per space; the home space's console first, on the platform's domain, then on a space's own zone with a passkey for it. CLI approvals, secret input and the ceremony page come first, so a space can be headless. |
+| 17 | `spaces/names`, leases | `instances/plan.rs`'s platform subdomains, `record::subdomains`, `site_origin.js` | Platform subdomains become leases from the platform's zone; new names are generated; then any space's zone may lend. |
 
 ## Ownership and CI
 
@@ -1280,6 +1471,14 @@ machine shape on a native host before the Worker switches over.
     write declare which observations matter, so unrelated changes do not void an approval?
 16. **Abandoned runs**: is 30 days the right default `max_idle` for an import's snapshot before
     it waits for you to restart or abandon it?
+17. **The console's default mount**: a subdomain (as here) or a path?
+18. **Passkeys per console domain** (as here), or Related Origin Requests where a person has few
+    domains?
+19. **Lent names and their traffic**: the lender's Worker sees what it forwards. Acceptable for
+    federated spaces you trust, or should leases wait for a path that ends TLS at the borrower
+    (Cloudflare for SaaS custom hostnames)?
+20. **Words**: two words of three to five letters (as here), or allow a third word from the
+    start for more names?
 
 ## Log
 
@@ -1313,3 +1512,8 @@ machine shape on a native host before the Worker switches over.
 - 2026-12-04: foundations in `kit`: `wire` (the contract between Workers, as declarations;
   `pigeon-contract` mapped), `env` (time and randomness as inputs), `machine::Snapshot` (resuming
   across versions), `problem` (one shape for every refusal, with stable codes).
+- 2026-12-04: the console is a capability each space turns on, served by the space's Worker on
+  its own zone (a subdomain or a path), an OAuth client of the platform with a passkey per
+  domain; off, the CLI is the entry point. A console shows every space you reach. Names: a space
+  lends first-level subdomains with generated two-word names (`spaces.names`), by two-party
+  lease, served through a wildcard route to the borrower's protected origin.
