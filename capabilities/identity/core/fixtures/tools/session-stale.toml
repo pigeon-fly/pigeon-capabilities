@@ -1,0 +1,14 @@
+summary = "A session idle 30 minutes has ended, and a POST from another origin is refused."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "session"
+
+[input]
+created_ms = 1801472400000
+last_seen_ms = 1801474200000
+origin = "https://example-b.test"
+host = "console.example.test"
+content_type = "application/json"
+
+[expect.output]
+fresh = false
+admitted = false

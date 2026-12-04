@@ -1,0 +1,11 @@
+summary = "A person's enrolment link: a code from the platform's randomness, valid for 15 minutes."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "enrolment"
+
+[input]
+user = { id = "user-c", kind = "standard", name = "Person C", created_ms = 2000 }
+
+[expect.output]
+user_id = "user-c"
+code = "_pgaYuCvA91naoBZoHwboJelllOitaet"
+expires_ms = 1801476900000

@@ -1,0 +1,10 @@
+summary = "Only an admin invites a person."
+tool = "invite"
+
+[input]
+home = "home-a"
+name = "Person D"
+actor = { user = { id = "user-c", kind = "standard", name = "Person C", created_ms = 2000 } }
+
+[expect]
+problems = ["identity.admin_only"]

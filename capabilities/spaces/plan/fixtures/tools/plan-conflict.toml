@@ -1,0 +1,32 @@
+summary = "A bucket and a Worker with the space's names exist, and pigeon's ledger does not hold them: each is a conflict, never touched, and the plan stops. A zone not in the account blocks it too."
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example-b.test", primary = true }, { name = "example-c.test" }]
+site = [{ name = "main", bucket = "example-b-site" }]
+route = [{ hosts = ["example-b.test"], site = "main" }]
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+zones = [{ name = "example-b.test", id = "zone-b", active = true }]
+workers = [{ name = "example-b" }]
+buckets = ["example-b-site"]
+
+[expect.output]
+stopped = true
+changes = 1
+lines = [
+  "zone example-b.test is as it should be",
+  "stop: zone example-c.test is not in the space's account: add it there first",
+  "stop: bucket example-b-site: a bucket with this name exists, and pigeon did not create it",
+  "stop: worker example-b: a Worker with this name exists, and pigeon did not upload it",
+  "serve example-b.test from Worker example-b",
+]

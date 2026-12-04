@@ -15,7 +15,8 @@ Component `spaces`, layer 1 (Core).
   console's mount); `change_problems(current, next)` (an account's kind never changes).
 - `meaning::digest` over meaning (version left out, order-free lists sorted, defaults equal),
   `diff`, `federation_changed`, `leases_changed`; `writes_for` and `propose` give the subjects
-  a change is approved as (`set`, or the two-party `share` and `lease`).
+  a change is approved as (`set`, or the two-party `share` and `lease`, whose subject names
+  the other space as `peer` when the change concerns one: `share_peers`, `lease_peers`).
 - `migrate`: today's stored instance records, in the flat or the reshaped layout, to the new
   form (`migrate`, `migrate_all`), and the one bundle that approves it all (`proposal`).
 - Tools: `parse`, `validate`, `digest`, `diff`, `migration` (reads); `set`, `share`, `lease`,

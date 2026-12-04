@@ -217,17 +217,41 @@ pub fn propose(current: Option<&Record>, next: &Record) -> Result<Vec<Subject>, 
         .into_iter()
         .map(|w| {
             let mut change = json!({ "record": record, "after": after, "changes": changes });
-            // A lease is approved by both spaces' owners: its subject names the other space
-            // as `peer`, as the policy reads it, when the change concerns one peer.
-            if w == "lease"
-                && let [peer] = lease_peers(current, next).as_slice()
-            {
+            // A share and a lease are approved by both spaces' owners: the subject names the
+            // other space as `peer`, as the policy reads it, when the change concerns one peer.
+            // A change concerning several names none, and the policy refuses it.
+            let peers = match w {
+                "share" => share_peers(current, next),
+                "lease" => lease_peers(current, next),
+                _ => Vec::new(),
+            };
+            if let [peer] = peers.as_slice() {
                 change["peer"] = json!(peer);
             }
             Subject::new(Address::new(next.id.as_str(), NAME, w), change)
                 .observed("record", basis.as_str())
         })
         .collect())
+}
+
+/// The spaces whose `[[share]]` or `[[accept]]` rows differ between `current` and `next`.
+pub fn share_peers(current: Option<&Record>, next: &Record) -> Vec<String> {
+    let empty = Record::new(next.id.as_str(), "", Account::Home);
+    let current = current.unwrap_or(&empty);
+    let mut out = std::collections::BTreeSet::new();
+    for s in current.share.iter().filter(|s| !next.share.contains(s)) {
+        out.insert(s.peer.clone());
+    }
+    for s in next.share.iter().filter(|s| !current.share.contains(s)) {
+        out.insert(s.peer.clone());
+    }
+    for a in current.accept.iter().filter(|a| !next.accept.contains(a)) {
+        out.insert(a.peer.clone());
+    }
+    for a in next.accept.iter().filter(|a| !current.accept.contains(a)) {
+        out.insert(a.peer.clone());
+    }
+    out.into_iter().collect()
 }
 
 /// The spaces whose `[[lend]]` or `[[borrow]]` rows differ between `current` and `next`.
@@ -470,5 +494,36 @@ mod tests {
     fn its_declaration_checks() {
         let problems = pigeon_kit::declare::check(&super::declaration());
         assert!(problems.is_empty(), "{problems}");
+    }
+
+    #[test]
+    fn a_share_names_its_one_peer_and_never_one_of_two() {
+        let current =
+            super::parse("id = \"home-a\"\ntitle = \"Home A\"\naccount = { kind = \"home\" }\n")
+                .unwrap();
+        let mut one = current.clone();
+        one.accept.push(super::Accept {
+            peer: "tenant-a".into(),
+            person: "person-b".into(),
+            app: "*".into(),
+            tools: None,
+        });
+        let s = super::propose(Some(&current), &one).unwrap();
+        assert_eq!(s[0].to.tool, "share");
+        assert_eq!(s[0].change["peer"], "tenant-a");
+
+        let mut two = one.clone();
+        two.accept.push(super::Accept {
+            peer: "tenant-b".into(),
+            person: "person-b".into(),
+            app: "*".into(),
+            tools: None,
+        });
+        assert_eq!(
+            super::share_peers(Some(&current), &two),
+            ["tenant-a", "tenant-b"]
+        );
+        let s = super::propose(Some(&current), &two).unwrap();
+        assert!(s[0].change.get("peer").is_none());
     }
 }

@@ -1,0 +1,34 @@
+summary = "A space lends a name of its zone: one proxied wildcard record and one wildcard Worker route on its Worker, and the lease table its Worker forwards by. No lent name appears in DNS."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example-b.test", primary = true }]
+lend = [{ name = "rough-pear", to = "tenant-b", for = ["site"] }]
+
+[[input.peers]]
+id = "tenant-b"
+title = "Tenant B"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example-b.test", from = "tenant-a" }]
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+zones = [{ name = "example-b.test", id = "zone-b", active = true }]
+
+[expect.output]
+stopped = false
+plan = { steps = [
+  { step = "ok", what = "zone" },
+  { step = "upload_worker", name = "example-b", replaces = false },
+  { step = "add_dns", zone_id = "zone-b", name = "*.example-b.test", type = "AAAA", content = "100::", proxied = true },
+  { step = "add_route", zone_id = "zone-b", pattern = "*.example-b.test/*", worker = "example-b" },
+], tables = { leases = { rows = { "rough-pear.example-b.test" = { to = "tenant-b", for = ["site"] } } } } }

@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0).
+
+[[entry]]
+version = "0.1.0"
+summary = "Made: users and their kinds, who a caller acts as, the name rule, the rules for creating users, removing passkeys and people and changing admins; enrolment links, link requests and session tokens from Env; the people list and removal lines; the console's session rules; the writes invite, bootstrap, link, unlink, remove, set_admin, remove_passkey (trust) and rename."

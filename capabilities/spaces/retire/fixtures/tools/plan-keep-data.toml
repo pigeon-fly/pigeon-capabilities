@@ -1,0 +1,31 @@
+summary = "A bucket kept as asked stays in the account with its data: no export, no emptying, no delete."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+workers = [{ name = "example-b" }]
+buckets = ["example-b-site"]
+
+[input.ledger]
+workers = { example-b = "v1:module" }
+buckets = ["example-b-site"]
+
+[input]
+objects = { example-b-site = 3 }
+data = { example-b-site = { fate = "keep" } }
+
+[expect.output]
+stopped = false
+plan = { steps = [
+  { step = "keep", what = "bucket", name = "example-b-site" },
+  { step = "delete_worker", name = "example-b" },
+  { step = "remove_record", id = "tenant-a" },
+] }

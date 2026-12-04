@@ -1,0 +1,10 @@
+summary = "A person who is not an admin does not disconnect an agent acting for someone else."
+tool = "unlink"
+
+[input]
+home = "home-a"
+actor = { user = { id = "user-c", kind = "standard", name = "Person C", created_ms = 2000 } }
+link = { service_user_id = "user-agent", standard_user_id = "user-b" }
+
+[expect]
+problems = ["identity.admin_only"]

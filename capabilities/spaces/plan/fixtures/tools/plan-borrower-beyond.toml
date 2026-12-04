@@ -1,0 +1,26 @@
+summary = "A borrowed name serves at its own name only: a route on a name under it is refused before any plan is made."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "plan"
+
+[input.record]
+id = "tenant-b"
+title = "Tenant B"
+account = { kind = "linked", account_id = "00000000000000000000000000000002" }
+borrow = [{ name = "rough-pear.example-b.test", from = "tenant-a" }]
+site = [{ name = "main", bucket = "rough-pear-site" }]
+route = [{ hosts = ["www.rough-pear.example-b.test"], site = "main" }]
+
+[[input.peers]]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+zone = [{ name = "example-b.test", primary = true }]
+lend = [{ name = "rough-pear", to = "tenant-b", for = ["site"] }]
+
+[input.resolved]
+space = "tenant-b"
+home = false
+entries = []
+
+[expect]
+problems = ["spaces.names.limit"]

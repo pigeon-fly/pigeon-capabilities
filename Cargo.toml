@@ -121,6 +121,9 @@ pigeon-buckets-backblaze = { path = "capabilities/buckets/providers/backblaze" }
 pigeon-buckets-scaleway = { path = "capabilities/buckets/providers/scaleway" }
 pigeon-buckets-digitalocean = { path = "capabilities/buckets/providers/digitalocean" }
 
+# Capabilities that other capabilities use (phase 7c: a space's life).
+pigeon-spaces-plan = { path = "capabilities/spaces/plan" }
+
 # The shared dependencies above are offered ahead of the phases that use them.
 [workspace.lints.cargo]
 unused_workspace_dependencies = "allow"

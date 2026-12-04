@@ -1,0 +1,77 @@
+summary = "The move made on both indexes at once: the record names the destination and serves the staged Worker and bucket (the bucket its derived name, so no override); the source keeps its claims as departed; the destination claims the rest, its zone arriving. One subject, its basis the record, both revisions and the stage."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "move"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+version = 7
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+worker = "example-b"
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+route = [{ hosts = ["example-b.test"], path = "/", site = "main" }]
+
+[input.ledger]
+workers = { example-b = "v1:module" }
+buckets = ["example-b-site"]
+domains = ["example-b.test"]
+
+[input.pinned]
+space = "tenant-a"
+version = 7
+from = "00000000000000000000000000000001"
+to = "00000000000000000000000000000002"
+from_revision = 4
+to_revision = 9
+stage = "v1:stage"
+
+[input.stage]
+space = "tenant-a"
+from = "00000000000000000000000000000001"
+to = "00000000000000000000000000000002"
+worker = "example-b-moved"
+bucket = "example-b-moved-site"
+digest = "v1:stage"
+
+[input.source]
+account_id = "00000000000000000000000000000001"
+revision = 4
+members = ["tenant-a"]
+claims = [
+  { resource = { kind = "worker", id = "example-b" }, owner = "tenant-a" },
+  { resource = { kind = "zone", id = "example-b.test" }, owner = "tenant-a" },
+]
+
+[input.destination]
+account_id = "00000000000000000000000000000002"
+revision = 9
+members = ["incumbent-a"]
+claims = [
+  { resource = { kind = "worker", id = "example-b-moved" }, owner = "tenant-a" },
+  { resource = { kind = "bucket", id = "example-b-moved-site" }, owner = "tenant-a" },
+  { resource = { kind = "zone", id = "example.test" }, owner = "incumbent-a" },
+]
+
+[expect.output.transition]
+record = { id = "tenant-a", version = 8, account = { kind = "linked", account_id = "00000000000000000000000000000002" }, worker = "example-b-moved", worker_override = true, site = [{ name = "main", bucket = "example-b-moved-site" }] }
+ledger = { workers = { example-b-moved = "staged-preview" }, buckets = ["example-b-moved-site"] }
+source = { revision = 5, departed = [{ space = "tenant-a", to = "00000000000000000000000000000002", moved = "2027-02-01" }], claims = [
+  { resource = { kind = "worker", id = "example-b" }, owner = "tenant-a" },
+  { resource = { kind = "zone", id = "example-b.test" }, owner = "tenant-a" },
+] }
+destination = { revision = 10, members = ["incumbent-a", "tenant-a"], arriving = { tenant-a = ["example-b.test"] } }
+fates = [
+  { what = "worker", name = "example-b" },
+  { what = "bucket", name = "example-b-site" },
+  { what = "domain", name = "example-b.test" },
+]
+
+[expect.output.subject]
+to = { space = { id = "tenant-a" }, capability = "spaces.tenancy", tool = "move" }
+basis = [
+  { what = "record" },
+  { what = "index:00000000000000000000000000000001", digest = "4" },
+  { what = "index:00000000000000000000000000000002", digest = "9" },
+  { what = "stage" },
+]

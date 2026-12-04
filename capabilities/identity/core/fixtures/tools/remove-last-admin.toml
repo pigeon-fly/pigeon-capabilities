@@ -1,0 +1,12 @@
+summary = "The platform's last admin stays: an agent acting for another admin cannot remove them."
+tool = "remove"
+
+[input]
+home = "home-a"
+admin = true
+admins = ["user-c"]
+actor = { user = { id = "user-agent", kind = "service", name = "Agent", created_ms = 3000 }, acting_for = { id = "user-b", kind = "standard", name = "Person B", created_ms = 1000 } }
+removal = { user = { id = "user-c", kind = "standard", name = "Person C", created_ms = 2000 } }
+
+[expect]
+problems = ["identity.last_admin"]

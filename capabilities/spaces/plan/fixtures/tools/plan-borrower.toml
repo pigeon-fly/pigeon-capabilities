@@ -1,0 +1,43 @@
+summary = "A space serves a borrowed name: its Worker is a protected origin at its workers.dev address, which the lender's Worker forwards to; it attaches no custom domain, and the console mounts at a path."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "plan"
+
+[input.record]
+id = "tenant-b"
+title = "Tenant B"
+account = { kind = "linked", account_id = "00000000000000000000000000000002" }
+zone = [{ name = "example-c.test", primary = true }]
+borrow = [{ name = "rough-pear.example-b.test", from = "tenant-a" }]
+site = [{ name = "main", bucket = "rough-pear-site" }]
+route = [{ hosts = ["rough-pear.example-b.test"], site = "main" }]
+
+[input.record.capabilities."web.console"]
+options = { mount = "path", path = "/console/", host = "rough-pear.example-b.test" }
+
+[[input.peers]]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+zone = [{ name = "example-b.test", primary = true }]
+lend = [{ name = "rough-pear", to = "tenant-b", for = ["site", "console"] }]
+
+[input.resolved]
+space = "tenant-b"
+home = false
+entries = [{ name = "web.console", version = "0.1.0", build = "0.1.0", placement = "inline", options = { mount = "path", path = "/console/", host = "rough-pear.example-b.test" } }]
+
+[input.account]
+account_id = "00000000000000000000000000000002"
+workers_dev = "example-sub"
+zones = [{ name = "example-c.test", id = "zone-c", active = true }]
+
+[expect.output]
+stopped = false
+plan = { steps = [
+  { step = "ok", what = "zone", name = "example-c.test" },
+  { step = "create_bucket", name = "rough-pear-site" },
+  { step = "upload_worker", name = "example-c", protected = true, console = { pin = "^0" } },
+  { step = "enable_workers_dev", name = "example-c" },
+  { step = "register_client", redirect_uri = "https://rough-pear.example-b.test/console/callback" },
+  { step = "add_relying_party", party = { id = "rough-pear.example-b.test", origins = ["https://rough-pear.example-b.test"] } },
+] }

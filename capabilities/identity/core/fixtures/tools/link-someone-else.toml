@@ -1,0 +1,12 @@
+summary = "Only the person a link request names approves it."
+env = { now = "2027-02-01T10:05:00Z" }
+tool = "link"
+
+[input]
+home = "home-a"
+passkey_id = "key-2"
+approver = { id = "user-c", kind = "standard", name = "Person C", created_ms = 2000 }
+request = { id = "req-1", service_user_id = "user-agent", standard_user_id = "user-b", expires_ms = 1801476900000 }
+
+[expect]
+problems = ["identity.link"]

@@ -1,0 +1,12 @@
+summary = "No one removes themselves; another admin can."
+tool = "remove"
+
+[input]
+home = "home-a"
+admin = true
+admins = ["user-b", "user-c"]
+actor = { user = { id = "user-b", kind = "standard", name = "Person B", created_ms = 1000 } }
+removal = { user = { id = "user-b", kind = "standard", name = "Person B", created_ms = 1000 } }
+
+[expect]
+problems = ["identity.self_removal"]

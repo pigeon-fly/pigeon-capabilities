@@ -1,0 +1,24 @@
+summary = "A hostname under a zone another space holds, and a Worker it holds, refuse the space: no overlaps."
+tool = "admit"
+
+[input]
+revision = 4
+
+[input.index]
+account_id = "00000000000000000000000000000001"
+revision = 4
+members = ["incumbent-a"]
+claims = [
+  { resource = { kind = "worker", id = "example-b" }, owner = "incumbent-a" },
+  { resource = { kind = "zone", id = "example.test" }, owner = "incumbent-a" },
+]
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+worker = "example-b"
+route = [{ hosts = ["www.example.test"], path = "/", redirect = { to = "https://example-b.test" } }]
+
+[expect]
+problems = ["spaces.tenancy.claimed", "spaces.tenancy.claimed"]

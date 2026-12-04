@@ -1,0 +1,13 @@
+summary = "A record edit that adds a route on its own zone holds."
+tool = "check"
+
+[input.next]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+route = [{ hosts = ["example-b.test"], site = "main" }]
+
+[expect.output]
+valid = true

@@ -1,0 +1,24 @@
+summary = "What each observation key holds now: the executor checks a subject's basis against it before it runs."
+tool = "observe"
+input.what = ["worker:example-b", "workers_dev:example-b", "bucket:example-b-site", "domain:example-b.test", "dns:*.example-b.test", "route:*.example-b.test/*", "zone:example-b.test", "client:https://console.example-b.test/callback"]
+
+[input.account]
+zones = [{ name = "example-b.test", id = "zone-b", active = true }]
+workers = [{ name = "example-b", workers_dev = true }]
+domains = [{ hostname = "example-b.test", worker = "example-b" }]
+dns = [{ name = "*.example-b.test", type = "AAAA", content = "100::", proxied = true }]
+
+[expect]
+exact = true
+
+[expect.output]
+observed = [
+  { what = "worker:example-b", digest = "present" },
+  { what = "workers_dev:example-b", digest = "on" },
+  { what = "bucket:example-b-site", digest = "absent" },
+  { what = "domain:example-b.test", digest = "example-b" },
+  { what = "dns:*.example-b.test", digest = "AAAA 100:: proxied" },
+  { what = "route:*.example-b.test/*", digest = "absent" },
+  { what = "zone:example-b.test", digest = "zone-b active" },
+  { what = "client:https://console.example-b.test/callback", digest = "absent" },
+]

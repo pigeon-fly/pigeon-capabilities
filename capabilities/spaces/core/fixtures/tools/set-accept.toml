@@ -1,0 +1,16 @@
+summary = "Accepting what a peer shares is the same two-party `share` write; its subject names that peer, so the policy finds both owners."
+tool = "set"
+
+[input.current]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+
+[input.next]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+accept = [{ peer = "tenant-a", person = "person-b" }]
+
+[expect.output]
+subjects = [{ to = { space = { id = "home-a" }, capability = "spaces", tool = "share" }, change = { peer = "tenant-a" } }]

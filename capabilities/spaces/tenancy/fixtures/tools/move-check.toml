@@ -1,0 +1,25 @@
+summary = "A space with one site on its own Worker may move; every resource its ledger lists has a later step."
+tool = "move_check"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+version = 7
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+worker = "example-b"
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+route = [{ hosts = ["example-b.test"], path = "/", site = "main" }]
+
+[input.ledger]
+workers = { example-b = "v1:module" }
+buckets = ["example-b-site"]
+domains = ["example-b.test"]
+
+[expect.output]
+movable = true
+fates = [
+  { what = "worker", name = "example-b" },
+  { what = "bucket", name = "example-b-site" },
+  { what = "domain", name = "example-b.test" },
+]

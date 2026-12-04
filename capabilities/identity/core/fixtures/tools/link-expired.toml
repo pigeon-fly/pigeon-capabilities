@@ -1,0 +1,12 @@
+summary = "A link request 15 minutes old is used or expired."
+env = { now = "2027-02-01T10:15:00Z" }
+tool = "link"
+
+[input]
+home = "home-a"
+passkey_id = "key-1"
+approver = { id = "user-b", kind = "standard", name = "Person B", created_ms = 1000 }
+request = { id = "req-1", service_user_id = "user-agent", standard_user_id = "user-b", expires_ms = 1801476900000 }
+
+[expect]
+problems = ["identity.expired"]

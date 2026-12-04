@@ -1,0 +1,24 @@
+summary = "A bucket of pigeon's that holds data, with no fate given, stops the retire: data is kept or exported first, never only deleted."
+tool = "retire"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+workers = [{ name = "example-b" }]
+buckets = ["example-b-site"]
+
+[input.ledger]
+workers = { example-b = "v1:module" }
+buckets = ["example-b-site"]
+
+[input]
+objects = { example-b-site = 3 }
+
+[expect]
+problems = ["spaces.retire.blocked"]

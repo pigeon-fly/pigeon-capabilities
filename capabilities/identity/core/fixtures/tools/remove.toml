@@ -1,0 +1,21 @@
+summary = "An admin removes a person: the subject carries what goes, in words, and observes the person and the admins."
+tool = "remove"
+
+[input]
+home = "home-a"
+admin = true
+admins = ["user-b"]
+actor = { user = { id = "user-b", kind = "standard", name = "Person B", created_ms = 1000 } }
+removal = { user = { id = "user-c", kind = "standard", name = "Person C", created_ms = 2000 }, passkeys = 1 }
+
+[expect.output.subject]
+to = { tool = "remove" }
+change = { user_id = "user-c", name = "Person C", lines = [
+  "Person C is removed and can no longer sign in or approve.",
+  "Deletes 1 passkey.",
+  "Ends 0 console sessions.",
+  "Removes no space roles.",
+  "No apps act for them.",
+  "This cannot be undone.",
+] }
+basis = [{ what = "user:user-c" }, { what = "admins" }]

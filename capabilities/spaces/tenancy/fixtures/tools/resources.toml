@@ -1,0 +1,23 @@
+summary = "A space reserves its Worker, each site's bucket, each zone, each hostname its routes serve, and its secret namespace."
+tool = "resources"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+worker = "example-b"
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+route = [{ hosts = ["example-b.test"], path = "/", site = "main" }]
+
+[expect]
+exact = true
+
+[expect.output]
+resources = [
+  { kind = "worker", id = "example-b" },
+  { kind = "bucket", id = "example-b-site" },
+  { kind = "domain", id = "example-b.test" },
+  { kind = "zone", id = "example-b.test" },
+  { kind = "secret_prefix", id = "TENANT_A_" },
+]

@@ -1,0 +1,11 @@
+summary = "A site user's enrolment taken under another site's binding is refused."
+env = { now = "2027-02-01T10:05:00Z" }
+tool = "enrol"
+
+[input]
+code = "code-1"
+site_scope = "example-b.test"
+enrolment = { code = "code-1", user_id = "user-v", expires_ms = 1801476900000, site_scope = "example.test" }
+
+[expect]
+problems = ["identity.expired"]

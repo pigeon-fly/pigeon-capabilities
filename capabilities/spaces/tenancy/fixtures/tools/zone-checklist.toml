@@ -1,0 +1,22 @@
+summary = "The owner's checklist part way: linked, snapshotted and copied; the registrar move is the owner's and pending."
+tool = "zone_checklist"
+
+[input.state]
+zone = "example-b.test"
+linked = true
+snapshot = true
+copied = true
+in_source = true
+
+[expect.output]
+checklist = [
+  { step = "link", who = "owner", status = "done" },
+  { step = "snapshot", who = "pigeon", status = "done" },
+  { step = "copy", who = "pigeon (passkey)", status = "done" },
+  { step = "registrar", who = "owner (dashboard)", status = "pending" },
+  { step = "arrived", status = "pending" },
+  { step = "recreate", status = "pending", detail = "Waits for the zone to be active in the destination." },
+  { step = "apply", status = "pending" },
+  { step = "verify", status = "pending" },
+  { step = "cleanup", who = "owner (later)", status = "pending" },
+]

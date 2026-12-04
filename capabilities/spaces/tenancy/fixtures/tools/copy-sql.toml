@@ -1,0 +1,22 @@
+summary = "A data store's copy: CREATE statements made idempotent, rows as INSERT OR IGNORE batches of at most 90 parameters, so nothing is overwritten."
+tool = "copy_sql"
+
+[input]
+schema = [
+  "CREATE TABLE messages (id TEXT PRIMARY KEY, subject TEXT, size INTEGER)",
+  "CREATE INDEX IF NOT EXISTS by_subject ON messages (subject)",
+]
+tables = [{ table = "messages", columns = ["id", "subject", "size"], rows = [
+  { id = "m1", subject = "hello", size = 10 },
+  { id = "m2", subject = "again", size = 20 },
+] }]
+
+[expect]
+exact = true
+
+[expect.output]
+schema = [
+  "CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, subject TEXT, size INTEGER)",
+  "CREATE INDEX IF NOT EXISTS by_subject ON messages (subject)",
+]
+batches = [{ sql = 'INSERT OR IGNORE INTO "messages" ("id","subject","size") VALUES (?,?,?),(?,?,?)', params = ["m1", "hello", 10, "m2", "again", 20] }]

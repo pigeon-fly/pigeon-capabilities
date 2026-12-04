@@ -1,0 +1,19 @@
+summary = "pigeon's ledger lists a Worker in the account, but no account is linked now to read: the plan stops until it is linked again."
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+
+[input.ledger]
+workers = { example-b = "v1:module" }
+
+[expect.output]
+stopped = true
+plan = { steps = [
+  { step = "blocked" },
+  { step = "remove_record", id = "tenant-a" },
+] }

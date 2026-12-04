@@ -1,0 +1,43 @@
+summary = "Once the peer steps run: the borrower's row of the lent name is gone, the lender has the given-back name aside from today and its row gone, and the peer's federation rows naming the space are gone."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "after"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+zone = [{ name = "example-b.test", primary = true }]
+lend = [{ name = "rough-pear", to = "incumbent-a", for = ["site"] }]
+borrow = [{ name = "calm-fig.example.test", from = "home-a" }]
+
+[[input.others]]
+id = "incumbent-a"
+title = "Incumbent A"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example-b.test", from = "tenant-a" }]
+
+[[input.others]]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "calm-fig", to = "tenant-a", for = ["site"] }, { name = "tall-oak", to = "incumbent-a", for = ["site"] }]
+accept = [{ peer = "tenant-a", person = "person-b", app = "notes" }]
+
+[input]
+steps = [
+  { step = "end_lease", host = "rough-pear.example-b.test", borrower = "incumbent-a", free_from = "2027-07-31" },
+  { step = "release_lease", host = "calm-fig.example.test", lender = "home-a", free_from = "2027-07-31" },
+  { step = "revoke_federation", peer = "home-a", theirs = 1 },
+  { step = "remove_record", id = "tenant-a" },
+]
+
+[expect]
+exact = true
+
+[expect.output]
+records = [
+  { id = "home-a", title = "Home A", version = 0, account = { kind = "home" }, zone = [{ name = "example.test", primary = true }], lend = [{ name = "tall-oak", to = "incumbent-a", for = ["site"] }] },
+  { id = "incumbent-a", title = "Incumbent A", version = 0, account = { kind = "linked" } },
+]
+names = { home-a = { aside = [{ host = "calm-fig.example.test", returned = "2027-02-01" }] } }

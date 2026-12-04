@@ -1,0 +1,12 @@
+summary = "A journal saved part way resumes at the step it was on: the step asked and not answered is asked again."
+start = { space = "tenant-a", approved = "v1:approved", steps = [
+  { step = "delete_worker", name = "example-b" },
+  { step = "remove_record", id = "tenant-a" },
+], done = [true, false], asked = 1 }
+
+[[step]]
+expect.do = [{ effect = "apply", index = 1, of = 2, step = { step = "remove_record", id = "tenant-a" } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.done = { status = "retired", done = 2, of = 2 }

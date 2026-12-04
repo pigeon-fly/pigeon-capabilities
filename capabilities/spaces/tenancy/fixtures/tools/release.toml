@@ -1,0 +1,25 @@
+summary = "A space that leaves for good (retired, or its departure cleaned up) gives back its membership, departure and claims."
+tool = "release"
+
+[input]
+space = "incumbent-a"
+revision = 2
+
+[input.index]
+account_id = "00000000000000000000000000000001"
+revision = 2
+members = ["tenant-a"]
+departed = [{ space = "incumbent-a", to = "00000000000000000000000000000002", moved = "2027-01-10" }]
+claims = [
+  { resource = { kind = "zone", id = "example.test" }, owner = "incumbent-a" },
+  { resource = { kind = "zone", id = "example-b.test" }, owner = "tenant-a" },
+]
+
+[expect]
+exact = true
+
+[expect.output.index]
+account_id = "00000000000000000000000000000001"
+revision = 3
+members = ["tenant-a"]
+claims = [{ resource = { kind = "zone", id = "example-b.test" }, owner = "tenant-a" }]

@@ -1,0 +1,19 @@
+summary = "Keeping the link, as asked: the space can be set up again without linking anew."
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+
+[input]
+linked = true
+keep_link = true
+
+[expect.output]
+plan = { steps = [
+  { step = "keep", what = "account link", name = "tenant-a" },
+  { step = "remove_record", id = "tenant-a" },
+] }

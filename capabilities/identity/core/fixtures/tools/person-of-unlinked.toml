@@ -1,0 +1,8 @@
+summary = "A service user acting for no one is no person."
+tool = "person_of"
+
+[input.caller]
+user = { id = "user-agent", kind = "service", name = "Agent", created_ms = 3000 }
+
+[expect.output]
+acts_as_person = false

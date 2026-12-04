@@ -1,0 +1,291 @@
+//! One step of a plan, with what it does ([`Step::effects`]) and what it depends on
+//! ([`Step::observes`]).
+
+use pigeon_identity_passkeys::RelyingParty;
+use pigeon_kit::declare::Effect;
+use serde::{Deserialize, Serialize};
+
+/// The console's bundle in the space's Worker: `site`'s `console` variant at the pin.
+pub use pigeon_web_console::plan::Bundle;
+
+/// One step, in the order the host applies them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Step {
+    /// Already as it should be.
+    Ok { what: String, name: String },
+    /// There, but not the plan's to change: left alone, and the plan goes on.
+    Keep {
+        what: String,
+        name: String,
+        why: String,
+    },
+    /// Something with pigeon's name that pigeon did not make: left alone, and the plan stops.
+    Conflict {
+        what: String,
+        name: String,
+        why: String,
+    },
+    /// Something only the person can do first: the plan stops.
+    Blocked { why: String },
+
+    /// Create an R2 bucket for a site.
+    CreateBucket {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        jurisdiction: Option<String>,
+    },
+    /// Upload the space's one Worker: its route table, lease table, console bundle and the
+    /// capabilities it runs inline, bound to its sites' buckets (a new Worker, or a new version
+    /// of pigeon's). `module` is the digest of all of it, which the ledger keeps.
+    UploadWorker {
+        name: String,
+        module: String,
+        replaces: bool,
+        /// The digest of the compiled route table it carries (`Plan::tables.routes`).
+        routes: String,
+        /// The digest of the lease table it forwards lent names by, when it lends.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leases: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        console: Option<Bundle>,
+        /// `name@version` of each capability it runs inline.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        inline: Vec<String>,
+        /// The buckets bound to it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        buckets: Vec<String>,
+        /// It is a borrower's protected origin: it answers only requests bearing its origin
+        /// key, which the lender's Worker adds.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        protected: bool,
+    },
+    /// Upload a capability's own Worker, `<space>-<capability>`.
+    UploadCapabilityWorker {
+        capability: String,
+        version: String,
+        name: String,
+        module: String,
+        replaces: bool,
+    },
+    /// Turn on a Worker's workers.dev address: a borrower's protected origin, or a preview.
+    EnableWorkersDev { name: String },
+    /// Turn it off again.
+    DisableWorkersDev { name: String },
+    /// Serve a hostname from the Worker as a Workers custom domain; Cloudflare makes its DNS
+    /// record and certificate.
+    AttachDomain {
+        hostname: String,
+        zone_id: String,
+        worker: String,
+    },
+    /// Stop serving a custom domain pigeon attached.
+    DetachDomain { hostname: String, worker: String },
+    /// Add a DNS record (a lending zone's wildcard).
+    AddDns {
+        zone_id: String,
+        name: String,
+        #[serde(rename = "type")]
+        kind: String,
+        content: String,
+        proxied: bool,
+    },
+    /// Remove a DNS record pigeon added.
+    RemoveDns { zone_id: String, name: String },
+    /// Add a Worker route (a lending zone's `*.zone/*`).
+    AddRoute {
+        zone_id: String,
+        pattern: String,
+        worker: String,
+    },
+    /// Remove a Worker route pigeon added.
+    RemoveRoute { pattern: String, worker: String },
+    /// Register the console as an OAuth client of the platform, with its one exact redirect.
+    RegisterClient {
+        origin: String,
+        client_name: String,
+        redirect_uri: String,
+    },
+    /// Forget a console's OAuth client: its tokens stop working.
+    RemoveClient {
+        redirect_uri: String,
+        client_id: String,
+    },
+    /// Add (or replace the origins of) the passkey relying party of the console's domain.
+    AddRelyingParty { party: RelyingParty, replaces: bool },
+    /// Forget a relying party pigeon added: passkeys made for it stop being accepted.
+    RemoveRelyingParty { id: String },
+}
+
+impl Step {
+    /// Its name on the wire: `upload_worker`, `attach_domain`, …
+    pub fn name(&self) -> &'static str {
+        match self {
+            Step::Ok { .. } => "ok",
+            Step::Keep { .. } => "keep",
+            Step::Conflict { .. } => "conflict",
+            Step::Blocked { .. } => "blocked",
+            Step::CreateBucket { .. } => "create_bucket",
+            Step::UploadWorker { .. } => "upload_worker",
+            Step::UploadCapabilityWorker { .. } => "upload_capability_worker",
+            Step::EnableWorkersDev { .. } => "enable_workers_dev",
+            Step::DisableWorkersDev { .. } => "disable_workers_dev",
+            Step::AttachDomain { .. } => "attach_domain",
+            Step::DetachDomain { .. } => "detach_domain",
+            Step::AddDns { .. } => "add_dns",
+            Step::RemoveDns { .. } => "remove_dns",
+            Step::AddRoute { .. } => "add_route",
+            Step::RemoveRoute { .. } => "remove_route",
+            Step::RegisterClient { .. } => "register_client",
+            Step::RemoveClient { .. } => "remove_client",
+            Step::AddRelyingParty { .. } => "add_relying_party",
+            Step::RemoveRelyingParty { .. } => "remove_relying_party",
+        }
+    }
+
+    /// What applying it does. Nothing for a step that changes nothing.
+    pub fn effects(&self) -> Vec<Effect> {
+        match self {
+            Step::Ok { .. } | Step::Keep { .. } | Step::Conflict { .. } | Step::Blocked { .. } => {
+                vec![]
+            }
+            Step::UploadWorker { replaces: true, .. }
+            | Step::UploadCapabilityWorker { replaces: true, .. }
+            | Step::AddRelyingParty { replaces: true, .. } => vec![Effect::Update],
+            Step::CreateBucket { .. }
+            | Step::UploadWorker { .. }
+            | Step::UploadCapabilityWorker { .. }
+            | Step::EnableWorkersDev { .. }
+            | Step::AttachDomain { .. }
+            | Step::AddDns { .. }
+            | Step::AddRoute { .. }
+            | Step::RegisterClient { .. }
+            | Step::AddRelyingParty { .. } => vec![Effect::Create],
+            Step::DisableWorkersDev { .. }
+            | Step::DetachDomain { .. }
+            | Step::RemoveDns { .. }
+            | Step::RemoveRoute { .. } => vec![Effect::Delete],
+            Step::RemoveClient { .. } | Step::RemoveRelyingParty { .. } => vec![Effect::Revoke],
+        }
+    }
+
+    /// Whether applying it changes anything.
+    pub fn changes(&self) -> bool {
+        !self.effects().is_empty()
+    }
+
+    /// Whether it only makes or updates (no effect is destructive): what a delegate may
+    /// approve under a grant.
+    pub fn creates(&self) -> bool {
+        self.changes() && !self.effects().iter().any(Effect::is_destructive)
+    }
+
+    /// Whether it stops the plan from being applied.
+    pub fn stops(&self) -> bool {
+        matches!(self, Step::Conflict { .. } | Step::Blocked { .. })
+    }
+
+    /// How the person is shown it: `stop`, `unchanged`, `notice` or `change`.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            s if s.stops() => "stop",
+            Step::Ok { .. } => "unchanged",
+            Step::Keep { .. } => "notice",
+            _ => "change",
+        }
+    }
+
+    /// The observation keys ([`crate::Account::state`]) it depends on: its basis.
+    pub fn observes(&self) -> Vec<String> {
+        let k = |kind: &str, name: &str| format!("{kind}:{name}");
+        match self {
+            Step::Ok { .. } | Step::Keep { .. } | Step::Conflict { .. } | Step::Blocked { .. } => {
+                vec![]
+            }
+            Step::CreateBucket { name, .. } => vec![k("bucket", name)],
+            Step::UploadWorker { name, .. } | Step::UploadCapabilityWorker { name, .. } => {
+                vec![k("worker", name)]
+            }
+            Step::EnableWorkersDev { name } | Step::DisableWorkersDev { name } => {
+                vec![k("workers_dev", name)]
+            }
+            Step::AttachDomain { hostname, .. } | Step::DetachDomain { hostname, .. } => {
+                vec![k("domain", hostname)]
+            }
+            Step::AddDns { name, .. } | Step::RemoveDns { name, .. } => vec![k("dns", name)],
+            Step::AddRoute { pattern, .. } | Step::RemoveRoute { pattern, .. } => {
+                vec![k("route", pattern)]
+            }
+            Step::RegisterClient { redirect_uri, .. } | Step::RemoveClient { redirect_uri, .. } => {
+                vec![k("client", redirect_uri)]
+            }
+            Step::AddRelyingParty { party, .. } => vec![k("party", &party.id)],
+            Step::RemoveRelyingParty { id } => vec![k("party", id)],
+        }
+    }
+
+    /// The step in words, for the card.
+    pub fn line(&self) -> String {
+        match self {
+            Step::Ok { what, name } => format!("{what} {name} is as it should be"),
+            Step::Keep { what, name, why } => format!("keep {what} {name}: {why}"),
+            Step::Conflict { what, name, why } => format!("stop: {what} {name}: {why}"),
+            Step::Blocked { why } => format!("stop: {why}"),
+            Step::CreateBucket { name, jurisdiction } => match jurisdiction {
+                Some(j) => format!("create bucket {name} ({j})"),
+                None => format!("create bucket {name}"),
+            },
+            Step::UploadWorker { name, replaces, .. } => {
+                if *replaces {
+                    format!("upload a new version of Worker {name}")
+                } else {
+                    format!("upload Worker {name}")
+                }
+            }
+            Step::UploadCapabilityWorker {
+                capability,
+                version,
+                name,
+                ..
+            } => format!("upload {capability} {version} as its own Worker {name}"),
+            Step::EnableWorkersDev { name } => format!("turn on {name}'s workers.dev address"),
+            Step::DisableWorkersDev { name } => format!("turn off {name}'s workers.dev address"),
+            Step::AttachDomain {
+                hostname, worker, ..
+            } => format!("serve {hostname} from Worker {worker}"),
+            Step::DetachDomain { hostname, worker } => {
+                format!("stop serving {hostname} from Worker {worker}")
+            }
+            Step::AddDns {
+                name,
+                kind,
+                content,
+                ..
+            } => format!("add DNS record {kind} {name} {content}, proxied"),
+            Step::RemoveDns { name, .. } => format!("remove DNS record {name}"),
+            Step::AddRoute {
+                pattern, worker, ..
+            } => {
+                format!("route {pattern} to Worker {worker}")
+            }
+            Step::RemoveRoute { pattern, worker } => {
+                format!("remove the route {pattern} to Worker {worker}")
+            }
+            Step::RegisterClient { origin, .. } => {
+                format!("register the console at {origin} as an OAuth client of the platform")
+            }
+            Step::RemoveClient { redirect_uri, .. } => {
+                format!("forget the OAuth client for {redirect_uri}: its tokens stop working")
+            }
+            Step::AddRelyingParty { party, replaces } => format!(
+                "{} passkeys for {} on {}",
+                if *replaces { "accept" } else { "make" },
+                party.id,
+                party.origins.join(", ")
+            ),
+            Step::RemoveRelyingParty { id } => {
+                format!("stop accepting passkeys made for {id}")
+            }
+        }
+    }
+}

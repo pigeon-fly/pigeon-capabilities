@@ -1,0 +1,9 @@
+summary = "A service user linked to a person acts as that person."
+tool = "person_of"
+
+[input.caller]
+user = { id = "user-agent", kind = "service", name = "Agent", created_ms = 3000 }
+acting_for = { id = "user-b", kind = "standard", name = "Person B", created_ms = 1000 }
+
+[expect.output]
+person = { id = "user-b", name = "Person B" }

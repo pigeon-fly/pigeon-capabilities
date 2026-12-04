@@ -1,4 +1,4 @@
-summary = "A change to what a space shares is a two-party `share` write, bound to the current digest."
+summary = "A change to what a space shares is a two-party `share` write, bound to the current digest, whose subject names the peer."
 tool = "set"
 
 [input.current]
@@ -13,4 +13,4 @@ account = { kind = "linked" }
 share = [{ peer = "home-a", person = "person-b", app = "*", tools = ["cloud.digitalocean.droplet_jobs"] }]
 
 [expect.output]
-subjects = [{ to = { space = { id = "tenant-a" }, capability = "spaces", tool = "share" } }]
+subjects = [{ to = { space = { id = "tenant-a" }, capability = "spaces", tool = "share" }, change = { peer = "home-a" } }]

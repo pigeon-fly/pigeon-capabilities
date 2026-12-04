@@ -1,0 +1,19 @@
+summary = "The session token read from the cookie, a session still fresh 10 minutes after it was last seen, and a POST from the console's own origin admitted."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "session"
+
+[input]
+cookie = "theme=dark; __Host-pigeon_session=pgn_ss_abc123"
+created_ms = 1801472400000
+last_seen_ms = 1801475400000
+origin = "https://console.example.test"
+host = "console.example.test"
+content_type = "application/json"
+
+[expect]
+exact = true
+
+[expect.output]
+token = "pgn_ss_abc123"
+fresh = true
+admitted = true

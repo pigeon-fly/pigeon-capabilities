@@ -1,0 +1,11 @@
+summary = "A person renames themselves; the name is trimmed. Not declared trust, though the floor keeps every identity write the person's."
+tool = "rename"
+
+[input]
+home = "home-a"
+name = " Person C Example "
+actor = { user = { id = "user-c", kind = "standard", name = "Person C", created_ms = 2000 } }
+target = { id = "user-c", kind = "standard", name = "Person C", created_ms = 2000 }
+
+[expect.output.subject]
+change = { user_id = "user-c", name = "Person C Example" }

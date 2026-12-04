@@ -1,0 +1,12 @@
+summary = "The home space's plan is one blocked line, and nothing else."
+tool = "plan"
+
+[input.record]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+
+[expect.output]
+stopped = true
+changes = 0
+plan = { steps = [{ step = "blocked", why = "home-a is the home space, the platform's own account: it is never retired" }] }

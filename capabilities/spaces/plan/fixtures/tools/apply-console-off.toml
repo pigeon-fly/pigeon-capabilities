@@ -1,0 +1,66 @@
+summary = "The console turned off: the new Worker is one subject, which a delegate may approve under a grant; detaching its domain and forgetting its OAuth client and relying party are another, destructive, kept for the person. Each subject observes only what its steps touch."
+tool = "apply"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+route = [
+  { hosts = ["example-b.test"], path = "/", site = "main" },
+  { hosts = ["www.example-b.test"], redirect = { to = "https://example-b.test" } },
+]
+
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+workers_dev = "example-sub"
+zones = [{ name = "example-b.test", id = "zone-b", active = true }]
+workers = [{ name = "example-b" }]
+buckets = ["example-b-site"]
+domains = [
+  { hostname = "console.example-b.test", worker = "example-b" },
+  { hostname = "example-b.test", worker = "example-b" },
+  { hostname = "www.example-b.test", worker = "example-b" },
+]
+clients = [{ client_id = "client-1", redirect_uri = "https://console.example-b.test/callback" }]
+parties = [{ id = "example-b.test", origins = ["https://console.example-b.test"] }]
+
+[input.ledger]
+workers = { example-b = "v1:edb09abd298b3ab000b4ed2d1ce748adbf2c56639bffe53dcf40370b18d12be7" }
+buckets = ["example-b-site"]
+domains = ["console.example-b.test", "example-b.test", "www.example-b.test"]
+clients = ["https://console.example-b.test/callback"]
+parties = ["example-b.test"]
+
+[expect.output]
+unchanged = false
+
+[[expect.output.subjects]]
+to = { space = { id = "tenant-a" }, capability = "spaces.plan", tool = "apply" }
+change = { space = "tenant-a", kinds = ["upload_worker"], steps = [{ effects = ["update"], do = { step = "upload_worker", name = "example-b", replaces = true } }] }
+basis = [{ what = "record" }, { what = "worker:example-b", digest = "present" }]
+
+[[expect.output.subjects]]
+to = { space = { id = "tenant-a" }, capability = "spaces.plan", tool = "apply" }
+change = { kinds = ["detach_domain", "remove_client", "remove_relying_party"], lines = [
+  "stop serving console.example-b.test from Worker example-b",
+  "forget the OAuth client for https://console.example-b.test/callback: its tokens stop working",
+  "stop accepting passkeys made for example-b.test",
+], steps = [
+  { effects = ["delete"], do = { step = "detach_domain", hostname = "console.example-b.test" } },
+  { effects = ["revoke"], do = { step = "remove_client", client_id = "client-1" } },
+  { effects = ["revoke"], do = { step = "remove_relying_party", id = "example-b.test" } },
+] }
+basis = [
+  { what = "record" },
+  { what = "client:https://console.example-b.test/callback", digest = "client-1" },
+  { what = "domain:console.example-b.test", digest = "example-b" },
+  { what = "party:example-b.test", digest = "https://console.example-b.test" },
+]

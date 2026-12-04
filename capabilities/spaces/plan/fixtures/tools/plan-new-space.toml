@@ -1,0 +1,53 @@
+summary = "A new space: its zone is in the account and nothing else is. The plan makes its bucket, uploads its Worker with the route table and the console's bundle, attaches each host its zone serves, and registers the console's OAuth client and relying party."
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+route = [
+  { hosts = ["example-b.test"], path = "/", site = "main" },
+  { hosts = ["www.example-b.test"], redirect = { to = "https://example-b.test" } },
+]
+
+[input.record.capabilities."web.console"]
+pin = "^0.1"
+options = { mount = "subdomain", subdomain = "console" }
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = [{ name = "web.console", version = "0.1.0", build = "0.1.0", placement = "inline", worker = "example-b", options = { mount = "subdomain", subdomain = "console" } }]
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+zones = [{ name = "example-b.test", id = "zone-b", active = true }]
+
+[expect.output]
+stopped = false
+changes = 7
+lines = [
+  "zone example-b.test is as it should be",
+  "create bucket example-b-site",
+  "upload Worker example-b",
+  "serve console.example-b.test from Worker example-b",
+  "serve example-b.test from Worker example-b",
+  "serve www.example-b.test from Worker example-b",
+  "register the console at https://console.example-b.test as an OAuth client of the platform",
+  "make passkeys for example-b.test on https://console.example-b.test",
+]
+
+[expect.output.plan]
+space = "tenant-a"
+steps = [
+  { step = "ok", what = "zone" },
+  { step = "create_bucket", name = "example-b-site" },
+  { step = "upload_worker", name = "example-b", replaces = false, console = { template = "site", variant = "console", pin = "^0.1" }, inline = ["web.console@0.1.0"], buckets = ["example-b-site"] },
+  { step = "attach_domain", hostname = "console.example-b.test", zone_id = "zone-b", worker = "example-b" },
+  { step = "attach_domain", hostname = "example-b.test", zone_id = "zone-b" },
+  { step = "attach_domain", hostname = "www.example-b.test", zone_id = "zone-b" },
+  { step = "register_client", redirect_uri = "https://console.example-b.test/callback" },
+  { step = "add_relying_party", party = { id = "example-b.test", origins = ["https://console.example-b.test"] }, replaces = false },
+]

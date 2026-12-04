@@ -617,6 +617,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-identity"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "pigeon-approvals",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-identity-membership"
 version = "0.1.0"
 dependencies = [
@@ -961,6 +973,49 @@ dependencies = [
  "pigeon-policy",
  "pigeon-spaces",
  "pigeon-web-routes",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-spaces-plan"
+version = "0.1.0"
+dependencies = [
+ "pigeon-approvals",
+ "pigeon-identity-passkeys",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-spaces",
+ "pigeon-spaces-catalogue",
+ "pigeon-spaces-names",
+ "pigeon-web-console",
+ "pigeon-web-routes",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-spaces-retire"
+version = "0.1.0"
+dependencies = [
+ "pigeon-approvals",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-spaces",
+ "pigeon-spaces-names",
+ "pigeon-spaces-plan",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-spaces-tenancy"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-spaces",
+ "pigeon-spaces-plan",
  "serde",
  "serde_json",
 ]

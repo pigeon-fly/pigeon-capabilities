@@ -1,0 +1,28 @@
+summary = "Recreating a moved zone's records is one subject: only the records the destination lacks, its basis the destination's records as read."
+tool = "zone_recreate"
+
+[input]
+space = "tenant-a"
+zone = "example-b.test"
+zone_id = "zone-b2"
+snapshot = [
+  { type = "SOA", name = "example-b.test", content = "ns.example.test", ttl = 3600 },
+  { type = "NS", name = "example-b.test", content = "ns1.example.test", ttl = 86400 },
+  { type = "A", name = "example-b.test", content = "192.0.2.1", ttl = 1, proxied = true },
+  { type = "MX", name = "example-b.test", content = "route1.mx.cloudflare.net", ttl = 1, priority = 10 },
+  { type = "TXT", name = "example-b.test", content = "v=spf1 include:_spf.mx.cloudflare.net ~all", ttl = 1 },
+  { type = "TXT", name = "cf2024-1._domainkey.example-b.test", content = "v=DKIM1; p=abc", ttl = 1 },
+  { type = "AAAA", name = "console.example-b.test", content = "100::", ttl = 1, proxied = true, managed = true },
+  { type = "CNAME", name = "docs.example-b.test", content = "example.test", ttl = 1, proxied = true },
+  { type = "TXT", name = "_verify.example-b.test", content = "token-1", ttl = 300 },
+  { type = "A", name = "old.example-b.test", content = "192.0.2.9", ttl = 1, proxied = false },
+]
+hostnames = ["example-b.test"]
+seen = [{ type = "TXT", name = "_verify.example-b.test", content = "token-1", ttl = 300 }]
+
+[expect.output]
+actions = { present = 1, conflicts = [] }
+subject = { to = { space = { id = "tenant-a" }, capability = "spaces.tenancy", tool = "zone_recreate" }, change = { zone = "example-b.test", zone_id = "zone-b2", create = [
+  { type = "CNAME", name = "docs.example-b.test" },
+  { type = "A", name = "old.example-b.test" },
+] }, basis = [{ what = "dns:example-b.test" }] }

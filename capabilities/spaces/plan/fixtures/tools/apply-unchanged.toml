@@ -1,0 +1,47 @@
+summary = "Applying a plan that changes nothing proposes no subject."
+tool = "apply"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+route = [
+  { hosts = ["example-b.test"], path = "/", site = "main" },
+  { hosts = ["www.example-b.test"], redirect = { to = "https://example-b.test" } },
+]
+
+[input.record.capabilities."web.console"]
+pin = "^0.1"
+options = { mount = "subdomain", subdomain = "console" }
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = [{ name = "web.console", version = "0.1.0", build = "0.1.0", placement = "inline", worker = "example-b", options = { mount = "subdomain", subdomain = "console" } }]
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+workers_dev = "example-sub"
+zones = [{ name = "example-b.test", id = "zone-b", active = true }]
+workers = [{ name = "example-b" }]
+buckets = ["example-b-site"]
+domains = [
+  { hostname = "console.example-b.test", worker = "example-b" },
+  { hostname = "example-b.test", worker = "example-b" },
+  { hostname = "www.example-b.test", worker = "example-b" },
+]
+clients = [{ client_id = "client-1", redirect_uri = "https://console.example-b.test/callback" }]
+parties = [{ id = "example-b.test", origins = ["https://console.example-b.test"] }]
+
+[input.ledger]
+workers = { example-b = "v1:edb09abd298b3ab000b4ed2d1ce748adbf2c56639bffe53dcf40370b18d12be7" }
+buckets = ["example-b-site"]
+domains = ["console.example-b.test", "example-b.test", "www.example-b.test"]
+clients = ["https://console.example-b.test/callback"]
+parties = ["example-b.test"]
+
+[expect.output]
+unchanged = true
+subjects = []

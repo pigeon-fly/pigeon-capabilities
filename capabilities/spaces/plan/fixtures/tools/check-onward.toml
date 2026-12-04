@@ -1,0 +1,20 @@
+summary = "A record edit that lends onward a name it borrows is refused before it is proposed: by the names' rule, and by the route table, where a lend is a name of an own zone."
+tool = "check"
+
+[input.current]
+id = "tenant-b"
+title = "Tenant B"
+account = { kind = "linked" }
+zone = [{ name = "example-c.test", primary = true }]
+borrow = [{ name = "rough-pear.example-b.test", from = "tenant-a" }]
+
+[input.next]
+id = "tenant-b"
+title = "Tenant B"
+account = { kind = "linked" }
+zone = [{ name = "example-c.test", primary = true }]
+borrow = [{ name = "rough-pear.example-b.test", from = "tenant-a" }]
+lend = [{ name = "soft-car", zone = "rough-pear.example-b.test", to = "tenant-c", for = ["site"] }]
+
+[expect]
+problems = ["spaces.names.onward", "web.routes.lend"]

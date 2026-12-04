@@ -1,0 +1,10 @@
+summary = "An expired enrolment link, or one asked for under another site binding, is refused the same way."
+env = { now = "2027-02-01T10:16:00Z" }
+tool = "enrol"
+
+[input]
+code = "code-1"
+enrolment = { code = "code-1", user_id = "user-c", expires_ms = 1801476900000 }
+
+[expect]
+problems = ["identity.expired"]

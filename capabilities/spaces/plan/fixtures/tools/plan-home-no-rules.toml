@@ -1,0 +1,16 @@
+summary = "Without the platform's own names, the home space's plan is not made: it would not know what to leave alone."
+tool = "plan"
+
+[input.record]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[input.resolved]
+space = "home-a"
+home = true
+entries = []
+
+[expect]
+problems = ["spaces.plan.home"]
