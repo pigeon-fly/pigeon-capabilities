@@ -1,0 +1,5 @@
+{
+  "tool": "add",
+  "input": {"a": 1, "b": 1},
+  "expect": {"output": {"sum": 2, "at": 1796378400000}, "exact": true}
+}

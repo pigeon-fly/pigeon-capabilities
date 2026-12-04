@@ -1,0 +1,28 @@
+[package]
+name = "pigeon-kit"
+description = "The kit, as one dependency: each kit crate as a module, and the common types at the root."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit-version.workspace = true
+pigeon-kit-env.workspace = true
+pigeon-kit-problem.workspace = true
+pigeon-kit-address.workspace = true
+pigeon-kit-change.workspace = true
+pigeon-kit-declare.workspace = true
+pigeon-kit-options.workspace = true
+pigeon-kit-console.workspace = true
+pigeon-kit-wire.workspace = true
+pigeon-kit-machine.workspace = true
+pigeon-kit-fixtures.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

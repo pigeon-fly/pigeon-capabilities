@@ -1,0 +1,14 @@
+{
+  "component": "demo.count",
+  "version": "0.1.0",
+  "schema": 1,
+  "run": "fixture",
+  "step": 1,
+  "pending": true,
+  "at_ms": 1796378400000,
+  "state": {
+    "at": 0,
+    "to": 2
+  },
+  "digest": "v1:fb4386b71c1d474017106d0981250f9545eca18f1061b8f9f190651644f28172"
+}

@@ -1,0 +1,12 @@
+summary = "Recorded by 0.1.0 after the first step: it asks again, then counts on."
+
+[[step]]
+expect.do = [{ effect = "progress", done = 0 }, { effect = "sleep" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "progress", done = 1 }, { effect = "sleep" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { counted = 2 }

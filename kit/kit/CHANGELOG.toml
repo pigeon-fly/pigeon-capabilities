@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0). A breaking change in any kit crate is one here.
+
+[[entry]]
+version = "0.1.0"
+summary = "The facade: version, env, problem, address, change, declare, options, console, wire, machine and fixtures as modules."

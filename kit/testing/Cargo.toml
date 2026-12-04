@@ -1,0 +1,24 @@
+[package]
+name = "pigeon-kit-testing"
+description = "Runs a crate's fixture files in its tests: tool fixtures, transcripts and recorded snapshots."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit-problem.workspace = true
+pigeon-kit-machine.workspace = true
+pigeon-kit-fixtures.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+pigeon-kit-declare.workspace = true
+pigeon-kit-env.workspace = true
+pigeon-kit-version.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

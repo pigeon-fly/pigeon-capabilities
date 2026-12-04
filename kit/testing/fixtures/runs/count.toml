@@ -1,0 +1,14 @@
+summary = "Counts to two, pacing itself, then is done."
+start = { to = 2, at = 0 }
+
+[[step]]
+expect.do = [{ effect = "progress", done = 0 }, { effect = "sleep", ms = 1000 }]
+
+[[step]]
+at = "+16m"
+outcome = { reply = "done" }
+expect.do = [{ effect = "progress", done = 1, label = "2026-12-04T10:16:00Z" }, { effect = "sleep" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { counted = 2 }
