@@ -133,6 +133,10 @@ fn every_old_template_converts_to_a_site_that_builds() {
         ),
         ("fly@1", include_str!("../fixtures/tools/convert-fly1.toml")),
         (
+            "fly@1",
+            include_str!("../fixtures/tools/convert-fly1-page.toml"),
+        ),
+        (
             "landing@1",
             include_str!("../fixtures/tools/convert-landing1.toml"),
         ),
@@ -250,13 +254,17 @@ fn a_block_in_columns_reads_its_source() {
     let i = input(include_str!("../fixtures/tools/build-sections.toml"));
     let mut repo: Repo = i["repo"].clone().try_into().expect("a repo");
     let options: Options = i["options"].clone().try_into().expect("options");
-    let page = "[[block]]\ntype = \"columns\"\n\n[[block.blocks]]\ntype = \"prose\"\nsource = \"content/about.md\"\n\n[[block.blocks]]\ntype = \"prose\"\nmarkdown = \"Two\"\n";
+    let page = "[[block]]\ntype = \"columns\"\n\n[[block.blocks]]\ntype = \"prose\"\nlabel = \"About\"\nsource = \"content/about.md\"\n\n[[block.blocks]]\ntype = \"prose\"\nmarkdown = \"Two\"\n";
     repo.files.insert("content/index.toml".into(), page.into());
     repo.files
         .insert("content/about.md".into(), "Read from a file.\n".into());
     let built = build(&repo, &options).expect("it builds");
     let html = &built.output.files["index.html"].body;
     assert!(html.contains("<p>Read from a file.</p>"), "{html}");
+    assert!(
+        html.contains(">About</p>"),
+        "a block that reads a source keeps its label"
+    );
     assert!(!built.output.files.contains_key("about/index.html"));
     repo.files.remove("content/about.md");
     let missing = build(&repo, &options).expect_err("a missing source is refused");
@@ -337,4 +345,76 @@ fn fly_s_hero_without_scripts_has_no_script_and_no_inline_style() {
     let same = build(&repo, &options).expect("it builds");
     assert_eq!(same.output.files["index.html"].body, *page);
     assert_eq!(css(&same).0, name);
+}
+
+#[test]
+fn the_old_fly_page_converts_whole_and_builds_without_script_or_inline_style() {
+    let i = input(include_str!("../fixtures/tools/convert-fly1-page.toml"));
+    let repo: Repo = i["repo"].clone().try_into().expect("a repo");
+    let converted = convert(&repo).expect("it converts");
+    assert!(converted.notes.is_empty(), "{}", converted.notes);
+    let site = &converted.files[".pigeon/site.toml"];
+    for line in [
+        "scripts = false",
+        "header = false",
+        "density = \"compact\"",
+        "[icons]",
+    ] {
+        assert!(site.contains(line), "{line}: {site}");
+    }
+    let next = Repo {
+        files: converted.files,
+        statics: repo.statics,
+    };
+    let built = build(
+        &next,
+        &Options {
+            canonical: Some("https://example.test".into()),
+            private: Vec::new(),
+            console: None,
+            commit: "abc1234".into(),
+        },
+    )
+    .expect("the converted site builds");
+    assert!(!built.notes.has("site.dropped"), "{}", built.notes);
+    for (path, file) in &built.output.files {
+        for needle in ["<script", "style=", "<style", "javascript:", ".js\""] {
+            assert!(!file.body.contains(needle), "{path} holds {needle}");
+        }
+    }
+    let page = &built.output.files["index.html"].body;
+    for class in [
+        "block hero hero-walks",
+        "block quotes",
+        "block columns columns-wide-right",
+        "block events",
+        "block checklist",
+        "block steps connected",
+        "block columns columns-halves",
+        "block story",
+        "block closing",
+    ] {
+        assert!(
+            page.contains(&format!("<section class=\"{class}")),
+            "{class}"
+        );
+    }
+    assert!(page.contains("src=\"/mark/head.webp\""));
+}
+
+#[test]
+fn converting_without_the_old_icons_notes_where_to_put_them() {
+    let i = input(include_str!("../fixtures/tools/convert-fly1-page.toml"));
+    let mut repo: Repo = i["repo"].clone().try_into().expect("a repo");
+    repo.statics.remove("favicon-32.png");
+    repo.statics.remove("mark/head.webp");
+    let converted = convert(&repo).expect("it converts");
+    assert!(converted.notes.has("site.static"), "{}", converted.notes);
+    assert!(!converted.notes.has_errors());
+    let text = converted.notes.to_string();
+    assert!(
+        text.contains("static/favicon-32.png, static/mark/head.webp"),
+        "{text}"
+    );
+    assert!(!text.contains("static/apple-touch-icon.png"), "{text}");
 }

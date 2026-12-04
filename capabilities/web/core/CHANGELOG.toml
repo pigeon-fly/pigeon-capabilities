@@ -2,5 +2,11 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.0"
+breaking = true
+summary = "The theme's every colour token, light and dark (`[theme.light]`, `[theme.dark]`), `font_family`, `mono_family`, `width`, `text_size`, `line_height`, `radius`, `radius_small` and `density`; `[icons]`; `header`; the footer's `style` (`details` or `swap`); icons and theme colours in the head."
+migration = "A site's files need no change: every new key is optional. Rust callers build `SiteConfig` with `icons` and `header`, `Theme` with its new fields (`..Theme::default()`), and `Footer` with `style`."
+
+[[entry]]
 version = "0.1.0"
 summary = "site.toml with collections and permalinks, Markdown, safe links, front matter, dates, the document shell and built sites as data."

@@ -1,7 +1,7 @@
-summary = "fly@1: the hero with walks, then familiar, outcomes, before, steps, features, story and closing as prose, steps, tiles and links."
+summary = "fly@1: the old look (tokens, fonts, compact, no header, no script) and icons; the hero with walks and the mark, quotes, outcomes beside their timeline, a checklist, connected steps and tiles with their pictures, the story beside the closing. Nothing is dropped."
 tool = "convert"
 
-input.repo.statics = ["photo.jpg"]
+input.repo.statics = ["photo.jpg", "favicon-32.png", "apple-touch-icon.png", "mark/head.webp"]
 
 input.repo.files.".pigeon/site.toml" = '''
 template = "fly@1"
@@ -31,12 +31,14 @@ contact = { label = "Write to us", email = "user@example.test", subject = "Hello
 label = "Sound familiar?"
 title = "You might say"
 quotes = ["Where is that letter?"]
+note_lead = "You are not alone."
 note = "Most people do."
 
 [outcomes]
 label = "What you get"
 title = "Outcomes"
 items = [{ title = "Calm", text = "Nothing missed." }]
+timeline = { title = "Your year", tag = "example", events = [{ date = "May", text = "A letter came", source = "post", flag = "late" }] }
 
 [before]
 title = "Before we start"
@@ -45,12 +47,15 @@ items = [{ lead = "Gather", text = "what you have.", link = { title = "A list", 
 [steps]
 label = "How"
 title = "Steps"
-items = [{ number = "1", title = "Talk", text = "An hour." }]
+items = [
+    { number = "1", title = "Talk", text = "An hour.", wide = true, visual = { kind = "files", files = [{ type = "PDF", name = "letter.pdf" }], caption = "Your papers" } },
+    { number = "2", title = "Sort", text = "A day." },
+]
 
 [features]
 label = "Features"
 title = "What we do"
-tiles = [{ title = "Sorting", text = "Every paper.", visual = { kind = "count", label = "Papers", count = "120" } }]
+tiles = [{ title = "Sorting", text = "Every paper.", visual = { kind = "vault", title = "Your space", chips = ["Only you"] } }]
 
 [story]
 title = "Our story"
@@ -62,6 +67,7 @@ signature = "Person B"
 title = "Ready?"
 text = "Write to us."
 contact = { label = "Write", email = "user@example.test" }
+note = "We answer within a week."
 '''
 
 [expect]
@@ -72,11 +78,71 @@ variant = "public"
 title = "Example"
 description = "Help with your papers."
 language = "en"
-scripts = true
+header = false
+scripts = false
 
 [theme]
-accent = "#3b5bdb"
+accent = "#B03A6A"
 font = "sans"
+font_family = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+mono_family = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+width = "1072px"
+text_size = "13px"
+line_height = "1.5"
+radius = "6px"
+radius_small = "3px"
+density = "compact"
+
+[theme.light]
+accent_ink = "#FFFFFF"
+accent_line = "#E9B7CC"
+accent_soft = "#FBEAF1"
+bg = "#FFFFFF"
+card = "#FFFFFF"
+dot = "#D5D1DB"
+doubt_1 = "#A57E62"
+doubt_2 = "#918274"
+doubt_3 = "#B39176"
+ex1 = "#A9521D"
+ex2 = "#8A6A00"
+ex3 = "#2F63A8"
+fg = "#1D1B21"
+fg_2 = "#47434F"
+green = "#2F7A4F"
+hover = "#F3F1F5"
+line = "#E4E2E8"
+line_strong = "#CFCCD6"
+muted = "#6E6A76"
+ok = "#2F7A4F"
+orange = "#A9521D"
+raised = "#FAF9FB"
+sunk = "#F6F5F7"
+
+[theme.dark]
+accent = "#E07FA8"
+accent_ink = "#1A0F14"
+accent_line = "#6A3550"
+accent_soft = "#2B1821"
+bg = "#141418"
+card = "#18181D"
+dot = "#34333D"
+doubt_1 = "#8F7562"
+doubt_2 = "#7C7068"
+doubt_3 = "#9F8670"
+ex1 = "#E28B4E"
+ex2 = "#D6B24A"
+ex3 = "#7FA8E6"
+fg = "#ECEAE6"
+fg_2 = "#C3C0C8"
+green = "#6CCB93"
+hover = "#212128"
+line = "#2A2A31"
+line_strong = "#3B3B44"
+muted = "#98949F"
+ok = "#6CCB93"
+orange = "#E28B4E"
+raised = "#1D1D23"
+sunk = "#101013"
 
 [footer]
 text = "Example, at home."
@@ -86,11 +152,16 @@ style = "swap"
 [[footer.links]]
 label = "Mail"
 href = "mailto:user@example.test"
+
+[icons]
+favicon = "/favicon-32.png"
+touch = "/apple-touch-icon.png"
 '''
 output.files."content/index.toml" = '''
 [[block]]
 type = "hero"
 style = "walks"
+mark = "/mark/head.webp"
 wordmark = "exam"
 wordmark_accent = "ple"
 lines = ["Your papers,", "sorted"]
@@ -110,36 +181,74 @@ count = 3
 colour = "accent"
 
 [[block]]
-type = "prose"
+type = "quotes"
+label = "Sound familiar?"
 title = "You might say"
-markdown = """
-> Where is that letter?
-
-Most people do."""
+quotes = ["Where is that letter?"]
+note_lead = "You are not alone."
+note = "Most people do."
 
 [[block]]
-type = "steps"
+type = "columns"
 label = "What you get"
 title = "Outcomes"
+layout = "wide-right"
+
+[[block.blocks]]
+type = "steps"
 style = "list"
 
-[[block.steps]]
+[[block.blocks.steps]]
 title = "Calm"
 body = "Nothing missed."
 
+[[block.blocks]]
+type = "events"
+caption = "Your year"
+tag = "example"
+
+[[block.blocks.events]]
+date = "May"
+text = "A letter came"
+source = "post"
+flag = "late"
+
 [[block]]
-type = "prose"
+type = "checklist"
 title = "Before we start"
-markdown = "- **Gather** what you have. [A list](/list/)"
+
+[[block.items]]
+lead = "Gather"
+text = "what you have."
+
+[block.items.link]
+title = "A list"
+url = "/list/"
 
 [[block]]
 type = "steps"
 label = "How"
 title = "Steps"
+style = "connected"
 
 [[block.steps]]
 title = "Talk"
 body = "An hour."
+number = "1"
+wide = true
+
+[block.steps.visual]
+kind = "files"
+caption = "Your papers"
+
+[[block.steps.visual.files]]
+name = "letter.pdf"
+type = "PDF"
+
+[[block.steps]]
+title = "Sort"
+body = "A day."
+number = "2"
 
 [[block]]
 type = "tiles"
@@ -150,28 +259,34 @@ title = "What we do"
 title = "Sorting"
 body = "Every paper."
 
+[block.tiles.visual]
+kind = "vault"
+chips = ["Only you"]
+mark = "/mark/head.webp"
+title = "Your space"
+
 [[block]]
-type = "prose"
+type = "columns"
+layout = "halves"
+
+[[block.blocks]]
+type = "story"
 title = "Our story"
-markdown = """
-It began at home.
+paragraphs = ["It began at home.", "Then it grew."]
+signature = "Person B"
 
-![The desk](/photo.jpg)
+[block.blocks.photo]
+src = "/photo.jpg"
+alt = "The desk"
+paragraph = 1
 
-Then it grew.
-
-*Person B*"""
-
-[[block]]
-type = "prose"
+[[block.blocks]]
+type = "closing"
 title = "Ready?"
-markdown = "Write to us."
+text = "Write to us."
+note = "We answer within a week."
 
-[[block]]
-type = "links"
-
-[[block.links]]
+[block.blocks.contact]
 label = "Write"
-href = "mailto:user@example.test"
-style = "primary"
+email = "user@example.test"
 '''

@@ -6,7 +6,7 @@
 //! | `blog@1` | collections `posts` (`/posts/:slug/`, with feeds) and `pages` (`/pages/:slug/`); the home page a hero (avatar, intro) and the posts |
 //! | `blog@2` | the same collections; the home page the hero (picture, headline, typed words, bio, links) and a timeline of the posts, with `content/timeline.toml`'s tracks when there is one |
 //! | `landing@1` | the hero, sections as steps, tiles, prose and links; `content/pages/*.md` the collection `pages` at `/:slug/` |
-//! | `branding@1`, `fly@1` | the hero (`dots` for branding, `walks` for fly), familiar, outcomes, before, steps, features, story and closing as prose, steps, tiles and links; the footer |
+//! | `branding@1`, `fly@1` | the hero (calm and wandering walks for branding, wandering ones in the accent for fly) with the mark; `quotes`; the outcomes as a `list` of steps beside their timeline (`columns` of `steps` and `events`); a `checklist`; `connected` steps and tiles with their pictures; the story beside the closing (`columns`); the swap footer; the old look (tokens, fonts, width, compact density, no header, no script) and icons |
 //! | `timeline@1` | a hero (title, intro) and a timeline block reading `content/timeline.toml`, kept as it is |
 //!
 //! The URLs stay: a blog's posts are still at `/posts/:slug/` and its pages at
@@ -16,11 +16,15 @@ use std::collections::BTreeMap;
 
 use pigeon_kit::{Problem, Problems};
 use pigeon_web::config::FILE;
+use pigeon_web::config::Icons;
 use pigeon_web::front::Front;
-use pigeon_web::{Collection, Footer, Link, Repo, SiteConfig, TemplateRef, Theme, Variant};
+use pigeon_web::{
+    Collection, Density, Footer, Link, Repo, SiteConfig, TemplateRef, Theme, Variant,
+};
 use pigeon_web_blocks::hero::{Contact, Shuffle};
+use pigeon_web_blocks::sections::{self, Event, Layout, Photo, Point};
 use pigeon_web_blocks::walks::{Kind, Walks};
-use pigeon_web_blocks::{Action, Block, HeroStyle, Step, Tile};
+use pigeon_web_blocks::{Action, Block, HeroStyle, Step, StepsStyle, Tile, Visual};
 use serde::Serialize;
 use toml::{Table, Value};
 
@@ -133,19 +137,6 @@ fn links(t: &Table, key: &str) -> Vec<Link> {
             })
         })
         .collect()
-}
-
-fn mailto(contact: &Table) -> Option<Action> {
-    let email = s(contact, "email")?;
-    let href = match s(contact, "subject") {
-        Some(sub) => format!("mailto:{email}?subject={}", sub.replace(' ', "%20")),
-        None => format!("mailto:{email}"),
-    };
-    Some(Action {
-        label: s(contact, "label").unwrap_or_else(|| email.clone()),
-        href,
-        style: Some("primary".into()),
-    })
 }
 
 fn site_config(title: String, description: String) -> SiteConfig {
@@ -580,12 +571,149 @@ fn actions(t: &Table, key: &str) -> Vec<Action> {
         .collect()
 }
 
+/// `branding@1`'s and `fly@1`'s colours (their shared stylesheet's tokens), light and dark, by
+/// site@1's token names; the accent is the theme's own, dark mode's in `dark`.
+const OLD_ACCENT: &str = "#B03A6A";
+const OLD_LIGHT: [(&str, &str); 23] = [
+    ("bg", "#FFFFFF"),
+    ("sunk", "#F6F5F7"),
+    ("card", "#FFFFFF"),
+    ("raised", "#FAF9FB"),
+    ("hover", "#F3F1F5"),
+    ("line", "#E4E2E8"),
+    ("line_strong", "#CFCCD6"),
+    ("fg", "#1D1B21"),
+    ("fg_2", "#47434F"),
+    ("muted", "#6E6A76"),
+    ("accent_ink", "#FFFFFF"),
+    ("accent_soft", "#FBEAF1"),
+    ("accent_line", "#E9B7CC"),
+    ("orange", "#A9521D"),
+    ("green", "#2F7A4F"),
+    ("ok", "#2F7A4F"),
+    ("doubt_1", "#A57E62"),
+    ("doubt_2", "#918274"),
+    ("doubt_3", "#B39176"),
+    ("dot", "#D5D1DB"),
+    ("ex1", "#A9521D"),
+    ("ex2", "#8A6A00"),
+    ("ex3", "#2F63A8"),
+];
+const OLD_DARK: [(&str, &str); 24] = [
+    ("bg", "#141418"),
+    ("sunk", "#101013"),
+    ("card", "#18181D"),
+    ("raised", "#1D1D23"),
+    ("hover", "#212128"),
+    ("line", "#2A2A31"),
+    ("line_strong", "#3B3B44"),
+    ("fg", "#ECEAE6"),
+    ("fg_2", "#C3C0C8"),
+    ("muted", "#98949F"),
+    ("accent", "#E07FA8"),
+    ("accent_ink", "#1A0F14"),
+    ("accent_soft", "#2B1821"),
+    ("accent_line", "#6A3550"),
+    ("orange", "#E28B4E"),
+    ("green", "#6CCB93"),
+    ("ok", "#6CCB93"),
+    ("doubt_1", "#8F7562"),
+    ("doubt_2", "#7C7068"),
+    ("doubt_3", "#9F8670"),
+    ("dot", "#34333D"),
+    ("ex1", "#E28B4E"),
+    ("ex2", "#D6B24A"),
+    ("ex3", "#7FA8E6"),
+];
+
+/// The files `branding@1` and `fly@1` served from their own crate: the icons and the mark.
+const OLD_FAVICON: &str = "/favicon-32.png";
+const OLD_TOUCH: &str = "/apple-touch-icon.png";
+const OLD_MARK: &str = "/mark/head.webp";
+
+/// The old pages' whole look: their tokens, fonts, a 1072px page of 13px text, small corners,
+/// compact sections.
+fn old_theme() -> Theme {
+    let map = |pairs: &[(&str, &str)]| {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    };
+    Theme {
+        accent: OLD_ACCENT.into(),
+        font_family: Some(
+            "Inter, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif".into(),
+        ),
+        mono_family: Some(
+            "\"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace".into(),
+        ),
+        light: map(&OLD_LIGHT),
+        dark: map(&OLD_DARK),
+        width: Some("1072px".into()),
+        text_size: Some("13px".into()),
+        line_height: Some("1.5".into()),
+        radius: Some("6px".into()),
+        radius_small: Some("3px".into()),
+        density: Density::Compact,
+        ..Theme::default()
+    }
+}
+
+/// A picture as the old page wrote it (`{ kind = "search", … }`), as site@1's [`Visual`].
+fn visual(t: &Table) -> Option<Visual> {
+    let kind = s(t, "kind")?;
+    let fields = t
+        .iter()
+        .filter(|(k, _)| *k != "kind")
+        .filter_map(|(k, v)| Some((k.clone(), serde_json::to_value(v).ok()?)))
+        .collect();
+    Some(Visual { kind, fields })
+}
+
+fn contact(t: &Table) -> Option<Contact> {
+    Some(Contact {
+        label: s(t, "label")?,
+        email: s(t, "email")?,
+        subject: s(t, "subject"),
+    })
+}
+
 fn branding(repo: &Repo, file: &Table, kind: Kind, ctx: &mut Ctx) -> Result<(), Problems> {
     let settings = table(file, "site").ok_or_else(|| refuse(FILE, "site.toml has no [site]"))?;
     let mut config = site_config(
         s(settings, "title").unwrap_or_default(),
         s(settings, "description").unwrap_or_default(),
     );
+    // The old pages' look: no header bar, no script, the icons they served.
+    config.theme = old_theme();
+    config.header = false;
+    config.scripts = false;
+    config.icons = Some(Icons {
+        favicon: Some(OLD_FAVICON.into()),
+        touch: Some(OLD_TOUCH.into()),
+    });
+    let missing: Vec<&str> = [OLD_FAVICON, OLD_TOUCH, OLD_MARK]
+        .into_iter()
+        .filter(|p| !repo.statics.contains(p.trim_start_matches('/')))
+        .collect();
+    if !missing.is_empty() {
+        let files = missing
+            .iter()
+            .map(|p| format!("static{p}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        ctx.notes.push(
+            Problem::note(
+                codes::STATIC,
+                format!(
+                    "the old template served {} itself: put the files at {files} (the site does not build without its icons)",
+                    missing.join(", ")
+                ),
+            )
+            .at_file(FILE, 0, 0),
+        );
+    }
     if let Some(f) = table(file, "footer") {
         config.footer = Some(Footer {
             text: s(f, "text"),
@@ -622,7 +750,7 @@ fn branding(repo: &Repo, file: &Table, kind: Kind, ctx: &mut Ctx) -> Result<(), 
     blocks.push(Block::Hero {
         style: HeroStyle::Walks,
         pill: None,
-        mark: None,
+        mark: Some(OLD_MARK.into()),
         mark_alt: None,
         wordmark: s(h, "wordmark"),
         wordmark_accent: s(h, "wordmark_accent"),
@@ -637,13 +765,7 @@ fn branding(repo: &Repo, file: &Table, kind: Kind, ctx: &mut Ctx) -> Result<(), 
         lede: None,
         intro: strings(h, "intro"),
         status: s(h, "status"),
-        contact: table(h, "contact").and_then(|c| {
-            Some(Contact {
-                label: s(c, "label")?,
-                email: s(c, "email")?,
-                subject: s(c, "subject"),
-            })
-        }),
+        contact: table(h, "contact").and_then(contact),
         actions: Vec::new(),
         walks: Some(Walks {
             kind,
@@ -654,30 +776,19 @@ fn branding(repo: &Repo, file: &Table, kind: Kind, ctx: &mut Ctx) -> Result<(), 
         }),
     });
     if let Some(f) = table(&index, "familiar") {
-        let mut md: Vec<String> = strings(f, "quotes")
-            .into_iter()
-            .map(|q| format!("> {q}"))
-            .collect();
-        let note = [s(f, "note_lead").map(|l| format!("**{l}**")), s(f, "note")]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" ");
-        if !note.is_empty() {
-            md.push(note);
-        }
-        blocks.push(Block::Prose {
-            label: None,
+        blocks.push(Block::Quotes {
+            label: s(f, "label"),
             title: s(f, "title"),
-            markdown: md.join("\n\n"),
-            source: None,
+            quotes: strings(f, "quotes"),
+            note_lead: s(f, "note_lead"),
+            note: s(f, "note"),
         });
     }
     if let Some(o) = table(&index, "outcomes") {
-        blocks.push(Block::Steps {
-            label: s(o, "label"),
-            title: s(o, "title"),
-            style: pigeon_web_blocks::StepsStyle::List,
+        let list = Block::Steps {
+            label: None,
+            title: None,
+            style: StepsStyle::List,
             steps: tables(o, "items")
                 .into_iter()
                 .map(|i| Step::Full {
@@ -688,37 +799,60 @@ fn branding(repo: &Repo, file: &Table, kind: Kind, ctx: &mut Ctx) -> Result<(), 
                     visual: None,
                 })
                 .collect(),
+        };
+        // The outcomes beside their example timeline, the wider column; alone without one.
+        blocks.push(match table(o, "timeline") {
+            Some(t) => Block::Columns {
+                label: s(o, "label"),
+                title: s(o, "title"),
+                layout: Layout::WideRight,
+                blocks: vec![
+                    list,
+                    Block::Events {
+                        label: None,
+                        title: None,
+                        caption: s(t, "title"),
+                        tag: s(t, "tag"),
+                        events: tables(t, "events")
+                            .into_iter()
+                            .map(|e| Event {
+                                date: s(e, "date").unwrap_or_default(),
+                                text: s(e, "text").unwrap_or_default(),
+                                source: s(e, "source"),
+                                flag: s(e, "flag"),
+                            })
+                            .collect(),
+                    },
+                ],
+            },
+            None => match list {
+                Block::Steps { steps, style, .. } => Block::Steps {
+                    label: s(o, "label"),
+                    title: s(o, "title"),
+                    steps,
+                    style,
+                },
+                other => other,
+            },
         });
-        if o.contains_key("timeline") {
-            ctx.drop(
-                index_file,
-                "`outcomes.timeline` (the sample timeline) is left out",
-            );
-        }
     }
     if let Some(b) = table(&index, "before") {
-        let md = tables(b, "items")
-            .into_iter()
-            .map(|p| {
-                let mut line = format!("- **{}**", s(p, "lead").unwrap_or_default());
-                if let Some(t) = s(p, "text") {
-                    line.push(' ');
-                    line.push_str(&t);
-                }
-                if let Some(l) = table(p, "link") {
-                    if let (Some(t), Some(u)) = (s(l, "title"), s(l, "url")) {
-                        line.push_str(&format!(" [{t}]({u})"));
-                    }
-                }
-                line
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        blocks.push(Block::Prose {
+        blocks.push(Block::Checklist {
             label: None,
             title: s(b, "title"),
-            markdown: md,
-            source: None,
+            items: tables(b, "items")
+                .into_iter()
+                .map(|p| Point {
+                    lead: s(p, "lead").unwrap_or_default(),
+                    text: s(p, "text"),
+                    link: table(p, "link").and_then(|l| {
+                        Some(sections::Link {
+                            title: s(l, "title")?,
+                            url: s(l, "url")?,
+                        })
+                    }),
+                })
+                .collect(),
         });
     }
     if let Some(st) = table(&index, "steps") {
@@ -730,14 +864,13 @@ fn branding(repo: &Repo, file: &Table, kind: Kind, ctx: &mut Ctx) -> Result<(), 
                 .map(|i| Step::Full {
                     title: s(i, "title").unwrap_or_default(),
                     body: s(i, "text").unwrap_or_default(),
-                    number: None,
-                    wide: false,
-                    visual: None,
+                    number: s(i, "number"),
+                    wide: i.get("wide").and_then(Value::as_bool).unwrap_or(false),
+                    visual: table(i, "visual").and_then(visual),
                 })
                 .collect(),
-            style: Default::default(),
+            style: StepsStyle::Connected,
         });
-        ctx.drop(index_file, "the steps' pictures are left out");
     }
     if let Some(f) = table(&index, "features") {
         blocks.push(Block::Tiles {
@@ -749,57 +882,50 @@ fn branding(repo: &Repo, file: &Table, kind: Kind, ctx: &mut Ctx) -> Result<(), 
                     title: s(t, "title").unwrap_or_default(),
                     body: s(t, "text").unwrap_or_default(),
                     href: None,
-                    visual: None,
+                    visual: table(t, "visual").and_then(visual).map(|mut v| {
+                        // The old vault drew the mark beside its title.
+                        if v.kind == "vault" && !v.fields.contains_key("mark") {
+                            v.fields.insert("mark".into(), OLD_MARK.into());
+                        }
+                        v
+                    }),
                 })
                 .collect(),
         });
-        ctx.drop(index_file, "the feature tiles' pictures are left out");
     }
-    if let Some(st) = table(&index, "story") {
-        let mut paras = strings(st, "paragraphs");
-        if let Some(p) = table(st, "photo") {
-            let at = p
-                .get("paragraph")
-                .and_then(Value::as_integer)
-                .and_then(|i| usize::try_from(i).ok())
-                .unwrap_or(0)
-                .min(paras.len());
-            paras.insert(
-                at,
-                format!(
-                    "![{}]({})",
-                    s(p, "alt").unwrap_or_default(),
-                    s(p, "src").unwrap_or_default()
-                ),
-            );
-        }
-        paras.extend(s(st, "signature").map(|sig| format!("*{sig}*")));
-        blocks.push(Block::Prose {
+    let story = table(&index, "story").map(|st| Block::Story {
+        label: None,
+        title: s(st, "title"),
+        paragraphs: strings(st, "paragraphs"),
+        photo: table(st, "photo").and_then(|p| {
+            Some(Photo {
+                src: s(p, "src")?,
+                alt: s(p, "alt").unwrap_or_default(),
+                paragraph: p
+                    .get("paragraph")
+                    .and_then(Value::as_integer)
+                    .and_then(|i| usize::try_from(i).ok())
+                    .unwrap_or(1),
+            })
+        }),
+        signature: s(st, "signature"),
+    });
+    let closing = table(&index, "closing").map(|c| Block::Closing {
+        label: None,
+        title: s(c, "title"),
+        text: s(c, "text"),
+        contact: table(c, "contact").and_then(contact),
+        note: s(c, "note"),
+    });
+    // The page ends with the story beside the closing invitation, or whichever there is.
+    match (story, closing) {
+        (Some(st), Some(c)) => blocks.push(Block::Columns {
             label: None,
-            title: s(st, "title"),
-            markdown: paras.join("\n\n"),
-            source: None,
-        });
-    }
-    if let Some(c) = table(&index, "closing") {
-        let md = [s(c, "text"), s(c, "note")]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        blocks.push(Block::Prose {
-            label: None,
-            title: s(c, "title"),
-            markdown: md,
-            source: None,
-        });
-        if let Some(a) = table(c, "contact").and_then(mailto) {
-            blocks.push(Block::Links {
-                label: None,
-                title: None,
-                links: vec![a],
-            });
-        }
+            title: None,
+            layout: Layout::Halves,
+            blocks: vec![st, c],
+        }),
+        (st, c) => blocks.extend(st.into_iter().chain(c)),
     }
     leftovers(
         ctx,
