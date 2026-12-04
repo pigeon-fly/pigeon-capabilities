@@ -1,0 +1,6 @@
+summary = "Another initiation holds the slot within its 30 s lease: ask again soon."
+tool = "start"
+input = { write = { size = 41943040, sha256 = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", write_id = "0000000000000000000000000000000000000000000000000000000000000001" }, prior = { state = "starting", write = { size = 41943040, sha256 = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", write_id = "0000000000000000000000000000000000000000000000000000000000000001" }, since_ms = 1000 }, now_ms = 20000 }
+
+[expect]
+output = { answer = "in_progress", status = 409, state = "upload initiation unresolved" }

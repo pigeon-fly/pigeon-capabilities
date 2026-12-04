@@ -1,0 +1,6 @@
+summary = "No row and nothing at the key: initiate, holding the slot from now."
+tool = "start"
+input = { write = { size = 41943040, sha256 = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", write_id = "0000000000000000000000000000000000000000000000000000000000000001" }, head = "unresolved", now_ms = 1000 }
+
+[expect]
+output = { initiate = { state = "starting", since_ms = 1000 } }

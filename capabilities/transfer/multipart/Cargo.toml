@@ -1,0 +1,22 @@
+[package]
+name = "pigeon-transfer-multipart"
+description = "Create-only multipart publishing that resumes: verified part chains, completion and reconciliation."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+pigeon-transfer.workspace = true
+pigeon-content.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

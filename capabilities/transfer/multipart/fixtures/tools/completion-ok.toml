@@ -1,0 +1,6 @@
+summary = "A 200 with no Error body: completed (publication still confirmed by metadata)."
+tool = "completion"
+input = { status = 200, body = "<CompleteMultipartUploadResult></CompleteMultipartUploadResult>" }
+
+[expect]
+output = { completion = { completion = "completed" }, definitive = false, refused = false }

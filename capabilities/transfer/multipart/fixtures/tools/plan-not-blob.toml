@@ -1,0 +1,6 @@
+summary = "Multipart publishes only a blob at its own digest's key."
+tool = "plan"
+input = { key = "example/takeout-2025-12-29/archive.zip", size = 41943040, write_id = "0000000000000000000000000000000000000000000000000000000000000001" }
+
+[expect]
+problems = ["transfer.multipart.write"]

@@ -1,0 +1,6 @@
+summary = "No row, but an object this start cannot prove is its own: the key exists."
+tool = "start"
+input = { write = { size = 41943040, sha256 = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", write_id = "0000000000000000000000000000000000000000000000000000000000000001" }, head = "already_present", now_ms = 1000 }
+
+[expect]
+output = { answer = "exists", status = 412 }
