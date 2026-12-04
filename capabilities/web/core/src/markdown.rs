@@ -238,11 +238,20 @@ pub fn render(text: &str, path: &str) -> String {
 pub fn plain(text: &str) -> String {
     let mut words = String::new();
     for e in Parser::new_ext(text, options()) {
-        if let Event::Text(t) | Event::Code(t) = e {
-            if !words.is_empty() {
-                words.push(' ');
-            }
-            words.push_str(&t);
+        match e {
+            Event::Text(t) | Event::Code(t) => words.push_str(&t),
+            // Blocks and breaks part words; inline markup does not ("see [x](/x).").
+            Event::End(
+                TagEnd::Paragraph
+                | TagEnd::Heading(_)
+                | TagEnd::Item
+                | TagEnd::CodeBlock
+                | TagEnd::BlockQuote(_)
+                | TagEnd::TableCell,
+            )
+            | Event::SoftBreak
+            | Event::HardBreak => words.push(' '),
+            _ => {}
         }
     }
     words.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -284,5 +293,9 @@ mod tests {
     fn slugs_and_plain() {
         assert_eq!(slugify("  Hello, World! 2 "), "hello-world-2");
         assert_eq!(plain("# A\n\nsome *b* `c`"), "A some b c");
+        assert_eq!(
+            plain("See [about](/a/), *now*.\n\n- one\n- two"),
+            "See about, now. one two"
+        );
     }
 }
