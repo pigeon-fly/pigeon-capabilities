@@ -30,14 +30,14 @@ flowchart LR
 
 - **`spaces`**, not `instances`, is the word throughout: domain, crates, components and docs.
 - **The repository's name** stays `pigeon-capabilities`.
+- **The licence** is MIT (open question 1), in the workspace's `Cargo.toml` and `LICENSE`.
+- **Where the source lives**: GitHub (`pigeon-fly/pigeon-capabilities`) is the source of truth
+  while we build and roll out. Once the stand-up is done, the source moves to the platform, like
+  `pigeon-security/pigeon`: changes land through the Lander, and GitHub becomes a read-only
+  mirror of `main` (rollout step R6).
 
-## Decide before P0
-
-- **The licence**: GPL-3.0-or-later like the platform, or MPL-2.0 / Apache-2.0 so others can
-  embed the crates. It is in every `Cargo.toml`.
-
-The other open questions in design.md can wait for the phase that needs them; each phase below
-names the ones it settles.
+The other open questions in design.md wait for the phase that needs them; each phase below names
+the ones it settled.
 
 ## P0: Foundations (repo, `kit`, CI)
 
@@ -176,7 +176,75 @@ Each crate's README lists its own gaps; these are the ones the stand-up or a lat
 - **kit**: `snapshot::no_migration` should be public; `decide_resume` strands a 0.0.x snapshot
   when the newest version offered cannot read it even if an older offered one can; xtask's
   string-error scan misreads a `Result<BTreeMap<String, String>, Problems>`.
-- **The licence** is still provisionally `GPL-3.0-or-later`.
+
+## Rollout 1: pigeon-fly, the landing page and then email
+
+The first space to move onto these crates is pigeon-fly: its landing page first, then its mail.
+It is a slice of the stand-up below, done for one space so every step is checked on a small,
+public site before any other space moves. Every other space keeps today's code throughout.
+
+pigeon-fly today, on the platform's old instance structure:
+- the landing page is live on its zone and `www`, built by the old `fly@1` template;
+- mail for `hello@` is configured to forward to the owner's address, but Email Routing (MX, SPF,
+  DKIM and the catch-all) was never turned on, so nothing is received and nothing is stored.
+
+So nothing is lost in the move: the site is rebuilt from git and there is no mail yet.
+
+| Phase | Where | What | Approval | Done when |
+|---|---|---|---|---|
+| R0: fill the gaps | this repository | `email/receive`; mail and DNS steps in `spaces/plan`; adopting what already exists; three kit fixes | none | crates and fixtures pass; a plan for a pigeon-fly-shaped record lists the mail steps and adopts its live Worker, bucket and domains |
+| R1: release | this repository | Release the crates by git tag (open question 2) | none | the platform can pin a released version |
+| R2: platform wiring, off | the platform, through the Lander | New records read; `spaces/plan` and `site` behind a per-space switch, off for every space | the delegate (it touches `ci/`) | every existing instance's plan unchanged |
+| R3: landing page on preview | pigeon-fly's repository and the platform | `convert` from `fly@1` to `site`; migrate pigeon-fly's record; the switch on for pigeon-fly only; build to the preview address | the owner's passkey (the migration) | the preview matches today's site page by page; the old site still serves |
+| R4: cut over | the platform | Apply the new plan, adopting the live Worker, bucket and domains; retire the old instance's ledger rows | the owner's passkey | the zone and `www` serve the new build |
+| R5: email | the platform | Apply the mail steps: Email Routing, MX, SPF, DKIM, the catch-all to the space's Worker, `hello@` forwarded | the owner's passkey | mail to `hello@` and to any other address is forwarded or stored as listed |
+| R6: settle | both | A week of watching; clear the `fly@1` pin and pigeon-fly's old paths; move this repository's source onto the platform, GitHub as its mirror | the owner's passkey (the move) | no errors or bounces; GitHub follows the platform |
+
+### R0: fill the gaps
+
+- **`email/receive`**, from the Data Worker's `mail.rs` and the platform's
+  `capabilities/email.rs`: addresses and the catch-all, forwarding (`listed` or everything),
+  storing a received message as content, large messages, reparsing; its declaration, writes with
+  their effects, `console.toml` and fixtures.
+- **Mail in `spaces/plan`**: Email Routing on, MX, SPF and DKIM records, the catch-all rule to a
+  Worker, forward destinations and their verification. Creates stay delegable; removals stay
+  with the person.
+- **Adopting what exists** in `spaces/plan`: a Worker, bucket, custom domain or DNS record that
+  already exists and matches the plan is adopted into the ledger rather than made again, so the
+  cutover has no gap. One that exists but differs is a stop, never an overwrite.
+- **kit**: `snapshot::no_migration` public; `decide_resume` also tries the older versions on
+  offer before it strands a snapshot; xtask's string-error scan reads nested generics.
+
+### R2: platform wiring, off
+
+- The platform depends on the released crates and re-exports `kit`, pushed to a `claude/` branch
+  with `branch_push` and landed with `land`.
+- The record store reads both forms. A migrated record is written only after the owner's
+  passkey, and only for the space asked: open question 8's one bundle, narrowed to one space.
+- The space's Worker gains the `web.routes` table and serves `site`'s output; old instances keep
+  today's path. The per-space switch is off by default.
+
+### R3 and R4: the landing page
+
+- `convert` runs on pigeon-fly's repository; its notes list anything dropped. The converted
+  `.pigeon/site.toml` and content go in by PR.
+- The new record: one zone, primary; `www` redirects to it; the console off.
+- The preview is compared with the live site: pages, links, assets, `robots.txt`, the sitemap.
+- Cutting over applies the plan, adopting what is live, then retires the old instance's rows with
+  the account link kept. Rolling back proposes the old instance again; every old release can be
+  rebuilt from git.
+
+### R5: email
+
+- Only once the landing page has settled, so the two never fail together.
+- Checked: mail to `hello@` is forwarded and stored; mail to any other address is stored by the
+  catch-all; SPF and DKIM pass; a large message arrives whole.
+- Rolling back turns the catch-all rule off; the MX records can stay.
+
+### Not in this rollout
+
+The console, lent names, delegation grants, federation across platforms, email import, and every
+other space; each moves later the same way, from R3.
 
 ## Stand-up: wire the hosts, migrate, test, deploy
 
