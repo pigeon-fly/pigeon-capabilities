@@ -1,0 +1,21 @@
+{
+  "summary": "A role that is neither user nor assistant is refused.",
+  "tool": "request",
+  "input": {
+    "body": {
+      "model": "gpt-6.1-terra",
+      "max_tokens": 10,
+      "messages": [
+        {
+          "role": "system",
+          "content": "x"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "problems": [
+      "models.openai.refused"
+    ]
+  }
+}

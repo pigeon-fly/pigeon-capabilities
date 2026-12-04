@@ -1,0 +1,34 @@
+{
+  "summary": "Tools and an effort on a Responses row go to the Responses API.",
+  "tool": "request",
+  "input": {
+    "body": {
+      "model": "gpt-6.1-terra",
+      "max_tokens": 10,
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "tools": [
+        {
+          "name": "read",
+          "description": "r",
+          "input_schema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "output_config": {
+        "effort": "high"
+      }
+    }
+  },
+  "expect": {
+    "output": {
+      "endpoint": "responses"
+    }
+  }
+}
