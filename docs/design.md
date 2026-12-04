@@ -972,7 +972,7 @@ any console shows every space you reach, headless ones included, limited by your
 ### On or off, in the record
 
 ```toml
-[capabilities.console]
+[capabilities."web.console"]
 pin     = "^1"
 options = { mount = "subdomain", subdomain = "console" }   # console.example.test
 # or
@@ -981,7 +981,7 @@ options = { mount = "path", path = "/console" }            # example.test/consol
 
 - **Off by default.** A space without it serves no console, no routes and no console sign-in.
 - **Turning it on, moving it or turning it off** is a proposal from the CLI
-  (`pigeon space set console mount=subdomain subdomain=console`), approved with a passkey.
+  (`pigeon space set web.console mount=subdomain subdomain=console`), approved with a passkey.
 - **Checks**, as problems with codes: the subdomain is a valid label in one of the space's
   zones (`console.zone`); the path does not clash with a site's routes or redirects
   (`console.path_taken`); a path mount needs every site on that host script-free
