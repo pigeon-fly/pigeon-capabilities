@@ -1,0 +1,108 @@
+summary = "A site with scripts off in the compact look: no header bar, a 1072px page at 13px, small corners; connected steps with a wide first step, their own numbers and every step picture; tiles with every tile picture; the footer's line that swaps its wording when pressed. No page holds a script or an inline style."
+tool = "build"
+
+input.options.canonical = "https://example.test"
+input.options.commit = "abc1234"
+
+input.repo.statics = ["mark/head.webp"]
+
+input.repo.files.".pigeon/site.toml" = '''
+template = "site@1"
+title = "Example"
+scripts = false
+header = false
+
+[theme]
+width = "1072px"
+text_size = "13px"
+line_height = "1.5"
+radius = "6px"
+radius_small = "3px"
+density = "compact"
+
+[theme.light]
+accent = "#b03a6a"
+orange = "#a9521d"
+
+[footer]
+text = "© 2026 Example · Person B"
+alternate = "© 2026 Example · Person B, also known as Person C"
+style = "swap"
+links = [{ label = "example.test", href = "https://example.test" }]
+'''
+
+input.repo.files."content/index.toml" = '''
+[[block]]
+type = "steps"
+style = "connected"
+label = "How it works"
+title = "Get started in four steps"
+
+[[block.steps]]
+number = "0"
+wide = true
+title = "Set up your space"
+body = "Ask your assistant to set it up."
+visual = { kind = "setup", apps = ["App A", "App B"], more = "+ any app", ask = "Set up my space", checks = [{ title = "Signed in", text = "With a passkey" }, { title = "Ready", text = "Nothing shared" }], note = "Nothing happens without you." }
+
+[[block.steps]]
+number = "1"
+title = "Add your files"
+body = "Drag them in."
+visual = { kind = "files", files = [{ type = "PDF", name = "statement.pdf" }, { type = "IMG", name = "photo.jpg" }, { type = "EML", name = "note.eml" }], caption = "Drop files here" }
+
+[[block.steps]]
+number = "2"
+title = "Ask"
+body = "In plain words."
+visual = { kind = "chat", ask = "What changed in March?", answer = "Two things stand out", rows = [{ date = "14 Mar", text = "Transfer to a new account", amount = "$1,500", flags = ["New payee"] }], more = "+1 more", checked_label = "Checked", checked = ["statement.pdf"], next = ["Show the account"] }
+
+[[block.steps]]
+number = "3"
+title = "Hand it over"
+body = "A report with sources."
+visual = { kind = "report", title = "What happened", tag = "PDF", rows = [{ date = "14 Mar 25", text = "Transfer", ref = "1" }], sources = [{ ref = "1", text = "statement.pdf" }] }
+
+[[block]]
+type = "tiles"
+label = "What it does"
+title = "How it helps"
+
+[[block.tiles]]
+title = "Merge"
+body = "Sources become one."
+visual = { kind = "merge", label = "Three sources merging into one line", sources = ["mail", "bank", "photos"], caption = "one timeline" }
+
+[[block.tiles]]
+title = "Search"
+body = "By what they say."
+visual = { kind = "search", query = "March", matches = "12 matches", types = [{ label = "PDF", count = "8" }, { label = "IMG", count = "4" }] }
+
+[[block.tiles]]
+title = "Anomaly"
+body = "What stands out."
+visual = { kind = "anomaly", label = "Monthly amounts, one far above the rest", values = [1, 1.2, 0.9, 6.5, 1.1], note = "6.5× usual" }
+
+[[block.tiles]]
+title = "Layering"
+body = "Money moving through accounts."
+visual = { kind = "layering", label = "Money stepping between three accounts", lanes = ["A", "B", "C"], from = "$9,000", to = "$8,200", skimmed = "$800" }
+
+[[block.tiles]]
+title = "Log"
+body = "Every step recorded."
+visual = { kind = "log", entries = [{ time = "09:12", text = "Files added", status = "Completed", done = true }, { time = "09:14", text = "Pattern found", status = "Flagged" }] }
+
+[[block.tiles]]
+title = "Vault"
+body = "Private to you."
+visual = { kind = "vault", title = "Your private space", chips = ["Passkey sign-in", "Only you"], mark = "/mark/head.webp" }
+
+[[block.tiles]]
+title = "Excuses"
+body = "Each amount beside its explanation."
+visual = { kind = "excuses", label = "Monthly amounts climbing after access", cap = 10, cap_label = "ten", access = "access", before = [1, 2], after = [2, 3, 4, 2], excuses = [{ month = 2, amount = 5, text = "one", note = "a note" }, { month = 4, amount = 3, text = "two" }] }
+'''
+
+[expect]
+output.output.statics = ["mark/head.webp"]

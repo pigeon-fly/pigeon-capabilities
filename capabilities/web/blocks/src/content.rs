@@ -26,7 +26,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::hero::{Contact, Shuffle};
-use crate::sections::{self, Event, Layout, Photo, Point, StepsStyle};
+use crate::sections::{self, Event, Layout, Photo, Point};
+use crate::visuals::{self, Visual};
 use crate::walks::Walks;
 use crate::{codes, data, hero, timeline};
 
@@ -54,7 +55,7 @@ pub struct Action {
 }
 
 /// A tile of a grid.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tile {
     pub title: String,
@@ -62,10 +63,13 @@ pub struct Tile {
     pub body: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub href: Option<String>,
+    /// A picture above the title ([`visuals`]): `{ kind = "search", … }`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visual: Option<Visual>,
 }
 
 /// A numbered step: a line, or a title and a body.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Step {
     Line(String),
@@ -73,7 +77,31 @@ pub enum Step {
         title: String,
         #[serde(default)]
         body: String,
+        /// Its own number or label, in place of its place in the list.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        number: Option<String>,
+        /// On a row of its own, its text beside its picture; wide steps come first.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        wide: bool,
+        /// A picture ([`visuals`]): `{ kind = "chat", … }`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        visual: Option<Visual>,
     },
+}
+
+/// How steps are drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepsStyle {
+    /// A numbered list.
+    #[default]
+    Plain,
+    /// A list of outcomes: each number in a soft accent circle beside its title and body
+    /// (`fly@1`'s "What you get").
+    List,
+    /// Side by side, their numbers in accent circles on a line joining them; wide steps on
+    /// rows of their own first.
+    Connected,
 }
 
 /// A block, as a page's `[[block]]` writes it; `type` names it.
@@ -159,9 +187,10 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
         steps: Vec<Step>,
-        /// `list`: `fly`'s outcomes, numbers in soft accent circles.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        style: Option<StepsStyle>,
+        /// `plain` (the default), `list` (`fly`'s outcomes: numbers in soft accent circles) or
+        /// `connected`.
+        #[serde(default, skip_serializing_if = "is_default")]
+        style: StepsStyle,
     },
     /// A collection's entries, newest first.
     Posts {
@@ -342,6 +371,10 @@ fn yes() -> bool {
     true
 }
 
+fn is_default<T: Default + PartialEq>(t: &T) -> bool {
+    *t == T::default()
+}
+
 impl Block {
     /// Its type's name.
     pub fn type_name(&self) -> &'static str {
@@ -408,7 +441,11 @@ impl Block {
                 .map(String::as_str)
                 .chain(actions.iter().map(|a| a.href.as_str()))
                 .collect(),
-            Block::Tiles { tiles, .. } => tiles.iter().filter_map(|t| t.href.as_deref()).collect(),
+            Block::Tiles { tiles, .. } => tiles
+                .iter()
+                .flat_map(|t| [t.href.as_deref(), t.visual.as_ref().and_then(Visual::link)])
+                .flatten()
+                .collect(),
             Block::Links { links, .. } => links.iter().map(|a| a.href.as_str()).collect(),
             Block::Checklist { items, .. } => items
                 .iter()
@@ -470,7 +507,7 @@ pub fn css(block: &Block, ctx: &Context) -> Option<String> {
 /// What is wrong with `block` before it renders: unsafe links (`web.blocks.link`), and what it
 /// must have (`web.blocks.empty`). `at` names it in problems (`content/index.toml`, block 2).
 pub fn check(block: &Block) -> Problems {
-    let mut out = Problems::new();
+    let mut out = visuals::check(block);
     // A `columns`' links are its blocks', checked with them.
     let own = match block {
         Block::Columns { .. } => Vec::new(),
@@ -619,6 +656,11 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
             label,
             title,
             tiles,
+        } if tiles.iter().any(|t| t.visual.is_some()) => visuals::tiles(label, title, tiles),
+        Block::Tiles {
+            label,
+            title,
+            tiles,
         } => {
             let mut o = format!(
                 "<section class=\"block tiles\">{}\n<ul class=\"tile-grid\">\n",
@@ -642,10 +684,17 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
             title,
             steps,
             style,
+        } if visuals::fancy(*style, steps) => visuals::steps(label, title, *style, steps),
+        Block::Steps {
+            label,
+            title,
+            steps,
+            style,
         } => {
-            let look = match style {
-                Some(StepsStyle::List) => " steps-list",
-                None => "",
+            let look = if *style == StepsStyle::List {
+                " steps-list"
+            } else {
+                ""
             };
             let mut o = format!(
                 "<section class=\"block steps{look}\">{}\n<ol class=\"step-list\">\n",
@@ -654,7 +703,7 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
             for s in steps {
                 match s {
                     Step::Line(l) => o.push_str(&format!("<li>{}</li>\n", esc(l))),
-                    Step::Full { title, body } => o.push_str(&format!(
+                    Step::Full { title, body, .. } => o.push_str(&format!(
                         "<li><h3>{}</h3><p>{}</p></li>\n",
                         esc(title),
                         esc(body)

@@ -14,14 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::codes;
 use crate::content::{self, Block, Context, check, heading};
 
-/// How `steps` draws.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StepsStyle {
-    /// A list of outcomes: each number in a soft accent circle beside its title and body
-    /// (`fly@1`'s "What you get").
-    List,
-}
+pub use crate::content::StepsStyle;
 
 /// A link: its text and where it goes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

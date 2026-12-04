@@ -1,0 +1,6 @@
+summary = "A wide step after a narrow one is refused: wide steps come first."
+tool = "render"
+input.block = { type = "steps", style = "connected", steps = ["One", { title = "Two", wide = true }] }
+
+[expect]
+problems = ["web.blocks.visual"]

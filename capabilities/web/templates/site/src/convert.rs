@@ -159,6 +159,7 @@ fn site_config(title: String, description: String) -> SiteConfig {
         theme: Theme::default(),
         nav: Vec::new(),
         footer: None,
+        header: true,
         scripts: true,
         collections: BTreeMap::new(),
     }
@@ -426,6 +427,7 @@ fn landing(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
             text: None,
             alternate: None,
             links: footer_links,
+            style: Default::default(),
         });
     }
     let mut pages = collection("content/pages", "/:slug/", false, "Pages");
@@ -490,14 +492,17 @@ fn landing(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
             blocks.push(Block::Steps {
                 label: label.clone(),
                 title: title.clone(),
-                style: None,
                 steps: steps
                     .into_iter()
                     .map(|st| Step::Full {
                         title: s(st, "title").unwrap_or_default(),
                         body: s(st, "text").unwrap_or_default(),
+                        number: None,
+                        wide: false,
+                        visual: None,
                     })
                     .collect(),
+                style: Default::default(),
             });
         }
         let rows = tables(sec, "rows");
@@ -517,6 +522,7 @@ fn landing(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
                                 None => text,
                             },
                             href: None,
+                            visual: None,
                         }
                     })
                     .collect(),
@@ -593,6 +599,8 @@ fn branding(repo: &Repo, file: &Table, kind: Kind, ctx: &mut Ctx) -> Result<(), 
                 })
                 .into_iter()
                 .collect(),
+            // The line swaps to its second wording when pressed, as the old page's did.
+            style: pigeon_web::FooterStyle::Swap,
         });
     }
     let index_file = "content/index.toml";
@@ -669,12 +677,15 @@ fn branding(repo: &Repo, file: &Table, kind: Kind, ctx: &mut Ctx) -> Result<(), 
         blocks.push(Block::Steps {
             label: s(o, "label"),
             title: s(o, "title"),
-            style: Some(pigeon_web_blocks::sections::StepsStyle::List),
+            style: pigeon_web_blocks::StepsStyle::List,
             steps: tables(o, "items")
                 .into_iter()
                 .map(|i| Step::Full {
                     title: s(i, "title").unwrap_or_default(),
                     body: s(i, "text").unwrap_or_default(),
+                    number: None,
+                    wide: false,
+                    visual: None,
                 })
                 .collect(),
         });
@@ -714,14 +725,17 @@ fn branding(repo: &Repo, file: &Table, kind: Kind, ctx: &mut Ctx) -> Result<(), 
         blocks.push(Block::Steps {
             label: s(st, "label"),
             title: s(st, "title"),
-            style: None,
             steps: tables(st, "items")
                 .into_iter()
                 .map(|i| Step::Full {
                     title: s(i, "title").unwrap_or_default(),
                     body: s(i, "text").unwrap_or_default(),
+                    number: None,
+                    wide: false,
+                    visual: None,
                 })
                 .collect(),
+            style: Default::default(),
         });
         ctx.drop(index_file, "the steps' pictures are left out");
     }
@@ -735,6 +749,7 @@ fn branding(repo: &Repo, file: &Table, kind: Kind, ctx: &mut Ctx) -> Result<(), 
                     title: s(t, "title").unwrap_or_default(),
                     body: s(t, "text").unwrap_or_default(),
                     href: None,
+                    visual: None,
                 })
                 .collect(),
         });
@@ -818,6 +833,7 @@ fn timeline(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
             text: None,
             alternate: None,
             links: footer_links,
+            style: Default::default(),
         });
     }
     if repo.file("content/timeline.toml").is_none() {

@@ -1,0 +1,12 @@
+summary = "Tiles with pictures: three across, each its picture (here a search) in its frame, over its title and line."
+tool = "render"
+input.block = { type = "tiles", label = "What it does", title = "How it helps", tiles = [{ title = "Reads everything", body = "By what it says.", visual = { kind = "search", query = "March", matches = "12 matches", types = [{ label = "PDF", count = "8" }, { label = "IMG", count = "4" }] } }, { title = "Private", body = "Only you.", visual = { kind = "vault", title = "Your space", chips = ["Passkey"], mark = "/mark.webp" } }] }
+
+[expect]
+output.html = '''
+<section class="block tiles"><p class="label">What it does</p><h2>How it helps</h2>
+<ul class="tile-grid pictured">
+<li class="tile"><div class="fv"><div class="find"><div class="srch"><span class="q">March</span><span class="n">12 matches</span></div><div class="types"><span><b>PDF</b>8</span><span><b>IMG</b>4</span></div></div></div><h3>Reads everything</h3><p>By what it says.</p></li>
+<li class="tile"><div class="fv"><div class="vault"><span class="who"><img src="/mark.webp" alt="" width="22" height="22">Your space</span><div class="row"><span class="chip live">Passkey</span></div></div></div><h3>Private</h3><p>Only you.</p></li>
+</ul>
+</section>'''

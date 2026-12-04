@@ -81,6 +81,7 @@ font = "sans"
 [footer]
 text = "Example, at home."
 alternate = "Example, at home-a."
+style = "swap"
 
 [[footer.links]]
 label = "Mail"

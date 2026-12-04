@@ -1,0 +1,13 @@
+summary = "Connected steps: a wide step on its own row with its picture beside its text, then the rest side by side, their own numbers in accent circles on a line."
+tool = "render"
+input.block = { type = "steps", style = "connected", label = "How it works", title = "Get started", steps = [{ number = "0", wide = true, title = "Set up", body = "Ask for it.", visual = { kind = "files", files = [{ type = "PDF", name = "a.pdf" }], caption = "Drop here" } }, { number = "1", title = "Add", body = "Drag them in." }, { title = "Ask", body = "In plain words." }] }
+
+[expect]
+output.html = '''
+<section class="block steps connected"><p class="label">How it works</p><h2>Get started</h2>
+<div class="step0"><span class="num">0</span><div class="s0copy"><h3>Set up</h3><p>Ask for it.</p></div><div class="fv"><div class="drop"><div class="pile"><span class="f"><i>PDF</i>a.pdf</span></div><span class="dz">Drop here</span></div></div></div>
+<ol class="steps3 lite">
+<li><span class="num">1</span><h3>Add</h3><p>Drag them in.</p></li>
+<li><span class="num">3</span><h3>Ask</h3><p>In plain words.</p></li>
+</ol>
+</section>'''

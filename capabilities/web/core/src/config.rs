@@ -91,7 +91,7 @@ pub enum Font {
 
 /// The colour tokens a theme may set, light and dark (`[theme.light]`, `[theme.dark]`), as
 /// written and as the CSS custom property each sets (`line_strong` is `--line-strong`).
-pub const TOKENS: [&str; 22] = [
+pub const TOKENS: [&str; 27] = [
     "bg",
     "sunk",
     "card",
@@ -114,7 +114,26 @@ pub const TOKENS: [&str; 22] = [
     "doubt_1",
     "doubt_2",
     "doubt_3",
+    // The pictures' colours (`web.blocks`' visuals): two hues beside the accent, and one per
+    // excuse in the excuses chart.
+    "orange",
+    "green",
+    "ex1",
+    "ex2",
+    "ex3",
 ];
+
+/// How dense the page is: section spacing, labels and headings, buttons and chips.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Density {
+    /// Today's look: roomy, in `rem`.
+    #[default]
+    Comfortable,
+    /// Tight, small type, as `branding`'s pages were: 64px between sections, 11px labels,
+    /// 24px headings, 32px buttons and 22px chips.
+    Compact,
+}
 
 /// The design tokens a site sets; everything else is the template's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,6 +154,55 @@ pub struct Theme {
     /// Colour tokens ([`TOKENS`]) in dark mode.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub dark: BTreeMap<String, String>,
+    /// The widest the page's content, header and footer get, padding included: a length in
+    /// `px`, `rem` or `em` (`1072px`). Default `64rem`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<String>,
+    /// The body text's size, a length (`13px`). Default the browser's (`1rem`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_size: Option<String>,
+    /// The body text's line height, a plain number from 1 to 3 (`1.5`). Default `1.55`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_height: Option<String>,
+    /// The corners of cards and frames, a length (`6px`). Default `10px`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radius: Option<String>,
+    /// The corners of buttons and small tags, a length (`3px`). Default `radius`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radius_small: Option<String>,
+    /// `comfortable` (the default) or `compact`.
+    #[serde(skip_serializing_if = "is_default")]
+    pub density: Density,
+}
+
+fn is_default<T: Default + PartialEq>(t: &T) -> bool {
+    *t == T::default()
+}
+
+/// A CSS length the theme may set: a plain number then `px`, `rem` or `em` (`1072px`, `4.5rem`),
+/// and nothing CSS could read as more.
+pub fn is_length(s: &str) -> bool {
+    let num = s
+        .strip_suffix("rem")
+        .or_else(|| s.strip_suffix("px"))
+        .or_else(|| s.strip_suffix("em"));
+    num.is_some_and(plain_number)
+}
+
+/// A plain number: digits, with at most one `.` between digits.
+fn plain_number(n: &str) -> bool {
+    let mut parts = n.split('.');
+    let whole = parts.next().unwrap_or("");
+    let frac = parts.next();
+    parts.next().is_none()
+        && !whole.is_empty()
+        && whole.bytes().all(|b| b.is_ascii_digit())
+        && frac.is_none_or(|f| !f.is_empty() && f.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// A line height the theme may set: a plain number from 1 to 3.
+pub fn is_line_height(s: &str) -> bool {
+    plain_number(s) && s.parse::<f64>().is_ok_and(|v| (1.0..=3.0).contains(&v))
 }
 
 impl Default for Theme {
@@ -146,6 +214,12 @@ impl Default for Theme {
             mono_family: None,
             light: BTreeMap::new(),
             dark: BTreeMap::new(),
+            width: None,
+            text_size: None,
+            line_height: None,
+            radius: None,
+            radius_small: None,
+            density: Density::Comfortable,
         }
     }
 }
@@ -169,11 +243,26 @@ pub struct Footer {
     /// A line, such as a copyright.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    /// A second wording the line shows instead when pressed (with scripts); static otherwise.
+    /// A second wording: behind a disclosure, or (`style = "swap"`) in the line's place when
+    /// the line is pressed, and back. No script either way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alternate: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<Link>,
+    /// `details` (the default: the alternate behind a disclosure, the links in a row under the
+    /// line) or `swap` (one line: the wording that swaps when pressed, then the links, `↗` on
+    /// those that leave the site).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub style: FooterStyle,
+}
+
+/// How the footer draws its line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FooterStyle {
+    #[default]
+    Details,
+    Swap,
 }
 
 /// A collection: a folder of Markdown entries with a permalink pattern.
@@ -223,6 +312,10 @@ pub struct SiteConfig {
     pub footer: Option<Footer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icons: Option<Icons>,
+    /// Whether pages have the header bar (the site's name and nav). `false` keeps only the
+    /// skip link, for a page whose hero names the site.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub header: bool,
     /// Whether blocks with a script (the timeline's switches) may use it.
     /// A site that shares the console's origin sets `false`: every block renders its static
     /// fallback.
@@ -393,6 +486,35 @@ pub fn parse_site(
                     Problem::error(
                         codes::PARSE,
                         format!("theme.{what} `{stack}` is not a font stack such as `Inter, system-ui, sans-serif`"),
+                    )
+                    .at_file(FILE, line(what), 0),
+                );
+            }
+        }
+    }
+    for (what, value, ok, example) in [
+        (
+            "width",
+            &config.theme.width,
+            is_length as fn(&str) -> bool,
+            "1072px",
+        ),
+        ("text_size", &config.theme.text_size, is_length, "13px"),
+        (
+            "line_height",
+            &config.theme.line_height,
+            is_line_height,
+            "1.5",
+        ),
+        ("radius", &config.theme.radius, is_length, "6px"),
+        ("radius_small", &config.theme.radius_small, is_length, "3px"),
+    ] {
+        if let Some(v) = value {
+            if !ok(v) {
+                out.push(
+                    Problem::error(
+                        codes::PARSE,
+                        format!("theme.{what} `{v}` is not such as `{example}`"),
                     )
                     .at_file(FILE, line(what), 0),
                 );
@@ -590,6 +712,7 @@ mod tests {
         .expect("a site");
         assert_eq!(c.collections["posts"].permalink, "/blog/posts/:slug/");
         assert!(c.scripts);
+        assert!(c.header);
         assert_eq!(c.theme.accent, "#3b5bdb");
     }
 
@@ -609,6 +732,26 @@ mod tests {
         )
         .expect_err("unknown key");
         assert_eq!(p.codes(), ["web.parse"]);
+    }
+
+    #[test]
+    fn the_look_is_checked() {
+        let p = parse_site(
+            "template = \"site@1\"\ntitle = \"x\"\nheader = false\n\n[theme]\nwidth = \"1072px\"\ntext_size = \"13px\"\nline_height = \"1.5\"\nradius = \"6px\"\nradius_small = \"3px\"\ndensity = \"compact\"\n",
+            CARRIED,
+            &[Variant::Public],
+        )
+        .expect("a site");
+        assert!(!p.header);
+        assert_eq!(p.theme.density, Density::Compact);
+        let p = parse_site(
+            "template = \"site@1\"\ntitle = \"x\"\n\n[theme]\nwidth = \"calc(100% - 1px)\"\ntext_size = \"13\"\nline_height = \"9\"\nradius = \"1.px\"\n",
+            CARRIED,
+            &[Variant::Public],
+        )
+        .expect_err("refused");
+        assert_eq!(p.codes(), ["web.parse"; 4]);
+        assert!(is_length("4.5rem") && is_length("0px") && !is_length("px") && !is_length("1e3px"));
     }
 
     #[test]

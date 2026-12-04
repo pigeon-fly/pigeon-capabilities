@@ -62,13 +62,35 @@ Component `web.blocks`, layer 2 (Part).
   start_ms = 1000
   gap_ms = 1000
   ```
+- Pictures (`visuals`): a tile or a full step takes `visual = { kind = "…", … }`, drawn in a
+  132px frame as inline SVG or HTML, script-free and with no `style` attribute, its colours the
+  theme's tokens (`--orange`, `--green`, `--ex1..3` beside the usual ones). Tiles: `merge`,
+  `search`, `anomaly`, `layering`, `log`, `vault` (with an optional `mark` image), `excuses`;
+  steps: `setup`, `files`, `chat`, `report`. An unknown kind, a field its kind does not take or
+  counts out of range are `web.blocks.visual`. Tiles with pictures lay out three across, the
+  picture above the title.
+
+  ```toml
+  [[block.tiles]]
+  title = "Reads everything"
+  body = "By what it says."
+  visual = { kind = "search", query = "March", matches = "12 matches", types = [{ label = "PDF", count = "8" }] }
+  ```
+- Steps: a full step takes `number` (its own label for its count), `wide` (on a row of its own,
+  its text beside its picture; wide steps first, else `web.blocks.visual`) and `visual`. The
+  block's `style = "connected"` sets the steps side by side, their numbers in accent circles on
+  a line joining them (one column, the line down the side, on a phone); `list` is the default.
+- `chrome::footer`: `[footer] style = "swap"` writes one line whose wording a hidden checkbox's
+  label swaps for the `alternate` and back, then the links (`↗` on those that leave the site);
+  the default keeps the alternate behind a `<details>`. `chrome::skip` is the skip link alone,
+  for a site with `header = false`.
 - Data blocks: `stat`, `table`, `list`, `status`, `keyvalue`, `diff`, `chart`. On a public site
   their data is written in the page (`data = …`); in the console it is a read tool's answer:
   `data::render_console(&kit::console::Block, &answer, now)`.
 - Forms for the console's passkey-bound writes: `forms::secret_form(SecretForm)` and
   `forms::approval_card(ApprovalCard)`, script-free, found by the console's runtime script
   through `data-pigeon-form`.
-- `check(&Block)` (`web.blocks.link`, `web.blocks.empty`), `render(&Block, &Context)`
+- `check(&Block)` (`web.blocks.link`, `web.blocks.empty`, `web.blocks.visual`), `render(&Block, &Context)`
   (`web.blocks.missing`), `timeline::parse` (`web.blocks.timeline`).
 - `assets`: the stylesheet and the one script (the timeline's switches), linked only when
   `scripts` is on.
@@ -84,5 +106,4 @@ dates and redactions).
   columns and bars (`layout.rs`); `inside`, `group_label`, `child_label` and `gap_label` are
   read and checked but not drawn. The redaction leak check over a whole page
   (`timeline/redact.rs`) is not ported: a `redact` text is never written by the block itself.
-- `branding`'s per-tile pictures (`visual`) are not drawn.
 - Revoking a delegation (the console's third write) comes with delegation (P6).

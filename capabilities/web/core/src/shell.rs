@@ -2,7 +2,7 @@
 //! inline script or style, so a strict CSP (`script-src 'self'`, `style-src 'self'`, or no
 //! `script-src` at all for a site with `scripts = false`) holds.
 
-use crate::config::{Font, Theme};
+use crate::config::{Density, Font, Theme};
 use crate::html::{esc, href};
 
 /// What goes in a page's `<head>`.
@@ -154,6 +154,20 @@ pub fn theme_css(theme: &Theme) -> String {
     if let Some(m) = &theme.mono_family {
         o.push_str(&format!("  --font-mono: {m};\n"));
     }
+    for (var, value) in [
+        ("width", &theme.width),
+        ("text-size", &theme.text_size),
+        ("leading", &theme.line_height),
+        ("radius", &theme.radius),
+        ("radius-sm", &theme.radius_small),
+    ] {
+        if let Some(v) = value {
+            o.push_str(&format!("  --{var}: {v};\n"));
+        }
+    }
+    if theme.density == Density::Compact {
+        o.push_str(COMPACT);
+    }
     o.push_str("}\n");
     if !theme.light.is_empty() {
         o.push_str(&format!(
@@ -170,6 +184,16 @@ pub fn theme_css(theme: &Theme) -> String {
     o
 }
 
+/// `density = "compact"`: what the blocks' stylesheet reads for its section spacing, labels,
+/// headings, buttons and chips (each falls back to the comfortable look when unset).
+const COMPACT: &str = "  --section-space: 64px; --heading-gap: 22px; --label-gap: 6px;
+  --gutter: 16px; --footer-size: 12px; --footer-pad: 18px 16px 28px;
+  --label-size: 11px; --label-weight: 500; --label-track: .06em;
+  --h2-size: 24px; --h2-weight: 600; --h2-leading: 1.2; --h2-track: -.015em;
+  --button-display: inline-flex; --button-height: 32px; --button-pad: 0 12px; --button-size: 12px;
+  --button-weight: 500; --button-leading: 1; --button-line: var(--line-strong);
+";
+
 /// The base stylesheet every site shares: tokens, light and dark, the page and its prose.
 pub const BASE_CSS: &str = r#":root {
   --bg: #fbfbf9; --sunk: #f3f3f0; --card: #ffffff; --raised: #f8f8f6; --hover: #f1f1ee;
@@ -181,6 +205,7 @@ pub const BASE_CSS: &str = r#":root {
   --dot: #d7d8d3;
   --ok: #2b8a3e; --warn: #c27c0e; --bad: #c92a2a; --info: #1c7ed6;
   --doubt-1: #a57e62; --doubt-2: #918274; --doubt-3: #b39176;
+  --orange: #a9521d; --green: #2f7a4f; --ex1: #a9521d; --ex2: #8a6a00; --ex3: #2f63a8;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
   --radius: 10px; --measure: 42rem;
   color-scheme: light dark;
@@ -188,14 +213,15 @@ pub const BASE_CSS: &str = r#":root {
 @media (prefers-color-scheme: dark) {
   :root { --bg: #17181a; --sunk: #121315; --card: #1f2023; --raised: #1b1c1f; --hover: #25262a;
     --line: #2c2e31; --line-strong: #3d4044; --fg: #e9eae6; --fg-2: #c4c6c2; --muted: #a2a6ab;
-    --dot: #34363a; --doubt-1: #8f7562; --doubt-2: #7c7068; --doubt-3: #9f8670; }
+    --dot: #34363a; --doubt-1: #8f7562; --doubt-2: #7c7068; --doubt-3: #9f8670;
+    --orange: #e28b4e; --green: #6ccb93; --ex1: #e28b4e; --ex2: #d6b24a; --ex3: #7fa8e6; }
 }
 * { box-sizing: border-box; }
-html { background: var(--bg); color: var(--fg); font-family: var(--font); line-height: 1.55; }
-body { margin: 0; }
+html { background: var(--bg); color: var(--fg); font-family: var(--font); line-height: var(--leading, 1.55); }
+body { margin: 0; font-size: var(--text-size, 1rem); }
 a { color: var(--accent); }
 code, pre, kbd { font-family: var(--font-mono); }
-main { max-width: 64rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+main { max-width: var(--width, 64rem); margin: 0 auto; padding: 1.5rem var(--gutter, 1.25rem) 3rem; }
 .skip { position: absolute; left: -999px; }
 .skip:focus { left: 1rem; top: 1rem; }
 .prose { max-width: var(--measure); }
@@ -222,5 +248,19 @@ mod tests {
         assert!(html.contains("noindex"));
         assert!(!html.contains("canonical"));
         assert!(!html.contains("<style"));
+    }
+
+    #[test]
+    fn the_look_is_only_what_the_theme_sets() {
+        assert!(!theme_css(&Theme::default()).contains("--width"));
+        let theme = Theme {
+            width: Some("1072px".into()),
+            radius_small: Some("3px".into()),
+            density: Density::Compact,
+            ..Theme::default()
+        };
+        let css = theme_css(&theme);
+        assert!(css.contains("--width: 1072px;") && css.contains("--radius-sm: 3px;"));
+        assert!(css.contains("--section-space: 64px;"));
     }
 }

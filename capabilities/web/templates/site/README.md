@@ -26,6 +26,14 @@ dated = false
 [theme]
 font_family = "Inter, system-ui, sans-serif"   # or font = "sans" | "serif" | "mono"
 
+width = "1072px"                               # the page's widest; default 64rem
+text_size = "13px"                             # the body text; default the browser's
+line_height = "1.5"                            # default 1.55
+radius = "6px"                                 # cards and frames; default 10px
+radius_small = "3px"                           # buttons and tags; default radius
+density = "compact"                            # sections 64px apart, 11px labels, 24px headings,
+                                               # 32px buttons; default "comfortable"
+
 [theme.light]                                  # any of web's TOKENS, as #rgb or #rrggbb
 accent = "#b03a6a"
 bg = "#ffffff"
@@ -40,7 +48,10 @@ touch = "/apple-touch-icon.png"
 ```
 
 The theme's `bg` is also the browser's colour around the page (`theme-color`, light and
-dark).
+dark). Each look option is checked strictly (a length, a number) and only what is set is
+written; an unset one keeps today's look. `header = false` (top level) drops the header bar and
+keeps the skip link, for a page whose hero names the site. `[footer] style = "swap"` draws the
+footer as one line whose wording swaps for its `alternate` when pressed, without script.
 
 - **Pages** are TOML files of blocks: `content/index.toml` is `/`, `content/abc.toml` and
   `content/abc/index.toml` are `/abc/`. A file a block reads as its `source` (a prose block's
@@ -125,7 +136,9 @@ it leaves out (`site.dropped`):
 
 - Tag pages (`/tags/<tag>/`): tags show on entries and in feeds and search only.
 - The blog's `math`, `banner`, `changelog` and `icons`, the landing's sample panel, the
-  branding's tile and step pictures and sample timeline: noted by `convert`, not carried.
+  branding's tile and step pictures (the blocks draw them now: `visual`), steps' `number` and
+  `wide`, and sample timeline: noted by `convert`, not carried. `convert` gives a branding
+  site's footer `style = "swap"`.
 - `convert` still writes `branding`'s familiar, before, story and closing as prose and drops the
   sample timeline, though `web.blocks` now draws them (`quotes`, `checklist`, `story`,
   `closing`, `events`, `columns`); a site can be moved to those by hand.

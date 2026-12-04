@@ -793,7 +793,11 @@ fn write(
     let mut used_scripts: BTreeSet<&'static str> = BTreeSet::new();
     let mut sitemap: Vec<(String, Option<String>)> = Vec::new();
     let mut search: Vec<serde_json::Value> = Vec::new();
-    let header = chrome::header(&config.title, "/", &config.nav);
+    let header = if config.header {
+        chrome::header(&config.title, "/", &config.nav)
+    } else {
+        chrome::skip()
+    };
     let footer = chrome::footer(config.footer.as_ref(), &footer_feeds);
     let icons = config.icons.clone().unwrap_or_default();
     for (what, path) in [("favicon", &icons.favicon), ("touch", &icons.touch)] {

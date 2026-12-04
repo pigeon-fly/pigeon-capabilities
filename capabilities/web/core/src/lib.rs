@@ -20,7 +20,8 @@ pub mod model;
 pub mod shell;
 
 pub use config::{
-    Collection, Font, Footer, Link, Permalink, SiteConfig, TemplateRef, Theme, Variant,
+    Collection, Density, Font, Footer, FooterStyle, Link, Permalink, SiteConfig, TemplateRef,
+    Theme, Variant,
 };
 pub use date::Date;
 pub use model::{Entry, File, Output, PRIVATE_PREFIX, Repo};
