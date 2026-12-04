@@ -37,7 +37,7 @@ already, against about 112,000 that do I/O. That excludes the pure crates (`emai
 | `models` | model calls: request shaping, streaming, caching, billing, pricing |
 | `agents` | coding-agent sessions: budgets, limits, prompts, transcripts |
 | `cloud` | cloud providers' APIs as data: provider catalogue, IAM, redaction |
-| `kit` | versions and pins, addresses, declarations (with each tool's access and whether it is shareable) and the settings engine, the `Pure` and `Machine` traits, fixtures |
+| `kit` | versions and pins, the wire between Workers, time and randomness as inputs (`env`), one problem type, snapshots across versions, addresses, declarations (with each tool's access and whether it is shareable) and the settings engine, the `Pure` and `Machine` traits, fixtures |
 
 There is no `catalogue` domain. Each capability declares itself in the shape `kit` defines, each
 host lists what it carries (its offer), and each space resolves what it runs
@@ -101,6 +101,7 @@ one template `site` replaces them, and each stays frozen in the platform until n
 | `console` (plumbing): writes | `write.rs` (1.9k): `ACTIONS` goes but for secret input and approve/deny; the purpose binding and one-time challenge → `approvals/core`, `identity/passkeys`; the change in words → `approvals/cards` | the two endpoints' I/O, sealing secrets |
 | `console` (plumbing): session | `session.rs` (150) rules → `identity/core` | the cookie, the Directory hash |
 | `console` (plumbing): settings drawer | `options_read.rs` (2.6k): `drawer`, `list` → `spaces/catalogue`, shown read-only | `gather` (the reads and probes) |
+| `contract` (the `pigeon-contract` crate, 1.2k; the wire between the core and capability Workers) | `wire.rs` (380): `Manifest` → a list of declarations; `CapabilityManifest`'s `tools`, `sections`, `secrets`, `options`, `versions`, `footprint`, `wants`, `routes` → the declaration's parts; `CallRequest` → `Call` (an `Address`); the `approval` op → `Propose`; `CORE_OPS` → tools of the platform's own declaration → `kit/wire`; `caller.rs` (310, `sign`, `verify`, `WorkerContext`) → `kit/wire`; `Refused` → `wire.*` problem codes | `ask.rs`, `serve.rs`, `keys.rs` (Fetcher, bindings): the platform's adapter crate |
 | `versioning` (plumbing) | `pigeon_core::versions` (580) → `kit/version` | `versioning.rs` (the tools) |
 | `public_host`, `split`, `dispatch` (plumbing) | — | all (routing and dispatch) |
 | `observability` 1.2.0 | (extract) query building and summaries → `cloud/observability` | `observability*`, `cost.rs`, `expiry.rs` |
@@ -152,7 +153,7 @@ bindings, secrets and sessions, and call what moved.
 ## The result, as a tree
 
 ```
-kit/          version  address  change  declare  options  console  pure  machine  fixtures  testing
+kit/          version  env  problem  wire  address  change  declare  options  console  pure  machine  fixtures  testing
 capabilities/
   email/      core  receive  import  providers/{imap, protonmail}
   buckets/    core  import  providers/{s3, backblaze, scaleway, digitalocean}
@@ -178,3 +179,19 @@ One name changes with the move, and needs a changelog entry in the platform: the
 Every other component keeps its name or is new: `email.imap`, `buckets.import`,
 `spaces.plan` and the rest did not exist before. `instances` itself becomes `spaces` (open
 question 7 in design.md).
+
+## Across the mapping: what every move also does
+
+- **Time and randomness** (`kit::env`): code that reads the clock or `getrandom` takes `Env`
+  as it moves: `s3.rs`'s signing (→ `buckets/providers/s3`), `tokens.rs`'s and `identity.rs`'s
+  expiry checks, `notify.rs`, `artifacts.rs` (extract). `approval.rs` and `caller.rs` change
+  `now_ms` to `Env` with no change in behaviour.
+- **Snapshots** (`kit::machine::Snapshot`): each long job's state becomes its machine's snapshot,
+  with storage left in the host: `pigeon-cli`'s `state.rs` checkpoints and the Data Worker's
+  backfill checkpoints (`email.import`), the ingest engine's runs (`buckets.import`),
+  `land/state.rs` (`git.land`), `retire.rs`'s journal (`spaces.retire`).
+- **Problems** (`kit::problem`): the six `Problem` structs (`blog`, `landing`, `timeline`,
+  `branding`, `sites/templates.rs`, `console/options.rs`) and `contract`'s `Refused` become
+  `kit::problem`; `Result<_, String>` (about 238 in `core`, `ingest` and the capabilities) turns
+  into `Problems` as each file moves; approval notes such as "the record changed since this
+  draft" become codes (`approval.stale`) with what was observed and expected in `data`.

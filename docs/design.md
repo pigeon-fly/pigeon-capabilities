@@ -69,7 +69,10 @@ pigeon-capabilities/
 │   │   ├── console.rs                  ConsoleSchema: panels, data blocks bound to read tools, secret slots; check()
 │   │   ├── pins.rs                     pin_status, upgrade steps
 │   │   ├── pure.rs                     trait Pure, Tool, Error
-│   │   ├── machine.rs                  trait Machine, Step, Snapshot
+│   │   ├── env.rs                      Env { now_ms, entropy }, rng(label), day_utc, durations
+│   │   ├── problem.rs                  Problem { code, at, message, severity, data, next }, Problems
+│   │   ├── wire.rs                     Manifest (declarations), Call, Propose, Answer, caller signing (from pigeon-contract)
+│   │   ├── machine.rs                  trait Machine, Step, Snapshot { component, version, schema, at_ms, state, digest }, migrate
 │   │   └── fixtures.rs                 the fixture runner, run!()
 │   └── testing/                        pigeon-kit-testing: replays machines on transcripts
 │
@@ -214,7 +217,7 @@ The platform hosts each tool as an MCP tool; Rust callers use the crate's typed 
 pub trait Pure {
     fn declaration() -> &'static Declaration;   // see "Declarations, the catalogue and spaces"
     fn tools() -> Vec<Tool>;                // names and JSON Schemas
-    fn call(tool: &str, args: &Value) -> Result<Value, Error>;   // deterministic
+    fn call(env: &Env, tool: &str, args: &Value) -> Result<Value, Problems>;   // deterministic given env
 }
 ```
 
@@ -229,9 +232,12 @@ pub trait Machine {
     type Outcome;   // what the host reports back
     type Receipt;   // what it ends with
     fn declaration() -> &'static Declaration;
-    fn step(&mut self, outcome: Option<Self::Outcome>) -> Step<Self::Effect, Self::Receipt>;
+    const SNAPSHOT_SCHEMA: u32;                           // the state's shape version
+    const RESUMES: SchemaRange;                           // which older schemas it can resume
+    fn step(&mut self, env: &Env, outcome: Option<Self::Outcome>) -> Step<Self::Effect, Self::Receipt>;
     fn snapshot(&self) -> Snapshot;                       // a checkpoint the host saves
-    fn resume(snapshot: Snapshot) -> Result<Self, Error>; // and restores
+    fn resume(snapshot: Snapshot) -> Result<Self, Problems>;     // and restores
+    fn migrate(old: Snapshot) -> Result<Snapshot, Problems>;     // one step per schema bump
 }
 pub enum Step<E, R> { Do(Vec<E>), Wait, Done(R) }
 ```
@@ -331,6 +337,9 @@ It cannot list a capability it does not carry, or miss one it does. Two majors o
 entries, so the offer replaces the `carried!` table. The CLI's offer is short: `email.import`
 and its providers. `xtask catalogue` writes `catalogue.json` for the whole repository, for docs.
 Platform settings become the platform's own declaration, checked by the same `options` engine.
+A capability in another Worker sends its declarations in its manifest (`kit::wire`, see
+"Foundations in `kit`"); the offer adds them with `Placement::Remote`, and `resolve` treats them
+as it treats linked ones.
 
 ### Selection: in the space
 
@@ -952,18 +961,204 @@ flowchart LR
   network. The design leaves room for it; it comes last, after the same-platform path runs on the
   pure decision.
 
+## Foundations in `kit`: wire, env, snapshots, problems
+
+Four things every crate relies on, settled before the crates that use them move.
+
+### `kit::wire`: the contract between Workers, as declarations
+
+**Today.** `pigeon-contract` (1.2k lines) is how the core Worker speaks to the capability Workers
+(`pigeon-sites`, the model and CI gateways, the proxy) over service bindings: `wire.rs` (380:
+`CONTRACT = 1`, peers one version behind accepted, `Manifest` → `CapabilityManifest { tools,
+sections, routes, footprint, secrets, wants, versions, options: Value }`, `CallRequest`, `OPS`
+and eleven `CORE_OPS`), `caller.rs` (310: the signed caller, HMAC, a minute, a nonce, bound to
+op and body; already pure), `keys.rs`, `ask.rs` and `serve.rs` (I/O). `CapabilityManifest` is a
+declaration written out by hand for the wire, so the platform has two catalogue models, linked
+and remote, and `remote.rs` translates between them every minute.
+
+**Design.** One type: a manifest is a list of declarations.
+
+```rust
+pub const CONTRACT: u32 = 2;                  // 2 = declarations; 1 still accepted
+pub struct Manifest { pub contract: u32, pub worker: String, pub commit: String,
+                      pub declarations: Vec<Declaration> }
+pub struct Call    { pub to: Address, pub args: Value, pub caller: Signed }    // was CallRequest
+pub struct Propose { pub subjects: Vec<Subject>, pub caller: Signed }         // was the `approval` op
+pub struct Answer  { pub result: Result<Value, Problems> }                     // typed refusals
+```
+
+| `CapabilityManifest` | Becomes |
+|---|---|
+| `tools` | `ToolSpec`s: access, shareable, schema from the types |
+| `sections` | the capability's `console.toml` panels |
+| `secrets` (`SlotSpec`) | `console.toml` secret slots, with their state tool |
+| `options: Value` | typed `OptionSpec`s; the core no longer re-checks untyped JSON |
+| `versions` | the declaration's version, serves and changelog |
+| `footprint` | the declaration's `architecture` part |
+| `wants` | declared `events` |
+| `routes` | `Placement::Remote { worker, routes }` |
+
+- `wire.rs`'s types and `caller.rs`'s `sign`/`verify` move to `kit::wire`. `ask.rs`, `serve.rs`
+  and `keys.rs` stay in the platform as a small adapter crate (`pigeon-wire-worker`).
+- The core's own ops (`credential*`, `ci_scope`, `sites_scope`, `verify`, `grant`,
+  `deploy_grant`, `service_user`) become tools of the platform's own declaration; `dispatch`
+  becomes `Call` with an `Address`; `approval` becomes `Propose`. `CORE_OPS` and
+  `CALLERLESS_OPS` go: "callerless" is a declared attribute.
+- **Versioning**: `kit::wire`'s major is the contract number. The rule it already states (fields
+  only added, unknown fields ignored, one version behind accepted) becomes checked: golden JSON
+  fixtures for every message both ways, every previous-major fixture parsed in CI, and
+  `cargo semver-checks` on the types.
+- **Rollout**, receiver first as `caller.rs`'s context was: the core accepts 1 and 2; each Worker
+  moves to 2 as its capability moves here; 1 goes when no manifest speaks it.
+
+### `kit::env`: time and randomness are inputs
+
+**Today.** Mixed: `approval.rs` takes `now_ms` (33 times) and `caller::sign` takes `now_ms` and
+a nonce, but `s3.rs` reads `Date::now()` inside its signing, and `tokens.rs`, `identity.rs`,
+`notify.rs` and `artifacts.rs` read the clock themselves; `pigeon-core` depends on `getrandom`.
+
+**Design.**
+
+```rust
+pub struct Env {
+    pub now_ms: i64,        // UTC milliseconds, from the host
+    pub entropy: [u8; 32],  // fresh from the host's secure random source, every call
+}
+impl Env {
+    pub fn rng(&self, label: &str) -> ChaCha20Rng;   // domain-separated ("webauthn.challenge")
+    pub fn day_utc(&self) -> Day;                     // "per day" limits
+}
+pub fn parse_duration(s: &str) -> Result<Duration, Problems>;   // "15m", "30d"
+```
+
+- Every entry point takes it (`Pure::call`, `Machine::step`); nothing reads time or randomness
+  another way (see "Purity, enforced").
+- **As unpredictable as today**: in production `entropy` is fresh secure randomness for every
+  call; pure code only expands it, by label, so no two uses share a stream. In tests the seed is
+  fixed, so outputs are exact.
+- **Never backwards within a machine**: a machine keeps the latest `now_ms` it has seen in its
+  snapshot and uses the later of that and the host's, so a skewed clock or another host on
+  resume cannot run an expiry or a hold backwards.
+- **Fixtures set time**: `env = { now = "2026-12-04T10:00:00Z", seed = "00…01" }`, and a machine
+  transcript may move it between outcomes (`at = "+16m"`). "The grant expired between approval
+  and run", "the hold passed", "the challenge is too old", "the daily limit reset at midnight
+  UTC" are ordinary tests.
+- Days are UTC. A time zone per grant can come later if wanted.
+
+### `kit::machine::Snapshot`: resuming across versions
+
+**Today.** Each long job keeps its state its own way (the CLI's SQLite `state.rs`, the Data
+Worker's backfill checkpoints, the ingest engine's runs, `land/state.rs`, `retire.rs`'s journal),
+and none records which version wrote it. An upgrade during a long import is assumed to work.
+
+**Design.**
+
+```rust
+pub struct Snapshot {
+    pub component: String,   // "email.import"
+    pub version: Version,    // the crate version that wrote it
+    pub schema: u32,         // the state's shape, declared by the machine
+    pub at_ms: i64,          // the latest Env::now_ms it saw
+    pub state: Vec<u8>,      // canonical encoding (kit::change), no sensitive fields
+    pub digest: Digest,      // checked on resume
+}
+```
+
+1. **Within a major, every snapshot resumes**: a minor or patch must resume every schema its
+   major wrote, through chained `migrate` steps. `xtask check` refuses a release that bumps
+   `SNAPSHOT_SCHEMA` without a `migrate` step and its fixture.
+2. **A new major declares what it resumes** (`RESUMES`), with fixtures recorded by the old major,
+   or declares that it does not.
+3. **The host decides on resume**:
+
+```mermaid
+flowchart TD
+  S["host loads a snapshot (component, version, schema)"] --> D{"digest ok?"}
+  D -->|no| C["Problem snapshot.corrupt → the person: restart or abandon"]
+  D -->|yes| P{"the space's pin allows the newest offered version?"}
+  P -->|no| OLD["resume on the version the pin allows"]
+  P -->|yes| R{"the newest version's RESUMES covers this schema?"}
+  R -->|yes| NEW["migrate → resume on the newest"]
+  R -->|no| DRAIN["resume on the version that wrote it, until Done (the host keeps carrying it)"]
+```
+
+4. **No silent major crossing**: a run moves to a new major only if the pin allows it and the
+   major declares it resumes the schema; otherwise it finishes where it started.
+5. **The older major stays while it is needed**: while a space pins it *or a live snapshot needs
+   it*. `capabilities_upgrade_plan` reports live snapshots per version.
+6. **No secrets in snapshots**: `sensitive` fields are left out; a resumed machine asks for
+   credentials again by effect. A stolen snapshot gives away progress, never keys.
+7. **Snapshots between effects; effects repeat safely**: every effect carries a key (component,
+   run, step), so a resumed machine that sends an effect again is not applied twice. Uploads
+   already are (offset and SHA-256); the rule makes every effect so.
+8. **Abandoned runs**: a machine declares `max_idle` (such as 30 days); an older snapshot is not
+   resumed on its own, but shown in the console to restart or abandon.
+
+Each release records snapshot fixtures (`fixtures/snapshots/<version>/*.snap`); CI resumes every
+recorded snapshot of every version still promised and runs it to the end of its transcript.
+
+### `kit::problem`: one shape for every refusal
+
+**Today.** Six `Problem` structs (`blog`, `landing`, `timeline`, `branding`,
+`sites/templates.rs`, `console/options.rs`'s `{capability, path, message}`), about 238
+`Result<_, String>` in `core`, `ingest` and the capabilities, the contract's `Refused`, and notes
+such as "the record changed since this draft". An agent cannot tell "retry later" from "never".
+
+**Design.**
+
+```rust
+pub struct Problem {
+    pub code: Code,                    // stable, dotted: "options.required", "approval.stale"
+    pub at: Option<Location>,          // Path("federation.0.tools") | File { path, line, col }
+                                       //   | Address(..) | Step(n)
+    pub message: String,               // for people; free to reword
+    pub severity: Severity,            // Error | Warning | Note
+    pub data: BTreeMap<String, Value>, // for programs: limit, observed, expected; never sensitive
+    pub next: Option<Next>,            // Retry { after_ms } | Propose(subjects) | Command(..) | AskPerson
+}
+pub struct Problems(Vec<Problem>);     // always a list, reported together
+```
+
+- **Codes are contract.** `kit` owns the common families (`options.*`, `policy.*`, `approval.*`
+  such as `stale`, `expired`, `used`, `floor`; `federation.*`, `snapshot.*`, `wire.*`, `env.*`,
+  `host.*`); each capability declares its own under its name
+  (`code("email.import.uidvalidity_changed").next(Retry)`). `xtask check`: every code in a
+  crate's fixtures is declared, none twice; removing a code or changing its meaning is a major.
+  Messages may be reworded; agents act on `code` and `next`.
+- **One shape, each surface its form**:
+
+| Surface | Form |
+|---|---|
+| CLI | compiler style: `error[options.required]: pick at least one tool --> .pigeon/site.toml:4:1`, then `next` as a hint |
+| MCP | `isError: true` with `{"problems": [...]}` |
+| console | the message beside the field or panel at `at`; `Propose` shown as the command to copy |
+| wire | `Answer { result: Err(Problems) }`; `Refused` becomes `wire.*` codes; an HTTP status per family |
+
+- `data` never holds a field declared `sensitive`, checked by fixtures.
+- Hosts turn their I/O errors into `host.*` problems (`host.io`, `host.timeout` with `Retry`).
+
+### When
+
+`env` and `problem` come at step 0: every crate's signatures use them. The snapshot rules come at
+step 0 too, before `email.import` becomes a machine (step 5). `wire` (contract 2) comes with the
+first capability hosted in another Worker (`site`, which `pigeon-sites` serves, step 7).
+
 ## Purity, enforced
 
 `xtask check` runs these, and so does CI:
 
 1. **Banned crates** (`deny.toml`): `worker`, `wasm-bindgen`, `js-sys`, `web-sys`, `tokio`,
-   `async-std`, `futures-io`, `reqwest`, `ureq`, `hyper`, `rustls`, `getrandom`, `rand`. Sources:
-   crates.io and this repository only.
-2. **Banned std items** (`clippy.toml`): `std::fs`, `std::net`, `std::env`, `std::process`,
-   `std::thread`, `SystemTime`, `Instant`. Time and ids are inputs (`now_ms`, `run_id`).
-3. **Both targets build**, with no features: native and `wasm32-unknown-unknown`.
-4. `#![forbid(unsafe_code)]` everywhere.
-5. **The layer rule**: a crate depends only on `kit` and on crates in lower layers; across
+   `async-std`, `futures-io`, `reqwest`, `ureq`, `hyper`, `rustls`, `getrandom`, `rand`, `uuid`
+   with `v4`. `kit` alone may use `rand_chacha` (no `getrandom`), to expand `Env`'s entropy.
+   Sources: crates.io and this repository only.
+2. **Banned items** (`clippy.toml`): `std::fs`, `std::net`, `std::env`, `std::process`,
+   `std::thread`, `SystemTime::now`, `Instant::now`, `chrono::Utc::now`, `js_sys::Date::now`,
+   `rand::thread_rng`, `uuid::Uuid::new_v4`. Time and randomness are inputs (`kit::env`).
+3. **No string errors**: a public function in a capability crate returns `Problems`, never
+   `Result<_, String>`; `xtask check` reads the public signatures.
+4. **Both targets build**, with no features: native and `wasm32-unknown-unknown`.
+5. `#![forbid(unsafe_code)]` everywhere.
+6. **The layer rule**: a crate depends only on `kit` and on crates in lower layers; across
    domains, only on another domain's `core` and layer-2 parts (`email.import` may use `content`
    and `transfer`; `email.protonmail` may not use `buckets.s3`). `xtask graph` draws the graph
    and fails on a breach or a cycle.
@@ -1017,7 +1212,7 @@ machine shape on a native host before the Worker switches over.
 
 | # | Path | From | Notes |
 |---|---|---|---|
-| 0 | `kit` (with `address`, `declare` and its `ToolSpec`, `options`), `kit/testing` | `pigeon_core::versions` (582 lines); the types of `catalogue.rs` and the engine of `console/options.rs` | The contract. The platform re-exports `versions`, so its 101 references keep working. Every crate moved after this is born with its declaration. |
+| 0 | `kit` (with `env`, `problem`, `address`, `declare` and its `ToolSpec`, `options`, `machine`'s snapshot rules), `kit/testing` | `pigeon_core::versions` (582 lines); the types of `catalogue.rs` and the engine of `console/options.rs` | The contract. The platform re-exports `versions`, so its 101 references keep working. Every crate moved after this is born with its declaration. |
 | 1 | `email/core` | the platform's `src/email` | Already pure. The CLI's monorepo pin becomes a tag. |
 | 2 | `email/providers/imap` | `pigeon-cli`'s `mail-sync::proto`, plus the platform's `mail_backfill::imap` | Merge the two parsers; add the gmail, fastmail, icloud and generic presets. |
 | 3 | `transfer/core`, `transfer/signing`, `content/manifest` | the CLI's `wire.rs`; the platform's `protocol`, `audit` | Frames, signing and receipts both hosts share. |
@@ -1025,6 +1220,7 @@ machine shape on a native host before the Worker switches over.
 | 5 | `email/import` | the CLI's run engine, recast as a machine | The CLI switches first, then the Data Worker's backfill; the Python client retires. |
 | 6 | `web/core`, `web/blocks` | the shared parts of `src/{blog,branding,landing,timeline}` (see mapping.md) | Each block with fixtures; the safe-link and no-script rules from `landing` in `web/core`. |
 | 7 | `web/templates/site` | new, with `convert` from each old template | The blog's repo and fly's repo move to `site@1` first, through the platform's site migration (plan, stage, verify, passkey). Then the other sites; each old template retires when no space pins it. |
+| 7a | `kit::wire` (contract 2) | `pigeon-contract`'s `wire.rs`, `caller.rs` | With `site`, the first capability another Worker hosts. The core accepts contracts 1 and 2; `ask`, `serve` and `keys` stay as the platform's adapter. |
 | 8 | `buckets/*`, `content/core`, `content/archive` | `pigeon-ingest` | Split as it moves: S3 signing and listing, provider quirks, the engine as a machine. |
 | 9 | `identity/oauth` | `pigeon_core::oauth` plus the CLI's client side | The CLI and the platform share one PKCE and redirect rule set. |
 | 10 | `git/*`, `policy/privacy`, `identity/passkeys`, `models/pricing` | pure modules of `pigeon-core` | One at a time, when a second host wants one. |
@@ -1082,6 +1278,8 @@ machine shape on a native host before the Worker switches over.
     approver (retiring a space, a major pin bump)?
 15. **Basis strictness**: refuse whenever anything observed has changed (as here), or let a
     write declare which observations matter, so unrelated changes do not void an approval?
+16. **Abandoned runs**: is 30 days the right default `max_idle` for an import's snapshot before
+    it waits for you to restart or abandon it?
 
 ## Log
 
@@ -1112,3 +1310,6 @@ machine shape on a native host before the Worker switches over.
   was proposed on), declared writes (destructive, sensitive, summary, delegable, approvers), one
   versioned digest over meaning, policy by attributes, approver sets, one executor, general
   delegation, and `Effect::Approve` for machines.
+- 2026-12-04: foundations in `kit`: `wire` (the contract between Workers, as declarations;
+  `pigeon-contract` mapped), `env` (time and randomness as inputs), `machine::Snapshot` (resuming
+  across versions), `problem` (one shape for every refusal, with stable codes).
