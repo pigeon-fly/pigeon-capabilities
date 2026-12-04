@@ -1,0 +1,88 @@
+{
+  "summary": "Off by default: no call leaves for another platform.",
+  "tool": "permitted_out",
+  "input": {
+    "call": "tenant-b@platform-b.example.test:cloud.digitalocean.droplet_jobs",
+    "caller": {
+      "person": "person-b",
+      "app": "app-a",
+      "registered": true
+    },
+    "source": {
+      "id": "home-a",
+      "title": "Home A",
+      "account": {
+        "kind": "home"
+      },
+      "trust": [
+        {
+          "platform": "platform-b.example.test",
+          "owner": "home-b",
+          "issuer": "https://platform-b.example.test",
+          "keys": [
+            {
+              "kid": "k1",
+              "public": "BJqZivj_I0AisOMo6Zvfju7ZHcwg1yTw35QgJkA1tdyH_DHAjCq4SfEDmFZi4F6jLSJRSnPJnX1ib0OWg4zRpiY"
+            }
+          ]
+        }
+      ],
+      "accept": [
+        {
+          "peer": "tenant-b@platform-b.example.test",
+          "person": "person-b",
+          "app": "app-a",
+          "tools": [
+            "cloud.digitalocean.droplet_jobs"
+          ]
+        }
+      ]
+    },
+    "home": {
+      "id": "home-a",
+      "title": "Home A",
+      "account": {
+        "kind": "home"
+      },
+      "trust": [
+        {
+          "platform": "platform-b.example.test",
+          "owner": "home-b",
+          "issuer": "https://platform-b.example.test",
+          "keys": [
+            {
+              "kid": "k1",
+              "public": "BJqZivj_I0AisOMo6Zvfju7ZHcwg1yTw35QgJkA1tdyH_DHAjCq4SfEDmFZi4F6jLSJRSnPJnX1ib0OWg4zRpiY"
+            }
+          ]
+        }
+      ],
+      "accept": [
+        {
+          "peer": "tenant-b@platform-b.example.test",
+          "person": "person-b",
+          "app": "app-a",
+          "tools": [
+            "cloud.digitalocean.droplet_jobs"
+          ]
+        }
+      ]
+    },
+    "access": {
+      "person": "person-b",
+      "home": "home-a",
+      "spaces": [
+        "home-a"
+      ],
+      "roles": {
+        "home-a": "owner"
+      }
+    },
+    "issuer": "https://example.test"
+  },
+  "expect": {
+    "problems": [
+      "federation.platform"
+    ]
+  }
+}

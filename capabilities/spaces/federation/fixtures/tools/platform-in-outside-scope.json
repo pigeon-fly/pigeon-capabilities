@@ -1,0 +1,73 @@
+{
+  "summary": "A tool shared but not exchanged for is refused: the token's scope is the limit.",
+  "env": {
+    "now": "2026-12-04T10:01:00Z"
+  },
+  "tool": "permitted_in",
+  "input": {
+    "call": "tenant-a:cloud.digitalocean.droplet_status",
+    "token": {
+      "hash": "x",
+      "platform": "platform-b.example.test",
+      "subject": "person-b",
+      "app": "app-a",
+      "space": "tenant-b",
+      "target": "tenant-a",
+      "scope": [
+        "cloud.digitalocean.droplet_jobs"
+      ],
+      "expires_ms": 1796378760000
+    },
+    "home": {
+      "id": "home-a",
+      "title": "Home A",
+      "account": {
+        "kind": "home"
+      },
+      "trust": [
+        {
+          "platform": "platform-b.example.test",
+          "owner": "home-b",
+          "issuer": "https://platform-b.example.test",
+          "keys": [
+            {
+              "kid": "k1",
+              "public": "BJqZivj_I0AisOMo6Zvfju7ZHcwg1yTw35QgJkA1tdyH_DHAjCq4SfEDmFZi4F6jLSJRSnPJnX1ib0OWg4zRpiY"
+            }
+          ]
+        }
+      ]
+    },
+    "destination": {
+      "id": "tenant-a",
+      "title": "Tenant A",
+      "account": {
+        "kind": "linked"
+      },
+      "share": [
+        {
+          "peer": "tenant-b@platform-b.example.test",
+          "person": "person-b",
+          "app": "app-a",
+          "tools": [
+            "cloud.digitalocean.droplet_jobs",
+            "cloud.digitalocean.droplet_status"
+          ]
+        }
+      ]
+    },
+    "tool": {
+      "name": "droplet_status",
+      "access": "read",
+      "shareable": true
+    },
+    "rules": {
+      "across_platforms": true
+    }
+  },
+  "expect": {
+    "problems": [
+      "federation.not_granted"
+    ]
+  }
+}

@@ -20,7 +20,14 @@
 //!
 //! A local call (the destination is the source) needs the person's role for the tool's access
 //! in that space, as every call does.
+//!
+//! Calls across platforms are [`platform`]'s: built pure, and off unless
+//! [`Rules::across_platforms`] is set (open question 10: it stays off until the stand-up).
 #![forbid(unsafe_code)]
+
+pub mod platform;
+
+pub use platform::{Incoming, Outbound, exchange, permitted_in, permitted_out};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -80,6 +87,10 @@ pub enum Direction {
 pub struct Rules {
     /// Which way calls may cross.
     pub direction: Direction,
+    /// Whether calls may cross to and from other platforms the home space trusts. Off by
+    /// default, and off until the stand-up decides (open question 10).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub across_platforms: bool,
 }
 
 /// How a call was allowed.
@@ -90,6 +101,8 @@ pub enum Via {
     Local,
     /// Into a peer, by its `share` and the source's `accept`.
     Shared,
+    /// From a space on another platform, by an exchanged token and the destination's `share`.
+    Platform,
 }
 
 /// An allowed call, and what the host logs for it: source, destination, person, app, tool and
@@ -132,9 +145,15 @@ pub fn permitted(
 ) -> Result<Permit, Problems> {
     let name = format!("{}.{}", call.capability, call.tool);
     if let Some(platform) = &call.space.platform {
-        return Err(one(
-            fed::PLATFORM,
-            format!("calls to a space on another platform ({platform}) are not supported yet"),
+        if !rules.across_platforms {
+            return Err(platform::off());
+        }
+        return Err(Problems::one(
+            Problem::error(
+                fed::PLATFORM,
+                format!("a call to a space on {platform} is decided by `permitted_out`, and there by the exchange"),
+            )
+            .with("why", "elsewhere"),
         ));
     }
     for id in [&destination.id, &source.id] {
@@ -483,6 +502,57 @@ pub fn declaration() -> Declaration {
             })),
     )
     .tool(
+        tool("permitted_out")
+            .read()
+            .describe("Whether a caller here may call a space on another platform the home space trusts, and what the host signs for it")
+            .input(json!({
+                "type": "object",
+                "required": ["call", "caller", "source", "home", "access"],
+                "properties": {
+                    "call": {"type": "string"},
+                    "caller": {"type": "object"},
+                    "source": {"type": "object"},
+                    "home": {"type": "object"},
+                    "access": {"type": "object"},
+                    "rules": {"type": "object"},
+                    "issuer": {"type": "string"}
+                }
+            })),
+    )
+    .tool(
+        tool("exchange")
+            .read()
+            .describe("Checks another platform's token exchange for a call into a space here: the assertion, then the grant")
+            .input(json!({
+                "type": "object",
+                "required": ["form", "home", "destination", "incoming"],
+                "properties": {
+                    "form": {"type": "string"},
+                    "home": {"type": "object"},
+                    "destination": {"type": "object"},
+                    "incoming": {"type": "object"},
+                    "rules": {"type": "object"}
+                }
+            })),
+    )
+    .tool(
+        tool("permitted_in")
+            .read()
+            .describe("Whether a call carrying another platform's exchanged token may run here, decided again on every call")
+            .input(json!({
+                "type": "object",
+                "required": ["call", "token", "home", "destination", "tool"],
+                "properties": {
+                    "call": {"type": "string"},
+                    "token": {"type": "object"},
+                    "home": {"type": "object"},
+                    "destination": {"type": "object"},
+                    "tool": {"type": "object"},
+                    "rules": {"type": "object"}
+                }
+            })),
+    )
+    .tool(
         tool("reach")
             .read()
             .describe("Every space and tool a connection may call")
@@ -520,6 +590,46 @@ struct PermittedArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct OutArgs {
+    #[serde(with = "pigeon_kit::address::as_text")]
+    call: Address,
+    caller: Caller,
+    source: Record,
+    home: Record,
+    access: Access,
+    #[serde(default)]
+    rules: Rules,
+    /// This platform's issuer: given, the answer carries the claims to sign.
+    #[serde(default)]
+    issuer: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExchangeArgs {
+    form: String,
+    home: Record,
+    destination: Record,
+    incoming: Incoming,
+    #[serde(default)]
+    rules: Rules,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InArgs {
+    #[serde(with = "pigeon_kit::address::as_text")]
+    call: Address,
+    token: pigeon_identity_oauth::exchange::Exchanged,
+    home: Record,
+    destination: Record,
+    tool: ToolSpec,
+    #[serde(default)]
+    rules: Rules,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ReachArgs {
     caller: Caller,
     source: Record,
@@ -536,8 +646,53 @@ impl Pure for Federation {
         declaration()
     }
 
-    fn call(_env: &Env, name: &str, input: &Value) -> Result<Value, Problems> {
+    fn call(env: &Env, name: &str, input: &Value) -> Result<Value, Problems> {
         match name {
+            "permitted_out" => {
+                let a: OutArgs = args(input)?;
+                let out =
+                    permitted_out(&a.call, &a.caller, &a.source, &a.home, &a.access, &a.rules)?;
+                let claims = a.issuer.as_deref().map(|i| out.claims(env, i));
+                output(&json!({ "outbound": out, "claims": claims }))
+            }
+            "exchange" => {
+                let a: ExchangeArgs = args(input)?;
+                let form = pigeon_identity_oauth::urls::parse_query(&a.form);
+                let pigeon_identity_oauth::Grant::TokenExchange(request) =
+                    pigeon_identity_oauth::grant(&form)?
+                else {
+                    return Err(one(
+                        pigeon_identity_oauth::codes::UNSUPPORTED_GRANT_TYPE,
+                        "only a token exchange is checked here".into(),
+                    ));
+                };
+                let v = exchange(
+                    &request,
+                    &a.home,
+                    &a.destination,
+                    &a.incoming,
+                    &a.rules,
+                    env.now_ms,
+                )?;
+                let (keep, answer) = pigeon_identity_oauth::exchange::issue(env, &v);
+                output(&json!({
+                    "keep": keep,
+                    "seen": { "jti": v.jti, "until_ms": v.jti_until_ms },
+                    "answer": answer,
+                }))
+            }
+            "permitted_in" => {
+                let a: InArgs = args(input)?;
+                output(&permitted_in(
+                    &a.call,
+                    &a.token,
+                    &a.home,
+                    &a.destination,
+                    &a.tool,
+                    &a.rules,
+                    env.now_ms,
+                )?)
+            }
             "permitted" => {
                 let a: PermittedArgs = args(input)?;
                 output(&permitted(

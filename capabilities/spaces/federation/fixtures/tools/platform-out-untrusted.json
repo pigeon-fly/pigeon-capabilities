@@ -1,0 +1,65 @@
+{
+  "summary": "A platform the home space does not trust is not called.",
+  "tool": "permitted_out",
+  "input": {
+    "call": "tenant-b@platform-b.example.test:cloud.digitalocean.droplet_jobs",
+    "caller": {
+      "person": "person-b",
+      "app": "app-a",
+      "registered": true
+    },
+    "source": {
+      "id": "home-a",
+      "title": "Home A",
+      "account": {
+        "kind": "home"
+      },
+      "accept": [
+        {
+          "peer": "tenant-b@platform-b.example.test",
+          "person": "person-b",
+          "app": "app-a",
+          "tools": [
+            "cloud.digitalocean.droplet_jobs"
+          ]
+        }
+      ]
+    },
+    "home": {
+      "id": "home-a",
+      "title": "Home A",
+      "account": {
+        "kind": "home"
+      },
+      "accept": [
+        {
+          "peer": "tenant-b@platform-b.example.test",
+          "person": "person-b",
+          "app": "app-a",
+          "tools": [
+            "cloud.digitalocean.droplet_jobs"
+          ]
+        }
+      ]
+    },
+    "access": {
+      "person": "person-b",
+      "home": "home-a",
+      "spaces": [
+        "home-a"
+      ],
+      "roles": {
+        "home-a": "owner"
+      }
+    },
+    "rules": {
+      "across_platforms": true
+    },
+    "issuer": "https://example.test"
+  },
+  "expect": {
+    "problems": [
+      "federation.platform"
+    ]
+  }
+}

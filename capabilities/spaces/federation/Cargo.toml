@@ -12,6 +12,7 @@ publish.workspace = true
 pigeon-kit.workspace = true
 pigeon-spaces.workspace = true
 pigeon-identity-membership.workspace = true
+pigeon-identity-oauth.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

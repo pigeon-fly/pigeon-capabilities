@@ -1,0 +1,60 @@
+{
+  "summary": "Revoking the trust ends calls at once, whatever tokens are out.",
+  "env": {
+    "now": "2026-12-04T10:01:00Z"
+  },
+  "tool": "permitted_in",
+  "input": {
+    "call": "tenant-a:cloud.digitalocean.droplet_jobs",
+    "token": {
+      "hash": "x",
+      "platform": "platform-b.example.test",
+      "subject": "person-b",
+      "app": "app-a",
+      "space": "tenant-b",
+      "target": "tenant-a",
+      "scope": [
+        "cloud.digitalocean.droplet_jobs"
+      ],
+      "expires_ms": 1796378760000
+    },
+    "home": {
+      "id": "home-a",
+      "title": "Home A",
+      "account": {
+        "kind": "home"
+      }
+    },
+    "destination": {
+      "id": "tenant-a",
+      "title": "Tenant A",
+      "account": {
+        "kind": "linked"
+      },
+      "share": [
+        {
+          "peer": "tenant-b@platform-b.example.test",
+          "person": "person-b",
+          "app": "app-a",
+          "tools": [
+            "cloud.digitalocean.droplet_jobs",
+            "cloud.digitalocean.droplet_status"
+          ]
+        }
+      ]
+    },
+    "tool": {
+      "name": "droplet_jobs",
+      "access": "read",
+      "shareable": true
+    },
+    "rules": {
+      "across_platforms": true
+    }
+  },
+  "expect": {
+    "problems": [
+      "federation.platform"
+    ]
+  }
+}
