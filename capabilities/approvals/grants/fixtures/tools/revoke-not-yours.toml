@@ -1,0 +1,15 @@
+summary = "Only the person whose grant it is revokes it."
+tool = "revoke"
+input.by = "ai-agent:executor"
+[input.grant]
+id = "grant-2"
+person = "person-b"
+space = "home-a"
+delegate = "ai-agent:executor"
+created_ms = 1796378400000
+expires_ms = 1796464800000
+uses_left = 20
+allow = [{ address = "models.*", limits = { spend_usd = { max = 20 } } }]
+
+[expect]
+problems = ["approval.approver"]

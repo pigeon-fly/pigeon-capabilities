@@ -1,0 +1,15 @@
+summary = "Made only by the person: the grant is proposed as a subject of the grant write, which waits for their passkey, and they read it in words first."
+tool = "propose"
+input.proposer = "ai-agent:planner"
+[input.grant]
+id = "grant-2"
+person = "person-b"
+space = "home-a"
+delegate = "ai-agent:executor"
+created_ms = 1796378400000
+expires_ms = 1796464800000
+uses_left = 20
+allow = [{ address = "models.*", limits = { spend_usd = { max = 20, per_day = true } } }]
+
+[expect]
+output = { proposal = { proposer = "ai-agent:planner", lifetime = "draft", subjects = [{ to = { space = { id = "home-a" }, capability = "approvals.grants", tool = "grant" }, change = { id = "grant-2", delegate = "ai-agent:executor" } }] } }

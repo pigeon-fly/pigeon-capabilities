@@ -32,5 +32,5 @@ created_ms = 1796378400000
 expires_ms = 1796380200000
 
 [expect]
-output = { id = "ai-agent:executor", holds = ["owner:home-a"], via = { grant = "grant-1" } }
+output = { id = "ai-agent:executor", holds = ["owner:home-a"], via = { grant = "grant-1" }, hold_ms = 900000 }
 exact = true

@@ -1,0 +1,15 @@
+summary = "A grant never covers the policy, grants, identity or trust between spaces, and its hold is 1 minute to 1 day."
+tool = "validate"
+[input.grant]
+id = "grant-2"
+person = "person-b"
+space = "home-a"
+delegate = "ai-agent:executor"
+created_ms = 1796378400000
+expires_ms = 1796464800000
+uses_left = 20
+rules = { hold = "10s" }
+allow = [{ address = "approvals.*" }, { address = "*" }]
+
+[expect]
+problems = ["approval.grant", "approval.floor", "approval.floor"]

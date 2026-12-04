@@ -1,0 +1,15 @@
+summary = "Revoking is instant: the person, signed in, revokes; it only narrows."
+tool = "revoke"
+input.by = "person-b"
+[input.grant]
+id = "grant-2"
+person = "person-b"
+space = "home-a"
+delegate = "ai-agent:executor"
+created_ms = 1796378400000
+expires_ms = 1796464800000
+uses_left = 20
+allow = [{ address = "models.*", limits = { spend_usd = { max = 20 } } }]
+
+[expect]
+output = { id = "grant-2", revoked_ms = 1796378400000, revoked_by = "person-b" }
