@@ -127,6 +127,10 @@ pub struct Lend {
     /// The own zone it is a name of; the primary when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zone: Option<String>,
+    /// The UTC day the lease ends at the start of (`2027-06-01`); unset, until it is ended.
+    /// Carried to the compiled table for the lender's Worker; `spaces.names` checks it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
 }
 
 /// Where the console is mounted: `web.console`'s options, `mount = "subdomain" | "path"`.

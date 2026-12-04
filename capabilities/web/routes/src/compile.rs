@@ -56,6 +56,9 @@ pub struct Lent {
     pub name: String,
     pub to: String,
     pub uses: Vec<Use>,
+    /// The UTC day the lease ends at the start of, if it ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
 }
 
 /// The table, checked: what the plan installs with the space's Worker.
@@ -535,6 +538,7 @@ pub fn compile(table: &Table) -> Result<Compiled, Problems> {
                     name: l.name.clone(),
                     to: l.to.clone(),
                     uses: l.uses.clone(),
+                    until: l.until.clone(),
                 },
             )
             .is_some()
