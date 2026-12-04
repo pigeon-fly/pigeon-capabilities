@@ -196,6 +196,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-content-manifest"
+version = "0.1.0"
+dependencies = [
+ "pigeon-content",
+ "pigeon-content-archive",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-identity-membership"
 version = "0.1.0"
 dependencies = [

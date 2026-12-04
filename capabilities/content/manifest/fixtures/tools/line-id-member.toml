@@ -1,0 +1,7 @@
+summary = "A nested member's line id adds its chain, outermost first."
+tool = "line_id"
+input = { origin = { account = "backblaze:home-a", bucket = "example-source-bucket", key = "example/takeout-2025-12-29/photos.zip", listed_size = 3000 }, chain = [3, 1] }
+
+[expect]
+output = { id = "834ab07eb9c8847745e3bae85312b7e940abac85f80da7b4791ba8f2beb340d8" }
+exact = true

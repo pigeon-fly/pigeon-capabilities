@@ -1,0 +1,30 @@
+# pigeon-content-manifest
+
+Run manifests: lines, ids, parts, checkpoints, counters, status and reports.
+
+Component `content.manifest`, layer 2 (Part), depending on `content` and `content.archive`.
+What a run that brings content into a space writes back under `ingest/runs/{run}/`:
+`buckets.import` writes it, and `email.import` (P9) will. Ported from the platform's
+`ingest/manifest.rs` and the recording parts of `ingest/engine.rs`. Wire names are kept, so
+an older run's lines, checkpoints and reports read.
+
+- `ManifestLine` (with `Origin`, `MailOrigin`/`MailLocation`, `Member`, `Hint`, `Link`,
+  `Extracted`); `line_id(origin, chain)`, which is `content`'s sighting id;
+  `bound_line` (each line ≤ 1 MiB); and `complete(lines, chain_len, reopened)`, the proof that
+  an archive was opened completely with every direct member held.
+- `Counters` (`add` for shards), `Checkpoint` (with `inside`, the object a part stopped in),
+  `Resume`, `fenced`, `RunState`, `Status`, `Activity`, and `Report` (`failed_from`,
+  `bounded`).
+- Keys: `run_prefix`, `job_key`, `part_key`, `checkpoint_key`, `status_key`, `report_key`,
+  `manifest_part`; `run_id`, `new_run(env, …)` (the day and nonce come from `Env`),
+  `valid_run`.
+- `Tally`: counters, flag counts, the report's capped lists and duplicate groups, as lines are
+  recorded (`record`), and the report at the end (`report(&Ending)`).
+- `cut(run, lines, settled_lines, settled, now) -> Vec<Part>`: lines as immutable parts of at
+  most 5,000 lines and 8 MiB, each followed by its checkpoint; a part is cut only inside the
+  last object, and a checkpoint inside it names it, so a resumed run records it again whole.
+- Tools, with fixtures: `keys`, `line_id`, `complete`, `cut`, `report`.
+
+## Left out
+
+- The job (`JobSpec`) belongs to `buckets.import`. Timings stay the host's own JSON.

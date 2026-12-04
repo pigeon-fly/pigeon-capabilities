@@ -1,0 +1,7 @@
+summary = "A listed object's line id: SHA-256 over its length-prefixed account, bucket and key."
+tool = "line_id"
+input = { origin = { account = "backblaze:home-a", bucket = "example-source-bucket", key = "example/takeout-2025-12-29/photos.zip", listed_size = 3000 } }
+
+[expect]
+output = { id = "9197db36b3aaa5d4a11d6f19327c619c4d88ce9c81615a5d6df122ca8dd7fee0" }
+exact = true

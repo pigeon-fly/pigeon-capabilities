@@ -1,0 +1,6 @@
+summary = "A report for a run id that is not one is refused."
+tool = "report"
+input = { lines = [], ending = { run = "Run A", state = "done", dry_run = false, started_ms = 0, finished_ms = 0 } }
+
+[expect]
+problems = ["content.manifest.run"]

@@ -1,0 +1,6 @@
+summary = "A run id that could climb out of its prefix is refused."
+tool = "keys"
+input = { run = "../other" }
+
+[expect]
+problems = ["content.manifest.run"]
