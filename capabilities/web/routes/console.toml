@@ -1,0 +1,33 @@
+# The console's view of the space's routes (kit::console): the table compiled, with its notes.
+# Routes change only by a proposal (spaces.set).
+
+[[panel]]
+area = "web"
+title = "Routes"
+description = "Where the space answers: its primary zone, every zone, and what the table notes."
+propose = "pigeon spaces set --space <space>"
+
+  [[panel.block]]
+  type = "stat"
+  source = { tool = "web.routes.check", args = { table = "$table" } }
+  field = "primary"
+  label = "Primary zone"
+  format = "code"
+
+  [[panel.block]]
+  type = "table"
+  source = { tool = "web.routes.check", args = { table = "$table" } }
+  rows = "zones"
+  columns = [
+    { field = "name", label = "Zone", format = "code" },
+    { field = "primary", label = "Primary", format = "bool" },
+  ]
+  empty = "No zones."
+
+  [[panel.block]]
+  type = "list"
+  source = { tool = "web.routes.check", args = { table = "$table" } }
+  items = "notes"
+  title = "message"
+  detail = "code"
+  empty = "Nothing to note."

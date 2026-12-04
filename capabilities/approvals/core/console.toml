@@ -1,0 +1,18 @@
+# The console's view of approvals (kit::console). The cards themselves are the console's own
+# (approvals.cards, answered with a passkey); this panel shows what the policy asks of a
+# proposal: who must approve it, by which rule.
+
+[[panel]]
+area = "approvals"
+title = "What a proposal needs"
+description = "The policy's verdict on the proposal you are looking at: approve, refuse or run, and who answers."
+propose = "pigeon propose <capability>.<write> --space <space>"
+
+  [[panel.block]]
+  type = "keyvalue"
+  source = { tool = "approvals.plan", args = { proposal = "$proposal", current = "$current" } }
+  rows = [
+    { field = "verdict", label = "Verdict", format = "state" },
+    { field = "approvers", label = "Approvers" },
+    { field = "rule", label = "Rule", format = "code" },
+  ]

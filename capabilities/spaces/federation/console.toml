@@ -1,0 +1,19 @@
+# The console's view of federation (kit::console): every space this connection reaches, and
+# how. Sharing changes only by a proposal on both sides.
+
+[[panel]]
+area = "spaces"
+title = "Reach"
+description = "Every space this connection may call into, how, and as whom."
+propose = "pigeon spaces share --space <space>"
+
+  [[panel.block]]
+  type = "table"
+  source = { tool = "spaces.federation.reach", args = { caller = "$caller", source = "$source", peers = "$records", access = "$access", offers = "$offers" } }
+  rows = "spaces"
+  columns = [
+    { field = "space", label = "Space", format = "code" },
+    { field = "via", label = "How" },
+    { field = "role", label = "Role" },
+  ]
+  empty = "This connection reaches no space."

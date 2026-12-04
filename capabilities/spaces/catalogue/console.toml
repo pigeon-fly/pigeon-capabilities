@@ -1,0 +1,37 @@
+# The console's view of the catalogue (kit::console): what the host offers, and what this
+# space runs from it.
+
+[[panel]]
+area = "spaces"
+title = "Capabilities"
+description = "What this space runs: each capability's version, placement and Worker."
+propose = "pigeon spaces set --space <space>"
+
+  [[panel.block]]
+  type = "table"
+  source = { tool = "spaces.catalogue.resolve", args = { offer = "$offer", record = "$record" } }
+  rows = "entries"
+  columns = [
+    { field = "name", label = "Capability", format = "code" },
+    { field = "version", label = "Version" },
+    { field = "placement", label = "Placement" },
+    { field = "worker", label = "Worker", format = "code" },
+  ]
+  empty = "This space runs no capability yet."
+
+[[panel]]
+area = "spaces"
+title = "Offered here"
+description = "What the host offers any space: each capability's versions and placements."
+
+  [[panel.block]]
+  type = "table"
+  source = { tool = "spaces.catalogue.listing", args = { offer = "$offer" } }
+  rows = "rows"
+  columns = [
+    { field = "name", label = "Capability", format = "code" },
+    { field = "version", label = "Newest" },
+    { field = "serves", label = "Serves" },
+    { field = "source", label = "From" },
+  ]
+  empty = "The host offers nothing."

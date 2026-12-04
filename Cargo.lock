@@ -567,12 +567,14 @@ dependencies = [
 name = "pigeon-web-console"
 version = "0.1.0"
 dependencies = [
+ "pigeon-approvals",
  "pigeon-identity-membership",
  "pigeon-identity-oauth",
  "pigeon-identity-passkeys",
  "pigeon-kit",
  "pigeon-kit-testing",
  "pigeon-spaces",
+ "pigeon-spaces-catalogue",
  "pigeon-spaces-federation",
  "pigeon-web",
  "pigeon-web-blocks",

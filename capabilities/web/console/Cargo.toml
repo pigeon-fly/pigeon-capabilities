@@ -23,6 +23,8 @@ pigeon-identity-oauth.workspace = true
 
 [dev-dependencies]
 pigeon-kit-testing.workspace = true
+pigeon-approvals.workspace = true
+pigeon-spaces-catalogue.workspace = true
 
 [lints]
 workspace = true
