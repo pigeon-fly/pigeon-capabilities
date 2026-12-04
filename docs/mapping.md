@@ -26,7 +26,7 @@ already, against about 112,000 that do I/O. That excludes the pure crates (`emai
 | `buckets` | the person's object storage at other providers: S3 protocol, provider quirks, import |
 | `content` | what pigeon keeps, whatever it came from: addresses, dedupe, manifests, archives, browse |
 | `transfer` | moving bytes into a space: frames, multipart publishing, signing |
-| `web` | rendered pages: site config, blocks (content and data), the one template `site` (public sites and the console), redirects |
+| `web` | rendered pages: site config, blocks (content and data), the one template `site` (public sites and the console), routes (zones, hosts and paths, redirects, private paths) |
 | `spaces` | a space's record and its resolved catalogue, calls across spaces (federation), lent subdomains (names), and its life: plan, retire, tenancy (the platform's `instances`) |
 | `architecture` | the drawn model of a space: scan, layout, draw, check |
 | `identity` | people, passkeys, OAuth, membership |
@@ -91,7 +91,8 @@ one template `site` replaces them, and each stays frozen in the platform until n
 | `site_passkeys` and owner passkeys per domain | (extract) per-domain credentials and exact origin checks → `identity/passkeys` | ceremonies, storage |
 | `instances`: tenancy | `tenancy/moving.rs` (190) → `spaces/tenancy`; extract the pure parts of `tenancy.rs` (2.5k: reservations, overlaps, slots, profile checks), `tenancy/evidence.rs` (750: evidence checks), `conversion.rs` (730: adoption), `zone.rs` (340: zone reservations), `account_move.rs` (670: `move_problem`, `moved_record`) and `zone_move.rs` (1.2k: snapshot, `portable`, `dns_actions`, batches) → `spaces/tenancy`, about 4–5k lines in all | `tenancy/secret_write.rs`, provider reads for evidence, the Directory's move writes, the copy and recreate applies |
 | installed `instances.site_worker` 1.1.0 | — (it's code installed into a space's account, uploaded by the host) | `instances/site_worker.js` |
-| `redirects` | `instances/redirects.rs` → `web/redirects` | the record writes |
+| `redirects` | `instances/redirects.rs` → `web/routes` (a redirect is a route row) | `site_redirect.js` becomes the routes table's lookup in the space's Worker |
+| sites' places and access | `SiteRecord`'s `targets` (`Zone`, `Domain`, `PathMount`, `Subdomain`), `auth`, `allow` and `path_mount` (extract from `record.rs`) → `web/routes` (`[[route]]`, `[[access]]`); `instances/site_mount.rs`'s mount rules → `web/routes` | `site_mount.js`, `site_mount_auth.js`, the visitor sign-in (`site_passkeys`) |
 | `multi-instance` | uses `spaces/*` | listing, creating, linking, retiring |
 | `linked` 1.0.0, `linked.cloudflare` | — (mostly OAuth and account calls) | `linked.rs` (extract the scope rules → `identity/oauth`) |
 | `architecture` 1.1.0 | `architecture/{scan,layout,draw,check,inventory}.rs` (3.2k) → `architecture/{scan,layout,draw,check}` | `architecture.rs` (reads manifests and records) |
@@ -162,7 +163,7 @@ capabilities/
   buckets/    core  import  providers/{s3, backblaze, scaleway, digitalocean}
   content/    core  browse  manifest  archive  retention
   transfer/   core  multipart  destinations  signing
-  web/        core  blocks  console  redirects  templates/site
+  web/        core  blocks  console  routes  templates/site
   spaces/     core  catalogue  federation  names  plan  retire  tenancy
   architecture/  scan  layout  draw  check
   identity/   core  membership  oauth  passkeys

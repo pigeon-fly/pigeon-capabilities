@@ -129,7 +129,7 @@ pigeon-capabilities/
 │   ├── web/                            pages pigeon renders
 │   │   ├── core/                       pigeon-web                 web (site.toml, routes, design tokens)
 │   │   ├── console/                    pigeon-web-console         web.console (the console as a capability: mount options, its writes)
-│   │   ├── redirects/                  pigeon-web-redirects       web.redirects
+│   │   ├── routes/                     pigeon-web-routes          web.routes (zones, hosts and paths → what answers; redirects; access)
 │   │   ├── blocks/                     pigeon-web-blocks          web.blocks (hero, prose, tiles, steps, posts, timeline; stat, table, list, status, keyvalue, diff, chart)
 │   │   └── templates/
 │   │       └── site/                   pigeon-site                site  (the one template; variants `public` and `console`)
@@ -428,7 +428,7 @@ not move here.
 web/
 ├── core/              site.toml, theme tokens, Markdown, safe links, the no-script rule, digests
 ├── blocks/            the blocks: each a typed content shape, a renderer, its CSS, fixtures
-├── redirects/
+├── routes/            zones, hosts and paths → site, redirect, console, lent name; who may enter
 └── templates/
     └── site/          the one template: reads a repo, builds pages from blocks, collections, feeds
 ```
@@ -983,7 +983,7 @@ options = { mount = "path", path = "/console" }            # example.test/consol
 - **Turning it on, moving it or turning it off** is a proposal from the CLI
   (`pigeon space set web.console mount=subdomain subdomain=console`), approved with a passkey.
 - **Checks**, as problems with codes: the subdomain is a valid label in one of the space's
-  zones (`console.zone`); the path does not clash with a site's routes or redirects
+  zones (`console.zone`); the path does not clash with another route (`web.routes`)
   (`console.path_taken`); a path mount needs every site on that host script-free
   (`console.shared_origin_scripts`), the rule `landing` follows today.
 - **A subdomain is the default**: its own origin, so its cookie can be `__Host-` and never
@@ -1051,6 +1051,122 @@ spaces shared with it        only the tools granted by share/accept
   `member · Viewer`, `shared · 3 reads`).
 - **Approvals across spaces**: one list of every card you must answer, each naming its space;
   a two-party approval shows your half.
+
+## Zones and routes: several domains, one table
+
+A space may own several zones, and says in one table what answers at each host and path, and
+who may enter. Redirects, site mounts, the console's mount, lent names and private paths are all
+rows of it.
+
+### What exists today
+
+The record already allows several zones (`zones: Vec<String>`), but what answers is spread over
+four places: `redirects` (a whole host to a URL, `site_redirect.js`), each site's `targets`
+(`Zone`, `Domain`, `PathMount` with one segment, `Subdomain`), each site's `auth` and `allow`
+(passkey sign-in for a whole site, `site_passkeys`, with the RP ID the site's host), and the
+console on the platform's host. A site is public or private as a whole; a private path inside a
+public site cannot be said.
+
+### Zones
+
+```toml
+[[zone]]
+name    = "example.test"
+primary = true                 # canonical links, feeds and the sitemap use it
+
+[[zone]]
+name = "example-b.test"        # a second domain the space owns
+```
+
+- Each zone is in the space's account (or its linked account) and is added by plan: the zone
+  must exist there with its nameservers live; `spaces.plan` adds DNS and routes, never deletes.
+- One zone is **primary**. Others serve what their routes say; a zone with no route of its own
+  answers 404.
+- Borrowed names (see "Names") are zones too, with their lease's limits (first level, the `for`
+  list).
+- Each zone has its own uses: a site, the console, mail (`email` addresses per zone).
+
+### Routes
+
+```toml
+# example-b.test (and www) sends everything to example.test, path and query kept
+[[route]]
+hosts    = ["example-b.test", "www.example-b.test"]
+redirect = { to = "https://example.test", keep_path = true, status = 301 }
+
+[[route]]
+hosts    = ["www.example.test"]
+redirect = { to = "https://example.test", keep_path = true, status = 301 }
+
+# the home page and the blog: one site at the root of example.test
+[[route]]
+hosts = ["example.test"]
+path  = "/"
+site  = "main"
+
+# a private part of the same site
+[[access]]
+hosts = ["example.test"]
+path  = "/abc/"
+allow = ["members", "visitor:person-c"]     # space members, and invited visitors
+```
+
+`web.routes` (pure) compiles the table and answers one question for the space's Worker:
+
+```rust
+pub fn route(host: &str, path: &str, table: &Table) -> (Answer, Access);
+pub enum Answer { Serve { site, path }, Redirect { to, status }, Console, Forward(Lease), NotFound }
+pub enum Access { Public, Passkey { allow: Vec<Who> } }
+```
+
+- **The longest path wins**; routes on one host may not overlap but by prefix; a host is either
+  a redirect or served, never both. Problems name the clash (`routes.overlap`,
+  `routes.redirect_and_serve`).
+- **Reserved paths**: `/.well-known/`, `/_pigeon/` (visitor sign-in and the origin check), and
+  the console's path and `/api/` when the console is mounted on a path.
+- **One host, one RP ID**: a visitor's passkey belongs to the host it was made on, so private
+  paths sit under one canonical host; the redirect from `example-b.test` sends visitors there
+  before they sign in.
+- The table is data: the plan installs it with the space's Worker, as `PIGEON_REDIRECTS` is
+  today, and `site_worker.js` asks `web.routes` (built to WASM) on each request.
+
+### The blog under `/blog`
+
+The site's own repository says where its pages go; the route says where the site is mounted:
+
+```toml
+# the site's .pigeon/site.toml
+template = "site@1"
+
+[collections.posts]
+path      = "content/posts"
+permalink = "/blog/posts/:slug/"
+
+[collections.pages]
+path      = "content/pages"
+permalink = "/blog/pages/:slug/"
+```
+
+`content/index.toml` (blocks: a `hero`, then a `posts` block) is the home page at `/`. A post is
+`example.test/blog/posts/<slug>/`, another page `example.test/blog/pages/<slug>/`. A site can
+also be mounted below the root (`path = "/blog"`, permalinks then relative to it) when the home
+page is a different site.
+
+### Private paths
+
+`[[access]]` rows are approved in the record, not written in the site's repository, so a change
+to who may enter is always an approval. Visitors are invited by proposal (`pigeon site invite
+person-c`), approved like any change; the console is read-only.
+
+- **Enforced at the edge**: the space's Worker checks the visitor's passkey session before it
+  serves anything under the path, as protected mounts are checked today.
+- **Kept out of public files**: the site's build receives the access table, renders private
+  pages into a separate prefix that is only served after the check, and leaves them out of
+  feeds, the sitemap, `posts` blocks on public pages and any search index. Private pages carry
+  `noindex` and `Cache-Control: private`. A fixture proves a private post appears in no public
+  file.
+- **Who**: `members` (the space's members), `visitor:<id>` (invited visitors with a passkey on
+  this host), or a named group.
 
 ## Names: lending a subdomain to another space
 
@@ -1425,6 +1541,7 @@ machine shape on a native host before the Worker switches over.
 | 15 | `kit::console`, data blocks, `site`'s `console` variant | `sections.rs`, `areas.rs`, the views; `write.rs`'s pure parts → `approvals`, `identity` | Each capability's `console.toml` arrives with its move; panels replace views one area at a time. When every view is a panel, settings forms and `ACTIONS` go, leaving secret input and approvals. |
 | 16 | the console as a capability | `console.rs`, `page.rs`, `session.rs`; `/app` | Turned on per space; the home space's console first, on the platform's domain, then on a space's own zone with a passkey for it. CLI approvals, secret input and the ceremony page come first, so a space can be headless. |
 | 17 | `spaces/names`, leases | `instances/plan.rs`'s platform subdomains, `record::subdomains`, `site_origin.js` | Platform subdomains become leases from the platform's zone; new names are generated; then any space's zone may lend. |
+| 18 | `web/routes`, zones and access | `instances/redirects.rs`, `site_redirect.js`'s map, `SiteRecord`'s `targets`, `auth` and `allow`, `site_mount.rs` | The record's redirects and site targets migrate into routes (with the record migration of step 12); private paths and a site's own permalinks follow. |
 
 ## Ownership and CI
 
@@ -1480,6 +1597,10 @@ machine shape on a native host before the Worker switches over.
     (Cloudflare for SaaS custom hostnames)?
 20. **Words**: two words of three to five letters (as here), or allow a third word from the
     start for more names?
+21. **A second zone's default**: answer 404 until a route says otherwise (as here), or redirect
+    to the primary zone by default?
+22. **Who a private path admits**: members and invited visitors (as here), or also people of
+    federated spaces you choose?
 
 ## Log
 
@@ -1518,3 +1639,7 @@ machine shape on a native host before the Worker switches over.
   domain; off, the CLI is the entry point. A console shows every space you reach. Names: a space
   lends first-level subdomains with generated two-word names (`spaces.names`), by two-party
   lease, served through a wildcard route to the borrower's protected origin.
+- 2026-12-04: zones and routes: a space owns several zones, one marked primary, and one table
+  (`web.routes`) says what answers at each host and path (a site, a redirect, the console, a lent
+  name) and who may enter (`[[access]]`, passkey and invited visitors). Sites set their own
+  permalinks; private pages stay out of every public file.
