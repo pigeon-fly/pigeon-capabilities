@@ -60,6 +60,8 @@ percent-encoding = "2"
 quoted_printable = "0.5"
 encoding_rs = "0.8"
 mail-parser = { version = "0.11", default-features = false }
+# zlib streams in git objects and packs, gzip in tarballs (git/*). Pure, no I/O.
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 
 # Hashing and signing.
 sha2 = { version = "0.10", default-features = false }
