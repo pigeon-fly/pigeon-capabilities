@@ -9,11 +9,13 @@
 //!   [`head_object`], [`get_object`].
 //! - Readers: [`parse_list_buckets`], [`parse_list_objects`], [`versions_empty`],
 //!   [`parse_head_object`] (with its own HTTP-date reader), [`parse_error`].
+//! - [`Source`]: a run's bucket and prefix; [`narrow`] and [`probe_in_scope`].
 #![forbid(unsafe_code)]
 
 pub mod codes;
 pub mod request;
 pub mod sign;
+pub mod source;
 pub mod xml;
 
 pub use request::{
@@ -24,6 +26,7 @@ pub use sign::{
     EMPTY_SHA256, Endpoint, PRESIGN_MAX_S, UNSIGNED_PAYLOAD, amz_date, object_path, presign_get,
     presign_url, query_string, sign, uri_encode,
 };
+pub use source::{MAX_PREFIX, Source, narrow, probe_in_scope, valid_prefix};
 pub use xml::{
     decode_numeric_refs, parse_error, parse_head_object, parse_http_date, parse_list_buckets,
     parse_list_objects, rfc3339_millis, unescape, versions_empty,

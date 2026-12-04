@@ -81,3 +81,17 @@ fn keys_are_encoded_and_entities_read() {
     assert_eq!(l.next.as_deref(), Some("t"));
     assert_eq!(decode_numeric_refs("a&#x27;b&amp;"), "a'b&amp;");
 }
+
+#[test]
+fn a_source_stays_in_its_scope() {
+    assert_eq!(narrow("example/", None).ok(), Some("example/"));
+    assert_eq!(
+        narrow("example/", Some("example/takeout-2025-12-29/")).ok(),
+        Some("example/takeout-2025-12-29/")
+    );
+    assert!(narrow("example/", Some("other/")).is_err());
+    let mut l = pigeon_buckets::Listing::default();
+    assert!(probe_in_scope(&l, "example/").is_ok());
+    l.prefixes.push("example/x/".into());
+    assert!(probe_in_scope(&l, "example/").is_err());
+}

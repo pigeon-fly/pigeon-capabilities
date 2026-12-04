@@ -3,4 +3,4 @@
 
 [[entry]]
 version = "0.1.0"
-summary = "SigV4 signing, presigned links, request plans and XML readers: ported from the platform's core/s3.rs, time from Env."
+summary = "SigV4 signing, presigned links, request plans, XML readers and the bound source: ported from the platform's core/s3.rs, time from Env."

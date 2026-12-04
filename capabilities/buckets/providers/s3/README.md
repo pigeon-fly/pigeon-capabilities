@@ -14,4 +14,7 @@ from the platform's `core/s3.rs` and `cloud/s3api.rs`; the signing time is `Env`
 - Readers: `parse_list_buckets`, `parse_list_objects` (entities and numeric references
   decoded), `versions_empty`, `parse_head_object` (its own HTTP-date reader, no date crate),
   `parse_error`.
+- `Source { account, endpoint, region, bucket, prefix }`: a run's source, as each provider
+  binds it; `narrow` (a prefix within the approved one) and `probe_in_scope` (a one-key probe
+  listing stayed in scope).
 - Tools, with fixtures: `request`, `presign`, `parse`.
