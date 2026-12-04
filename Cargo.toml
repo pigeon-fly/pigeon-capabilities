@@ -87,6 +87,7 @@ pigeon-web-routes = { path = "capabilities/web/routes" }
 
 # Capabilities that other capabilities use (phase 7: buckets, content, transfer).
 pigeon-content = { path = "capabilities/content/core" }
+pigeon-content-archive = { path = "capabilities/content/archive" }
 pigeon-content-manifest = { path = "capabilities/content/manifest" }
 pigeon-transfer = { path = "capabilities/transfer/core" }
 pigeon-transfer-multipart = { path = "capabilities/transfer/multipart" }
