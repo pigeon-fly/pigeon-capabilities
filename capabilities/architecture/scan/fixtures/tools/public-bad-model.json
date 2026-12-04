@@ -1,0 +1,14 @@
+{
+  "summary": "A model that is not one is refused.",
+  "tool": "public",
+  "input": {
+    "model": {
+      "workers": "core"
+    }
+  },
+  "expect": {
+    "problems": [
+      "wire.bad_request"
+    ]
+  }
+}

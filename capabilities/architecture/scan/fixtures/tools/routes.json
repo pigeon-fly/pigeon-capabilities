@@ -1,0 +1,46 @@
+{
+  "summary": "Routes declare their check on the line or the line after, and may name their capability.",
+  "tool": "routes",
+  "input": {
+    "sources": [
+      {
+        "path": "src/capabilities/src/site.rs",
+        "text": "match (method, path) {\n    (Method::Get, \"/health\") => ok(), // route: open\n    (Method::Post, \"/hooks/ci\") => {\n        // route: webhook @ci\n        hook()\n    }\n    // (Method::Get, \"/old\") => old(), // route: open\n    (Method::Get, \"/x\") => x(), // route: guessed\n}\n"
+      },
+      {
+        "path": "README.md",
+        "text": "// route: open \"/no\""
+      }
+    ]
+  },
+  "expect": {
+    "output": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/health",
+          "kind": "open",
+          "pinned": "",
+          "file": "src/capabilities/src/site.rs",
+          "line": 2
+        },
+        {
+          "method": "POST",
+          "path": "/hooks/ci",
+          "kind": "webhook",
+          "pinned": "ci",
+          "line": 4
+        },
+        {
+          "method": "GET",
+          "path": "/x",
+          "kind": "guessed",
+          "line": 8
+        }
+      ],
+      "unknown_kinds": [
+        "src/capabilities/src/site.rs:8"
+      ]
+    }
+  }
+}

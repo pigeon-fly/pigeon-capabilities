@@ -1,0 +1,62 @@
+{
+  "summary": "Literal dispatches group by caller and host; a Worker's calls to itself are left out.",
+  "tool": "tool_calls",
+  "input": {
+    "sources": [
+      {
+        "path": "src/console/src/a.rs",
+        "text": "fn go() {\n    dispatch(ctx, \"land_status\", &args);\n    dispatch(ctx, \"ci_submit\", &args);\n    // dispatch(ctx, \"commented_out\", &args);\n    dispatch(ctx, name, &args);\n}\n"
+      },
+      {
+        "path": "src/mail/src/b.rs",
+        "text": "fn go() { dispatch(ctx, \"land_status\", &args); dispatch(ctx, \"mail_send\", &a); }\n"
+      },
+      {
+        "path": "src/other/c.rs",
+        "text": "fn go() { dispatch(ctx, \"land_status\", &args); dispatch(ctx, \"mail_send\", &a); }\n"
+      }
+    ],
+    "workers": [
+      [
+        "src/console/",
+        "console"
+      ],
+      [
+        "src/mail/",
+        "mail"
+      ]
+    ],
+    "hosts": {
+      "land_status": "core",
+      "ci_submit": "core",
+      "mail_send": "mail"
+    }
+  },
+  "expect": {
+    "output": {
+      "sites": 6,
+      "calls": [
+        {
+          "from": "console",
+          "to": "core",
+          "tools": [
+            "ci_submit",
+            "land_status"
+          ],
+          "sites": 2,
+          "at": "src/console/src/a.rs:2"
+        },
+        {
+          "from": "mail",
+          "to": "core",
+          "tools": [
+            "land_status"
+          ],
+          "sites": 1,
+          "at": "src/mail/src/b.rs:1"
+        }
+      ]
+    },
+    "exact": true
+  }
+}

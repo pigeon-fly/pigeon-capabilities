@@ -77,6 +77,7 @@ rand_core = { version = "0.9", default-features = false }
 
 # Capabilities that other capabilities use (phase 7a: git, ci, models, agents, cloud,
 # architecture, policy.privacy, policy.proxy).
+pigeon-architecture-scan = { path = "capabilities/architecture/scan" }
 pigeon-git = { path = "capabilities/git/core" }
 pigeon-git-merge = { path = "capabilities/git/merge" }
 pigeon-git-rebase = { path = "capabilities/git/rebase" }
