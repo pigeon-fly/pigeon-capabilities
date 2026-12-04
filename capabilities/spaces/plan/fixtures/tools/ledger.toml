@@ -1,0 +1,31 @@
+summary = "Once steps are done, what they made is pigeon's and what they removed is not."
+tool = "ledger"
+
+[input.ledger]
+domains = ["old.example-b.test"]
+clients = ["https://console.example-b.test/callback"]
+
+[[input.steps]]
+step = "create_bucket"
+name = "example-b-site"
+
+[[input.steps]]
+step = "upload_worker"
+name = "example-b"
+module = "v1:0000000000000000000000000000000000000000000000000000000000000001"
+replaces = false
+routes = "v1:0000000000000000000000000000000000000000000000000000000000000002"
+
+[[input.steps]]
+step = "detach_domain"
+hostname = "old.example-b.test"
+worker = "example-b"
+
+[[input.steps]]
+step = "remove_client"
+redirect_uri = "https://console.example-b.test/callback"
+client_id = "client-1"
+
+[expect.output.ledger]
+workers = { example-b = "v1:0000000000000000000000000000000000000000000000000000000000000001" }
+buckets = ["example-b-site"]

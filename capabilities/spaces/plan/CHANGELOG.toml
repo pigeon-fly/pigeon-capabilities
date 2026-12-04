@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0).
+
+[[entry]]
+version = "0.1.0"
+summary = "Made: a space's plan from its record and resolved catalogue (Worker with route and lease tables and the console's bundle, buckets, custom domains, a lending zone's wildcard, the console's OAuth client and relying party), diffed against its account and pigeon's ledger; the computed `apply` write, split so creates may be delegated and removals stay with the person."

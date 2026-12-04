@@ -1,0 +1,24 @@
+summary = "A plan that a step stops is never proposed: each stop is a problem."
+tool = "apply"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example-b.test", primary = true }, { name = "example-c.test" }]
+site = [{ name = "main", bucket = "example-b-site" }]
+route = [{ hosts = ["example-b.test"], site = "main" }]
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+zones = [{ name = "example-b.test", id = "zone-b", active = true }]
+workers = [{ name = "example-b" }]
+buckets = ["example-b-site"]
+
+[expect]
+problems = ["spaces.plan.stopped", "spaces.plan.stopped", "spaces.plan.stopped"]

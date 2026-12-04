@@ -1,0 +1,36 @@
+summary = "The home space's plan never touches the platform's own parts: its Worker is the platform's and is kept, and so are the hosts that Worker serves. Its bucket is made as any space's."
+tool = "plan"
+
+[input.record]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+worker = "example-a"
+zone = [{ name = "example.test", primary = true }]
+site = [{ name = "blog", bucket = "example-a-site" }]
+route = [{ hosts = ["blog.example.test"], site = "blog" }]
+
+[input.rules]
+platform_zone = "example.test"
+reserved_labels = ["app"]
+reserved_workers = ["example-sites"]
+platform_worker = "example-a"
+
+[input.resolved]
+space = "home-a"
+home = true
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+zones = [{ name = "example.test", id = "zone-a", active = true }]
+workers = [{ name = "example-a" }]
+
+[expect.output]
+stopped = false
+lines = [
+  "zone example.test is as it should be",
+  "create bucket example-a-site",
+  "keep worker example-a: platform-owned: the platform deploys it, never a space's plan (conflict)",
+  "keep custom domain blog.example.test: platform-owned: the platform deploys it, never a space's plan",
+]
