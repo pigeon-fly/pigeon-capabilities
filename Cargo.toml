@@ -94,6 +94,9 @@ pigeon-transfer-multipart = { path = "capabilities/transfer/multipart" }
 pigeon-transfer-signing = { path = "capabilities/transfer/signing" }
 pigeon-buckets = { path = "capabilities/buckets/core" }
 pigeon-buckets-s3 = { path = "capabilities/buckets/providers/s3" }
+pigeon-buckets-backblaze = { path = "capabilities/buckets/providers/backblaze" }
+pigeon-buckets-scaleway = { path = "capabilities/buckets/providers/scaleway" }
+pigeon-buckets-digitalocean = { path = "capabilities/buckets/providers/digitalocean" }
 
 # The shared dependencies above are offered ahead of the phases that use them.
 [workspace.lints.cargo]
