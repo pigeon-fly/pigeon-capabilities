@@ -1,0 +1,52 @@
+summary = "Applying a cutover: adopting the old instance's Worker, bucket and domains and uploading the new Worker only update, so it is one subject a delegate may approve under a grant; it observes exactly what it adopts and replaces."
+tool = "apply"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example.test", primary = true }]
+site = [{ name = "landing", bucket = "example-site" }]
+route = [
+  { hosts = ["example.test"], path = "/", site = "landing" },
+  { hosts = ["www.example.test"], redirect = { to = "https://example.test" } },
+]
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+zones = [{ name = "example.test", id = "zone-a", active = true }]
+workers = [{ name = "example" }]
+buckets = ["example-site"]
+domains = [
+  { hostname = "example.test", worker = "example" },
+  { hostname = "www.example.test", worker = "example" },
+]
+
+
+[input.adopt]
+workers = ["example"]
+buckets = ["example-site"]
+
+[expect.output]
+unchanged = false
+
+[[expect.output.subjects]]
+change = { kinds = ["adopt", "upload_worker"], steps = [
+  { effects = ["update"], do = { step = "adopt", what = "bucket", name = "example-site" } },
+  { effects = ["update"], do = { step = "adopt", what = "worker", name = "example" } },
+  { effects = ["update"], do = { step = "upload_worker", name = "example", replaces = true } },
+  { effects = ["update"], do = { step = "adopt", what = "domain", name = "example.test" } },
+  { effects = ["update"], do = { step = "adopt", what = "domain", name = "www.example.test" } },
+] }
+basis = [
+  { what = "record" },
+  { what = "bucket:example-site", digest = "present" },
+  { what = "domain:example.test", digest = "example" },
+  { what = "domain:www.example.test", digest = "example" },
+  { what = "worker:example", digest = "present" },
+]

@@ -5,7 +5,9 @@
 //!
 //! Every step names what it depends on as an observation key ([`crate::Step::observes`]):
 //! `worker:<name>`, `workers_dev:<name>`, `bucket:<name>`, `domain:<host>`, `dns:<name>`,
-//! `route:<pattern>`, `client:<redirect uri>`, `party:<rp id>`, `zone:<name>`.
+//! `route:<pattern>`, `client:<redirect uri>`, `party:<rp id>`, `zone:<name>`, and for mail
+//! `routing:<zone>`, `mail_dns:<zone>`, `rule:<matcher>` (`*@zone` for the catch-all,
+//! `local@zone` for an address) and `destination:<address>`.
 //! [`Account::state`] answers each from what the host reads, so the executor can check a
 //! subject's basis again before it runs: a step's subject goes stale only when what *it*
 //! touches changed.
@@ -74,8 +76,100 @@ pub struct SeenClient {
     pub redirect_uri: String,
 }
 
+/// Email Routing on a zone, as the host reads it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeenRouting {
+    /// The zone's name.
+    pub zone: String,
+    /// Whether Email Routing is on.
+    #[serde(default)]
+    pub enabled: bool,
+    /// The DNS records Email Routing needs on the zone, as the provider names them (its MX, SPF
+    /// and DKIM): what it writes when it is turned on. Empty when it named none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub records: Vec<SeenDns>,
+}
+
+/// An Email Routing rule: what it matches, and where it sends.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeenRule {
+    /// `*@zone` for the zone's catch-all, else the literal address it matches.
+    pub matches: String,
+    /// The Worker it sends to, if it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker: Option<String>,
+    /// The addresses it forwards to, if it does.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forward: Vec<String>,
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+impl SeenRule {
+    /// What it does, in a few stable words: `worker <name>`, `forward <a> <b>` or `drop`, with
+    /// ` (off)` when it is disabled.
+    pub fn action(&self) -> String {
+        let what = match (&self.worker, self.forward.is_empty()) {
+            (Some(w), _) => format!("worker {w}"),
+            (None, false) => format!("forward {}", self.forward.join(" ")),
+            (None, true) => "drop".to_owned(),
+        };
+        if self.enabled {
+            what
+        } else {
+            format!("{what} (off)")
+        }
+    }
+
+    /// Whether it sends mail on to Worker `worker`, and is on.
+    pub fn sends_to(&self, worker: &str) -> bool {
+        self.enabled && self.worker.as_deref() == Some(worker) && self.forward.is_empty()
+    }
+
+    /// Whether it does nothing: off, or on and dropping (a zone's catch-all as the provider
+    /// first makes it).
+    pub fn idle(&self) -> bool {
+        !self.enabled || (self.worker.is_none() && self.forward.is_empty())
+    }
+}
+
+/// A forward destination address of the account.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeenDestination {
+    pub email: String,
+    /// Whether the address has opened the link the provider emailed it.
+    #[serde(default)]
+    pub verified: bool,
+}
+
+/// What another of pigeon's ledgers in this account holds and this space's plan may take over
+/// when it wants the same name (at a cutover: the old instance's rows). A Worker or bucket
+/// that exists but no ledger holds is never adopted by its name alone: its content cannot be
+/// compared, so it stays a conflict.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Adoptable {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buckets: Vec<String>,
+}
+
+impl Adoptable {
+    pub fn worker(&self, name: &str) -> bool {
+        self.workers.iter().any(|w| w == name)
+    }
+    pub fn bucket(&self, name: &str) -> bool {
+        self.buckets.iter().any(|b| b == name)
+    }
+}
+
 /// What exists now: in the space's account (zones, Workers, buckets, custom domains, DNS,
-/// routes) and in the platform (OAuth clients, passkey relying parties).
+/// routes, Email Routing, its rules and forward destinations) and in the platform (OAuth
+/// clients, passkey relying parties).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Account {
@@ -101,6 +195,15 @@ pub struct Account {
     pub clients: Vec<SeenClient>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parties: Vec<RelyingParty>,
+    /// Email Routing, per zone read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routing: Vec<SeenRouting>,
+    /// Email Routing rules, of every zone read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<SeenRule>,
+    /// The account's forward destination addresses.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub destinations: Vec<SeenDestination>,
 }
 
 /// What is absent answers as this.
@@ -131,6 +234,35 @@ impl Account {
 
     pub fn party(&self, id: &str) -> Option<&RelyingParty> {
         self.parties.iter().find(|p| p.id == id)
+    }
+
+    /// Email Routing on `zone`, if it was read.
+    pub fn routing_of(&self, zone: &str) -> Option<&SeenRouting> {
+        self.routing
+            .iter()
+            .find(|r| r.zone.eq_ignore_ascii_case(zone))
+    }
+
+    /// The rule matching `matches` (`*@zone` or an address).
+    pub fn rule(&self, matches: &str) -> Option<&SeenRule> {
+        self.rules
+            .iter()
+            .find(|r| r.matches.eq_ignore_ascii_case(matches))
+    }
+
+    pub fn destination(&self, email: &str) -> Option<&SeenDestination> {
+        self.destinations
+            .iter()
+            .find(|d| d.email.eq_ignore_ascii_case(email))
+    }
+
+    /// The zone's mail records: its MX and SPF at the apex, and its DKIM keys
+    /// (`*._domainkey.zone`).
+    pub fn mail_dns(&self, zone: &str) -> Vec<&SeenDns> {
+        self.dns
+            .iter()
+            .filter(|d| crate::mail::is_mail_record(zone, d))
+            .collect()
     }
 
     /// The account's zone `host` is in: the longest zone name it is under.
@@ -178,6 +310,25 @@ impl Account {
                 let mut o = p.origins.clone();
                 o.sort();
                 o.join(" ")
+            }),
+            "routing" => self
+                .routing_of(name)
+                .map_or_else(absent, |r| if r.enabled { "on" } else { "off" }.to_owned()),
+            "mail_dns" => {
+                let mut lines: Vec<String> = self
+                    .mail_dns(name)
+                    .iter()
+                    .map(|d| crate::mail::record_line(d))
+                    .collect();
+                if lines.is_empty() {
+                    return absent();
+                }
+                lines.sort();
+                lines.join("; ")
+            }
+            "rule" => self.rule(name).map_or_else(absent, SeenRule::action),
+            "destination" => self.destination(name).map_or_else(absent, |d| {
+                if d.verified { "verified" } else { "unverified" }.to_owned()
             }),
             "zone" => self
                 .zones
@@ -227,7 +378,20 @@ pub struct Ledger {
     /// Passkey relying parties pigeon added, by RP ID.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parties: Vec<String>,
+    /// Zones whose Email Routing pigeon turned on (or adopted).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub email_routing: Vec<String>,
+    /// Email Routing rules pigeon set, by what they match (`*@zone`, `local@zone`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mail_rules: Vec<String>,
+    /// Forward destination addresses pigeon added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub destinations: Vec<String>,
 }
+
+/// What an adopted Worker's digest is kept as: pigeon did not upload what runs, so its next
+/// plan uploads a new version.
+pub const ADOPTED: &str = "adopted";
 
 /// The kind a ledger's digest is taken as.
 pub const LEDGER_KIND: &str = "spaces.plan.ledger";
@@ -282,7 +446,33 @@ impl Ledger {
             S::RemoveClient { redirect_uri, .. } => drop(&mut l.clients, redirect_uri),
             S::AddRelyingParty { party, .. } => add(&mut l.parties, &party.id),
             S::RemoveRelyingParty { id } => drop(&mut l.parties, id),
-            S::Ok { .. } | S::Keep { .. } | S::Conflict { .. } | S::Blocked { .. } => {}
+            S::EnableEmailRouting { zone, .. } => add(&mut l.email_routing, zone),
+            S::SetMailRule { matches, .. } => add(&mut l.mail_rules, matches),
+            S::RemoveMailRule { matches, .. } => drop(&mut l.mail_rules, matches),
+            S::AddDestination { email } => add(&mut l.destinations, email),
+            S::RemoveDestination { email } => drop(&mut l.destinations, email),
+            S::Adopt { what, name } => {
+                use crate::step::Held as H;
+                match what {
+                    H::Worker => {
+                        l.workers
+                            .entry(name.clone())
+                            .or_insert_with(|| ADOPTED.to_owned());
+                    }
+                    H::Bucket => add(&mut l.buckets, name),
+                    H::Domain => add(&mut l.domains, name),
+                    H::Dns => add(&mut l.dns, name),
+                    H::Route => add(&mut l.routes, name),
+                    H::EmailRouting => add(&mut l.email_routing, name),
+                    H::MailRule => add(&mut l.mail_rules, name),
+                    H::Destination => add(&mut l.destinations, name),
+                }
+            }
+            S::Ok { .. }
+            | S::Keep { .. }
+            | S::Pending { .. }
+            | S::Conflict { .. }
+            | S::Blocked { .. } => {}
         }
         l
     }

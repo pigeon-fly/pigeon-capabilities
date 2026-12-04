@@ -1,0 +1,29 @@
+summary = "What the mail observation keys hold: Email Routing on a zone, its mail records (MX and SPF at the apex, DKIM keys; other TXT left out), a rule's action, a destination's verification."
+tool = "observe"
+
+[input]
+what = ["routing:example.test", "mail_dns:example.test", "rule:*@example.test", "rule:info@example.test", "destination:user@example-b.test", "routing:example-b.test"]
+
+[input.account]
+dns = [
+  { name = "example.test", type = "MX", content = "route1.mx.cloudflare.net" },
+  { name = "example.test", type = "TXT", content = "v=spf1 include:_spf.mx.cloudflare.net ~all" },
+  { name = "example.test", type = "TXT", content = "site-verification=0001" },
+  { name = "cf2024-1._domainkey.example.test", type = "TXT", content = "v=DKIM1; p=0001" },
+]
+routing = [{ zone = "example.test", enabled = true }]
+rules = [
+  { matches = "*@example.test", worker = "example", enabled = true },
+  { matches = "info@example.test", forward = ["user@example-b.test"], enabled = false },
+]
+destinations = [{ email = "user@example-b.test" }]
+
+[expect.output]
+observed = [
+  { what = "routing:example.test", digest = "on" },
+  { what = "mail_dns:example.test", digest = "MX example.test route1.mx.cloudflare.net; TXT cf2024-1._domainkey.example.test v=DKIM1; p=0001; TXT example.test v=spf1 include:_spf.mx.cloudflare.net ~all" },
+  { what = "rule:*@example.test", digest = "worker example" },
+  { what = "rule:info@example.test", digest = "forward user@example-b.test (off)" },
+  { what = "destination:user@example-b.test", digest = "unverified" },
+  { what = "routing:example-b.test", digest = "absent" },
+]

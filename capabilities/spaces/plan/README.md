@@ -17,9 +17,33 @@ Component `spaces.plan`, layer 2 (Part). Depends on `spaces` (the record), `spac
   bundle and the inline capabilities (its `module` digest kept in the ledger); a Worker per
   capability placed in its own; workers.dev for a borrower's protected origin or a preview; a
   custom domain per host an own zone serves; a lending zone's wildcard `AAAA 100::` record and
-  `*.zone/*` route; the console's OAuth client and passkey relying party. Each is `ok`, a
-  change, a `conflict` (pigeon's name, not in the ledger: never touched, the plan stops),
-  `blocked` (a zone not in the account or not live, no account linked) or `keep`. What the
+  `*.zone/*` route; the console's OAuth client and passkey relying party; mail (below). Each
+  is `ok`, a change, `adopt`, a `conflict` (pigeon's name, not in the ledger, and different
+  or not adoptable: never touched, the plan stops), `blocked` (a zone not in the account or
+  not live, no account linked), `pending` or `keep`.
+- **Adopting what exists** (`Inputs::adopt: Adoptable { workers, buckets }`): what is there,
+  not in this space's ledger and just as the plan wants it becomes `Step::Adopt { what: Held,
+  name }`, which changes nothing in the account and writes the ledger (effect `update`, so a
+  delegate may approve it): a custom domain the Worker serves, a wildcard's DNS record or
+  route of the same content, Email Routing on with every record it needs, a mail rule to the
+  Worker, a forward destination. A Worker or bucket is adopted only when another of pigeon's
+  ledgers holds it (`adopt`, the old instance's rows at a cutover): its content cannot be
+  compared, so by name alone it stays a conflict. An adopted Worker's digest is kept as
+  `adopted`, so the plan then uploads a new version (`replaces`). What is there and differs is
+  a conflict with the reason, never an overwrite; what the ledger holds is unchanged.
+- **Mail** (`mail`), from `capabilities."email.receive".options` read as data (flat keys:
+  `domain`, default the primary zone, one of the space's zones; `addresses`; `catch_all`;
+  `forward_to`; `forward_scope` `listed` or `all`), checked as `spaces.plan.mail`. The zone's
+  mail DNS is reviewed first: a live MX that is not the provider's, or an SPF or DKIM record
+  of the same name with other content than Email Routing needs, is a conflict. Then
+  `enable_email_routing` (listing the MX, SPF and DKIM records the provider writes, as the
+  account names them, and observing `mail_dns:<zone>`); `set_mail_rule` for the catch-all
+  (`*@zone`) or each listed address to the Worker that receives mail (the space's, or
+  `email.receive`'s own); `add_destination` and a `pending` notice until it is verified.
+  Removals (a rule or destination the ledger holds and the record no longer wants:
+  `remove_mail_rule`, `remove_destination`) are deletes, the person's; Email Routing stays on
+  and its records stay (`keep`). Mail inline makes the space's Worker wanted even with no
+  site. What the
   ledger holds and the record no longer wants (a custom domain, a wildcard, a console's client
   or relying party) is removed; Workers and buckets stay until `spaces.retire`. The home space
   needs the platform's `rules`: its own Workers and hosts are kept, and it uploads no Worker.
@@ -28,7 +52,8 @@ Component `spaces.plan`, layer 2 (Part). Depends on `spaces` (the record), `spac
   onward or moved (`spaces.names.onward`, `.transfer`).
 - `Step::effects` (create, update, delete, revoke), `Step::observes` (the observation keys its
   basis names: `worker:`, `workers_dev:`, `bucket:`, `domain:`, `dns:`, `route:`, `client:`,
-  `party:`, `zone:`), `Step::line`; `Account::state` / `observe` answer the keys from what the
+  `party:`, `zone:`, and for mail `routing:<zone>`, `mail_dns:<zone>`, `rule:<matcher>`,
+  `destination:<address>`), `Step::line`; `Account::state` / `observe` answer the keys from what the
   host reads; `Ledger::after(step)` is the ledger once a step is done.
 - `subjects(plan, record, account)`: the `apply` write, declared `computed` with each step
   listing its effects, as at most two subjects: what only makes or updates (delegable within
@@ -42,9 +67,11 @@ Component `spaces.plan`, layer 2 (Part). Depends on `spaces` (the record), `spac
 
 ## Deferred
 
-- The data store, mail and DNS review before mail (a live MX that is not Cloudflare's stops the
-  plan; an old provider's records listed as stale) wait for the `email` and `content`
-  capabilities and their steps.
+- The data store waits for the `content` capability's steps. Mail on a subdomain of a zone,
+  an old provider's leftover records listed as stale (beyond the MX, SPF and DKIM conflicts),
+  and the OAuth client and relying party being adopted into the ledger are not done yet.
+- `spaces.retire` and `spaces.tenancy::fates` do not yet read the ledger's mail rows
+  (`email_routing`, `mail_rules`, `destinations`).
 - Visitor sign-in relying parties for private paths are `site_passkeys`' at run time; the plan
   makes only the console's.
 - `web.routes` refuses a table whose only zones are borrowed (no own primary zone), so a space

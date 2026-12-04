@@ -1,0 +1,64 @@
+summary = "Applying the mail steps of a landing-page space: one subject, which only makes (Email Routing on, the catch-all to the Worker, the forward destination), so a delegate may approve it under a grant. It observes Email Routing and the zone's mail records the provider will write beside, the catch-all and the destination, and nothing of the site."
+tool = "apply"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example.test", primary = true }]
+site = [{ name = "landing", bucket = "example-site" }]
+route = [
+  { hosts = ["example.test"], path = "/", site = "landing" },
+  { hosts = ["www.example.test"], redirect = { to = "https://example.test" } },
+]
+
+[input.record.capabilities."email.receive".options]
+addresses = ["hello"]
+catch_all = true
+forward_to = "user@example-b.test"
+forward_scope = "listed"
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = [{ name = "email.receive", version = "0.1.0", build = "0.1.0", placement = "inline", worker = "example", options = { addresses = ["hello"], catch_all = true, forward_to = "user@example-b.test", forward_scope = "listed" } }]
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+zones = [{ name = "example.test", id = "zone-a", active = true }]
+workers = [{ name = "example" }]
+buckets = ["example-site"]
+domains = [
+  { hostname = "example.test", worker = "example" },
+  { hostname = "www.example.test", worker = "example" },
+]
+routing = [{ zone = "example.test", enabled = false, records = [
+  { name = "example.test", type = "MX", content = "route1.mx.cloudflare.net" },
+  { name = "example.test", type = "MX", content = "route2.mx.cloudflare.net" },
+  { name = "example.test", type = "TXT", content = "v=spf1 include:_spf.mx.cloudflare.net ~all" },
+  { name = "cf2024-1._domainkey.example.test", type = "TXT", content = "v=DKIM1; k=rsa; p=MIIB0001" },
+] }]
+
+[input.ledger]
+workers = { example = "v1:92d1c162a9b6a457e98b6831dfc7e8fb77813f79f50954fa4ac74cb716a40800" }
+buckets = ["example-site"]
+domains = ["example.test", "www.example.test"]
+
+
+[expect.output]
+unchanged = false
+
+[[expect.output.subjects]]
+to = { space = { id = "tenant-a" }, capability = "spaces.plan", tool = "apply" }
+change = { space = "tenant-a", kinds = ["add_destination", "enable_email_routing", "set_mail_rule"], steps = [
+  { effects = ["create"], do = { step = "enable_email_routing", zone = "example.test" } },
+  { effects = ["create"], do = { step = "set_mail_rule", matches = "*@example.test" } },
+  { effects = ["create"], do = { step = "add_destination", email = "user@example-b.test" } },
+] }
+basis = [
+  { what = "record" },
+  { what = "destination:user@example-b.test", digest = "absent" },
+  { what = "mail_dns:example.test", digest = "absent" },
+  { what = "routing:example.test", digest = "off" },
+  { what = "rule:*@example.test", digest = "absent" },
+]

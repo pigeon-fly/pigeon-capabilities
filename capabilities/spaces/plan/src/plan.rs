@@ -15,8 +15,15 @@
 //! - **A wildcard** DNS record and Worker route per zone it lends from.
 //! - **The console**: its OAuth client of the platform and its passkey relying party.
 //!
-//! Then each is compared with the account and the ledger: there and pigeon's is `ok`; there and
-//! not pigeon's is a conflict, never touched; missing is made. What pigeon made that the record
+//! - **Mail** (`crate::mail`): Email Routing on, the catch-all or each address's rule to the
+//!   Worker, the forward destination.
+//!
+//! Then each is compared with the account and the ledger: there and pigeon's is `ok`; missing
+//! is made; there, not pigeon's and just as the plan wants it is adopted (the ledger takes it,
+//! the account is not changed: a custom domain served by the Worker, a DNS record or route of
+//! the same content, a mail rule to the Worker, a forward destination, Email Routing with its
+//! records; a Worker or bucket only when another of pigeon's ledgers holds it, `adopt`); there,
+//! not pigeon's and different is a conflict, never touched, and the plan stops. What pigeon made that the record
 //! no longer wants (a custom domain, a wildcard, a console's client) is removed, a step the
 //! person approves; buckets and Workers stay until `spaces.retire`. The home space's plan never
 //! touches the platform's own Workers or hosts.
@@ -34,8 +41,9 @@ use pigeon_web_routes::{Compiled, Lend, Table, Zone, compile};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::account::{Account, Ledger};
+use crate::account::{Account, Adoptable, Ledger};
 use crate::codes;
+use crate::step::Held;
 use crate::step::Step;
 
 /// What the planner is given.
@@ -52,6 +60,10 @@ pub struct Inputs {
     pub account: Account,
     #[serde(default)]
     pub ledger: Ledger,
+    /// What another of pigeon's ledgers holds in this account and this plan may take over (at
+    /// a cutover: the old instance's Workers and buckets).
+    #[serde(default)]
+    pub adopt: Adoptable,
     /// The platform's own names: needed for the home space, whose plan never touches them.
     #[serde(default)]
     pub rules: Option<Rules>,
@@ -281,6 +293,7 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
         _ => None,
     };
 
+    let mail = crate::mail::wanted(r, Some(&inputs.resolved))?;
     let table = table(r, &borrowed.zones, Some(&inputs.resolved))?;
     let compiled = compile(&table)?;
     notes.extend(compiled.notes.clone());
@@ -297,7 +310,8 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
     let serves = !compiled.hosts.is_empty()
         || !borrowed.zones.is_empty()
         || lender.as_ref().is_some_and(|l| !l.table.rows.is_empty())
-        || !r.sites.is_empty();
+        || !r.sites.is_empty()
+        || (mail.is_some() && crate::mail::inline(&inputs.resolved));
     let own_workers: Vec<_> = inputs
         .resolved
         .entries
@@ -354,11 +368,11 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
                 jurisdiction: jurisdiction.clone(),
             },
             (true, true) => ok("bucket", name),
-            (true, false) => conflict(
-                "bucket",
-                name,
-                "a bucket with this name exists, and pigeon did not create it",
-            ),
+            (true, false) if inputs.adopt.bucket(name) => Step::Adopt {
+                what: Held::Bucket,
+                name: name.clone(),
+            },
+            (true, false) => conflict("bucket", name, NOT_MADE_BUCKET),
         });
     }
 
@@ -409,17 +423,9 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
                 buckets: bucket_names.clone(),
                 protected,
             };
-            let step = match (a.worker(name).is_some(), ledger.workers.get(name)) {
-                (false, _) => upload(false),
-                (true, Some(d)) if *d == module => ok("worker", name),
-                (true, Some(_)) => upload(true),
-                (true, None) => conflict(
-                    "worker",
-                    name,
-                    "a Worker with this name exists, and pigeon did not upload it",
-                ),
-            };
-            steps.push(guard_worker(step, name, owned.as_ref()));
+            for step in worker_steps(a, ledger, &inputs.adopt, name, &module, upload) {
+                steps.push(guard_worker(step, name, owned.as_ref()));
+            }
             let wants_dev = protected || previews;
             let dev = a.worker(name).map(|w| w.workers_dev);
             let dev_step = match (wants_dev, dev) {
@@ -459,17 +465,9 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
             module: module.clone(),
             replaces,
         };
-        let step = match (a.worker(&name).is_some(), ledger.workers.get(&name)) {
-            (false, _) => upload(false),
-            (true, Some(d)) if *d == module => ok("worker", &name),
-            (true, Some(_)) => upload(true),
-            (true, None) => conflict(
-                "worker",
-                &name,
-                "a Worker with this name exists, and pigeon did not upload it",
-            ),
-        };
-        steps.push(guard_worker(step, &name, owned.as_ref()));
+        for step in worker_steps(a, ledger, &inputs.adopt, &name, &module, upload) {
+            steps.push(guard_worker(step, &name, owned.as_ref()));
+        }
     }
 
     // Custom domains: every host an own zone serves.
@@ -481,7 +479,7 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
             }
         }
         for host in &hosts {
-            steps.push(domain(a, host, name, owned.as_ref()));
+            steps.push(domain(a, ledger, host, name, owned.as_ref()));
         }
     }
     for host in ledger.domains.iter().filter(|h| !hosts.contains(*h)) {
@@ -521,7 +519,14 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
                     && d.content == w.dns.content
                     && d.proxied == w.dns.proxied =>
             {
-                ok("dns", &w.dns.name)
+                if ledger.dns.contains(&w.dns.name) {
+                    ok("dns", &w.dns.name)
+                } else {
+                    Step::Adopt {
+                        what: Held::Dns,
+                        name: w.dns.name.clone(),
+                    }
+                }
             }
             Some(d) => conflict(
                 "dns",
@@ -537,7 +542,16 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
             },
         });
         steps.push(match a.route(&w.route.pattern) {
-            Some(s) if s.worker == w.route.worker => ok("route", &w.route.pattern),
+            Some(s) if s.worker == w.route.worker => {
+                if ledger.routes.contains(&w.route.pattern) {
+                    ok("route", &w.route.pattern)
+                } else {
+                    Step::Adopt {
+                        what: Held::Route,
+                        name: w.route.pattern.clone(),
+                    }
+                }
+            }
             Some(s) => conflict(
                 "route",
                 &w.route.pattern,
@@ -631,6 +645,10 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
         }
     }
 
+    // Mail: Email Routing, its rules and the forward destination.
+    let receiver = crate::mail::receiver(r, &inputs.resolved, worker.as_deref());
+    crate::mail::steps(mail.as_ref(), receiver.as_deref(), a, ledger, &mut steps);
+
     // What pigeon made and no longer serves: kept, until retire.
     for name in ledger.workers.keys() {
         let wanted = worker.as_deref() == Some(name.as_str()) && serves
@@ -676,15 +694,58 @@ fn guard_worker(step: Step, name: &str, owned: Option<&Owned>) -> Step {
     }
 }
 
-/// The custom domain step for `host` on `worker`.
-fn domain(a: &Account, host: &str, worker: &str, owned: Option<&Owned>) -> Step {
+/// Why a Worker that is there is not pigeon's.
+pub const NOT_MADE_WORKER: &str = "a Worker with this name exists, pigeon did not upload it, and \
+     no ledger it may be adopted from holds it";
+/// Why a bucket that is there is not pigeon's.
+pub const NOT_MADE_BUCKET: &str = "a bucket with this name exists, pigeon did not create it, and \
+     no ledger it may be adopted from holds it";
+
+/// The steps for Worker `name`, wanted with `module`: uploaded when missing; ok when pigeon's
+/// last upload matches; a new version when it differs; adopted first (then a new version) when
+/// another of pigeon's ledgers holds it; else a conflict.
+fn worker_steps(
+    a: &Account,
+    ledger: &Ledger,
+    adopt: &Adoptable,
+    name: &str,
+    module: &str,
+    upload: impl Fn(bool) -> Step,
+) -> Vec<Step> {
+    match (a.worker(name).is_some(), ledger.workers.get(name)) {
+        (false, _) => vec![upload(false)],
+        (true, Some(d)) if d == module => vec![ok("worker", name)],
+        (true, Some(_)) => vec![upload(true)],
+        (true, None) if adopt.worker(name) => vec![
+            Step::Adopt {
+                what: Held::Worker,
+                name: name.into(),
+            },
+            upload(true),
+        ],
+        (true, None) => vec![conflict("worker", name, NOT_MADE_WORKER)],
+    }
+}
+
+/// The custom domain step for `host` on `worker`: ok when pigeon attached it, adopted when the
+/// Worker serves it and the ledger does not hold it yet, a conflict when another Worker does.
+fn domain(a: &Account, ledger: &Ledger, host: &str, worker: &str, owned: Option<&Owned>) -> Step {
     if let Some(o) = owned
         && (o.host(host) || o.worker(worker))
     {
         return keep("custom domain", host, PLATFORM_OWNED);
     }
     match a.domain(host) {
-        Some(d) if d.worker == worker => ok("custom domain", host),
+        Some(d) if d.worker == worker => {
+            if ledger.domains.iter().any(|h| h.eq_ignore_ascii_case(host)) {
+                ok("custom domain", host)
+            } else {
+                Step::Adopt {
+                    what: Held::Domain,
+                    name: host.into(),
+                }
+            }
+        }
         Some(d) => conflict(
             "custom domain",
             host,
