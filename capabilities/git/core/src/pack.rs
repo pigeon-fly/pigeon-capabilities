@@ -317,7 +317,7 @@ fn base_known(kind: u8) -> bool {
     (1..=4).contains(&kind)
 }
 
-pub(crate) fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -331,7 +331,7 @@ fn byte(data: &[u8], at: usize, what: &str) -> Result<u8, Problems> {
 }
 
 /// An object's header at `at`: its type, inflated size, and where what follows starts.
-pub(crate) fn header(data: &[u8], at: usize) -> Result<(u8, usize, usize), Problems> {
+pub fn header(data: &[u8], at: usize) -> Result<(u8, usize, usize), Problems> {
     let mut pos = at;
     let mut b = byte(data, pos, "truncated object header")?;
     pos += 1;
@@ -354,7 +354,7 @@ pub(crate) fn header(data: &[u8], at: usize) -> Result<(u8, usize, usize), Probl
 }
 
 /// An offset delta's distance back to its base, and where what follows starts.
-pub(crate) fn ofs(data: &[u8], at: usize) -> Result<(usize, usize), Problems> {
+pub fn ofs(data: &[u8], at: usize) -> Result<(usize, usize), Problems> {
     let mut pos = at;
     let mut b = byte(data, pos, "truncated delta offset")?;
     pos += 1;
@@ -372,7 +372,7 @@ pub(crate) fn ofs(data: &[u8], at: usize) -> Result<(usize, usize), Problems> {
 }
 
 /// The zlib stream at `at` inflated, which must be exactly `size` bytes, and where it ends.
-pub(crate) fn inflate(data: &[u8], at: usize, size: usize) -> Result<(Vec<u8>, usize), Problems> {
+pub fn inflate(data: &[u8], at: usize, size: usize) -> Result<(Vec<u8>, usize), Problems> {
     let input = data
         .get(at..)
         .ok_or_else(|| bad("object offset out of range"))?;
@@ -412,7 +412,7 @@ fn delta_size(d: &[u8], at: usize) -> Result<(usize, usize), Problems> {
 }
 
 /// `delta` applied to `base`.
-pub(crate) fn apply_delta(base: &[u8], delta: &[u8]) -> Result<Vec<u8>, Problems> {
+pub fn apply_delta(base: &[u8], delta: &[u8]) -> Result<Vec<u8>, Problems> {
     let (source, pos) = delta_size(delta, 0)?;
     if source != base.len() {
         return Err(bad("a delta's base is not the size it expects"));

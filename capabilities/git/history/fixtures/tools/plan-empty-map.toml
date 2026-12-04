@@ -1,0 +1,6 @@
+summary = "An empty map replaces nothing: refused."
+tool = "plan"
+input = { space = "home-a", repo = "pigeon", branch = "main", pack = "", tip = "", map = [] }
+
+[expect]
+problems = ["git.history.invalid"]
