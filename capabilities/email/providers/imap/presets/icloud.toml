@@ -1,0 +1,32 @@
+# iCloud Mail over IMAP.
+name = "icloud"
+title = "iCloud Mail"
+host = "imap.mail.me.com"
+port = 993
+tls = "implicit"
+login = "The iCloud address (the name before @icloud.com also works)."
+password = "app_password"
+password_hint = "An app-specific password from the Apple Account (Sign-In and Security, App-Specific Passwords), which needs two-factor authentication."
+skip_special_use = ["\\Junk", "\\Trash"]
+quirks = ["special_use_by_name"]
+notes = ["iCloud names its special folders in English whatever the language of the account."]
+
+[[special_use]]
+mailbox = "Sent Messages"
+use = "\\Sent"
+
+[[special_use]]
+mailbox = "Deleted Messages"
+use = "\\Trash"
+
+[[special_use]]
+mailbox = "Junk"
+use = "\\Junk"
+
+[[special_use]]
+mailbox = "Drafts"
+use = "\\Drafts"
+
+[[special_use]]
+mailbox = "Archive"
+use = "\\Archive"

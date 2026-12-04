@@ -1,0 +1,6 @@
+summary = "IMAP has no tool that writes."
+tool = "store"
+input = {}
+
+[expect]
+problems = ["wire.unknown_tool"]

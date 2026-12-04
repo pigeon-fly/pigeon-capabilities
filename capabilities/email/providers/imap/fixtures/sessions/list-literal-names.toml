@@ -1,0 +1,26 @@
+summary = "LIST with special-use flags, quoted and literal names, a NIL delimiter, a \\Noselect level and a lower-case inbox; names decode from modified UTF-7."
+greeting = "* OK ready\n"
+
+[[exchange]]
+request = { op = "list", special_use = true }
+sent = 'A1 LIST "" "*" RETURN (SPECIAL-USE)'
+received = """
+* LIST (\\HasNoChildren) "/" "inbox"
+* LIST (\\Noselect \\HasChildren) "/" "[Gmail]"
+* LIST (\\All \\HasNoChildren) "/" "[Gmail]/All Mail"
+* LIST (\\HasNoChildren \\sent) "/" "[Gmail]/Sent Mail"
+* LIST (\\HasNoChildren \\Junk) "/" "[Gmail]/Spam"
+* LIST (\\HasNoChildren) "/" {12}
+Entw&APw-rfe
+* LIST (\\HasNoChildren) NIL Receipts
+A1 OK done
+"""
+reply = { reply = "listed", mailboxes = [
+  { raw = "INBOX", name = "INBOX" },
+  { raw = "[Gmail]", skip = "noselect" },
+  { raw = "[Gmail]/All Mail", special_use = ["\\All"] },
+  { raw = "[Gmail]/Sent Mail", special_use = ["\\Sent"] },
+  { raw = "[Gmail]/Spam", special_use = ["\\Junk"] },
+  { raw = "Entw&APw-rfe", name = "Entwürfe" },
+  { raw = "Receipts", name = "Receipts" },
+] }

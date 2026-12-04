@@ -1,0 +1,59 @@
+summary = "A Proton export, dry: the labels, then a page of files; each message's metadata places it (a custom folder, Sent); nothing is written but the manifest."
+start = { job = { run = "email-dry-home-a-0a1b2c", instance = "home-a", account = "user@example.test", dry_run = true, source = { kind = "export", export_id = "export-a", root = "/exports/export-a", shape = "proton" } } }
+
+[[step]]
+expect.do = [{ effect = "record", file = "status", value = { dry_run = true } }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "read", path = "/exports/export-a/labels.json", optional = true }]
+
+[[step]]
+outcome = { answer = "text", text = '{"Version":1,"Payload":[{"ID":"f1","Name":"Work","Path":"Work","Type":3}]}' }
+expect.do = [{ effect = "files", root = "/exports/export-a", max = 1000 }]
+
+[[step]]
+outcome = { answer = "files", more = false, files = [
+  { path = "labels.json", size = 80 },
+  { path = "m1.eml", size = 12 },
+  { path = "m1.metadata.json", size = 90 },
+  { path = "m2.eml", size = 3 },
+  { path = "m2.metadata.json", size = 90 },
+  { path = "m3.eml", size = 3 },
+] }
+expect.do = [{ effect = "read", path = "/exports/export-a/m1.metadata.json" }]
+
+[[step]]
+outcome = { answer = "text", text = '{"Version":1,"Payload":{"ID":"m1","LabelIDs":["0","5","f1"],"Time":1767225600,"Size":12}}' }
+expect.do = [{ effect = "stage", message = { kind = "file", path = "/exports/export-a/m1.eml" }, size = 12 }]
+
+[[step]]
+outcome = { answer = "staged", metrics = { size = 12, sha256 = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", mime = "message/rfc822", kind = "email" } }
+expect.do = [{ effect = "head" }]
+
+[[step]]
+outcome = { answer = "head" }
+expect.do = [{ effect = "read", path = "/exports/export-a/m2.metadata.json" }]
+
+[[step]]
+outcome = { answer = "text", text = '{"Version":1,"Payload":{"ID":"m2","LabelIDs":["2","5","7"],"Time":1767225600,"Size":3}}' }
+expect.do = [{ effect = "stage", message = { kind = "file", path = "/exports/export-a/m2.eml" } }]
+
+[[step]]
+outcome = { answer = "staged", metrics = { size = 3, sha256 = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae", mime = "message/rfc822", kind = "email" } }
+expect.do = [{ effect = "head" }]
+
+[[step]]
+outcome = { answer = "head", head = { size = 3, sha256 = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae" } }
+expect.do = [{ effect = "write", key = "ingest/runs/email-dry-home-a-0a1b2c/manifest/00000000.jsonl" }, { effect = "record", file = "checkpoint" }, { effect = "checkpoint" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "record", file = "status" }, { effect = "record", file = "report" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "done", dry_run = true, provider = "proton", left = 1, counters = { files = 2, uploaded = 0, would_upload = 1, would_upload_bytes = 12, duplicates = 1 }, folders = [
+  { raw = "Folders/Work", mailbox = "Folders/Work", done = true, counts = { examined = 1, stored = 1, bytes_written = 0 } },
+  { raw = "Sent", done = true, counts = { examined = 1, duplicates = 1 } },
+] }

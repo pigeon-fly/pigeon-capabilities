@@ -1,0 +1,6 @@
+summary = "A message given by hand has no place in a mailbox."
+tool = "place"
+input = { provider = "upload", source = { kind = "upload" } }
+
+[expect]
+problems = ["email.source"]

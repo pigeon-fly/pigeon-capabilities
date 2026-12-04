@@ -1,0 +1,6 @@
+summary = "A path that climbs out is refused before it names anything."
+tool = "plan"
+input = { files = [{ path = "../a.eml", size = 1 }] }
+
+[expect]
+problems = ["email.protonmail.export"]

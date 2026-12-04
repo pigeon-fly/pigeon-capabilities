@@ -1,0 +1,6 @@
+summary = "No bytes is not a message."
+tool = "parse"
+input = { raw = "" }
+
+[expect]
+problems = ["email.empty"]

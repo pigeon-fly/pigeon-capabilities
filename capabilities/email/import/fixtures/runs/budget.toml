@@ -1,0 +1,61 @@
+summary = "A grant of one write: the second new message would spend past it, so the run stops before it, its cursor on the first; a batch of messages stops the same way."
+start = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "imap", preset = "fastmail", selection = { mailboxes = "inbox" } }, max_messages = 5 }, budget = { writes = 1 } }
+
+[[step]]
+expect.do = [{ effect = "record", file = "status" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "connect" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "mail", request = { op = "list" } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "listed", mailboxes = [{ raw = "INBOX", name = "INBOX" }] } }
+expect.do = [{ effect = "mail", request = { op = "examine" } }, { effect = "progress" }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "examined", exists = 2, uid_validity = 9, uid_next = 3 } }
+expect.do = [{ effect = "mail", request = { op = "search" } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "found", uids = [1, 2] } }
+expect.do = [{ effect = "mail", request = { op = "size", uid = 1 } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "sized", uid = 1, size = 12 } }
+expect.do = [{ effect = "stage" }]
+
+[[step]]
+outcome = { answer = "staged", metrics = { size = 12, sha256 = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", mime = "message/rfc822", kind = "email" } }
+expect.do = [{ effect = "head" }]
+
+[[step]]
+outcome = { answer = "head" }
+expect.do = [{ effect = "put" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "mail", request = { op = "size", uid = 2 } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "sized", uid = 2, size = 3 } }
+expect.do = [{ effect = "stage" }]
+
+[[step]]
+outcome = { answer = "staged", metrics = { size = 3, sha256 = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae", mime = "message/rfc822", kind = "email" } }
+expect.do = [{ effect = "head" }]
+
+[[step]]
+outcome = { answer = "head" }
+expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { seq = 1, counters = { files = 1, uploaded = 1 }, mail = { folders = { INBOX = { last_uid = 1 } } } } }, { effect = "checkpoint" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "record", file = "status", value = { state = "stopped" } }, { effect = "record", file = "report", value = { budget_spent = true } }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "stopped", budget_spent = true, counters = { files = 1, uploaded = 1 } }

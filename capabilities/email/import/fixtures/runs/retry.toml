@@ -1,0 +1,74 @@
+summary = "A generic server throttles a search: after two minutes the session is opened again and the mailbox examined again; a message whose staging fails three times is recorded failed, and the run goes on."
+start = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "imap", preset = "generic", host = "imap.example.test" } } }
+
+[[step]]
+expect.do = [{ effect = "record", file = "status" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "connect", endpoint = { host = "imap.example.test", port = 993 } }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "mail", request = { op = "list" } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "listed", mailboxes = [{ raw = "INBOX", name = "INBOX" }] } }
+expect.do = [{ effect = "mail", request = { op = "examine" } }, { effect = "progress" }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "examined", exists = 1, uid_validity = 4, uid_next = 2 } }
+expect.do = [{ effect = "mail", request = { op = "search", first = 1, last = 1 } }]
+
+[[step]]
+outcome = { reply = "failed", problems = [{ code = "email.imap.throttled", message = "too many connections", next = { retry = { after_ms = 120000 } } }] }
+expect.do = [{ effect = "sleep", ms = 120000 }]
+
+[[step]]
+at = "+2m"
+outcome = { reply = "done" }
+expect.do = [{ effect = "connect" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "mail", request = { op = "examine", mailbox = "INBOX" } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "examined", exists = 1, uid_validity = 4, uid_next = 2 } }
+expect.do = [{ effect = "mail", request = { op = "search", first = 1, last = 1 } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "found", uids = [1] } }
+expect.do = [{ effect = "mail", request = { op = "size", uid = 1 } }]
+
+[[step]]
+outcome = { answer = "mail", reply = { reply = "sized", uid = 1, size = 3 } }
+expect.do = [{ effect = "stage" }]
+
+[[step]]
+outcome = { reply = "failed", problems = [{ code = "host.unavailable", message = "the scratch space did not answer" }] }
+expect.do = [{ effect = "sleep", ms = 2000 }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "stage" }]
+
+[[step]]
+outcome = { reply = "failed", problems = [{ code = "host.unavailable", message = "the scratch space did not answer" }] }
+expect.do = [{ effect = "sleep", ms = 10000 }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "stage" }]
+
+[[step]]
+outcome = { reply = "failed", problems = [{ code = "host.unavailable", message = "the scratch space did not answer" }] }
+expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { seq = 1, counters = { failed = 1 }, mail = { folders = { INBOX = { last_uid = 1, done = true } } } } }, { effect = "checkpoint" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "record", file = "status" }, { effect = "record", file = "report" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "done", provider = "imap", counters = { files = 1, failed = 1 }, failures = [{ verdict = "failed", reason = "error", error = "host.unavailable: the scratch space did not answer", origin = { bucket = "mail:imap:INBOX", key = "4/1", mail = { kind = "imap", uid_validity = 4, uid = 1 } } }] }

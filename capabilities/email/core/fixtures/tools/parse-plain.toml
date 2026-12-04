@@ -1,0 +1,19 @@
+summary = "A plain text message: addresses normalised, the date in UTC, the Message-ID without brackets, a reply's signals."
+tool = "parse"
+
+[input]
+source = { kind = "imap", server = "imap.example.test", account = "user@example.test", mailbox = "INBOX", uid_validity = 7, uid = 42 }
+raw = """
+From: Person B <Person-B@Example.test>
+To: user@example.test, "Person C" <person-c@example-b.test>
+Subject: Re: the plan
+Date: Thu, 03 Dec 2026 09:15:00 +0100
+Message-ID: <0001@example.test>
+In-Reply-To: <0000@example.test>
+List-Id: <plans.example.test>
+
+See you at ten.
+"""
+
+[expect]
+output = { message = { schema = 1, subject = "Re: the plan", date = "2026-12-03T08:15:00Z", message_id = "0001@example.test", in_reply_to = ["0000@example.test"], from = [{ name = "Person B", address = "Person-B@Example.test", normalized = "person-b@example.test", domain = "example.test" }], to = [{ address = "user@example.test" }, { name = "Person C", normalized = "person-c@example-b.test", domain = "example-b.test" }], text = "See you at ten.\n", taxonomy = { signals = { is_reply = true, is_forward = false, has_attachments = false, list_id = "<plans.example.test>" } }, source = { kind = "imap", mailbox = "INBOX", uid = 42 } }, blobs = [], warnings = [] }

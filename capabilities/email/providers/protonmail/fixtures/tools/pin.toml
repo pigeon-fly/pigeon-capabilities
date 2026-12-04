@@ -1,0 +1,6 @@
+summary = "A pin is the certificate's SHA-256; the same certificate matches."
+tool = "pin"
+input = { pem = "-----BEGIN CERTIFICATE-----\nAAECAwQF\n-----END CERTIFICATE-----\n", presented = "AAECAwQF" }
+
+[expect.output]
+matches = true

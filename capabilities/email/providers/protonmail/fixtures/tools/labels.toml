@@ -1,0 +1,7 @@
+summary = "A message in a custom folder, with a label and in All Mail, sits in that folder."
+tool = "labels"
+input = { labels = '{"Version":1,"Payload":[{"ID":"f1","Name":"Work","Path":"Work","Type":3},{"ID":"l1","Name":"Receipts","Type":1}]}', ids = ["5", "0", "l1", "f1"], mailbox = "Labels/Receipts" }
+
+[expect.output]
+place = { mailbox = "Folders/Work", labels = ["Receipts"] }
+mailbox = { kind = "label", name = "Receipts", folder = false }

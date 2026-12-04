@@ -1,0 +1,6 @@
+summary = "The import has no tool that deletes."
+tool = "delete"
+input = {}
+
+[expect]
+problems = ["wire.unknown_tool"]

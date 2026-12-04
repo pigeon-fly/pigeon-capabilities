@@ -1,0 +1,6 @@
+summary = "Raw bytes may come as base64."
+tool = "parse"
+input = { raw_base64 = "U3ViamVjdDogaGkKCmJvZHkK" }
+
+[expect]
+output = { message = { subject = "hi", text = "body\n", raw = { size = 18 } } }

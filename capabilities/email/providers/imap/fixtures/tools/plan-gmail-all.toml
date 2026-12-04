@@ -1,0 +1,26 @@
+summary = "Gmail, everything: All Mail alone is read; the labels it covers and spam and trash are left out, each saying why. Special use comes from the preset's names when the server gives none."
+tool = "plan"
+
+[input]
+preset = "gmail"
+selection = { mailboxes = "all" }
+mailboxes = [
+  { raw = "INBOX", name = "INBOX" },
+  { raw = "[Gmail]", name = "[Gmail]", skip = "noselect" },
+  { raw = "[Gmail]/All Mail", name = "[Gmail]/All Mail" },
+  { raw = "[Gmail]/Sent Mail", name = "[Gmail]/Sent Mail" },
+  { raw = "[Gmail]/Spam", name = "[Gmail]/Spam" },
+  { raw = "[Gmail]/Trash", name = "[Gmail]/Trash" },
+  { raw = "Receipts", name = "Receipts" },
+]
+
+[expect]
+output = { mailboxes = [
+  { raw = "INBOX", skip = "covered" },
+  { raw = "[Gmail]", skip = "noselect" },
+  { raw = "[Gmail]/All Mail", special_use = ["\\All"] },
+  { raw = "[Gmail]/Sent Mail", special_use = ["\\Sent"], skip = "covered" },
+  { raw = "[Gmail]/Spam", special_use = ["\\Junk"], skip = "excluded" },
+  { raw = "[Gmail]/Trash", special_use = ["\\Trash"], skip = "excluded" },
+  { raw = "Receipts", skip = "covered" },
+] }

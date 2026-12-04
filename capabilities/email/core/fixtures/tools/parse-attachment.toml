@@ -1,0 +1,35 @@
+summary = "A multipart message with an HTML body and a base64 attachment: both are blobs, named by their bytes."
+tool = "parse"
+
+[input]
+raw = """
+From: user@example.test
+To: person-b@example.test
+Subject: Fwd: the receipt
+Message-ID: <0002@example.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="outer"
+
+--outer
+Content-Type: multipart/alternative; boundary="inner"
+
+--inner
+Content-Type: text/plain; charset=utf-8
+
+The receipt is attached.
+--inner
+Content-Type: text/html; charset=utf-8
+
+<p>The receipt is attached.</p>
+--inner--
+--outer
+Content-Type: application/pdf; name="receipt.pdf"
+Content-Disposition: attachment; filename="receipt.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKJcfsj6IK
+--outer--
+"""
+
+[expect]
+output = { message = { subject = "Fwd: the receipt", text = "The receipt is attached.", attachments = [{ content_type = "application/pdf", filename = "receipt.pdf", disposition = "attachment", content = { size = 15 } }], taxonomy = { signals = { is_forward = true, has_attachments = true } }, source = { kind = "upload" } }, warnings = [] }

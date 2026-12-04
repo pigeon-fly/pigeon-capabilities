@@ -1,0 +1,6 @@
+summary = "A login's line never shows the password."
+tool = "render"
+input = { request = { op = "login", user = "user@example.test" }, tag = "A7" }
+
+[expect]
+output = { line = 'A7 LOGIN "user@example.test" "***"' }

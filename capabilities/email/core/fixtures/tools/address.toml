@@ -1,0 +1,7 @@
+summary = "An address is kept as written, and normalised with its domain."
+tool = "address"
+input = { address = " User@Example.TEST ", name = "Person B" }
+
+[expect]
+output = { name = "Person B", address = " User@Example.TEST ", normalized = "user@example.test", domain = "example.test" }
+exact = true

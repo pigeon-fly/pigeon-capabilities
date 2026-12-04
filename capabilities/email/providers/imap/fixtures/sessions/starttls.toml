@@ -1,0 +1,10 @@
+summary = "STARTTLS, as Bridge needs: OK, with nothing more from the server before the handshake. Bytes sent in the clear after OK are refused."
+greeting = "* OK [CAPABILITY IMAP4rev1 STARTTLS] Bridge ready\n"
+chunk = 0
+
+[[exchange]]
+request = { op = "start_tls" }
+sent = "A1 STARTTLS"
+received = "A1 OK begin TLS\n* OK injected\n"
+problems = ["email.imap.tls"]
+open = false

@@ -1,0 +1,6 @@
+summary = "A preset this crate does not carry."
+tool = "plan"
+input = { preset = "example-mail", mailboxes = [] }
+
+[expect]
+problems = ["email.imap.preset"]

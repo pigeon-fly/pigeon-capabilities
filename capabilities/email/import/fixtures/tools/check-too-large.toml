@@ -1,0 +1,6 @@
+summary = "A job may read messages of at most 150 MiB, and its account is checked."
+tool = "check"
+input = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "a/b", source = { kind = "imap", preset = "gmail" }, max_message = 200000000 } }
+
+[expect]
+problems = ["email.import.job", "email.import.job"]

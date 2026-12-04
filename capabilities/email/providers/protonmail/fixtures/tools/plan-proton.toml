@@ -1,0 +1,23 @@
+summary = "Proton's export: messages paired with metadata, labels.json found, strays left."
+tool = "plan"
+input = { files = [
+  { path = "export-a/labels.json", size = 120 },
+  { path = "export-a/m2.eml", size = 300 },
+  { path = "export-a/m2.metadata.json", size = 90 },
+  { path = "export-a/m1.eml", size = 200 },
+  { path = "export-a/m1.metadata.json", size = 90 },
+  { path = "export-a/m3.eml", size = 50 },
+] }
+
+[expect]
+exact = true
+
+[expect.output]
+shape = "proton"
+labels = "export-a/labels.json"
+bytes = 500
+items = [
+  { file = "export-a/m1.eml", size = 200, metadata = "export-a/m1.metadata.json" },
+  { file = "export-a/m2.eml", size = 300, metadata = "export-a/m2.metadata.json" },
+]
+left = [{ path = "export-a/m3.eml", reason = "no_metadata" }]

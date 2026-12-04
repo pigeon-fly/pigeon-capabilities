@@ -1,0 +1,20 @@
+# Fastmail over IMAP. It advertises SPECIAL-USE; each folder is read.
+name = "fastmail"
+title = "Fastmail"
+host = "imap.fastmail.com"
+port = 993
+tls = "implicit"
+login = "The whole address."
+password = "app_password"
+password_hint = "An app password from Fastmail's settings (Privacy & Security, Manage app passwords and access) with IMAP access."
+skip_special_use = ["\\Junk", "\\Trash"]
+quirks = []
+notes = ["Fastmail's own protocol is JMAP; email.jmap may read it later without app passwords."]
+
+[[special_use]]
+mailbox = "Junk Mail"
+use = "\\Junk"
+
+[[special_use]]
+mailbox = "Sent Items"
+use = "\\Sent"

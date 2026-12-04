@@ -1,0 +1,6 @@
+summary = "Proton Mail has no tool that writes."
+tool = "delete"
+input = {}
+
+[expect]
+problems = ["wire.unknown_tool"]

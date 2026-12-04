@@ -1,0 +1,12 @@
+summary = "Runs as rows, from their status records."
+tool = "runs"
+input = { runs = [
+  { run = "email-home-a-0a1b2c", state = "done", dry_run = false, counters = { files = 3, uploaded = 1, duplicates = 1, failed = 0, bytes_read = 24 }, started_ms = 1796378400000, updated_ms = 1796378460000 },
+  { run = "email-dry-home-a-0a1b2d", state = "running", dry_run = true, counters = { files = 2, would_upload = 2 }, started_ms = 1796378400000, updated_ms = 1796378460000 },
+] }
+
+[expect.output]
+runs = [
+  { run = "email-home-a-0a1b2c", state = "done", messages = 3, stored = 1, duplicates = 1, failed = 0, bytes_read = 24, started_ms = 1796378400000 },
+  { run = "email-dry-home-a-0a1b2d", state = "running", dry_run = true, messages = 2, stored = 2 },
+]

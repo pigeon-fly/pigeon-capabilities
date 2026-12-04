@@ -1,0 +1,59 @@
+# The console's view of mail imports (kit::console): each run as a row, and one run's
+# mailboxes. The console shows; starting an import is proposed (the `start` write).
+
+[[panel]]
+area = "email"
+title = "Imports"
+description = "Each import of mail into this space: its state, and what it read, stored and left."
+propose = "pigeon propose email.import.start --space <space>"
+
+  [[panel.block]]
+  type = "table"
+  source = { tool = "email.import.runs", args = { runs = "$runs" } }
+  rows = "runs"
+  columns = [
+    { field = "run", label = "Run", format = "code" },
+    { field = "state", label = "State", format = "state" },
+    { field = "dry_run", label = "Dry run", format = "bool" },
+    { field = "messages", label = "Messages", format = "count" },
+    { field = "stored", label = "Stored", format = "count" },
+    { field = "duplicates", label = "Copies", format = "count" },
+    { field = "failed", label = "Failed", format = "count" },
+    { field = "bytes_read", label = "Read", format = "bytes" },
+    { field = "started_ms", label = "Started", format = "ago" },
+  ]
+  empty = "No import has run in this space."
+
+[[panel]]
+area = "email"
+title = "Import"
+description = "One import: where it is, and each mailbox it reads or leaves out, and why."
+
+  [[panel.block]]
+  type = "keyvalue"
+  source = { tool = "email.import.status", args = { state = "$state" } }
+  rows = [
+    { field = "state", label = "State", format = "state" },
+    { field = "provider", label = "Provider" },
+    { field = "phase", label = "Step", format = "code" },
+    { field = "messages", label = "Messages", format = "count" },
+    { field = "stored", label = "Stored", format = "count" },
+    { field = "failed", label = "Failed", format = "count" },
+    { field = "bytes_read", label = "Read", format = "bytes" },
+  ]
+
+  [[panel.block]]
+  type = "table"
+  source = { tool = "email.import.status", args = { state = "$state" } }
+  rows = "folders"
+  columns = [
+    { field = "mailbox", label = "Mailbox" },
+    { field = "expected", label = "Holds", format = "count" },
+    { field = "counts.examined", label = "Read", format = "count" },
+    { field = "counts.stored", label = "Stored", format = "count" },
+    { field = "counts.duplicates", label = "Copies", format = "count" },
+    { field = "counts.failed", label = "Failed", format = "count" },
+    { field = "done", label = "Done", format = "bool" },
+    { field = "left_out", label = "Left out", format = "code" },
+  ]
+  empty = "No mailbox listed yet."

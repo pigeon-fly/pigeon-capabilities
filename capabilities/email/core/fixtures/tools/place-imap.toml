@@ -1,0 +1,6 @@
+summary = "An IMAP message sits in its provider's raw mailbox at UIDVALIDITY/UID; the blob is its bytes' digest."
+tool = "place"
+input = { provider = "fastmail", sha256 = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", message_id = "<0001@example.test>", source = { kind = "imap", server = "imap.example.test", account = "user@example.test", mailbox = "Archive", mailbox_raw = "Archive", special_use = ["\\Archive"], uid_validity = 7, uid = 42 } }
+
+[expect]
+output = { place = { account = "user@example.test", bucket = "mail:fastmail:Archive", key = "7/42", mailbox = "Archive", special_use = ["\\Archive"], location = { kind = "imap", uid_validity = 7, uid = 42 } }, blob_key = "blobs/sha256/a9/48/a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447" }

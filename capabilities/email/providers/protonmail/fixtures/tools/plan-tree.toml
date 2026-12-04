@@ -1,0 +1,13 @@
+summary = "A tree of .eml files: each message's mailbox is its directory."
+tool = "plan"
+input = { files = [
+  { path = "a.eml", size = 10 },
+  { path = "Archive/2025/b.eml", size = 20 },
+] }
+
+[expect.output]
+shape = "tree"
+items = [
+  { file = "Archive/2025/b.eml", mailbox = "Archive/2025" },
+  { file = "a.eml", mailbox = "INBOX" },
+]

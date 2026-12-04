@@ -1,0 +1,6 @@
+summary = "Any other certificate is refused, and the person is asked."
+tool = "pin"
+input = { pem = "-----BEGIN CERTIFICATE-----\nAAECAwQF\n-----END CERTIFICATE-----\n", presented = "AAECAw==" }
+
+[expect]
+problems = ["email.protonmail.pin"]

@@ -1,0 +1,19 @@
+summary = "A mailbox that does not report UIDVALIDITY cannot be imported safely: email.imap.protocol. A mailbox the server will not open is email.imap.mailbox, and the session stays open."
+greeting = "* OK ready\n"
+
+[[exchange]]
+request = { op = "examine", mailbox = "INBOX" }
+sent = 'A1 EXAMINE "INBOX"'
+received = "* 3 EXISTS\n* OK [UIDNEXT 4] next\nA1 OK done\n"
+problems = ["email.imap.protocol"]
+
+[[exchange]]
+request = { op = "examine", mailbox = "Gone" }
+sent = 'A2 EXAMINE "Gone"'
+received = "A2 NO [NONEXISTENT] no such mailbox\n"
+problems = ["email.imap.mailbox"]
+open = true
+
+[[exchange]]
+request = { op = "search", first = 1, last = 3 }
+problems = ["email.imap.not_selected"]

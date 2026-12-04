@@ -1,0 +1,6 @@
+summary = "One range of a message, its bytes as base64."
+tool = "exchange"
+input = { selected = "INBOX", request = { op = "fetch", uid = 3, offset = 0, len = 5 }, received = "* 1 FETCH (UID 3 BODY[]<0> {5}\nhello)\nA2 OK done\n" }
+
+[expect]
+output = { sent = "A2 UID FETCH 3 (UID BODY.PEEK[]<0.5>)", reply = { reply = "fetched", uid = 3, offset = 0, data = "aGVsbG8=" } }

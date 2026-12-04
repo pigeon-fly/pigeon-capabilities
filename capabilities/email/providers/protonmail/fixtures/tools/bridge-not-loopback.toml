@@ -1,0 +1,6 @@
+summary = "Bridge is never reached over the network."
+tool = "bridge"
+input = { host = "imap.example.test" }
+
+[expect]
+problems = ["email.protonmail.host"]

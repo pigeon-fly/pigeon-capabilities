@@ -1,0 +1,27 @@
+[package]
+name = "pigeon-email-import"
+description = "Imports a mailbox into the space: IMAP (gmail, fastmail, icloud, generic, Proton Mail Bridge) or a Proton Mail export, message by message, resumable across versions."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-content.workspace = true
+pigeon-content-archive.workspace = true
+pigeon-content-manifest.workspace = true
+pigeon-email.workspace = true
+pigeon-email-imap.workspace = true
+pigeon-email-protonmail.workspace = true
+pigeon-kit.workspace = true
+pigeon-transfer.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,358 @@
+{
+  "component": "email.import",
+  "version": "0.1.0",
+  "schema": 2,
+  "run": "email-home-a-0a1b2c",
+  "step": 11,
+  "pending": true,
+  "at_ms": 1796378400000,
+  "state": {
+    "asked": [
+      {
+        "effect": "mail",
+        "request": {
+          "first": 1,
+          "last": 2,
+          "op": "search"
+        }
+      }
+    ],
+    "attempt": 0,
+    "budget": {
+      "bytes": null,
+      "writes": null
+    },
+    "connected": true,
+    "current": null,
+    "ending": null,
+    "export_done": false,
+    "folder": "INBOX",
+    "folders": {
+      "Archive": {
+        "counts": {
+          "bytes_read": 12,
+          "bytes_written": 12,
+          "duplicates": 0,
+          "examined": 1,
+          "failed": 0,
+          "skipped": 0,
+          "stored": 1
+        },
+        "done": true,
+        "epoch_examined": 1,
+        "expected": 1,
+        "high_uid": 1,
+        "last_uid": 1,
+        "mailbox": "Archive",
+        "special_use": [
+          "\\Archive"
+        ],
+        "uid_validity": 7
+      },
+      "INBOX": {
+        "counts": {
+          "bytes_read": 0,
+          "bytes_written": 0,
+          "duplicates": 0,
+          "examined": 0,
+          "failed": 0,
+          "skipped": 0,
+          "stored": 0
+        },
+        "done": false,
+        "epoch_examined": 0,
+        "expected": 2,
+        "high_uid": 2,
+        "last_uid": 0,
+        "mailbox": "INBOX",
+        "uid_validity": 9
+      },
+      "Junk Mail": {
+        "counts": {
+          "bytes_read": 0,
+          "bytes_written": 0,
+          "duplicates": 0,
+          "examined": 0,
+          "failed": 0,
+          "skipped": 0,
+          "stored": 0
+        },
+        "done": true,
+        "epoch_examined": 0,
+        "high_uid": 0,
+        "last_uid": 0,
+        "mailbox": "Junk Mail",
+        "noted": "excluded",
+        "skip": "excluded",
+        "special_use": [
+          "\\Junk"
+        ]
+      },
+      "Sent Items": {
+        "counts": {
+          "bytes_read": 0,
+          "bytes_written": 0,
+          "duplicates": 0,
+          "examined": 0,
+          "failed": 0,
+          "skipped": 0,
+          "stored": 0
+        },
+        "done": false,
+        "epoch_examined": 0,
+        "high_uid": 0,
+        "last_uid": 0,
+        "mailbox": "Sent Items",
+        "special_use": [
+          "\\Sent"
+        ]
+      },
+      "Trash": {
+        "counts": {
+          "bytes_read": 0,
+          "bytes_written": 0,
+          "duplicates": 0,
+          "examined": 0,
+          "failed": 0,
+          "skipped": 0,
+          "stored": 0
+        },
+        "done": true,
+        "epoch_examined": 0,
+        "high_uid": 0,
+        "last_uid": 0,
+        "mailbox": "Trash",
+        "noted": "excluded",
+        "skip": "excluded",
+        "special_use": [
+          "\\Trash"
+        ]
+      }
+    },
+    "items": [],
+    "job": {
+      "account": "user@example.test",
+      "dry_run": false,
+      "instance": "home-a",
+      "run": "email-home-a-0a1b2c",
+      "source": {
+        "kind": "imap",
+        "preset": "fastmail",
+        "selection": {
+          "mailboxes": "all"
+        }
+      }
+    },
+    "labels": null,
+    "left": 0,
+    "listed": true,
+    "listed_after": null,
+    "listing_started": false,
+    "more": true,
+    "notices": [],
+    "offset": 0,
+    "open": [
+      {
+        "at_ms": 1796378400000,
+        "blake3": "",
+        "error": "excluded",
+        "flags": [],
+        "hints": [],
+        "id": "4026341b61d6a5d739fb677f909074cd21e9e33b7c58c0d3ba12c3b289701ced",
+        "kind": "email",
+        "member": null,
+        "mime": "message/rfc822",
+        "norm_name": "",
+        "origin": {
+          "account": "user@example.test",
+          "bucket": "mail:fastmail:Junk Mail",
+          "etag": null,
+          "key": "folder",
+          "listed_size": 0,
+          "mail": {
+            "kind": "folder",
+            "mailbox": "Junk Mail",
+            "provider": "fastmail",
+            "special_use": [
+              "\\Junk"
+            ]
+          },
+          "modified": null
+        },
+        "r2_key": null,
+        "reason": "flagged",
+        "sha256": "",
+        "simhash": null,
+        "size": 0,
+        "verdict": "skipped"
+      },
+      {
+        "at_ms": 1796378400000,
+        "blake3": "",
+        "error": "excluded",
+        "flags": [],
+        "hints": [],
+        "id": "b02c518e9fdf65ea376b5edbb42c8ae55a4004235b972db2f835834ce9e49c11",
+        "kind": "email",
+        "member": null,
+        "mime": "message/rfc822",
+        "norm_name": "",
+        "origin": {
+          "account": "user@example.test",
+          "bucket": "mail:fastmail:Trash",
+          "etag": null,
+          "key": "folder",
+          "listed_size": 0,
+          "mail": {
+            "kind": "folder",
+            "mailbox": "Trash",
+            "provider": "fastmail",
+            "special_use": [
+              "\\Trash"
+            ]
+          },
+          "modified": null
+        },
+        "r2_key": null,
+        "reason": "flagged",
+        "sha256": "",
+        "simhash": null,
+        "size": 0,
+        "verdict": "skipped"
+      },
+      {
+        "at_ms": 1796378400000,
+        "blake3": "",
+        "error": null,
+        "flags": [],
+        "hints": [],
+        "id": "346c747a6681a6cc9f2fe3658f347e565e646557df08c49b705356dccff80591",
+        "kind": "email",
+        "member": null,
+        "mime": "message/rfc822",
+        "norm_name": "",
+        "origin": {
+          "account": "user@example.test",
+          "bucket": "mail:fastmail:Archive",
+          "etag": null,
+          "key": "7/1",
+          "listed_size": 12,
+          "mail": {
+            "kind": "imap",
+            "mailbox": "Archive",
+            "provider": "fastmail",
+            "special_use": [
+              "\\Archive"
+            ],
+            "uid": 1,
+            "uid_validity": 7
+          },
+          "modified": null
+        },
+        "r2_key": "blobs/sha256/a9/48/a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447",
+        "reason": "new",
+        "sha256": "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447",
+        "simhash": null,
+        "size": 12,
+        "verdict": "upload"
+      }
+    ],
+    "phase": "searching",
+    "previous": null,
+    "queue": [],
+    "read": 1,
+    "report": null,
+    "retry": null,
+    "seen": [
+      "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447"
+    ],
+    "selected": "INBOX",
+    "settled": {
+      "after_key": null,
+      "counters": {
+        "archives_not_kept": 0,
+        "archives_not_kept_bytes": 0,
+        "archives_not_opened": 0,
+        "archives_opened": 0,
+        "bytes_read": 0,
+        "conflicts": 0,
+        "containers_kept": 0,
+        "duplicate_bytes": 0,
+        "duplicates": 0,
+        "failed": 0,
+        "files": 0,
+        "listed": 0,
+        "listed_bytes": 0,
+        "members": 0,
+        "skipped": 0,
+        "transform_ambiguous": 0,
+        "transform_exact": 0,
+        "transform_none": 0,
+        "transform_skipped": 0,
+        "transform_skipped_bytes": 0,
+        "unchanged": 0,
+        "unchanged_bytes": 0,
+        "uploaded": 0,
+        "uploaded_bytes": 0,
+        "would_upload": 0,
+        "would_upload_bytes": 0
+      },
+      "seq": 0
+    },
+    "spent": {
+      "bytes": 12,
+      "writes": 1
+    },
+    "started_ms": 1796378400000,
+    "stop_at_ms": null,
+    "tally": {
+      "base": [
+        0,
+        0,
+        0
+      ],
+      "conflicts": [],
+      "counters": {
+        "archives_not_kept": 0,
+        "archives_not_kept_bytes": 0,
+        "archives_not_opened": 0,
+        "archives_opened": 0,
+        "bytes_read": 12,
+        "conflicts": 0,
+        "containers_kept": 0,
+        "duplicate_bytes": 0,
+        "duplicates": 0,
+        "failed": 0,
+        "files": 1,
+        "listed": 1,
+        "listed_bytes": 12,
+        "members": 0,
+        "skipped": 0,
+        "transform_ambiguous": 0,
+        "transform_exact": 0,
+        "transform_none": 0,
+        "transform_skipped": 0,
+        "transform_skipped_bytes": 0,
+        "unchanged": 0,
+        "unchanged_bytes": 0,
+        "uploaded": 1,
+        "uploaded_bytes": 12,
+        "would_upload": 0,
+        "would_upload_bytes": 0
+      },
+      "dup_cap": 200000,
+      "dups": {
+        "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447": [
+          1,
+          12
+        ]
+      },
+      "failures": [],
+      "flags": {},
+      "not_opened": [],
+      "too_large": []
+    },
+    "window_last": 2
+  },
+  "digest": "v1:97806d3f8f7fceda1b4cc764b7eb049e8b2dda52dff9f095f57e96650db28f32"
+}

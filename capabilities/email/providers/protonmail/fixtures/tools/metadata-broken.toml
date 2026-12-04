@@ -1,0 +1,6 @@
+summary = "Metadata without an ID does not read."
+tool = "metadata"
+input = { metadata = '{"Payload":{"LabelIDs":["0"]}}' }
+
+[expect]
+problems = ["email.protonmail.metadata"]

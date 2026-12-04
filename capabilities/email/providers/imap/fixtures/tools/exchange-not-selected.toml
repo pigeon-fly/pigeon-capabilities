@@ -1,0 +1,6 @@
+summary = "A size before any EXAMINE is refused: open a mailbox first."
+tool = "exchange"
+input = { request = { op = "size", uid = 3 }, received = "" }
+
+[expect]
+problems = ["email.imap.not_selected"]

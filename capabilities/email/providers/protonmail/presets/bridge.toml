@@ -1,0 +1,47 @@
+# Proton Mail Bridge: IMAP on this machine, STARTTLS on 1143, its own certificate pinned. Bridge
+# shows each Proton label as a mailbox under Labels/ and each folder under Folders/; All Mail
+# holds every message once, so an import of everything reads All Mail alone.
+name = "protonmail"
+title = "Proton Mail Bridge"
+host = "127.0.0.1"
+port = 1143
+tls = "starttls"
+login = "The Bridge username shown in Bridge for the account (the address)."
+password = "bridge"
+password_hint = "The password Bridge generates for this account (Bridge, the account, IMAP/SMTP settings), not the Proton account's password."
+all_mail = "\\All"
+skip_special_use = ["\\Junk", "\\Trash"]
+quirks = ["pinned_certificate", "loopback_only", "labels_are_folders", "uidvalidity_resets"]
+notes = [
+  "Bridge's certificate is its own: export it from Bridge (Settings, Export TLS certificates) and pin it; no public authority signs it.",
+  "Bridge resets a mailbox's UIDVALIDITY when it rebuilds its cache; the import then reads that mailbox again, and the space keeps one copy of each message.",
+  "Starred is a view of starred messages, covered by All Mail.",
+]
+
+[[special_use]]
+mailbox = "All Mail"
+use = "\\All"
+
+[[special_use]]
+mailbox = "Sent"
+use = "\\Sent"
+
+[[special_use]]
+mailbox = "Drafts"
+use = "\\Drafts"
+
+[[special_use]]
+mailbox = "Spam"
+use = "\\Junk"
+
+[[special_use]]
+mailbox = "Trash"
+use = "\\Trash"
+
+[[special_use]]
+mailbox = "Archive"
+use = "\\Archive"
+
+[[special_use]]
+mailbox = "Starred"
+use = "\\Flagged"

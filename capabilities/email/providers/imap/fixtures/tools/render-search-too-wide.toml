@@ -1,0 +1,6 @@
+summary = "A search wider than the window is refused before anything is sent."
+tool = "render"
+input = { request = { op = "search", first = 1, last = 5000 } }
+
+[expect]
+problems = ["email.imap.request"]
