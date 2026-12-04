@@ -1,0 +1,20 @@
+[package]
+name = "pigeon-kit-change"
+description = "One subject for every approval: Subject, Observed, Bundle, the canonical encoding and its versioned Digest."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit-problem.workspace = true
+pigeon-kit-address.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+
+[lints]
+workspace = true

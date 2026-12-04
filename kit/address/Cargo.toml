@@ -1,0 +1,19 @@
+[package]
+name = "pigeon-kit-address"
+description = "Every call names a space: Address { space, capability, tool }, SpaceRef { platform, id }."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit-problem.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
