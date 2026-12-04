@@ -309,6 +309,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-spaces-catalogue"
+version = "0.1.0"
+dependencies = [
+ "pigeon-identity-membership",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-spaces",
+ "pigeon-spaces-federation",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-spaces-federation"
 version = "0.1.0"
 dependencies = [

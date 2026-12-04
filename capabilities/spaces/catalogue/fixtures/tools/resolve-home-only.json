@@ -1,0 +1,235 @@
+{
+  "summary": "A home-only capability on a linked space.",
+  "tool": "resolve",
+  "input": {
+    "offer": {
+      "entries": [
+        {
+          "declaration": {
+            "name": "buckets",
+            "summary": "Buckets of a space",
+            "version": "1.2.0",
+            "tools": [
+              {
+                "name": "list",
+                "access": "read",
+                "shareable": true
+              },
+              {
+                "name": "delete",
+                "access": "write"
+              }
+            ]
+          },
+          "placements": {
+            "allowed": [
+              "inline"
+            ]
+          }
+        },
+        {
+          "declaration": {
+            "name": "buckets.import",
+            "summary": "Import a bucket into a space",
+            "version": "2.1.0",
+            "serves": [
+              "2.1.0",
+              "1.4.0"
+            ],
+            "options": [
+              {
+                "name": "source",
+                "kind": "enumeration",
+                "choices": [
+                  {
+                    "value": "backblaze"
+                  },
+                  {
+                    "value": "scaleway"
+                  }
+                ]
+              },
+              {
+                "name": "bucket",
+                "kind": "string"
+              },
+              {
+                "name": "max_object",
+                "kind": "bytes",
+                "default": 52428800
+              }
+            ],
+            "tools": [
+              {
+                "name": "runs",
+                "access": "read",
+                "shareable": true
+              },
+              {
+                "name": "start",
+                "access": "write"
+              }
+            ],
+            "depends": [
+              {
+                "name": "buckets",
+                "requirement": "^1"
+              }
+            ],
+            "placement": {
+              "allowed": [
+                "own_worker",
+                "inline"
+              ]
+            }
+          },
+          "placements": {
+            "allowed": [
+              "own_worker",
+              "inline"
+            ]
+          }
+        },
+        {
+          "declaration": {
+            "name": "web.console",
+            "summary": "The console of a space",
+            "version": "1.0.0",
+            "options": [
+              {
+                "name": "mount",
+                "kind": "enumeration",
+                "choices": [
+                  {
+                    "value": "subdomain"
+                  },
+                  {
+                    "value": "path"
+                  }
+                ]
+              },
+              {
+                "name": "subdomain",
+                "kind": "string",
+                "optional": true
+              },
+              {
+                "name": "path",
+                "kind": "string",
+                "optional": true
+              }
+            ],
+            "tools": [
+              {
+                "name": "pages",
+                "access": "read"
+              }
+            ]
+          },
+          "placements": {
+            "allowed": [
+              "inline"
+            ]
+          }
+        },
+        {
+          "declaration": {
+            "name": "source",
+            "summary": "The source of the platform",
+            "version": "1.0.0",
+            "tools": [
+              {
+                "name": "status",
+                "access": "read"
+              }
+            ],
+            "placement": {
+              "allowed": [
+                "inline"
+              ],
+              "home_only": true
+            }
+          },
+          "placements": {
+            "allowed": [
+              "inline"
+            ],
+            "home_only": true
+          }
+        },
+        {
+          "declaration": {
+            "name": "cloud.digitalocean",
+            "summary": "Droplets in a space's cloud account",
+            "version": "0.3.0",
+            "tools": [
+              {
+                "name": "droplet_jobs",
+                "access": "read",
+                "shareable": true
+              },
+              {
+                "name": "droplet_status",
+                "access": "read",
+                "shareable": true
+              },
+              {
+                "name": "droplet_create",
+                "access": "write"
+              }
+            ]
+          },
+          "placements": {
+            "allowed": [
+              {
+                "remote": {
+                  "worker": "platform-a",
+                  "routes": [
+                    "/mcp"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "record": {
+      "id": "tenant-c",
+      "title": "Tenant C",
+      "account": {
+        "kind": "linked"
+      },
+      "capabilities": {
+        "buckets": {},
+        "buckets.import": {
+          "pin": "^2",
+          "placement": "own_worker",
+          "options": {
+            "source": "backblaze",
+            "bucket": "example-source-bucket"
+          }
+        },
+        "web.console": {
+          "pin": "^1",
+          "options": {
+            "mount": "subdomain",
+            "subdomain": "console"
+          }
+        },
+        "source": {}
+      },
+      "zone": [
+        {
+          "name": "example-b.test",
+          "primary": true
+        }
+      ]
+    }
+  },
+  "expect": {
+    "problems": [
+      "spaces.catalogue.home_only"
+    ]
+  }
+}
