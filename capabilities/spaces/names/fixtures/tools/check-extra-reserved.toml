@@ -1,0 +1,13 @@
+summary = "The platform's own reserved labels are reserved in its zone too."
+tool = "check"
+input.name = "rough-pear"
+input.reserved = ["rough-pear"]
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[expect]
+problems = ["spaces.names.reserved"]

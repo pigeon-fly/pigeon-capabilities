@@ -1,0 +1,31 @@
+summary = "An expired lease answers as a name never given."
+env = { now = "2027-01-01T00:00:00Z" }
+tool = "lookup"
+input.asker = "tenant-b"
+input.host = "soft-car.example.test"
+
+[[input.records]]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [
+  { name = "rough-pear", to = "tenant-a", for = ["site", "console"] },
+  { name = "soft-car", to = "tenant-b", for = ["site"], until = "2027-01-01" },
+  { name = "blue-night", to = "tenant-a", for = ["site"] },
+]
+
+[[input.records]]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+
+[[input.records]]
+id = "tenant-b"
+title = "Tenant B"
+account = { kind = "linked" }
+borrow = [{ name = "soft-car.example.test", from = "home-a" }]
+
+[expect]
+problems = ["spaces.names.unknown"]

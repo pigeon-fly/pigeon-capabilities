@@ -1,0 +1,15 @@
+summary = "A name given back 186 days ago is free again: the same seed draws it."
+env = { now = "2026-12-04T10:00:00Z", seed = "01" }
+tool = "generate"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[input.ledger]
+aside = [{ host = "lone-quill.example.test", returned = "2026-06-01" }]
+
+[expect]
+output = { name = "lone-quill" }

@@ -1,0 +1,18 @@
+summary = "A borrowed name is never lent onward: it is no zone of the borrower's to lend from."
+tool = "lease"
+input.zone = "rough-pear.example.test"
+input.for = ["site"]
+
+[input.lender]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+
+[input.borrower]
+id = "tenant-b"
+title = "Tenant B"
+account = { kind = "linked" }
+
+[expect]
+problems = ["spaces.names.onward"]

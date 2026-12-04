@@ -1,0 +1,21 @@
+summary = "When the console is lent, its API takes writes."
+env = { now = "2026-12-31T23:59:59Z" }
+tool = "forward"
+input.host = "soft-car.example.test"
+input.method = "POST"
+input.path = "/api/call"
+
+[input.table]
+lender_cookies = ["zone_hint"]
+
+[input.table.rows."rough-pear.example.test"]
+to = "tenant-a"
+for = ["site"]
+
+[input.table.rows."soft-car.example.test"]
+to = "tenant-b"
+for = ["site", "console"]
+until = "2027-01-01"
+
+[expect]
+output = { answer = "forward", to = "tenant-b" }

@@ -37,7 +37,7 @@ invited as visitors (question 22).
 | `[[borrow]] name` (a lease accepted) | `Zone { name, borrowed_for: Some(lease.for) }` |
 | `[[route]] hosts, path, site` / `redirect = { to, keep_path, status }` | `routes: Vec<Route>` |
 | `[[access]] hosts, path, allow` | `access: Vec<AccessRule>` |
-| `[[lend]] name, to, for` (and optional `zone`) | `lends: Vec<Lend>` |
+| `[[lend]] name, to, for` (and optional `zone`, `until`) | `lends: Vec<Lend>` |
 | `[capabilities."web.console"] options = { mount, subdomain \| path }` | `console: Option<ConsoleMount>` (absent: headless) |
 
 From today's records (`spaces/core::migrate`): `redirects[] { host, to, status, keep_path }`

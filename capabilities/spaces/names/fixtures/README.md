@@ -1,0 +1,3 @@
+Tool fixtures for `spaces.names` (`fixtures/tools/*.toml`): generation fixed by `env`'s seed, clashes with reserved, used, lent and kept-aside labels, the 180-day reuse delay, the two-party `lease` subject and its refusals (self, another platform, uses, end day, onward, transfer), renames, `end` and `release`, lookups that answer only a lease's parties (and the same to everyone else as to a name never given), the lender's and the borrower's plan inputs, the borrower's limits, and what the lender's Worker forwards.
+
+`tests/flow.rs` runs a lease through approvals end to end: both owners approve, the rows are written, the name is served, released, kept aside, and free again after 180 days.

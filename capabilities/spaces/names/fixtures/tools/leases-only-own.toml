@@ -1,0 +1,30 @@
+summary = "A space is shown the leases it lends or borrows, and never anyone else's."
+tool = "leases"
+input.asker = "tenant-b"
+
+[[input.records]]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [
+  { name = "rough-pear", to = "tenant-a", for = ["site", "console"] },
+  { name = "soft-car", to = "tenant-b", for = ["site"], until = "2027-01-01" },
+  { name = "blue-night", to = "tenant-a", for = ["site"] },
+]
+
+[[input.records]]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+
+[[input.records]]
+id = "tenant-b"
+title = "Tenant B"
+account = { kind = "linked" }
+borrow = [{ name = "soft-car.example.test", from = "home-a" }]
+
+[expect]
+exact = true
+output = { leases = [{ name = "soft-car", zone = "example.test", lender = "home-a", borrower = "tenant-b", for = ["site"], until = "2027-01-01" }] }

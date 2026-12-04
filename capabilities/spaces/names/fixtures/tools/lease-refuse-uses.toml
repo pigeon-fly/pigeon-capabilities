@@ -1,0 +1,17 @@
+summary = "What a name is for is site or console, each once; mail is not lent yet."
+tool = "lease"
+input.for = ["site", "mail", "site"]
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[input.borrower]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+
+[expect]
+problems = ["spaces.names.use", "spaces.names.use"]

@@ -1,0 +1,17 @@
+summary = "A space does not lend a name to itself."
+tool = "lease"
+input.for = ["site"]
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[input.borrower]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+
+[expect]
+problems = ["spaces.names.peer"]

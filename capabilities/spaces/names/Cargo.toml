@@ -1,0 +1,24 @@
+[package]
+name = "pigeon-spaces-names"
+description = "Lent subdomains: generated names, two-party leases, reserved labels"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+pigeon-spaces.workspace = true
+pigeon-web-routes.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+pigeon-approvals.workspace = true
+pigeon-policy.workspace = true
+
+[lints]
+workspace = true

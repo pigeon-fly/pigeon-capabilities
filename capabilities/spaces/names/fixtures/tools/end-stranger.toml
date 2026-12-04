@@ -1,0 +1,20 @@
+summary = "No one else can end a lease, nor learn that it exists."
+tool = "end"
+input.asker = "tenant-b"
+input.host = "rough-pear.example.test"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "tenant-a", for = ["site"] }]
+
+[input.borrower]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+
+[expect]
+problems = ["spaces.names.unknown"]

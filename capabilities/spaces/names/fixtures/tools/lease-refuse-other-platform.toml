@@ -1,0 +1,17 @@
+summary = "A borrower on another platform is not lent to (federation across platforms is not on)."
+tool = "lease"
+input.for = ["site"]
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[input.borrower]
+id = "tenant-a@example-b.test"
+title = "Tenant A"
+account = { kind = "linked" }
+
+[expect]
+problems = ["spaces.names.peer"]

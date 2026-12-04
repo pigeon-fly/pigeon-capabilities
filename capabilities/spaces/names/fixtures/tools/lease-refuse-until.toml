@@ -1,0 +1,19 @@
+summary = "A lease's end day is after today."
+env = { now = "2026-12-04T10:00:00Z" }
+tool = "lease"
+input.for = ["site"]
+input.until = "2026-12-04"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[input.borrower]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+
+[expect]
+problems = ["spaces.names.until"]

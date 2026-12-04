@@ -1708,8 +1708,19 @@ hosts, migrates and tests.
 19. **Lent names and their traffic**: the lender's Worker sees what it forwards. Acceptable for
     federated spaces you trust, or should leases wait for a path that ends TLS at the borrower
     (Cloudflare for SaaS custom hostnames)?
+    **Decided (P5): forward through the lender's Worker, said in words.** TLS ends at the
+    lender's zone; the lease card tells both owners so, and both approve that card. The Worker
+    forwards to the borrower's protected origin only GET and HEAD, posts to `/_pigeon/`, and
+    writes to the console's API when the lease is `for` the console; anything else, and an
+    unknown or expired name, answers as a name never given. It drops the lender's zone-wide
+    cookies from requests and any `Set-Cookie` with a `Domain` from answers. Ending TLS at the
+    borrower (custom hostnames) can come later as a lease term, not a blocker.
 20. **Words**: two words of three to five letters (as here), or allow a third word from the
     start for more names?
+    **Decided (P5): two words; a third only when a zone is crowded.** `first-second` of three
+    to five letters (211 × 171 words, about 36,000 names per zone, at most 11 letters); a zone
+    with half of those taken, or 64 clashing draws, gets `first-first-second`. Names never
+    shorten or change once given.
 21. **A second zone's default** (decided): 404 until a route says otherwise. `web.routes`
     notes each unrouted zone (`web.routes.zone_unrouted`); a redirect is one route away.
 22. **Who a private path admits** (decided): `members`, `visitor:<id>` and `group:<name>`.

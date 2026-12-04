@@ -1,0 +1,40 @@
+summary = "The lender's plan input: one wildcard record and route per lending zone, and the lease table of whole, unexpired leases; halves and expired leases are noted and left out."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "lender_plan"
+input.cookies = ["zone_hint"]
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+worker = "example-a"
+zone = [{ name = "example.test", primary = true }, { name = "example-b.test" }]
+lend = [
+  { name = "rough-pear", to = "tenant-a", for = ["site", "console"] },
+  { name = "soft-car", zone = "example-b.test", to = "tenant-b", for = ["site"], until = "2027-01-01" },
+  { name = "blue-night", to = "tenant-a", for = ["site"] },
+]
+
+[[input.borrowers]]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+
+[[input.borrowers]]
+id = "tenant-b"
+title = "Tenant B"
+account = { kind = "linked" }
+borrow = [{ name = "soft-car.example-b.test", from = "home-a" }]
+
+[expect]
+exact = true
+
+[expect.output]
+space = "home-a"
+wildcards = [{ zone = "example.test", dns = { name = "*.example.test", type = "AAAA", content = "100::", proxied = true }, route = { pattern = "*.example.test/*", worker = "example-a" } }]
+table = { rows = { "rough-pear.example.test" = { to = "tenant-a", for = ["site", "console"] } }, lender_cookies = ["zone_hint"] }
+notes = [
+  { code = "spaces.names.until", severity = "note", message = "soft-car.example-b.test has expired: not forwarded", data = { host = "soft-car.example-b.test" } },
+  { code = "spaces.names.half", severity = "note", message = "blue-night.example.test is lent, but tenant-a does not hold it yet: not forwarded", data = { host = "blue-night.example.test" } },
+]

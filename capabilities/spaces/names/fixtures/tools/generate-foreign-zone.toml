@@ -1,0 +1,12 @@
+summary = "Only a zone the lender owns lends names."
+tool = "generate"
+input.zone = "example-b.test"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[expect]
+problems = ["spaces.names.zone"]

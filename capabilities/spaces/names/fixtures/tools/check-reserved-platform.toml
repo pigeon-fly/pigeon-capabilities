@@ -1,0 +1,12 @@
+summary = "Labels that would pass for the platform are reserved."
+tool = "check"
+input.name = "pigeon"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[expect]
+problems = ["spaces.names.reserved"]

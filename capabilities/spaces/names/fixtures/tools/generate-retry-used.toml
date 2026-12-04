@@ -1,0 +1,14 @@
+summary = "A drawn name the lender already routes is a clash: the next draw is taken instead."
+env = { seed = "01" }
+tool = "generate"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+site = [{ name = "main", bucket = "example-a-site" }]
+route = [{ hosts = ["lone-quill.example.test"], site = "main" }]
+
+[expect]
+output = { name = "cool-fog" }

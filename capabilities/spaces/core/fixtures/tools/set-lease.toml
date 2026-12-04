@@ -1,0 +1,18 @@
+summary = "Lending a name is a two-party `lease` write whose subject names the borrower as its `peer`."
+tool = "set"
+
+[input.current]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[input.next]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "tenant-a", for = ["site"], until = "2027-06-01" }]
+
+[expect.output]
+subjects = [{ to = { space = { id = "home-a" }, capability = "spaces", tool = "lease" }, change = { peer = "tenant-a" } }]

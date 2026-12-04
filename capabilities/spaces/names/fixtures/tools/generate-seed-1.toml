@@ -1,0 +1,13 @@
+summary = "A name is two words drawn from the env's entropy: one seed, one name."
+env = { seed = "01" }
+tool = "generate"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[expect]
+exact = true
+output = { name = "lone-quill", host = "lone-quill.example.test" }

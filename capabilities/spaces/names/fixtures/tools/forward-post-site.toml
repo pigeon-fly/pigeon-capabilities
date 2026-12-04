@@ -1,0 +1,21 @@
+summary = "A site's name takes GET and HEAD; a POST elsewhere answers as a name never given."
+tool = "forward"
+input.host = "rough-pear.example.test"
+input.method = "POST"
+input.path = "/contact/"
+
+[input.table]
+lender_cookies = ["zone_hint"]
+
+[input.table.rows."rough-pear.example.test"]
+to = "tenant-a"
+for = ["site"]
+
+[input.table.rows."soft-car.example.test"]
+to = "tenant-b"
+for = ["site", "console"]
+until = "2027-01-01"
+
+[expect]
+exact = true
+output = { answer = "not_found" }
