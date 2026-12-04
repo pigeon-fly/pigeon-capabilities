@@ -128,6 +128,7 @@ pigeon-capabilities/
 │   │
 │   ├── web/                            pages pigeon renders
 │   │   ├── core/                       pigeon-web                 web (site.toml, routes, design tokens)
+│   │   ├── console/                    pigeon-web-console         web.console (the console as a capability: mount options, its writes)
 │   │   ├── redirects/                  pigeon-web-redirects       web.redirects
 │   │   ├── blocks/                     pigeon-web-blocks          web.blocks (hero, prose, tiles, steps, posts, timeline; stat, table, list, status, keyvalue, diff, chart)
 │   │   └── templates/

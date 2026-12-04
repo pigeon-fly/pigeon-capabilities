@@ -98,7 +98,7 @@ one template `site` replaces them, and each stays frozen in the platform until n
 | `console` (plumbing): the catalogue | `catalogue.rs` (910): its types → `kit/declare`; its entries → each capability's own `DECLARATION`; `catalogue::problems` → `spaces/catalogue` (`resolve`) | the host's offer (`catalogue![]`: which crates, where each may run), replacing the list |
 | `console` (plumbing): settings | `console/options.rs` (1.4k): the engine → `kit/options`; each setting → its capability's declaration; `platform_settings.rs` → the platform's own declaration | pages, sessions, writes, `options_read` |
 | `console` (plumbing): rows | `row_text.rs` → `spaces/catalogue` (how a resolved entry reads) | — |
-| `console` (plumbing): serving | becomes the capability `console`, turned on per space: its declaration (options `mount`, `subdomain`, `path`; writes enable, move, disable) → `capabilities/console`'s declaration; its plan steps (install the bundle, route, DNS, OAuth client, passkey enrolment) → `spaces/plan` | `console.rs`, `page.rs`: `/app` becomes the home space's console; the space's Worker serves the bundle and forwards `/api/*`; the platform's ceremony page for CLI approvals and secrets |
+| `console` (plumbing): serving | becomes the capability `console`, turned on per space: its declaration (options `mount`, `subdomain`, `path`; writes enable, move, disable) → `web/console`'s declaration; its plan steps (install the bundle, route, DNS, OAuth client, passkey enrolment) → `spaces/plan` | `console.rs`, `page.rs`: `/app` becomes the home space's console; the space's Worker serves the bundle and forwards `/api/*`; the platform's ceremony page for CLI approvals and secrets |
 | `console` (plumbing): views | `sections.rs` (100), `areas.rs` (640): area ids → `kit::console`; each area's views → the owning capability's `console.toml`; area plans (Enable/Disable) → proposals from the CLI or MCP; `web/views/*.js` (~6k) → panels, built by `site`'s `console` variant; `web/fixtures/*.json` → the read tools' own fixtures | `/app` routing, `page.rs` (headers, CSP), serving the bundle |
 | `console` (plumbing): reads | `web/ops.rs` (600): the list goes, derived from the `read` tools schemas reference | `/app/op` (the I/O) |
 | `console` (plumbing): writes | `write.rs` (1.9k): `ACTIONS` goes but for secret input and approve/deny; the purpose binding and one-time challenge → `approvals/core`, `identity/passkeys`; the change in words → `approvals/cards` | the two endpoints' I/O, sealing secrets |
@@ -162,7 +162,7 @@ capabilities/
   buckets/    core  import  providers/{s3, backblaze, scaleway, digitalocean}
   content/    core  browse  manifest  archive  retention
   transfer/   core  multipart  destinations  signing
-  web/        core  blocks  redirects  templates/site
+  web/        core  blocks  console  redirects  templates/site
   spaces/     core  catalogue  federation  names  plan  retire  tenancy
   architecture/  scan  layout  draw  check
   identity/   core  membership  oauth  passkeys
