@@ -1,0 +1,10 @@
+{
+  "summary": "Without settings the iOS pipelines are off.",
+  "tool": "ios_pipelines",
+  "input": {},
+  "expect": {
+    "problems": [
+      "ci.buildkite.off"
+    ]
+  }
+}

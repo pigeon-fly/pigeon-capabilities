@@ -1,0 +1,20 @@
+{
+  "summary": "A `$` anywhere is refused, since Buildkite interpolates it.",
+  "tool": "ios_pipelines",
+  "input": {
+    "ios": {
+      "host": "platform.example.test",
+      "build_pipeline": "example-ios",
+      "release_pipeline": "example-ios-release",
+      "queue": "example-macos",
+      "sign_queue": "example-macos-sign",
+      "release_branch": "ma$in"
+    }
+  },
+  "expect": {
+    "problems": [
+      "ci.buildkite.pipeline",
+      "ci.buildkite.pipeline"
+    ]
+  }
+}

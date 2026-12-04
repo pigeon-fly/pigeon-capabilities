@@ -1,0 +1,47 @@
+{
+  "summary": "A token without the setup's scopes blocks every step.",
+  "tool": "setup_plan",
+  "input": {
+    "declared": {
+      "org": "example",
+      "cluster": "pigeon",
+      "pipeline": "pigeon-ci",
+      "queues": [
+        [
+          "linux-small",
+          "LINUX_AMD64_2X4"
+        ]
+      ],
+      "macos": null,
+      "repository": "https://example.test/git/example/pigeon.git",
+      "steps": "steps: []\n",
+      "hook_url": "https://platform.example.test/ci/hook",
+      "host": "platform.example.test",
+      "portal": null
+    },
+    "seen": [],
+    "owned": [],
+    "scopes": [
+      "read_builds"
+    ]
+  },
+  "expect": {
+    "output": {
+      "steps": [
+        {
+          "step": "blocked",
+          "kind": "cluster"
+        },
+        {
+          "step": "blocked"
+        },
+        {
+          "step": "blocked"
+        },
+        {
+          "step": "blocked"
+        }
+      ]
+    }
+  }
+}

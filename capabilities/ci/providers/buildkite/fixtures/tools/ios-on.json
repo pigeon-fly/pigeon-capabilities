@@ -1,0 +1,24 @@
+{
+  "summary": "With settings both pipelines render; signing runs one at a time from the release branch.",
+  "tool": "ios_pipelines",
+  "input": {
+    "ios": {
+      "host": "platform.example.test",
+      "build_pipeline": "example-ios",
+      "release_pipeline": "example-ios-release",
+      "queue": "example-macos",
+      "sign_queue": "example-macos-sign",
+      "release_branch": "main"
+    }
+  },
+  "expect": {
+    "output": {
+      "build": {
+        "name": "example-ios"
+      },
+      "release": {
+        "name": "example-ios-release"
+      }
+    }
+  }
+}

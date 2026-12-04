@@ -1,0 +1,65 @@
+{
+  "summary": "A pipeline of the same name that is not pigeon's is a conflict, and the webhook waits for it.",
+  "tool": "setup_plan",
+  "input": {
+    "declared": {
+      "org": "example",
+      "cluster": "pigeon",
+      "pipeline": "pigeon-ci",
+      "queues": [
+        [
+          "linux-small",
+          "LINUX_AMD64_2X4"
+        ]
+      ],
+      "macos": null,
+      "repository": "https://example.test/git/example/pigeon.git",
+      "steps": "steps: []\n",
+      "hook_url": "https://platform.example.test/ci/hook",
+      "host": "platform.example.test",
+      "portal": null
+    },
+    "hook_key": "h",
+    "seen": [
+      {
+        "kind": "pipeline",
+        "key": "pigeon-ci",
+        "id": "p9",
+        "description": "someone else's",
+        "body": {}
+      }
+    ],
+    "owned": [],
+    "scopes": [
+      "read_builds",
+      "write_builds",
+      "read_clusters",
+      "write_clusters",
+      "read_pipelines",
+      "write_pipelines",
+      "read_notification_services",
+      "write_notification_services"
+    ]
+  },
+  "expect": {
+    "output": {
+      "steps": [
+        {
+          "step": "create"
+        },
+        {
+          "step": "create"
+        },
+        {
+          "step": "conflict",
+          "kind": "pipeline",
+          "id": "p9"
+        },
+        {
+          "step": "blocked",
+          "kind": "service"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "summary": "A recorded cluster as wanted is ok; a recorded queue no longer declared is orphaned, never deleted.",
+  "tool": "setup_plan",
+  "input": {
+    "declared": {
+      "org": "example",
+      "cluster": "pigeon",
+      "pipeline": "pigeon-ci",
+      "queues": [],
+      "macos": null,
+      "repository": "https://example.test/git/example/pigeon.git",
+      "steps": "steps: []\n",
+      "hook_url": "https://platform.example.test/ci/hook",
+      "host": "platform.example.test",
+      "portal": null
+    },
+    "hook_key": "h",
+    "seen": [
+      {
+        "kind": "cluster",
+        "key": "pigeon",
+        "id": "c1",
+        "description": "managed by pigeon (platform.example.test), pigeon:cluster:pigeon; changes here are overwritten",
+        "body": {
+          "name": "pigeon",
+          "description": "managed by pigeon (platform.example.test), pigeon:cluster:pigeon; changes here are overwritten"
+        }
+      }
+    ],
+    "owned": [
+      {
+        "kind": "cluster",
+        "key": "pigeon",
+        "id": "c1"
+      },
+      {
+        "kind": "queue",
+        "key": "old",
+        "id": "q1"
+      }
+    ],
+    "scopes": [
+      "read_builds",
+      "write_builds",
+      "read_clusters",
+      "write_clusters",
+      "read_pipelines",
+      "write_pipelines",
+      "read_notification_services",
+      "write_notification_services"
+    ]
+  },
+  "expect": {
+    "output": {
+      "steps": [
+        {
+          "step": "ok",
+          "kind": "cluster",
+          "id": "c1"
+        },
+        {
+          "step": "create",
+          "kind": "pipeline"
+        },
+        {
+          "step": "create",
+          "kind": "service"
+        },
+        {
+          "step": "orphaned",
+          "kind": "queue",
+          "key": "old"
+        }
+      ]
+    }
+  }
+}

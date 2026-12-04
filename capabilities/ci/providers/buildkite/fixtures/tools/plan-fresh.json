@@ -1,0 +1,64 @@
+{
+  "summary": "Nothing there yet: every resource is created, parents first.",
+  "tool": "setup_plan",
+  "input": {
+    "declared": {
+      "org": "example",
+      "cluster": "pigeon",
+      "pipeline": "pigeon-ci",
+      "queues": [
+        [
+          "linux-small",
+          "LINUX_AMD64_2X4"
+        ]
+      ],
+      "macos": null,
+      "repository": "https://example.test/git/example/pigeon.git",
+      "steps": "steps: []\n",
+      "hook_url": "https://platform.example.test/ci/hook",
+      "host": "platform.example.test",
+      "portal": null
+    },
+    "hook_key": "h",
+    "seen": [],
+    "owned": [],
+    "scopes": [
+      "read_builds",
+      "write_builds",
+      "read_clusters",
+      "write_clusters",
+      "read_pipelines",
+      "write_pipelines",
+      "read_notification_services",
+      "write_notification_services"
+    ]
+  },
+  "expect": {
+    "output": {
+      "missing_scopes": [],
+      "steps": [
+        {
+          "step": "create",
+          "kind": "cluster",
+          "key": "pigeon"
+        },
+        {
+          "step": "create",
+          "kind": "queue",
+          "key": "linux-small"
+        },
+        {
+          "step": "create",
+          "kind": "pipeline",
+          "key": "pigeon-ci"
+        },
+        {
+          "step": "create",
+          "kind": "service",
+          "key": "hook"
+        }
+      ]
+    },
+    "exact": true
+  }
+}
