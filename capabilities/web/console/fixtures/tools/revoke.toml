@@ -1,0 +1,7 @@
+summary = "Revoking a delegation is bound to the grant's id, and ends it at once."
+tool = "revoke"
+input = { step = "begin", person = "person-b", space = "home-a", grant = "grant-0000000000000001" }
+
+[expect.output]
+bound = { action = "revoke", target = { space = "home-a", grant = "grant-0000000000000001" }, change = {} }
+then = { then = "revoke", space = "home-a", grant = "grant-0000000000000001" }

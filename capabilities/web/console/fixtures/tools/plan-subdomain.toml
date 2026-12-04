@@ -1,0 +1,25 @@
+summary = "A console on its own subdomain: its own origin, a __Host- cookie, one OAuth client and passkeys for the zone."
+tool = "plan"
+input.space = "home-a"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.route]]
+hosts = ["example.test"]
+site = "main"
+
+[input.table.console]
+mount = "subdomain"
+subdomain = "console"
+
+[expect.output]
+console = "on"
+placed = { host = "console.example.test", path = "/", origin = "https://console.example.test", zone = "example.test", own_origin = true }
+bundle = { template = "site", variant = "console", pin = "^1" }
+oauth = { origin = "https://console.example.test", redirect_uri = "https://console.example.test/callback" }
+passkeys = { id = "example.test", origins = ["https://console.example.test"] }
+cookie = { name = "__Host-pigeon_console", path = "/" }
+api = "/api/"
+dns = "console.example.test"

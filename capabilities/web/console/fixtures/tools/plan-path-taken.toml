@@ -1,0 +1,23 @@
+summary = "A path another route takes is refused."
+tool = "plan"
+input.space = "home-a"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.route]]
+hosts = ["example.test"]
+site = "main"
+
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/console/"
+site = "notes"
+
+[input.table.console]
+mount = "path"
+path = "/console/"
+
+[expect]
+problems = ["console.path_taken"]

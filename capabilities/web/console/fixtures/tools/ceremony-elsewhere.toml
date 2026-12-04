@@ -1,0 +1,7 @@
+summary = "The ceremony goes back only to the CLI's loopback address, never another site."
+tool = "ceremony"
+input.platform = "https://example.test"
+input.request = { ceremony = "slot", space = "tenant-a", capability = "buckets.backblaze", slot = "application_key", return_to = "https://example-b.test/done", state = "c3RhdGUtc3RhdGUtc3RhdGUtc3RhdGU" }
+
+[expect]
+problems = ["web.console.ceremony"]

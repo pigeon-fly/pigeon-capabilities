@@ -1,0 +1,15 @@
+summary = "No console selected: the space is headless, reached through the CLI."
+tool = "plan"
+input.space = "tenant-a"
+
+[[input.table.zone]]
+name = "example-b.test"
+primary = true
+
+[[input.table.route]]
+hosts = ["example-b.test"]
+site = "main"
+
+[expect]
+output = { console = "headless", space = "tenant-a" }
+exact = true

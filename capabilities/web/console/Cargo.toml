@@ -1,0 +1,28 @@
+[package]
+name = "pigeon-web-console"
+description = "The console as a capability: its mount, its three passkey-bound writes, its plan inputs, every space it shows, and the CLI's commands from declarations."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+pigeon-web.workspace = true
+pigeon-web-blocks.workspace = true
+pigeon-web-routes.workspace = true
+pigeon-spaces.workspace = true
+pigeon-spaces-federation.workspace = true
+pigeon-identity-membership.workspace = true
+pigeon-identity-passkeys.workspace = true
+pigeon-identity-oauth.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

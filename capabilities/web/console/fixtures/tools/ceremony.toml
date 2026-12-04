@@ -1,0 +1,8 @@
+summary = "A headless space's card, answered on the platform's ceremony page, then back to the terminal."
+tool = "ceremony"
+input.platform = "https://example.test"
+input.request = { ceremony = "card", space = "tenant-a", approval = "apr-0000000000000001", return_to = "http://127.0.0.1:50000/done", state = "c3RhdGUtc3RhdGUtc3RhdGUtc3RhdGU" }
+
+[expect.output]
+url = "https://example.test/_pigeon/ceremony/card?space=tenant-a&approval=apr-0000000000000001&return_to=http%3A%2F%2F127.0.0.1%3A50000%2Fdone&state=c3RhdGUtc3RhdGUtc3RhdGUtc3RhdGU"
+done = "http://127.0.0.1:50000/done?state=c3RhdGUtc3RhdGUtc3RhdGUtc3RhdGU&outcome=done"

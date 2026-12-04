@@ -1,0 +1,366 @@
+//! The console's three writes (design.md, "The three writes"), each bound to the person's
+//! passkey: entering a secret, answering an approval, revoking a delegation. Every other
+//! change is proposed from the CLI or MCP and arrives as an approval card.
+//!
+//! Each write has a `begin` and a `finish`. `begin` checks the body and answers what the
+//! passkey is bound to; `finish` takes the same body with the passkey's answer and works the
+//! binding out again from what it is sent now, so a changed body finds no challenge
+//! (`identity.passkeys::redeem`). A secret's value is bound only as its hash: the browser sends
+//! `{hash}` to begin and `{value}` to finish, and the value never enters a record.
+
+use pigeon_identity_passkeys::{purpose, value_hash, write_digest};
+use pigeon_kit::console::ConsoleSchema;
+use pigeon_kit::{Declaration, Digest, Problem, Problems};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::codes;
+
+/// Which step of a ceremony a body is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+    Begin,
+    Finish,
+}
+
+/// The person's answer to an approval card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Answer {
+    Approve,
+    Refuse,
+}
+
+/// A write, as the console's runtime script posts it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "write", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Write {
+    /// A value for a capability's declared secret slot: `hash` to begin, `value` to finish.
+    Secret {
+        space: String,
+        capability: String,
+        slot: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hash: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+    },
+    /// An answer to an approval card, bound to the card's digest.
+    Answer {
+        space: String,
+        approval: String,
+        digest: String,
+        answer: Answer,
+    },
+    /// Ends a delegation grant at once; approvals not yet run under it are refused.
+    Revoke { space: String, grant: String },
+}
+
+impl Write {
+    /// Its action's name, in the challenge's purpose.
+    pub fn action(&self) -> &'static str {
+        match self {
+            Write::Secret { .. } => "secret",
+            Write::Answer { .. } => "answer",
+            Write::Revoke { .. } => "revoke",
+        }
+    }
+
+    /// The space it is made in.
+    pub fn space(&self) -> &str {
+        match self {
+            Write::Secret { space, .. }
+            | Write::Answer { space, .. }
+            | Write::Revoke { space, .. } => space,
+        }
+    }
+}
+
+/// What a write's passkey is bound to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bound {
+    pub action: String,
+    pub target: Value,
+    /// The change as bound: a secret only as its hash.
+    pub change: Value,
+    pub digest: Digest,
+    /// The challenge's purpose: `console:write:<action>:<digest>`.
+    pub purpose: String,
+}
+
+fn bad(why: impl Into<String>) -> Problems {
+    Problems::one(Problem::error(codes::WRITE, why))
+}
+
+fn hash_like(s: &str) -> bool {
+    s.len() == 43
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// A secret slot the capability's schema shows and its declaration declares.
+fn slot_declared(
+    capability: &str,
+    slot: &str,
+    catalogue: &[(Declaration, ConsoleSchema)],
+) -> Result<(), Problems> {
+    let found = catalogue.iter().any(|(d, s)| {
+        d.name == capability
+            && d.secrets.iter().any(|x| x.name == slot)
+            && s.secrets.iter().any(|x| x.name == slot)
+    });
+    if found {
+        Ok(())
+    } else {
+        Err(Problems::one(
+            Problem::error(
+                pigeon_kit::codes::console::SECRET,
+                format!("{capability} has no secret slot `{slot}` in the console"),
+            )
+            .with("capability", capability)
+            .with("slot", slot),
+        ))
+    }
+}
+
+/// Checks a write's body at `step` for `person`, and answers its binding. `catalogue` is the
+/// host's offer with each capability's console schema: a secret goes only into a declared slot.
+pub fn bind(
+    write: &Write,
+    step: Step,
+    person: &str,
+    catalogue: &[(Declaration, ConsoleSchema)],
+) -> Result<Bound, Problems> {
+    if write.space().trim().is_empty() || person.trim().is_empty() {
+        return Err(bad("a write names its space, and is made by a person"));
+    }
+    let (target, change, anchor) = match write {
+        Write::Secret {
+            space,
+            capability,
+            slot,
+            hash,
+            value,
+        } => {
+            slot_declared(capability, slot, catalogue)?;
+            let bound_hash = match (step, hash, value) {
+                (_, None, Some(v)) if v.trim().is_empty() => return Err(bad("the value is empty")),
+                (_, None, Some(v)) => value_hash(v),
+                (Step::Begin, Some(h), None) if hash_like(h) => h.clone(),
+                (Step::Begin, Some(_), None) => {
+                    return Err(bad("the hash is not a SHA-256 in base64url"));
+                }
+                (Step::Finish, Some(_), None) => return Err(bad("finish sends the value")),
+                _ => return Err(bad("send the value's hash or the value, one of them")),
+            };
+            (
+                json!({"space": space, "capability": capability, "slot": slot}),
+                json!({"hash": bound_hash}),
+                None,
+            )
+        }
+        Write::Answer {
+            space,
+            approval,
+            digest,
+            answer,
+        } => {
+            let d =
+                Digest::parse(digest).map_err(|_| bad("the card's digest is not one (v1:…)"))?;
+            if approval.trim().is_empty() {
+                return Err(bad("the answer names its approval"));
+            }
+            (
+                json!({"space": space, "approval": approval}),
+                json!({"answer": answer}),
+                Some(d.to_string()),
+            )
+        }
+        Write::Revoke { space, grant } => {
+            if grant.trim().is_empty() {
+                return Err(bad("the revoke names its grant"));
+            }
+            (json!({"space": space, "grant": grant}), json!({}), None)
+        }
+    };
+    let digest = write_digest(write.action(), person, &target, &change, anchor.as_deref());
+    Ok(Bound {
+        action: write.action().into(),
+        purpose: purpose(write.action(), &digest),
+        target,
+        change,
+        digest,
+    })
+}
+
+/// What the host does once a write's passkey verifies: seal a secret, answer an approval, or
+/// end a grant. Only a secret carries its value, and only here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "then", rename_all = "snake_case")]
+pub enum Then {
+    /// Seal the value into the Secrets Store under the capability's slot, in the space.
+    Seal {
+        space: String,
+        capability: String,
+        slot: String,
+    },
+    /// `approvals.decide` for the person, on the card's digest.
+    Decide {
+        space: String,
+        approval: String,
+        digest: String,
+        approve: bool,
+    },
+    /// `approvals.grants`' revoke, at once.
+    Revoke { space: String, grant: String },
+}
+
+/// What the host does after a verified `finish`.
+pub fn then(write: &Write) -> Then {
+    match write {
+        Write::Secret {
+            space,
+            capability,
+            slot,
+            ..
+        } => Then::Seal {
+            space: space.clone(),
+            capability: capability.clone(),
+            slot: slot.clone(),
+        },
+        Write::Answer {
+            space,
+            approval,
+            digest,
+            answer,
+        } => Then::Decide {
+            space: space.clone(),
+            approval: approval.clone(),
+            digest: digest.clone(),
+            approve: *answer == Answer::Approve,
+        },
+        Write::Revoke { space, grant } => Then::Revoke {
+            space: space.clone(),
+            grant: grant.clone(),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pigeon_kit::declare::secret;
+    use pigeon_kit::{Version, console::parse};
+
+    fn catalogue() -> Vec<(Declaration, ConsoleSchema)> {
+        let d = Declaration::new("buckets.backblaze", "B2", Version::new(1, 0, 0))
+            .secret(secret("application_key"));
+        let s = parse(
+            "console.toml",
+            "[[secret]]\nname = \"application_key\"\nlabel = \"Key\"\n",
+        )
+        .unwrap();
+        vec![(d, s)]
+    }
+
+    fn secret_write(hash: Option<&str>, value: Option<&str>) -> Write {
+        Write::Secret {
+            space: "home-a".into(),
+            capability: "buckets.backblaze".into(),
+            slot: "application_key".into(),
+            hash: hash.map(Into::into),
+            value: value.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn a_secret_is_bound_by_its_hash() {
+        let c = catalogue();
+        let h = value_hash("k1");
+        let begin = bind(&secret_write(Some(&h), None), Step::Begin, "person-b", &c).unwrap();
+        let finish = bind(
+            &secret_write(None, Some("k1")),
+            Step::Finish,
+            "person-b",
+            &c,
+        )
+        .unwrap();
+        assert_eq!(begin.purpose, finish.purpose);
+        assert!(!serde_json::to_string(&finish).unwrap().contains("k1\""));
+        let other = bind(
+            &secret_write(None, Some("k2")),
+            Step::Finish,
+            "person-b",
+            &c,
+        )
+        .unwrap();
+        assert_ne!(
+            begin.purpose, other.purpose,
+            "a changed value finds no challenge"
+        );
+        assert_eq!(
+            bind(&secret_write(Some(&h), None), Step::Finish, "person-b", &c)
+                .unwrap_err()
+                .codes(),
+            ["web.console.write"]
+        );
+        let undeclared = Write::Secret {
+            space: "home-a".into(),
+            capability: "buckets.backblaze".into(),
+            slot: "other".into(),
+            hash: Some(h),
+            value: None,
+        };
+        assert_eq!(
+            bind(&undeclared, Step::Begin, "person-b", &c)
+                .unwrap_err()
+                .codes(),
+            ["console.secret"]
+        );
+        assert!(matches!(
+            then(&secret_write(None, Some("k1"))),
+            Then::Seal { .. }
+        ));
+    }
+
+    #[test]
+    fn answers_and_revokes() {
+        let d = format!("v1:{}", "a".repeat(64));
+        let w = Write::Answer {
+            space: "home-a".into(),
+            approval: "apr-1".into(),
+            digest: d.clone(),
+            answer: Answer::Approve,
+        };
+        let b = bind(&w, Step::Begin, "person-b", &[]).unwrap();
+        assert!(b.purpose.starts_with("console:write:answer:v1:"));
+        let answer = |answer: Answer, digest: &str| Write::Answer {
+            space: "home-a".into(),
+            approval: "apr-1".into(),
+            digest: digest.into(),
+            answer,
+        };
+        let refuse = answer(Answer::Refuse, &d);
+        assert_ne!(
+            bind(&refuse, Step::Begin, "person-b", &[]).unwrap().digest,
+            b.digest
+        );
+        assert!(matches!(then(&w), Then::Decide { approve: true, .. }));
+        let r = Write::Revoke {
+            space: "home-a".into(),
+            grant: "grant-1".into(),
+        };
+        assert_eq!(
+            bind(&r, Step::Finish, "person-b", &[]).unwrap().action,
+            "revoke"
+        );
+        let bad_digest = answer(Answer::Approve, "nope");
+        assert_eq!(
+            bind(&bad_digest, Step::Begin, "person-b", &[])
+                .unwrap_err()
+                .codes(),
+            ["web.console.write"]
+        );
+    }
+}

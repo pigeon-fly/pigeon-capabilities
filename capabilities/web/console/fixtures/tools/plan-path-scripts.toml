@@ -1,0 +1,18 @@
+summary = "A path mount beside a site that runs scripts is refused: mount it on a subdomain, or make the site script-free."
+tool = "plan"
+input.space = "home-a"
+input.scripted = ["main"]
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.route]]
+hosts = ["example.test"]
+site = "main"
+
+[input.table.console]
+mount = "path"
+
+[expect]
+problems = ["console.shared_origin_scripts"]

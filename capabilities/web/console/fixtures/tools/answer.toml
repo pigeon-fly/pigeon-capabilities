@@ -1,0 +1,7 @@
+summary = "An answer is bound to the card's digest; the host then decides it for the person."
+tool = "answer"
+input = { step = "begin", person = "person-b", space = "home-a", approval = "apr-0000000000000001", digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", answer = "approve" }
+
+[expect.output]
+bound = { action = "answer", target = { space = "home-a", approval = "apr-0000000000000001" }, change = { answer = "approve" } }
+then = { then = "decide", approval = "apr-0000000000000001", digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", approve = true }

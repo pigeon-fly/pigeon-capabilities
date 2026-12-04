@@ -1,0 +1,24 @@
+summary = "A capability's reads become commands, its writes proposals, its options `space set` and its secrets `secret set`."
+tool = "commands"
+
+[[input.declarations]]
+name = "email.import"
+summary = "Import mail"
+version = "1.0.0"
+options = [{ name = "mailboxes", kind = "enumeration", choices = [{ value = "all" }, { value = "inbox" }], default = "all" }]
+tools = [
+  { name = "runs", access = "read", description = "The imports, newest first." },
+  { name = "start", access = "write", description = "Start an import.", inputSchema = { type = "object", required = ["source"], properties = { source = { type = "string" } } } },
+]
+writes = [{ name = "start", summary = "Start an import", effects = ["create"] }]
+secrets = [{ name = "password", purpose = "The mailbox's app password." }]
+
+[expect]
+output.commands = [
+  { words = ["approvals"], kind = "approvals" },
+  { words = ["approve"], kind = "approve", usage = "pigeon approve <id>" },
+  { words = ["email", "import", "runs"], kind = "read", tool = "email.import.runs", usage = "pigeon email import runs" },
+  { words = ["propose", "email", "import", "start"], kind = "propose", tool = "email.import.start", summary = "Start an import", usage = "pigeon propose email import start --source <string>" },
+  { words = ["secret", "set", "email.import", "password"], kind = "secret", stdin = true, usage = "pigeon secret set email.import password < value" },
+  { words = ["space", "set", "email.import"], kind = "set", usage = "pigeon space set email.import key=value…" },
+]
