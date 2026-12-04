@@ -171,8 +171,110 @@ fn sources(c: &Crate) -> Problems {
             .unwrap_or_else(|_| f.to_string_lossy().into_owned());
         let text = std::fs::read_to_string(&f).unwrap_or_default();
         out.extend(string_errors(&rel, &text));
+        if c.rel.starts_with("capabilities/") {
+            out.extend(write_effects(&rel, &text));
+        }
     }
     out
+}
+
+/// Every `write(..)` declaration in a capability's source (before its tests) declares its
+/// effects: the builder chain that starts at `write(` holds `.effects(`. A file that defines
+/// its own `fn write` is not a declaration file and is skipped.
+pub fn write_effects(file: &str, text: &str) -> Problems {
+    let mut out = Problems::new();
+    let code: String = text
+        .lines()
+        .take_while(|l| !l.trim_start().starts_with("#[cfg(test)]"))
+        .map(|l| {
+            if l.trim_start().starts_with("//") {
+                ""
+            } else {
+                l
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    if code.contains("fn write(") {
+        return out;
+    }
+    let bytes = code.as_bytes();
+    let mut from = 0;
+    while let Some(i) = code[from..].find("write(") {
+        let start = from + i;
+        from = start + "write(".len();
+        let before = start.checked_sub(1).map(|b| bytes[b]);
+        if before.is_some_and(|b| b == b'.' || b == b'_' || b.is_ascii_alphanumeric()) {
+            continue;
+        }
+        let end = chain_end(bytes, start + "write".len());
+        if !code[start..end].contains(".effects(") {
+            let line = code[..start].matches('\n').count() + 1;
+            out.push(
+                problem(
+                    "xtask.effects",
+                    format!(
+                        "a write declares no effects: add .effects(&[..]) (`{}`)",
+                        code[start..end]
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    ),
+                )
+                .at_file(file, u32::try_from(line).unwrap_or(0), 1),
+            );
+        }
+        from = end.max(from);
+    }
+    out
+}
+
+/// Where a call starting with the `(` at `open` ends, with every `.method(..)` chained after
+/// it.
+fn chain_end(bytes: &[u8], open: usize) -> usize {
+    let mut i = open;
+    loop {
+        // One parenthesised argument list.
+        let mut depth = 0usize;
+        let mut in_str = false;
+        while i < bytes.len() {
+            let b = bytes[i];
+            if in_str {
+                if b == b'\\' {
+                    i += 1;
+                } else if b == b'"' {
+                    in_str = false;
+                }
+            } else if b == b'"' {
+                in_str = true;
+            } else if b == b'(' {
+                depth += 1;
+            } else if b == b')' {
+                depth -= 1;
+                if depth == 0 {
+                    i += 1;
+                    break;
+                }
+            }
+            i += 1;
+        }
+        // A chained `.name(` continues it.
+        let mut j = i;
+        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if j >= bytes.len() || bytes[j] != b'.' {
+            return i;
+        }
+        j += 1;
+        while j < bytes.len() && (bytes[j] == b'_' || bytes[j].is_ascii_alphanumeric()) {
+            j += 1;
+        }
+        if j >= bytes.len() || bytes[j] != b'(' {
+            return i;
+        }
+        i = j;
+    }
 }
 
 /// Public functions in `text` that return `Result<_, String>`.
@@ -478,6 +580,35 @@ pub fn takes(s: Result<u8, String>) -> u8 { 0 }
             p.iter().next().and_then(|p| p.at.clone()),
             Some(pigeon_kit_problem::Location::file("a.rs", 3, 1))
         );
+    }
+
+    #[test]
+    fn finds_writes_without_effects() {
+        let text = r#"
+use pigeon_kit::{tool, write};
+pub fn declaration() -> Declaration {
+    Declaration::new("a", "b", v)
+        .tool(tool("start").write())
+        .write(write("start").summary("Start (it)").effects(&[Effect::Create]))
+        .write(
+            write("stop")
+                .summary("Stop")
+                .approvers(Approvers::Person),
+        )
+    // write("commented")
+}
+#[cfg(test)]
+mod tests { fn t() { write("x"); } }
+"#;
+        let p = write_effects("a.rs", text);
+        assert_eq!(p.len(), 1, "{p}");
+        assert!(p.iter().next().unwrap().message.contains("write(\"stop\")"));
+        assert_eq!(
+            p.iter().next().and_then(|p| p.at.clone()),
+            Some(pigeon_kit_problem::Location::file("a.rs", 8, 1))
+        );
+        let own = "fn write(a: u8) {}\npub fn f() { write(1); }\n";
+        assert!(write_effects("b.rs", own).is_empty());
     }
 
     #[test]
