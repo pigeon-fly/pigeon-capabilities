@@ -14,10 +14,12 @@ declaration and fixtures. Nothing runs for real yet: the hosts (the platform, `p
 Data Worker) still run today's code. The design is [docs/design.md](docs/design.md), what moves
 from `pigeon-security/pigeon` is [docs/mapping.md](docs/mapping.md), and the order of work is
 [docs/plan.md](docs/plan.md), whose "Built" section lists what each phase left for later.
-Next: the stand-up.
+Next: the first rollout, pigeon-fly (plan.md, "Rollout 1").
 
 `cargo xtask new capabilities/<domain>/<role>` makes a crate; `cargo xtask check` holds every
 crate to the rules (see [xtask/README.md](xtask/README.md)).
 
 This repository is public: examples use `home-a`, `Person B` and `example.test`, never real
 names.
+
+Licensed under the [MIT licence](LICENSE).

@@ -1641,7 +1641,7 @@ hosts, migrates and tests.
 ## Open questions for the person
 
 1. **Licence**: GPL-3.0-or-later like the platform, or MPL-2.0 / Apache-2.0 so others can embed
-   the crates?
+   the crates? **Decided: MIT**, so anyone can embed the crates.
 2. **Tags or a registry**: git tags now; a private sparse Cargo registry served from R2 later
    would allow `version = "^1"` requirements.
 3. **Which host leads `email.import`**: this plan switches the CLI first and the Data Worker

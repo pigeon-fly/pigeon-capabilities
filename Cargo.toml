@@ -21,8 +21,8 @@ members = ["[ck]*/**/src/..", "xtask"]
 # No shared version: each crate's version is its component's own (docs/design.md, F4).
 edition = "2024"
 rust-version = "1.85"
-# Provisional: plan.md asks the person to choose the licence before P0. It is set once, here.
-license = "GPL-3.0-or-later"
+# The licence, set once, here (docs/plan.md, "Decided").
+license = "MIT"
 repository = "https://github.com/pigeon-fly/pigeon-capabilities"
 publish = false
 
