@@ -1,0 +1,27 @@
+{
+  "summary": "An upload takes only its own query pairs.",
+  "tool": "cf_call",
+  "input": {
+    "method": "PUT",
+    "path": "/cf/client/v4/accounts/00000000000000000000000000000001/workers/scripts/example-core",
+    "query": "excludeScript=true&bindings_inherit=strict",
+    "scope": {
+      "account": "00000000000000000000000000000001",
+      "script": "example-core",
+      "queues": [
+        "example-mail-queue"
+      ],
+      "namespaces": [
+        "ns1"
+      ]
+    }
+  },
+  "expect": {
+    "output": {
+      "permissions": [
+        "Workers Scripts Write",
+        "Secrets Store Write"
+      ]
+    }
+  }
+}

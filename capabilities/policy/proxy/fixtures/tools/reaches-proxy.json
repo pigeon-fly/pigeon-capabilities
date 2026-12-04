@@ -1,0 +1,16 @@
+{
+  "summary": "A proxy credential reaches the git proxy, served on the proxy host.",
+  "tool": "reaches",
+  "input": {
+    "kind": "proxy",
+    "path": "/git/example/pigeon.git/info/refs",
+    "host": "proxy.example.test",
+    "proxy_host": "proxy.example.test"
+  },
+  "expect": {
+    "output": {
+      "reaches": true,
+      "served": true
+    }
+  }
+}

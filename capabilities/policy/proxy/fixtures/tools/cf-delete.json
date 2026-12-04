@@ -1,0 +1,23 @@
+{
+  "summary": "Deleting the Worker is not a deploy's call.",
+  "tool": "cf_call",
+  "input": {
+    "method": "DELETE",
+    "path": "/cf/client/v4/accounts/00000000000000000000000000000001/workers/scripts/example-core",
+    "scope": {
+      "account": "00000000000000000000000000000001",
+      "script": "example-core",
+      "queues": [
+        "example-mail-queue"
+      ],
+      "namespaces": [
+        "ns1"
+      ]
+    }
+  },
+  "expect": {
+    "problems": [
+      "policy.proxy.refused"
+    ]
+  }
+}

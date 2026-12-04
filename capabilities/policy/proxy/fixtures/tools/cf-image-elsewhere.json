@@ -1,0 +1,24 @@
+{
+  "summary": "An image from another registry is refused by its body.",
+  "tool": "cf_call",
+  "input": {
+    "method": "POST",
+    "path": "/cf/client/v4/accounts/00000000000000000000000000000001/containers/image-preparations",
+    "scope": {
+      "account": "00000000000000000000000000000001",
+      "script": "example-core",
+      "queues": [
+        "example-mail-queue"
+      ],
+      "namespaces": [
+        "ns1"
+      ]
+    },
+    "body": "{\"image\": \"docker.io/library/runner:v1\"}"
+  },
+  "expect": {
+    "problems": [
+      "policy.proxy.body"
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "summary": "A lane writes a module of a build under its prefix.",
+  "tool": "artifact_call",
+  "input": {
+    "method": "PUT",
+    "path": "/cf/client/v4/accounts/00000000000000000000000000000001/r2/buckets/example-source-bucket/objects/data-build/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/index.js",
+    "account": "00000000000000000000000000000001",
+    "lane": {
+      "bucket": "example-source-bucket",
+      "prefix": "data-build"
+    }
+  },
+  "expect": {
+    "output": {
+      "call": "write_module",
+      "key": "data-build/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/index.js"
+    }
+  }
+}

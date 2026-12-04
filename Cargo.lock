@@ -392,10 +392,12 @@ dependencies = [
 name = "pigeon-policy-proxy"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "pigeon-kit",
  "pigeon-kit-testing",
  "serde",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

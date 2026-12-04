@@ -1,0 +1,24 @@
+{
+  "summary": "An application for another namespace is refused.",
+  "tool": "cf_call",
+  "input": {
+    "method": "POST",
+    "path": "/cf/client/v4/accounts/00000000000000000000000000000001/containers/applications",
+    "scope": {
+      "account": "00000000000000000000000000000001",
+      "script": "example-core",
+      "queues": [
+        "example-mail-queue"
+      ],
+      "namespaces": [
+        "ns1"
+      ]
+    },
+    "body": "{\"name\": \"a\", \"scheduling_policy\": \"durable_object\", \"durable_objects\": {\"namespace_id\": \"ns2\"}}"
+  },
+  "expect": {
+    "problems": [
+      "policy.proxy.body"
+    ]
+  }
+}

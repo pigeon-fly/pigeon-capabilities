@@ -1,0 +1,23 @@
+{
+  "summary": "A dot segment is never plain.",
+  "tool": "cf_call",
+  "input": {
+    "method": "GET",
+    "path": "/cf/client/v4/accounts/00000000000000000000000000000001/workers/services/../x",
+    "scope": {
+      "account": "00000000000000000000000000000001",
+      "script": "example-core",
+      "queues": [
+        "example-mail-queue"
+      ],
+      "namespaces": [
+        "ns1"
+      ]
+    }
+  },
+  "expect": {
+    "problems": [
+      "policy.proxy.refused"
+    ]
+  }
+}

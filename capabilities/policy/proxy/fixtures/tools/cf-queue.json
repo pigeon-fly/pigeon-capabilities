@@ -1,0 +1,26 @@
+{
+  "summary": "A queue is looked up only by the name of one the Worker binds.",
+  "tool": "cf_call",
+  "input": {
+    "method": "GET",
+    "path": "/cf/client/v4/accounts/00000000000000000000000000000001/queues",
+    "query": "name=example-mail-queue&page=1",
+    "scope": {
+      "account": "00000000000000000000000000000001",
+      "script": "example-core",
+      "queues": [
+        "example-mail-queue"
+      ],
+      "namespaces": [
+        "ns1"
+      ]
+    }
+  },
+  "expect": {
+    "output": {
+      "permissions": [
+        "Queues Read"
+      ]
+    }
+  }
+}
