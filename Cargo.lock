@@ -189,6 +189,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-cloud-apns"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-git"
 version = "0.1.0"
 dependencies = [

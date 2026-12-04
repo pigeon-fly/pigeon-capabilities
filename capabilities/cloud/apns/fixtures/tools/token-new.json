@@ -1,0 +1,17 @@
+{
+  "summary": "With no cached token, a new one is signed now.",
+  "tool": "token",
+  "input": {
+    "key_id": "KEY0000001",
+    "team_id": "TEAM000001"
+  },
+  "expect": {
+    "output": {
+      "reuse": false,
+      "may_refresh": true,
+      "issued_at": 1796378400,
+      "signing_input": "eyJhbGciOiJFUzI1NiIsImtpZCI6IktFWTAwMDAwMDEifQ.eyJpYXQiOjE3OTYzNzg0MDAsImlzcyI6IlRFQU0wMDAwMDEifQ"
+    },
+    "exact": true
+  }
+}

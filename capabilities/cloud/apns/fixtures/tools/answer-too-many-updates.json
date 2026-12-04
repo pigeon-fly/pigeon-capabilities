@@ -1,0 +1,13 @@
+{
+  "summary": "Too many token updates keeps the cached token.",
+  "tool": "answer",
+  "input": {
+    "status": 429,
+    "reason": "TooManyProviderTokenUpdates"
+  },
+  "expect": {
+    "output": {
+      "action": "keep_token_report"
+    }
+  }
+}

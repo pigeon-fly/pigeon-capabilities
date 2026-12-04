@@ -1,0 +1,47 @@
+{
+  "summary": "An alert push goes to the production host with its topic and priority.",
+  "tool": "send_plan",
+  "input": {
+    "apps": [
+      [
+        "app-a",
+        "test.example.app"
+      ]
+    ],
+    "app": "app-a",
+    "environment": "production",
+    "device_token": "abababababababababababababababababababababababababababababababab",
+    "push_type": "alert",
+    "title": "Landed",
+    "body": "Your change is on main.",
+    "data": {
+      "run": "r1"
+    },
+    "collapse_id": "land"
+  },
+  "expect": {
+    "output": {
+      "url": "https://api.push.apple.com/3/device/abababababababababababababababababababababababababababababababab",
+      "headers": [
+        [
+          "apns-topic",
+          "test.example.app"
+        ],
+        [
+          "apns-push-type",
+          "alert"
+        ],
+        [
+          "apns-priority",
+          "10"
+        ],
+        [
+          "apns-collapse-id",
+          "land"
+        ]
+      ],
+      "payload": "{\"aps\":{\"alert\":{\"body\":\"Your change is on main.\",\"title\":\"Landed\"}},\"run\":\"r1\"}"
+    },
+    "exact": true
+  }
+}

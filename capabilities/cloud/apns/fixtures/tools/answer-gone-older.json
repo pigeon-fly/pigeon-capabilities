@@ -1,0 +1,17 @@
+{
+  "summary": "A 410 older than the row keeps it.",
+  "tool": "answer",
+  "input": {
+    "status": 410,
+    "reason": "Unregistered",
+    "apns_timestamp_ms": 500,
+    "created_at_ms": 1000
+  },
+  "expect": {
+    "output": {
+      "action": "delete_if_newer",
+      "drop": false
+    },
+    "exact": true
+  }
+}
