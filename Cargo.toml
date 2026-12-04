@@ -108,6 +108,9 @@ pigeon-models = { path = "capabilities/models/core" }
 pigeon-models-billing = { path = "capabilities/models/billing" }
 pigeon-policy-privacy = { path = "capabilities/policy/privacy" }
 
+# Capabilities that other capabilities use (phase 7c: a space's life).
+pigeon-spaces-plan = { path = "capabilities/spaces/plan" }
+
 # The shared dependencies above are offered ahead of the phases that use them.
 [workspace.lints.cargo]
 unused_workspace_dependencies = "allow"
