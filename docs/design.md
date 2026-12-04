@@ -546,8 +546,8 @@ beside MCP, where settings, records and members are changed.
    capability's own read tools, and the secret slots it needs filled.
 2. **`site` builds the console** with its `console` variant: the same template and blocks as a
    public site, with data blocks whose content comes from a read tool instead of a file.
-3. **The console is read-only**, with two exceptions, both passkey-bound: **entering a secret**
-   and **answering an approval**. Every other change (settings, turning capabilities on, pins,
+3. **The console is read-only**, with three exceptions, all passkey-bound: **entering a secret**,
+   **answering an approval** and **revoking a delegation** (see "Delegation"). Every other change (settings, turning capabilities on, pins,
    members, retiring) is *proposed* from the CLI or MCP and arrives in the console as an
    approval card.
 
@@ -613,7 +613,7 @@ what the capability's own read tools answer.
   offers. Which panels show for a person and a space comes at run time from
   `spaces.catalogue::resolve` (what the space runs, and what the caller reaches in peers).
 - **One script**, owned by the `site` template's `console` variant: it fetches reads, renders
-  data blocks and runs the passkey ceremony for the two writes. Capabilities ship no script.
+  data blocks and runs the passkey ceremony for the three writes. Capabilities ship no script.
   Public sites keep their rule (no scripts but `hero`'s typing and `timeline`'s, off where the
   origin is shared).
 - **The read list is derived**: the browser may call exactly the `read` tools some schema
@@ -623,15 +623,16 @@ what the capability's own read tools answer.
   `keyvalue`, `diff`, `chart`, and the existing `timeline`. On a public site their data comes
   from content files; in the console, from a read tool. Their fixtures render both.
 
-### The two writes
+### The three writes
 
 | Write | What the person does | What is bound to the passkey | Where it goes |
 |---|---|---|---|
 | **Secret input** | types a value into a capability's declared slot | the space, the capability, the slot and a hash of the value | the host seals it into the Secrets Store; it is never readable again, the console shows only the slot's state words |
 | **Approval** | reads a card (the change in words and its diff) and approves or refuses | the card's digest (the record's or plan's) | `approvals` checks it and the host applies it, as today |
+| **Revoke a delegation** | taps revoke on a grant | the grant's id | `approvals.grants` ends it at once; approvals not yet run under it are refused |
 
-Both are tied to the person signed in; apps no longer write through the console by bearer.
-`write.rs`'s table of actions becomes these two, and its pure parts (the purpose binding, the
+All three are tied to the person signed in; apps no longer write through the console by bearer.
+`write.rs`'s table of actions becomes these three, and its pure parts (the purpose binding, the
 one-time challenge) go to `approvals/core` and `identity/passkeys`.
 
 ### Where changes come from
