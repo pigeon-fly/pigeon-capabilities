@@ -68,6 +68,35 @@ impl SpaceRef {
         self.platform.is_none()
     }
 
+    /// The platform it is on, `here` when it is local.
+    pub fn platform_or<'a>(&'a self, here: &'a str) -> &'a str {
+        self.platform.as_deref().unwrap_or(here)
+    }
+
+    /// Whether it is on `platform`, with `here` the platform reading it.
+    pub fn is_on(&self, platform: &str, here: &str) -> bool {
+        self.platform_or(here).eq_ignore_ascii_case(platform)
+    }
+
+    /// The same space as `here` (the platform reading it) names it: a reference that names
+    /// `here` itself is local, so its text, wire form and digests are a local reference's.
+    pub fn seen_from(&self, here: &str) -> SpaceRef {
+        match &self.platform {
+            Some(p) if p.eq_ignore_ascii_case(here) => SpaceRef::local(self.id.clone()),
+            _ => self.clone(),
+        }
+    }
+
+    /// The same space as another platform names it: a local reference gains `here`, and one
+    /// on `there` becomes local. What a platform writes into an assertion for `there`.
+    pub fn seen_from_other(&self, here: &str, there: &str) -> SpaceRef {
+        let full = SpaceRef {
+            platform: Some(self.platform_or(here).to_owned()),
+            id: self.id.clone(),
+        };
+        full.seen_from(there)
+    }
+
     /// Parses `id` or `id@platform`.
     pub fn parse(s: &str) -> Result<Self, Problems> {
         let (id, platform) = match s.split_once('@') {
@@ -423,6 +452,56 @@ mod tests {
         }
         let built = Address::new("Home", "email", "Runs");
         assert_eq!(built.problems().len(), 2);
+    }
+
+    #[test]
+    fn platforms_seen_from_each_side() {
+        let here = "example.test";
+        let local = SpaceRef::local("home-a");
+        let there = SpaceRef::parse("tenant-a@platform-b.example.test").unwrap();
+        assert_eq!(local.platform_or(here), here);
+        assert!(local.is_on(here, here));
+        assert!(there.is_on("platform-b.example.test", here));
+        assert!(!there.is_on(here, here));
+        // A reference naming this platform is local: one text, one wire form, one digest.
+        let named = SpaceRef::parse("home-a@example.test").unwrap();
+        assert_eq!(named.seen_from(here), local);
+        assert_eq!(named.seen_from(here).to_string(), "home-a");
+        assert_eq!(there.seen_from(here), there);
+        // How the other platform names each.
+        assert_eq!(
+            local
+                .seen_from_other(here, "platform-b.example.test")
+                .to_string(),
+            "home-a@example.test"
+        );
+        assert_eq!(
+            there.seen_from_other(here, "platform-b.example.test"),
+            SpaceRef::local("tenant-a")
+        );
+    }
+
+    #[test]
+    fn remote_wire_form() {
+        let r = Address::parse("tenant-a@platform-b.example.test:cloud.digitalocean.droplet_jobs")
+            .unwrap();
+        let v = serde_json::to_value(&r).unwrap();
+        assert_eq!(
+            v,
+            json!({
+                "space": {"platform": "platform-b.example.test", "id": "tenant-a"},
+                "capability": "cloud.digitalocean",
+                "tool": "droplet_jobs"
+            })
+        );
+        assert_eq!(serde_json::from_value::<Address>(v).unwrap(), r);
+        // A local reference never writes a platform, so its wire form is as before.
+        let l = serde_json::to_value(SpaceRef::local("home-a")).unwrap();
+        assert_eq!(l, json!({"id": "home-a"}));
+        assert_eq!(
+            serde_json::from_value::<SpaceRef>(json!({"id": "home-a", "platform": null})).unwrap(),
+            SpaceRef::local("home-a")
+        );
     }
 
     #[test]
