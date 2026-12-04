@@ -1,10 +1,10 @@
-summary = "fly's hero: walks behind the headline, whose last word types itself with scripts; the heading's label reads the whole sentence."
+summary = "fly's hero: walks behind the headline, whose words type themselves in CSS alone; screen readers get the first word, the page's stylesheet gets the keyframes, and no script is linked."
 tool = "render"
+input.index = 2
 input.block = { type = "hero", style = "walks", mark = "/mark.svg", mark_alt = "", headline = "Your data, at", typed = ["mail", "photos", "home"], actions = [{ label = "Start", href = "/start/", style = "primary" }, { label = "Source", href = "https://example.test/src" }] }
 
 [expect]
 output.html = '''
 <section class="block hero hero-walks">
-<img class="hero-mark" src="/mark.svg" alt=""><h1 aria-label="Your data, at home"><span aria-hidden="true">Your data, at <span class="typed" data-typed="[&quot;mail&quot;,&quot;photos&quot;,&quot;home&quot;]">home</span></span></h1><p class="actions"><a href="/start/" class="button button-primary">Start</a> <a href="https://example.test/src" class="button" rel="noopener">Source</a></p>
+<img class="hero-mark" src="/mark.svg" alt=""><h1>Your data, at <span class="typed ty2"><span class="sr">mail</span><span class="stack" aria-hidden="true"><em class="z">mail</em><em class="z">photos</em><em class="z">home</em><em class="w w0"><i>m</i><i>a</i><i>i</i><i>l</i></em><em class="w w1"><i>p</i><i>h</i><i>o</i><i>t</i><i>o</i><i>s</i></em><em class="w w2"><i>h</i><i>o</i><i>m</i><i>e</i></em></span></span></h1><p class="actions"><a href="/start/" class="button button-primary">Start</a> <a href="https://example.test/src" class="button" rel="noopener">Source</a></p>
 </section>'''
-output.script = "/assets/hero.js"

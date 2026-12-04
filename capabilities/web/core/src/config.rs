@@ -89,13 +89,49 @@ pub enum Font {
     Mono,
 }
 
+/// The colour tokens a theme may set, light and dark (`[theme.light]`, `[theme.dark]`), as
+/// written and as the CSS custom property each sets (`line_strong` is `--line-strong`).
+pub const TOKENS: [&str; 19] = [
+    "bg",
+    "sunk",
+    "card",
+    "raised",
+    "hover",
+    "line",
+    "line_strong",
+    "fg",
+    "fg_2",
+    "muted",
+    "accent",
+    "accent_ink",
+    "accent_soft",
+    "accent_line",
+    "dot",
+    "ok",
+    "warn",
+    "bad",
+    "info",
+];
+
 /// The design tokens a site sets; everything else is the template's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Theme {
-    /// `#rgb` or `#rrggbb`.
+    /// `#rgb` or `#rrggbb`, in light and dark alike unless `[theme.dark]` sets its own.
     pub accent: String,
     pub font: Font,
+    /// A font stack for the text, in place of `font`'s (`Inter, system-ui, sans-serif`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    /// A font stack for code and figures.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mono_family: Option<String>,
+    /// Colour tokens ([`TOKENS`]) in light mode.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub light: BTreeMap<String, String>,
+    /// Colour tokens ([`TOKENS`]) in dark mode.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub dark: BTreeMap<String, String>,
 }
 
 impl Default for Theme {
@@ -103,8 +139,24 @@ impl Default for Theme {
         Theme {
             accent: "#3b5bdb".into(),
             font: Font::Sans,
+            font_family: None,
+            mono_family: None,
+            light: BTreeMap::new(),
+            dark: BTreeMap::new(),
         }
     }
+}
+
+/// The site's icons, site paths of files under `static/`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Icons {
+    /// A PNG, 32 by 32 (`/favicon-32.png`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub favicon: Option<String>,
+    /// A PNG, 180 by 180, for a phone's home screen (`/apple-touch-icon.png`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub touch: Option<String>,
 }
 
 /// The footer, on every page.
@@ -166,7 +218,9 @@ pub struct SiteConfig {
     pub nav: Vec<Link>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub footer: Option<Footer>,
-    /// Whether blocks with a script (the hero's typing, the timeline's switches) may use it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icons: Option<Icons>,
+    /// Whether blocks with a script (the timeline's switches) may use it.
     /// A site that shares the console's origin sets `false`: every block renders its static
     /// fallback.
     #[serde(default = "yes")]
@@ -215,6 +269,13 @@ pub fn parse_toml<T: serde::de::DeserializeOwned>(file: &str, text: &str) -> Res
 fn line_with(text: &str, needle: &str) -> u32 {
     text.find(needle)
         .map_or(0, |at| crate::markdown::line_of(text, at))
+}
+
+/// A font stack: names, quoted or not, separated by commas, and nothing CSS could read as more.
+fn font_stack(s: &str) -> bool {
+    !s.trim().is_empty()
+        && s.chars()
+            .all(|c| c.is_alphanumeric() || " ,-_\"'.".contains(c))
 }
 
 fn hex_colour(s: &str) -> bool {
@@ -285,6 +346,72 @@ pub fn parse_site(
             )
             .at_file(FILE, line("accent"), 0),
         );
+    }
+    for (mode, tokens) in [("light", &config.theme.light), ("dark", &config.theme.dark)] {
+        for (token, colour) in tokens {
+            if !TOKENS.contains(&token.as_str()) {
+                out.push(
+                    Problem::error(
+                        codes::PARSE,
+                        format!(
+                            "theme.{mode}.{token} is not a token: use one of {}",
+                            TOKENS.join(", ")
+                        ),
+                    )
+                    .at_file(FILE, line(token), 0),
+                );
+            } else if !hex_colour(colour) {
+                out.push(
+                    Problem::error(
+                        codes::PARSE,
+                        format!("theme.{mode}.{token} `{colour}` is not a colour such as #3b5bdb"),
+                    )
+                    .at_file(FILE, line(token), 0),
+                );
+            }
+        }
+    }
+    if config.theme.light.contains_key("accent") && config.theme.accent != Theme::default().accent {
+        out.push(
+            Problem::error(
+                codes::PARSE,
+                "theme.accent and theme.light.accent are both set: keep one",
+            )
+            .at_file(FILE, line("accent"), 0),
+        );
+    }
+    for (what, stack) in [
+        ("font_family", &config.theme.font_family),
+        ("mono_family", &config.theme.mono_family),
+    ] {
+        if let Some(stack) = stack {
+            if !font_stack(stack) {
+                out.push(
+                    Problem::error(
+                        codes::PARSE,
+                        format!("theme.{what} `{stack}` is not a font stack such as `Inter, system-ui, sans-serif`"),
+                    )
+                    .at_file(FILE, line(what), 0),
+                );
+            }
+        }
+    }
+    for (what, path) in config
+        .icons
+        .iter()
+        .flat_map(|i| [("favicon", &i.favicon), ("touch", &i.touch)])
+    {
+        if let Some(p) = path {
+            if !p.starts_with('/') || p.starts_with("//") || !safe_link(p) {
+                out.push(
+                    Problem::error(
+                        codes::LINK,
+                        format!("icons.{what} `{p}` is not a site path such as /favicon-32.png"),
+                    )
+                    .at_file(FILE, line(what), 0),
+                );
+            }
+        }
     }
     let links = config.nav.iter().map(|l| ("nav", l)).chain(
         config

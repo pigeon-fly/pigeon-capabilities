@@ -6,15 +6,17 @@ escaping, front matter, dates, the document shell and theme tokens, and a built 
 
 Component `web`, layer 1 (Core).
 
-- `config`: `SiteConfig` (`template = "site@1"`, `variant`, `title`, `theme`, `nav`, `footer`,
-  `scripts`, `[collections.*]`), `parse_site`, `Permalink` (`/blog/posts/:slug/`).
+- `config`: `SiteConfig` (`template = "site@1"`, `variant`, `title`, `theme` (`accent`,
+  `font` or `font_family`, `mono_family`, `[theme.light]` and `[theme.dark]` of `TOKENS`),
+  `icons`, `nav`, `footer`, `scripts`, `[collections.*]`), `parse_site`, `Permalink` (`/blog/posts/:slug/`).
 - `markdown`: `render(text, path)` (raw HTML shown as text, unsafe links dropped),
   `unsafe_links`, `slugify`, `plain`.
 - `html`: `esc`, `esc_xml`, `href`, `safe_link`, `anchor`.
 - `front`: `+++` TOML front matter; `date`: `Date`.
 - `model`: `Repo` in, `Entry`, `File`, `Output` out (public and private files apart;
   `PRIVATE_PREFIX`).
-- `shell`: `document(head, body)`, `theme_css`, `BASE_CSS`.
+- `shell`: `document(head, body)` (icons and theme colours in the head), `theme_css`,
+  `theme_colours`, `BASE_CSS`.
 
 Ported from the platform's `blog` (`markdown.rs`, `content.rs`, `site.rs`, `Date`), and
 `landing`'s and `timeline`'s `safe_link`.

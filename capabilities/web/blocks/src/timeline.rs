@@ -483,8 +483,11 @@ fn sort(items: &mut [Item]) {
 
 /// Draws a timeline: the key, then every shown item, newest first. With `scripts`, the key's
 /// tracks are switches; tracks that start `off` are drawn hidden.
-pub fn render(t: &Timeline, title: Option<&str>, scripts: bool) -> String {
+pub fn render(t: &Timeline, label: Option<&str>, title: Option<&str>, scripts: bool) -> String {
     let mut o = String::from("<section class=\"block timeline tl\">\n");
+    if let Some(label) = label {
+        o.push_str(&format!("<p class=\"label\">{}</p>\n", esc(label)));
+    }
     if let Some(title) = title {
         o.push_str(&format!("<h2>{}</h2>\n", esc(title)));
     }
@@ -544,7 +547,7 @@ pub fn render_items(items: &Value, scripts: bool) -> String {
             });
         }
     }
-    render(&Timeline { tracks, items }, None, scripts)
+    render(&Timeline { tracks, items }, None, None, scripts)
 }
 
 #[cfg(test)]
@@ -580,13 +583,13 @@ toggle = "off"
     fn parses_and_draws() {
         let t = parse("content/timeline.toml", FILE).expect("parses");
         assert_eq!(t.items.len(), 2);
-        let html = render(&t, None, false);
+        let html = render(&t, None, None, false);
         assert!(html.contains("Mar 2015 – Jan 2016"));
         assert!(
             !html.contains("Moved"),
             "an off track is not drawn without scripts"
         );
-        let html = render(&t, None, true);
+        let html = render(&t, None, None, true);
         assert!(html.contains("<li hidden "));
         assert!(!html.contains("old flat"));
         assert!(html.contains("tl-redact"));

@@ -148,6 +148,7 @@ fn mailto(contact: &Table) -> Option<Action> {
 
 fn site_config(title: String, description: String) -> SiteConfig {
     SiteConfig {
+        icons: None,
         template: "site@1".into(),
         variant: Variant::Public,
         title,
@@ -316,6 +317,7 @@ fn blog(repo: &Repo, file: &Table, major: u64, ctx: &mut Ctx) -> Result<(), Prob
             actions: Vec::new(),
         });
         blocks.push(Block::Posts {
+            label: None,
             collection: "posts".into(),
             title: None,
             limit: None,
@@ -370,6 +372,7 @@ fn blog(repo: &Repo, file: &Table, major: u64, ctx: &mut Ctx) -> Result<(), Prob
         });
         let tracks = repo.file("content/timeline.toml").is_some();
         blocks.push(Block::Timeline {
+            label: None,
             title: None,
             source: tracks.then(|| "content/timeline.toml".into()),
             collection: Some("posts".into()),
@@ -497,6 +500,7 @@ fn landing(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
         }
         if let Some(text) = s(sec, "text") {
             blocks.push(Block::Prose {
+                label: None,
                 title: title.clone(),
                 markdown: text,
                 source: None,
@@ -505,6 +509,7 @@ fn landing(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
         let acts = actions(sec, "links");
         if !acts.is_empty() {
             blocks.push(Block::Links {
+                label: None,
                 title: None,
                 links: acts,
             });
@@ -600,6 +605,7 @@ fn branding(repo: &Repo, file: &Table, style: HeroStyle, ctx: &mut Ctx) -> Resul
             md.push(note);
         }
         blocks.push(Block::Prose {
+            label: None,
             title: s(f, "title"),
             markdown: md.join("\n\n"),
             source: None,
@@ -643,6 +649,7 @@ fn branding(repo: &Repo, file: &Table, style: HeroStyle, ctx: &mut Ctx) -> Resul
             .collect::<Vec<_>>()
             .join("\n");
         blocks.push(Block::Prose {
+            label: None,
             title: s(b, "title"),
             markdown: md,
             source: None,
@@ -697,6 +704,7 @@ fn branding(repo: &Repo, file: &Table, style: HeroStyle, ctx: &mut Ctx) -> Resul
         }
         paras.extend(s(st, "signature").map(|sig| format!("*{sig}*")));
         blocks.push(Block::Prose {
+            label: None,
             title: s(st, "title"),
             markdown: paras.join("\n\n"),
             source: None,
@@ -709,12 +717,14 @@ fn branding(repo: &Repo, file: &Table, style: HeroStyle, ctx: &mut Ctx) -> Resul
             .collect::<Vec<_>>()
             .join("\n\n");
         blocks.push(Block::Prose {
+            label: None,
             title: s(c, "title"),
             markdown: md,
             source: None,
         });
         if let Some(a) = table(c, "contact").and_then(mailto) {
             blocks.push(Block::Links {
+                label: None,
                 title: None,
                 links: vec![a],
             });
@@ -773,6 +783,7 @@ fn timeline(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
             actions: Vec::new(),
         },
         Block::Timeline {
+            label: None,
             title: None,
             source: Some("content/timeline.toml".into()),
             collection: None,

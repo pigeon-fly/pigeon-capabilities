@@ -10,7 +10,9 @@
 //! - **Forms** for the console's passkey-bound writes: [`forms::secret_form`] and
 //!   [`forms::approval_card`].
 //!
-//! Pure: blocks render to HTML strings. Scripts are per block and off where the site says so.
+//! Pure: blocks render to HTML strings, and the few rules a page needs of its own ([`css`]) to a
+//! string the site writes to a stylesheet; no inline script or style. Scripts are per block and
+//! off where the site says so.
 //! Ported from the platform's `branding` (hero, tiles, steps), `landing` (prose, links, the
 //! example table), `blog` (posts, article) and `timeline` (the timeline, its file and checks).
 #![forbid(unsafe_code)]
@@ -22,10 +24,11 @@ pub mod content;
 pub mod data;
 pub mod forms;
 pub mod timeline;
+pub mod typing;
 
 use std::collections::BTreeMap;
 
-pub use content::{Action, Block, Context, HeroStyle, Step, Tile, article, check, render};
+pub use content::{Action, Block, Context, HeroStyle, Step, Tile, article, check, css, render};
 
 use pigeon_kit::declare::code;
 use pigeon_kit::machine::{args, output, unknown_tool};
@@ -98,6 +101,12 @@ struct RenderArgs {
     timelines: BTreeMap<String, String>,
     #[serde(default)]
     now_ms: Option<i64>,
+    /// The page's seed.
+    #[serde(default)]
+    seed: u64,
+    /// The block's place on its page.
+    #[serde(default)]
+    index: usize,
 }
 
 fn root() -> String {
@@ -151,9 +160,15 @@ impl Pure for Blocks {
                     collections: Some(&a.collections),
                     timelines: Some(&timelines),
                     now_ms: a.now_ms,
+                    seed: a.seed,
+                    index: a.index,
                 };
                 let html = render(&a.block, &ctx)?;
-                Ok(json!({ "html": html, "script": a.block.script(a.scripts) }))
+                Ok(json!({
+                    "html": html,
+                    "css": css(&a.block, &ctx),
+                    "script": a.block.script(a.scripts),
+                }))
             }
             "render_data" => {
                 let a: DataArgs = args(input)?;

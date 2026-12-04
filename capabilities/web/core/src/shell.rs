@@ -1,5 +1,6 @@
 //! The document every page is written into, and the theme's tokens as CSS. Pages carry no
-//! inline script or style, so a strict CSP (`script-src 'self'`, `style-src 'self'`) holds.
+//! inline script or style, so a strict CSP (`script-src 'self'`, `style-src 'self'`, or no
+//! `script-src` at all for a site with `scripts = false`) holds.
 
 use crate::config::{Font, Theme};
 use crate::html::{esc, href};
@@ -24,6 +25,11 @@ pub struct Head {
     pub feeds: Vec<(String, String, String)>,
     /// The Open Graph image, as an absolute URL.
     pub image: Option<String>,
+    /// The favicon and the touch icon, as site paths.
+    pub favicon: Option<String>,
+    pub touch_icon: Option<String>,
+    /// The browser's colour around the page, light and dark ([`theme_colours`]).
+    pub theme_colours: Option<(String, String)>,
 }
 
 /// A whole HTML document: `head`, then `body` (already HTML).
@@ -43,6 +49,16 @@ pub fn document(head: &Head, body: &str) -> String {
         o.push_str(&format!(
             "<meta name=\"description\" content=\"{}\">\n",
             esc(&head.description)
+        ));
+    }
+    if let Some((light, dark)) = &head.theme_colours {
+        o.push_str(&format!(
+            "<meta name=\"theme-color\" content=\"{}\" media=\"(prefers-color-scheme: light)\">\n",
+            esc(light)
+        ));
+        o.push_str(&format!(
+            "<meta name=\"theme-color\" content=\"{}\" media=\"(prefers-color-scheme: dark)\">\n",
+            esc(dark)
         ));
     }
     if head.noindex {
@@ -73,6 +89,18 @@ pub fn document(head: &Head, body: &str) -> String {
             href(path)
         ));
     }
+    if let Some(f) = &head.favicon {
+        o.push_str(&format!(
+            "<link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"{}\">\n",
+            href(f)
+        ));
+    }
+    if let Some(t) = &head.touch_icon {
+        o.push_str(&format!(
+            "<link rel=\"apple-touch-icon\" href=\"{}\">\n",
+            href(t)
+        ));
+    }
     for s in &head.stylesheets {
         o.push_str(&format!("<link rel=\"stylesheet\" href=\"{}\">\n", href(s)));
     }
@@ -88,32 +116,84 @@ pub fn document(head: &Head, body: &str) -> String {
     o
 }
 
-/// The theme's tokens as CSS custom properties on `:root`.
-pub fn theme_css(theme: &Theme) -> String {
-    let font = match theme.font {
-        Font::Sans => "system-ui, -apple-system, \"Segoe UI\", sans-serif",
-        Font::Serif => "Georgia, \"Times New Roman\", serif",
-        Font::Mono => "ui-monospace, \"SFMono-Regular\", Menlo, monospace",
+/// The default background, light and dark (`BASE_CSS`'s `--bg`).
+pub const DEFAULT_BG: (&str, &str) = ("#fbfbf9", "#17181a");
+
+/// The page's background, light and dark, after the theme: the browser's colour around it.
+pub fn theme_colours(theme: &Theme) -> (String, String) {
+    let pick = |m: &std::collections::BTreeMap<String, String>, d: &str| {
+        m.get("bg").cloned().unwrap_or_else(|| d.to_owned())
     };
-    format!(
-        ":root {{\n  --accent: {};\n  --font: {font};\n}}\n",
-        theme.accent
+    (
+        pick(&theme.light, DEFAULT_BG.0),
+        pick(&theme.dark, DEFAULT_BG.1),
     )
+}
+
+fn tokens(m: &std::collections::BTreeMap<String, String>) -> String {
+    m.iter()
+        .map(|(k, v)| format!(" --{}: {v};", k.replace('_', "-")))
+        .collect()
+}
+
+/// The theme's tokens as CSS custom properties on `:root`: the accent and fonts in both modes,
+/// then `[theme.light]` outside dark mode and `[theme.dark]` in it, after `BASE_CSS`'s.
+pub fn theme_css(theme: &Theme) -> String {
+    let font = theme.font_family.clone().unwrap_or_else(|| {
+        match theme.font {
+            Font::Sans => "system-ui, -apple-system, \"Segoe UI\", sans-serif",
+            Font::Serif => "Georgia, \"Times New Roman\", serif",
+            Font::Mono => "ui-monospace, \"SFMono-Regular\", Menlo, monospace",
+        }
+        .to_owned()
+    });
+    let mut o = format!(
+        ":root {{\n  --accent: {};\n  --font: {font};\n",
+        theme.accent
+    );
+    if let Some(m) = &theme.mono_family {
+        o.push_str(&format!("  --font-mono: {m};\n"));
+    }
+    o.push_str("}\n");
+    if !theme.light.is_empty() {
+        o.push_str(&format!(
+            "@media not all and (prefers-color-scheme: dark) {{ :root {{{} }} }}\n",
+            tokens(&theme.light)
+        ));
+    }
+    if !theme.dark.is_empty() {
+        o.push_str(&format!(
+            "@media (prefers-color-scheme: dark) {{ :root {{{} }} }}\n",
+            tokens(&theme.dark)
+        ));
+    }
+    o
 }
 
 /// The base stylesheet every site shares: tokens, light and dark, the page and its prose.
 pub const BASE_CSS: &str = r#":root {
-  --bg: #fbfbf9; --fg: #1c1d1f; --muted: #5c6066; --line: #e3e4e0; --card: #ffffff;
+  --bg: #fbfbf9; --sunk: #f3f3f0; --card: #ffffff; --raised: #f8f8f6; --hover: #f1f1ee;
+  --line: #e3e4e0; --line-strong: #cfd0cb;
+  --fg: #1c1d1f; --fg-2: #3f4246; --muted: #5c6066;
+  --accent-ink: #ffffff;
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--bg));
+  --accent-line: color-mix(in srgb, var(--accent) 40%, var(--bg));
+  --dot: #d7d8d3;
   --ok: #2b8a3e; --warn: #c27c0e; --bad: #c92a2a; --info: #1c7ed6;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
   --radius: 10px; --measure: 42rem;
+  color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #17181a; --fg: #e9eae6; --muted: #a2a6ab; --line: #2c2e31; --card: #1f2023; }
+  :root { --bg: #17181a; --sunk: #121315; --card: #1f2023; --raised: #1b1c1f; --hover: #25262a;
+    --line: #2c2e31; --line-strong: #3d4044; --fg: #e9eae6; --fg-2: #c4c6c2; --muted: #a2a6ab;
+    --dot: #34363a; }
 }
 * { box-sizing: border-box; }
 html { background: var(--bg); color: var(--fg); font-family: var(--font); line-height: 1.55; }
 body { margin: 0; }
 a { color: var(--accent); }
+code, pre, kbd { font-family: var(--font-mono); }
 main { max-width: 64rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
 .skip { position: absolute; left: -999px; }
 .skip:focus { left: 1rem; top: 1rem; }
@@ -121,7 +201,7 @@ main { max-width: 64rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
 .prose img { max-width: 100%; height: auto; }
 .prose pre { overflow-x: auto; padding: .75rem 1rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
 .muted { color: var(--muted); }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 "#;
 
 #[cfg(test)]

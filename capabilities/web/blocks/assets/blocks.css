@@ -8,6 +8,23 @@
 .pill { display: inline-block; padding: .15rem .6rem; border-radius: 99px; background: var(--card); border: 1px solid var(--line); font-size: .85rem; }
 .hero h1 { font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.1; margin: .5rem 0; }
 .hero .typed { color: var(--accent); }
+/* The typed words (typing.rs): every word stacked in one cell, the hidden copies (.z) keeping the
+   slot as wide as the longest; the shown copies (.w) count their letters in `--c` and show the
+   caret while `--on` is 1, each word on its own keyframes in the page's stylesheet. */
+@property --c { syntax: "<integer>"; inherits: true; initial-value: 0; }
+@property --on { syntax: "<number>"; inherits: true; initial-value: 0; }
+.typed .sr + .stack { display: inline-grid; white-space: nowrap; text-align: left; vertical-align: bottom; }
+.typed .stack > em { grid-area: 1 / 1; font-style: normal; color: var(--accent); white-space: pre; }
+.typed .z { visibility: hidden; }
+.typed .w { animation-timing-function: linear; animation-iteration-count: infinite; }
+.typed .w i { font-style: normal; font-size: calc(clamp(0, var(--c) - var(--j), 1) * 1em); }
+.typed .w::after { content: ""; display: inline-block; width: calc(var(--on) * .12em); height: .9em; margin-left: calc(var(--on) * .06em); vertical-align: -0.08em; border-radius: 2px; background: var(--accent); animation: caret 1.05s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .typed .w { animation: none !important; }
+  .typed .w0 { --c: 99; }
+  .typed .w::after { display: none; }
+}
 .hero-mark { width: 64px; height: 64px; }
 .wordmark { font-weight: 800; font-size: 1.25rem; margin: 0; }
 .hero-dots { background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 14px 14px; padding: 2rem 0; }
