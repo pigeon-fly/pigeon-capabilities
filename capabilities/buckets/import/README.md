@@ -28,7 +28,8 @@ Component `buckets.import`, layer 4 (Job), depending on `buckets`, `buckets.s3`,
   without the index.
 - **Snapshots.** Schema 2 is the machine's state. Schema 1 is a run the platform stopped:
   `{"job": job.json, "checkpoint": checkpoint.json}`, migrated to a run that resumes from it
-  under the same run id. `RESUMES` is 1 to 2.
+  under the same run id. `RESUMES` is 1 to 2. A snapshot idle for 30 days (`MAX_IDLE_MS`)
+  waits for the person to restart or abandon it.
 - **Write** `start` (effects `Create`, `Spend`): the job, addressed to the space.
 - Tools, with fixtures: `check`, `takes`, `shards`, `start`.
 

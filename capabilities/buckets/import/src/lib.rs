@@ -35,8 +35,9 @@ use serde_json::{Value, json};
 /// The component's name.
 pub const NAME: &str = "buckets.import";
 
-/// How long a stopped run's snapshot may wait before the person is asked: a week.
-pub const MAX_IDLE_MS: u64 = 7 * 24 * 3_600_000;
+/// How long a run's snapshot may idle before it waits for the person to restart or abandon
+/// it: 30 days (design.md, open question 16).
+pub const MAX_IDLE_MS: u64 = 30 * 24 * 3_600_000;
 
 /// What `buckets.import` is: its machine, tools, write and problem codes.
 pub fn declaration() -> Declaration {
