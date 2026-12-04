@@ -9,9 +9,13 @@ Capabilities are grouped by domain and role, such as `capabilities/email/provide
 or `capabilities/buckets/import`. A job like an import is written once, as a machine that asks
 its host (the CLI, the Data Worker) for I/O.
 
-Status: **designed.** The design is [docs/design.md](docs/design.md), what moves from
-`pigeon-security/pigeon` is [docs/mapping.md](docs/mapping.md), and the order of work is
-[docs/plan.md](docs/plan.md): ten build phases, then one stand-up.
+Status: **P0 (foundations) done**: the workspace, the `kit` crates (`pigeon-kit` and
+`kit/<name>`), `cargo xtask` and CI. The design is [docs/design.md](docs/design.md), what
+moves from `pigeon-security/pigeon` is [docs/mapping.md](docs/mapping.md), and the order of
+work is [docs/plan.md](docs/plan.md): ten build phases, then one stand-up. Next: P1.
+
+`cargo xtask new capabilities/<domain>/<role>` makes a crate; `cargo xtask check` holds every
+crate to the rules (see [xtask/README.md](xtask/README.md)).
 
 This repository is public: examples use `home-a`, `Person B` and `example.test`, never real
 names.
