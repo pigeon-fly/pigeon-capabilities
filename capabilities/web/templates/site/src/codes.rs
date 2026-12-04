@@ -1,0 +1,36 @@
+//! `site`'s problem codes. Problems of the shared model (`web.*`) and of blocks
+//! (`web.blocks.*`) come through as they are.
+
+use pigeon_kit::problem::Code;
+
+/// A page file (`content/*.toml`) is not a page: bad TOML, or an unknown key or block.
+pub const PAGE: Code = Code::new("site.page");
+/// A collection entry is wrong: its name, its date, its slug or its permalink.
+pub const ENTRY: Code = Code::new("site.entry");
+/// A block's `source` names a file the repository does not have, or cannot be read.
+pub const SOURCE: Code = Code::new("site.source");
+/// Two things write the same file: pages, entries, aliases, generated files or statics.
+pub const CLASH: Code = Code::new("site.clash");
+/// A public page links into a private path (a warning: the link is kept).
+pub const PRIVATE_LINK: Code = Code::new("site.private_link");
+/// A note: something the build left out, and why.
+pub const SKIPPED: Code = Code::new("site.skipped");
+/// `convert` cannot read the old site, or names a template it does not know.
+pub const CONVERT: Code = Code::new("site.convert");
+/// A note from `convert`: part of the old site that has no place in the new one.
+pub const DROPPED: Code = Code::new("site.dropped");
+
+/// Every code, with its summary, for the declaration.
+pub const ALL: &[(Code, &str)] = &[
+    (PAGE, "A page file is not a page."),
+    (
+        ENTRY,
+        "A collection entry's name, date, slug or permalink is wrong.",
+    ),
+    (SOURCE, "A block's source is missing."),
+    (CLASH, "Two things write the same file."),
+    (PRIVATE_LINK, "A public page links into a private path."),
+    (SKIPPED, "Something the build left out, and why."),
+    (CONVERT, "The old site cannot be converted."),
+    (DROPPED, "Part of the old site has no place in the new one."),
+];

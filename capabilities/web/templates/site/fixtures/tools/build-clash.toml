@@ -1,0 +1,25 @@
+summary = "A static file the site also generates is refused, and so is a page file at a post's path."
+tool = "build"
+input.repo.statics = ["sitemap.xml"]
+input.repo.files.".pigeon/site.toml" = '''
+template = "site@1"
+title = "Example"
+
+[collections.pages]
+path = "content/pages"
+permalink = "/:slug/"
+'''
+input.repo.files."content/about.toml" = '''
+[[block]]
+type = "prose"
+markdown = "About, as blocks."
+'''
+input.repo.files."content/pages/about.md" = '''
++++
+title = "About"
++++
+About, as Markdown.
+'''
+
+[expect]
+problems = ["site.clash", "site.clash"]

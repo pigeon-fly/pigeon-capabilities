@@ -292,6 +292,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-site"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-web",
+ "pigeon-web-blocks",
+ "pigeon-web-routes",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "pigeon-web"
 version = "0.1.0"
 dependencies = [

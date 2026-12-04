@@ -1,0 +1,867 @@
+//! The `public` variant's build: a repository in, an [`Output`] out.
+//!
+//! - Pages from blocks: `content/index.toml` is `/`, `content/<name>.toml` is `/<name>/` and
+//!   `content/<dir>/index.toml` is `/<dir>/`. A file a block reads as its `source` is not a page.
+//! - Collections from `.pigeon/site.toml`: `content/<dir>/<slug>.md` or
+//!   `<dir>/YYYY-MM-DD-<slug>.md`, at the collection's permalink. A collection with a literal
+//!   prefix (`/blog/posts/`) gets a list there unless a page takes it.
+//! - Atom and RSS feeds per collection with `feed = true`, the sitemap, `robots.txt`, the 404
+//!   page, `search.json`, and a redirect page for each alias.
+//!
+//! Private paths come from the space's routes ([`pigeon_web_routes::private_paths`]). A page
+//! under one is written to [`Output::private`], `noindex`, without a canonical link, and is
+//! never named in a public file: public pages list only public entries, and the feeds, the
+//! sitemap and the search index hold only public pages.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use pigeon_kit::{Problem, Problems};
+use pigeon_web::html::{esc, external};
+use pigeon_web::model::{dir_path, file_of, newest_first};
+use pigeon_web::shell::{BASE_CSS, Head, document, theme_css};
+use pigeon_web::{Collection, Entry, File, Output, Permalink, Repo, SiteConfig, Variant, front};
+use pigeon_web_blocks::content::{Context, article};
+use pigeon_web_blocks::timeline::{self, Timeline};
+use pigeon_web_blocks::{Block, assets, chrome};
+use pigeon_web_routes::SitePrivate;
+use serde::{Deserialize, Serialize};
+
+use crate::codes;
+use crate::feeds;
+
+/// The site's stylesheet: the base, the theme's tokens and every block's styles.
+pub const CSS_PATH: &str = "/assets/site.css";
+
+/// What a build needs besides the repository: where the site is served, from the space's
+/// routes (`web.routes`' `site_paths` answers exactly this).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Options {
+    /// The canonical base URL without a trailing slash: `https://example.test`, or
+    /// `https://example.test/blog` for a site mounted at `/blog/`. None: feeds, the sitemap and
+    /// canonical links use site paths, with a note.
+    #[serde(default)]
+    pub canonical: Option<String>,
+    /// The site's private paths, relative to its root.
+    #[serde(default)]
+    pub private: Vec<SitePrivate>,
+}
+
+/// A page file: `content/*.toml`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageFile {
+    /// The page's title; the site's title for the home page when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The blocks, top to bottom.
+    #[serde(default, rename = "block")]
+    pub blocks: Vec<Block>,
+}
+
+/// A built site, with what the build noted.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Built {
+    pub output: Output,
+    /// Warnings and notes: private links, things left out.
+    pub notes: Problems,
+}
+
+/// One page to write.
+struct Page {
+    path: String,
+    title: String,
+    description: String,
+    body: String,
+    scripts: BTreeSet<&'static str>,
+    image: Option<String>,
+    private: bool,
+    noindex: bool,
+    /// What wrote it, for clash problems.
+    from: String,
+}
+
+struct Site<'a> {
+    config: &'a SiteConfig,
+    base: String,
+    mount: String,
+    private: &'a [SitePrivate],
+}
+
+impl Site<'_> {
+    fn is_private(&self, path: &str) -> bool {
+        let path = if path.starts_with('/') {
+            path.to_owned()
+        } else {
+            format!("/{path}")
+        };
+        self.private.iter().any(|p| path.starts_with(&p.path))
+    }
+
+    /// An absolute URL for a site path.
+    fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.base)
+    }
+}
+
+/// The literal path a collection's feeds and list live at: its permalink's prefix, else
+/// `/<key>/`.
+pub fn collection_base(key: &str, c: &Collection) -> String {
+    Permalink::parse(&c.permalink)
+        .ok()
+        .and_then(|p| p.prefix())
+        .unwrap_or_else(|| format!("/{key}/"))
+}
+
+/// A summary of a body's text: about 160 characters, cut at a word.
+pub fn summary(text: &str) -> String {
+    const MAX: usize = 160;
+    if text.chars().count() <= MAX {
+        return text.to_owned();
+    }
+    let mut out = String::new();
+    for w in text.split_whitespace() {
+        if out.chars().count() + w.chars().count() + 1 > MAX {
+            break;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(w);
+    }
+    out.push('…');
+    out
+}
+
+/// The path part of a canonical base: `/blog/` for `https://example.test/blog`, else `/`.
+fn mount_of(base: &str) -> String {
+    let rest = base
+        .strip_prefix("https://")
+        .or_else(|| base.strip_prefix("http://"))
+        .unwrap_or("");
+    match rest.find('/') {
+        Some(i) => dir_path(&rest[i..]),
+        None => "/".into(),
+    }
+}
+
+/// Root paths in a page, for a site mounted below `/`: `href="/x"` becomes `href="/blog/x"`.
+fn mounted(html: &str, mount: &str) -> String {
+    if mount == "/" {
+        return html.to_owned();
+    }
+    let mut out = html.to_owned();
+    for attr in ["href", "src"] {
+        let from = format!(" {attr}=\"/");
+        let mut o = String::with_capacity(out.len());
+        let mut rest = out.as_str();
+        while let Some(i) = rest.find(&from) {
+            let after = &rest[i + from.len()..];
+            o.push_str(&rest[..i]);
+            if after.starts_with('/') {
+                o.push_str(&from);
+            } else {
+                o.push_str(&format!(" {attr}=\"{mount}"));
+            }
+            rest = after;
+        }
+        o.push_str(rest);
+        out = o;
+    }
+    out
+}
+
+/// Reads one collection's entries.
+fn read_collection(
+    repo: &Repo,
+    key: &str,
+    c: &Collection,
+    site: &Site,
+    out: &mut Problems,
+) -> Vec<Entry> {
+    let folder = format!("{}/", c.path.trim_end_matches('/'));
+    let Ok(permalink) = Permalink::parse(&c.permalink) else {
+        return Vec::new();
+    };
+    let mut entries = Vec::new();
+    for (file, text) in repo.files.range(folder.clone()..) {
+        let Some(name) = file.strip_prefix(&folder) else {
+            break;
+        };
+        let Some(stem) = name.strip_suffix(".md") else {
+            continue;
+        };
+        if stem.contains('/') {
+            continue;
+        }
+        let problem = |message: String| Problem::error(codes::ENTRY, message).at_file(file, 0, 0);
+        let parsed = match front::parse(file, text) {
+            Ok(p) => p,
+            Err(p) => {
+                out.extend(p);
+                continue;
+            }
+        };
+        if parsed.front.draft {
+            continue;
+        }
+        let (date, updated) = match (
+            front::date(file, "date", &parsed.front.date),
+            front::date(file, "updated", &parsed.front.updated),
+        ) {
+            (Ok(d), Ok(u)) => (d, u),
+            (d, u) => {
+                out.extend(d.err().into_iter().flatten());
+                out.extend(u.err().into_iter().flatten());
+                continue;
+            }
+        };
+        // `YYYY-MM-DD-slug`: the prefix must be the date.
+        let dated_name = stem.len() > 11
+            && stem.as_bytes()[10] == b'-'
+            && pigeon_web::Date::parse(&stem[..10]).is_some();
+        let slug = if dated_name { &stem[11..] } else { stem };
+        if dated_name {
+            match &date {
+                Some(d) if d.ymd() == stem[..10] => {}
+                Some(d) => {
+                    out.push(problem(format!(
+                        "{file} is named for {} but its date is {}",
+                        &stem[..10],
+                        d.ymd()
+                    )));
+                    continue;
+                }
+                None => {
+                    out.push(problem(format!(
+                        "{file} is named for {} but has no date",
+                        &stem[..10]
+                    )));
+                    continue;
+                }
+            }
+        }
+        if !pigeon_web::config::is_slug(slug) {
+            out.push(problem(format!(
+                "{file}: `{slug}` is not a slug: use lowercase letters, digits and single dashes"
+            )));
+            continue;
+        }
+        if date.is_none() && c.needs_date() {
+            out.push(problem(format!(
+                "{file} has no date, and collection `{key}` needs one"
+            )));
+            continue;
+        }
+        let Some(path) = permalink.expand(slug, date.as_ref()) else {
+            out.push(problem(format!(
+                "{file} has no date, and the permalink `{}` needs one",
+                c.permalink
+            )));
+            continue;
+        };
+        for (line, link) in pigeon_web::markdown::unsafe_links(&parsed.body) {
+            out.push(
+                Problem::error(
+                    pigeon_web::codes::LINK,
+                    format!(
+                        "{file} links to `{link}`: use a site path, a #fragment, or an http(s) or mailto URL"
+                    ),
+                )
+                .at_file(file, parsed.body_line + line - 1, 0),
+            );
+        }
+        let mut aliases = Vec::new();
+        for a in &parsed.front.aliases {
+            let a = dir_path(a);
+            if a == "/" || a.contains("..") {
+                out.push(problem(format!("{file}: alias `{a}` must be a site path")));
+                continue;
+            }
+            aliases.push(a);
+        }
+        let f = parsed.front;
+        entries.push(Entry {
+            collection: key.to_owned(),
+            file: file.clone(),
+            slug: slug.to_owned(),
+            private: site.is_private(&path),
+            html: pigeon_web::markdown::render(&parsed.body, &path),
+            summary: f
+                .description
+                .clone()
+                .unwrap_or_else(|| summary(&pigeon_web::markdown::plain(&parsed.body))),
+            path,
+            title: f.title,
+            description: f.description,
+            date,
+            updated,
+            tags: f.tags,
+            aliases,
+            image: f.image,
+        });
+    }
+    newest_first(&mut entries);
+    entries
+}
+
+/// Parses `.pigeon/site.toml` for this build: `site@1`, the `public` variant.
+pub fn config(repo: &Repo) -> Result<SiteConfig, Problems> {
+    let Some(text) = repo.file(pigeon_web::config::FILE) else {
+        return Err(Problems::one(
+            Problem::error(
+                pigeon_web::codes::PARSE,
+                format!("{} is missing", pigeon_web::config::FILE),
+            )
+            .at_file(pigeon_web::config::FILE, 0, 0),
+        ));
+    };
+    // The console variant is built by `web.console` (phase 4); this build refuses it.
+    pigeon_web::config::parse_site(text, ("site", &[1]), &[Variant::Public])
+}
+
+/// Where a page file is served: `content/index.toml` at `/`, `content/a.toml` at `/a/`,
+/// `content/a/index.toml` at `/a/`.
+pub fn page_path(file: &str) -> Option<String> {
+    let rel = file.strip_prefix("content/")?.strip_suffix(".toml")?;
+    let rel = rel.strip_suffix("index").unwrap_or(rel);
+    Some(dir_path(rel))
+}
+
+/// Builds the site.
+pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
+    let config = config(repo)?;
+    let mut out = Problems::new();
+    let base = options
+        .canonical
+        .clone()
+        .unwrap_or_default()
+        .trim_end_matches('/')
+        .to_owned();
+    let site = Site {
+        config: &config,
+        mount: mount_of(&base),
+        base,
+        private: &options.private,
+    };
+
+    // Collections.
+    let mut all: BTreeMap<String, Vec<Entry>> = BTreeMap::new();
+    for (key, c) in &config.collections {
+        all.insert(key.clone(), read_collection(repo, key, c, &site, &mut out));
+    }
+    let public: BTreeMap<String, Vec<Entry>> = all
+        .iter()
+        .map(|(k, es)| {
+            (
+                k.clone(),
+                es.iter().filter(|e| !e.private).cloned().collect(),
+            )
+        })
+        .collect();
+    let collection_folders: Vec<String> = config
+        .collections
+        .values()
+        .map(|c| format!("{}/", c.path.trim_end_matches('/')))
+        .collect();
+
+    // Page files, and the sources they read.
+    let mut page_files: Vec<(String, String, PageFile)> = Vec::new();
+    let mut failed: Vec<(String, Problems)> = Vec::new();
+    for (file, text) in repo.files.range("content/".to_owned()..) {
+        if !file.starts_with("content/") {
+            break;
+        }
+        if !file.ends_with(".toml") || collection_folders.iter().any(|f| file.starts_with(f)) {
+            continue;
+        }
+        let Some(path) = page_path(file) else {
+            continue;
+        };
+        match pigeon_web::config::parse_toml::<PageFile>(file, text) {
+            Ok(p) => page_files.push((file.clone(), path, p)),
+            Err(p) => failed.push((file.clone(), p)),
+        }
+    }
+    let sources: BTreeSet<String> = page_files
+        .iter()
+        .flat_map(|(_, _, p)| {
+            p.blocks
+                .iter()
+                .filter_map(|b| b.source().map(str::to_owned))
+        })
+        .collect();
+    page_files.retain(|(file, _, _)| !sources.contains(file));
+    for (file, p) in failed {
+        if !sources.contains(&file) {
+            out.extend(p);
+        }
+    }
+    let mut timelines: BTreeMap<String, Timeline> = BTreeMap::new();
+    for (file, _, page) in &page_files {
+        for b in &page.blocks {
+            out.extend(
+                pigeon_web_blocks::check(b)
+                    .into_iter()
+                    .map(|p| p.at_file(file, 0, 0)),
+            );
+            let Some(src) = b.source() else { continue };
+            match (b, repo.file(src)) {
+                (_, None) => out.push(
+                    Problem::error(
+                        codes::SOURCE,
+                        format!(
+                            "{file}: a {} block reads `{src}`, which is not in the repository",
+                            b.type_name()
+                        ),
+                    )
+                    .at_file(file, 0, 0),
+                ),
+                (Block::Timeline { .. }, Some(text)) if !timelines.contains_key(src) => {
+                    match timeline::parse(src, text) {
+                        Ok(t) => {
+                            timelines.insert(src.to_owned(), t);
+                        }
+                        Err(p) => out.extend(p),
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(c) = page.blocks.iter().find_map(|b| b.collection()) {
+            if !all.contains_key(c) {
+                out.push(
+                    Problem::error(
+                        codes::PAGE,
+                        format!("{file}: there is no collection `{c}` in site.toml"),
+                    )
+                    .at_file(file, 0, 0),
+                );
+            }
+        }
+    }
+    if out.has_errors() {
+        return Err(out);
+    }
+
+    let mut pages: Vec<Page> = Vec::new();
+    for (file, path, page) in &page_files {
+        let private = site.is_private(path);
+        let ctx = Context {
+            page_path: path,
+            scripts: config.scripts,
+            collections: Some(if private { &all } else { &public }),
+            timelines: Some(&timelines),
+            now_ms: None,
+        };
+        let mut body = String::new();
+        let mut scripts = BTreeSet::new();
+        for b in &page.blocks {
+            let b = with_source(b, repo);
+            match pigeon_web_blocks::render(&b, &ctx) {
+                Ok(html) => {
+                    body.push_str(&html);
+                    body.push('\n');
+                }
+                Err(p) => out.extend(p.into_iter().map(|p| p.at_file(file, 0, 0))),
+            }
+            scripts.extend(b.script(config.scripts));
+        }
+        pages.push(Page {
+            path: path.clone(),
+            title: page.title.clone().unwrap_or_else(|| config.title.clone()),
+            description: page
+                .description
+                .clone()
+                .unwrap_or_else(|| config.description.clone()),
+            body,
+            scripts,
+            image: None,
+            private,
+            noindex: false,
+            from: file.clone(),
+        });
+    }
+    for es in all.values() {
+        for e in es {
+            pages.push(Page {
+                path: e.path.clone(),
+                title: e.title.clone(),
+                description: e.summary.clone(),
+                body: article(e),
+                scripts: BTreeSet::new(),
+                image: e.image.clone(),
+                private: e.private,
+                noindex: false,
+                from: e.file.clone(),
+            });
+        }
+    }
+    // A list at each collection's prefix, unless a page is there.
+    for (key, c) in &config.collections {
+        let Some(prefix) = Permalink::parse(&c.permalink).ok().and_then(|p| p.prefix()) else {
+            continue;
+        };
+        if pages.iter().any(|p| p.path == prefix) {
+            continue;
+        }
+        let private = site.is_private(&prefix);
+        let title = c.title.clone().unwrap_or_else(|| key.clone());
+        let block = Block::Posts {
+            collection: key.clone(),
+            title: Some(title.clone()),
+            limit: None,
+            tag: None,
+            empty: None,
+            summaries: true,
+        };
+        let ctx = Context {
+            page_path: &prefix,
+            scripts: config.scripts,
+            collections: Some(if private { &all } else { &public }),
+            timelines: None,
+            now_ms: None,
+        };
+        pages.push(Page {
+            title,
+            description: config.description.clone(),
+            body: pigeon_web_blocks::render(&block, &ctx)?,
+            scripts: BTreeSet::new(),
+            image: None,
+            private,
+            noindex: false,
+            from: format!("collection `{key}`"),
+            path: prefix,
+        });
+    }
+    if out.has_errors() {
+        return Err(out);
+    }
+
+    // Links from public pages into private paths: kept, with a warning.
+    let mut public_links: Vec<(String, String)> = config
+        .nav
+        .iter()
+        .chain(config.footer.iter().flat_map(|f| f.links.iter()))
+        .map(|l| (pigeon_web::config::FILE.to_owned(), l.href.clone()))
+        .collect();
+    for (file, path, page) in &page_files {
+        if site.is_private(path) {
+            continue;
+        }
+        for b in &page.blocks {
+            let b = with_source(b, repo);
+            public_links.extend(b.links().into_iter().map(|l| (file.clone(), l.to_owned())));
+            if let Block::Prose { markdown, .. }
+            | Block::Hero {
+                lede: Some(markdown),
+                ..
+            } = &b
+            {
+                public_links.extend(
+                    pigeon_web::markdown::links(markdown)
+                        .into_iter()
+                        .map(|l| (file.clone(), l)),
+                );
+            }
+        }
+    }
+    for e in public.values().flatten() {
+        let body = repo
+            .file(&e.file)
+            .and_then(|t| front::split(&e.file, t).ok())
+            .map(|(_, b, _)| b)
+            .unwrap_or_default();
+        public_links.extend(
+            pigeon_web::markdown::links(&body)
+                .into_iter()
+                .map(|l| (e.file.clone(), l)),
+        );
+    }
+    for (file, link) in public_links {
+        if link.starts_with('/') && !external(&link) && site.is_private(&link) {
+            out.push(
+                Problem::warning(
+                    codes::PRIVATE_LINK,
+                    format!("{file}, a public page, links to `{link}`, which is private"),
+                )
+                .at_file(&file, 0, 0),
+            );
+        }
+    }
+
+    // Aliases: a page that sends the visitor on.
+    for e in all.values().flatten() {
+        for a in &e.aliases {
+            pages.push(Page {
+                path: a.clone(),
+                title: e.title.clone(),
+                description: String::new(),
+                body: format!(
+                    "<main id=\"main\"><p>This page has moved to <a href=\"{}\">{}</a>.</p></main>",
+                    pigeon_web::html::href(&e.path),
+                    esc(&e.title)
+                ),
+                scripts: BTreeSet::new(),
+                image: None,
+                private: e.private || site.is_private(a),
+                noindex: true,
+                from: format!("{} (alias)", e.file),
+            });
+        }
+    }
+
+    let output = write(repo, &site, &all, &public, pages, &mut out)?;
+    if options.canonical.is_none() {
+        out.push(Problem::note(
+            codes::SKIPPED,
+            "no canonical base URL: feeds, the sitemap and canonical links use site paths",
+        ));
+    }
+    Ok(Built { output, notes: out })
+}
+
+/// A prose block with a `source` reads it in (its front matter, if any, left out).
+fn with_source(b: &Block, repo: &Repo) -> Block {
+    match b {
+        Block::Prose {
+            title,
+            source: Some(src),
+            ..
+        } => {
+            let text = repo.file(src).unwrap_or_default();
+            let body = match front::split(src, text) {
+                Ok((_, body, _)) if text.starts_with("+++") => body,
+                _ => text.to_owned(),
+            };
+            Block::Prose {
+                title: title.clone(),
+                markdown: body,
+                source: Some(src.clone()),
+            }
+        }
+        other => other.clone(),
+    }
+}
+
+/// Writes every page and generated file, refusing clashes.
+fn write(
+    repo: &Repo,
+    site: &Site,
+    all: &BTreeMap<String, Vec<Entry>>,
+    public: &BTreeMap<String, Vec<Entry>>,
+    pages: Vec<Page>,
+    out: &mut Problems,
+) -> Result<Output, Problems> {
+    let config = site.config;
+    let mut files: BTreeMap<String, (File, String, bool)> = BTreeMap::new();
+    let mut put = |path: String, file: File, from: String, private: bool, out: &mut Problems| {
+        if let Some((_, other, _)) = files.get(&path) {
+            out.push(Problem::error(
+                codes::CLASH,
+                format!("/{path} is written by {other} and by {from}"),
+            ));
+            return;
+        }
+        files.insert(path, (file, from, private));
+    };
+
+    // Feeds.
+    let mut feed_links: Vec<(String, String, String)> = Vec::new();
+    let mut footer_feeds: Vec<(String, String)> = Vec::new();
+    for (key, c) in &config.collections {
+        if !c.feed {
+            continue;
+        }
+        let base = collection_base(key, c);
+        if site.is_private(&base) {
+            out.push(Problem::note(
+                codes::SKIPPED,
+                format!("collection `{key}` has no feed: {base} is private"),
+            ));
+            continue;
+        }
+        let title = c.title.clone().unwrap_or_else(|| key.clone());
+        let entries = public.get(key).map(Vec::as_slice).unwrap_or_default();
+        let atom = format!("{base}feed.xml");
+        let rss = format!("{base}rss.xml");
+        let named = format!("{} · {title}", config.title);
+        put(
+            atom.trim_start_matches('/').to_owned(),
+            File::public(
+                feeds::atom(config, &named, &site.base, &atom, entries),
+                File::ATOM,
+            ),
+            format!("collection `{key}`'s feed"),
+            false,
+            out,
+        );
+        put(
+            rss.trim_start_matches('/').to_owned(),
+            File::public(
+                feeds::rss(config, &named, &site.base, &rss, entries),
+                File::RSS,
+            ),
+            format!("collection `{key}`'s feed"),
+            false,
+            out,
+        );
+        feed_links.push((named, atom.clone(), "application/atom+xml".into()));
+        footer_feeds.push((format!("{title} (Atom)"), atom));
+    }
+
+    // Pages.
+    let mut used_scripts: BTreeSet<&'static str> = BTreeSet::new();
+    let mut sitemap: Vec<(String, Option<String>)> = Vec::new();
+    let mut search: Vec<serde_json::Value> = Vec::new();
+    let header = chrome::header(&config.title, "/", &config.nav);
+    let footer = chrome::footer(config.footer.as_ref(), &footer_feeds);
+    for p in pages {
+        let home = p.path == "/";
+        let head = Head {
+            title: if home || p.title == config.title {
+                config.title.clone()
+            } else {
+                format!("{} · {}", p.title, config.title)
+            },
+            description: p.description.clone(),
+            language: config.language.clone(),
+            canonical: (!p.private && !p.noindex).then(|| site.url(&p.path)),
+            noindex: p.private || p.noindex,
+            stylesheets: vec![CSS_PATH.into()],
+            scripts: p.scripts.iter().map(|s| (*s).to_owned()).collect(),
+            feeds: feed_links.clone(),
+            image: p.image.as_ref().map(|i| {
+                if i.starts_with('/') {
+                    site.url(i)
+                } else {
+                    i.clone()
+                }
+            }),
+        };
+        let body = if p.noindex && p.body.starts_with("<main") {
+            format!("{header}{}\n{footer}", p.body)
+        } else {
+            format!("{header}<main id=\"main\">\n{}</main>\n{footer}", p.body)
+        };
+        let html = mounted(&document(&head, &body), &site.mount);
+        used_scripts.extend(p.scripts.iter().copied());
+        if !p.private && !p.noindex {
+            let entry = all.values().flatten().find(|e| e.path == p.path);
+            sitemap.push((
+                site.url(&p.path),
+                entry
+                    .and_then(|e| e.changed())
+                    .map(pigeon_web::Date::lastmod),
+            ));
+            let mut s = serde_json::json!({
+                "title": p.title,
+                "path": format!("{}{}", site.mount.trim_end_matches('/'), p.path),
+                "summary": p.description,
+            });
+            if let Some(e) = entry {
+                if let Some(d) = &e.date {
+                    s["date"] = d.ymd().into();
+                }
+                if !e.tags.is_empty() {
+                    s["tags"] = e.tags.clone().into();
+                }
+            }
+            search.push(s);
+        }
+        let file = if p.private {
+            File::private(html, File::HTML)
+        } else {
+            File::public(html, File::HTML)
+        };
+        put(file_of(&p.path), file, p.from, p.private, out);
+    }
+
+    // The 404 page, the stylesheet and scripts, the sitemap, robots and the search index.
+    let not_found = document(
+        &Head {
+            title: format!("Not found · {}", config.title),
+            language: config.language.clone(),
+            noindex: true,
+            stylesheets: vec![CSS_PATH.into()],
+            ..Head::default()
+        },
+        &format!(
+            "{header}<main id=\"main\">\n<h1>Not found</h1>\n<p>There is nothing here. <a href=\"/\">Go home</a>.</p>\n</main>\n{footer}"
+        ),
+    );
+    let generated: Vec<(String, File)> = vec![
+        (
+            "404.html".into(),
+            File::public(mounted(&not_found, &site.mount), File::HTML),
+        ),
+        (
+            CSS_PATH.trim_start_matches('/').into(),
+            File::public(
+                format!("{BASE_CSS}{}{}", theme_css(&config.theme), assets::CSS),
+                File::CSS,
+            ),
+        ),
+        (
+            "sitemap.xml".into(),
+            File::public(feeds::sitemap(&sitemap), File::XML),
+        ),
+        (
+            "robots.txt".into(),
+            File::public(feeds::robots(&site.base), File::TEXT),
+        ),
+        (
+            "search.json".into(),
+            File::public(
+                serde_json::to_string(&search).unwrap_or_default(),
+                File::JSON,
+            ),
+        ),
+    ];
+    for (path, file) in generated {
+        put(path, file, "the site".into(), false, out);
+    }
+    for (path, body, kind) in assets::FILES {
+        if path != assets::CSS_PATH && used_scripts.contains(path) {
+            put(
+                path.trim_start_matches('/').into(),
+                File::public(body, kind),
+                "the site".into(),
+                false,
+                out,
+            );
+        }
+    }
+
+    // Statics may not be generated too.
+    for s in &repo.statics {
+        if let Some((_, from, _)) = files.get(s.as_str()) {
+            out.push(
+                Problem::error(
+                    codes::CLASH,
+                    format!("static/{s} is also written by {from}: remove one"),
+                )
+                .at_file(format!("static/{s}"), 0, 0),
+            );
+        }
+    }
+    if out.has_errors() {
+        return Err(std::mem::take(out));
+    }
+    let mut output = Output {
+        template: config.template.clone(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        statics: repo.statics.iter().cloned().collect(),
+        ..Output::default()
+    };
+    for (path, (file, _, private)) in files {
+        if private {
+            output.private.insert(path, file);
+        } else {
+            output.files.insert(path, file);
+        }
+    }
+    Ok(output.sealed())
+}

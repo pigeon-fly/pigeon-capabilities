@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0).
+
+[[entry]]
+version = "0.1.0"
+summary = "The public variant: pages of blocks, collections at their permalinks, Atom and RSS feeds, the sitemap, robots, search and aliases, private pages written apart; convert from blog@1, blog@2, branding@1, fly@1, landing@1 and timeline@1."

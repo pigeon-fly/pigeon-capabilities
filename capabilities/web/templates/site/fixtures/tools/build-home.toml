@@ -1,0 +1,122 @@
+summary = "The home site: a blog at /blog/posts/:slug/ and /blog/pages/:slug/, a private /abc/ and a private post. Private pages are written apart, noindex; tests/site.rs checks no public file names them."
+tool = "build"
+
+input.options.canonical = "https://example.test"
+input.options.private = [
+  { path = "/abc/", allow = ["members", "visitor:person-c"] },
+  { path = "/blog/posts/secret-plans/", allow = ["members"] },
+]
+
+input.repo.statics = ["img/mark.svg"]
+
+input.repo.files.".pigeon/site.toml" = '''
+template = "site@1"
+title = "Example"
+description = "Notes from home-a."
+nav = [{ label = "Blog", href = "/blog/posts/" }, { label = "About", href = "/blog/pages/about/" }]
+footer = { text = "Made at home.", links = [{ label = "Mail", href = "mailto:user@example.test" }] }
+
+[collections.posts]
+path = "content/blog/posts"
+permalink = "/blog/posts/:slug/"
+feed = true
+title = "Posts"
+
+[collections.pages]
+path = "content/blog/pages"
+permalink = "/blog/pages/:slug/"
+dated = false
+'''
+
+input.repo.files."content/index.toml" = '''
+[[block]]
+type = "hero"
+mark = "/img/mark.svg"
+mark_alt = "The mark"
+headline = "Hello from"
+typed = ["home", "example.test"]
+
+[[block]]
+type = "posts"
+collection = "posts"
+title = "Latest"
+limit = 5
+'''
+
+input.repo.files."content/abc.toml" = '''
+title = "Members"
+
+[[block]]
+type = "prose"
+source = "content/abc.md"
+
+[[block]]
+type = "posts"
+collection = "posts"
+title = "Every post, the private ones too"
+'''
+
+input.repo.files."content/abc.md" = '''
+The plans, for members and person-c only.
+'''
+
+input.repo.files."content/blog/posts/2025-01-02-hello.md" = '''
++++
+title = "Hello"
+date = 2025-01-02
+tags = ["notes"]
+aliases = ["/posts/hello/"]
++++
+The first post. See [about](/blog/pages/about/).
+'''
+
+input.repo.files."content/blog/posts/2025-03-04-secret-plans.md" = '''
++++
+title = "Quiet harbour"
+date = 2025-03-04
++++
+Only members read this.
+'''
+
+input.repo.files."content/blog/posts/2025-05-06-draft.md" = '''
++++
+title = "Not yet"
+date = 2025-05-06
+draft = true
++++
+Unfinished.
+'''
+
+input.repo.files."content/blog/pages/about.md" = '''
++++
+title = "About"
++++
+About this site.
+'''
+
+[expect]
+output.output.template = "site@1"
+output.output.statics = ["img/mark.svg"]
+output.output.files."blog/posts/hello/index.html".cache_control = "public, max-age=300"
+output.output.files."blog/pages/about/index.html".content_type = "text/html; charset=utf-8"
+output.output.files."posts/hello/index.html".content_type = "text/html; charset=utf-8"
+output.output.files."blog/posts/index.html".content_type = "text/html; charset=utf-8"
+output.output.files."assets/hero.js".content_type = "text/javascript; charset=utf-8"
+output.output.files."robots.txt".body = '''
+User-agent: *
+Allow: /
+
+Sitemap: https://example.test/sitemap.xml
+'''
+output.output.files."sitemap.xml".body = '''
+<?xml version="1.0" encoding="utf-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>https://example.test/</loc></url>
+<url><loc>https://example.test/blog/pages/</loc></url>
+<url><loc>https://example.test/blog/pages/about/</loc></url>
+<url><loc>https://example.test/blog/posts/</loc></url>
+<url><loc>https://example.test/blog/posts/hello/</loc><lastmod>2025-01-02</lastmod></url>
+</urlset>
+'''
+output.output.private."abc/index.html".cache_control = "private, no-store"
+output.output.private."blog/posts/secret-plans/index.html".cache_control = "private, no-store"

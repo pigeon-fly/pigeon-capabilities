@@ -1,0 +1,59 @@
+summary = "An RSS feed: public entries, newest first, with absolute links on the canonical base."
+tool = "build"
+input.options.canonical = "https://example.test"
+input.repo.files.".pigeon/site.toml" = '''
+template = "site@1"
+title = "Example"
+description = "Notes."
+
+[collections.posts]
+path = "content/posts"
+permalink = "/blog/posts/:year/:slug/"
+feed = true
+title = "Posts"
+'''
+input.repo.files."content/posts/2025-01-02-hello.md" = '''
++++
+title = "Hello & welcome"
+date = 2025-01-02T03:04:05Z
+tags = ["notes"]
++++
+The first post, see [the second](/blog/posts/2025/again/).
+'''
+input.repo.files."content/posts/again.md" = '''
++++
+title = "Again"
+date = 2025-02-01
+description = "A second post."
++++
+More.
+'''
+
+[expect]
+output.output.files."blog/posts/rss.xml".body = '''
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+<title>Example · Posts</title>
+<link>https://example.test/</link>
+<description>Notes.</description>
+<language>en</language>
+<atom:link href="https://example.test/blog/posts/rss.xml" rel="self" type="application/rss+xml"/>
+<item>
+<title>Again</title>
+<link>https://example.test/blog/posts/2025/again/</link>
+<guid isPermaLink="true">https://example.test/blog/posts/2025/again/</guid>
+<pubDate>Sat, 01 Feb 2025 00:00:00 +0000</pubDate>
+<description>A second post.</description>
+</item>
+<item>
+<title>Hello &amp; welcome</title>
+<link>https://example.test/blog/posts/2025/hello/</link>
+<guid isPermaLink="true">https://example.test/blog/posts/2025/hello/</guid>
+<pubDate>Thu, 02 Jan 2025 03:04:05 +0000</pubDate>
+<category>notes</category>
+<description>The first post, see the second.</description>
+</item>
+</channel>
+</rss>
+'''
