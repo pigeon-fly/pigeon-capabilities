@@ -1,0 +1,32 @@
+summary = "A bundle is denied when any subject is, naming which."
+tool = "decide"
+input.policy = """
+version = 2
+
+[[rule]]
+id = "agents-never-purge"
+when = { actor = "ai-agent:*", effects = ["purge"] }
+decision = "deny"
+reason = "agents never purge"
+
+[[rule]]
+id = "writes"
+when = { access = "write" }
+need = "person"
+reason = "writes wait for the person"
+"""
+
+[[input.requests]]
+actor = "ai-agent:planner"
+to = "home-a:email.import.start"
+access = "write"
+effects = ["create"]
+
+[[input.requests]]
+actor = "ai-agent:planner"
+to = "home-a:content.retention.purge"
+access = "write"
+effects = ["purge"]
+
+[expect]
+output = { verdict = "deny", rule = "agents-never-purge", reason = "change 2 of 2: agents never purge" }

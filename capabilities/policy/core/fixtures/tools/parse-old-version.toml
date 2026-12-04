@@ -1,0 +1,13 @@
+summary = "Today's version 1 file (actions and targets) is not read: it moves at the stand-up."
+tool = "parse"
+input.text = """
+version = 1
+
+[[rule]]
+id = "tools-run"
+when = { access = "read" }
+reason = "every other tool runs"
+"""
+
+[expect]
+problems = ["policy.invalid"]

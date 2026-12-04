@@ -1,0 +1,19 @@
+summary = "The old tool-call gate: a break-glass tool, by its address, waits for the person's passkey."
+tool = "decide"
+input.policy = """
+version = 2
+
+[[rule]]
+id = "risky-tools-need-passkey"
+when = { address = ["platform.source_token", "identity.passkeys.remove", "identity.membership.*"] }
+need = "passkey"
+reason = "break-glass tokens, removals and membership changes run once the person approves that exact call"
+
+[[rule]]
+id = "tools-run"
+reason = "every other tool runs as it does today"
+"""
+input.request = { actor = "ai-agent:executor", to = "home-a:platform.source_token", access = "write", effects = ["create"] }
+
+[expect]
+output = { verdict = "approve", approvers = ["owner:home-a"], rule = "risky-tools-need-passkey" }

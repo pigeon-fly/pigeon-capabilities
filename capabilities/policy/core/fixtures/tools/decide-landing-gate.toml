@@ -1,0 +1,6 @@
+summary = "A landing under ci/ waits for the person's delegate."
+tool = "decide"
+input.request = { actor = "ai-agent:planner", to = "home-a:git.land.start", access = "write", effects = ["update"], paths = ["ci/runner/test.sh"] }
+
+[expect]
+output = { verdict = "approve", approvers = ["delegate:home-a"], rule = "landing-gate" }

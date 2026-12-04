@@ -1,0 +1,6 @@
+summary = "A landing that changes .pigeon/policy.toml waits for the person's passkey."
+tool = "decide"
+input.request = { actor = "ai-agent:planner", to = "home-a:git.land.start", access = "write", effects = ["update"], paths = ["README.md", ".pigeon/policy.toml"] }
+
+[expect]
+output = { verdict = "approve", approvers = ["owner:home-a"], rule = "landing-policy" }

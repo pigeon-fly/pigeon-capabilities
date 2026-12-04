@@ -1,0 +1,20 @@
+summary = "A version 2 file parses to its rule ids, in order."
+tool = "parse"
+input.text = """
+version = 2
+
+[[rule]]
+id = "agents-never-delete"
+when = { actor = "ai-agent:*", effects = ["delete", "purge"] }
+decision = "deny"
+reason = "agents never delete"
+
+[[rule]]
+id = "reads"
+when = { access = "read" }
+reason = "reads run"
+"""
+
+[expect]
+output = { version = 2, rules = ["agents-never-delete", "reads"] }
+exact = true

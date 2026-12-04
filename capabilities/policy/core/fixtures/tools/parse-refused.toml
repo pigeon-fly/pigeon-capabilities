@@ -1,0 +1,15 @@
+summary = "Anything unknown refuses the whole file: here a need on a deny."
+tool = "parse"
+input.text = """
+version = 2
+
+[[rule]]
+id = "no"
+when = { access = "write" }
+decision = "deny"
+need = "person"
+reason = "never"
+"""
+
+[expect]
+problems = ["policy.invalid"]

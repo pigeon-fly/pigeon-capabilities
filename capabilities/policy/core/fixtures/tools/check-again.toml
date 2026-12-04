@@ -1,0 +1,7 @@
+summary = "At run time, the policy again: the person's approval meets what a writes rule asks for."
+tool = "check_again"
+input.request = { actor = "ai-agent:planner", to = "home-a:email.import.start", access = "write", effects = ["create"] }
+input.filled = ["owner:home-a"]
+
+[expect]
+output = { ok = true }

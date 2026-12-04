@@ -1,0 +1,16 @@
+summary = "Approved, but the policy now denies it: it does not run."
+tool = "check_again"
+input.policy = """
+version = 2
+
+[[rule]]
+id = "imports-off"
+when = { address = "email.import.*" }
+decision = "deny"
+reason = "imports are paused"
+"""
+input.request = { actor = "ai-agent:planner", to = "home-a:email.import.start", access = "write", effects = ["create"] }
+input.filled = ["owner:home-a"]
+
+[expect]
+problems = ["policy.denied"]
