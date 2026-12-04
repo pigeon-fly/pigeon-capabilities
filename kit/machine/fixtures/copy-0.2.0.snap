@@ -1,0 +1,15 @@
+{
+  "component": "demo.copy",
+  "version": "0.2.0",
+  "schema": 2,
+  "run": "run-1",
+  "step": 1,
+  "pending": true,
+  "at_ms": 1796378400000,
+  "state": {
+    "approved": false,
+    "copied": 0,
+    "total": 5
+  },
+  "digest": "v1:5afd6754747814a453264871b891d365fe348af5bb16a9d0f5639c1362b39165"
+}

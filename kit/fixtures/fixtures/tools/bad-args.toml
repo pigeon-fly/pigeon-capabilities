@@ -1,0 +1,5 @@
+tool = "add"
+input = { a = "two" }
+
+[expect]
+problems = ["wire.bad_request"]

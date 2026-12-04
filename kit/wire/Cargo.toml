@@ -1,0 +1,26 @@
+[package]
+name = "pigeon-kit-wire"
+description = "The contract between Workers: manifests of declarations, Call, Propose, Answer, and the signed caller."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit-problem.workspace = true
+pigeon-kit-env.workspace = true
+pigeon-kit-address.workspace = true
+pigeon-kit-change.workspace = true
+pigeon-kit-declare.workspace = true
+pigeon-kit-version.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+hex.workspace = true
+base64.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,7 @@
+summary = "Adds two numbers, at a fixed time."
+env = { now = "2026-12-04T10:00:00Z", seed = "00…01" }
+tool = "add"
+input = { a = 2, b = 3 }
+
+[expect]
+output = { sum = 5 }

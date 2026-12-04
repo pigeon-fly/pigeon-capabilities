@@ -1,0 +1,80 @@
+# Purity, enforced (docs/design.md): capabilities compute; hosts do I/O. Time and randomness are
+# inputs (`kit::env::Env`). Lints are `deny` in [workspace.lints.clippy]. Only `xtask` (a dev
+# tool) and `kit/testing` (reads fixture files in tests) allow these, at their crate roots.
+
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-print-in-tests = true
+allow-dbg-in-tests = false
+
+disallowed-methods = [
+    # Clocks.
+    { path = "std::time::SystemTime::now", reason = "time is an input: use kit::env::Env::now_ms" },
+    { path = "std::time::Instant::now", reason = "time is an input: use kit::env::Env::now_ms" },
+    { path = "std::time::SystemTime::elapsed", reason = "time is an input: use kit::env::Env::now_ms" },
+    { path = "std::time::Instant::elapsed", reason = "time is an input: use kit::env::Env::now_ms" },
+    { path = "chrono::Utc::now", reason = "time is an input: use kit::env::Env::now_ms", allow-invalid = true },
+    { path = "chrono::Local::now", reason = "time is an input: use kit::env::Env::now_ms", allow-invalid = true },
+    { path = "time::OffsetDateTime::now_utc", reason = "time is an input: use kit::env::Env::now_ms", allow-invalid = true },
+    { path = "js_sys::Date::now", reason = "time is an input: use kit::env::Env::now_ms", allow-invalid = true },
+    # Randomness.
+    { path = "rand::thread_rng", reason = "randomness is an input: use kit::env::Env::rng", allow-invalid = true },
+    { path = "rand::rng", reason = "randomness is an input: use kit::env::Env::rng", allow-invalid = true },
+    { path = "rand::random", reason = "randomness is an input: use kit::env::Env::rng", allow-invalid = true },
+    { path = "rand_core::OsRng", reason = "randomness is an input: use kit::env::Env::rng", allow-invalid = true },
+    { path = "rand_core::SeedableRng::from_os_rng", reason = "randomness is an input: use kit::env::Env::rng", allow-invalid = true },
+    { path = "getrandom::getrandom", reason = "randomness is an input: use kit::env::Env::rng", allow-invalid = true },
+    { path = "getrandom::fill", reason = "randomness is an input: use kit::env::Env::rng", allow-invalid = true },
+    { path = "uuid::Uuid::new_v4", reason = "randomness is an input: use kit::env::Env::rng", allow-invalid = true },
+    # The environment and processes.
+    { path = "std::env::var", reason = "configuration is an input, not the process environment" },
+    { path = "std::env::var_os", reason = "configuration is an input, not the process environment" },
+    { path = "std::env::vars", reason = "configuration is an input, not the process environment" },
+    { path = "std::env::vars_os", reason = "configuration is an input, not the process environment" },
+    { path = "std::env::args", reason = "configuration is an input, not the process environment" },
+    { path = "std::env::args_os", reason = "configuration is an input, not the process environment" },
+    { path = "std::env::current_dir", reason = "no file system in capabilities" },
+    { path = "std::env::set_var", reason = "no process environment in capabilities" },
+    { path = "std::env::temp_dir", reason = "no file system in capabilities" },
+    { path = "std::process::Command::new", reason = "no processes in capabilities" },
+    { path = "std::process::exit", reason = "return Problems instead" },
+    # Threads.
+    { path = "std::thread::spawn", reason = "no threads in capabilities: a machine asks its host" },
+    { path = "std::thread::sleep", reason = "no sleeping: a machine asks for Effect Sleep" },
+    # Files.
+    { path = "std::fs::read", reason = "no file system in capabilities: the host reads" },
+    { path = "std::fs::read_to_string", reason = "no file system in capabilities: the host reads" },
+    { path = "std::fs::read_dir", reason = "no file system in capabilities: the host reads" },
+    { path = "std::fs::write", reason = "no file system in capabilities: the host writes" },
+    { path = "std::fs::create_dir", reason = "no file system in capabilities" },
+    { path = "std::fs::create_dir_all", reason = "no file system in capabilities" },
+    { path = "std::fs::remove_file", reason = "no file system in capabilities" },
+    { path = "std::fs::remove_dir_all", reason = "no file system in capabilities" },
+    { path = "std::fs::rename", reason = "no file system in capabilities" },
+    { path = "std::fs::copy", reason = "no file system in capabilities" },
+    { path = "std::fs::metadata", reason = "no file system in capabilities" },
+    { path = "std::fs::File::open", reason = "no file system in capabilities: the host reads" },
+    { path = "std::fs::File::create", reason = "no file system in capabilities: the host writes" },
+    { path = "std::fs::OpenOptions::open", reason = "no file system in capabilities" },
+    { path = "std::path::Path::exists", reason = "no file system in capabilities" },
+    { path = "std::path::Path::is_file", reason = "no file system in capabilities" },
+    { path = "std::path::Path::is_dir", reason = "no file system in capabilities" },
+    # Network.
+    { path = "std::net::TcpStream::connect", reason = "no network in capabilities: the host connects" },
+    { path = "std::net::TcpListener::bind", reason = "no network in capabilities" },
+    { path = "std::net::UdpSocket::bind", reason = "no network in capabilities" },
+    { path = "std::net::ToSocketAddrs::to_socket_addrs", reason = "no DNS in capabilities" },
+]
+
+disallowed-types = [
+    { path = "std::fs::File", reason = "no file system in capabilities" },
+    { path = "std::fs::OpenOptions", reason = "no file system in capabilities" },
+    { path = "std::net::TcpStream", reason = "no network in capabilities" },
+    { path = "std::net::TcpListener", reason = "no network in capabilities" },
+    { path = "std::net::UdpSocket", reason = "no network in capabilities" },
+    { path = "std::time::Instant", reason = "time is an input: use kit::env::Env::now_ms" },
+    { path = "std::time::SystemTime", reason = "time is an input: use kit::env::Env::now_ms" },
+    { path = "std::process::Command", reason = "no processes in capabilities" },
+    { path = "std::process::Child", reason = "no processes in capabilities" },
+]
+

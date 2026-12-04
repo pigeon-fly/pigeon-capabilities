@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0). Once released, this crate's major is the contract number.
+
+[[entry]]
+version = "0.1.0"
+summary = "Contract 2: Manifest of declarations, Call, Propose, Answer, the in-message signed caller; contract 1's header signing and answers, read."

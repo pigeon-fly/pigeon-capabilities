@@ -1,0 +1,30 @@
+# Who reviews what, by domain. The last matching line wins.
+# `@pigeon-fly/owners` is a placeholder team until the owners are named.
+
+# Everything, by default.
+*                                   @pigeon-fly/owners
+
+# Domains.
+/capabilities/email/                @pigeon-fly/owners
+/capabilities/buckets/              @pigeon-fly/owners
+/capabilities/content/              @pigeon-fly/owners
+/capabilities/transfer/             @pigeon-fly/owners
+/capabilities/web/                  @pigeon-fly/owners
+/capabilities/git/                  @pigeon-fly/owners
+/capabilities/spaces/               @pigeon-fly/owners
+/capabilities/models/               @pigeon-fly/owners
+
+# The stricter-review list (docs/plan.md, P0): the kit every crate builds on, and the domains
+# that decide who may do what. Changes here need an owner's review, and CI cannot be skipped.
+/kit/                               @pigeon-fly/owners
+/capabilities/approvals/            @pigeon-fly/owners
+/capabilities/policy/               @pigeon-fly/owners
+/capabilities/identity/             @pigeon-fly/owners
+/capabilities/spaces/federation/    @pigeon-fly/owners
+
+# The rules themselves.
+/Cargo.toml                         @pigeon-fly/owners
+/deny.toml                          @pigeon-fly/owners
+/clippy.toml                        @pigeon-fly/owners
+/xtask/                             @pigeon-fly/owners
+/.github/                           @pigeon-fly/owners

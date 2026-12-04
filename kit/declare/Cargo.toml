@@ -1,0 +1,20 @@
+[package]
+name = "pigeon-kit-declare"
+description = "Declarations: what a capability is (tools, writes, options, problems, placement), the offer, catalogue![] and names from the path."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit-problem.workspace = true
+pigeon-kit-version.workspace = true
+pigeon-kit-options.workspace = true
+pigeon-kit-address.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

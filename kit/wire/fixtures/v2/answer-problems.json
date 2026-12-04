@@ -1,0 +1,12 @@
+{
+  "problems": [
+    {
+      "at": {
+        "path": "to.tool"
+      },
+      "code": "wire.unknown_tool",
+      "message": "buckets has no tool named lsit",
+      "severity": "error"
+    }
+  ]
+}
