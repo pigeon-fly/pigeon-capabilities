@@ -4,7 +4,7 @@
 //! file, then copies `static/` as it is. Private files are left out.
 //!
 //! A developer's tool on their own machine, not part of the crate: the crate reads no files.
-#![allow(clippy::disallowed_methods)]
+#![allow(clippy::disallowed_methods, clippy::print_stdout, clippy::print_stderr)]
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
