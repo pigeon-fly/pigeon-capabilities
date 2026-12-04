@@ -52,6 +52,7 @@ pigeon-approvals = { path = "capabilities/approvals/core" }
 pigeon-identity-membership = { path = "capabilities/identity/membership" }
 pigeon-spaces = { path = "capabilities/spaces/core" }
 pigeon-spaces-federation = { path = "capabilities/spaces/federation" }
+pigeon-spaces-names = { path = "capabilities/spaces/names" }
 
 # Data and formats.
 serde = { version = "1", features = ["derive"] }
