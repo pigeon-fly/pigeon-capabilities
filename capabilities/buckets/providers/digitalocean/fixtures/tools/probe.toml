@@ -1,0 +1,6 @@
+summary = "The check's requests: the key lookup by id, and a one-key listing of the prefix."
+tool = "probe"
+input = { source = { region = "fra1", bucket = "example-source-bucket", prefix = "example/" }, keys = { access_key_id = "DOEXAMPLE", secret_access_key = "example-secret" } }
+
+[expect]
+output = { lookup = { method = "GET", url = "https://api.digitalocean.com/v2/spaces/keys/DOEXAMPLE", auth = "bearer" }, listing = { method = "GET", url = "https://fra1.digitaloceanspaces.com/example-source-bucket?list-type=2&max-keys=1&prefix=example%2F" } }

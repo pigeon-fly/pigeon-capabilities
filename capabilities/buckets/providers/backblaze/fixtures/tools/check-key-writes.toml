@@ -1,0 +1,6 @@
+summary = "A key that may also write is refused: a source key reads only."
+tool = "check_key"
+input = { source = { name = "home-a", region = "us-west-004", bucket = "example-source-bucket", prefix = "example/" }, answer = { apiInfo = { storageApi = { s3ApiUrl = "https://s3.us-west-004.backblazeb2.com", allowed = { buckets = [ { name = "example-source-bucket" } ], namePrefix = "example/", capabilities = ["listFiles", "readFiles", "writeFiles"] } } } } }
+
+[expect]
+problems = ["buckets.backblaze.key"]

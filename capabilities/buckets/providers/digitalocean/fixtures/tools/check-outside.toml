@@ -1,0 +1,6 @@
+summary = "A listing that answered outside the prefix is refused."
+tool = "check"
+input = { source = { region = "fra1", bucket = "example-source-bucket", prefix = "example/" }, keys = { access_key_id = "DOEXAMPLE", secret_access_key = "example-secret" }, lookup = { status = 200, body = "{\"key\":{\"access_key\":\"DOEXAMPLE\",\"grants\":[{\"bucket\":\"example-source-bucket\",\"permission\":\"read\"}]}}" }, listing = { status = 200, body = "<ListBucketResult><Contents><Key>other/a.jpg</Key><Size>1</Size></Contents></ListBucketResult>" } }
+
+[expect]
+problems = ["buckets.s3.scope"]

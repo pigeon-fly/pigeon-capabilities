@@ -1,0 +1,7 @@
+summary = "A Scaleway connection binds to a read-only account of the space, limited to its bucket."
+tool = "bind"
+input = { space = "home-a", source = { project = "00000000-0000-0000-0000-000000000001", region = "fr-par", bucket = "example-source-bucket", prefix = "example/" } }
+
+[expect]
+output = { key_secret = "INGEST_SCALEWAY_SOURCE_HOME_A", source = { account = "scaleway:data-home-a", endpoint = "https://s3.fr-par.scw.cloud", region = "fr-par", bucket = "example-source-bucket", prefix = "example/" } }
+exact = true

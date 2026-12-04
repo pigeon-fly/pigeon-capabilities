@@ -1,0 +1,6 @@
+summary = "A tool buckets.digitalocean does not have."
+tool = "delete"
+input = {}
+
+[expect]
+problems = ["wire.unknown_tool"]

@@ -1,0 +1,24 @@
+[package]
+name = "pigeon-buckets-scaleway"
+description = "Scaleway Object Storage as a source: connections, regions and the run's source."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+hex.workspace = true
+pigeon-buckets.workspace = true
+pigeon-buckets-s3.workspace = true
+pigeon-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

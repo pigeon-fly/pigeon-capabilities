@@ -1,0 +1,6 @@
+summary = "A prefix outside the approved one is refused."
+tool = "bind"
+input = { source = { name = "home-a", region = "us-west-004", bucket = "example-source-bucket", prefix = "example/" }, prefix = "other/" }
+
+[expect]
+problems = ["buckets.s3.scope"]

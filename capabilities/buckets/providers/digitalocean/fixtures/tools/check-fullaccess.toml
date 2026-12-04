@@ -1,0 +1,6 @@
+summary = "A key with full access is refused."
+tool = "check"
+input = { source = { region = "fra1", bucket = "example-source-bucket" }, keys = { access_key_id = "DOEXAMPLE", secret_access_key = "example-secret" }, lookup = { status = 200, body = "{\"key\":{\"access_key\":\"DOEXAMPLE\",\"grants\":[{\"bucket\":\"\",\"permission\":\"fullaccess\"}]}}" }, listing = { status = 200, body = "<ListBucketResult></ListBucketResult>" } }
+
+[expect]
+problems = ["buckets.digitalocean.key"]

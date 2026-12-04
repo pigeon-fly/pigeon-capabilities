@@ -1,0 +1,7 @@
+summary = "B2's answer proves a key that lists and reads exactly the bucket and prefix."
+tool = "check_key"
+input = { source = { name = "home-a", region = "us-west-004", bucket = "example-source-bucket", prefix = "example/" }, answer = { apiInfo = { storageApi = { s3ApiUrl = "https://s3.us-west-004.backblazeb2.com", allowed = { buckets = [ { name = "example-source-bucket" } ], namePrefix = "example/", capabilities = ["listFiles", "readFiles", "listBuckets"] } } } } }
+
+[expect]
+output = { ok = true }
+exact = true
