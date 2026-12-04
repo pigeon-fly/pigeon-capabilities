@@ -1,0 +1,25 @@
+# The console's view of itself (kit::console): where it is served and what it is signed in
+# with. Its mount changes only by a proposal (spaces.set, web.console's options).
+
+[[panel]]
+area = "settings"
+title = "Console"
+description = "Where this space's console is served, the passkey domain it asks for, and its OAuth client."
+propose = "pigeon spaces set --space <space>"
+
+  [[panel.block]]
+  type = "status"
+  source = { tool = "web.console.plan", args = { space = "$space", table = "$table" } }
+  field = "console"
+  label = "Served"
+
+  [[panel.block]]
+  type = "keyvalue"
+  source = { tool = "web.console.plan", args = { space = "$space", table = "$table" } }
+  rows = [
+    { field = "placed.origin", label = "Origin", format = "link" },
+    { field = "placed.path", label = "Path", format = "code" },
+    { field = "passkeys.id", label = "Passkey domain", format = "code" },
+    { field = "oauth.redirect_uri", label = "OAuth redirect", format = "code" },
+    { field = "cookie.name", label = "Cookie", format = "code" },
+  ]

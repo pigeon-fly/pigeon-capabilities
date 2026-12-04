@@ -1,0 +1,7 @@
+summary = "A stored challenge answers its own purpose once."
+env = { now = "2026-12-04T10:01:00Z" }
+tool = "redeem"
+input = { purpose = "console:write:secret:v1:00", stored = { purpose = "console:write:secret:v1:00", challenge = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", expires_ms = 1796378700000 } }
+
+[expect]
+output = { challenge = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8" }

@@ -1,0 +1,22 @@
+summary = "A source must be the capability's own read, with every required input given or filled by the host."
+tool = "check"
+
+[[input.catalogue]]
+declaration = { name = "spaces", summary = "Records", version = "0.1.0", tools = [{ name = "digest", access = "read", inputSchema = { type = "object", required = ["record"] } }, { name = "set", access = "write" }], writes = [{ name = "set", effects = ["update"] }] }
+
+[[input.catalogue.schema.panel]]
+area = "spaces"
+title = "The record"
+
+[[input.catalogue.schema.panel.block]]
+type = "stat"
+source = { tool = "spaces.digest", args = { recrod = "$recrod" } }
+field = "digest"
+
+[[input.catalogue.schema.panel.block]]
+type = "stat"
+source = { tool = "spaces.set" }
+field = "x"
+
+[expect]
+problems = ["console.not_read", "web.console.context", "web.console.context"]

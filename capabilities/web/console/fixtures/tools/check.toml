@@ -1,0 +1,23 @@
+summary = "A catalogue's schemas check against their declarations, and give the console's read list."
+tool = "check"
+
+[[input.catalogue]]
+declaration = { name = "spaces", summary = "Records", version = "0.1.0", tools = [{ name = "digest", access = "read", inputSchema = { type = "object", required = ["record"] } }, { name = "validate", access = "read" }] }
+
+[[input.catalogue.schema.panel]]
+area = "spaces"
+title = "The record"
+
+[[input.catalogue.schema.panel.block]]
+type = "stat"
+source = { tool = "spaces.digest", args = { record = "$record" } }
+field = "digest"
+
+[[input.catalogue.schema.panel.block]]
+type = "keyvalue"
+source = { tool = "spaces.validate" }
+rows = [{ field = "valid", format = "bool" }]
+
+[expect]
+output = { reads = ["spaces.digest", "spaces.validate"] }
+exact = true

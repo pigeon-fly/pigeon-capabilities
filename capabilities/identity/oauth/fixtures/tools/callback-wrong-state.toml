@@ -1,0 +1,6 @@
+summary = "Another sign-in's state is ignored, and waiting goes on."
+tool = "callback"
+input = { path = "/callback", query = "code=pgn_code_example&state=other", state = "st" }
+
+[expect]
+output = { callback = "ignored" }

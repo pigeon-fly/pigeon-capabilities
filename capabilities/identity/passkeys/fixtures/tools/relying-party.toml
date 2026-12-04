@@ -1,0 +1,7 @@
+summary = "A console on its own subdomain: passkeys for the zone's domain, from that one origin."
+tool = "relying_party"
+input = { domain = "example.test", origin = "https://console.example.test" }
+
+[expect]
+output = { id = "example.test", origins = ["https://console.example.test"] }
+exact = false

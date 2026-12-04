@@ -1,0 +1,54 @@
+summary = "The console variant: the page of each capability's panels and secret slots, the ceremony page, the one script, and what was built."
+tool = "build"
+
+[input.repo.files]
+".pigeon/site.toml" = '''
+template = "site@1"
+variant = "console"
+title = "home-a console"
+'''
+
+[[input.options.console.catalogue]]
+declaration = { name = "spaces", summary = "Records", version = "0.1.0", tools = [{ name = "digest", access = "read", inputSchema = { type = "object", required = ["record"] } }, { name = "validate", access = "read" }] }
+
+[[input.options.console.catalogue.schema.panel]]
+area = "spaces"
+title = "The record"
+propose = "pigeon spaces propose"
+
+[[input.options.console.catalogue.schema.panel.block]]
+type = "stat"
+source = { tool = "spaces.digest", args = { record = "$record" } }
+field = "digest"
+
+[[input.options.console.catalogue.schema.panel.block]]
+type = "keyvalue"
+source = { tool = "spaces.validate" }
+rows = [{ field = "valid", format = "bool" }]
+
+[[input.options.console.catalogue]]
+declaration = { name = "buckets.backblaze", summary = "A bucket", version = "0.1.0", tools = [{ name = "usage", access = "read" }], secrets = [{ name = "key", purpose = "The application key" }] }
+
+[[input.options.console.catalogue.schema.panel]]
+area = "buckets"
+title = "Usage"
+
+[[input.options.console.catalogue.schema.panel.block]]
+type = "stat"
+source = { tool = "buckets.backblaze.usage" }
+field = "bytes"
+format = "bytes"
+
+[[input.options.console.catalogue.schema.secret]]
+name = "key"
+label = "Application key"
+
+[expect]
+output.output.template = "site@1"
+output.output.files."console.json".content_type = "application/json"
+output.output.files."assets/console.js".content_type = "text/javascript; charset=utf-8"
+output.output.files."assets/console.css".content_type = "text/css; charset=utf-8"
+output.output.files."ceremony/index.html".content_type = "text/html; charset=utf-8"
+output.output.files."index.html".content_type = "text/html; charset=utf-8"
+output.output.private = {}
+output.notes = []

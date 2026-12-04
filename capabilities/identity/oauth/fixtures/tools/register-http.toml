@@ -1,0 +1,6 @@
+summary = "A redirect over plain HTTP to another host is refused."
+tool = "register"
+input.body = { client_name = "x", redirect_uris = ["http://example.test/callback"] }
+
+[expect]
+problems = ["identity.oauth.invalid_redirect_uri"]

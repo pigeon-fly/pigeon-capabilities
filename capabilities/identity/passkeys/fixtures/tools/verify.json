@@ -1,0 +1,61 @@
+{
+  "summary": "The person's passkey for the console's domain answers, and its count moves on.",
+  "tool": "verify",
+  "input": {
+    "assertion": {
+      "id": "cGFzc2tleS1vbmUtMDAwMQ",
+      "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EeEFSRWhNVUZSWVhHQmthR3h3ZEhoOCIsIm9yaWdpbiI6Imh0dHBzOi8vY29uc29sZS5leGFtcGxlLnRlc3QiLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+      "authenticatorData": "myY_vLWJhTE3sz3cr6W8xUA0ZOrU2nZtD4GTSL-NRywFAAAABQ",
+      "signature": "MEUCIFN4oMYhWl_wSc10pY6rtzyZemOp0GoBJ41_guAEDRC_AiEApoW6JL-RLOEjs6onqwi7kCzfkmkXvxrjiX8ZTlL_eF8"
+    },
+    "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "origin": "https://console.example.test",
+    "person": "person-b",
+    "known": {
+      "parties": [
+        {
+          "id": "example.test",
+          "name": "example.test",
+          "origins": [
+            "https://console.example.test"
+          ]
+        },
+        {
+          "id": "example-b.test",
+          "name": "example-b.test",
+          "origins": [
+            "https://console.example-b.test"
+          ]
+        }
+      ],
+      "credentials": [
+        {
+          "id": "cGFzc2tleS1vbmUtMDAwMQ",
+          "person": "person-b",
+          "rp_id": "example.test",
+          "point": "BEccPnWMSQQoW7p-UxGO0PUkresHV9Jb0vjnsNdt-nFM3VIPesqKi5F6zDf1HejwybvjrYWDgucC3CWhLQn3qFg",
+          "sign_count": 4,
+          "origin": "https://console.example.test"
+        },
+        {
+          "id": "cGFzc2tleS10d28tMDAwMg",
+          "person": "person-b",
+          "rp_id": "example-b.test",
+          "point": "BOCylUStPA_diaF2Pd-mMs58Gx6nYaDlC1G3a_rvVxeeUV3m1tR0QIqrhT6gLlCDlW3k0Oqotizgb-ul4UOoU5M",
+          "sign_count": 0,
+          "origin": "https://console.example-b.test"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "output": {
+      "person": "person-b",
+      "credential": "cGFzc2tleS1vbmUtMDAwMQ",
+      "rp_id": "example.test",
+      "origin": "https://console.example.test",
+      "sign_count": 5
+    },
+    "exact": true
+  }
+}

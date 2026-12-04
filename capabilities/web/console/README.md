@@ -1,0 +1,64 @@
+# pigeon-web-console
+
+The console as a capability: its mount, its three passkey-bound writes, its plan inputs, every
+space it shows, and the CLI's commands from declarations.
+
+Component `web.console`, layer 2 (Part). The static bundle is `site`'s `console` variant.
+
+```toml
+[capabilities."web.console"]
+pin     = "^1"
+options = { mount = "subdomain", subdomain = "console" }   # console.example.test (the default)
+# or
+options = { mount = "path", path = "/console/" }            # example.test/console/
+```
+
+- `mount`: `options()` (the declared options), `from_options`, `place(&Table, scripted) ->
+  Option<Placed>` (host, path, origin, zone, borrowed, own origin). The checks are
+  `web.routes`': `console.zone`, `console.path_taken`, `console.shared_origin_scripts`.
+- `plan`: `plan_inputs(space, &Table, scripted, pin) -> Served`: `On(PlanInputs)` (the bundle
+  `site`/`console` at the pin, the OAuth `ConsoleClient` for its origin, the passkey
+  `RelyingParty` for its zone, the cookie, `api`, the DNS name) or `Headless { space }`.
+- `writes`: `Write::{Secret, Answer, Revoke}` and `bind(&Write, Step, person, catalogue) ->
+  Bound { target, change, digest, purpose }`; a secret binds only its value's hash, and only
+  into a slot its capability declares and its console shows. `then(&Write)` says what the
+  host does once the passkey verifies.
+- `spaces`: `choices(caller, source, records, access, offers, rules) -> Vec<Choice>`: the
+  console's own space, the spaces the person is a member of (as far as their role allows),
+  and peers sharing with it; `panels(&Choice, catalogue)` and `approvals(cards, …)`.
+- `reads`: `read_list` (the browser may call exactly the reads some schema references),
+  `allowed`, `"$name"` context arguments (`CONTEXT`, `check_sources`, `bind_args`),
+  `render(block, answer, now)`, `check_catalogue`.
+- `cli`: `commands(&[Declaration]) -> Vec<Command>`: a read command per read tool
+  (`pigeon email import runs`), a proposal per write (`pigeon propose email import start`),
+  `space set <capability>`, `secret set <capability> <slot>` (stdin), `approvals`,
+  `approve <id>`; `propose_hint` for a panel's "propose a change".
+- `ceremony`: a headless space's `approve` and `secret set` on the platform's fixed page
+  (`/_pigeon/ceremony/card|slot`), back only to the CLI's loopback address.
+- `render`: the space switcher, the cards waiting, and the revoke form, as HTML the runtime
+  script places.
+- Tools, with fixtures: `plan`, `spaces`, `commands`, `check`, `ceremony`; the writes `secret`
+  and `revoke`; `answer` (approve).
+
+## Decided here
+
+- **The default mount is a subdomain** (open question 17): its own origin, its own `__Host-`
+  cookie and CSP. A path mount needs every site on its host script-free.
+- **Passkeys per console domain** (open question 18): `identity.passkeys`.
+- **Secrets, one passkey each** (open question 13): each slot binds its own value's hash.
+- **Proposals come from the CLI and MCP** (open question 12); the iOS app answers cards.
+
+## Context arguments
+
+A source's argument written `"$name"` is filled by the host from the space a panel shows:
+`space`, `person`, `record`, `records`, `table`, `site_toml`, `access`, `caller`, `source`,
+`offer`, `offers`, `current`, `proposal`, `approval`. Every required input of a source's tool
+is given, literally or so (`web.console.context`).
+
+## Deferred
+
+- Under today's federation rules a peer is reached only by a person with a role in it, so a
+  space is shown as a member before it is shown as shared: the `shared` rows appear when
+  federation reaches a space the person's own role does not (across platforms, phase 8).
+- Running anything (the bundle's install, the OAuth registration, the enrolment, the Worker's
+  `/api/` forwarding and cookie) is the host's at the stand-up.

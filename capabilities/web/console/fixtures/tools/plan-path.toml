@@ -1,0 +1,23 @@
+summary = "A console on a path of a script-free site: it shares the origin, so its cookie keeps to its path."
+tool = "plan"
+input.space = "home-a"
+input.scripted = []
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.route]]
+hosts = ["example.test"]
+site = "main"
+
+[input.table.console]
+mount = "path"
+path = "/console/"
+
+[expect.output]
+console = "on"
+placed = { host = "example.test", path = "/console/", origin = "https://example.test", own_origin = false }
+oauth = { redirect_uri = "https://example.test/console/callback" }
+cookie = { name = "__Secure-pigeon_console", path = "/console/" }
+api = "/console/api/"

@@ -19,6 +19,8 @@ pub const SKIPPED: Code = Code::new("site.skipped");
 pub const CONVERT: Code = Code::new("site.convert");
 /// A note from `convert`: part of the old site that has no place in the new one.
 pub const DROPPED: Code = Code::new("site.dropped");
+/// The console variant cannot be built: no catalogue was given.
+pub const CONSOLE: Code = Code::new("site.console");
 
 /// Every code, with its summary, for the declaration.
 pub const ALL: &[(Code, &str)] = &[
@@ -33,4 +35,8 @@ pub const ALL: &[(Code, &str)] = &[
     (SKIPPED, "Something the build left out, and why."),
     (CONVERT, "The old site cannot be converted."),
     (DROPPED, "Part of the old site has no place in the new one."),
+    (
+        CONSOLE,
+        "The console variant has no catalogue to build from.",
+    ),
 ];

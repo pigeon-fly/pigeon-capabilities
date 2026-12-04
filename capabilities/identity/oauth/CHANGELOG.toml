@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0).
+
+[[entry]]
+version = "0.1.0"
+summary = "OAuth's pure parts: metadata, registration, exact redirects, PKCE S256, codes and token checks, the CLI's callback, and a client per console origin."

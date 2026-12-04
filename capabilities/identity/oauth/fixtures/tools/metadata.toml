@@ -1,0 +1,13 @@
+summary = "The issuer's metadata: S256 only, public clients, endpoints under /oauth/."
+tool = "metadata"
+input = { issuer = "https://example.test/" }
+
+[expect.output.server]
+issuer = "https://example.test"
+token_endpoint = "https://example.test/oauth/token"
+code_challenge_methods_supported = ["S256"]
+token_endpoint_auth_methods_supported = ["none"]
+
+[expect.output.resource]
+resource = "https://example.test/mcp"
+authorization_servers = ["https://example.test"]

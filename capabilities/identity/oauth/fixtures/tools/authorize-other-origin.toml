@@ -1,0 +1,6 @@
+summary = "Another console's origin is not this client's redirect."
+tool = "authorize"
+input = { client = { id = "c1", name = "Console (console.example.test)", redirect_uris = ["https://console.example.test/callback"] }, query = "response_type=code&client_id=c1&redirect_uri=https%3A%2F%2Frough-pear.example.test%2Fcallback&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256" }
+
+[expect]
+problems = ["identity.oauth.invalid_redirect_uri"]

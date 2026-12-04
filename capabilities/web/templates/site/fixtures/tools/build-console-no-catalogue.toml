@@ -1,4 +1,4 @@
-summary = "The console variant is web.console's (phase 4): this build refuses it."
+summary = "The console variant is built from the space's catalogue: without one, it is refused."
 tool = "build"
 input.repo.files.".pigeon/site.toml" = '''
 template = "site@1"
@@ -7,4 +7,4 @@ title = "Console"
 '''
 
 [expect]
-problems = ["web.template"]
+problems = ["site.console"]

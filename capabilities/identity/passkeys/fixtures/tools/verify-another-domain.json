@@ -1,0 +1,59 @@
+{
+  "summary": "Approvals are bound to the person, not a domain: their passkey for another console domain answers there.",
+  "tool": "verify",
+  "input": {
+    "assertion": {
+      "id": "cGFzc2tleS10d28tMDAwMg",
+      "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EeEFSRWhNVUZSWVhHQmthR3h3ZEhoOCIsIm9yaWdpbiI6Imh0dHBzOi8vY29uc29sZS5leGFtcGxlLWIudGVzdCIsImNyb3NzT3JpZ2luIjpmYWxzZX0",
+      "authenticatorData": "xu7bq8OX9WbKrp7oBsckRC3AReKDXl13Z_wNBYDLYtUFAAAAAA",
+      "signature": "MEQCIF1o-2rx3puRW2FM_FHF5tK5sPw1zra8EYJNn43UesOYAiBKs7LnsOhxL1xXc7lhFHtjjHtK9jn0O3I7a8vUAJy1vw"
+    },
+    "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "origin": "https://console.example-b.test",
+    "person": "person-b",
+    "known": {
+      "parties": [
+        {
+          "id": "example.test",
+          "name": "example.test",
+          "origins": [
+            "https://console.example.test"
+          ]
+        },
+        {
+          "id": "example-b.test",
+          "name": "example-b.test",
+          "origins": [
+            "https://console.example-b.test"
+          ]
+        }
+      ],
+      "credentials": [
+        {
+          "id": "cGFzc2tleS1vbmUtMDAwMQ",
+          "person": "person-b",
+          "rp_id": "example.test",
+          "point": "BEccPnWMSQQoW7p-UxGO0PUkresHV9Jb0vjnsNdt-nFM3VIPesqKi5F6zDf1HejwybvjrYWDgucC3CWhLQn3qFg",
+          "sign_count": 4,
+          "origin": "https://console.example.test"
+        },
+        {
+          "id": "cGFzc2tleS10d28tMDAwMg",
+          "person": "person-b",
+          "rp_id": "example-b.test",
+          "point": "BOCylUStPA_diaF2Pd-mMs58Gx6nYaDlC1G3a_rvVxeeUV3m1tR0QIqrhT6gLlCDlW3k0Oqotizgb-ul4UOoU5M",
+          "sign_count": 0,
+          "origin": "https://console.example-b.test"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "output": {
+      "person": "person-b",
+      "rp_id": "example-b.test",
+      "origin": "https://console.example-b.test",
+      "sign_count": 0
+    }
+  }
+}

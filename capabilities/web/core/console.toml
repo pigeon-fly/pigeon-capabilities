@@ -1,0 +1,18 @@
+# The console's view of the site's settings (kit::console): .pigeon/site.toml, parsed and
+# checked. The site changes only by a commit to its repository.
+
+[[panel]]
+area = "web"
+title = "Site settings"
+description = "The site's .pigeon/site.toml: its template, variant and language."
+
+  [[panel.block]]
+  type = "keyvalue"
+  source = { tool = "web.site_toml", args = { text = "$site_toml" } }
+  rows = [
+    { field = "template", label = "Template", format = "code" },
+    { field = "variant", label = "Variant" },
+    { field = "title", label = "Title" },
+    { field = "language", label = "Language" },
+    { field = "scripts", label = "Scripts", format = "bool" },
+  ]

@@ -1671,8 +1671,14 @@ hosts, migrates and tests.
     moves blog, branding, fly, landing and timeline sites onto it.
 12. **Who proposes changes** now the console cannot: the CLI and MCP (agents included) as
     here, or also the iOS app? Every proposal still ends as a card approved in the console.
+    **Decided (P4): the CLI and MCP, agents included.** `web.console::cli` generates the
+    commands from each declaration's writes; each panel shows the command that proposes there.
+    The iOS app answers cards (a passkey on the card's digest) but does not propose.
 13. **Secret input**: one passkey per secret (as here), or one passkey for a batch of secrets
     entered together while setting up a capability?
+    **Decided (P4): one passkey per secret.** Each slot's challenge binds its space, capability,
+    slot and the value's SHA-256 (`identity.passkeys::write_digest`), so an assertion seals
+    exactly one value.
 14. **Approver sets** (decided): an approver set is a list of parties, each the owner of a
     space or that owner's delegate (`owner:home-a`, `delegate:home-a`); an owner fills their
     own delegate's slot, and one approver fills one slot. A write declares its approvers
@@ -1691,8 +1697,14 @@ hosts, migrates and tests.
 16. **Abandoned runs**: is 30 days the right default `max_idle` for an import's snapshot before
     it waits for you to restart or abandon it?
 17. **The console's default mount**: a subdomain (as here) or a path?
+    **Decided (P4): a subdomain** (`console.<zone>`), its own origin with a `__Host-` cookie
+    and the console's CSP. A path mount is an option, refused on a host whose sites run scripts
+    (`console.shared_origin_scripts`).
 18. **Passkeys per console domain** (as here), or Related Origin Requests where a person has few
     domains?
+    **Decided (P4): per console domain.** The relying party is the console's registrable zone;
+    `identity.passkeys` checks origins exactly and refuses a lent subdomain. Related Origin
+    Requests can come later without changing a credential.
 19. **Lent names and their traffic**: the lender's Worker sees what it forwards. Acceptable for
     federated spaces you trust, or should leases wait for a path that ends TLS at the borrower
     (Cloudflare for SaaS custom hostnames)?

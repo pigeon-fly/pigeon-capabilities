@@ -1,0 +1,5 @@
+summary = "A tool it does not declare: the console writes nothing else."
+tool = "settings"
+
+[expect]
+problems = ["wire.unknown_tool"]

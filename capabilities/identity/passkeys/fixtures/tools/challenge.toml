@@ -1,0 +1,13 @@
+summary = "A challenge for one purpose, five minutes long, with the browser's options."
+env = { now = "2026-12-04T10:00:00Z", seed = "01" }
+tool = "challenge"
+input = { purpose = "console:write:secret:v1:00", rp_id = "example.test", allow = ["cGFzc2tleS1vbmUtMDAwMQ"] }
+
+[expect.output.stored]
+purpose = "console:write:secret:v1:00"
+expires_ms = 1796378700000
+
+[expect.output.options]
+rpId = "example.test"
+userVerification = "required"
+allowCredentials = [{ type = "public-key", id = "cGFzc2tleS1vbmUtMDAwMQ" }]

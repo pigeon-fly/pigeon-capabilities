@@ -1,0 +1,7 @@
+summary = "A CLI registers loopback redirects; its name is cleaned."
+tool = "register"
+input.body = { client_name = "Pigeon CLI (laptop)\n", redirect_uris = ["http://127.0.0.1:50000/callback", "http://127.0.0.1:50001/callback"] }
+
+[expect]
+output = { client_name = "Pigeon CLI (laptop)", redirect_uris = ["http://127.0.0.1:50000/callback", "http://127.0.0.1:50001/callback"] }
+exact = true

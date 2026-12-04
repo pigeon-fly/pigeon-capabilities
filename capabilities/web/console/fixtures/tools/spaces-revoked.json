@@ -1,0 +1,175 @@
+{
+  "summary": "A membership revoked hides the space at once.",
+  "tool": "spaces",
+  "input": {
+    "caller": {
+      "person": "person-b",
+      "app": "app-a",
+      "registered": true
+    },
+    "source": {
+      "id": "home-a",
+      "title": "Home A",
+      "account": {
+        "kind": "home"
+      },
+      "accept": [
+        {
+          "peer": "tenant-a",
+          "person": "person-b",
+          "app": "app-a",
+          "tools": [
+            "cloud.digitalocean.droplet_job",
+            "cloud.digitalocean.droplet_jobs"
+          ]
+        }
+      ]
+    },
+    "records": [
+      {
+        "id": "tenant-b",
+        "title": "Tenant B",
+        "account": {
+          "kind": "linked"
+        }
+      },
+      {
+        "id": "tenant-a",
+        "title": "Tenant A",
+        "account": {
+          "kind": "linked"
+        },
+        "share": [
+          {
+            "peer": "home-a",
+            "person": "person-b",
+            "app": "app-a",
+            "tools": [
+              "cloud.digitalocean.droplet_jobs",
+              "cloud.digitalocean.droplet_status"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "tenant-a",
+        "title": "Tenant A",
+        "account": {
+          "kind": "linked"
+        },
+        "share": [
+          {
+            "peer": "home-a",
+            "person": "person-b",
+            "app": "app-a",
+            "tools": [
+              "cloud.digitalocean.droplet_jobs",
+              "cloud.digitalocean.droplet_status"
+            ]
+          }
+        ]
+      }
+    ],
+    "access": {
+      "person": "person-b",
+      "home": "home-a",
+      "spaces": [
+        "home-a",
+        "tenant-a",
+        "tenant-b"
+      ],
+      "roles": {
+        "home-a": "owner",
+        "tenant-b": "operator"
+      }
+    },
+    "offers": {
+      "home-a": [
+        {
+          "capability": "cloud.digitalocean",
+          "tool": {
+            "name": "droplet_jobs",
+            "access": "read",
+            "shareable": true
+          }
+        },
+        {
+          "capability": "cloud.digitalocean",
+          "tool": {
+            "name": "droplet_create",
+            "access": "write"
+          }
+        }
+      ],
+      "tenant-a": [
+        {
+          "capability": "cloud.digitalocean",
+          "tool": {
+            "name": "droplet_job",
+            "access": "read",
+            "shareable": true
+          }
+        },
+        {
+          "capability": "cloud.digitalocean",
+          "tool": {
+            "name": "droplet_jobs",
+            "access": "read",
+            "shareable": true
+          }
+        },
+        {
+          "capability": "cloud.digitalocean",
+          "tool": {
+            "name": "droplet_status",
+            "access": "read",
+            "shareable": true
+          }
+        },
+        {
+          "capability": "cloud.digitalocean",
+          "tool": {
+            "name": "droplet_create",
+            "access": "write"
+          }
+        }
+      ],
+      "tenant-b": [
+        {
+          "capability": "cloud.digitalocean",
+          "tool": {
+            "name": "droplet_jobs",
+            "access": "read",
+            "shareable": true
+          }
+        }
+      ]
+    }
+  },
+  "expect": {
+    "output": {
+      "spaces": [
+        {
+          "space": "home-a",
+          "how": "this_console",
+          "role": "owner",
+          "tools": [
+            "cloud.digitalocean.droplet_create",
+            "cloud.digitalocean.droplet_jobs"
+          ],
+          "label": "this console"
+        },
+        {
+          "space": "tenant-b",
+          "how": "member",
+          "role": "operator",
+          "tools": [
+            "cloud.digitalocean.droplet_jobs"
+          ],
+          "label": "member · Operator"
+        }
+      ]
+    },
+    "exact": true
+  }
+}

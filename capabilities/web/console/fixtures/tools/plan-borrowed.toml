@@ -1,0 +1,24 @@
+summary = "On a borrowed name the console mounts at a path, and its passkeys are the borrowed name's own: never its lender's."
+tool = "plan"
+input.space = "tenant-a"
+
+[[input.table.zone]]
+name = "example-b.test"
+primary = true
+
+[[input.table.zone]]
+name = "rough-pear.example.test"
+borrowed_for = ["site", "console"]
+
+[[input.table.route]]
+hosts = ["rough-pear.example.test"]
+site = "notes"
+
+[input.table.console]
+mount = "path"
+host = "rough-pear.example.test"
+path = "/console/"
+
+[expect.output]
+placed = { host = "rough-pear.example.test", zone = "rough-pear.example.test", borrowed = true }
+passkeys = { id = "rough-pear.example.test", origins = ["https://rough-pear.example.test"] }

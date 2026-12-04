@@ -27,6 +27,7 @@ use pigeon_web_routes::SitePrivate;
 use serde::{Deserialize, Serialize};
 
 use crate::codes;
+use crate::console::{self, ConsoleOptions};
 use crate::feeds;
 
 /// The site's stylesheet: the base, the theme's tokens and every block's styles.
@@ -34,7 +35,7 @@ pub const CSS_PATH: &str = "/assets/site.css";
 
 /// What a build needs besides the repository: where the site is served, from the space's
 /// routes (`web.routes`' `site_paths` answers exactly this).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Options {
     /// The canonical base URL without a trailing slash: `https://example.test`, or
@@ -45,6 +46,9 @@ pub struct Options {
     /// The site's private paths, relative to its root.
     #[serde(default)]
     pub private: Vec<SitePrivate>,
+    /// The `console` variant's catalogue ([`crate::console`]); the public variant ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub console: Option<ConsoleOptions>,
 }
 
 /// A page file: `content/*.toml`.
@@ -319,7 +323,7 @@ pub fn config(repo: &Repo) -> Result<SiteConfig, Problems> {
         ));
     };
     // The console variant is built by `web.console` (phase 4); this build refuses it.
-    pigeon_web::config::parse_site(text, ("site", &[1]), &[Variant::Public])
+    pigeon_web::config::parse_site(text, ("site", &[1]), &[Variant::Public, Variant::Console])
 }
 
 /// Where a page file is served: `content/index.toml` at `/`, `content/a.toml` at `/a/`,
@@ -333,6 +337,10 @@ pub fn page_path(file: &str) -> Option<String> {
 /// Builds the site.
 pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
     let config = config(repo)?;
+    if config.variant == Variant::Console {
+        let (output, notes) = console::build(repo, &config, options.console.as_ref())?;
+        return Ok(Built { output, notes });
+    }
     let mut out = Problems::new();
     let base = options
         .canonical

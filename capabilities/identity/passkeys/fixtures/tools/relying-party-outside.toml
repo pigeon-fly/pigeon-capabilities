@@ -1,0 +1,6 @@
+summary = "An origin outside the domain cannot use its passkeys."
+tool = "relying_party"
+input = { domain = "example.test", origin = "https://console.example-b.test" }
+
+[expect]
+problems = ["identity.passkeys.origin"]

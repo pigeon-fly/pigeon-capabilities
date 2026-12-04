@@ -1,0 +1,21 @@
+# The console's view of a space's record (kit::console): whether it holds, and its digest.
+# The record changes only by a proposal (spaces.set), never here.
+
+[[panel]]
+area = "spaces"
+title = "The record"
+description = "This space's record: valid against every other space's, and the digest approvals sign."
+propose = "pigeon spaces set --space <space>"
+
+  [[panel.block]]
+  type = "status"
+  source = { tool = "spaces.validate", args = { record = "$record", others = "$records" } }
+  field = "valid"
+  label = "Valid"
+
+  [[panel.block]]
+  type = "stat"
+  source = { tool = "spaces.digest", args = { record = "$record" } }
+  field = "digest"
+  label = "Digest"
+  format = "code"

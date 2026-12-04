@@ -1,0 +1,14 @@
+summary = "A subdomain of a zone the space does not own is refused."
+tool = "plan"
+input.space = "home-a"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[input.table.console]
+mount = "subdomain"
+zone = "example-b.test"
+
+[expect]
+problems = ["console.zone"]
