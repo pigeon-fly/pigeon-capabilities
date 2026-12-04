@@ -1,0 +1,72 @@
+# cargo-deny: purity, licences and sources (docs/design.md, "Purity, enforced").
+# `cargo xtask check` enforces the same bans from `cargo metadata` without cargo-deny, so a
+# breach fails even where cargo-deny is not installed.
+
+[graph]
+# Every crate must build for both targets with no features.
+targets = ["x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "wasm32-unknown-unknown"]
+all-features = false
+no-default-features = false
+# xtask is a dev tool: it may read files and run cargo. Its dependencies are not checked here.
+exclude = ["xtask"]
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "GPL-3.0-or-later",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # Hosts and runtimes: capabilities never run in a Worker or an async runtime themselves.
+    { crate = "worker", reason = "I/O: the platform's Worker runtime stays in the host" },
+    { crate = "wasm-bindgen", reason = "I/O: JavaScript bindings stay in the host" },
+    { crate = "js-sys", reason = "I/O: JavaScript bindings stay in the host" },
+    { crate = "web-sys", reason = "I/O: JavaScript bindings stay in the host" },
+    { crate = "tokio", reason = "an async runtime: hosts run machines, capabilities do not" },
+    { crate = "async-std", reason = "an async runtime: hosts run machines, capabilities do not" },
+    { crate = "futures-io", reason = "I/O traits: a machine asks its host for effects" },
+    { crate = "mio", reason = "I/O" },
+    { crate = "socket2", reason = "I/O" },
+    # Network clients and TLS.
+    { crate = "reqwest", reason = "network: the host connects" },
+    { crate = "ureq", reason = "network: the host connects" },
+    { crate = "hyper", reason = "network: the host connects" },
+    { crate = "rustls", reason = "TLS: the host owns the socket" },
+    { crate = "native-tls", reason = "TLS: the host owns the socket" },
+    { crate = "openssl", reason = "TLS: the host owns the socket" },
+    # Randomness from the OS: randomness is an input (kit::env).
+    { crate = "getrandom", reason = "randomness is an input: kit::env::Env::rng" },
+    { crate = "rand", reason = "randomness is an input: kit::env::Env::rng" },
+    { crate = "uuid", reason = "uuid v4 reads OS randomness; derive ids from Env" },
+    # kit/env alone expands Env's entropy, without getrandom.
+    { crate = "rand_chacha", wrappers = ["pigeon-kit-env"], reason = "only kit/env expands Env's entropy" },
+    { crate = "rand_core", wrappers = ["pigeon-kit-env", "rand_chacha"], reason = "only kit/env expands Env's entropy" },
+    # Clocks.
+    { crate = "chrono", reason = "its clock features read the OS clock; time is kit::env::Env::now_ms" },
+]
+
+[sources]
+# crates.io and this repository only.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

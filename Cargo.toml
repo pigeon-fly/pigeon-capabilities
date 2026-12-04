@@ -1,0 +1,92 @@
+# The workspace. Members are found by one glob, so adding a crate anywhere under `kit/` or
+# `capabilities/` (`capabilities/<domain>/<role>/`, `.../providers/<name>/`,
+# `.../templates/<name>/`) needs no edit here, and crates added in parallel never conflict.
+#
+# How the glob works, and why it looks odd (tested with cargo 1.100):
+# - It ends in `/src/..`, so it matches only folders holding a `src/`: crates. The `providers/`
+#   and `templates/` folders, which hold crates but are not crates, are skipped (a plain
+#   `capabilities/*/*` would match them and cargo fails on a member without `Cargo.toml`).
+#   Cargo normalizes `<crate>/src/..` to `<crate>`.
+# - It starts `[ck]*/**`, so one pattern covers `kit/` and `capabilities/` at every depth, and
+#   always matches something (kit's crates). Cargo treats a glob that matches nothing as a
+#   literal path and fails, so a pattern only for `capabilities/` would break while it is empty.
+# - Hence no folder named `src` may sit inside a crate other than its own `src/` (in
+#   `fixtures/`, say); `cargo xtask check` refuses one. `cargo xtask new <path>` makes crates.
+[workspace]
+resolver = "3"
+members = ["[ck]*/**/src/.."]
+
+[workspace.package]
+# No shared version: each crate's version is its component's own (docs/design.md, F4).
+edition = "2024"
+rust-version = "1.85"
+# Provisional: plan.md asks the person to choose the licence before P0. It is set once, here.
+license = "GPL-3.0-or-later"
+repository = "https://github.com/pigeon-fly/pigeon-capabilities"
+publish = false
+
+# Shared dependency versions. A crate names what it uses with `{ workspace = true }`, so later
+# phases rarely edit this file. Only pure crates: no I/O, no runtime, no clock, no OS randomness
+# (see deny.toml). `default-features = false` wherever a default would pull in `std` I/O or
+# `getrandom`.
+[workspace.dependencies]
+# kit, by path; the facade `pigeon-kit` re-exports them all.
+pigeon-kit = { path = "kit/kit" }
+pigeon-kit-problem = { path = "kit/problem" }
+pigeon-kit-env = { path = "kit/env" }
+pigeon-kit-version = { path = "kit/version" }
+pigeon-kit-address = { path = "kit/address" }
+pigeon-kit-change = { path = "kit/change" }
+pigeon-kit-options = { path = "kit/options" }
+pigeon-kit-declare = { path = "kit/declare" }
+pigeon-kit-console = { path = "kit/console" }
+pigeon-kit-wire = { path = "kit/wire" }
+pigeon-kit-machine = { path = "kit/machine" }
+pigeon-kit-fixtures = { path = "kit/fixtures" }
+pigeon-kit-testing = { path = "kit/testing" }
+
+# Data and formats.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.9"
+base64 = "0.22"
+hex = "0.4"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+unicode-normalization = "0.1"
+unicode-segmentation = "1"
+regex-lite = "0.1"
+percent-encoding = "2"
+quoted_printable = "0.5"
+encoding_rs = "0.8"
+mail-parser = { version = "0.11", default-features = false }
+
+# Hashing and signing.
+sha2 = { version = "0.10", default-features = false }
+sha1 = { version = "0.10", default-features = false }
+hmac = "0.12"
+subtle = { version = "2", default-features = false }
+crc32fast = { version = "1", default-features = false }
+md-5 = { version = "0.10", default-features = false }
+
+# Randomness: only `kit/env` may use these, to expand `Env::entropy` (deny.toml, xtask check).
+rand_chacha = { version = "0.9", default-features = false }
+rand_core = { version = "0.9", default-features = false }
+
+# The shared dependencies above are offered ahead of the phases that use them.
+[workspace.lints.cargo]
+unused_workspace_dependencies = "allow"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+# Purity: the banned items live in clippy.toml.
+disallowed_methods = "deny"
+disallowed_types = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
