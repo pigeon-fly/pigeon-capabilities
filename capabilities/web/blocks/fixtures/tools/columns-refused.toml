@@ -1,0 +1,6 @@
+summary = "Columns refuse a hero, nested columns, and check their blocks' links."
+tool = "render"
+input.block = { type = "columns", blocks = [{ type = "hero", headline = "Hi" }, { type = "columns", blocks = [] }, { type = "links", links = [{ label = "Run", href = "javascript:void(0)" }] }] }
+
+[expect]
+problems = ["web.blocks.empty", "web.blocks.empty", "web.blocks.link"]

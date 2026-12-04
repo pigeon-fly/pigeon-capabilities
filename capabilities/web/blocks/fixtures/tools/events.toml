@@ -1,0 +1,14 @@
+summary = "fly's sample timeline: a card with its caption and tag, dates in mono on a spine, source chips, and flagged events with the accent dot and chip."
+tool = "render"
+input.block = { type = "events", label = "Example", caption = "Your timeline", tag = "example", events = [{ date = "Feb 2022", text = "Access given", source = "bank email" }, { date = "Jan 2023", text = "Loan signed", source = "signed document", flag = "terms never explained" }, { date = "Mar 2023", text = "No source" }] }
+
+[expect]
+output.html = '''
+<section class="block events"><p class="label">Example</p>
+<div class="ev-frame"><div class="ev-card"><div class="ev-head"><b>Your timeline</b><span>example</span></div>
+<ol class="ev-list">
+<li class="ev"><span class="d">Feb 2022</span><span class="dot"></span><div><div class="t">Access given</div><div class="s"><span class="src">bank email</span></div></div></li>
+<li class="ev flag"><span class="d">Jan 2023</span><span class="dot"></span><div><div class="t">Loan signed</div><div class="s"><span class="src">signed document</span><span class="flagc">terms never explained</span></div></div></li>
+<li class="ev"><span class="d">Mar 2023</span><span class="dot"></span><div><div class="t">No source</div></div></li>
+</ol></div></div>
+</section>'''

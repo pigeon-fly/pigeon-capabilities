@@ -1,0 +1,9 @@
+summary = "A closing without a contact draws its note alone in the row, with no separator."
+tool = "render"
+input.block = { type = "closing", title = "Thanks", note = "We read everything." }
+
+[expect]
+output.html = '''
+<section class="block closing"><div class="closing-head"><h2>Thanks</h2></div>
+<div class="mailrow"><span class="mailnote">We read everything.</span></div>
+</section>'''

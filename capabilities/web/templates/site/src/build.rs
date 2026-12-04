@@ -415,6 +415,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
         .flat_map(|(_, _, p)| {
             p.blocks
                 .iter()
+                .flat_map(Block::parts)
                 .filter_map(|b| b.source().map(str::to_owned))
         })
         .collect();
@@ -432,6 +433,8 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                     .into_iter()
                     .map(|p| p.at_file(file, 0, 0)),
             );
+        }
+        for b in page.blocks.iter().flat_map(Block::parts) {
             let Some(src) = b.source() else { continue };
             match (b, repo.file(src)) {
                 (_, None) => out.push(
@@ -596,17 +599,19 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
         for b in &page.blocks {
             let b = with_source(b, repo);
             public_links.extend(b.links().into_iter().map(|l| (file.clone(), l.to_owned())));
-            if let Block::Prose { markdown, .. }
-            | Block::Hero {
-                lede: Some(markdown),
-                ..
-            } = &b
-            {
-                public_links.extend(
-                    pigeon_web::markdown::links(markdown)
-                        .into_iter()
-                        .map(|l| (file.clone(), l)),
-                );
+            for part in b.parts() {
+                if let Block::Prose { markdown, .. }
+                | Block::Hero {
+                    lede: Some(markdown),
+                    ..
+                } = part
+                {
+                    public_links.extend(
+                        pigeon_web::markdown::links(markdown)
+                            .into_iter()
+                            .map(|l| (file.clone(), l)),
+                    );
+                }
             }
         }
     }
@@ -686,6 +691,17 @@ fn with_source(b: &Block, repo: &Repo) -> Block {
                 source: Some(src.clone()),
             }
         }
+        Block::Columns {
+            label,
+            title,
+            layout,
+            blocks,
+        } => Block::Columns {
+            label: label.clone(),
+            title: title.clone(),
+            layout: *layout,
+            blocks: blocks.iter().map(|c| with_source(c, repo)).collect(),
+        },
         other => other.clone(),
     }
 }

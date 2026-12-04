@@ -1,0 +1,14 @@
+summary = "fly's story: the photo floats at 128 by 160 inside the paragraph it names, counting from one; then the signature."
+tool = "render"
+input.block = { type = "story", title = "I kept every record.", paragraphs = ["First.", "Second, with the photo.", "Third."], photo = { src = "/story/photo.webp", alt = "A person and a dog", paragraph = 2 }, signature = "Person B" }
+
+[expect]
+output.html = '''
+<section class="block story"><h2>I kept every record.</h2>
+<div class="tell">
+<p>First.</p>
+<p><img class="story-photo" src="/story/photo.webp" alt="A person and a dog" width="128" height="160">Second, with the photo.</p>
+<p>Third.</p>
+</div>
+<p class="byline">Person B</p>
+</section>'''

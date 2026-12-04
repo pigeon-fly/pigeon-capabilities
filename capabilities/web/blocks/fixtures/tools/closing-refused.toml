@@ -1,0 +1,6 @@
+summary = "A closing refuses an address that is not plain (it would change the mailto link)."
+tool = "render"
+input.block = { type = "closing", title = "Hi", contact = { label = "Email", email = "user@example.test?cc=x@example.test" } }
+
+[expect]
+problems = ["web.blocks.link"]

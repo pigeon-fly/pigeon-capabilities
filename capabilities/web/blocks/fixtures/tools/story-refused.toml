@@ -1,0 +1,6 @@
+summary = "A story refuses a photo that is not a plain site path to an image, a paragraph past the last, and an empty alt."
+tool = "render"
+input.block = { type = "story", paragraphs = ["Only one."], photo = { src = "javascript:x.png", alt = " ", paragraph = 2 } }
+
+[expect]
+problems = ["web.blocks.link", "web.blocks.link", "web.blocks.empty", "web.blocks.empty"]

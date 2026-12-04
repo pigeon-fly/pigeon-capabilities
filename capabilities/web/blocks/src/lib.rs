@@ -4,6 +4,8 @@
 //! - **Content blocks** ([`Block`]): `hero`, `prose`, `tiles`, `steps`, `posts`, `timeline`,
 //!   `links`, and the site-wide [`chrome::header`] and [`chrome::footer`]; [`content::article`]
 //!   renders one entry of a collection.
+//! - **Sections** from `fly` ([`sections`]): `quotes`, `checklist`, `story`, `closing`,
+//!   `events`, and `columns` to set blocks side by side.
 //! - **Data blocks**: `stat`, `table`, `list`, `status`, `keyvalue`, `diff`, `chart`. On a
 //!   public site their data is written in the page; in the console it is a read tool's answer
 //!   ([`data::render_console`] draws a [`pigeon_kit::console::Block`]).
@@ -23,6 +25,7 @@ pub mod codes;
 pub mod content;
 pub mod data;
 pub mod forms;
+pub mod sections;
 pub mod timeline;
 pub mod typing;
 

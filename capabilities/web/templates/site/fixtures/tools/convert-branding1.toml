@@ -115,6 +115,7 @@ Most people do."""
 type = "steps"
 label = "What you get"
 title = "Outcomes"
+style = "list"
 
 [[block.steps]]
 title = "Calm"

@@ -118,7 +118,7 @@ it leaves out (`site.dropped`):
 | `blog@1` | collections `posts` (`/posts/:slug/`, feeds) and `pages` (`/pages/:slug/`); home: a hero (avatar, intro) and the posts. Front matter: `taxonomies.tags` as `tags`, `extra.og_image` as `image`, aliases as site paths |
 | `blog@2` | the same collections; home: the hero (picture, headline, typed words, bio, links) and a timeline of the posts, with `content/timeline.toml`'s tracks |
 | `landing@1` | the hero (pill, lede and fine print, actions); sections as steps, tiles (status rows), prose and links; `content/pages/*.md` at `/:slug/`; the console button in the nav |
-| `branding@1`, `fly@1` | the hero (`dots`, `walks`) with wordmark, lines, typed words, intro, status and contact; familiar, before, story (with its photo) and closing as prose; outcomes and steps as steps; features as tiles; the footer |
+| `branding@1`, `fly@1` | the hero (`dots`, `walks`) with wordmark, lines, typed words, intro, status and contact; familiar, before, story (with its photo) and closing as prose; outcomes as steps (`style = "list"`) and steps as steps; features as tiles; the footer |
 | `timeline@1` | a hero (title, intro) and a timeline block reading `content/timeline.toml`, unchanged |
 
 ## Deferred
@@ -126,6 +126,9 @@ it leaves out (`site.dropped`):
 - Tag pages (`/tags/<tag>/`): tags show on entries and in feeds and search only.
 - The blog's `math`, `banner`, `changelog` and `icons`, the landing's sample panel, the
   branding's tile and step pictures and sample timeline: noted by `convert`, not carried.
+- `convert` still writes `branding`'s familiar, before, story and closing as prose and drops the
+  sample timeline, though `web.blocks` now draws them (`quotes`, `checklist`, `story`,
+  `closing`, `events`, `columns`); a site can be moved to those by hand.
 - `blog@1`'s feed moves from `/posts/posts_feed.xml` to `/posts/feed.xml`; a per-path redirect
   for the old address waits for redirects inside a site.
 - The commit in the footer, the web manifest and icons.

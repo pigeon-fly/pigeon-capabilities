@@ -1,0 +1,13 @@
+summary = "fly's familiar quotes: a 3-column grid of quote cards, then a note led in bold."
+tool = "render"
+input.block = { type = "quotes", label = "Does this sound familiar?", title = "When it stops making sense", quotes = ["Something feels wrong.", "No one can tell me <why>."], note_lead = "Trust your instinct.", note = "It is normal." }
+
+[expect]
+output.html = '''
+<section class="block quotes"><p class="label">Does this sound familiar?</p><h2>When it stops making sense</h2>
+<div class="qgrid">
+<blockquote class="qt">“Something feels wrong.”</blockquote>
+<blockquote class="qt">“No one can tell me &lt;why&gt;.”</blockquote>
+</div>
+<p class="qnote"><b>Trust your instinct.</b> It is normal.</p>
+</section>'''

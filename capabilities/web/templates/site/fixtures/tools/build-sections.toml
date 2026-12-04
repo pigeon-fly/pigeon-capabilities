@@ -1,0 +1,72 @@
+summary = "A site with scripts off whose page uses fly's sections: quotes, the outcomes list beside a sample timeline, a checklist, and a story (with a photo from static/) beside a closing card. No page holds a script or an inline style."
+tool = "build"
+
+input.options.canonical = "https://example.test"
+input.options.commit = "abc1234"
+
+input.repo.statics = ["story/photo.webp"]
+
+input.repo.files.".pigeon/site.toml" = '''
+template = "site@1"
+title = "Example"
+scripts = false
+'''
+
+input.repo.files."content/index.toml" = '''
+[[block]]
+type = "quotes"
+label = "Does this sound familiar?"
+title = "When it stops making sense"
+quotes = ["Something feels wrong.", "No one can tell me why.", "I signed things I did not understand."]
+note_lead = "Trust your instinct."
+note = "It is normal to feel overwhelmed."
+
+[[block]]
+type = "columns"
+label = "What you get"
+title = "A clear account, with the proof attached"
+layout = "wide-right"
+
+[[block.blocks]]
+type = "steps"
+style = "list"
+steps = [{ title = "In one place", body = "One timeline." }, { title = "Answers you can check", body = "Each links to its source." }]
+
+[[block.blocks]]
+type = "events"
+caption = "Your timeline"
+tag = "example"
+events = [
+    { date = "Feb 2022", text = "Access given", source = "bank email" },
+    { date = "Jan 2023", text = "Loan signed", source = "signed document", flag = "terms never explained" },
+]
+
+[[block]]
+type = "checklist"
+title = "Before you start"
+items = [
+    { lead = "Use your own device.", text = "Chat apps keep a history." },
+    { lead = "Need support?", link = { title = "Find services", url = "https://example.test/help" } },
+]
+
+[[block]]
+type = "columns"
+layout = "halves"
+
+[[block.blocks]]
+type = "story"
+title = "I kept every record."
+paragraphs = ["First.", "Second."]
+photo = { src = "/story/photo.webp", alt = "A person and a dog" }
+signature = "Person B"
+
+[[block.blocks]]
+type = "closing"
+title = "Does this resonate?"
+text = "Write to us."
+contact = { label = "Email", email = "user@example.test", subject = "Learn more" }
+note = "Not a crisis line."
+'''
+
+[expect]
+output.output.statics = ["story/photo.webp"]

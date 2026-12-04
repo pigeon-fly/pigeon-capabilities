@@ -12,6 +12,7 @@
 //! | `posts`, `article` | `blog` |
 //! | `timeline` | `timeline` |
 //! | `links` | `landing` |
+//! | `quotes`, `checklist`, `story`, `closing`, `events`, `columns` | `fly` ([`sections`](crate::sections)) |
 //! | `stat`, `table`, `list`, `status`, `keyvalue`, `diff`, `chart` | the console's data blocks |
 
 use std::collections::BTreeMap;
@@ -24,6 +25,7 @@ use pigeon_web::markdown;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::sections::{self, Contact, Event, Layout, Photo, Point, StepsStyle};
 use crate::{codes, data, timeline, typing};
 
 /// How a hero draws behind its headline.
@@ -129,6 +131,9 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
         steps: Vec<Step>,
+        /// `list`: `fly`'s outcomes, numbers in soft accent circles.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<StepsStyle>,
     },
     /// A collection's entries, newest first.
     Posts {
@@ -171,6 +176,77 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
         links: Vec<Action>,
+    },
+    /// Quotes a reader may recognise, three to a row, and a note under them.
+    Quotes {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        quotes: Vec<String>,
+        /// The note's first words, in bold.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note_lead: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
+    /// Points to read before starting, in a card with a green edge.
+    Checklist {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        items: Vec<Point>,
+    },
+    /// A first-person story: paragraphs, a photo floated in one, a signature.
+    Story {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        paragraphs: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        photo: Option<Photo>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signature: Option<String>,
+    },
+    /// A closing invitation in a soft accent card: a line, an email button and a note.
+    Closing {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        contact: Option<Contact>,
+        /// After the button, past a `•`, muted.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
+    /// A sample timeline card: dated events on a spine, with source and flag chips.
+    Events {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// The card's own heading, such as `Your timeline`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
+        /// At the right of the caption, such as `example`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tag: Option<String>,
+        events: Vec<Event>,
+    },
+    /// Blocks side by side (any but `hero` and `columns`), stacked on narrow screens.
+    Columns {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default)]
+        layout: Layout,
+        blocks: Vec<Block>,
     },
     /// One value, large, from `data`.
     Stat {
@@ -249,6 +325,12 @@ impl Block {
             Block::Posts { .. } => "posts",
             Block::Timeline { .. } => "timeline",
             Block::Links { .. } => "links",
+            Block::Quotes { .. } => "quotes",
+            Block::Checklist { .. } => "checklist",
+            Block::Story { .. } => "story",
+            Block::Closing { .. } => "closing",
+            Block::Events { .. } => "events",
+            Block::Columns { .. } => "columns",
             Block::Stat { .. } => "stat",
             Block::Table { .. } => "table",
             Block::List { .. } => "list",
@@ -267,6 +349,7 @@ impl Block {
         }
         match self {
             Block::Timeline { .. } => Some(crate::assets::TIMELINE_JS_PATH),
+            Block::Columns { blocks, .. } => blocks.iter().find_map(|b| b.script(scripts)),
             _ => None,
         }
     }
@@ -284,6 +367,7 @@ impl Block {
         match self {
             Block::Posts { collection, .. } => Some(collection),
             Block::Timeline { collection, .. } => collection.as_deref(),
+            Block::Columns { blocks, .. } => blocks.iter().find_map(Block::collection),
             _ => None,
         }
     }
@@ -298,7 +382,21 @@ impl Block {
                 .collect(),
             Block::Tiles { tiles, .. } => tiles.iter().filter_map(|t| t.href.as_deref()).collect(),
             Block::Links { links, .. } => links.iter().map(|a| a.href.as_str()).collect(),
+            Block::Checklist { items, .. } => items
+                .iter()
+                .filter_map(|p| p.link.as_ref().map(|l| l.url.as_str()))
+                .collect(),
+            Block::Story { photo, .. } => photo.iter().map(|p| p.src.as_str()).collect(),
+            Block::Columns { blocks, .. } => blocks.iter().flat_map(Block::links).collect(),
             _ => Vec::new(),
+        }
+    }
+
+    /// It and the blocks it holds (a `columns`' blocks), for what reads each one's `source`.
+    pub fn parts(&self) -> Vec<&Block> {
+        match self {
+            Block::Columns { blocks, .. } => std::iter::once(self).chain(blocks).collect(),
+            _ => vec![self],
         }
     }
 }
@@ -329,6 +427,14 @@ pub struct Context<'a> {
 pub fn css(block: &Block, ctx: &Context) -> Option<String> {
     match block {
         Block::Hero { typed, .. } if typed.len() > 1 => Some(typing::css(typed, ctx.index)),
+        Block::Columns { blocks, .. } => {
+            let all: String = blocks
+                .iter()
+                .enumerate()
+                .filter_map(|(k, b)| css(b, &sections::child_ctx(ctx, k)))
+                .collect();
+            (!all.is_empty()).then_some(all)
+        }
         _ => None,
     }
 }
@@ -337,7 +443,12 @@ pub fn css(block: &Block, ctx: &Context) -> Option<String> {
 /// must have (`web.blocks.empty`). `at` names it in problems (`content/index.toml`, block 2).
 pub fn check(block: &Block) -> Problems {
     let mut out = Problems::new();
-    for l in block.links() {
+    // A `columns`' links are its blocks', checked with them.
+    let own = match block {
+        Block::Columns { .. } => Vec::new(),
+        _ => block.links(),
+    };
+    for l in own {
         if !safe_link(l) {
             out.push(
                 Problem::error(
@@ -398,10 +509,11 @@ pub fn check(block: &Block) -> Problems {
             ));
         }
     }
+    sections::problems(block, &mut out);
     out
 }
 
-fn heading(label: &Option<String>, title: &Option<String>) -> String {
+pub(crate) fn heading(label: &Option<String>, title: &Option<String>) -> String {
     let mut o = String::new();
     if let Some(l) = label {
         o.push_str(&format!("<p class=\"label\">{}</p>", esc(l)));
@@ -556,9 +668,14 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
             label,
             title,
             steps,
+            style,
         } => {
+            let look = match style {
+                Some(StepsStyle::List) => " steps-list",
+                None => "",
+            };
             let mut o = format!(
-                "<section class=\"block steps\">{}\n<ol class=\"step-list\">\n",
+                "<section class=\"block steps{look}\">{}\n<ol class=\"step-list\">\n",
                 heading(label, title)
             );
             for s in steps {
@@ -732,5 +849,11 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
             kind,
             format,
         } => data::chart(d, series, x, y, *kind, *format),
+        Block::Quotes { .. }
+        | Block::Checklist { .. }
+        | Block::Story { .. }
+        | Block::Closing { .. }
+        | Block::Events { .. }
+        | Block::Columns { .. } => sections::render(block, ctx)?,
     })
 }

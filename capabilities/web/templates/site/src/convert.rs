@@ -467,6 +467,7 @@ fn landing(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
             blocks.push(Block::Steps {
                 label: label.clone(),
                 title: title.clone(),
+                style: None,
                 steps: steps
                     .into_iter()
                     .map(|st| Step::Full {
@@ -615,6 +616,7 @@ fn branding(repo: &Repo, file: &Table, style: HeroStyle, ctx: &mut Ctx) -> Resul
         blocks.push(Block::Steps {
             label: s(o, "label"),
             title: s(o, "title"),
+            style: Some(pigeon_web_blocks::sections::StepsStyle::List),
             steps: tables(o, "items")
                 .into_iter()
                 .map(|i| Step::Full {
@@ -659,6 +661,7 @@ fn branding(repo: &Repo, file: &Table, style: HeroStyle, ctx: &mut Ctx) -> Resul
         blocks.push(Block::Steps {
             label: s(st, "label"),
             title: s(st, "title"),
+            style: None,
             steps: tables(st, "items")
                 .into_iter()
                 .map(|i| Step::Full {

@@ -1,0 +1,9 @@
+summary = "fly's closing card: the email button shows its address, then a separator only a screen sees and the muted note, in one row."
+tool = "render"
+input.block = { type = "closing", title = "Does this resonate?", text = "Write to us.", contact = { label = "Email", email = "user@example.test", subject = "Learn more & more" }, note = "Not a crisis line." }
+
+[expect]
+output.html = '''
+<section class="block closing"><div class="closing-head"><h2>Does this resonate?</h2><p class="closing-text">Write to us.</p></div>
+<div class="mailrow"><a class="button mail" href="mailto:user@example.test?subject=Learn%20more%20%26%20more">Email <span class="addr">user@example.test</span></a><span class="mailsep" aria-hidden="true">•</span><span class="mailnote">Not a crisis line.</span></div>
+</section>'''

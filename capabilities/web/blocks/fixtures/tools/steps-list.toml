@@ -1,0 +1,12 @@
+summary = "Steps with style list: fly's outcomes, numbers in soft accent circles."
+tool = "render"
+input.block = { type = "steps", style = "list", steps = [{ title = "In one place", body = "One timeline." }, { title = "Answers", body = "Linked to the source." }] }
+
+[expect]
+output.html = '''
+<section class="block steps steps-list">
+<ol class="step-list">
+<li><h3>In one place</h3><p>One timeline.</p></li>
+<li><h3>Answers</h3><p>Linked to the source.</p></li>
+</ol>
+</section>'''
