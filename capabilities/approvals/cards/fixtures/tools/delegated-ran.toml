@@ -1,0 +1,19 @@
+summary = "After it ran: decided for you, on the record, and undone by proposing the reversal the run recorded."
+tool = "render"
+input.current = { writes = [{ tool = "buckets.import.start", write = { name = "start", summary = "Import {bucket}", effects = ["create"], delegable = ["bytes"] } }] }
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+created_ms = 1796378400000
+floor = []
+decisions = [{ by = "ai-agent:executor", party = "owner:home-a", approve = true, via = { grant = "grant-1" }, at_ms = 1796377800000, reason = "within the day's 500 GB" }]
+state = "executed"
+expires_ms = 1796379300000
+held_until_ms = 1796378100000
+run = { key = "apr-0000000000000001/aaaaaaaaaaaaaaaa", status = "done", started_ms = 1796378100000, finished_ms = 1796378200000, results = [{ import = "imp-1" }], undo = [{ index = 0, subject = { to = { space = { id = "home-a" }, capability = "buckets.import", tool = "forget" }, change = { import = "imp-1" } } }] }
+
+[expect]
+output = { status = "Done", delegated = { by = "ai-agent:executor", line = "decided for you by ai-agent:executor under grant grant-1" }, undo = { how = "propose", subjects = 1, missing = 0 } }

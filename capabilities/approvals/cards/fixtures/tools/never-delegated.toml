@@ -1,0 +1,16 @@
+summary = "What keeps it with the person, in words: a plan's delete step and the policy's [[floor]]. Its effects are the plan's computed ones."
+tool = "render"
+input.current = { writes = [{ tool = "spaces.plan.apply", write = { name = "apply", effects = ["create", "update", "delete"], computed = true, delegable = ["steps"] } }] }
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "spaces.plan", tool = "apply" }, change = { steps = [{ name = "add zone", effects = ["create"] }, { name = "drop old route", effects = ["delete"] }] } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "proposed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+floor = [{ index = 0, why = "destructive", effect = "delete", message = "home-a:spaces.plan.apply deletes: that is never delegated" }, { index = 0, why = "policy", rule = "plans-are-mine", message = "the policy keeps it from delegates: I apply plans myself" }]
+
+[expect]
+output = { delegable = false, undo = { how = "nothing" }, subjects = [{ effects = ["create", "delete"], does = ["creates", "deletes"], destructive = true, never_delegated = ["home-a:spaces.plan.apply deletes: that is never delegated", "the policy keeps it from delegates: I apply plans myself"] }] }

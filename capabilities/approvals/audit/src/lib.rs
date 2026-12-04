@@ -9,7 +9,7 @@
 #![forbid(unsafe_code)]
 
 use pigeon_approvals::{Approval, RunStatus, State, Via};
-use pigeon_kit::env::Env;
+use pigeon_kit::env::{Env, format_time};
 use pigeon_kit::machine::{Pure, args, output, unknown_tool};
 use pigeon_kit::problem::Problems;
 use pigeon_kit::{Declaration, tool};
@@ -31,6 +31,10 @@ pub enum Kind {
     Run,
     /// A call the policy decided with no approval.
     Call,
+    /// The person stopped a delegate's approval during its hold.
+    Stopped,
+    /// The person revoked a delegation grant.
+    Revoked,
 }
 
 /// One audit record.
@@ -80,8 +84,28 @@ pub struct Record {
     /// Problem codes: why it ended, failed or was refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub codes: Vec<String>,
+    /// The delegation grant a delegate decided under, or the grant revoked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant: Option<String>,
+    /// Until when a delegate's approval was held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_until_ms: Option<i64>,
+    /// For a run: how many of its subjects recorded a way back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo: Option<usize>,
+    /// For a proposal that undoes another: that approval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undoes: Option<String>,
     /// One line for the timeline.
     pub line: String,
+}
+
+/// The grant `a` was decided under, by its last delegated decision.
+fn grant_of(a: &Approval) -> Option<String> {
+    a.delegated().last().and_then(|d| match &d.via {
+        Via::Grant(g) => Some(g.clone()),
+        _ => None,
+    })
 }
 
 fn base(a: &Approval, kind: Kind, at_ms: i64, line: String) -> Record {
@@ -104,6 +128,10 @@ fn base(a: &Approval, kind: Kind, at_ms: i64, line: String) -> Record {
         ran: None,
         verdict: None,
         codes: Vec::new(),
+        grant: None,
+        held_until_ms: None,
+        undo: None,
+        undoes: None,
         line,
     }
 }
@@ -120,13 +148,20 @@ fn what(a: &Approval) -> String {
 pub fn records(before: Option<&Approval>, after: &Approval, now_ms: i64) -> Vec<Record> {
     let mut out = Vec::new();
     if before.is_none() {
-        out.push(base(
+        let undoes = after
+            .after
+            .clone()
+            .filter(|id| after.reason.starts_with(&format!("undo {id}")));
+        let mut r = base(
             after,
             Kind::Proposed,
             after.created_ms,
             format!(
-                "{} proposed {} ({})",
+                "{} proposed {}{} ({})",
                 after.proposer,
+                undoes
+                    .as_ref()
+                    .map_or_else(String::new, |id| format!("undoing {id}: ")),
                 what(after),
                 if after.approvers.is_empty() {
                     "the policy needs no approver".to_owned()
@@ -134,19 +169,46 @@ pub fn records(before: Option<&Approval>, after: &Approval, now_ms: i64) -> Vec<
                     format!("for {}", after.approvers.words())
                 }
             ),
-        ));
+        );
+        r.undoes = undoes;
+        out.push(r);
     }
     let seen = before.map_or(0, |b| b.decisions.len());
-    for d in after.decisions.iter().skip(seen) {
+    let stopped = !after.decisions.is_empty()
+        && after
+            .ended
+            .as_ref()
+            .is_some_and(|e| e.data.get("held") == Some(&Value::Bool(true)));
+    let last = after.decisions.len().saturating_sub(1);
+    for (i, d) in after.decisions.iter().enumerate().skip(seen) {
         let verb = if d.approve { "approved" } else { "refused" };
+        let stop = stopped && i == last && !d.approve;
+        let mut held_until = None;
         let line = match &d.via {
-            Via::Policy => format!("the policy approved {} (rule {})", what(after), d.reason),
-            Via::Grant(g) => format!(
-                "{} {verb} {} for you, under grant {g}: {}",
+            _ if stop => format!(
+                "{} stopped {} during its hold, before it ran{}",
                 d.by,
                 what(after),
-                d.reason
+                if d.reason.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", d.reason)
+                }
             ),
+            Via::Policy => format!("the policy approved {} (rule {})", what(after), d.reason),
+            Via::Grant(g) => {
+                held_until = after.held_until_ms.filter(|_| d.approve && i == last);
+                format!(
+                    "{} {verb} {} for you, under grant {g}: {}{}",
+                    d.by,
+                    what(after),
+                    d.reason,
+                    held_until.map_or_else(String::new, |t| format!(
+                        "; held until {}, it may be stopped",
+                        format_time(t)
+                    ))
+                )
+            }
             Via::Passkey | Via::Session => format!(
                 "{} {verb} {}{}",
                 d.by,
@@ -156,12 +218,17 @@ pub fn records(before: Option<&Approval>, after: &Approval, now_ms: i64) -> Vec<
                     .map_or_else(String::new, |p| format!(" as {}", p.words()))
             ),
         };
-        let mut r = base(after, Kind::Decision, d.at_ms, line);
+        let kind = if stop { Kind::Stopped } else { Kind::Decision };
+        let mut r = base(after, kind, d.at_ms, line);
         r.by = Some(d.by.clone());
         r.party = d.party.clone();
         r.approve = Some(d.approve);
         r.via = Some(d.via.clone());
         r.reason = d.reason.clone();
+        if let Via::Grant(g) = &d.via {
+            r.grant = Some(g.clone());
+        }
+        r.held_until_ms = held_until;
         out.push(r);
     }
     let was = before.map(|b| b.state);
@@ -183,6 +250,7 @@ pub fn records(before: Option<&Approval>, after: &Approval, now_ms: i64) -> Vec<
             format!("{} was not run: {message}", what(after)),
         );
         r.codes = if code.is_empty() { vec![] } else { vec![code] };
+        r.grant = grant_of(after);
         out.push(r);
     }
     let finished = |a: &Approval| {
@@ -192,20 +260,30 @@ pub fn records(before: Option<&Approval>, after: &Approval, now_ms: i64) -> Vec<
     };
     if finished(after) && !before.is_some_and(finished) {
         if let Some(run) = &after.run {
+            let grant = grant_of(after);
+            let ways = run.undo.iter().filter(|u| u.subject.is_some()).count();
+            let mut line = match run.status {
+                RunStatus::Done => format!("{} ran, once", what(after)),
+                _ => format!(
+                    "{} failed after {} of {}",
+                    what(after),
+                    run.results.len(),
+                    after.bundle.len()
+                ),
+            };
+            if let Some(g) = &grant {
+                line.push_str(&format!(
+                    "; decided for you under grant {g}; {ways} way(s) back recorded"
+                ));
+            }
             let mut r = base(
                 after,
                 Kind::Run,
                 run.finished_ms.unwrap_or(run.started_ms),
-                match run.status {
-                    RunStatus::Done => format!("{} ran, once", what(after)),
-                    _ => format!(
-                        "{} failed after {} of {}",
-                        what(after),
-                        run.results.len(),
-                        after.bundle.len()
-                    ),
-                },
+                line,
             );
+            r.grant = grant;
+            r.undo = (!run.undo.is_empty() || r.grant.is_some()).then_some(ways);
             r.run = Some(run.status);
             r.key = Some(run.key.clone());
             r.ran = Some(run.results.len());
@@ -241,6 +319,10 @@ pub fn call(request: &Request, decision: &Decision, at_ms: i64) -> Record {
         key: None,
         ran: None,
         verdict: Some(decision.verdict),
+        grant: None,
+        held_until_ms: None,
+        undo: None,
+        undoes: None,
         codes: decision
             .problems(request.to.location())
             .codes()
@@ -260,6 +342,39 @@ pub fn call(request: &Request, decision: &Decision, at_ms: i64) -> Record {
     }
 }
 
+/// The record of revoking grant `grant` (whose delegate was `delegate`), by `by`, signed in
+/// with a passkey or not (`passkey`), at `at_ms`. Revoking only narrows: it is instant.
+pub fn revoked(grant: &str, delegate: &str, by: &str, passkey: bool, at_ms: i64) -> Record {
+    Record {
+        kind: Kind::Revoked,
+        at_ms,
+        approval: None,
+        digest: None,
+        subjects: Vec::new(),
+        actor: by.to_owned(),
+        by: Some(by.to_owned()),
+        party: None,
+        approve: None,
+        via: Some(if passkey { Via::Passkey } else { Via::Session }),
+        reason: String::new(),
+        rule: None,
+        state: None,
+        run: None,
+        key: None,
+        ran: None,
+        verdict: None,
+        codes: Vec::new(),
+        grant: Some(grant.to_owned()),
+        held_until_ms: None,
+        undo: None,
+        undoes: None,
+        line: format!(
+            "{by} revoked grant {grant}: {delegate} no longer approves for them, and what it \
+             approved and has not run will not run"
+        ),
+    }
+}
+
 /// What `approvals.audit` is.
 pub fn declaration() -> Declaration {
     Declaration::new(
@@ -275,6 +390,14 @@ pub fn declaration() -> Declaration {
             .describe("The audit records for what happened to an approval between two of its states.")
             .input(json!({"type": "object", "properties": {
                 "before": {"type": "object"}, "after": {"type": "object"}}, "required": ["after"]})),
+    )
+    .tool(
+        tool("revoked")
+            .read()
+            .describe("The audit record of revoking a delegation grant.")
+            .input(json!({"type": "object", "properties": {
+                "grant": {"type": "string"}, "delegate": {"type": "string"}, "by": {"type": "string"},
+                "passkey": {"type": "boolean"}}, "required": ["grant", "delegate", "by"]})),
     )
     .tool(
         tool("call")
@@ -298,6 +421,16 @@ struct RecordsArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RevokedArgs {
+    grant: String,
+    delegate: String,
+    by: String,
+    #[serde(default)]
+    passkey: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct CallArgs {
     request: Request,
     decision: Decision,
@@ -313,6 +446,16 @@ impl Pure for Audit {
             "records" => {
                 let a: RecordsArgs = args(input)?;
                 output(&records(a.before.as_ref(), &a.after, env.now_ms))
+            }
+            "revoked" => {
+                let a: RevokedArgs = args(input)?;
+                output(&revoked(
+                    &a.grant,
+                    &a.delegate,
+                    &a.by,
+                    a.passkey,
+                    env.now_ms,
+                ))
             }
             "call" => {
                 let a: CallArgs = args(input)?;

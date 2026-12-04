@@ -8,8 +8,10 @@
 #![forbid(unsafe_code)]
 
 use pigeon_approvals::executor::Current;
+use pigeon_approvals::floor;
 use pigeon_approvals::sensitive::{HIDDEN, is_sensitive};
-use pigeon_approvals::{Approval, RunStatus, State};
+use pigeon_approvals::undo::{self, Way};
+use pigeon_approvals::{Approval, RunStatus, State, Via};
 use pigeon_kit::change::{Observed, Subject};
 use pigeon_kit::declare::{Effect, WriteSpec};
 use pigeon_kit::env::{Env, format_time};
@@ -51,10 +53,15 @@ pub struct SubjectCard {
     pub address: String,
     /// The write's summary with the change's fields filled in, or what it is when it has none.
     pub summary: String,
+    /// What it does, as its write declares (a computed write: as its steps list).
+    pub effects: Vec<Effect>,
     /// What it does: "creates", "deletes", …
     pub does: Vec<String>,
     /// Whether it overwrites, deletes, purges or revokes.
     pub destructive: bool,
+    /// Why no delegate may approve it, when something keeps it with the person.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub never_delegated: Vec<String>,
     /// The change's fields, sensitive ones hidden.
     pub fields: Vec<Field>,
     /// What changes, when the host gave what is so now.
@@ -76,6 +83,24 @@ pub struct Slot {
     pub by: Option<String>,
 }
 
+/// A decision a delegate made for the person, as the card shows it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Delegated {
+    /// The delegate.
+    pub by: String,
+    pub grant: String,
+    /// Its reason, kept with it.
+    pub reason: String,
+    /// When it may run, RFC 3339, when it is held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs_at: Option<String>,
+    /// Whole minutes left in the hold (rounded up), when it is held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs_in_min: Option<i64>,
+    /// "decided for you by ai-agent:executor under grant grant-1".
+    pub line: String,
+}
+
 /// An approval, as the console's approval panel and the CLI show it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Card {
@@ -94,6 +119,14 @@ pub struct Card {
     pub approvers: Vec<Slot>,
     /// Whether any subject is destructive.
     pub destructive: bool,
+    /// Whether a delegate may approve it, by the floor worked out when it was filed (an
+    /// `expose` only where a grant names it).
+    pub delegable: bool,
+    /// A delegate's decision for the person, when one approved it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegated: Option<Delegated>,
+    /// How it can be taken back now: stop it while held, or propose its reversal once it ran.
+    pub undo: Way,
     pub subjects: Vec<SubjectCard>,
 }
 
@@ -233,8 +266,8 @@ pub fn summary(subject: &Subject, write: &WriteSpec) -> String {
 
 /// One subject in words, with a diff when `before` is given.
 pub fn subject_card(subject: &Subject, write: &WriteSpec, before: Option<&Value>) -> SubjectCard {
-    let mut does: Vec<String> = write
-        .effects
+    let effects = floor::effects_of(subject, write).unwrap_or_else(|_| write.effects.clone());
+    let mut does: Vec<String> = effects
         .iter()
         .map(|e| effect_words(*e).to_owned())
         .collect();
@@ -242,8 +275,10 @@ pub fn subject_card(subject: &Subject, write: &WriteSpec, before: Option<&Value>
     SubjectCard {
         address: subject.to.to_string(),
         summary: summary(subject, write),
+        destructive: effects.iter().any(Effect::is_destructive),
+        effects,
         does,
-        destructive: write.destructive(),
+        never_delegated: Vec::new(),
         fields: fields(&subject.change, &write.sensitive),
         diff: before
             .map(|b| diff(b, &subject.change, &write.sensitive))
@@ -252,7 +287,40 @@ pub fn subject_card(subject: &Subject, write: &WriteSpec, before: Option<&Value>
     }
 }
 
-fn status(a: &Approval) -> String {
+/// The delegate's decision on `a`, at `now_ms`.
+pub fn delegated(a: &Approval, now_ms: i64) -> Option<Delegated> {
+    let d = a.delegated().last()?;
+    let Via::Grant(grant) = &d.via else {
+        return None;
+    };
+    let held = a.held_until_ms.filter(|_| a.is_held(now_ms));
+    let runs_in_min = held.map(|t| (t - now_ms + 59_999) / 60_000);
+    let line = format!(
+        "decided for you by {} under grant {grant}{}",
+        d.by,
+        runs_in_min.map_or_else(String::new, |m| format!(
+            "; runs in {m} min unless you stop it"
+        ))
+    );
+    Some(Delegated {
+        by: d.by.clone(),
+        grant: grant.clone(),
+        reason: d.reason.clone(),
+        runs_at: held.map(format_time),
+        runs_in_min,
+        line,
+    })
+}
+
+fn status(a: &Approval, now_ms: i64) -> String {
+    if a.is_held(now_ms)
+        && let Some(d) = delegated(a, now_ms)
+    {
+        return format!("Approved for you by {}; {}", d.by, {
+            let m = d.runs_in_min.unwrap_or(0);
+            format!("runs in {m} min, unless you stop it")
+        });
+    }
     let ended = a
         .ended
         .as_ref()
@@ -281,18 +349,34 @@ fn status(a: &Approval) -> String {
     }
 }
 
-/// The card for `a`: each subject by its write (`approvals.unknown_write` for one the host
-/// does not carry), with a diff against `before[i]` where given.
-pub fn render(a: &Approval, current: &Current, before: &[Option<Value>]) -> Result<Card, Problems> {
+/// The card for `a` at `now_ms`: each subject by its write (`approvals.unknown_write` for one
+/// the host does not carry), with a diff against `before[i]` where given, what keeps it from
+/// delegates, a delegate's decision and its hold, and how to take it back.
+pub fn render(
+    a: &Approval,
+    current: &Current,
+    before: &[Option<Value>],
+    now_ms: i64,
+) -> Result<Card, Problems> {
     let writes = current.writes_for(&a.bundle.0)?;
+    let bars = a.floor.clone().unwrap_or_default();
     let subjects: Vec<SubjectCard> = a
         .bundle
         .0
         .iter()
         .zip(&writes)
         .enumerate()
-        .map(|(i, (s, w))| subject_card(s, w, before.get(i).and_then(Option::as_ref)))
+        .map(|(i, (s, w))| {
+            let mut c = subject_card(s, w, before.get(i).and_then(Option::as_ref));
+            c.never_delegated = bars
+                .iter()
+                .filter(|b| b.index == i)
+                .map(|b| b.message.clone())
+                .collect();
+            c
+        })
         .collect();
+    let delegable = a.floor.is_some() && bars.iter().all(floor::Bar::waivable);
     let title = match subjects.as_slice() {
         [one] => one.summary.clone(),
         many => {
@@ -328,13 +412,16 @@ pub fn render(a: &Approval, current: &Current, before: &[Option<Value>]) -> Resu
         id: a.id.clone(),
         title,
         state: a.state,
-        status: status(a),
+        status: status(a, now_ms),
         digest: a.digest.to_string(),
         proposer: a.proposer.clone(),
         reason: a.reason.clone(),
         expires: format_time(a.expires_ms),
         approvers,
         destructive: subjects.iter().any(|s| s.destructive),
+        delegable,
+        delegated: delegated(a, now_ms),
+        undo: undo::way(a, now_ms),
         subjects,
     })
 }
@@ -375,11 +462,11 @@ impl Pure for Cards {
         declaration()
     }
 
-    fn call(_env: &Env, name: &str, input: &Value) -> Result<Value, Problems> {
+    fn call(env: &Env, name: &str, input: &Value) -> Result<Value, Problems> {
         match name {
             "render" => {
                 let a: RenderArgs = args(input)?;
-                output(&render(&a.approval, &a.current, &a.before)?)
+                output(&render(&a.approval, &a.current, &a.before, env.now_ms)?)
             }
             other => Err(unknown_tool(&declaration(), other)),
         }

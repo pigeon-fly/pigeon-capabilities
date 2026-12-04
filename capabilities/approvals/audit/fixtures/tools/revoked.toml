@@ -1,0 +1,6 @@
+summary = "Revoking a grant is on the record: by the person, signed in (a passkey is not needed to narrow)."
+tool = "revoked"
+input = { grant = "grant-1", delegate = "ai-agent:executor", by = "person-b" }
+
+[expect]
+output = { kind = "revoked", grant = "grant-1", by = "person-b", via = "session", at_ms = 1796378400000, line = "person-b revoked grant grant-1: ai-agent:executor no longer approves for them, and what it approved and has not run will not run" }

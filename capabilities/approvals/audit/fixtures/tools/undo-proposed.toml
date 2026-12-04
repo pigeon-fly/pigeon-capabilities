@@ -1,0 +1,17 @@
+summary = "Undo is an ordinary proposal: the record names the approval it undoes."
+tool = "records"
+
+[input.after]
+id = "apr-0000000000000002"
+bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "forget" }, change = { import = "imp-1" } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "person-b"
+reason = "undo apr-0000000000000001"
+after = "apr-0000000000000001"
+state = "proposed"
+created_ms = 1796379600000
+expires_ms = 1796984400000
+
+[expect]
+output = [{ kind = "proposed", undoes = "apr-0000000000000001", line = "person-b proposed undoing apr-0000000000000001: home-a:buckets.import.forget (for the owner of home-a)" }]

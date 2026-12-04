@@ -1,0 +1,32 @@
+summary = "A delegate approved for the person under a grant: the record keeps the grant, the reason and the hold."
+tool = "records"
+
+[input.before]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+created_ms = 1796378400000
+rule = "writes"
+floor = []
+state = "proposed"
+expires_ms = 1796379000000
+
+[input.after]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+created_ms = 1796378400000
+rule = "writes"
+floor = []
+state = "approved"
+expires_ms = 1796379960000
+held_until_ms = 1796379360000
+decisions = [{ by = "ai-agent:executor", party = "owner:home-a", approve = true, via = { grant = "grant-1" }, at_ms = 1796378460000, reason = "within the day's 500 GB" }]
+
+[expect]
+output = [{ kind = "decision", by = "ai-agent:executor", grant = "grant-1", held_until_ms = 1796379360000, reason = "within the day's 500 GB", line = "ai-agent:executor approved home-a:buckets.import.start for you, under grant grant-1: within the day's 500 GB; held until 2026-12-04T10:16:00Z, it may be stopped" }]
+exact = false
