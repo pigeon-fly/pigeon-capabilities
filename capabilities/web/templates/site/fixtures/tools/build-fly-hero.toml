@@ -1,0 +1,45 @@
+summary = "fly@1's hero on a site with scripts off: walks in the accent, the wordmark's ending, the headline in lines, the typed words shuffled from the page's seed with the last kept last, intro, status and contact. The walks are SVG and SMIL and the typing CSS; no page holds a script or an inline style."
+tool = "build"
+
+input.options.canonical = "https://example.test"
+input.options.commit = "abc1234"
+
+input.repo.statics = ["mark/head.webp"]
+
+input.repo.files.".pigeon/site.toml" = '''
+template = "site@1"
+title = "Example"
+scripts = false
+
+[theme.light]
+accent = "#b03a6a"
+
+[theme.dark]
+accent = "#e07fa8"
+'''
+
+input.repo.files."content/index.toml" = '''
+[[block]]
+type = "hero"
+style = "walks"
+mark = "/mark/head.webp"
+wordmark = "example"
+wordmark_accent = ".test"
+lines = ["It happened.", "Proof is in the"]
+typed = ["emails.", "photos.", "videos.", "uncertainty."]
+shuffle = "keep_last"
+intro = ["It felt normal at the time —\nanswers that always changed.", "Take back what is yours."]
+status = "In development"
+contact = { label = "Email", email = "user@example.test", subject = "Learn more" }
+
+[block.walks]
+kind = "wandering"
+count = 3
+colour = "accent"
+start_ms = 1000
+gap_ms = 1000
+'''
+
+[expect]
+output.output.template = "site@1"
+output.output.statics = ["mark/head.webp"]

@@ -23,8 +23,11 @@ pub mod codes;
 pub mod content;
 pub mod data;
 pub mod forms;
+pub mod hero;
+pub mod rng;
 pub mod timeline;
 pub mod typing;
+pub mod walks;
 
 use std::collections::BTreeMap;
 

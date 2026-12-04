@@ -1,0 +1,35 @@
+summary = "The typed words shuffled once per build from the page's seed, the last kept last: the order is fly@1's for the same seed, and the keyframes follow it."
+tool = "render"
+input.seed = 7
+input.block = { type = "hero", headline = "Proof is in the", typed = ["emails.", "photos.", "videos.", "uncertainty."], shuffle = "keep_last" }
+
+[expect]
+output.html = '''
+<section class="block hero hero-plain">
+<div class="pitch">
+<h1>Proof is in the <span class="typed ty0"><span class="sr">photos.</span><span class="stack" aria-hidden="true"><em class="z">photos.</em><em class="z">videos.</em><em class="z">emails.</em><em class="z">uncertainty.</em><em class="w w0"><i>p</i><i>h</i><i>o</i><i>t</i><i>o</i><i>s</i><i>.</i></em><em class="w w1"><i>v</i><i>i</i><i>d</i><i>e</i><i>o</i><i>s</i><i>.</i></em><em class="w w2"><i>e</i><i>m</i><i>a</i><i>i</i><i>l</i><i>s</i><i>.</i></em><em class="w w3"><i>u</i><i>n</i><i>c</i><i>e</i><i>r</i><i>t</i><i>a</i><i>i</i><i>n</i><i>t</i><i>y</i><i>.</i></em></span></span></h1>
+</div>
+</section>'''
+output.css = '''
+.ty0 .w{animation-duration:13890ms;animation-delay:-595ms}
+.ty0 .w i:nth-child(1){--j:0}
+.ty0 .w i:nth-child(2){--j:1}
+.ty0 .w i:nth-child(3){--j:2}
+.ty0 .w i:nth-child(4){--j:3}
+.ty0 .w i:nth-child(5){--j:4}
+.ty0 .w i:nth-child(6){--j:5}
+.ty0 .w i:nth-child(7){--j:6}
+.ty0 .w i:nth-child(8){--j:7}
+.ty0 .w i:nth-child(9){--j:8}
+.ty0 .w i:nth-child(10){--j:9}
+.ty0 .w i:nth-child(11){--j:10}
+.ty0 .w i:nth-child(12){--j:11}
+@keyframes ty0-0{0%{--c:0;--on:0}0%{--c:0;--on:0}0.0072%{--c:0;--on:1}4.2837%{--c:7;--on:1}21.5623%{--c:7;--on:1}23.8301%{--c:0;--on:1}23.8373%{--c:0;--on:0}100%{--c:0;--on:0}}
+.ty0 .w0{animation-name:ty0-0}
+@keyframes ty0-1{0%{--c:0;--on:0}23.8301%{--c:0;--on:0}23.8373%{--c:0;--on:1}28.1138%{--c:7;--on:1}45.3924%{--c:7;--on:1}47.6602%{--c:0;--on:1}47.6674%{--c:0;--on:0}100%{--c:0;--on:0}}
+.ty0 .w1{animation-name:ty0-1}
+@keyframes ty0-2{0%{--c:0;--on:0}47.6602%{--c:0;--on:0}47.6674%{--c:0;--on:1}51.9438%{--c:7;--on:1}69.2225%{--c:7;--on:1}71.4903%{--c:0;--on:1}71.4975%{--c:0;--on:0}100%{--c:0;--on:0}}
+.ty0 .w2{animation-name:ty0-2}
+@keyframes ty0-3{0%{--c:0;--on:0}71.4903%{--c:0;--on:0}71.4975%{--c:0;--on:1}78.8337%{--c:12;--on:1}96.1123%{--c:12;--on:1}100%{--c:0;--on:1}100%{--c:0;--on:0}100%{--c:0;--on:0}}
+.ty0 .w3{animation-name:ty0-3}
+'''

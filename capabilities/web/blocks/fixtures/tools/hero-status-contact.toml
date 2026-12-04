@@ -1,0 +1,13 @@
+summary = "Intro paragraphs (a newline is a break wide screens keep), a status chip, a `•`, and an email button showing its address, its subject percent-encoded."
+tool = "render"
+input.block = { type = "hero", headline = "It happened.", intro = ["One line —\nthen another.", "A second paragraph."], status = "In development", contact = { label = "Email", email = "user@example.test", subject = "Learn more: a & b" } }
+
+[expect]
+output.html = '''
+<section class="block hero hero-plain">
+<div class="pitch">
+<h1>It happened.</h1>
+<p class="bio"><span class="bio1">One line —<br class="wbr">then another.</span><span class="bio2">A second paragraph.</span></p>
+<div class="cta"><span class="invite">In development</span><span class="sep" aria-hidden="true">•</span><a class="button mail" href="mailto:user@example.test?subject=Learn%20more%3A%20a%20%26%20b">Email <span class="addr">user@example.test</span></a></div>
+</div>
+</section>'''

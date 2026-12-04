@@ -1,10 +1,29 @@
-summary = "fly's hero: walks behind the headline, whose words type themselves in CSS alone; screen readers get the first word, the page's stylesheet gets the keyframes, and no script is linked."
+summary = "A hero on dots whose words type themselves in CSS alone; screen readers get the first word, the page's stylesheet gets the keyframes, and no script is linked. The mark is framed as an app icon beside no wordmark."
 tool = "render"
 input.index = 2
-input.block = { type = "hero", style = "walks", mark = "/mark.svg", mark_alt = "", headline = "Your data, at", typed = ["mail", "photos", "home"], actions = [{ label = "Start", href = "/start/", style = "primary" }, { label = "Source", href = "https://example.test/src" }] }
+input.block = { type = "hero", style = "dots", mark = "/mark.svg", mark_alt = "", headline = "Your data, at", typed = ["mail", "photos", "home"], actions = [{ label = "Start", href = "/start/", style = "primary" }, { label = "Source", href = "https://example.test/src" }] }
 
 [expect]
 output.html = '''
-<section class="block hero hero-walks">
-<img class="hero-mark" src="/mark.svg" alt=""><h1>Your data, at <span class="typed ty2"><span class="sr">mail</span><span class="stack" aria-hidden="true"><em class="z">mail</em><em class="z">photos</em><em class="z">home</em><em class="w w0"><i>m</i><i>a</i><i>i</i><i>l</i></em><em class="w w1"><i>p</i><i>h</i><i>o</i><i>t</i><i>o</i><i>s</i></em><em class="w w2"><i>h</i><i>o</i><i>m</i><i>e</i></em></span></span></h1><p class="actions"><a href="/start/" class="button button-primary">Start</a> <a href="https://example.test/src" class="button" rel="noopener">Source</a></p>
+<section class="block hero hero-dots">
+<div class="field"></div><div class="pitch">
+<div class="brandrow"><span class="pmark"><img src="/mark.svg" alt="" width="64" height="64"></span></div>
+<h1>Your data, at <span class="typed ty2"><span class="sr">mail</span><span class="stack" aria-hidden="true"><em class="z">mail</em><em class="z">photos</em><em class="z">home</em><em class="w w0"><i>m</i><i>a</i><i>i</i><i>l</i></em><em class="w w1"><i>p</i><i>h</i><i>o</i><i>t</i><i>o</i><i>s</i></em><em class="w w2"><i>h</i><i>o</i><i>m</i><i>e</i></em></span></span></h1>
+<p class="actions"><a href="/start/" class="button button-primary">Start</a> <a href="https://example.test/src" class="button" rel="noopener">Source</a></p>
+</div>
 </section>'''
+output.css = '''
+.ty2 .w{animation-duration:9020ms;animation-delay:-340ms}
+.ty2 .w i:nth-child(1){--j:0}
+.ty2 .w i:nth-child(2){--j:1}
+.ty2 .w i:nth-child(3){--j:2}
+.ty2 .w i:nth-child(4){--j:3}
+.ty2 .w i:nth-child(5){--j:4}
+.ty2 .w i:nth-child(6){--j:5}
+@keyframes ty2-0{0%{--c:0;--on:0}0%{--c:0;--on:0}0.0111%{--c:0;--on:1}3.7694%{--c:4;--on:1}30.3769%{--c:4;--on:1}32.3725%{--c:0;--on:1}32.3836%{--c:0;--on:0}100%{--c:0;--on:0}}
+.ty2 .w0{animation-name:ty2-0}
+@keyframes ty2-1{0%{--c:0;--on:0}32.3725%{--c:0;--on:0}32.3836%{--c:0;--on:1}38.0266%{--c:6;--on:1}64.6341%{--c:6;--on:1}67.6275%{--c:0;--on:1}67.6386%{--c:0;--on:0}100%{--c:0;--on:0}}
+.ty2 .w1{animation-name:ty2-1}
+@keyframes ty2-2{0%{--c:0;--on:0}67.6275%{--c:0;--on:0}67.6386%{--c:0;--on:1}71.3969%{--c:4;--on:1}98.0044%{--c:4;--on:1}100%{--c:0;--on:1}100%{--c:0;--on:0}100%{--c:0;--on:0}}
+.ty2 .w2{animation-name:ty2-2}
+'''

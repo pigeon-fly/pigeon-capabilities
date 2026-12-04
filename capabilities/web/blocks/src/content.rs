@@ -24,7 +24,9 @@ use pigeon_web::markdown;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{codes, data, timeline, typing};
+use crate::hero::{Contact, Shuffle};
+use crate::walks::Walks;
+use crate::{codes, data, hero, timeline};
 
 /// How a hero draws behind its headline.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +75,8 @@ pub enum Step {
 }
 
 /// A block, as a page's `[[block]]` writes it; `type` names it.
+// The hero is the largest by far; blocks are read once per page, so its size does not matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Block {
@@ -90,16 +94,40 @@ pub enum Block {
         mark_alt: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wordmark: Option<String>,
+        /// Drawn right after the wordmark, in the accent (such as `.test`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wordmark_accent: Option<String>,
+        /// The headline, one line; or `lines`.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
         headline: String,
+        /// The headline's lines, in place of `headline`: the first kept whole, the typed words
+        /// after the last (on a line of their own on narrow screens).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        lines: Vec<String>,
         /// Words typed after the headline, one after another, in a cycle, in CSS alone (no
         /// script). The first is what screen readers and reduced motion get.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         typed: Vec<String>,
+        /// The typed words' order: as written, or shuffled from the page's seed.
+        #[serde(default, skip_serializing_if = "Shuffle::is_none")]
+        shuffle: Shuffle,
         /// Markdown under the headline.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lede: Option<String>,
+        /// Paragraphs under the headline; a newline is a line break wide screens keep.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        intro: Vec<String>,
+        /// A status chip before the contact button, such as `In development`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<String>,
+        /// An email button that shows its address.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        contact: Option<Contact>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         actions: Vec<Action>,
+        /// How the walks move, with `style = "walks"`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        walks: Option<Walks>,
     },
     /// Markdown, raw HTML shown as text: written here, or read from `source`.
     Prose {
@@ -328,7 +356,7 @@ pub struct Context<'a> {
 /// page carries no inline style, so its host writes these to a file the page links.
 pub fn css(block: &Block, ctx: &Context) -> Option<String> {
     match block {
-        Block::Hero { typed, .. } if typed.len() > 1 => Some(typing::css(typed, ctx.index)),
+        Block::Hero { .. } => hero::css(block, ctx),
         _ => None,
     }
 }
@@ -354,7 +382,7 @@ pub fn check(block: &Block) -> Problems {
     let empty =
         |what: &str| Problem::error(codes::EMPTY, format!("{} has no {what}", block.type_name()));
     match block {
-        Block::Hero { headline, .. } if headline.trim().is_empty() => out.push(empty("headline")),
+        Block::Hero { .. } => out.extend(hero::check(block)),
         Block::Prose {
             markdown, source, ..
         } => {
@@ -412,7 +440,7 @@ fn heading(label: &Option<String>, title: &Option<String>) -> String {
     o
 }
 
-fn action(a: &Action) -> String {
+pub(crate) fn action(a: &Action) -> String {
     let class = match a.style.as_deref() {
         Some(s) => format!("button button-{s}"),
         None => "button".into(),
@@ -458,62 +486,7 @@ pub fn article(e: &Entry) -> String {
 pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
     let now = ctx.now_ms;
     Ok(match block {
-        Block::Hero {
-            style,
-            pill,
-            mark,
-            mark_alt,
-            wordmark,
-            headline,
-            typed,
-            lede,
-            actions,
-        } => {
-            let style = match style {
-                HeroStyle::Plain => "plain",
-                HeroStyle::Dots => "dots",
-                HeroStyle::Walks => "walks",
-            };
-            let mut o = format!("<section class=\"block hero hero-{style}\">\n");
-            if let Some(m) = mark {
-                o.push_str(&format!(
-                    "<img class=\"hero-mark\" src=\"{}\" alt=\"{}\">",
-                    href(m),
-                    esc(mark_alt.as_deref().unwrap_or(""))
-                ));
-            }
-            if let Some(w) = wordmark {
-                o.push_str(&format!("<p class=\"wordmark\">{}</p>", esc(w)));
-            }
-            if let Some(p) = pill {
-                o.push_str(&format!("<p class=\"pill\">{}</p>", esc(p)));
-            }
-            let lead = esc(headline.trim_end());
-            match typed.as_slice() {
-                [] => o.push_str(&format!("<h1>{lead}</h1>")),
-                [one] => o.push_str(&format!(
-                    "<h1>{lead} <span class=\"typed\">{}</span></h1>",
-                    esc(one)
-                )),
-                words => o.push_str(&format!(
-                    "<h1>{lead} {}</h1>",
-                    typing::html(words, ctx.index)
-                )),
-            }
-            if let Some(l) = lede {
-                o.push_str(&format!(
-                    "<div class=\"lede\">{}</div>",
-                    markdown::render(l, ctx.page_path)
-                ));
-            }
-            if !actions.is_empty() {
-                o.push_str("<p class=\"actions\">");
-                o.push_str(&actions.iter().map(action).collect::<Vec<_>>().join(" "));
-                o.push_str("</p>");
-            }
-            o.push_str("\n</section>");
-            o
-        }
+        Block::Hero { .. } => hero::render(block, ctx),
         Block::Prose {
             label,
             title,

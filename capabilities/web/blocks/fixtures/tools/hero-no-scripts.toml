@@ -6,6 +6,9 @@ input.block = { type = "hero", style = "dots", wordmark = "pigeon", headline = "
 [expect]
 output.html = '''
 <section class="block hero hero-dots">
-<p class="wordmark">pigeon</p><h1>Your data, at <span class="typed">home</span></h1><div class="lede"><p>Run by <em>you</em>. &lt;b&gt;Raw&lt;/b&gt; HTML is text.</p>
-</div>
+<div class="field"></div><div class="pitch">
+<div class="brandrow"><span class="wm">pigeon</span></div>
+<h1>Your data, at <span class="typed">home</span></h1>
+<div class="lede"><p>Run by <em>you</em>. &lt;b&gt;Raw&lt;/b&gt; HTML is text.</p>
+</div></div>
 </section>'''

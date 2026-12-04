@@ -1,0 +1,11 @@
+summary = "A headline in lines: the first kept whole, then a break before the typed words that only narrow screens take (blocks.css)."
+tool = "render"
+input.block = { type = "hero", lines = ["It happened.", "Proof is in the"], typed = ["emails."] }
+
+[expect]
+output.html = '''
+<section class="block hero hero-plain">
+<div class="pitch">
+<h1><span class="l1">It happened.</span><br>Proof is in the <span class="mbr"></span><span class="typed">emails.</span></h1>
+</div>
+</section>'''

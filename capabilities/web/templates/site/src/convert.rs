@@ -18,6 +18,8 @@ use pigeon_kit::{Problem, Problems};
 use pigeon_web::config::FILE;
 use pigeon_web::front::Front;
 use pigeon_web::{Collection, Footer, Link, Repo, SiteConfig, TemplateRef, Theme, Variant};
+use pigeon_web_blocks::hero::{Contact, Shuffle};
+use pigeon_web_blocks::walks::{Kind, Walks};
 use pigeon_web_blocks::{Action, Block, HeroStyle, Step, Tile};
 use serde::Serialize;
 use toml::{Table, Value};
@@ -250,8 +252,8 @@ pub fn convert(repo: &Repo) -> Result<Converted, Problems> {
     match (t.name.as_str(), t.major) {
         ("blog", 1 | 2) => blog(repo, &site, t.major, &mut ctx)?,
         ("landing", 1) => landing(repo, &site, &mut ctx)?,
-        ("branding", 1) => branding(repo, &site, HeroStyle::Dots, &mut ctx)?,
-        ("fly", 1) => branding(repo, &site, HeroStyle::Walks, &mut ctx)?,
+        ("branding", 1) => branding(repo, &site, Kind::Both, &mut ctx)?,
+        ("fly", 1) => branding(repo, &site, Kind::Wandering, &mut ctx)?,
         ("timeline", 1) => timeline(repo, &site, &mut ctx)?,
         ("site", _) => return Err(refuse(FILE, "the site is already site@1")),
         _ => {
@@ -312,6 +314,13 @@ fn blog(repo: &Repo, file: &Table, major: u64, ctx: &mut Ctx) -> Result<(), Prob
             mark_alt: s(settings, "avatar").map(|_| s(settings, "title").unwrap_or_default()),
             wordmark: None,
             headline: config.title.clone(),
+            wordmark_accent: None,
+            lines: Vec::new(),
+            shuffle: Shuffle::None,
+            intro: Vec::new(),
+            status: None,
+            contact: None,
+            walks: None,
             typed: Vec::new(),
             lede: s(settings, "intro"),
             actions: Vec::new(),
@@ -357,6 +366,13 @@ fn blog(repo: &Repo, file: &Table, major: u64, ctx: &mut Ctx) -> Result<(), Prob
             mark_alt: s(hero, "image_alt"),
             wordmark: None,
             headline: s(hero, "headline").unwrap_or_default(),
+            wordmark_accent: None,
+            lines: Vec::new(),
+            shuffle: Shuffle::None,
+            intro: Vec::new(),
+            status: None,
+            contact: None,
+            walks: None,
             typed: strings(hero, "typed"),
             lede: s(hero, "bio"),
             actions: tables(hero, "link")
@@ -447,6 +463,13 @@ fn landing(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
             mark_alt: None,
             wordmark: None,
             headline: s(h, "title").unwrap_or_default(),
+            wordmark_accent: None,
+            lines: Vec::new(),
+            shuffle: Shuffle::None,
+            intro: Vec::new(),
+            status: None,
+            contact: None,
+            walks: None,
             typed: Vec::new(),
             lede: (!lede.is_empty()).then_some(lede),
             actions: actions(h, "actions"),
@@ -550,7 +573,7 @@ fn actions(t: &Table, key: &str) -> Vec<Action> {
         .collect()
 }
 
-fn branding(repo: &Repo, file: &Table, style: HeroStyle, ctx: &mut Ctx) -> Result<(), Problems> {
+fn branding(repo: &Repo, file: &Table, kind: Kind, ctx: &mut Ctx) -> Result<(), Problems> {
     let settings = table(file, "site").ok_or_else(|| refuse(FILE, "site.toml has no [site]"))?;
     let mut config = site_config(
         s(settings, "title").unwrap_or_default(),
@@ -576,20 +599,50 @@ fn branding(repo: &Repo, file: &Table, style: HeroStyle, ctx: &mut Ctx) -> Resul
         .ok_or_else(|| refuse(index_file, format!("{index_file} is missing")))?;
     let mut blocks = Vec::new();
     let h = table(&index, "hero").ok_or_else(|| refuse(index_file, "there is no [hero]"))?;
+    // The words were shuffled per build, the last word (if any) kept last; fly@1 drew three
+    // wandering walks in the accent, branding@1 calm and wandering walks in turn.
     let mut typed = strings(h, "words");
-    typed.extend(s(h, "last_word"));
-    let mut lede: Vec<String> = strings(h, "intro");
-    lede.extend(s(h, "status").map(|st| format!("*{st}*")));
+    let last = s(h, "last_word");
+    let shuffle = if last.is_some() {
+        Shuffle::KeepLast
+    } else {
+        Shuffle::All
+    };
+    typed.extend(last);
+    let fly = kind == Kind::Wandering;
     blocks.push(Block::Hero {
-        style,
+        style: HeroStyle::Walks,
         pill: None,
         mark: None,
         mark_alt: None,
-        wordmark: s(h, "wordmark").map(|w| w + &s(h, "wordmark_accent").unwrap_or_default()),
-        headline: strings(h, "lines").join(" "),
+        wordmark: s(h, "wordmark"),
+        wordmark_accent: s(h, "wordmark_accent"),
+        headline: String::new(),
+        lines: strings(h, "lines"),
+        shuffle: if typed.len() > 1 {
+            shuffle
+        } else {
+            Shuffle::None
+        },
         typed,
-        lede: (!lede.is_empty()).then(|| lede.join("\n\n")),
-        actions: table(h, "contact").and_then(mailto).into_iter().collect(),
+        lede: None,
+        intro: strings(h, "intro"),
+        status: s(h, "status"),
+        contact: table(h, "contact").and_then(|c| {
+            Some(Contact {
+                label: s(c, "label")?,
+                email: s(c, "email")?,
+                subject: s(c, "subject"),
+            })
+        }),
+        actions: Vec::new(),
+        walks: Some(Walks {
+            kind,
+            count: Some(3),
+            colour: fly.then(|| "accent".into()),
+            start_ms: None,
+            gap_ms: None,
+        }),
     });
     if let Some(f) = table(&index, "familiar") {
         let mut md: Vec<String> = strings(f, "quotes")
@@ -778,6 +831,13 @@ fn timeline(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
             mark_alt: None,
             wordmark: None,
             headline: config.title.clone(),
+            wordmark_accent: None,
+            lines: Vec::new(),
+            shuffle: Shuffle::None,
+            intro: Vec::new(),
+            status: None,
+            contact: None,
+            walks: None,
             typed: Vec::new(),
             lede: s(settings, "intro"),
             actions: Vec::new(),

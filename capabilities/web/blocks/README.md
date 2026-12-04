@@ -14,6 +14,42 @@ Component `web.blocks`, layer 2 (Part).
   rules a block needs on its page and the site writes them to the page's own stylesheet.
   `Context.index` (the block's place on its page) names them; `Context.seed` is the page's
   seed for what is drawn at random.
+- The hero (`hero`) is `fly@1`'s masthead: `style = "dots"` or `"walks"` draws the field of dots
+  (a 16px grid in `--dot`, masked at the top and bottom, anchored to the bottom centre);
+  `walks` adds `walks::svg`, `branding`'s walks ported draw for draw (SVG and SMIL, no script,
+  hidden under reduced motion), configured by `[block.walks]`: `kind` (`wandering`, `calm`,
+  `both`), `count` (rounds, 1 to 6, 3), `colour` (a theme token for the wandering walks; the
+  `doubt_1`/`doubt_2` tokens when unset), `start_ms`, `gap_ms`. The brand row frames `mark` as
+  an app icon beside `wordmark` and its `wordmark_accent` (in the accent). The headline is
+  `headline` or `lines` (the first kept whole, the typed words on their own line on narrow
+  screens); `shuffle` (`none`, `all`, `keep_last`) orders the typed words once per build. Under
+  it, `lede` (Markdown) or `intro` (paragraphs; a newline is a break wide screens keep), then a
+  row with `status` (a chip), a `•` and `contact` (`label`, `email`, `subject`: a button that
+  shows its address), then `actions`. What is random comes from `rng::Rng` (SplitMix64) on
+  `Context.seed`, the shuffle first, then the walks: the same seed draws what `fly@1` and
+  `branding@1` drew.
+
+  ```toml
+  [[block]]
+  type = "hero"
+  style = "walks"
+  mark = "/mark/head.webp"
+  wordmark = "example"
+  wordmark_accent = ".test"
+  lines = ["It happened.", "Proof is in the"]
+  typed = ["emails.", "photos.", "uncertainty."]
+  shuffle = "keep_last"
+  intro = ["It felt normal at the time —\nanswers that always changed.", "Take back what is yours."]
+  status = "In development"
+  contact = { label = "Email", email = "user@example.test", subject = "Learn more" }
+
+  [block.walks]          # fly@1's; branding@1's is kind = "both" with no colour
+  kind = "wandering"
+  count = 3
+  colour = "accent"
+  start_ms = 1000
+  gap_ms = 1000
+  ```
 - Data blocks: `stat`, `table`, `list`, `status`, `keyvalue`, `diff`, `chart`. On a public site
   their data is written in the page (`data = …`); in the console it is a read tool's answer:
   `data::render_console(&kit::console::Block, &answer, now)`.
@@ -32,8 +68,6 @@ dates and redactions).
 
 ## Deferred
 
-- `hero`'s `dots` and `walks` are drawn with CSS patterns, not `branding`'s generated dot field
-  (`dots.rs`) or `fly`'s walking paths: same intent, not the same pixels.
 - `timeline` draws a list on one spine, newest first, not the platform's year grid with side
   columns and bars (`layout.rs`); `inside`, `group_label`, `child_label` and `gap_label` are
   read and checked but not drawn. The redaction leak check over a whole page

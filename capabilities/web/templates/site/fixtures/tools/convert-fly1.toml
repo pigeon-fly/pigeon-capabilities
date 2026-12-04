@@ -90,18 +90,23 @@ output.files."content/index.toml" = '''
 [[block]]
 type = "hero"
 style = "walks"
-wordmark = "example"
-headline = "Your papers, sorted"
+wordmark = "exam"
+wordmark_accent = "ple"
+lines = ["Your papers,", "sorted"]
 typed = ["today", "this week", "for good"]
-lede = """
-We read them so you do not have to.
+shuffle = "keep_last"
+intro = ["We read them so you do not have to."]
+status = "Taking new people in spring."
 
-*Taking new people in spring.*"""
-
-[[block.actions]]
+[block.contact]
 label = "Write to us"
-href = "mailto:user@example.test?subject=Hello%20there"
-style = "primary"
+email = "user@example.test"
+subject = "Hello there"
+
+[block.walks]
+kind = "wandering"
+count = 3
+colour = "accent"
 
 [[block]]
 type = "prose"

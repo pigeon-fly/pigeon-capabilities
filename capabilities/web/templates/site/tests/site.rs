@@ -218,3 +218,59 @@ fn an_icon_must_be_a_static_file() {
         "{problems}"
     );
 }
+
+#[test]
+fn fly_s_hero_without_scripts_has_no_script_and_no_inline_style() {
+    let i = input(include_str!("../fixtures/tools/build-fly-hero.toml"));
+    let repo: Repo = i["repo"].clone().try_into().expect("a repo");
+    let options: Options = i["options"].clone().try_into().expect("options");
+    let built = build(&repo, &options).expect("it builds");
+    for (path, file) in &built.output.files {
+        for needle in ["<script", "style=", "<style", "javascript:", " on", ".js\""] {
+            let hit = match needle {
+                // An event handler: ` on` then letters then `=` inside a tag.
+                " on" => {
+                    path.ends_with(".html")
+                        && file.body.split('<').any(|tag| {
+                            let tag = tag.split('>').next().unwrap_or_default();
+                            tag.split_whitespace().skip(1).any(|a| {
+                                a.starts_with("on")
+                                    && a.split('=').next().is_some_and(|n| n.len() > 2)
+                            })
+                        })
+                }
+                n => file.body.contains(n),
+            };
+            assert!(!hit, "{path} holds {needle}");
+        }
+    }
+    let page = &built.output.files["index.html"].body;
+    assert!(page.contains("<svg class=\"pin walks0\""));
+    assert!(page.contains("<animateMotion "));
+    assert!(
+        page.contains("<span class=\"wm\">example<span class=\"wm-accent\">.test</span></span>")
+    );
+    assert!(page.contains("mailto:user@example.test?subject=Learn%20more"));
+    let css = |b: &pigeon_site::Built| {
+        b.output
+            .files
+            .iter()
+            .find(|(k, _)| k.starts_with("page."))
+            .map(|(k, f)| (k.clone(), f.body.clone()))
+            .expect("the page's stylesheet")
+    };
+    let (name, rules) = css(&built);
+    assert!(rules.contains(".walks0 .doubt,.walks0 .side{fill:var(--accent)}"));
+    assert!(rules.contains("@keyframes ty0-3"));
+    // Another commit draws other walks, from another seed, so another page.
+    let other = Options {
+        commit: "def5678".into(),
+        ..options.clone()
+    };
+    let again = build(&repo, &other).expect("it builds");
+    assert_ne!(again.output.files["index.html"].body, *page);
+    // The same commit draws the same bytes.
+    let same = build(&repo, &options).expect("it builds");
+    assert_eq!(same.output.files["index.html"].body, *page);
+    assert_eq!(css(&same).0, name);
+}

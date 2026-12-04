@@ -49,7 +49,7 @@ dark).
   `date`), with TOML front matter (`title`, `description`, `date`, `updated`, `tags`,
   `aliases`, `image`, `draft`). Drafts are not built. A collection with a literal prefix
   (`/blog/posts/`) gets a list there unless a page takes the path.
-- **Generated**: `assets/site.css`; each page's own rules (the hero's typing) beside it as
+- **Generated**: `assets/site.css`; each page's own rules (the hero's typing and its walks' colour) beside it as
   `page.<digest>.css`, private with a private page; the blocks' scripts when a page uses them
   (only the timeline has one, and none with `scripts = false`), Atom
   `<prefix>feed.xml` and RSS `<prefix>rss.xml` per collection with `feed = true`,
@@ -118,7 +118,7 @@ it leaves out (`site.dropped`):
 | `blog@1` | collections `posts` (`/posts/:slug/`, feeds) and `pages` (`/pages/:slug/`); home: a hero (avatar, intro) and the posts. Front matter: `taxonomies.tags` as `tags`, `extra.og_image` as `image`, aliases as site paths |
 | `blog@2` | the same collections; home: the hero (picture, headline, typed words, bio, links) and a timeline of the posts, with `content/timeline.toml`'s tracks |
 | `landing@1` | the hero (pill, lede and fine print, actions); sections as steps, tiles (status rows), prose and links; `content/pages/*.md` at `/:slug/`; the console button in the nav |
-| `branding@1`, `fly@1` | the hero (`dots`, `walks`) with wordmark, lines, typed words, intro, status and contact; familiar, before, story (with its photo) and closing as prose; outcomes and steps as steps; features as tiles; the footer |
+| `branding@1`, `fly@1` | the hero (`walks`: `both` for branding, `wandering` in the accent for fly) with wordmark and its accent, lines, typed words shuffled with the last kept last, intro, status and contact (the mark, embedded in the old template, is not carried); familiar, before, story (with its photo) and closing as prose; outcomes and steps as steps; features as tiles; the footer |
 | `timeline@1` | a hero (title, intro) and a timeline block reading `content/timeline.toml`, unchanged |
 
 ## Deferred
