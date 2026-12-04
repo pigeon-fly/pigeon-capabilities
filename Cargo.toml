@@ -67,7 +67,7 @@ regex-lite = "0.1"
 percent-encoding = "2"
 quoted_printable = "0.5"
 encoding_rs = "0.8"
-mail-parser = { version = "0.11", default-features = false }
+mail-parser = { version = "1", default-features = false }
 # zlib streams in git objects and packs, gzip in tarballs (git/*). Pure, no I/O.
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 
@@ -120,6 +120,11 @@ pigeon-buckets-s3 = { path = "capabilities/buckets/providers/s3" }
 pigeon-buckets-backblaze = { path = "capabilities/buckets/providers/backblaze" }
 pigeon-buckets-scaleway = { path = "capabilities/buckets/providers/scaleway" }
 pigeon-buckets-digitalocean = { path = "capabilities/buckets/providers/digitalocean" }
+
+# Capabilities that other capabilities use (phase 9: email).
+pigeon-email = { path = "capabilities/email/core" }
+pigeon-email-imap = { path = "capabilities/email/providers/imap" }
+pigeon-email-protonmail = { path = "capabilities/email/providers/protonmail" }
 
 # The shared dependencies above are offered ahead of the phases that use them.
 [workspace.lints.cargo]
