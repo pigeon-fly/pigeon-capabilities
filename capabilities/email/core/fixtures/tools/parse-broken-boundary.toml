@@ -1,0 +1,17 @@
+summary = "A multipart message whose closing boundary never comes still parses; the damage is a warning class, never content."
+tool = "parse"
+
+[input]
+raw = """
+From: user@example.test
+Subject: cut short
+Content-Type: multipart/mixed; boundary="b1"
+
+--b1
+Content-Type: text/plain
+
+The first part, and then nothing.
+"""
+
+[expect]
+output = { message = { subject = "cut short", text = "The first part, and then nothing.\n" }, warnings = ["missing_delimiter", "unterminated"] }

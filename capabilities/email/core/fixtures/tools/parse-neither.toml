@@ -1,0 +1,6 @@
+summary = "The raw message is given one way, not two."
+tool = "parse"
+input = { raw = "Subject: a\n\nb", raw_base64 = "YQ==" }
+
+[expect]
+problems = ["email.raw"]

@@ -1,0 +1,6 @@
+summary = "A tool email does not have."
+tool = "send"
+input = {}
+
+[expect]
+problems = ["wire.unknown_tool"]
