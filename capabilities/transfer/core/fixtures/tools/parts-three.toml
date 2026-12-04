@@ -1,0 +1,10 @@
+summary = "40 MiB in 16 MiB parts: two whole parts and an 8 MiB tail."
+tool = "parts"
+input = { size = 41943040 }
+
+[expect]
+output = { count = 3, parts = [
+  { number = 1, offset = 0, len = 16777216 },
+  { number = 2, offset = 16777216, len = 16777216 },
+  { number = 3, offset = 33554432, len = 8388608 },
+] }

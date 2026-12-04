@@ -1,0 +1,6 @@
+summary = "The observed size and digest match (digests compare in any case)."
+tool = "check"
+input = { expected = { size = 3, sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" }, observed = { size = 3, sha256 = "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD" } }
+
+[expect]
+output = { ok = true }

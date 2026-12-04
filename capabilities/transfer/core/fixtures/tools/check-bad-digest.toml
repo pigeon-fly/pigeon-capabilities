@@ -1,0 +1,6 @@
+summary = "An expected digest that is not 64 lowercase hex digits."
+tool = "check"
+input = { expected = { size = 3, sha256 = "abc" }, observed = { size = 3, sha256 = "abc" } }
+
+[expect]
+problems = ["transfer.digest"]

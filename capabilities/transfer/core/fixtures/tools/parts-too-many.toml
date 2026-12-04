@@ -1,0 +1,6 @@
+summary = "More than 10,000 parts is refused."
+tool = "parts"
+input = { size = 1000000, part_bytes = 64 }
+
+[expect]
+problems = ["transfer.size"]

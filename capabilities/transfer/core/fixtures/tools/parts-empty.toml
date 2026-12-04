@@ -1,0 +1,6 @@
+summary = "An empty body has no parts."
+tool = "parts"
+input = { size = 0 }
+
+[expect]
+problems = ["transfer.size"]
