@@ -1,0 +1,45 @@
+# incumbent-a, as spaces::migrate_all writes it from layouts/incumbent-a.*.json (with every other layout
+# record beside it). tests/records.rs holds the migration to this.
+
+id = "incumbent-a"
+title = "Incumbent A"
+version = 3
+worker = "incumbent-a"
+
+[account]
+kind = "linked"
+account_id = "00000000000000000000000000000002"
+
+[repo]
+kind = "github"
+full_name = "example/incumbent-a"
+installation = 7
+
+[capabilities.observability]
+
+[capabilities.publishing.options]
+site = "canary"
+
+[[site]]
+name = "canary"
+bucket = "incumbent-a-site"
+
+[[route]]
+hosts = ["incumbent-a.example.test"]
+path = "/"
+site = "canary"
+
+[[access]]
+hosts = ["incumbent-a.example.test"]
+path = "/"
+allow = ["visitors"]
+
+[[share]]
+peer = "home-a"
+person = "person-b"
+app = "app-b"
+tools = ["cloud.digitalocean.droplet_jobs", "cloud.digitalocean.droplet_status"]
+
+[[borrow]]
+name = "incumbent-a.example.test"
+from = "home-a"

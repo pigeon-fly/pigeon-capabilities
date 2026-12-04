@@ -1,0 +1,19 @@
+{
+  "id": "tenant-a", "title": "Tenant A",
+  "account": { "kind": "linked", "account_id": "00000000000000000000000000000001" },
+  "zones": ["example-b.test"],
+  "repo": { "kind": "github", "full_name": "example/tenant-a", "installation": 7, "source": { "state": "enabled" } },
+  "sites": [{ "name": "blog", "bucket": "example-b-site", "build": ".pigeon/site.toml",
+    "jurisdiction": "eu", "targets": [{ "kind": "preview" },
+    { "kind": "domain", "hostname": "example-b.test" },
+    { "kind": "zone", "hostname": "www.example-b.test", "route": "www.example-b.test/notes/*", "enabled": true },
+    { "kind": "subdomain", "label": "example-b" }] }],
+  "worker": "example-b",
+  "site": { "publishing": { "state": "enabled", "site": "blog" } },
+  "data": { "placement": "inline",
+    "email": { "forward": { "scope": "all", "to": "user@example.test" } } },
+  "instance": { "mcp-federation": { "federation": [
+    { "all_apps": true, "peer": "home-a", "person": "person-b", "tools": ["digitalocean_droplet_jobs"] }
+  ] } },
+  "version": 10
+}

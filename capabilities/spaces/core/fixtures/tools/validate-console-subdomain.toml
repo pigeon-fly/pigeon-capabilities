@@ -1,0 +1,12 @@
+summary = "The console's subdomain must be a label in one of the space's own zones."
+tool = "validate"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+capabilities = { "web.console" = { options = { mount = "subdomain", subdomain = "-console" } } }
+zone = [{ name = "example-b.test", primary = true }]
+
+[expect]
+problems = ["console.zone"]

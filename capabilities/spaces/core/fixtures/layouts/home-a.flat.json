@@ -1,0 +1,24 @@
+{
+  "id": "home-a", "title": "Home A", "account": { "kind": "home" },
+  "zones": ["example.test"],
+  "repo": { "kind": "artifacts", "namespace": "example", "repo": "platform" },
+  "sites": [{ "name": "landing", "bucket": "platform-a-site", "build": "site",
+    "jurisdiction": null, "targets": [{ "kind": "domain", "hostname": "example.test" }],
+    "template": "landing@1" }],
+  "worker": "platform-a",
+  "publishing": { "state": "enabled", "site": "landing" },
+  "source": { "state": "enabled" },
+  "ci": { "state": "enabled", "jobs": ["test"] },
+  "observability": { "state": "enabled" },
+  "platform": { "host": "platform.example.test" },
+  "capabilities": {
+    "data": {},
+    "email": { "addresses": [{ "local": "hello" }, { "local": "notices" }],
+               "forward": { "scope": "all", "to": "user@example.test" } },
+    "mcp-federation": { "federation": [
+      { "all_apps": true, "peer": "tenant-a", "person": "person-b", "tools": ["digitalocean_droplet_jobs"] },
+      { "app": "app-b", "peer": "incumbent-a", "person": "person-b", "tools": ["digitalocean_droplet_jobs", "digitalocean_droplet_status"] }
+    ] }
+  },
+  "version": 14
+}

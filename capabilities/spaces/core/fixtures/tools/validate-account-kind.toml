@@ -1,0 +1,15 @@
+summary = "A linked space's record may not become the home space's."
+tool = "validate"
+
+[input.current]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "home" }
+
+[expect]
+problems = ["spaces.account"]

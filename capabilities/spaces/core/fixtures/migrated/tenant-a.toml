@@ -1,0 +1,64 @@
+# tenant-a, as spaces::migrate_all writes it from layouts/tenant-a.*.json (with every other layout
+# record beside it). tests/records.rs holds the migration to this.
+
+id = "tenant-a"
+title = "Tenant A"
+version = 10
+worker = "example-b"
+
+[account]
+kind = "linked"
+account_id = "00000000000000000000000000000001"
+
+[repo]
+kind = "github"
+full_name = "example/tenant-a"
+installation = 7
+
+[capabilities.content]
+placement = "inline"
+
+[capabilities."email.receive".options.forward]
+scope = "all"
+to = "user@example.test"
+
+[capabilities.publishing.options]
+site = "blog"
+
+[capabilities.source]
+
+[[zone]]
+name = "example-b.test"
+primary = true
+
+[[site]]
+name = "blog"
+bucket = "example-b-site"
+jurisdiction = "eu"
+build = ".pigeon/site.toml"
+preview = true
+
+[[route]]
+hosts = ["example-b.test"]
+path = "/"
+site = "blog"
+
+[[route]]
+hosts = ["www.example-b.test"]
+path = "/notes/"
+site = "blog"
+
+[[route]]
+hosts = ["example-b.example.test"]
+path = "/"
+site = "blog"
+
+[[share]]
+peer = "home-a"
+person = "person-b"
+app = "*"
+tools = ["cloud.digitalocean.droplet_jobs"]
+
+[[borrow]]
+name = "example-b.example.test"
+from = "home-a"

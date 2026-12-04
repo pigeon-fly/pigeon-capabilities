@@ -1,0 +1,81 @@
+# tenant-b, as spaces::migrate_all writes it from layouts/tenant-b.*.json (with every other layout
+# record beside it). tests/records.rs holds the migration to this.
+
+id = "tenant-b"
+title = "Tenant B"
+version = 12
+worker = "example-c"
+
+[account]
+kind = "linked"
+account_id = "00000000000000000000000000000003"
+
+[repo]
+kind = "github"
+full_name = "example/tenant-b"
+
+[capabilities.blog]
+pin = "^2"
+
+[capabilities.cloud]
+placement = "inline"
+
+[capabilities."cloud.digitalocean".options]
+droplet_health = true
+team_id = "00000000-0000-0000-0000-000000000001"
+
+[capabilities."cloud.digitalocean".options.spaces]
+bucket = "example-source-bucket"
+region = "region-a"
+
+[capabilities.content]
+pin = "^2"
+placement = "own_worker"
+
+[capabilities.content.options.backup]
+bucket = "example-backup-bucket"
+
+[capabilities."email.receive".options.forward]
+scope = "all"
+to = "user@example.test"
+
+[capabilities.jobs.options]
+audit_bucket = "example-backup-bucket"
+
+[capabilities.observability]
+
+[[zone]]
+name = "example-c.test"
+primary = true
+
+[[site]]
+name = "private"
+bucket = "example-c-site-private"
+
+[[route]]
+hosts = ["example-c.test"]
+path = "/abc/"
+site = "private"
+
+[[route]]
+hosts = ["www.example-c.test"]
+path = "/"
+
+[route.redirect]
+to = "https://example-c.test"
+keep_path = true
+status = 301
+
+[[route]]
+hosts = ["old.example-c.test"]
+path = "/"
+
+[route.redirect]
+to = "https://example-c.test/abc"
+keep_path = false
+status = 308
+
+[[access]]
+hosts = ["example-c.test"]
+path = "/abc/"
+allow = ["visitors", "visitor:person-c"]

@@ -1,0 +1,14 @@
+summary = "A route on a host in none of the space's zones, and no name it borrows."
+tool = "validate"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+worker = "example-b"
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+route = [{ hosts = ["example-c.test"], site = "main" }]
+
+[expect]
+problems = ["routes.zone"]
