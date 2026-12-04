@@ -419,6 +419,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-models-billing"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-models-openai"
 version = "0.1.0"
 dependencies = [

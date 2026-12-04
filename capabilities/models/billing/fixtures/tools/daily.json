@@ -1,0 +1,72 @@
+{
+  "summary": "Logs are summed by day and family; one outside the window adds nothing.",
+  "tool": "daily",
+  "input": {
+    "today": "2026-12-04",
+    "days": 2,
+    "logs": [
+      {
+        "created_at": "2026-12-03T10:00:00Z",
+        "provider": "anthropic",
+        "model": "claude-opus-5-5",
+        "cost": 1.5
+      },
+      {
+        "created_at": "2026-12-04T10:00:00Z",
+        "provider": "anthropic",
+        "model": "claude-sonnet-5-5",
+        "cost": 0.25
+      },
+      {
+        "created_at": "2026-11-01T10:00:00Z",
+        "provider": "anthropic",
+        "model": "claude-opus-5-5",
+        "cost": 9
+      },
+      {
+        "created_at": "2026-12-04T11:00:00Z",
+        "provider": "openai",
+        "model": "gpt-6.1-terra",
+        "cost": 0.5
+      }
+    ]
+  },
+  "expect": {
+    "output": {
+      "days": [
+        "2026-12-03",
+        "2026-12-04"
+      ],
+      "families": [
+        {
+          "name": "Opus",
+          "costs": [
+            1.5,
+            0
+          ],
+          "total": 1.5
+        },
+        {
+          "name": "Sonnet",
+          "costs": [
+            0,
+            0.25
+          ]
+        },
+        {
+          "name": "Haiku",
+          "total": 0
+        },
+        {
+          "name": "Other",
+          "costs": [
+            0,
+            0.5
+          ]
+        }
+      ],
+      "cost": 2.25,
+      "cost_7d": 2.25
+    }
+  }
+}

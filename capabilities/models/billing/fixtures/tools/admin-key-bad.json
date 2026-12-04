@@ -1,0 +1,12 @@
+{
+  "summary": "A value without an Admin API key's prefix is refused, never echoed.",
+  "tool": "admin_key",
+  "input": {
+    "value": "not-a-key"
+  },
+  "expect": {
+    "problems": [
+      "models.billing.key"
+    ]
+  }
+}
