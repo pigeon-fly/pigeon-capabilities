@@ -16,5 +16,5 @@ reason = "reads run"
 """
 
 [expect]
-output = { version = 2, rules = ["agents-never-delete", "reads"] }
+output = { version = 2, rules = ["agents-never-delete", "reads"], floor = [] }
 exact = true

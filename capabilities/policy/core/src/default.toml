@@ -31,6 +31,12 @@ need = "person"
 reason = "the policy and delegation grants change only with the person's passkey"
 
 [[rule]]
+id = "trust-writes"
+when = { access = "write", trust = true }
+need = "person"
+reason = "a change to who may do what (identity, membership, passkeys, trust between spaces) waits for the person's passkey"
+
+[[rule]]
 id = "destructive-writes"
 when = { access = "write", destructive = true }
 need = "person"
@@ -57,3 +63,11 @@ reason = "answers to approvals are checked by the approvals capability"
 id = "reads"
 when = { access = "read" }
 reason = "reads run"
+
+# What a delegate never approves, beyond the fixed floor in `approvals/core` (destructive,
+# sensitive, trust changes, more than one party, an unnamed `expose`). Entries only add:
+#
+# [[floor]]
+# id = "models-are-mine"
+# when = { address = "models.*" }
+# reason = "I decide which models run"

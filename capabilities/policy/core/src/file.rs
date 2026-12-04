@@ -16,12 +16,24 @@
 //! reason = "what the gate runs changes with the approval of the person's delegate"
 //! ```
 //!
+//! ```toml
+//! # Adds to the fixed floor: a delegate never approves what these match.
+//! [[floor]]
+//! id = "models-are-mine"
+//! when = { address = "models.*" }
+//! reason = "I decide what models run"
+//! ```
+//!
 //! A rule has an `id` (lowercase letters, digits, `-`; unique), a `when` and optionally an
 //! `except` (each a [`When`]: every key given must hold), a `decision` (`allow`, the default,
 //! or `deny`), for an allow an optional `need` (`person`, `delegate`, `person+delegate`,
 //! `both-spaces`), and a `reason`. The first rule whose `when` holds and whose `except` does
 //! not decides; when none does, the answer is deny, "not in policy". Anything unknown refuses
 //! the whole file.
+//!
+//! A `[[floor]]` entry (`id`, `when`, `except`, `reason`) adds to the fixed floor in
+//! `approvals/core`: a delegate never approves a subject any entry matches. Entries only add;
+//! nothing in the file removes the fixed floor. Ids are unique across rules and entries.
 
 use pigeon_kit::declare::{Access, Approvers, Effect};
 use pigeon_kit::problem::{Problem, Problems, codes};
@@ -76,6 +88,9 @@ pub struct When {
     /// Whether its write declares sensitive fields.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sensitive: Option<bool>,
+    /// Whether its write declares it changes who may do what.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust: Option<bool>,
     /// Any of these declared effects.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
@@ -100,6 +115,7 @@ impl When {
         self.access.is_none_or(|a| a == r.access)
             && self.destructive.is_none_or(|d| d == r.destructive())
             && self.sensitive.is_none_or(|s| s == r.sensitive)
+            && self.trust.is_none_or(|t| t == r.trust)
             && (self.effects.is_empty() || self.effects.iter().any(|e| r.effects.contains(e)))
             && self.approvers.is_none_or(|a| a == r.approvers)
             && (self.address.is_empty() || self.address.iter().any(|p| p.matches(&r.to)))
@@ -142,6 +158,23 @@ impl Rule {
     }
 }
 
+/// A `[[floor]]` entry: what a delegate never approves, beyond the fixed floor.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Exclusion {
+    pub id: String,
+    pub when: When,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub except: Option<When>,
+    pub reason: String,
+}
+
+impl Exclusion {
+    /// Whether it keeps `r` from a delegate.
+    pub fn matches(&self, r: &Request) -> bool {
+        self.when.holds(r) && !self.except.as_ref().is_some_and(|e| e.holds(r))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawPolicy {
@@ -149,6 +182,20 @@ struct RawPolicy {
     version: Option<i64>,
     #[serde(default)]
     rule: Vec<RawRule>,
+    #[serde(default)]
+    floor: Vec<RawExclusion>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawExclusion {
+    id: String,
+    #[serde(default)]
+    when: RawWhen,
+    #[serde(default)]
+    except: Option<RawWhen>,
+    #[serde(default)]
+    reason: String,
 }
 
 #[derive(Deserialize)]
@@ -177,6 +224,8 @@ struct RawWhen {
     #[serde(default)]
     sensitive: Option<bool>,
     #[serde(default)]
+    trust: Option<bool>,
+    #[serde(default)]
     effects: OneOrMany<String>,
     #[serde(default)]
     approvers: Option<String>,
@@ -200,6 +249,7 @@ fn when_of(raw: RawWhen, at: &str, id: &str, out: &mut Problems) -> When {
     let mut w = When {
         destructive: raw.destructive,
         sensitive: raw.sensitive,
+        trust: raw.trust,
         ..When::default()
     };
     if let Some(a) = raw.access {
@@ -273,8 +323,21 @@ fn line_col(text: &str, offset: usize) -> (u32, u32) {
     )
 }
 
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
 /// Parses and checks the file's text: every problem found, each `policy.invalid`.
 pub fn parse_rules(text: &str) -> Result<Vec<Rule>, Problems> {
+    parse_file(text).map(|(rules, _)| rules)
+}
+
+/// Parses and checks the file's text: its rules and its `[[floor]]` entries, or every problem
+/// found, each `policy.invalid`.
+pub fn parse_file(text: &str) -> Result<(Vec<Rule>, Vec<Exclusion>), Problems> {
     let raw: RawPolicy = toml::from_str(text).map_err(|e| {
         let (line, col) = e.span().map(|s| line_col(text, s.start)).unwrap_or((0, 0));
         Problems::one(
@@ -307,11 +370,7 @@ pub fn parse_rules(text: &str) -> Result<Vec<Rule>, Problems> {
     for (i, r) in raw.rule.into_iter().enumerate() {
         let at = format!("rule.{i}");
         let id = r.id;
-        if id.is_empty()
-            || !id
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        {
+        if !valid_id(&id) {
             out.push(invalid(
                 format!("{at}.id"),
                 format!("rule id `{id}` must be lowercase letters, digits and `-`"),
@@ -371,5 +430,38 @@ pub fn parse_rules(text: &str) -> Result<Vec<Rule>, Problems> {
             reason: r.reason,
         });
     }
-    out.into_result(rules)
+    let mut floor: Vec<Exclusion> = Vec::new();
+    for (i, f) in raw.floor.into_iter().enumerate() {
+        let at = format!("floor.{i}");
+        let id = f.id;
+        if !valid_id(&id) {
+            out.push(invalid(
+                format!("{at}.id"),
+                format!("floor id `{id}` must be lowercase letters, digits and `-`"),
+            ));
+        }
+        if rules.iter().any(|x| x.id == id) || floor.iter().any(|x| x.id == id) {
+            out.push(invalid(
+                format!("{at}.id"),
+                format!("id `{id}` is used more than once"),
+            ));
+        }
+        if f.reason.trim().is_empty() {
+            out.push(invalid(
+                format!("{at}.reason"),
+                format!("floor entry `{id}` has no reason"),
+            ));
+        }
+        let when = when_of(f.when, &format!("{at}.when"), &id, &mut out);
+        let except = f
+            .except
+            .map(|e| when_of(e, &format!("{at}.except"), &id, &mut out));
+        floor.push(Exclusion {
+            id,
+            when,
+            except,
+            reason: f.reason,
+        });
+    }
+    out.into_result((rules, floor))
 }

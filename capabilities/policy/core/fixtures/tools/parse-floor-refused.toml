@@ -1,0 +1,18 @@
+summary = "A [[floor]] entry needs a fresh id and a reason, and its when is checked like a rule's."
+tool = "parse"
+input.text = """
+version = 2
+
+[[rule]]
+id = "reads"
+when = { access = "read" }
+reason = "reads run"
+
+[[floor]]
+id = "reads"
+when = { effects = ["melt"] }
+reason = ""
+"""
+
+[expect]
+problems = ["policy.invalid", "policy.invalid", "policy.invalid"]

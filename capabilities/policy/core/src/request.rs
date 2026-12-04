@@ -28,6 +28,10 @@ pub struct Request {
     /// Who its write declares must approve.
     #[serde(default)]
     pub approvers: Approvers,
+    /// Whether its write declares it changes who may do what (policy, grants, identity,
+    /// trust between spaces).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trust: bool,
     /// The repository paths it touches (a landing's changed files), when it touches any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paths: Vec<String>,
@@ -68,6 +72,7 @@ impl Request {
             effects: Vec::new(),
             sensitive: false,
             approvers: Approvers::Person,
+            trust: false,
             paths: Vec::new(),
             peer: None,
         }
@@ -92,6 +97,7 @@ impl Request {
             effects: spec.effects.clone(),
             sensitive: !spec.sensitive.is_empty(),
             approvers: spec.approvers,
+            trust: spec.trust,
             paths: paths_of(&subject.change),
             peer: peer_of(&subject.change),
         }
