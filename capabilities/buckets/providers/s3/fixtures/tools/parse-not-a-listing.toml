@@ -1,0 +1,6 @@
+summary = "An answer that is not a listing is refused, not read as empty."
+tool = "parse"
+input = { answer = { kind = "objects", xml = "<html>captive portal</html>" } }
+
+[expect]
+problems = ["buckets.s3.answer"]

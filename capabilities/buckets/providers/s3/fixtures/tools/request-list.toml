@@ -1,0 +1,6 @@
+summary = "A signed ListObjectsV2 request, at the env's time, the query sorted and encoded."
+tool = "request"
+input = { endpoint = { base = "https://s3.fr-par.scw.cloud", region = "fr-par" }, keys = { access_key_id = "AKEXAMPLE", secret_access_key = "example-secret" }, call = { kind = "list_objects", bucket = "example-source-bucket", prefix = "example/takeout-2025-12-29/", max_keys = 2 } }
+
+[expect]
+output = { method = "GET", url = "https://s3.fr-par.scw.cloud/example-source-bucket?list-type=2&max-keys=2&prefix=example%2Ftakeout-2025-12-29%2F" }

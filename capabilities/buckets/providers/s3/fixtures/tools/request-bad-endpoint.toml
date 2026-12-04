@@ -1,0 +1,6 @@
+summary = "A plain-HTTP endpoint is refused before anything is signed."
+tool = "request"
+input = { endpoint = { base = "http://s3.fr-par.scw.cloud", region = "fr-par" }, keys = { access_key_id = "AKEXAMPLE", secret_access_key = "example-secret" }, call = { kind = "list_buckets" } }
+
+[expect]
+problems = ["buckets.s3.endpoint"]

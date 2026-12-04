@@ -1,0 +1,7 @@
+summary = "A bucket that never held anything has an empty version list."
+tool = "parse"
+input = { answer = { kind = "versions", xml = "<ListVersionsResult><Name>example-backup-bucket</Name></ListVersionsResult>" } }
+
+[expect]
+output = { empty = true }
+exact = true
