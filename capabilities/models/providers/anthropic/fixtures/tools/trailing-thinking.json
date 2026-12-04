@@ -1,0 +1,67 @@
+{
+  "summary": "An assistant message never ends in thinking; one left empty is dropped.",
+  "tool": "request",
+  "input": {
+    "body": {
+      "model": "claude-opus-5",
+      "max_tokens": 10,
+      "messages": [
+        {
+          "role": "user",
+          "content": "a"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "b"
+            },
+            {
+              "type": "thinking",
+              "thinking": "c"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "redacted_thinking",
+              "data": "d"
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "e"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "output": {
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "a"
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": "e"
+          }
+        ]
+      }
+    }
+  }
+}

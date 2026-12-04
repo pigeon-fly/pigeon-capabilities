@@ -408,6 +408,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-models-anthropic"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-models",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-models-openai"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-models",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-policy-privacy"
 version = "0.1.0"
 dependencies = [

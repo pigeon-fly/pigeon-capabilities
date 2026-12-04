@@ -1,0 +1,40 @@
+{
+  "summary": "A model that refuses `any` gets `auto`, keeping disable_parallel_tool_use.",
+  "tool": "request",
+  "input": {
+    "body": {
+      "model": "claude-sonnet-5-5",
+      "max_tokens": 10,
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "tools": [
+        {
+          "name": "read",
+          "description": "r",
+          "input_schema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "tool_choice": {
+        "type": "any",
+        "disable_parallel_tool_use": true
+      }
+    }
+  },
+  "expect": {
+    "output": {
+      "body": {
+        "tool_choice": {
+          "type": "auto",
+          "disable_parallel_tool_use": true
+        }
+      }
+    }
+  }
+}
