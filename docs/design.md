@@ -1646,8 +1646,24 @@ hosts, migrates and tests.
    would allow `version = "^1"` requirements.
 3. **Which host leads `email.import`**: this plan switches the CLI first and the Data Worker
    second. Or should the Worker lead, since it holds the running backfills and their checkpoints?
+   **Decided (P9): the Data Worker leads, the CLI follows.** The Worker holds the running
+   backfills, their checkpoints and their manifest parts, so it switches first and no live run
+   is left on the old code: its run record resumes as `email.import`'s schema 1
+   (`{"from": "platform", "job", "run"}`), migrated into per-mailbox cursors with its counts and
+   its next manifest part, its sealed password never read (the host passes the secret). The
+   CLI has only its `cursors` table, which migrates the same way whenever it switches
+   (`{"from": "cli", …}`), and then checks the space's pin before it runs ("Pinning and
+   consuming", 4). Both migrations are in the crate, so the order is a choice of risk, not a
+   constraint.
 4. **Space-pinned import logic**: should `email.import` and `buckets.import` be pinned per space
    (as above), or follow whatever the platform carries, as most components do today?
+   **Decided (P9): pinned per space, both.** They are the machines whose runs outlive a
+   deploy, so the space's pin says which carried version a run may resume on:
+   `decide_resume` honours it (a platform run stays on `^0.1` beside a later major that no
+   longer reads its schema, rather than being stranded), and the CLI refuses a version
+   outside it, so a Mac's import and the Worker's behave the same for one space. A space
+   starts on the major the host carries at the stand-up; moving the pin takes the passkey, as
+   any pin.
 5. **Approval**: should a major build-pin bump in the platform wait for your passkey?
 6. **`buckets`** (decided): the earlier draft said `storage/` to keep connector names, but
    those are `data.read.*`, so no name fitted unchanged. `buckets/` says what it is.
@@ -1699,6 +1715,11 @@ hosts, migrates and tests.
     **Decided (P7): 30 days.** `buckets.import` declares `max_idle_ms` of 30 days; past it,
     `decide_resume` answers `Idle` and the run waits for the person. A stopped run's own
     checkpoint survives the wait, so restarting it continues after its last finished key.
+    **Confirmed (P9) for `email.import`: 30 days too.** It declares the same `max_idle_ms`;
+    past it the run waits for the person. Its checkpoint keeps each mailbox's UIDVALIDITY and
+    last UID (or the export's cursor), so a restart continues after the last finished message;
+    a mailbox whose UIDVALIDITY changed during the wait is read again from its start, with a
+    notice, and the space keeps one copy of each message by its SHA-256.
 17. **The console's default mount**: a subdomain (as here) or a path?
     **Decided (P4): a subdomain** (`console.<zone>`), its own origin with a `__Host-` cookie
     and the console's CSP. A path mount is an option, refused on a host whose sites run scripts
