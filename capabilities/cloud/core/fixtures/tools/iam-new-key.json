@@ -1,0 +1,25 @@
+{
+  "summary": "A new key's secret never comes back.",
+  "tool": "iam_read",
+  "input": {
+    "kind": "new_key",
+    "answer": {
+      "access_key": "SCW00000000000000000",
+      "application_id": "app-1",
+      "description": "reader",
+      "default_project_id": "proj-1",
+      "editable": true,
+      "deletable": true,
+      "managed": false,
+      "secret_key": "placeholder-secret"
+    }
+  },
+  "expect": {
+    "output": {
+      "secret": true,
+      "key": {
+        "access_key": "SCW00000000000000000"
+      }
+    }
+  }
+}

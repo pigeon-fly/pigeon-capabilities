@@ -1,0 +1,28 @@
+{
+  "summary": "Each differing path is one line.",
+  "tool": "differences",
+  "input": {
+    "expected": {
+      "a": 1,
+      "b": {
+        "c": "x"
+      }
+    },
+    "actual": {
+      "a": 2,
+      "b": {
+        "c": "x",
+        "d": true
+      }
+    }
+  },
+  "expect": {
+    "output": {
+      "differences": [
+        "a: expected 1, found 2",
+        "b.d: expected null, found true"
+      ]
+    },
+    "exact": true
+  }
+}

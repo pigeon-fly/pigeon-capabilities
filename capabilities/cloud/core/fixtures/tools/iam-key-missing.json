@@ -1,0 +1,15 @@
+{
+  "summary": "A key without an access key is refused.",
+  "tool": "iam_read",
+  "input": {
+    "kind": "key",
+    "answer": {
+      "description": "x"
+    }
+  },
+  "expect": {
+    "problems": [
+      "cloud.answer"
+    ]
+  }
+}

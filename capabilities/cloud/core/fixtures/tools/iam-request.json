@@ -1,0 +1,32 @@
+{
+  "summary": "A request carries its query encoded and no auth header.",
+  "tool": "iam_request",
+  "input": {
+    "method": "GET",
+    "path": "/api-keys",
+    "query": [
+      [
+        "application_id",
+        "app 1"
+      ],
+      [
+        "page",
+        "1"
+      ]
+    ]
+  },
+  "expect": {
+    "output": {
+      "method": "GET",
+      "url": "https://api.scaleway.com/iam/v1alpha1/api-keys?application_id=app%201&page=1",
+      "headers": [
+        [
+          "Accept",
+          "application/json"
+        ]
+      ],
+      "body": ""
+    },
+    "exact": true
+  }
+}

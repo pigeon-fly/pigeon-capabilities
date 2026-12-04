@@ -1,0 +1,24 @@
+{
+  "summary": "A plan with an unknown action is refused.",
+  "tool": "plan_subject",
+  "input": {
+    "space": "home-a",
+    "plan": {
+      "provider": "scaleway",
+      "kind": "api_key",
+      "action": "resize",
+      "args": {
+        "application_id": "app-1",
+        "description": "example-source-bucket reader"
+      },
+      "before": {
+        "keys": 0
+      }
+    }
+  },
+  "expect": {
+    "problems": [
+      "wire.bad_request"
+    ]
+  }
+}

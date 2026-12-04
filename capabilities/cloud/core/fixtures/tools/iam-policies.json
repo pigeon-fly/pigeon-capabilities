@@ -1,0 +1,28 @@
+{
+  "summary": "Policies read with their application.",
+  "tool": "iam_read",
+  "input": {
+    "kind": "policies",
+    "answer": {
+      "policies": [
+        {
+          "id": "p1",
+          "name": "read",
+          "application_id": "app-1"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "output": {
+      "policies": [
+        {
+          "id": "p1",
+          "name": "read",
+          "application_id": "app-1"
+        }
+      ]
+    },
+    "exact": true
+  }
+}
