@@ -1,0 +1,8 @@
+summary = "A trigger is outside what the copy carries: it needs a decision."
+tool = "copy_sql"
+
+[input]
+schema = ["CREATE TRIGGER t AFTER INSERT ON messages BEGIN SELECT 1; END"]
+
+[expect]
+problems = ["spaces.tenancy.sql"]

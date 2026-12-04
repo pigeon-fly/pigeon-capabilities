@@ -1,0 +1,55 @@
+summary = "A bucket in the source ledger that no site uses has no planned step after the move: decide it first."
+tool = "move"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+version = 7
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+worker = "example-b"
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+route = [{ hosts = ["example-b.test"], path = "/", site = "main" }]
+
+[input.ledger]
+workers = { example-b = "v1:module" }
+buckets = ["example-b-site", "example-source-bucket"]
+
+[input.pinned]
+space = "tenant-a"
+version = 7
+from = "00000000000000000000000000000001"
+to = "00000000000000000000000000000002"
+from_revision = 4
+to_revision = 9
+stage = "v1:stage"
+
+[input.stage]
+space = "tenant-a"
+from = "00000000000000000000000000000001"
+to = "00000000000000000000000000000002"
+worker = "example-b-moved"
+bucket = "example-b-moved-site"
+digest = "v1:stage"
+
+[input.source]
+account_id = "00000000000000000000000000000001"
+revision = 4
+members = ["tenant-a"]
+claims = [
+  { resource = { kind = "worker", id = "example-b" }, owner = "tenant-a" },
+  { resource = { kind = "zone", id = "example-b.test" }, owner = "tenant-a" },
+]
+
+[input.destination]
+account_id = "00000000000000000000000000000002"
+revision = 9
+members = ["incumbent-a"]
+claims = [
+  { resource = { kind = "worker", id = "example-b-moved" }, owner = "tenant-a" },
+  { resource = { kind = "bucket", id = "example-b-moved-site" }, owner = "tenant-a" },
+  { resource = { kind = "zone", id = "example.test" }, owner = "incumbent-a" },
+]
+
+[expect]
+problems = ["spaces.tenancy.fate"]

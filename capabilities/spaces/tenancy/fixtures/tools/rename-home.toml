@@ -1,0 +1,24 @@
+summary = "The rename is one subject in the home space, its basis the old record's digest."
+tool = "rename_home"
+
+[input]
+from = "home-a"
+to = "example.test"
+
+[input.seen]
+index = ["home-a"]
+
+[input.seen.old]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[expect.output.subject]
+to = { space = { id = "home-a" }, capability = "spaces.tenancy", tool = "rename_home" }
+change = { from = "home-a", to = "example.test", lines = [
+  "write the renamed record at space:example.test (version 1)",
+  "list example.test in the index in place of home-a",
+  "leave a tombstone at space:home-a naming example.test",
+] }
+basis = [{ what = "record:home-a" }]

@@ -1,0 +1,36 @@
+summary = "A rename that stopped part way plans only what remains: the tombstone and new record are there, one key is left to move."
+tool = "rename_plan"
+
+[input]
+from = "home-a"
+to = "example.test"
+
+[input.seen]
+index = ["example.test", "tenant-a"]
+keys = [
+  { from = "ledger:home-a", to = "ledger:example.test", new = "v1:ledger" },
+  { from = "data_url:home-a", to = "data_url:example.test", old = "v1:url", new = "v1:url" },
+]
+
+[input.seen.old]
+renamed_to = "example.test"
+renamed_from = "home-a"
+renamed_ms = 1800000000000
+compat_until_ms = 1802592000000
+approval = "approval-2"
+
+[input.seen.new]
+id = "example.test"
+title = "Home A"
+version = 5
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[expect]
+exact = true
+
+[expect.output]
+done = false
+stopped = false
+lines = ["move data_url:home-a to data_url:example.test"]
+steps = [{ step = "move_key", from = "data_url:home-a", to = "data_url:example.test" }]

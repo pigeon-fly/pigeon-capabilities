@@ -1,0 +1,36 @@
+summary = "A space joins a shared account: everything it derives is claimed for it, beside another space's claims, and the revision moves on."
+tool = "admit"
+
+[input]
+revision = 4
+
+[input.index]
+account_id = "00000000000000000000000000000001"
+revision = 4
+members = ["incumbent-a"]
+claims = [
+  { resource = { kind = "worker", id = "example" }, owner = "incumbent-a" },
+  { resource = { kind = "zone", id = "example.test" }, owner = "incumbent-a" },
+]
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+worker = "example-b"
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+route = [{ hosts = ["example-b.test"], path = "/", site = "main" }]
+
+[expect.output.index]
+revision = 5
+members = ["incumbent-a", "tenant-a"]
+claims = [
+  { resource = { kind = "worker", id = "example" }, owner = "incumbent-a" },
+  { resource = { kind = "worker", id = "example-b" }, owner = "tenant-a" },
+  { resource = { kind = "bucket", id = "example-b-site" }, owner = "tenant-a" },
+  { resource = { kind = "domain", id = "example-b.test" }, owner = "tenant-a" },
+  { resource = { kind = "zone", id = "example-b.test" }, owner = "tenant-a" },
+  { resource = { kind = "zone", id = "example.test" }, owner = "incumbent-a" },
+  { resource = { kind = "secret_prefix", id = "TENANT_A_" }, owner = "tenant-a" },
+]

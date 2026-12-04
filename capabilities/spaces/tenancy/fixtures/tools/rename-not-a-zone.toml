@@ -1,0 +1,15 @@
+summary = "The home id must be one of its zones: anything else is refused, and nothing runs."
+tool = "rename_home"
+
+[input]
+from = "home-a"
+to = "example-b.test"
+
+[input.seen.old]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[expect]
+problems = ["spaces.tenancy.rename"]

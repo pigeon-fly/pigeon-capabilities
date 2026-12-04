@@ -1,0 +1,23 @@
+summary = "A space that moved out keeps its claims until cleanup: no one else takes its names meanwhile."
+tool = "admit"
+
+[input]
+revision = 2
+
+[input.index]
+account_id = "00000000000000000000000000000001"
+revision = 2
+departed = [{ space = "incumbent-a", to = "00000000000000000000000000000002", moved = "2027-01-10" }]
+claims = [{ resource = { kind = "zone", id = "example-b.test" }, owner = "incumbent-a" }]
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+worker = "example-b"
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+route = [{ hosts = ["example-b.test"], path = "/", site = "main" }]
+
+[expect]
+problems = ["spaces.tenancy.claimed", "spaces.tenancy.claimed"]

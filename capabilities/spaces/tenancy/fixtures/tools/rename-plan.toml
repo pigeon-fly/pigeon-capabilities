@@ -1,0 +1,31 @@
+summary = "Renaming the home space to one of its zones: write the renamed record a version on, move its state keys, expire open approvals naming the old id, swap the index, reattribute its jobs, and leave a tombstone at the old key."
+tool = "rename_plan"
+
+[input]
+from = "home-a"
+to = "example.test"
+
+[input.seen]
+index = ["home-a", "tenant-a"]
+keys = [{ from = "ledger:home-a", to = "ledger:example.test", old = "v1:ledger" }]
+approvals = ["approval-1"]
+jobs = 3
+
+[input.seen.old]
+id = "home-a"
+title = "Home A"
+version = 4
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[expect.output]
+done = false
+stopped = false
+steps = [
+  { step = "write_record", key = "space:example.test", record = { id = "example.test", version = 5, account = { kind = "home" } } },
+  { step = "move_key", from = "ledger:home-a", to = "ledger:example.test" },
+  { step = "expire_approvals", subject = "home-a", ids = ["approval-1"] },
+  { step = "swap_index", from = "home-a", to = "example.test" },
+  { step = "reattribute_jobs", from = "home-a", to = "example.test", jobs = 3 },
+  { step = "tombstone", key = "space:home-a", renamed_from = "home-a", renamed_to = "example.test" },
+]

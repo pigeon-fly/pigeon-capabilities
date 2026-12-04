@@ -1,0 +1,14 @@
+summary = "The copy is verified when the destination holds every source row exactly."
+tool = "copy_verify"
+
+[input]
+columns = ["id", "size"]
+source = [{ id = "m1", size = 10 }, { id = "m2", size = 20 }]
+destination = [{ id = "m1", size = 10 }, { id = "m2", size = 21 }]
+
+[expect]
+exact = true
+
+[expect.output]
+missing = 1
+verified = false

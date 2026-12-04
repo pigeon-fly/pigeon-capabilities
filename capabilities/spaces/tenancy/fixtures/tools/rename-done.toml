@@ -1,0 +1,14 @@
+summary = "Renamed and its tombstone removed: nothing is left, and the write is refused."
+tool = "rename_home"
+
+[input]
+from = "home-a"
+to = "example.test"
+
+[input.seen.new]
+id = "example.test"
+title = "Home A"
+account = { kind = "home" }
+
+[expect]
+problems = ["spaces.tenancy.rename"]

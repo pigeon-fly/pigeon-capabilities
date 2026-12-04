@@ -1,0 +1,22 @@
+[package]
+name = "pigeon-spaces-tenancy"
+description = "Which account a space lives in: the shared account's reservation index, moving a space between accounts, the zone move, the home rename"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+pigeon-spaces.workspace = true
+pigeon-spaces-plan.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true
