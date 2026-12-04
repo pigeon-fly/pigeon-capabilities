@@ -1,0 +1,19 @@
+summary = "A plan is judged by its computed steps, not its name: one delete step keeps it with the person; the policy's [[floor]] adds its own bar."
+tool = "floor"
+input.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "spaces.plan", tool = "apply" }, change = { steps = [{ name = "add zone", effects = ["create"] }, { name = "drop old route", effects = ["delete"] }] } }] }
+input.current.writes = [{ tool = "spaces.plan.apply", write = { name = "apply", effects = ["create", "update", "delete"], computed = true, delegable = ["steps"] } }]
+input.current.policy = """
+version = 2
+[[rule]]
+id = "writes"
+when = { access = "write" }
+need = "person"
+reason = "every change is approved once"
+[[floor]]
+id = "plans-are-mine"
+when = { address = "spaces.plan.*" }
+reason = "I apply plans myself"
+"""
+
+[expect]
+output = { delegable = false, bars = [{ index = 0, why = "destructive", effect = "delete" }, { index = 0, why = "policy", rule = "plans-are-mine" }] }

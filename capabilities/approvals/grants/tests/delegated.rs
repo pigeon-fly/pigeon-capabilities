@@ -1,7 +1,7 @@
 //! A delegate approves under a grant, end to end through the record, and uses are taken.
 
 use pigeon_approvals::executor::{self, Current, Declared};
-use pigeon_approvals::{Approval, Proposal, State, Via};
+use pigeon_approvals::{Proposal, State, Via};
 use pigeon_approvals_grants::{Grant, NoRules, Usage, check, revoke, spend, take};
 use pigeon_kit::declare::Effect;
 use pigeon_kit::{Address, Env, Subject, write};
@@ -29,6 +29,11 @@ fn a_delegate_fills_the_persons_slot_once() {
                 .delegable(&["spend_usd"]),
         )],
         observed: vec![],
+        grants: vec![pigeon_approvals::GrantNow {
+            id: "grant-1".into(),
+            expires_ms: Env::test().now_ms + 86_400_000,
+            revoked_ms: None,
+        }],
     };
     let proposal = Proposal {
         subjects: vec![Subject::new(
@@ -40,8 +45,7 @@ fn a_delegate_fills_the_persons_slot_once() {
         lifetime: Default::default(),
         after: None,
     };
-    let (decision, schemas) = executor::plan(&proposal, &current).unwrap();
-    let mut a = Approval::new(&env, proposal, decision.approvers, decision.rule, schemas);
+    let mut a = executor::file(&env, &proposal, &current).unwrap();
     let mut g = grant();
     let approver = check(
         &g,
@@ -79,6 +83,6 @@ fn a_delegate_fills_the_persons_slot_once() {
     assert_eq!(again.unwrap_err().codes(), ["approval.grant"], "used up");
     revoke(&mut g, "person-b", env.now_ms);
     assert!(g.revoked_ms.is_some());
-    executor::claim(&mut a, &current, env.now_ms).unwrap();
+    executor::claim(&mut a, &current, env.now_ms + 900_000).unwrap();
     assert_eq!(a.state, State::Executed);
 }

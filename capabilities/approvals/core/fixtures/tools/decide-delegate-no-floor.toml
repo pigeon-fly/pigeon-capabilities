@@ -1,0 +1,18 @@
+summary = "An approval filed without its floor worked out stays with the person."
+tool = "decide"
+input.approve = true
+input.reason = "the post is ready"
+input.approver = { id = "ai-agent:executor", holds = ["owner:home-a"], via = { grant = "grant-1" }, waives = ["expose"] }
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "web", tool = "publish" }, change = { page = "/blog/posts/hello/" } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+created_ms = 1796378400000
+state = "proposed"
+expires_ms = 1796379000000
+
+[expect]
+problems = ["approval.floor"]

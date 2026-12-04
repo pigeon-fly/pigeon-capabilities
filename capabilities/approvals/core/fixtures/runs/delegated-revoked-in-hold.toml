@@ -1,0 +1,38 @@
+summary = """
+Revoked mid-hold: the person revokes grant-1 while an approval made under it is held. When the
+hold has passed the executor finds the grant revoked and refuses it; nothing runs."""
+start.proposal = { proposer = "ai-agent:planner", reason = "the nightly import", subjects = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }] }
+
+[[step]]
+expect.do = [{ effect = "current", what = [] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "buckets.import.start", write = { name = "start", effects = ["create"], delegable = ["bytes"] } }] }
+expect.do = [{ effect = "save", approval = { state = "proposed", floor = [] } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+at = "+2m"
+outcome = { outcome = "decided", approver = { id = "ai-agent:executor", holds = ["owner:home-a"], via = { grant = "grant-1" }, hold_ms = 900000 }, approve = true, digest = "v1:96ef3c4a5fdf340aadc84a8930ae8a1ce2649cfa1c7de90c61ecf6ccead9352e", reason = "within the day's 500 GB" }
+expect.do = [{ effect = "save", approval = { state = "approved", held_until_ms = 1796379420000 } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+
+[[step]]
+at = "+15m"
+outcome = { outcome = "tick" }
+expect.do = [{ effect = "current", what = [] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "buckets.import.start", write = { name = "start", effects = ["create"], delegable = ["bytes"] } }], grants = [{ id = "grant-1", expires_ms = 1796464800000, revoked_ms = 1796378700000 }] }
+expect.do = [{ effect = "save", approval = { state = "denied", ended = { code = "approval.revoked" } } }, { effect = "refused", problems = [{ code = "approval.revoked" }] }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.done = { state = "denied", ran = 0, problems = ["approval.revoked"] }

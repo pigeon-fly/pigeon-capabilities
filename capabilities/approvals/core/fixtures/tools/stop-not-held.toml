@@ -1,0 +1,17 @@
+summary = "Nothing to stop: a delegate's grant cannot stop it, and an approval the person approved is not held."
+tool = "stop"
+input.approver = { id = "person-b", holds = ["owner:home-a"] }
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "web", tool = "publish" }, change = { page = "/blog/posts/hello/" } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+created_ms = 1796378400000
+state = "approved"
+expires_ms = 1796379000000
+decisions = [{ by = "person-b", party = "owner:home-a", approve = true, via = "passkey", at_ms = 1796378400000 }]
+
+[expect]
+problems = ["approvals.held"]

@@ -30,6 +30,7 @@ fn current() -> Current {
             write("start").effects(&[Does::Create]),
         )],
         observed: vec![],
+        grants: vec![],
     }
 }
 
@@ -95,6 +96,55 @@ fn machines_wait_on_an_approval_as_an_effect() {
         panic!("declined")
     };
     assert_eq!(problems.codes(), ["approval.expired"]);
+}
+
+#[test]
+fn a_delegate_answers_a_waiting_machine_after_the_hold() {
+    let env = Env::test();
+    let subject = proposal().subjects.remove(0);
+    let p = machine::proposal_for(&Common::Approve(subject), "email.import", "run-1").unwrap();
+    let mut a = pigeon_approvals::executor::file(&env, &p, &current()).unwrap();
+    assert_eq!(a.floor, Some(vec![]), "a create passes the floor");
+    let delegate = Approver {
+        id: "ai-agent:executor".into(),
+        holds: vec![pigeon_policy::Party::Owner(pigeon_kit::SpaceRef::local(
+            "home-a",
+        ))],
+        via: pigeon_approvals::Via::Grant("grant-1".into()),
+        hold_ms: None,
+        waives: vec![],
+    };
+    a.decide(
+        &delegate,
+        true,
+        &a.digest.to_string(),
+        "the night's import",
+        env.now_ms,
+    )
+    .unwrap();
+    let until = env.now_ms + record::DEFAULT_HOLD_MS;
+    assert_eq!(a.held_until_ms, Some(until), "held 15 minutes by default");
+    assert!(matches!(
+        machine::waiting(&a, env.now_ms),
+        machine::Waiting::Held { ref grant, .. } if grant == "grant-1"
+    ));
+    let mut now = current();
+    now.grants = vec![pigeon_approvals::GrantNow {
+        id: "grant-1".into(),
+        expires_ms: until + 1,
+        revoked_ms: None,
+    }];
+    let early = pigeon_approvals::executor::claim(&mut a, &now, env.now_ms).unwrap_err();
+    assert_eq!(early.codes(), ["approvals.held"]);
+    assert_eq!(machine::answer(&a), None, "held: the machine still waits");
+    pigeon_approvals::executor::claim(&mut a, &now, until).unwrap();
+    assert_eq!(
+        machine::answer(&a),
+        Some(Reply::Approved {
+            digest: a.digest.to_string()
+        })
+    );
+    assert_eq!(machine::waiting(&a, until), machine::Waiting::Ended);
 }
 
 #[test]

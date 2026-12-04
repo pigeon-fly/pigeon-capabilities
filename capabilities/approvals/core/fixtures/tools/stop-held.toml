@@ -1,0 +1,19 @@
+summary = "Undone within the hold: the person stops a delegated approval, signed in; it is refused before it runs."
+tool = "stop"
+input.approver = { id = "person-b", holds = ["owner:home-a"], via = "session" }
+input.reason = "not yet"
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "web", tool = "publish" }, change = { page = "/blog/posts/hello/" } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+created_ms = 1796378400000
+state = "approved"
+expires_ms = 1796379960000
+held_until_ms = 1796379360000
+decisions = [{ by = "ai-agent:executor", party = "owner:home-a", approve = true, via = { grant = "grant-1" }, at_ms = 1796378460000, reason = "the post is ready", waives = ["expose"] }]
+
+[expect]
+output = { state = "denied", ended = { code = "approval.denied", data = { held = true } } }

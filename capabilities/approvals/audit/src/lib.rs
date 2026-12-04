@@ -147,7 +147,7 @@ pub fn records(before: Option<&Approval>, after: &Approval, now_ms: i64) -> Vec<
                 what(after),
                 d.reason
             ),
-            Via::Passkey => format!(
+            Via::Passkey | Via::Session => format!(
                 "{} {verb} {}{}",
                 d.by,
                 what(after),

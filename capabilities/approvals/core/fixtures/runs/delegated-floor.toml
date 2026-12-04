@@ -1,0 +1,46 @@
+summary = """
+The floor: a retention cut deletes, so a delegate's approval is refused whatever its grant says,
+and the approval keeps waiting until the person approves it with their passkey; then it runs at
+once, with no hold."""
+start.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "content.retention", tool = "delete" }, change = { before = "2020-01-01" } }] }
+
+[[step]]
+expect.do = [{ effect = "current", what = [] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "content.retention.delete", write = { name = "delete", effects = ["delete"] } }] }
+expect.do = [{ effect = "save", approval = { state = "proposed", rule = "destructive-writes", floor = [{ index = 0, why = "destructive", effect = "delete" }] } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+at = "+1m"
+outcome = { outcome = "decided", approver = { id = "ai-agent:executor", holds = ["owner:home-a"], via = { grant = "grant-1" } }, approve = true, digest = "v1:fe7efe24467b2b56890d724ce9ec078b8dab44cb9dc06e3339f47f46b992586f", reason = "old mail" }
+expect.do = [{ effect = "refused", problems = [{ code = "approval.floor", data = { why = "destructive" } }] }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+at = "+1m"
+outcome = { outcome = "decided", approver = { id = "person-b", holds = ["owner:home-a"] }, approve = true, digest = "v1:fe7efe24467b2b56890d724ce9ec078b8dab44cb9dc06e3339f47f46b992586f" }
+expect.do = [{ effect = "save", approval = { state = "approved" } }, { effect = "current", what = [] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "content.retention.delete", write = { name = "delete", effects = ["delete"] } }] }
+expect.do = [{ effect = "save", approval = { state = "executed" } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.do = [{ effect = "run", index = 0 }]
+
+[[step]]
+outcome = { outcome = "ran", value = { deleted = 12 } }
+expect.do = [{ effect = "save", approval = { state = "executed", run = { status = "done" } } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.done = { state = "executed", run = "done", ran = 1 }

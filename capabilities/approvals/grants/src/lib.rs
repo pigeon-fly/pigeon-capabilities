@@ -465,6 +465,8 @@ pub fn check(
         id: approver_id.to_owned(),
         holds: vec![grant.party()],
         via: Via::Grant(grant.id.clone()),
+        hold_ms: None,
+        waives: Vec::new(),
     })
 }
 

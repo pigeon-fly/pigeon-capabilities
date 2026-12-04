@@ -1,0 +1,7 @@
+summary = "A change that shows an effect its write does not declare is refused, delegated or not."
+tool = "plan"
+input.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "spaces.plan", tool = "apply" }, change = { steps = [{ name = "wipe", effects = ["purge"] }] } }] }
+input.current = { writes = [{ tool = "spaces.plan.apply", write = { name = "apply", effects = ["create", "update", "delete"], computed = true } }] }
+
+[expect]
+problems = ["approvals.effects"]

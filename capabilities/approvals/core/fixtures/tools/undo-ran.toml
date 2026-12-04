@@ -1,0 +1,19 @@
+summary = "Undone after it ran: the recorded way back is an ordinary proposal, after the approval it reverses, for the policy and the floor to decide."
+tool = "undo"
+input.by = "person-b"
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "web", tool = "publish" }, change = { page = "/blog/posts/hello/" } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+created_ms = 1796378400000
+state = "executed"
+expires_ms = 1796379000000
+held_until_ms = 1796378400000
+decisions = [{ by = "ai-agent:executor", party = "owner:home-a", approve = true, via = { grant = "grant-1" }, at_ms = 1796378460000, reason = "the post is ready", waives = ["expose"] }]
+run = { key = "apr-0000000000000001/aaaaaaaaaaaaaaaa", status = "done", started_ms = 1796378400000, finished_ms = 1796378460000, results = [{ published = true }], undo = [{ index = 0, subject = { to = { space = { id = "home-a" }, capability = "web", tool = "unpublish" }, change = { page = "/blog/posts/hello/" } } }] }
+
+[expect]
+output = { way = { how = "propose", subjects = 1, missing = 0 }, proposal = { proposer = "person-b", reason = "undo apr-0000000000000001", lifetime = "draft", after = "apr-0000000000000001", subjects = [{ to = { capability = "web", tool = "unpublish" } }] } }

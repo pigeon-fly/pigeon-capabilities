@@ -35,10 +35,12 @@
 #![forbid(unsafe_code)]
 
 pub mod executor;
+pub mod floor;
 pub mod flow;
 pub mod machine;
 pub mod record;
 pub mod sensitive;
+pub mod undo;
 
 use pigeon_kit::declare::{CodeSpec, MachineSpec, NextKind, code};
 use pigeon_kit::machine::{Pure, args, output, unknown_tool};
@@ -47,10 +49,11 @@ use pigeon_kit::{Declaration, Env, tool};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub use executor::{Current, Declared, Order};
+pub use executor::{Current, Declared, GrantNow, Order};
+pub use floor::{Bar, Why};
 pub use flow::{Effect, Flow, Outcome, Receipt};
 pub use record::{
-    Approval, Approver, Decided, Ended, Lifetime, Proposal, RunRecord, RunStatus, State, Via,
+    Approval, Approver, Decided, Ended, Lifetime, Proposal, RunRecord, RunStatus, State, Undo, Via,
 };
 
 /// This capability's own problem codes (kit's `approval.*` family covers the rest).
@@ -63,6 +66,14 @@ pub mod codes {
     pub const TOO_MANY: Code = Code::new("approvals.too_many");
     /// A proposal holds no subjects, or too many.
     pub const BUNDLE: Code = Code::new("approvals.bundle");
+    /// A delegate approved it and it is held: it runs once the hold has passed.
+    pub const HELD: Code = Code::new("approvals.held");
+    /// There is nothing to take back, or no recorded way to.
+    pub const UNDO: Code = Code::new("approvals.undo");
+    /// A delegate approves without saying why.
+    pub const REASON: Code = Code::new("approvals.reason");
+    /// A change shows an effect its write does not declare.
+    pub const EFFECTS: Code = Code::new("approvals.effects");
 }
 
 fn codes_declared() -> Vec<CodeSpec> {
@@ -72,6 +83,12 @@ fn codes_declared() -> Vec<CodeSpec> {
             .summary("The proposer has too many proposals waiting.")
             .next(NextKind::AskPerson),
         code(codes::BUNDLE).summary("A proposal holds 1 to 64 subjects."),
+        code(codes::HELD)
+            .summary("A delegate approved it for the person; it runs once its hold has passed.")
+            .retry(),
+        code(codes::UNDO).summary("There is nothing to take back, or no recorded way to."),
+        code(codes::REASON).summary("A delegate always says why it approves."),
+        code(codes::EFFECTS).summary("The change shows an effect its write does not declare."),
     ]
 }
 
@@ -104,6 +121,21 @@ pub fn declaration() -> Declaration {
         tool("decide")
             .approve()
             .describe("Answers an approval for one approver: approve its digest, or refuse it."),
+    )
+    .tool(
+        tool("floor")
+            .read()
+            .describe("What keeps a proposal's subjects from delegates: the fixed floor and the policy's [[floor]].")
+    )
+    .tool(
+        tool("stop")
+            .approve()
+            .describe("The person stops an approval a delegate approved for them, during its hold: it never runs.")
+    )
+    .tool(
+        tool("undo")
+            .read()
+            .describe("How an approval can be taken back: stop it while held, or the proposal that reverses what it ran.")
     )
     .tool(
         tool("claim")
@@ -140,6 +172,24 @@ struct DecideArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct StopArgs {
+    approval: Approval,
+    approver: Approver,
+    #[serde(default)]
+    reason: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UndoArgs {
+    approval: Approval,
+    by: String,
+    #[serde(default)]
+    reason: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ClaimArgs {
     approval: Approval,
     current: Current,
@@ -160,16 +210,34 @@ impl Pure for Approvals {
             "propose" => {
                 let a: PlanArgs = args(input)?;
                 record::admit(&[], &a.proposal, env.now_ms)?;
-                let (decision, schemas) = executor::plan(&a.proposal, &a.current)?;
-                let writes = a.current.writes_for(&a.proposal.subjects)?;
-                let filed = executor::sealed(&a.proposal, &writes);
-                output(&Approval::new(
-                    env,
-                    filed,
-                    decision.approvers,
-                    decision.rule,
-                    schemas,
-                ))
+                output(&executor::file(env, &a.proposal, &a.current)?)
+            }
+            "floor" => {
+                let a: PlanArgs = args(input)?;
+                let approval = executor::file(env, &a.proposal, &a.current)?;
+                output(
+                    &json!({"bars": approval.floor, "delegable": approval.floor.as_ref().is_some_and(|b| b.iter().all(Bar::waivable))}),
+                )
+            }
+            "stop" => {
+                let StopArgs {
+                    mut approval,
+                    approver,
+                    reason,
+                } = args(input)?;
+                approval.stop(&approver, &reason, env.now_ms)?;
+                output(&approval)
+            }
+            "undo" => {
+                let UndoArgs {
+                    approval,
+                    by,
+                    reason,
+                } = args(input)?;
+                output(&json!({
+                    "way": undo::way(&approval, env.now_ms),
+                    "proposal": undo::proposal(&approval, &by, &reason)?,
+                }))
             }
             "decide" => {
                 let DecideArgs {
