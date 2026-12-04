@@ -1,0 +1,10 @@
+summary = "A provider's page is kept to the requested prefix and made space-relative."
+tool = "scope"
+input = { profile = { state = "enabled", store = "scaleway:home-a", bucket = "example-source-bucket", prefix = "example/" }, prefix = "takeout-2025-12-29/", listing = { objects = [
+  { key = "example/takeout-2025-12-29/a.zip", size = 3, etag = "e", last_modified = "2026-12-01T00:00:00Z" },
+  { key = "example/other/b.zip", size = 3, etag = "e", last_modified = "2026-12-01T00:00:00Z" },
+  { key = "example/takeout-2025-12-29/../c", size = 3, etag = "e", last_modified = "2026-12-01T00:00:00Z" },
+], prefixes = ["example/takeout-2025-12-29/photos/"] } }
+
+[expect]
+output = { listing = { objects = [ { key = "takeout-2025-12-29/a.zip" } ], prefixes = ["takeout-2025-12-29/photos/"] } }

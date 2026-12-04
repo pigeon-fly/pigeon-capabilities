@@ -1,0 +1,8 @@
+summary = "A DigitalOcean account must be read-only."
+tool = "accounts"
+input = { accounts = [
+  { provider = "digitalocean", name = "home-a", endpoint = "https://fra1.digitaloceanspaces.com", region = "fra1", mode = "read_write" },
+] }
+
+[expect]
+problems = ["buckets.account"]

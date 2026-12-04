@@ -1,0 +1,6 @@
+summary = "Object storage turned off reads nothing."
+tool = "scope"
+input = { profile = { state = "disabled" }, key = "a" }
+
+[expect]
+problems = ["buckets.profile"]

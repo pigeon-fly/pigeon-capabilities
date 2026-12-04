@@ -172,6 +172,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-buckets"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "hex",
+ "hmac",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "pigeon-content"
 version = "0.1.0"
 dependencies = [

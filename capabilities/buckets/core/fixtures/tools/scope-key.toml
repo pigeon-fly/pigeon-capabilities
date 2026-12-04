@@ -1,0 +1,6 @@
+summary = "A space-relative path is a key under the approved prefix."
+tool = "scope"
+input = { profile = { state = "enabled", store = "backblaze:home-a", bucket = "example-source-bucket", prefix = "example/" }, key = "takeout-2025-12-29/a.zip" }
+
+[expect]
+output = { key = "example/takeout-2025-12-29/a.zip", bucket = "example-source-bucket" }
