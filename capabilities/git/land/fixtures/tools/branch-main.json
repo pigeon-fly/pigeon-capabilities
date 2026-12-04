@@ -1,0 +1,12 @@
+{
+  "summary": "main never lands.",
+  "tool": "branch_ref",
+  "input": {
+    "branch": "main"
+  },
+  "expect": {
+    "problems": [
+      "git.land.branch"
+    ]
+  }
+}

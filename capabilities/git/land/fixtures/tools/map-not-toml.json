@@ -1,0 +1,12 @@
+{
+  "summary": "Text that is not TOML is refused.",
+  "tool": "map",
+  "input": {
+    "text": "version = = 1"
+  },
+  "expect": {
+    "problems": [
+      "git.land.map"
+    ]
+  }
+}

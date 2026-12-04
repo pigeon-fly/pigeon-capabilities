@@ -1,0 +1,19 @@
+{
+  "summary": "A commit that is not a full id is refused.",
+  "tool": "subject",
+  "input": {
+    "space": "home-a",
+    "branch": "claude/x",
+    "commit": "abc",
+    "base": "1111111111111111111111111111111111111111",
+    "main": "1111111111111111111111111111111111111111",
+    "changed": [
+      "a"
+    ]
+  },
+  "expect": {
+    "problems": [
+      "git.land.invalid"
+    ]
+  }
+}

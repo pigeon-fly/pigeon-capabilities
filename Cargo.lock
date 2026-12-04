@@ -181,6 +181,8 @@ dependencies = [
  "pigeon-kit-testing",
  "serde",
  "serde_json",
+ "sha2",
+ "toml",
 ]
 
 [[package]]

@@ -1,0 +1,12 @@
+{
+  "summary": "A full codex/ ref is taken as given.",
+  "tool": "branch_ref",
+  "input": {
+    "branch": "refs/heads/codex/b"
+  },
+  "expect": {
+    "output": {
+      "ref": "refs/heads/codex/b"
+    }
+  }
+}

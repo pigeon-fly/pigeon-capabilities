@@ -1,0 +1,17 @@
+{
+  "summary": "A tested landing that needs approval waits for it.",
+  "tool": "next",
+  "input": {
+    "state": "testing",
+    "needs_approval": true,
+    "seen": {
+      "seen": "job_ended",
+      "passed": true
+    }
+  },
+  "expect": {
+    "output": {
+      "state": "awaiting_approval"
+    }
+  }
+}

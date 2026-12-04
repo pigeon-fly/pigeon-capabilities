@@ -1,0 +1,19 @@
+{
+  "summary": "main itself is no landing.",
+  "tool": "subject",
+  "input": {
+    "space": "home-a",
+    "branch": "main",
+    "commit": "2222222222222222222222222222222222222222",
+    "base": "1111111111111111111111111111111111111111",
+    "main": "1111111111111111111111111111111111111111",
+    "changed": [
+      "a"
+    ]
+  },
+  "expect": {
+    "problems": [
+      "git.land.branch"
+    ]
+  }
+}

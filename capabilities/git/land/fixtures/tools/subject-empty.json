@@ -1,0 +1,17 @@
+{
+  "summary": "A landing that changes nothing is refused.",
+  "tool": "subject",
+  "input": {
+    "space": "home-a",
+    "branch": "claude/x",
+    "commit": "2222222222222222222222222222222222222222",
+    "base": "1111111111111111111111111111111111111111",
+    "main": "1111111111111111111111111111111111111111",
+    "changed": []
+  },
+  "expect": {
+    "problems": [
+      "git.land.empty"
+    ]
+  }
+}
