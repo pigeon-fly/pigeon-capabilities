@@ -1,0 +1,42 @@
+summary = "Federation's share is one subject with two approvers: the owners of both spaces, each with their own passkey."
+start.proposal = { proposer = "person-b", lifetime = "draft", subjects = [{ to = { space = { id = "home-a" }, capability = "spaces.core", tool = "share" }, change = { peer = "tenant-a", tools = ["buckets.list"] } }] }
+
+[[step]]
+expect.do = [{ effect = "current", what = [] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "spaces.core.share", write = { name = "share", effects = ["expose"], approvers = "both_spaces" } }] }
+expect.do = [{ effect = "save", approval = { state = "proposed", approvers = ["owner:home-a", "owner:tenant-a"] } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+outcome = { outcome = "decided", approver = { id = "person-b", holds = ["owner:home-a"] }, approve = true, digest = "v1:fcbee9de0054729f1aa85d2447010a0c5356bb9accb0f3b5280ff25c66c1c856" }
+expect.do = [{ effect = "save", approval = { state = "proposed", decisions = [{ party = "owner:home-a" }] } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+at = "+1d"
+outcome = { outcome = "decided", approver = { id = "person-c", holds = ["owner:tenant-a"] }, approve = true, digest = "v1:fcbee9de0054729f1aa85d2447010a0c5356bb9accb0f3b5280ff25c66c1c856" }
+expect.do = [{ effect = "save", approval = { state = "approved" } }, { effect = "current", what = [] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "spaces.core.share", write = { name = "share", effects = ["expose"], approvers = "both_spaces" } }] }
+expect.do = [{ effect = "save", approval = { state = "executed" } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.do = [{ effect = "run", index = 0 }]
+
+[[step]]
+outcome = { outcome = "ran", value = { shared = ["buckets.list"] } }
+expect.do = [{ effect = "save" }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.done = { state = "executed", run = "done", ran = 1 }

@@ -1,0 +1,16 @@
+summary = "The space changed since it was approved: refused, stale."
+tool = "claim"
+input.current = { writes = [{ tool = "spaces.core.set", write = { name = "set", effects = ["update"] } }], observed = [{ what = "record", digest = "rec-8" }] }
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "spaces.core", tool = "set" }, change = { pin = "^2" }, basis = [{ what = "record", digest = "rec-7" }] }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:executor"
+state = "approved"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+decisions = [{ by = "person-b", party = "owner:home-a", approve = true, via = "passkey", at_ms = 1796378460000 }]
+[expect]
+problems = ["approval.stale"]

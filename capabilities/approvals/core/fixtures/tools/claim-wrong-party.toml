@@ -1,0 +1,16 @@
+summary = "Approved by someone the policy does not ask for now (the record says a delegate filled it): refused."
+tool = "claim"
+input.current = { writes = [{ tool = "identity.passkeys.remove", write = { name = "remove", effects = ["revoke"] } }] }
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "identity.passkeys", tool = "remove" }, change = { credential = "cred-1" } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:executor"
+state = "approved"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+decisions = [{ by = "ai-agent:reviewer", party = "delegate:home-a", approve = true, via = "passkey", at_ms = 1796378460000 }]
+[expect]
+problems = ["policy.needs_approval"]

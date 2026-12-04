@@ -1,0 +1,86 @@
+summary = """
+A landing that changes both the policy and what the gate runs needs the person and the
+delegate. The delegate approves; approving again fills no second slot (approval.approver); the
+person's passkey completes it, and it lands once."""
+start.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "git.land", tool = "start" }, change = { branch = "claude/gate", paths = [".pigeon/policy.toml", "ci/runner/test.sh"] }, basis = [{ what = "branch.main", digest = "commit-a" }] }] }
+
+[[step]]
+expect.do = [{ effect = "current", what = ["branch.main"] }]
+
+[[step]]
+outcome.outcome = "current"
+outcome.writes = [{ tool = "git.land.start", write = { name = "start", effects = ["update"] } }]
+outcome.observed = [{ what = "branch.main", digest = "commit-a" }]
+outcome.policy = """
+version = 2
+
+[[rule]]
+id = "gate-and-policy"
+when = { address = "git.land.*", paths = ["ci/**"] }
+except = { paths = [".pigeon/policy.toml"] }
+need = "delegate"
+reason = "the gate changes with the delegate"
+
+[[rule]]
+id = "policy-and-gate"
+when = { address = "git.land.*", paths = [".pigeon/policy.toml"] }
+need = "person+delegate"
+reason = "a landing that changes the policy and the gate needs both"
+
+[[rule]]
+id = "landings"
+when = { address = "git.land.*" }
+reason = "landings land"
+"""
+expect.do = [{ effect = "save", approval = { state = "proposed", approvers = ["owner:home-a", "delegate:home-a"], rule = "policy-and-gate" } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+outcome = { outcome = "decided", approver = { id = "ai-agent:reviewer", holds = ["delegate:home-a"] }, approve = true, digest = "v1:e69c47cedf342db40842876e9f85107848b3a762d2e7ce7a6e95360ae1596329", reason = "the gate change is the one discussed" }
+expect.do = [{ effect = "save", approval = { state = "proposed", decisions = [{ by = "ai-agent:reviewer", party = "delegate:home-a", approve = true }] } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+outcome = { outcome = "decided", approver = { id = "ai-agent:reviewer", holds = ["delegate:home-a"] }, approve = true, digest = "v1:e69c47cedf342db40842876e9f85107848b3a762d2e7ce7a6e95360ae1596329" }
+expect.do = [{ effect = "refused", problems = [{ code = "approval.approver" }] }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+outcome = { outcome = "decided", approver = { id = "person-b", holds = ["owner:home-a"] }, approve = true, digest = "v1:e69c47cedf342db40842876e9f85107848b3a762d2e7ce7a6e95360ae1596329" }
+expect.do = [{ effect = "save", approval = { state = "approved" } }, { effect = "current", what = ["branch.main"] }]
+
+[[step]]
+outcome.outcome = "current"
+outcome.writes = [{ tool = "git.land.start", write = { name = "start", effects = ["update"] } }]
+outcome.observed = [{ what = "branch.main", digest = "commit-a" }]
+outcome.policy = """
+version = 2
+
+[[rule]]
+id = "policy-and-gate"
+when = { address = "git.land.*", paths = [".pigeon/policy.toml"] }
+need = "person+delegate"
+reason = "a landing that changes the policy and the gate needs both"
+"""
+expect.do = [{ effect = "save", approval = { state = "executed" } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.do = [{ effect = "run", index = 0 }]
+
+[[step]]
+outcome = { outcome = "ran", value = { landed = "commit-b" } }
+expect.do = [{ effect = "save" }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.done = { state = "executed", run = "done", ran = 1 }

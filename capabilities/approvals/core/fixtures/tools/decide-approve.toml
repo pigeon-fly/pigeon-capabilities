@@ -1,0 +1,17 @@
+summary = "The person approves the digest they were shown: approved, and it must run within ten minutes."
+tool = "decide"
+input.approve = true
+input.approver = { id = "person-b", holds = ["owner:home-a"] }
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "identity.passkeys", tool = "remove" }, change = { credential = "cred-1" } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:executor"
+state = "proposed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+
+[expect]
+output = { state = "approved", expires_ms = 1796379000000, decisions = [{ by = "person-b", party = "owner:home-a", approve = true, via = "passkey" }] }

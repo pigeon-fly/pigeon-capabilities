@@ -1,0 +1,16 @@
+summary = "Replay: claimed once already, it never runs again."
+tool = "claim"
+input.current = { writes = [{ tool = "identity.passkeys.remove", write = { name = "remove", effects = ["revoke"] } }] }
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "identity.passkeys", tool = "remove" }, change = { credential = "cred-1" } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:executor"
+state = "executed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+run = { key = "apr-0000000000000001/aaaaaaaaaaaaaaaa", status = "running", started_ms = 1796378460000 }
+[expect]
+problems = ["approval.used"]

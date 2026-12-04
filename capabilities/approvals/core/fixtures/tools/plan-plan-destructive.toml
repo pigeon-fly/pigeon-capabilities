@@ -1,0 +1,7 @@
+summary = "A plan is judged by its declared effects, not its name: one that deletes needs the person under the destructive rule."
+tool = "plan"
+input.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "spaces.retire", tool = "apply" }, change = { steps = [{ delete = "worker", name = "home-a-console" }] } }] }
+input.current.writes = [{ tool = "spaces.retire.apply", write = { name = "apply", effects = ["delete", "revoke"] } }]
+
+[expect]
+output = { verdict = "approve", approvers = ["owner:home-a"], rule = "destructive-writes" }

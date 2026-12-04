@@ -1,0 +1,25 @@
+summary = "A passkey signed for another digest does not approve it (approval.digest); the right one does."
+start.proposal = { proposer = "ai-agent:executor", subjects = [{ to = { space = { id = "home-a" }, capability = "identity.passkeys", tool = "remove" }, change = { credential = "cred-1" } }] }
+
+[[step]]
+expect.do = [{ effect = "current", what = [] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "identity.passkeys.remove", write = { name = "remove", effects = ["revoke"] } }] }
+expect.do = [{ effect = "save", approval = { state = "proposed" } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+outcome = { outcome = "decided", approver = { id = "person-b", holds = ["owner:home-a"] }, approve = true, digest = "v1:1111111111111111111111111111111111111111111111111111111111111111" }
+expect.do = [{ effect = "refused", problems = [{ code = "approval.digest" }] }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+outcome = { outcome = "decided", approver = { id = "person-b", holds = ["owner:home-a"] }, approve = true, digest = "v1:92d56207015a0a95d0c8376155ee8fdb341c51c1baaceb3e9ca3410be2bc7e4b" }
+expect.do = [{ effect = "save", approval = { state = "approved" } }, { effect = "current", what = [] }]

@@ -1,0 +1,22 @@
+summary = "A space draft (the record's version in its basis); the person refuses it."
+start.proposal = { proposer = "person-b", lifetime = "draft", subjects = [{ to = { space = { id = "home-a" }, capability = "spaces.core", tool = "set" }, change = { capabilities = { "email.import" = { pin = "^1" } } }, basis = [{ what = "record", digest = "v1:0000000000000000000000000000000000000000000000000000000000000007" }] }] }
+
+[[step]]
+expect.do = [{ effect = "current", what = ["record"] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "spaces.core.set", write = { name = "set", effects = ["update"] } }], observed = [{ what = "record", digest = "v1:0000000000000000000000000000000000000000000000000000000000000007" }] }
+expect.do = [{ effect = "save", approval = { state = "proposed", lifetime = "draft", expires_ms = 1796983200000 } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+at = "+1h"
+outcome = { outcome = "decided", approver = { id = "person-b", holds = ["owner:home-a"] }, approve = false, reason = "not now" }
+expect.do = [{ effect = "save", approval = { state = "denied", ended = { code = "approval.denied" }, decisions = [{ by = "person-b", approve = false, reason = "not now" }] } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.done = { state = "denied", ran = 0, problems = ["approval.denied"] }

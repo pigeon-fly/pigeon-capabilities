@@ -1,0 +1,8 @@
+summary = "Already stale when proposed: what the proposer saw is not so now."
+tool = "plan"
+input.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "spaces.core", tool = "set" }, change = { pin = "^2" }, basis = [{ what = "record", digest = "v1:0000000000000000000000000000000000000000000000000000000000000007" }] }] }
+input.current.writes = [{ tool = "spaces.core.set", write = { name = "set", effects = ["update"] } }]
+input.current.observed = [{ what = "record", digest = "v1:0000000000000000000000000000000000000000000000000000000000000008" }]
+
+[expect]
+problems = ["approval.stale"]

@@ -1,0 +1,35 @@
+summary = "Approved by the person, but by the time it runs the policy asks for a delegate too: refused, and it does not run."
+start.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" }, change = { mailboxes = "all" } }] }
+
+[[step]]
+expect.do = [{ effect = "current", what = [] }]
+
+[[step]]
+outcome = { outcome = "current", writes = [{ tool = "email.import.start", write = { name = "start", effects = ["create"] } }] }
+expect.do = [{ effect = "save", approval = { state = "proposed", approvers = ["owner:home-a"], rule = "writes" } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+outcome = { outcome = "decided", approver = { id = "person-b", holds = ["owner:home-a"] }, approve = true, digest = "v1:e5565d18d7818ea2fc4754f4f417a192709ff67e0fbe10cb56a410ace521bb09" }
+expect.do = [{ effect = "save", approval = { state = "approved" } }, { effect = "current", what = [] }]
+
+[[step]]
+outcome.outcome = "current"
+outcome.writes = [{ tool = "email.import.start", write = { name = "start", effects = ["create"] } }]
+outcome.policy = """
+version = 2
+
+[[rule]]
+id = "imports-two-eyes"
+when = { address = "email.import.*" }
+need = "person+delegate"
+reason = "imports need two approvers now"
+"""
+expect.do = [{ effect = "save", approval = { state = "denied", ended = { code = "policy.needs_approval" } } }, { effect = "refused", problems = [{ code = "policy.needs_approval", data = { missing = ["delegate:home-a"] } }] }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.done = { state = "denied", ran = 0, problems = ["policy.needs_approval"] }

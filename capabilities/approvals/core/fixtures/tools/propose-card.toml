@@ -1,0 +1,7 @@
+summary = "The record a card files: its digest over the sealed bundle, the person to approve, a draft's seven days."
+tool = "propose"
+input.proposal = { proposer = "ai-agent:planner", lifetime = "draft", subjects = [{ to = { space = { id = "home-a" }, capability = "buckets.backblaze", tool = "connect" }, change = { name = "archive", key = "example-secret" } }, { to = { space = { id = "home-a" }, capability = "email.import", tool = "configure" }, change = { mailboxes = "all" } }] }
+input.current.writes = [{ tool = "buckets.backblaze.connect", write = { name = "connect", effects = ["create"], sensitive = ["key"] } }, { tool = "email.import.configure", write = { name = "configure", effects = ["update"] } }]
+
+[expect]
+output = { state = "proposed", approvers = ["owner:home-a"], proposer = "ai-agent:planner", created_ms = 1796378400000, expires_ms = 1796983200000, rule = "sensitive-writes", bundle = [{ change = { name = "archive" } }, { change = { mailboxes = "all" } }] }

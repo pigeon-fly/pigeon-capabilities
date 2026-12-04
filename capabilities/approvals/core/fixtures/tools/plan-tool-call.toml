@@ -1,0 +1,7 @@
+summary = "The old tool-call gate: a call that revokes is a subject of a declared write, and waits for the person."
+tool = "plan"
+input.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "identity.passkeys", tool = "remove" }, change = { credential = "cred-1" } }] }
+input.current.writes = [{ tool = "identity.passkeys.remove", write = { name = "remove", effects = ["revoke"] } }]
+
+[expect]
+output = { verdict = "approve", approvers = ["owner:home-a"], rule = "destructive-writes" }
