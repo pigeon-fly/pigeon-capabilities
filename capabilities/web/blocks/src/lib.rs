@@ -25,10 +25,14 @@ pub mod data;
 pub mod forms;
 pub mod timeline;
 pub mod typing;
+pub mod visuals;
 
 use std::collections::BTreeMap;
 
-pub use content::{Action, Block, Context, HeroStyle, Step, Tile, article, check, css, render};
+pub use content::{
+    Action, Block, Context, HeroStyle, Step, StepsStyle, Tile, article, check, css, render,
+};
+pub use visuals::Visual;
 
 use pigeon_kit::declare::code;
 use pigeon_kit::machine::{args, output, unknown_tool};

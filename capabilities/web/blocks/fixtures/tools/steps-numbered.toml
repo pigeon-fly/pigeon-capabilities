@@ -1,0 +1,12 @@
+summary = "Numbered steps in a list: a step's own number replaces its count, and a picture sits under its text."
+tool = "render"
+input.block = { type = "steps", steps = [{ number = "A", title = "Ask", body = "In plain words.", visual = { kind = "report", title = "Report", rows = [{ date = "1 Jan", text = "A row", ref = "1" }], sources = [{ ref = "1", text = "a.pdf" }] } }, "Done"] }
+
+[expect]
+output.html = '''
+<section class="block steps">
+<ol class="step-list">
+<li data-number="A"><h3>Ask</h3><p>In plain words.</p><div class="fv"><div class="mrep"><div class="mh"><b>Report</b></div><div class="mr"><span>1 Jan</span>A row<sup>1</sup></div><div class="evs"><span><sup>1</sup>a.pdf</span></div></div></div></li>
+<li>Done</li>
+</ol>
+</section>'''

@@ -12,6 +12,10 @@ pub const MISSING: Code = Code::new("web.blocks.missing");
 /// A timeline file does not parse or does not check.
 pub const TIMELINE: Code = Code::new("web.blocks.timeline");
 
+/// A tile's or step's picture has a kind it cannot draw or fields that do not check, or a wide
+/// step follows a narrow one.
+pub const VISUAL: Code = Code::new("web.blocks.visual");
+
 /// Every code, with its summary, for the declaration.
 pub const ALL: &[(Code, &str)] = &[
     (LINK, "A block links to something that is not safe."),
@@ -24,4 +28,5 @@ pub const ALL: &[(Code, &str)] = &[
         TIMELINE,
         "A timeline file does not parse or does not check.",
     ),
+    (VISUAL, "A tile's or step's picture does not check."),
 ];

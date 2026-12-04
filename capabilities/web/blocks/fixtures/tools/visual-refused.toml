@@ -1,0 +1,6 @@
+summary = "Pictures that do not check: an unknown kind, a step's kind on a tile, a field the kind does not take, and a wide step after a narrow one."
+tool = "render"
+input.block = { type = "tiles", tiles = [{ title = "A", visual = { kind = "count" } }, { title = "B", visual = { kind = "chat", ask = "x", answer = "y", rows = [] } }, { title = "C", visual = { kind = "vault", title = "x", chips = [], colour = "red" } }] }
+
+[expect]
+problems = ["web.blocks.visual", "web.blocks.visual", "web.blocks.visual"]

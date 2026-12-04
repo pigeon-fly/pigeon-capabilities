@@ -7,8 +7,10 @@ escaping, front matter, dates, the document shell and theme tokens, and a built 
 Component `web`, layer 1 (Core).
 
 - `config`: `SiteConfig` (`template = "site@1"`, `variant`, `title`, `theme` (`accent`,
-  `font` or `font_family`, `mono_family`, `[theme.light]` and `[theme.dark]` of `TOKENS`),
-  `icons`, `nav`, `footer`, `scripts`, `[collections.*]`), `parse_site`, `Permalink` (`/blog/posts/:slug/`).
+  `font` or `font_family`, `mono_family`, `[theme.light]` and `[theme.dark]` of `TOKENS`, and
+  the look: `width`, `text_size`, `radius`, `radius_small` (lengths in `px`, `rem` or `em`),
+  `line_height` (1 to 3) and `density` (`comfortable` or `compact`)), `icons`, `nav`, `header`
+  (default `true`), `footer` (with `style`: `details` or `swap`), `scripts`, `[collections.*]`), `parse_site`, `Permalink` (`/blog/posts/:slug/`).
 - `markdown`: `render(text, path)` (raw HTML shown as text, unsafe links dropped),
   `unsafe_links`, `slugify`, `plain`.
 - `html`: `esc`, `esc_xml`, `href`, `safe_link`, `anchor`.
