@@ -1,0 +1,12 @@
+summary = "A lease's `until` is a day, YYYY-MM-DD."
+tool = "validate"
+
+[input.record]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "tenant-a", for = ["site"], until = "next june" }]
+
+[expect]
+problems = ["spaces.lend"]

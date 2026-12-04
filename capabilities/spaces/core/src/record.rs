@@ -458,6 +458,10 @@ pub struct Lend {
     /// What the borrower may serve there: `site`, `console`.
     #[serde(rename = "for")]
     pub uses: Vec<String>,
+    /// The UTC day the lease ends at the start of (`2027-06-01`); absent, it runs until it is
+    /// ended or released (`spaces.names`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
 }
 
 /// The uses a lease may grant today. `mail` comes later.

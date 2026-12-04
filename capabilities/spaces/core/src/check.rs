@@ -932,6 +932,15 @@ fn check_leases(r: &Record, others: &[&Record], rules: &Rules, out: &mut Problem
                 ));
             }
         }
+        if let Some(until) = &l.until
+            && pigeon_kit::env::parse_date(until).is_err()
+        {
+            out.push(problem(
+                codes::LEND,
+                format!("{at}.until"),
+                format!("`{until}` is not a day: write YYYY-MM-DD"),
+            ));
+        }
     }
     let mut seen = BTreeSet::new();
     for (i, b) in r.borrow.iter().enumerate() {

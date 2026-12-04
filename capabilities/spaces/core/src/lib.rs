@@ -216,13 +216,38 @@ pub fn propose(current: Option<&Record>, next: &Record) -> Result<Vec<Subject>, 
     Ok(writes_for(current, next)
         .into_iter()
         .map(|w| {
-            Subject::new(
-                Address::new(next.id.as_str(), NAME, w),
-                json!({ "record": record, "after": after, "changes": changes }),
-            )
-            .observed("record", basis.as_str())
+            let mut change = json!({ "record": record, "after": after, "changes": changes });
+            // A lease is approved by both spaces' owners: its subject names the other space
+            // as `peer`, as the policy reads it, when the change concerns one peer.
+            if w == "lease"
+                && let [peer] = lease_peers(current, next).as_slice()
+            {
+                change["peer"] = json!(peer);
+            }
+            Subject::new(Address::new(next.id.as_str(), NAME, w), change)
+                .observed("record", basis.as_str())
         })
         .collect())
+}
+
+/// The spaces whose `[[lend]]` or `[[borrow]]` rows differ between `current` and `next`.
+pub fn lease_peers(current: Option<&Record>, next: &Record) -> Vec<String> {
+    let empty = Record::new(next.id.as_str(), "", Account::Home);
+    let current = current.unwrap_or(&empty);
+    let mut out = std::collections::BTreeSet::new();
+    for l in current.lend.iter().filter(|l| !next.lend.contains(l)) {
+        out.insert(l.to.clone());
+    }
+    for l in next.lend.iter().filter(|l| !current.lend.contains(l)) {
+        out.insert(l.to.clone());
+    }
+    for b in current.borrow.iter().filter(|b| !next.borrow.contains(b)) {
+        out.insert(b.from.clone());
+    }
+    for b in next.borrow.iter().filter(|b| !current.borrow.contains(b)) {
+        out.insert(b.from.clone());
+    }
+    out.into_iter().collect()
 }
 
 /// What `spaces` is: its tools, writes and problems.

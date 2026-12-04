@@ -972,6 +972,7 @@ pub fn migrate_all(stored: &[(String, String)], ctx: &Context) -> Migration {
             zone: Some(ctx.platform_zone.clone()),
             to: s.to,
             uses: vec!["site".into()],
+            until: None,
         };
         if !home.record.lend.contains(&row) {
             home.record.lend.push(row);
