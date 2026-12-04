@@ -1,0 +1,22 @@
+summary = "An approved retire asks for each step in order, the account named only for steps in it, and ends retired once the record is removed. Kept lines are not asked for."
+start = { space = "tenant-a", approved = "v1:approved", account_id = "00000000000000000000000000000001", steps = [
+  { step = "keep", what = "Worker", name = "example-b-old", why = "pigeon did not upload it" },
+  { step = "delete_worker", name = "example-b" },
+  { step = "unlink" },
+  { step = "remove_record", id = "tenant-a" },
+] }
+
+[[step]]
+expect.do = [{ effect = "apply", index = 0, of = 3, account_id = "00000000000000000000000000000001", step = { step = "delete_worker", name = "example-b" } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.do = [{ effect = "apply", index = 1, of = 3, line = "revoke the account link's grant and forget the link", step = { step = "unlink" } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.do = [{ effect = "apply", index = 2, step = { step = "remove_record", id = "tenant-a" } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.done = { space = "tenant-a", status = "retired", done = 3, of = 3 }

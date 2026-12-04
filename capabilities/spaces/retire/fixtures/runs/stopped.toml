@@ -1,0 +1,22 @@
+summary = "The person stops a run that failed part way: it ends stopped, with what was done and where it failed, and the record is still there."
+start = { space = "tenant-a", approved = "v1:approved", account_id = "00000000000000000000000000000001", steps = [
+  { step = "keep", what = "Worker", name = "example-b-old", why = "pigeon did not upload it" },
+  { step = "delete_worker", name = "example-b" },
+  { step = "unlink" },
+  { step = "remove_record", id = "tenant-a" },
+] }
+
+[[step]]
+expect.do = [{ effect = "apply", index = 0 }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.do = [{ effect = "apply", index = 1 }]
+
+[[step]]
+outcome = { outcome = "failed", problems = [{ code = "platform.grant", message = "the grant could not be revoked", severity = "error" }] }
+expect.do = [{ effect = "stuck", index = 1 }]
+
+[[step]]
+outcome = { outcome = "stop" }
+expect.done = { space = "tenant-a", status = "stopped", done = 1, of = 3, failed = { index = 1 } }

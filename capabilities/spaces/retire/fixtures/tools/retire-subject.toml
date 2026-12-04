@@ -1,0 +1,36 @@
+summary = "Retiring a space is one subject of the destructive write retire: every step that changes something with its effects, every line, and as basis the record and the state of what each step touches."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "retire"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+workers = [{ name = "example-b" }]
+buckets = ["example-b-site"]
+
+[input.ledger]
+workers = { example-b = "v1:module" }
+buckets = ["example-b-site"]
+
+[input]
+linked = true
+
+[expect.output.subject]
+to = { space = { id = "tenant-a" }, capability = "spaces.retire", tool = "retire" }
+change = { space = "tenant-a", account_id = "00000000000000000000000000000001", steps = [
+  { effects = ["delete"], do = { step = "delete_worker", name = "example-b" } },
+  { effects = ["delete"], do = { step = "delete_bucket", name = "example-b-site" } },
+  { effects = ["revoke"], do = { step = "unlink" } },
+  { effects = ["delete"], do = { step = "remove_record", id = "tenant-a" } },
+] }
+basis = [
+  { what = "record" },
+  { what = "bucket:example-b-site", digest = "present" },
+  { what = "worker:example-b", digest = "present" },
+]

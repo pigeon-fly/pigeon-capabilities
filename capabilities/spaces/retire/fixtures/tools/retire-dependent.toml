@@ -1,0 +1,27 @@
+summary = "A space another depends on is not retired: another space's site reads its bucket."
+tool = "retire"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+
+[[input.others]]
+id = "incumbent-a"
+title = "Incumbent A"
+account = { kind = "linked" }
+site = [{ name = "mirror", bucket = "example-b-site" }]
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+workers = [{ name = "example-b" }]
+buckets = ["example-b-site"]
+
+[input.ledger]
+workers = { example-b = "v1:module" }
+buckets = ["example-b-site"]
+
+[expect]
+problems = ["spaces.retire.blocked"]

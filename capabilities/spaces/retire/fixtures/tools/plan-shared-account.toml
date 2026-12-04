@@ -1,0 +1,23 @@
+summary = "Another space lives in the same account: the link is forgotten and its grant kept, so that space is not cut off."
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+
+[[input.others]]
+id = "incumbent-a"
+title = "Incumbent A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+
+[input]
+linked = true
+
+[expect.output]
+plan = { steps = [
+  { step = "forget_link", shared_with = ["incumbent-a"] },
+  { step = "remove_record", id = "tenant-a" },
+] }

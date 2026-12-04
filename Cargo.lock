@@ -835,6 +835,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-spaces-retire"
+version = "0.1.0"
+dependencies = [
+ "pigeon-approvals",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-spaces",
+ "pigeon-spaces-names",
+ "pigeon-spaces-plan",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-web"
 version = "0.1.0"
 dependencies = [

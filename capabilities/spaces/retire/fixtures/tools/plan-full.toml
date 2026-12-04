@@ -1,0 +1,80 @@
+summary = "A space that lends a name, borrows one, shares with a peer and holds data retires in a fixed order: leases ended with their names aside, federation revoked, its data exported, then domains, routes and DNS, the Worker, the bucket, the console's client and relying party, site users, settings, the link, and the record last. What pigeon did not make is kept."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+route = [{ hosts = ["example-b.test"], path = "/", site = "main" }]
+lend = [{ name = "rough-pear", to = "incumbent-a", for = ["site"] }]
+borrow = [{ name = "calm-fig.example.test", from = "home-a" }]
+share = [{ peer = "home-a", person = "person-b", app = "notes", tools = ["read"] }]
+
+[[input.others]]
+id = "incumbent-a"
+title = "Incumbent A"
+account = { kind = "linked", account_id = "00000000000000000000000000000002" }
+borrow = [{ name = "rough-pear.example-b.test", from = "tenant-a" }]
+
+[[input.others]]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "calm-fig", to = "tenant-a", for = ["site"] }]
+accept = [{ peer = "tenant-a", person = "person-b", app = "notes" }]
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+zones = [{ name = "example-b.test", id = "zone-b", active = true }]
+workers = [{ name = "example-b", workers_dev = true }, { name = "example-b-old" }]
+buckets = ["example-b-site", "example-source-bucket"]
+domains = [{ hostname = "example-b.test", worker = "example-b" }]
+dns = [{ name = "*.example-b.test", type = "AAAA", content = "100::", proxied = true }]
+routes = [{ pattern = "*.example-b.test/*", worker = "example-b" }]
+clients = [{ client_id = "client-1", redirect_uri = "https://console.example-b.test/callback" }]
+parties = [{ id = "example-b.test", origins = ["https://console.example-b.test"] }]
+
+[input.ledger]
+workers = { example-b = "v1:module" }
+workers_dev = ["example-b"]
+buckets = ["example-b-site"]
+domains = ["example-b.test"]
+dns = ["*.example-b.test"]
+routes = ["*.example-b.test/*"]
+clients = ["https://console.example-b.test/callback"]
+parties = ["example-b.test"]
+
+[input]
+objects = { example-b-site = 12 }
+data = { example-b-site = { fate = "export", to = "example-backup-bucket" } }
+site_users = [{ id = "user-2", host = "example-b.test" }]
+settings = ["ledger:tenant-a", "data_url:tenant-a"]
+linked = true
+
+[expect.output]
+stopped = false
+changes = 18
+plan = { space = "tenant-a", account_id = "00000000000000000000000000000001", steps = [
+  { step = "end_lease", host = "rough-pear.example-b.test", borrower = "incumbent-a", free_from = "2027-07-31" },
+  { step = "release_lease", host = "calm-fig.example.test", lender = "home-a", free_from = "2027-07-31" },
+  { step = "revoke_federation", peer = "home-a", ours = ["share:notes"], theirs = 1 },
+  { step = "export_bucket", name = "example-b-site", to = "example-backup-bucket", objects = 12 },
+  { step = "detach_domain", hostname = "example-b.test", worker = "example-b" },
+  { step = "remove_route", pattern = "*.example-b.test/*", worker = "example-b" },
+  { step = "remove_dns", zone_id = "zone-b", name = "*.example-b.test" },
+  { step = "disable_workers_dev", name = "example-b" },
+  { step = "delete_worker", name = "example-b" },
+  { step = "empty_bucket", name = "example-b-site", objects = 12, exported_to = "example-backup-bucket" },
+  { step = "delete_bucket", name = "example-b-site" },
+  { step = "remove_client", redirect_uri = "https://console.example-b.test/callback", client_id = "client-1" },
+  { step = "remove_relying_party", id = "example-b.test" },
+  { step = "remove_site_user", id = "user-2", host = "example-b.test" },
+  { step = "forget", key = "data_url:tenant-a" },
+  { step = "forget", key = "ledger:tenant-a" },
+  { step = "unlink" },
+  { step = "remove_record", id = "tenant-a" },
+] }

@@ -1,0 +1,35 @@
+summary = "A step that fails stops the run and tells the person; it waits, and a retry asks for the same step again, then the run goes on."
+start = { space = "tenant-a", approved = "v1:approved", account_id = "00000000000000000000000000000001", steps = [
+  { step = "keep", what = "Worker", name = "example-b-old", why = "pigeon did not upload it" },
+  { step = "delete_worker", name = "example-b" },
+  { step = "unlink" },
+  { step = "remove_record", id = "tenant-a" },
+] }
+
+[[step]]
+expect.do = [{ effect = "apply", index = 0 }]
+
+[[step]]
+outcome = { outcome = "failed", problems = [{ code = "cloudflare.api", message = "the account answered 500", severity = "error" }] }
+expect.do = [{ effect = "stuck", index = 0, line = "delete Worker example-b" }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.wait = true
+
+[[step]]
+at = "+1h"
+outcome = { outcome = "retry" }
+expect.do = [{ effect = "apply", index = 0, step = { step = "delete_worker", name = "example-b" } }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.do = [{ effect = "apply", index = 1 }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.do = [{ effect = "apply", index = 2 }]
+
+[[step]]
+outcome = { outcome = "done" }
+expect.done = { status = "retired", done = 3, of = 3 }

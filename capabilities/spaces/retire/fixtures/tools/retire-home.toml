@@ -1,0 +1,10 @@
+summary = "The home space is never retired."
+tool = "retire"
+
+[input.record]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+
+[expect]
+problems = ["spaces.retire.home"]

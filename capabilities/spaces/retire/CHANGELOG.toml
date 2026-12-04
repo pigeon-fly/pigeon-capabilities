@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0).
+
+[[entry]]
+version = "0.1.0"
+summary = "Made: a space's retire plan (leases ended and names put aside, federation revoked, data kept or exported first, then the account's things, pigeon's state and the record last), refusing the home space and dependents; the destructive, never delegable `retire` write; the journal as a resumable machine; the peers' records after."
