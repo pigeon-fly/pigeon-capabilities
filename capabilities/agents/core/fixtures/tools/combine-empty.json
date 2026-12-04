@@ -1,0 +1,15 @@
+{
+  "summary": "At least one branch is needed.",
+  "tool": "branch_combine",
+  "input": {
+    "input": {
+      "branches": []
+    },
+    "own": "claude/ai-agent-run1"
+  },
+  "expect": {
+    "problems": [
+      "agents.invalid"
+    ]
+  }
+}

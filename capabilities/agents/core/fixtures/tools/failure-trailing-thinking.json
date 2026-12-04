@@ -1,0 +1,19 @@
+{
+  "summary": "A trailing thinking block is repaired once.",
+  "tool": "on_failure",
+  "input": {
+    "state": "failed",
+    "error": "The final block in an assistant message cannot be `thinking`",
+    "failures": 1,
+    "models": [
+      "claude-opus-5-5",
+      "claude-sonnet-5-5"
+    ]
+  },
+  "expect": {
+    "output": {
+      "kind": "repair_transcript"
+    },
+    "exact": true
+  }
+}

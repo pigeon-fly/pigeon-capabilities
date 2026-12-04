@@ -1,0 +1,28 @@
+{
+  "summary": "Notes after the model's turn become a new user message.",
+  "tool": "notes",
+  "input": {
+    "last": {
+      "role": "assistant",
+      "content": "Done."
+    },
+    "notes": [
+      "\u0001event\u0001A landing finished."
+    ]
+  },
+  "expect": {
+    "output": {
+      "replaces": false,
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "An event from pigeon (not the person), delivered while you work:\n\nA landing finished."
+          }
+        ]
+      }
+    },
+    "exact": true
+  }
+}

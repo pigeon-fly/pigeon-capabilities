@@ -134,6 +134,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-agents"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-models",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-agents-budget"
 version = "0.1.0"
 dependencies = [

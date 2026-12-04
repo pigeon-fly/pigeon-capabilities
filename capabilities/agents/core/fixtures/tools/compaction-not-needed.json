@@ -1,0 +1,25 @@
+{
+  "summary": "A small transcript needs no compaction.",
+  "tool": "compaction",
+  "input": {
+    "model": "claude-haiku-5-5",
+    "usage": {
+      "input_tokens": 1000
+    },
+    "messages": [
+      {
+        "role": "user",
+        "content": "Fix the parser."
+      }
+    ]
+  },
+  "expect": {
+    "output": {
+      "input_tokens": 1000,
+      "needs": false,
+      "cut": null,
+      "request": null
+    },
+    "exact": true
+  }
+}

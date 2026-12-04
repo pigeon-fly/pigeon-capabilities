@@ -1,0 +1,21 @@
+{
+  "summary": "Notes join a last user message.",
+  "tool": "notes",
+  "input": {
+    "last": {
+      "role": "user",
+      "content": "Results."
+    },
+    "notes": [
+      "Use the new name."
+    ]
+  },
+  "expect": {
+    "output": {
+      "replaces": true,
+      "message": {
+        "role": "user"
+      }
+    }
+  }
+}

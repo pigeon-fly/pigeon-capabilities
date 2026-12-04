@@ -1,0 +1,42 @@
+{
+  "summary": "A turn's tool calls are read, and their results answered.",
+  "tool": "results",
+  "input": {
+    "content": [
+      {
+        "type": "text",
+        "text": "Looking."
+      },
+      {
+        "type": "tool_use",
+        "id": "t1",
+        "name": "grep",
+        "input": {
+          "q": "x"
+        }
+      }
+    ],
+    "results": [
+      {
+        "id": "t1",
+        "text": "no match"
+      }
+    ]
+  },
+  "expect": {
+    "output": {
+      "calls": [
+        {
+          "id": "t1",
+          "name": "grep",
+          "input": {
+            "q": "x"
+          }
+        }
+      ],
+      "message": {
+        "role": "user"
+      }
+    }
+  }
+}

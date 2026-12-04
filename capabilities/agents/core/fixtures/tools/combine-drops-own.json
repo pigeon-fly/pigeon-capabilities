@@ -1,0 +1,26 @@
+{
+  "summary": "Own commits no listed branch covers would be dropped, so it is refused.",
+  "tool": "branch_combine",
+  "input": {
+    "input": {
+      "branches": [
+        "claude/ai-agent-run2"
+      ]
+    },
+    "own": "claude/ai-agent-run1",
+    "children": [
+      {
+        "run": "run2"
+      },
+      {
+        "run": "run3"
+      }
+    ],
+    "listing": "OWN 3333333333333333333333333333333333333333\nB claude/ai-agent-run2 1111111111111111111111111111111111111111\n"
+  },
+  "expect": {
+    "problems": [
+      "agents.refused"
+    ]
+  }
+}

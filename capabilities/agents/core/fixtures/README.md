@@ -1,0 +1,1 @@
+Fixtures for this crate: see kit/fixtures for the formats. `tools/` holds one JSON file per tool call: the run's next action, failure recovery, turn requests, compaction, notes and the branch tools, with their refusals.

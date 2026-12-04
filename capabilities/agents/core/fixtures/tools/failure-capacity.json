@@ -1,0 +1,19 @@
+{
+  "summary": "Missing token capacity waits without using up retries.",
+  "tool": "on_failure",
+  "input": {
+    "state": "failed",
+    "error": "Cloudflare token capacity unavailable: retry later",
+    "failures": 3,
+    "models": [
+      "claude-opus-5-5",
+      "claude-sonnet-5-5"
+    ]
+  },
+  "expect": {
+    "output": {
+      "kind": "wait_token_capacity"
+    },
+    "exact": true
+  }
+}

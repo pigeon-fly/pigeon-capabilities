@@ -1,0 +1,26 @@
+{
+  "summary": "A dirty checkout is refused.",
+  "tool": "branch_combine",
+  "input": {
+    "input": {
+      "branches": [
+        "claude/ai-agent-run2"
+      ]
+    },
+    "own": "claude/ai-agent-run1",
+    "children": [
+      {
+        "run": "run2"
+      },
+      {
+        "run": "run3"
+      }
+    ],
+    "listing": "DIRTY\n"
+  },
+  "expect": {
+    "problems": [
+      "agents.refused"
+    ]
+  }
+}

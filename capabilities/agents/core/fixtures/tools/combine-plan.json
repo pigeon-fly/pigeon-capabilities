@@ -1,0 +1,41 @@
+{
+  "summary": "Each commit is picked once, at its first branch.",
+  "tool": "branch_combine",
+  "input": {
+    "input": {
+      "branches": [
+        "claude/ai-agent-run2",
+        "claude/ai-agent-run3"
+      ]
+    },
+    "own": "claude/ai-agent-run1",
+    "children": [
+      {
+        "run": "run2"
+      },
+      {
+        "run": "run3"
+      }
+    ],
+    "listing": "B claude/ai-agent-run2 1111111111111111111111111111111111111111\nB claude/ai-agent-run2 2222222222222222222222222222222222222222\nB claude/ai-agent-run3 2222222222222222222222222222222222222222\nB claude/ai-agent-run3 3333333333333333333333333333333333333333\n"
+  },
+  "expect": {
+    "output": {
+      "plan": [
+        {
+          "branch": "claude/ai-agent-run2",
+          "commits": [
+            "1111111111111111111111111111111111111111",
+            "2222222222222222222222222222222222222222"
+          ]
+        },
+        {
+          "branch": "claude/ai-agent-run3",
+          "commits": [
+            "3333333333333333333333333333333333333333"
+          ]
+        }
+      ]
+    }
+  }
+}

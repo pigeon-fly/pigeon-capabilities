@@ -1,0 +1,15 @@
+{
+  "summary": "An unknown role is refused.",
+  "tool": "request",
+  "input": {
+    "role": "boss",
+    "model": "m",
+    "system": "s",
+    "messages": []
+  },
+  "expect": {
+    "problems": [
+      "wire.bad_request"
+    ]
+  }
+}

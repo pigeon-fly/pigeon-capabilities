@@ -1,0 +1,29 @@
+{
+  "summary": "The first call not done runs.",
+  "tool": "next",
+  "input": {
+    "state": "running",
+    "turns": 1,
+    "calls": [
+      {
+        "id": "a",
+        "name": "read_file",
+        "started": true,
+        "done": true
+      },
+      {
+        "id": "b",
+        "name": "grep",
+        "started": true,
+        "done": false
+      }
+    ]
+  },
+  "expect": {
+    "output": {
+      "action": "call",
+      "index": 1
+    },
+    "exact": true
+  }
+}

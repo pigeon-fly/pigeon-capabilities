@@ -1,0 +1,10 @@
+{
+  "summary": "An empty input answers the rebase script.",
+  "tool": "branch_restack",
+  "input": {
+    "input": {}
+  },
+  "expect": {
+    "output": {}
+  }
+}

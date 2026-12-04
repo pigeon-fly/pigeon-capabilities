@@ -1,0 +1,25 @@
+{
+  "summary": "Main is never combined.",
+  "tool": "branch_combine",
+  "input": {
+    "input": {
+      "branches": [
+        "main"
+      ]
+    },
+    "own": "claude/ai-agent-run1",
+    "children": [
+      {
+        "run": "run2"
+      },
+      {
+        "run": "run3"
+      }
+    ]
+  },
+  "expect": {
+    "problems": [
+      "agents.refused"
+    ]
+  }
+}

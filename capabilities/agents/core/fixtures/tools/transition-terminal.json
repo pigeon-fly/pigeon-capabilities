@@ -1,0 +1,14 @@
+{
+  "summary": "An ended run never moves.",
+  "tool": "transition",
+  "input": {
+    "from": "done",
+    "to": "running"
+  },
+  "expect": {
+    "output": {
+      "allowed": false
+    },
+    "exact": true
+  }
+}

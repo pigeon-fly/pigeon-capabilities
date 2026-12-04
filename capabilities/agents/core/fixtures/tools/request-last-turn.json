@@ -1,0 +1,42 @@
+{
+  "summary": "A last turn offers only `report`, without thinking.",
+  "tool": "request",
+  "input": {
+    "role": "executor",
+    "model": "claude-sonnet-5-5",
+    "system": "You build.",
+    "tools": [
+      {
+        "name": "read_file"
+      },
+      {
+        "name": "report"
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Fix the parser."
+      }
+    ],
+    "last_turn": true
+  },
+  "expect": {
+    "output": {
+      "max_tokens": 4096,
+      "tool_choice": {
+        "type": "auto"
+      },
+      "tools": [
+        {
+          "name": "report"
+        }
+      ],
+      "system": [
+        {
+          "text": "You build."
+        }
+      ]
+    }
+  }
+}

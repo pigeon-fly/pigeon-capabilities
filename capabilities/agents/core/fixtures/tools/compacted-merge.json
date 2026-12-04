@@ -1,0 +1,33 @@
+{
+  "summary": "The summary merges into a kept tail that starts with the user.",
+  "tool": "compacted",
+  "input": {
+    "summary": "Read the parser.",
+    "kept": [
+      {
+        "role": "user",
+        "content": "Go on."
+      }
+    ]
+  },
+  "expect": {
+    "output": {
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Summary of your earlier work in this run:\n\nRead the parser."
+            },
+            {
+              "type": "text",
+              "text": "Go on."
+            }
+          ]
+        }
+      ]
+    },
+    "exact": true
+  }
+}

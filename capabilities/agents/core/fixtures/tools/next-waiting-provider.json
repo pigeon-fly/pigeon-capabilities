@@ -1,0 +1,18 @@
+{
+  "summary": "A run waiting on its provider looks again in 5 minutes.",
+  "tool": "next",
+  "input": {
+    "state": "waiting",
+    "waiting": {
+      "for": "provider",
+      "since": 0
+    }
+  },
+  "expect": {
+    "output": {
+      "action": "check",
+      "after_ms": 300000
+    },
+    "exact": true
+  }
+}

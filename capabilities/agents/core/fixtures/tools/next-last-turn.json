@@ -1,0 +1,16 @@
+{
+  "summary": "A last turn answered without a report ends the run over budget.",
+  "tool": "next",
+  "input": {
+    "state": "running",
+    "turns": 5,
+    "last_turn": true
+  },
+  "expect": {
+    "output": {
+      "action": "end",
+      "state": "over_budget"
+    },
+    "exact": true
+  }
+}

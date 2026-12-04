@@ -1,0 +1,15 @@
+{
+  "summary": "A stop asked ends a running run as stopped.",
+  "tool": "next",
+  "input": {
+    "state": "running",
+    "stop_asked": true
+  },
+  "expect": {
+    "output": {
+      "action": "end",
+      "state": "stopped"
+    },
+    "exact": true
+  }
+}

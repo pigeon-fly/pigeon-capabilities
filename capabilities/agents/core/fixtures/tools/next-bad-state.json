@@ -1,0 +1,12 @@
+{
+  "summary": "An unknown state is refused.",
+  "tool": "next",
+  "input": {
+    "state": "sleeping"
+  },
+  "expect": {
+    "problems": [
+      "wire.bad_request"
+    ]
+  }
+}

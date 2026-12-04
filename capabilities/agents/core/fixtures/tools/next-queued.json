@@ -1,0 +1,13 @@
+{
+  "summary": "A queued run prepares its sandbox.",
+  "tool": "next",
+  "input": {
+    "state": "queued"
+  },
+  "expect": {
+    "output": {
+      "action": "prepare"
+    },
+    "exact": true
+  }
+}
