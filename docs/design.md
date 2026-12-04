@@ -1667,6 +1667,14 @@ hosts, migrates and tests.
    both are needed either way.
 10. **Federation across platforms**: wanted at all, and if so, which platforms are trusted, and
     who approves that trust (a passkey on each side)?
+    **Built in P8, pure and off; whether to turn it on stays open until the stand-up.** If
+    on: the home space's `[[trust]]` names each trusted platform (its home space, issuer and
+    ES256 keys); adding, changing or removing one is `spaces.trust`, a trust write (never
+    delegable) approved by both platforms' owners (`owner:home-a`,
+    `owner:home-b@platform-b.example.test`). Calls carry a five-minute assertion signed by the
+    source platform, exchanged at the destination (RFC 8693, `identity.oauth::exchange`) for a
+    five-minute token narrowed to the tools shared; `spaces.federation::Rules {
+    across_platforms }` is false by default. Leases across platforms stay refused.
 11. **The template's name** (decided): `site`. Each `site.toml` names `site@1`; `convert`
     moves blog, branding, fly, landing and timeline sites onto it.
 12. **Who proposes changes** now the console cannot: the CLI and MCP (agents included) as
