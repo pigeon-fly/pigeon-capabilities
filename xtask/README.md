@@ -1,0 +1,34 @@
+# xtask
+
+Repository tasks, run as `cargo xtask <task>` (the alias is in `.cargo/config.toml`). A dev
+tool: it reads files and runs `cargo metadata` and `git`, so it allows the purity lints at its
+root and is left out of the wasm build (`--exclude xtask`).
+
+- `check`: every crate's name derives from its path (`kit::declare::names_for_path`); each has
+  `README.md`, a `CHANGELOG.toml` that parses and whose top entry is the crate's version, and
+  `#![forbid(unsafe_code)]` in `src/lib.rs`; no public function returns `Result<_, String>`; no
+  banned crate (from `deny.toml`'s `[bans]`, wrappers honoured) in any crate's normal or build
+  dependencies, transitively; the layer rule (`kit::declare::dependency_problem`); no
+  `pigeon-kit-testing` outside dev-dependencies; no stray `src` folder inside a crate, no folder
+  under `kit/` or `capabilities/` that is neither a crate nor `providers/`/`templates/` holding
+  crates; no component twice; kit's problem codes valid and unique. (A stray `src` folder
+  without a `Cargo.toml` beside it stops cargo itself, before xtask runs: cargo's error names
+  it.) Banned crates are found in the resolved graph, where features are unified across the
+  workspace, so one crate that enables a banned feature shows in every crate that shares the
+  dependency; the first problem names the crate that brought it in.
+- `graph [--dot]`: the crates, their layers and edges; fails on a layer breach or a cycle.
+- `new <path> [--summary "<one line>"]`: scaffolds a crate at `kit/<name>` or
+  `capabilities/<domain>/<role>` (or `providers/<name>`, `templates/<name>`): `Cargo.toml` with
+  the derived name, `README.md`, `CHANGELOG.toml`, `src/lib.rs` (with `#![forbid(unsafe_code)]`
+  and, for a capability, `pub fn declaration()`), `fixtures/` and `tests/`. The workspace glob
+  picks it up; nothing else is edited.
+- `record [--check] [--account-ids] <file>…`: scrubs fixtures in place: email addresses become
+  `user@example.test` (`user-2@…` for a second), host names `example.test`
+  (`host-2.example.test`, …), and with `--account-ids` 32-hex ids
+  `00000000000000000000000000000001`, `…0002`. It prints counts, never the originals. `--check`
+  changes nothing and fails if anything would change.
+- `release [--stand-up]`: prints the release plan (component, version, tag, whether the tag
+  exists). It refuses to tag unless `--stand-up` (once, when the repository stands up); then
+  it tags locally and never pushes.
+
+Every task prints problems in the CLI form and exits non-zero if there are errors.

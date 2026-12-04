@@ -11,10 +11,11 @@
 #   always matches something (kit's crates). Cargo treats a glob that matches nothing as a
 #   literal path and fails, so a pattern only for `capabilities/` would break while it is empty.
 # - Hence no folder named `src` may sit inside a crate other than its own `src/` (in
-#   `fixtures/`, say); `cargo xtask check` refuses one. `cargo xtask new <path>` makes crates.
+#   `fixtures/`, say): cargo then fails to load the workspace, naming the folder, and
+#   `cargo xtask check` refuses one that holds a crate. `cargo xtask new <path>` makes crates.
 [workspace]
 resolver = "3"
-members = ["[ck]*/**/src/.."]
+members = ["[ck]*/**/src/..", "xtask"]
 
 [workspace.package]
 # No shared version: each crate's version is its component's own (docs/design.md, F4).
