@@ -1,0 +1,14 @@
+{
+  "summary": "A window that ends before it starts is refused.",
+  "tool": "logs_query",
+  "input": {
+    "id": "q3",
+    "from_ms": 2000,
+    "to_ms": 1000
+  },
+  "expect": {
+    "problems": [
+      "cloud.observability.invalid"
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+[package]
+name = "pigeon-cloud-observability"
+description = "cloud.observability: Workers metrics and logs queries, errors, spikes after deploys and usage."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

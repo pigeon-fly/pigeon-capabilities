@@ -1,0 +1,27 @@
+{
+  "summary": "The logs query counts error lines by Worker and message.",
+  "tool": "logs_query",
+  "input": {
+    "id": "q1",
+    "from_ms": 1000,
+    "to_ms": 2000
+  },
+  "expect": {
+    "output": {
+      "queryId": "q1",
+      "timeframe": {
+        "from": 1000,
+        "to": 2000
+      },
+      "limit": 50,
+      "parameters": {
+        "filters": [
+          {
+            "key": "$metadata.level",
+            "value": "error"
+          }
+        ]
+      }
+    }
+  }
+}

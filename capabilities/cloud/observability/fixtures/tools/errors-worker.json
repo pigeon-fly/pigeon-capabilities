@@ -1,0 +1,147 @@
+{
+  "summary": "The errors of one Worker, kept to the limit.",
+  "tool": "errors",
+  "input": {
+    "metrics": {
+      "data": {
+        "viewer": {
+          "accounts": [
+            {
+              "workersInvocationsAdaptive": [
+                {
+                  "dimensions": {
+                    "scriptName": "core",
+                    "status": "success",
+                    "datetimeHour": "2026-12-03T12:00:00Z"
+                  },
+                  "sum": {
+                    "requests": 90,
+                    "errors": 0,
+                    "subrequests": 0
+                  },
+                  "quantiles": {
+                    "cpuTimeP50": 1000,
+                    "cpuTimeP99": 5000,
+                    "wallTimeP50": 2000,
+                    "wallTimeP99": 10000
+                  }
+                },
+                {
+                  "dimensions": {
+                    "scriptName": "core",
+                    "status": "success",
+                    "datetimeHour": "2026-12-04T08:00:00Z"
+                  },
+                  "sum": {
+                    "requests": 10,
+                    "errors": 0,
+                    "subrequests": 0
+                  },
+                  "quantiles": {
+                    "cpuTimeP50": 1000,
+                    "cpuTimeP99": 5000,
+                    "wallTimeP50": 2000,
+                    "wallTimeP99": 10000
+                  }
+                },
+                {
+                  "dimensions": {
+                    "scriptName": "core",
+                    "status": "scriptThrewException",
+                    "datetimeHour": "2026-12-04T08:00:00Z"
+                  },
+                  "sum": {
+                    "requests": 30,
+                    "errors": 30,
+                    "subrequests": 0
+                  },
+                  "quantiles": {
+                    "cpuTimeP50": 1000,
+                    "cpuTimeP99": 5000,
+                    "wallTimeP50": 2000,
+                    "wallTimeP99": 10000
+                  }
+                },
+                {
+                  "dimensions": {
+                    "scriptName": "mail",
+                    "status": "success",
+                    "datetimeHour": "2026-12-04T08:00:00Z"
+                  },
+                  "sum": {
+                    "requests": 50,
+                    "errors": 0,
+                    "subrequests": 0
+                  },
+                  "quantiles": {
+                    "cpuTimeP50": 2000,
+                    "cpuTimeP99": 5000,
+                    "wallTimeP50": 4000,
+                    "wallTimeP99": 10000
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "logs": {
+      "calculations": [
+        {
+          "aggregates": [
+            {
+              "groups": [
+                {
+                  "key": "$metadata.service",
+                  "value": "core"
+                },
+                {
+                  "key": "$metadata.message",
+                  "value": "fetch https://example.test/cb?code=abc failed for user@example.test"
+                }
+              ],
+              "count": 12
+            },
+            {
+              "groups": [
+                {
+                  "key": "$metadata.service",
+                  "value": "core"
+                },
+                {
+                  "key": "$metadata.message",
+                  "value": "token tok0123456789abcdefghij rejected"
+                }
+              ],
+              "count": 20
+            }
+          ]
+        }
+      ]
+    },
+    "known": [
+      "core",
+      "mail"
+    ],
+    "worker": "core",
+    "limit": 1
+  },
+  "expect": {
+    "output": {
+      "window_hours": 24,
+      "workers": [
+        {
+          "script": "core",
+          "requests": 130.0,
+          "errors": 30.0,
+          "top_errors": [
+            {
+              "count": 20.0
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

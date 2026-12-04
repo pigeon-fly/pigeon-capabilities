@@ -1,0 +1,18 @@
+{
+  "summary": "The metrics query is for the account and window.",
+  "tool": "metrics_query",
+  "input": {
+    "account": "00000000000000000000000000000001",
+    "from": "2026-12-03T10:00:00Z",
+    "to": "2026-12-04T10:00:00Z"
+  },
+  "expect": {
+    "output": {
+      "variables": {
+        "tag": "00000000000000000000000000000001",
+        "from": "2026-12-03T10:00:00Z",
+        "to": "2026-12-04T10:00:00Z"
+      }
+    }
+  }
+}
