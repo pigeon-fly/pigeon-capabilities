@@ -1,0 +1,7 @@
+summary = "HEAD headers read as a listing's object, the date in UTC."
+tool = "parse"
+input = { answer = { kind = "head", key = "a.jpg", content_length = "1024", etag = "\"abc\"", last_modified = "Fri, 04 Dec 2026 10:00:00 GMT" } }
+
+[expect]
+output = { key = "a.jpg", size = 1024, etag = "abc", last_modified = "2026-12-04T10:00:00.000Z" }
+exact = true

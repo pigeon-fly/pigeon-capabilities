@@ -1,0 +1,6 @@
+summary = "Same ETag and size as the stored sighting: not read again."
+tool = "unchanged"
+input = { known = { etag = "9b2cf535f27731c974343645a3985328", size = 10, sha256 = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90" }, etag = "9b2cf535f27731c974343645a3985328", size = 10 }
+
+[expect]
+output = { unchanged = true }

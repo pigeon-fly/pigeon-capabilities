@@ -1,0 +1,6 @@
+summary = "S3 may answer an error inside a 200: it counts."
+tool = "completion"
+input = { status = 200, body = "<Error><Code>InternalError</Code></Error>" }
+
+[expect]
+output = { completion = { completion = "failed", status = 200, code = "InternalError" }, detail = "200 InternalError" }

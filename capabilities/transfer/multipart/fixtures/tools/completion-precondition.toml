@@ -1,0 +1,6 @@
+summary = "412 PreconditionFailed: the key exists, the upload can never publish."
+tool = "completion"
+input = { status = 412, body = "<Error><Code>PreconditionFailed</Code></Error>" }
+
+[expect]
+output = { completion = { completion = "precondition_failed" }, definitive = true }

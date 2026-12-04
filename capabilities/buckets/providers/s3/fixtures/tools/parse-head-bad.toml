@@ -1,0 +1,6 @@
+summary = "A HEAD answer without a size is refused."
+tool = "parse"
+input = { answer = { kind = "head", key = "a.jpg", content_length = "-1", etag = "abc", last_modified = "Fri, 04 Dec 2026 10:00:00 GMT" } }
+
+[expect]
+problems = ["buckets.s3.answer"]

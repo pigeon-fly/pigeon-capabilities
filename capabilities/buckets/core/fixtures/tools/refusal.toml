@@ -1,0 +1,7 @@
+summary = "A refusal shows its status, code and region, never its message."
+tool = "refusal"
+input = { status = 403, body = "<Error><Code>AccessDenied</Code><Message>key AKIA… may not read example/</Message><Region>fr-par</Region></Error>" }
+
+[expect]
+output = { text = "HTTP 403: AccessDenied, region fr-par" }
+exact = true

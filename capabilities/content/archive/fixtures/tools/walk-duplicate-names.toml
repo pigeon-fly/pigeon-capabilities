@@ -1,0 +1,6 @@
+summary = "A directory that hides an entry behind a repeated name flags the zip, unless archives are kept."
+tool = "walk"
+input = { own = 100, capacity = 1073741824, hides = true, entries = [ { name = "a.txt", size = 1, compressed = 1 } ] }
+
+[expect]
+output = { complete = false, walk = { flags = ["duplicate_names"] } }

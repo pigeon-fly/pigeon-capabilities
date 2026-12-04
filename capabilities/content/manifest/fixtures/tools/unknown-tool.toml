@@ -1,0 +1,6 @@
+summary = "A tool content.manifest does not have."
+tool = "write"
+input = {}
+
+[expect]
+problems = ["wire.unknown_tool"]

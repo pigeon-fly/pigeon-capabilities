@@ -1,0 +1,402 @@
+//! A run's records beside its manifest: the checkpoint it resumes from, its status while it
+//! runs and its report at the end, and the keys of all of them under `ingest/runs/{run}/`.
+//! Ported from the platform's `ingest/manifest.rs`; the wire names are kept.
+
+use pigeon_content_archive::Flag;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::line::ManifestLine;
+
+/// Bytes per manifest part at most, and of the report.
+pub const PART_BYTES: usize = 8 * 1024 * 1024;
+/// Lines per manifest part at most.
+pub const PART_LINES: usize = 5_000;
+/// Most rows in each of the report's line lists.
+pub const LIST_CAP: usize = 200;
+/// Most rows in the report's duplicate list.
+pub const TOP_DUPLICATES: usize = 50;
+
+/// Counters of a run, in the status, checkpoint and report. A counter left out reads as 0.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Counters {
+    pub listed: u64,
+    pub listed_bytes: u64,
+    pub files: u64,
+    pub members: u64,
+    pub bytes_read: u64,
+    pub uploaded: u64,
+    pub uploaded_bytes: u64,
+    pub would_upload: u64,
+    pub would_upload_bytes: u64,
+    pub duplicates: u64,
+    pub duplicate_bytes: u64,
+    pub conflicts: u64,
+    pub failed: u64,
+    pub skipped: u64,
+    pub archives_opened: u64,
+    pub archives_not_opened: u64,
+    /// Objects not read: the index holds a stored sighting of the same key, ETag and size.
+    #[serde(default)]
+    pub unchanged: u64,
+    #[serde(default)]
+    pub unchanged_bytes: u64,
+    /// Zips kept whole as document or package formats, not in `archives_not_opened`.
+    #[serde(default)]
+    pub containers_kept: u64,
+    /// Archives opened completely and not written themselves (verdict `not_kept`).
+    #[serde(default)]
+    pub archives_not_kept: u64,
+    #[serde(default)]
+    pub archives_not_kept_bytes: u64,
+    /// Originals linked to a transform output by their own name.
+    #[serde(default)]
+    pub transform_exact: u64,
+    /// Originals whose only links are ambiguous.
+    #[serde(default)]
+    pub transform_ambiguous: u64,
+    /// Originals not read because they have an exact link: also counted in `skipped`.
+    #[serde(default)]
+    pub transform_skipped: u64,
+    #[serde(default)]
+    pub transform_skipped_bytes: u64,
+    /// Originals of a transformed kind with no transform output found.
+    #[serde(default)]
+    pub transform_none: u64,
+}
+
+impl Counters {
+    /// The sum of two shards' counters.
+    pub fn add(&mut self, o: &Counters) {
+        macro_rules! add {
+            ($($f:ident),*) => { $( self.$f = self.$f.saturating_add(o.$f); )* };
+        }
+        add!(
+            listed,
+            listed_bytes,
+            files,
+            members,
+            bytes_read,
+            uploaded,
+            uploaded_bytes,
+            would_upload,
+            would_upload_bytes,
+            duplicates,
+            duplicate_bytes,
+            conflicts,
+            failed,
+            skipped,
+            archives_opened,
+            archives_not_opened,
+            unchanged,
+            unchanged_bytes,
+            containers_kept,
+            archives_not_kept,
+            archives_not_kept_bytes,
+            transform_exact,
+            transform_ambiguous,
+            transform_skipped,
+            transform_skipped_bytes,
+            transform_none
+        );
+    }
+}
+
+/// Where a run can resume from: `checkpoint.json`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Checkpoint {
+    /// The next manifest part's number.
+    pub seq: u64,
+    /// Every listing key at or below this one is finished.
+    pub after_key: Option<String>,
+    pub counters: Counters,
+    /// The listed object whose lines the last parts stopped inside (an archive with more
+    /// members than a part takes): not finished, and not in `counters`. A run resuming here
+    /// records it again whole, into new parts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inside: Option<String>,
+}
+
+/// The `after_key` above every real key (byte order): a runner resuming after it lists nothing.
+pub const FENCE: &str = "\u{10FFFF}\u{10FFFF}\u{10FFFF}\u{10FFFF}";
+
+/// Where a continuation starts: another run's checkpoint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Resume {
+    /// The run continued.
+    pub run: String,
+    /// Its checkpoint when the continuation was planned.
+    pub checkpoint: Checkpoint,
+}
+
+/// The resume of a run picking up `run`'s chosen objects from the start: fenced, so only a
+/// runner that reads the pick-up does any work.
+pub fn fenced(run: &str) -> Resume {
+    Resume {
+        run: run.to_string(),
+        checkpoint: Checkpoint {
+            after_key: Some(FENCE.into()),
+            ..Checkpoint::default()
+        },
+    }
+}
+
+/// Whether `resume` is a [`fenced`] one.
+pub fn is_fenced(resume: &Resume) -> bool {
+    resume.checkpoint.after_key.as_deref() == Some(FENCE)
+}
+
+/// A run's state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunState {
+    Starting,
+    Listing,
+    Running,
+    Done,
+    Failed,
+    Stopped,
+}
+
+impl RunState {
+    /// Whether the run has ended.
+    pub fn ended(self) -> bool {
+        matches!(self, RunState::Done | RunState::Failed | RunState::Stopped)
+    }
+}
+
+/// A run's live progress: these move as bytes do, so a giant file at the head of the order
+/// still shows the run is alive.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Activity {
+    pub bytes_read: u64,
+    pub bytes_sent: u64,
+    #[serde(default)]
+    pub bytes_extracted: u64,
+    pub in_flight: u64,
+    pub large_in_flight: u64,
+    pub backlog: u64,
+    /// When bytes last moved or an object was last recorded (ms since the epoch).
+    pub progress_ms: i64,
+}
+
+/// `status.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Status {
+    pub run: String,
+    pub state: RunState,
+    pub dry_run: bool,
+    pub counters: Counters,
+    pub started_ms: i64,
+    pub updated_ms: i64,
+    /// Bytes read per second over the run.
+    pub read_rate: f64,
+    /// Seconds left, when the listing is complete.
+    pub eta_s: Option<u64>,
+    pub last_error: Option<String>,
+    /// Where the host's time went: its own shape, kept as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timings: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<Activity>,
+    /// The runner's last log lines, on a failed run: no object names, no secrets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub log: Vec<String>,
+}
+
+impl Status {
+    /// A failure before the run has started tracking progress.
+    pub fn startup_failed(
+        run: &str,
+        dry_run: bool,
+        started_ms: i64,
+        updated_ms: i64,
+        error: &str,
+    ) -> Self {
+        Self {
+            run: run.into(),
+            state: RunState::Failed,
+            dry_run,
+            counters: Counters::default(),
+            started_ms,
+            updated_ms,
+            read_rate: 0.0,
+            eta_s: None,
+            last_error: Some(error.into()),
+            timings: None,
+            activity: None,
+            log: Vec::new(),
+        }
+    }
+}
+
+/// `report.json`, written at the end.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Report {
+    pub run: String,
+    pub state: RunState,
+    pub dry_run: bool,
+    pub counters: Counters,
+    /// Count per flag.
+    pub flags: Vec<(Flag, u64)>,
+    /// At most [`LIST_CAP`] each.
+    pub conflicts: Vec<ManifestLine>,
+    pub failures: Vec<ManifestLine>,
+    pub not_opened: Vec<ManifestLine>,
+    /// The SHA-256 values seen most often, with their count and size, at most
+    /// [`TOP_DUPLICATES`].
+    pub top_duplicates: Vec<(String, u64, u64)>,
+    pub started_ms: i64,
+    pub finished_ms: i64,
+    #[serde(default)]
+    pub files_per_s: f64,
+    #[serde(default)]
+    pub bytes_per_s: f64,
+    /// The run this one continues, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<String>,
+    /// Objects skipped as larger than the run takes, at most [`LIST_CAP`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub too_large: Vec<ManifestLine>,
+    /// The run stopped because its write budget was spent; continue it with a new grant.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub budget_spent: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timings: Option<Value>,
+    /// Why a `failed` run ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// `n` a second over `elapsed_ms`; 0 when no time passed.
+pub fn rate(n: u64, elapsed_ms: i64) -> f64 {
+    if elapsed_ms > 0 {
+        n as f64 * 1000.0 / elapsed_ms as f64
+    } else {
+        0.0
+    }
+}
+
+impl Report {
+    /// The report of a run failed from outside it (a stall watchdog), from its last status:
+    /// its counters and timings, `failed` with `error`, at `now_ms`. The lists are empty.
+    pub fn failed_from(status: &Status, now_ms: i64, error: &str) -> Self {
+        let elapsed = now_ms.saturating_sub(status.started_ms);
+        Self {
+            run: status.run.clone(),
+            state: RunState::Failed,
+            dry_run: status.dry_run,
+            counters: status.counters.clone(),
+            flags: Vec::new(),
+            conflicts: Vec::new(),
+            failures: Vec::new(),
+            not_opened: Vec::new(),
+            top_duplicates: Vec::new(),
+            started_ms: status.started_ms,
+            finished_ms: now_ms,
+            files_per_s: rate(status.counters.listed, elapsed),
+            bytes_per_s: rate(status.counters.bytes_read, elapsed),
+            continues: None,
+            too_large: Vec::new(),
+            budget_spent: false,
+            timings: status.timings.clone(),
+            error: Some(error.to_string()),
+        }
+    }
+
+    /// The report's JSON within [`PART_BYTES`]: while it is over, the longest of its line
+    /// lists is halved.
+    pub fn bounded(&mut self) -> Vec<u8> {
+        loop {
+            let body = serde_json::to_vec(&*self).unwrap_or_default();
+            if body.len() <= PART_BYTES {
+                return body;
+            }
+            let longest = [
+                &mut self.conflicts,
+                &mut self.failures,
+                &mut self.not_opened,
+                &mut self.too_large,
+            ]
+            .into_iter()
+            .max_by_key(|l| l.len());
+            match longest {
+                Some(l) if !l.is_empty() => l.truncate(l.len() / 2),
+                _ => return body,
+            }
+        }
+    }
+}
+
+/// `ingest/runs/{run}/`.
+pub fn run_prefix(run: &str) -> String {
+    format!("ingest/runs/{run}/")
+}
+
+/// The key of `job.json`.
+pub fn job_key(run: &str) -> String {
+    format!("{}job.json", run_prefix(run))
+}
+
+/// The key of manifest part `seq`.
+pub fn part_key(run: &str, seq: u64) -> String {
+    format!("{}manifest/{seq:08}.jsonl", run_prefix(run))
+}
+
+/// The key of `checkpoint.json`.
+pub fn checkpoint_key(run: &str) -> String {
+    format!("{}checkpoint.json", run_prefix(run))
+}
+
+/// The key of `status.json`.
+pub fn status_key(run: &str) -> String {
+    format!("{}status.json", run_prefix(run))
+}
+
+/// The key of `report.json`.
+pub fn report_key(run: &str) -> String {
+    format!("{}report.json", run_prefix(run))
+}
+
+/// The run and part number of a manifest part's key, if it is one.
+pub fn manifest_part(key: &str) -> Option<(&str, u64)> {
+    let rest = key.strip_prefix("ingest/runs/")?;
+    let (run, part) = rest.split_once("/manifest/")?;
+    let digits = part.strip_suffix(".jsonl")?;
+    if digits.len() != 8 || !digits.bytes().all(|b| b.is_ascii_digit()) || !valid_run(run) {
+        return None;
+    }
+    Some((run, digits.parse().ok()?))
+}
+
+/// Whether `run` is a run id: 1 to 96 characters of `a-z0-9-`.
+pub fn valid_run(run: &str) -> bool {
+    !run.is_empty()
+        && run.len() <= 96
+        && run
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// A run id: `{yyyymmdd}-{provider}-{name}-{bucket}-{6 hex}`, lowercased, at most 96
+/// characters of `a-z0-9-`. `account` is such as `digitalocean:home-a`; `day` is `yyyymmdd`;
+/// `nonce` gives the hex (from [`pigeon_kit::Env`]'s randomness).
+pub fn run_id(day: &str, account: &str, bucket: &str, nonce: u32) -> String {
+    let raw = format!(
+        "{day}-{}-{bucket}-{:06x}",
+        account.replace(':', "-"),
+        nonce & 0xff_ffff
+    );
+    let mut s: String = raw
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    if s.len() > 96 {
+        // Keep the nonce: long source names would otherwise collide on the same day.
+        s.truncate(89);
+        s.push_str(&format!("-{:06x}", nonce & 0xff_ffff));
+    }
+    s
+}

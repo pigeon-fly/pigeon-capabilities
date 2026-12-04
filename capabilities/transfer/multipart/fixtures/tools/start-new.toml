@@ -1,0 +1,6 @@
+summary = "No row: look at the bucket's object first."
+tool = "start"
+input = { write = { size = 41943040, sha256 = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", write_id = "0000000000000000000000000000000000000000000000000000000000000001" }, now_ms = 1000 }
+
+[expect]
+output = { head = "blobs/sha256/cd/cd/cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd" }

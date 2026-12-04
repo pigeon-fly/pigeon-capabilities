@@ -1,0 +1,7 @@
+summary = "A Spaces connection binds to its S3 source."
+tool = "bind"
+input = { name = "home-a", source = { region = "fra1", bucket = "example-source-bucket", prefix = "example/" } }
+
+[expect]
+output = { account = "digitalocean:home-a", endpoint = "https://fra1.digitaloceanspaces.com", region = "fra1", bucket = "example-source-bucket", prefix = "example/" }
+exact = true

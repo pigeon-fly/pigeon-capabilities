@@ -1,0 +1,6 @@
+summary = "A tool content.retention does not have."
+tool = "erase"
+input = {}
+
+[expect]
+problems = ["wire.unknown_tool"]

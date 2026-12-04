@@ -1,0 +1,15 @@
+summary = "A small zip: directories passed over, an encrypted member skipped, the rest read."
+tool = "walk"
+input = { own = 3000, capacity = 1073741824, entries = [
+  { name = "photos/", size = 0, compressed = 0, dir = true },
+  { name = "photos/a.jpg", size = 1000, compressed = 990 },
+  { name = "secret.txt", size = 10, compressed = 20, encrypted = true },
+  { name = "../b.txt", size = 5, compressed = 5 },
+] }
+
+[expect]
+output = { complete = true, walk = { members = [
+  { do = "read", entry = { index = 1, path = "photos/a.jpg", declared_size = 1000 } },
+  { do = "skip", flag = "encrypted", entry = { index = 2, path = "secret.txt" } },
+  { do = "read", entry = { index = 3, path = "b.txt", flags = ["unsafe_path"] } },
+] }, budget = { used = 1005, entries = 2 } }

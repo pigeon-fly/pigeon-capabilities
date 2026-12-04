@@ -1,0 +1,6 @@
+summary = "A part must be a whole number of 64-byte blocks, so its hash state chains."
+tool = "parts"
+input = { size = 1000, part_bytes = 100 }
+
+[expect]
+problems = ["transfer.size"]

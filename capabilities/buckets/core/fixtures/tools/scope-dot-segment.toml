@@ -1,0 +1,6 @@
+summary = "A path that climbs out of the prefix is refused."
+tool = "scope"
+input = { profile = { state = "enabled", store = "backblaze:home-a", bucket = "example-source-bucket", prefix = "example/" }, key = "../other/a.zip" }
+
+[expect]
+problems = ["buckets.path"]

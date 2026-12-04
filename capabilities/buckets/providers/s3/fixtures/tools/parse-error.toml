@@ -1,0 +1,7 @@
+summary = "An error body reads as status, code and message."
+tool = "parse"
+input = { answer = { kind = "error", status = 404, xml = "<Error><Code>NoSuchKey</Code><Message>The key does not exist.</Message></Error>" } }
+
+[expect]
+output = { text = "S3 404 NoSuchKey: The key does not exist." }
+exact = true

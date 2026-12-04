@@ -1,0 +1,7 @@
+summary = "A dry run's part indexes nothing: its first sightings stored nothing."
+tool = "index"
+input = { run = "run-a", dry_run = true, lines = [ { id = "9197db36b3aaa5d4a11d6f19327c619c4d88ce9c81615a5d6df122ca8dd7fee0", origin = { account = "backblaze:home-a", bucket = "example-source-bucket", key = "example/takeout-2025-12-29/photos.zip", listed_size = 3000 }, sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", blake3 = "", size = 3000, mime = "image/jpeg", kind = "archive", norm_name = "x", verdict = "upload", reason = "new", flags = [], hints = [], at_ms = 1796378400000 } ] }
+
+[expect]
+output = { blobs = [], sightings = [], hints = [] }
+exact = true

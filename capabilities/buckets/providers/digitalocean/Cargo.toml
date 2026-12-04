@@ -1,0 +1,22 @@
+[package]
+name = "pigeon-buckets-digitalocean"
+description = "DigitalOcean Spaces as a source: connections, their read-only check, and the run's source."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-buckets.workspace = true
+pigeon-buckets-s3.workspace = true
+pigeon-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+summary = "Lines of an object still open: the checkpoint after them names it inside, unfinished."
+tool = "cut"
+input = { run = "run-a", lines = [ { id = "1111111111111111111111111111111111111111111111111111111111111111", origin = { account = "backblaze:home-a", bucket = "example-source-bucket", key = "example/takeout-2025-12-29/photos.zip", listed_size = 3000 }, sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", blake3 = "", size = 3000, mime = "image/jpeg", kind = "archive", norm_name = "x", verdict = "not_kept", reason = "new", flags = [], hints = [], at_ms = 1796378400000 } ], settled_lines = 0, settled = { seq = 4, after_key = "example/takeout-2025-12-29/a.zip", counters = {} } }
+
+[expect]
+output = { parts = [ { seq = 4, lines = 1, checkpoint = { seq = 5, after_key = "example/takeout-2025-12-29/a.zip", inside = "example/takeout-2025-12-29/photos.zip" } } ] }

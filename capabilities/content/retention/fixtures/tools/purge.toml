@@ -1,0 +1,12 @@
+summary = "After the grace, a purge proposes removing the bytes for good."
+tool = "purge"
+
+[env]
+now = "2026-12-11T10:00:00Z"
+
+[input]
+space = "home-a"
+tombstones = [ { sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", reason = "redundant archive", approval = "approval-1", evidence = "58e98a256663d30371e2411e1eb2c3fcdcf8a10bb330c80b1a0c65ea3027328a", at_ms = 1796378400000, purge_after_ms = 1796983200000, state = "open" } ]
+
+[expect]
+output = { subjects = [ { to = { space = { id = "home-a" }, capability = "content.retention", tool = "purge" }, change = { items = [ { sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", key = "blobs/sha256/aa/aa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", deleted_by = "approval-1" } ] } } ] }

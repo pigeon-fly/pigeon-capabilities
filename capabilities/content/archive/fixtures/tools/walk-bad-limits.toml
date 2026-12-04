@@ -1,0 +1,6 @@
+summary = "Limits that would open nothing are refused."
+tool = "walk"
+input = { own = 100, capacity = 1000, limits = { max_entries = 0 }, entries = [] }
+
+[expect]
+problems = ["content.archive.limits"]

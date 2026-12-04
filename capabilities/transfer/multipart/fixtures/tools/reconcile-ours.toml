@@ -1,0 +1,6 @@
+summary = "The object carries this write's id: it is ours."
+tool = "reconcile"
+input = { write = { size = 41943040, sha256 = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", write_id = "0000000000000000000000000000000000000000000000000000000000000001" }, observed = { size = 41943040, sha256 = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", write_id = "0000000000000000000000000000000000000000000000000000000000000001" } }
+
+[expect]
+output = { reconciliation = "ours" }

@@ -1,0 +1,9 @@
+summary = "More entries than the limit stops the walk with too_many_entries."
+tool = "walk"
+input = { own = 100, capacity = 1073741824, limits = { max_entries = 1 }, entries = [
+  { name = "a.txt", size = 1, compressed = 1 },
+  { name = "b.txt", size = 1, compressed = 1 },
+] }
+
+[expect]
+output = { complete = false, walk = { flags = ["too_many_entries"] } }

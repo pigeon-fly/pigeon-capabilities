@@ -331,6 +331,88 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-buckets"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "hex",
+ "hmac",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "pigeon-buckets-backblaze"
+version = "0.1.0"
+dependencies = [
+ "pigeon-buckets-s3",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-buckets-digitalocean"
+version = "0.1.0"
+dependencies = [
+ "pigeon-buckets",
+ "pigeon-buckets-s3",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-buckets-import"
+version = "0.1.0"
+dependencies = [
+ "pigeon-buckets",
+ "pigeon-buckets-s3",
+ "pigeon-content",
+ "pigeon-content-archive",
+ "pigeon-content-manifest",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-transfer",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "pigeon-buckets-s3"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "hmac",
+ "pigeon-buckets",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "pigeon-buckets-scaleway"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pigeon-buckets",
+ "pigeon-buckets-s3",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "pigeon-ci"
 version = "0.1.0"
 dependencies = [
@@ -391,6 +473,72 @@ dependencies = [
  "pigeon-kit-testing",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "pigeon-content"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "pigeon-content-archive"
+version = "0.1.0"
+dependencies = [
+ "pigeon-content",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-content-browse"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pigeon-content",
+ "pigeon-content-archive",
+ "pigeon-content-manifest",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "pigeon-content-manifest"
+version = "0.1.0"
+dependencies = [
+ "pigeon-content",
+ "pigeon-content-archive",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-content-retention"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pigeon-content",
+ "pigeon-content-archive",
+ "pigeon-content-manifest",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -818,6 +966,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-transfer"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "pigeon-transfer-multipart"
+version = "0.1.0"
+dependencies = [
+ "pigeon-content",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-transfer",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-transfer-signing"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "hmac",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "pigeon-web"
 version = "0.1.0"
 dependencies = [
@@ -1089,6 +1274,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "tinyvec"
+version = "1.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
+
+[[package]]
 name = "toml"
 version = "0.9.12+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1144,6 +1335,15 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "version_check"

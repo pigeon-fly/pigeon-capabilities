@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0).
+
+[[entry]]
+version = "0.1.0"
+summary = "Index rows, the browse tree and run history as typed rows: ported from the platform's index.rs, browse.rs and browse_run.rs."

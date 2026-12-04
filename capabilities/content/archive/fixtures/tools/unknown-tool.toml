@@ -1,0 +1,6 @@
+summary = "A tool content.archive does not have."
+tool = "open"
+input = {}
+
+[expect]
+problems = ["wire.unknown_tool"]

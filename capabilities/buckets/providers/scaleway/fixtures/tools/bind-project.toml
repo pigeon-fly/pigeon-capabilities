@@ -1,0 +1,6 @@
+summary = "A project that is not a UUID is refused."
+tool = "bind"
+input = { space = "home-a", source = { project = "my-project", region = "fr-par", bucket = "example-source-bucket" } }
+
+[expect]
+problems = ["buckets.scaleway.source"]

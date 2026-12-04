@@ -1,0 +1,49 @@
+summary = "A run approved for ten minutes stops itself at nine, after the object in hand, checkpointed to resume after it."
+start = { job = { run = "20261204-backblaze-home-a-example-source-bucket-0a1b2c", instance = "home-a", source = { kind = "s3", account = "backblaze:home-a", endpoint = "https://s3.us-west-004.backblazeb2.com", region = "us-west-004", bucket = "example-source-bucket", prefix = "example/takeout-2025-12-29/" }, dest = { endpoint = "https://00000000000000000000000000000001.r2.cloudflarestorage.com", bucket = "example-backup-bucket" }, max_minutes = 10 } }
+
+[[step]]
+expect.do = [{ effect = "record", file = "status" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "list" }, { effect = "progress" }]
+
+[[step]]
+outcome = { answer = "listed", objects = [
+  { key = "example/takeout-2025-12-29/a.txt", size = 12, etag = "e1", last_modified = "2025-12-29T10:00:00Z" },
+  { key = "example/takeout-2025-12-29/b.txt", size = 3, etag = "e2", last_modified = "2025-12-29T10:00:00Z" },
+], next = "token-2" }
+expect.do = [{ effect = "lookup" }]
+
+[[step]]
+outcome = { answer = "known" }
+expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/a.txt" }]
+
+[[step]]
+outcome = { answer = "staged", metrics = { size = 12, sha256 = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", mime = "text/plain", kind = "text" } }
+expect.do = [{ effect = "head" }]
+
+[[step]]
+outcome = { answer = "head", head = { size = 12, sha256 = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447" } }
+expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/b.txt" }]
+
+[[step]]
+at = "+9m"
+outcome = { answer = "staged", metrics = { size = 3, sha256 = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae", mime = "text/plain", kind = "text" } }
+expect.do = [{ effect = "head" }]
+
+[[step]]
+outcome = { answer = "head" }
+expect.do = [{ effect = "put", key = "blobs/sha256/2c/26/2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/b.txt", counters = { listed = 2, duplicates = 1, uploaded = 1 } } }, { effect = "checkpoint" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "record", file = "status", value = { state = "stopped" } }, { effect = "record", file = "report" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "stopped", finished_ms = 1796378940000, counters = { listed = 2 } }

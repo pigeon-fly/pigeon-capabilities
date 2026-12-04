@@ -1,0 +1,6 @@
+summary = "A 40 MiB blob: three parts, sent four at a time, with its digest and write id as metadata."
+tool = "plan"
+input = { key = "blobs/sha256/cd/cd/cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", size = 41943040, write_id = "0000000000000000000000000000000000000000000000000000000000000001" }
+
+[expect]
+output = { key = "blobs/sha256/cd/cd/cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", count = 3, parallel = 4, metadata = [["x-amz-meta-sha256", "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"], ["x-amz-meta-write-id", "0000000000000000000000000000000000000000000000000000000000000001"]] }

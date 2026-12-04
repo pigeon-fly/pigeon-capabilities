@@ -1,0 +1,6 @@
+summary = "A region that is not an S3 region is refused."
+tool = "bind"
+input = { source = { name = "home-a", region = "west", bucket = "example-source-bucket" } }
+
+[expect]
+problems = ["buckets.backblaze.source"]

@@ -1,0 +1,6 @@
+summary = "A first member `mimetype` holding a media type is an OpenDocument-style container."
+tool = "classify"
+input = { name = "book.epub", names = ["mimetype", "META-INF/container.xml"], mimetype = "application/epub+zip" }
+
+[expect]
+output = { kept_whole = true, container = { container = "open_document", mime = "application/epub+zip", document = true } }

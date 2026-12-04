@@ -1,0 +1,6 @@
+summary = "A tool buckets does not have."
+tool = "upload"
+input = {}
+
+[expect]
+problems = ["wire.unknown_tool"]

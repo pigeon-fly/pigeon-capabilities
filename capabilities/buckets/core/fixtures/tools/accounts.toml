@@ -1,0 +1,10 @@
+summary = "Declared accounts check and answer their ids."
+tool = "accounts"
+input = { accounts = [
+  { provider = "scaleway", name = "home-a", endpoint = "https://s3.fr-par.scw.cloud", region = "fr-par", mode = "read_write" },
+  { provider = "digitalocean", name = "home-a", endpoint = "https://fra1.digitaloceanspaces.com", region = "fra1", mode = "read_only", buckets = ["example-source-bucket"] },
+] }
+
+[expect]
+output = { ids = ["scaleway:home-a", "digitalocean:home-a"] }
+exact = true

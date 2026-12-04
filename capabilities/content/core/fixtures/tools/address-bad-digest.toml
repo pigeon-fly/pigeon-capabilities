@@ -1,0 +1,6 @@
+summary = "Upper-case hex is not a digest here: keys are lowercase."
+tool = "address"
+input = { sha256 = "A1B2" }
+
+[expect]
+problems = ["content.digest"]

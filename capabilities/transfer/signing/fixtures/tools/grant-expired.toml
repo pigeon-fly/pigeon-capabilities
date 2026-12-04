@@ -1,0 +1,7 @@
+summary = "A grant past its end is refused."
+env = { now = "2026-12-04T10:00:00Z" }
+tool = "grant"
+input = { grant = { instance = "home-a", run = "run-1", issued_ms = 1796370000000, expires_ms = 1796378000000, dry_run = false, max_bytes = 1, max_objects = 1 } }
+
+[expect]
+problems = ["transfer.signing.grant"]

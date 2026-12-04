@@ -1,0 +1,6 @@
+summary = "The keys of a run's records, and a new run's id from today's day and a nonce."
+tool = "keys"
+input = { run = "20261204-backblaze-home-a-example-source-bucket-0a1b2c", seq = 12, account = "backblaze:home-a", bucket = "example-source-bucket" }
+
+[expect]
+output = { prefix = "ingest/runs/20261204-backblaze-home-a-example-source-bucket-0a1b2c/", checkpoint = "ingest/runs/20261204-backblaze-home-a-example-source-bucket-0a1b2c/checkpoint.json", part = "ingest/runs/20261204-backblaze-home-a-example-source-bucket-0a1b2c/manifest/00000012.jsonl" }

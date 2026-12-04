@@ -1,0 +1,6 @@
+summary = "A document container is kept whole with a note, not counted as an archive missed."
+tool = "fate"
+input = { facts = { zip = true, container = "office" }, verdict = "upload", depth = 0 }
+
+[expect]
+output = { fate = { flags = ["not_opened"], not_opened = false, open = false, note = { reason = "document_container", format = "office" } } }

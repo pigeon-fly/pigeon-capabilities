@@ -1,0 +1,4 @@
+tool = "purge"
+
+[expect]
+problems = ["wire.unknown_tool"]

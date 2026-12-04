@@ -1,0 +1,6 @@
+summary = "A history query with an unknown verdict is refused."
+tool = "history"
+input = { query = { run = "run-a", verdict = "deleted" }, text = "" }
+
+[expect]
+problems = ["content.browse.query"]

@@ -1696,6 +1696,9 @@ hosts, migrates and tests.
     write's change schema expires the approval (`approval.expired`), whatever the basis.
 16. **Abandoned runs**: is 30 days the right default `max_idle` for an import's snapshot before
     it waits for you to restart or abandon it?
+    **Decided (P7): 30 days.** `buckets.import` declares `max_idle_ms` of 30 days; past it,
+    `decide_resume` answers `Idle` and the run waits for the person. A stopped run's own
+    checkpoint survives the wait, so restarting it continues after its last finished key.
 17. **The console's default mount**: a subdomain (as here) or a path?
     **Decided (P4): a subdomain** (`console.<zone>`), its own origin with a `__Host-` cookie
     and the console's CSP. A path mount is an option, refused on a host whose sites run scripts

@@ -1,0 +1,6 @@
+summary = "A presigned link may live an hour at most."
+tool = "presign"
+input = { endpoint = { base = "https://s3.fr-par.scw.cloud", region = "fr-par" }, keys = { access_key_id = "AKEXAMPLE", secret_access_key = "example-secret" }, bucket = "example-source-bucket", key = "a.jpg", expires_s = 7200 }
+
+[expect]
+problems = ["buckets.s3.expiry"]

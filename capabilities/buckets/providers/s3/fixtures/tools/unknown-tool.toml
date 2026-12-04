@@ -1,0 +1,6 @@
+summary = "A tool buckets.s3 does not have."
+tool = "put"
+input = {}
+
+[expect]
+problems = ["wire.unknown_tool"]

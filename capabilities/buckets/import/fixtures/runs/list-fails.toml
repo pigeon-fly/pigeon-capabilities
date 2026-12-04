@@ -1,0 +1,33 @@
+summary = "A source that cannot be listed after three tries fails the run, with what it last said."
+start = { job = { run = "20261204-backblaze-home-a-example-source-bucket-0a1b2c", instance = "home-a", source = { kind = "s3", account = "backblaze:home-a", endpoint = "https://s3.us-west-004.backblazeb2.com", region = "us-west-004", bucket = "example-source-bucket", prefix = "example/takeout-2025-12-29/" }, dest = { endpoint = "https://00000000000000000000000000000001.r2.cloudflarestorage.com", bucket = "example-backup-bucket" } } }
+
+[[step]]
+expect.do = [{ effect = "record", file = "status" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "list" }, { effect = "progress" }]
+
+[[step]]
+outcome = { reply = "failed", problems = [{ code = "buckets.s3.answer", message = "AccessDenied" }] }
+expect.do = [{ effect = "sleep", ms = 2000 }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "list" }, { effect = "progress" }]
+
+[[step]]
+outcome = { reply = "failed", problems = [{ code = "buckets.s3.answer", message = "AccessDenied" }] }
+expect.do = [{ effect = "sleep", ms = 10000 }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "list" }, { effect = "progress" }]
+
+[[step]]
+outcome = { reply = "failed", problems = [{ code = "buckets.s3.answer", message = "AccessDenied" }] }
+expect.do = [{ effect = "record", file = "status", value = { state = "failed" } }, { effect = "record", file = "report" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "failed", error = "buckets.import.list: the source could not be listed (buckets.s3.answer: AccessDenied)" }

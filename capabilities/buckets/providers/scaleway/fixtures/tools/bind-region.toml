@@ -1,0 +1,6 @@
+summary = "A region that is not approved is refused."
+tool = "bind"
+input = { space = "home-a", source = { project = "00000000-0000-0000-0000-000000000001", region = "us-east-1", bucket = "example-source-bucket" } }
+
+[expect]
+problems = ["buckets.scaleway.source"]

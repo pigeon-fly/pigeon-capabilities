@@ -1,0 +1,40 @@
+summary = "Recorded by 0.1.0 while the first object was being staged: it asks again under the same step, then runs the page and the last, empty, page to the end."
+
+[[step]]
+expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/a.txt", size = 12, etag = "e1" }]
+
+[[step]]
+outcome = { answer = "staged", metrics = { size = 12, sha256 = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", mime = "text/plain", kind = "text" } }
+expect.do = [{ effect = "head" }]
+
+[[step]]
+outcome = { answer = "head" }
+expect.do = [{ effect = "put", key = "blobs/sha256/a9/48/a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/b.txt" }]
+
+[[step]]
+outcome = { answer = "staged", metrics = { size = 3, sha256 = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae", mime = "text/plain", kind = "text" } }
+expect.do = [{ effect = "head" }]
+
+[[step]]
+outcome = { answer = "head" }
+expect.do = [{ effect = "put" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "write", key = "ingest/runs/20261204-backblaze-home-a-example-source-bucket-0a1b2c/manifest/00000000.jsonl" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/b.txt" } }, { effect = "checkpoint" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "list", token = "token-2" }, { effect = "progress", done = 2 }]
+
+[[step]]
+outcome = { answer = "listed", objects = [] }
+expect.do = [{ effect = "record", file = "status" }, { effect = "record", file = "report" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "done", counters = { listed = 2, uploaded = 2 } }
