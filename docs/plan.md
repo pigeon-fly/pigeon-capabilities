@@ -249,6 +249,29 @@ The platform pins a released version. Tags cannot be pushed from the build sessi
 they can, the platform pins a commit of `main` (`git = …, rev = …`); tags follow, and the pin moves
 to them, with no change to the code.
 
+### S: `site` draws everything `fly@1` did
+
+I3 converted pigeon-fly's page from `fly@1` to `site@1` and lost much of its design: the
+walks through the dots, the CSS-only typing, the accented wordmark, the quote grid, the
+checklist, the story with its photo, the closing card and its note, the sample timeline, the
+tile and step pictures, the side-by-side sections, the footer's swap, the icons and the theme.
+The fix is in `site`, not in the host: `site` gains every feature `fly@1` had, as general blocks
+and options. A site's own files say what is shown and how (`.pigeon/site.toml`: the theme and
+settings; `content/*.toml`: the blocks and their display options), so the crates name no site
+and carry no site's colours, words or pictures.
+
+| Phase | What | Done when |
+|---|---|---|
+| S1: foundation | `[theme]`: every token, light and dark, with neutral defaults; a `label` on every content block; `[icons]` (favicon, touch icon) and theme colours in the head; a seed in `build`'s options (the host passes the commit), one per page; the hero's typing in CSS alone (no script), its keyframes in a generated stylesheet, so `scripts = false` keeps it | fixtures pass; a `scripts = false` page holds no script and no inline style |
+| S2: the hero | the walks through the dots (seeded SVG, no script; count, colour, start and gap; hidden under reduced motion); a wordmark's accented ending; headline lines and their breaks; status beside the button; a contact button that shows its address; the typed words' seeded order | the hero renders `fly@1`'s from the same content |
+| S3: new blocks | `quotes` (a grid and a note), `checklist` (lead, text, link), `story` (paragraphs, a floated photo, a signature), `closing` (a card, the contact and a note after it), `events` (a sample timeline), `columns` (blocks side by side) | each has fixtures, light and dark |
+| S4: pictures | `visual` on tiles and steps (the built-in pictures); `number`, `wide` and the connected layout of steps | as above |
+| S5: the footer | the alternate line as a swap in place (`style = "swap"`), without script | as above |
+| S6: convert and release | `convert` from `fly@1` keeps everything (its notes list nothing for a `fly@1` page); a whole-page fixture with placeholder names; `site` 0.2 | the host pins the commit |
+| S7: pigeon-fly | its page converted again from its `fly@1` content; its theme, mark and icons in its own files; `scripts = false`; the pin `^0.2`; plan and apply | screenshots of old and new agree, desktop and phone, light and dark |
+
+S1 and S2 come first; S3 to S5 can be built side by side; S7 waits for S6.
+
 ### Not in this rollout
 
 The console, lent names, delegation grants, federation across platforms, email import, and every

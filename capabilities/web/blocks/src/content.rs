@@ -5,6 +5,8 @@
 //! | Block | Comes from |
 //! |---|---|
 //! | `hero` | `branding` (`dots`, typing), `fly` (`walks`), `landing` (pill, actions), `blog@2` (picture, bio) |
+//!
+//! Every content block but the hero takes a `label`, a small line above its title.
 //! | `prose` | `landing`, `blog` |
 //! | `tiles`, `steps` | `branding` |
 //! | `posts`, `article` | `blog` |
@@ -22,7 +24,7 @@ use pigeon_web::markdown;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{codes, data, timeline};
+use crate::{codes, data, timeline, typing};
 
 /// How a hero draws behind its headline.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,8 +91,8 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wordmark: Option<String>,
         headline: String,
-        /// Words typed after the headline, one after another; the last one stays (and is all a
-        /// page without scripts shows).
+        /// Words typed after the headline, one after another, in a cycle, in CSS alone (no
+        /// script). The first is what screen readers and reduced motion get.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         typed: Vec<String>,
         /// Markdown under the headline.
@@ -101,6 +103,9 @@ pub enum Block {
     },
     /// Markdown, raw HTML shown as text: written here, or read from `source`.
     Prose {
+        /// A small label above the title.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
         #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -128,6 +133,10 @@ pub enum Block {
     /// A collection's entries, newest first.
     Posts {
         collection: String,
+        /// A small label above the title.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -144,6 +153,9 @@ pub enum Block {
     /// Dated events, spans and groups on one spine: from `source` (a timeline file), and the
     /// entries of `collection` as an events track.
     Timeline {
+        /// A small label above the title.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -153,6 +165,9 @@ pub enum Block {
     },
     /// Buttons and link rows.
     Links {
+        /// A small label above the title.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
         links: Vec<Action>,
@@ -244,13 +259,13 @@ impl Block {
         }
     }
 
-    /// The script it runs when scripts are allowed: the hero's typing, the timeline's switches.
+    /// The script it runs when scripts are allowed: the timeline's switches. (The hero's typing
+    /// is CSS, [`css`].)
     pub fn script(&self, scripts: bool) -> Option<&'static str> {
         if !scripts {
             return None;
         }
         match self {
-            Block::Hero { typed, .. } if typed.len() > 1 => Some(crate::assets::HERO_JS_PATH),
             Block::Timeline { .. } => Some(crate::assets::TIMELINE_JS_PATH),
             _ => None,
         }
@@ -302,6 +317,20 @@ pub struct Context<'a> {
     pub timelines: Option<&'a BTreeMap<String, timeline::Timeline>>,
     /// The time, for `ago`; none on a static site.
     pub now_ms: Option<i64>,
+    /// The page's seed, for what is drawn at random but must render the same bytes for the
+    /// same content and commit (`pigeon_site`: sha256 over the page's file and the commit).
+    pub seed: u64,
+    /// The block's place on its page, from 0: names what it writes to the page's stylesheet.
+    pub index: usize,
+}
+
+/// The rules `block` adds to its page's own stylesheet (the hero's typed words), if any. A
+/// page carries no inline style, so its host writes these to a file the page links.
+pub fn css(block: &Block, ctx: &Context) -> Option<String> {
+    match block {
+        Block::Hero { typed, .. } if typed.len() > 1 => Some(typing::css(typed, ctx.index)),
+        _ => None,
+    }
 }
 
 /// What is wrong with `block` before it renders: unsafe links (`web.blocks.link`), and what it
@@ -459,23 +488,17 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
             if let Some(p) = pill {
                 o.push_str(&format!("<p class=\"pill\">{}</p>", esc(p)));
             }
-            let last = typed.last().map(String::as_str).unwrap_or("");
-            let sentence = if last.is_empty() {
-                headline.trim_end().to_owned()
-            } else {
-                format!("{} {last}", headline.trim_end())
-            };
-            if ctx.scripts && typed.len() > 1 {
-                let words = serde_json::to_string(typed).unwrap_or_default();
-                o.push_str(&format!(
-                    "<h1 aria-label=\"{}\"><span aria-hidden=\"true\">{} <span class=\"typed\" data-typed=\"{}\">{}</span></span></h1>",
-                    esc(&sentence),
-                    esc(headline.trim_end()),
-                    esc(&words),
-                    esc(last)
-                ));
-            } else {
-                o.push_str(&format!("<h1>{}</h1>", esc(&sentence)));
+            let lead = esc(headline.trim_end());
+            match typed.as_slice() {
+                [] => o.push_str(&format!("<h1>{lead}</h1>")),
+                [one] => o.push_str(&format!(
+                    "<h1>{lead} <span class=\"typed\">{}</span></h1>",
+                    esc(one)
+                )),
+                words => o.push_str(&format!(
+                    "<h1>{lead} {}</h1>",
+                    typing::html(words, ctx.index)
+                )),
             }
             if let Some(l) = lede {
                 o.push_str(&format!(
@@ -492,13 +515,16 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
             o
         }
         Block::Prose {
+            label,
             title,
             markdown: md,
             ..
         } => {
             let mut o = String::from("<section class=\"block prose\">\n");
-            if let Some(t) = title {
-                o.push_str(&format!("<h2>{}</h2>\n", esc(t)));
+            let h = heading(label, title);
+            if !h.is_empty() {
+                o.push_str(&h);
+                o.push('\n');
             }
             o.push_str(&markdown::render(md, ctx.page_path));
             o.push_str("</section>");
@@ -550,6 +576,7 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
         }
         Block::Posts {
             collection,
+            label,
             title,
             limit,
             tag,
@@ -570,7 +597,7 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
                 .filter(|e| tag.as_ref().is_none_or(|t| e.tags.contains(t)))
                 .take(limit.unwrap_or(usize::MAX))
                 .collect();
-            let mut o = format!("<section class=\"block posts\">{}\n", heading(&None, title));
+            let mut o = format!("<section class=\"block posts\">{}\n", heading(label, title));
             if shown.is_empty() {
                 o.push_str(&format!(
                     "<p class=\"empty muted\">{}</p>\n",
@@ -597,6 +624,7 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
             o
         }
         Block::Timeline {
+            label,
             title,
             source,
             collection,
@@ -647,12 +675,16 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
                     });
                 }
             }
-            timeline::render(&t, title.as_deref(), ctx.scripts)
+            timeline::render(&t, label.as_deref(), title.as_deref(), ctx.scripts)
         }
-        Block::Links { title, links } => {
+        Block::Links {
+            label,
+            title,
+            links,
+        } => {
             let mut o = format!(
                 "<section class=\"block links\">{}\n<ul class=\"link-row\">",
-                heading(&None, title)
+                heading(label, title)
             );
             for l in links {
                 let arrow = if external(&l.href) { " ↗" } else { "" };

@@ -22,7 +22,25 @@ feed = true
 path = "content/blog/pages"
 permalink = "/blog/pages/:slug/"
 dated = false
+
+[theme]
+font_family = "Inter, system-ui, sans-serif"   # or font = "sans" | "serif" | "mono"
+
+[theme.light]                                  # any of web's TOKENS, as #rgb or #rrggbb
+accent = "#b03a6a"
+bg = "#ffffff"
+
+[theme.dark]
+accent = "#e07fa8"
+bg = "#141418"
+
+[icons]                                        # files under static/
+favicon = "/favicon-32.png"
+touch = "/apple-touch-icon.png"
 ```
+
+The theme's `bg` is also the browser's colour around the page (`theme-color`, light and
+dark).
 
 - **Pages** are TOML files of blocks: `content/index.toml` is `/`, `content/abc.toml` and
   `content/abc/index.toml` are `/abc/`. A file a block reads as its `source` (a prose block's
@@ -31,10 +49,18 @@ dated = false
   `date`), with TOML front matter (`title`, `description`, `date`, `updated`, `tags`,
   `aliases`, `image`, `draft`). Drafts are not built. A collection with a literal prefix
   (`/blog/posts/`) gets a list there unless a page takes the path.
-- **Generated**: `assets/site.css`, the blocks' scripts when a page uses them, Atom
+- **Generated**: `assets/site.css`; each page's own rules (the hero's typing) beside it as
+  `page.<digest>.css`, private with a private page; the blocks' scripts when a page uses them
+  (only the timeline has one, and none with `scripts = false`), Atom
   `<prefix>feed.xml` and RSS `<prefix>rss.xml` per collection with `feed = true`,
   `sitemap.xml`, `robots.txt`, `404.html`, `search.json`, and a `noindex` page at each alias
   that links on. A static file at a generated path is refused (`site.clash`).
+
+## Seeds
+
+`Options.commit`, the commit being built, seeds what a page draws at random: a page's seed is
+sha256 over its file, a zero byte and the commit (`seed`). The same content at the same commit
+renders the same bytes; the host passes its commit.
 
 ## Private pages
 

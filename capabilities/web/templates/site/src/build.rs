@@ -18,13 +18,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use pigeon_kit::{Problem, Problems};
 use pigeon_web::html::{esc, external};
 use pigeon_web::model::{dir_path, file_of, newest_first};
-use pigeon_web::shell::{BASE_CSS, Head, document, theme_css};
+use pigeon_web::shell::{BASE_CSS, Head, document, theme_colours, theme_css};
 use pigeon_web::{Collection, Entry, File, Output, Permalink, Repo, SiteConfig, Variant, front};
 use pigeon_web_blocks::content::{Context, article};
 use pigeon_web_blocks::timeline::{self, Timeline};
 use pigeon_web_blocks::{Block, assets, chrome};
 use pigeon_web_routes::SitePrivate;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::codes;
 use crate::console::{self, ConsoleOptions};
@@ -49,6 +50,20 @@ pub struct Options {
     /// The `console` variant's catalogue ([`crate::console`]); the public variant ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub console: Option<ConsoleOptions>,
+    /// The commit being built, short. With each page's file it seeds what a page draws at
+    /// random ([`seed`]): the same content at the same commit renders the same bytes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub commit: String,
+}
+
+/// A page's seed: the first eight bytes of sha256 over its file, a zero byte and the commit.
+pub fn seed(page: &str, commit: &str) -> u64 {
+    let mut h = Sha256::new();
+    h.update(page.as_bytes());
+    h.update([0]);
+    h.update(commit.as_bytes());
+    let d = h.finalize();
+    u64::from_be_bytes([d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]])
 }
 
 /// A page file: `content/*.toml`.
@@ -79,6 +94,8 @@ struct Page {
     title: String,
     description: String,
     body: String,
+    /// The page's own rules ([`pigeon_web_blocks::css`]), written beside it.
+    css: String,
     scripts: BTreeSet<&'static str>,
     image: Option<String>,
     private: bool,
@@ -463,11 +480,22 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             collections: Some(if private { &all } else { &public }),
             timelines: Some(&timelines),
             now_ms: None,
+            seed: seed(
+                repo.files.get(file).map(String::as_str).unwrap_or_default(),
+                &options.commit,
+            ),
+            index: 0,
         };
         let mut body = String::new();
+        let mut css = String::new();
         let mut scripts = BTreeSet::new();
-        for b in &page.blocks {
+        for (index, b) in page.blocks.iter().enumerate() {
             let b = with_source(b, repo);
+            let ctx = Context {
+                index,
+                ..ctx.clone()
+            };
+            css.push_str(&pigeon_web_blocks::css(&b, &ctx).unwrap_or_default());
             match pigeon_web_blocks::render(&b, &ctx) {
                 Ok(html) => {
                     body.push_str(&html);
@@ -485,6 +513,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 .clone()
                 .unwrap_or_else(|| config.description.clone()),
             body,
+            css,
             scripts,
             image: None,
             private,
@@ -499,6 +528,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 title: e.title.clone(),
                 description: e.summary.clone(),
                 body: article(e),
+                css: String::new(),
                 scripts: BTreeSet::new(),
                 image: e.image.clone(),
                 private: e.private,
@@ -518,6 +548,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
         let private = site.is_private(&prefix);
         let title = c.title.clone().unwrap_or_else(|| key.clone());
         let block = Block::Posts {
+            label: None,
             collection: key.clone(),
             title: Some(title.clone()),
             limit: None,
@@ -531,11 +562,14 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             collections: Some(if private { &all } else { &public }),
             timelines: None,
             now_ms: None,
+            seed: 0,
+            index: 0,
         };
         pages.push(Page {
             title,
             description: config.description.clone(),
             body: pigeon_web_blocks::render(&block, &ctx)?,
+            css: String::new(),
             scripts: BTreeSet::new(),
             image: None,
             private,
@@ -612,6 +646,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                     pigeon_web::html::href(&e.path),
                     esc(&e.title)
                 ),
+                css: String::new(),
                 scripts: BTreeSet::new(),
                 image: None,
                 private: e.private || site.is_private(a),
@@ -645,12 +680,30 @@ fn with_source(b: &Block, repo: &Repo) -> Block {
                 _ => text.to_owned(),
             };
             Block::Prose {
+                label: None,
                 title: title.clone(),
                 markdown: body,
                 source: Some(src.clone()),
             }
         }
         other => other.clone(),
+    }
+}
+
+/// The first eight hex digits of `text`'s sha256.
+fn hex8(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .take(4)
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The folder a page path is in: `/` for `/`, `/abc/` for `/abc/`, `/abc/` for `/abc/x.html`.
+fn dir_of(path: &str) -> String {
+    match path.rfind('/') {
+        Some(i) => path[..=i].to_owned(),
+        None => "/".to_owned(),
     }
 }
 
@@ -726,8 +779,41 @@ fn write(
     let mut search: Vec<serde_json::Value> = Vec::new();
     let header = chrome::header(&config.title, "/", &config.nav);
     let footer = chrome::footer(config.footer.as_ref(), &footer_feeds);
+    let icons = config.icons.clone().unwrap_or_default();
+    for (what, path) in [("favicon", &icons.favicon), ("touch", &icons.touch)] {
+        if let Some(path) = path {
+            if !repo.statics.contains(path.trim_start_matches('/')) {
+                out.push(
+                    Problem::error(
+                        codes::SOURCE,
+                        format!("icons.{what} {path} is not a file under static/"),
+                    )
+                    .at_file(".pigeon/site.toml", 0, 0),
+                );
+            }
+        }
+    }
     for p in pages {
         let home = p.path == "/";
+        // The page's own rules, beside it, named by their digest so a change is a new file.
+        let page_css = (!p.css.is_empty()).then(|| {
+            let d = hex8(&p.css);
+            format!("{}page.{d}.css", dir_of(&p.path))
+        });
+        if let Some(c) = &page_css {
+            let file = if p.private {
+                File::private(p.css.clone(), File::CSS)
+            } else {
+                File::public(p.css.clone(), File::CSS)
+            };
+            put(
+                c.trim_start_matches('/').to_owned(),
+                file,
+                p.from.clone(),
+                p.private,
+                out,
+            );
+        }
         let head = Head {
             title: if home || p.title == config.title {
                 config.title.clone()
@@ -738,8 +824,13 @@ fn write(
             language: config.language.clone(),
             canonical: (!p.private && !p.noindex).then(|| site.url(&p.path)),
             noindex: p.private || p.noindex,
-            stylesheets: vec![CSS_PATH.into()],
+            stylesheets: std::iter::once(CSS_PATH.to_owned())
+                .chain(page_css.clone())
+                .collect(),
             scripts: p.scripts.iter().map(|s| (*s).to_owned()).collect(),
+            favicon: icons.favicon.clone(),
+            touch_icon: icons.touch.clone(),
+            theme_colours: Some(theme_colours(&config.theme)),
             feeds: feed_links.clone(),
             image: p.image.as_ref().map(|i| {
                 if i.starts_with('/') {
@@ -794,6 +885,9 @@ fn write(
             language: config.language.clone(),
             noindex: true,
             stylesheets: vec![CSS_PATH.into()],
+            favicon: icons.favicon.clone(),
+            touch_icon: icons.touch.clone(),
+            theme_colours: Some(theme_colours(&config.theme)),
             ..Head::default()
         },
         &format!(

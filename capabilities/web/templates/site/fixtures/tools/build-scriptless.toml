@@ -1,0 +1,49 @@
+summary = "A site with scripts off: its own theme, light and dark, its icons, a label above a section, and a hero whose words type themselves in CSS alone. No page holds a script or an inline style; the typing's keyframes are in the page's own stylesheet."
+tool = "build"
+
+input.options.canonical = "https://example.test"
+input.options.commit = "abc1234"
+
+input.repo.statics = ["favicon-32.png", "apple-touch-icon.png"]
+
+input.repo.files.".pigeon/site.toml" = '''
+template = "site@1"
+title = "Example"
+scripts = false
+
+[theme]
+font_family = "Inter, system-ui, sans-serif"
+mono_family = "\"JetBrains Mono\", ui-monospace, monospace"
+
+[theme.light]
+accent = "#b03a6a"
+bg = "#ffffff"
+dot = "#d5d1db"
+
+[theme.dark]
+accent = "#e07fa8"
+bg = "#141418"
+
+[icons]
+favicon = "/favicon-32.png"
+touch = "/apple-touch-icon.png"
+'''
+
+input.repo.files."content/index.toml" = '''
+[[block]]
+type = "hero"
+style = "dots"
+wordmark = "example"
+headline = "Proof is in the"
+typed = ["mail.", "photos."]
+
+[[block]]
+type = "prose"
+label = "Familiar"
+title = "Does this sound like you?"
+markdown = "Something feels wrong."
+'''
+
+[expect]
+output.output.files."page.6fae1372.css".content_type = "text/css; charset=utf-8"
+output.output.statics = ["apple-touch-icon.png", "favicon-32.png"]

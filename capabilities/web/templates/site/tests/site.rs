@@ -77,7 +77,8 @@ fn private_pages_are_noindex_without_a_canonical_and_list_private_entries() {
     let home = &out.files["index.html"].body;
     assert!(home.contains("<link rel=\"canonical\" href=\"https://example.test/\">"));
     assert!(home.contains("/blog/posts/hello/"));
-    assert!(home.contains("<script src=\"/assets/hero.js\" defer></script>"));
+    assert!(!home.contains("<script"), "the hero types in CSS");
+    assert!(home.contains("<link rel=\"stylesheet\" href=\"/page.09f4a18c.css\">"));
     let hello = &out.files["blog/posts/hello/index.html"].body;
     assert!(
         hello.contains("<link rel=\"canonical\" href=\"https://example.test/blog/posts/hello/\">")
@@ -154,6 +155,7 @@ fn every_old_template_converts_to_a_site_that_builds() {
                 canonical: Some("https://example.test".into()),
                 private: Vec::new(),
                 console: None,
+                commit: String::new(),
             },
         )
         .unwrap_or_else(|p| panic!("{name}: the converted site does not build: {p}"));
@@ -173,4 +175,46 @@ fn a_public_link_into_a_private_path_is_a_warning() {
     let built = build(&repo, &options).expect("it builds: the link is kept");
     assert!(built.notes.has("site.private_link"), "{}", built.notes);
     assert!(!built.notes.has_errors());
+}
+
+#[test]
+fn a_site_without_scripts_has_no_script_and_no_inline_style() {
+    let i = input(include_str!("../fixtures/tools/build-scriptless.toml"));
+    let repo: Repo = i["repo"].clone().try_into().expect("a repo");
+    let options: Options = i["options"].clone().try_into().expect("options");
+    let built = build(&repo, &options).expect("it builds");
+    for (path, file) in &built.output.files {
+        for needle in ["<script", "style=", "<style", "javascript:", ".js\""] {
+            assert!(!file.body.contains(needle), "{path} holds {needle}");
+        }
+    }
+    assert!(!built.output.files.keys().any(|k| k.ends_with(".js")));
+    let page = &built.output.files["index.html"].body;
+    assert!(page.contains("<link rel=\"stylesheet\" href=\"/page.6fae1372.css\">"));
+    assert!(page.contains(
+        "<link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"/favicon-32.png\">"
+    ));
+    assert!(page.contains("<p class=\"label\">Familiar</p>"));
+    // A new commit draws the same CSS here (nothing is shuffled yet), so the same file.
+    let other = Options {
+        commit: "def5678".into(),
+        ..options
+    };
+    let again = build(&repo, &other).expect("it builds");
+    assert!(again.output.files.contains_key("page.6fae1372.css"));
+}
+
+#[test]
+fn an_icon_must_be_a_static_file() {
+    let i = input(include_str!("../fixtures/tools/build-scriptless.toml"));
+    let mut repo: Repo = i["repo"].clone().try_into().expect("a repo");
+    let options: Options = i["options"].clone().try_into().expect("options");
+    repo.statics.remove("favicon-32.png");
+    let problems = build(&repo, &options).expect_err("it is refused");
+    assert!(
+        problems
+            .to_string()
+            .contains("icons.favicon /favicon-32.png is not a file under static/"),
+        "{problems}"
+    );
 }

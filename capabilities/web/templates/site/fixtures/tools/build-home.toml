@@ -101,7 +101,7 @@ output.output.files."blog/posts/hello/index.html".cache_control = "public, max-a
 output.output.files."blog/pages/about/index.html".content_type = "text/html; charset=utf-8"
 output.output.files."posts/hello/index.html".content_type = "text/html; charset=utf-8"
 output.output.files."blog/posts/index.html".content_type = "text/html; charset=utf-8"
-output.output.files."assets/hero.js".content_type = "text/javascript; charset=utf-8"
+output.output.files."page.09f4a18c.css".content_type = "text/css; charset=utf-8"
 output.output.files."robots.txt".body = '''
 User-agent: *
 Allow: /
