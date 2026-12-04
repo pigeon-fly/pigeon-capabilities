@@ -1,0 +1,16 @@
+{
+  "summary": "A running Droplet is estimated to now, rounded up.",
+  "tool": "estimate",
+  "input": {
+    "start_ms": 1796376600000
+  },
+  "expect": {
+    "output": {
+      "duration_ms": 1800000,
+      "estimated_usd_micros": 17855,
+      "usd_micros_per_hour": 35710,
+      "deletion_confirmed": false
+    },
+    "exact": true
+  }
+}

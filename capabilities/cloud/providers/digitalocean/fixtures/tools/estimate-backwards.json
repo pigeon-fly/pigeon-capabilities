@@ -1,0 +1,12 @@
+{
+  "summary": "A Droplet that ends before it starts is refused.",
+  "tool": "estimate",
+  "input": {
+    "start_ms": 1796378400001
+  },
+  "expect": {
+    "problems": [
+      "cloud.digitalocean.invalid"
+    ]
+  }
+}

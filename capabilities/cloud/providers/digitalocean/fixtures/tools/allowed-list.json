@@ -1,0 +1,14 @@
+{
+  "summary": "Listing every Droplet is not.",
+  "tool": "allowed",
+  "input": {
+    "method": "GET",
+    "url": "https://api.digitalocean.com/v2/droplets"
+  },
+  "expect": {
+    "output": {
+      "allowed": false
+    },
+    "exact": true
+  }
+}

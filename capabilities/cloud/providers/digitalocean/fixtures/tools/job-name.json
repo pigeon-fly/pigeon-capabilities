@@ -1,0 +1,11 @@
+{
+  "summary": "A job name is the prefix and 32 hex characters from the entropy.",
+  "tool": "job_name",
+  "input": {},
+  "expect": {
+    "output": {
+      "name": "pigeon-health-00000000000000000000000000000000"
+    },
+    "exact": true
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "summary": "A 422 is a sure refusal.",
+  "tool": "read",
+  "input": {
+    "op": "create",
+    "name": "pigeon-health-00000000000000000000000000000001",
+    "status": 422,
+    "body": "{}"
+  },
+  "expect": {
+    "output": {
+      "created": "rejected",
+      "status": 422
+    },
+    "exact": true
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "summary": "A lost answer is unknown and must be reconciled.",
+  "tool": "read",
+  "input": {
+    "op": "create",
+    "name": "pigeon-health-00000000000000000000000000000001",
+    "answered": false
+  },
+  "expect": {
+    "output": {
+      "created": "unknown"
+    },
+    "exact": true
+  }
+}

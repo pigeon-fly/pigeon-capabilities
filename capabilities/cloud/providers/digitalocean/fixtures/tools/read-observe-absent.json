@@ -1,0 +1,17 @@
+{
+  "summary": "A 404 is absent.",
+  "tool": "read",
+  "input": {
+    "op": "observe",
+    "name": "pigeon-health-00000000000000000000000000000001",
+    "id": 42,
+    "status": 404,
+    "body": ""
+  },
+  "expect": {
+    "output": {
+      "presence": "absent"
+    },
+    "exact": true
+  }
+}

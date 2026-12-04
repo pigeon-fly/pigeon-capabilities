@@ -1,0 +1,20 @@
+[package]
+name = "pigeon-cloud-digitalocean"
+description = "cloud.digitalocean: Droplets for the runner health check: requests, answers and cost."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

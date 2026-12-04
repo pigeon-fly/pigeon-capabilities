@@ -1,0 +1,15 @@
+{
+  "summary": "Two Droplets for one job are refused.",
+  "tool": "read",
+  "input": {
+    "op": "lookup",
+    "name": "pigeon-health-00000000000000000000000000000001",
+    "status": 200,
+    "body": "{\"droplets\": [{\"id\": 42, \"name\": \"pigeon-health-00000000000000000000000000000001\", \"tags\": [\"pigeon-health-check\"], \"status\": \"active\"}, {\"id\": 43, \"name\": \"pigeon-health-00000000000000000000000000000001\", \"tags\": [\"pigeon-health-check\"], \"status\": \"active\"}], \"links\": {}}"
+  },
+  "expect": {
+    "problems": [
+      "cloud.digitalocean.answer"
+    ]
+  }
+}

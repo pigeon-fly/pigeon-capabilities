@@ -1,0 +1,17 @@
+{
+  "summary": "A delete names one Droplet.",
+  "tool": "request",
+  "input": {
+    "op": "delete",
+    "name": "pigeon-health-00000000000000000000000000000001",
+    "id": 42
+  },
+  "expect": {
+    "output": {
+      "method": "DELETE",
+      "url": "https://api.digitalocean.com/v2/droplets/42",
+      "body": ""
+    },
+    "exact": true
+  }
+}

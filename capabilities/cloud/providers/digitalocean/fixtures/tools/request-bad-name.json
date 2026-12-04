@@ -1,0 +1,13 @@
+{
+  "summary": "A name that is not a job name is refused.",
+  "tool": "request",
+  "input": {
+    "op": "lookup",
+    "name": "web-1"
+  },
+  "expect": {
+    "problems": [
+      "cloud.digitalocean.invalid"
+    ]
+  }
+}

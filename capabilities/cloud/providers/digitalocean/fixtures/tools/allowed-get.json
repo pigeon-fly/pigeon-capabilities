@@ -1,0 +1,14 @@
+{
+  "summary": "Reading one Droplet is allowed.",
+  "tool": "allowed",
+  "input": {
+    "method": "GET",
+    "url": "https://api.digitalocean.com/v2/droplets/42"
+  },
+  "expect": {
+    "output": {
+      "allowed": true
+    },
+    "exact": true
+  }
+}

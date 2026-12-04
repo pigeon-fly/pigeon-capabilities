@@ -1,0 +1,15 @@
+{
+  "summary": "A paged answer is not unique.",
+  "tool": "read",
+  "input": {
+    "op": "lookup",
+    "name": "pigeon-health-00000000000000000000000000000001",
+    "status": 200,
+    "body": "{\"droplets\": [{\"id\": 42, \"name\": \"pigeon-health-00000000000000000000000000000001\", \"tags\": [\"pigeon-health-check\"], \"status\": \"active\"}], \"links\": {\"pages\": {\"next\": \"x\"}}}"
+  },
+  "expect": {
+    "problems": [
+      "cloud.digitalocean.answer"
+    ]
+  }
+}
