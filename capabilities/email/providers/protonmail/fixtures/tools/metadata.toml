@@ -1,0 +1,8 @@
+summary = "A sent message's metadata places it in Sent."
+tool = "metadata"
+input = { metadata = '{"Version":1,"Payload":{"ID":"m1","LabelIDs":["2","5","7"],"Time":1767225600,"Size":200}}' }
+
+[expect.output]
+mailbox = "Sent"
+special_use = "\\Sent"
+metadata = { id = "m1", size = 200 }

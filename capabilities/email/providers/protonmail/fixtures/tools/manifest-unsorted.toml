@@ -1,0 +1,7 @@
+summary = "An entry out of order stops the read."
+tool = "manifest"
+input = { previous = "b.eml", text = """{"file":"a.eml","sha256":"0000000000000000000000000000000000000000000000000000000000000001"}
+""" }
+
+[expect]
+problems = ["email.protonmail.export"]

@@ -1,0 +1,7 @@
+summary = "Bridge is an IMAP preset on this machine, STARTTLS on 1143."
+tool = "bridge"
+input = {}
+
+[expect.output]
+endpoint = { host = "127.0.0.1", port = 1143, tls = "starttls" }
+preset = { name = "protonmail", all_mail = "\\All", password = "bridge" }

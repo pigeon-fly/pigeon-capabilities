@@ -1,0 +1,9 @@
+summary = "The platform's manifest: whole lines only, the offset after the last."
+tool = "manifest"
+input = { text = """{"file":"a.eml","sha256":"0000000000000000000000000000000000000000000000000000000000000001"}
+{"file":"b.eml","sha256":"0000000000000000000000000000000000000000000000000000000000000002","mailbox":"Sent"}
+{"file":"c.e""" }
+
+[expect.output]
+offset = 203
+entries = [{ file = "a.eml" }, { file = "b.eml", mailbox = "Sent" }]

@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0).
+
+[[entry]]
+version = "0.1.0"
+summary = "Bridge as an IMAP preset with a pinned certificate, Proton's labels as mailboxes, and the export read as a listing: Proton's pairs, an .eml tree, or the platform's manifest."
