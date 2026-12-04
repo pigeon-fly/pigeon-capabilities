@@ -1,0 +1,6 @@
+summary = "One exchange: EXAMINE and its reply."
+tool = "exchange"
+input = { request = { op = "examine", mailbox = "Archive" }, received = "* 12 EXISTS\n* OK [UIDVALIDITY 3857529045] v\n* OK [UIDNEXT 120] n\nA1 OK [READ-ONLY] done\n" }
+
+[expect]
+output = { sent = 'A1 EXAMINE "Archive"', reply = { reply = "examined", exists = 12, uid_validity = 3857529045, uid_next = 120 }, open = true }

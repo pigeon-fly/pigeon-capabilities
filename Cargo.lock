@@ -589,6 +589,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-email-imap"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "pigeon-email",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "pigeon-git"
 version = "0.1.0"
 dependencies = [

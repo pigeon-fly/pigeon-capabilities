@@ -1,0 +1,18 @@
+summary = "Chosen mailboxes, by shown or raw name; a name the listing lacks is reported."
+tool = "plan"
+
+[input]
+preset = "icloud"
+selection = { mailboxes = "chosen", chosen = ["Entwürfe", "Sent Messages", "Projects"] }
+mailboxes = [
+  { raw = "INBOX", name = "INBOX" },
+  { raw = "Entw&APw-rfe", name = "Entwürfe" },
+  { raw = "Sent Messages", name = "Sent Messages" },
+]
+
+[expect]
+output = { mailboxes = [
+  { raw = "INBOX", skip = "not_chosen" },
+  { raw = "Entw&APw-rfe" },
+  { raw = "Sent Messages", special_use = ["\\Sent"] },
+], missing = ["Projects"] }

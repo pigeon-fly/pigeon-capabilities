@@ -1,0 +1,11 @@
+# Any IMAP server: the host is the person's, implicit TLS on 993 unless they say otherwise.
+name = "generic"
+title = "Another IMAP server"
+port = 993
+tls = "implicit"
+login = "The login the provider gives, often the whole address."
+password = "password"
+password_hint = "The account's password, or an app password if the provider has them."
+skip_special_use = ["\\Junk", "\\Trash"]
+quirks = []
+notes = ["Plain IMAP without TLS is refused; a server that offers only STARTTLS needs tls = \"starttls\"."]

@@ -1,0 +1,6 @@
+summary = "A shown name as the server spells it."
+tool = "name"
+input = { shown = "Entwürfe & Notizen" }
+
+[expect]
+output = { raw = "Entw&APw-rfe &- Notizen", shown = "Entwürfe & Notizen" }

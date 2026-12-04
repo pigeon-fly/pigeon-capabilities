@@ -1,0 +1,12 @@
+summary = "A mailbox name that is not modified UTF-7 fails the listing (email.imap.protocol) and closes the session."
+greeting = "* OK ready\n"
+
+[[exchange]]
+request = { op = "list" }
+sent = 'A1 LIST "" "*"'
+received = """
+* LIST (\\HasNoChildren) "/" "Bad&-name&AGE-"
+A1 OK done
+"""
+problems = ["email.imap.protocol"]
+open = false

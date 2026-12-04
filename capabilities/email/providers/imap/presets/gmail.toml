@@ -1,0 +1,48 @@
+# Gmail over IMAP. Labels show as folders, so a message is in as many folders as it has labels;
+# All Mail holds every message once (but spam and trash), so an import of everything reads
+# All Mail alone.
+name = "gmail"
+title = "Gmail"
+host = "imap.gmail.com"
+port = 993
+tls = "implicit"
+login = "The whole address."
+password = "app_password"
+password_hint = "An app password from the Google Account (Security, App passwords), which needs 2-Step Verification. IMAP must be on in Gmail's settings."
+all_mail = "\\All"
+skip_special_use = ["\\Junk", "\\Trash"]
+quirks = ["labels_are_folders", "localised_root"]
+notes = [
+  "[Gmail] is a level of the hierarchy (\\Noselect), not a mailbox.",
+  "Accounts in some countries list [Google Mail] in place of [Gmail].",
+  "Gmail limits a day's IMAP download (about 2.5 GB); past it, it answers [LIMIT] or [UNAVAILABLE] and the import waits.",
+]
+
+# For a server that does not advertise SPECIAL-USE in LIST.
+[[special_use]]
+mailbox = "[Gmail]/All Mail"
+use = "\\All"
+
+[[special_use]]
+mailbox = "[Google Mail]/All Mail"
+use = "\\All"
+
+[[special_use]]
+mailbox = "[Gmail]/Sent Mail"
+use = "\\Sent"
+
+[[special_use]]
+mailbox = "[Gmail]/Drafts"
+use = "\\Drafts"
+
+[[special_use]]
+mailbox = "[Gmail]/Spam"
+use = "\\Junk"
+
+[[special_use]]
+mailbox = "[Gmail]/Trash"
+use = "\\Trash"
+
+[[special_use]]
+mailbox = "[Gmail]/Starred"
+use = "\\Flagged"

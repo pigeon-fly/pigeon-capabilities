@@ -1,0 +1,27 @@
+summary = "A greeting with capabilities, a login (the password never shown), CAPABILITY, and LOGOUT, which closes the session."
+greeting = "* OK [CAPABILITY IMAP4rev1 SPECIAL-USE AUTH=PLAIN] ready\n"
+password = "an app password"
+
+[[exchange]]
+request = { op = "login", user = "user@example.test" }
+sent = 'A1 LOGIN "user@example.test" "***"'
+received = "A1 OK [CAPABILITY IMAP4rev1 SPECIAL-USE UIDPLUS] logged in\n"
+reply = { reply = "done" }
+open = true
+
+[[exchange]]
+request = { op = "capability" }
+sent = "A2 CAPABILITY"
+received = "* CAPABILITY IMAP4rev1 SPECIAL-USE UIDPLUS\nA2 OK done\n"
+reply = { reply = "capabilities", capabilities = ["IMAP4REV1", "SPECIAL-USE", "UIDPLUS"] }
+
+[[exchange]]
+request = { op = "logout" }
+sent = "A3 LOGOUT"
+received = "* BYE logging out\nA3 OK bye\n"
+reply = { reply = "done" }
+open = false
+
+[[exchange]]
+request = { op = "list" }
+problems = ["email.imap.closed"]

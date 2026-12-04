@@ -1,0 +1,40 @@
+summary = "EXAMINE reports EXISTS, UIDVALIDITY and UIDNEXT; a UID search; a size; two ranges of a message, the second with UID after the literal."
+greeting = "* OK ready\n"
+
+[[exchange]]
+request = { op = "examine", mailbox = "INBOX" }
+sent = 'A1 EXAMINE "INBOX"'
+received = """
+* FLAGS (\\Answered \\Seen)
+* 3 EXISTS
+* 0 RECENT
+* OK [UIDVALIDITY 1700000001] UIDs valid
+* OK [UIDNEXT 43] Predicted next UID
+A1 OK [READ-ONLY] EXAMINE completed
+"""
+reply = { reply = "examined", exists = 3, uid_validity = 1700000001, uid_next = 43 }
+
+[[exchange]]
+request = { op = "search", first = 1, last = 42 }
+sent = "A2 UID SEARCH UID 1:42"
+received = "* SEARCH 42 7 40 7\nA2 OK done\n"
+reply = { reply = "found", uids = [7, 40, 42] }
+
+[[exchange]]
+request = { op = "size", uid = 42 }
+sent = "A3 UID FETCH 42 (UID RFC822.SIZE)"
+received = "* 3 FETCH (UID 42 RFC822.SIZE 12 FLAGS (\\Seen))\nA3 OK done\n"
+reply = { reply = "sized", uid = 42, size = 12 }
+
+[[exchange]]
+request = { op = "fetch", uid = 42, offset = 0, len = 8 }
+sent = "A4 UID FETCH 42 (UID BODY.PEEK[]<0.8>)"
+received = "* 3 FETCH (UID 42 BODY[]<0> {8}\nSubject:)\nA4 OK done\n"
+reply = { reply = "fetched", uid = 42, offset = 0, data = "U3ViamVjdDo=" }
+
+[[exchange]]
+request = { op = "fetch", uid = 42, offset = 8, len = 5 }
+sent = "A5 UID FETCH 42 (UID BODY.PEEK[]<8.5>)"
+received = "* 3 FETCH (BODY[]<8> {5}\n hi\n UID 42)\nA5 OK done\n"
+reply = { reply = "fetched", uid = 42, offset = 8, data = "IGhpDQo=" }
+open = true

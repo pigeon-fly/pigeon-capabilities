@@ -1,0 +1,11 @@
+summary = "The four presets: hosts, ports, TLS and the app passwords each needs."
+tool = "presets"
+input = {}
+
+[expect]
+output = { presets = [
+  { name = "gmail", host = "imap.gmail.com", port = 993, tls = "implicit", password = "app_password", all_mail = "\\All", skip_special_use = ["\\Junk", "\\Trash"] },
+  { name = "fastmail", host = "imap.fastmail.com", port = 993, tls = "implicit", password = "app_password" },
+  { name = "icloud", host = "imap.mail.me.com", port = 993, tls = "implicit", password = "app_password" },
+  { name = "generic", port = 993, tls = "implicit", password = "password" },
+] }

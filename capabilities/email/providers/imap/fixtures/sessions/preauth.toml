@@ -1,0 +1,7 @@
+summary = "A PREAUTH greeting is refused: a session authenticated before STARTTLS cannot be upgraded."
+greeting = "* PREAUTH welcome\n"
+greeting_problems = ["email.imap.protocol"]
+
+[[exchange]]
+request = { op = "capability" }
+problems = ["email.imap.closed"]

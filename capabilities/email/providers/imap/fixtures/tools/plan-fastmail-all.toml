@@ -1,0 +1,20 @@
+summary = "Fastmail, everything: every folder is read but junk and trash."
+tool = "plan"
+
+[input]
+preset = "fastmail"
+mailboxes = [
+  { raw = "INBOX", name = "INBOX" },
+  { raw = "Archive", name = "Archive", special_use = ["\\Archive"] },
+  { raw = "Junk Mail", name = "Junk Mail" },
+  { raw = "Trash", name = "Trash", special_use = ["\\Trash"] },
+]
+
+[expect]
+output = { mailboxes = [
+  { raw = "INBOX" },
+  { raw = "Archive" },
+  { raw = "Junk Mail", special_use = ["\\Junk"], skip = "excluded" },
+  { raw = "Trash", skip = "excluded" },
+] }
+exact = false

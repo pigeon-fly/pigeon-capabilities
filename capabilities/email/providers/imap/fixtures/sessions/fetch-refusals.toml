@@ -1,0 +1,36 @@
+summary = "A fetch whose range is not the one asked is incomplete (transient); a message gone since the listing is email.imap.disappeared; a throttle says so; a literal larger than the range is refused before it is read."
+greeting = "* OK ready\n"
+
+[[exchange]]
+request = { op = "examine", mailbox = "INBOX" }
+sent = 'A1 EXAMINE "INBOX"'
+received = "* 1 EXISTS\n* OK [UIDVALIDITY 9] v\n* OK [UIDNEXT 9] n\nA1 OK done\n"
+reply = { reply = "examined", uid_validity = 9 }
+
+[[exchange]]
+request = { op = "fetch", uid = 5, offset = 4, len = 2 }
+sent = "A2 UID FETCH 5 (UID BODY.PEEK[]<4.2>)"
+received = "* 1 FETCH (UID 5 BODY[]<0> {2}\nab)\nA2 OK done\n"
+problems = ["email.imap.transient"]
+open = true
+
+[[exchange]]
+request = { op = "size", uid = 6 }
+sent = "A3 UID FETCH 6 (UID RFC822.SIZE)"
+received = "A3 OK no messages\n"
+problems = ["email.imap.disappeared"]
+open = true
+
+[[exchange]]
+request = { op = "fetch", uid = 5, offset = 0, len = 2 }
+sent = "A4 UID FETCH 5 (UID BODY.PEEK[]<0.2>)"
+received = "A4 NO [LIMIT] Account exceeded command or bandwidth limits\n"
+problems = ["email.imap.throttled"]
+open = true
+
+[[exchange]]
+request = { op = "fetch", uid = 5, offset = 0, len = 2 }
+sent = "A5 UID FETCH 5 (UID BODY.PEEK[]<0.2>)"
+received = "* 1 FETCH (UID 5 BODY[]<0> {2000000}\n"
+problems = ["email.imap.transient"]
+open = false

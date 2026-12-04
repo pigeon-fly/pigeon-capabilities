@@ -1,0 +1,15 @@
+summary = "A search answering UIDs outside its window is refused, and so is a tag the client did not send."
+greeting = "* OK ready\n"
+
+[[exchange]]
+request = { op = "examine", mailbox = "INBOX" }
+sent = 'A1 EXAMINE "INBOX"'
+received = "* 1 EXISTS\n* OK [UIDVALIDITY 9] v\n* OK [UIDNEXT 9] n\nA1 OK done\n"
+reply = { reply = "examined" }
+
+[[exchange]]
+request = { op = "search", first = 1, last = 8 }
+sent = "A2 UID SEARCH UID 1:8"
+received = "* SEARCH 3 99\nA2 OK done\n"
+problems = ["email.imap.transient"]
+open = false
