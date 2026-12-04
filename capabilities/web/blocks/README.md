@@ -8,6 +8,18 @@ Component `web.blocks`, layer 2 (Part).
   words), `prose`, `tiles`, `steps`, `posts`, `timeline`, `links`; `article` for one entry;
   `chrome::header`, `chrome::footer`. Every content block but the hero takes a `label`, a small
   line above its title.
+- `fly`'s sections (`sections`): `quotes` (quote cards three to a row, then a note with its
+  `note_lead` in bold), `checklist` (points `{ lead, text, link = { title, url } }` in a card
+  with a green edge), `story` (`paragraphs`, a `photo = { src, alt, paragraph }` floated at
+  128×160 in paragraph N counting from one, a `signature`), `closing` (a soft accent card:
+  `text`, a `contact = { label, email, subject }` button showing the address, and a `note` after
+  it past a `•`, on its own line when the card is narrow), `events` (a sample timeline card:
+  `caption`, `tag`, `events = [{ date, text, source, flag }]`), and `columns` (`layout =
+  "halves"` or `"wide-right"`, 5 to 6; `[[block.blocks]]` of any block but `hero` and
+  `columns`, two to four, stacked below 860px). A block in columns renders as itself, with
+  `Context.index` `(parent + 1) * 1000 + k`; its links, checks, sources, collection, script and
+  CSS are its columns' (`Block::parts`). `steps` takes `style = "list"`: `fly`'s outcomes, the
+  numbers in soft accent circles.
 - The hero's typed words are CSS alone (`typing`): per-letter spans and per-word keyframes, in
   a cycle, with a caret; the slot keeps the longest word's width; reduced motion and screen
   readers get the first word. Pages carry no inline style, so `css(&Block, &Context)` gives the
@@ -26,7 +38,7 @@ Component `web.blocks`, layer 2 (Part).
   `scripts` is on.
 - Tools, with fixtures: `render` (its answer: `html`, `css`, `script`), `render_data`, `secret_form`, `approval_card`, `timeline`.
 
-Ported from the platform's `branding` (hero, tiles, steps), `landing` (prose, links, its
+Ported from the platform's `branding` and `fly` (hero, tiles, steps, the sections), `landing` (prose, links, its
 example panel as a `table`), `blog` (posts, article) and `timeline` (its file format, checks,
 dates and redactions).
 

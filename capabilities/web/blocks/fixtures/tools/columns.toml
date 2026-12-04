@@ -1,0 +1,21 @@
+summary = "Columns put blocks side by side (fly's outcomes beside the timeline): a heading over both, each block rendered as itself."
+tool = "render"
+input.block = { type = "columns", label = "What you get", title = "A clear account", layout = "wide-right", blocks = [{ type = "steps", style = "list", steps = [{ title = "In order", body = "One timeline." }] }, { type = "events", caption = "Your timeline", events = [{ date = "May 2023", text = "Locked out", flag = "9th time" }] }] }
+
+[expect]
+output.html = '''
+<section class="block columns columns-wide-right"><p class="label">What you get</p><h2>A clear account</h2>
+<div class="cols">
+<section class="block steps steps-list">
+<ol class="step-list">
+<li><h3>In order</h3><p>One timeline.</p></li>
+</ol>
+</section>
+<section class="block events">
+<div class="ev-frame"><div class="ev-card"><div class="ev-head"><b>Your timeline</b></div>
+<ol class="ev-list">
+<li class="ev flag"><span class="d">May 2023</span><span class="dot"></span><div><div class="t">Locked out</div><div class="s"><span class="flagc">9th time</span></div></div></li>
+</ol></div></div>
+</section>
+</div>
+</section>'''

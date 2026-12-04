@@ -205,6 +205,70 @@ fn a_site_without_scripts_has_no_script_and_no_inline_style() {
 }
 
 #[test]
+fn fly_sections_hold_no_script_and_no_inline_style() {
+    let i = input(include_str!("../fixtures/tools/build-sections.toml"));
+    let repo: Repo = i["repo"].clone().try_into().expect("a repo");
+    let options: Options = i["options"].clone().try_into().expect("options");
+    let built = build(&repo, &options).expect("it builds");
+    for (path, file) in &built.output.files {
+        for needle in [
+            "<script",
+            "style=",
+            "<style",
+            "javascript:",
+            " onclick=",
+            " onload=",
+            " onerror=",
+            ".js\"",
+        ] {
+            assert!(!file.body.contains(needle), "{path} holds {needle}");
+        }
+    }
+    assert!(!built.output.files.keys().any(|k| k.ends_with(".js")));
+    let page = &built.output.files["index.html"].body;
+    for class in [
+        "block quotes",
+        "block columns columns-wide-right",
+        "block steps steps-list",
+        "block events",
+        "block checklist",
+        "block columns columns-halves",
+        "block story",
+        "block closing",
+    ] {
+        assert!(
+            page.contains(&format!("<section class=\"{class}\">")),
+            "{class}"
+        );
+    }
+    assert!(page.contains("<img class=\"story-photo\" src=\"/story/photo.webp\""));
+    assert!(page.contains("href=\"mailto:user@example.test?subject=Learn%20more\""));
+}
+
+#[test]
+fn a_block_in_columns_reads_its_source() {
+    let i = input(include_str!("../fixtures/tools/build-sections.toml"));
+    let mut repo: Repo = i["repo"].clone().try_into().expect("a repo");
+    let options: Options = i["options"].clone().try_into().expect("options");
+    let page = "[[block]]\ntype = \"columns\"\n\n[[block.blocks]]\ntype = \"prose\"\nsource = \"content/about.md\"\n\n[[block.blocks]]\ntype = \"prose\"\nmarkdown = \"Two\"\n";
+    repo.files.insert("content/index.toml".into(), page.into());
+    repo.files
+        .insert("content/about.md".into(), "Read from a file.\n".into());
+    let built = build(&repo, &options).expect("it builds");
+    let html = &built.output.files["index.html"].body;
+    assert!(html.contains("<p>Read from a file.</p>"), "{html}");
+    assert!(!built.output.files.contains_key("about/index.html"));
+    repo.files.remove("content/about.md");
+    let missing = build(&repo, &options).expect_err("a missing source is refused");
+    assert!(missing.has("site.source"), "{missing}");
+    let unsafe_link = "[[block]]\ntype = \"columns\"\n\n[[block.blocks]]\ntype = \"prose\"\nmarkdown = \"[x](javascript:alert(1))\"\n\n[[block.blocks]]\ntype = \"prose\"\nmarkdown = \"Two\"\n";
+    repo.files
+        .insert("content/index.toml".into(), unsafe_link.into());
+    let refused = build(&repo, &options).expect_err("an unsafe link in a column is refused");
+    assert!(refused.has("web.blocks.link"), "{refused}");
+}
+
+#[test]
 fn an_icon_must_be_a_static_file() {
     let i = input(include_str!("../fixtures/tools/build-scriptless.toml"));
     let mut repo: Repo = i["repo"].clone().try_into().expect("a repo");
