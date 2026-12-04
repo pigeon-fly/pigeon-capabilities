@@ -1,0 +1,46 @@
+[
+  {
+    "name": "a redirect table, as the platform's redirects capability declared it",
+    "specs": [
+      {"name": "redirects", "kind": "rows", "key": "host", "max_items": 20, "columns": [
+        {"name": "host", "kind": "string", "pattern": "[a-z0-9.-]+", "mono": true},
+        {"name": "to", "kind": "string", "pattern": "https://[^ ]+"},
+        {"name": "status", "kind": "enumeration", "choices": [{"value": "301"}, {"value": "302"}], "default": "301"}
+      ]}
+    ],
+    "values": {"redirects": [
+      {"host": "example-b.test", "to": "https://example.test"},
+      {"host": "www.example.test", "to": "http://example.test", "status": 307}
+    ]},
+    "codes": ["options.pattern", "options.choice"]
+  },
+  {
+    "name": "a map of rows keyed by host",
+    "specs": [
+      {"name": "passkeys", "kind": "rows", "key": "host", "map": true, "optional": true, "columns": [
+        {"name": "host", "kind": "string"},
+        {"name": "allow", "kind": "list", "min_items": 1}
+      ]}
+    ],
+    "values": {"passkeys": {"example.test": {"allow": []}, "docs.example.test": {"allow": ["members"]}}},
+    "codes": ["options.required"]
+  },
+  {
+    "name": "a resolved choice accepts any text; the host checks it",
+    "specs": [
+      {"name": "site", "kind": "enumeration", "source": "sites"},
+      {"name": "peers", "kind": "multi", "source": "spaces", "optional": true}
+    ],
+    "values": {"site": "main", "peers": ["tenant-a", "tenant-a"]},
+    "codes": ["options.duplicate"]
+  },
+  {
+    "name": "durations and counts",
+    "specs": [
+      {"name": "hold", "kind": "duration", "max": 86400000, "default": "15m"},
+      {"name": "uses", "kind": "count", "min": 1}
+    ],
+    "values": {"hold": "2d", "uses": -1},
+    "codes": ["options.max", "options.type"]
+  }
+]

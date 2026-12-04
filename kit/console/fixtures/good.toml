@@ -1,0 +1,63 @@
+# Every block type, bound to email.import's read tools: the design's example, widened.
+[[panel]]
+area    = "email"
+title   = "Imports"
+propose = "pigeon space set email.import mailboxes=inbox"
+
+  [[panel.block]]
+  type    = "table"
+  source  = { tool = "email.import.runs" }
+  columns = [
+    { field = "source",   label = "From" },
+    { field = "state",    format = "state" },
+    { field = "messages", format = "count" },
+    { field = "bytes",    format = "bytes" },
+  ]
+  empty   = "No imports yet. Run `pigeon data import` on a Mac."
+
+  [[panel.block]]
+  type   = "stat"
+  source = { tool = "email.import.status" }
+  field  = "pending"
+  label  = "Waiting to upload"
+
+  [[panel.block]]
+  type   = "list"
+  source = { tool = "email.import.runs", args = { limit = 5 } }
+  title  = "source"
+  detail = "state"
+
+  [[panel.block]]
+  type   = "status"
+  source = { tool = "email.import.status" }
+  field  = "state"
+  detail = "last.error"
+
+  [[panel.block]]
+  type   = "keyvalue"
+  source = { tool = "email.import.status" }
+  rows   = [{ field = "pending", label = "Pending", format = "count" }]
+
+  [[panel.block]]
+  type   = "diff"
+  source = { tool = "email.import.status" }
+  before = "options.before"
+  after  = "options.after"
+
+  [[panel.block]]
+  type   = "chart"
+  source = { tool = "email.import.runs" }
+  x      = "day"
+  y      = "bytes"
+  kind   = "bar"
+  format = "bytes"
+
+  [[panel.block]]
+  type   = "timeline"
+  source = { tool = "email.import.runs" }
+
+[[secret]]
+name  = "application_key"
+label = "Application key"
+hint  = "A read-only key for the source."
+state = { tool = "email.import.key_state" }

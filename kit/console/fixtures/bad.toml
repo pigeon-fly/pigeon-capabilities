@@ -1,0 +1,31 @@
+# One of each refusal check() finds.
+[[panel]]
+area  = "mail"
+title = "Imports"
+
+  [[panel.block]]
+  type   = "stat"
+  source = { tool = "email.other.runs" }
+  field  = "pending"
+
+  [[panel.block]]
+  type   = "stat"
+  source = { tool = "email.import.start" }
+  field  = "pending"
+
+  [[panel.block]]
+  type    = "table"
+  source  = { tool = "email.import.runs" }
+  columns = []
+
+[[secret]]
+name  = "unknown_key"
+label = "Unknown"
+
+[[secret]]
+name  = "application_key"
+label = "Key"
+
+[[secret]]
+name  = "application_key"
+label = "Key again"
