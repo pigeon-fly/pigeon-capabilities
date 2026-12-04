@@ -78,7 +78,7 @@ one template `site` replaces them, and each stays frozen in the platform until n
 | upload paths (in `data`) | `ingest/protocol.rs` → `transfer/core`; `immutable_multipart.rs` (930) → `transfer/multipart`; `managed_destination.rs` → `transfer/destinations`; `source_credentials.rs` → `buckets/core` (credential shapes, no secrets) | the Data Worker's `mail_import`, `immutable_multipart`, `managed_dest` routes |
 
 `pigeon-cli`'s `mail-sync` and run engine also land in `email/providers/imap` and `email/import`
-(see design.md, "Order").
+(plan.md, P9).
 
 ## Spaces and their setup
 

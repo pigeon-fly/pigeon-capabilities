@@ -810,6 +810,115 @@ flowchart LR
 
 Every approval is used once, and nothing runs without the policy checked again when it runs.
 
+## Delegation: agents deciding for you
+
+An optional grant, made only with the person's passkey, lets named agents approve on their
+behalf, within limits. Agents never approve destructive data actions: that floor is in code, and
+no grant or policy lowers it.
+
+### Today
+
+`approval_grant.rs` is one hard-coded shape: a DigitalOcean `data_ingest_plan` on one space,
+through one connection, for an exact set of keys, within byte, cost and time limits, for at most
+a day and a few uses. Nothing else can be delegated, and nothing knows what is destructive.
+
+### Writes declare their effects
+
+```rust
+write("buckets.import.start").effects(&[Create]),
+write("content.retention.delete").effects(&[Delete]),
+write("spaces.retire").effects(&[Delete, Revoke]),
+write("web.publish").effects(&[Update, Expose]),
+write("models.run").effects(&[Spend]),
+```
+
+| Effect | Destructive? |
+|---|---|
+| `Create`, `Update` (reversible: the previous value is kept) | no |
+| `Overwrite`, `Delete`, `Purge`, shortening retention | **yes** |
+| `Revoke` (access, keys, members) | **yes** |
+| `Expose` (publish, share with a peer) | only if the grant names it |
+| `Spend` | only within the grant's limits |
+
+A plan is judged by its **computed steps**, not its name: a `spaces.plan` with one delete step is
+destructive. A bundle is delegable only if every subject in it is. `xtask check` fails a write
+whose fixtures show an effect it did not declare.
+
+### The floor
+
+In `approvals/core`, as code. A delegate never approves:
+
+- any `Overwrite`, `Delete`, `Purge` or retention cut, or any `Revoke`;
+- anything with a `sensitive` field (secrets, keys);
+- a change to policy, grants or delegations (no widening its own power), identity, membership,
+  passkeys, or federation trust (`share`, `accept`, leases);
+- a subject where another party is required.
+
+The policy may add exclusions; it cannot remove these.
+
+### The grant
+
+```toml
+[delegation]
+delegates    = ["ai-agent:executor"]
+proposers    = ["ai-agent:planner"]
+self_approve = false
+spaces       = ["home-a"]
+
+[[delegation.allow]]
+address = "buckets.import.*"
+limits  = { bytes_per_day = "500 GB", cost_usd_per_day = 50 }
+
+[[delegation.allow]]
+address = "email.import.*"
+
+[[delegation.allow]]
+address = "models.*"
+limits  = { spend_usd_per_day = 20 }
+
+[delegation.limits]
+approvals_per_hour = 20
+hold     = "15m"
+expires  = "2027-01-03"     # at most 30 days; renewing takes the passkey again
+notify   = "each"           # each | daily | none
+```
+
+- **Made, renewed and widened only by the person**, as an approval whose card lists what is
+  allowed and, apart, what is never allowed. Off by default; it matches only what it names.
+- **Agents check each other**: with `self_approve = false` (the default) a planner proposes and
+  an executor approves. Every delegated approval carries the agent's reason, kept with it.
+- **Hold**: a delegated decision waits before it runs; the console shows it ("approved for you
+  by ai-agent:executor; runs in 12 min") and the person can stop it.
+- **Undo**: only reversible changes pass the floor, so each run records how to reverse it; undo
+  is an ordinary proposal.
+- **Checked again at run time**: the grant (not revoked, not expired), its limits, the floor, the
+  policy and the basis, so a revoke stops approvals not yet run.
+- **Revoking is instant**: it only narrows, so it is the console's third write beside secret
+  input and approvals: one tap and a passkey, no proposal.
+- **On the record**: `approvals.audit` keeps the grant, delegate, proposer, reason, subject and
+  outcome; the timeline shows "decided for you by … under grant …".
+- **Machines**: `Effect::Approve` may be answered by a delegate under a grant, so a long import
+  does not stall overnight.
+- **Federation**: a grant covers the person's role in their spaces, never another space's owner.
+
+```mermaid
+flowchart TB
+  YOU(["person"]) -->|"passkey: create / renew"| GRANT["delegation grant"]
+  YOU -->|"one tap + passkey: revoke"| GRANT
+  PLAN["ai-agent:planner proposes"] -->|Subject| POL["policy.core"]
+  POL -->|"needs approval"| APR["approvals.core"]
+  APR --> FLOOR{"floor: destructive? sensitive? policy, grants, identity, trust?"}
+  FLOOR -->|yes| WAIT["waits for the person"]
+  FLOOR -->|no| MATCH{"a grant allows it, within limits?"}
+  MATCH -->|no| WAIT
+  MATCH -->|yes| DEL["ai-agent:executor approves, with a reason"]
+  DEL --> HOLD["hold: shown in the console, can be stopped"]
+  HOLD --> EXEC["executor: grant, limits, floor, policy, basis again → run once"]
+  WAIT -->|passkey| EXEC
+  EXEC --> AUD["approvals.audit → timeline"]
+  EXEC --> UNDO["records how to reverse it"]
+```
+
 ## Federation: every call names a space
 
 ### Today
@@ -958,7 +1067,7 @@ flowchart LR
 - **Wider than today.** Any read tool may be marked shareable. The guards are the same as
   today's, applied generally: not shareable unless declared, both sides grant, re-read per call.
 - **The record changes shape again**: `share` and `accept` replace `federation`. It rides the
-  same one-time migration as generic `capabilities` (Order, step 11).
+  same one-time migration as generic `capabilities` (plan.md, P2).
 - **Across platforms is new work**: trust between platforms, their identities, revocation over a
   network. The design leaves room for it; it comes last, after the same-platform path runs on the
   pure decision.
@@ -1501,47 +1610,20 @@ first capability hosted in another Worker (`site`, which `pigeon-sites` serves, 
 
 ## Moving one in
 
-Each move is one PR here (with a first release) and one in the host repository. The checklist
-lives in `docs/moving.md`:
+Each move is code here first, built in the phases of [plan.md](plan.md) without a release; the
+host side follows at the stand-up. The checklist lives in `docs/moving.md`:
 
 1. **Here:** `cargo xtask new email/providers/protonmail` makes the folder, `Cargo.toml`,
    `CHANGELOG.toml` and fixture skeleton. Bring the code in with its history (`git subtree split`
    on its old directory) when it comes as a whole crate; copy it when it's part of a bigger one.
-   Strip anything impure back to the host. Turn its smoke tests into fixtures. Release.
-2. **Host:** replace the old code with the tagged dependency, keep only the executors, add it
+   Strip anything impure back to the host. Turn its smoke tests into fixtures.
+2. **Host, at the stand-up:** release it at 1.0, then replace the old code with the tagged dependency, keep only the executors, add it
    to the host's `catalogue![]` offer, and land as usual (through the Lander for the platform, a PR for the CLI).
 
 ### Order
 
-The first moves come from `pigeon-cli`. The code is fresh and already split, and they prove the
-machine shape on a native host before the Worker switches over.
-
-| # | Path | From | Notes |
-|---|---|---|---|
-| 0 | `kit` (with `env`, `problem`, `address`, `declare` and its `ToolSpec`, `options`, `machine`'s snapshot rules), `kit/testing` | `pigeon_core::versions` (582 lines); the types of `catalogue.rs` and the engine of `console/options.rs` | The contract. The platform re-exports `versions`, so its 101 references keep working. Every crate moved after this is born with its declaration. |
-| 1 | `email/core` | the platform's `src/email` | Already pure. The CLI's monorepo pin becomes a tag. |
-| 2 | `email/providers/imap` | `pigeon-cli`'s `mail-sync::proto`, plus the platform's `mail_backfill::imap` | Merge the two parsers; add the gmail, fastmail, icloud and generic presets. |
-| 3 | `transfer/core`, `transfer/signing`, `content/manifest` | the CLI's `wire.rs`; the platform's `protocol`, `audit` | Frames, signing and receipts both hosts share. |
-| 4 | `email/providers/protonmail` | the CLI's Bridge setup; `mail-export-manifest.py`; the Worker's export manifest | Bridge and the export method. |
-| 5 | `email/import` | the CLI's run engine, recast as a machine | The CLI switches first, then the Data Worker's backfill; the Python client retires. |
-| 6 | `web/core`, `web/blocks` | the shared parts of `src/{blog,branding,landing,timeline}` (see mapping.md) | Each block with fixtures; the safe-link and no-script rules from `landing` in `web/core`. |
-| 7 | `web/templates/site` | new, with `convert` from each old template | The blog's repo and fly's repo move to `site@1` first, through the platform's site migration (plan, stage, verify, passkey). Then the other sites; each old template retires when no space pins it. |
-| 7a | `kit::wire` (contract 2) | `pigeon-contract`'s `wire.rs`, `caller.rs` | With `site`, the first capability another Worker hosts. The core accepts contracts 1 and 2; `ask`, `serve` and `keys` stay as the platform's adapter. |
-| 8 | `buckets/*`, `content/core`, `content/archive` | `pigeon-ingest` | Split as it moves: S3 signing and listing, provider quirks, the engine as a machine. |
-| 9 | `identity/oauth` | `pigeon_core::oauth` plus the CLI's client side | The CLI and the platform share one PKCE and redirect rule set. |
-| 10 | `git/*`, `policy/privacy`, `identity/passkeys`, `models/pricing` | pure modules of `pigeon-core` | One at a time, when a second host wants one. |
-| 10a | `approvals/core`, `approvals/grants` as they are; `kit::change` | `pigeon_core::{approval, approval_grant}` (1.1k) | Moved unchanged, fixtures recorded from today. Then every old kind gets an adapter to `Subject`, and cards render from subjects; nothing changes for the person. |
-| 10b | one executor; `approvals/cards`, `approvals/audit` | `approver.rs`, `cards.rs`, `cards/steps.rs` | The Approver runs every kind; the "call again with the id" path and `write_make` go. |
-| 10c | `policy/core` by attributes; declared writes | `pigeon_core::{policy, policy_file}`, `ACTIONS`' policy field | Capability by capability as each moves; while some are matched by name, a rule may name a tool or match attributes. New digests: stop making old ones and let pending approvals expire. |
-| 11 | `spaces/federation`, `approvals/audit` | `federation.rs` (`permitted`, `Available::load` without I/O; `grant_problems`) | The platform keeps today's behaviour, now decided by the pure crate. Fixtures from the federation canary. |
-| 12 | `spaces/core`, `spaces/catalogue` | `instances/{record,layout,tools}.rs`, `catalogue::problems` | A new major: the record's `capabilities` become generic, `pins` fold into them, and `share`/`accept` replace `federation`, in one migration. The platform's offer replaces `catalogue.rs`; `READS` becomes "read and shareable"; home → linked becomes a policy rule; `resolve` takes the caller's reach, so `federated_instances` and the patched `instance` argument go. |
-| 13 | `spaces/{plan,retire,tenancy}` | `instances/{plan,data_plan,retire}.rs`, the tenancy modules (extract) | The executors (`*_apply`, `retiring.rs`, the Directory writes) stay. |
-| 14 | the `platform` executor; token exchange in `identity/oauth` | new | Federation across Pigeon platforms. Last, once the same-platform path runs on the pure decision. |
-| 14a | the Lander and federation join approvals | `land.rs`'s waits, the record's `share`/`accept` | Landings become `git.land` subjects under the same rules; a federation grant becomes one approval with two approvers. |
-| 15 | `kit::console`, data blocks, `site`'s `console` variant | `sections.rs`, `areas.rs`, the views; `write.rs`'s pure parts → `approvals`, `identity` | Each capability's `console.toml` arrives with its move; panels replace views one area at a time. When every view is a panel, settings forms and `ACTIONS` go, leaving secret input and approvals. |
-| 16 | the console as a capability | `console.rs`, `page.rs`, `session.rs`; `/app` | Turned on per space; the home space's console first, on the platform's domain, then on a space's own zone with a passkey for it. CLI approvals, secret input and the ceremony page come first, so a space can be headless. |
-| 17 | `spaces/names`, leases | `instances/plan.rs`'s platform subdomains, `record::subdomains`, `site_origin.js` | Platform subdomains become leases from the platform's zone; new names are generated; then any space's zone may lend. |
-| 18 | `web/routes`, zones and access | `instances/redirects.rs`, `site_redirect.js`'s map, `SiteRecord`'s `targets`, `auth` and `allow`, `site_mount.rs` | The record's redirects and site targets migrate into routes (with the record migration of step 12); private paths and a site's own permalinks follow. |
+The order of work is in [plan.md](plan.md): ten build phases, then one stand-up that wires the
+hosts, migrates and tests.
 
 ## Ownership and CI
 
@@ -1568,9 +1650,8 @@ machine shape on a native host before the Worker switches over.
 5. **Approval**: should a major build-pin bump in the platform wait for your passkey?
 6. **`buckets`** (decided): the earlier draft said `storage/` to keep connector names, but
    those are `data.read.*`, so no name fitted unchanged. `buckets/` says what it is.
-7. **`spaces` or `instances`**: `spaces` is the word the CLI and the console use, but it can be
-   confused with DigitalOcean Spaces (under `buckets/providers/digitalocean`). `instances` keeps
-   the platform's own word.
+7. **`spaces`** (decided): the word throughout. DigitalOcean's Spaces stay under
+   `buckets/providers/digitalocean` and are called that only there.
 8. **The record's migration**: making `capabilities` generic changes every record's digest once.
    Should that one-time migration wait for your passkey per space, or once for all?
 9. **Federation's direction**: keep "home to linked only" as the default policy rule, or allow
@@ -1601,6 +1682,10 @@ machine shape on a native host before the Worker switches over.
     to the primary zone by default?
 22. **Who a private path admits**: members and invited visitors (as here), or also people of
     federated spaces you choose?
+23. **`Expose` under delegation**: allowed when a grant names it (as here), or never delegable?
+24. **The default hold**: none (run and notify) or a short window such as 15 minutes?
+25. **Revoking**: a passkey (as here), or also a signed-in session alone, to stop things quickly
+    from a phone?
 
 ## Log
 
@@ -1643,3 +1728,7 @@ machine shape on a native host before the Worker switches over.
   (`web.routes`) says what answers at each host and path (a site, a redirect, the console, a lent
   name) and who may enter (`[[access]]`, passkey and invited visitors). Sites set their own
   permalinks; private pages stay out of every public file.
+- 2026-12-04: delegation: writes declare their effects, a fixed floor keeps destructive and
+  sensitive actions with the person, and an optional passkey-approved grant lets named agents
+  approve the rest within limits, with a hold, undo and instant revoke. `spaces` decided. The
+  order of work moved to [plan.md](plan.md): build in phases, stand up at the end.

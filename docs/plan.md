@@ -1,0 +1,174 @@
+# Plan: building pigeon-capabilities in phases
+
+Status: **agreed approach** (2026-12-04). The design is [design.md](design.md); what moves from
+the platform is [mapping.md](mapping.md).
+
+## Approach: build first, stand up at the end
+
+The repository is built in ten phases, P0 to P9. Each phase is a series of commits here, with no
+deploys and no change to the platform, the CLI or the Data Worker along the way. Everything is
+wired into the hosts in one last phase, the stand-up, and tested there end to end.
+
+- **One branch and one PR per phase**, merged so its commits stay in the history, and tagged
+  `phase-0` … `phase-9` at the merge.
+- **Every commit compiles and its fixtures pass.** Fixtures are the design's contract and cost
+  little to write as we go. Running anything for real waits for the stand-up.
+- **No releases while building.** Crates stay at `0.x` with no per-crate tags; 1.0 releases and
+  tags come at the stand-up.
+- **The hosts do not change.** The platform, `pigeon-cli` and the Data Worker keep running
+  today's code. Moving them onto these crates, the record migration and the switch-over all wait
+  for the stand-up.
+- **Privacy**: fixtures are recorded with placeholders (`xtask record`), and every PR passes the
+  platform's privacy check before it merges.
+
+```mermaid
+flowchart LR
+  P0["P0 Foundations"] --> P1["P1 Approvals"] --> P2["P2 Spaces record"] --> P3["P3 Web"] --> P4["P4 Console"] --> P5["P5 Names"] --> P6["P6 Delegation"] --> P7["P7 Remaining domains"] --> P8["P8 Cross-platform"] --> P9["P9 Email import"] --> S["Stand-up: wire hosts · migrate · test · deploy"]
+```
+
+## Decided
+
+- **`spaces`**, not `instances`, is the word throughout: domain, crates, components and docs.
+- **The repository's name** stays `pigeon-capabilities`.
+
+## Decide before P0
+
+- **The licence**: GPL-3.0-or-later like the platform, or MPL-2.0 / Apache-2.0 so others can
+  embed the crates. It is in every `Cargo.toml`.
+
+The other open questions in design.md can wait for the phase that needs them; each phase below
+names the ones it settles.
+
+## P0: Foundations (repo, `kit`, CI)
+
+- The workspace, `deny.toml` and `clippy.toml` (no I/O, no clocks, no randomness), `#![forbid(unsafe_code)]`.
+- `xtask`: `check` (names, layers, declarations, problem codes, no string errors), `graph`,
+  `new`, `record` (fixtures with placeholders), `release` (used only at the stand-up).
+- CI on ubuntu and macOS: fmt, clippy, both targets, fixtures, on the crates a change affects.
+- `CODEOWNERS` by domain; the stricter-review list: `kit`, `approvals`, `policy`, `identity`,
+  `spaces/federation`.
+- `kit`, as small crates:
+  - `version`, from `pigeon_core::versions`
+  - `env`: `Env { now_ms, entropy }`, `rng(label)`, `day_utc`, durations
+  - `problem`: `Problem`, `Code`, `Location`, `Next`, `Problems`
+  - `address`: `Address`, `SpaceRef`
+  - `change`: `Subject`, `Observed`, the canonical encoding and its versioned digest
+  - `declare`: `Declaration`, `ToolSpec`, writes, `Placement`, `catalogue![]`
+  - `options`: `OptionSpec`, `validate`
+  - `console`: the schema types and their checks
+  - `wire`: from `pigeon-contract`'s `wire.rs` and `caller.rs`
+  - `machine`: `Machine`, `Step`, `Snapshot`, `migrate`, `RESUMES`
+  - `fixtures`, `testing`
+
+## P1: Approvals, one subject, one executor
+
+- `approvals/core`, from `pigeon_core::approval`: the state machine, `Subject`, bundles, approver
+  sets.
+- `approvals/grants`, from `approval_grant`, made general (address patterns, declared limits) so
+  P6 adds only the delegation rules.
+- `approvals/cards`: subjects in words, diffs, declared sensitive fields hidden.
+- `approvals/audit`: one record per decision and per run.
+- `policy/core`, from `policy` and `policy_file`: rules over declared attributes, approver sets.
+- The executor's pure part: policy and basis checked again, run once. Running it is the host's.
+- Fixtures: each old kind as a subject (tool call, draft, plan, card, landing).
+- Settles: open questions 14 (approver sets) and 15 (basis strictness).
+
+## P2: The space's record, catalogue, federation and wire
+
+- `spaces/core`: the new record: generic `capabilities` (pin, placement, options), `share` and
+  `accept`, `[[zone]]`, `[[route]]`, `[[access]]`, `[[lend]]` and `[[borrow]]`, its digest over
+  meaning; and `migrate`, which reads today's stored records and writes the new form, with
+  fixtures from today's layouts.
+- `spaces/catalogue`: `resolve(declarations, offer, record, reach)`; the offer of linked and remote
+  capabilities.
+- `spaces/federation`: `permitted`, `reach`; the federation canary as fixtures.
+- `identity/membership`: the roles `reach` needs.
+- Settles: open questions 8 (the migration's approval) and 9 (federation's direction).
+
+## P3: Web, zones and routes
+
+- `web/core`; `web/blocks`, content blocks and the data blocks the console needs.
+- `web/templates/site`, the `public` variant: collections, permalinks, feeds, private pages kept
+  out, and `convert` from each old template.
+- `web/routes`: zones, redirects, mounts, `[[access]]`, reserved paths, clash problems.
+- Fixtures: two zones, one redirecting to the primary; a blog at `/blog/posts/:slug/` and
+  `/blog/pages/:slug/`; a private `/abc/`; a private post in no public file.
+- Settles: open questions 11 (the template's name), 21 (a second zone's default) and 22 (who a
+  private path admits).
+
+## P4: The console, per space, and headless spaces
+
+- `site`'s `console` variant and its one runtime script.
+- `web/console`: the console as a capability: `mount` options, its writes, its plan inputs.
+- `console.toml` for the crates built so far (approvals, spaces, web).
+- `identity/passkeys`: credentials per domain, exact origin checks.
+- `identity/oauth`: from `pigeon_core::oauth` and `pigeon-cli`'s client side; a client per console
+  origin.
+- The CLI's read and proposal commands, generated from declarations, as data; the CLI changes at
+  the stand-up.
+- Settles: open questions 12, 13, 17 and 18.
+
+## P5: Names, lent subdomains
+
+- `spaces/names`: word lists, reserved labels, generation from `Env`, the 180-day reuse delay,
+  leases and their checks.
+- The lender's and the borrower's plan inputs: wildcard DNS and route, the lease table, a
+  borrowed zone's limits.
+- Settles: open questions 19 (forwarded traffic) and 20 (words).
+
+## P6: Delegation
+
+- Writes declare their `effects` (`Create`, `Update`, `Overwrite`, `Delete`, `Purge`, `Revoke`,
+  `Expose`, `Spend`).
+- The fixed floor in `approvals/core`.
+- Delegation grants in `approvals/grants`: allow patterns, limits, `self_approve`, hold, expiry;
+  today's DigitalOcean grant as a preset.
+- Undo records; `Effect::Approve` answered by a delegate.
+- Settles: open questions 23 to 25.
+
+## P7: The remaining domains
+
+- `spaces/plan`, `spaces/retire`, `spaces/tenancy`, now that the record, zones, routes, the
+  console and names exist.
+- `buckets/*`, with the ingest engine as a machine.
+- `content/*`, with deletes as tombstones and a separate purge.
+- `transfer/*`.
+- `git/*` (landings as `git.land` subjects), `ci/*`, `models/*`, `agents/*`, `cloud/*`,
+  `architecture/*`, `policy/privacy`, `policy/proxy`, `identity/core`.
+
+## P8: Federation across platforms
+
+- The token-exchange assertion and its checks in `identity/oauth`.
+- `SpaceRef { platform }` in `kit::address`.
+- Another platform's trust as a two-party approval.
+- Built pure only; whether to turn it on is decided at the stand-up (open question 10).
+
+## P9: Email import, one implementation
+
+- `email/core`.
+- `email/providers/imap`: the CLI's and the platform's parsers merged; gmail, fastmail, icloud
+  and generic presets.
+- `email/providers/protonmail`: Bridge and the `.eml` export.
+- `email/import` as a machine, with snapshot fixtures and its `console.toml`.
+- `transfer` and `content/manifest` already exist from P7.
+- Settles: open questions 3, 4 and 16.
+
+## Stand-up: wire the hosts, migrate, test, deploy
+
+Only now does anything run for real.
+
+1. **Release**: tags or a registry (open question 2); release every crate at 1.0 with its tag and
+   changelog.
+2. **The platform**, through the Lander: re-export `kit`; the offer `catalogue![]`; the one
+   executor; the record migration, approved with the owner's passkey; contract 2 beside 1; routes
+   in each space's Worker; the console as a capability; the ceremony page.
+3. **Side by side on the platform**: the new policy, approvals, federation and plan decisions run
+   beside the old ones, compared without acting; each switches once they agree.
+4. **`pigeon-cli`**, by PR: `kit::problem`; `email.import` as a machine; `approvals`, `approve`,
+   `secret set` and the generated commands.
+5. **The Data Worker**: the backfill on `email.import`; the Python client retires.
+6. **End to end**: two zones with the redirect, the blog paths, a private path; the console on a
+   space's zone and a headless space through it; a lent name; a delegated import; an import from
+   a Mac resumed across an upgrade.
+7. **Old code goes**: the old templates as their pins clear, `catalogue.rs`, `ACTIONS`,
+   `ops.rs`'s list, contract 1.
