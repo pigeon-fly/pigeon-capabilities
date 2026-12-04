@@ -1,0 +1,27 @@
+{
+  "subjects": [
+    {
+      "to": {
+        "space": {
+          "id": "tenant-a"
+        },
+        "capability": "buckets",
+        "tool": "delete"
+      },
+      "change": {
+        "bucket": "example-source-bucket",
+        "prefix": "example/takeout-2025-12-29/"
+      },
+      "basis": []
+    }
+  ],
+  "caller": {
+    "caller": {
+      "person": "person-b"
+    },
+    "iat": 1796378400000,
+    "exp": 1796378460000,
+    "nonce": "d07f33216442a67ed77ee29730225e08",
+    "tag": "u-l_hx7aah8Yl0g9QS6a8DQSMiQgOLGDIElk6NK9cDc"
+  }
+}

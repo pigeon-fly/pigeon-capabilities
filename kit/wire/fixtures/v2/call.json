@@ -1,0 +1,27 @@
+{
+  "to": {
+    "space": {
+      "id": "tenant-a"
+    },
+    "capability": "buckets",
+    "tool": "list"
+  },
+  "args": {
+    "bucket": "example-source-bucket",
+    "limit": 5
+  },
+  "caller": {
+    "caller": {
+      "person": "person-b"
+    },
+    "iat": 1796378400000,
+    "exp": 1796378460000,
+    "nonce": "d07f33216442a67ed77ee29730225e08",
+    "context": {
+      "version": 1,
+      "recipient": "pigeon-buckets",
+      "space": "tenant-a"
+    },
+    "tag": "6oHSgJATY1qWhGocqgQ2TAT-26dr_wrJG1g4UceolOA"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "contract": 2,
+  "worker": "pigeon-buckets",
+  "commit": "0000000000000000000000000000000000000001",
+  "declarations": [
+    {
+      "name": "buckets",
+      "summary": "Buckets of a space.",
+      "version": "0.1.0",
+      "kind": "capability",
+      "placement": {
+        "allowed": [
+          "inline"
+        ]
+      }
+    }
+  ]
+}
