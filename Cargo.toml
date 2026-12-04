@@ -88,6 +88,11 @@ pigeon-web = { path = "capabilities/web/core" }
 pigeon-web-blocks = { path = "capabilities/web/blocks" }
 pigeon-web-routes = { path = "capabilities/web/routes" }
 
+# Capabilities that other capabilities use (phase 4: the console and identity).
+pigeon-identity-passkeys = { path = "capabilities/identity/passkeys" }
+pigeon-identity-oauth = { path = "capabilities/identity/oauth" }
+pigeon-web-console = { path = "capabilities/web/console" }
+
 # The shared dependencies above are offered ahead of the phases that use them.
 [workspace.lints.cargo]
 unused_workspace_dependencies = "allow"
