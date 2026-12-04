@@ -1,0 +1,12 @@
+{
+  "summary": "A timeout past six hours is refused.",
+  "tool": "config",
+  "input": {
+    "text": "[jobs.test]\nrun = \"a.sh\"\ntimeout_min = 361\n"
+  },
+  "expect": {
+    "problems": [
+      "ci.config"
+    ]
+  }
+}

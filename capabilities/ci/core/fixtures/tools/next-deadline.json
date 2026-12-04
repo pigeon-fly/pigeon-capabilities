@@ -1,0 +1,14 @@
+{
+  "summary": "A passed deadline times the job out unless a final word came.",
+  "tool": "job_next",
+  "input": {
+    "state": "dispatched",
+    "deadline": true
+  },
+  "expect": {
+    "output": {
+      "next": "move",
+      "state": "timed_out"
+    }
+  }
+}

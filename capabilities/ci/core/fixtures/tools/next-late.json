@@ -1,0 +1,17 @@
+{
+  "summary": "A late report never changes a result.",
+  "tool": "job_next",
+  "input": {
+    "state": "succeeded",
+    "report": {
+      "kind": "finished",
+      "passed": false
+    }
+  },
+  "expect": {
+    "output": {
+      "next": "ignore"
+    },
+    "exact": true
+  }
+}

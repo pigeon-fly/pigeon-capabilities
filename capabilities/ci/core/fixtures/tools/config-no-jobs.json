@@ -1,0 +1,12 @@
+{
+  "summary": "A file with no jobs is refused.",
+  "tool": "config",
+  "input": {
+    "text": ""
+  },
+  "expect": {
+    "problems": [
+      "ci.config"
+    ]
+  }
+}

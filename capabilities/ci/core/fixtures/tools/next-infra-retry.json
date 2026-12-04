@@ -1,0 +1,18 @@
+{
+  "summary": "An infrastructure loss on the first attempt is retried.",
+  "tool": "job_next",
+  "input": {
+    "state": "running",
+    "attempt": 1,
+    "report": {
+      "kind": "infra",
+      "why": "runner lost"
+    }
+  },
+  "expect": {
+    "output": {
+      "next": "retry"
+    },
+    "exact": true
+  }
+}
