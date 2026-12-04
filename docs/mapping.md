@@ -30,8 +30,8 @@ already, against about 112,000 that do I/O. That excludes the pure crates (`emai
 | `spaces` | a space's record and its resolved catalogue, calls across spaces (federation), and its life: plan, retire, tenancy (the platform's `instances`) |
 | `architecture` | the drawn model of a space: scan, layout, draw, check |
 | `identity` | people, passkeys, OAuth, membership |
-| `approvals` | what waits for a passkey, grants and delegation, the audit record of every call |
-| `policy` | the policy file, the public-mirror privacy scanner |
+| `approvals` | one approval model for every change: subjects, bundles, approver sets, delegation, cards, the audit record |
+| `policy` | the policy (rules over declared attributes), the public-mirror privacy scanner |
 | `git` | objects, packs, merge, rebase, history, landing, the changelog |
 | `ci` | job classes, CI config, routing, job state |
 | `models` | model calls: request shaping, streaming, caching, billing, pricing |
@@ -117,8 +117,8 @@ one template `site` replaces them, and each stays frozen in the platform until n
 | `oauth` (plumbing) | `pigeon_core::oauth` (PKCE, metadata, redirect rule) + `pigeon-cli`'s client side → `identity/oauth` | `/oauth/*` routes, `portal_oauth.rs` |
 | `secrets` 1.0.0 | — | all (Secrets Store) |
 | `proxy` 1.0.0 | `proxies/cf_proxy.rs` allow-list rules (extract) → `policy/proxy` | issuing and revoking credentials |
-| `approvals` 1.0.0 | `pigeon_core::{approval, approval_grant}` (1.1k) → `approvals/core`, `approvals/grants`; `cards/steps.rs` text → `approvals/cards` | `approvals.rs`, `approver.rs`, `grants.rs`, `delegates.rs` |
-| `policy` 1.0.0 | `pigeon_core::{policy, policy_file}` (550) → `policy/core` | `policy.rs` (the tool) |
+| `approvals` 1.0.0 | `pigeon_core::approval` (600) → `approvals/core`, and its kinds (`ToolCall`, `InstanceDraft`, `LinkedPlan`, cards) → one `Subject` (`kit::change`); `pigeon_core::approval_grant` (460) → `approvals/grants`, made general (address patterns, declared `delegable` limits); `cards.rs`'s pure rules (payload, digest, state, view) and `cards/steps.rs` text → `approvals/cards`, rendering bundles of subjects; the tool-call gate's decision (extract from `approvals.rs`) → `policy/core`; redaction by field name → declared `sensitive` fields | `approvals.rs` (storing, the gate's I/O), `approver.rs` (becomes the one executor: policy and basis again, run once), `grants.rs` (keeping grants, taking uses), `delegates.rs` |
+| `policy` 1.0.0 | `pigeon_core::{policy, policy_file}` (550) → `policy/core`, rules matching declared attributes (access, destructive, sensitive, address, paths) and naming approver sets; `ACTIONS`' policy field and the Lander's path rules fold in | `policy.rs` (the tool), reading `.pigeon/policy.toml` |
 | privacy (in `policy` and the mirror) | `pigeon_core::privacy` (1.1k) → `policy/privacy` | `privacy.rs`, `privacy_lists.rs` (records, passkey writes) |
 
 ## Code and delivery
@@ -126,7 +126,7 @@ one template `site` replaces them, and each stays frozen in the platform until n
 | Component | Moves here | Stays in the host |
 |---|---|---|
 | `source` 1.0.0 | `pigeon_core::{gitobj, pack, patch, history, tarball, bundle}` (2.4k) → `git/core`, `git/history` | `source/*`, `repository`, `artifacts` |
-| `land` 1.0.0 | `land/{lanes,state,digest}.rs` (2k) + `pigeon_core::lanes` → `git/land` (a machine); `pigeon_core::{merge3, rebase}` (1.1k) → `git/merge`, `git/rebase` | `land.rs`, `land/{merge,watch}.rs`, the Lander object |
+| `land` 1.0.0 | `land/{lanes,state,digest}.rs` (2k) + `pigeon_core::lanes` → `git/land` (a machine); `pigeon_core::{merge3, rebase}` (1.1k) → `git/merge`, `git/rebase` | `land.rs`, `land/{merge,watch}.rs`, the Lander object; its waits for a passkey or delegate become `git.land` subjects under `policy/core` |
 | `mirror` 1.0.0 | `history_rewrite.rs` plans (extract) → `git/history` | `mirror.rs`, pushes |
 | `changelog` 1.0.0 | `pigeon_core::changelog` (170) → `git/changelog` | `changelog.rs` |
 | `github` 1.0.0 | — | all (GitHub App) |
@@ -152,7 +152,7 @@ bindings, secrets and sessions, and call what moved.
 ## The result, as a tree
 
 ```
-kit/          version  address  declare  options  console  pure  machine  fixtures  testing
+kit/          version  address  change  declare  options  console  pure  machine  fixtures  testing
 capabilities/
   email/      core  receive  import  providers/{imap, protonmail}
   buckets/    core  import  providers/{s3, backblaze, scaleway, digitalocean}

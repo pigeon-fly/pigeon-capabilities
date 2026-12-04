@@ -63,6 +63,7 @@ pigeon-capabilities/
 │   │   ├── version.rs                  Version, Requirement (from pigeon_core::versions)
 │   │   ├── component.rs                Component, Entry, Kind
 │   │   ├── address.rs                  Address { space, capability, tool }, SpaceRef { platform?, id }
+│   │   ├── change.rs                   Subject { to, change, basis }, Observed, the canonical encoding and its versioned digest
 │   │   ├── declare.rs                  Declaration, ToolSpec (read/write/approve, shareable), Depends, Placement, catalogue![]
 │   │   ├── options.rs                  OptionSpec, Kind, Default, validate() (from console/options.rs: the engine, not the entries)
 │   │   ├── console.rs                  ConsoleSchema: panels, data blocks bound to read tools, secret slots; check()
@@ -148,12 +149,13 @@ pigeon-capabilities/
 │   │   └── passkeys/                   pigeon-identity-passkeys   identity.passkeys (WebAuthn verification)
 │   │
 │   ├── approvals/
-│   │   ├── core/                       pigeon-approvals           approvals (who may approve what)
-│   │   ├── grants/                     pigeon-approvals-grants    approvals.grants
-│   │   └── audit/                      pigeon-approvals-audit     approvals.audit (what every call records, and what it never does)
+│   │   ├── core/                       pigeon-approvals           approvals (the state machine, bundles, approver sets)
+│   │   ├── grants/                     pigeon-approvals-grants    approvals.grants (delegation: patterns and limits over subjects)
+│   │   ├── cards/                      pigeon-approvals-cards     approvals.cards (a bundle in words: summaries, diffs, sensitive fields hidden)
+│   │   └── audit/                      pigeon-approvals-audit     approvals.audit (one record per decision and per run)
 │   │
 │   ├── policy/
-│   │   ├── core/                       pigeon-policy              policy (the policy file and its rules)
+│   │   ├── core/                       pigeon-policy              policy (rules over declared attributes: what needs which approvers)
 │   │   └── privacy/                    pigeon-policy-privacy      policy.privacy (the public-mirror scanner)
 │   │
 │   └── models/
@@ -658,6 +660,145 @@ change, ready to copy. The console never edits.
   a new block in `web/blocks` (a release of `site`), not a script in a capability. That is the
   point, but the first panels will find missing blocks.
 
+## Approvals: one subject, one executor
+
+### What makes unified approvals hard today
+
+The platform's rules are right: a passkey bound to a digest, used once, policy checked again when
+it runs. But they are kept by seven mechanisms, each with its own subject:
+
+| Mechanism | Approves | Digest over | Run after by |
+|---|---|---|---|
+| tool-call gate (`approvals.rs`) | one MCP call | its arguments, canonical JSON | the agent calling again with the id; later the Approver |
+| space draft (`InstanceDraft`) | a record | the record's *stored layout* | `instance-put` |
+| plan (`LinkedPlan`, retire) | a list of steps | the plan | `*_apply`, `retiring.rs` |
+| card (`cards.rs`) | console writes and checks | `{writes, checks}` | `write_make`, per write |
+| console write (`write.rs`) | one action | a challenge, not an approval record | `finish` |
+| delegated grant (`approval_grant.rs`) | an agent approving for the person | one hard-coded shape: DigitalOcean `data_ingest_plan` | the agent |
+| landing (Lander, git proxy) | a landing, a ref update | its own policy rules | the Lander |
+
+From that:
+
+1. **No common subject**, so each needs its own wording, view, digest and executor.
+2. **Digests over storage**: a record's digest is its stored layout's, so a reshape needs a
+   migration and fields carry "must not change".
+3. **Policy by name, in five places**: `.pigeon/policy.toml` (tool names, built into the Worker),
+   `ACTIONS`' policy field, the approval `Kind`, the Lander's path rules, cards' checks. Nothing on
+   a tool says it writes or destroys, and some "reads" write.
+4. **Execution in five places**, each re-checking policy and staleness its own way; drafts check
+   "the record changed since this draft", plans do not keep what they observed.
+5. **Delegation is one hard-coded shape.**
+6. **One approver per approval**: federation's two sides are two record edits that happen to
+   match; `ci/` waiting for a delegate is the Lander's special case.
+7. **Sensitive fields hidden by name** ("every field whose name says key, token, secret or value").
+8. **Machines cannot wait for an approval** mid-run.
+
+### One subject: an addressed change
+
+```rust
+// kit::change
+pub struct Subject {
+    pub to: Address,            // space, capability, write
+    pub change: Value,          // typed by the write's declaration
+    pub basis: Vec<Observed>,   // digests of what the proposer saw: record version, account state
+}
+```
+
+| Old | New |
+|---|---|
+| tool call | a `Subject` for a declared write |
+| space draft | a `spaces.core` write; the record version in `basis` |
+| plan, retire | a `spaces.plan` or `spaces.retire` write; what was observed in `basis` |
+| card | a **bundle**: subjects in order, one digest over the list, one ceremony |
+| console write | secret input only, as a subject proposed and approved in one ceremony |
+| landing | a `git.land` write; its change the commit range |
+
+### Writes declare what approvals need
+
+```rust
+writes: &[write("buckets.import.start")
+    .change::<StartImport>()                     // typed, checked by kit::options
+    .destructive(false)
+    .sensitive(&["connection.key"])              // declared, not guessed from names
+    .summary(summary::start)                     // the change in words, pure, with fixtures
+    .delegable(limits!(bytes, cost_usd, until))  // the fields a grant may bound
+    .approvers(Approvers::Person)],              // or Person + Delegate, or BothSpaces
+```
+
+### One digest, over meaning
+
+`kit::change` has one canonical encoding of the *typed* change and its schema version. A
+record's digest is over its model, not its stored layout, so a reshape changes no digest. A
+schema change bumps the version inside the digest; approvals are short-lived, so old ones
+expire rather than migrate.
+
+### Policy by declared attributes
+
+```toml
+[[rule]]
+when = { access = "write", destructive = true }
+need = "passkey"
+
+[[rule]]
+when = { address = "git.land", paths = [".pigeon/policy.toml", ".claude/settings.json"] }
+need = "passkey"
+
+[[rule]]
+when = { address = "git.land", paths = ["ci/**"] }
+need = "delegate"
+```
+
+The tool-call gate, `ACTIONS`' policy field and the Lander's rules become one rule set, in
+`policy/core`. A `read` tool that writes fails `xtask check`.
+
+### Approver sets
+
+`approvals.core` asks for a set: the person; the person and a delegate; both spaces' owners. An
+approval is complete when every party has approved the same digest. Federation's `share` and
+`accept` are one subject with two approvers.
+
+### One executor
+
+Once approved, the host's executor (the Approver, made general) runs the subject once:
+
+1. checks the policy again;
+2. checks `basis` again, refusing with "the space changed since you approved" if what was
+   observed is no longer so;
+3. runs it in the destination's scope;
+4. records the outcome and the `approvals.audit` record.
+
+No caller comes back with an id; no mechanism keeps its own apply path.
+
+### Delegation, generally
+
+`approvals.grants` matches a grant (an address pattern, limits on the fields the write declares
+`delegable`, an expiry, a number of uses) against a subject. Today's DigitalOcean grant is its
+first fixture; any capability opts in by declaring delegable fields.
+
+### Machines wait as an effect
+
+```rust
+Effect::Approve(Subject)    // the host files it; the machine answers Step::Wait
+```
+
+The snapshot is kept while it waits, and the machine goes on when the outcome comes, on any host.
+
+```mermaid
+flowchart LR
+  P["proposer: CLI · MCP · agent · machine (Effect::Approve) · Lander"] -->|"Subject(s)"| POL["policy.core: rules over declared attributes"]
+  POL -->|"no approval needed"| EXEC
+  POL -->|"needs approvers"| APR["approvals.core: pending (bundle, digest, approver set)"]
+  G["approvals.grants: a delegate approves within limits"] --> APR
+  APR --> CARD["approvals.cards → the console's approval panel"]
+  CARD -->|"passkey of every party"| APR
+  APR -->|approved| EXEC["host executor: policy and basis again → run once"]
+  EXEC --> AUD["approvals.audit"]
+```
+
+### Two rules that do not change
+
+Every approval is used once, and nothing runs without the policy checked again when it runs.
+
 ## Federation: every call names a space
 
 ### Today
@@ -723,8 +864,9 @@ peer   = "tenant-a"
 person = "person-b"
 ```
 
-Both halves are still needed, and each is approved on its own space. Direction is which space
-shares and which accepts. "Home to linked only" becomes a `policy` rule, not code.
+Both halves are still needed. They are one approval with two approvers, the owners of both spaces
+(see "Approvals: one subject, one executor"), complete when both have approved the same digest.
+Direction is which space shares and which accepts. "Home to linked only" becomes a `policy` rule, not code.
 
 ### `spaces/federation`: the decision, pure
 
@@ -885,11 +1027,15 @@ machine shape on a native host before the Worker switches over.
 | 7 | `web/templates/site` | new, with `convert` from each old template | The blog's repo and fly's repo move to `site@1` first, through the platform's site migration (plan, stage, verify, passkey). Then the other sites; each old template retires when no space pins it. |
 | 8 | `buckets/*`, `content/core`, `content/archive` | `pigeon-ingest` | Split as it moves: S3 signing and listing, provider quirks, the engine as a machine. |
 | 9 | `identity/oauth` | `pigeon_core::oauth` plus the CLI's client side | The CLI and the platform share one PKCE and redirect rule set. |
-| 10 | `git/*`, `policy/*`, `approvals/*`, `identity/passkeys`, `models/pricing` | pure modules of `pigeon-core` | One at a time, when a second host wants one. |
+| 10 | `git/*`, `policy/privacy`, `identity/passkeys`, `models/pricing` | pure modules of `pigeon-core` | One at a time, when a second host wants one. |
+| 10a | `approvals/core`, `approvals/grants` as they are; `kit::change` | `pigeon_core::{approval, approval_grant}` (1.1k) | Moved unchanged, fixtures recorded from today. Then every old kind gets an adapter to `Subject`, and cards render from subjects; nothing changes for the person. |
+| 10b | one executor; `approvals/cards`, `approvals/audit` | `approver.rs`, `cards.rs`, `cards/steps.rs` | The Approver runs every kind; the "call again with the id" path and `write_make` go. |
+| 10c | `policy/core` by attributes; declared writes | `pigeon_core::{policy, policy_file}`, `ACTIONS`' policy field | Capability by capability as each moves; while some are matched by name, a rule may name a tool or match attributes. New digests: stop making old ones and let pending approvals expire. |
 | 11 | `spaces/federation`, `approvals/audit` | `federation.rs` (`permitted`, `Available::load` without I/O; `grant_problems`) | The platform keeps today's behaviour, now decided by the pure crate. Fixtures from the federation canary. |
 | 12 | `spaces/core`, `spaces/catalogue` | `instances/{record,layout,tools}.rs`, `catalogue::problems` | A new major: the record's `capabilities` become generic, `pins` fold into them, and `share`/`accept` replace `federation`, in one migration. The platform's offer replaces `catalogue.rs`; `READS` becomes "read and shareable"; home → linked becomes a policy rule; `resolve` takes the caller's reach, so `federated_instances` and the patched `instance` argument go. |
 | 13 | `spaces/{plan,retire,tenancy}` | `instances/{plan,data_plan,retire}.rs`, the tenancy modules (extract) | The executors (`*_apply`, `retiring.rs`, the Directory writes) stay. |
 | 14 | the `platform` executor; token exchange in `identity/oauth` | new | Federation across Pigeon platforms. Last, once the same-platform path runs on the pure decision. |
+| 14a | the Lander and federation join approvals | `land.rs`'s waits, the record's `share`/`accept` | Landings become `git.land` subjects under the same rules; a federation grant becomes one approval with two approvers. |
 | 15 | `kit::console`, data blocks, `site`'s `console` variant | `sections.rs`, `areas.rs`, the views; `write.rs`'s pure parts → `approvals`, `identity` | Each capability's `console.toml` arrives with its move; panels replace views one area at a time. When every view is a panel, settings forms and `ACTIONS` go, leaving secret input and approvals. |
 
 ## Ownership and CI
@@ -932,6 +1078,10 @@ machine shape on a native host before the Worker switches over.
     here, or also the iOS app? Every proposal still ends as a card approved in the console.
 13. **Secret input**: one passkey per secret (as here), or one passkey for a batch of secrets
     entered together while setting up a capability?
+14. **Approver sets**: should anything beyond federation and `ci/` landings need more than one
+    approver (retiring a space, a major pin bump)?
+15. **Basis strictness**: refuse whenever anything observed has changed (as here), or let a
+    write declare which observations matter, so unrelated changes do not void an approval?
 
 ## Log
 
@@ -958,3 +1108,7 @@ machine shape on a native host before the Worker switches over.
 - 2026-12-04: the console is built by `site`'s `console` variant from each capability's own
   `console.toml` (panels of data blocks bound to its read tools, and secret slots). It is
   read-only but for secret input and approvals; changes are proposed from the CLI or MCP.
+- 2026-12-04: approvals unified: one `Subject` (an addressed, typed change with the basis it
+  was proposed on), declared writes (destructive, sensitive, summary, delegable, approvers), one
+  versioned digest over meaning, policy by attributes, approver sets, one executor, general
+  delegation, and `Effect::Approve` for machines.
