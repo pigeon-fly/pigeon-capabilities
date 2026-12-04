@@ -1,0 +1,23 @@
+[package]
+name = "pigeon-policy-privacy"
+description = "policy.privacy: the public-mirror privacy scanner and the owner's private lists."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+pigeon-git.workspace = true
+pigeon-git-rebase.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

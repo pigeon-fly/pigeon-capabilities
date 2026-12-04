@@ -1,0 +1,4 @@
+tool = "propose"
+input = { space = "home-a", list = "terms", ask = { sha256 = "ccf", remove = true }, entries = ["zebra-q"] }
+[expect]
+problems = ["policy.privacy.prefix"]

@@ -1,0 +1,11 @@
+summary = "Removing by SHA-256 prefix: no term is sent at all."
+tool = "propose"
+input = { space = "home-a", list = "terms", ask = { sha256 = "a0a16d37", remove = true }, entries = ["zebra-q", "yak-r"] }
+
+[expect.output]
+applies = "subject"
+
+[expect.output.subject.change]
+list = "terms"
+action = "remove"
+length = 7

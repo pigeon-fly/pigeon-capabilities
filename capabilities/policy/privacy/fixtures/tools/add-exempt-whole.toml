@@ -1,0 +1,6 @@
+summary = "A whole record identifier never goes on the exempt list."
+tool = "add_check"
+input = { list = "exempt", term = "Home-A", sources = { named = ["home-a"] } }
+
+[expect]
+problems = ["policy.privacy.whole_identifier"]

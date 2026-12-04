@@ -1,0 +1,8 @@
+summary = "A term matches case-insensitively on word boundaries only: TENANT-A. does, tenant-ab does not."
+tool = "scan"
+input.file = "notes.txt"
+input.text = "moved to TENANT-A.\nsee tenant-ab\n"
+input.basis.sources = { fixed = ["tenant-a"] }
+
+[expect.output]
+findings = [{ file = "notes.txt", line = 1, kind = "deny-list" }]

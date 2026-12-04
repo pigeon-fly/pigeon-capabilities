@@ -1,0 +1,14 @@
+summary = "Adding a term is a subject for the owner's passkey: the term travels only as the write's sensitive field, the card shows its SHA-256 prefix and length."
+tool = "propose"
+input = { space = "home-a", list = "terms", ask = { term = "Zebra-Q" }, entries = [] }
+
+[expect.output]
+applies = "subject"
+lines = [
+  "Add an entry to the private extra-terms list (terms the privacy check denies).",
+  "Entry sha256 a0a16d374800…, 7 characters. The term is never shown here.",
+]
+
+[expect.output.subject]
+to = { space = { id = "home-a" }, capability = "policy.privacy", tool = "terms_set" }
+change = { list = "terms", action = "add", length = 7, term = "zebra-q" }

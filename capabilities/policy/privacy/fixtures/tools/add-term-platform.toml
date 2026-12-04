@@ -1,0 +1,5 @@
+summary = "A platform name as an extra term would refuse everything."
+tool = "add_check"
+input = { list = "terms", term = "pigeon-sites" }
+[expect]
+problems = ["policy.privacy.platform_name"]
