@@ -180,6 +180,7 @@ pub const BASE_CSS: &str = r#":root {
   --accent-line: color-mix(in srgb, var(--accent) 40%, var(--bg));
   --dot: #d7d8d3;
   --ok: #2b8a3e; --warn: #c27c0e; --bad: #c92a2a; --info: #1c7ed6;
+  --doubt-1: #a57e62; --doubt-2: #918274; --doubt-3: #b39176;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
   --radius: 10px; --measure: 42rem;
   color-scheme: light dark;
@@ -187,7 +188,7 @@ pub const BASE_CSS: &str = r#":root {
 @media (prefers-color-scheme: dark) {
   :root { --bg: #17181a; --sunk: #121315; --card: #1f2023; --raised: #1b1c1f; --hover: #25262a;
     --line: #2c2e31; --line-strong: #3d4044; --fg: #e9eae6; --fg-2: #c4c6c2; --muted: #a2a6ab;
-    --dot: #34363a; }
+    --dot: #34363a; --doubt-1: #8f7562; --doubt-2: #7c7068; --doubt-3: #9f8670; }
 }
 * { box-sizing: border-box; }
 html { background: var(--bg); color: var(--fg); font-family: var(--font); line-height: 1.55; }

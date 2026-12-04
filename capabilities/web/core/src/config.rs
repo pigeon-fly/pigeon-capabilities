@@ -91,7 +91,7 @@ pub enum Font {
 
 /// The colour tokens a theme may set, light and dark (`[theme.light]`, `[theme.dark]`), as
 /// written and as the CSS custom property each sets (`line_strong` is `--line-strong`).
-pub const TOKENS: [&str; 19] = [
+pub const TOKENS: [&str; 22] = [
     "bg",
     "sunk",
     "card",
@@ -111,6 +111,9 @@ pub const TOKENS: [&str; 19] = [
     "warn",
     "bad",
     "info",
+    "doubt_1",
+    "doubt_2",
+    "doubt_3",
 ];
 
 /// The design tokens a site sets; everything else is the template's.

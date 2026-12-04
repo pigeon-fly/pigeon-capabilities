@@ -1,0 +1,12 @@
+summary = "The brand row: the mark framed as an app icon, then the wordmark with its ending in the accent."
+tool = "render"
+input.block = { type = "hero", mark = "/mark/head.webp", mark_alt = "", wordmark = "example", wordmark_accent = ".test", headline = "It happened." }
+
+[expect]
+output.html = '''
+<section class="block hero hero-plain">
+<div class="pitch">
+<div class="brandrow"><span class="pmark"><img src="/mark/head.webp" alt="" width="64" height="64"></span><span class="wm">example<span class="wm-accent">.test</span></span></div>
+<h1>It happened.</h1>
+</div>
+</section>'''

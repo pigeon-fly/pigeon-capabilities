@@ -1,0 +1,6 @@
+summary = "A hero refuses a headline and lines together, an empty line, a shuffle of one word, an address that is not plain, walks without the walks style, and a colour that is not a theme token."
+tool = "render"
+input.block = { type = "hero", style = "dots", headline = "It happened.", lines = ["", "Proof"], typed = ["emails."], shuffle = "all", contact = { label = "Email", email = "user@example.test?cc=b@example.test" }, walks = { colour = "pink", count = 0 } }
+
+[expect]
+problems = ["web.blocks.empty", "web.blocks.empty", "web.blocks.empty", "web.blocks.link", "web.blocks.empty", "web.blocks.empty", "web.blocks.empty"]

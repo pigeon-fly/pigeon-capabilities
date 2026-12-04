@@ -60,17 +60,7 @@ fn first() -> usize {
     1
 }
 
-/// An email button: its text, then the address in small type.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Contact {
-    pub label: String,
-    /// A plain address, such as `user@example.test`.
-    pub email: String,
-    /// The subject the message starts with.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub subject: Option<String>,
-}
+pub use crate::hero::Contact;
 
 /// One event of a sample timeline.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

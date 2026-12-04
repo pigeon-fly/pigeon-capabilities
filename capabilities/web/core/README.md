@@ -7,7 +7,7 @@ escaping, front matter, dates, the document shell and theme tokens, and a built 
 Component `web`, layer 1 (Core).
 
 - `config`: `SiteConfig` (`template = "site@1"`, `variant`, `title`, `theme` (`accent`,
-  `font` or `font_family`, `mono_family`, `[theme.light]` and `[theme.dark]` of `TOKENS`),
+  `font` or `font_family`, `mono_family`, `[theme.light]` and `[theme.dark]` of `TOKENS`, among them `doubt_1` to `doubt_3`, the hero's wandering walks' muted colours),
   `icons`, `nav`, `footer`, `scripts`, `[collections.*]`), `parse_site`, `Permalink` (`/blog/posts/:slug/`).
 - `markdown`: `render(text, path)` (raw HTML shown as text, unsafe links dropped),
   `unsafe_links`, `slugify`, `plain`.
