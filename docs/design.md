@@ -65,6 +65,7 @@ pigeon-capabilities/
 │   │   ├── address.rs                  Address { space, capability, tool }, SpaceRef { platform?, id }
 │   │   ├── declare.rs                  Declaration, ToolSpec (read/write/approve, shareable), Depends, Placement, catalogue![]
 │   │   ├── options.rs                  OptionSpec, Kind, Default, validate() (from console/options.rs: the engine, not the entries)
+│   │   ├── console.rs                  ConsoleSchema: panels, data blocks bound to read tools, secret slots; check()
 │   │   ├── pins.rs                     pin_status, upgrade steps
 │   │   ├── pure.rs                     trait Pure, Tool, Error
 │   │   ├── machine.rs                  trait Machine, Step, Snapshot
@@ -124,9 +125,9 @@ pigeon-capabilities/
 │   ├── web/                            pages pigeon renders
 │   │   ├── core/                       pigeon-web                 web (site.toml, routes, design tokens)
 │   │   ├── redirects/                  pigeon-web-redirects       web.redirects
-│   │   ├── blocks/                     pigeon-web-blocks          web.blocks (hero, prose, tiles, steps, posts, timeline, …)
+│   │   ├── blocks/                     pigeon-web-blocks          web.blocks (hero, prose, tiles, steps, posts, timeline; stat, table, list, status, keyvalue, diff, chart)
 │   │   └── templates/
-│   │       └── site/                   pigeon-site                site  (the one template: a repo of blocks in, a static site out)
+│   │       └── site/                   pigeon-site                site  (the one template; variants `public` and `console`)
 │   │
 │   ├── git/
 │   │   ├── core/                       pigeon-git                 git (objects, pack)
@@ -305,8 +306,8 @@ pub const DECLARATION: Declaration = Declaration {
 };
 ```
 
-`kit` gives every crate the same checks: `options::validate(&DECLARATION, &values)`, which the
-console and the CLI both run before saving, and `declare::check`, which `xtask check` runs (the
+`kit` gives every crate the same checks: `options::validate(&DECLARATION, &values)`, which a
+proposal runs when it is made (from the CLI or MCP) and the approval runs again before applying, and `declare::check`, which `xtask check` runs (the
 name matches the path, the version matches `Cargo.toml` and `CHANGELOG.toml`, every dependency
 names a real crate). Long help text can sit in a `declare.toml` beside the crate, so a typo fix
 is not a code change.
@@ -513,6 +514,149 @@ moved. They stay frozen in the platform's `pigeon-sites` until no space pins the
    is a reviewed change, not a silent one.
 3. The blog's repository and fly's go first. When `capabilities_upgrade_plan` shows no space
    pins an old template, it is removed from the platform.
+
+## The console: each capability's schema, built by `site`
+
+### Today
+
+The console (about 8.6k lines of Rust and 9k of JS, CSS and fixtures in the platform) knows every
+capability from the outside: `ops.rs` hand-lists the tools the browser may read, `write.rs`'s
+`ACTIONS` (1.9k) hand-lists every write, `sections.rs` and `areas.rs` hand-list areas and views,
+`options.rs` holds every capability's settings form, and `web/views/*.js` (about 6k) draws each
+view by hand. A new capability means editing all of them, and the console is a second place,
+beside MCP, where settings, records and members are changed.
+
+### The design
+
+1. **Each capability owns its console schema**: a `console.toml` beside its code, versioned and
+   released with it. It is data, not code: panels in areas, each a list of blocks bound to the
+   capability's own read tools, and the secret slots it needs filled.
+2. **`site` builds the console** with its `console` variant: the same template and blocks as a
+   public site, with data blocks whose content comes from a read tool instead of a file.
+3. **The console is read-only**, with two exceptions, both passkey-bound: **entering a secret**
+   and **answering an approval**. Every other change (settings, turning capabilities on, pins,
+   members, retiring) is *proposed* from the CLI or MCP and arrives in the console as an
+   approval card.
+
+### A capability's schema
+
+```toml
+# capabilities/email/import/console.toml
+[[panel]]
+area  = "email"
+title = "Imports"
+
+  [[panel.block]]
+  type    = "table"
+  source  = { tool = "email.import.runs" }
+  columns = [
+    { field = "source",   label = "From" },
+    { field = "state",    format = "state" },
+    { field = "messages", format = "count" },
+    { field = "bytes",    format = "bytes" },
+  ]
+  empty   = "No imports yet. Run `pigeon data import` on a Mac."
+
+  [[panel.block]]
+  type   = "stat"
+  source = { tool = "email.import.status" }
+  field  = "pending"
+  label  = "Waiting to upload"
+```
+
+```toml
+# capabilities/buckets/providers/backblaze/console.toml
+[[secret]]
+name  = "application_key"
+label = "Backblaze application key"
+hint  = "A read-only key for the source bucket."
+state = { tool = "buckets.backblaze.key_state" }   # answers set / missing / expires_soon, never the value
+```
+
+`kit::console` types the schema and checks it (`xtask check`): every `source` names a tool the
+same capability declares as `read`; every `field` is in that tool's fixtures; every area is a
+known area; every secret slot names a secret the capability declares. A schema can only show
+what the capability's own read tools answer.
+
+### How it is built
+
+```
+ capabilities' console.toml ──┐
+                              ├─► the host's offer (catalogue![]) assembles them
+ approvals' cards schema  ────┘          │
+                                         ▼
+                     site@1, variant = "console"
+                     (web/core + web/blocks, data blocks bound to reads)
+                                         │
+                                         ▼
+           a static bundle: HTML, CSS, schema.json, one runtime script (CSP-hashed)
+                                         │
+             browser ── /app/op reads (Addresses) ──► host ──► spaces.federation, tools
+                     ── secret-put (passkey)      ──► host ──► Secrets Store
+                     ── approve / deny (passkey)  ──► host ──► approvals ──► apply
+```
+
+- **One build per platform release**, not per space: the bundle carries every panel the host
+  offers. Which panels show for a person and a space comes at run time from
+  `spaces.catalogue::resolve` (what the space runs, and what the caller reaches in peers).
+- **One script**, owned by the `site` template's `console` variant: it fetches reads, renders
+  data blocks and runs the passkey ceremony for the two writes. Capabilities ship no script.
+  Public sites keep their rule (no scripts but `hero`'s typing and `timeline`'s, off where the
+  origin is shared).
+- **The read list is derived**: the browser may call exactly the `read` tools some schema
+  references. `ops.rs` goes. A tool that can write when given extra arguments must declare
+  `write`, and a `read` tool whose fixtures show a write effect fails `xtask check`.
+- **Data blocks are site blocks with a live source**: `stat`, `table`, `list`, `status`,
+  `keyvalue`, `diff`, `chart`, and the existing `timeline`. On a public site their data comes
+  from content files; in the console, from a read tool. Their fixtures render both.
+
+### The two writes
+
+| Write | What the person does | What is bound to the passkey | Where it goes |
+|---|---|---|---|
+| **Secret input** | types a value into a capability's declared slot | the space, the capability, the slot and a hash of the value | the host seals it into the Secrets Store; it is never readable again, the console shows only the slot's state words |
+| **Approval** | reads a card (the change in words and its diff) and approves or refuses | the card's digest (the record's or plan's) | `approvals` checks it and the host applies it, as today |
+
+Both are tied to the person signed in; apps no longer write through the console by bearer.
+`write.rs`'s table of actions becomes these two, and its pure parts (the purpose binding, the
+one-time challenge) go to `approvals/core` and `identity/passkeys`.
+
+### Where changes come from
+
+Proposals are made where a person or agent already works, and end in the console:
+
+```
+ pigeon space set email.import mailboxes=inbox     (CLI)
+ card_propose / instance_propose                    (MCP, agents)
+            │
+            ▼
+ approvals: a card with the change in words, diff and digest
+            │
+            ▼
+ console: the card, approved with a passkey ──► host applies
+```
+
+Each panel may show a **"propose a change"** hint: the CLI command or MCP tool that makes the
+change, ready to copy. The console never edits.
+
+### What goes, what stays
+
+- **Goes**: `ACTIONS` (but its two survivors), `ops.rs`'s list, `sections.rs` and `areas.rs`'s
+  hand-kept areas and area plans, every settings form, and most of `web/views/*.js`: each view
+  becomes a capability's `console.toml`.
+- **Moves**: the settings engine to `kit/options` (shown read-only, as each capability's
+  `settings` panel, generated from its declaration); `options_read`'s pure `drawer` and `list`
+  to `spaces/catalogue`; session rules to `identity/core`; area ids to `kit::console`.
+- **Stays in the host**: `/app` routing, response headers and the CSP, the session cookie,
+  `gather` (the reads), the two write endpoints' I/O, and serving the bundle.
+
+### The cost
+
+- **Changing something takes two places**: propose (CLI or MCP), then approve (console). That is
+  the rule already for anything that matters; settings join it.
+- **Panels are as expressive as the blocks.** A view that needs more than the blocks offer needs
+  a new block in `web/blocks` (a release of `site`), not a script in a capability. That is the
+  point, but the first panels will find missing blocks.
 
 ## Federation: every call names a space
 
@@ -746,6 +890,7 @@ machine shape on a native host before the Worker switches over.
 | 12 | `spaces/core`, `spaces/catalogue` | `instances/{record,layout,tools}.rs`, `catalogue::problems` | A new major: the record's `capabilities` become generic, `pins` fold into them, and `share`/`accept` replace `federation`, in one migration. The platform's offer replaces `catalogue.rs`; `READS` becomes "read and shareable"; home → linked becomes a policy rule; `resolve` takes the caller's reach, so `federated_instances` and the patched `instance` argument go. |
 | 13 | `spaces/{plan,retire,tenancy}` | `instances/{plan,data_plan,retire}.rs`, the tenancy modules (extract) | The executors (`*_apply`, `retiring.rs`, the Directory writes) stay. |
 | 14 | the `platform` executor; token exchange in `identity/oauth` | new | Federation across Pigeon platforms. Last, once the same-platform path runs on the pure decision. |
+| 15 | `kit::console`, data blocks, `site`'s `console` variant | `sections.rs`, `areas.rs`, the views; `write.rs`'s pure parts → `approvals`, `identity` | Each capability's `console.toml` arrives with its move; panels replace views one area at a time. When every view is a panel, settings forms and `ACTIONS` go, leaving secret input and approvals. |
 
 ## Ownership and CI
 
@@ -777,12 +922,16 @@ machine shape on a native host before the Worker switches over.
    the platform's own word.
 8. **The record's migration**: making `capabilities` generic changes every record's digest once.
    Should that one-time migration wait for your passkey per space, or once for all?
-11. **The template's name**: `site` (as here), or another word? It is what each `site.toml`
-    names, so it should be settled before the first site moves.
 9. **Federation's direction**: keep "home to linked only" as the default policy rule, or allow
    linked spaces to share with each other once both sides grant?
 10. **Federation across platforms**: wanted at all, and if so, which platforms are trusted, and
     who approves that trust (a passkey on each side)?
+11. **The template's name**: `site` (as here), or another word? It is what each `site.toml`
+    names, so it should be settled before the first site moves.
+12. **Who proposes changes** now the console cannot: the CLI and MCP (agents included) as
+    here, or also the iOS app? Every proposal still ends as a card approved in the console.
+13. **Secret input**: one passkey per secret (as here), or one passkey for a batch of secrets
+    entered together while setting up a capability?
 
 ## Log
 
@@ -806,3 +955,6 @@ machine shape on a native host before the Worker switches over.
 - 2026-12-03: one template, `site`, with a library of blocks (`web.blocks`). `blog`,
   `branding`, `fly`, `landing` and `timeline` do not move; their repositories describe their
   pages with blocks, and each old template retires from the platform once no space pins it.
+- 2026-12-04: the console is built by `site`'s `console` variant from each capability's own
+  `console.toml` (panels of data blocks bound to its read tools, and secret slots). It is
+  read-only but for secret input and approvals; changes are proposed from the CLI or MCP.

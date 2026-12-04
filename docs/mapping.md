@@ -26,7 +26,7 @@ already, against about 112,000 that do I/O. That excludes the pure crates (`emai
 | `buckets` | the person's object storage at other providers: S3 protocol, provider quirks, import |
 | `content` | what pigeon keeps, whatever it came from: addresses, dedupe, manifests, archives, browse |
 | `transfer` | moving bytes into a space: frames, multipart publishing, signing |
-| `web` | rendered pages: site config, blocks, the one template `site`, redirects |
+| `web` | rendered pages: site config, blocks (content and data), the one template `site` (public sites and the console), redirects |
 | `spaces` | a space's record and its resolved catalogue, calls across spaces (federation), and its life: plan, retire, tenancy (the platform's `instances`) |
 | `architecture` | the drawn model of a space: scan, layout, draw, check |
 | `identity` | people, passkeys, OAuth, membership |
@@ -96,6 +96,11 @@ one template `site` replaces them, and each stays frozen in the platform until n
 | `console` (plumbing): the catalogue | `catalogue.rs` (910): its types → `kit/declare`; its entries → each capability's own `DECLARATION`; `catalogue::problems` → `spaces/catalogue` (`resolve`) | the host's offer (`catalogue![]`: which crates, where each may run), replacing the list |
 | `console` (plumbing): settings | `console/options.rs` (1.4k): the engine → `kit/options`; each setting → its capability's declaration; `platform_settings.rs` → the platform's own declaration | pages, sessions, writes, `options_read` |
 | `console` (plumbing): rows | `row_text.rs` → `spaces/catalogue` (how a resolved entry reads) | — |
+| `console` (plumbing): views | `sections.rs` (100), `areas.rs` (640): area ids → `kit::console`; each area's views → the owning capability's `console.toml`; area plans (Enable/Disable) → proposals from the CLI or MCP; `web/views/*.js` (~6k) → panels, built by `site`'s `console` variant; `web/fixtures/*.json` → the read tools' own fixtures | `/app` routing, `page.rs` (headers, CSP), serving the bundle |
+| `console` (plumbing): reads | `web/ops.rs` (600): the list goes, derived from the `read` tools schemas reference | `/app/op` (the I/O) |
+| `console` (plumbing): writes | `write.rs` (1.9k): `ACTIONS` goes but for secret input and approve/deny; the purpose binding and one-time challenge → `approvals/core`, `identity/passkeys`; the change in words → `approvals/cards` | the two endpoints' I/O, sealing secrets |
+| `console` (plumbing): session | `session.rs` (150) rules → `identity/core` | the cookie, the Directory hash |
+| `console` (plumbing): settings drawer | `options_read.rs` (2.6k): `drawer`, `list` → `spaces/catalogue`, shown read-only | `gather` (the reads and probes) |
 | `versioning` (plumbing) | `pigeon_core::versions` (580) → `kit/version` | `versioning.rs` (the tools) |
 | `public_host`, `split`, `dispatch` (plumbing) | — | all (routing and dispatch) |
 | `observability` 1.2.0 | (extract) query building and summaries → `cloud/observability` | `observability*`, `cost.rs`, `expiry.rs` |
@@ -140,14 +145,14 @@ one template `site` replaces them, and each stays frozen in the platform until n
 ## Stays entirely in the platform
 
 Routing and dispatch (`public_host`, `split`, `dispatch`), `secrets`, `github`, `linked`'s
-account calls, `ledger`, `remote`, the console's pages and sessions, the Lander's Durable Object,
+account calls, `ledger`, `remote`, the console's routing, headers, session cookie and two write endpoints, the Lander's Durable Object,
 the gateways (model, CI, cloud), and every Worker's `lib.rs`. These are hosts: they hold
 bindings, secrets and sessions, and call what moved.
 
 ## The result, as a tree
 
 ```
-kit/          version  address  declare  options  pure  machine  fixtures  testing
+kit/          version  address  declare  options  console  pure  machine  fixtures  testing
 capabilities/
   email/      core  receive  import  providers/{imap, protonmail}
   buckets/    core  import  providers/{s3, backblaze, scaleway, digitalocean}
