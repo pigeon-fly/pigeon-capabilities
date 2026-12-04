@@ -1,4 +1,4 @@
-summary = "The token exchange between platforms waits for phase 8."
+summary = "The token exchange is off while no platform is trusted (open question 10: off until the stand-up)."
 tool = "token"
 input = { form = "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token=x" }
 

@@ -1,0 +1,15 @@
+summary = "An assertion made for another platform is refused here."
+env = { now = "2026-12-04T10:01:00Z" }
+tool = "token"
+
+[input]
+form = "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token=eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJpc3MiOiJodHRwczovL3BsYXRmb3JtLWIuZXhhbXBsZS50ZXN0IiwiYXVkIjoiaHR0cHM6Ly9leGFtcGxlLWMudGVzdCIsInN1YiI6InBlcnNvbi1iIiwiYWN0Ijp7InN1YiI6ImFwcC1hIn0sInNwYWNlIjoidGVuYW50LWIiLCJ0YXJnZXQiOiJ0ZW5hbnQtYSIsInNjb3BlIjoiY2xvdWQuZGlnaXRhbG9jZWFuLmRyb3BsZXRfam9iIGNsb3VkLmRpZ2l0YWxvY2Vhbi5kcm9wbGV0X2pvYnMiLCJpYXQiOjE3OTYzNzg0MDAsImV4cCI6MTc5NjM3ODcwMCwianRpIjoianRpLWZpeHR1cmUtMSJ9.qTAbttmM6glaBCRk-2mb5kFW4OVRO9GXQnZuW9Tf6Rb9KO4nAvWPWtNa3NOqo-95LDrPY9-HGopnxasGAqsQYw&subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt"
+
+[input.exchange]
+audience = "https://example.test"
+seen = []
+shared = ["cloud.digitalocean.droplet_jobs", "cloud.digitalocean.droplet_status"]
+trusted = [{ platform = "platform-b.example.test", issuer = "https://platform-b.example.test", keys = [{ kid = "k1", public = "BJqZivj_I0AisOMo6Zvfju7ZHcwg1yTw35QgJkA1tdyH_DHAjCq4SfEDmFZi4F6jLSJRSnPJnX1ib0OWg4zRpiY" }] }]
+
+[expect]
+problems = ["identity.oauth.invalid_target"]

@@ -483,6 +483,7 @@ name = "pigeon-identity-oauth"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "p256",
  "pigeon-kit",
  "pigeon-kit-testing",
  "serde",
