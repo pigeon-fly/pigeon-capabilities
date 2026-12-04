@@ -126,8 +126,7 @@ pub fn declaration() -> Declaration {
                 },
                 "required": ["provider", "kind", "action", "args", "before"]
             }))
-            .effects(&[Effect::Create, Effect::Delete])
-            .delegable(&["provider", "kind"]),
+            .effects(&[Effect::Create, Effect::Delete]),
     )
     .problem(code(codes::ANSWER).summary("a provider's answer is not what it should be"))
     .problem(code(codes::INVALID).summary("an input is not what the tool takes"))

@@ -117,8 +117,7 @@ pub fn declaration() -> Declaration {
     .write(
         write("unregister")
             .summary("Forget a device token.")
-            .effects(&[Effect::Delete])
-            .delegable(&["app"]),
+            .effects(&[Effect::Delete]),
     )
     .write(
         write("send")
