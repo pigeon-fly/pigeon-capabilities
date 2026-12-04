@@ -1,0 +1,19 @@
+summary = "The ledger once adoptions and mail steps are done: an adopted Worker's digest is kept as adopted (its next plan uploads a new version); Email Routing's zone, the rule and the destination are pigeon's."
+tool = "ledger"
+
+[input]
+steps = [
+  { step = "adopt", what = "worker", name = "example" },
+  { step = "adopt", what = "domain", name = "example.test" },
+  { step = "enable_email_routing", zone = "example.test", zone_id = "zone-a" },
+  { step = "set_mail_rule", zone_id = "zone-a", matches = "*@example.test", worker = "example", replaces = false },
+  { step = "add_destination", email = "user@example-b.test" },
+  { step = "pending", what = "forward destination", name = "user@example-b.test", why = "not verified yet" },
+]
+
+[expect.output.ledger]
+workers = { example = "adopted" }
+domains = ["example.test"]
+email_routing = ["example.test"]
+mail_rules = ["*@example.test"]
+destinations = ["user@example-b.test"]

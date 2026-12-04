@@ -1,0 +1,70 @@
+summary = "DNS is reviewed before mail: a live MX of another provider, and an SPF record with other content than Email Routing needs, each stop the plan; nothing is overwritten. A literal rule pigeon did not set, to another Worker, stops it too; the other address's rule is made, and the destination still waits for its verification."
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example.test", primary = true }]
+site = [{ name = "landing", bucket = "example-site" }]
+route = [
+  { hosts = ["example.test"], path = "/", site = "landing" },
+  { hosts = ["www.example.test"], redirect = { to = "https://example.test" } },
+]
+
+[input.record.capabilities."email.receive".options]
+addresses = ["hello", "info"]
+catch_all = false
+forward_to = "user@example-b.test"
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+zones = [{ name = "example.test", id = "zone-a", active = true }]
+workers = [{ name = "example" }]
+buckets = ["example-site"]
+domains = [
+  { hostname = "example.test", worker = "example" },
+  { hostname = "www.example.test", worker = "example" },
+]
+dns = [
+  { name = "example.test", type = "MX", content = "mx1.mail.example-c.test" },
+  { name = "example.test", type = "TXT", content = "v=spf1 include:spf.example-c.test ~all" },
+]
+routing = [{ zone = "example.test", enabled = false, records = [
+  { name = "example.test", type = "MX", content = "route1.mx.cloudflare.net" },
+  { name = "example.test", type = "MX", content = "route2.mx.cloudflare.net" },
+  { name = "example.test", type = "TXT", content = "v=spf1 include:_spf.mx.cloudflare.net ~all" },
+  { name = "cf2024-1._domainkey.example.test", type = "TXT", content = "v=DKIM1; k=rsa; p=MIIB0001" },
+] }]
+rules = [
+  { matches = "*@example.test", enabled = false },
+  { matches = "info@example.test", worker = "example-other", enabled = true },
+]
+destinations = [{ email = "user@example-b.test", verified = false }]
+
+[input.ledger]
+workers = { example = "v1:any" }
+buckets = ["example-site"]
+domains = ["example.test", "www.example.test"]
+destinations = ["user@example-b.test"]
+
+[expect.output]
+stopped = true
+plan = { steps = [
+  { step = "ok", what = "zone" },
+  { step = "ok", what = "bucket" },
+  { step = "upload_worker" },
+  { step = "ok", what = "custom domain" },
+  { step = "ok", what = "custom domain" },
+  { step = "conflict", what = "MX", name = "example.test" },
+  { step = "conflict", what = "TXT record", name = "example.test" },
+  { step = "set_mail_rule", matches = "hello@example.test", replaces = false },
+  { step = "conflict", what = "mail rule", name = "info@example.test" },
+  { step = "ok", what = "forward destination" },
+  { step = "pending", what = "forward destination" },
+] }

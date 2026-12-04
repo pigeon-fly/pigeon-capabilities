@@ -1,0 +1,26 @@
+summary = "Mail options that do not hold refuse the plan: a domain that is not one of the space's zones, a local part that is not one, a destination that is not an address."
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example.test", primary = true }]
+site = [{ name = "landing", bucket = "example-site" }]
+route = [
+  { hosts = ["example.test"], path = "/", site = "landing" },
+  { hosts = ["www.example.test"], redirect = { to = "https://example.test" } },
+]
+
+[input.record.capabilities."email.receive".options]
+domain = "example-b.test"
+addresses = ["Hello World"]
+forward_to = "nobody"
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = []
+
+[expect]
+problems = ["spaces.plan.mail", "spaces.plan.mail", "spaces.plan.mail"]

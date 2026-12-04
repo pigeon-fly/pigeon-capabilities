@@ -1,0 +1,15 @@
+summary = "A record edit whose mail forwards the zone's mail to an address of the same zone is refused before it is proposed: it would loop."
+tool = "check"
+
+[input.next]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example.test", primary = true }]
+
+[input.next.capabilities."email.receive".options]
+catch_all = true
+forward_to = "user@example.test"
+
+[expect]
+problems = ["spaces.plan.mail"]

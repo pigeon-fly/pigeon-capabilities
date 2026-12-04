@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 pub mod account;
+pub mod mail;
 pub mod plan;
 pub mod propose;
 pub mod step;
@@ -29,10 +30,11 @@ use pigeon_spaces_catalogue::Resolved;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub use account::{Account, Ledger};
+pub use account::{Account, Adoptable, Ledger};
+pub use mail::Mail;
 pub use plan::{Inputs, Plan, Tables, plan, table};
 pub use propose::{APPLY, Change, Planned, subjects};
-pub use step::Step;
+pub use step::{Held, Step};
 
 /// The component's name.
 pub const NAME: &str = "spaces.plan";
@@ -47,6 +49,8 @@ pub mod codes {
     pub const HOME: Code = Code::new("spaces.plan.home");
     /// The record's rows do not make a route table.
     pub const TABLE: Code = Code::new("spaces.plan.table");
+    /// `email.receive`'s options do not hold.
+    pub const MAIL: Code = Code::new("spaces.plan.mail");
 
     /// Every code, with what it means.
     pub const ALL: &[(Code, &str)] = &[
@@ -56,11 +60,12 @@ pub mod codes {
             "The home space's plan needs the platform's own names.",
         ),
         (TABLE, "The record's rows do not make a route table."),
+        (MAIL, "The record's mail options do not hold."),
     ];
 }
 
 /// The problems of `next` in place of `current` that a plan would refuse, found before it is
-/// proposed: a lent name moved to another space or lent onward (`spaces.names`), a borrowed
+/// proposed: mail options that do not hold (`spaces.plan.mail`), a lent name moved to another space or lent onward (`spaces.names`), a borrowed
 /// name used beyond its lease, and a route table or console mount that does not hold
 /// (`web.routes`, `web.console`). `peers` are the records of the spaces it lends to or borrows
 /// from.
@@ -82,6 +87,9 @@ pub fn check(
         }
         Err(p) => out.extend(p),
     }
+    if let Err(p) = mail::wanted(next, resolved) {
+        out.extend(p);
+    }
     out
 }
 
@@ -90,7 +98,7 @@ pub fn declaration() -> Declaration {
     let obj = json!({"type": "object"});
     let inputs = json!({"type": "object", "required": ["record", "resolved"], "properties": {
         "record": obj, "resolved": obj, "peers": {"type": "array"}, "account": obj,
-        "ledger": obj, "rules": obj, "scripted": {"type": "array"},
+        "ledger": obj, "adopt": obj, "rules": obj, "scripted": {"type": "array"},
         "lender_cookies": {"type": "array"}
     }});
     let mut d = Declaration::new(

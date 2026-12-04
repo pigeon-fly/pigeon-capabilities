@@ -1,0 +1,45 @@
+summary = "A cutover: the old instance's Worker, its site bucket and its two custom domains are live, and this space's ledger is empty. The old instance's ledger rows say the Worker and bucket are pigeon's, so the plan adopts them, adopts the domains the Worker serves, and changes only what differs: a new version of the Worker."
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example.test", primary = true }]
+site = [{ name = "landing", bucket = "example-site" }]
+route = [
+  { hosts = ["example.test"], path = "/", site = "landing" },
+  { hosts = ["www.example.test"], redirect = { to = "https://example.test" } },
+]
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+zones = [{ name = "example.test", id = "zone-a", active = true }]
+workers = [{ name = "example" }]
+buckets = ["example-site"]
+domains = [
+  { hostname = "example.test", worker = "example" },
+  { hostname = "www.example.test", worker = "example" },
+]
+
+
+[input.adopt]
+workers = ["example"]
+buckets = ["example-site"]
+
+[expect.output]
+stopped = false
+changes = 5
+lines = [
+  "zone example.test is as it should be",
+  "adopt bucket example-site: it is there as the plan wants it; pigeon's ledger takes it, and nothing in the account changes",
+  "adopt Worker example: it is there as the plan wants it; pigeon's ledger takes it, and nothing in the account changes",
+  "upload a new version of Worker example",
+  "adopt custom domain example.test: it is there as the plan wants it; pigeon's ledger takes it, and nothing in the account changes",
+  "adopt custom domain www.example.test: it is there as the plan wants it; pigeon's ledger takes it, and nothing in the account changes",
+]

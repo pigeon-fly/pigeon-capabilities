@@ -1,0 +1,42 @@
+summary = "A cutover where something differs: www is served by another Worker, so it is a stop, never an overwrite; the bucket is not in the old instance's ledger rows, so it is a stop too. What matches is still adopted."
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example.test", primary = true }]
+site = [{ name = "landing", bucket = "example-site" }]
+route = [
+  { hosts = ["example.test"], path = "/", site = "landing" },
+  { hosts = ["www.example.test"], redirect = { to = "https://example.test" } },
+]
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+zones = [{ name = "example.test", id = "zone-a", active = true }]
+workers = [{ name = "example" }, { name = "example-old" }]
+buckets = ["example-site"]
+domains = [
+  { hostname = "example.test", worker = "example" },
+  { hostname = "www.example.test", worker = "example-old" },
+]
+
+[input.adopt]
+workers = ["example"]
+
+[expect.output]
+stopped = true
+plan = { steps = [
+  { step = "ok", what = "zone" },
+  { step = "conflict", what = "bucket", name = "example-site" },
+  { step = "adopt", what = "worker", name = "example" },
+  { step = "upload_worker", replaces = true },
+  { step = "adopt", what = "domain", name = "example.test" },
+  { step = "conflict", what = "custom domain", name = "www.example.test", why = "it is already served by Worker example-old" },
+] }

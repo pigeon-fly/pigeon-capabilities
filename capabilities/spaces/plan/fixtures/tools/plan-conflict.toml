@@ -1,4 +1,4 @@
-summary = "A bucket and a Worker with the space's names exist, and pigeon's ledger does not hold them: each is a conflict, never touched, and the plan stops. A zone not in the account blocks it too."
+summary = "A bucket and a Worker with the space's names exist, and pigeon's ledger does not hold them: no ledger it may be adopted from holds them either: each is a conflict, never touched, and the plan stops. A zone not in the account blocks it too."
 tool = "plan"
 
 [input.record]
@@ -26,7 +26,7 @@ changes = 1
 lines = [
   "zone example-b.test is as it should be",
   "stop: zone example-c.test is not in the space's account: add it there first",
-  "stop: bucket example-b-site: a bucket with this name exists, and pigeon did not create it",
-  "stop: worker example-b: a Worker with this name exists, and pigeon did not upload it",
+  "stop: bucket example-b-site: a bucket with this name exists, pigeon did not create it, and no ledger it may be adopted from holds it",
+  "stop: worker example-b: a Worker with this name exists, pigeon did not upload it, and no ledger it may be adopted from holds it",
   "serve example-b.test from Worker example-b",
 ]

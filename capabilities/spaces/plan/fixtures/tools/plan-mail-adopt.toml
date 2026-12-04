@@ -1,0 +1,68 @@
+summary = "Mail already set up by hand just as the record wants it: Email Routing on with every record it needs, the catch-all to the space's Worker, the destination verified. Nothing in the account changes: each is adopted into pigeon's ledger."
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example.test", primary = true }]
+site = [{ name = "landing", bucket = "example-site" }]
+route = [
+  { hosts = ["example.test"], path = "/", site = "landing" },
+  { hosts = ["www.example.test"], redirect = { to = "https://example.test" } },
+]
+
+[input.record.capabilities."email.receive".options]
+addresses = ["hello"]
+catch_all = true
+forward_to = "user@example-b.test"
+forward_scope = "listed"
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = [{ name = "email.receive", version = "0.1.0", build = "0.1.0", placement = "inline", worker = "example", options = { addresses = ["hello"], catch_all = true, forward_to = "user@example-b.test", forward_scope = "listed" } }]
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+zones = [{ name = "example.test", id = "zone-a", active = true }]
+workers = [{ name = "example" }]
+buckets = ["example-site"]
+domains = [
+  { hostname = "example.test", worker = "example" },
+  { hostname = "www.example.test", worker = "example" },
+]
+dns = [
+  { name = "example.test", type = "MX", content = "route1.mx.cloudflare.net" },
+  { name = "example.test", type = "MX", content = "route2.mx.cloudflare.net" },
+  { name = "example.test", type = "TXT", content = "v=spf1 include:_spf.mx.cloudflare.net ~all" },
+  { name = "cf2024-1._domainkey.example.test", type = "TXT", content = "v=DKIM1; k=rsa; p=MIIB0001" },
+]
+routing = [{ zone = "example.test", enabled = true, records = [
+  { name = "example.test", type = "MX", content = "route1.mx.cloudflare.net" },
+  { name = "example.test", type = "MX", content = "route2.mx.cloudflare.net" },
+  { name = "example.test", type = "TXT", content = "v=spf1 include:_spf.mx.cloudflare.net ~all" },
+  { name = "cf2024-1._domainkey.example.test", type = "TXT", content = "v=DKIM1; k=rsa; p=MIIB0001" },
+] }]
+rules = [{ matches = "*@example.test", worker = "example", enabled = true }]
+destinations = [{ email = "user@example-b.test", verified = true }]
+
+[input.ledger]
+workers = { example = "v1:92d1c162a9b6a457e98b6831dfc7e8fb77813f79f50954fa4ac74cb716a40800" }
+buckets = ["example-site"]
+domains = ["example.test", "www.example.test"]
+
+
+[expect.output]
+stopped = false
+changes = 3
+plan = { steps = [
+  { step = "ok", what = "zone" },
+  { step = "ok", what = "bucket" },
+  { step = "ok", what = "worker" },
+  { step = "ok", what = "custom domain" },
+  { step = "ok", what = "custom domain" },
+  { step = "adopt", what = "email_routing", name = "example.test" },
+  { step = "adopt", what = "mail_rule", name = "*@example.test" },
+  { step = "adopt", what = "destination", name = "user@example-b.test" },
+] }

@@ -2,6 +2,8 @@
 //! ([`Step::observes`]).
 
 use pigeon_identity_passkeys::RelyingParty;
+
+use crate::account::SeenDns;
 use pigeon_kit::declare::Effect;
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +30,16 @@ pub enum Step {
     },
     /// Something only the person can do first: the plan stops.
     Blocked { why: String },
+    /// Waits on someone outside the plan (a forward destination's verification): shown, and
+    /// the plan goes on without it.
+    Pending {
+        what: String,
+        name: String,
+        why: String,
+    },
+    /// There as the plan wants it, and not in this space's ledger: the ledger takes it, and
+    /// nothing in the account changes.
+    Adopt { what: Held, name: String },
 
     /// Create an R2 bucket for a site.
     CreateBucket {
@@ -115,6 +127,76 @@ pub enum Step {
     AddRelyingParty { party: RelyingParty, replaces: bool },
     /// Forget a relying party pigeon added: passkeys made for it stop being accepted.
     RemoveRelyingParty { id: String },
+    /// Turn Email Routing on for a zone. The provider then writes the DNS records it needs
+    /// (its MX, SPF and DKIM), listed in `adds` as the account named them.
+    EnableEmailRouting {
+        zone: String,
+        zone_id: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        adds: Vec<SeenDns>,
+    },
+    /// Send the mail a rule matches (`*@zone`: the catch-all; `local@zone`: one address) to a
+    /// Worker. `replaces` when it changes a rule pigeon set before.
+    SetMailRule {
+        zone_id: String,
+        matches: String,
+        worker: String,
+        replaces: bool,
+    },
+    /// Stop a rule pigeon set: a literal rule is removed, the catch-all goes back to dropping.
+    RemoveMailRule {
+        zone_id: String,
+        matches: String,
+        action: String,
+    },
+    /// Add a forward destination to the account; the provider emails it a link to verify.
+    AddDestination { email: String },
+    /// Remove a forward destination pigeon added: nothing is forwarded to it any more.
+    RemoveDestination { email: String },
+}
+
+/// What an [`Step::Adopt`] takes into the ledger.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Held {
+    Worker,
+    Bucket,
+    Domain,
+    Dns,
+    Route,
+    EmailRouting,
+    MailRule,
+    Destination,
+}
+
+impl Held {
+    /// Its observation key's kind ([`crate::Account::state`]).
+    pub fn key(self) -> &'static str {
+        match self {
+            Held::Worker => "worker",
+            Held::Bucket => "bucket",
+            Held::Domain => "domain",
+            Held::Dns => "dns",
+            Held::Route => "route",
+            Held::EmailRouting => "routing",
+            Held::MailRule => "rule",
+            Held::Destination => "destination",
+        }
+    }
+
+    /// Its name in words.
+    pub fn words(self) -> &'static str {
+        match self {
+            Held::Worker => "Worker",
+            Held::Bucket => "bucket",
+            Held::Domain => "custom domain",
+            Held::Dns => "DNS record",
+            Held::Route => "route",
+            Held::EmailRouting => "Email Routing on",
+            Held::MailRule => "mail rule",
+            Held::Destination => "forward destination",
+        }
+    }
 }
 
 impl Step {
@@ -125,6 +207,8 @@ impl Step {
             Step::Keep { .. } => "keep",
             Step::Conflict { .. } => "conflict",
             Step::Blocked { .. } => "blocked",
+            Step::Pending { .. } => "pending",
+            Step::Adopt { .. } => "adopt",
             Step::CreateBucket { .. } => "create_bucket",
             Step::UploadWorker { .. } => "upload_worker",
             Step::UploadCapabilityWorker { .. } => "upload_capability_worker",
@@ -140,18 +224,30 @@ impl Step {
             Step::RemoveClient { .. } => "remove_client",
             Step::AddRelyingParty { .. } => "add_relying_party",
             Step::RemoveRelyingParty { .. } => "remove_relying_party",
+            Step::EnableEmailRouting { .. } => "enable_email_routing",
+            Step::SetMailRule { .. } => "set_mail_rule",
+            Step::RemoveMailRule { .. } => "remove_mail_rule",
+            Step::AddDestination { .. } => "add_destination",
+            Step::RemoveDestination { .. } => "remove_destination",
         }
     }
 
-    /// What applying it does. Nothing for a step that changes nothing.
+    /// What applying it does. Nothing for a step that changes nothing; an adoption changes
+    /// only pigeon's ledger (an update: what the account holds stays as it is).
     pub fn effects(&self) -> Vec<Effect> {
         match self {
-            Step::Ok { .. } | Step::Keep { .. } | Step::Conflict { .. } | Step::Blocked { .. } => {
+            Step::Ok { .. }
+            | Step::Keep { .. }
+            | Step::Pending { .. }
+            | Step::Conflict { .. }
+            | Step::Blocked { .. } => {
                 vec![]
             }
             Step::UploadWorker { replaces: true, .. }
             | Step::UploadCapabilityWorker { replaces: true, .. }
-            | Step::AddRelyingParty { replaces: true, .. } => vec![Effect::Update],
+            | Step::AddRelyingParty { replaces: true, .. }
+            | Step::SetMailRule { replaces: true, .. }
+            | Step::Adopt { .. } => vec![Effect::Update],
             Step::CreateBucket { .. }
             | Step::UploadWorker { .. }
             | Step::UploadCapabilityWorker { .. }
@@ -160,11 +256,16 @@ impl Step {
             | Step::AddDns { .. }
             | Step::AddRoute { .. }
             | Step::RegisterClient { .. }
-            | Step::AddRelyingParty { .. } => vec![Effect::Create],
+            | Step::AddRelyingParty { .. }
+            | Step::EnableEmailRouting { .. }
+            | Step::SetMailRule { .. }
+            | Step::AddDestination { .. } => vec![Effect::Create],
             Step::DisableWorkersDev { .. }
             | Step::DetachDomain { .. }
             | Step::RemoveDns { .. }
-            | Step::RemoveRoute { .. } => vec![Effect::Delete],
+            | Step::RemoveRoute { .. }
+            | Step::RemoveMailRule { .. }
+            | Step::RemoveDestination { .. } => vec![Effect::Delete],
             Step::RemoveClient { .. } | Step::RemoveRelyingParty { .. } => vec![Effect::Revoke],
         }
     }
@@ -185,12 +286,14 @@ impl Step {
         matches!(self, Step::Conflict { .. } | Step::Blocked { .. })
     }
 
-    /// How the person is shown it: `stop`, `unchanged`, `notice` or `change`.
+    /// How the person is shown it: `stop`, `unchanged`, `notice`, `adopt` (the ledger takes
+    /// what is there) or `change`.
     pub fn kind(&self) -> &'static str {
         match self {
             s if s.stops() => "stop",
             Step::Ok { .. } => "unchanged",
-            Step::Keep { .. } => "notice",
+            Step::Keep { .. } | Step::Pending { .. } => "notice",
+            Step::Adopt { .. } => "adopt",
             _ => "change",
         }
     }
@@ -199,8 +302,22 @@ impl Step {
     pub fn observes(&self) -> Vec<String> {
         let k = |kind: &str, name: &str| format!("{kind}:{name}");
         match self {
-            Step::Ok { .. } | Step::Keep { .. } | Step::Conflict { .. } | Step::Blocked { .. } => {
+            Step::Ok { .. }
+            | Step::Keep { .. }
+            | Step::Pending { .. }
+            | Step::Conflict { .. }
+            | Step::Blocked { .. } => {
                 vec![]
+            }
+            Step::Adopt { what, name } => vec![k(what.key(), name)],
+            Step::EnableEmailRouting { zone, .. } => {
+                vec![k("routing", zone), k("mail_dns", zone)]
+            }
+            Step::SetMailRule { matches, .. } | Step::RemoveMailRule { matches, .. } => {
+                vec![k("rule", matches)]
+            }
+            Step::AddDestination { email } | Step::RemoveDestination { email } => {
+                vec![k("destination", email)]
             }
             Step::CreateBucket { name, .. } => vec![k("bucket", name)],
             Step::UploadWorker { name, .. } | Step::UploadCapabilityWorker { name, .. } => {
@@ -231,6 +348,12 @@ impl Step {
             Step::Keep { what, name, why } => format!("keep {what} {name}: {why}"),
             Step::Conflict { what, name, why } => format!("stop: {what} {name}: {why}"),
             Step::Blocked { why } => format!("stop: {why}"),
+            Step::Pending { what, name, why } => format!("waits: {what} {name}: {why}"),
+            Step::Adopt { what, name } => format!(
+                "adopt {} {name}: it is there as the plan wants it; pigeon's ledger takes it, \
+                 and nothing in the account changes",
+                what.words()
+            ),
             Step::CreateBucket { name, jurisdiction } => match jurisdiction {
                 Some(j) => format!("create bucket {name} ({j})"),
                 None => format!("create bucket {name}"),
@@ -285,6 +408,38 @@ impl Step {
             ),
             Step::RemoveRelyingParty { id } => {
                 format!("stop accepting passkeys made for {id}")
+            }
+            Step::EnableEmailRouting { zone, adds, .. } if adds.is_empty() => format!(
+                "turn on Email Routing for {zone}: the provider adds its MX, SPF and DKIM records"
+            ),
+            Step::EnableEmailRouting { zone, adds, .. } => format!(
+                "turn on Email Routing for {zone}: the provider adds {}",
+                adds.iter()
+                    .map(crate::mail::record_line)
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
+            Step::SetMailRule {
+                matches, worker, ..
+            } => match matches.strip_prefix("*@") {
+                Some(zone) => {
+                    format!("send mail to every address @{zone} (the catch-all) to Worker {worker}")
+                }
+                None => format!("send mail to {matches} to Worker {worker}"),
+            },
+            Step::RemoveMailRule {
+                matches, action, ..
+            } => match matches.strip_prefix("*@") {
+                Some(zone) => {
+                    format!("turn the catch-all of {zone} off ({action}): its mail is dropped")
+                }
+                None => format!("remove the rule for {matches} ({action})"),
+            },
+            Step::AddDestination { email } => {
+                format!("add forward destination {email}: the provider emails it a link to verify")
+            }
+            Step::RemoveDestination { email } => {
+                format!("remove forward destination {email}: nothing is forwarded to it")
             }
         }
     }

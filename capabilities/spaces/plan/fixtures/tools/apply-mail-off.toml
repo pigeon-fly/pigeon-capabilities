@@ -1,0 +1,68 @@
+summary = "Mail turned off (rolling back): the catch-all pigeon set and its destination are removed, one destructive subject kept for the person; Email Routing stays on and its MX, SPF and DKIM records stay, a notice."
+tool = "apply"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example.test", primary = true }]
+site = [{ name = "landing", bucket = "example-site" }]
+route = [
+  { hosts = ["example.test"], path = "/", site = "landing" },
+  { hosts = ["www.example.test"], redirect = { to = "https://example.test" } },
+]
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+zones = [{ name = "example.test", id = "zone-a", active = true }]
+workers = [{ name = "example" }]
+buckets = ["example-site"]
+domains = [
+  { hostname = "example.test", worker = "example" },
+  { hostname = "www.example.test", worker = "example" },
+]
+dns = [
+  { name = "example.test", type = "MX", content = "route1.mx.cloudflare.net" },
+  { name = "example.test", type = "MX", content = "route2.mx.cloudflare.net" },
+  { name = "example.test", type = "TXT", content = "v=spf1 include:_spf.mx.cloudflare.net ~all" },
+  { name = "cf2024-1._domainkey.example.test", type = "TXT", content = "v=DKIM1; k=rsa; p=MIIB0001" },
+]
+routing = [{ zone = "example.test", enabled = true, records = [
+  { name = "example.test", type = "MX", content = "route1.mx.cloudflare.net" },
+  { name = "example.test", type = "MX", content = "route2.mx.cloudflare.net" },
+  { name = "example.test", type = "TXT", content = "v=spf1 include:_spf.mx.cloudflare.net ~all" },
+  { name = "cf2024-1._domainkey.example.test", type = "TXT", content = "v=DKIM1; k=rsa; p=MIIB0001" },
+] }]
+rules = [{ matches = "*@example.test", worker = "example", enabled = true }]
+destinations = [{ email = "user@example-b.test", verified = true }]
+
+[input.ledger]
+workers = { example = "v1:40424dca80b2ecb9ed43db6d5ba49a61327f3d116126f5df751ac6137815a79d" }
+buckets = ["example-site"]
+domains = ["example.test", "www.example.test"]
+email_routing = ["example.test"]
+mail_rules = ["*@example.test"]
+destinations = ["user@example-b.test"]
+
+[expect.output]
+unchanged = false
+
+[[expect.output.subjects]]
+to = { space = { id = "tenant-a" }, capability = "spaces.plan", tool = "apply" }
+change = { kinds = ["remove_destination", "remove_mail_rule"], lines = [
+  "turn the catch-all of example.test off (worker example): its mail is dropped",
+  "remove forward destination user@example-b.test: nothing is forwarded to it",
+], steps = [
+  { effects = ["delete"], do = { step = "remove_mail_rule", matches = "*@example.test", zone_id = "zone-a" } },
+  { effects = ["delete"], do = { step = "remove_destination", email = "user@example-b.test" } },
+] }
+basis = [
+  { what = "record" },
+  { what = "destination:user@example-b.test", digest = "verified" },
+  { what = "rule:*@example.test", digest = "worker example" },
+]
