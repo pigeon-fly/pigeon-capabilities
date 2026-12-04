@@ -1,6 +1,6 @@
 # Plan: building pigeon-capabilities in phases
 
-Status: **agreed approach** (2026-12-04). The design is [design.md](design.md); what moves from
+Status: **P0 to P9 built** (2026-12-04); the stand-up is next. The design is [design.md](design.md); what moves from
 the platform is [mapping.md](mapping.md).
 
 ## Approach: build first, stand up at the end
@@ -9,8 +9,8 @@ The repository is built in ten phases, P0 to P9. Each phase is a series of commi
 deploys and no change to the platform, the CLI or the Data Worker along the way. Everything is
 wired into the hosts in one last phase, the stand-up, and tested there end to end.
 
-- **One branch and one PR per phase**, merged so its commits stay in the history, and tagged
-  `phase-0` … `phase-9` at the merge.
+- **One branch per phase** (`build/phase-N`), merged with `--no-ff` so its commits stay in the
+  history, and tagged `phase-0` … `phase-9` at the merge (P7 was built as 7a, 7b and 7c).
 - **Every commit compiles and its fixtures pass.** Fixtures are the design's contract and cost
   little to write as we go. Running anything for real waits for the stand-up.
 - **No releases while building.** Crates stay at `0.x` with no per-crate tags; 1.0 releases and
@@ -152,6 +152,31 @@ names the ones it settles.
 - `email/import` as a machine, with snapshot fixtures and its `console.toml`.
 - `transfer` and `content/manifest` already exist from P7.
 - Settles: open questions 3, 4 and 16.
+
+## Built: what each phase left for later
+
+Each crate's README lists its own gaps; these are the ones the stand-up or a later change needs.
+
+- **Hosts do all I/O.** The console's live endpoints, the Worker's forwarding of lent names,
+  the lease and name ledgers, the expiry sweeps, seen token ids, signing keys, certificate
+  pinning, exports' copies and the import effects are the hosts' to carry out.
+- **Approvals across platforms** need a way for the other platform's owner's passkey approval
+  to arrive (P8). Turning cross-platform federation on is open question 10.
+- **web.routes** needs a zone of the space's own, so a space with only a borrowed name cannot be
+  planned yet; a share change touching two peers at once names no peer and is refused.
+- **site**: tag pages, the web manifest and icons; a redirect for blog@1's old feed path needs
+  per-path redirects inside a site. The console's script is syntax-checked, not yet run in a
+  browser.
+- **Imports**: archive members are not walked (`buckets.import`); attachments are not lines of
+  their own and the end-of-run completeness check is not ported (`email.import`); Gmail API,
+  JMAP and Email Routing sources are not built.
+- **Not ported yet**: `architecture` layout and draw, observability monitors, git.land's bisect
+  and incidents, agents' prompts and handoff, transfer destinations, tenancy's adoption of
+  incumbents.
+- **kit**: `snapshot::no_migration` should be public; `decide_resume` strands a 0.0.x snapshot
+  when the newest version offered cannot read it even if an older offered one can; xtask's
+  string-error scan misreads a `Result<BTreeMap<String, String>, Problems>`.
+- **The licence** is still provisionally `GPL-3.0-or-later`.
 
 ## Stand-up: wire the hosts, migrate, test, deploy
 
