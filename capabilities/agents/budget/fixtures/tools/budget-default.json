@@ -1,0 +1,17 @@
+{
+  "summary": "A run that asks for nothing gets its role's default.",
+  "tool": "budget",
+  "input": {
+    "role": "executor"
+  },
+  "expect": {
+    "output": {
+      "turns": 60,
+      "cost_micros": 5000000,
+      "wall_ms": 5400000,
+      "sandbox_ms": 3600000,
+      "executors": 0
+    },
+    "exact": true
+  }
+}

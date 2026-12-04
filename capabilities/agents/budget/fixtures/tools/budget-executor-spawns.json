@@ -1,0 +1,15 @@
+{
+  "summary": "Only a planner may ask for executors.",
+  "tool": "budget",
+  "input": {
+    "role": "executor",
+    "asked": {
+      "executors": 2
+    }
+  },
+  "expect": {
+    "problems": [
+      "agents.budget.invalid"
+    ]
+  }
+}

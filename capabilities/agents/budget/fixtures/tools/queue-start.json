@@ -1,0 +1,15 @@
+{
+  "summary": "An executor with room under every cap starts.",
+  "tool": "queue",
+  "input": {
+    "role": "executor",
+    "live": 5,
+    "own_executors": 1
+  },
+  "expect": {
+    "output": {
+      "start": true,
+      "reason": null
+    }
+  }
+}

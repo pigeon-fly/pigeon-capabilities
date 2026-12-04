@@ -1,0 +1,15 @@
+{
+  "summary": "An unknown key is refused.",
+  "tool": "budget",
+  "input": {
+    "role": "planner",
+    "asked": {
+      "dollars": 1
+    }
+  },
+  "expect": {
+    "problems": [
+      "agents.budget.invalid"
+    ]
+  }
+}

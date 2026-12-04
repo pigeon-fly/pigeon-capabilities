@@ -1,0 +1,19 @@
+{
+  "summary": "An executor's budget must fit in what its planner has left.",
+  "tool": "budget",
+  "input": {
+    "role": "executor",
+    "within": {
+      "turns": 60,
+      "cost_micros": 1000000,
+      "wall_ms": 5400000,
+      "sandbox_ms": 3600000,
+      "executors": 0
+    }
+  },
+  "expect": {
+    "problems": [
+      "agents.budget.invalid"
+    ]
+  }
+}
