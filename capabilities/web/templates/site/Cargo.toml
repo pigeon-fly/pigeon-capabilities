@@ -16,6 +16,9 @@ toml.workspace = true
 pigeon-web.workspace = true
 pigeon-web-blocks.workspace = true
 pigeon-web-routes.workspace = true
+pigeon-web-console.workspace = true
+base64.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 pigeon-kit-testing.workspace = true

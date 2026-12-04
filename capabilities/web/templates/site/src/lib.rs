@@ -9,15 +9,17 @@
 //! - [`convert`]: a repository of `blog@1`, `blog@2`, `branding@1`, `fly@1`, `landing@1` or
 //!   `timeline@1` as `site@1`'s, keeping its URLs.
 //!
-//! The `console` variant is `web.console`'s (phase 4): [`build::config`] refuses it here with
-//! `web.template`, and every piece the console needs (blocks, the document shell, the outputs
-//! model) is a function of `web` and `web.blocks`, not of this crate.
+//! - [`console`]: the `console` variant (`variant = "console"`). The console page of every
+//!   capability the space runs, from each one's `console.toml` and declaration (given as
+//!   `options.console.catalogue`), with its one runtime script. What it may read and write,
+//!   where it is served and which spaces it shows are `web.console`'s.
 //!
 //! Pure: the repository comes in as text, the files go out as data.
 #![forbid(unsafe_code)]
 
 pub mod build;
 pub mod codes;
+pub mod console;
 pub mod convert;
 pub mod feeds;
 
@@ -48,10 +50,11 @@ pub fn declaration() -> Declaration {
     .depends("web", "^0.1")
     .depends("web.blocks", "^0.1")
     .depends("web.routes", "^0.1")
+    .depends("web.console", "^0.1")
     .tool(
         tool("build")
             .read()
-            .describe("Builds a site@1 repository's public variant: its files, public and private.")
+            .describe("Builds a site@1 repository: the public variant's files, public and private, or the console variant's from the space's catalogue.")
             .input(json!({
                 "type": "object",
                 "required": ["repo"],
@@ -61,7 +64,11 @@ pub fn declaration() -> Declaration {
                         "type": "object",
                         "properties": {
                             "canonical": { "type": "string" },
-                            "private": { "type": "array" }
+                            "private": { "type": "array" },
+                            "console": {
+                                "type": "object",
+                                "properties": { "catalogue": { "type": "array" } }
+                            }
                         }
                     }
                 }

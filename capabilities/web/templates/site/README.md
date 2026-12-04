@@ -58,9 +58,29 @@ the mount.
 
 ## Variants
 
-`public` is built here. `console` is `web.console`'s (phase 4): `build` refuses it with
-`web.template`. The console reuses `web`'s shell and outputs model and `web.blocks`' blocks,
-data blocks and forms, not this crate.
+`public` is the site above. `console` (`variant = "console"`) is the console page of every
+capability the space runs (`src/console.rs`), built from each one's `console.toml` and
+declaration, given as `options.console.catalogue`. Without one, `build` refuses with
+`site.console`; a schema its capability cannot answer is refused with `console.*` or
+`web.console.*` (`web.console::reads::check_catalogue`).
+
+The build writes `index.html` (the switcher's and the approvals' places, then each area in
+`kit::console::AREAS`' order with its panels: a place per data block, the proposal command, the
+secret slots), `ceremony/index.html` (served by the platform at `/_pigeon/ceremony/` for a
+headless space), `assets/console.css`, `assets/console.js` and `console.json` (the catalogue,
+the read list, the script's integrity and the CSP).
+
+`assets/console.js` is the console's **one** runtime script; capabilities ship none. It talks
+only to its own origin: `api/spaces`, `api/read`, `api/approvals`, and
+`api/write/<secret|answer|revoke>/<begin|finish>` (on the ceremony page `api/page` and
+`api/finish`). The host draws every block (`web.console::reads::render`) and every card
+(`web.blocks::forms`); the script places that HTML and runs the passkey ceremony. A secret's
+value goes only to `finish`; `begin` binds its SHA-256. The console is read-only but for those
+three writes.
+
+Pages carry no inline script or style; the script is pinned by its integrity, and the host
+sends `console::CSP` with every console response. Where it is served, which spaces it shows and
+what it may read and write are `web.console`'s.
 
 ## Convert
 

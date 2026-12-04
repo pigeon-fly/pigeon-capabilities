@@ -153,6 +153,7 @@ fn every_old_template_converts_to_a_site_that_builds() {
             &Options {
                 canonical: Some("https://example.test".into()),
                 private: Vec::new(),
+                console: None,
             },
         )
         .unwrap_or_else(|p| panic!("{name}: the converted site does not build: {p}"));

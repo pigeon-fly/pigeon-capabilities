@@ -488,13 +488,16 @@ dependencies = [
 name = "pigeon-site"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "pigeon-kit",
  "pigeon-kit-testing",
  "pigeon-web",
  "pigeon-web-blocks",
+ "pigeon-web-console",
  "pigeon-web-routes",
  "serde",
  "serde_json",
+ "sha2",
  "toml",
 ]
 
@@ -558,6 +561,24 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "pigeon-web-console"
+version = "0.1.0"
+dependencies = [
+ "pigeon-identity-membership",
+ "pigeon-identity-oauth",
+ "pigeon-identity-passkeys",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-spaces",
+ "pigeon-spaces-federation",
+ "pigeon-web",
+ "pigeon-web-blocks",
+ "pigeon-web-routes",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

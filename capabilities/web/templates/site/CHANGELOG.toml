@@ -3,4 +3,4 @@
 
 [[entry]]
 version = "0.1.0"
-summary = "The public variant: pages of blocks, collections at their permalinks, Atom and RSS feeds, the sitemap, robots, search and aliases, private pages written apart; convert from blog@1, blog@2, branding@1, fly@1, landing@1 and timeline@1."
+summary = "The public variant: pages of blocks, collections at their permalinks, Atom and RSS feeds, the sitemap, robots, search and aliases, private pages written apart; convert from blog@1, blog@2, branding@1, fly@1, landing@1 and timeline@1; the console variant from each capability's console.toml, with its one runtime script."
