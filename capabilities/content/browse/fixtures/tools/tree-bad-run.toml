@@ -1,0 +1,6 @@
+summary = "A run id that is not one is refused."
+tool = "tree"
+input = { run = "Run A", lines = [] }
+
+[expect]
+problems = ["content.browse.query"]
