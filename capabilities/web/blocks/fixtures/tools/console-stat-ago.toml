@@ -1,0 +1,13 @@
+summary = "A stat, and a key-value block with a time relative to now."
+tool = "render_data"
+input.now_ms = 1796378400000
+input.block = { type = "keyvalue", source = { tool = "email.import.status" }, rows = [{ field = "pending", label = "Waiting to upload", format = "count" }, { field = "last", label = "Last run", format = "ago" }, { field = "took", format = "duration" }] }
+input.answer = { pending = 3, last = "2026-12-04T09:48:00Z", took = 5400000 }
+
+[expect]
+output.html = '''
+<dl class="block keyvalue">
+<dt>Waiting to upload</dt><dd>3</dd>
+<dt>Last run</dt><dd><time datetime="2026-12-04T09:48:00Z">12m ago</time></dd>
+<dt>took</dt><dd>1h30m</dd>
+</dl>'''

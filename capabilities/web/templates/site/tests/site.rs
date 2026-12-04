@@ -1,0 +1,175 @@
+//! The site as a whole: what tool fixtures cannot say, such as what no public file holds.
+
+use pigeon_site::{Options, build, convert};
+use pigeon_web::Repo;
+
+/// A tool fixture's input.
+fn input(text: &str) -> toml::Table {
+    let mut t: toml::Table = text.parse().expect("TOML");
+    t.remove("input")
+        .and_then(|i| i.as_table().cloned())
+        .expect("an input")
+}
+
+fn home() -> (Repo, Options) {
+    let i = input(include_str!("../fixtures/tools/build-home.toml"));
+    let repo: Repo = i["repo"].clone().try_into().expect("a repo");
+    let options: Options = i["options"].clone().try_into().expect("options");
+    (repo, options)
+}
+
+#[test]
+fn a_private_post_and_page_are_in_no_public_file() {
+    let (repo, options) = home();
+    let built = build(&repo, &options).expect("it builds");
+    let out = built.output;
+    assert!(
+        out.private
+            .contains_key("blog/posts/secret-plans/index.html")
+    );
+    assert!(out.private.contains_key("abc/index.html"));
+    assert!(!out.files.contains_key("blog/posts/secret-plans/index.html"));
+    assert!(!out.files.contains_key("abc/index.html"));
+    for (path, file) in &out.files {
+        for needle in [
+            "secret-plans",
+            "Quiet harbour",
+            "Only members read this",
+            "/abc/",
+            "The plans",
+        ] {
+            assert!(
+                !file.body.contains(needle),
+                "the public file {path} holds `{needle}`"
+            );
+        }
+    }
+    // The feeds, the sitemap and the search index name the public post.
+    for f in [
+        "blog/posts/feed.xml",
+        "blog/posts/rss.xml",
+        "sitemap.xml",
+        "search.json",
+    ] {
+        assert!(out.files[f].body.contains("/blog/posts/hello/"), "{f}");
+    }
+    // The draft is nowhere.
+    assert!(
+        out.files
+            .values()
+            .chain(out.private.values())
+            .all(|f| !f.body.contains("Not yet"))
+    );
+}
+
+#[test]
+fn private_pages_are_noindex_without_a_canonical_and_list_private_entries() {
+    let (repo, options) = home();
+    let out = build(&repo, &options).expect("it builds").output;
+    let abc = &out.private["abc/index.html"].body;
+    assert!(abc.contains("<meta name=\"robots\" content=\"noindex, nofollow\">"));
+    assert!(!abc.contains("rel=\"canonical\""));
+    assert!(abc.contains("The plans, for members and person-c only."));
+    assert!(
+        abc.contains("/blog/posts/secret-plans/"),
+        "a private page lists private posts"
+    );
+    let home = &out.files["index.html"].body;
+    assert!(home.contains("<link rel=\"canonical\" href=\"https://example.test/\">"));
+    assert!(home.contains("/blog/posts/hello/"));
+    assert!(home.contains("<script src=\"/assets/hero.js\" defer></script>"));
+    let hello = &out.files["blog/posts/hello/index.html"].body;
+    assert!(
+        hello.contains("<link rel=\"canonical\" href=\"https://example.test/blog/posts/hello/\">")
+    );
+    assert!(hello.contains("<link rel=\"alternate\" type=\"application/atom+xml\""));
+    // The alias sends visitors on, and is not indexed.
+    let alias = &out.files["posts/hello/index.html"].body;
+    assert!(alias.contains("href=\"/blog/posts/hello/\""));
+    assert!(alias.contains("noindex"));
+    assert!(out.digest.starts_with("v1:"));
+}
+
+#[test]
+fn a_site_mounted_below_the_root_links_under_its_mount() {
+    let (repo, mut options) = home();
+    options.canonical = Some("https://example.test/notes".into());
+    let out = build(&repo, &options).expect("it builds").output;
+    let home = &out.files["index.html"].body;
+    assert!(home.contains("href=\"/notes/blog/posts/hello/\""), "{home}");
+    assert!(home.contains("href=\"/notes/assets/site.css\""));
+    assert!(home.contains("<link rel=\"canonical\" href=\"https://example.test/notes/\">"));
+}
+
+#[test]
+fn a_whole_private_site_has_no_public_pages() {
+    let (repo, mut options) = home();
+    options.private = vec![pigeon_web_routes::SitePrivate {
+        path: "/".into(),
+        allow: vec![pigeon_web_routes::Who::Members],
+    }];
+    let out = build(&repo, &options).expect("it builds").output;
+    let pages: Vec<&String> = out.files.keys().filter(|p| p.ends_with(".html")).collect();
+    assert_eq!(pages, ["404.html"]);
+    assert!(!out.files.contains_key("blog/posts/feed.xml"));
+    assert!(!out.files["sitemap.xml"].body.contains("<url>"));
+}
+
+#[test]
+fn every_old_template_converts_to_a_site_that_builds() {
+    let fixtures = [
+        (
+            "blog@1",
+            include_str!("../fixtures/tools/convert-blog1.toml"),
+        ),
+        (
+            "blog@2",
+            include_str!("../fixtures/tools/convert-blog2.toml"),
+        ),
+        (
+            "branding@1",
+            include_str!("../fixtures/tools/convert-branding1.toml"),
+        ),
+        ("fly@1", include_str!("../fixtures/tools/convert-fly1.toml")),
+        (
+            "landing@1",
+            include_str!("../fixtures/tools/convert-landing1.toml"),
+        ),
+        (
+            "timeline@1",
+            include_str!("../fixtures/tools/convert-timeline1.toml"),
+        ),
+    ];
+    for (name, text) in fixtures {
+        let i = input(text);
+        let repo: Repo = i["repo"].clone().try_into().expect("a repo");
+        let converted = convert(&repo).unwrap_or_else(|p| panic!("{name}: {p}"));
+        let next = Repo {
+            files: converted.files,
+            statics: repo.statics,
+        };
+        let built = build(
+            &next,
+            &Options {
+                canonical: Some("https://example.test".into()),
+                private: Vec::new(),
+            },
+        )
+        .unwrap_or_else(|p| panic!("{name}: the converted site does not build: {p}"));
+        assert_eq!(converted.from, name);
+        assert!(built.output.files.contains_key("index.html"), "{name}");
+    }
+}
+
+#[test]
+fn a_public_link_into_a_private_path_is_a_warning() {
+    let (mut repo, options) = home();
+    let toml = repo.files.get_mut(".pigeon/site.toml").expect("site.toml");
+    *toml = toml.replace(
+        "nav = [{ label = \"Blog\", href = \"/blog/posts/\" }",
+        "nav = [{ label = \"Members\", href = \"/abc/\" }, { label = \"Blog\", href = \"/blog/posts/\" }",
+    );
+    let built = build(&repo, &options).expect("it builds: the link is kept");
+    assert!(built.notes.has("site.private_link"), "{}", built.notes);
+    assert!(!built.notes.has_errors());
+}

@@ -1,0 +1,8 @@
+summary = "A status word with its colour and line."
+tool = "render_data"
+input.block = { type = "status", source = { tool = "buckets.backblaze.key_state" }, field = "state", label = "Application key", detail = "why" }
+input.answer = { state = "expires_soon", why = "It expires in 9 days." }
+
+[expect]
+output.html = '''
+<div class="block status"><span class="status-label">Application key</span> <span class="state state-warn">expires soon</span><p class="status-detail muted">It expires in 9 days.</p></div>'''

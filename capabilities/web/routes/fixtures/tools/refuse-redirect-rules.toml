@@ -1,0 +1,21 @@
+summary = "A redirect takes a whole host, to an https URL without a query, with a redirect status, and never points at a host that redirects."
+tool = "check"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[[input.table.route]]
+hosts = ["example-b.test"]
+path = "/old/"
+redirect = { to = "http://example.test/?x", status = 200 }
+
+[[input.table.route]]
+hosts = ["www.example-b.test"]
+redirect = { to = "https://example-b.test" }
+
+[expect]
+problems = ["web.routes.redirect_path", "web.routes.redirect_target", "web.routes.redirect_status", "web.routes.redirect_loop"]

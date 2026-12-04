@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0).
+
+[[entry]]
+version = "0.1.0"
+summary = "Content blocks (hero, prose, tiles, steps, posts, timeline, links, article, header, footer), data blocks for sites and the console, and the secret and approval forms."

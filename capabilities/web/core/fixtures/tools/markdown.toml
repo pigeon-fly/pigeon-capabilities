@@ -1,0 +1,18 @@
+summary = "Headings get ids, #anchors become root-relative, raw HTML is shown as text, and an unsafe link is listed with its line and dropped to its text."
+tool = "markdown"
+input.path = "/blog/posts/hello/"
+input.text = '''
+# Hello
+
+<script>alert(1)</script>
+
+[top](#hello) and [bad](javascript:alert(1)).
+'''
+
+[expect]
+output.html = """
+<h1 id="hello">Hello</h1>
+&lt;script&gt;alert(1)&lt;/script&gt;
+<p><a href="/blog/posts/hello/#hello">top</a> and bad.</p>
+"""
+output.unsafe_links = [{ line = 5, link = "javascript:alert(1)" }]

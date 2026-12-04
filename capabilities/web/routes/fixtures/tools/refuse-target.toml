@@ -1,0 +1,17 @@
+summary = "A route has exactly one target."
+tool = "check"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[[input.table.route]]
+hosts = ["example.test"]
+site = "main"
+redirect = { to = "https://example-b.test" }
+
+[expect]
+problems = ["web.routes.target"]

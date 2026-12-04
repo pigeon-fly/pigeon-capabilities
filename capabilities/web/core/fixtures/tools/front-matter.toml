@@ -1,0 +1,15 @@
+tool = "front_matter"
+input.file = "content/posts/2025-01-02-hello.md"
+input.text = '''
++++
+title = "Hello"
+date = 2025-01-02
+tags = ["notes"]
++++
+Body.
+'''
+
+[expect]
+output.front = { title = "Hello", tags = ["notes"] }
+output.body = "Body.\n"
+output.body_line = 6

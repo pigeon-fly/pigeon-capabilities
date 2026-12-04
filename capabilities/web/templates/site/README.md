@@ -1,0 +1,85 @@
+# pigeon-site
+
+The one site template: pages from blocks, collections, permalinks, feeds and the sitemap, with private pages kept out.
+
+Component `site`, layer 3 (Template). Depends on `web`, `web.blocks` and `web.routes`.
+
+## A site
+
+`.pigeon/site.toml` (parsed by `web`):
+
+```toml
+template = "site@1"
+title = "Example"
+nav = [{ label = "Blog", href = "/blog/posts/" }]
+
+[collections.posts]
+path = "content/blog/posts"
+permalink = "/blog/posts/:slug/"
+feed = true
+
+[collections.pages]
+path = "content/blog/pages"
+permalink = "/blog/pages/:slug/"
+dated = false
+```
+
+- **Pages** are TOML files of blocks: `content/index.toml` is `/`, `content/abc.toml` and
+  `content/abc/index.toml` are `/abc/`. A file a block reads as its `source` (a prose block's
+  Markdown, a timeline file) is not a page.
+- **Entries** are `content/<folder>/<slug>.md` or `YYYY-MM-DD-<slug>.md` (the prefix must be the
+  `date`), with TOML front matter (`title`, `description`, `date`, `updated`, `tags`,
+  `aliases`, `image`, `draft`). Drafts are not built. A collection with a literal prefix
+  (`/blog/posts/`) gets a list there unless a page takes the path.
+- **Generated**: `assets/site.css`, the blocks' scripts when a page uses them, Atom
+  `<prefix>feed.xml` and RSS `<prefix>rss.xml` per collection with `feed = true`,
+  `sitemap.xml`, `robots.txt`, `404.html`, `search.json`, and a `noindex` page at each alias
+  that links on. A static file at a generated path is refused (`site.clash`).
+
+## Private pages
+
+`build`'s options are what `web.routes`' `site_paths` answers: the canonical base URL and the
+site's private paths (from the space's `[[access]]`, never from the repository). A page or
+entry under a private path:
+
+- is written to `Output.private` (the host stores it under `_private/` and serves it after the
+  passkey check), `Cache-Control: private, no-store`, `noindex`, with no canonical link;
+- is never named in a public file: public pages list only public entries, and the feeds, the
+  sitemap, `search.json` and `robots.txt` hold only public pages (`robots.txt` names no
+  private path, not even to disallow it);
+- may list private entries itself (a private page is given every entry).
+
+A public page that links into a private path keeps the link, with a `site.private_link`
+warning. `tests/site.rs` checks that no public file holds a private post's title, slug or
+text, nor the private page's.
+
+A site mounted below the root (`https://example.test/notes`) has its root links written under
+the mount.
+
+## Variants
+
+`public` is built here. `console` is `web.console`'s (phase 4): `build` refuses it with
+`web.template`. The console reuses `web`'s shell and outputs model and `web.blocks`' blocks,
+data blocks and forms, not this crate.
+
+## Convert
+
+`convert` turns an old template's repository into `site@1`'s, keeping its URLs, and notes what
+it leaves out (`site.dropped`):
+
+| Old | Becomes |
+| --- | --- |
+| `blog@1` | collections `posts` (`/posts/:slug/`, feeds) and `pages` (`/pages/:slug/`); home: a hero (avatar, intro) and the posts. Front matter: `taxonomies.tags` as `tags`, `extra.og_image` as `image`, aliases as site paths |
+| `blog@2` | the same collections; home: the hero (picture, headline, typed words, bio, links) and a timeline of the posts, with `content/timeline.toml`'s tracks |
+| `landing@1` | the hero (pill, lede and fine print, actions); sections as steps, tiles (status rows), prose and links; `content/pages/*.md` at `/:slug/`; the console button in the nav |
+| `branding@1`, `fly@1` | the hero (`dots`, `walks`) with wordmark, lines, typed words, intro, status and contact; familiar, before, story (with its photo) and closing as prose; outcomes and steps as steps; features as tiles; the footer |
+| `timeline@1` | a hero (title, intro) and a timeline block reading `content/timeline.toml`, unchanged |
+
+## Deferred
+
+- Tag pages (`/tags/<tag>/`): tags show on entries and in feeds and search only.
+- The blog's `math`, `banner`, `changelog` and `icons`, the landing's sample panel, the
+  branding's tile and step pictures and sample timeline: noted by `convert`, not carried.
+- `blog@1`'s feed moves from `/posts/posts_feed.xml` to `/posts/feed.xml`; a per-path redirect
+  for the old address waits for redirects inside a site.
+- The commit in the footer, the web manifest and icons.

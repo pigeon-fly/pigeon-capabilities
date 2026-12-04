@@ -1,0 +1,16 @@
+summary = "An approval card: the change in words and as a diff, and the digest the passkey signs."
+tool = "approval_card"
+input = { id = "ap-1", space = "home-a", title = "Make /abc/ private", summary = ["Only members and person-c may open example.test/abc/."], changes = [{ path = "access.0.allow", from = "", to = ["members", "visitor:person-c"] }], digest = "v1:0000000000000000000000000000000000000000000000000000000000000001" }
+
+[expect]
+output.html = '''
+<form class="block form approval-card" data-pigeon-form="approval" data-approval="ap-1" data-space="home-a" data-digest="v1:0000000000000000000000000000000000000000000000000000000000000001">
+<h3>Make /abc/ private</h3>
+<p class="muted">home-a</p>
+<ul class="card-summary"><li>Only members and person-c may open example.test/abc/.</li></ul>
+<table class="card-diff"><thead><tr><th scope="col">What</th><th scope="col">Before</th><th scope="col">After</th></tr></thead><tbody>
+<tr><th scope="row"><code>access.0.allow</code></th><td></td><td>[&quot;members&quot;,&quot;visitor:person-c&quot;]</td></tr>
+</tbody></table>
+<p class="digest muted"><code>v1:0000000000000000000000000000000000000000000000000000000000000001</code></p>
+<p class="actions"><button type="submit" name="answer" value="approve" class="button button-primary">Approve with passkey</button> <button type="submit" name="answer" value="refuse" class="button button-ghost">Refuse</button></p>
+</form>'''

@@ -1,0 +1,21 @@
+summary = "Two routes may not take the same host and path."
+tool = "check"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[[input.table.route]]
+hosts = ["example.test"]
+site = "main"
+
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/"
+site = "other"
+
+[expect]
+problems = ["routes.overlap"]

@@ -1,0 +1,16 @@
+summary = "The console's subdomain is a label of a zone the space owns."
+tool = "check"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[input.table.console]
+mount = "subdomain"
+subdomain = "-bad-"
+
+[expect]
+problems = ["console.zone"]

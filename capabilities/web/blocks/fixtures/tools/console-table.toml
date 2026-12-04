@@ -1,0 +1,13 @@
+summary = "A console schema's table, drawn from its read tool's answer: counts, bytes, states, and a missing field as a dash."
+tool = "render_data"
+input.block = { type = "table", source = { tool = "email.import.runs" }, rows = "runs", columns = [{ field = "source", label = "From" }, { field = "state", format = "state" }, { field = "messages", format = "count" }, { field = "bytes", format = "bytes" }] }
+input.answer = { runs = [{ source = "user@example.test", state = "running", messages = 12034, bytes = 1610612736 }, { source = "archive", state = "failed" }] }
+
+[expect]
+output.html = '''
+<div class="block table"><table>
+<thead><tr><th scope="col">From</th><th scope="col">state</th><th scope="col">messages</th><th scope="col">bytes</th></tr></thead>
+<tbody>
+<tr><td>user@example.test</td><td><span class="state state-info">running</span></td><td>12,034</td><td>1.5 GiB</td></tr>
+<tr><td>archive</td><td><span class="state state-bad">failed</span></td><td><span class="muted">–</span></td><td><span class="muted">–</span></td></tr>
+</tbody></table></div>'''

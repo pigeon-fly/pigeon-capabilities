@@ -1,0 +1,13 @@
+summary = "Numbered steps: lines, or titles with a body."
+tool = "render"
+input.block = { type = "steps", steps = ["Authorize", { title = "Import", body = "It runs on its own." }, "Done"] }
+
+[expect]
+output.html = '''
+<section class="block steps">
+<ol class="step-list">
+<li>Authorize</li>
+<li><h3>Import</h3><p>It runs on its own.</p></li>
+<li>Done</li>
+</ol>
+</section>'''

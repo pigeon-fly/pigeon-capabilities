@@ -1,0 +1,17 @@
+summary = "A timeline file's problems, each with its line."
+tool = "timeline"
+input.file = "content/timeline.toml"
+input.text = '''
+[[track]]
+id = "a"
+label = "A"
+kind = "events"
+colour = "red"
+
+  [[track.event]]
+  title = "x"
+  date = "2019-02-30"
+'''
+
+[expect]
+problems = ["web.blocks.timeline", "web.blocks.timeline"]

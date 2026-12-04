@@ -1,0 +1,16 @@
+summary = "A route's host is in one of the space's zones."
+tool = "check"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[[input.table.route]]
+hosts = ["example.invalid"]
+site = "main"
+
+[expect]
+problems = ["routes.zone"]

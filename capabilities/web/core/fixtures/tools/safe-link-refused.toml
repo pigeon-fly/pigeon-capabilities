@@ -1,0 +1,5 @@
+tool = "safe_link"
+input.link = "//example.test/x"
+
+[expect]
+output.safe = false

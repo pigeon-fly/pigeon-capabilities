@@ -1,0 +1,18 @@
+summary = "A console on a path shares the site's origin, so the site must be script-free."
+tool = "shared_origin"
+input.scripted = ["main"]
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.route]]
+hosts = ["example.test"]
+site = "main"
+
+[input.table.console]
+mount = "path"
+path = "/console/"
+
+[expect]
+problems = ["console.shared_origin_scripts"]

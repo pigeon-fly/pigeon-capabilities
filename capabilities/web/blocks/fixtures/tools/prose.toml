@@ -1,0 +1,12 @@
+summary = "Prose: Markdown with heading ids and anchors made root-relative; raw HTML is text."
+tool = "render"
+input.page_path = "/about/"
+input.block = { type = "prose", title = "About", markdown = "## Who\n\nSee [below](#who). <i>hi</i>\n" }
+
+[expect]
+output.html = '''
+<section class="block prose">
+<h2>About</h2>
+<h2 id="who">Who</h2>
+<p>See <a href="/about/#who">below</a>. &lt;i&gt;hi&lt;/i&gt;</p>
+</section>'''

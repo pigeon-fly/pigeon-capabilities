@@ -1,0 +1,10 @@
+summary = "Unknown keys are refused."
+tool = "site_toml"
+input.text = '''
+template = "site@1"
+title = "x"
+colour = "red"
+'''
+
+[expect]
+problems = ["web.parse"]

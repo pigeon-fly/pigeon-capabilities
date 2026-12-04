@@ -1,0 +1,6 @@
+summary = "A link block refuses an unsafe link and an unknown style."
+tool = "render"
+input.block = { type = "links", links = [{ label = "Run", href = "javascript:void(0)" }, { label = "Mail", href = "mailto:user@example.test", style = "loud" }] }
+
+[expect]
+problems = ["web.blocks.link", "web.blocks.empty"]

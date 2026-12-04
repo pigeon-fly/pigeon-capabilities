@@ -1,0 +1,26 @@
+summary = "A blog's site.toml: posts and pages under /blog, with feeds, and the template's defaults filled in."
+tool = "site_toml"
+input.text = '''
+template = "site@1"
+title = "Example blog"
+description = "Notes from home-a."
+nav = [{ label = "About", href = "/blog/pages/about/" }]
+
+[collections.posts]
+path = "content/posts"
+permalink = "/blog/posts/:slug/"
+feed = true
+
+[collections.pages]
+path = "content/pages"
+permalink = "/blog/pages/:slug/"
+'''
+
+[expect]
+output.template = "site@1"
+output.variant = "public"
+output.language = "en"
+output.scripts = true
+output.theme = { accent = "#3b5bdb", font = "sans" }
+output.collections.posts = { path = "content/posts", permalink = "/blog/posts/:slug/", feed = true }
+output.collections.pages = { path = "content/pages", permalink = "/blog/pages/:slug/", feed = false }

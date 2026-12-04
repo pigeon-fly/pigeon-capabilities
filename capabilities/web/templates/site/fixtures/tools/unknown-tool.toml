@@ -1,0 +1,6 @@
+summary = "A tool site does not have."
+tool = "publish"
+input = {}
+
+[expect]
+problems = ["wire.unknown_tool"]

@@ -1,0 +1,10 @@
+summary = "fly's hero: walks behind the headline, whose last word types itself with scripts; the heading's label reads the whole sentence."
+tool = "render"
+input.block = { type = "hero", style = "walks", mark = "/mark.svg", mark_alt = "", headline = "Your data, at", typed = ["mail", "photos", "home"], actions = [{ label = "Start", href = "/start/", style = "primary" }, { label = "Source", href = "https://example.test/src" }] }
+
+[expect]
+output.html = '''
+<section class="block hero hero-walks">
+<img class="hero-mark" src="/mark.svg" alt=""><h1 aria-label="Your data, at home"><span aria-hidden="true">Your data, at <span class="typed" data-typed="[&quot;mail&quot;,&quot;photos&quot;,&quot;home&quot;]">home</span></span></h1><p class="actions"><a href="/start/" class="button button-primary">Start</a> <a href="https://example.test/src" class="button" rel="noopener">Source</a></p>
+</section>'''
+output.script = "/assets/hero.js"

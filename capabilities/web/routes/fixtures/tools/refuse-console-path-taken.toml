@@ -1,0 +1,30 @@
+summary = "A console on a path may not take a route's path, nor /api/."
+tool = "check"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[[input.table.route]]
+hosts = ["example.test"]
+site = "main"
+
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/api/"
+site = "api-docs"
+
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/console/tools/"
+site = "tools"
+
+[input.table.console]
+mount = "path"
+path = "/console"
+
+[expect]
+problems = ["console.path_taken", "console.path_taken"]

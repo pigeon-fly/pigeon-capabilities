@@ -1,0 +1,16 @@
+summary = "Exactly one zone is primary."
+tool = "check"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[[input.table.zone]]
+name = "example-d.test"
+primary = true
+
+[expect]
+problems = ["web.routes.primary"]

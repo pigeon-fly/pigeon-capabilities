@@ -1,0 +1,39 @@
+summary = "A timeline from a file, with a redacted text and a track that starts off (hidden, behind a switch, with scripts)."
+tool = "render"
+input.block = { type = "timeline", title = "Life", source = "content/timeline.toml" }
+input.timelines."content/timeline.toml" = '''
+[[track]]
+id = "work"
+label = "Work"
+kind = "spans"
+colour = "green"
+
+  [[track.span]]
+  label = "Example Co"
+  from = "2015-03"
+  to = "2016-01"
+
+[[track]]
+id = "moves"
+label = "Moves"
+kind = "events"
+colour = "orange"
+toggle = "off"
+
+  [[track.event]]
+  title = "Moved to the old flat"
+  date = "2014-06-02"
+  redact = "old flat"
+'''
+
+[expect]
+output.html = '''
+<section class="block timeline tl">
+<h2>Life</h2>
+<ul class="tl-key"><li><button type="button" class="tl-switch tl-c-green" data-tracks="work" aria-pressed="true">Work</button></li><li><button type="button" class="tl-switch tl-c-orange" data-tracks="moves" aria-pressed="false">Moves</button></li></ul>
+<ol class="tl-spine">
+<li class="tl-item tl-c-green tl-span" data-track="work"><time datetime="2015-03">Mar 2015 – Jan 2016</time> <span class="tl-label">Example Co</span></li>
+<li hidden class="tl-item tl-c-orange tl-event" data-track="moves"><time datetime="2014-06-02">2 Jun 2014</time> <span class="tl-label">Moved to the <span class="tl-redact" aria-hidden="true"></span><span class="sr">redacted</span></span></li>
+</ol>
+</section>'''
+output.script = "/assets/timeline.js"

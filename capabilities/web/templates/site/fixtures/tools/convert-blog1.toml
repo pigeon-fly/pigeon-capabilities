@@ -1,0 +1,94 @@
+summary = "blog@1: posts stay at /posts/:slug/ and pages at /pages/:slug/; Zola's taxonomies and extra become tags and image."
+tool = "convert"
+
+input.repo.statics = ["avatar.png"]
+
+input.repo.files.".pigeon/site.toml" = '''
+template = "blog@1"
+features = ["feed", "tags", "math"]
+
+[site]
+title = "Example notes"
+description = "Notes from home-a."
+intro = "I write about *small things*."
+avatar = "/avatar.png"
+nav = [{ title = "About", link = "/pages/about/" }]
+'''
+
+input.repo.files."content/posts/2025-01-02-hello.md" = '''
++++
+title = "Hello"
+date = 2025-01-02
+aliases = ["hello-world"]
+
+[taxonomies]
+tags = ["notes"]
+
+[extra]
+og_image = "/img/hello.png"
++++
+The first post.
+'''
+
+input.repo.files."content/pages/about.md" = '''
++++
+title = "About"
++++
+About this site.
+'''
+
+[expect]
+output.from = "blog@1"
+output.files.".pigeon/site.toml" = '''
+template = "site@1"
+variant = "public"
+title = "Example notes"
+description = "Notes from home-a."
+language = "en"
+scripts = true
+
+[theme]
+accent = "#3b5bdb"
+font = "sans"
+
+[[nav]]
+label = "About"
+href = "/pages/about/"
+
+[collections.pages]
+path = "content/pages"
+permalink = "/pages/:slug/"
+feed = false
+title = "Pages"
+dated = false
+
+[collections.posts]
+path = "content/posts"
+permalink = "/posts/:slug/"
+feed = true
+title = "Posts"
+'''
+output.files."content/index.toml" = '''
+[[block]]
+type = "hero"
+style = "plain"
+mark = "/avatar.png"
+mark_alt = "Example notes"
+headline = "Example notes"
+lede = "I write about *small things*."
+
+[[block]]
+type = "posts"
+collection = "posts"
+summaries = false
+'''
+output.files."content/posts/2025-01-02-hello.md" = '''
++++
+title = "Hello"
+date = 2025-01-02
+tags = ["notes"]
+aliases = ["/hello-world/"]
+image = "/img/hello.png"
++++
+The first post.
+'''

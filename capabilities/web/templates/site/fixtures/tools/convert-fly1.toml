@@ -1,0 +1,170 @@
+summary = "fly@1: the hero with walks, then familiar, outcomes, before, steps, features, story and closing as prose, steps, tiles and links."
+tool = "convert"
+
+input.repo.statics = ["photo.jpg"]
+
+input.repo.files.".pigeon/site.toml" = '''
+template = "fly@1"
+
+[site]
+title = "Example"
+description = "Help with your papers."
+
+[footer]
+text = "Example, at home."
+alternate = "Example, at home-a."
+link = { title = "Mail", url = "mailto:user@example.test" }
+'''
+
+input.repo.files."content/index.toml" = '''
+[hero]
+wordmark = "exam"
+wordmark_accent = "ple"
+lines = ["Your papers,", "sorted"]
+words = ["today", "this week"]
+last_word = "for good"
+intro = ["We read them so you do not have to."]
+status = "Taking new people in spring."
+contact = { label = "Write to us", email = "user@example.test", subject = "Hello there" }
+
+[familiar]
+label = "Sound familiar?"
+title = "You might say"
+quotes = ["Where is that letter?"]
+note = "Most people do."
+
+[outcomes]
+label = "What you get"
+title = "Outcomes"
+items = [{ title = "Calm", text = "Nothing missed." }]
+
+[before]
+title = "Before we start"
+items = [{ lead = "Gather", text = "what you have.", link = { title = "A list", url = "/list/" } }]
+
+[steps]
+label = "How"
+title = "Steps"
+items = [{ number = "1", title = "Talk", text = "An hour." }]
+
+[features]
+label = "Features"
+title = "What we do"
+tiles = [{ title = "Sorting", text = "Every paper.", visual = { kind = "count", label = "Papers", count = "120" } }]
+
+[story]
+title = "Our story"
+paragraphs = ["It began at home.", "Then it grew."]
+photo = { src = "/photo.jpg", alt = "The desk", paragraph = 1 }
+signature = "Person B"
+
+[closing]
+title = "Ready?"
+text = "Write to us."
+contact = { label = "Write", email = "user@example.test" }
+'''
+
+[expect]
+output.from = "fly@1"
+output.files.".pigeon/site.toml" = '''
+template = "site@1"
+variant = "public"
+title = "Example"
+description = "Help with your papers."
+language = "en"
+scripts = true
+
+[theme]
+accent = "#3b5bdb"
+font = "sans"
+
+[footer]
+text = "Example, at home."
+alternate = "Example, at home-a."
+
+[[footer.links]]
+label = "Mail"
+href = "mailto:user@example.test"
+'''
+output.files."content/index.toml" = '''
+[[block]]
+type = "hero"
+style = "walks"
+wordmark = "example"
+headline = "Your papers, sorted"
+typed = ["today", "this week", "for good"]
+lede = """
+We read them so you do not have to.
+
+*Taking new people in spring.*"""
+
+[[block.actions]]
+label = "Write to us"
+href = "mailto:user@example.test?subject=Hello%20there"
+style = "primary"
+
+[[block]]
+type = "prose"
+title = "You might say"
+markdown = """
+> Where is that letter?
+
+Most people do."""
+
+[[block]]
+type = "steps"
+label = "What you get"
+title = "Outcomes"
+
+[[block.steps]]
+title = "Calm"
+body = "Nothing missed."
+
+[[block]]
+type = "prose"
+title = "Before we start"
+markdown = "- **Gather** what you have. [A list](/list/)"
+
+[[block]]
+type = "steps"
+label = "How"
+title = "Steps"
+
+[[block.steps]]
+title = "Talk"
+body = "An hour."
+
+[[block]]
+type = "tiles"
+label = "Features"
+title = "What we do"
+
+[[block.tiles]]
+title = "Sorting"
+body = "Every paper."
+
+[[block]]
+type = "prose"
+title = "Our story"
+markdown = """
+It began at home.
+
+![The desk](/photo.jpg)
+
+Then it grew.
+
+*Person B*"""
+
+[[block]]
+type = "prose"
+title = "Ready?"
+markdown = "Write to us."
+
+[[block]]
+type = "links"
+
+[[block.links]]
+label = "Write"
+href = "mailto:user@example.test"
+style = "primary"
+'''

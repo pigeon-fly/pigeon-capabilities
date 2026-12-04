@@ -1,0 +1,10 @@
+summary = "The console variant is web.console's (phase 4): this build refuses it."
+tool = "build"
+input.repo.files.".pigeon/site.toml" = '''
+template = "site@1"
+variant = "console"
+title = "Console"
+'''
+
+[expect]
+problems = ["web.template"]
