@@ -6,7 +6,6 @@ use std::path::Path;
 use pigeon_kit_declare::{Names, dependency_problem, names_for_path};
 use pigeon_kit_problem::{Problem, Problems, codes};
 use pigeon_kit_version::Changelog;
-use regex_lite::Regex;
 use serde::Deserialize;
 
 use crate::problem;
@@ -279,7 +278,6 @@ fn chain_end(bytes: &[u8], open: usize) -> usize {
 
 /// Public functions in `text` that return `Result<_, String>`.
 pub fn string_errors(file: &str, text: &str) -> Problems {
-    let result_string = Regex::new(r"Result\s*<.*,\s*(std::string::)?String\s*>").ok();
     let mut out = Problems::new();
     // Comments out; keep line numbers.
     let code: Vec<&str> = text
@@ -304,7 +302,7 @@ pub fn string_errors(file: &str, text: &str) -> Problems {
             .collect::<Vec<_>>()
             .join(" ");
         if let Some(ret) = signature.split_once("->").map(|(_, r)| r) {
-            if result_string.as_ref().is_some_and(|re| re.is_match(ret)) {
+            if returns_string_error(ret) {
                 let line = joined[..start].matches('\n').count() + 1;
                 out.push(
                     problem(
@@ -322,6 +320,42 @@ pub fn string_errors(file: &str, text: &str) -> Problems {
         from = end.max(start + 1);
     }
     out
+}
+
+/// Whether a return type holds a `Result` whose error type is `String`. The error type is read
+/// at the `Result`'s own depth, so `Result<BTreeMap<String, String>, Problems>` is not one.
+fn returns_string_error(ret: &str) -> bool {
+    let mut from = 0;
+    while let Some(i) = ret[from..].find("Result") {
+        let at = from + i + "Result".len();
+        from = at;
+        let rest = ret[at..].trim_start();
+        let Some(args) = rest.strip_prefix('<') else {
+            continue;
+        };
+        let mut depth = 0usize;
+        let mut comma = None;
+        let mut close = None;
+        for (j, ch) in args.char_indices() {
+            match ch {
+                '<' | '(' | '[' => depth += 1,
+                '>' | ')' | ']' if depth > 0 => depth -= 1,
+                '>' => {
+                    close = Some(j);
+                    break;
+                }
+                ',' if depth == 0 && comma.is_none() => comma = Some(j),
+                _ => {}
+            }
+        }
+        if let (Some(c), Some(e)) = (comma, close) {
+            let error = args[c + 1..e].trim();
+            if error == "String" || error == "std::string::String" {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// The layer rule, over a crate's normal and build dependencies within the workspace.
@@ -573,9 +607,11 @@ pub fn bad(x: u8)
 fn private() -> Result<(), String> { Ok(()) }
 pub fn also_bad() -> std::result::Result<u8, std::string::String>;
 pub fn takes(s: Result<u8, String>) -> u8 { 0 }
+pub fn nested() -> Result<BTreeMap<String, String>, Problems> { todo!() }
+pub fn inner() -> Option<Result<(u8, u8), String>> { None }
 ";
         let p = string_errors("a.rs", text);
-        assert_eq!(p.len(), 2, "{p}");
+        assert_eq!(p.len(), 3, "{p}");
         assert_eq!(
             p.iter().next().and_then(|p| p.at.clone()),
             Some(pigeon_kit_problem::Location::file("a.rs", 3, 1))
