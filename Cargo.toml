@@ -85,6 +85,15 @@ pigeon-web = { path = "capabilities/web/core" }
 pigeon-web-blocks = { path = "capabilities/web/blocks" }
 pigeon-web-routes = { path = "capabilities/web/routes" }
 
+# Capabilities that other capabilities use (phase 7: buckets, content, transfer).
+pigeon-content = { path = "capabilities/content/core" }
+pigeon-content-manifest = { path = "capabilities/content/manifest" }
+pigeon-transfer = { path = "capabilities/transfer/core" }
+pigeon-transfer-multipart = { path = "capabilities/transfer/multipart" }
+pigeon-transfer-signing = { path = "capabilities/transfer/signing" }
+pigeon-buckets = { path = "capabilities/buckets/core" }
+pigeon-buckets-s3 = { path = "capabilities/buckets/providers/s3" }
+
 # The shared dependencies above are offered ahead of the phases that use them.
 [workspace.lints.cargo]
 unused_workspace_dependencies = "allow"
