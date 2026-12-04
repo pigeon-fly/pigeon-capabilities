@@ -1,0 +1,16 @@
+summary = "A plan's steps, field by field."
+tool = "render"
+input.current = { writes = [{ tool = "spaces.plan.apply", write = { name = "apply", effects = ["create", "update"] } }] }
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "spaces.plan", tool = "apply" }, change = { steps = [{ create = "worker", name = "home-a-console" }, { create = "route", pattern = "console.example.test/*" }] } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "proposed"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+
+[expect]
+output = { title = "spaces.plan.apply in home-a", subjects = [{ does = ["creates", "changes (the previous value is kept)"], fields = [{ path = "steps.0.create", value = "worker" }, { path = "steps.0.name", value = "home-a-console" }, { path = "steps.1.create", value = "route" }, { path = "steps.1.pattern", value = "console.example.test/*" }] }] }

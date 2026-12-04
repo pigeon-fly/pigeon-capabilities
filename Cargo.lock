@@ -143,8 +143,10 @@ dependencies = [
 name = "pigeon-approvals-cards"
 version = "0.1.0"
 dependencies = [
+ "pigeon-approvals",
  "pigeon-kit",
  "pigeon-kit-testing",
+ "pigeon-policy",
  "serde",
  "serde_json",
 ]

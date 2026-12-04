@@ -1,0 +1,16 @@
+summary = "A stale approval says why it did not run."
+tool = "render"
+input.current = { writes = [{ tool = "spaces.core.set", write = { name = "set", effects = ["update"] } }] }
+
+[input.approval]
+id = "apr-0000000000000001"
+bundle = [{ to = { space = { id = "home-a" }, capability = "spaces.core", tool = "set" }, change = { pin = "^2" } }]
+digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+approvers = ["owner:home-a"]
+proposer = "ai-agent:planner"
+state = "stale"
+created_ms = 1796378400000
+expires_ms = 1796379000000
+ended = { code = "approval.stale", message = "the space changed since you approved" }
+[expect]
+output = { state = "stale", status = "Not run: the space changed since you approved" }
