@@ -1,0 +1,12 @@
+summary = "A role that is not one of owner, operator, viewer or none."
+tool = "member_change"
+
+[input]
+space = "home-a"
+target = "person-c"
+role = "admin"
+owners = ["person-b"]
+access = { person = "person-b", home = "home-a", spaces = ["home-a", "tenant-a", "incumbent-a"], roles = { home-a = "owner", tenant-a = "viewer" } }
+
+[expect]
+problems = ["identity.membership.invalid_role"]

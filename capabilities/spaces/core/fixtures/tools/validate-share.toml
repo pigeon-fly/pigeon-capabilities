@@ -1,0 +1,14 @@
+summary = "A share names tools as capability.tool, at least one, and never the space itself."
+tool = "validate"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+share = [
+  { peer = "home-a", person = "person-b", app = "*", tools = [] },
+  { peer = "tenant-a", person = "person-b", app = "app-b", tools = ["cloud.digitalocean.droplet_jobs"] },
+]
+
+[expect]
+problems = ["spaces.share", "spaces.share"]

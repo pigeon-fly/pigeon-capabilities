@@ -1,0 +1,10 @@
+summary = "A change is proposed only when the record it makes is valid."
+tool = "set"
+
+[input.next]
+id = "Tenant A"
+title = "Tenant A"
+account = { kind = "linked" }
+
+[expect]
+problems = ["spaces.id"]

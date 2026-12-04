@@ -1,0 +1,21 @@
+{
+  "summary": "A setting in both of today's layouts is refused, never guessed: the record is left as it is.",
+  "tool": "migrate",
+  "input": {
+    "context": {
+      "platform_zone": "example.test",
+      "home": "home-a"
+    },
+    "stored": [
+      {
+        "id": "tenant-a",
+        "text": "{\"id\": \"tenant-a\", \"title\": \"Tenant A\", \"account\": {\"kind\": \"linked\"}, \"zones\": [\"example-b.test\"], \"repo\": null, \"sites\": [{\"name\": \"blog\", \"bucket\": \"example-b-site\", \"build\": null, \"jurisdiction\": null, \"targets\": [{\"kind\": \"domain\", \"hostname\": \"example-b.test\"}, {\"kind\": \"subdomain\", \"label\": \"example-b\"}]}], \"worker\": \"example-b\", \"redirects\": [{\"host\": \"www.example-b.test\", \"to\": \"https://example-b.test\"}], \"capabilities\": {\"mcp-federation\": {\"federation\": [{\"all_apps\": true, \"peer\": \"home-a\", \"person\": \"person-b\", \"tools\": [\"digitalocean_droplet_jobs\"]}]}}, \"version\": 4, \"network\": {\"redirects\": []}}"
+      }
+    ]
+  },
+  "expect": {
+    "problems": [
+      "spaces.migrate.both"
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+[package]
+name = "pigeon-spaces-catalogue"
+description = "What a space runs, resolved, and one view across the spaces a caller reaches"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+pigeon-identity-membership.workspace = true
+pigeon-spaces.workspace = true
+pigeon-spaces-federation.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

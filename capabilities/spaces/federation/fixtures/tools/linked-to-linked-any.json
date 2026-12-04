@@ -1,0 +1,75 @@
+{
+  "summary": "With the direction widened to any, two linked spaces that grant each other may read.",
+  "tool": "permitted",
+  "input": {
+    "call": "tenant-a:cloud.digitalocean.droplet_jobs",
+    "caller": {
+      "person": "person-b",
+      "app": "app-a",
+      "registered": true
+    },
+    "source": {
+      "id": "tenant-b",
+      "title": "Tenant B",
+      "account": {
+        "kind": "linked"
+      },
+      "accept": [
+        {
+          "peer": "tenant-a",
+          "person": "person-b",
+          "app": "app-a",
+          "tools": [
+            "cloud.digitalocean.droplet_jobs"
+          ]
+        }
+      ]
+    },
+    "destination": {
+      "id": "tenant-a",
+      "title": "Tenant A",
+      "account": {
+        "kind": "linked"
+      },
+      "share": [
+        {
+          "peer": "tenant-b",
+          "person": "person-b",
+          "app": "app-a",
+          "tools": [
+            "cloud.digitalocean.droplet_jobs"
+          ]
+        }
+      ]
+    },
+    "access": {
+      "person": "person-b",
+      "home": "home-a",
+      "spaces": [
+        "home-a",
+        "tenant-a",
+        "tenant-b"
+      ],
+      "roles": {
+        "home-a": "owner",
+        "tenant-a": "viewer",
+        "tenant-b": "operator"
+      }
+    },
+    "tool": {
+      "name": "droplet_jobs",
+      "access": "read",
+      "shareable": true
+    },
+    "rules": {
+      "direction": "any"
+    }
+  },
+  "expect": {
+    "output": {
+      "via": "shared",
+      "source": "tenant-b",
+      "destination": "tenant-a"
+    }
+  }
+}

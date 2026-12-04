@@ -1,0 +1,15 @@
+summary = "There is one home space: a second is refused against the stored records."
+tool = "validate"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "home" }
+
+[[input.others]]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+
+[expect]
+problems = ["spaces.home_twice"]

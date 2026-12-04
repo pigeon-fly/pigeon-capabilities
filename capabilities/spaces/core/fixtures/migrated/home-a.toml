@@ -1,0 +1,79 @@
+# home-a, as spaces::migrate_all writes it from layouts/home-a.*.json (with every other layout
+# record beside it). tests/records.rs holds the migration to this.
+
+id = "home-a"
+title = "Home A"
+version = 14
+worker = "platform-a"
+
+[account]
+kind = "home"
+
+[repo]
+kind = "artifacts"
+namespace = "example"
+repo = "platform"
+
+[platform]
+host = "platform.example.test"
+
+[capabilities.ci.options]
+jobs = ["test"]
+
+[capabilities.content]
+
+[[capabilities."email.receive".options.addresses]]
+local = "hello"
+
+[[capabilities."email.receive".options.addresses]]
+local = "notices"
+
+[capabilities."email.receive".options.forward]
+scope = "all"
+to = "user@example.test"
+
+[capabilities.observability]
+
+[capabilities.publishing.options]
+site = "landing"
+
+[capabilities.source]
+
+[[zone]]
+name = "example.test"
+primary = true
+
+[[site]]
+name = "landing"
+bucket = "platform-a-site"
+build = "site"
+template = "landing@1"
+
+[[route]]
+hosts = ["example.test"]
+path = "/"
+site = "landing"
+
+[[accept]]
+peer = "tenant-a"
+person = "person-b"
+app = "*"
+tools = ["cloud.digitalocean.droplet_jobs"]
+
+[[accept]]
+peer = "incumbent-a"
+person = "person-b"
+app = "app-b"
+tools = ["cloud.digitalocean.droplet_jobs", "cloud.digitalocean.droplet_status"]
+
+[[lend]]
+name = "example-b"
+zone = "example.test"
+to = "tenant-a"
+for = ["site"]
+
+[[lend]]
+name = "incumbent-a"
+zone = "example.test"
+to = "incumbent-a"
+for = ["site"]

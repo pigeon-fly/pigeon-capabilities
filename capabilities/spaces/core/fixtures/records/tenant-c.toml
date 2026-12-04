@@ -1,0 +1,65 @@
+# The design's example, as one record: two zones (the second redirecting to the primary), a blog
+# at the root of the primary zone with a private path, the console on a subdomain, a name lent to
+# another space, a capability pinned and placed, and a share with its peer.
+id = "tenant-c"
+title = "Tenant C"
+account = { kind = "linked", account_id = "00000000000000000000000000000004" }
+version = 2
+worker = "example-d"
+
+[capabilities."buckets.import"]
+pin = "^2"
+placement = "own_worker"
+options = { source = "backblaze", bucket = "example-source-bucket" }
+
+[capabilities."web.console"]
+pin = "^1"
+options = { mount = "subdomain", subdomain = "console" }
+
+[[zone]]
+name = "example-d.test"
+primary = true
+
+[[zone]]
+name = "example-e.test"
+
+[[site]]
+name = "main"
+bucket = "example-d-site"
+template = "site@1"
+
+# example-e.test (and www) sends everything to example-d.test, path and query kept.
+[[route]]
+hosts = ["example-e.test", "www.example-e.test"]
+redirect = { to = "https://example-d.test", keep_path = true, status = 301 }
+
+[[route]]
+hosts = ["www.example-d.test"]
+redirect = { to = "https://example-d.test" }
+
+# The home page and the blog: one site at the root of the primary zone.
+[[route]]
+hosts = ["example-d.test"]
+path = "/"
+site = "main"
+
+# A private part of the same site.
+[[access]]
+hosts = ["example-d.test"]
+path = "/abc/"
+allow = ["members", "visitor:person-c"]
+
+[[share]]
+peer = "home-a"
+person = "person-b"
+app = "*"
+tools = ["cloud.digitalocean.droplet_jobs"]
+
+[[accept]]
+peer = "home-a"
+person = "person-b"
+
+[[lend]]
+name = "rough-pear"
+to = "tenant-a"
+for = ["site", "console"]

@@ -1,0 +1,18 @@
+{
+  "summary": "Turning the console on is one change per setting, at the capability; the version is no change.",
+  "tool": "diff",
+  "input": {
+    "from": { "id": "tenant-a", "title": "Tenant A", "account": { "kind": "linked" }, "version": 1 },
+    "to": {
+      "id": "tenant-a", "title": "Tenant A", "account": { "kind": "linked" }, "version": 2,
+      "capabilities": { "web.console": { "options": { "mount": "path", "path": "/console/" } } }
+    }
+  },
+  "expect": {
+    "output": { "changes": [
+      { "path": "capabilities.web.console.options.mount", "from": null, "to": "path" },
+      { "path": "capabilities.web.console.options.path", "from": null, "to": "/console/" }
+    ] },
+    "exact": true
+  }
+}

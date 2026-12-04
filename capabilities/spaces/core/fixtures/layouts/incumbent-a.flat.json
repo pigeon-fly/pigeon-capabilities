@@ -1,0 +1,18 @@
+{
+  "id": "incumbent-a", "title": "Incumbent A",
+  "account": { "kind": "linked", "account_id": "00000000000000000000000000000002" },
+  "zones": [],
+  "repo": { "kind": "github", "full_name": "example/incumbent-a", "installation": 7 },
+  "sites": [{ "name": "canary", "bucket": "incumbent-a-site", "build": null,
+    "jurisdiction": null, "auth": "passkey", "allow": ["site"],
+    "targets": [{ "kind": "subdomain", "label": "incumbent-a" }] }],
+  "worker": "incumbent-a",
+  "publishing": { "state": "enabled", "site": "canary" },
+  "observability": { "state": "enabled" },
+  "source": { "state": "disabled" },
+  "capabilities": { "mcp-federation": { "federation": [
+    { "app": "app-b", "peer": "home-a", "person": "person-b", "tools": ["digitalocean_droplet_jobs", "digitalocean_droplet_status"] },
+    { "app": "app-c", "peer": "tenant-a", "person": "person-b", "tools": ["digitalocean_droplet_job"] }
+  ] } },
+  "version": 3
+}

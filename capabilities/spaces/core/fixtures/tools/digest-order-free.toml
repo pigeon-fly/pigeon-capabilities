@@ -1,0 +1,13 @@
+summary = "Hosts in another order, the version and defaults written out change no digest: this is the digest of the same record written plainly (hosts sorted, version 0, path and redirect defaults left out)."
+tool = "digest"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+version = 9
+zone = [{ name = "example-b.test", primary = true }]
+route = [{ hosts = ["www.example-b.test", "example-b.test"], path = "/", redirect = { to = "https://example-c.test", keep_path = true, status = 301 } }]
+
+[expect]
+output = { digest = "v1:4dde9d4ad60540715e24379a712b9fef863e085cc24e91e0e44515d4c8bd836f" }

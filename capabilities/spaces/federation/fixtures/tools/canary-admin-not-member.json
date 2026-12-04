@@ -1,0 +1,70 @@
+{
+  "summary": "A platform admin with no role of their own in the destination: an admin's implied owner does not count across spaces.",
+  "tool": "permitted",
+  "input": {
+    "call": "tenant-a:cloud.digitalocean.droplet_jobs",
+    "caller": {
+      "person": "person-b",
+      "app": "app-a",
+      "registered": true
+    },
+    "source": {
+      "id": "home-a",
+      "title": "Home A",
+      "account": {
+        "kind": "home"
+      },
+      "accept": [
+        {
+          "peer": "tenant-a",
+          "person": "person-b",
+          "app": "app-a",
+          "tools": [
+            "cloud.digitalocean.droplet_job",
+            "cloud.digitalocean.droplet_jobs"
+          ]
+        }
+      ]
+    },
+    "destination": {
+      "id": "tenant-a",
+      "title": "Tenant A",
+      "account": {
+        "kind": "linked"
+      },
+      "share": [
+        {
+          "peer": "home-a",
+          "person": "person-b",
+          "app": "app-a",
+          "tools": [
+            "cloud.digitalocean.droplet_jobs",
+            "cloud.digitalocean.droplet_status"
+          ]
+        }
+      ]
+    },
+    "access": {
+      "person": "person-b",
+      "home": "home-a",
+      "spaces": [
+        "home-a",
+        "tenant-a"
+      ],
+      "roles": {
+        "home-a": "owner"
+      },
+      "admin": true
+    },
+    "tool": {
+      "name": "droplet_jobs",
+      "access": "read",
+      "shareable": true
+    }
+  },
+  "expect": {
+    "problems": [
+      "federation.not_member"
+    ]
+  }
+}

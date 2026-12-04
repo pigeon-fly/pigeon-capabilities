@@ -1,0 +1,13 @@
+summary = "Today's `zones` list is not the new form: a record says [[zone]]."
+tool = "parse"
+
+[input]
+toml = '''
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+zones = ["example-b.test"]
+'''
+
+[expect]
+problems = ["spaces.parse"]

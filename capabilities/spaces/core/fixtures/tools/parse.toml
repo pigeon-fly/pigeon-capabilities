@@ -1,0 +1,22 @@
+summary = "A record as a person writes it reads back as JSON, with its digest."
+tool = "parse"
+
+[input]
+toml = '''
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+
+[capabilities."web.console"]
+options = { mount = "path", path = "/console/" }
+
+[[zone]]
+name = "example-b.test"
+primary = true
+'''
+
+[expect.output.record]
+id = "tenant-a"
+account = { kind = "linked" }
+zone = [{ name = "example-b.test", primary = true }]
+capabilities = { "web.console" = { options = { mount = "path", path = "/console/" } } }

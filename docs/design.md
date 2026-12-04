@@ -1655,8 +1655,16 @@ hosts, migrates and tests.
    `buckets/providers/digitalocean` and are called that only there.
 8. **The record's migration**: making `capabilities` generic changes every record's digest once.
    Should that one-time migration wait for your passkey per space, or once for all?
+   **Decided (P2): once for all.** `spaces.migrate` proposes one bundle with a subject per
+   space (`<space>:spaces.migrate`), each bound to the digest of its record as stored; one
+   passkey approves it. A record that does not read is left as it is and listed; approvals
+   pending on an old digest go stale and are proposed again.
 9. **Federation's direction**: keep "home to linked only" as the default policy rule, or allow
    linked spaces to share with each other once both sides grant?
+   **Decided (P2): home to linked stays the default.** `spaces.federation::Rules { direction }`
+   defaults to `home_to_linked`, so the new decision agrees with today's side by side; a policy
+   may set `any` to let linked spaces call each other. Both sides' grants and an exact role on
+   both are needed either way.
 10. **Federation across platforms**: wanted at all, and if so, which platforms are trusted, and
     who approves that trust (a passkey on each side)?
 11. **The template's name**: `site` (as here), or another word? It is what each `site.toml`

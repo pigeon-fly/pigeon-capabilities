@@ -1,0 +1,148 @@
+{
+  "summary": "One catalogue across the spaces a caller reaches, each tool addressed; capabilities with no reached tool, and spaces nothing resolved, are left out.",
+  "tool": "view",
+  "input": {
+    "resolved": [
+      {
+        "space": "home-a",
+        "home": true,
+        "entries": [
+          {
+            "name": "source",
+            "version": "1.0.0",
+            "build": "1.0.0",
+            "placement": "inline",
+            "options": {},
+            "tools": [
+              {
+                "name": "status",
+                "access": "read"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "space": "tenant-a",
+        "home": false,
+        "entries": [
+          {
+            "name": "cloud.digitalocean",
+            "version": "0.3.0",
+            "build": "0.3.0",
+            "placement": {
+              "remote": {
+                "worker": "platform-a",
+                "routes": [
+                  "/mcp"
+                ]
+              }
+            },
+            "options": {},
+            "tools": [
+              {
+                "name": "droplet_jobs",
+                "access": "read",
+                "shareable": true
+              },
+              {
+                "name": "droplet_status",
+                "access": "read",
+                "shareable": true
+              },
+              {
+                "name": "droplet_create",
+                "access": "write"
+              }
+            ]
+          },
+          {
+            "name": "buckets",
+            "version": "1.2.0",
+            "build": "1.2.0",
+            "placement": "inline",
+            "options": {},
+            "tools": [
+              {
+                "name": "list",
+                "access": "read",
+                "shareable": true
+              },
+              {
+                "name": "delete",
+                "access": "write"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "reach": {
+      "source": "home-a",
+      "spaces": [
+        {
+          "space": "home-a",
+          "via": "local",
+          "role": "owner",
+          "tools": [
+            "source.status"
+          ]
+        },
+        {
+          "space": "tenant-a",
+          "via": "shared",
+          "role": "viewer",
+          "tools": [
+            "cloud.digitalocean.droplet_jobs"
+          ]
+        },
+        {
+          "space": "tenant-b",
+          "via": "shared",
+          "role": "viewer",
+          "tools": [
+            "buckets.list"
+          ]
+        }
+      ]
+    }
+  },
+  "expect": {
+    "output": {
+      "source": "home-a",
+      "spaces": [
+        {
+          "space": "home-a",
+          "via": "local",
+          "role": "owner",
+          "capabilities": [
+            {
+              "name": "source",
+              "version": "1.0.0",
+              "placement": "inline",
+              "tools": [
+                "home-a:source.status"
+              ]
+            }
+          ]
+        },
+        {
+          "space": "tenant-a",
+          "via": "shared",
+          "role": "viewer",
+          "capabilities": [
+            {
+              "name": "cloud.digitalocean",
+              "version": "0.3.0",
+              "placement": "remote",
+              "tools": [
+                "tenant-a:cloud.digitalocean.droplet_jobs"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "exact": true
+  }
+}

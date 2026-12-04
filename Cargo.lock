@@ -166,6 +166,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-identity-membership"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-kit"
 version = "0.1.0"
 dependencies = [
@@ -341,6 +351,44 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "pigeon-spaces"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml",
+]
+
+[[package]]
+name = "pigeon-spaces-catalogue"
+version = "0.1.0"
+dependencies = [
+ "pigeon-identity-membership",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-spaces",
+ "pigeon-spaces-federation",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-spaces-federation"
+version = "0.1.0"
+dependencies = [
+ "pigeon-identity-membership",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-spaces",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

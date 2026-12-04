@@ -1,0 +1,46 @@
+{
+  "summary": "A viewer may not call a write tool in their own space.",
+  "tool": "permitted",
+  "input": {
+    "call": "home-a:cloud.digitalocean.droplet_create",
+    "caller": {
+      "person": "person-b",
+      "app": "app-a",
+      "registered": true
+    },
+    "source": {
+      "id": "home-a",
+      "title": "Home A",
+      "account": {
+        "kind": "home"
+      }
+    },
+    "destination": {
+      "id": "home-a",
+      "title": "Home A",
+      "account": {
+        "kind": "home"
+      }
+    },
+    "access": {
+      "person": "person-b",
+      "home": "home-a",
+      "spaces": [
+        "home-a",
+        "tenant-a"
+      ],
+      "roles": {
+        "home-a": "viewer"
+      }
+    },
+    "tool": {
+      "name": "droplet_create",
+      "access": "write"
+    }
+  },
+  "expect": {
+    "problems": [
+      "identity.membership.role"
+    ]
+  }
+}

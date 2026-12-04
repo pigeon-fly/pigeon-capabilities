@@ -1,0 +1,153 @@
+{
+  "summary": "With the source's accept gone, the connection reaches only its own space, and a viewer only its reads there.",
+  "tool": "reach",
+  "input": {
+    "caller": {
+      "person": "person-b",
+      "app": "app-a",
+      "registered": true
+    },
+    "source": {
+      "id": "home-a",
+      "title": "Home A",
+      "account": {
+        "kind": "home"
+      }
+    },
+    "peers": [
+      {
+        "id": "tenant-b",
+        "title": "Tenant B",
+        "account": {
+          "kind": "linked"
+        }
+      },
+      {
+        "id": "tenant-a",
+        "title": "Tenant A",
+        "account": {
+          "kind": "linked"
+        },
+        "share": [
+          {
+            "peer": "home-a",
+            "person": "person-b",
+            "app": "app-a",
+            "tools": [
+              "cloud.digitalocean.droplet_jobs",
+              "cloud.digitalocean.droplet_status"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "tenant-a",
+        "title": "Tenant A",
+        "account": {
+          "kind": "linked"
+        },
+        "share": [
+          {
+            "peer": "home-a",
+            "person": "person-b",
+            "app": "app-a",
+            "tools": [
+              "cloud.digitalocean.droplet_jobs",
+              "cloud.digitalocean.droplet_status"
+            ]
+          }
+        ]
+      }
+    ],
+    "access": {
+      "person": "person-b",
+      "home": "home-a",
+      "spaces": [
+        "home-a",
+        "tenant-a"
+      ],
+      "roles": {
+        "home-a": "viewer",
+        "tenant-a": "viewer"
+      }
+    },
+    "offers": {
+      "home-a": [
+        {
+          "capability": "cloud.digitalocean",
+          "tool": {
+            "name": "droplet_jobs",
+            "access": "read",
+            "shareable": true
+          }
+        },
+        {
+          "capability": "cloud.digitalocean",
+          "tool": {
+            "name": "droplet_create",
+            "access": "write"
+          }
+        }
+      ],
+      "tenant-a": [
+        {
+          "capability": "cloud.digitalocean",
+          "tool": {
+            "name": "droplet_job",
+            "access": "read",
+            "shareable": true
+          }
+        },
+        {
+          "capability": "cloud.digitalocean",
+          "tool": {
+            "name": "droplet_jobs",
+            "access": "read",
+            "shareable": true
+          }
+        },
+        {
+          "capability": "cloud.digitalocean",
+          "tool": {
+            "name": "droplet_status",
+            "access": "read",
+            "shareable": true
+          }
+        },
+        {
+          "capability": "cloud.digitalocean",
+          "tool": {
+            "name": "droplet_create",
+            "access": "write"
+          }
+        }
+      ],
+      "tenant-b": [
+        {
+          "capability": "cloud.digitalocean",
+          "tool": {
+            "name": "droplet_jobs",
+            "access": "read",
+            "shareable": true
+          }
+        }
+      ]
+    }
+  },
+  "expect": {
+    "output": {
+      "source": "home-a",
+      "spaces": [
+        {
+          "space": "home-a",
+          "via": "local",
+          "role": "viewer",
+          "tools": [
+            "cloud.digitalocean.droplet_jobs"
+          ]
+        }
+      ]
+    },
+    "exact": true
+  }
+}

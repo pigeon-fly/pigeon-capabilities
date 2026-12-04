@@ -1,0 +1,17 @@
+summary = "A record with a zone, a site at its root and a redirect from www is valid."
+tool = "validate"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+worker = "example-b"
+zone = [{ name = "example-b.test", primary = true }]
+site = [{ name = "main", bucket = "example-b-site" }]
+route = [
+  { hosts = ["example-b.test"], site = "main" },
+  { hosts = ["www.example-b.test"], redirect = { to = "https://example-b.test" } },
+]
+
+[expect]
+output = { valid = true }
