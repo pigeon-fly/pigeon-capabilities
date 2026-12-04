@@ -1,0 +1,6 @@
+summary = "The same bytes delivered again: the space holds them, so nothing is written but the sighting's line (the same line id) and the record."
+tool = "store"
+input = { arrival = { domain = "example.test", mailbox = "hello", to = "hello@example.test", from = "sender@example-b.test", at_ms = 1796292000000 }, raw = "From: Sender <sender@example-b.test>\r\nTo: hello@example.test\r\nSubject: Hello\r\nMessage-ID: <m1@example-b.test>\r\nDate: Wed, 02 Dec 2026 10:00:00 +0000\r\nAuthentication-Results: mx.cloudflare.net; spf=pass smtp.mailfrom=example-b.test; dkim=pass header.d=example-b.test; dmarc=pass\r\n\r\nHello there.\r\n", held = { "faf9852eb7a93d5b760b845e6b28fe048d21a333d76191fb88c11122bc9ab2ca" = { size = 295, sha256 = "faf9852eb7a93d5b760b845e6b28fe048d21a333d76191fb88c11122bc9ab2ca" } } }
+
+[expect]
+output = { duplicate = true, decision = { verdict = "duplicate", reason = "in_r2" }, puts = [], lines = [{ verdict = "duplicate", origin = { key = "hello@example.test/faf9852eb7a93d5b760b845e6b28fe048d21a333d76191fb88c11122bc9ab2ca" } }], record = { parsed = true } }

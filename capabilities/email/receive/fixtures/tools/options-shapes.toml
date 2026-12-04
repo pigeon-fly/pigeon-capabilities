@@ -1,0 +1,6 @@
+summary = "Each option is checked by kit's options: a destination that is not an address, a scope that is not listed or all, a key no option has."
+tool = "status"
+input = { space = "home-a", options = { addresses = ["hello"], forward_to = "not an address", forward_scope = "some", forward = { to = "user@example-b.test" } } }
+
+[expect]
+problems = ["options.unknown", "options.pattern", "options.choice"]

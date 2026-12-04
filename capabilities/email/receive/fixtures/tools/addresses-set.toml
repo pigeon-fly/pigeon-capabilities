@@ -1,0 +1,6 @@
+summary = "Listing an address proposes the space's options with it added: an update."
+tool = "addresses_set"
+input = { space = "home-a", options = { addresses = ["hello"] }, add = ["Orders"] }
+
+[expect]
+output = { subjects = [{ to = { space = { id = "home-a" }, capability = "email.receive", tool = "addresses_set" }, change = { options = { addresses = ["hello", "orders"], catch_all = true } } }] }

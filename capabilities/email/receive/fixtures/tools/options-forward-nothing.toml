@@ -1,0 +1,6 @@
+summary = "Forwarding listed addresses only, with none listed, forwards nothing: refused."
+tool = "status"
+input = { space = "home-a", options = { forward_to = "user@example-b.test" } }
+
+[expect]
+problems = ["email.receive.forward_nothing"]

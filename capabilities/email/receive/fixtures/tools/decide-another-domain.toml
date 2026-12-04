@@ -1,0 +1,6 @@
+summary = "The settings' domain wins over the primary zone; mail to another domain is the catch-all's."
+tool = "decide"
+input = { options = { domain = "example-b.test", addresses = ["hello"] }, context = { space = "home-a", primary_zone = "example.test", verified = true }, envelope = { from = "sender@example.test", to = "hello@example.test", size = 100 } }
+
+[expect]
+output = { verdict = "accept", domain = "example-b.test", mailbox = "catch-all", why = ["catch_all", "no_forward"] }

@@ -1,0 +1,6 @@
+summary = "A destination on the receiving domain (set before the rule refused it) is never forwarded to: the mail would come back."
+tool = "decide"
+input = { options = { addresses = ["hello"], forward_to = "user@example-b.test" }, context = { space = "home-a", primary_zone = "example-b.test" }, envelope = { from = "sender@example.test", to = "hello@example-b.test", size = 100 } }
+
+[expect]
+output = { verdict = "accept", mailbox = "hello", why = ["listed", "self_forward"] }

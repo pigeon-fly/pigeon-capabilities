@@ -1,0 +1,6 @@
+summary = "A cursor that is not a SHA-256 is refused."
+tool = "reparse_plan"
+input = { after = "../x", items = [] }
+
+[expect]
+problems = ["email.receive.cursor"]

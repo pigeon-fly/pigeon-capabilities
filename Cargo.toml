@@ -129,6 +129,10 @@ pigeon-email = { path = "capabilities/email/core" }
 pigeon-email-imap = { path = "capabilities/email/providers/imap" }
 pigeon-email-protonmail = { path = "capabilities/email/providers/protonmail" }
 
+# Capabilities that other capabilities use (rollout 1, R0: receiving mail; spaces.plan reads
+# its settings).
+pigeon-email-receive = { path = "capabilities/email/receive" }
+
 # The shared dependencies above are offered ahead of the phases that use them.
 [workspace.lints.cargo]
 unused_workspace_dependencies = "allow"

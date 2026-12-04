@@ -1,0 +1,6 @@
+summary = "A message with a file: the file decoded and kept by its own SHA-256, with a member line under the message."
+tool = "store"
+input = { arrival = { domain = "example.test", mailbox = "hello", to = "hello@example.test", from = "sender@example-b.test", at_ms = 1796292000000 }, raw = "From: sender@example-b.test\r\nTo: hello@example.test\r\nSubject: Report\r\nMessage-ID: <m2@example-b.test>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n--b1\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThe report is attached.\r\n--b1\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"Report.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQKJcTl8uXrCg==\r\n--b1--\r\n" }
+
+[expect]
+output = { duplicate = false, puts = [{ what = "raw" }, { what = "attachment", create_only = true }, { what = "text" }, { what = "message" }], lines = [{ kind = "email" }, { kind = "document", mime = "application/pdf", norm_name = "report.pdf", member = { parent_sha256 = "31b82421cc84f8485346a25c1fcf781da3db9864894110930d9b8069fd763b06", raw_name = "Report.pdf", index = 0, depth = 1, chain = [0] } }], record = { parsed = true, attachments = 1 } }

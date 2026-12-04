@@ -1,0 +1,41 @@
+summary = "The same large message delivered again: the space holds its bytes, so nothing is published; it is parsed, its file found held, and its lines say duplicate."
+start = { arrival = { at_ms = 1796292000000, domain = "example.test", from = "sender@example-b.test", mailbox = "hello", to = "hello@example.test" }, chunk_bytes = 256, forward = { header = { name = "X-Pigeon-Data", value = "home-a" }, to = "user@example-b.test" }, size = 472, space = "home-a" }
+
+[[step]]
+expect.do = [{ effect = "stage", prefix = "email-receive-staging/9ee68db0768489a187dcb44dcbe2ac81/", chunk_bytes = 256, max_bytes = 26214400 }]
+
+[[step]]
+outcome = { answer = "staged", chunks = 2, content = { sha256 = "8f4cacf01fda7460a31a64a066f290bd93e589cd014326ddbcbd4376fc042021", size = 472 } }
+expect.do = [{ effect = "checkpoint" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "head", key = "blobs/sha256/8f/4c/8f4cacf01fda7460a31a64a066f290bd93e589cd014326ddbcbd4376fc042021" }]
+
+[[step]]
+outcome = { answer = "head", head = { sha256 = "8f4cacf01fda7460a31a64a066f290bd93e589cd014326ddbcbd4376fc042021", size = 472 } }
+expect.do = [{ effect = "read", offset = 0, length = 256 }]
+
+[[step]]
+outcome = { answer = "bytes", text = "From: sender@example-b.test\r\nTo: hello@example.test\r\nSubject: Photos\r\nMessage-ID: <m3@example-b.test>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n--b1\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThe photo is attached.\r\n--b1\r\nContent" }
+expect.do = [{ effect = "read", offset = 256, length = 216 }]
+
+[[step]]
+outcome = { answer = "bytes", text = "-Type: image/png\r\nContent-Disposition: attachment; filename=\"photo.png\"\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\r\n--b1--\r\n" }
+expect.do = [{ effect = "read", offset = 219, length = 22 }]
+
+[[step]]
+outcome = { answer = "bytes", text = "The photo is attached." }
+expect.do = [{ effect = "extract", start = 366, end = 462, encoding = "Base64", what = "attachment" }]
+
+[[step]]
+outcome = { answer = "extracted", content = { sha256 = "6b7fa434f92a8b80aab02d9bf1a12e49ffcae424e4013a1c4f68b67e3d2bbcd0", size = 70 }, held = true, malformed = false }
+expect.do = [{ effect = "write", objects = [], lines = [{ verdict = "duplicate", kind = "email" }, { verdict = "duplicate", kind = "image" }], record = { parsed = true, attachments = 1 } }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "cleanup", prefix = "email-receive-staging/9ee68db0768489a187dcb44dcbe2ac81/", chunks = 2 }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { outcome = "stored", duplicate = true, parsed = true, looped = false, forward = { to = "user@example-b.test" }, record = { item_id = "8f4cacf01fda7460a31a64a066f290bd93e589cd014326ddbcbd4376fc042021", mailbox = "hello", parsed = true, attachments = 1 } }

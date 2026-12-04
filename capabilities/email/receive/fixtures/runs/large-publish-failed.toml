@@ -1,0 +1,25 @@
+summary = "Publishing fails: the scratch is cleaned and the message rejected for now, so Email Routing tries again."
+start = { arrival = { at_ms = 1796292000000, domain = "example.test", from = "sender@example-b.test", mailbox = "hello", to = "hello@example.test" }, chunk_bytes = 256, forward = { header = { name = "X-Pigeon-Data", value = "home-a" }, to = "user@example-b.test" }, size = 472, space = "home-a" }
+
+[[step]]
+expect.do = [{ effect = "stage", prefix = "email-receive-staging/9ee68db0768489a187dcb44dcbe2ac81/", chunk_bytes = 256, max_bytes = 26214400 }]
+
+[[step]]
+outcome = { answer = "staged", chunks = 2, content = { sha256 = "8f4cacf01fda7460a31a64a066f290bd93e589cd014326ddbcbd4376fc042021", size = 472 } }
+expect.do = [{ effect = "checkpoint" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "head", key = "blobs/sha256/8f/4c/8f4cacf01fda7460a31a64a066f290bd93e589cd014326ddbcbd4376fc042021" }]
+
+[[step]]
+outcome = { answer = "head" }
+expect.do = [{ effect = "publish", key = "blobs/sha256/8f/4c/8f4cacf01fda7460a31a64a066f290bd93e589cd014326ddbcbd4376fc042021", size = 472, parts = [{ length = 472, number = 1, offset = 0 }] }]
+
+[[step]]
+outcome = { problems = [{ code = "transfer.multipart.write", message = "the bucket refused the write", severity = "error" }], reply = "failed" }
+expect.do = [{ effect = "cleanup", prefix = "email-receive-staging/9ee68db0768489a187dcb44dcbe2ac81/", chunks = 2 }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { outcome = "rejected", code = "email.receive.not_stored", reason = "the message could not be stored; try again later", duplicate = false, parsed = false, looped = false }

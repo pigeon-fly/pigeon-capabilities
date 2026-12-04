@@ -1,0 +1,6 @@
+summary = "Listing an address already listed, or unlisting one that is not, is refused; so is leaving nothing received."
+tool = "addresses_set"
+input = { space = "home-a", options = { addresses = ["hello"] }, add = ["hello"], remove = ["orders"], catch_all = false }
+
+[expect]
+problems = ["email.receive.change", "email.receive.change"]

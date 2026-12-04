@@ -1,0 +1,6 @@
+summary = "No address and the catch-all off receives nothing: refused."
+tool = "status"
+input = { space = "home-a", options = { catch_all = false } }
+
+[expect]
+problems = ["email.receive.receives_nothing"]

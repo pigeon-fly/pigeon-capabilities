@@ -1,0 +1,6 @@
+summary = "A space without email.receive's settings rejects every message."
+tool = "decide"
+input = { context = { space = "home-a" }, envelope = { from = "sender@example-b.test", to = "hello@example.test", size = 100 } }
+
+[expect]
+output = { verdict = "reject", code = "email.receive.not_set_up" }

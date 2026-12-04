@@ -1,0 +1,6 @@
+summary = "Forwarding to an address on the receiving domain is refused: the mail would come back."
+tool = "status"
+input = { space = "home-a", options = { domain = "example.test", addresses = ["hello"], forward_to = "user@example.test" } }
+
+[expect]
+problems = ["email.receive.self_forward"]

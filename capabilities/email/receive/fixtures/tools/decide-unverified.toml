@@ -1,0 +1,6 @@
+summary = "A destination Email Routing has not verified is not forwarded to; the message is stored."
+tool = "decide"
+input = { options = { addresses = ["hello"], catch_all = true, forward_to = "user@example-b.test", forward_scope = "listed" }, context = { space = "home-a", primary_zone = "example.test", verified = false }, envelope = { from = "sender@example-b.test", to = "hello@example.test", size = 100 } }
+
+[expect]
+output = { verdict = "accept", mailbox = "hello", why = ["listed", "unverified"] }

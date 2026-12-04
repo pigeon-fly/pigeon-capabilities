@@ -1,0 +1,39 @@
+# The console's view of receiving mail (kit::console): whether the space receives, on which
+# domain, and each address with where its mail goes. The console shows; changes are proposed
+# (the writes `addresses_set`, `forward_set`, `destination_add`).
+
+[[panel]]
+area = "email"
+title = "Receiving"
+description = "Mail Email Routing hands to this space: its domain, the catch-all, and where mail is forwarded."
+propose = "pigeon propose email.receive.forward_set --space <space>"
+
+  [[panel.block]]
+  type = "keyvalue"
+  source = { tool = "email.receive.status", args = { space = "$space", options = "$options", primary_zone = "$primary_zone", destinations = "$destinations" } }
+  rows = [
+    { field = "enabled", label = "Receiving", format = "bool" },
+    { field = "domain", label = "Domain", format = "code" },
+    { field = "catch_all", label = "Catch-all", format = "bool" },
+    { field = "forward_to", label = "Forwarded to", format = "code" },
+    { field = "forward_scope", label = "Forwards", format = "state" },
+    { field = "verified", label = "Destination verified", format = "bool" },
+  ]
+
+[[panel]]
+area = "email"
+title = "Addresses"
+description = "Each address that receives mail, its mailbox, and whether its mail is forwarded."
+propose = "pigeon propose email.receive.addresses_set --space <space>"
+
+  [[panel.block]]
+  type = "table"
+  source = { tool = "email.receive.addresses", args = { options = "$options", primary_zone = "$primary_zone" } }
+  rows = "addresses"
+  columns = [
+    { field = "address", label = "Address", format = "code" },
+    { field = "mailbox", label = "Mailbox" },
+    { field = "forwarded", label = "Forwarded", format = "bool" },
+    { field = "forward_to", label = "To", format = "code" },
+  ]
+  empty = "No address receives mail."
