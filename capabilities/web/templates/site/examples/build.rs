@@ -2,6 +2,9 @@
 //! `cargo run -p pigeon-site --example build -- <repo> <out> [commit] [canonical]`.
 //! Reads `.pigeon/site.toml` and `content/**` as text and lists `static/`; writes every public
 //! file, then copies `static/` as it is. Private files are left out.
+//!
+//! A developer's tool on their own machine, not part of the crate: the crate reads no files.
+#![allow(clippy::disallowed_methods)]
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
