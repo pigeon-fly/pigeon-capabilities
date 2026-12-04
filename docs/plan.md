@@ -190,15 +190,31 @@ pigeon-fly today, on the platform's old instance structure:
 
 So nothing is lost in the move: the site is rebuilt from git and there is no mail yet.
 
+**Changed (2026-12-04): pigeon-fly stands up on its own host, not on the platform.** The
+platform retired pigeon-fly's old instance (its Workers, buckets, databases and custom domains are
+gone; the zone and the account stay). pigeon-fly now runs on a small host of its own, in the same
+Cloudflare account, built from these crates and kept in pigeon-fly's own private repository. The
+platform does not change. When the platform adopts these crates later, this space's record and
+ledger move into it as they are.
+
 | Phase | Where | What | Approval | Done when |
 |---|---|---|---|---|
-| R0: fill the gaps (**done**) | this repository | `email/receive`; mail and DNS steps in `spaces/plan`; adopting what already exists; three kit fixes | none | crates and fixtures pass; a plan for a pigeon-fly-shaped record lists the mail steps and adopts its live Worker, bucket and domains |
-| R1: release | this repository | Release the crates by git tag (open question 2), or by commit until tags can be pushed | none | the platform can pin a released version |
-| R2: platform wiring, off | the platform, through the Lander | New records read; `spaces/plan` and `site` behind a per-space switch, off for every space | the delegate (it touches `ci/`) | every existing instance's plan unchanged |
-| R3: landing page on preview | pigeon-fly's repository and the platform | `convert` from `fly@1` to `site`; migrate pigeon-fly's record; the switch on for pigeon-fly only; build to the preview address | the owner's passkey (the migration) | the preview matches today's site page by page; the old site still serves |
-| R4: cut over | the platform | Apply the new plan, adopting the live Worker, bucket and domains; retire the old instance's ledger rows | the owner's passkey | the zone and `www` serve the new build |
-| R5: email | the platform | Apply the mail steps: Email Routing, MX, SPF, DKIM, the catch-all to the space's Worker, `hello@` forwarded | the owner's passkey | mail to `hello@` and to any other address is forwarded or stored as listed |
-| R6: settle | both | A week of watching; clear the `fly@1` pin and pigeon-fly's old paths; move this repository's source onto the platform, GitHub as its mirror | the owner's passkey (the move) | no errors or bounces; GitHub follows the platform |
+| R0: fill the gaps (**done**) | this repository | `email/receive`; mail and DNS steps in `spaces/plan`; adopting what already exists; three kit fixes | none | crates and fixtures pass |
+| R1: release | this repository | The host pins a commit of `main` (tags once they can be pushed) | none | the host builds against the pin |
+| I0: the host's repository | pigeon-fly's repository | A Rust workspace under `host/` (the Worker and a command line), the space record `.pigeon/space.toml`, the site's content, a workflow whose apply job waits in a GitHub environment | the owner adds the Cloudflare token as that environment's secret | the workspace builds; the workflow plans on every push |
+| I1: the Worker | `host/worker` | Serves the `site` output from R2 by `web.routes`; receives mail by `email.receive` | none | fixtures replayed against the Worker locally |
+| I2: the command line | `host/cli` | Reads the record, builds the site (`convert` from `fly@1` once), reads the account, plans with `spaces/plan`, applies exactly the approved plan, keeps the ledger in R2 | none | a plan against the live account lists the expected steps |
+| I3: preview | the account | Apply: the Worker and its bucket, the site published, on its workers.dev address | the owner, in the GitHub environment | the preview matches the old site page by page |
+| I4: the domains | the account | Apply: the zone and `www` attached to the Worker | the owner | both serve the new build |
+| I5: email | the account | Apply: Email Routing, MX, SPF, DKIM, the catch-all to the Worker, `hello@` forwarded; any leftover rule is adopted or stops the plan | the owner; the destination verified | mail to `hello@` is forwarded and stored; other addresses stored |
+| I6: settle | both | A week of watching; GitHub becomes this repository's mirror once the platform hosts its source | the owner | no errors or bounces |
+
+Approvals while the host stands alone: the apply job runs in a GitHub environment that requires
+the owner's review. It prints the plan and its digest, waits, then applies exactly that plan, and
+refuses if the account changed in between. Passkey approvals return with the console.
+
+The account is shared with other spaces, so a Workers token reaches their Workers too; the host
+only ever writes the names in its own ledger, and adopts nothing it is not given.
 
 ### R0: fill the gaps
 
@@ -228,32 +244,6 @@ has no routed-mail variant); BLAKE3 left to the host.
 The platform pins a released version. Tags cannot be pushed from the build sessions yet, so until
 they can, the platform pins a commit of `main` (`git = …, rev = …`); tags follow, and the pin moves
 to them, with no change to the code.
-
-### R2: platform wiring, off
-
-- The platform depends on the released crates and re-exports `kit`, pushed to a `claude/` branch
-  with `branch_push` and landed with `land`.
-- The record store reads both forms. A migrated record is written only after the owner's
-  passkey, and only for the space asked: open question 8's one bundle, narrowed to one space.
-- The space's Worker gains the `web.routes` table and serves `site`'s output; old instances keep
-  today's path. The per-space switch is off by default.
-
-### R3 and R4: the landing page
-
-- `convert` runs on pigeon-fly's repository; its notes list anything dropped. The converted
-  `.pigeon/site.toml` and content go in by PR.
-- The new record: one zone, primary; `www` redirects to it; the console off.
-- The preview is compared with the live site: pages, links, assets, `robots.txt`, the sitemap.
-- Cutting over applies the plan, adopting what is live, then retires the old instance's rows with
-  the account link kept. Rolling back proposes the old instance again; every old release can be
-  rebuilt from git.
-
-### R5: email
-
-- Only once the landing page has settled, so the two never fail together.
-- Checked: mail to `hello@` is forwarded and stored; mail to any other address is stored by the
-  catch-all; SPF and DKIM pass; a large message arrives whole.
-- Rolling back turns the catch-all rule off; the MX records can stay.
 
 ### Not in this rollout
 
