@@ -1,0 +1,54 @@
+# pigeon-web-routes
+
+Zones and routes: what answers at each host and path, and who may enter (design.md, "Zones
+and routes: several domains, one table").
+
+Component `web.routes`, layer 2 (Part).
+
+- `compile(&Table) -> Result<Compiled, Problems>`: checks the table and compiles it per host
+  (the data the plan installs with the space's Worker); `Compiled::notes` holds notes that
+  refuse nothing (`web.routes.zone_unrouted`).
+- `resolve(&Compiled, host, path) -> Resolved { answer, access }`: `Answer::Serve { site,
+  mount, path }`, `Redirect { location, status, cache }`, `Console { path }`, `Forward { name,
+  to, path }`, `Reserved { prefix }`, `NotFound`; `Access::Public` or `Access::Passkey {
+  private, allow, rp_id }`.
+- `private_paths(&Compiled, site)` and `canonical(&Compiled, site)`: what a site's build needs
+  (its private paths relative to its mount; its base URL on the primary zone).
+- `shared_origin(&Compiled, scripted)`: `console.shared_origin_scripts`.
+- Tools, with fixtures: `check`, `resolve`, `site_paths`, `shared_origin`.
+
+Rules: the longest path wins; one host and path, one route (`routes.overlap`); a host
+redirects or is served (`routes.redirect_and_serve`); `/.well-known/`, `/_pigeon/`, and the
+console's path and `/api/` when it is mounted on a path, are reserved (`routes.reserved`,
+`console.path_taken`); a redirect takes a whole host, to an `https://` URL, 301/302/307/308,
+never to a redirecting host; a private path sits on a served host (one host, one RP ID).
+
+Decided here: a second zone answers 404 until a route says otherwise (question 21); a private
+path admits `members`, `visitor:<id>` and `group:<name>`, and people of a federated space are
+invited as visitors (question 22).
+
+## From the space's record (`spaces/core`)
+
+`Table` deserializes from the record's own rows, so the mapping is one to one:
+
+| Record | `Table` |
+|---|---|
+| `[[zone]] name, primary` | `zones: Vec<Zone { name, primary }>` |
+| `[[borrow]] name` (a lease accepted) | `Zone { name, borrowed_for: Some(lease.for) }` |
+| `[[route]] hosts, path, site` / `redirect = { to, keep_path, status }` | `routes: Vec<Route>` |
+| `[[access]] hosts, path, allow` | `access: Vec<AccessRule>` |
+| `[[lend]] name, to, for` (and optional `zone`) | `lends: Vec<Lend>` |
+| `[capabilities."web.console"] options = { mount, subdomain \| path }` | `console: Option<ConsoleMount>` (absent: headless) |
+
+From today's records (`spaces/core::migrate`): `redirects[] { host, to, status, keep_path }`
+become one redirect `Route` per host; each site's `targets` `Zone`/`Domain { hostname }`
+become `Route { hosts: [hostname], path: "/", site }`, `PathMount { hostname, segment }`
+becomes `Route { path: "/<segment>/" }`; a site's `auth = "passkey"` with `allow` becomes an
+`AccessRule` over its mount (`allow` user ids as `visitor:<id>`, `"site"` as `members`);
+`Subdomain { label }` of the platform's zone becomes a lease (`spaces/names`, P5).
+
+## Deferred
+
+- Mail (`Use::Mail`) is accepted in a lease but routes nothing yet.
+- Lease lookups beyond the table (the lender's lease store) are the host's; `Forward` names
+  the borrower only.

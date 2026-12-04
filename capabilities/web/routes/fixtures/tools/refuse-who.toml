@@ -1,0 +1,21 @@
+summary = "A private path admits members, visitors and groups; people of another space are invited as visitors (open question 22)."
+tool = "check"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[[input.table.route]]
+hosts = ["example.test"]
+site = "main"
+
+[[input.table.access]]
+hosts = ["example.test"]
+path = "/abc/"
+allow = ["space:tenant-a", "everyone"]
+
+[expect]
+problems = ["web.routes.who", "web.routes.who"]

@@ -1,0 +1,20 @@
+summary = "A console on a path: its path and /api/ answer the console; the rest is the site."
+tool = "resolve"
+input.host = "example.test"
+input.path = "/api/op"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.route]]
+hosts = ["example.test"]
+site = "main"
+
+[input.table.console]
+mount = "path"
+path = "/console/"
+
+[expect]
+exact = true
+output = { answer = "console", path = "/api/op", access = "public" }

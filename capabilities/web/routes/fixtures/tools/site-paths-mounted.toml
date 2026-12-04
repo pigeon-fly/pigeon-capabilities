@@ -1,0 +1,25 @@
+summary = "A blog mounted at /blog sees its private paths relative to its mount; the home site sees none of them."
+tool = "site_paths"
+input.site = "blog"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.route]]
+hosts = ["example.test"]
+site = "home"
+
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/blog"
+site = "blog"
+
+[[input.table.access]]
+hosts = ["example.test"]
+path = "/blog/drafts/"
+allow = ["members"]
+
+[expect]
+exact = true
+output = { canonical = "https://example.test/blog", private = [{ path = "/drafts/", allow = ["members"] }] }

@@ -1,0 +1,21 @@
+summary = "A borrowed name serves only what its lease allows, and the console mounts there only at a path."
+tool = "check"
+
+[[input.table.zone]]
+name = "example-b.test"
+primary = true
+
+[[input.table.zone]]
+name = "soft-car.example.test"
+borrowed_for = ["console"]
+
+[[input.table.route]]
+hosts = ["soft-car.example.test"]
+site = "main"
+
+[input.table.console]
+mount = "subdomain"
+zone = "soft-car.example.test"
+
+[expect]
+problems = ["web.routes.lease", "console.zone"]

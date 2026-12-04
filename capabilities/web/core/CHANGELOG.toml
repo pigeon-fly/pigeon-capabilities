@@ -3,4 +3,4 @@
 
 [[entry]]
 version = "0.1.0"
-summary = "Made."
+summary = "site.toml with collections and permalinks, Markdown, safe links, front matter, dates, the document shell and built sites as data."

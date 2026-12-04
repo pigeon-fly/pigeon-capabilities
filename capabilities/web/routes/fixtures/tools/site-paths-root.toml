@@ -1,0 +1,47 @@
+summary = "The site main: canonical on the primary's apex, and /abc/ private for its build."
+tool = "site_paths"
+input.site = "main"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[[input.table.zone]]
+name = "example-c.test"
+
+# example-b.test (and www) sends everything to example.test, path and query kept.
+[[input.table.route]]
+hosts = ["example-b.test", "www.example-b.test"]
+redirect = { to = "https://example.test", keep_path = true, status = 301 }
+
+[[input.table.route]]
+hosts = ["www.example.test"]
+redirect = { to = "https://example.test" }
+
+# The home page and the blog: one site at the root of example.test.
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/"
+site = "main"
+
+# A private part of the same site.
+[[input.table.access]]
+hosts = ["example.test"]
+path = "/abc/"
+allow = ["members", "visitor:person-c"]
+
+[[input.table.lend]]
+name = "rough-pear"
+to = "tenant-a"
+for = ["site", "console"]
+
+[input.table.console]
+mount = "subdomain"
+subdomain = "console"
+
+[expect]
+exact = true
+output = { canonical = "https://example.test", private = [{ path = "/abc/", allow = ["members", "visitor:person-c"] }] }

@@ -1,0 +1,21 @@
+summary = "A host either redirects or is served."
+tool = "check"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[[input.table.route]]
+hosts = ["example-b.test"]
+redirect = { to = "https://example.test" }
+
+[[input.table.route]]
+hosts = ["example-b.test"]
+path = "/blog/"
+site = "blog"
+
+[expect]
+problems = ["routes.redirect_and_serve"]

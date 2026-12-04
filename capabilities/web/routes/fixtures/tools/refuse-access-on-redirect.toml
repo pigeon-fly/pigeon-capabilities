@@ -1,0 +1,25 @@
+summary = "A private path sits on the host that serves it, not on a redirect."
+tool = "check"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[[input.table.route]]
+hosts = ["example-b.test"]
+redirect = { to = "https://example.test" }
+
+[[input.table.route]]
+hosts = ["example.test"]
+site = "main"
+
+[[input.table.access]]
+hosts = ["example-b.test"]
+path = "/abc/"
+allow = ["members"]
+
+[expect]
+problems = ["web.routes.access_host"]

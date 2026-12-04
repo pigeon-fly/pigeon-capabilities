@@ -1,0 +1,26 @@
+summary = "Reserved labels are never lent, and a lent name never takes a routed host."
+tool = "check"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[[input.table.route]]
+hosts = ["blog.example.test"]
+site = "main"
+
+[[input.table.lend]]
+name = "www"
+to = "tenant-a"
+for = ["site"]
+
+[[input.table.lend]]
+name = "blog"
+to = "tenant-a"
+for = ["site"]
+
+[expect]
+problems = ["web.routes.lend", "web.routes.host_taken"]
