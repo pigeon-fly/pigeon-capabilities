@@ -1,0 +1,7 @@
+summary = "With the catch-all off, mail to an address that is not listed is rejected with a reason safe to send back."
+tool = "decide"
+input = { options = { addresses = ["hello"], catch_all = false }, context = { space = "home-a", primary_zone = "example.test", verified = true }, envelope = { from = "sender@example-b.test", to = "nobody@example.test", size = 512 } }
+
+[expect]
+exact = true
+output = { verdict = "reject", code = "email.receive.unknown_address", reason = "no such address here" }

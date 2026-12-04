@@ -1,0 +1,6 @@
+summary = "A forward to the receiving domain is refused at the write too."
+tool = "forward_set"
+input = { space = "home-a", primary_zone = "example.test", options = { addresses = ["hello"] }, to = "user@example.test" }
+
+[expect]
+problems = ["email.receive.self_forward"]

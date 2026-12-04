@@ -1,0 +1,25 @@
+summary = "A reparse of a large message the space holds: no staging and no publish; parsed by ranges, it writes the derived objects and the record, no lines, forwards nothing."
+start = { arrival = { at_ms = 0, domain = "", mailbox = "", to = "hello@example.test" }, chunk_bytes = 256, held = { sha256 = "8f4cacf01fda7460a31a64a066f290bd93e589cd014326ddbcbd4376fc042021", size = 472 }, size = 472, space = "home-a" }
+
+[[step]]
+expect.do = [{ effect = "read", offset = 0, length = 256 }]
+
+[[step]]
+outcome = { answer = "bytes", text = "From: sender@example-b.test\r\nTo: hello@example.test\r\nSubject: Photos\r\nMessage-ID: <m3@example-b.test>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n--b1\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThe photo is attached.\r\n--b1\r\nContent" }
+expect.do = [{ effect = "read", offset = 256, length = 216 }]
+
+[[step]]
+outcome = { answer = "bytes", text = "-Type: image/png\r\nContent-Disposition: attachment; filename=\"photo.png\"\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\r\n--b1--\r\n" }
+expect.do = [{ effect = "read", offset = 219, length = 22 }]
+
+[[step]]
+outcome = { answer = "bytes", text = "The photo is attached." }
+expect.do = [{ effect = "extract", start = 366, end = 462, encoding = "Base64", what = "attachment" }]
+
+[[step]]
+outcome = { answer = "extracted", content = { sha256 = "6b7fa434f92a8b80aab02d9bf1a12e49ffcae424e4013a1c4f68b67e3d2bbcd0", size = 70 }, held = false, malformed = false }
+expect.do = [{ effect = "write", objects = [{ key = "derived/8f4cacf01fda7460a31a64a066f290bd93e589cd014326ddbcbd4376fc042021/text.txt" }, { key = "derived/8f4cacf01fda7460a31a64a066f290bd93e589cd014326ddbcbd4376fc042021/message.json" }], lines = [], record = { parsed = true, attachments = 1 } }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { outcome = "stored", duplicate = true, parsed = true, looped = false, record = { item_id = "8f4cacf01fda7460a31a64a066f290bd93e589cd014326ddbcbd4376fc042021", mailbox = "", parsed = true, attachments = 1 } }

@@ -1,0 +1,6 @@
+summary = "Bytes that are not a MIME message are still kept (never bounced): the line carries the parse failure and the record waits for a reparse."
+tool = "store"
+input = { arrival = { domain = "example.test", mailbox = "catch-all", to = "orders@example.test", at_ms = 1796292000000 }, raw = "this is not a message at all" }
+
+[expect]
+output = { duplicate = false, puts = [{ what = "raw" }], lines = [{ verdict = "upload", error = "email.not_mime" }], record = { item_id = "b3809cd192a5f1225719a6e49960f01c628c72e26af05de95699f11a81fb3d96", parsed = false, parse_failure = "email.not_mime" } }

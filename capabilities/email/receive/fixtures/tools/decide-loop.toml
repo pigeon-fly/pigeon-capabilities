@@ -1,0 +1,7 @@
+summary = "A message that already carries this space's loop header came back through its own forward: stored, never forwarded again."
+tool = "decide"
+input = { options = { addresses = ["hello"], catch_all = true, forward_to = "user@example-b.test", forward_scope = "listed" }, context = { space = "home-a", primary_zone = "example.test", verified = true }, envelope = { from = "user@example-b.test", to = "hello@example.test", size = 2048, loop_marks = ["tenant-a, home-a"] } }
+
+[expect]
+exact = true
+output = { verdict = "accept", domain = "example.test", mailbox = "hello", to = "hello@example.test", path = "buffered", looped = true, why = ["listed", "loop"] }

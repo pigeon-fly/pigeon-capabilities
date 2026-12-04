@@ -1,0 +1,7 @@
+summary = "A space without settings does not receive mail."
+tool = "status"
+input = { space = "tenant-a" }
+
+[expect]
+exact = true
+output = { space = "tenant-a", enabled = false }

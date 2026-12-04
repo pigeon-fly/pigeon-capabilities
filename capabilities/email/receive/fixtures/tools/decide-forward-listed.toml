@@ -1,0 +1,6 @@
+summary = "Mail to a listed address (its +tag dropped, any case) is stored in its mailbox and forwarded, with the loop header naming the space."
+tool = "decide"
+input = { options = { addresses = ["hello"], catch_all = true, forward_to = "user@example-b.test", forward_scope = "listed" }, context = { space = "home-a", primary_zone = "example.test", verified = true }, envelope = { from = "sender@example-b.test", to = "<Hello+news@Example.test>", size = 2048 } }
+
+[expect]
+output = { verdict = "accept", domain = "example.test", mailbox = "hello", to = "hello+news@example.test", path = "buffered", forward = { to = "user@example-b.test", header = { name = "X-Pigeon-Data", value = "home-a" } }, why = ["listed", "forward_listed"] }

@@ -1,0 +1,6 @@
+summary = "Forwarding everything to one destination proposes the options with it."
+tool = "forward_set"
+input = { space = "home-a", options = { addresses = ["hello"] }, to = "User@Example-B.test", scope = "all" }
+
+[expect]
+output = { subjects = [{ to = { capability = "email.receive", tool = "forward_set" }, change = { options = { addresses = ["hello"], forward_to = "user@example-b.test", forward_scope = "all" } } }] }

@@ -1,0 +1,6 @@
+summary = "Reparsing is a write: the run, from the start, four messages a page."
+tool = "reparse"
+input = { space = "home-a", run = "reparse-1" }
+
+[expect]
+output = { subjects = [{ to = { capability = "email.receive", tool = "reparse" }, change = { run = "reparse-1", page = 4 } }] }

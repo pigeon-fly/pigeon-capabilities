@@ -1,0 +1,6 @@
+summary = "Forwarding all mail, the catch-all's mail is forwarded too."
+tool = "decide"
+input = { options = { addresses = ["hello"], forward_to = "user@example-b.test", forward_scope = "all" }, context = { space = "home-a", primary_zone = "example.test", verified = true }, envelope = { from = "sender@example-b.test", to = "orders@example.test", size = 4096 } }
+
+[expect]
+output = { verdict = "accept", mailbox = "catch-all", forward = { to = "user@example-b.test" }, why = ["catch_all", "forward_all"] }

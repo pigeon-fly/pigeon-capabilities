@@ -1,0 +1,6 @@
+summary = "A destination that is not an address is refused."
+tool = "destination_add"
+input = { space = "home-a", email = "user-at-example" }
+
+[expect]
+problems = ["email.receive.destination"]

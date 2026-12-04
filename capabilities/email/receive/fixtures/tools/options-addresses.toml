@@ -1,0 +1,6 @@
+summary = "A local part listed twice, and the catch-all's own name, are refused."
+tool = "status"
+input = { space = "home-a", options = { addresses = ["hello", "HELLO", "catch-all"] } }
+
+[expect]
+problems = ["email.receive.address", "email.receive.address"]

@@ -1,0 +1,7 @@
+summary = "A message over 25 MiB is rejected."
+tool = "decide"
+input = { options = { addresses = ["hello"], catch_all = true, forward_to = "user@example-b.test", forward_scope = "listed" }, context = { space = "home-a", primary_zone = "example.test", verified = true }, envelope = { from = "sender@example-b.test", to = "hello@example.test", size = 26214401 } }
+
+[expect]
+exact = true
+output = { verdict = "reject", code = "email.receive.too_large", reason = "the message is larger than 25 MiB" }

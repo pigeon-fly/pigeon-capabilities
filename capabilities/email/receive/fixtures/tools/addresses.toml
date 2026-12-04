@@ -1,0 +1,7 @@
+summary = "Each address as a row: hello@ forwarded, the catch-all stored only."
+tool = "addresses"
+input = { primary_zone = "example.test", options = { addresses = ["hello"], forward_to = "user@example-b.test" } }
+
+[expect]
+exact = true
+output = { domain = "example.test", addresses = [{ address = "hello@example.test", mailbox = "hello", forwarded = true, forward_to = "user@example-b.test" }, { address = "*@example.test", mailbox = "catch-all", forwarded = false }] }

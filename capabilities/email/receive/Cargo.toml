@@ -1,0 +1,25 @@
+[package]
+name = "pigeon-email-receive"
+description = "Receives the space's mail from Email Routing: listed addresses and the catch-all, forwarding, storing each message as content, large messages and reparsing."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+pigeon-content.workspace = true
+pigeon-content-manifest.workspace = true
+pigeon-email.workspace = true
+pigeon-kit.workspace = true
+pigeon-transfer.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

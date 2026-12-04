@@ -633,6 +633,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-email-receive"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "pigeon-content",
+ "pigeon-content-manifest",
+ "pigeon-email",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-transfer",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-git"
 version = "0.1.0"
 dependencies = [

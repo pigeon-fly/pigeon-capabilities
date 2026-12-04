@@ -1,0 +1,7 @@
+summary = "The space's mail: on, on its primary zone, hello@ listed, the catch-all on, forwarded listed mail to a verified destination."
+tool = "status"
+input = { space = "home-a", primary_zone = "example.test", options = { addresses = ["hello"], catch_all = true, forward_to = "user@example-b.test", forward_scope = "listed" }, destinations = [{ email = "user@example-b.test", verified = true }] }
+
+[expect]
+exact = true
+output = { space = "home-a", enabled = true, domain = "example.test", addresses = ["hello"], catch_all = true, forward_to = "user@example-b.test", forward_scope = "listed", verified = true, mailboxes = ["hello", "catch-all"], problems = [] }

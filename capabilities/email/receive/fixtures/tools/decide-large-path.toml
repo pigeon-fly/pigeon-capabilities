@@ -1,0 +1,6 @@
+summary = "A message over 8 MiB, within Email Routing's 25 MiB, takes the large path: streamed to the bucket in parts, then parsed by ranges."
+tool = "decide"
+input = { options = { addresses = ["hello"], catch_all = true, forward_to = "user@example-b.test", forward_scope = "listed" }, context = { space = "home-a", primary_zone = "example.test", verified = true }, envelope = { from = "sender@example-b.test", to = "hello@example.test", size = 12582912 } }
+
+[expect]
+output = { verdict = "accept", mailbox = "hello", path = "large" }
