@@ -1,0 +1,10 @@
+summary = "A platform admin is owner of every space without a row."
+tool = "check"
+
+[input]
+space = "incumbent-a"
+need = "owner"
+access = { person = "person-c", admin = true, home = "home-a", spaces = ["home-a", "incumbent-a"] }
+
+[expect]
+output = { allowed = true, space = "incumbent-a", role = "owner" }

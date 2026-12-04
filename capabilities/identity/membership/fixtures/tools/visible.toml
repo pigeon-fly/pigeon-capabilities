@@ -1,0 +1,10 @@
+summary = "Of the spaces, those the person has a role in."
+tool = "visible"
+
+[input]
+spaces = ["home-a", "tenant-a", "incumbent-a"]
+access = { person = "person-b", home = "home-a", spaces = ["home-a", "tenant-a", "incumbent-a"], roles = { home-a = "owner", tenant-a = "viewer" } }
+
+[expect]
+output = { spaces = ["home-a", "tenant-a"] }
+exact = true

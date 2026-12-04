@@ -1,0 +1,10 @@
+summary = "A space the person has no role in refuses even a read."
+tool = "check"
+
+[input]
+space = "incumbent-a"
+need = "viewer"
+access = { person = "person-b", home = "home-a", spaces = ["home-a", "tenant-a", "incumbent-a"], roles = { home-a = "owner", tenant-a = "viewer" } }
+
+[expect]
+problems = ["identity.membership.not_member"]

@@ -1,0 +1,12 @@
+summary = "A viewer may not change who belongs to a space."
+tool = "member_change"
+
+[input]
+space = "tenant-a"
+target = "person-c"
+role = "viewer"
+owners = ["person-d"]
+access = { person = "person-b", home = "home-a", spaces = ["home-a", "tenant-a", "incumbent-a"], roles = { home-a = "owner", tenant-a = "viewer" } }
+
+[expect]
+problems = ["identity.membership.role"]

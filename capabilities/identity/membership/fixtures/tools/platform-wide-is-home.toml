@@ -1,0 +1,10 @@
+summary = "A request naming no space (or one that does not exist) is about the home space."
+tool = "check"
+
+[input]
+space = "no-such-space"
+need = "owner"
+access = { person = "person-b", home = "home-a", spaces = ["home-a", "tenant-a", "incumbent-a"], roles = { home-a = "owner", tenant-a = "viewer" } }
+
+[expect]
+output = { allowed = true, space = "home-a", role = "owner" }

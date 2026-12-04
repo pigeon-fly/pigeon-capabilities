@@ -1,0 +1,13 @@
+summary = "With an admin on the platform, the last owner may step down."
+tool = "member_change"
+
+[input]
+space = "home-a"
+target = "person-b"
+role = "none"
+owners = ["person-b"]
+admins = 1
+access = { person = "person-b", home = "home-a", spaces = ["home-a", "tenant-a", "incumbent-a"], roles = { home-a = "owner", tenant-a = "viewer" } }
+
+[expect]
+output = { allowed = true }

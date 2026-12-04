@@ -1,0 +1,9 @@
+summary = "Before there is a home space only an admin may act platform-wide."
+tool = "check"
+
+[input]
+need = "viewer"
+access = { person = "person-b" }
+
+[expect]
+problems = ["identity.membership.no_home"]

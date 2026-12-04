@@ -1,0 +1,10 @@
+summary = "A viewer of a space may read it."
+tool = "check"
+
+[input]
+space = "tenant-a"
+need = "viewer"
+access = { person = "person-b", home = "home-a", spaces = ["home-a", "tenant-a", "incumbent-a"], roles = { home-a = "owner", tenant-a = "viewer" } }
+
+[expect]
+output = { allowed = true, space = "tenant-a", role = "viewer" }
