@@ -1,0 +1,71 @@
+{
+  "summary": "Another person, with an app of their own, is not covered by person-b's all-apps grants.",
+  "tool": "permitted",
+  "input": {
+    "call": "tenant-a:cloud.digitalocean.droplet_jobs",
+    "caller": {
+      "person": "person-c",
+      "app": "app-b",
+      "registered": true
+    },
+    "source": {
+      "id": "home-a",
+      "title": "Home A",
+      "account": {
+        "kind": "home"
+      },
+      "accept": [
+        {
+          "peer": "tenant-a",
+          "person": "person-b",
+          "app": "*",
+          "tools": [
+            "cloud.digitalocean.droplet_job",
+            "cloud.digitalocean.droplet_jobs"
+          ]
+        }
+      ]
+    },
+    "destination": {
+      "id": "tenant-a",
+      "title": "Tenant A",
+      "account": {
+        "kind": "linked"
+      },
+      "share": [
+        {
+          "peer": "home-a",
+          "person": "person-b",
+          "app": "*",
+          "tools": [
+            "cloud.digitalocean.droplet_jobs",
+            "cloud.digitalocean.droplet_status"
+          ]
+        }
+      ]
+    },
+    "access": {
+      "person": "person-c",
+      "home": "home-a",
+      "spaces": [
+        "home-a",
+        "tenant-a"
+      ],
+      "roles": {
+        "home-a": "owner",
+        "tenant-a": "viewer"
+      }
+    },
+    "tool": {
+      "name": "droplet_jobs",
+      "access": "read",
+      "shareable": true
+    }
+  },
+  "expect": {
+    "problems": [
+      "federation.not_granted",
+      "federation.not_granted"
+    ]
+  }
+}

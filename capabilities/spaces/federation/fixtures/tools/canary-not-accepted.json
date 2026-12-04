@@ -1,0 +1,70 @@
+{
+  "summary": "The destination shares droplet_status, but the source accepts only other tools.",
+  "tool": "permitted",
+  "input": {
+    "call": "tenant-a:cloud.digitalocean.droplet_status",
+    "caller": {
+      "person": "person-b",
+      "app": "app-a",
+      "registered": true
+    },
+    "source": {
+      "id": "home-a",
+      "title": "Home A",
+      "account": {
+        "kind": "home"
+      },
+      "accept": [
+        {
+          "peer": "tenant-a",
+          "person": "person-b",
+          "app": "app-a",
+          "tools": [
+            "cloud.digitalocean.droplet_job",
+            "cloud.digitalocean.droplet_jobs"
+          ]
+        }
+      ]
+    },
+    "destination": {
+      "id": "tenant-a",
+      "title": "Tenant A",
+      "account": {
+        "kind": "linked"
+      },
+      "share": [
+        {
+          "peer": "home-a",
+          "person": "person-b",
+          "app": "app-a",
+          "tools": [
+            "cloud.digitalocean.droplet_jobs",
+            "cloud.digitalocean.droplet_status"
+          ]
+        }
+      ]
+    },
+    "access": {
+      "person": "person-b",
+      "home": "home-a",
+      "spaces": [
+        "home-a",
+        "tenant-a"
+      ],
+      "roles": {
+        "home-a": "owner",
+        "tenant-a": "viewer"
+      }
+    },
+    "tool": {
+      "name": "droplet_status",
+      "access": "read",
+      "shareable": true
+    }
+  },
+  "expect": {
+    "problems": [
+      "federation.not_granted"
+    ]
+  }
+}

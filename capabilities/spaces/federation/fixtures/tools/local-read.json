@@ -1,0 +1,48 @@
+{
+  "summary": "A call in the connection's own space needs only the person's role there.",
+  "tool": "permitted",
+  "input": {
+    "call": "home-a:cloud.digitalocean.droplet_jobs",
+    "caller": {
+      "person": "person-b",
+      "app": "app-a",
+      "registered": true
+    },
+    "source": {
+      "id": "home-a",
+      "title": "Home A",
+      "account": {
+        "kind": "home"
+      }
+    },
+    "destination": {
+      "id": "home-a",
+      "title": "Home A",
+      "account": {
+        "kind": "home"
+      }
+    },
+    "access": {
+      "person": "person-b",
+      "home": "home-a",
+      "spaces": [
+        "home-a",
+        "tenant-a"
+      ],
+      "roles": {
+        "home-a": "viewer"
+      }
+    },
+    "tool": {
+      "name": "droplet_jobs",
+      "access": "read"
+    }
+  },
+  "expect": {
+    "output": {
+      "via": "local",
+      "role": "viewer",
+      "destination": "home-a"
+    }
+  }
+}
