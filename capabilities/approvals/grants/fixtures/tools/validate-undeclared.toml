@@ -1,0 +1,18 @@
+summary = "A limit on a field no matching write declares delegable bounds nothing: refused."
+tool = "validate"
+input.current = { writes = [{ tool = "buckets.import.start", write = { name = "start", effects = ["create"], delegable = ["provider", "connection", "keys", "dry_run", "max_live_bytes", "cost_usd"] } }] }
+[input.grant]
+id = "grant-1"
+person = "person-b"
+space = "home-a"
+delegate = "ai-agent:executor"
+created_ms = 1796378400000
+expires_ms = 1796464800000
+uses_left = 3
+
+[[input.grant.allow]]
+address = "buckets.import.*"
+limits.region = { equals = "example" }
+
+[expect]
+problems = ["approval.grant"]
