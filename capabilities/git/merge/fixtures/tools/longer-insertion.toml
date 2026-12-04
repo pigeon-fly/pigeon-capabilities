@@ -1,0 +1,6 @@
+summary = "One insertion is the other with more lines after it (a branch built on another): the longer, once."
+tool = "merge3"
+input = { base = "a\nz\n", ours = "a\nx\nz\n", theirs = "a\nx\ny\nz\n" }
+
+[expect]
+output = { merged = "a\nx\ny\nz\n" }

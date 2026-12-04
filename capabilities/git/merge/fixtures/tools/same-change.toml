@@ -1,0 +1,6 @@
+summary = "Both sides making the same change take it once."
+tool = "merge3"
+input = { base = "a\nb\nc\n", ours = "a\nB\nc\n", theirs = "a\nB\nc\n" }
+
+[expect]
+output = { merged = "a\nB\nc\n" }
