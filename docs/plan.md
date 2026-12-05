@@ -315,6 +315,14 @@ onboarded and an unknown subdomain differently. So a name with mail can be found
 and a name without mail cannot. The later fix is an MX of the lender's own behind the wildcard,
 accepting every address alike and handing messages to its Worker.
 
+**The passkey gate is every domain's default face.** A zone or lent name shows only the
+console's passkey sign-in until someone signs in; `face = "site"` on the zone or the `[[borrow]]`
+serves the site publicly. For lent names the lender serves the same gate, byte for byte, for a
+`gate` lease and for any name never given, and answers the gate's challenge and verify alike
+(forwarded for a lease, answered by itself otherwise), so over the web a `gate` name cannot be
+told from an unknown one. Only `site` names, and names with mail, can be found by guessing.
+Existing records that serve a site publicly write `face = "site"`.
+
 N1, the crate gaps:
 - **`web.routes`**: a space whose only zone is borrowed can be planned (today the primary must be
   owned): the borrowed name serves as its primary until an owned zone is added, and stays served
@@ -331,6 +339,9 @@ N1, the crate gaps:
   own.
 - **`email/receive`**: a message handed over by a lender (raw, over HTTPS, with the origin key)
   takes the same path as one from Email Routing; the domain is the lent name.
+- **`web.routes` and `spaces/names`**: `face = "gate" | "site"` per zone and per borrowed name,
+  `gate` by default; the lender's forward answers the gate for a `gate` lease and for any unknown
+  name, and forwards the gate's endpoints only for a lease.
 - **`spaces/federation`**: peers address the space by its id, the lent name; nothing it sends
   carries the zone it adopts later unless the space says so.
 
