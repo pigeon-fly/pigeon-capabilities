@@ -277,6 +277,56 @@ S1 and S2 come first; S3 to S5 can be built side by side; S7 waits for S6.
 The console, lent names, delegation grants, federation across platforms, email import, and every
 other space; each moves later the same way, from R3.
 
+### Rollout 2: a space whose identity is a lent name
+
+A new space is created for the owner and named by a generated two-word name that pigeon-fly lends
+from its zone. The name is the space's id: its record, federation and its console know it by
+that name. Later the space adopts a zone of its own and serves its sites and console there; the
+name stays its identity, and the link from name to space stays private to the lender's lease
+table. No DNS record, certificate, public file or mail header names it where it can be listed or
+guessed.
+
+Decided: a new space, in its own private repository on a host of its own (like pigeon-fly's), in
+a different Cloudflare account from the lender; the first lease is granted without approvals,
+like the initial stand-up; the space receives mail.
+
+| Phase | Where | What | Done when |
+|---|---|---|---|
+| N0: prerequisites | the accounts | The token reaches both accounts (the lender's DNS and Workers routes; the borrower's Workers, R2 and, at N6, its zone); a private repository with a neutral name; the mail decision below | plans read both accounts |
+| N1: crate gaps | this repository | below | fixtures pass, including a lender and borrower pair with placeholder names |
+| N2: the lender lends | pigeon-fly's host | The wildcard record and route (`lender_plan`); the lease table in the lender's bucket; the Worker forwards by `LeaseTable::forward` to the borrower's protected origin with its origin key, cookies kept apart; mail for the borrower handed over the same way | fixtures replayed: a lease forwards, an unknown name and a never-given one answer alike |
+| N3: the borrower's host | the new repository | A host built like pigeon-fly's: its Worker answers only requests carrying its origin key; `site@1`; `email.receive` takes the messages the lender hands over | builds; its preview refuses a request without the key |
+| N4: the lease and the space | both | Generate the name against the lender's `Taken`; grant (`[[lend]]` in the lender's record, `[[borrow]]` and the id in the borrower's); apply both sides | the site answers at the lent name; mail arrives; an unknown name answers like one never given |
+| N5: console and approvals | the borrower | `web.console` at `/console` on the lent name, passkeys, approvals (as I6) | an apply waits for the owner's passkey |
+| N6: a zone of its own (later) | the borrower's account | The space adopts its zone; sites and console move to it; the name stays the id and the lookup; a checklist of what could link the two | the zone serves the space; nothing public names the lent name |
+
+**Mail on a lent name.** Cloudflare's Email Routing onboards subdomains one at a time: each gets
+its own MX and SPF records, has no catch-all (literal addresses only), and a zone holds at most 30
+mail domains. Mail at `<address>@<name>.<zone>` would put the name in DNS, where a guess at it is
+answered, and would not scale to many leases. So mail for a borrower arrives at the lender's apex
+instead: `<name>@<zone>` and `<name>+<tag>@<zone>`, which the lender's existing catch-all already
+gives its Worker; the Worker looks up the lease and hands the raw message to the borrower's
+origin. No DNS changes per lease, and the address is only as public as the borrower makes it.
+At N6 the space's own zone takes its mail directly.
+
+N1, the crate gaps:
+- **`web.routes`**: a space whose only zone is borrowed can be planned (today the primary must be
+  owned): the borrowed name serves as its primary until an owned zone is added, and stays served
+  afterwards (a redirect or the site, the space's choice).
+- **`spaces/core`**: an id may be a lent name (`first-second`), checked as a borrowed name of its
+  own record; the id never changes when zones are added, and a zone never becomes the id.
+- **`spaces/names`**: `create`: generate a name and write a new borrower record whose id is that
+  name, in one step with the grant; `for = ["mail"]` stops being refused and means the apex
+  address form above; `LeaseTable::forward_mail(recipient)` answers the borrower for `<name>@` and
+  `<name>+tag@`, and nothing for any other address, exactly as for an unknown name.
+- **`spaces/plan`**: a borrower plan in another account than the lender's: the borrower's steps
+  name no zone, the lender's steps run in the lender's account, and each side's ledger keeps its
+  own.
+- **`email/receive`**: a message handed over by a lender (raw, over HTTPS, with the origin key)
+  takes the same path as one from Email Routing; the domain is the lent address's.
+- **`spaces/federation`**: peers address the space by its id, the lent name; nothing it sends
+  carries the zone it adopts later unless the space says so.
+
 ## Stand-up: wire the hosts, migrate, test, deploy
 
 Only now does anything run for real.
