@@ -301,13 +301,13 @@ like the initial stand-up; the space receives mail.
 | N6: a zone of its own (later) | the borrower's account | The space adopts its zone; sites and console move to it; the name stays the id and the lookup; a checklist of what could link the two | the zone serves the space; nothing public names the lent name |
 
 **Mail on a lent name** is on the name itself, `<local>@<name>.<zone>`, through Cloudflare's
-Email Routing alone. Email Routing onboards a subdomain on its own and has no catch-all there, so
-per mail lease the lender's plan adds: the subdomain onboarded (its MX, SPF and DKIM), an explicit
-proxied `AAAA 100::` at the name (an explicit record there stops the wildcard covering it), and a
-literal routing rule per listed address to the lender's Worker. Once per zone with any mail
+Email Routing alone. A lent name with mail has one address, `mail@<name>.<zone>`. Email Routing
+onboards a subdomain on its own and has no catch-all there, so per mail lease the lender's plan
+adds: the subdomain onboarded (its MX, SPF and DKIM), an explicit proxied `AAAA 100::` at the name
+(an explicit record there stops the wildcard covering it), and one literal routing rule for
+`mail@` to the lender's Worker. Once per zone with any mail
 lease, wildcard `*.<zone>` MX and SPF records mirror them, so a guessed name's MX and SPF answers
-equal a lent one's. Limits: at most 200 addresses a name and 30 mail domains a zone, the apex
-included.
+equal a lent one's. Limit: 30 mail domains a zone, the apex included.
 
 What still shows: the DKIM record exists only at a lent name; a child of a lent name answers
 NXDOMAIN where a child of a guess gets the wildcard; Cloudflare's mail servers likely answer an
@@ -330,9 +330,9 @@ N1, the crate gaps:
 - **`spaces/core`**: an id may be a lent name (`first-second`), checked as a borrowed name of its
   own record; the id never changes when zones are added, and a zone never becomes the id.
 - **`spaces/names`**: `create`: generate a name and write a new borrower record whose id is that
-  name, in one step with the grant; `for = ["mail"]` stops being refused and lists the addresses;
-  the lender's mail steps above; `LeaseTable::forward_mail(recipient)` answers the borrower for a
-  listed address at its name (`a+tag@` as `a@`), and nothing otherwise, exactly as for an unknown
+  name, in one step with the grant; `for = ["mail"]` stops being refused and means `mail@` at the
+  name; the lender's mail steps above; `LeaseTable::forward_mail(recipient)` answers the borrower
+  for `mail@` (and `mail+tag@`) at its name, and nothing otherwise, exactly as for an unknown
   name.
 - **`spaces/plan`**: a borrower plan in another account than the lender's: the borrower's steps
   name no zone, the lender's steps run in the lender's account, and each side's ledger keeps its
