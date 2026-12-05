@@ -77,7 +77,8 @@ Component `spaces.names`, layer 2 (Part). Depends on `spaces` (the record's `[[l
   lending zone; `Lender` signs the forwarded request with Ed25519 (`Signed`: method, lent host,
   path, time, the body's SHA-256, and a handover's envelope) and the borrower checks it against
   the name and key it pins (`Pinned`, `verify`: one refusal for every failure); cookies and
-  `X-Pigeon-*` headers are kept apart both ways (`request_headers`, `response_headers`).
+  `X-Pigeon-*` headers are kept apart both ways (`request_headers`, `response_headers`);
+  `lent_recipient` tells mail for a lent name from the zone's own, `copy_to` fills a lease's copy.
 - Tools, with fixtures: `generate`, `check`, `lookup`, `leases`, `lender_plan`,
   `borrower_plan`, `forward`, `forward_mail`, `check_change`; writes `create`, `lease`, `end`,
   `release`.

@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "Moved from the hosts' own mail code: `store::record_key`, `line_key` and `delivery_key` (the index a host keeps), `SHA256_META`, `What::content_type`, `large::chunk_key` and `staged_reads` (a range of a staged message as chunk reads), and `Settings::of_selection`."
+
+[[entry]]
 version = "0.1.0"
 summary = "Receiving mail: flat options (domain, addresses, catch-all, forward_to, forward_scope), the envelope decision with loop and self-forward protection and size limits, storing a message as content lines and blobs with dedupe by SHA-256, the large path as a machine, and reparse plans."

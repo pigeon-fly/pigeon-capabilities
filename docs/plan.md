@@ -448,7 +448,7 @@ Where the hosts' code goes:
 | Lending and borrowing: the lease table, forwarding, origin signatures, the gate | `spaces.names` (`lend`: the lease table and its origins, the lender's answers and mail handover, signed requests, the borrower's check), `web.routes` (`gate`), `identity.passkeys` | pure |
 | The console: enrolment, sessions, passkeys, proposals and runs, the page | `web.console` (`host`: paths, object keys, records, who, replies, the page), `identity.passkeys` (`enrol`), `web.routes` (`gate::session_cookie`), `cloud.tokens` (`proposal`: the kept proposal, the lock); its handlers, over the objects, a machine from H2; `approvals.cards` once proposals are approvals (H5) | pure |
 | The console's objects, replaced conditionally | effects named by `buckets.core`; executed by `runtime/worker` | both |
-| Mail handed over or routed | `email.receive` | pure |
+| Mail handed over or routed | `email.receive` (the index keys, `What::content_type`, `chunk_key`, `staged_reads`, `Settings::of_selection`), `spaces.names` (`lend::lent_recipient`, `copy_to`); driving `Large` against the bucket is the runtime's (H3) | pure |
 | Serving routes and the site | `web.routes`, `site` | pure |
 | The Worker's entry, bindings and cron; the command line; HTTP; the OS's randomness | `runtime/worker`, `runtime/cli`, `runtime/transport` | runtime |
 

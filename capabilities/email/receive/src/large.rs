@@ -33,6 +33,27 @@ pub const TEXT_BYTES: u64 = 16 * 1024;
 /// One part of a multipart publish.
 pub const PART_BYTES: u64 = pigeon_transfer::PART_BYTES;
 
+/// The key of scratch chunk `index` under `prefix`: `<prefix>00000000` on.
+pub fn chunk_key(prefix: &str, index: u64) -> String {
+    format!("{prefix}{index:08}")
+}
+
+/// The reads that answer `length` bytes of a message staged in chunks of `chunk_bytes`, from
+/// `offset`: each as its chunk's index, the offset within it and the bytes taken, in order.
+pub fn staged_reads(chunk_bytes: u64, offset: u64, length: u64) -> Vec<(u64, u64, u64)> {
+    let mut out = Vec::new();
+    let mut at = offset;
+    let end = offset + length;
+    while at < end {
+        let index = at / chunk_bytes;
+        let within = at % chunk_bytes;
+        let take = (chunk_bytes - within).min(end - at);
+        out.push((index, within, take));
+        at += take;
+    }
+    out
+}
+
 /// One part of a publish: its number (from 1) and the range of the message it carries.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PartRange {

@@ -582,3 +582,25 @@ fn unsigned_or_unpinned_is_refused() {
     assert_eq!(check(&empty, "GET", "/", b"", &h, AT), Err(Refused::NoKey));
     assert!(!Pinned::new(PINNED, "not a key").ready());
 }
+
+#[test]
+fn mail_for_a_lent_name_is_told_from_the_zones_own_and_its_copy_filled() {
+    assert!(lent_recipient(
+        "<mail@rough-pear.example.test>",
+        "example.test"
+    ));
+    assert!(!lent_recipient("hello@Example.Test.", "example.test"));
+    assert!(!lent_recipient("no-at-sign", "example.test"));
+    let var = |n: &str| (n == "FORWARD_TO").then(|| " copy@example.org ".to_owned());
+    assert_eq!(
+        copy_to(Some(FORWARD_TO_BINDING), &var).as_deref(),
+        Some("copy@example.org")
+    );
+    assert_eq!(
+        copy_to(Some("a@example.org"), &var).as_deref(),
+        Some("a@example.org")
+    );
+    assert_eq!(copy_to(Some(FORWARD_TO_BINDING), &|_| None), None);
+    assert_eq!(copy_to(Some("  "), &var), None);
+    assert_eq!(copy_to(None, &var), None);
+}

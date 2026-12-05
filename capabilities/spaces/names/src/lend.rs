@@ -528,6 +528,32 @@ pub fn mail(leases: &Leases, recipient: &str, now_ms: i64) -> Option<Handover> {
     }
 }
 
+/// Whether mail for `to` is for a name under the zone rather than the zone itself: everything
+/// at `primary` is the lender's own (`email.receive`'s); anything else under its zone is for a
+/// lent name, and goes by [`mail`].
+pub fn lent_recipient(to: &str, primary: &str) -> bool {
+    let to = to.trim().trim_matches(['<', '>']);
+    match to.rsplit_once('@') {
+        Some((_, domain)) => !domain
+            .trim_end_matches('.')
+            .eq_ignore_ascii_case(primary.trim_end_matches('.')),
+        None => false,
+    }
+}
+
+/// Where a lease's copy of its mail goes: its `forward_to`, [`FORWARD_TO_BINDING`] filled from
+/// `var("FORWARD_TO")`; none when unset or empty.
+pub fn copy_to(forward_to: Option<&str>, var: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let f = forward_to?.trim();
+    let value = if f == FORWARD_TO_BINDING {
+        var("FORWARD_TO")?
+    } else {
+        f.to_owned()
+    };
+    let value = value.trim().to_owned();
+    (!value.is_empty()).then_some(value)
+}
+
 /// Headers never passed on to the origin: the visitor's `X-Pigeon-*` (the lender signs its
 /// own), the host and length (set by the fetch), Cloudflare's own and the cookies (passed
 /// filtered, once).
