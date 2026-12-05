@@ -533,3 +533,38 @@ fn the_ceiling() {
     let e = ceiling(&tokens, now, 3).expect_err("full");
     assert!(e.iter().any(|p| p.code == codes::CEILING), "{e}");
 }
+
+#[test]
+fn a_used_token_is_kept_without_its_value_and_a_parent_key_must_be_set() {
+    let t = TokenUse {
+        id: "token-a".into(),
+        name: "pigeon:tenant-a:000000000000:2026-01-01T00:00:00Z".into(),
+        purpose: "read".into(),
+        expires_on: None,
+        minted_ms: 1,
+        revoked: false,
+        proposal: None,
+    };
+    assert!(left_behind(std::slice::from_ref(&t)));
+    let done = TokenUse {
+        revoked: true,
+        ..t.clone()
+    };
+    assert!(!left_behind(&[done]));
+    let v = serde_json::to_value(&t).unwrap();
+    assert_eq!(v["purpose"], "read");
+    assert!(v.get("value").is_none());
+
+    assert_eq!(parent_key(Some(" key ".into()), "MINT_KEY").unwrap(), "key");
+    let e = parent_key(Some("  ".into()), "MINT_KEY").unwrap_err();
+    assert!(e.to_string().contains("no MINT_KEY yet"), "{e}");
+    assert!(parent_key(None, "MINT_KEY").is_err());
+
+    let env = Env {
+        now_ms: 10_000,
+        entropy: [0; 32],
+    };
+    assert_eq!(skewed(&env).now_ms, 10_000 - MINT_SKEW_MS);
+    assert!((TTL_MIN_MS..=TTL_MAX_MS).contains(&READ_TTL_MS));
+    assert!((TTL_MIN_MS..=TTL_MAX_MS).contains(&WRITE_TTL_MS));
+}

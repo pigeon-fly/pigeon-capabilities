@@ -532,7 +532,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-tokens"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pigeon-kit",
  "pigeon-kit-testing",
@@ -1123,7 +1123,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-plan"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "hex",
  "pigeon-approvals",

@@ -458,3 +458,48 @@ mod run {
         assert!(check_staged(&b.modules[0].sha256, &wasm).is_err());
     }
 }
+
+mod proposal {
+    use super::*;
+    use crate::host::proposal::*;
+
+    #[test]
+    fn the_account_is_the_hosts_for_a_home_record_else_the_records() {
+        let home = record();
+        assert_eq!(account_id(&home, ACCOUNT).unwrap(), ACCOUNT);
+        assert!(account_id(&home, "").is_err());
+        assert!(account_id(&home, "ABC").is_err());
+        let mut linked = record();
+        linked.account = pigeon_spaces::Account::Linked {
+            account_id: Some(ACCOUNT.into()),
+        };
+        assert_eq!(account_id(&linked, " ").unwrap(), ACCOUNT);
+    }
+
+    #[test]
+    fn inputs_read_strictly_and_a_plans_token_covers_its_space_changes() {
+        let i: Inputs = serde_json::from_value(json!({"record": "r", "host": "h"})).unwrap();
+        assert!(i.check().is_ok());
+        assert!(
+            serde_json::from_value::<Inputs>(json!({"record": "r", "host": "h", "x": 1})).is_err()
+        );
+        let mut bad = built();
+        bad.objects
+            .insert("_pigeon/x".into(), bad.objects["index.html"].clone());
+        let i = Inputs {
+            site: Some(bad),
+            ..i
+        };
+        assert!(i.check().is_err());
+
+        let p = World::new().plan(Carries::Lender, Some(Stage::Preview), "bundle-1");
+        let steps = space_changes(&p);
+        assert!(!steps.is_empty());
+        assert_eq!(
+            steps.len(),
+            p.changes()
+                .filter(|s| matches!(s, HostStep::Space(_)))
+                .count()
+        );
+    }
+}

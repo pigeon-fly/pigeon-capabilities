@@ -8,6 +8,7 @@
 pub mod mint;
 pub mod name;
 pub mod needs;
+pub mod used;
 
 use std::collections::BTreeSet;
 
@@ -22,6 +23,10 @@ use serde_json::{Value, json};
 pub use mint::{Group, PermissionGroups, TTL_MAX_MS, TTL_MIN_MS, mint_body};
 pub use name::{Listed, Minted, Room, SOFT_CEILING, ceiling, listed, name, parse, sweep};
 pub use needs::{Needs, Scope, StepGroups, ZoneOf, group, needs, step_groups};
+pub use used::{
+    MINT_SKEW_MS, Outcome, READ_TTL_MS, Status, TokenUse, WRITE_TTL_MS, left_behind, parent_key,
+    skewed,
+};
 
 /// The problem codes of `cloud.tokens`.
 pub mod codes {
@@ -39,6 +44,8 @@ pub mod codes {
     pub const EMPTY: Code = Code::new("cloud.tokens.empty");
     /// The account is at its token ceiling.
     pub const CEILING: Code = Code::new("cloud.tokens.ceiling");
+    /// The executor has no parent key to mint with.
+    pub const PARENT: Code = Code::new("cloud.tokens.parent");
 }
 
 /// What `cloud.tokens` is: its tools and problems. It only computes.
@@ -121,6 +128,7 @@ pub fn declaration() -> Declaration {
     .problem(code(codes::ZONE).summary("a step's hostname is on no zone of the account"))
     .problem(code(codes::EMPTY).summary("the steps change nothing in the account"))
     .problem(code(codes::CEILING).summary("the account is at its token ceiling"))
+    .problem(code(codes::PARENT).summary("the executor has no parent key to mint with"))
     .placement(Placement::Inline)
 }
 

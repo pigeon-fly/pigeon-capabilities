@@ -594,6 +594,7 @@ fn approval(
     })
 }
 
+pub mod proposal;
 pub mod run;
 
 #[cfg(test)]

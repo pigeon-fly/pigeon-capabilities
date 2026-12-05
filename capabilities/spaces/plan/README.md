@@ -30,6 +30,11 @@ site's manifest) and `identity.passkeys`.
   the running Worker's own upload last); the Worker bundle (`BUNDLE_FILES`, `BundleRef` by
   module hash with its digest when staged, `bundle_digest` over names, bytes and the forward
   destination, `check_staged`). Refusals are `spaces.plan.run`.
+- `host::proposal`: what a host's plan is made from but the account. `Inputs` (the record and
+  host settings as text, the site's manifest and the Worker bundle by hash; `check`) and
+  `Submitted` (with the digest the command line planned); `account_id` (the host's own for a
+  `home` record, else the record's linked account: 32 lowercase hex, else `spaces.plan.host`);
+  `space_changes` (the space steps that change something: what a token is minted for).
 - `plan(&Inputs, today) -> Plan`: `Inputs { record, resolved, peers, account, ledger, rules,
   scripted, lender_cookies }`. Steps: each own zone in the account and live; a bucket per
   site; the one Worker, uploaded with the compiled route table, the lease table, the console's

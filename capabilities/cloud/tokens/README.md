@@ -24,6 +24,12 @@ by a per-step one.
 - `name(space, digest, at)`, `parse(name)`: `pigeon:<space>:<12 hex of the plan digest>:<RFC 3339>`.
 - `sweep(tokens, now)`: pigeon-named tokens that expired or are 30 minutes old.
   `ceiling(tokens, now, ceiling)`: room under the soft ceiling (300).
+- `used`: what an executor keeps of the tokens it mints. `TokenUse` (id, name, purpose,
+  expiry, when minted, revoked, the proposal: never the value), `left_behind`; a run's
+  `Outcome` (`applied`, `refused` or `failed`, the plan's digest and lines, its log, its tokens); the read
+  token's 5 minutes and the plan's token's 15 (`READ_TTL_MS`, `WRITE_TTL_MS`), minted from 5
+  seconds back (`skewed`); `parent_key` (the key that mints, refused while unset:
+  `cloud.tokens.parent`).
 
 Tools (read): `needs`, `mint_body`, `parse_name`, `sweep`, `ceiling`.
 
@@ -46,6 +52,6 @@ on each zone (all Read).
 
 ## Deferred
 
-- The executor, the ledger of token ids and expiries, the sweep's schedule and the bootstrap
-  upload's key: the host's.
+- The executor's calls (list, mint, read, revoke), the sweep's schedule and the bootstrap
+  upload's key: the host's, until the executor is a machine (plan.md, H2).
 - Per-call checks of what a minted token is used for (`policy/proxy`'s map) stay there.
