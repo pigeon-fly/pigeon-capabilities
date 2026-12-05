@@ -23,7 +23,7 @@ use crate::seen::Ids;
 use crate::{Account, Binding, KEEP_SECRETS};
 
 /// The plain-text binding the forward destination is uploaded as.
-pub const FORWARD_TO: &str = pigeon_spaces_names::lend::FORWARD_TO_BINDING;
+pub const FORWARD_TO: &str = "FORWARD_TO";
 
 /// The plain-text binding the space's record and settings are uploaded as: what the runtime's
 /// one Worker serves the space by.

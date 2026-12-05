@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.3"
+summary = "`HostSettings::csp`: the site's Content-Security-Policy as data (empty: the runtime's strict one), so a lender that allows an analytics beacon and a borrower that allows nothing run the same Worker."
+
+[[entry]]
 version = "0.2.2"
 summary = "`host`: a space's host settings, `.pigeon/host.toml` (`HostSettings`): one type for every host, the union of the two hosts' own `host/host.toml` (which read as they are), with the runtime's pin (`runtime`, `bundle`), `console`, a borrower's `LenderPin` and a lender's `LeaseHost`s; `convert` writes an old file as the new one. Code `spaces.host`."
 

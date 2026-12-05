@@ -643,3 +643,17 @@ fn a_run_resumes_from_its_snapshot_and_asks_again() {
     assert_eq!(asked[0].key, second[0].key);
     assert_eq!(asked[0].effect, second[0].effect);
 }
+
+#[test]
+fn the_digest_with_a_forward_destination_is_the_hosts_bundle_digest() {
+    let modules = [("index.js", &b"js"[..]), ("index_bg.wasm", &b"wasm"[..])];
+    let texts = super::run::texts(Some("owner@example.org"), None);
+    assert_eq!(
+        super::run::digest_with(modules, &texts),
+        pigeon_spaces_plan::host::run::bundle_digest(modules, Some("owner@example.org"))
+    );
+    assert_eq!(
+        super::run::digest_with(modules, &[]),
+        pigeon_spaces_plan::host::run::bundle_digest(modules, None)
+    );
+}

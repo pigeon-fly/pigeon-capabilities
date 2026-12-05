@@ -1,8 +1,672 @@
-//! `pigeon`: build, plan, propose, bootstrap and apply any space's repository. Its commands come
-//! in H3 (docs/plan.md, "H: hosts as data").
-#![forbid(unsafe_code)]
+//! `pigeon`: the one command line for every space. A space's repository holds only data
+//! (`.pigeon/space.toml`, `.pigeon/host.toml`, its site's files); this reads them and does the
+//! rest.
+//!
+//! - `check`: the record and the settings read and hold, and the site builds (for CI).
+//! - `build`: the site into `target/site/` (`public/`, `private/`, `manifest.json`).
+//! - `plan`: the account read (with the run's key, or for a space with a console against its
+//!   executor's snapshot), the plan printed and written to `plan.json`. Reads only.
+//! - `propose`: for a space with a console: the plan, its artifacts staged and the proposal
+//!   sent; the owner approves it with a passkey and the Worker's executor applies it.
+//! - `apply --plan plan.json`: a bootstrap: read and plan again, refuse unless the digest is
+//!   the one given, then run it on the run's key.
+//! - `lend-key`: the lending key's public half, which a borrower pins.
+//! - `convert-host`: a host's old `host/host.toml` as `.pigeon/host.toml`, once.
+//!
+//! The Worker uploaded is the runtime's released bundle: the version `.pigeon/host.toml`
+//! names (`runtime`), checked against its pinned digest (`bundle`); `--bundle <dir>` or
+//! `PIGEON_BUNDLE` gives the files instead.
+//!
+//! Environment: `CLOUDFLARE_API_TOKEN` (never printed; a placeholder the session's proxy
+//! replaces when unset), `CLOUDFLARE_ACCOUNT_ID` (for a `home` record whose settings name no
+//! account), `FORWARD_TO`, `PIGEON_PROPOSE_KEY`.
 
-fn main() {
-    eprintln!("pigeon: no commands yet (docs/plan.md, H3)");
-    std::process::exit(2);
+mod http;
+mod site;
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result, anyhow, bail};
+use clap::{Parser, Subcommand};
+use pigeon_cloud_cloudflare::machine::Key;
+use pigeon_cloud_cloudflare::machine::executor::BOOTSTRAP_KEY;
+use pigeon_cloud_cloudflare::machine::read::ReadAccount;
+use pigeon_cloud_cloudflare::machine::run::RunPlan;
+use pigeon_kit::declare::Offer;
+use pigeon_kit::{Day, Env};
+use pigeon_runtime_transport::console::{Snapshot, bundle_digest, space_texts};
+use pigeon_runtime_transport::{ApiObjects, Keys, Memory, Runner};
+use pigeon_spaces::host::{HostSettings, OLD_PATH, PATH};
+use pigeon_spaces_host::{Read, Space};
+use pigeon_spaces_plan::host::proposal::{Inputs, Submitted};
+use pigeon_spaces_plan::host::run::{
+    Authorization, BUNDLE_FILES, BundleRef, ModuleRef, check_approved,
+};
+use pigeon_spaces_plan::host::{HostPlan, Stage};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::http::{Api, Console};
+
+/// Where the runtime's releases are downloaded from.
+pub const RELEASES: &str =
+    "https://raw.githubusercontent.com/pigeon-fly/pigeon-capabilities/main/runtime/releases";
+
+/// What the API key is when the session's proxy puts it on requests.
+const PROXY_KEY: &str = "proxy-injected";
+
+#[derive(Parser)]
+#[command(
+    name = "pigeon",
+    about = "Check, build, plan, propose and apply a space"
+)]
+struct Cli {
+    /// The repository's root (where `.pigeon/space.toml` is); found upwards when unset.
+    #[arg(long, global = true)]
+    root: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Check that the record and the settings read and hold, and that the site builds.
+    Check,
+    /// Build the site into target/site/.
+    Build {
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Read the account and print the plan; writes plan.json.
+    Plan(Args),
+    /// Plan, stage the artifacts and send the proposal for the owner's approval.
+    Propose(Args),
+    /// Apply exactly the plan in plan.json, on the run's key (a bootstrap).
+    Apply {
+        /// The plan made by `plan`.
+        #[arg(long)]
+        plan: PathBuf,
+        #[command(flatten)]
+        args: Args,
+    },
+    /// Print the lending key's public half, for a borrower to pin as `[lender] key`.
+    LendKey,
+    /// Write .pigeon/host.toml from a host's old host/host.toml.
+    ConvertHost {
+        /// The runtime's version the space runs.
+        #[arg(long)]
+        runtime: String,
+        /// That version's bundle digest.
+        #[arg(long)]
+        bundle: String,
+        /// The space has a console (passkeys, proposals, the executor).
+        #[arg(long)]
+        console: bool,
+    },
+}
+
+#[derive(clap::Args, Clone)]
+struct Args {
+    /// A directory holding the Worker bundle (index.js, index_bg.wasm) instead of the release.
+    #[arg(long, env = "PIGEON_BUNDLE")]
+    bundle: Option<PathBuf>,
+    /// Upload a bundle that is not the one .pigeon/host.toml pins.
+    #[arg(long)]
+    unpinned: bool,
+    /// Where the console answers (default: https://<the lent name>).
+    #[arg(long)]
+    origin: Option<String>,
+    /// Read the account with the run's key even for a space with a console.
+    #[arg(long)]
+    direct: bool,
+    /// Where `plan` writes the plan.
+    #[arg(long, default_value = "plan.json")]
+    out: PathBuf,
+}
+
+fn find_root(given: Option<PathBuf>) -> Result<PathBuf> {
+    if let Some(r) = given {
+        return Ok(r);
+    }
+    let mut dir = std::env::current_dir()?;
+    loop {
+        if dir.join(".pigeon/space.toml").exists() {
+            return Ok(dir);
+        }
+        if !dir.pop() {
+            bail!("no .pigeon/space.toml here or above: pass --root");
+        }
+    }
+}
+
+/// What the runtime carries: `site` and `email.receive`, inline in the space's Worker.
+pub fn offer() -> Offer {
+    pigeon_spaces_host::offer(vec![
+        pigeon_site::declaration(),
+        pigeon_email_receive::declaration(),
+    ])
+}
+
+fn env_var(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
+}
+
+struct Repo {
+    root: PathBuf,
+    record_text: String,
+    settings_text: String,
+    space: Space,
+}
+
+fn load(root: &Path) -> Result<Repo> {
+    let record_text =
+        std::fs::read_to_string(root.join(".pigeon/space.toml")).context(".pigeon/space.toml")?;
+    let settings_text = std::fs::read_to_string(root.join(PATH)).with_context(|| {
+        format!("{PATH} (a host's old {OLD_PATH} converts with `pigeon convert-host`)")
+    })?;
+    let space = Space::load(&record_text, &settings_text, &offer(), &env_var)
+        .map_err(|p| anyhow!("the record and its settings do not hold:\n{p}"))?;
+    Ok(Repo {
+        root: root.to_path_buf(),
+        record_text,
+        settings_text,
+        space,
+    })
+}
+
+fn settings(r: &Repo) -> &HostSettings {
+    &r.space.settings
+}
+
+fn build_site(r: &Repo) -> Result<Option<site::Built>> {
+    let Some(site) = r.space.site() else {
+        return Ok(None);
+    };
+    let table = r.space.routes().map_err(|p| anyhow!("{p}"))?;
+    let commit = site_commit(&r.root);
+    site::build(
+        &r.root,
+        &table,
+        &site.name,
+        &settings(r).static_cache,
+        &commit,
+    )
+    .map(Some)
+}
+
+/// The commit that last changed the site's files (`SITE_COMMIT` when set), short; `local`
+/// outside git.
+fn site_commit(root: &Path) -> String {
+    if let Some(c) = env_var("SITE_COMMIT") {
+        return c.trim().to_owned();
+    }
+    std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args([
+            "log",
+            "-1",
+            "--format=%h",
+            "--",
+            ".pigeon/site.toml",
+            "content",
+            "static",
+        ])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| "local".into())
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or_default()
+}
+
+fn today() -> Day {
+    Env {
+        now_ms: now_ms(),
+        entropy: [0; 32],
+    }
+    .day_utc()
+}
+
+fn os_seed() -> std::result::Result<[u8; 32], String> {
+    let mut seed = [0u8; 32];
+    getrandom::getrandom(&mut seed).map_err(|e| format!("randomness: {e}"))?;
+    Ok(seed)
+}
+
+/// The bundle's files: from `--bundle`, else the release `.pigeon/host.toml` names. Checked
+/// against the pinned digest unless `unpinned`.
+async fn bundle_files(r: &Repo, args: &Args) -> Result<Vec<(String, Vec<u8>)>> {
+    let mut files = Vec::new();
+    for (name, _) in BUNDLE_FILES {
+        let bytes = match &args.bundle {
+            Some(dir) => {
+                let p = dir.join(name);
+                std::fs::read(&p).with_context(|| format!("reading {}", p.display()))?
+            }
+            None => {
+                let v = &settings(r).runtime;
+                http::download(&format!("{RELEASES}/{v}/{name}")).await?
+            }
+        };
+        files.push(((*name).to_owned(), bytes));
+    }
+    let pin = &settings(r).bundle;
+    let made = bundle_digest(files.iter().map(|(n, b)| (n.as_str(), b.as_slice())), &[]);
+    if made != *pin {
+        if !args.unpinned {
+            bail!(
+                "the bundle is {made}, not the {pin} that {PATH} pins for runtime {}: pin it, or \
+                 pass --unpinned",
+                settings(r).runtime
+            );
+        }
+        eprintln!("note: uploading bundle {made}, not the pinned {pin}");
+    }
+    Ok(files)
+}
+
+/// A proposal's inputs from the repository, their bytes kept in `staged`.
+struct Built {
+    inputs: Inputs,
+    staged: Memory,
+    forward_to: Option<String>,
+    notes: Vec<String>,
+}
+
+async fn built(r: &Repo, args: &Args) -> Result<Built> {
+    let mut staged = Memory::default();
+    let mut notes = Vec::new();
+    let site = match build_site(r)? {
+        Some(b) => {
+            b.add_to(&mut staged);
+            notes.extend(b.notes.iter().map(|n| n.to_string()));
+            Some(b.manifest)
+        }
+        None => None,
+    };
+    let forward_to = env_var("FORWARD_TO");
+    let files = bundle_files(r, args).await?;
+    let texts = space_texts(forward_to.as_deref(), &r.record_text, &r.settings_text);
+    let digest = bundle_digest(
+        files.iter().map(|(n, b)| (n.as_str(), b.as_slice())),
+        &texts,
+    );
+    let modules = files
+        .into_iter()
+        .zip(BUNDLE_FILES)
+        .map(|((name, bytes), (_, kind))| ModuleRef {
+            name,
+            content_type: (*kind).to_owned(),
+            sha256: staged.keep(bytes),
+        })
+        .collect();
+    Ok(Built {
+        inputs: Inputs {
+            record: r.record_text.clone(),
+            host: r.settings_text.clone(),
+            site,
+            bundle: Some(BundleRef {
+                digest: Some(digest),
+                modules,
+            }),
+        },
+        staged,
+        forward_to,
+        notes,
+    })
+}
+
+fn plan_with(r: &Repo, b: &Built, read: &Read, notes: Vec<String>) -> Result<HostPlan> {
+    let mut all = b.notes.clone();
+    all.extend(notes);
+    r.space
+        .plan(
+            read,
+            b.inputs.site.as_ref(),
+            b.inputs.bundle.as_ref().and_then(|x| x.digest.clone()),
+            today(),
+            all,
+        )
+        .map_err(|p| anyhow!("{p}"))
+}
+
+fn print_plan(p: &HostPlan) {
+    println!(
+        "space {} · stage {}",
+        p.space,
+        p.stage.map_or("all", Stage::as_str)
+    );
+    for (s, line) in p.steps.iter().zip(&p.lines) {
+        println!("  [{}] {line}", s.kind());
+    }
+    for n in &p.notes {
+        println!("  note: {n}");
+    }
+    println!(
+        "{} change(s){}",
+        p.changes().count(),
+        if p.stopped {
+            "; STOPPED: nothing can be applied"
+        } else {
+            ""
+        }
+    );
+    println!(
+        "approval bundle {} ({} subject(s))",
+        p.approval.bundle,
+        p.approval.subjects.len()
+    );
+    println!("digest {}", p.digest);
+}
+
+/// The account through the API on the run's key.
+struct Direct {
+    account: String,
+    token: String,
+    api: Api,
+}
+
+fn direct(r: &Repo) -> Result<Direct> {
+    let account = r
+        .space
+        .account_id(env_var("CLOUDFLARE_ACCOUNT_ID").as_deref())
+        .map_err(|p| anyhow!("{p}"))?;
+    Ok(Direct {
+        account,
+        token: env_var("CLOUDFLARE_API_TOKEN").unwrap_or_else(|| PROXY_KEY.into()),
+        api: Api::new()?,
+    })
+}
+
+/// Reads the account with the run's key, and plans.
+async fn plan_direct(
+    r: &Repo,
+    b: &Built,
+    d: &Direct,
+) -> Result<(HostPlan, pigeon_cloud_cloudflare::machine::read::Got)> {
+    let objects = ApiObjects {
+        account: d.account.clone(),
+        http: &d.api,
+        token: d.token.clone(),
+    };
+    let mut runner = Runner {
+        account: d.account.clone(),
+        http: &d.api,
+        objects: &objects,
+        staged: &b.staged,
+        keys: Keys::new(Some(d.token.clone()), None),
+        seed: None,
+    };
+    let ended = runner
+        .run(ReadAccount {
+            account: d.account.clone(),
+            record: r.space.record.clone(),
+            settings: r.space.settings.clone(),
+            worker: r.space.worker(),
+            key: Key::Run,
+        })
+        .await;
+    let got = ended.result.map_err(|p| {
+        let text = p.to_string();
+        if text.contains("HTTP 401") || text.contains("HTTP 403") {
+            anyhow!(
+                "the key was refused reading the account (CLOUDFLARE_API_TOKEN, or the \
+                 session's proxy): {text}"
+            )
+        } else {
+            anyhow!("reading the account:\n{text}")
+        }
+    })?;
+    if r.space.stage() == Some(Stage::Mail)
+        && r.space
+            .record
+            .zones
+            .iter()
+            .any(|z| !got.read.account.routing.iter().any(|x| x.zone == z.name))
+    {
+        bail!("the mail stage needs Email Routing's settings, which the key cannot read");
+    }
+    let plan = plan_with(r, b, &got.read, got.notes.clone())?;
+    Ok((plan, got))
+}
+
+fn console(r: &Repo, args: &Args) -> Result<Console> {
+    let origin = match (&args.origin, &settings(r).lender) {
+        (Some(o), _) => o.clone(),
+        (None, Some(l)) => format!("https://{}", l.name),
+        (None, None) => bail!("the space borrows no name: pass --origin"),
+    };
+    Console::new(&origin)
+}
+
+async fn snapshot(c: &Console) -> Result<Snapshot> {
+    c.get("/_pigeon/console/account").await
+}
+
+/// What the Worker answers to a proposal.
+#[derive(Debug, Deserialize)]
+struct Proposed {
+    id: String,
+    digest: String,
+    #[serde(default)]
+    expires_ms: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct Missing {
+    missing: Vec<String>,
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let root = find_root(cli.root)?;
+    match cli.command {
+        Command::Check => {
+            let r = load(&root)?;
+            let routes = r.space.routes().map_err(|p| anyhow!("{p}"))?;
+            r.space
+                .resolve()
+                .map_err(|p| anyhow!("the catalogue does not resolve:\n{p}"))?;
+            println!(
+                "space {} holds: runtime {}, routes {}",
+                r.space.record.id,
+                settings(&r).runtime,
+                routes.digest().map_err(|p| anyhow!("{p}"))?
+            );
+            if let Some(b) = build_site(&r)? {
+                println!(
+                    "the site builds: {} object(s), manifest {}",
+                    b.manifest.objects.len(),
+                    b.manifest.digest()
+                );
+            }
+            for n in &r.space.notes {
+                println!("  note: {n}");
+            }
+        }
+        Command::Build { out } => {
+            let r = load(&root)?;
+            let b = build_site(&r)?.ok_or_else(|| anyhow!("the record has no site"))?;
+            let out = out.unwrap_or_else(|| root.join("target/site"));
+            site::write(&out, &b)?;
+            println!(
+                "built {} object(s) into {} (manifest {})",
+                b.manifest.objects.len(),
+                out.display(),
+                b.manifest.digest()
+            );
+            for n in b.notes.iter() {
+                println!("  note: {n}");
+            }
+        }
+        Command::Plan(args) => {
+            let r = load(&root)?;
+            let b = built(&r, &args).await?;
+            let plan = if settings(&r).console && !args.direct {
+                let c = console(&r, &args)?;
+                let s = snapshot(&c).await?;
+                let p = plan_with(&r, &b, &s.read, vec![])?;
+                println!(
+                    "(against the executor's read of {} s ago)",
+                    (now_ms() - s.read_at_ms) / 1000
+                );
+                p
+            } else {
+                plan_direct(&r, &b, &direct(&r)?).await?.0
+            };
+            print_plan(&plan);
+            std::fs::write(&args.out, serde_json::to_vec_pretty(&plan)?)
+                .with_context(|| format!("writing {}", args.out.display()))?;
+            println!("wrote {}", args.out.display());
+        }
+        Command::Propose(args) => {
+            let r = load(&root)?;
+            if !settings(&r).console {
+                bail!("{PATH} names no console: `pigeon apply` a plan instead");
+            }
+            let b = built(&r, &args).await?;
+            let c = console(&r, &args)?;
+            let s = snapshot(&c).await?;
+            let plan = plan_with(&r, &b, &s.read, vec![])?;
+            print_plan(&plan);
+            if plan.stopped {
+                bail!("the plan is stopped: nothing to propose");
+            }
+            if plan.changes().count() == 0 {
+                println!("nothing to change: no proposal sent");
+                return Ok(());
+            }
+            let hashes: Vec<String> = b.staged.0.keys().cloned().collect();
+            let missing: Missing = c
+                .post("/_pigeon/stage/missing", &json!({ "hashes": hashes }))
+                .await?;
+            for h in &missing.missing {
+                let bytes = b.staged.0.get(h).cloned().context("a staged hash")?;
+                let _: serde_json::Value =
+                    c.post_bytes(&format!("/_pigeon/stage/{h}"), bytes).await?;
+            }
+            println!(
+                "staged {} artifact(s) ({} already there)",
+                missing.missing.len(),
+                hashes.len() - missing.missing.len()
+            );
+            let p: Proposed = c
+                .post(
+                    "/_pigeon/console/proposals",
+                    &Submitted {
+                        inputs: b.inputs,
+                        digest: plan.digest.clone(),
+                    },
+                )
+                .await?;
+            if p.digest != plan.digest {
+                bail!(
+                    "the Worker planned {} for proposal {}, not {}",
+                    p.digest,
+                    p.id,
+                    plan.digest
+                );
+            }
+            println!(
+                "proposal {} ({}) waits for the owner's passkey at {}/console/ until {} ms",
+                p.id,
+                p.digest,
+                c.origin(),
+                p.expires_ms
+            );
+        }
+        Command::Apply { plan, args } => {
+            let approved: HostPlan = serde_json::from_slice(
+                &std::fs::read(&plan).with_context(|| format!("reading {}", plan.display()))?,
+            )
+            .context("plan.json does not read")?;
+            let r = load(&root)?;
+            let b = built(&r, &args).await?;
+            let d = direct(&r)?;
+            let (fresh, got) = plan_direct(&r, &b, &d).await?;
+            check_approved(&approved.digest, &fresh).map_err(|p| anyhow!("{p}"))?;
+            println!("plan {} matches; applying", fresh.digest);
+            let job = RunPlan {
+                plan: fresh,
+                auth: Authorization::Bootstrap,
+                bootstrap: BOOTSTRAP_KEY.into(),
+                account: d.account.clone(),
+                settings: r.space.settings.clone(),
+                carries: r.space.carries(),
+                read: got.read,
+                ids: got.ids,
+                site: b.inputs.site.clone(),
+                bundle: b.inputs.bundle.clone(),
+                texts: space_texts(b.forward_to.as_deref(), &r.record_text, &r.settings_text),
+                leases: r.space.leases(today()).map_err(|p| anyhow!("{p}"))?,
+                upload_last: None,
+                key: Key::Run,
+            };
+            let objects = ApiObjects {
+                account: d.account.clone(),
+                http: &d.api,
+                token: d.token.clone(),
+            };
+            let mut runner = Runner {
+                account: d.account.clone(),
+                http: &d.api,
+                objects: &objects,
+                staged: &b.staged,
+                keys: Keys::new(Some(d.token.clone()), None),
+                seed: Some(os_seed),
+            };
+            let ended = runner.run(job).await;
+            for l in &ended.lines {
+                println!("{l}");
+            }
+            ended.result.map_err(|p| anyhow!("the run stopped:\n{p}"))?;
+        }
+        Command::LendKey => {
+            let r = load(&root)?;
+            let loc = settings(&r)
+                .lend_key
+                .clone()
+                .ok_or_else(|| anyhow!("{PATH} keeps no lending key: the space lends nothing"))?;
+            let d = direct(&r)?;
+            let key = pigeon_runtime_transport::call(
+                &d.api,
+                &d.token,
+                pigeon_cloud_cloudflare::Account::new(&d.account).get_object(&loc.bucket, &loc.key),
+            )
+            .await
+            .map_err(|e| anyhow!("{e}"))?
+            .map(|b| String::from_utf8_lossy(&b).trim().to_owned())
+            .filter(|k| pigeon_spaces_names::lend::public_key_reads(k))
+            .ok_or_else(|| {
+                anyhow!(
+                    "no lending key yet: the first apply that lends a name makes it ({}/{})",
+                    loc.bucket,
+                    loc.key
+                )
+            })?;
+            println!("{key}");
+        }
+        Command::ConvertHost {
+            runtime,
+            bundle,
+            console,
+        } => {
+            let old = std::fs::read_to_string(root.join(OLD_PATH)).context(OLD_PATH)?;
+            let text = pigeon_spaces::host::convert(&old, &runtime, &bundle, console)
+                .map_err(|p| anyhow!("{p}"))?;
+            let to = root.join(PATH);
+            std::fs::write(&to, text).with_context(|| format!("writing {}", to.display()))?;
+            println!("wrote {PATH}");
+        }
+    }
+    Ok(())
 }

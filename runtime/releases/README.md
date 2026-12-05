@@ -1,0 +1,10 @@
+# Releases
+
+One folder per version of the runtime Worker (`runtime/worker`), built with
+`worker-build --release` from the commit that adds it, and never changed after. A host names the
+version in `.pigeon/host.toml` (`runtime`) and pins its modules' digest (`bundle`); `pigeon`
+downloads the folder and refuses modules that do not match the pin.
+
+| Version | Bundle digest (modules only) |
+|---|---|
+| 0.1.0 | `sha256:490d41ef98cc91967fae113fe2960c0ba43d481c27b8b4a6bb483be0fc76a440` |

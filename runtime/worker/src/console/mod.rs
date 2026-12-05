@@ -1,0 +1,245 @@
+//! The console: passkeys, sessions, the owner's page, proposals and their approval, and the
+//! executor that applies an approved plan on a key minted for it (N5).
+//!
+//! Everything here comes after the lender's signature, and before sign-in answers exactly what
+//! the lender's decoy answers for a name it never gave: the gate page for every path, a fresh
+//! challenge of the same shape, and `gate::refused()` for every failed verify or enrolment.
+//! Only three things are let past without a session, each with its own secret: the gate's
+//! enrolment with a one-time code (the first passkey, `gate::ENROL_OPTIONS` and `gate::ENROL`,
+//! [`auth`]), a proposer key (the command line's `propose`), and the gate's sign-in itself.
+//!
+//! State is JSON under `_pigeon/console/` in the site bucket ([`crate::store`]): challenges
+//! (one use, five minutes), sessions (12 hours, kept by the hash of their id), passkeys,
+//! proposer keys (by hash), proposals, the tokens the executor minted (never a value), the
+//! executor's snapshot of the account, the enrolment state and the executor's lock (both made
+//! by the bootstrap and only replaced conditionally).
+
+pub mod auth;
+pub mod page;
+pub mod proposals;
+pub mod run;
+
+use pigeon_cloud_cloudflare::machine::executor::Executor;
+use pigeon_identity_passkeys::RelyingParty;
+use pigeon_kit::Env;
+use pigeon_kit::declare::Offer;
+use pigeon_runtime_transport::Http;
+use pigeon_spaces::host::HostSettings;
+use pigeon_spaces_host::Space;
+use pigeon_spaces_plan::host::proposal::Inputs;
+use pigeon_web_routes::gate;
+use serde::Deserialize;
+
+use crate::keys;
+use crate::store::Store;
+
+pub use pigeon_cloud_tokens::proposal::{MAX_PENDING, PROPOSAL_TTL_MS};
+pub use pigeon_web_console::host::{
+    CSP, CSS, JS, OWNER, PAGE, PROPOSER_TTL_MS, Reply, Req, SESSION_TTL_MS, STAGE_MAX, State, Who,
+    at, bearer, hash,
+};
+
+/// What the console runs with: the space as the Worker serves it.
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub space: String,
+    pub account: String,
+    pub worker: Option<String>,
+    pub settings: HostSettings,
+    /// The record's and the settings' text, for the executor's snapshot.
+    pub record_text: String,
+    pub settings_text: String,
+    /// The Worker's forward destination (`FORWARD_TO`), uploaded again with it.
+    pub forward_to: Option<String>,
+    /// What the runtime carries, to plan with.
+    pub offer: Offer,
+    /// The lent name's relying party: RP ID the name, its one origin `https://<name>`.
+    pub rp: RelyingParty,
+}
+
+impl Config {
+    /// The console of `space`, on the lent name `name`.
+    pub fn new(
+        space: &Space,
+        record_text: &str,
+        settings_text: &str,
+        forward_to: Option<String>,
+        name: &str,
+    ) -> Result<Config, String> {
+        let rp = RelyingParty::for_console(name, &format!("https://{name}"))
+            .map_err(|p| p.to_string())?;
+        Ok(Config {
+            space: space.record.id.clone(),
+            account: space.account_id(None).map_err(|p| p.to_string())?,
+            worker: space.worker(),
+            settings: space.settings.clone(),
+            record_text: record_text.to_owned(),
+            settings_text: settings_text.to_owned(),
+            forward_to,
+            offer: space.offer.clone(),
+            rp,
+        })
+    }
+
+    pub fn origin(&self) -> &str {
+        self.rp.origins.first().map(String::as_str).unwrap_or("")
+    }
+
+    /// The space a proposal's inputs make, refused unless it is this one, in this account.
+    pub fn load(&self, inputs: &Inputs) -> Result<Space, String> {
+        inputs.check().map_err(|p| p.to_string())?;
+        let f = self.forward_to.clone();
+        let space = Space::load(&inputs.record, &inputs.host, &self.offer, &|v| {
+            (v == pigeon_cloud_cloudflare::machine::run::FORWARD_TO)
+                .then(|| f.clone())
+                .flatten()
+        })
+        .map_err(|p| p.to_string())?;
+        let account = space.account_id(None).map_err(|p| p.to_string())?;
+        if space.record.id != self.space || account != self.account {
+            return Err("the proposal is for another space or account".into());
+        }
+        Ok(space)
+    }
+
+    /// The executor's jobs' common inputs, at `now_ms`.
+    pub fn executor(&self, now_ms: i64) -> Executor {
+        Executor {
+            account: self.account.clone(),
+            space: self.space.clone(),
+            worker: self.worker.clone(),
+            forward_to: self.forward_to.clone(),
+            now_ms,
+            offer: self.offer.clone(),
+        }
+    }
+}
+
+/// The console over its buckets, with the Worker's secrets.
+pub struct Console<'a, S, H> {
+    pub cfg: &'a Config,
+    /// The site bucket, where the console keeps its objects.
+    pub site: &'a S,
+    /// The mail bucket, for its count and the executor.
+    pub mail: &'a S,
+    /// The executor's API calls.
+    pub http: &'a H,
+    /// `MINT_KEY`, once the owner has put it there.
+    pub mint_key: Option<String>,
+    /// `ENROL`: the enrolment code's hash and expiry.
+    pub enrol: Option<String>,
+}
+
+/// The value of the gate's cookie in a `Cookie` header.
+pub fn cookie_value(header: Option<&str>) -> Option<&str> {
+    gate::session_value(header)
+}
+
+fn parse<T: for<'de> Deserialize<'de>>(body: &[u8]) -> Result<T, Reply> {
+    Reply::parse(body)
+}
+
+/// One of the console's own errors as a reply.
+fn internal(e: impl std::fmt::Display) -> Reply {
+    Reply::internal(e)
+}
+
+impl<S: Store, H: Http> Console<'_, S, H> {
+    /// Who the request comes from: a session, a proposer key, or nobody.
+    pub async fn who(&self, req: &Req<'_>, now_ms: i64) -> Who {
+        if let Some(v) = cookie_value(req.cookie)
+            && let Some(s) = self.session_of(v, now_ms).await
+        {
+            return Who::Owner(s);
+        }
+        if let Some(key) = bearer(req.authorization)
+            && let Some(id) = self.proposer_of(key, now_ms).await
+        {
+            return Who::Proposer { id };
+        }
+        Who::Nobody
+    }
+
+    /// The console's answer, or none: then the request is the gate's (no session) or the
+    /// site's (the owner's session). Nothing is answered here for anyone it is not for.
+    pub async fn route(&self, who: &Who, req: &Req<'_>, env: &Env) -> Option<Reply> {
+        let path = req.bare();
+        let get = req.method == "GET" || req.method == "HEAD";
+        let post = req.method == "POST";
+        match who {
+            Who::Nobody => None,
+            Who::Proposer { id } => self.proposer_route(id, req, env).await,
+            Who::Owner(session) => {
+                if post && !self.same_origin(req) {
+                    return Some(Reply::error(403, "not from the console's origin"));
+                }
+                match (path, get, post) {
+                    ("/console", true, _) => Some(Reply::Redirect {
+                        location: PAGE.into(),
+                    }),
+                    (PAGE, true, _) => Some(self.page(env).await.unwrap_or_else(|r| r)),
+                    (JS, true, _) => Some(page::js()),
+                    (CSS, true, _) => Some(page::css()),
+                    ("/_pigeon/console/approve/begin", _, true) => Some(
+                        self.approve_begin(session, req, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
+                    ("/_pigeon/console/approve/finish", _, true) => Some(
+                        self.approve_finish(session, req, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
+                    ("/_pigeon/console/reject", _, true) => {
+                        Some(self.reject(req, env).await.unwrap_or_else(|r| r))
+                    }
+                    ("/_pigeon/console/passkeys/begin", _, true) => {
+                        Some(self.passkey_begin(session, env).await.unwrap_or_else(|r| r))
+                    }
+                    ("/_pigeon/console/passkeys/finish", _, true) => Some(
+                        self.passkey_finish(session, req, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
+                    ("/_pigeon/console/proposers", _, true) => {
+                        Some(self.proposer_new(req, env).await.unwrap_or_else(|r| r))
+                    }
+                    ("/_pigeon/console/proposers/revoke", _, true) => {
+                        Some(self.proposer_revoke(req).await.unwrap_or_else(|r| r))
+                    }
+                    ("/_pigeon/console/signout", _, true) => {
+                        Some(self.sign_out(req).await.unwrap_or_else(|r| r))
+                    }
+                    _ => self.proposer_route(OWNER, req, env).await,
+                }
+            }
+        }
+    }
+
+    /// What a proposer (and the owner) may do: read the snapshot, stage, propose.
+    async fn proposer_route(&self, id: &str, req: &Req<'_>, env: &Env) -> Option<Reply> {
+        let path = req.bare();
+        let get = req.method == "GET";
+        let post = req.method == "POST";
+        let r = match (path, get, post) {
+            ("/_pigeon/console/account", true, _) => self.snapshot_reply().await,
+            ("/_pigeon/stage/missing", _, true) => self.stage_missing(req).await,
+            (p, _, true)
+                if p.strip_prefix('/')
+                    .is_some_and(|k| k.starts_with(keys::STAGE)) =>
+            {
+                self.stage(&p[1 + keys::STAGE.len()..], req).await
+            }
+            ("/_pigeon/console/proposals", _, true) => self.propose(id, req, env).await,
+            _ => return None,
+        };
+        Some(r.unwrap_or_else(|r| r))
+    }
+
+    fn same_origin(&self, req: &Req<'_>) -> bool {
+        req.origin == Some(self.cfg.origin())
+    }
+}
+
+#[cfg(test)]
+mod tests;

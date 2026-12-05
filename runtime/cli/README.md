@@ -2,5 +2,21 @@
 
 pigeon: build, plan, propose, bootstrap and apply any space's repository.
 
-An empty place until H3 (docs/plan.md, "H: hosts as data"): the code moves here from the hosts
-once the pure parts it calls are in `capabilities/`.
+## Commands
+
+| Command | What |
+|---|---|
+| `pigeon check` | Reads `.pigeon/space.toml` and `.pigeon/host.toml` and reports their problems. |
+| `pigeon build [--out DIR]` | Builds the site from `.pigeon/site.toml`. |
+| `pigeon plan [--direct] [--out plan.json]` | Plans the space against what its console last read, or against the account itself (`--direct`). |
+| `pigeon propose` | Stages the site and the released Worker in the console and proposes the plan (`PIGEON_PROPOSE_KEY`). |
+| `pigeon apply --plan plan.json` | Applies a plan on the account's token: the bootstrap, for a space with no console. |
+| `pigeon lend-key` | Makes a lender's key and keeps its public half. |
+| `pigeon convert-host` | Writes `.pigeon/host.toml` from a host's old settings. |
+
+The Worker comes from the release named by `runtime` in `.pigeon/host.toml`, checked against
+its pin (`bundle`); `--bundle DIR` (or `PIGEON_BUNDLE`) uses a local build, `--unpinned` allows
+one that does not match.
+
+Environment: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `FORWARD_TO` (the lender's forward
+destination, never committed), `SITE_COMMIT`, `PIGEON_PROPOSE_KEY`.

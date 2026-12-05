@@ -1,0 +1,353 @@
+//! Proposals: staged artifacts, the proposal planned again on arrival against the executor's
+//! snapshot, and the owner's approval with a passkey bound to the plan's digest.
+
+use crate::keys;
+use pigeon_cloud_cloudflare::machine::run::check_digest;
+use pigeon_identity_passkeys::{Assertion, issue, purpose, request_options, write_digest};
+use pigeon_kit::Env;
+use pigeon_runtime_transport::console::Snapshot;
+use pigeon_runtime_transport::console::space_texts;
+use pigeon_runtime_transport::{Http, Staged as _};
+use pigeon_spaces_plan::host::proposal::{Inputs, Submitted};
+use pigeon_spaces_plan::host::run::{BundleRef, check_staged};
+use pigeon_web::publish::{is_sha256, sha256_hex};
+use serde::Deserialize;
+use serde_json::json;
+
+use super::auth::SessionRecord;
+use super::{Console, MAX_PENDING, PROPOSAL_TTL_MS, Reply, Req, STAGE_MAX, at, internal, parse};
+use crate::store::{Store, get_json, put_json, update};
+
+pub use pigeon_cloud_tokens::proposal::{Approval, Proposal, Status};
+
+/// The staged objects, by SHA-256, in the site bucket.
+pub struct Staged<'a, S>(pub &'a S);
+
+impl<S: Store> pigeon_runtime_transport::Staged for Staged<'_, S> {
+    async fn bytes(&self, sha256: &str) -> Result<Vec<u8>, String> {
+        if !is_sha256(sha256) {
+            return Err(format!("`{sha256}` is not a SHA-256"));
+        }
+        self.0
+            .get(&at::stage(sha256))
+            .await?
+            .map(|g| g.bytes)
+            .ok_or_else(|| format!("nothing is staged as {sha256}"))
+    }
+}
+
+#[derive(Deserialize)]
+struct Hashes {
+    hashes: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct IdBody {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct FinishBody {
+    id: String,
+    assertion: Assertion,
+}
+
+impl<S: Store, H: Http> Console<'_, S, H> {
+    /// Every proposal, newest first.
+    pub async fn proposals(&self) -> Result<Vec<Proposal>, String> {
+        let mut out = Vec::new();
+        for l in self.site.list(at::PROPOSALS).await? {
+            if let Some((p, _)) = get_json::<S, Proposal>(self.site, &l.key).await? {
+                out.push(p);
+            }
+        }
+        out.sort_by_key(|p| -p.created_ms);
+        Ok(out)
+    }
+
+    pub(super) async fn snapshot_reply(&self) -> Result<Reply, Reply> {
+        match get_json::<S, Snapshot>(self.site, keys::SNAPSHOT)
+            .await
+            .map_err(internal)?
+        {
+            Some((s, _)) => Ok(Reply::json(200, serde_json::to_value(s).map_err(internal)?)),
+            None => Err(Reply::error(
+                409,
+                "the executor has not read the account yet (is MINT_KEY there?); it reads every \
+                 ten minutes",
+            )),
+        }
+    }
+
+    pub(super) async fn stage_missing(&self, req: &Req<'_>) -> Result<Reply, Reply> {
+        let h: Hashes = parse(req.body)?;
+        let mut missing = Vec::new();
+        for x in h.hashes.iter().take(1000) {
+            if !is_sha256(x) {
+                return Err(Reply::error(400, format!("`{x}` is not a SHA-256")));
+            }
+            if !self.site.has(&at::stage(x)).await.map_err(internal)? {
+                missing.push(x.clone());
+            }
+        }
+        Ok(Reply::json(200, json!({ "missing": missing })))
+    }
+
+    /// Stages an artifact at its SHA-256, checked.
+    pub(super) async fn stage(&self, sha256: &str, req: &Req<'_>) -> Result<Reply, Reply> {
+        if !is_sha256(sha256) {
+            return Err(Reply::error(404, "not a SHA-256"));
+        }
+        if req.body.len() > STAGE_MAX {
+            return Err(Reply::error(413, "too large"));
+        }
+        if sha256_hex(req.body) != sha256 {
+            return Err(Reply::error(422, "the body's SHA-256 is not the path's"));
+        }
+        let key = at::stage(sha256);
+        if !self.site.has(&key).await.map_err(internal)? {
+            self.site
+                .put(
+                    &key,
+                    req.body.to_vec(),
+                    "application/octet-stream",
+                    Some("no-store"),
+                )
+                .await
+                .map_err(internal)?;
+        }
+        Ok(Reply::json(200, json!({"ok": true, "staged": sha256})))
+    }
+
+    /// A proposal: checked, planned here against the snapshot, refused unless that is the
+    /// digest the command line planned; kept for a day.
+    pub(super) async fn propose(&self, by: &str, req: &Req<'_>, env: &Env) -> Result<Reply, Reply> {
+        let sub: Submitted = parse(req.body)?;
+        let space = self
+            .cfg
+            .load(&sub.inputs)
+            .map_err(|e| Reply::error(422, e))?;
+        let staged = Staged(self.site);
+        if let Some(m) = &sub.inputs.site {
+            for (k, e) in &m.objects {
+                if !self
+                    .site
+                    .has(&at::stage(&e.sha256))
+                    .await
+                    .map_err(internal)?
+                {
+                    return Err(Reply::error(422, format!("{k} is not staged")));
+                }
+            }
+        }
+        if let Some(b) = &sub.inputs.bundle {
+            self.check_bundle(b, &sub.inputs, &staged)
+                .await
+                .map_err(|e| Reply::error(422, format!("the Worker bundle: {e}")))?;
+        }
+        let (snapshot, _) = get_json::<S, Snapshot>(self.site, keys::SNAPSHOT)
+            .await
+            .map_err(internal)?
+            .ok_or_else(|| Reply::error(409, "the executor has not read the account yet"))?;
+        let plan = space
+            .plan(
+                &snapshot.read,
+                sub.inputs.site.as_ref(),
+                sub.inputs.bundle.as_ref().and_then(|b| b.digest.clone()),
+                env.day_utc(),
+                vec![],
+            )
+            .map_err(|e| Reply::error(422, e.to_string()))?;
+        if plan.digest != sub.digest {
+            return Err(Reply::json(
+                409,
+                json!({"ok": false, "error": "the plan here is not the one proposed: the snapshot moved; plan again",
+                    "digest": plan.digest, "proposed": sub.digest}),
+            ));
+        }
+        if plan.stopped || plan.changes().count() == 0 {
+            return Err(Reply::error(422, "the plan is stopped or changes nothing"));
+        }
+        let open = self
+            .proposals()
+            .await
+            .map_err(internal)?
+            .iter()
+            .filter(|p| p.open(env.now_ms))
+            .count();
+        if open >= MAX_PENDING {
+            return Err(Reply::error(
+                429,
+                format!("{MAX_PENDING} proposals already wait"),
+            ));
+        }
+        let id = hex::encode(env.bytes::<12>("pigeon.console.proposal"));
+        let p = Proposal {
+            id: id.clone(),
+            created_ms: env.now_ms,
+            expires_ms: env.now_ms + PROPOSAL_TTL_MS,
+            status: Status::Pending,
+            by: by.to_owned(),
+            inputs: sub.inputs,
+            digest: plan.digest.clone(),
+            lines: plan.lines.clone(),
+            kinds: plan.steps.iter().map(|s| s.kind().to_owned()).collect(),
+            approval_bundle: plan.approval.bundle.clone(),
+            notes: plan.notes.clone(),
+            approval: None,
+            outcome: None,
+        };
+        put_json(self.site, &at::proposal(&id), &p)
+            .await
+            .map_err(internal)?;
+        Ok(Reply::json(
+            200,
+            json!({"ok": true, "id": id, "digest": p.digest, "lines": p.lines, "expires_ms": p.expires_ms}),
+        ))
+    }
+
+    /// Whether a proposal's bundle is staged whole and makes the digest it names, with the
+    /// texts it is uploaded with.
+    async fn check_bundle(
+        &self,
+        b: &BundleRef,
+        inputs: &Inputs,
+        staged: &Staged<'_, S>,
+    ) -> Result<(), String> {
+        let digest = b.digest.as_deref().ok_or("the bundle names no digest")?;
+        let mut loaded = Vec::new();
+        for m in &b.modules {
+            let bytes = staged.bytes(&m.sha256).await?;
+            check_staged(&m.sha256, &bytes).map_err(|p| p.to_string())?;
+            loaded.push((m.name.clone(), bytes));
+        }
+        let texts = space_texts(self.cfg.forward_to.as_deref(), &inputs.record, &inputs.host);
+        check_digest(
+            b,
+            loaded.iter().map(|(n, x)| (n.as_str(), x.as_slice())),
+            &texts,
+            digest,
+        )
+        .map_err(|p| p.to_string())
+    }
+
+    /// What the owner's passkey binds for proposal `p`: the person, the space and proposal,
+    /// the plan's digest and its approval bundle.
+    pub fn binding(&self, person: &str, p: &Proposal) -> (String, String) {
+        let d = write_digest(
+            "apply",
+            person,
+            &json!({"space": self.cfg.space, "proposal": p.id}),
+            &json!({"plan": p.digest, "approval": p.approval_bundle}),
+            None,
+        );
+        (d.to_string(), purpose("apply", &d))
+    }
+
+    async fn open_proposal(&self, id: &str, now_ms: i64) -> Result<Proposal, Reply> {
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Reply::error(404, "no such proposal"));
+        }
+        let (p, _) = get_json::<S, Proposal>(self.site, &at::proposal(id))
+            .await
+            .map_err(internal)?
+            .ok_or_else(|| Reply::error(404, "no such proposal"))?;
+        if !p.open(now_ms) {
+            return Err(Reply::error(409, "the proposal no longer waits"));
+        }
+        Ok(p)
+    }
+
+    pub(super) async fn approve_begin(
+        &self,
+        s: &SessionRecord,
+        req: &Req<'_>,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
+        let b: IdBody = parse(req.body)?;
+        let p = self.open_proposal(&b.id, env.now_ms).await?;
+        let (_, purpose) = self.binding(&s.person, &p);
+        let c = issue(env, &purpose);
+        self.keep_challenge(&c).await.map_err(internal)?;
+        let mine: Vec<String> = self
+            .passkeys()
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .filter(|k| k.credential.person == s.person)
+            .map(|k| k.credential.id)
+            .collect();
+        Ok(Reply::json(
+            200,
+            request_options(&c, &self.cfg.rp.id, &mine),
+        ))
+    }
+
+    /// The approval: the assertion checked against the purpose worked out again from the
+    /// proposal as kept now; the proposal marked approved (conditionally), then run.
+    pub(super) async fn approve_finish(
+        &self,
+        s: &SessionRecord,
+        req: &Req<'_>,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
+        let b: FinishBody = parse(req.body)?;
+        let p = self.open_proposal(&b.id, env.now_ms).await?;
+        let (binding, purpose) = self.binding(&s.person, &p);
+        let v = self
+            .check_assertion(&b.assertion, &purpose, env.now_ms)
+            .await
+            .map_err(|e| Reply::error(403, e))?;
+        if v.person != s.person {
+            return Err(Reply::error(403, "another person's passkey"));
+        }
+        let digest = p.digest.clone();
+        let mut moved = false;
+        update(self.site, &at::proposal(&p.id), |q: &mut Proposal| {
+            if q.status != Status::Pending || q.digest != digest {
+                return Ok(false);
+            }
+            q.status = Status::Approved;
+            q.approval = Some(Approval {
+                person: v.person.clone(),
+                credential: v.credential.clone(),
+                at_ms: env.now_ms,
+                binding: binding.clone(),
+            });
+            moved = true;
+            Ok(true)
+        })
+        .await
+        .map_err(internal)?;
+        if !moved {
+            return Err(Reply::error(
+                409,
+                "the proposal changed while it was approved",
+            ));
+        }
+        let outcome = self.run_approved(env, &p.id).await;
+        Ok(Reply::json(
+            200,
+            json!({"ok": true, "id": p.id, "run": match outcome {
+                Ok(Some(o)) => serde_json::to_value(o).unwrap_or_default(),
+                Ok(None) => json!({"status": "queued", "reason": "the executor is busy; the next cron run takes it"}),
+                Err(e) => json!({"status": "queued", "reason": e}),
+            }}),
+        ))
+    }
+
+    pub(super) async fn reject(&self, req: &Req<'_>, env: &Env) -> Result<Reply, Reply> {
+        let b: IdBody = parse(req.body)?;
+        let p = self.open_proposal(&b.id, env.now_ms).await?;
+        update(self.site, &at::proposal(&p.id), |q: &mut Proposal| {
+            if q.status != Status::Pending {
+                return Ok(false);
+            }
+            q.status = Status::Rejected;
+            Ok(true)
+        })
+        .await
+        .map_err(internal)?;
+        Ok(Reply::json(200, json!({"ok": true})))
+    }
+}

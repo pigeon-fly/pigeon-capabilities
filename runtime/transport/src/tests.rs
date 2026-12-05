@@ -1,0 +1,200 @@
+use std::cell::RefCell;
+
+use pigeon_cloud_cloudflare::machine::run::digest_with;
+use pigeon_cloud_cloudflare::{Method, Request, Response};
+use pigeon_spaces_plan::host::run::{BundleRef, ModuleRef};
+use serde_json::json;
+
+use super::*;
+
+/// Answers every request with `answer`, keeping what was sent and with which token.
+struct Fake {
+    sent: RefCell<Vec<(String, String, Body)>>,
+    answer: fn(&Request) -> Response,
+}
+
+impl Http for Fake {
+    async fn send(&self, request: &Request, token: &str) -> Result<Response, String> {
+        self.sent
+            .borrow_mut()
+            .push((request.what(), token.to_owned(), request.body.clone()));
+        Ok((self.answer)(request))
+    }
+}
+
+#[derive(Default)]
+struct Buckets(RefCell<BTreeMap<String, Vec<u8>>>);
+
+impl Objects for Buckets {
+    async fn get(&self, bucket: &str, key: &str) -> Result<Option<Vec<u8>>, String> {
+        Ok(self.0.borrow().get(&format!("{bucket}/{key}")).cloned())
+    }
+    async fn put(
+        &self,
+        bucket: &str,
+        key: &str,
+        bytes: Vec<u8>,
+        _: &str,
+        _: Option<&str>,
+    ) -> Result<(), String> {
+        self.0.borrow_mut().insert(format!("{bucket}/{key}"), bytes);
+        Ok(())
+    }
+    async fn delete(&self, bucket: &str, key: &str) -> Result<(), String> {
+        self.0.borrow_mut().remove(&format!("{bucket}/{key}"));
+        Ok(())
+    }
+}
+
+fn ok(r: &Request) -> Response {
+    if r.path.ends_with("/tokens") {
+        return Response::new(
+            200,
+            json!({"success": true, "result": {"id": "t1", "name": "n", "value": "secret-value"}})
+                .to_string(),
+        );
+    }
+    Response::new(200, json!({"success": true, "result": {}}).to_string())
+}
+
+fn runner<'a>(
+    http: &'a Fake,
+    objects: &'a Buckets,
+    staged: &'a Memory,
+) -> Runner<'a, Fake, Buckets, Memory> {
+    Runner {
+        account: "0".repeat(32),
+        http,
+        objects,
+        staged,
+        keys: Keys::new(Some("run-key".into()), Some("parent-key".into())),
+        seed: Some(|| Ok([7; 32])),
+    }
+}
+
+#[test]
+fn a_minted_token_is_kept_by_id_and_never_answered() {
+    let http = Fake {
+        sent: RefCell::default(),
+        answer: ok,
+    };
+    let (objects, staged) = (Buckets::default(), Memory::default());
+    let mut r = runner(&http, &objects, &staged);
+    let o = pollster::block_on(r.answer(&Effect::Mint { body: json!({}) }));
+    assert_eq!(
+        o,
+        Outcome::Minted {
+            id: "t1".into(),
+            name: "n".into(),
+            expires_on: None
+        }
+    );
+    assert!(!format!("{o:?}").contains("secret-value"));
+    let req = Request::new(Method::Get, "/x", Body::None);
+    pollster::block_on(r.answer(&Effect::Send {
+        request: req.clone(),
+        key: Key::Minted("t1".into()),
+    }));
+    let sent = http.sent.borrow();
+    assert_eq!(sent[0].1, "parent-key");
+    assert_eq!(sent[1].1, "secret-value");
+    drop(sent);
+    let o = pollster::block_on(r.answer(&Effect::Send {
+        request: req,
+        key: Key::Minted("t2".into()),
+    }));
+    assert!(matches!(o, Outcome::Failed { .. }), "{o:?}");
+}
+
+#[test]
+fn an_upload_carries_the_modules_its_digest_names() {
+    let http = Fake {
+        sent: RefCell::default(),
+        answer: ok,
+    };
+    let objects = Buckets::default();
+    let mut staged = Memory::default();
+    let js = staged.keep(b"export default {}".to_vec());
+    let wasm = staged.keep(b"\0asm".to_vec());
+    let texts = vec![("PIGEON_SPACE".to_owned(), "{}".to_owned())];
+    let digest = digest_with(
+        [
+            ("index.js", &b"export default {}"[..]),
+            ("index_bg.wasm", &b"\0asm"[..]),
+        ],
+        &texts,
+    );
+    let bundle = BundleRef {
+        digest: Some(digest.clone()),
+        modules: vec![
+            ModuleRef {
+                name: "index.js".into(),
+                content_type: "application/javascript+module".into(),
+                sha256: js,
+            },
+            ModuleRef {
+                name: "index_bg.wasm".into(),
+                content_type: "application/wasm".into(),
+                sha256: wasm,
+            },
+        ],
+    };
+    let request = Request::new(
+        Method::Put,
+        "/accounts/a/workers/scripts/space",
+        Body::Multipart(vec![Part {
+            name: "metadata".into(),
+            filename: None,
+            content_type: "application/json".into(),
+            bytes: b"{}".to_vec(),
+        }]),
+    );
+    let mut r = runner(&http, &objects, &staged);
+    let upload = |digest: &str| Effect::Upload {
+        request: request.clone(),
+        bundle: bundle.clone(),
+        digest: digest.to_owned(),
+        texts: texts.clone(),
+        key: Key::Run,
+    };
+    let o = pollster::block_on(r.answer(&upload(&digest)));
+    assert!(matches!(o, Outcome::Answer { status: 200, .. }), "{o:?}");
+    let sent = http.sent.borrow();
+    let Body::Multipart(parts) = &sent[0].2 else {
+        panic!("multipart")
+    };
+    let names: Vec<_> = parts.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["metadata", "index.js", "index_bg.wasm"]);
+    drop(sent);
+    let o = pollster::block_on(r.answer(&upload("sha256:00")));
+    assert!(matches!(o, Outcome::Failed { .. }), "{o:?}");
+    assert_eq!(
+        http.sent.borrow().len(),
+        1,
+        "nothing sent for a wrong digest"
+    );
+}
+
+#[test]
+fn a_lending_key_sets_the_secret_and_writes_the_public_half() {
+    let http = Fake {
+        sent: RefCell::default(),
+        answer: ok,
+    };
+    let (objects, staged) = (Buckets::default(), Memory::default());
+    let mut r = runner(&http, &objects, &staged);
+    let o = pollster::block_on(r.answer(&Effect::LendKey {
+        worker: "space".into(),
+        bucket: "site".into(),
+        object: "_pigeon/lend-key.pub".into(),
+        key: Key::Run,
+    }));
+    let Outcome::Public { public } = o else {
+        panic!("{o:?}")
+    };
+    assert_eq!(
+        objects.0.borrow()["site/_pigeon/lend-key.pub"],
+        format!("{public}\n").into_bytes()
+    );
+    assert!(http.sent.borrow()[0].0.ends_with("/secrets"));
+}

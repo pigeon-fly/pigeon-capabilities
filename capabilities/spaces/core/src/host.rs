@@ -57,6 +57,10 @@ pub struct HostSettings {
     /// `Cache-Control` for files under `static/` (the template's own files carry theirs).
     #[serde(default = "static_cache")]
     pub static_cache: String,
+    /// The site's `Content-Security-Policy`; empty: the runtime's strict one (its own styles
+    /// and images, no script, no frames, no forms).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub csp: String,
     /// The console and its executor run in the space's Worker.
     #[serde(default, skip_serializing_if = "is_false")]
     pub console: bool,
@@ -161,6 +165,9 @@ impl HostSettings {
         }
         if !self.bundle.is_empty() && !is_digest(&self.bundle) {
             err(format!("`bundle` `{}` is not sha256:<64 hex>", self.bundle));
+        }
+        if self.csp.contains(['\r', '\n']) {
+            err("`csp` is one line".into());
         }
         if !self.account.is_empty() && !is_account(&self.account) {
             err(format!(

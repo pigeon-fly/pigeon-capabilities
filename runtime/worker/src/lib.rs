@@ -1,4 +1,54 @@
-//! The Worker every space runs. It reads the space's record and settings as data, never
-//! compiled in, and is released once per version. Its code comes in H3 (docs/plan.md, "H: hosts
-//! as data").
-#![forbid(unsafe_code)]
+//! The Worker every space runs. It reads the space's record and settings as data (the
+//! plain-text binding `PIGEON_SPACE`, [`space`]) and is the same bundle for every space: a
+//! release of the runtime.
+//!
+//! What it answers comes from the settings:
+//!
+//! - A lender (its own zones): `fetch` serves the site by the route table ([`serve::decide`]),
+//!   previews it at its workers.dev address, answers `/_pigeon/version`, and forwards lent
+//!   names to their borrowers, signed, by the lease table; `email` stores and forwards the
+//!   mail of its zones, and hands over a lent name's mail, signed.
+//! - A borrower (a lent name, `[lender]`): every request must be signed by the lender
+//!   ([`lend`]); the face is the gate, signed in by the space's passkeys; behind it the console
+//!   (proposals, approvals with a passkey, passkeys, minted tokens) and the site; `POST
+//!   /_pigeon/mail` stores a message the lender hands over; `scheduled` runs the executor's
+//!   cron ([`console::run`]).
+//!
+//! [`lend`], [`gate`], [`serve`], [`mail`], [`store`] and [`console`] are written against
+//! small traits so they run natively in tests; `runtime` (wasm32 only) binds them to
+//! workers-rs.
+
+pub mod console;
+pub mod gate;
+pub mod keys;
+pub mod lend;
+pub mod mail;
+pub mod serve;
+pub mod space;
+pub mod store;
+
+#[cfg(target_arch = "wasm32")]
+mod runtime;
+
+/// Now, in Unix milliseconds.
+pub fn now() -> i64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        worker::Date::now().as_millis() as i64
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or_default()
+    }
+}
+
+/// A line in the Worker's log. Never a secret.
+pub fn log(line: &str) {
+    #[cfg(target_arch = "wasm32")]
+    worker::console_log!("{line}");
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = line;
+}
