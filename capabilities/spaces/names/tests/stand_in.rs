@@ -83,3 +83,30 @@ fn a_borrowers_stand_in_lends_it_the_one_name() {
         ["spaces.names.peer"]
     );
 }
+
+#[test]
+fn the_lease_table_holds_the_leases_held_with_their_origins() {
+    use pigeon_spaces_names::lend::{Leases, Origin, leases};
+    let l = lender();
+    let held = stand_in::borrowers(&l, &|name| name == "lent-a").unwrap();
+    let origin = |name: &str| {
+        (name == "lent-a" || name == "lent-b").then(|| Origin {
+            origin: format!("https://{name}.example-sub.workers.dev/"),
+            forward_to: None,
+        })
+    };
+    let t = leases(&l, &held, Day(20_000), &origin).unwrap();
+    assert!(t.table.rows.contains_key("lent-a.example.test"));
+    // lent-b's borrower does not hold it: no row, so no origin either.
+    assert_eq!(t.origins.len(), 1);
+    assert_eq!(
+        t.origins["lent-a.example.test"].origin,
+        "https://lent-a.example-sub.workers.dev"
+    );
+    // A record that lends nothing writes an empty table.
+    let b = borrower();
+    assert_eq!(
+        leases(&b, &[], Day(20_000), &origin).unwrap(),
+        Leases::default()
+    );
+}

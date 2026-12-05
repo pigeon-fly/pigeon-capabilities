@@ -14,11 +14,15 @@
 //!   two parties are ever told of it.
 //! - [`plan`]: the lender's wildcard DNS record, route and lease table; the borrower's
 //!   borrowed zones and their limits; and what the lender's Worker forwards (open question 19).
+//! - [`lend`]: the lending protocol, v1: the lease table the lender's Worker reads, its answers,
+//!   requests signed for the borrower's origin and the borrower's check of them, mail handed
+//!   over.
 #![forbid(unsafe_code)]
 
 pub mod generate;
 pub mod lease;
 pub mod ledger;
+pub mod lend;
 pub mod plan;
 pub mod reserved;
 pub mod stand_in;

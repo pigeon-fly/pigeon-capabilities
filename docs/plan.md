@@ -445,7 +445,7 @@ Where the hosts' code goes:
 | The executor and proposals: mint, read, plan again, check the digest, apply, revoke | `cloud.tokens` (`used`: a minted token's record, a run's outcome, lifetimes, the parent key) and `spaces.plan` (`host::proposal`: the inputs, the account; `host::run`: the approved-plan check); the loop a machine from H2 | pure |
 | The site's build, its manifest and the publish diff | `site`, `content.manifest` | pure |
 | Record and settings: parse, check, resolve, the offer, peers, the lease table | `spaces.core` (`Record::substitute`, `lent_host`), `spaces.catalogue` (`inline`), `spaces.names` (`stand_in`), `web.routes` (`Compiled::digest`), `spaces.plan` (`host::Location`); `host.toml` itself at H4 | pure |
-| Lending and borrowing: the lease table, forwarding, origin signatures, the gate | `spaces.names`, `identity.passkeys` | pure |
+| Lending and borrowing: the lease table, forwarding, origin signatures, the gate | `spaces.names` (`lend`: the lease table and its origins, the lender's answers and mail handover, signed requests, the borrower's check), `web.routes` (`gate`), `identity.passkeys` | pure |
 | The console: enrolment, sessions, passkeys, proposals and runs, the page | `web.console`, `identity.passkeys`, `approvals.cards` | pure |
 | The console's objects, replaced conditionally | effects named by `buckets.core`; executed by `runtime/worker` | both |
 | Mail handed over or routed | `email.receive` | pure |

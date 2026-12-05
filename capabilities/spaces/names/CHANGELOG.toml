@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.3"
+summary = "`lend`, moved from the hosts' own lend code: the lending protocol, v1. The lease table the lender's Worker reads (`Leases`, made by `leases` from `lender_plan` and each lease's `Origin`), its answers (`answer`, `answer_for`, `mail`), requests signed with Ed25519 for the borrower's origin (`Signed`, `Lender`), the borrower's check (`Pinned`, `verify`), and the headers passed each way (`request_headers`, `response_headers`)."
+
+[[entry]]
 version = "0.2.2"
 summary = "`stand_in`, moved from the hosts' own space crates: `borrowers` (a lender's stand-ins for its borrowers, each holding its half of the leases a host says are held) and `lender` (a borrower's stand-in for its lender, lending the one name). Both refuse as `spaces.names.peer`."
 

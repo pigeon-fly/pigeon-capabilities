@@ -71,6 +71,13 @@ Component `spaces.names`, layer 2 (Part). Depends on `spaces` (the record's `[[l
   the other side of a lease when a host of one space cannot read the other record, each
   stand-in holding only its half (a `[[borrow]]` of the lent host with the lease's face; the
   lender's primary zone and one `[[lend]]` row). Refused as `spaces.names.peer`.
+- **The lending protocol, v1** (`lend`): `leases(lender, borrowers, today, origin)` is the
+  lease table the lender's Worker reads (`lender_plan`'s table and each lease's origin);
+  `answer`/`answer_for` and `mail` are what that Worker does for a request or a message under a
+  lending zone; `Lender` signs the forwarded request with Ed25519 (`Signed`: method, lent host,
+  path, time, the body's SHA-256, and a handover's envelope) and the borrower checks it against
+  the name and key it pins (`Pinned`, `verify`: one refusal for every failure); cookies and
+  `X-Pigeon-*` headers are kept apart both ways (`request_headers`, `response_headers`).
 - Tools, with fixtures: `generate`, `check`, `lookup`, `leases`, `lender_plan`,
   `borrower_plan`, `forward`, `forward_mail`, `check_change`; writes `create`, `lease`, `end`,
   `release`.
