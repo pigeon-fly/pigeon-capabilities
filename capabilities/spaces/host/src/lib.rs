@@ -61,6 +61,8 @@ pub mod codes {
     pub const LENDER: Code = Code::new("spaces.host.lender");
     /// A lender's `[[lend]]` rows and the settings' `[lend]` do not agree.
     pub const LEND: Code = Code::new("spaces.host.lend");
+    /// A site is kept in a bucket it may not be served from.
+    pub const BUCKET: Code = Code::new("spaces.host.bucket");
 
     pub const ALL: &[(Code, &str)] = &[
         (
@@ -75,12 +77,16 @@ pub mod codes {
             LEND,
             "A lender's `[[lend]]` rows and the settings' `[lend]` do not agree.",
         ),
+        (BUCKET, "A site is kept in a bucket it may not be served from."),
     ];
 }
 
 fn one(code: pigeon_kit::Code, message: impl Into<String>) -> Problems {
     Problems::one(Problem::error(code, message))
 }
+
+/// The Durable Object class the runtime's executor runs in (`EXECUTOR`).
+pub const EXECUTOR_CLASS: &str = "Executor";
 
 /// What `spaces.host` is.
 pub fn declaration() -> Declaration {
@@ -303,7 +309,20 @@ impl Space {
             ledger: &read.ledger,
             uploads: &read.uploads.bundles,
             published: read.manifest.as_ref(),
-            mail_bucket: &self.settings.mail_bucket,
+            buckets: self
+                .settings
+                .host_buckets(self.record.sites.iter().map(|s| s.bucket.as_str())),
+            lock: self
+                .settings
+                .audit_lock()
+                .map(|(bucket, retention_days)| plan_host::BucketLock {
+                    bucket: bucket.to_owned(),
+                    retention_days,
+                }),
+            executor: self
+                .settings
+                .executor_object()
+                .then(|| EXECUTOR_CLASS.to_owned()),
             site,
             bundle,
             lending,
@@ -377,6 +396,125 @@ pub fn validate(record: &Record, settings: &HostSettings) -> Problems {
                 &pigeon_spaces::Rules::default(),
             ));
             out.extend(lend_problems(record, settings));
+        }
+    }
+    out.extend(site_buckets(record, settings));
+    out
+}
+
+/// How a route serves a site on one of its hosts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Served {
+    /// To anyone.
+    Public,
+    /// Only after a session check: the host's face is the gate, or an `[[access]]` row
+    /// covers the whole route.
+    Gated,
+    /// Partly each: an `[[access]]` row covers part of the route.
+    Mixed,
+}
+
+fn under(path: &str, prefix: &str) -> bool {
+    path.starts_with(prefix)
+}
+
+fn served(record: &Record, host: &str, path: &str) -> Served {
+    let host = host.to_ascii_lowercase();
+    let face = record
+        .borrow
+        .iter()
+        .find(|b| b.name.eq_ignore_ascii_case(&host))
+        .map(|b| b.face)
+        .or_else(|| {
+            record
+                .zones
+                .iter()
+                .filter(|z| host == z.name || host.ends_with(&format!(".{}", z.name)))
+                .max_by_key(|z| z.name.len())
+                .map(|z| z.face)
+        });
+    if face == Some(pigeon_spaces::record::Face::Gate) {
+        return Served::Gated;
+    }
+    let rows = record
+        .access
+        .iter()
+        .filter(|a| a.hosts.iter().any(|h| h.eq_ignore_ascii_case(&host)));
+    let mut mixed = false;
+    for a in rows {
+        if under(path, &a.path) {
+            return Served::Gated;
+        }
+        if under(&a.path, path) {
+            mixed = true;
+        }
+    }
+    if mixed { Served::Mixed } else { Served::Public }
+}
+
+/// With `[buckets]`: each site's bucket is the public or the gated one, and is what its routes
+/// serve it as. A site in the public bucket is served to anyone on every route; one in the
+/// gated bucket only behind the gate or an `[[access]]` row covering the whole route. One site
+/// per bucket.
+pub fn site_buckets(record: &Record, settings: &HostSettings) -> Problems {
+    let mut out = Problems::new();
+    let Some(b) = &settings.buckets else {
+        return out;
+    };
+    let mut err = |m: String| out.push(Problem::error(codes::BUCKET, m));
+    let mut taken: Vec<&str> = Vec::new();
+    for site in &record.sites {
+        let gated = if site.bucket == b.public {
+            false
+        } else if site.bucket == b.gated {
+            true
+        } else {
+            err(format!(
+                "site {} is kept in `{}`: with [buckets] a site lives in the public bucket \
+                 (`{}`) or the gated one (`{}`)",
+                site.name, site.bucket, b.public, b.gated
+            ));
+            continue;
+        };
+        if taken.contains(&site.bucket.as_str()) {
+            err(format!(
+                "site {} shares `{}` with another site: one site per bucket",
+                site.name, site.bucket
+            ));
+        }
+        taken.push(&site.bucket);
+        for r in record
+            .routes
+            .iter()
+            .filter(|r| r.site.as_deref() == Some(site.name.as_str()))
+        {
+            for host in &r.hosts {
+                match (gated, served(record, host, &r.path)) {
+                    (false, Served::Public) | (true, Served::Gated) => {}
+                    (false, how) => err(format!(
+                        "site {} is in the public bucket and {host}{} serves it {}: move it to \
+                         the gated bucket",
+                        site.name,
+                        r.path,
+                        if how == Served::Gated {
+                            "behind the gate"
+                        } else {
+                            "partly behind an [[access]] row"
+                        }
+                    )),
+                    (true, how) => err(format!(
+                        "site {} is in the gated bucket and {host}{} serves it {}: move it to \
+                         the public bucket, or put the route behind the gate",
+                        site.name,
+                        r.path,
+                        if how == Served::Public {
+                            "to anyone"
+                        } else {
+                            "partly to anyone"
+                        }
+                    )),
+                }
+            }
         }
     }
     out

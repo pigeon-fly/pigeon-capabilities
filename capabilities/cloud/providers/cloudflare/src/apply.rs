@@ -59,6 +59,11 @@ pub fn calls(
         Step::CreateBucket { name, jurisdiction } => {
             one(account.create_bucket(name, jurisdiction.as_deref()))
         }
+        Step::LockBucket {
+            name,
+            retention_days,
+            ..
+        } => one(account.lock_bucket(name, *retention_days)),
         Step::UploadWorker { name, .. } => Err(invalid(format!(
             "Worker {name}'s upload needs its modules: the host uploads it"
         ))),
@@ -159,6 +164,69 @@ pub fn calls(
         )?)),
         other => Err(invalid(format!("this host cannot apply {}", other.name()))),
     }
+}
+
+/// The binding a Worker's executor object is bound as.
+pub const EXECUTOR_BINDING: &str = "EXECUTOR";
+
+/// What a space's Worker is uploaded with, by its settings: with `[buckets]`, each bucket under
+/// its role's binding (`SITE`, `GATED`, `DATA`, `AUDIT`); without, [`worker_bindings`]. Then the
+/// executor's Durable Object as `EXECUTOR` when the step carries one.
+pub fn bindings_for(
+    settings: &pigeon_spaces::host::HostSettings,
+    step: &Step,
+    forward_to: Option<&str>,
+) -> Vec<Binding> {
+    let mut bindings = match &settings.buckets {
+        None => worker_bindings(&settings.mail_bucket, step, forward_to),
+        Some(b) => {
+            let mut v: Vec<Binding> = b
+                .all()
+                .into_iter()
+                .map(|(role, name)| Binding::R2Bucket {
+                    name: role.binding().into(),
+                    bucket_name: name.to_owned(),
+                })
+                .collect();
+            if let Some(f) = forward_to {
+                v.push(Binding::PlainText {
+                    name: "FORWARD_TO".into(),
+                    text: f.to_owned(),
+                });
+            }
+            v
+        }
+    };
+    if let Step::UploadWorker {
+        executor: Some(x), ..
+    } = step
+    {
+        bindings.push(Binding::DurableObjectNamespace {
+            name: EXECUTOR_BINDING.into(),
+            class_name: x.class.clone(),
+        });
+    }
+    bindings
+}
+
+/// The migration a Worker's upload carries: the executor's class, made once.
+pub fn migration_for(step: &Step, seen: &Seen) -> Option<crate::account::Migration> {
+    let Step::UploadWorker {
+        name,
+        executor: Some(x),
+        ..
+    } = step
+    else {
+        return None;
+    };
+    if !x.migrate {
+        return None;
+    }
+    Some(crate::account::Migration {
+        old_tag: seen.worker(name).and_then(|w| w.migration_tag.clone()),
+        new_tag: x.tag.clone(),
+        new_sqlite_classes: vec![x.class.clone()],
+    })
 }
 
 /// What a space's Worker is uploaded with: its mail bucket as `MAIL`, its site's bucket (the

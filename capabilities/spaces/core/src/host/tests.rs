@@ -101,3 +101,75 @@ fn convert_pins_the_runtime_and_keeps_the_rest() {
     let again = HostSettings::parse(PATH, &s.to_toml().expect("toml")).expect("round trip");
     assert_eq!(again, s);
 }
+
+const BY_ROLE: &str = r#"
+runtime = "0.2.0"
+account = "00000000000000000000000000000001"
+compatibility_date = "2026-11-01"
+console = true
+
+[buckets]
+public = "rough-pear-public-site"
+gated = "rough-pear-gated-site"
+data = "rough-pear-data"
+audit = "rough-pear-data-audit"
+
+[audit]
+
+[lender]
+space = "tenant-a"
+name = "rough-pear.example.test"
+for = ["site", "mail"]
+key = ""
+"#;
+
+#[test]
+fn buckets_by_role_keep_the_host_s_objects_in_the_data_bucket() {
+    let s = HostSettings::parse(PATH, BY_ROLE).expect("settings");
+    let b = s.buckets.as_ref().expect("buckets");
+    assert_eq!(s.mail_bucket, "rough-pear-data");
+    assert_eq!(s.mail_prefix(), "mail/");
+    assert_eq!(
+        s.ledger,
+        Location {
+            bucket: "rough-pear-data".into(),
+            key: "_pigeon/ledger.json".into()
+        }
+    );
+    assert_eq!(s.manifest.key, "_pigeon/site-manifest.json");
+    assert_eq!(s.uploads.bucket, "rough-pear-data");
+    assert_eq!(s.audit, Some(Audit::default()));
+    assert_eq!(b.role("rough-pear-gated-site"), Some(Role::Gated));
+    assert_eq!(b.role("rough-pear-data-audit").map(Role::binding), Some("AUDIT"));
+    assert_eq!(b.role("elsewhere"), None);
+    // Parsing what a job carries again changes nothing.
+    let again: HostSettings = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+    assert!(!again.check().has_errors());
+    assert_eq!(again, s);
+}
+
+#[test]
+fn the_old_form_has_no_mail_prefix_and_needs_its_locations() {
+    let b = HostSettings::parse(OLD_PATH, BORROWER).expect("borrower");
+    assert_eq!(b.mail_prefix(), "");
+    assert!(b.buckets.is_none());
+    let missing = BORROWER.replace("mail_bucket = \"space-mail\"\n", "");
+    assert!(HostSettings::parse(OLD_PATH, &missing).is_err());
+    let audit = format!("{BORROWER}\n[audit]\n");
+    assert!(HostSettings::parse(OLD_PATH, &audit).is_err());
+}
+
+#[test]
+fn buckets_by_role_refuse_their_old_locations_and_a_bucket_twice() {
+    let with_mail = BY_ROLE.replace("console = true", "console = true\nmail_bucket = \"space-mail\"");
+    assert!(HostSettings::parse(PATH, &with_mail).is_err());
+    let with_ledger = format!("{BY_ROLE}\n[ledger]\nbucket = \"rough-pear-public-site\"\nkey = \"l.json\"\n");
+    assert!(HostSettings::parse(PATH, &with_ledger).is_err());
+    let twice = BY_ROLE.replace(
+        "gated = \"rough-pear-gated-site\"",
+        "gated = \"rough-pear-public-site\"",
+    );
+    assert!(HostSettings::parse(PATH, &twice).is_err());
+    let bad = BY_ROLE.replace("rough-pear-data-audit", "Rough_Audit");
+    assert!(HostSettings::parse(PATH, &bad).is_err());
+}

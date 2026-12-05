@@ -111,7 +111,9 @@ impl World {
             ledger: &self.ledger,
             uploads: &self.uploads,
             published: self.published.as_ref(),
-            mail_bucket: "example-mail",
+            buckets: vec!["example-mail".into()],
+            lock: None,
+            executor: None,
             site: Some(&site),
             bundle: Some(bundle.into()),
             lending,
@@ -132,6 +134,7 @@ impl World {
                         Step::CreateBucket { name, .. } => self.account.buckets.push(name.clone()),
                         Step::UploadWorker { name, .. } => {
                             self.account.workers.push(SeenWorker {
+                                migration_tag: None,
                                 name: name.clone(),
                                 workers_dev: false,
                             });
@@ -342,7 +345,9 @@ fn a_site_with_no_build_is_refused() {
         ledger: &w.ledger,
         uploads: &w.uploads,
         published: None,
-        mail_bucket: "example-mail",
+        buckets: vec!["example-mail".into()],
+            lock: None,
+            executor: None,
         site: None,
         bundle: None,
         lending: None,

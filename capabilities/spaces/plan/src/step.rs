@@ -71,6 +71,17 @@ pub enum Step {
         /// key, which the lender's Worker adds.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         protected: bool,
+        /// The Durable Object its executor runs in, bound as `EXECUTOR` (the host's to set).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        executor: Option<ExecutorObject>,
+    },
+    /// Set an R2 bucket's lock rule: no object in it overwritten or deleted before
+    /// `retention_days`, or, without it, ever. `replaces` when the bucket had another rule.
+    LockBucket {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        retention_days: Option<u32>,
+        replaces: bool,
     },
     /// Upload a capability's own Worker, `<space>-<capability>`.
     UploadCapabilityWorker {
@@ -167,6 +178,19 @@ pub enum Step {
     RemoveDestination { email: String },
 }
 
+/// The Durable Object class a Worker's executor runs in, and the migration that makes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExecutorObject {
+    /// The class, as the Worker exports it (`Executor`).
+    pub class: String,
+    /// The migration tag the Worker is at once uploaded.
+    pub tag: String,
+    /// Whether the upload carries the migration that makes the class (SQLite-backed): the
+    /// Worker is not at `tag` yet.
+    pub migrate: bool,
+}
+
 /// What an [`Step::Adopt`] takes into the ledger.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -222,6 +246,7 @@ impl Step {
             Step::Pending { .. } => "pending",
             Step::Adopt { .. } => "adopt",
             Step::CreateBucket { .. } => "create_bucket",
+            Step::LockBucket { .. } => "lock_bucket",
             Step::UploadWorker { .. } => "upload_worker",
             Step::UploadCapabilityWorker { .. } => "upload_capability_worker",
             Step::EnableWorkersDev { .. } => "enable_workers_dev",
@@ -259,8 +284,10 @@ impl Step {
             | Step::UploadCapabilityWorker { replaces: true, .. }
             | Step::AddRelyingParty { replaces: true, .. }
             | Step::SetMailRule { replaces: true, .. }
+            | Step::LockBucket { replaces: true, .. }
             | Step::Adopt { .. } => vec![Effect::Update],
             Step::CreateBucket { .. }
+            | Step::LockBucket { .. }
             | Step::UploadWorker { .. }
             | Step::UploadCapabilityWorker { .. }
             | Step::EnableWorkersDev { .. }
@@ -332,6 +359,7 @@ impl Step {
                 vec![k("destination", email)]
             }
             Step::CreateBucket { name, .. } => vec![k("bucket", name)],
+            Step::LockBucket { name, .. } => vec![k("lock", name)],
             Step::UploadWorker { name, .. } | Step::UploadCapabilityWorker { name, .. } => {
                 vec![k("worker", name)]
             }
@@ -388,12 +416,38 @@ impl Step {
                 Some(j) => format!("create bucket {name} ({j})"),
                 None => format!("create bucket {name}"),
             },
-            Step::UploadWorker { name, replaces, .. } => {
-                if *replaces {
+            Step::LockBucket {
+                name,
+                retention_days,
+                ..
+            } => match retention_days {
+                Some(d) => format!(
+                    "lock bucket {name}: nothing in it overwritten or deleted for {d} days"
+                ),
+                None => format!("lock bucket {name}: nothing in it ever overwritten or deleted"),
+            },
+            Step::UploadWorker {
+                name,
+                replaces,
+                executor,
+                ..
+            } => {
+                let mut line = if *replaces {
                     format!("upload a new version of Worker {name}")
                 } else {
                     format!("upload Worker {name}")
+                };
+                if let Some(x) = executor {
+                    line.push_str(&if x.migrate {
+                        format!(
+                            ", making its executor's Durable Object {} (migration {})",
+                            x.class, x.tag
+                        )
+                    } else {
+                        format!(", with its executor's Durable Object {}", x.class)
+                    });
                 }
+                line
             }
             Step::UploadCapabilityWorker {
                 capability,

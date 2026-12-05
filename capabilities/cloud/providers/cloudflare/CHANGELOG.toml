@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.0"
+breaking = true
+summary = "R2 bucket locks (`Account::bucket_lock`, `lock_bucket`: one rule, `pigeon`, over every key; `LockRule`, `LockCondition`), read for the audit bucket (`Reading::lock`) and applied for `lock_bucket`. Durable Objects: `Binding::DurableObjectNamespace`, `Account::upload_worker_migrating` (`Migration`: SQLite classes), `ScriptInfo::migration_tag` read into `SeenWorker`. `apply::bindings_for` binds a host's buckets by role (`SITE`, `GATED`, `DATA`, `AUDIT`) and the executor object as `EXECUTOR`; `migration_for` makes its class once."
+migration = "`Reading::worker` takes the script's migration tag (`None` where none was read)."
+
+[[entry]]
 version = "0.1.3"
 summary = "`machine`: a space's host jobs as `kit::machine` machines (plan.md, H2), written as sequential code over a `Script` replayed from the outcomes logged so far (`Scripted`, `drive`): the account read (`read::ReadAccount`, merged from both hosts' reads), the run of an approved plan (`run::RunPlan`: the site written from staged bytes by hash, the Worker's modules loaded and checked by the runtime, plain-text bindings `FORWARD_TO` and `PIGEON_SPACE` covered by the bundle's digest, `digest_with`), and the executor (`executor::Execute`, `Snapshot`, `Sweep`: minted keys per approved plan, every token revoked). Effects name keys, never their values. `seen::Ids` serializes. Transcripts under `fixtures/transcripts/`."
 

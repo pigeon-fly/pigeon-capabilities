@@ -11,6 +11,18 @@ use crate::types::*;
 /// The secrets a Worker upload keeps by default: set apart from it, and kept across it.
 pub const KEEP_SECRETS: &[&str] = &["secret_text"];
 
+/// The id of the one lock rule pigeon writes.
+pub const LOCK_RULE: &str = "pigeon";
+
+/// A Durable Object migration an upload carries: the classes it makes, SQLite-backed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Migration {
+    /// The tag the Worker is at before; none for a Worker with no migration yet.
+    pub old_tag: Option<String>,
+    pub new_tag: String,
+    pub new_sqlite_classes: Vec<String>,
+}
+
 /// One account's endpoints.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Account {
@@ -140,13 +152,38 @@ impl Account {
         keep: &[&str],
         modules: Vec<Module>,
     ) -> Result<Call<()>, Problems> {
-        let metadata = json!({
+        self.upload_worker_migrating(name, main, compatibility_date, bindings, keep, None, modules)
+    }
+
+    /// [`upload_worker`](Self::upload_worker), carrying a Durable Object `migration`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn upload_worker_migrating(
+        &self,
+        name: &str,
+        main: &str,
+        compatibility_date: &str,
+        bindings: &[Binding],
+        keep: &[&str],
+        migration: Option<&Migration>,
+        modules: Vec<Module>,
+    ) -> Result<Call<()>, Problems> {
+        let mut metadata = json!({
             "main_module": main,
             "compatibility_date": compatibility_date,
             "bindings": bindings,
             "keep_bindings": keep,
             "observability": {"enabled": true},
         });
+        if let Some(m) = migration {
+            let mut mig = json!({
+                "new_tag": m.new_tag,
+                "new_sqlite_classes": m.new_sqlite_classes,
+            });
+            if let Some(old) = &m.old_tag {
+                mig["old_tag"] = json!(old);
+            }
+            metadata["migrations"] = mig;
+        }
         let mut parts = vec![Part {
             name: "metadata".into(),
             filename: None,
@@ -285,6 +322,38 @@ impl Account {
                 },
             )),
         }
+    }
+
+    fn lock_path(&self, bucket: &str) -> String {
+        self.acct(&format!("/r2/buckets/{}/lock", seg(bucket)))
+    }
+
+    /// A bucket's lock rules; none when it has none.
+    pub fn bucket_lock(&self, bucket: &str) -> Call<Vec<LockRule>> {
+        optional::<LockRules>(req(Method::Get, self.lock_path(bucket), Body::None))
+            .map(|r| r.map(|r| r.rules).unwrap_or_default())
+    }
+
+    /// Sets a bucket's lock to one rule over every key: each object kept `retention_days`
+    /// after it is written, or for ever.
+    pub fn lock_bucket(&self, bucket: &str, retention_days: Option<u32>) -> Call<()> {
+        let condition = match retention_days {
+            Some(d) => LockCondition::Age {
+                max_age_seconds: u64::from(d) * 86_400,
+            },
+            None => LockCondition::Indefinite,
+        };
+        let rule = LockRule {
+            id: LOCK_RULE.into(),
+            enabled: true,
+            prefix: None,
+            condition,
+        };
+        done(req(
+            Method::Put,
+            self.lock_path(bucket),
+            Body::Json(json!({ "rules": [rule] })),
+        ))
     }
 
     fn object_path(&self, bucket: &str, k: &str) -> String {

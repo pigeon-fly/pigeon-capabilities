@@ -122,14 +122,15 @@ fn problem(code: pigeon_kit::Code, at: impl Into<String>, message: impl Into<Str
 }
 
 /// The name of a space's Worker, from what it serves: a space whose id is a lent name
-/// ([`Record::lent_name`]) gets the neutral [`LENT_WORKER`], never its name (a Worker's
-/// workers.dev address and bucket names must not show the name), and adding a zone later moves
-/// neither its Worker nor its bucket; else its primary zone without the TLD (`example-b.test` gives `example-b`), else the
+/// ([`Record::lent_name`]) gets its id, so the account says which space it holds (decided
+/// 2026-12-05: its workers.dev address then shows the name, and still answers only the
+/// lender's signed requests), and adding a zone later moves neither its Worker nor its bucket;
+/// the neutral [`LENT_WORKER`] the first lent spaces took is still accepted; else its primary zone without the TLD (`example-b.test` gives `example-b`), else the
 /// label of the first name it borrows (today's platform subdomains followed the space's id;
 /// lent names are generated, so a zone wins). `None` when it serves nothing yet.
 pub fn worker_for(record: &Record) -> Option<String> {
     if record.lent_name().is_some() {
-        return Some(LENT_WORKER.to_owned());
+        return Some(record.id.clone());
     }
     record
         .primary_zone()
@@ -146,8 +147,8 @@ pub fn worker_for(record: &Record) -> Option<String> {
         })
 }
 
-/// The Worker of a space named by its lent name, unless its record names another: neutral, so
-/// nothing in the account shows the name.
+/// The neutral Worker the first spaces named by a lent name took, before their Worker was
+/// named after them: still accepted without `worker_override`.
 pub const LENT_WORKER: &str = "space";
 
 /// The bucket a space's sites live in by default: its Worker's name and `-site`.
@@ -412,19 +413,6 @@ fn check_worker(r: &Record, others: &[&Record], rules: &Rules, out: &mut Problem
             format!("`{name}` must be a DNS label"),
         ));
     }
-    if r.lent_name().is_some()
-        && !r.worker_override
-        && r.id.split('-').any(|w| !w.is_empty() && name.contains(w))
-    {
-        out.push(problem(
-            codes::WORKER,
-            "worker",
-            format!(
-                "the worker `{name}` holds a word of the space's lent name: its workers.dev \
-                 address and buckets would show the name"
-            ),
-        ));
-    }
     let own = platform_worker(r, rules);
     if !own && (*name == rules.platform_worker || rules.reserved_workers.contains(name)) {
         out.push(problem(
@@ -447,12 +435,12 @@ fn check_worker(r: &Record, others: &[&Record], rules: &Rules, out: &mut Problem
     }
     if !r.worker_override && !own {
         match derived {
-            Some(n) if n != *name => out.push(
+            Some(n) if n != *name && !(r.lent_name().is_some() && name == LENT_WORKER) => out.push(
                 problem(
                     codes::WORKER,
                     "worker",
                     format!(
-                        "the worker `{name}` should be `{n}`, named after the space's zone; set \
+                        "the worker `{name}` should be `{n}`, named after the space; set \
                          worker_override to keep another name"
                     ),
                 )

@@ -846,9 +846,13 @@ fn convert(value: Value, ctx: &Context) -> Result<Converted, Problems> {
         }
     }
     // A Worker that already exists keeps its name: where the new form would derive another
-    // (a space whose id is its platform subdomain now derives the neutral lent-name Worker),
-    // the record says so.
-    if r.lent_name().is_some() && r.worker.is_some() && r.worker != crate::check::worker_for(&r) {
+    // (a space whose id is its platform subdomain derived the neutral lent-name Worker when
+    // this migration was fixed), the record says so. Compared with that neutral name, not with
+    // today's derivation, so what the migration writes and its digests do not move.
+    if r.lent_name().is_some()
+        && r.worker.is_some()
+        && r.worker.as_deref() != Some(crate::check::LENT_WORKER)
+    {
         r.worker_override = true;
     }
     Ok(Converted {

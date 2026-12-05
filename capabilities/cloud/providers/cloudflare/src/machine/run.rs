@@ -18,7 +18,7 @@ use pigeon_web::publish::Manifest;
 use serde::{Deserialize, Serialize};
 
 use super::{Effect, Halt, Job, Key, Outcome, Script, stop};
-use crate::apply::{calls, worker_bindings};
+use crate::apply::{bindings_for, calls, migration_for};
 use crate::seen::Ids;
 use crate::{Account, Binding, KEEP_SECRETS};
 
@@ -231,6 +231,20 @@ impl Running<'_> {
             if let Step::CreateBucket { name, .. } = s {
                 self.read.account.buckets.push(name.clone());
             }
+            if let Step::LockBucket {
+                name,
+                retention_days,
+                ..
+            } = s
+            {
+                let locks = &mut self.read.account.locks;
+                locks.retain(|l| l.bucket != *name);
+                locks.push(pigeon_spaces_plan::account::SeenLock {
+                    bucket: name.clone(),
+                    locked: true,
+                    retention_days: *retention_days,
+                });
+            }
             return Ok(());
         };
         let bundle = job
@@ -247,19 +261,21 @@ impl Running<'_> {
             .iter()
             .find(|(n, _)| n == FORWARD_TO)
             .map(|(_, t)| t.as_str());
-        let mut bindings = worker_bindings(&job.settings.mail_bucket, s, forward_to);
+        let mut bindings = bindings_for(&job.settings, s, forward_to);
         for (n, t) in job.texts.iter().filter(|(n, _)| n != FORWARD_TO) {
             bindings.push(Binding::PlainText {
                 name: n.clone(),
                 text: t.clone(),
             });
         }
-        let call = api.upload_worker(
+        let migration = migration_for(s, &self.read.account);
+        let call = api.upload_worker_migrating(
             name,
             BUNDLE_FILES[0].0,
             &job.settings.compatibility_date,
             &bindings,
             KEEP_SECRETS,
+            migration.as_ref(),
             vec![],
         )?;
         let crate::Call { request, read } = call;
@@ -282,6 +298,11 @@ impl Running<'_> {
             other => return Err(stop(format!("{what} was answered {other:?}"))),
         };
         read(&answer)?;
+        if let Some(m) = &migration
+            && let Some(w) = self.read.account.workers.iter_mut().find(|w| w.name == *name)
+        {
+            w.migration_tag = Some(m.new_tag.clone());
+        }
         self.read.uploads.bundles.insert(name.clone(), digest);
         let loc = &job.settings.uploads;
         if self.ready(loc) {

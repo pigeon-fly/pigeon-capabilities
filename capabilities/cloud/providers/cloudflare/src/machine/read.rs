@@ -83,9 +83,16 @@ pub fn read(
             Some(w) if w == s.id => cx.call(api.script_subdomain(&s.id), key)?,
             _ => false,
         };
-        r.worker(s.id, workers_dev);
+        r.worker(s.id, workers_dev, s.migration_tag);
     }
     r.buckets(cx.all(api.buckets(), key)?);
+    // The audit bucket's lock, once the bucket is there.
+    if let Some((audit, _)) = settings.audit_lock()
+        && r.account.buckets.iter().any(|b| b == audit)
+    {
+        let rules = cx.call(api.bucket_lock(audit), key)?;
+        r.lock(audit, rules);
+    }
     if zoned {
         r.domains(record, cx.call(api.domains(), key)?);
         for (name, id) in r.zones.clone() {

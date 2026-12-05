@@ -19,7 +19,7 @@ pub const PATH: &str = ".pigeon/host.toml";
 pub const OLD_PATH: &str = "host/host.toml";
 
 /// An object in a bucket: where a host keeps its own.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Location {
     pub bucket: String,
@@ -44,13 +44,24 @@ pub struct HostSettings {
     /// is `home` and so names none. Empty: the record's linked account, or the environment's.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub account: String,
+    /// The space's buckets by what may be read from them ([`Buckets`]). With them, the mail
+    /// bucket, the ledger, the manifest and the uploads follow from `data`, and are not written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buckets: Option<Buckets>,
+    /// The audit bucket's lock; with `[buckets]` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit: Option<Audit>,
     /// The R2 bucket received mail is stored in.
+    #[serde(default)]
     pub mail_bucket: String,
     /// Where pigeon's ledger of this space is kept.
+    #[serde(default)]
     pub ledger: Location,
     /// Where the manifest of the site's last publish is kept.
+    #[serde(default)]
     pub manifest: Location,
     /// The host's own record of what it uploaded (the Worker bundle's digest).
+    #[serde(default)]
     pub uploads: Location,
     /// The Worker's compatibility date.
     pub compatibility_date: String,
@@ -85,6 +96,93 @@ fn static_cache() -> String {
 
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+/// A space's buckets by what may be read from them; the Worker binds each under its role's
+/// name, so a path that may not read a bucket holds no handle on it (plan.md, "R3").
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Buckets {
+    /// `SITE`: the public site's build and nothing else; the only bucket the public serving
+    /// path reads.
+    pub public: String,
+    /// `GATED`: a site served only behind the gate or an `[[access]]` row, read after the
+    /// session check.
+    pub gated: String,
+    /// `DATA`: mail under [`MAIL_PREFIX`], the host's own objects under [`HOST_PREFIX`]: the
+    /// ledger, manifests, uploads, the console's records and the stage. Never served.
+    pub data: String,
+    /// `AUDIT`: `approvals.audit` records, under a bucket lock. Never served.
+    pub audit: String,
+}
+
+/// Where mail is kept in the data bucket.
+pub const MAIL_PREFIX: &str = "mail/";
+/// Where the host keeps its own objects in the data bucket (as in a site bucket before).
+pub const HOST_PREFIX: &str = "_pigeon/";
+
+/// What a bucket is bound as in the Worker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Role {
+    Public,
+    Gated,
+    Data,
+    Audit,
+}
+
+impl Role {
+    /// The key in `[buckets]`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Role::Public => "public",
+            Role::Gated => "gated",
+            Role::Data => "data",
+            Role::Audit => "audit",
+        }
+    }
+
+    /// The binding's name.
+    pub fn binding(self) -> &'static str {
+        match self {
+            Role::Public => "SITE",
+            Role::Gated => "GATED",
+            Role::Data => "DATA",
+            Role::Audit => "AUDIT",
+        }
+    }
+}
+
+impl Buckets {
+    /// Each bucket with its role, in binding order.
+    pub fn all(&self) -> [(Role, &str); 4] {
+        [
+            (Role::Public, self.public.as_str()),
+            (Role::Gated, self.gated.as_str()),
+            (Role::Data, self.data.as_str()),
+            (Role::Audit, self.audit.as_str()),
+        ]
+    }
+
+    /// The role of bucket `name`, if it is one of these.
+    pub fn role(&self, name: &str) -> Option<Role> {
+        self.all().into_iter().find(|(_, b)| *b == name).map(|(r, _)| r)
+    }
+
+    fn at(&self, key: &str) -> Location {
+        Location {
+            bucket: self.data.clone(),
+            key: format!("{HOST_PREFIX}{key}"),
+        }
+    }
+}
+
+/// The audit bucket's lock: no record in it overwritten or deleted before `retention_days`,
+/// or, without it, ever.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Audit {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retention_days: Option<u32>,
 }
 
 /// The lender, as a borrower pins it.
@@ -133,8 +231,9 @@ fn one(code: pigeon_kit::Code, message: String) -> Problems {
 impl HostSettings {
     /// Reads settings from their text; `file` names it in problems.
     pub fn parse(file: &str, text: &str) -> Result<Self, Problems> {
-        let s: HostSettings =
+        let mut s: HostSettings =
             toml::from_str(text).map_err(|e| one(crate::codes::HOST, format!("{file}: {e}")))?;
+        s.derive();
         let problems = s.check();
         if problems.has_errors() {
             return Err(problems);
@@ -142,11 +241,126 @@ impl HostSettings {
         Ok(s)
     }
 
+    /// With `[buckets]`, fills in what follows from them: the mail bucket, the ledger, the
+    /// manifest and the uploads, in the data bucket. Fields already set are left for
+    /// [`check`](Self::check) to compare.
+    pub fn derive(&mut self) {
+        let Some(b) = &self.buckets else { return };
+        if self.mail_bucket.is_empty() {
+            self.mail_bucket = b.data.clone();
+        }
+        for (loc, key) in [
+            (&mut self.ledger, "ledger.json"),
+            (&mut self.manifest, "site-manifest.json"),
+            (&mut self.uploads, "uploads.json"),
+        ] {
+            if *loc == Location::default() {
+                *loc = b.at(key);
+            }
+        }
+    }
+
+    /// The key prefix mail is kept under in the mail bucket: `mail/` in a data bucket, none in
+    /// a mail bucket of its own.
+    pub fn mail_prefix(&self) -> &'static str {
+        if self.buckets.is_some() {
+            MAIL_PREFIX
+        } else {
+            ""
+        }
+    }
+
+    /// The buckets the host keeps beside its record's sites: the mail bucket, or each of
+    /// `[buckets]` that no site in `sites` holds (a public or gated bucket no site uses yet is
+    /// made empty, so a site can move in without a new binding).
+    pub fn host_buckets<'a>(&self, sites: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+        let sites: Vec<&str> = sites.into_iter().collect();
+        match &self.buckets {
+            None => vec![self.mail_bucket.clone()],
+            Some(b) => b
+                .all()
+                .into_iter()
+                .map(|(_, n)| n)
+                .filter(|n| !sites.contains(n))
+                .map(str::to_owned)
+                .collect(),
+        }
+    }
+
+    /// The audit bucket and its retention, when the host keeps one.
+    pub fn audit_lock(&self) -> Option<(&str, Option<u32>)> {
+        let b = self.buckets.as_ref()?;
+        Some((
+            b.audit.as_str(),
+            self.audit.as_ref().and_then(|a| a.retention_days),
+        ))
+    }
+
+    /// Whether the Worker's executor runs in a Durable Object: a console on runtime 0.2 or
+    /// later (plan.md, "R3"). Before it, the executor ran under an R2 lock object.
+    pub fn executor_object(&self) -> bool {
+        self.console && runtime_at_least(&self.runtime, (0, 2))
+    }
+
     /// Whether the settings hold alone: a borrower lends nothing, a lender's leases and key
     /// are kept somewhere, the pin is whole.
     pub fn check(&self) -> Problems {
         let mut out = Problems::new();
         let mut err = |m: String| out.push(Problem::error(crate::codes::HOST, m));
+        match &self.buckets {
+            None => {
+                if self.mail_bucket.is_empty() {
+                    err("`mail_bucket` is missing (or name the buckets in [buckets])".into());
+                }
+                for (what, loc) in [
+                    ("ledger", &self.ledger),
+                    ("manifest", &self.manifest),
+                    ("uploads", &self.uploads),
+                ] {
+                    if loc.bucket.is_empty() || loc.key.is_empty() {
+                        err(format!("[{what}] is missing (or name the buckets in [buckets])"));
+                    }
+                }
+                if self.audit.is_some() {
+                    err("[audit] locks the audit bucket: name it in [buckets]".into());
+                }
+            }
+            Some(b) => {
+                let names = b.all();
+                for (i, (role, name)) in names.iter().enumerate() {
+                    if !is_bucket_name(name) {
+                        err(format!(
+                            "[buckets] {} `{name}` is not an R2 bucket name",
+                            role.word()
+                        ));
+                    }
+                    if names[..i].iter().any(|(_, n)| n == name) {
+                        err(format!("[buckets] names `{name}` twice: one bucket, one role"));
+                    }
+                }
+                if self.mail_bucket != b.data {
+                    err("with [buckets], mail is kept in the data bucket: no `mail_bucket`".into());
+                }
+                for (what, loc, key) in [
+                    ("ledger", &self.ledger, "ledger.json"),
+                    ("manifest", &self.manifest, "site-manifest.json"),
+                    ("uploads", &self.uploads, "uploads.json"),
+                ] {
+                    if *loc != b.at(key) {
+                        err(format!(
+                            "with [buckets], the {what} is kept in the data bucket: no [{what}]"
+                        ));
+                    }
+                }
+                for (what, loc) in [("leases", &self.leases), ("lend_key", &self.lend_key)] {
+                    if let Some(l) = loc
+                        && l.bucket != b.data
+                    {
+                        err(format!("with [buckets], [{what}] is kept in the data bucket"));
+                    }
+                }
+            }
+        }
         if self.lender.is_some()
             && (self.leases.is_some() || self.lend_key.is_some() || !self.lend.is_empty())
         {
@@ -193,9 +407,28 @@ impl HostSettings {
     }
 }
 
+/// Whether version `v` (`MAJOR.MINOR.PATCH`) is at least `major.minor`; an empty or unreadable
+/// version is not.
+fn runtime_at_least(v: &str, (major, minor): (u64, u64)) -> bool {
+    let mut parts = v.split('.').map(|p| p.parse::<u64>());
+    match (parts.next(), parts.next()) {
+        (Some(Ok(a)), Some(Ok(b))) => (a, b) >= (major, minor),
+        _ => false,
+    }
+}
+
 fn is_digest(s: &str) -> bool {
     s.strip_prefix("sha256:")
         .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// An R2 bucket name: 3 to 63 of lowercase letters, digits and hyphens, not starting or ending
+/// with a hyphen.
+fn is_bucket_name(s: &str) -> bool {
+    (3..=63).contains(&s.len())
+        && s.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+        && !s.starts_with('-')
+        && !s.ends_with('-')
 }
 
 fn is_account(s: &str) -> bool {

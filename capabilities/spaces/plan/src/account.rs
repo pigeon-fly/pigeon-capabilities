@@ -38,6 +38,21 @@ pub struct SeenWorker {
     /// Whether its workers.dev address is on.
     #[serde(default)]
     pub workers_dev: bool,
+    /// Its Durable Object migration tag, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub migration_tag: Option<String>,
+}
+
+/// An R2 bucket's lock, as read: one rule over the whole bucket, or none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeenLock {
+    pub bucket: String,
+    /// Whether a rule covering every key is enabled, and for how long it holds; `None` with
+    /// `locked`: for ever.
+    pub locked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retention_days: Option<u32>,
 }
 
 /// A Workers custom domain: the hostname and the Worker it serves.
@@ -215,6 +230,9 @@ pub struct Account {
     /// Email Routing rules, of every zone read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<SeenRule>,
+    /// The lock of each bucket whose lock was read (the audit bucket).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locks: Vec<SeenLock>,
     /// The account's forward destination addresses.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub destinations: Vec<SeenDestination>,
@@ -316,6 +334,16 @@ impl Account {
             "workers_dev" => self.worker(name).map_or_else(absent, |w| {
                 if w.workers_dev { "on" } else { "off" }.to_owned()
             }),
+            "lock" => match self.locks.iter().find(|l| l.bucket == name) {
+                Some(SeenLock {
+                    locked: true,
+                    retention_days: Some(d),
+                    ..
+                }) => format!("{d} days"),
+                Some(SeenLock { locked: true, .. }) => "indefinite".into(),
+                Some(_) => "none".into(),
+                None => absent(),
+            },
             "bucket" => {
                 if self.buckets.iter().any(|b| b == name) {
                     "present".into()
@@ -464,6 +492,8 @@ impl Ledger {
                 l.workers.insert(name.clone(), module.clone());
             }
             S::CreateBucket { name, .. } => add(&mut l.buckets, name),
+            // A lock is a setting of a bucket pigeon made: the ledger already holds it.
+            S::LockBucket { .. } => {}
             S::EnableWorkersDev { name } => add(&mut l.workers_dev, name),
             S::DisableWorkersDev { name } => drop(&mut l.workers_dev, name),
             S::AttachDomain { hostname, .. } => add(&mut l.domains, hostname),

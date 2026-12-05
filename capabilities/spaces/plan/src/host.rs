@@ -54,6 +54,7 @@ pub fn unsupported(carries: Carries, step: &Step) -> bool {
         ),
         Carries::Borrower => match step {
             Step::CreateBucket { .. }
+            | Step::LockBucket { .. }
             | Step::UploadWorker { .. }
             | Step::EnableWorkersDev { .. }
             | Step::DisableWorkersDev { .. }
@@ -97,6 +98,7 @@ pub fn stage_of(step: &Step) -> Stage {
     };
     match step {
         Step::CreateBucket { .. }
+        | Step::LockBucket { .. }
         | Step::UploadWorker { .. }
         | Step::UploadCapabilityWorker { .. }
         | Step::EnableWorkersDev { .. }
@@ -317,6 +319,17 @@ pub struct Lending {
     pub public: Option<String>,
 }
 
+/// A bucket the host keeps locked: nothing in it overwritten or deleted before
+/// `retention_days`, or ever.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BucketLock {
+    pub bucket: String,
+    pub retention_days: Option<u32>,
+}
+
+/// The migration tag a Worker is at once its executor's class is made.
+pub const EXECUTOR_TAG: &str = "v1";
+
 /// What a host's plan is made from.
 pub struct Made<'a> {
     /// The host's name: what its plan's digest is taken as (`<host>.host.plan`).
@@ -333,8 +346,13 @@ pub struct Made<'a> {
     pub uploads: &'a BTreeMap<String, String>,
     /// The site's last manifest in its bucket, if any.
     pub published: Option<&'a Manifest>,
-    /// The mail bucket the host keeps beside its site's.
-    pub mail_bucket: &'a str,
+    /// The buckets the host keeps beside its sites': the mail bucket, or each bucket of
+    /// `[buckets]` no record site holds.
+    pub buckets: Vec<String>,
+    /// The bucket the host locks, and how: the audit bucket.
+    pub lock: Option<BucketLock>,
+    /// The Durable Object class the Worker's executor runs in, when it runs one.
+    pub executor: Option<String>,
     /// The site's build, when the record has a site.
     pub site: Option<&'a Manifest>,
     /// The built Worker bundle's digest.
@@ -396,26 +414,51 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
         None => String::new(),
     };
 
-    // The mail bucket, made like a site's.
-    let mail = m.mail_bucket;
-    let mail_step = match (
-        m.account.buckets.iter().any(|b| b == mail),
-        m.ledger.buckets.iter().any(|b| b == mail),
+    // The host's own buckets, made like a site's.
+    let bucket_step = |name: &str| match (
+        m.account.buckets.iter().any(|b| b == name),
+        m.ledger.buckets.iter().any(|b| b == name),
     ) {
         (false, _) => Step::CreateBucket {
-            name: mail.to_owned(),
+            name: name.to_owned(),
             jurisdiction: None,
         },
         (true, true) => Step::Ok {
             what: "bucket".into(),
-            name: mail.to_owned(),
+            name: name.to_owned(),
         },
         (true, false) => Step::Conflict {
             what: "bucket".into(),
-            name: mail.to_owned(),
+            name: name.to_owned(),
             why: crate::plan::NOT_MADE_BUCKET.into(),
         },
     };
+    let mut extra: Vec<HostStep> = m
+        .buckets
+        .iter()
+        .map(|b| HostStep::Space(bucket_step(b)))
+        .collect();
+
+    // The lock, once its bucket is there.
+    if let Some(l) = &m.lock {
+        let want = match l.retention_days {
+            Some(d) => format!("{d} days"),
+            None => "indefinite".into(),
+        };
+        let now = m.account.state(&format!("lock:{}", l.bucket));
+        extra.push(HostStep::Space(if now == want {
+            Step::Ok {
+                what: "bucket lock".into(),
+                name: l.bucket.clone(),
+            }
+        } else {
+            Step::LockBucket {
+                name: l.bucket.clone(),
+                retention_days: l.retention_days,
+                replaces: now != "none" && now != crate::account::ABSENT,
+            }
+        }));
+    }
 
     // The publish.
     let publish = match (r.sites.first(), m.site) {
@@ -453,12 +496,21 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
     };
     let mut steps: Vec<HostStep> = Vec::new();
     let mut placed = false;
-    let mut extra = vec![HostStep::Space(mail_step)];
     extra.extend(publish);
-    for s in planned.steps.iter().cloned() {
-        // The mail bucket is the host's: the planner, not knowing it, keeps it as retired.
-        if matches!(&s, Step::Keep { what, name, .. } if what == "bucket" && name == mail) {
+    for mut s in planned.steps.iter().cloned() {
+        // The host's buckets are its own: the planner, not knowing them, keeps them as retired.
+        if matches!(&s, Step::Keep { what, name, .. } if what == "bucket" && m.buckets.contains(name))
+        {
             continue;
+        }
+        // The executor's Durable Object rides on the Worker's upload; its class is made once.
+        if let (Step::UploadWorker { name, executor, .. }, Some(class)) = (&mut s, &m.executor) {
+            let at = m.account.worker(name).and_then(|w| w.migration_tag.as_deref());
+            *executor = Some(crate::step::ExecutorObject {
+                class: class.clone(),
+                tag: EXECUTOR_TAG.into(),
+                migrate: at != Some(EXECUTOR_TAG),
+            });
         }
         if !placed && is_worker(&s) {
             steps.append(&mut extra);

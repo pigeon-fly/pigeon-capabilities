@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.0"
+breaking = true
+summary = "`Step::LockBucket` (`lock_bucket`: an R2 bucket's lock rule, for days or for ever) and `Step::UploadWorker::executor` (`ExecutorObject`: the Durable Object class the Worker's executor runs in, bound as `EXECUTOR`, with its migration when the Worker is not at its tag yet). `Account`: `SeenWorker::migration_tag`, `locks` (`SeenLock`, observed as `lock:<bucket>`). `host::Made`: `buckets` (every bucket the host keeps beside its sites, made like the mail bucket was), `lock` (`BucketLock`), `executor`, in place of `mail_bucket`."
+migration = "Callers of `host::make` pass `buckets: vec![mail_bucket]`, `lock: None`, `executor: None` for the plan they made before; matches on `Step` add `LockBucket`; `Step::UploadWorker` literals add `executor: None`."
+
+[[entry]]
 version = "0.1.6"
 summary = "`host::Location`: an object in a bucket, where a host keeps its own; the route table's digest is `web.routes`' `Compiled::digest` (the same digest)."
 

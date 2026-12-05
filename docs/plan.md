@@ -462,6 +462,66 @@ Where the hosts' code goes:
 | Serving routes and the site | `web.routes` (`resolve`, `gate`), `web` (`serve`: a served path as the object it reads, the fallback content type); each host's own answers (its gate, its version path, its CSP) its settings at H4 | pure |
 | The Worker's entry, bindings and cron; the command line; HTTP; the OS's randomness | `runtime/worker`, `runtime/cli`, `runtime/transport` | runtime |
 
+## R3: a space's buckets by what they may serve, and runs without a cron
+
+Decided 2026-12-05 with the borrower's owner, who stands up a second space beside the first and
+retires the first after (a rename in place would make one apply delete the console's state on
+the executor being replaced). What changes in this repository; the space itself is data.
+
+**Buckets by role.** A host's buckets are named by what may be read from them, and the Worker
+holds each under a binding of that role, so a path that may not read a bucket has no handle on
+it, whatever a bug in resolution does:
+
+| Binding | Bucket | Holds | Read by |
+|---|---|---|---|
+| `SITE` | `<space>-public-site` | the public site's build, nothing else | the public serving path, and nothing else |
+| `GATED` | `<space>-gated-site` | a site served only behind the gate or an `[[access]]` row | the serving path, after the session check |
+| `DATA` | `<space>-data` | `mail/` (`email.receive`'s keys under it), `_pigeon/` (ledger, manifests, uploads, the console's records), `_pigeon/stage/` | mail, the console, the executor |
+| `AUDIT` | `<space>-data-audit` | `approvals.audit` records, `YYYY/MM/DD/<ms>-<id>.json`, under a bucket lock | written by the executor; never served |
+
+- `.pigeon/host.toml` names them in `[buckets]` (`public`, `gated`, `data`, `audit`) and the
+  audit lock in `[audit]` (`retention_days`, absent: kept forever). With `[buckets]`,
+  `mail_bucket`, `[ledger]`, `[manifest]` and `[uploads]` are not written: they follow from
+  `data`. Without it the settings read as before, and a host on them plans exactly as before.
+- A record site's bucket is `public` or `gated`. `check` refuses a site in `public` that any
+  route serves behind the gate or an `[[access]]` row, and a site in `gated` that a route serves
+  in public: which bucket a site lives in is what it may be served as. One site per bucket (a
+  site's keys are its paths).
+- The plan makes every bucket `[buckets]` names, and a new step, `lock_bucket`, sets the audit
+  bucket's lock rule (R2's bucket lock: no object in it overwritten or deleted before its age,
+  or ever). The account read reads that rule, so a rule changed outside pigeon is planned back.
+
+**Names carry the space.** A space named by its lent name gets its id as its Worker
+(`worker_for`), and its buckets `<space>-…`, so the account says which space each thing is.
+Its workers.dev origin then shows the name; it still answers only the lender's signed
+requests. The neutral `space` the first borrower took is still accepted.
+
+**The executor in a Durable Object.** The first platform's *Approver*, in the runtime: a SQLite
+Durable Object class `Executor`, one per space (`idFromName(<space>)`), bound as `EXECUTOR`.
+
+- Approving records the decision and enqueues the proposal's id with the object (`INSERT OR
+  IGNORE`, an alarm in 0 s), and returns. The alarm runs the queue oldest first. One object and
+  alarms that never overlap are the lock: the R2 lock object goes.
+- A proposal found `running` when an alarm starts died with the last one: it is marked failed
+  ("the run stopped: read the account before proposing again"), never run twice.
+- After a run the alarm reads the account again for the snapshot; it re-arms itself hourly for
+  the sweep (minted tokens live minutes), the snapshot and clearing what expired. The cron goes.
+  (Nothing in the runtime set it: the first borrower's came from its old host's bootstrap.)
+- The upload carries the class's migration (`new_sqlite_classes = ["Executor"]`, tag `v1`):
+  `upload_worker` names the binding and the tag, and the account read keeps each script's
+  `migration_tag`, so the migration is sent once. SQLite Durable Objects are on the Workers Free
+  plan.
+
+**Audit.** Each decision (approved, rejected) and each run's end is one `approvals.audit`
+record in `AUDIT`: who, which proposal and digest, the steps' names, the tokens' ids, the
+outcome; never a value. A failure to write it is logged and does not stop the run.
+
+| Phase | What | Done when |
+|---|---|---|
+| R3.1 settings (done) | `spaces.core`: `[buckets]`, `[audit]`, the Worker named after the space; `spaces.host`: the site's bucket checked against its access | the two live hosts' settings read and plan unchanged |
+| R3.2 plan (done) | `spaces.plan`: the host's buckets, `lock_bucket`, the executor object on the upload; `cloud.cloudflare`: the lock call and read, bindings by role, the Durable Object binding and migration | a plan for a space with `[buckets]` from an empty account, and again once applied |
+| R3.3 runtime 0.2.0 | `runtime/worker`: bindings by role, `Executor`, no cron, audit records; old settings still served by `SITE`/`MAIL` | the console tests run on the queue; a release with its digest |
+
 ## Stand-up: wire the hosts, migrate, test, deploy
 
 Only now does anything run for real.

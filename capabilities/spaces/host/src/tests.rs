@@ -249,3 +249,181 @@ fn its_declaration_checks() {
     let problems = pigeon_kit::declare::check(&declaration());
     assert!(problems.is_empty(), "{problems}");
 }
+
+/// The borrower with its buckets by role: its one site behind the gate, in the gated bucket.
+fn by_role() -> (String, String) {
+    let record = BORROWER
+        .replace("worker = \"space\"", "worker = \"rough-pear\"")
+        .replace(
+            "bucket = \"space-site\"",
+            "bucket = \"rough-pear-gated-site\"\nbucket_override = true",
+        );
+    let host = r#"
+runtime = "0.2.0"
+account = "00000000000000000000000000000001"
+compatibility_date = "2026-11-01"
+
+[buckets]
+public = "rough-pear-public-site"
+gated = "rough-pear-gated-site"
+data = "rough-pear-data"
+audit = "rough-pear-data-audit"
+
+[audit]
+
+[lender]
+space = "tenant-a"
+name = "rough-pear.example.test"
+for = ["site", "mail"]
+key = ""
+"#;
+    (record, host.to_owned())
+}
+
+#[test]
+fn a_gated_site_in_the_gated_bucket_loads() {
+    let (record, host) = by_role();
+    let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
+    assert_eq!(s.settings.mail_bucket, "rough-pear-data");
+}
+
+#[test]
+fn a_site_is_refused_in_a_bucket_it_may_not_be_served_from() {
+    let (record, host) = by_role();
+    // Behind the gate, in the public bucket.
+    let public = record.replace("rough-pear-gated-site", "rough-pear-public-site");
+    let e = Space::load(&public, &host, &offer_(), &|_| None).expect_err("refused");
+    assert!(e.to_string().contains("gated bucket"), "{e}");
+    // In neither site bucket.
+    let data = record.replace("rough-pear-gated-site", "rough-pear-data");
+    assert!(Space::load(&data, &host, &offer_(), &|_| None).is_err());
+}
+
+#[test]
+fn how_a_route_serves_follows_face_and_access() {
+    let (record, _) = by_role();
+    let mut r = parse_record(&record).unwrap();
+    assert_eq!(served(&r, "rough-pear.example.test", "/"), Served::Gated);
+    r.borrow[0].face = pigeon_spaces::record::Face::Site;
+    assert_eq!(served(&r, "rough-pear.example.test", "/"), Served::Public);
+    r.access.push(pigeon_spaces::record::AccessRule {
+        hosts: vec!["rough-pear.example.test".into()],
+        path: "/reports/".into(),
+        allow: vec!["members".into()],
+    });
+    assert_eq!(served(&r, "rough-pear.example.test", "/"), Served::Mixed);
+    assert_eq!(served(&r, "rough-pear.example.test", "/reports/"), Served::Gated);
+    assert_eq!(served(&r, "rough-pear.example.test", "/reports/q4/"), Served::Gated);
+}
+
+fn changes(p: &HostPlan) -> Vec<String> {
+    p.steps
+        .iter()
+        .filter(|s| s.changes())
+        .map(|s| s.line())
+        .collect()
+}
+
+#[test]
+fn buckets_by_role_plan_every_bucket_the_lock_and_the_executor() {
+    let (record, host) = by_role();
+    let host = host.replace("runtime = \"0.2.0\"", "runtime = \"0.2.0\"\nconsole = true");
+    let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
+    assert!(s.settings.executor_object());
+    let p = s
+        .plan(
+            &read("00000000000000000000000000000001"),
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    assert!(!p.stopped, "{:#?}", p.lines);
+    let lines = changes(&p);
+    for b in [
+        "rough-pear-public-site",
+        "rough-pear-gated-site",
+        "rough-pear-data",
+        "rough-pear-data-audit",
+    ] {
+        assert_eq!(
+            lines.iter().filter(|l| **l == format!("create bucket {b}")).count(),
+            1,
+            "{lines:#?}"
+        );
+    }
+    assert!(
+        lines.contains(&"lock bucket rough-pear-data-audit: nothing in it ever overwritten or deleted".into()),
+        "{lines:#?}"
+    );
+    let upload = p
+        .steps
+        .iter()
+        .find_map(|s| match s {
+            pigeon_spaces_plan::host::HostStep::Space(
+                st @ pigeon_spaces_plan::Step::UploadWorker { .. },
+            ) => Some(st.clone()),
+            _ => None,
+        })
+        .expect("an upload");
+    let pigeon_spaces_plan::Step::UploadWorker { name, executor, .. } = &upload else {
+        unreachable!()
+    };
+    assert_eq!(name, "rough-pear");
+    let x = executor.as_ref().expect("the executor's object");
+    assert_eq!((x.class.as_str(), x.tag.as_str(), x.migrate), ("Executor", "v1", true));
+    // The buckets and the lock come before the Worker.
+    let at = |l: &str| p.lines.iter().position(|x| x.starts_with(l)).unwrap();
+    assert!(at("lock bucket") < at("upload Worker"));
+    assert!(at("create bucket rough-pear-data-audit") < at("lock bucket"));
+
+    // Applied: the buckets pigeon's, the lock read, the Worker at v1 with the same bundle.
+    let mut done = read("00000000000000000000000000000001");
+    for st in p.steps.iter() {
+        if let pigeon_spaces_plan::host::HostStep::Space(st) = st {
+            done.ledger = done.ledger.after(st);
+            match st {
+                pigeon_spaces_plan::Step::CreateBucket { name, .. } => {
+                    done.account.buckets.push(name.clone())
+                }
+                pigeon_spaces_plan::Step::UploadWorker { name, .. } => {
+                    done.account.workers.push(pigeon_spaces_plan::account::SeenWorker {
+                        name: name.clone(),
+                        workers_dev: false,
+                        migration_tag: Some("v1".into()),
+                    });
+                    done.uploads.bundles.insert(name.clone(), "bundle-1".into());
+                }
+                _ => {}
+            }
+        }
+    }
+    done.account.locks.push(pigeon_spaces_plan::account::SeenLock {
+        bucket: "rough-pear-data-audit".into(),
+        locked: true,
+        retention_days: None,
+    });
+    done.manifest = Some(manifest());
+    let again = s
+        .plan(&done, Some(&manifest()), Some("bundle-1".into()), Day(20_791), vec![])
+        .expect("plan");
+    let left = changes(&again);
+    assert!(
+        left.iter().all(|l| l.contains("workers.dev")),
+        "only the origin is left: {left:#?}"
+    );
+    // A lock taken off outside pigeon is planned back.
+    done.account.locks[0].locked = false;
+    let back = s
+        .plan(&done, Some(&manifest()), Some("bundle-1".into()), Day(20_791), vec![])
+        .expect("plan");
+    assert!(changes(&back).iter().any(|l| l.starts_with("lock bucket")));
+}
+
+#[test]
+fn the_old_form_plans_its_mail_bucket_and_no_executor_object() {
+    let s = Space::load(BORROWER, BORROWER_HOST, &offer_(), &|_| None).expect("loads");
+    assert!(!s.settings.executor_object());
+    assert_eq!(s.settings.host_buckets(["space-site"]), ["space-mail"]);
+}

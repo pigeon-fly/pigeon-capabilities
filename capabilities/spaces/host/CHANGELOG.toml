@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "`site_buckets` (code `spaces.host.bucket`): with `[buckets]`, a site lives in the public or the gated bucket and is what its routes serve it as (public to anyone; gated only behind the gate or an `[[access]]` row over the whole route), one site per bucket. The plan makes every bucket of `[buckets]`, locks the audit one, and puts the executor's Durable Object (`EXECUTOR_CLASS`) on the Worker's upload."
+
+[[entry]]
 version = "0.1.0"
 summary = "Made (plan.md, H3/H4): `Space` (the record and `.pigeon/host.toml` read and checked together, peers, routes, the lease table, the account, the plan via `spaces.plan::host::make`), `validate`, `lend_problems`, `offer`, `resolve`, `Read`. Merged from the two first hosts' own `space` crates; plans the same as both."

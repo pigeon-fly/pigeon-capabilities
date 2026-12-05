@@ -23,6 +23,55 @@ pub struct ZoneInfo {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct ScriptInfo {
     pub id: String,
+    /// Its Durable Object migration tag, when it has one.
+    #[serde(default)]
+    pub migration_tag: Option<String>,
+}
+
+/// One rule of an R2 bucket's lock, as the API reads and writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LockRule {
+    pub id: String,
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
+    pub condition: LockCondition,
+}
+
+/// How long a lock rule holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type")]
+pub enum LockCondition {
+    /// Each object for this long after it was written.
+    Age {
+        #[serde(rename = "maxAgeSeconds")]
+        max_age_seconds: u64,
+    },
+    /// Until a date.
+    Date { date: String },
+    /// For ever.
+    Indefinite,
+}
+
+impl LockCondition {
+    /// Whole days for an age; none for ever. A date-bound rule counts as for ever: pigeon
+    /// never writes one, and it is the stronger reading.
+    pub fn days(&self) -> Option<u32> {
+        match self {
+            LockCondition::Age { max_age_seconds } => {
+                Some(u32::try_from(max_age_seconds / 86_400).unwrap_or(u32::MAX))
+            }
+            LockCondition::Date { .. } | LockCondition::Indefinite => None,
+        }
+    }
+}
+
+/// A bucket's lock rules.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub(crate) struct LockRules {
+    #[serde(default)]
+    pub rules: Vec<LockRule>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -168,6 +217,7 @@ impl AddressInfo {
 pub enum Binding {
     R2Bucket { name: String, bucket_name: String },
     PlainText { name: String, text: String },
+    DurableObjectNamespace { name: String, class_name: String },
 }
 
 /// A Worker module to upload.

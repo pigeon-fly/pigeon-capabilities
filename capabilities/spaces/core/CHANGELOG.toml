@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.0"
+breaking = true
+summary = "A space named by its lent name gets its id as its Worker (`worker_for`), so the account says which space it holds; the neutral `space` (`LENT_WORKER`) is still accepted without `worker_override`, and the refusal of a Worker holding a word of the name is gone. `HostSettings`: `[buckets]` (`Buckets`: `public`, `gated`, `data`, `audit`, each bound by its `Role`), `[audit]` (`retention_days`, absent: for ever); with `[buckets]` the mail bucket, ledger, manifest and uploads follow from `data` (`derive`, `mail_prefix`), and `host_buckets`, `audit_lock`, `executor_object` (a console on runtime 0.2 or later runs its executor in a Durable Object). `migrate` writes what it wrote before."
+migration = "A record named by its lent name that left `worker` out, relying on the neutral default, writes `worker = \"space\"`. Rust callers building `HostSettings` add `buckets: None, audit: None`."
+
+[[entry]]
 version = "0.2.3"
 summary = "`HostSettings::csp`: the site's Content-Security-Policy as data (empty: the runtime's strict one), so a lender that allows an analytics beacon and a borrower that allows nothing run the same Worker."
 

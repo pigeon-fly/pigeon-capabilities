@@ -159,8 +159,36 @@ impl Reading {
     }
 
     /// A Worker, and whether its workers.dev address is on (read only for the space's own).
-    pub fn worker(&mut self, name: String, workers_dev: bool) {
-        self.account.workers.push(SeenWorker { name, workers_dev });
+    pub fn worker(&mut self, name: String, workers_dev: bool, migration_tag: Option<String>) {
+        self.account.workers.push(SeenWorker {
+            name,
+            workers_dev,
+            migration_tag,
+        });
+    }
+
+    /// A bucket's lock rules, as read: locked when an enabled rule covers every key.
+    pub fn lock(&mut self, bucket: &str, rules: Vec<crate::types::LockRule>) {
+        let whole = rules
+            .iter()
+            .filter(|r| r.enabled && r.prefix.as_deref().unwrap_or_default().is_empty());
+        let mut locked = false;
+        let mut days: Option<Option<u32>> = None;
+        for r in whole {
+            locked = true;
+            let d = r.condition.days();
+            // The longest rule holds: for ever over any age.
+            days = Some(match (days, d) {
+                (None, d) => d,
+                (Some(None), _) | (_, None) => None,
+                (Some(Some(a)), Some(b)) => Some(a.max(b)),
+            });
+        }
+        self.account.locks.push(pigeon_spaces_plan::account::SeenLock {
+            bucket: bucket.to_owned(),
+            locked,
+            retention_days: days.flatten(),
+        });
     }
 
     /// The account's buckets.

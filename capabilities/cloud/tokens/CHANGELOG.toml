@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.3"
+summary = "`needs`: `lock_bucket` needs Workers R2 Storage Write."
+
+[[entry]]
 version = "0.1.2"
 summary = "`proposal`, moved from the hosts' own console: a proposal as the executor keeps it (`Proposal`, its `Status` and the owner's `Approval`), the executor's `Lock`, and how long proposals, challenges, staged objects and history are kept."
 
