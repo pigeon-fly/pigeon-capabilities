@@ -190,10 +190,30 @@ fn a_space_named_by_its_lent_name() {
         table.forward(&host, "POST", gate::CHALLENGE, false, now),
         Forwarding::GateEndpoint { to, .. } if to == name
     ));
+    for path in [gate::ENROL_OPTIONS, gate::ENROL] {
+        assert!(matches!(
+            table.forward(&host, "POST", path, false, now),
+            Forwarding::GateEndpoint { to, .. } if to == name
+        ));
+    }
     assert!(matches!(
         table.forward(&host, "GET", "/", true, now),
         Forwarding::Forward { to, .. } if to == name
     ));
+    // The page's assets are the lender's own, with a session or without; a GET of an endpoint
+    // is the page.
+    for session in [false, true] {
+        for asset in [gate::JS, gate::CSS] {
+            assert_eq!(
+                table.forward(&host, "HEAD", asset, session, now),
+                Forwarding::Gate
+            );
+        }
+    }
+    assert_eq!(
+        table.forward(&host, "GET", gate::ENROL, false, now),
+        Forwarding::Gate
+    );
     assert!(matches!(
         table.forward_mail(&format!("mail+news@{host}"), now),
         MailForwarding::Forward { to, .. } if to == name
@@ -225,6 +245,23 @@ fn a_space_named_by_its_lent_name() {
                 endpoint: "challenge".into()
             }
         );
+        // Enrolment on a name never given: the lender's one refusal, as a borrower answers a
+        // wrong, expired or used code.
+        for (path, e) in [
+            (gate::ENROL_OPTIONS, "enrol_options"),
+            (gate::ENROL, "enrol"),
+        ] {
+            assert_eq!(
+                t.forward(h, "POST", path, false, now),
+                Forwarding::GateDecoy { endpoint: e.into() }
+            );
+        }
+        // The page's assets: the lender's own, for every gate host.
+        for session in [false, true] {
+            for asset in [gate::JS, gate::CSS] {
+                assert_eq!(t.forward(h, "GET", asset, session, now), Forwarding::Gate);
+            }
+        }
         assert_eq!(
             t.forward_mail(&format!("mail@{h}"), now),
             MailForwarding::NotFound
@@ -238,9 +275,22 @@ fn a_space_named_by_its_lent_name() {
         assert_eq!(table.forward_mail(&other, now), MailForwarding::NotFound);
     }
 
-    // The gate page is one page, the same from the lender and the borrower, for every host.
-    assert_eq!(gate::page(), gate::page());
-    assert!(!gate::page().body.contains(&name));
+    // The gate page is one page, the same from the lender and the borrower, for every host;
+    // so are its assets, and the refusal every failed enrolment answers.
+    for (method, path) in [
+        ("GET", "/"),
+        ("GET", gate::JS),
+        ("HEAD", gate::CSS),
+        ("POST", "/x"),
+    ] {
+        let p = gate::page_for(method, path);
+        assert_eq!(p, gate::page_for(method, path));
+        assert!(!p.body.contains(&name) && !p.body.contains("example.test"));
+    }
+    assert_eq!(gate::page_for("GET", "/"), gate::page());
+    assert_eq!(gate::page_for("GET", gate::JS), gate::script());
+    assert_eq!(gate::page_for("GET", gate::CSS), gate::style());
+    assert_eq!(gate::refused(), gate::refused());
 
     // The space may show its site instead: its `[[borrow]]`'s face. Then the name shows that
     // it exists, and is forwarded without a session.

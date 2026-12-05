@@ -1085,7 +1085,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-names"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -1223,7 +1223,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-routes"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64",
  "pigeon-kit",

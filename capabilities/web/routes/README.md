@@ -27,12 +27,22 @@ never to a redirecting host; a private path sits on a served host (one host, one
 default) or `site`. Behind the gate, every path of the zone's hosts (served, redirected or
 unrouted) resolves with `Access::Gate { rp_id }`: the Worker answers the gate page until the
 visitor has a session; private paths (`Access::Passkey`) and the console stay as they are, and
-the gate's endpoints sit under the reserved `/_pigeon/` (`gate::CHALLENGE`, `gate::VERIFY`).
-A zone that serves its site publicly writes `face = "site"`. `gate` holds what both a lender
-and a borrower answer, from no per-space input: `page()` (status 200, fixed headers, one
-HTML), `challenge_options(host, bytes)` / `challenge(env, host)` (a fresh challenge, no
-`allowCredentials`, so discoverable passkeys are used), `refused()` (every failed verify),
-`SESSION_COOKIE` and `has_session`.
+the gate's endpoints sit under the reserved `/_pigeon/` (`gate::CHALLENGE`, `gate::VERIFY`,
+and for the first passkey `gate::ENROL_OPTIONS` and `gate::ENROL`). A zone that serves its
+site publicly writes `face = "site"`. `gate` holds what both a lender and a borrower answer,
+from no per-space input: `page()` (status 200, fixed headers, one HTML with no inline script
+or style), its assets `script()` at `gate::JS` and `style()` at `gate::CSS`, `page_for(method,
+path)` (`GET`/`HEAD` of an asset path the asset, anything else the page), `endpoint(method,
+path)`, `challenge_options(host, bytes)` / `challenge(env, host)` (a fresh challenge, no
+`allowCredentials`, so discoverable passkeys are used), `json_page(body)` (an endpoint's
+answer), `refused()` (every failed verify or enrolment, a wrong, expired or used code
+included), `SESSION_COOKIE` and `has_session`. Every gate answer carries the fixed
+`gate::CSP` (`script-src 'self'`, `style-src 'self'`, nothing inline); a host sends it with
+exactly the crate's headers.
+
+The page signs in with a passkey; behind "Have an enrolment code?" it takes a one-time code,
+asks `ENROL_OPTIONS` for creation options, creates the passkey and posts it with the code to
+`ENROL`, then reloads with the session set. Every failure shows the same "Not signed in.".
 
 A space whose only zones are borrowed names (its id a lent name, `spaces.names::create`) is
 planned with a borrowed primary: the one marked, else the first. Once it owns a zone, that zone

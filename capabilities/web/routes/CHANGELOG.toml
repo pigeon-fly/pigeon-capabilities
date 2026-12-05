@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.1"
+summary = "`gate`: the page has no inline script or style; its script and style sheet are fixed assets at `gate::JS` and `gate::CSS` (`page_for`), and every gate answer carries its own fixed `gate::CSP`. Enrolment of the first passkey from the page: \"Have an enrolment code?\" posts the code to `gate::ENROL_OPTIONS`, then the registration and the code to `gate::ENROL`; every failure is `refused()`. `endpoint`, `json_page`, `fixed_headers`."
+
+[[entry]]
 version = "0.2.0"
 breaking = true
 summary = "A zone's `face`: `gate` (the default) or `site`. Behind the gate every path, redirect and unrouted path of the zone answers `Access::Gate` until the visitor signs in with a passkey; private paths and the console stay as they are. `gate`: the page, its fixed headers, the challenge options with no allowCredentials, the one refusal, and the session cookie, the same for every host. A space whose only zones are borrowed names is planned with a borrowed primary."

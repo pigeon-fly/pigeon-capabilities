@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.1"
+summary = "`LeaseTable::forward`: `POST` to `gate::ENROL_OPTIONS` and `gate::ENROL` is `GateEndpoint` for a gate lease and `GateDecoy` (answered with `refused()`) otherwise; `GET`/`HEAD` of the gate's assets is `Gate` (`gate::page_for`) on every gate host, a lease with a session included."
+
+[[entry]]
 version = "0.2.0"
 breaking = true
 summary = "`create`: a space named by a new lent name, with its lease. Mail on a lent name (`for = [\"mail\"]`: `mail@<name>.<zone>`), the lender's mail steps and mirrors, `LeaseTable::forward_mail`. `face`: a lease shows the gate (the default) or the site, as the borrower's `[[borrow]]` says; `LeaseTable::forward` answers `gate`, `gate_endpoint`, `gate_decoy`, `forward` or `not_found`, so a gate name answers exactly as an unknown, expired or never-given one."

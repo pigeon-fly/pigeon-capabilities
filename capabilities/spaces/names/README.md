@@ -59,10 +59,12 @@ Component `spaces.names`, layer 2 (Part). Depends on `spaces` (the record's `[[l
   `plan::request_cookies` and `plan::set_cookie_passes` keep cookies apart.
 - **The gate**: a lease's `face` is the borrower's `[[borrow]]`'s, `gate` by default.
   `LeaseTable::forward(host, method, path, session, now_ms)` answers `Gate` (the lender serves
-  `web.routes::gate::page()`) for a gate lease without a session and for every unknown,
-  expired or never-given name, with or without one; `POST` to the gate's endpoints is
-  `GateEndpoint` (forwarded to the borrower) for a gate lease and `GateDecoy` (the lender's
-  fresh challenge or its one refusal) otherwise. With a session a gate lease is `Forward`ed,
+  `web.routes::gate::page_for(method, path)`) for a gate lease without a session, for `GET`
+  or `HEAD` of the gate's assets (`gate::JS`, `gate::CSS`) on a gate lease with or without
+  one, and for every unknown, expired or never-given name, with or without one; `POST` to the
+  gate's endpoints (`CHALLENGE`, `VERIFY`, `ENROL_OPTIONS`, `ENROL`) is `GateEndpoint`
+  (forwarded to the borrower) for a gate lease and `GateDecoy` (the lender's fresh challenge,
+  or its one refusal for `verify`, `enrol_options` and `enrol`) otherwise. With a session a gate lease is `Forward`ed,
   and the borrower checks it. Only a `site` lease shows that it exists (and answers
   `NotFound` for a method it does not carry).
 - Tools, with fixtures: `generate`, `check`, `lookup`, `leases`, `lender_plan`,

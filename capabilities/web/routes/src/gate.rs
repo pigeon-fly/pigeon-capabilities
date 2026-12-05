@@ -1,16 +1,23 @@
 //! The gate: what a host whose face is `gate` (the default) answers until its visitor has signed
 //! in with a passkey. Every path answers the gate page; the console and private paths stay as
-//! they are behind it; the gate's own endpoints ([`CHALLENGE`], [`VERIFY`]) sit under the
-//! Worker's reserved `/_pigeon/`.
+//! they are behind it; the gate's own paths sit under the Worker's reserved `/_pigeon/`: its
+//! endpoints ([`CHALLENGE`], [`VERIFY`], [`ENROL_OPTIONS`], [`ENROL`]) and its two assets
+//! ([`JS`], [`CSS`]).
 //!
 //! **No enumeration.** A lender answers the gate for a name it lends with `gate` and for every
-//! unknown, expired or never-given name, byte for byte the same: the page is rendered from no
-//! per-space input ([`page`]), its headers are fixed, its status 200. For an unknown name the
-//! lender answers the endpoints itself with responses of the same shape: a fresh random
-//! challenge with no `allowCredentials`, so discoverable passkeys are offered
-//! ([`challenge_options`]), and a verification that fails the one way every failure does
-//! ([`refused`]). So a `gate` name cannot be told from an unknown one over HTTP; only `site`
-//! names show they exist.
+//! unknown, expired or never-given name, byte for byte the same: the page and its assets are
+//! constants rendered from no per-space input ([`page_for`]), their headers are fixed, their
+//! status 200. For an unknown name the lender answers the endpoints itself with responses of
+//! the same shape: a fresh random challenge with no `allowCredentials`, so discoverable
+//! passkeys are offered ([`challenge_options`]), and, for a verification or an enrolment, a
+//! failure the one way every failure is ([`refused`]): a borrower answers a wrong, expired or
+//! used enrolment code with the same. So a `gate` name cannot be told from an unknown one over
+//! HTTP; only `site` names show they exist.
+//!
+//! **Content policy.** The page has no inline script or style: its script and style sheet are
+//! [`SCRIPT`] and [`STYLE`], served at [`JS`] and [`CSS`]. Every gate answer carries its own
+//! fixed [`CSP`]; a host sends a gate answer with exactly its headers, nothing added or
+//! replaced.
 
 use base64::Engine;
 use pigeon_kit::Env;
@@ -24,12 +31,24 @@ pub const PATH: &str = "/_pigeon/gate/";
 pub const CHALLENGE: &str = "/_pigeon/gate/challenge";
 /// `POST`: the passkey's assertion; on success the visitor's session cookie.
 pub const VERIFY: &str = "/_pigeon/gate/verify";
+/// `POST {"code"}`: for a live, unused enrolment code, WebAuthn creation options for the
+/// host's first passkey; otherwise [`refused`].
+pub const ENROL_OPTIONS: &str = "/_pigeon/gate/enrol/options";
+/// `POST {"code", "registration"}`: the new passkey; on success the code is spent and the
+/// visitor's session cookie set; otherwise [`refused`].
+pub const ENROL: &str = "/_pigeon/gate/enrol";
+/// `GET`: the page's script ([`SCRIPT`]).
+pub const JS: &str = "/_pigeon/gate/gate.js";
+/// `GET`: the page's style sheet ([`STYLE`]).
+pub const CSS: &str = "/_pigeon/gate/gate.css";
 /// The session cookie the gate sets once signed in (`__Host-`: this host only, no `Domain`).
 pub const SESSION_COOKIE: &str = "__Host-pigeon-gate";
 /// How long a challenge may be answered, in milliseconds.
 pub const TIMEOUT_MS: u64 = 60_000;
 /// The label of the env's random stream a challenge is drawn from.
 pub const RNG_LABEL: &str = "web.routes.gate";
+/// The content policy every gate answer carries: its own script, style and endpoints only.
+pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// A fixed answer: status, headers and body, the same wherever it is given.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,9 +58,9 @@ pub struct Page {
     pub body: String,
 }
 
-/// The gate page's HTML: no host, space, name or title in it. Its script asks [`CHALLENGE`],
-/// runs the browser's passkey prompt, posts the assertion to [`VERIFY`], and reloads once a
-/// session is set.
+/// The gate page's HTML: no host, space, name or title in it, no inline script or style. Its
+/// script ([`SCRIPT`]) signs in with a passkey, or, behind "Have an enrolment code?", enrols
+/// the first one.
 pub const HTML: &str = r#"<!doctype html>
 <html lang="en">
 <head>
@@ -49,35 +68,78 @@ pub const HTML: &str = r#"<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Sign in</title>
-<style>body{font:16px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0}button{font:inherit;padding:.6em 1.2em}</style>
+<link rel="stylesheet" href="/_pigeon/gate/gate.css">
+<script src="/_pigeon/gate/gate.js" defer></script>
 </head>
 <body>
-<main><button id="go" type="button">Sign in with a passkey</button><p id="msg" role="status"></p></main>
-<script>
-const b64 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
-const enc = a => btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-document.getElementById("go").onclick = async () => {
-  const msg = document.getElementById("msg");
-  try {
-    const o = await (await fetch("/_pigeon/gate/challenge", { method: "POST" })).json();
-    o.challenge = b64(o.challenge);
-    const c = await navigator.credentials.get({ publicKey: o });
-    const r = c.response;
-    const res = await fetch("/_pigeon/gate/verify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
-      id: c.id, clientDataJSON: enc(r.clientDataJSON), authenticatorData: enc(r.authenticatorData),
-      signature: enc(r.signature), userHandle: r.userHandle ? enc(r.userHandle) : null }) });
-    if (res.ok) { location.reload(); } else { msg.textContent = "Not signed in."; }
-  } catch (e) { msg.textContent = "Not signed in."; }
-};
-</script>
+<main>
+<button id="go" type="button">Sign in with a passkey</button>
+<p><button id="have-code" class="link" type="button">Have an enrolment code?</button></p>
+<p id="enrol" hidden><input id="code" type="text" autocomplete="off" spellcheck="false" aria-label="Enrolment code"> <button id="enrol-go" type="button">Enrol</button></p>
+<p id="msg" role="status"></p>
+</main>
 </body>
 </html>
 "#;
 
-fn fixed_headers(content_type: &str) -> Vec<(String, String)> {
+/// The gate page's script, served at [`JS`]. Sign-in: [`CHALLENGE`], the browser's passkey
+/// prompt, the assertion to [`VERIFY`], a reload once a session is set. Enrolment: the code to
+/// [`ENROL_OPTIONS`], the browser's passkey creation, the registration and the code to
+/// [`ENROL`], a reload. Every failure shows the same "Not signed in.".
+pub const SCRIPT: &str = r#""use strict";
+const b64 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+const enc = a => btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const $ = id => document.getElementById(id);
+const fail = () => { $("msg").textContent = "Not signed in."; };
+const post = (path, body) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+async function signIn() {
+  const o = await (await post("/_pigeon/gate/challenge", {})).json();
+  o.challenge = b64(o.challenge);
+  const c = await navigator.credentials.get({ publicKey: o });
+  const r = c.response;
+  const res = await post("/_pigeon/gate/verify", {
+    id: c.id, clientDataJSON: enc(r.clientDataJSON), authenticatorData: enc(r.authenticatorData),
+    signature: enc(r.signature), userHandle: r.userHandle ? enc(r.userHandle) : null });
+  if (!res.ok) { throw new Error("refused"); }
+  location.reload();
+}
+async function enrol() {
+  const code = $("code").value.trim();
+  const got = await post("/_pigeon/gate/enrol/options", { code });
+  if (!got.ok) { throw new Error("refused"); }
+  const o = await got.json();
+  o.challenge = b64(o.challenge);
+  o.user.id = b64(o.user.id);
+  (o.excludeCredentials || []).forEach(c => { c.id = b64(c.id); });
+  const c = await navigator.credentials.create({ publicKey: o });
+  const r = c.response;
+  const res = await post("/_pigeon/gate/enrol", { code, registration: {
+    id: c.id, clientDataJSON: enc(r.clientDataJSON), authenticatorData: enc(r.getAuthenticatorData()),
+    publicKey: enc(r.getPublicKey()), publicKeyAlgorithm: r.getPublicKeyAlgorithm() } });
+  if (!res.ok) { throw new Error("refused"); }
+  location.reload();
+}
+document.addEventListener("DOMContentLoaded", () => {
+  $("go").addEventListener("click", () => signIn().catch(fail));
+  $("have-code").addEventListener("click", () => { $("enrol").hidden = false; $("code").focus(); });
+  $("enrol-go").addEventListener("click", () => enrol().catch(fail));
+  $("code").addEventListener("keydown", e => { if (e.key === "Enter") { enrol().catch(fail); } });
+});
+"#;
+
+/// The gate page's style sheet, served at [`CSS`].
+pub const STYLE: &str = "body{font:16px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0}\n\
+main{text-align:center}\n\
+button,input{font:inherit;padding:.6em 1.2em}\n\
+button.link{background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font-size:.9em}\n\
+input{padding:.6em .8em}\n";
+
+/// The fixed headers of every gate answer: one content type, never cached, the gate's [`CSP`].
+pub fn fixed_headers(content_type: &str) -> Vec<(String, String)> {
     vec![
         ("content-type".into(), content_type.into()),
         ("cache-control".into(), "no-store".into()),
+        ("content-security-policy".into(), CSP.into()),
         ("referrer-policy".into(), "no-referrer".into()),
         ("x-content-type-options".into(), "nosniff".into()),
         ("x-robots-tag".into(), "noindex".into()),
@@ -91,6 +153,71 @@ pub fn page() -> Page {
         status: 200,
         headers: fixed_headers("text/html; charset=utf-8"),
         body: HTML.to_owned(),
+    }
+}
+
+/// The page's script at [`JS`].
+pub fn script() -> Page {
+    Page {
+        status: 200,
+        headers: fixed_headers("text/javascript; charset=utf-8"),
+        body: SCRIPT.to_owned(),
+    }
+}
+
+/// The page's style sheet at [`CSS`].
+pub fn style() -> Page {
+    Page {
+        status: 200,
+        headers: fixed_headers("text/css; charset=utf-8"),
+        body: STYLE.to_owned(),
+    }
+}
+
+/// Whether `path` (with any `?query`) is one of the gate's assets, [`JS`] or [`CSS`].
+pub fn is_asset(path: &str) -> bool {
+    matches!(bare(path), JS | CSS)
+}
+
+fn bare(path: &str) -> &str {
+    path.split(['?', '#']).next().unwrap_or("/")
+}
+
+/// What the gate answers for `method` at `path` (with any `?query`) that is not an endpoint:
+/// `GET` or `HEAD` of an asset path, the asset; anything else, the page. The same from every
+/// host.
+pub fn page_for(method: &str, path: &str) -> Page {
+    let get = method.eq_ignore_ascii_case("GET") || method.eq_ignore_ascii_case("HEAD");
+    match bare(path) {
+        JS if get => script(),
+        CSS if get => style(),
+        _ => page(),
+    }
+}
+
+/// The gate endpoint `method` at `path` names, if any: `challenge`, `verify`, `enrol_options`
+/// or `enrol` (each `POST` only).
+pub fn endpoint(method: &str, path: &str) -> Option<&'static str> {
+    if !method.eq_ignore_ascii_case("POST") {
+        return None;
+    }
+    match bare(path) {
+        CHALLENGE => Some("challenge"),
+        VERIFY => Some("verify"),
+        ENROL_OPTIONS => Some("enrol_options"),
+        ENROL => Some("enrol"),
+        _ => None,
+    }
+}
+
+/// A gate endpoint's JSON answer: status 200, the fixed JSON headers, `body` (a challenge's
+/// options, an enrolment's creation options, or `{"ok":true}`; a host adds a `Set-Cookie` to
+/// the last when a session begins).
+pub fn json_page(body: &Value) -> Page {
+    Page {
+        status: 200,
+        headers: fixed_headers("application/json"),
+        body: body.to_string(),
     }
 }
 
@@ -115,7 +242,8 @@ pub fn challenge(env: &Env, host: &str) -> (Value, [u8; 32]) {
     (challenge_options(host, &bytes), bytes)
 }
 
-/// [`VERIFY`]'s answer to every failure, and to every attempt on an unknown name: one status,
+/// [`VERIFY`]'s, [`ENROL_OPTIONS`]'s and [`ENROL`]'s answer to every failure (a wrong,
+/// expired or used code included), and to every attempt on an unknown name: one status,
 /// headers and body.
 pub fn refused() -> Page {
     Page {
@@ -164,6 +292,76 @@ mod tests {
         assert_eq!(p.status, 200);
         assert!(!p.body.contains(".test"));
         assert_eq!(p, page());
+    }
+
+    #[test]
+    fn the_page_has_no_inline_script_or_style() {
+        let html = HTML.to_ascii_lowercase();
+        assert!(!html.contains("<style"));
+        assert!(!html.contains("style="));
+        assert!(!html.contains("javascript:"));
+        for (i, _) in html.match_indices("<script") {
+            let tag = &html[i..i + html[i..].find('>').unwrap()];
+            assert!(tag.contains(" src=\"/_pigeon/gate/"), "{tag}");
+            assert!(html[i..].contains("></script>"));
+        }
+        for (i, _) in html.match_indices(" on") {
+            let rest = &html[i + 3..];
+            let word: String = rest.chars().take_while(char::is_ascii_alphabetic).collect();
+            assert!(
+                !rest[word.len()..].starts_with('='),
+                "an inline handler: on{word}="
+            );
+        }
+        assert!(HTML.contains(&format!("href=\"{CSS}\"")));
+        assert!(HTML.contains(&format!("src=\"{JS}\"")));
+    }
+
+    #[test]
+    fn every_answer_carries_the_gate_policy() {
+        for p in [
+            page(),
+            script(),
+            style(),
+            refused(),
+            json_page(&json!({"ok": true})),
+        ] {
+            let csp: Vec<_> = p
+                .headers
+                .iter()
+                .filter(|(k, _)| k == "content-security-policy")
+                .collect();
+            assert_eq!(csp.len(), 1);
+            assert_eq!(csp[0].1, CSP);
+            assert!(!CSP.contains("unsafe-inline"));
+        }
+    }
+
+    #[test]
+    fn page_for_answers_assets_and_otherwise_the_page() {
+        assert_eq!(page_for("GET", JS), script());
+        assert_eq!(page_for("head", &format!("{CSS}?v=1")), style());
+        assert_eq!(page_for("POST", JS), page());
+        assert_eq!(page_for("GET", "/"), page());
+        assert_eq!(page_for("GET", "/_pigeon/gate/other.js"), page());
+        assert!(is_asset(JS) && is_asset(CSS) && !is_asset(CHALLENGE));
+        assert_eq!(script().headers[0].1, "text/javascript; charset=utf-8");
+        assert_eq!(style().headers[0].1, "text/css; charset=utf-8");
+        // The script names the endpoints it calls, exactly.
+        for e in [CHALLENGE, VERIFY, ENROL_OPTIONS, ENROL] {
+            assert!(SCRIPT.contains(&format!("\"{e}\"")), "{e}");
+        }
+        assert!(!SCRIPT.contains(".test") && !STYLE.contains(".test"));
+    }
+
+    #[test]
+    fn the_endpoints_are_post_only() {
+        assert_eq!(endpoint("POST", CHALLENGE), Some("challenge"));
+        assert_eq!(endpoint("post", VERIFY), Some("verify"));
+        assert_eq!(endpoint("POST", ENROL_OPTIONS), Some("enrol_options"));
+        assert_eq!(endpoint("POST", &format!("{ENROL}?x")), Some("enrol"));
+        assert_eq!(endpoint("GET", ENROL), None);
+        assert_eq!(endpoint("POST", JS), None);
     }
 
     #[test]

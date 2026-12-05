@@ -177,9 +177,9 @@ pub struct LeaseTable {
 /// What the lender's Worker does with a request for a name under its lending zones.
 ///
 /// No enumeration: a name lent with face `gate` (the default) answers exactly as an unknown,
-/// expired or never-given one: the gate page ([`Forwarding::Gate`], `web.routes::gate::page`),
-/// and the gate's endpoints of the same shape (forwarded to the borrower for a lease,
-/// [`Forwarding::GateEndpoint`]; answered by the lender itself otherwise,
+/// expired or never-given one: the gate page and its assets ([`Forwarding::Gate`],
+/// `web.routes::gate::page_for`), and the gate's endpoints of the same shape (forwarded to the
+/// borrower for a lease, [`Forwarding::GateEndpoint`]; answered by the lender itself otherwise,
 /// [`Forwarding::GateDecoy`]). Only a name lent with face `site` shows that it exists.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "answer", rename_all = "snake_case")]
@@ -194,18 +194,21 @@ pub enum Forwarding {
         drop_cookies: Vec<String>,
         strip_domain_cookies: bool,
     },
-    /// A `gate` lease's endpoint (`POST` [`gate::CHALLENGE`] or [`gate::VERIFY`]): forwarded
-    /// as [`Forwarding::Forward`] is.
+    /// A `gate` lease's endpoint (`POST` [`gate::CHALLENGE`], [`gate::VERIFY`],
+    /// [`gate::ENROL_OPTIONS`] or [`gate::ENROL`]): forwarded as [`Forwarding::Forward`] is.
     GateEndpoint {
         to: String,
         path: String,
         drop_cookies: Vec<String>,
         strip_domain_cookies: bool,
     },
-    /// The lender answers the gate page itself: `web.routes::gate::page()`, byte for byte.
+    /// The lender answers the gate itself: `web.routes::gate::page_for(method, path)`, byte for
+    /// byte (the page, or for `GET`/`HEAD` of [`gate::JS`] or [`gate::CSS`] the asset; for
+    /// every gate host, a lease's included, whatever its session).
     Gate,
     /// The lender answers a gate endpoint itself, of the same shape as a borrower's: a fresh
-    /// challenge (`gate::challenge`) for `challenge`, `gate::refused()` for `verify`.
+    /// challenge (`gate::challenge`) for `challenge`, `gate::refused()` for `verify`,
+    /// `enrol_options` and `enrol` (as a borrower answers a wrong, expired or used code).
     GateDecoy { endpoint: String },
     /// A `site` lease, and a method it does not carry.
     NotFound,
@@ -230,11 +233,8 @@ impl LeaseTable {
         };
         let bare = path.split(['?', '#']).next().unwrap_or("/");
         let method = method.to_ascii_uppercase();
-        let endpoint = match (method.as_str(), bare) {
-            ("POST", gate::CHALLENGE) => Some("challenge"),
-            ("POST", gate::VERIFY) => Some("verify"),
-            _ => None,
-        };
+        let endpoint = gate::endpoint(&method, bare);
+        let asset = matches!(method.as_str(), "GET" | "HEAD") && gate::is_asset(bare);
         let row = self
             .rows
             .get(&host)
@@ -248,6 +248,9 @@ impl LeaseTable {
             };
         };
         let gated = row.face.is_gate();
+        if gated && asset {
+            return Forwarding::Gate;
+        }
         if gated && endpoint.is_some() {
             return Forwarding::GateEndpoint {
                 to: row.to.clone(),
