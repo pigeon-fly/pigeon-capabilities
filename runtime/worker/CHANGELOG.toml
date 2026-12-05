@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.1"
+summary = "The console's approval no longer runs the plan in its request (a canceled request left the proposal running): the cron runs every approved proposal, and marks failed a run that stopped."
+
+[[entry]]
 version = "0.1.0"
 summary = "The Worker every space runs: serving, mail, lending, the console and its executor, read from the space's data. Moved from the hosts (docs/plan.md, H3)."
 

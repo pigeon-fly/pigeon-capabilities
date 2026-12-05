@@ -610,7 +610,11 @@ struct RuntimePackage {
     version: String,
 }
 
-/// `runtime/`: its own workspace, excluded from the root one; each folder in it a crate named
+/// The folder of the runtime Worker's releases, one folder per version: not a crate.
+const RELEASES: &str = "releases";
+
+/// `runtime/`: its own workspace, excluded from the root one; each folder in it (but `releases/`,
+/// whose every folder holds a release's two modules) a crate named
 /// `pigeon-runtime-<folder>` with a README.md and a CHANGELOG.toml whose newest entry is its
 /// version. Read from the manifests, so the runtime's dependencies (`worker`, `reqwest`) are
 /// never resolved here.
@@ -645,6 +649,19 @@ pub fn runtime(root: &Path) -> Problems {
             continue;
         }
         let rel = format!("runtime/{folder}");
+        if folder == RELEASES {
+            for v in subdirs(&d) {
+                for f in ["index.js", "index_bg.wasm"] {
+                    if !v.join(f).is_file() {
+                        out.push(problem(
+                            "xtask.runtime",
+                            format!("{}: a release has {f}", v.display()),
+                        ));
+                    }
+                }
+            }
+            continue;
+        }
         let manifest = std::fs::read_to_string(d.join("Cargo.toml"))
             .ok()
             .and_then(|t| toml::from_str::<RuntimeManifest>(&t).ok())

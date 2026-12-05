@@ -433,6 +433,16 @@ host; N7 resumes at H6.
 | H6: the lender cut over, N7 resumed | pigeon-fly's repository | One apply on its long-lived key: the released bundle with its executor and parent key, the federation endpoints, its record as `home` with trust and grants (N7's bootstrap) | a lender change approved on the borrower's console applies on a minted key; the long-lived key is deleted |
 | H7: the hosts' code goes | both repositories | `host/` deleted; CI is `pigeon check` (the record and settings hold, the pin resolves) | each repository holds no Rust |
 
+Status (2026-12-05): H0 to H5 and H7 are done, and H6's cut-over: both spaces run runtime 0.1.0
+(`runtime/releases/0.1.0`) and their repositories hold only `.pigeon/`, their content and docs.
+The borrower moved in two approvals: the runtime with its space built in (`PIGEON_BAKED_*`,
+proposed by its old host), then the release with `PIGEON_SPACE`. The lender moved by one
+bootstrap `pigeon apply`, the Worker upload alone. Learned on the way: a run inside the
+approval's request is canceled when the request is (the lender's forward was, after 7 s), and
+the proposal stayed `running`; from 0.1.1 the cron runs every approved proposal, and marks a
+run that stopped failed. Left of H6, with N7: the lender's console and executor (its parent
+key), the federation endpoints, its record as `home`; then the long-lived key is deleted.
+
 Where the hosts' code goes:
 
 | The hosts' code | Destination | Tier |

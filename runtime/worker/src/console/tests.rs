@@ -341,3 +341,49 @@ fn without_the_parent_key_nothing_runs() {
     assert!(said.iter().any(|l| l.contains("MINT_KEY")), "{said:?}");
     assert!(api.calls.borrow().is_empty());
 }
+
+#[test]
+fn a_run_that_stopped_is_marked_failed_by_the_cron() {
+    let cfg = config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    block(put_json(&site, keys::LOCK, &Lock::default())).unwrap();
+    let console = Console {
+        cfg: &cfg,
+        site: &site,
+        mail: &mail,
+        http: &api,
+        mint_key: None,
+        enrol: None,
+    };
+    let p = Proposal {
+        id: "00bb".into(),
+        created_ms: NOW,
+        expires_ms: NOW + 60_000,
+        status: Status::Running,
+        by: "owner".into(),
+        inputs: Inputs {
+            record: RECORD.into(),
+            host: SETTINGS.into(),
+            site: None,
+            bundle: None,
+        },
+        digest: "v1:00".into(),
+        lines: vec![],
+        kinds: vec![],
+        approval_bundle: "v1:00".into(),
+        notes: vec![],
+        approval: None,
+        outcome: None,
+    };
+    block(put_json(&site, &at::proposal("00bb"), &p)).unwrap();
+    let said = block(console.scheduled(&env()));
+    assert!(
+        said.iter().any(|l| l == "proposal 00bb: the run stopped"),
+        "{said:?}"
+    );
+    let (kept, _) = block(get_json::<_, Proposal>(&site, &at::proposal("00bb")))
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept.status, Status::Failed);
+    assert!(kept.outcome.unwrap().reason.unwrap().contains("stopped"));
+}

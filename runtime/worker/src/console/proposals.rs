@@ -325,13 +325,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 "the proposal changed while it was approved",
             ));
         }
-        let outcome = self.run_approved(env, &p.id).await;
+        // The run is the cron's, never this request's: a request is canceled when its client
+        // goes, and a run cut short leaves the proposal running.
         Ok(Reply::json(
             200,
-            json!({"ok": true, "id": p.id, "run": match outcome {
-                Ok(Some(o)) => serde_json::to_value(o).unwrap_or_default(),
-                Ok(None) => json!({"status": "queued", "reason": "the executor is busy; the next cron run takes it"}),
-                Err(e) => json!({"status": "queued", "reason": e}),
+            json!({"ok": true, "id": p.id, "run": {
+                "status": "queued",
+                "reason": "the next cron run (every ten minutes) applies it"
             }}),
         ))
     }

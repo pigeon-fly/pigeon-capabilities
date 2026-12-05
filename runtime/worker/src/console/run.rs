@@ -292,6 +292,15 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 return said;
             }
         }
+        // Holding the lock, no run is under way: a proposal still running is one whose run
+        // stopped before it ended (its request canceled, or the Worker stopped).
+        match self.stopped_runs(env.now_ms).await {
+            Ok(ids) => said.extend(
+                ids.iter()
+                    .map(|id| format!("proposal {id}: the run stopped")),
+            ),
+            Err(e) => said.push(format!("stopped runs: {e}")),
+        }
         if self.mint_key.is_none() {
             said.push(format!("no {}: nothing swept or read", keys::MINT_SECRET));
         } else {
@@ -332,6 +341,34 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             }
         }
         said
+    }
+
+    /// Marks failed every proposal left running; called under the lock, when no run is under
+    /// way. The tokens such a run minted are the sweep's.
+    pub async fn stopped_runs(&self, now_ms: i64) -> Result<Vec<String>, String> {
+        let mut ids = Vec::new();
+        for p in self.proposals().await? {
+            if p.status != Status::Running {
+                continue;
+            }
+            update(self.site, &at::proposal(&p.id), |q: &mut Proposal| {
+                if q.status != Status::Running {
+                    return Ok(false);
+                }
+                let mut o = Outcome::started(now_ms);
+                o.reason = Some(
+                    "the run stopped before it ended: nothing after its last step was done; \
+                     propose again"
+                        .into(),
+                );
+                q.status = Status::Failed;
+                q.outcome = Some(o);
+                Ok(true)
+            })
+            .await?;
+            ids.push(p.id);
+        }
+        Ok(ids)
     }
 
     /// Clears expired challenges and sessions, marks proposals that waited a day expired, and

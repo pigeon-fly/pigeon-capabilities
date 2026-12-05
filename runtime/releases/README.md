@@ -8,3 +8,4 @@ downloads the folder and refuses modules that do not match the pin.
 | Version | Bundle digest (modules only) |
 |---|---|
 | 0.1.0 | `sha256:490d41ef98cc91967fae113fe2960c0ba43d481c27b8b4a6bb483be0fc76a440` |
+| 0.1.1 | `sha256:a437b34c0b32c99f2aef7319898b8ca203937a6c3396fac2c7614bfa1eaf923b` |
