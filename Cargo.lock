@@ -1067,7 +1067,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64",
  "pigeon-kit",
@@ -1081,7 +1081,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-catalogue"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pigeon-identity-membership",
  "pigeon-kit",
@@ -1109,7 +1109,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-names"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -1123,7 +1123,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-plan"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "hex",
  "pigeon-approvals",
@@ -1252,7 +1252,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-routes"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64",
  "pigeon-kit",

@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.1"
+summary = "From the hosts' own space crates: `Record::lent_host` (the full host a `[[lend]]` row lends), `Record::substitute` and `placeholder` (`${NAME}` in capability options filled from the host's variables, an unset one removed and named)."
+
+[[entry]]
 version = "0.2.0"
 breaking = true
 summary = "An id may be a lent name (`Record::lent_name`) and never changes (`change_problems`); `worker_for` keeps a lent-name id when a zone is added; an id lent to another space is refused. `face` on `[[zone]]` and `[[borrow]]` (`gate`, the default, or `site`). `mail` is a lease use (one address, `mail@<name>.<zone>`); a zone holds at most 30 mail domains, its apex included (`Record::mail_domains`)."

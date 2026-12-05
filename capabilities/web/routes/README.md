@@ -44,6 +44,9 @@ The page signs in with a passkey; behind "Have an enrolment code?" it takes a on
 asks `ENROL_OPTIONS` for creation options, creates the passkey and posts it with the code to
 `ENROL`, then reloads with the session set. Every failure shows the same "Not signed in.".
 
+`Compiled::digest()`: the compiled table's digest, taken as `web.routes.compiled`: what a
+plan's `upload_worker` names as `routes` and a Worker built with the table carries.
+
 A space whose only zones are borrowed names (its id a lent name, `spaces.names::create`) is
 planned with a borrowed primary: the one marked, else the first. Once it owns a zone, that zone
 is primary (a borrowed name marked primary beside it is `web.routes.primary`) and the borrowed

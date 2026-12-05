@@ -281,6 +281,15 @@ impl HostPlan {
     }
 }
 
+/// An object in a bucket: where a host keeps its own (the ledger, the site's last manifest,
+/// what it uploaded).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Location {
+    pub bucket: String,
+    pub key: String,
+}
+
 /// What a host keeps of its own beside the ledger: what it uploaded.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Uploads {
@@ -383,7 +392,7 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
     let planned = crate::plan(&inputs, m.today)?;
     notes.extend(planned.notes.iter().map(|p| p.to_string()));
     let routes = match &planned.tables {
-        Some(t) => Digest::of_typed("web.routes.compiled", &t.routes)?.to_string(),
+        Some(t) => t.routes.digest()?,
         None => String::new(),
     };
 

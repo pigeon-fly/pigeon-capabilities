@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.6"
+summary = "`host::Location`: an object in a bucket, where a host keeps its own; the route table's digest is `web.routes`' `Compiled::digest` (the same digest)."
+
+[[entry]]
 version = "0.1.5"
 summary = "`host::proposal`, moved from the borrower host: `Inputs` (the record and host settings as text, the site's manifest and the Worker bundle by hash) and `Submitted` (with the digest planned), `account_id` (the host's own for a home record, else the record's linked one), `space_changes` (what a plan's token is minted for)."
 

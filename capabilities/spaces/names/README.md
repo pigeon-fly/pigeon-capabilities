@@ -67,6 +67,10 @@ Component `spaces.names`, layer 2 (Part). Depends on `spaces` (the record's `[[l
   or its one refusal for `verify`, `enrol_options` and `enrol`) otherwise. With a session a gate lease is `Forward`ed,
   and the borrower checks it. Only a `site` lease shows that it exists (and answers
   `NotFound` for a method it does not carry).
+- `stand_in::borrowers(lender, held)` and `stand_in::lender(borrower, lender, name, uses)`:
+  the other side of a lease when a host of one space cannot read the other record, each
+  stand-in holding only its half (a `[[borrow]]` of the lent host with the lease's face; the
+  lender's primary zone and one `[[lend]]` row). Refused as `spaces.names.peer`.
 - Tools, with fixtures: `generate`, `check`, `lookup`, `leases`, `lender_plan`,
   `borrower_plan`, `forward`, `forward_mail`, `check_change`; writes `create`, `lease`, `end`,
   `release`.

@@ -94,6 +94,21 @@ impl Resolved {
     }
 }
 
+/// What a host of one space offers: each declaration inline in the space's Worker, with the
+/// dependencies the host meets itself (`met`: the parts it links in for every space, and
+/// what it does not serve) dropped.
+pub fn inline(declarations: Vec<Declaration>, met: &[&str]) -> Offer {
+    Offer::new(
+        declarations
+            .into_iter()
+            .map(|mut d| {
+                d.depends.retain(|dep| !met.contains(&dep.name.as_str()));
+                Offered::new(d, Placement::Inline)
+            })
+            .collect(),
+    )
+}
+
 /// The name of capability `name`'s own Worker in space `id`'s account: `<space>-<capability>`,
 /// with `/` and `.` as `-` (the platform's `own_worker_name`, for dotted names).
 pub fn own_worker_name(id: &str, name: &str) -> String {

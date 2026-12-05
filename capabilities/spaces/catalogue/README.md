@@ -21,6 +21,9 @@ Component `spaces.catalogue`, layer 2 (Part). Depends on `spaces` (the record's 
 - `listing(&Offer) -> Vec<Row>`: the offer, linked crates and remote declarations, for
   `capabilities_versions`.
 - `own_worker_name(space, capability)`: `<space>-<capability>`, `/` and `.` as `-`.
+- `inline(declarations, met)`: a host of one space's offer, every declaration inline in the
+  space's Worker, with the dependencies the host meets itself (the parts it links in for every
+  space, what it does not serve) dropped.
 
 ## Deferred
 

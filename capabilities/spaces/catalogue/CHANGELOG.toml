@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "`inline`: a host of one space's offer, each declaration inline with the dependencies the host meets itself dropped; moved from the hosts' own space crates."
+
+[[entry]]
 version = "0.1.0"
 summary = "Made: resolve (declarations, offer and a space's selection to versions, placements, Workers and settings), offers for reach, one addressed view across spaces, and the offer's listing."

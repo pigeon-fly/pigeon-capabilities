@@ -394,7 +394,7 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
         .map(|l| Digest::of_typed("spaces.names.leases", &l.table))
         .transpose()?
         .map(|d| d.to_string());
-    let routes_digest = Digest::of_typed("web.routes.compiled", &compiled)?.to_string();
+    let routes_digest = compiled.digest()?;
     let bundle = match &console {
         Served::On(p) => Some(p.bundle.clone()),
         Served::Headless { .. } => None,

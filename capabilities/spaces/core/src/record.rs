@@ -208,6 +208,39 @@ impl Record {
         })
     }
 
+    /// The full host a `[[lend]]` row lends: its name under its zone, else the primary zone;
+    /// lowercase.
+    pub fn lent_host(&self, lend: &Lend) -> Option<String> {
+        let zone = lend.zone.as_deref().or(self.primary_zone())?;
+        Some(format!("{}.{}", lend.name, zone).to_ascii_lowercase())
+    }
+
+    /// Fills `${NAME}` placeholders in capability options (string values, whole) from `var`.
+    /// An option whose variable is unset or blank is removed and named in the answer
+    /// (`capabilities.<name>.options.<key> (${NAME})`), so the host can say so: a secret such
+    /// as a forward address is never in the record.
+    pub fn substitute(&mut self, var: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+        let mut unset = Vec::new();
+        for (name, selection) in &mut self.capabilities {
+            let mut drop = Vec::new();
+            for (key, value) in &mut selection.options {
+                if let Some(v) = placeholder(value) {
+                    match var(v).filter(|s| !s.trim().is_empty()) {
+                        Some(s) => *value = serde_json::Value::String(s.trim().to_owned()),
+                        None => {
+                            unset.push(format!("capabilities.{name}.options.{key} (${{{v}}})"));
+                            drop.push(key.clone());
+                        }
+                    }
+                }
+            }
+            for key in drop {
+                selection.options.remove(&key);
+            }
+        }
+        unset
+    }
+
     /// The site named `name`.
     pub fn site(&self, name: &str) -> Option<&Site> {
         self.sites.iter().find(|s| s.name == name)
@@ -610,4 +643,12 @@ impl Mount {
             }
         }
     }
+}
+
+/// The variable a capability option names, when it is exactly `${NAME}` (uppercase letters
+/// and `_`).
+pub fn placeholder(value: &serde_json::Value) -> Option<&str> {
+    let s = value.as_str()?;
+    let name = s.strip_prefix("${")?.strip_suffix('}')?;
+    (!name.is_empty() && name.chars().all(|c| c.is_ascii_uppercase() || c == '_')).then_some(name)
 }

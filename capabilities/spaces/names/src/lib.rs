@@ -21,6 +21,7 @@ pub mod lease;
 pub mod ledger;
 pub mod plan;
 pub mod reserved;
+pub mod stand_in;
 pub mod words;
 
 use pigeon_kit::declare::{Approvers, Effect, code};

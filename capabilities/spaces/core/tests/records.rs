@@ -421,3 +421,55 @@ options = { addresses = ["hello"] }
     over.capabilities.clear();
     assert!(ok(&over));
 }
+
+#[test]
+fn placeholders_fill_from_the_hosts_variables_and_a_lend_names_its_host() {
+    let mut r = pigeon_spaces::parse(
+        r#"
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "home" }
+
+[[zone]]
+name = "Example.test"
+primary = true
+
+[[lend]]
+name = "lent-a"
+to = "tenant-b"
+for = ["site"]
+
+[capabilities."email.receive"]
+pin = "^0.1"
+placement = "inline"
+
+[capabilities."email.receive".options]
+forward_to = "${FORWARD_TO}"
+copy_to = "${COPY_TO}"
+catch_all = true
+"#,
+    )
+    .expect("record");
+    assert_eq!(
+        r.lent_host(&r.lend[0]).as_deref(),
+        Some("lent-a.example.test")
+    );
+    let unset = r.substitute(&|v| (v == "FORWARD_TO").then(|| " someone@example.test ".into()));
+    assert_eq!(
+        unset,
+        ["capabilities.email.receive.options.copy_to (${COPY_TO})"]
+    );
+    let o = &r.capabilities["email.receive"].options;
+    assert_eq!(o["forward_to"], "someone@example.test");
+    assert!(!o.contains_key("copy_to"));
+    assert_eq!(o["catch_all"], true);
+    assert_eq!(
+        pigeon_spaces::placeholder(&serde_json::json!("${A_B}")),
+        Some("A_B")
+    );
+    assert_eq!(pigeon_spaces::placeholder(&serde_json::json!("${a}")), None);
+    assert_eq!(
+        pigeon_spaces::placeholder(&serde_json::json!("x${A}")),
+        None
+    );
+}

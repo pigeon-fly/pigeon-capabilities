@@ -21,6 +21,10 @@ Component `spaces`, layer 1 (Core).
   or `mail`; a name lent for mail receives at one address, `mail@<name>.<zone>`
   (`LENT_MAIL_LOCAL`), and a zone holds at most 30 mail domains, its apex included when the
   space receives mail there (`Record::mail_domains`).
+- `Record::lent_host(lend)`: the full host a `[[lend]]` row lends (its name under its zone,
+  else the primary zone). `Record::substitute(var)`: `${NAME}` placeholders in capability
+  options (`placeholder`) filled from a host's variables; one unset or blank is removed and
+  named, so a secret such as a forward address never sits in the record.
 - **Face**: `[[zone]]` and `[[borrow]]` carry `face`, `gate` (the default: the passkey gate
   until a visitor signs in, and for a borrowed name the lender's answer for a name never
   given) or `site` (public). `migrate` writes `face = "site"` for today's records, whose sites

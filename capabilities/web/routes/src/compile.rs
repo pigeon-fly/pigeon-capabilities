@@ -78,6 +78,12 @@ pub struct Compiled {
 }
 
 impl Compiled {
+    /// Its digest, taken as `web.routes.compiled`: what a plan's `upload_worker` names as
+    /// `routes`, and what a Worker built with it carries.
+    pub fn digest(&self) -> Result<String, Problems> {
+        Ok(pigeon_kit::Digest::of_typed("web.routes.compiled", self)?.to_string())
+    }
+
     /// The zone `host` is in: the most specific of the space's zones. A borrowed zone holds only
     /// its own name.
     pub fn zone_of(&self, host: &str) -> Option<&Zone> {

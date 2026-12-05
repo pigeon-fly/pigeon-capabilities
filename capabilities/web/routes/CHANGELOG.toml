@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.2"
+summary = "`Compiled::digest`: the compiled table's digest, taken as `web.routes.compiled` (what a plan names and a Worker carries), once rather than in each host."
+
+[[entry]]
 version = "0.2.1"
 summary = "`gate`: the page has no inline script or style; its script and style sheet are fixed assets at `gate::JS` and `gate::CSS` (`page_for`), and every gate answer carries its own fixed `gate::CSP`. Enrolment of the first passkey from the page: \"Have an enrolment code?\" posts the code to `gate::ENROL_OPTIONS`, then the registration and the code to `gate::ENROL`; every failure is `refused()`. `endpoint`, `json_page`, `fixed_headers`."
 

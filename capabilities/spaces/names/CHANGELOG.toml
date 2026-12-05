@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.2"
+summary = "`stand_in`, moved from the hosts' own space crates: `borrowers` (a lender's stand-ins for its borrowers, each holding its half of the leases a host says are held) and `lender` (a borrower's stand-in for its lender, lending the one name). Both refuse as `spaces.names.peer`."
+
+[[entry]]
 version = "0.2.1"
 summary = "`LeaseTable::forward`: `POST` to `gate::ENROL_OPTIONS` and `gate::ENROL` is `GateEndpoint` for a gate lease and `GateDecoy` (answered with `refused()`) otherwise; `GET`/`HEAD` of the gate's assets is `Gate` (`gate::page_for`) on every gate host, a lease with a session included."
 
