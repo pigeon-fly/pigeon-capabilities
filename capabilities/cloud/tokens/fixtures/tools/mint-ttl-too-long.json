@@ -1,0 +1,74 @@
+{
+  "summary": "A token to live over 30 minutes is refused.",
+  "tool": "mint_body",
+  "input": {
+    "needs": {
+      "account": "00000000000000000000000000000001",
+      "account_groups": [
+        "Workers Scripts Write"
+      ]
+    },
+    "groups": {
+      "success": true,
+      "result": [
+        {
+          "id": "g1",
+          "name": "Workers Scripts Write",
+          "scopes": [
+            "com.cloudflare.api.account"
+          ]
+        },
+        {
+          "id": "g2",
+          "name": "Workers R2 Storage Write",
+          "scopes": [
+            "com.cloudflare.api.account"
+          ]
+        },
+        {
+          "id": "g3",
+          "name": "DNS Write",
+          "scopes": [
+            "com.cloudflare.api.account.zone"
+          ]
+        },
+        {
+          "id": "g4",
+          "name": "Zone Read",
+          "scopes": [
+            "com.cloudflare.api.account.zone"
+          ]
+        },
+        {
+          "id": "g5",
+          "name": "Workers Routes Write",
+          "scopes": [
+            "com.cloudflare.api.account.zone"
+          ]
+        },
+        {
+          "id": "g6",
+          "name": "Email Routing Rules Write",
+          "scopes": [
+            "com.cloudflare.api.account.zone"
+          ]
+        },
+        {
+          "id": "g7",
+          "name": "Email Routing Rules Read",
+          "scopes": [
+            "com.cloudflare.api.account.zone"
+          ]
+        }
+      ]
+    },
+    "space": "home-a",
+    "digest": "v1:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "ttl_ms": 1800001
+  },
+  "expect": {
+    "problems": [
+      "cloud.tokens.ttl"
+    ]
+  }
+}

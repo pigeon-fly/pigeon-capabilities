@@ -173,7 +173,7 @@ capabilities/
   ci/         core  providers/buildkite
   models/     core  billing  providers/{anthropic, openai}
   agents/     core  budget
-  cloud/      core  observability  apns  providers/digitalocean
+  cloud/      core  observability  tokens  apns  providers/digitalocean
 ```
 
 One name changes with the move, and needs a changelog entry in the platform: the connectors

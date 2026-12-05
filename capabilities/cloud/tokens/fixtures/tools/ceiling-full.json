@@ -1,0 +1,45 @@
+{
+  "summary": "At the ceiling, another mint waits for a sweep.",
+  "tool": "ceiling",
+  "input": {
+    "tokens": {
+      "result": [
+        {
+          "id": "live",
+          "name": "pigeon:tenant-a:0123456789ab:2026-12-04T09:55:00Z",
+          "expires_on": "2026-12-04T10:05:00Z",
+          "status": "active"
+        },
+        {
+          "id": "past",
+          "name": "pigeon:tenant-a:0123456789ab:2026-12-04T09:40:00Z",
+          "expires_on": "2026-12-04T09:50:00Z",
+          "status": "active"
+        },
+        {
+          "id": "old",
+          "name": "pigeon:tenant-a:0123456789ab:2026-12-04T09:20:00Z",
+          "expires_on": "2026-12-05T00:00:00Z",
+          "status": "active"
+        },
+        {
+          "id": "person",
+          "name": "Person B deploy",
+          "expires_on": "2026-01-01T00:00:00Z",
+          "status": "expired"
+        },
+        {
+          "id": "legacy",
+          "name": "pigeon:worker-ci:2026-12-01T00:00:00Z",
+          "status": "expired"
+        }
+      ]
+    },
+    "ceiling": 3
+  },
+  "expect": {
+    "problems": [
+      "cloud.tokens.ceiling"
+    ]
+  }
+}

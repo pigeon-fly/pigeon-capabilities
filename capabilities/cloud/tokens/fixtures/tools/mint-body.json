@@ -1,0 +1,128 @@
+{
+  "summary": "The body that mints a ten-minute token: one account policy, one per zone, named for the space and plan.",
+  "tool": "mint_body",
+  "input": {
+    "needs": {
+      "account": "00000000000000000000000000000001",
+      "account_groups": [
+        "Workers Scripts Write"
+      ],
+      "zones": {
+        "00000000000000000000000000000002": [
+          "DNS Write",
+          "Zone Read"
+        ],
+        "00000000000000000000000000000003": [
+          "Email Routing Rules Write",
+          "Zone Read"
+        ]
+      }
+    },
+    "groups": {
+      "success": true,
+      "result": [
+        {
+          "id": "g1",
+          "name": "Workers Scripts Write",
+          "scopes": [
+            "com.cloudflare.api.account"
+          ]
+        },
+        {
+          "id": "g2",
+          "name": "Workers R2 Storage Write",
+          "scopes": [
+            "com.cloudflare.api.account"
+          ]
+        },
+        {
+          "id": "g3",
+          "name": "DNS Write",
+          "scopes": [
+            "com.cloudflare.api.account.zone"
+          ]
+        },
+        {
+          "id": "g4",
+          "name": "Zone Read",
+          "scopes": [
+            "com.cloudflare.api.account.zone"
+          ]
+        },
+        {
+          "id": "g5",
+          "name": "Workers Routes Write",
+          "scopes": [
+            "com.cloudflare.api.account.zone"
+          ]
+        },
+        {
+          "id": "g6",
+          "name": "Email Routing Rules Write",
+          "scopes": [
+            "com.cloudflare.api.account.zone"
+          ]
+        },
+        {
+          "id": "g7",
+          "name": "Email Routing Rules Read",
+          "scopes": [
+            "com.cloudflare.api.account.zone"
+          ]
+        }
+      ]
+    },
+    "space": "home-a",
+    "digest": "v1:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "ttl_ms": 600000
+  },
+  "expect": {
+    "exact": true,
+    "output": {
+      "name": "pigeon:home-a:0123456789ab:2026-12-04T10:00:00Z",
+      "not_before": "2026-12-04T10:00:00Z",
+      "expires_on": "2026-12-04T10:10:00Z",
+      "policies": [
+        {
+          "effect": "allow",
+          "permission_groups": [
+            {
+              "id": "g1"
+            }
+          ],
+          "resources": {
+            "com.cloudflare.api.account.00000000000000000000000000000001": "*"
+          }
+        },
+        {
+          "effect": "allow",
+          "permission_groups": [
+            {
+              "id": "g3"
+            },
+            {
+              "id": "g4"
+            }
+          ],
+          "resources": {
+            "com.cloudflare.api.account.zone.00000000000000000000000000000002": "*"
+          }
+        },
+        {
+          "effect": "allow",
+          "permission_groups": [
+            {
+              "id": "g6"
+            },
+            {
+              "id": "g4"
+            }
+          ],
+          "resources": {
+            "com.cloudflare.api.account.zone.00000000000000000000000000000003": "*"
+          }
+        }
+      ]
+    }
+  }
+}

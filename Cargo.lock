@@ -509,6 +509,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-cloud-tokens"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-spaces-plan",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-content"
 version = "0.1.0"
 dependencies = [

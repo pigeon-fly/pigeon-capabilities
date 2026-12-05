@@ -1,0 +1,1 @@
+Fixtures for this crate: see kit/fixtures for the formats. `tools/` holds one JSON file per tool call: a plan's needs and re-plan reads, mint bodies, names, the sweep and the ceiling, with their refusals.

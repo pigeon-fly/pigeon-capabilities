@@ -1,0 +1,111 @@
+{
+  "summary": "A plan's steps: Workers and buckets on the account, DNS, routes and mail rules on the zones they touch; a route removed finds its zone by its pattern; the platform's own steps need nothing.",
+  "tool": "needs",
+  "input": {
+    "account": "00000000000000000000000000000001",
+    "zones": [
+      {
+        "name": "example.test",
+        "id": "00000000000000000000000000000002",
+        "active": true
+      },
+      {
+        "name": "mail.example.test",
+        "id": "00000000000000000000000000000003",
+        "active": true
+      }
+    ],
+    "steps": [
+      {
+        "step": "ok",
+        "what": "Worker",
+        "name": "space"
+      },
+      {
+        "step": "create_bucket",
+        "name": "example-source-bucket"
+      },
+      {
+        "step": "upload_worker",
+        "name": "space",
+        "module": "m",
+        "replaces": true,
+        "routes": "r"
+      },
+      {
+        "step": "add_dns",
+        "zone_id": "00000000000000000000000000000002",
+        "name": "*.example.test",
+        "type": "AAAA",
+        "content": "100::",
+        "proxied": true
+      },
+      {
+        "step": "remove_route",
+        "pattern": "*.mail.example.test/*",
+        "worker": "space"
+      },
+      {
+        "step": "set_mail_rule",
+        "zone_id": "00000000000000000000000000000002",
+        "matches": "*@example.test",
+        "worker": "space",
+        "replaces": false
+      },
+      {
+        "step": "register_client",
+        "origin": "https://example.test",
+        "client_name": "console",
+        "redirect_uri": "https://example.test/cb"
+      }
+    ]
+  },
+  "expect": {
+    "exact": true,
+    "output": {
+      "needs": {
+        "account": "00000000000000000000000000000001",
+        "account_groups": [
+          "Workers R2 Storage Write",
+          "Workers Scripts Write"
+        ],
+        "zones": {
+          "00000000000000000000000000000002": [
+            "DNS Write",
+            "Email Routing Rules Write",
+            "Zone Read"
+          ],
+          "00000000000000000000000000000003": [
+            "Workers Routes Write",
+            "Zone Read"
+          ]
+        }
+      },
+      "read": {
+        "account": "00000000000000000000000000000001",
+        "account_groups": [
+          "Account Settings Read",
+          "Email Routing Addresses Read",
+          "Workers R2 Storage Read",
+          "Workers Scripts Read"
+        ],
+        "zones": {
+          "00000000000000000000000000000002": [
+            "DNS Read",
+            "Email Routing Rules Read",
+            "Workers Routes Read",
+            "Zone Read",
+            "Zone Settings Read"
+          ],
+          "00000000000000000000000000000003": [
+            "DNS Read",
+            "Email Routing Rules Read",
+            "Workers Routes Read",
+            "Zone Read",
+            "Zone Settings Read"
+          ]
+        }
+      }
+    }
+  }
+}

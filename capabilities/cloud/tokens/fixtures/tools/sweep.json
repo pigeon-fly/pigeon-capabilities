@@ -1,0 +1,48 @@
+{
+  "summary": "The sweep revokes pigeon's minted tokens that expired or are older than 30 minutes, and never another's.",
+  "tool": "sweep",
+  "input": {
+    "tokens": {
+      "result": [
+        {
+          "id": "live",
+          "name": "pigeon:tenant-a:0123456789ab:2026-12-04T09:55:00Z",
+          "expires_on": "2026-12-04T10:05:00Z",
+          "status": "active"
+        },
+        {
+          "id": "past",
+          "name": "pigeon:tenant-a:0123456789ab:2026-12-04T09:40:00Z",
+          "expires_on": "2026-12-04T09:50:00Z",
+          "status": "active"
+        },
+        {
+          "id": "old",
+          "name": "pigeon:tenant-a:0123456789ab:2026-12-04T09:20:00Z",
+          "expires_on": "2026-12-05T00:00:00Z",
+          "status": "active"
+        },
+        {
+          "id": "person",
+          "name": "Person B deploy",
+          "expires_on": "2026-01-01T00:00:00Z",
+          "status": "expired"
+        },
+        {
+          "id": "legacy",
+          "name": "pigeon:worker-ci:2026-12-01T00:00:00Z",
+          "status": "expired"
+        }
+      ]
+    }
+  },
+  "expect": {
+    "exact": true,
+    "output": {
+      "revoke": [
+        "past",
+        "old"
+      ]
+    }
+  }
+}

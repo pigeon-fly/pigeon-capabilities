@@ -1,0 +1,15 @@
+{
+  "summary": "A minted token's name: its space, plan digest and time.",
+  "tool": "parse_name",
+  "input": {
+    "name": "pigeon:tenant-a:0123456789ab:2026-12-04T09:55:00Z"
+  },
+  "expect": {
+    "exact": true,
+    "output": {
+      "space": "tenant-a",
+      "digest": "0123456789ab",
+      "at_ms": 1796378100000
+    }
+  }
+}

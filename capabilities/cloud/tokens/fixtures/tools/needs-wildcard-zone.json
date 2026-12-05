@@ -1,0 +1,20 @@
+{
+  "summary": "A zone id that is not 32 hex digits is refused, so a resource never becomes a wildcard.",
+  "tool": "needs",
+  "input": {
+    "account": "00000000000000000000000000000001",
+    "steps": [
+      {
+        "step": "add_route",
+        "zone_id": "*",
+        "pattern": "*.example.test/*",
+        "worker": "space"
+      }
+    ]
+  },
+  "expect": {
+    "problems": [
+      "cloud.tokens.invalid"
+    ]
+  }
+}

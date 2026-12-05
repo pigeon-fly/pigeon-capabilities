@@ -1,0 +1,31 @@
+{
+  "summary": "A custom domain detached on a host no zone of the account holds is refused: its zone cannot be named.",
+  "tool": "needs",
+  "input": {
+    "account": "00000000000000000000000000000001",
+    "zones": [
+      {
+        "name": "example.test",
+        "id": "00000000000000000000000000000002",
+        "active": true
+      },
+      {
+        "name": "mail.example.test",
+        "id": "00000000000000000000000000000003",
+        "active": true
+      }
+    ],
+    "steps": [
+      {
+        "step": "detach_domain",
+        "hostname": "other.test",
+        "worker": "space"
+      }
+    ]
+  },
+  "expect": {
+    "problems": [
+      "cloud.tokens.zone"
+    ]
+  }
+}

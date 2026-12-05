@@ -1,0 +1,76 @@
+{
+  "summary": "A group the account lists only at another scope, or not at all, is refused, never replaced by a wider one.",
+  "tool": "mint_body",
+  "input": {
+    "needs": {
+      "account": "00000000000000000000000000000001",
+      "account_groups": [
+        "DNS Write",
+        "Email Routing Addresses Write"
+      ]
+    },
+    "groups": {
+      "success": true,
+      "result": [
+        {
+          "id": "g1",
+          "name": "Workers Scripts Write",
+          "scopes": [
+            "com.cloudflare.api.account"
+          ]
+        },
+        {
+          "id": "g2",
+          "name": "Workers R2 Storage Write",
+          "scopes": [
+            "com.cloudflare.api.account"
+          ]
+        },
+        {
+          "id": "g3",
+          "name": "DNS Write",
+          "scopes": [
+            "com.cloudflare.api.account.zone"
+          ]
+        },
+        {
+          "id": "g4",
+          "name": "Zone Read",
+          "scopes": [
+            "com.cloudflare.api.account.zone"
+          ]
+        },
+        {
+          "id": "g5",
+          "name": "Workers Routes Write",
+          "scopes": [
+            "com.cloudflare.api.account.zone"
+          ]
+        },
+        {
+          "id": "g6",
+          "name": "Email Routing Rules Write",
+          "scopes": [
+            "com.cloudflare.api.account.zone"
+          ]
+        },
+        {
+          "id": "g7",
+          "name": "Email Routing Rules Read",
+          "scopes": [
+            "com.cloudflare.api.account.zone"
+          ]
+        }
+      ]
+    },
+    "space": "home-a",
+    "digest": "v1:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "ttl_ms": 600000
+  },
+  "expect": {
+    "problems": [
+      "cloud.tokens.group",
+      "cloud.tokens.group"
+    ]
+  }
+}

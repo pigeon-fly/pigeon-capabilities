@@ -1,0 +1,51 @@
+# pigeon-cloud-tokens
+
+The short-lived Cloudflare tokens an account's executor mints for each approved plan
+(docs/plan.md, "Minted keys (N5)"): what the plan's steps need, the body that mints it, its
+name, and the decisions over the account's token list. Pure: the host holds the parent key
+(whose only permission is to create API tokens), lists the permission groups and tokens, mints,
+applies and revokes.
+
+Component `cloud.tokens`, layer 2 (Part). Ported from the platform's minting (`tokens.rs`:
+`mint_body`, the permission-group lookup by name and scope, the `minted` name parser, the sweep
+and the soft ceiling; `split.rs`'s `purpose_permissions`), with the per-purpose table replaced
+by a per-step one.
+
+- `needs(steps, account, zones) -> Needs`: per `spaces.plan` step (`step_groups`, an exhaustive
+  match), the permission groups by API name at account scope and on the zones it touches, each
+  touched zone with `Zone Read`. A step that names a hostname or route pattern
+  (`detach_domain`, `remove_route`) finds its zone in `zones`, or is refused. Ids are 32 hex
+  digits, so a resource is never a wildcard.
+- `Needs::read()`, `Needs::read_for(account, zones)`: what re-planning reads (the Read groups),
+  for the read-only token the approved digest is re-planned with.
+- `PermissionGroups::parse`, `mint_body(needs, groups, space, digest, ttl_ms, env)`: the body
+  of `POST /accounts/{id}/tokens`. A group not listed at its scope is refused, never widened;
+  the TTL is 1 to 30 minutes.
+- `name(space, digest, at)`, `parse(name)`: `pigeon:<space>:<12 hex of the plan digest>:<RFC 3339>`.
+- `sweep(tokens, now)`: pigeon-named tokens that expired or are 30 minutes old.
+  `ceiling(tokens, now, ceiling)`: room under the soft ceiling (300).
+
+Tools (read): `needs`, `mint_body`, `parse_name`, `sweep`, `ceiling`.
+
+| Step | Account | Zone |
+|---|---|---|
+| `ok`, `keep`, `conflict`, `blocked`, `pending`, `adopt` | — | — |
+| `create_bucket` | Workers R2 Storage Write | — |
+| `upload_worker`, `upload_capability_worker`, `enable_workers_dev`, `disable_workers_dev` | Workers Scripts Write | — |
+| `attach_domain` (zone id), `detach_domain` (by hostname) | Workers Scripts Write | Workers Routes Write, DNS Write |
+| `add_dns`, `remove_dns` | — | DNS Write |
+| `add_route` (zone id), `remove_route` (by pattern) | — | Workers Routes Write |
+| `register_client`, `remove_client`, `add_relying_party`, `remove_relying_party` | — (the platform's) | — |
+| `enable_email_routing` | — | Zone Settings Write, DNS Write |
+| `set_mail_rule`, `remove_mail_rule` | — | Email Routing Rules Write |
+| `add_destination`, `remove_destination` | Email Routing Addresses Write | — |
+
+Re-planning reads Account Settings, Workers Scripts, Workers R2 Storage and Email Routing
+Addresses on the account, and Zone, DNS, Workers Routes, Zone Settings and Email Routing Rules
+on each zone (all Read).
+
+## Deferred
+
+- The executor, the ledger of token ids and expiries, the sweep's schedule and the bootstrap
+  upload's key: the host's.
+- Per-call checks of what a minted token is used for (`policy/proxy`'s map) stay there.
