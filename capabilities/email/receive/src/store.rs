@@ -76,19 +76,6 @@ pub enum What {
     Message,
 }
 
-impl What {
-    /// The content type an object of this kind is stored with.
-    pub fn content_type(self) -> &'static str {
-        match self {
-            What::Raw => "message/rfc822",
-            What::Html => "text/html; charset=utf-8",
-            What::Attachment => "application/octet-stream",
-            What::Text => "text/plain; charset=utf-8",
-            What::Message => "application/json",
-        }
-    }
-}
-
 /// One object to write.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Put {
@@ -153,24 +140,6 @@ pub struct Plan {
 pub struct Blob {
     pub key: String,
     pub bytes: Vec<u8>,
-}
-
-/// The object metadata key holding an object's SHA-256 (as `content`'s `Head` reads it).
-pub const SHA256_META: &str = "sha256";
-
-/// The key of a message's record (the index row).
-pub fn record_key(item_id: &str) -> String {
-    format!("index/records/{item_id}.json")
-}
-
-/// The key of one manifest line.
-pub fn line_key(line_id: &str) -> String {
-    format!("index/lines/{line_id}.json")
-}
-
-/// The key of a delivery record.
-pub fn delivery_key(item_id: &str, at_ms: i64) -> String {
-    format!("index/deliveries/{item_id}/{at_ms}.json")
 }
 
 /// The key of a message's plain text.

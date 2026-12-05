@@ -174,12 +174,6 @@ fn lower(v: &Value) -> Value {
 }
 
 impl Settings {
-    /// The settings of a selection's (filled) options; none when mail is off or the options do
-    /// not hold (then every message is refused as not set up).
-    pub fn of_selection(options: Option<&serde_json::Map<String, Value>>) -> Option<Settings> {
-        Settings::from_options(&Value::Object(options?.clone())).ok()
-    }
-
     /// Reads and checks the options (`capabilities."email.receive".options`): each against
     /// [`option_specs`] (kit's `options.*` codes), then the rules across them. Text is
     /// lowercased and trimmed first.

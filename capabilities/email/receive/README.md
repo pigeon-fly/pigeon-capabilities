@@ -44,15 +44,13 @@ target) reads the envelope and bytes, and runs the writes and effects. Placement
   decision on the SHA-256 against what the space holds (`Held`, from `HEAD`s). A message that
   does not parse is kept, never bounced: its line and record carry `email.not_mime` or
   `email.empty`. `delivery` and `forward_error` record the forward's outcome without the
-  address; `log_line`. Where a host keeps the index: `record_key`, `line_key`,
-  `delivery_key`; each object's `What::content_type`, its SHA-256 under `SHA256_META`.
+  address; `log_line`.
 - `Large`, a `kit::machine::Machine` (snapshot schema 1): effects `stage` (stream into
   scratch chunks, hashing), `checkpoint`, `head`, `publish` (create-only, in 16 MiB parts),
   `read` (range reads for `email`'s `MimeWalk` and the text), `extract` (the host decodes a
   part's range and publishes it by SHA-256), `write` (derived objects, lines, record),
   `cleanup`. Started with `held`, it is a large message's reparse. A failure cleans the
-  scratch and rejects for now (`not_stored`), so Email Routing tries again. `chunk_key` and
-  `staged_reads` name the scratch chunks and the reads a range of them takes.
+  scratch and rejects for now (`not_stored`), so Email Routing tries again.
 - `reparse::page(after, items) -> PagePlan` (four a page: parse, buffered or large, or skip
   as `missing`, `mismatched`, `over_limit`; `next`) and `reparse(item_id, raw, source, held)`
   (the derived writes only; no line, no forward).
