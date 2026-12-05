@@ -66,6 +66,8 @@ pub struct Inputs {
     #[serde(default)]
     pub adopt: Adoptable,
     /// The platform's own names: needed for the home space, whose plan never touches them.
+    /// A host of one space passes `Rules::default()`: no names of its own, and its plan
+    /// uploads the space's Worker.
     #[serde(default)]
     pub rules: Option<Rules>,
     /// Sites whose builds run a script (a path-mounted console needs its host's sites
@@ -214,10 +216,14 @@ fn console_pin(record: &Record, resolved: &Resolved) -> String {
         .unwrap_or_else(|| "^1".into())
 }
 
-/// What the platform owns, from its rules: its Workers and hosts.
+/// What the platform owns, from its rules: its Workers and hosts; and whether the home
+/// space's plan uploads its own Worker.
 struct Owned {
     workers: Vec<String>,
     hosts: Vec<String>,
+    /// A platform with no Worker of its own (`rules.platform_worker` empty) is a host of one
+    /// space, its home space, whose plan uploads that space's Worker: nothing else deploys it.
+    uploads: bool,
 }
 
 impl Owned {
@@ -228,6 +234,7 @@ impl Owned {
         Owned {
             workers,
             hosts: rules.platform_hosts(),
+            uploads: rules.platform_worker.is_empty(),
         }
     }
     fn worker(&self, name: &str) -> bool {
@@ -741,7 +748,8 @@ fn dns_step(a: &Account, ledger: &Ledger, zone_id: &str, d: &DnsRecord) -> Step 
 }
 
 /// A Worker step as the home space may take it: the platform's Workers are kept, and no other
-/// Worker is uploaded by a plan of the home space.
+/// Worker is uploaded by a plan of the home space, unless the platform has no Worker of its
+/// own (a host of one space, which deploys that space's Worker itself).
 fn guard_worker(step: Step, name: &str, owned: Option<&Owned>) -> Step {
     let Some(o) = owned else {
         return step;
@@ -749,6 +757,7 @@ fn guard_worker(step: Step, name: &str, owned: Option<&Owned>) -> Step {
     match step {
         s if o.worker(name) => keep("worker", name, format!("{PLATFORM_OWNED} ({})", s.name())),
         s @ (Step::Ok { .. } | Step::Keep { .. } | Step::Conflict { .. }) => s,
+        s if o.uploads => s,
         _ => blocked(format!("Worker {name}: {NO_SCRIPTS}")),
     }
 }

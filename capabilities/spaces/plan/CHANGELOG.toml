@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "A host of one space: when the rules name no platform Worker (`Rules::default()`), the home space's plan uploads its own Worker instead of stopping, since nothing else deploys it. A platform with a Worker of its own keeps it as before."
+
+[[entry]]
 version = "0.1.0"
 summary = "Made: a space's plan from its record and resolved catalogue (Worker with route and lease tables and the console's bundle, buckets, custom domains, a lending zone's wildcard, the console's OAuth client and relying party), diffed against its account and pigeon's ledger; the computed `apply` write, split so creates may be delegated and removals stay with the person. Mail from `email.receive`'s options (Email Routing on with the records the provider writes, the catch-all or each address's rule to the Worker, the forward destination and its verification, their removals), reviewed against the zone's mail DNS first; adopting what exists and matches into the ledger (custom domains, DNS records, routes, Email Routing, mail rules, destinations; a Worker or bucket another of pigeon's ledgers holds), a stop where it differs."

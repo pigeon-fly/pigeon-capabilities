@@ -1,0 +1,31 @@
+summary = "The home space of a host of one space (rules with no platform Worker, as `Rules::default()`): nothing else deploys its Worker, so its plan uploads it and attaches its hosts like any space's."
+tool = "plan"
+
+[input.record]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+worker = "example-a"
+zone = [{ name = "example.test", primary = true, face = "site" }]
+site = [{ name = "main", bucket = "example-a-site" }]
+route = [{ hosts = ["example.test"], site = "main" }]
+
+[input.rules]
+
+[input.resolved]
+space = "home-a"
+home = true
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+zones = [{ name = "example.test", id = "zone-a", active = true }]
+
+[expect.output]
+stopped = false
+lines = [
+  "zone example.test is as it should be",
+  "create bucket example-a-site",
+  "upload Worker example-a",
+  "serve example.test from Worker example-a",
+]
