@@ -907,7 +907,7 @@ pub fn declaration() -> Declaration {
         "Delegation grants: a delegate approves for the person, within an address pattern, declared limits, a hold, an expiry and uses.",
         pigeon_kit::version!(),
     )
-    .depends("approvals", "^0.1")
+    .depends("approvals", "^0.2")
     .depends("policy", "^0.1")
     .tool(tool("validate").read().describe("Checks a grant before the person approves it, and against the writes the host carries."))
     .tool(tool("check").read().describe("Whether a delegate may approve an approval under a grant: the approver it approves as, or why not."))

@@ -209,6 +209,15 @@ pub fn records(before: Option<&Approval>, after: &Approval, now_ms: i64) -> Vec<
                     ))
                 )
             }
+            Via::Remote { platform, passkey } => format!(
+                "{} {verb} {}{} on {platform}{}",
+                d.by,
+                what(after),
+                d.party
+                    .as_ref()
+                    .map_or_else(String::new, |p| format!(" as {}", p.words())),
+                if *passkey { ", with their passkey" } else { "" }
+            ),
             Via::Passkey | Via::Session => format!(
                 "{} {verb} {}{}",
                 d.by,
@@ -382,7 +391,7 @@ pub fn declaration() -> Declaration {
         "The audit record: one per decision and per run, as data the host keeps.",
         pigeon_kit::version!(),
     )
-    .depends("approvals", "^0.1")
+    .depends("approvals", "^0.2")
     .depends("policy", "^0.1")
     .tool(
         tool("records")

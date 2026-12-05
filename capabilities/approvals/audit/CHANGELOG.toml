@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "A decision made on another platform is recorded in words as one: who, as which party, on which platform, and whether with their passkey. Depends on `approvals` `^0.2`."
+
+[[entry]]
 version = "0.1.0"
 summary = "Made: one audit record per approval decision, ending and run, and per policy-decided call."

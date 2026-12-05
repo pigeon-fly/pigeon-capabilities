@@ -433,7 +433,7 @@ pub fn declaration() -> Declaration {
         "Approval cards: subjects in words, diffs of declared fields, sensitive fields hidden.",
         pigeon_kit::version!(),
     )
-    .depends("approvals", "^0.1")
+    .depends("approvals", "^0.2")
     .depends("policy", "^0.1")
     .tool(
         tool("render")

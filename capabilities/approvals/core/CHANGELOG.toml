@@ -2,5 +2,11 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.0"
+breaking = true
+summary = "`Approval::decide_remote`: a decision made on another platform (`Remote`, read from a checked `identity.oauth::approval`) fills the slot of the owner of that platform's space, for this approval and this space only; `Via::Remote { platform, passkey }` records it, and approving still takes a passkey."
+migration = "A `match` on `Via` handles `Via::Remote`. Declarations that depend on `approvals` ask for `^0.2`."
+
+[[entry]]
 version = "0.1.0"
 summary = "Made: approvals over subjects and bundles, approver sets, expiry, sealed sensitive fields, the executor's checks and claim, the flow as a machine, and the bridge for machines that wait."

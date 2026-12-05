@@ -14,8 +14,12 @@
 //! - [`exchange`]: the token exchange between platforms (RFC 8693): the assertion a platform
 //!   signs, and every check the other makes before it issues a short, scoped token. Off until
 //!   a platform is trusted (open question 10: it stays off until the stand-up).
+//! - [`approval`]: an approval across platforms: the person's own platform vouches that they
+//!   approved (with their passkey) or refused a change waiting on another, signed with the key
+//!   its trust row names, of a type no call's assertion shares.
 #![forbid(unsafe_code)]
 
+pub mod approval;
 pub mod client;
 pub mod exchange;
 pub mod server;
@@ -69,6 +73,10 @@ pub mod codes {
     pub const EXCHANGE_ACTOR: Code = Code::new("identity.oauth.exchange.actor");
     /// A subject token that is not an assertion.
     pub const EXCHANGE_MALFORMED: Code = Code::new("identity.oauth.exchange.malformed");
+    /// An approval from another platform is not one (`approval`).
+    pub const APPROVAL_MALFORMED: Code = Code::new("identity.oauth.approval.malformed");
+    /// An approval from another platform was made without a passkey.
+    pub const APPROVAL_PASSKEY: Code = Code::new("identity.oauth.approval.passkey");
 
     pub const ALL: &[(Code, &str)] = &[
         (
@@ -111,6 +119,14 @@ pub mod codes {
         (EXCHANGE_REPLAYED, "The assertion was used already."),
         (EXCHANGE_ACTOR, "The assertion names no app it acts for."),
         (EXCHANGE_MALFORMED, "The subject token is not an assertion."),
+        (
+            APPROVAL_MALFORMED,
+            "The approval from another platform is not one.",
+        ),
+        (
+            APPROVAL_PASSKEY,
+            "An approval from another platform takes the person's passkey there.",
+        ),
     ];
 }
 

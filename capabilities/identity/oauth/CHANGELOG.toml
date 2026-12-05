@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "`approval`: an approval across platforms. The person's own platform signs (ES256, with the key its trust row names) that they approved, with their passkey, or refused a change waiting on another; `check` verifies it as the exchange verifies an assertion, and refuses an approval without a passkey. Its type (`pigeon-approval+jwt`) keeps it from ever standing in for a call's assertion, which `exchange::read` now refuses."
+
+[[entry]]
 version = "0.1.0"
 summary = "OAuth's pure parts: metadata, registration, exact redirects, PKCE S256, codes and token checks, the CLI's callback, and a client per console origin."

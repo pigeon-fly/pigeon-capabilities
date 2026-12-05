@@ -52,11 +52,11 @@ pub const SKEW_S: i64 = 60;
 /// How long an exchanged token lives, in milliseconds: one call or a few, never a session.
 pub const EXCHANGED_TTL_MS: i64 = 5 * 60 * 1000;
 
-fn b64(bytes: &[u8]) -> String {
+pub(crate) fn b64(bytes: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn refuse(code: Code, why: impl Into<String>) -> Problems {
+pub(crate) fn refuse(code: Code, why: impl Into<String>) -> Problems {
     Problems::one(Problem::error(code, why))
 }
 
@@ -152,11 +152,11 @@ pub fn scope_set(scope: &str) -> BTreeSet<String> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Header {
-    alg: String,
+pub(crate) struct Header {
+    pub(crate) alg: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    typ: Option<String>,
-    kid: String,
+    pub(crate) typ: Option<String>,
+    pub(crate) kid: String,
 }
 
 /// The text a signature covers: base64url(header) `.` base64url(claims).
@@ -219,6 +219,9 @@ pub fn read(jwt: &str) -> Result<Unverified, Problems> {
     };
     let header: Header = serde_json::from_slice(&part(h, "header")?)
         .map_err(|_| malformed("its header is not one"))?;
+    if header.typ.as_deref() == Some(crate::approval::TYP) {
+        return Err(malformed("it is an approval, not a call's assertion"));
+    }
     let claims: Claims = serde_json::from_slice(&part(c, "claims")?)
         .map_err(|e| malformed(&format!("its claims do not read ({e})")))?;
     Ok(Unverified {
@@ -280,7 +283,7 @@ pub struct Request {
     pub requested_token_type: Option<String>,
 }
 
-fn opaque(s: &str) -> bool {
+pub(crate) fn opaque(s: &str) -> bool {
     (1..=128).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
@@ -324,44 +327,7 @@ pub fn check(request: &Request, expect: &Expect, now_ms: i64) -> Result<Verified
             .with("issuer", c.iss.as_str()),
         ));
     };
-    if a.alg != "ES256" {
-        return Err(refuse(
-            codes::EXCHANGE_SIGNATURE,
-            format!("`{}` is not ES256", a.alg),
-        ));
-    }
-    let key = platform
-        .keys
-        .iter()
-        .find(|k| k.kid == a.kid)
-        .ok_or_else(|| {
-            refuse(
-                codes::EXCHANGE_SIGNATURE,
-                format!("{} has no trusted key `{}`", platform.platform, a.kid),
-            )
-        })?;
-    let verifying = URL_SAFE_NO_PAD
-        .decode(&key.public)
-        .ok()
-        .and_then(|b| VerifyingKey::from_sec1_bytes(&b).ok())
-        .ok_or_else(|| {
-            refuse(
-                codes::EXCHANGE_SIGNATURE,
-                format!(
-                    "key `{}` of {} is not a P-256 key",
-                    key.kid, platform.platform
-                ),
-            )
-        })?;
-    let signature = Signature::from_slice(&a.signature).map_err(|_| {
-        refuse(
-            codes::EXCHANGE_SIGNATURE,
-            "the signature is not ES256's 64 bytes",
-        )
-    })?;
-    verifying
-        .verify(a.input.as_bytes(), &signature)
-        .map_err(|_| refuse(codes::EXCHANGE_SIGNATURE, "the signature does not verify"))?;
+    verify_es256(platform, &a.alg, &a.kid, &a.input, &a.signature)?;
 
     // For whom: this platform, here.
     if c.aud != expect.audience
@@ -457,6 +423,52 @@ pub fn check(request: &Request, expect: &Expect, now_ms: i64) -> Result<Verified
         jti: c.jti.clone(),
         jti_until_ms: c.exp.saturating_mul(1000),
     })
+}
+
+/// Checks an ES256 signature over `input` with the key `kid` of a trusted `platform`: the
+/// algorithm, the key, and the signature (shared by the exchange and `approval`).
+pub(crate) fn verify_es256(
+    platform: &Trusted,
+    alg: &str,
+    kid: &str,
+    input: &str,
+    signature: &[u8],
+) -> Result<(), Problems> {
+    if alg != "ES256" {
+        return Err(refuse(
+            codes::EXCHANGE_SIGNATURE,
+            format!("`{}` is not ES256", alg),
+        ));
+    }
+    let key = platform.keys.iter().find(|k| k.kid == kid).ok_or_else(|| {
+        refuse(
+            codes::EXCHANGE_SIGNATURE,
+            format!("{} has no trusted key `{}`", platform.platform, kid),
+        )
+    })?;
+    let verifying = URL_SAFE_NO_PAD
+        .decode(&key.public)
+        .ok()
+        .and_then(|b| VerifyingKey::from_sec1_bytes(&b).ok())
+        .ok_or_else(|| {
+            refuse(
+                codes::EXCHANGE_SIGNATURE,
+                format!(
+                    "key `{}` of {} is not a P-256 key",
+                    key.kid, platform.platform
+                ),
+            )
+        })?;
+    let signature = Signature::from_slice(signature).map_err(|_| {
+        refuse(
+            codes::EXCHANGE_SIGNATURE,
+            "the signature is not ES256's 64 bytes",
+        )
+    })?;
+    verifying
+        .verify(input.as_bytes(), &signature)
+        .map_err(|_| refuse(codes::EXCHANGE_SIGNATURE, "the signature does not verify"))?;
+    Ok(())
 }
 
 fn join(items: &[&String]) -> String {

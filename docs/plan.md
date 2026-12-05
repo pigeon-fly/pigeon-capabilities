@@ -160,8 +160,10 @@ Each crate's README lists its own gaps; these are the ones the stand-up or a lat
 - **Hosts do all I/O.** The console's live endpoints, the Worker's forwarding of lent names,
   the lease and name ledgers, the expiry sweeps, seen token ids, signing keys, certificate
   pinning, exports' copies and the import effects are the hosts' to carry out.
-- **Approvals across platforms** need a way for the other platform's owner's passkey approval
-  to arrive (P8). Turning cross-platform federation on is open question 10.
+- **Approvals across platforms** arrive as a signed approval (`identity.oauth::approval`,
+  checked by `spaces.federation::approval_in`, decided by `Approval::decide_remote`); the
+  hosts carry it, sign it with their trust key and keep its `jti`. Turning cross-platform
+  federation on is open question 10.
 - **web.routes** needs a zone of the space's own, so a space with only a borrowed name cannot be
   planned yet; a share change touching two peers at once names no peer and is refused.
 - **site**: tag pages, the web manifest and icons; a redirect for blog@1's old feed path needs
@@ -375,8 +377,9 @@ one space, its home space: the lender's platform is its zone, the borrower's its
   panel uses the owner's passkey on the borrower's domain; the borrower sends the approval as a
   five-minute assertion bound to the subject's digest, signed with its trust key. This is the
   one new piece, the gap P8 left ("a way for the other platform's owner's passkey approval to
-  arrive"): `identity.oauth` gains the approval assertion and its checks, `approvals.core`
-  accepts a party filled that way.
+  arrive"), built: `identity.oauth::approval` (the assertion and its checks),
+  `spaces.federation::approval_out` and `approval_in` (against the trust rows), and
+  `approvals.core`'s `Approval::decide_remote` (a party filled that way).
 - **The lender's executor** is the borrower's (N5) with a remote approval: it checks the
   assertion against the trust row, then policy and basis again, mints for its own account
   (`cloud.tokens`), applies and revokes. Its parent key is a secret of the lender's Worker.

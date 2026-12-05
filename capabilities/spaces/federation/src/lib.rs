@@ -27,7 +27,9 @@
 
 pub mod platform;
 
-pub use platform::{Incoming, Outbound, exchange, permitted_in, permitted_out};
+pub use platform::{
+    Incoming, Outbound, approval_in, approval_out, exchange, permitted_in, permitted_out,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 

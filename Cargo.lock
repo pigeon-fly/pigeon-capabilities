@@ -297,7 +297,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-approvals"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pigeon-kit",
  "pigeon-kit-testing",
@@ -308,7 +308,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-approvals-audit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -320,7 +320,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-approvals-cards"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -332,7 +332,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-approvals-grants"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -757,7 +757,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-identity-oauth"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "p256",
@@ -1072,12 +1072,14 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-federation"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
+ "pigeon-approvals",
  "pigeon-identity-membership",
  "pigeon-identity-oauth",
  "pigeon-kit",
  "pigeon-kit-testing",
+ "pigeon-policy",
  "pigeon-spaces",
  "serde",
  "serde_json",

@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "Depends on `approvals` `^0.2` (decisions made on another platform)."
+
+[[entry]]
 version = "0.1.0"
 summary = "Made: grants over address patterns and declared delegable limits, with expiry, uses, revocation and per-day totals; the DigitalOcean grant as a fixture."

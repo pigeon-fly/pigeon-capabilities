@@ -120,6 +120,29 @@ pub enum Via {
     /// Signed in, without a passkey: enough to refuse or stop, which only narrow (open
     /// question 25), never to approve.
     Session,
+    /// On another platform, which vouched for it with a signed approval
+    /// (`identity.oauth::approval`): the owner of a space there, filling that party's slot
+    /// ([`Approval::decide_remote`]). An approval needs `passkey`; a refusal does not.
+    Remote { platform: String, passkey: bool },
+}
+
+/// An approval or refusal from another platform, as the host read it from a checked
+/// assertion (`identity.oauth::approval::Verified`): what [`Approval::decide_remote`] takes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Remote {
+    /// The approver's platform, as this one's trust row names it.
+    pub platform: String,
+    /// The person, as their platform names them.
+    pub person: String,
+    /// The space there whose owner they are.
+    pub space: String,
+    /// The space here the change is to.
+    pub target: String,
+    /// The approval's id here.
+    pub approval: String,
+    pub digest: String,
+    pub approve: bool,
+    pub passkey: bool,
 }
 
 /// Who answers, as the host has verified them: an id and the parties they hold.
@@ -505,7 +528,12 @@ impl Approval {
         now_ms: i64,
     ) -> Result<(), Problems> {
         self.open(now_ms)?;
-        if approve && approver.via == Via::Session {
+        let no_passkey = match &approver.via {
+            Via::Session => true,
+            Via::Remote { passkey, .. } => !passkey,
+            _ => false,
+        };
+        if approve && no_passkey {
             return Err(Problems::one(
                 problem(
                     codes::approval::APPROVER,
@@ -640,6 +668,56 @@ impl Approval {
             self.expires_ms = from.saturating_add(USE_TTL_MS);
         }
         Ok(())
+    }
+
+    /// Answers it with a decision made on another platform (see [`Remote`]): the approval
+    /// must be this one, every subject must be in `remote.target` on this platform, and the
+    /// party filled is the owner of `remote.space` there. The rest is [`Approval::decide`]'s:
+    /// the digest, a slot of the set still open, a passkey to approve.
+    pub fn decide_remote(
+        &mut self,
+        remote: &Remote,
+        reason: &str,
+        now_ms: i64,
+    ) -> Result<(), Problems> {
+        let wrong = |why: String| {
+            Problems::one(
+                problem(codes::approval::APPROVER, self, why)
+                    .with("platform", remote.platform.as_str())
+                    .with("approval", remote.approval.as_str()),
+            )
+        };
+        if remote.approval != self.id {
+            return Err(wrong(format!(
+                "the decision from {} is for approval {}, not {}",
+                remote.platform, remote.approval, self.id
+            )));
+        }
+        if let Some(s) = self
+            .bundle
+            .0
+            .iter()
+            .find(|s| !s.to.space.is_local() || s.to.space.id != remote.target)
+        {
+            return Err(wrong(format!(
+                "the decision from {} is for {}, but {} changes {}",
+                remote.platform, remote.target, self.id, s.to.space
+            )));
+        }
+        let approver = Approver {
+            id: remote.person.clone(),
+            holds: vec![Party::Owner(pigeon_kit::SpaceRef::remote(
+                remote.platform.clone(),
+                remote.space.clone(),
+            ))],
+            via: Via::Remote {
+                platform: remote.platform.clone(),
+                passkey: remote.passkey,
+            },
+            hold_ms: None,
+            waives: Vec::new(),
+        };
+        self.decide(&approver, remote.approve, &remote.digest, reason, now_ms)
     }
 
     /// Whether a delegate may approve it at all: a reason given, the floor worked out when it

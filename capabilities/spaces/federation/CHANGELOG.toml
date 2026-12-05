@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "`approval_out` and `approval_in`: an approval across platforms, while calls across platforms are on. Out, the trusted platform's issuer the approval is signed for; in, the approval checked against the home space's trust and answered as `approvals.core::Remote`."
+
+[[entry]]
 version = "0.1.0"
 summary = "Made: permitted and reach, the platform's federation decision without I/O, over the record's share and accept, with its canary as fixtures."

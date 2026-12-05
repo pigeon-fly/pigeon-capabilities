@@ -53,7 +53,8 @@ pub use executor::{Current, Declared, GrantNow, Order};
 pub use floor::{Bar, Why};
 pub use flow::{Effect, Flow, Outcome, Receipt};
 pub use record::{
-    Approval, Approver, Decided, Ended, Lifetime, Proposal, RunRecord, RunStatus, State, Undo, Via,
+    Approval, Approver, Decided, Ended, Lifetime, Proposal, Remote, RunRecord, RunStatus, State,
+    Undo, Via,
 };
 
 /// This capability's own problem codes (kit's `approval.*` family covers the rest).

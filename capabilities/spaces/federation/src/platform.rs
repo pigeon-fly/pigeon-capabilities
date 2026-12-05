@@ -22,7 +22,9 @@
 //! The direction rule (`home_to_linked`) is about spaces of one platform; across platforms
 //! both owners' trust and both sides' grants decide.
 
+use pigeon_approvals::Remote;
 use pigeon_identity_membership::{Access, Role};
+use pigeon_identity_oauth::approval;
 use pigeon_identity_oauth::exchange::{self, Claims, Exchanged, Expect, Key, Trusted, Verified};
 use pigeon_kit::address::SpaceRef;
 use pigeon_kit::codes::federation as fed;
@@ -420,4 +422,57 @@ pub fn permitted_in(
         tool: name,
         role: Role::Viewer,
     })
+}
+
+/// Where an approval made here for a change waiting on `platform` goes: that platform's
+/// issuer, the approval assertion's audience. Refused while calls across platforms are off, or
+/// when the home space does not trust `platform`. The host then signs
+/// `identity.oauth::approval::Claims` with its trust key, after the person's passkey.
+pub fn approval_out(home: &Record, platform: &str, rules: &Rules) -> Result<String, Problems> {
+    if !rules.across_platforms {
+        return Err(off());
+    }
+    Ok(home_trust(home, platform)?.issuer.clone())
+}
+
+/// Checks an approval or refusal another platform signed for a change waiting here
+/// (`identity.oauth::approval::check`, against the home space's trust), and answers it as
+/// the approvals take it: `Approval::decide_remote` then decides whether it fills a slot.
+/// The host keeps the assertion's `jti` until it expires.
+pub fn approval_in(
+    jwt: &str,
+    home: &Record,
+    incoming: &Incoming,
+    rules: &Rules,
+    now_ms: i64,
+) -> Result<(Remote, approval::Verified), Problems> {
+    if !rules.across_platforms {
+        return Err(off());
+    }
+    if !home.is_home() {
+        return Err(one(
+            fed::PLATFORM,
+            format!(
+                "{} is not the home space: only its record says which platforms are trusted",
+                home.id
+            ),
+        ));
+    }
+    let expect = approval::Expect {
+        audience: incoming.audience.clone(),
+        trusted: trusted(home),
+        seen: incoming.seen.clone(),
+    };
+    let v = approval::check(jwt, &expect, now_ms)?;
+    let remote = Remote {
+        platform: v.platform.clone(),
+        person: v.person.clone(),
+        space: v.space.clone(),
+        target: v.target.clone(),
+        approval: v.approval.clone(),
+        digest: v.digest.clone(),
+        approve: v.approve,
+        passkey: v.passkey,
+    };
+    Ok((remote, v))
 }
