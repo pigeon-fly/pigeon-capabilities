@@ -299,6 +299,7 @@ like the initial stand-up; the space receives mail.
 | N4: the lease and the space | both | Generate the name against the lender's `Taken`; grant (`[[lend]]` in the lender's record, `[[borrow]]` and the id in the borrower's); apply both sides | the site answers at the lent name; mail arrives; an unknown name answers like one never given |
 | N5: console, approvals and minted keys | the borrower, then each host | `web.console` at `/console` on the lent name, passkeys, approvals (as I6); an executor Worker that holds the account's parent key and applies an approved plan with a key minted for that plan alone | an apply waits for the owner's passkey and runs on a key that is revoked after it |
 | N6: a zone of its own (later) | the borrower's account | The space adopts its zone; sites and console move to it; the name stays the id and the lookup; a checklist of what could link the two | the zone serves the space; nothing public names the lent name |
+| N7: the lender, owned through federation | both hosts | The lender is managed from the borrower's console across platforms (P8, below): trust, grants, a remote approver; the lender's own executor and parent key | a change to the lender is approved with the borrower's passkey and applied on a minted key; no long-lived key reaches the lender's account |
 
 **Mail on a lent name** is on the name itself, `<local>@<name>.<zone>`, through Cloudflare's
 Email Routing alone. A lent name with mail has one address, `mail@<name>.<zone>`. Email Routing
@@ -350,6 +351,43 @@ executor acts on a passkey approval alone.
   most one schedule to reach it.
 - **Bootstrap**: the executor's first upload needs a key the parent did not mint: a key the
   owner makes for that one upload, expiring within a day, deleted after.
+
+**Owned through federation (N7).** The borrower's owner is the lender's owner too, and runs it
+from the borrower's console. Nothing new is invented for this: it is federation across platforms
+(P8, open question 10), turned on between exactly these two hosts. Each host is a platform of
+one space, its home space: the lender's platform is its zone, the borrower's its lent name.
+
+- **Ownership is membership.** The owner holds `owner` on both spaces (`identity.membership`,
+  kept by each host, never in a record). Nothing in either record says one owns the other.
+- **Trust, both ways.** Each home record gets a `[[trust]]` row for the other platform: its home
+  space, issuer and ES256 keys, pinned in the record. No public file lists them, so the link
+  between the two stays as private as the lease table. Each host signs its assertions with a
+  key of its own, a Worker secret.
+- **Grants.** The lender's `[[share]]` names the borrower's space and the owner, and grants its
+  read tools: its account snapshot, its proposals and their cards, its ledger. The borrower's
+  `[[accept]]` names the lender's space. Writes are never shared.
+- **Reads cross; writes don't.** The borrower's console reaches the lender through `reach` and
+  `spaces.catalogue`, so its proposals show on the approval panel beside the borrower's own.
+  Proposing to the lender stays the lender's: its command line proposes there, holding no
+  Cloudflare key.
+- **A remote approver.** The lender's policy makes its writes need
+  `owner:<borrower>@<borrower's platform>` (open question 14's party form). Approving on the
+  panel uses the owner's passkey on the borrower's domain; the borrower sends the approval as a
+  five-minute assertion bound to the subject's digest, signed with its trust key. This is the
+  one new piece, the gap P8 left ("a way for the other platform's owner's passkey approval to
+  arrive"): `identity.oauth` gains the approval assertion and its checks, `approvals.core`
+  accepts a party filled that way.
+- **The lender's executor** is the borrower's (N5) with a remote approval: it checks the
+  assertion against the trust row, then policy and basis again, mints for its own account
+  (`cloud.tokens`), applies and revokes. Its parent key is a secret of the lender's Worker.
+- **Bootstrap.** The first trust rows and grants can't be approved over a federation that does
+  not exist yet: they are granted like the first lease, as the initial stand-up, together with
+  the lender's executor upload on a key that expires within a day. After it, the lender's
+  long-lived key is deleted everywhere it is kept, CI included.
+- **Open question 10 is answered for this pair only**: `Rules::across_platforms` turns on for
+  exactly one trusted platform each side. Leases across platforms, still refused in the pure
+  decision, are the lend protocol's (its own Ed25519 key); folding its key into the trust row is
+  later work.
 
 N1, the crate gaps:
 - **`web.routes`**: a space whose only zone is borrowed can be planned (today the primary must be
