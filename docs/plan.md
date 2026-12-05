@@ -303,14 +303,15 @@ like the initial stand-up; the space receives mail.
 **Mail on a lent name** is on the name itself, `<local>@<name>.<zone>`, through Cloudflare's
 Email Routing alone. A lent name with mail has one address, `mail@<name>.<zone>`. Email Routing
 onboards a subdomain on its own and has no catch-all there, so per mail lease the lender's plan
-adds: the subdomain onboarded (its MX, SPF and DKIM), an explicit proxied `AAAA 100::` at the name
+adds: the subdomain onboarded (its MX and SPF; Email Routing asks a subdomain for no DKIM key of
+its own), an explicit proxied `AAAA 100::` at the name
 (an explicit record there stops the wildcard covering it), and one literal routing rule for
 `mail@` to the lender's Worker. Once per zone with any mail
 lease, wildcard `*.<zone>` MX and SPF records mirror them, so a guessed name's MX and SPF answers
 equal a lent one's. Limit: 30 mail domains a zone, the apex included.
 
-What still shows: the DKIM record exists only at a lent name; a child of a lent name answers
-NXDOMAIN where a child of a guess gets the wildcard; Cloudflare's mail servers likely answer an
+What still shows: a child of a lent name answers NXDOMAIN where a child of a guess gets the
+wildcard, unless `*.<name>.<zone>` mirrors the zone's wildcard records too; Cloudflare's mail servers likely answer an
 onboarded and an unknown subdomain differently. So a name with mail can be found by guessing,
 and a name without mail cannot. The later fix is an MX of the lender's own behind the wildcard,
 accepting every address alike and handing messages to its Worker.
