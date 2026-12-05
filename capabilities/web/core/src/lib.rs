@@ -1,7 +1,7 @@
 //! `web`: the shared site model every web crate uses (design.md, "Web: one template, built from
 //! blocks"): `.pigeon/site.toml` and its collections, Markdown, safe links, escaping, front
 //! matter, dates, the document shell and theme tokens, and a built site as data ([`Output`]),
-//! with its digest.
+//! with its digest; how a bucket holds it ([`publish`]) and serves it ([`serve`]).
 //!
 //! Ported from the platform's templates (`blog`: `markdown.rs`, `content.rs`, `site.rs`, the
 //! `Date`; `landing` and `timeline`: `safe_link`). One rule is new: raw HTML in Markdown is
@@ -18,6 +18,7 @@ pub mod html;
 pub mod markdown;
 pub mod model;
 pub mod publish;
+pub mod serve;
 pub mod shell;
 
 pub use config::{

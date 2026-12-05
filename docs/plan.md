@@ -449,7 +449,7 @@ Where the hosts' code goes:
 | The console: enrolment, sessions, passkeys, proposals and runs, the page | `web.console` (`host`: paths, object keys, records, who, replies, the page), `identity.passkeys` (`enrol`), `web.routes` (`gate::session_cookie`), `cloud.tokens` (`proposal`: the kept proposal, the lock); its handlers, over the objects, a machine from H2; `approvals.cards` once proposals are approvals (H5) | pure |
 | The console's objects, replaced conditionally | effects named by `buckets.core`; executed by `runtime/worker` | both |
 | Mail handed over or routed | `spaces.names` (`lend::lent_recipient`, `copy_to`); `email.receive` for the index keys and content types, moved at H5 and H6: it is inline in both live Workers, so a new version of it changes their plans' digests, and the borrower's live executor would refuse every proposal; driving `Large` against the bucket is the runtime's (H3) | pure |
-| Serving routes and the site | `web.routes`, `site` | pure |
+| Serving routes and the site | `web.routes` (`resolve`, `gate`), `web` (`serve`: a served path as the object it reads, the fallback content type); each host's own answers (its gate, its version path, its CSP) its settings at H4 | pure |
 | The Worker's entry, bindings and cron; the command line; HTTP; the OS's randomness | `runtime/worker`, `runtime/cli`, `runtime/transport` | runtime |
 
 ## Stand-up: wire the hosts, migrate, test, deploy

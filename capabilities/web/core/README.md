@@ -23,6 +23,10 @@ Component `web`, layer 1 (Core).
   (the `Manifest` of every object by key and SHA-256, and their bytes), `Manifest::check`
   (no key under the host's `_pigeon/`, none escaping), `diff` (what a publish puts and
   deletes), `static_content_type`. Moved from the two hosts (H1).
+- `serve`: the inverse, a served path as the object it reads: `object(rel)` (a page at its
+  file, anything else at its path; a path that may be a directory, with its redirect; nothing
+  private, reserved or outside the site), `decode`, `content_type` (the fallback),
+  `NOT_FOUND_PAGE`. Moved from the two hosts (H1).
 
 Ported from the platform's `blog` (`markdown.rs`, `content.rs`, `site.rs`, `Date`), and
 `landing`'s and `timeline`'s `safe_link`.

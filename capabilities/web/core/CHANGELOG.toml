@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.2"
+summary = "`serve`, moved from the two hosts' Workers: a served path as the object it reads (`object`: a page at its file, a possible directory with its redirect, nothing private, reserved or outside the site), `decode`, the fallback `content_type`, `NOT_FOUND_PAGE`."
+
+[[entry]]
 version = "0.2.1"
 summary = "`publish`: a built site as a bucket holds it (`Manifest`, by key with each object's SHA-256), laid out from an `Output` and its static files, checked, and diffed against the last publish; moved from the hosts (H1)."
 
