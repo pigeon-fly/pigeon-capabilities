@@ -24,6 +24,12 @@ site's manifest) and `identity.passkeys`.
   `<host>.host.plan`; its approval is `apply`'s subjects for the space steps, `site.publish`
   for the publish and `spaces.names` `leases` and `lend-key`. A site with no build, or a
   record that lends with no Worker, is `spaces.plan.host`.
+- `host::run`: running it, the parts with no I/O. `Authorization` (`bootstrap`, or `approved`:
+  a passkey's approval of one plan digest, checked); `check_approved` (the plan made again
+  has the approved digest and is not stopped); `in_order` (the steps that change something,
+  the running Worker's own upload last); the Worker bundle (`BUNDLE_FILES`, `BundleRef` by
+  module hash with its digest when staged, `bundle_digest` over names, bytes and the forward
+  destination, `check_staged`). Refusals are `spaces.plan.run`.
 - `plan(&Inputs, today) -> Plan`: `Inputs { record, resolved, peers, account, ledger, rules,
   scripted, lender_cookies }`. Steps: each own zone in the account and live; a bucket per
   site; the one Worker, uploaded with the compiled route table, the lease table, the console's

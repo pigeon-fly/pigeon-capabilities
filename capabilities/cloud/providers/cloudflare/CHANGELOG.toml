@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "`apply`, moved from the hosts' apply: `calls`, the calls a space's plan step makes in the account with the ids `seen` read (a Worker's upload left to the host); `worker_bindings`, what a space's Worker is uploaded with (`MAIL`, `SITE`, `FORWARD_TO`)."
+
+[[entry]]
 version = "0.1.1"
 summary = "`seen`: an account's answers as a space's plan reads them (`spaces.plan`'s `Account`), with the ids a host needs to change or remove what it read; moved from the hosts' account reads. `Reading` folds in zones, Workers, buckets, the record's custom domains, DNS, routes, Email Routing (from its DNS when a token is refused its settings), mail rules, destinations and the record's names lent for mail."
 

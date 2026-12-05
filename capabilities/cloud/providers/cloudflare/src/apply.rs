@@ -1,0 +1,186 @@
+//! What a space's plan step asks of the account: the calls it makes, with the ids
+//! [`seen::Reading`](crate::seen::Reading) read for the ones that change or remove what is
+//! there. A Worker's upload needs its modules, which the host loads: [`calls`] leaves it to
+//! the host, and [`worker_bindings`] names what it is uploaded with. Moved from the hosts' own
+//! `apply.rs` (plan.md, "H: hosts as data", H1).
+
+use pigeon_kit::{Problem, Problems};
+use pigeon_spaces_plan::account::Account as Seen;
+use pigeon_spaces_plan::{Held, Step};
+
+use crate::seen::Ids;
+use crate::{Account, Action, Binding, Call, DnsRecord};
+
+fn invalid(message: impl Into<String>) -> Problems {
+    Problems::one(Problem::error(crate::codes::INVALID, message))
+}
+
+fn id<'a>(found: Option<&'a String>, what: &str) -> Result<&'a str, Problems> {
+    found
+        .map(String::as_str)
+        .ok_or_else(|| invalid(format!("the {what}'s id was not read")))
+}
+
+/// Whether `step` is a Worker's upload: the host loads its modules and uploads it
+/// ([`Account::upload_worker`] with [`worker_bindings`]).
+pub fn is_upload(step: &Step) -> bool {
+    matches!(step, Step::UploadWorker { .. })
+}
+
+/// The calls `step` makes in `account`, in order, given what was read (`seen`, `ids`).
+/// None for a step that changes nothing there (the ledger alone takes it). Refused for a
+/// Worker's upload ([`is_upload`]), a step whose id was not read, an adopted bucket that is
+/// gone, and a step Cloudflare does not carry here (a capability Worker, an OAuth client, a
+/// relying party).
+pub fn calls(
+    account: &Account,
+    seen: &Seen,
+    ids: &Ids,
+    step: &Step,
+) -> Result<Vec<Call<()>>, Problems> {
+    let one = |c: Call<()>| Ok(vec![c]);
+    match step {
+        Step::Ok { .. }
+        | Step::Keep { .. }
+        | Step::Pending { .. }
+        | Step::Conflict { .. }
+        | Step::Blocked { .. } => Ok(vec![]),
+        Step::Adopt {
+            what: Held::Bucket,
+            name,
+        } => {
+            if seen.buckets.contains(name) {
+                Ok(vec![])
+            } else {
+                Err(invalid(format!("bucket {name} is gone")))
+            }
+        }
+        Step::Adopt { .. } => Ok(vec![]),
+        Step::CreateBucket { name, jurisdiction } => {
+            one(account.create_bucket(name, jurisdiction.as_deref()))
+        }
+        Step::UploadWorker { name, .. } => Err(invalid(format!(
+            "Worker {name}'s upload needs its modules: the host uploads it"
+        ))),
+        Step::EnableWorkersDev { name } => one(account.set_script_subdomain(name, true)),
+        Step::DisableWorkersDev { name } => one(account.set_script_subdomain(name, false)),
+        Step::AttachDomain {
+            hostname,
+            zone_id,
+            worker,
+        } => one(account.attach_domain(hostname, worker, zone_id)),
+        Step::DetachDomain { hostname, .. } => one(account.detach_domain(id(
+            ids.domains.get(&hostname.to_ascii_lowercase()),
+            "custom domain",
+        )?)),
+        Step::AddDns {
+            zone_id,
+            name,
+            kind,
+            content,
+            proxied,
+            priority,
+        } => one(account.create_dns(
+            zone_id,
+            &DnsRecord {
+                id: String::new(),
+                name: name.clone(),
+                kind: kind.clone(),
+                content: content.clone(),
+                proxied: *proxied,
+                priority: priority.map(u32::from),
+            },
+        )),
+        Step::RemoveDns {
+            zone_id,
+            name,
+            kind,
+            content,
+        } => {
+            let found = ids
+                .dns
+                .get(&name.to_ascii_lowercase())
+                .ok_or_else(|| invalid("the DNS record's id was not read"))?;
+            Ok(found
+                .iter()
+                .filter(|d| d.zone == *zone_id && d.matches(kind.as_deref(), content.as_deref()))
+                .map(|d| account.delete_dns(&d.zone, &d.id))
+                .collect())
+        }
+        Step::AddRoute {
+            zone_id,
+            pattern,
+            worker,
+        } => one(account.create_route(zone_id, pattern, worker)),
+        Step::RemoveRoute { pattern, .. } => {
+            let (zone, route) = ids
+                .routes
+                .get(pattern)
+                .ok_or_else(|| invalid("the route's id was not read"))?;
+            one(account.delete_route(zone, route))
+        }
+        Step::EnableEmailRouting { zone, zone_id, .. } => {
+            one(account.enable_routing(zone_id, zone))
+        }
+        Step::SetMailRule {
+            zone_id,
+            matches,
+            worker,
+            ..
+        } => {
+            let actions = vec![Action {
+                kind: "worker".into(),
+                value: vec![worker.clone()],
+            }];
+            if matches.starts_with("*@") {
+                one(account.set_catch_all(zone_id, actions, true))
+            } else {
+                let rule = ids.rules.get(matches).map(String::as_str);
+                one(account.put_rule(zone_id, rule, matches, actions))
+            }
+        }
+        Step::RemoveMailRule {
+            zone_id, matches, ..
+        } => {
+            if matches.starts_with("*@") {
+                let drop = vec![Action {
+                    kind: "drop".into(),
+                    value: vec![],
+                }];
+                one(account.set_catch_all(zone_id, drop, false))
+            } else {
+                one(account.delete_rule(zone_id, id(ids.rules.get(matches), "rule")?))
+            }
+        }
+        Step::AddDestination { email } => one(account.add_destination(email)),
+        Step::RemoveDestination { email } => one(account.delete_destination(id(
+            ids.destinations.get(&email.to_ascii_lowercase()),
+            "destination",
+        )?)),
+        other => Err(invalid(format!("this host cannot apply {}", other.name()))),
+    }
+}
+
+/// What a space's Worker is uploaded with: its mail bucket as `MAIL`, its site's bucket (the
+/// step's first) as `SITE`, and the forward destination as `FORWARD_TO` when there is one.
+pub fn worker_bindings(mail_bucket: &str, step: &Step, forward_to: Option<&str>) -> Vec<Binding> {
+    let mut bindings = vec![Binding::R2Bucket {
+        name: "MAIL".into(),
+        bucket_name: mail_bucket.to_owned(),
+    }];
+    if let Step::UploadWorker { buckets, .. } = step
+        && let Some(b) = buckets.first()
+    {
+        bindings.push(Binding::R2Bucket {
+            name: "SITE".into(),
+            bucket_name: b.clone(),
+        });
+    }
+    if let Some(f) = forward_to {
+        bindings.push(Binding::PlainText {
+            name: "FORWARD_TO".into(),
+            text: f.to_owned(),
+        });
+    }
+    bindings
+}

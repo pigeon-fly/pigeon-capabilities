@@ -359,3 +359,102 @@ fn a_site_with_no_build_is_refused() {
         ["spaces.plan.host"]
     );
 }
+
+mod run {
+    use super::*;
+    use crate::host::run::*;
+
+    #[test]
+    fn an_approval_runs_only_its_digest_and_never_a_stopped_plan() {
+        let p = World::new().plan(Carries::Lender, Some(Stage::Preview), "bundle-1");
+        let approved = |digest: &str| Authorization::Approved {
+            proposal: "p-1".into(),
+            digest: digest.into(),
+            person: "owner".into(),
+        };
+        assert!(approved(&p.digest).check(&p).is_ok());
+        assert!(approved("v1:other").check(&p).is_err());
+        assert!(Authorization::Bootstrap.check(&p).is_ok());
+        assert_eq!(
+            Authorization::Bootstrap.words("the long-lived key"),
+            "bootstrap, on the long-lived key"
+        );
+        assert_eq!(
+            serde_json::to_value(approved("d")).unwrap(),
+            json!({"kind": "approved", "proposal": "p-1", "digest": "d", "person": "owner"})
+        );
+
+        assert!(check_approved(&p.digest, &p).is_ok());
+        let e = check_approved("v1:other", &p).expect_err("changed");
+        assert!(e.to_string().contains("the plan changed"), "{e}");
+        let mut w = World::new();
+        w.account.buckets.push("example-mail".into());
+        let stopped = w.plan(Carries::Lender, Some(Stage::Preview), "bundle-1");
+        let e = check_approved(&stopped.digest, &stopped).expect_err("stopped");
+        assert!(e.to_string().contains("the plan is stopped: stop:"), "{e}");
+    }
+
+    #[test]
+    fn the_running_workers_own_upload_goes_last() {
+        let p = World::new().plan(Carries::Lender, None, "bundle-1");
+        let name = |s: &HostStep| match s {
+            HostStep::Space(s) => s.name().to_owned(),
+            other => other.kind().to_owned(),
+        };
+        let planned: Vec<String> = p.changes().map(name).collect();
+        let as_is: Vec<String> = in_order(&p, None).into_iter().map(name).collect();
+        assert_eq!(planned, as_is);
+        let own: Vec<String> = in_order(&p, Some("example"))
+            .into_iter()
+            .map(name)
+            .collect();
+        assert_eq!(own.last().map(String::as_str), Some("upload_worker"));
+        assert_eq!(own.len(), planned.len());
+        assert_ne!(planned.last(), own.last(), "{planned:?}");
+    }
+
+    #[test]
+    fn a_bundle_loads_only_as_its_files_and_digest() {
+        let js = b"export default {}".to_vec();
+        let wasm = vec![0, 97, 115, 109];
+        let modules = |names: [&str; 2]| BundleRef {
+            digest: None,
+            modules: names
+                .iter()
+                .zip([&js, &wasm])
+                .map(|(n, b)| ModuleRef {
+                    name: (*n).into(),
+                    content_type: "x".into(),
+                    sha256: pigeon_web::publish::sha256_hex(b),
+                })
+                .collect(),
+        };
+        let b = modules(["index.js", "index_bg.wasm"]);
+        assert!(b.check_files().is_ok());
+        assert!(
+            modules(["index_bg.wasm", "index.js"])
+                .check_files()
+                .is_err()
+        );
+        let loaded = [
+            ("index.js", js.as_slice()),
+            ("index_bg.wasm", wasm.as_slice()),
+        ];
+        let plain = b.check_loaded(loaded, None).expect("digest");
+        let forwarded = b
+            .check_loaded(loaded, Some("someone@example.test"))
+            .expect("digest");
+        assert_ne!(plain, forwarded, "the forward destination is in the digest");
+        assert!(plain.starts_with("sha256:"));
+        let staged = BundleRef {
+            digest: Some(plain.clone()),
+            ..b.clone()
+        };
+        assert_eq!(staged.check_loaded(loaded, None), Ok(plain.clone()));
+        assert!(staged.check_loaded(loaded, Some("x")).is_err());
+        // Without a digest, the JSON is as it was without the field.
+        assert!(serde_json::to_value(&b).unwrap().get("digest").is_none());
+        assert!(check_staged(&b.modules[0].sha256, &js).is_ok());
+        assert!(check_staged(&b.modules[0].sha256, &wasm).is_err());
+    }
+}

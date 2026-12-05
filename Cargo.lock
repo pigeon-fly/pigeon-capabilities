@@ -496,7 +496,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-cloudflare"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "hex",
  "percent-encoding",
@@ -1123,8 +1123,9 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-plan"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
+ "hex",
  "pigeon-approvals",
  "pigeon-identity-passkeys",
  "pigeon-kit",
@@ -1137,6 +1138,7 @@ dependencies = [
  "pigeon-web-routes",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

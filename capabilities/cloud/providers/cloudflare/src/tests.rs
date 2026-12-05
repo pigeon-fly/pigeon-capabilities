@@ -543,3 +543,141 @@ for = ["web", "mail"]
         ));
     }
 }
+
+mod apply {
+    use super::*;
+    use crate::apply::{calls, is_upload, worker_bindings};
+    use crate::seen::{DnsId, Ids};
+    use pigeon_spaces_plan::account::Account as Seen;
+    use pigeon_spaces_plan::{Held, Step};
+
+    fn paths(c: &[Call<()>]) -> Vec<String> {
+        c.iter()
+            .map(|c| format!("{:?} {}", c.request.method, c.request.path))
+            .collect()
+    }
+
+    #[test]
+    fn a_step_asks_its_calls_with_the_ids_read() {
+        let a = Account::new(ACCOUNT);
+        let mut ids = Ids::default();
+        ids.dns.insert(
+            "example.test".into(),
+            vec![
+                DnsId {
+                    zone: "zone-a".into(),
+                    id: "dns-1".into(),
+                    kind: "TXT".into(),
+                    content: "a".into(),
+                },
+                DnsId {
+                    zone: "zone-a".into(),
+                    id: "dns-2".into(),
+                    kind: "MX".into(),
+                    content: "b".into(),
+                },
+            ],
+        );
+        ids.rules
+            .insert("hello@example.test".into(), "rule-a".into());
+        let seen = Seen {
+            buckets: vec!["bucket-a".into()],
+            ..Default::default()
+        };
+        let c = calls(
+            &a,
+            &seen,
+            &ids,
+            &Step::RemoveDns {
+                zone_id: "zone-a".into(),
+                name: "Example.test".into(),
+                kind: Some("TXT".into()),
+                content: None,
+            },
+        )
+        .expect("calls");
+        assert_eq!(paths(&c), ["Delete /zones/zone-a/dns_records/dns-1"]);
+        let rule = calls(
+            &a,
+            &seen,
+            &ids,
+            &Step::RemoveMailRule {
+                zone_id: "zone-a".into(),
+                matches: "hello@example.test".into(),
+                action: "worker".into(),
+            },
+        )
+        .expect("calls");
+        assert_eq!(
+            paths(&rule),
+            ["Delete /zones/zone-a/email/routing/rules/rule-a"]
+        );
+        assert!(
+            calls(
+                &a,
+                &seen,
+                &ids,
+                &Step::RemoveDestination {
+                    email: "x@example.test".into()
+                }
+            )
+            .is_err(),
+            "an id not read"
+        );
+        let adopt = |name: &str| Step::Adopt {
+            what: Held::Bucket,
+            name: name.into(),
+        };
+        assert!(
+            calls(&a, &seen, &ids, &adopt("bucket-a"))
+                .expect("none")
+                .is_empty()
+        );
+        assert!(calls(&a, &seen, &ids, &adopt("bucket-b")).is_err());
+        assert_eq!(
+            paths(
+                &calls(
+                    &a,
+                    &seen,
+                    &ids,
+                    &Step::EnableWorkersDev {
+                        name: "worker-a".into()
+                    }
+                )
+                .expect("calls")
+            ),
+            [format!(
+                "Post /accounts/{ACCOUNT}/workers/scripts/worker-a/subdomain"
+            )]
+        );
+    }
+
+    #[test]
+    fn an_upload_is_the_hosts_with_its_bindings() {
+        let step: Step = serde_json::from_value(json!({
+            "step": "upload_worker", "name": "worker-a", "module": "v1:00", "routes": "v1:00",
+            "buckets": ["site-a"], "replaces": false
+        }))
+        .expect("a step");
+        assert!(is_upload(&step));
+        assert!(
+            calls(
+                &Account::new(ACCOUNT),
+                &Seen::default(),
+                &Ids::default(),
+                &step
+            )
+            .is_err()
+        );
+        let b = worker_bindings("mail-a", &step, Some("someone@example.test"));
+        assert_eq!(
+            serde_json::to_value(&b).expect("json"),
+            json!([
+                {"type": "r2_bucket", "name": "MAIL", "bucket_name": "mail-a"},
+                {"type": "r2_bucket", "name": "SITE", "bucket_name": "site-a"},
+                {"type": "plain_text", "name": "FORWARD_TO", "text": "someone@example.test"}
+            ])
+        );
+        assert_eq!(worker_bindings("mail-a", &step, None).len(), 2);
+    }
+}

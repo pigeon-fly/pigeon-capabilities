@@ -19,6 +19,11 @@ client (docs/plan.md, H1). Depends on `spaces`, `spaces.names` and `spaces.plan`
   zone's DNS: Cloudflare's three MX, the SPF include and a DKIM key; it answers a note to
   show), `rules` (with the catch-all), `destinations` and `lent_mail` (a name the record lends
   for mail is a mail domain of its zone, on when its MX and SPF are there).
+- `apply::calls(account, seen, ids, step)`: the calls a space's plan step makes, with the ids
+  `seen` read for what it changes or removes (none for a step only the ledger takes; refused
+  for an id not read, an adopted bucket gone, or a step not carried). A Worker's upload needs
+  its modules: the host uploads it with `apply::worker_bindings` (`MAIL`, `SITE`,
+  `FORWARD_TO`).
 - Absence is an answer where it is one: a 404 reads as none for the workers.dev subdomain,
   Email Routing, objects, and a token already revoked.
 - Messages name the call as `METHOD path` with the account id replaced (`redact`).

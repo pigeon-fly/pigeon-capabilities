@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.4"
+summary = "`host::run`, moved from the hosts' apply: `Authorization` (bootstrap, or a passkey's approval of one digest), `check_approved` (the plan made again is the approved one and not stopped), `in_order` (the running Worker's own upload last), `BundleRef` (the Worker bundle's modules by hash, with its digest when staged), `bundle_digest`, `check_staged`. New code `spaces.plan.run`."
+
+[[entry]]
 version = "0.1.3"
 summary = "`host::Uploads`: the Worker bundle a host last uploaded, by Worker, as both hosts keep it."
 

@@ -57,6 +57,9 @@ pub mod codes {
     pub const MAIL: Code = Code::new("spaces.plan.mail");
     /// A host's plan cannot be made: a site with no build, a record that lends with no Worker.
     pub const HOST: Code = Code::new("spaces.plan.host");
+    /// A host's plan may not run: not the approved one, stopped, or its bytes not what was
+    /// staged.
+    pub const RUN: Code = Code::new("spaces.plan.run");
 
     /// Every code, with what it means.
     pub const ALL: &[(Code, &str)] = &[
@@ -68,6 +71,10 @@ pub mod codes {
         (TABLE, "The record's rows do not make a route table."),
         (MAIL, "The record's mail options do not hold."),
         (HOST, "A host's plan cannot be made from what it was given."),
+        (
+            RUN,
+            "A host's plan may not run: not the approved one, stopped, or its bytes not as staged.",
+        ),
     ];
 }
 
