@@ -286,7 +286,32 @@ pub fn record_line(d: &SeenDns) -> String {
 fn same(a: &SeenDns, b: &SeenDns) -> bool {
     a.kind.eq_ignore_ascii_case(&b.kind)
         && norm(&a.name) == norm(&b.name)
-        && norm(&a.content) == norm(&b.content)
+        && norm(&txt_value(&a.content)) == norm(&txt_value(&b.content))
+}
+
+/// A TXT record's value as one string: DNS keeps a value over 255 bytes as several quoted
+/// strings (`"v=DKIM1; … p=MIIB…" "…AQAB"`), which the provider may give back joined or split.
+fn txt_value(content: &str) -> String {
+    let t = content.trim();
+    if !t.starts_with('"') {
+        return t.to_string();
+    }
+    let mut out = String::new();
+    let mut chars = t.chars();
+    let mut inside = false;
+    while let Some(c) = chars.next() {
+        match (inside, c) {
+            (false, '"') | (true, '"') => inside = !inside,
+            (true, '\\') => {
+                if let Some(n) = chars.next() {
+                    out.push(n);
+                }
+            }
+            (true, c) => out.push(c),
+            (false, _) => {}
+        }
+    }
+    out
 }
 
 /// Whether `have` holds the place `want` needs with something else: an MX of the apex, an SPF
@@ -332,8 +357,8 @@ fn review(zone: &str, a: &Account, needs: &[SeenDns]) -> Vec<Step> {
                 why: format!(
                     "Email Routing needs \"{}\", and \"{}\" is there: change it by hand, pigeon \
                      never overwrites it",
-                    want.content.trim().trim_matches('"'),
-                    beside[0].content.trim().trim_matches('"')
+                    txt_value(&want.content),
+                    txt_value(&beside[0].content)
                 ),
             });
         }
@@ -541,5 +566,20 @@ fn wanted_steps(m: &Mail, worker: Option<&str>, a: &Account, ledger: &Ledger, ou
                 ));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_split_txt_value_is_the_joined_one() {
+        let joined = "\"v=DKIM1; p=ABCDEF\"";
+        let split = "\"v=DKIM1; p=ABC\" \"DEF\"";
+        assert_eq!(txt_value(joined), txt_value(split));
+        assert_eq!(txt_value(split), "v=DKIM1; p=ABCDEF");
+        assert_eq!(txt_value("plain"), "plain");
+        assert_eq!(txt_value("\"a\\\"b\""), "a\"b");
     }
 }
