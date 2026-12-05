@@ -412,7 +412,10 @@ fn check_worker(r: &Record, others: &[&Record], rules: &Rules, out: &mut Problem
             format!("`{name}` must be a DNS label"),
         ));
     }
-    if r.lent_name().is_some() && r.id.split('-').any(|w| !w.is_empty() && name.contains(w)) {
+    if r.lent_name().is_some()
+        && !r.worker_override
+        && r.id.split('-').any(|w| !w.is_empty() && name.contains(w))
+    {
         out.push(problem(
             codes::WORKER,
             "worker",

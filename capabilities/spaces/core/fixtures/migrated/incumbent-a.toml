@@ -5,6 +5,7 @@ id = "incumbent-a"
 title = "Incumbent A"
 version = 3
 worker = "incumbent-a"
+worker_override = true
 
 [account]
 kind = "linked"

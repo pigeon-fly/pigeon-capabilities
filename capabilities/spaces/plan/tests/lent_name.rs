@@ -92,12 +92,15 @@ fn a_space_named_by_its_lent_name() {
     let (home, mut borrower) = (made.lender, made.borrower);
 
     // The borrower serves its site at the name (its one Worker named, as `worker_for` derives
-    // it, after its id) and receives mail at mail@ the name.
+    // it, neutrally, never after its name) and receives mail at mail@ the name.
     borrower.worker = pigeon_spaces::check::worker_for(&borrower);
-    assert_eq!(borrower.worker.as_deref(), Some(name.as_str()));
-    borrower.sites.push(
-        serde_json::from_value(json!({"name": "main", "bucket": format!("{name}-site")})).unwrap(),
+    assert_eq!(
+        borrower.worker.as_deref(),
+        Some(pigeon_spaces::check::LENT_WORKER)
     );
+    borrower
+        .sites
+        .push(serde_json::from_value(json!({"name": "main", "bucket": "space-site"})).unwrap());
     borrower
         .routes
         .push(serde_json::from_value(json!({"hosts": [host], "site": "main"})).unwrap());

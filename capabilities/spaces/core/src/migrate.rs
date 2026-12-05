@@ -845,6 +845,12 @@ fn convert(value: Value, ctx: &Context) -> Result<Converted, Problems> {
             ));
         }
     }
+    // A Worker that already exists keeps its name: where the new form would derive another
+    // (a space whose id is its platform subdomain now derives the neutral lent-name Worker),
+    // the record says so.
+    if r.lent_name().is_some() && r.worker.is_some() && r.worker != crate::check::worker_for(&r) {
+        r.worker_override = true;
+    }
     Ok(Converted {
         record: r,
         notes,
