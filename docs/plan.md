@@ -342,6 +342,12 @@ executor acts on a passkey approval alone.
   revokes.
 - **The executor** is the host's: the approved digest is re-planned against the account with a
   read-only minted token, refused unless it matches, then applied with the write token.
+- **The snapshot** a plan is proposed against is the executor's last read of the account, made
+  on a read-only minted token after every apply and on a schedule (every ten minutes), and
+  nowhere else: no button or endpoint makes the executor read on demand. It is never trusted
+  for a write: the read at approval is what the digest is checked against, so a proposal made
+  against a stale snapshot is refused, not misapplied. A change made outside pigeon waits at
+  most one schedule to reach it.
 - **Bootstrap**: the executor's first upload needs a key the parent did not mint: a key the
   owner makes for that one upload, expiring within a day, deleted after.
 
