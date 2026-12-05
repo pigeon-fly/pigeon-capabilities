@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "`proposal`, moved from the hosts' own console: a proposal as the executor keeps it (`Proposal`, its `Status` and the owner's `Approval`), the executor's `Lock`, and how long proposals, challenges, staged objects and history are kept."
+
+[[entry]]
 version = "0.1.1"
 summary = "`used`, moved from the borrower host's executor: `TokenUse` (a minted token as it is kept, never its value), `left_behind`, a run's `Outcome` and `Status`, the read and write tokens' lifetimes and the mint's clock skew (`skewed`), and `parent_key` (refused while unset: new code `cloud.tokens.parent`)."
 

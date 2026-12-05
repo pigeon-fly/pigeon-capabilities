@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "`enrol`, moved from the hosts' own console: the one-time code a space's first passkey is enrolled with (160 bits, base32, kept only as `<sha256>:<expiry>`), and its challenge's purpose."
+
+[[entry]]
 version = "0.1.0"
 summary = "Passkeys per domain: relying parties with exact origins, WebAuthn checks (ES256), one-time challenges and the purpose binding."

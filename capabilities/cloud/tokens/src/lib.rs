@@ -1,13 +1,15 @@
 //! cloud.tokens: the short-lived Cloudflare tokens an executor mints for each approved plan.
 //! What a plan's steps need ([`needs`], [`Needs::read`] for re-planning), the body that mints
 //! it ([`mint_body`]), its name ([`name()`], [`parse`]), and the decisions over the account's
-//! token list ([`sweep`], [`ceiling`]). Pure: the host holds the parent key, lists the
+//! token list ([`sweep`], [`ceiling`]); a proposal as the executor keeps it and its lock
+//! ([`proposal`]). Pure: the host holds the parent key, lists the
 //! permission groups and tokens, mints and revokes.
 #![forbid(unsafe_code)]
 
 pub mod mint;
 pub mod name;
 pub mod needs;
+pub mod proposal;
 pub mod used;
 
 use std::collections::BTreeSet;

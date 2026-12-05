@@ -36,7 +36,8 @@ path)` (`GET`/`HEAD` of an asset path the asset, anything else the page), `endpo
 path)`, `challenge_options(host, bytes)` / `challenge(env, host)` (a fresh challenge, no
 `allowCredentials`, so discoverable passkeys are used), `json_page(body)` (an endpoint's
 answer), `refused()` (every failed verify or enrolment, a wrong, expired or used code
-included), `SESSION_COOKIE` and `has_session`. Every gate answer carries the fixed
+included), `SESSION_COOKIE` and `has_session`; `session_cookie`, `cleared_cookie` and
+`session_value` set, end and read a session. Every gate answer carries the fixed
 `gate::CSP` (`script-src 'self'`, `style-src 'self'`, nothing inline); a host sends it with
 exactly the crate's headers.
 

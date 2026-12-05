@@ -30,6 +30,10 @@ by a per-step one.
   token's 5 minutes and the plan's token's 15 (`READ_TTL_MS`, `WRITE_TTL_MS`), minted from 5
   seconds back (`skewed`); `parent_key` (the key that mints, refused while unset:
   `cloud.tokens.parent`).
+- `proposal`: a proposal as the executor keeps it (`Proposal`: its inputs, the digest and
+  lines planned on arrival, its `Status`, the owner's `Approval`, the run's `Outcome`), at most
+  `MAX_PENDING` waiting for `PROPOSAL_TTL_MS`; the executor's `Lock` (one run at a time,
+  `LOCK_MS`); how long challenges, staged objects and history are kept.
 
 Tools (read): `needs`, `mint_body`, `parse_name`, `sweep`, `ceiling`.
 

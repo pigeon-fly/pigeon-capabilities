@@ -253,6 +253,28 @@ pub fn refused() -> Page {
     }
 }
 
+/// The `Set-Cookie` of a session `id` lasting `max_age_s` seconds: this host only, never to
+/// script, never cross-site.
+pub fn session_cookie(id: &str, max_age_s: i64) -> String {
+    format!("{SESSION_COOKIE}={id}; Path=/; Max-Age={max_age_s}; HttpOnly; Secure; SameSite=Strict")
+}
+
+/// The `Set-Cookie` that ends a session.
+pub fn cleared_cookie() -> String {
+    format!("{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict")
+}
+
+/// The session id a `Cookie` header carries in the gate's cookie, if any (the borrower checks
+/// it).
+pub fn session_value(cookie_header: Option<&str>) -> Option<&str> {
+    cookie_header?
+        .split(';')
+        .filter_map(|c| c.trim().split_once('='))
+        .find(|(n, _)| n.trim() == SESSION_COOKIE)
+        .map(|(_, v)| v.trim())
+        .filter(|v| !v.is_empty())
+}
+
 /// Whether `cookie_header` carries a gate session cookie (its value is the borrower's to check;
 /// a lender only forwards on it).
 pub fn has_session(cookie_header: &str) -> bool {

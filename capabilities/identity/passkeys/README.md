@@ -19,6 +19,9 @@ Component `identity.passkeys`, layer 2 (Part).
 - `write_digest(action, person, target, change, anchor)` and `purpose(action, &digest)`: what a
   passkey-bound write binds (`console:write:<action>:v1:…`); `value_hash` for a secret's value.
 - `request_options` and `creation_options`: the browser's ceremony options.
+- `enrol`: a space's first passkey is enrolled with a one-time code (`enrol_code(random, now)`:
+  160 bits in base32, shown in groups of four; only `<sha256>:<expiry>` is kept, read back by
+  `enrol_secret`; `code_hash` of what is typed; `ENROL_TTL_MS`, 30 minutes).
 - Tools, with fixtures: `relying_party`, `challenge`, `redeem`, `register`, `verify`, `bind`.
 
 ## Rules

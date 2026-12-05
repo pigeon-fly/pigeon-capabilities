@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "`host`, moved from the hosts' own console: the console a host serves on its own name until the runtime's. Its paths, content policy and object keys, the records it keeps (sessions, passkeys, proposer keys, its state), who a request is from, its replies with their headers, and its page (from a `View`), script and style sheet."
+
+[[entry]]
 version = "0.1.0"
 summary = "The console as a capability: mount options and checks, plan inputs, the three passkey-bound writes, every space it shows, context arguments, the CLI's commands and the headless ceremony."

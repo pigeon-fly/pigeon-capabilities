@@ -37,6 +37,12 @@ options = { mount = "path", path = "/console/" }            # example.test/conso
   (`/_pigeon/ceremony/card|slot`), back only to the CLI's loopback address.
 - `render`: the space switcher, the cards waiting, and the revoke form, as HTML the runtime
   script places.
+- `host`: the console a host serves on its own name until the runtime's (moved from the hosts
+  at H1): its paths (`PAGE`, `JS`, `CSS`) and `CSP`, where its objects are kept (`at`, under
+  `_pigeon/console/`), the records it keeps (`SessionRecord`, `Stored`, `Proposer`, `State`),
+  `Who` a request is from, its `Reply` with its headers (never cached, never framed), and its
+  `page(&View)`, `js()` and `css()`: one script and one style sheet, nothing inline, every
+  value escaped. Reading and writing the objects stays the host's until the machines (H2).
 - Tools, with fixtures: `plan`, `spaces`, `commands`, `check`, `ceremony`; the writes `secret`
   and `revoke`; `answer` (approve).
 

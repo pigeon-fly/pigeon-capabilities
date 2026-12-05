@@ -446,7 +446,7 @@ Where the hosts' code goes:
 | The site's build, its manifest and the publish diff | `site`, `content.manifest` | pure |
 | Record and settings: parse, check, resolve, the offer, peers, the lease table | `spaces.core` (`Record::substitute`, `lent_host`), `spaces.catalogue` (`inline`), `spaces.names` (`stand_in`), `web.routes` (`Compiled::digest`), `spaces.plan` (`host::Location`); `host.toml` itself at H4 | pure |
 | Lending and borrowing: the lease table, forwarding, origin signatures, the gate | `spaces.names` (`lend`: the lease table and its origins, the lender's answers and mail handover, signed requests, the borrower's check), `web.routes` (`gate`), `identity.passkeys` | pure |
-| The console: enrolment, sessions, passkeys, proposals and runs, the page | `web.console`, `identity.passkeys`, `approvals.cards` | pure |
+| The console: enrolment, sessions, passkeys, proposals and runs, the page | `web.console` (`host`: paths, object keys, records, who, replies, the page), `identity.passkeys` (`enrol`), `web.routes` (`gate::session_cookie`), `cloud.tokens` (`proposal`: the kept proposal, the lock); its handlers, over the objects, a machine from H2; `approvals.cards` once proposals are approvals (H5) | pure |
 | The console's objects, replaced conditionally | effects named by `buckets.core`; executed by `runtime/worker` | both |
 | Mail handed over or routed | `email.receive` | pure |
 | Serving routes and the site | `web.routes`, `site` | pure |

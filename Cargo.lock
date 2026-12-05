@@ -587,7 +587,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-tokens"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "pigeon-kit",
  "pigeon-kit-testing",
@@ -847,9 +847,10 @@ dependencies = [
 
 [[package]]
 name = "pigeon-identity-passkeys"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
+ "hex",
  "p256",
  "pigeon-kit",
  "pigeon-kit-testing",
@@ -1291,8 +1292,9 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
+ "hex",
  "pigeon-approvals",
  "pigeon-identity-membership",
  "pigeon-identity-oauth",
@@ -1307,11 +1309,12 @@ dependencies = [
  "pigeon-web-routes",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
 name = "pigeon-web-routes"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64",
  "pigeon-kit",

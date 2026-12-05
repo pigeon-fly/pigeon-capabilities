@@ -8,6 +8,7 @@
 //! - [`issue`] and [`redeem`]: one-time challenges for one purpose; [`write_digest`] and
 //!   [`purpose`]: what a passkey-bound write binds (the console's three writes and the
 //!   ceremony page's).
+//! - [`enrol`]: the one-time code a space's first passkey is enrolled with, kept by its hash.
 //!
 //! Ported from the platform's `pigeon_core::webauthn`, `passkeys.rs` (sign-in options and
 //! enrolment), `site_passkeys` (a relying party per host) and `console/write.rs` (the purpose
@@ -15,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 pub mod challenge;
+pub mod enrol;
 pub mod rp;
 pub mod webauthn;
 

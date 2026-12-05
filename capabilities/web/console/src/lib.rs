@@ -15,6 +15,8 @@
 //! - [`cli`]: the CLI's read and proposal commands, generated from the declarations.
 //! - [`ceremony`]: a headless space's passkey ceremonies, on the platform's fixed page.
 //! - [`render`]: the switcher, the cards and the revoke form, as the runtime script places them.
+//! - [`host`]: the console a host serves on its own name until the runtime's: its paths, the
+//!   records it keeps, who a request is from, its replies and its page.
 //!
 //! The static bundle itself (pages, CSS, `schema.json`, the one runtime script) is `site`'s
 //! `console` variant, built from each capability's `console.toml`.
@@ -22,6 +24,7 @@
 
 pub mod ceremony;
 pub mod cli;
+pub mod host;
 pub mod mount;
 pub mod plan;
 pub mod reads;
