@@ -89,6 +89,10 @@ impl Lease {
             to: self.borrower.clone(),
             uses: self.uses.iter().map(|u| use_word(*u).to_owned()).collect(),
             until: self.until.map(|d| d.to_string()),
+            face: match self.face {
+                Face::Gate => pigeon_spaces::Face::Gate,
+                Face::Site => pigeon_spaces::Face::Site,
+            },
         }
     }
 
@@ -207,13 +211,16 @@ pub fn leases_of(lender: &Record, borrowers: &[Record]) -> Vec<(Lease, bool)> {
         .iter()
         .filter_map(|l| {
             let zone = l.zone.as_deref().or(primary)?.to_ascii_lowercase();
-            let mut lease = Lease {
+            let lease = Lease {
                 name: l.name.to_ascii_lowercase(),
                 zone,
                 lender: lender.id.clone(),
                 borrower: l.to.clone(),
                 uses: l.uses.iter().filter_map(|u| use_of(u)).collect(),
-                face: Face::Gate,
+                face: match l.face {
+                    pigeon_spaces::Face::Gate => Face::Gate,
+                    pigeon_spaces::Face::Site => Face::Site,
+                },
                 until: l
                     .until
                     .as_deref()
@@ -225,10 +232,8 @@ pub fn leases_of(lender: &Record, borrowers: &[Record]) -> Vec<(Lease, bool)> {
                 .filter(|b| b.id == lease.borrower)
                 .flat_map(|b| b.borrow.iter())
                 .find(|x| x.name.eq_ignore_ascii_case(&host) && x.from == lender.id);
-            let whole = half.is_some();
-            if half.is_some_and(|x| x.face == pigeon_spaces::Face::Site) {
-                lease.face = Face::Site;
-            }
+            // The lease carries the face; a borrower's row that says another is not its half.
+            let whole = half.is_some_and(|x| x.face == l.face);
             Some((lease, whole))
         })
         .collect()

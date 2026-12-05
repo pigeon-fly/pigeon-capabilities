@@ -982,6 +982,7 @@ pub fn migrate_all(stored: &[(String, String)], ctx: &Context) -> Migration {
             to: s.to,
             uses: vec!["site".into()],
             until: None,
+            face: Default::default(),
         };
         if !home.record.lend.contains(&row) {
             home.record.lend.push(row);

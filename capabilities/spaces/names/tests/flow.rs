@@ -275,6 +275,7 @@ fn a_crowded_zone_gets_a_third_word() {
         to: "tenant-a".into(),
         uses: vec!["site".into()],
         until: None,
+        face: Default::default(),
     });
     let taken = Taken::of(
         "example.test",

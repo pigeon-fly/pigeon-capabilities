@@ -292,11 +292,21 @@ fn a_space_named_by_its_lent_name() {
     assert_eq!(gate::page_for("GET", gate::CSS), gate::style());
     assert_eq!(gate::refused(), gate::refused());
 
-    // The space may show its site instead: its `[[borrow]]`'s face. Then the name shows that
-    // it exists, and is forwarded without a session.
+    // The lease may show the site instead: its face, which both rows carry. Then the name shows
+    // that it exists, and is forwarded without a session.
     let mut shown = borrower.clone();
     shown.borrow[0].face = pigeon_spaces::Face::Site;
-    let open = lender_plan(&home, std::slice::from_ref(&shown), &[], today)
+    let mut open_home = home.clone();
+    open_home.lend[0].face = pigeon_spaces::Face::Site;
+    // A borrower's row that says another face than the lease's is not its half.
+    let half = lender_plan(&home, std::slice::from_ref(&shown), &[], today)
+        .unwrap()
+        .table;
+    assert!(!matches!(
+        half.forward(&host, "GET", "/", false, now),
+        Forwarding::Forward { .. }
+    ));
+    let open = lender_plan(&open_home, std::slice::from_ref(&shown), &[], today)
         .unwrap()
         .table;
     assert!(matches!(

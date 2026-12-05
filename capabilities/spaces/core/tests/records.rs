@@ -408,6 +408,7 @@ options = { addresses = ["hello"] }
             to: format!("tenant-{i}"),
             uses: vec!["mail".into()],
             until: None,
+            face: Default::default(),
         });
     }
     assert_eq!(home.mail_domains("example.test"), 30);

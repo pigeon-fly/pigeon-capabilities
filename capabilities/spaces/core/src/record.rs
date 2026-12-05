@@ -543,6 +543,10 @@ pub struct Lend {
     /// ended or released (`spaces.names`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<String>,
+    /// What the name shows: the passkey gate (the default) or the site. The lease carries it;
+    /// the borrower's `[[borrow]]` must say the same, or the lease is not in force.
+    #[serde(default, skip_serializing_if = "Face::is_gate")]
+    pub face: Face,
 }
 
 /// The uses a lease may grant.
