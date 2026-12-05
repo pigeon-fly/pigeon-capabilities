@@ -297,7 +297,7 @@ like the initial stand-up; the space receives mail.
 | N2: the lender lends | pigeon-fly's host | The wildcard record and route (`lender_plan`); the lease table in the lender's bucket; the Worker forwards by `LeaseTable::forward` to the borrower's protected origin with its origin key, cookies kept apart; mail for the borrower handed over the same way | fixtures replayed: a lease forwards, an unknown name and a never-given one answer alike |
 | N3: the borrower's host | the new repository | A host built like pigeon-fly's: its Worker answers only requests carrying its origin key; `site@1`; `email.receive` takes the messages the lender hands over | builds; its preview refuses a request without the key |
 | N4: the lease and the space | both | Generate the name against the lender's `Taken`; grant (`[[lend]]` in the lender's record, `[[borrow]]` and the id in the borrower's); apply both sides | the site answers at the lent name; mail arrives; an unknown name answers like one never given |
-| N5: console and approvals | the borrower | `web.console` at `/console` on the lent name, passkeys, approvals (as I6) | an apply waits for the owner's passkey |
+| N5: console, approvals and minted keys | the borrower, then each host | `web.console` at `/console` on the lent name, passkeys, approvals (as I6); an executor Worker that holds the account's parent key and applies an approved plan with a key minted for that plan alone | an apply waits for the owner's passkey and runs on a key that is revoked after it |
 | N6: a zone of its own (later) | the borrower's account | The space adopts its zone; sites and console move to it; the name stays the id and the lookup; a checklist of what could link the two | the zone serves the space; nothing public names the lent name |
 
 **Mail on a lent name** is on the name itself, `<local>@<name>.<zone>`, through Cloudflare's
@@ -323,6 +323,27 @@ serves the site publicly. For lent names the lender serves the same gate, byte f
 (forwarded for a lease, answered by itself otherwise), so over the web a `gate` name cannot be
 told from an unknown one. Only `site` names, and names with mail, can be found by guessing.
 Existing records that serve a site publicly write `face = "site"`.
+
+**Minted keys (N5).** A host never keeps a key that can change its account. Each account has
+one parent key, made by hand once, whose only permission is to create API tokens; it lives as a
+secret of the account's executor Worker, put there by the owner, and nothing else reads it. For
+each approved plan the executor works out from its steps exactly the permissions and zones they
+need, mints a token for that account and those zones that expires within minutes, applies the
+plan, and revokes the token. The ledger keeps the token's id and expiry, never its value; a sweep
+revokes any left behind. A session or command line only plans and proposes: it holds no key at
+all, since a key a session holds can do anything the plan's author can. The parent can mint any
+permission in its account, so it is as strong as the account; it is safe only because the
+executor acts on a passkey approval alone.
+
+- **A new crate, `cloud/tokens`**, ported from the platform's minting: `needs(&[Step]) -> Needs`
+  (the permission groups and zones each step needs, beside `policy/proxy`'s per-call map),
+  `mint_body(needs, groups, ttl, now)`, the token's name (`pigeon:<space>:<plan digest>`),
+  expiry, and the sweep's decisions. Pure; the host lists the permission groups, mints and
+  revokes.
+- **The executor** is the host's: the approved digest is re-planned against the account with a
+  read-only minted token, refused unless it matches, then applied with the write token.
+- **Bootstrap**: the executor's first upload needs a key the parent did not mint: a key the
+  owner makes for that one upload, expiring within a day, deleted after.
 
 N1, the crate gaps:
 - **`web.routes`**: a space whose only zone is borrowed can be planned (today the primary must be
