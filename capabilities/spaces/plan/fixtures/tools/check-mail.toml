@@ -5,7 +5,7 @@ tool = "check"
 id = "tenant-a"
 title = "Tenant A"
 account = { kind = "linked", account_id = "00000000000000000000000000000001" }
-zone = [{ name = "example.test", primary = true }]
+zone = [{ name = "example.test", primary = true, face = "site" }]
 
 [input.next.capabilities."email.receive".options]
 catch_all = true

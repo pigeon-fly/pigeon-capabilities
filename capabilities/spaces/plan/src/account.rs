@@ -48,6 +48,20 @@ pub struct SeenDomain {
     pub worker: String,
 }
 
+fn mail_kind(kind: &str) -> bool {
+    kind.eq_ignore_ascii_case("MX") || kind.eq_ignore_ascii_case("TXT")
+}
+
+/// How the ledger names a DNS record pigeon added: a web record by its name alone (one a name);
+/// an MX or TXT record, of which a name holds several, as `<name> <TYPE> <content>`.
+pub fn dns_key(name: &str, kind: &str, content: &str) -> String {
+    if mail_kind(kind) {
+        format!("{name} {} {content}", kind.to_ascii_uppercase())
+    } else {
+        name.to_owned()
+    }
+}
+
 /// A DNS record.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -220,8 +234,24 @@ impl Account {
             .find(|d| d.hostname.eq_ignore_ascii_case(host))
     }
 
+    /// The web record at `name` (any but MX and TXT, which mail mirrors share names with).
     pub fn dns_named(&self, name: &str) -> Option<&SeenDns> {
-        self.dns.iter().find(|d| d.name.eq_ignore_ascii_case(name))
+        self.dns
+            .iter()
+            .find(|d| d.name.eq_ignore_ascii_case(name) && !mail_kind(&d.kind))
+    }
+
+    /// The record a ledger key names ([`dns_key`]).
+    pub fn dns_by_key(&self, key: &str) -> Option<&SeenDns> {
+        let mut parts = key.splitn(3, ' ');
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some(name), Some(kind), Some(content)) => self.dns.iter().find(|d| {
+                d.name.eq_ignore_ascii_case(name)
+                    && d.kind.eq_ignore_ascii_case(kind)
+                    && crate::mail::txt_value(&d.content).eq_ignore_ascii_case(content)
+            }),
+            _ => self.dns_named(key),
+        }
     }
 
     pub fn route(&self, pattern: &str) -> Option<&SeenRoute> {
@@ -294,7 +324,7 @@ impl Account {
                 }
             }
             "domain" => self.domain(name).map_or_else(absent, |d| d.worker.clone()),
-            "dns" => self.dns_named(name).map_or_else(absent, |d| {
+            "dns" => self.dns_by_key(name).map_or_else(absent, |d| {
                 format!(
                     "{} {}{}",
                     d.kind,
@@ -438,8 +468,25 @@ impl Ledger {
             S::DisableWorkersDev { name } => drop(&mut l.workers_dev, name),
             S::AttachDomain { hostname, .. } => add(&mut l.domains, hostname),
             S::DetachDomain { hostname, .. } => drop(&mut l.domains, hostname),
-            S::AddDns { name, .. } => add(&mut l.dns, name),
-            S::RemoveDns { name, .. } => drop(&mut l.dns, name),
+            S::AddDns {
+                name,
+                kind,
+                content,
+                ..
+            } => add(&mut l.dns, &dns_key(name, kind, content)),
+            S::RemoveDns {
+                name,
+                kind,
+                content,
+                ..
+            } => drop(
+                &mut l.dns,
+                &dns_key(
+                    name,
+                    kind.as_deref().unwrap_or("AAAA"),
+                    content.as_deref().unwrap_or_default(),
+                ),
+            ),
             S::AddRoute { pattern, .. } => add(&mut l.routes, pattern),
             S::RemoveRoute { pattern, .. } => drop(&mut l.routes, pattern),
             S::RegisterClient { redirect_uri, .. } => add(&mut l.clients, redirect_uri),

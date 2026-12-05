@@ -1,0 +1,33 @@
+summary = "The console behind the gate stays as it is: its own passkey sign-in."
+tool = "resolve"
+input.host = "example.test"
+input.path = "/console/x"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[[input.table.route]]
+hosts = ["example-b.test"]
+redirect = { to = "https://example.test", keep_path = true, status = 301 }
+
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/"
+site = "main"
+
+[[input.table.access]]
+hosts = ["example.test"]
+path = "/abc/"
+allow = ["members"]
+
+[input.table.console]
+mount = "path"
+path = "/console/"
+
+[expect]
+exact = true
+output = { answer = "console", path = "/x", access = "public" }

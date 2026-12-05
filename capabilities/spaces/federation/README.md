@@ -32,6 +32,11 @@ crate decides; the host dispatches in the destination's scope and logs the `Perm
   shared. `*` grants never cross platforms; the direction rule is within one platform.
 - Tools: `permitted`, `permitted_out`, `exchange`, `permitted_in`, `reach`.
 
+Peers are addressed by a space's id, never by a zone: a space whose id is its lent name
+(`spaces.names::create`) is called and permitted as `rough-pear` before and after it adopts a
+zone of its own, and nothing here derives an address, a permit or an audience from a zone
+(`lent-name-peer`, `lent-name-by-zone`).
+
 Refusals use kit's `federation.*` codes: `not_granted`, `not_member`, `not_shareable`, `app`,
 `unknown_space`, `platform`.
 

@@ -1,0 +1,93 @@
+summary = "A name lent for mail: Email Routing on for the name with its MX and SPF, an explicit proxied AAAA at the name, one rule, mail@ the name, to the lender's Worker, the zone's wildcard mirrored under the name; and per zone the wildcard mirrors of the MX and SPF. A name lent for mail only adds no web wildcard."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "lender_plan"
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+worker = "example-a"
+zone = [{ name = "example.test", primary = true }, { name = "example-b.test" }]
+lend = [
+  { name = "rough-pear", to = "rough-pear", for = ["site", "mail"] },
+  { name = "soft-car", zone = "example-b.test", to = "tenant-b", for = ["mail"] },
+]
+
+[[input.borrowers]]
+id = "rough-pear"
+title = "Tenant A"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+
+[[input.borrowers]]
+id = "tenant-b"
+title = "Tenant B"
+account = { kind = "linked" }
+borrow = [{ name = "soft-car.example-b.test", from = "home-a" }]
+
+[expect]
+
+[expect.output]
+space = "home-a"
+wildcards = [{ zone = "example.test", dns = { name = "*.example.test", type = "AAAA", content = "100::", proxied = true }, route = { pattern = "*.example.test/*", worker = "example-a" } }]
+
+[expect.output.table.rows."rough-pear.example.test"]
+to = "rough-pear"
+for = ["site", "mail"]
+
+[expect.output.table.rows."soft-car.example-b.test"]
+to = "tenant-b"
+for = ["mail"]
+
+[[expect.output.mail]]
+host = "rough-pear.example.test"
+zone = "example.test"
+to = "rough-pear"
+dns = { name = "rough-pear.example.test", type = "AAAA", content = "100::", proxied = true }
+routing = [
+  { name = "rough-pear.example.test", type = "MX", content = "route1.mx.cloudflare.net", proxied = false, priority = 51 },
+  { name = "rough-pear.example.test", type = "MX", content = "route2.mx.cloudflare.net", proxied = false, priority = 96 },
+  { name = "rough-pear.example.test", type = "MX", content = "route3.mx.cloudflare.net", proxied = false, priority = 29 },
+  { name = "rough-pear.example.test", type = "TXT", content = "v=spf1 include:_spf.mx.cloudflare.net ~all", proxied = false },
+]
+rule = "mail@rough-pear.example.test"
+children = [
+  { name = "*.rough-pear.example.test", type = "AAAA", content = "100::", proxied = true },
+  { name = "*.rough-pear.example.test", type = "MX", content = "route1.mx.cloudflare.net", proxied = false, priority = 51 },
+  { name = "*.rough-pear.example.test", type = "MX", content = "route2.mx.cloudflare.net", proxied = false, priority = 96 },
+  { name = "*.rough-pear.example.test", type = "MX", content = "route3.mx.cloudflare.net", proxied = false, priority = 29 },
+  { name = "*.rough-pear.example.test", type = "TXT", content = "v=spf1 include:_spf.mx.cloudflare.net ~all", proxied = false },
+]
+worker = "example-a"
+
+[[expect.output.mail]]
+host = "soft-car.example-b.test"
+zone = "example-b.test"
+to = "tenant-b"
+dns = { name = "soft-car.example-b.test", type = "AAAA", content = "100::", proxied = true }
+routing = [
+  { name = "soft-car.example-b.test", type = "MX", content = "route1.mx.cloudflare.net", proxied = false, priority = 51 },
+  { name = "soft-car.example-b.test", type = "MX", content = "route2.mx.cloudflare.net", proxied = false, priority = 96 },
+  { name = "soft-car.example-b.test", type = "MX", content = "route3.mx.cloudflare.net", proxied = false, priority = 29 },
+  { name = "soft-car.example-b.test", type = "TXT", content = "v=spf1 include:_spf.mx.cloudflare.net ~all", proxied = false },
+]
+rule = "mail@soft-car.example-b.test"
+worker = "example-a"
+
+[[expect.output.mirrors]]
+zone = "example-b.test"
+records = [
+  { name = "*.example-b.test", type = "MX", content = "route1.mx.cloudflare.net", proxied = false, priority = 51 },
+  { name = "*.example-b.test", type = "MX", content = "route2.mx.cloudflare.net", proxied = false, priority = 96 },
+  { name = "*.example-b.test", type = "MX", content = "route3.mx.cloudflare.net", proxied = false, priority = 29 },
+  { name = "*.example-b.test", type = "TXT", content = "v=spf1 include:_spf.mx.cloudflare.net ~all", proxied = false },
+]
+
+[[expect.output.mirrors]]
+zone = "example.test"
+records = [
+  { name = "*.example.test", type = "MX", content = "route1.mx.cloudflare.net", proxied = false, priority = 51 },
+  { name = "*.example.test", type = "MX", content = "route2.mx.cloudflare.net", proxied = false, priority = 96 },
+  { name = "*.example.test", type = "MX", content = "route3.mx.cloudflare.net", proxied = false, priority = 29 },
+  { name = "*.example.test", type = "TXT", content = "v=spf1 include:_spf.mx.cloudflare.net ~all", proxied = false },
+]

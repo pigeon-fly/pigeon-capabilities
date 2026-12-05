@@ -30,6 +30,7 @@ site = "blog"
 [[zone]]
 name = "example-b.test"
 primary = true
+face = "site"
 
 [[site]]
 name = "blog"
@@ -62,3 +63,4 @@ tools = ["cloud.digitalocean.droplet_jobs"]
 [[borrow]]
 name = "example-b.example.test"
 from = "home-a"
+face = "site"

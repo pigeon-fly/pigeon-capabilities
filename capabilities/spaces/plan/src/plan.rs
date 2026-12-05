@@ -41,10 +41,11 @@ use pigeon_web_routes::{Compiled, Lend, Table, Zone, compile};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::account::{Account, Adoptable, Ledger};
+use crate::account::{Account, Adoptable, Ledger, dns_key};
 use crate::codes;
 use crate::step::Held;
 use crate::step::Step;
+use pigeon_spaces_names::plan::DnsRecord;
 
 /// What the planner is given.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -147,6 +148,10 @@ pub fn table(
             name: z.name.to_ascii_lowercase(),
             primary: z.primary,
             borrowed_for: None,
+            face: match z.face {
+                pigeon_spaces::Face::Gate => pigeon_web_routes::Face::Gate,
+                pigeon_spaces::Face::Site => pigeon_web_routes::Face::Site,
+            },
         })
         .collect();
     zones.extend(borrowed.iter().cloned());
@@ -293,7 +298,7 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
         _ => None,
     };
 
-    let mail = crate::mail::wanted(r, Some(&inputs.resolved))?;
+    let mail = crate::mail::wanted(r, Some(&inputs.resolved), &borrowed.limits)?;
     let table = table(r, &borrowed.zones, Some(&inputs.resolved))?;
     let compiled = compile(&table)?;
     notes.extend(compiled.notes.clone());
@@ -500,7 +505,9 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
         }
     }
 
-    // Wildcards of the zones it lends from.
+    // Wildcards of the zones it lends from; for each name lent for mail, its own AAAA record
+    // (an explicit record stops the wildcard covering it); and per zone with mail leases, the
+    // `*.zone` MX and SPF mirrors.
     let mut wanted_dns = BTreeSet::new();
     let mut wanted_routes = BTreeSet::new();
     for w in lender.iter().flat_map(|l| &l.wildcards) {
@@ -513,34 +520,7 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
         else {
             continue; // blocked above with the zone
         };
-        steps.push(match a.dns_named(&w.dns.name) {
-            Some(d)
-                if d.kind == w.dns.kind
-                    && d.content == w.dns.content
-                    && d.proxied == w.dns.proxied =>
-            {
-                if ledger.dns.contains(&w.dns.name) {
-                    ok("dns", &w.dns.name)
-                } else {
-                    Step::Adopt {
-                        what: Held::Dns,
-                        name: w.dns.name.clone(),
-                    }
-                }
-            }
-            Some(d) => conflict(
-                "dns",
-                &w.dns.name,
-                format!("a {} record with another content is there", d.kind),
-            ),
-            None => Step::AddDns {
-                zone_id: zone.id.clone(),
-                name: w.dns.name.clone(),
-                kind: w.dns.kind.clone(),
-                content: w.dns.content.clone(),
-                proxied: w.dns.proxied,
-            },
-        });
+        steps.push(dns_step(a, ledger, &zone.id, &w.dns));
         steps.push(match a.route(&w.route.pattern) {
             Some(s) if s.worker == w.route.worker => {
                 if ledger.routes.contains(&w.route.pattern) {
@@ -564,17 +544,47 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
             },
         });
     }
-    for name in ledger.dns.iter().filter(|n| !wanted_dns.contains(*n)) {
-        if a.dns_named(name).is_some() {
+    let lent_mail = lender
+        .as_ref()
+        .map(|l| l.mail.as_slice())
+        .unwrap_or_default();
+    let mirrors = lender
+        .as_ref()
+        .map(|l| l.mirrors.as_slice())
+        .unwrap_or_default();
+    let records = lent_mail
+        .iter()
+        .flat_map(|n| {
+            std::iter::once(&n.dns)
+                .chain(&n.children)
+                .map(move |d| (&n.zone, d))
+        })
+        .chain(
+            mirrors
+                .iter()
+                .flat_map(|m| m.records.iter().map(move |d| (&m.zone, d))),
+        );
+    for (zone, d) in records {
+        wanted_dns.insert(dns_key(&d.name, &d.kind, &d.content));
+        let Some(z) = a.zones.iter().find(|z| z.name.eq_ignore_ascii_case(zone)) else {
+            continue; // blocked above with the zone
+        };
+        steps.push(dns_step(a, ledger, &z.id, d));
+    }
+    for key in ledger.dns.iter().filter(|n| !wanted_dns.contains(*n)) {
+        if let Some(d) = a.dns_by_key(key) {
             let zone_id = a
-                .zone_of(name.trim_start_matches("*."))
+                .zone_of(d.name.trim_start_matches("*."))
                 .map(|z| z.id.clone());
+            let mail = key.contains(' ');
             steps.push(match zone_id {
                 Some(zone_id) => Step::RemoveDns {
                     zone_id,
-                    name: name.clone(),
+                    name: d.name.clone(),
+                    kind: mail.then(|| d.kind.to_ascii_uppercase()),
+                    content: mail.then(|| d.content.clone()),
                 },
-                None => keep("dns", name, "its zone is no longer in the account"),
+                None => keep("dns", key, "its zone is no longer in the account"),
             });
         }
     }
@@ -647,7 +657,14 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
 
     // Mail: Email Routing, its rules and the forward destination.
     let receiver = crate::mail::receiver(r, &inputs.resolved, worker.as_deref());
-    crate::mail::steps(mail.as_ref(), receiver.as_deref(), a, ledger, &mut steps);
+    crate::mail::steps(
+        mail.as_ref(),
+        receiver.as_deref(),
+        lent_mail,
+        a,
+        ledger,
+        &mut steps,
+    );
 
     // What pigeon made and no longer serves: kept, until retire.
     for name in ledger.workers.keys() {
@@ -679,6 +696,48 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
         notes,
         digest,
     })
+}
+
+/// The step for DNS record `d` in zone `zone_id`: ok when pigeon added it; adopted when it is
+/// there just so; for a web record (one a name), a conflict when another is at its name; else
+/// added.
+fn dns_step(a: &Account, ledger: &Ledger, zone_id: &str, d: &DnsRecord) -> Step {
+    let key = dns_key(&d.name, &d.kind, &d.content);
+    let mail = key.contains(' ');
+    let there = if mail {
+        a.dns_by_key(&key)
+    } else {
+        a.dns_named(&d.name)
+    };
+    match there {
+        Some(s)
+            if s.kind.eq_ignore_ascii_case(&d.kind)
+                && crate::mail::txt_value(&s.content) == d.content
+                && s.proxied == d.proxied =>
+        {
+            if ledger.dns.contains(&key) {
+                ok("dns", &key)
+            } else {
+                Step::Adopt {
+                    what: Held::Dns,
+                    name: key,
+                }
+            }
+        }
+        Some(s) => conflict(
+            "dns",
+            &d.name,
+            format!("a {} record with another content is there", s.kind),
+        ),
+        None => Step::AddDns {
+            zone_id: zone_id.into(),
+            name: d.name.clone(),
+            kind: d.kind.clone(),
+            content: d.content.clone(),
+            proxied: d.proxied,
+            priority: d.priority,
+        },
+    }
 }
 
 /// A Worker step as the home space may take it: the platform's Workers are kept, and no other

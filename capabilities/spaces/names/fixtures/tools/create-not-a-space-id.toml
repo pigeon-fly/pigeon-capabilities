@@ -1,0 +1,15 @@
+summary = "A new name is never a space's id: the seed's first draw is an id here, so the next is taken."
+env = { seed = "01" }
+tool = "create"
+input.for = ["site"]
+input.spaces = ["lone-quill"]
+input.space = { title = "Tenant A", account = { kind = "linked" } }
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[expect.output.borrower]
+id = "cool-fog"

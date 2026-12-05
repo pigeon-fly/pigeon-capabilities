@@ -5,7 +5,7 @@ tool = "apply"
 id = "tenant-a"
 title = "Tenant A"
 account = { kind = "linked", account_id = "00000000000000000000000000000001" }
-zone = [{ name = "example-b.test", primary = true }]
+zone = [{ name = "example-b.test", primary = true, face = "site" }]
 site = [{ name = "main", bucket = "example-b-site" }]
 route = [
   { hosts = ["example-b.test"], path = "/", site = "main" },
@@ -36,7 +36,7 @@ clients = [{ client_id = "client-1", redirect_uri = "https://console.example-b.t
 parties = [{ id = "example-b.test", origins = ["https://console.example-b.test"] }]
 
 [input.ledger]
-workers = { example-b = "v1:edb09abd298b3ab000b4ed2d1ce748adbf2c56639bffe53dcf40370b18d12be7" }
+workers = { example-b = "v1:012abf1d1f6dee6614036d3a486a5ed5dc2cbc598d8ac1d9079684ed6059e623" }
 buckets = ["example-b-site"]
 domains = ["console.example-b.test", "example-b.test", "www.example-b.test"]
 clients = ["https://console.example-b.test/callback"]

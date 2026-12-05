@@ -1,0 +1,33 @@
+summary = "The gate's endpoints are the Worker's own, under /_pigeon/."
+tool = "resolve"
+input.host = "example.test"
+input.path = "/_pigeon/gate/challenge"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[[input.table.route]]
+hosts = ["example-b.test"]
+redirect = { to = "https://example.test", keep_path = true, status = 301 }
+
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/"
+site = "main"
+
+[[input.table.access]]
+hosts = ["example.test"]
+path = "/abc/"
+allow = ["members"]
+
+[input.table.console]
+mount = "path"
+path = "/console/"
+
+[expect]
+exact = true
+output = { answer = "reserved", prefix = "/_pigeon/", access = "public" }

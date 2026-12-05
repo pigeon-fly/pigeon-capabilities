@@ -3,13 +3,16 @@ tool = "check"
 
 [[input.table.zone]]
 name = "example.test"
+face = "site"
 primary = true
 
 [[input.table.zone]]
 name = "example-b.test"
+face = "site"
 
 [[input.table.zone]]
 name = "example-d.test"
+face = "site"
 primary = true
 
 [expect]

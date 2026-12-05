@@ -93,7 +93,8 @@ pub enum Step {
     },
     /// Stop serving a custom domain pigeon attached.
     DetachDomain { hostname: String, worker: String },
-    /// Add a DNS record (a lending zone's wildcard).
+    /// Add a DNS record (a lending zone's wildcard; a name lent for mail's own record and the
+    /// zone's mail mirrors).
     AddDns {
         zone_id: String,
         name: String,
@@ -101,9 +102,20 @@ pub enum Step {
         kind: String,
         content: String,
         proxied: bool,
+        /// An MX's priority.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        priority: Option<u16>,
     },
-    /// Remove a DNS record pigeon added.
-    RemoveDns { zone_id: String, name: String },
+    /// Remove a DNS record pigeon added: the web record at `name`, or, with `type` and
+    /// `content`, that MX or TXT record.
+    RemoveDns {
+        zone_id: String,
+        name: String,
+        #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        content: Option<String>,
+    },
     /// Add a Worker route (a lending zone's `*.zone/*`).
     AddRoute {
         zone_id: String,
@@ -329,7 +341,25 @@ impl Step {
             Step::AttachDomain { hostname, .. } | Step::DetachDomain { hostname, .. } => {
                 vec![k("domain", hostname)]
             }
-            Step::AddDns { name, .. } | Step::RemoveDns { name, .. } => vec![k("dns", name)],
+            Step::AddDns {
+                name,
+                kind,
+                content,
+                ..
+            } => vec![k("dns", &crate::account::dns_key(name, kind, content))],
+            Step::RemoveDns {
+                name,
+                kind,
+                content,
+                ..
+            } => vec![k(
+                "dns",
+                &crate::account::dns_key(
+                    name,
+                    kind.as_deref().unwrap_or("AAAA"),
+                    content.as_deref().unwrap_or_default(),
+                ),
+            )],
             Step::AddRoute { pattern, .. } | Step::RemoveRoute { pattern, .. } => {
                 vec![k("route", pattern)]
             }
@@ -383,8 +413,18 @@ impl Step {
                 name,
                 kind,
                 content,
+                proxied,
                 ..
-            } => format!("add DNS record {kind} {name} {content}, proxied"),
+            } => format!(
+                "add DNS record {kind} {name} {content}{}",
+                if *proxied { ", proxied" } else { "" }
+            ),
+            Step::RemoveDns {
+                name,
+                kind: Some(kind),
+                content: Some(content),
+                ..
+            } => format!("remove DNS record {kind} {name} {content}"),
             Step::RemoveDns { name, .. } => format!("remove DNS record {name}"),
             Step::AddRoute {
                 pattern, worker, ..

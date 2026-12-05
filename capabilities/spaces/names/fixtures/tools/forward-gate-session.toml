@@ -1,0 +1,25 @@
+summary = "With a gate session cookie, a gate name is forwarded; the borrower checks the session and answers the gate itself when it does not hold."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "forward"
+input.host = "rough-pear.example.test"
+input.method = "GET"
+input.path = "/blog/"
+input.cookie = "a=1; __Host-pigeon-gate=s1"
+
+[input.table.rows."rough-pear.example.test"]
+to = "tenant-a"
+for = ["site"]
+
+[input.table.rows."soft-car.example.test"]
+to = "tenant-b"
+for = ["site", "console"]
+face = "site"
+
+[input.table.rows."blue-night.example.test"]
+to = "tenant-c"
+for = ["site"]
+until = "2027-01-01"
+
+[expect]
+exact = true
+output = { answer = "forward", to = "tenant-a", path = "/blog/", drop_cookies = [], strip_domain_cookies = true }

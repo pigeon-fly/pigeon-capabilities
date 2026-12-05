@@ -1,0 +1,26 @@
+summary = "A space named by its lent name, lent for its site and mail: its only zone the borrowed name, its limits carrying the one address mail is received at."
+tool = "borrower_plan"
+
+[input.borrower]
+id = "rough-pear"
+title = "Tenant A"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+
+[input.borrower.capabilities."email.receive"]
+options = { addresses = ["mail"] }
+
+[[input.lenders]]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "rough-pear", for = ["site", "mail"] }]
+
+[expect]
+exact = true
+
+[expect.output]
+space = "rough-pear"
+zones = [{ name = "rough-pear.example.test", borrowed_for = ["site", "mail"] }]
+limits = [{ host = "rough-pear.example.test", lender = "home-a", for = ["site", "mail"], site = true, console_path = false, subdomains = false, mail = true, address = "mail@rough-pear.example.test", lend = false, domain_cookies = false, seen_by_lender = true }]

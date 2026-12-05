@@ -1,4 +1,4 @@
-summary = "What a name is for is site or console, each once; mail is not lent yet."
+summary = "What a name is for is site, console or mail, each once."
 tool = "lease"
 input.for = ["site", "mail", "site"]
 
@@ -14,4 +14,4 @@ title = "Tenant A"
 account = { kind = "linked" }
 
 [expect]
-problems = ["spaces.names.use", "spaces.names.use"]
+problems = ["spaces.names.use"]

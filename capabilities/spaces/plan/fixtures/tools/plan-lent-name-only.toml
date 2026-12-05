@@ -1,0 +1,39 @@
+summary = "A space named by its lent name, in an account of its own, whose only zone is the name it borrows: planned with the borrowed name as its primary; its steps name no zone (no custom domain, no Email Routing: mail at mail@ the name is the lender's to route and hand over)."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "plan"
+
+[input.record]
+id = "rough-pear"
+title = "Tenant B"
+account = { kind = "linked", account_id = "00000000000000000000000000000002" }
+worker = "rough-pear"
+borrow = [{ name = "rough-pear.example.test", from = "tenant-a" }]
+site = [{ name = "main", bucket = "rough-pear-site" }]
+route = [{ hosts = ["rough-pear.example.test"], site = "main" }]
+
+[input.record.capabilities."email.receive"]
+options = { addresses = ["mail"] }
+
+[[input.peers]]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "rough-pear", for = ["site", "mail"] }]
+
+[input.resolved]
+space = "rough-pear"
+home = false
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000002"
+workers_dev = "example-sub"
+
+[expect.output]
+stopped = false
+plan = { tables = { routes = { primary = "rough-pear.example.test" } }, steps = [
+  { step = "create_bucket", name = "rough-pear-site" },
+  { step = "upload_worker", name = "rough-pear", protected = true },
+  { step = "enable_workers_dev", name = "rough-pear" },
+] }

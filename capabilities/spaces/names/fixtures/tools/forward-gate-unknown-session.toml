@@ -1,0 +1,25 @@
+summary = "A name never given answers the gate even with a session cookie."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "forward"
+input.host = "lone-quill.example.test"
+input.method = "GET"
+input.path = "/"
+input.cookie = "__Host-pigeon-gate=s1"
+
+[input.table.rows."rough-pear.example.test"]
+to = "tenant-a"
+for = ["site"]
+
+[input.table.rows."soft-car.example.test"]
+to = "tenant-b"
+for = ["site", "console"]
+face = "site"
+
+[input.table.rows."blue-night.example.test"]
+to = "tenant-c"
+for = ["site"]
+until = "2027-01-01"
+
+[expect]
+exact = true
+output = { answer = "gate" }

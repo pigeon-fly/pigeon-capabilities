@@ -2,5 +2,11 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.0"
+breaking = true
+summary = "`create`: a space named by a new lent name, with its lease. Mail on a lent name (`for = [\"mail\"]`: `mail@<name>.<zone>`), the lender's mail steps and mirrors, `LeaseTable::forward_mail`. `face`: a lease shows the gate (the default) or the site, as the borrower's `[[borrow]]` says; `LeaseTable::forward` answers `gate`, `gate_endpoint`, `gate_decoy`, `forward` or `not_found`, so a gate name answers exactly as an unknown, expired or never-given one."
+migration = "`LeaseTable::forward` takes whether the request carries a gate session (`web.routes::gate::has_session`) and answers `Forwarding::Gate` where it answered `NotFound` for an unknown name. A borrowed name that serves its site publicly writes `face = \"site\"` on its `[[borrow]]`."
+
+[[entry]]
 version = "0.1.0"
 summary = "Made: word lists, generation, reserved labels, the 180-day reuse delay, two-party leases and their checks, and the lender's and borrower's plan inputs."

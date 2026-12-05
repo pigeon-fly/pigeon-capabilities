@@ -6,7 +6,7 @@ tool = "plan"
 id = "tenant-b"
 title = "Tenant B"
 account = { kind = "linked", account_id = "00000000000000000000000000000002" }
-zone = [{ name = "example-c.test", primary = true }]
+zone = [{ name = "example-c.test", primary = true, face = "site" }]
 borrow = [{ name = "rough-pear.example-b.test", from = "tenant-a" }]
 site = [{ name = "main", bucket = "rough-pear-site" }]
 route = [{ hosts = ["rough-pear.example-b.test"], site = "main" }]
@@ -18,7 +18,7 @@ options = { mount = "path", path = "/console/", host = "rough-pear.example-b.tes
 id = "tenant-a"
 title = "Tenant A"
 account = { kind = "linked" }
-zone = [{ name = "example-b.test", primary = true }]
+zone = [{ name = "example-b.test", primary = true, face = "site" }]
 lend = [{ name = "rough-pear", to = "tenant-b", for = ["site", "console"] }]
 
 [input.resolved]

@@ -19,9 +19,11 @@ options = { mount = "subdomain", subdomain = "console" }
 [[zone]]
 name = "example-d.test"
 primary = true
+face = "site"
 
 [[zone]]
 name = "example-e.test"
+face = "site"
 
 [[site]]
 name = "main"

@@ -108,7 +108,11 @@ pub fn compile(table: &Table) -> Result<Compiled, Problems> {
     let mut out = Problems::new();
     let mut notes = Problems::new();
 
-    // Zones: valid, once each, exactly one own zone primary.
+    // Zones: valid, once each, exactly one own zone primary. A space whose only zones are
+    // borrowed names (its id a lent name, no zone of its own yet) has a borrowed primary: the
+    // one marked, else the first; once it owns a zone, that zone is primary and the borrowed
+    // name stays served as any other zone.
+    let owns = table.zones.iter().any(|z| !z.borrowed());
     let mut seen = BTreeSet::new();
     for (i, z) in table.zones.iter().enumerate() {
         let at = format!("zone.{i}.name");
@@ -126,20 +130,25 @@ pub fn compile(table: &Table) -> Result<Compiled, Problems> {
                 format!("the zone {} is listed twice", z.name),
             ));
         }
-        if z.primary && z.borrowed() {
+        if owns && z.primary && z.borrowed() {
             out.push(err(
                 own::PRIMARY,
                 format!("zone.{i}.primary"),
                 format!(
-                    "{} is a borrowed name; the primary zone is one the space owns",
+                    "{} is a borrowed name; with a zone of its own, the primary zone is one the space owns",
                     z.name
                 ),
             ));
         }
     }
-    let primaries: Vec<&Zone> = table.zones.iter().filter(|z| z.primary).collect();
+    let primaries: Vec<&Zone> = table
+        .zones
+        .iter()
+        .filter(|z| z.primary && (!owns || !z.borrowed()))
+        .collect();
     let primary = match primaries.as_slice() {
         [one] => one.name.clone(),
+        [] if !owns && !table.zones.is_empty() => table.zones[0].name.clone(),
         [] if table.zones.is_empty() && table.routes.is_empty() && table.console.is_none() => {
             String::new()
         }
@@ -557,7 +566,11 @@ pub fn compile(table: &Table) -> Result<Compiled, Problems> {
             .keys()
             .chain(mounts.keys())
             .any(|h| zone_of(&table.zones, h).is_some_and(|hz| hz.name == z.name));
-        if !z.primary && !routed {
+        let web = z
+            .borrowed_for
+            .as_ref()
+            .is_none_or(|u| u.contains(&Use::Site) || u.contains(&Use::Console));
+        if z.name != primary && !routed && web {
             notes.push(
                 Problem::note(
                     own::ZONE_UNROUTED,

@@ -43,6 +43,11 @@ pub enum Answer {
 #[serde(tag = "access", rename_all = "snake_case")]
 pub enum Access {
     Public,
+    /// The host's face is the gate: a visitor without a session gets the gate page
+    /// (`crate::gate::page`), whatever the answer; with one, the answer.
+    Gate {
+        rp_id: String,
+    },
     /// A passkey session for `rp_id` (the host) of someone in `allow`, checked before anything
     /// under `private` is served.
     Passkey {
@@ -93,7 +98,18 @@ pub fn resolve(table: &Compiled, host: &str, path: &str) -> Resolved {
         format!("/{path}")
     };
     let bare = path.split(['?', '#']).next().unwrap_or("/").to_owned();
+    let gated = table.zone_of(&host).is_some_and(|z| z.face.is_gate());
     let public = |answer| Resolved {
+        answer,
+        access: if gated {
+            Access::Gate {
+                rp_id: host.clone(),
+            }
+        } else {
+            Access::Public
+        },
+    };
+    let open = |answer| Resolved {
         answer,
         access: Access::Public,
     };
@@ -117,9 +133,9 @@ pub fn resolve(table: &Compiled, host: &str, path: &str) -> Resolved {
         }) => {
             if let Some(prefix) = reserved.iter().find(|p| under(&bare, p)) {
                 if prefix == crate::names::CONSOLE_API {
-                    return public(Answer::Console { path });
+                    return open(Answer::Console { path });
                 }
-                return public(Answer::Reserved {
+                return open(Answer::Reserved {
                     prefix: prefix.clone(),
                 });
             }
@@ -128,7 +144,7 @@ pub fn resolve(table: &Compiled, host: &str, path: &str) -> Resolved {
             };
             let rel = relative(&path, &m.path);
             let answer = match &m.target {
-                Target::Console => return public(Answer::Console { path: rel }),
+                Target::Console => return open(Answer::Console { path: rel }),
                 Target::Site(site) => Answer::Serve {
                     site: site.clone(),
                     mount: m.path.clone(),
@@ -141,12 +157,12 @@ pub fn resolve(table: &Compiled, host: &str, path: &str) -> Resolved {
                     allow: p.allow.clone(),
                     rp_id: host.clone(),
                 },
-                None => Access::Public,
+                None => return public(answer),
             };
             Resolved { answer, access }
         }
         None => match table.lent.get(&host) {
-            Some(l) => public(Answer::Forward {
+            Some(l) => open(Answer::Forward {
                 name: l.name.clone(),
                 to: l.to.clone(),
                 path,

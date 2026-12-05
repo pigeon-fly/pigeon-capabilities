@@ -1,0 +1,19 @@
+summary = "A space whose only zone is a borrowed name (its id a lent name) compiles: the borrowed name is its primary, serving its site and the console at a path."
+tool = "check"
+
+[[input.table.zone]]
+name = "rough-pear.example.test"
+face = "site"
+borrowed_for = ["site", "console", "mail"]
+
+[[input.table.route]]
+hosts = ["rough-pear.example.test"]
+site = "main"
+
+[input.table.console]
+mount = "path"
+path = "/console/"
+
+[expect]
+output.primary = "rough-pear.example.test"
+output.hosts."rough-pear.example.test".kind = "served"

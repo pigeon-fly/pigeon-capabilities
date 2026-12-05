@@ -1,0 +1,18 @@
+summary = "A space's id never changes: one named by a lent name does not take the zone it adds as its id."
+tool = "validate"
+
+[input.current]
+id = "rough-pear"
+title = "Tenant A"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+
+[input.record]
+id = "example-b"
+title = "Tenant A"
+account = { kind = "linked" }
+zone = [{ name = "example-b.test", primary = true }]
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+
+[expect]
+problems = ["spaces.id"]

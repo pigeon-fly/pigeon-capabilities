@@ -1,0 +1,51 @@
+summary = "A zone holds at most 30 mail domains, its apex included when the lender receives mail there: a 30th lent name with mail is refused."
+tool = "lease"
+input.for = ["mail"]
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [
+  { name = "name-a", to = "tenant-a", for = ["mail"] },
+  { name = "name-b", to = "tenant-a", for = ["mail"] },
+  { name = "name-c", to = "tenant-a", for = ["mail"] },
+  { name = "name-d", to = "tenant-a", for = ["mail"] },
+  { name = "name-e", to = "tenant-a", for = ["mail"] },
+  { name = "name-f", to = "tenant-a", for = ["mail"] },
+  { name = "name-g", to = "tenant-a", for = ["mail"] },
+  { name = "name-h", to = "tenant-a", for = ["mail"] },
+  { name = "name-i", to = "tenant-a", for = ["mail"] },
+  { name = "name-j", to = "tenant-a", for = ["mail"] },
+  { name = "name-k", to = "tenant-a", for = ["mail"] },
+  { name = "name-l", to = "tenant-a", for = ["mail"] },
+  { name = "name-m", to = "tenant-a", for = ["mail"] },
+  { name = "name-n", to = "tenant-a", for = ["mail"] },
+  { name = "name-o", to = "tenant-a", for = ["mail"] },
+  { name = "name-p", to = "tenant-a", for = ["mail"] },
+  { name = "name-q", to = "tenant-a", for = ["mail"] },
+  { name = "name-r", to = "tenant-a", for = ["mail"] },
+  { name = "name-s", to = "tenant-a", for = ["mail"] },
+  { name = "name-t", to = "tenant-a", for = ["mail"] },
+  { name = "name-u", to = "tenant-a", for = ["mail"] },
+  { name = "name-v", to = "tenant-a", for = ["mail"] },
+  { name = "name-w", to = "tenant-a", for = ["mail"] },
+  { name = "name-x", to = "tenant-a", for = ["mail"] },
+  { name = "name-y", to = "tenant-a", for = ["mail"] },
+  { name = "name-z", to = "tenant-a", for = ["mail"] },
+  { name = "name-aa", to = "tenant-a", for = ["mail"] },
+  { name = "name-bb", to = "tenant-a", for = ["mail"] },
+  { name = "name-cc", to = "tenant-a", for = ["mail"] },
+]
+
+[input.lender.capabilities."email.receive"]
+options = { addresses = ["hello"] }
+
+[input.borrower]
+id = "tenant-b"
+title = "Tenant B"
+account = { kind = "linked" }
+
+[expect]
+problems = ["spaces.names.mail"]

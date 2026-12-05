@@ -1,0 +1,24 @@
+summary = "An expired gate lease's endpoints are the lender's decoys, as a name never given."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "forward"
+input.host = "blue-night.example.test"
+input.method = "POST"
+input.path = "/_pigeon/gate/verify"
+
+[input.table.rows."rough-pear.example.test"]
+to = "tenant-a"
+for = ["site"]
+
+[input.table.rows."soft-car.example.test"]
+to = "tenant-b"
+for = ["site", "console"]
+face = "site"
+
+[input.table.rows."blue-night.example.test"]
+to = "tenant-c"
+for = ["site"]
+until = "2027-01-01"
+
+[expect]
+exact = true
+output = { answer = "gate_decoy", endpoint = "verify" }

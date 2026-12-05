@@ -1,0 +1,10 @@
+summary = "Any other recipient handed over, at the lent name or elsewhere, is rejected as an unknown address, the same words as for a name never given."
+tool = "handover"
+input.options = {}
+input.context = { space = "rough-pear" }
+input.handover = { from = "sender@example-b.test", to = "hello@rough-pear.example.test", domain = "rough-pear.example.test" }
+input.raw = "Subject: x\r\n\r\nx\r\n"
+
+[expect]
+exact = true
+output = { verdict = "reject", code = "email.receive.unknown_address", reason = "no such address here" }

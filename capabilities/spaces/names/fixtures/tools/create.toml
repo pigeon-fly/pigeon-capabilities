@@ -1,0 +1,32 @@
+summary = "A space named by a new lent name, in one step with its lease: the name is free in the zone and no space's id; the new record's id is the name, its only zone the name it borrows; the lender's record lends it."
+env = { seed = "01" }
+tool = "create"
+input.for = ["site", "mail"]
+input.spaces = ["home-a", "tenant-a"]
+input.space = { title = "Tenant A", account = { kind = "linked" } }
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[expect.output.lease]
+name = "lone-quill"
+zone = "example.test"
+lender = "home-a"
+borrower = "lone-quill"
+for = ["site", "mail"]
+
+[expect.output.borrower]
+id = "lone-quill"
+title = "Tenant A"
+account = { kind = "linked" }
+borrow = [{ name = "lone-quill.example.test", from = "home-a" }]
+
+[expect.output.lender]
+lend = [{ name = "lone-quill", to = "lone-quill", for = ["site", "mail"] }]
+
+[expect.output.subject]
+to = { space = { id = "home-a" }, capability = "spaces.names", tool = "create" }
+basis = [{ what = "record:home-a" }, { what = "names:home-a" }]

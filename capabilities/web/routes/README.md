@@ -10,7 +10,7 @@ Component `web.routes`, layer 2 (Part).
   refuse nothing (`web.routes.zone_unrouted`).
 - `resolve(&Compiled, host, path) -> Resolved { answer, access }`: `Answer::Serve { site,
   mount, path }`, `Redirect { location, status, cache }`, `Console { path }`, `Forward { name,
-  to, path }`, `Reserved { prefix }`, `NotFound`; `Access::Public` or `Access::Passkey {
+  to, path }`, `Reserved { prefix }`, `NotFound`; `Access::Public`, `Access::Gate { rp_id }` or `Access::Passkey {
   private, allow, rp_id }`.
 - `private_paths(&Compiled, site)` and `canonical(&Compiled, site)`: what a site's build needs
   (its private paths relative to its mount; its base URL on the primary zone).
@@ -22,6 +22,22 @@ redirects or is served (`routes.redirect_and_serve`); `/.well-known/`, `/_pigeon
 console's path and `/api/` when it is mounted on a path, are reserved (`routes.reserved`,
 `console.path_taken`); a redirect takes a whole host, to an `https://` URL, 301/302/307/308,
 never to a redirecting host; a private path sits on a served host (one host, one RP ID).
+
+**The gate (breaking default).** Each zone, own or borrowed, has a `face`: `gate` (the
+default) or `site`. Behind the gate, every path of the zone's hosts (served, redirected or
+unrouted) resolves with `Access::Gate { rp_id }`: the Worker answers the gate page until the
+visitor has a session; private paths (`Access::Passkey`) and the console stay as they are, and
+the gate's endpoints sit under the reserved `/_pigeon/` (`gate::CHALLENGE`, `gate::VERIFY`).
+A zone that serves its site publicly writes `face = "site"`. `gate` holds what both a lender
+and a borrower answer, from no per-space input: `page()` (status 200, fixed headers, one
+HTML), `challenge_options(host, bytes)` / `challenge(env, host)` (a fresh challenge, no
+`allowCredentials`, so discoverable passkeys are used), `refused()` (every failed verify),
+`SESSION_COOKIE` and `has_session`.
+
+A space whose only zones are borrowed names (its id a lent name, `spaces.names::create`) is
+planned with a borrowed primary: the one marked, else the first. Once it owns a zone, that zone
+is primary (a borrowed name marked primary beside it is `web.routes.primary`) and the borrowed
+name stays served as the space chooses: its site, or a redirect route.
 
 Decided here: a second zone answers 404 until a route says otherwise (question 21); a private
 path admits `members`, `visitor:<id>` and `group:<name>`, and people of a federated space are
@@ -49,6 +65,9 @@ becomes `Route { path: "/<segment>/" }`; a site's `auth = "passkey"` with `allow
 
 ## Deferred
 
-- Mail (`Use::Mail`) is accepted in a lease but routes nothing yet.
+- Mail (`Use::Mail`) routes nothing in the table: a lent name's mail (`<local>@<name>.<zone>`,
+  its listed addresses) is routed by the lender's Email Routing to the lender's Worker, which
+  hands it over (`spaces.names::LeaseTable::forward_mail`). A borrowed name lent for mail only
+  is not noted as unrouted.
 - Lease lookups beyond the table (the lender's lease store) are the host's; `Forward` names
   the borrower only.

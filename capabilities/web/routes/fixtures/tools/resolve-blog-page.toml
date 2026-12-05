@@ -5,13 +5,16 @@ input.path = "/blog/pages/about/"
 
 [[input.table.zone]]
 name = "example.test"
+face = "site"
 primary = true
 
 [[input.table.zone]]
 name = "example-b.test"
+face = "site"
 
 [[input.table.zone]]
 name = "example-c.test"
+face = "site"
 
 # example-b.test (and www) sends everything to example.test, path and query kept.
 [[input.table.route]]

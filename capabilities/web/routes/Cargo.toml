@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-web-routes"
 description = "Zones and routes: what answers at each host and path, and who may enter."
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -12,6 +12,7 @@ publish.workspace = true
 pigeon-kit.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+base64.workspace = true
 
 [dev-dependencies]
 pigeon-kit-testing.workspace = true

@@ -20,6 +20,7 @@ use pigeon_kit::declare::Placement;
 use pigeon_kit::{Problem, Problems};
 use pigeon_spaces::Record;
 use pigeon_spaces_catalogue::{Resolved, own_worker_name};
+use pigeon_spaces_names::{Limits, MailName};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -62,8 +63,13 @@ struct Options {
 /// What the record wants of mail, checked.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mail {
-    /// The domain mail is received on: one of the space's zones.
+    /// The domain mail is received on: one of the space's zones, or a name lent to it for mail.
     pub domain: String,
+    /// When `domain` is a name lent to the space: the lender, whose Email Routing receives the
+    /// mail and whose Worker hands it over. The space's own plan then makes no Email Routing
+    /// step and no rule: those are the lender's, in the lender's account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lent_by: Option<String>,
     /// The listed local parts, lowercase.
     pub addresses: Vec<String>,
     pub catch_all: bool,
@@ -73,9 +79,12 @@ pub struct Mail {
 }
 
 impl Mail {
-    /// What its rules match: `*@domain` for the catch-all, else each `local@domain`.
+    /// What its rules match: `*@domain` for the catch-all, else each `local@domain`; none on a
+    /// lent name, whose rules are the lender's.
     pub fn matchers(&self) -> Vec<String> {
-        if self.catch_all {
+        if self.lent_by.is_some() {
+            Vec::new()
+        } else if self.catch_all {
             vec![format!("*@{}", self.domain)]
         } else {
             self.addresses
@@ -146,9 +155,15 @@ fn options<'a>(
 }
 
 /// What `record` wants of mail: none when it does not turn `email.receive` on;
-/// `spaces.plan.mail` when its options do not hold (a domain that is not one of its zones,
-/// an address or destination that is not one, nothing that would receive mail).
-pub fn wanted(record: &Record, resolved: Option<&Resolved>) -> Result<Option<Mail>, Problems> {
+/// `spaces.plan.mail` when its options do not hold (a domain that is not one of its zones nor
+/// a name lent to it for mail, an address or destination that is not one, nothing that would
+/// receive mail). `lent` are its borrowed names' limits: with no zone of its own, mail is
+/// received on the first name lent to it for mail.
+pub fn wanted(
+    record: &Record,
+    resolved: Option<&Resolved>,
+    lent: &[Limits],
+) -> Result<Option<Mail>, Problems> {
     let Some(raw) = options(record, resolved) else {
         return Ok(None);
     };
@@ -159,7 +174,9 @@ pub fn wanted(record: &Record, resolved: Option<&Resolved>) -> Result<Option<Mai
         ))
     })?;
     let mut p = Problems::new();
-    let domain = match o.domain.as_deref().or(record.primary_zone()) {
+    let first_lent = lent.iter().find(|l| l.mail).map(|l| l.host.as_str());
+    let mut lent_by = None;
+    let domain = match o.domain.as_deref().or(record.primary_zone()).or(first_lent) {
         None => {
             p.push(problem(
                 "mail needs a domain, and the space has no zone",
@@ -169,7 +186,16 @@ pub fn wanted(record: &Record, resolved: Option<&Resolved>) -> Result<Option<Mai
         }
         Some(d) => {
             let d = d.trim_end_matches('.').to_ascii_lowercase();
-            if !record.zones.iter().any(|z| z.name.eq_ignore_ascii_case(&d)) {
+            if let Some(l) = lent.iter().find(|l| l.host == d) {
+                if l.mail {
+                    lent_by = Some(l.lender.clone());
+                } else {
+                    p.push(problem(
+                        format!("{d} is lent to the space, but not for mail"),
+                        "domain",
+                    ));
+                }
+            } else if !record.zones.iter().any(|z| z.name.eq_ignore_ascii_case(&d)) {
                 p.push(problem(
                     format!("mail's domain {d} is not one of the space's zones"),
                     "domain",
@@ -194,7 +220,10 @@ pub fn wanted(record: &Record, resolved: Option<&Resolved>) -> Result<Option<Mai
         }
     }
     addresses.sort();
-    if !o.catch_all && o.addresses.is_empty() {
+    if lent_by.is_some() {
+        // A lent name receives at one address, `mail@`, whatever is listed.
+        addresses = vec![pigeon_spaces::record::LENT_MAIL_LOCAL.to_owned()];
+    } else if !o.catch_all && o.addresses.is_empty() {
         p.push(problem(
             "mail is on but nothing receives it: list an address or turn the catch-all on",
             "addresses",
@@ -222,6 +251,7 @@ pub fn wanted(record: &Record, resolved: Option<&Resolved>) -> Result<Option<Mai
     p.check()?;
     Ok(Some(Mail {
         domain,
+        lent_by,
         addresses,
         catch_all: o.catch_all,
         forward_to,
@@ -291,7 +321,7 @@ fn same(a: &SeenDns, b: &SeenDns) -> bool {
 
 /// A TXT record's value as one string: DNS keeps a value over 255 bytes as several quoted
 /// strings (`"v=DKIM1; … p=MIIB…" "…AQAB"`), which the provider may give back joined or split.
-fn txt_value(content: &str) -> String {
+pub(crate) fn txt_value(content: &str) -> String {
     let t = content.trim();
     if !t.starts_with('"') {
         return t.to_string();
@@ -367,19 +397,31 @@ fn review(zone: &str, a: &Account, needs: &[SeenDns]) -> Vec<Step> {
 }
 
 /// The mail steps of `mail` (none: the record turned mail off) received by Worker `worker`,
-/// against the account and the ledger.
+/// and of the names the space lends for mail (`lent`: Email Routing on for each name and one
+/// rule, `mail@<name>.<zone>`, to the space's Worker), against the account and the ledger.
 pub(crate) fn steps(
     mail: Option<&Mail>,
     worker: Option<&str>,
+    lent: &[MailName],
     a: &Account,
     ledger: &Ledger,
     out: &mut Vec<Step>,
 ) {
-    let wanted_rules: Vec<String> = mail.map(Mail::matchers).unwrap_or_default();
+    let mut wanted_rules: Vec<String> = mail.map(Mail::matchers).unwrap_or_default();
+    wanted_rules.extend(lent.iter().map(|n| n.rule.clone()));
     let wanted_dests: Vec<String> = mail.map(Mail::destinations).unwrap_or_default();
+    let mut wanted_routing: Vec<&str> = mail
+        .filter(|m| m.lent_by.is_none())
+        .map(|m| m.domain.as_str())
+        .into_iter()
+        .collect();
+    wanted_routing.extend(lent.iter().map(|n| n.host.as_str()));
 
     if let Some(m) = mail {
         wanted_steps(m, worker, a, ledger, out);
+    }
+    for n in lent {
+        lent_steps(n, a, ledger, out);
     }
 
     // What pigeon set and the record no longer wants.
@@ -415,7 +457,7 @@ pub(crate) fn steps(
     for zone in ledger
         .email_routing
         .iter()
-        .filter(|z| mail.is_none_or(|m| m.domain != **z))
+        .filter(|z| !wanted_routing.contains(&z.as_str()))
     {
         if a.routing_of(zone).is_some_and(|r| r.enabled) {
             out.push(keep(
@@ -451,66 +493,111 @@ fn adopt(what: Held, name: &str) -> Step {
 
 fn wanted_steps(m: &Mail, worker: Option<&str>, a: &Account, ledger: &Ledger, out: &mut Vec<Step>) {
     let zone = m.domain.as_str();
-    // A zone not in the account, or not live, is blocked with the zones.
+    if m.lent_by.is_some() {
+        // Received by the lender's Email Routing and handed over: only the destination here.
+        if worker.is_none() {
+            out.push(Step::Blocked {
+                why: format!("mail for {zone} is handed over to a Worker, and the space has none"),
+            });
+        }
+    } else {
+        // A zone not in the account, or not live, is blocked with the zones.
+        let Some(z) = a
+            .zones
+            .iter()
+            .find(|z| z.name.eq_ignore_ascii_case(zone) && z.active)
+        else {
+            return;
+        };
+        let Some(worker) = worker else {
+            out.push(Step::Blocked {
+                why: format!("mail for {zone} is received by a Worker, and the space has none"),
+            });
+            return;
+        };
+        routing_steps(zone, &z.id, a, ledger, out);
+        rule_steps(&m.matchers(), &z.id, worker, a, ledger, out);
+    }
+    destination_steps(m, a, ledger, out);
+}
+
+/// A name the space lends for mail: Email Routing on for it, and its one rule (`mail@`).
+fn lent_steps(n: &MailName, a: &Account, ledger: &Ledger, out: &mut Vec<Step>) {
     let Some(z) = a
         .zones
         .iter()
-        .find(|z| z.name.eq_ignore_ascii_case(zone) && z.active)
+        .find(|z| z.name.eq_ignore_ascii_case(&n.zone) && z.active)
     else {
-        return;
+        return; // blocked with the zones
     };
-    let Some(worker) = worker else {
-        out.push(Step::Blocked {
-            why: format!("mail for {zone} is received by a Worker, and the space has none"),
-        });
-        return;
-    };
+    routing_steps(&n.host, &z.id, a, ledger, out);
+    rule_steps(
+        std::slice::from_ref(&n.rule),
+        &z.id,
+        &n.worker,
+        a,
+        ledger,
+        out,
+    );
+}
 
-    // Email Routing, after the zone's mail DNS is reviewed.
+/// Email Routing on for mail domain `zone` (a zone, or a name of zone `zone_id`), after its
+/// mail DNS is reviewed.
+fn routing_steps(zone: &str, zone_id: &str, a: &Account, ledger: &Ledger, out: &mut Vec<Step>) {
     let routing = a.routing_of(zone);
     let needs: &[SeenDns] = routing.map_or(&[], |r| r.records.as_slice());
     let conflicts = review(zone, a, needs);
     let stopped = !conflicts.is_empty();
     out.extend(conflicts);
-    if !stopped {
-        let missing: Vec<SeenDns> = needs
-            .iter()
-            .filter(|w| !a.dns.iter().any(|h| same(w, h)))
-            .cloned()
-            .collect();
-        out.push(match routing {
-            Some(r) if r.enabled && !missing.is_empty() => Step::Blocked {
-                why: format!(
-                    "Email Routing is on for {zone}, but records it needs are not there ({}): \
-                     repair them in the provider's Email Routing settings",
-                    missing
-                        .iter()
-                        .map(record_line)
-                        .collect::<Vec<_>>()
-                        .join("; ")
-                ),
-            },
-            Some(r) if r.enabled && ledger.email_routing.iter().any(|x| x == zone) => {
-                ok("Email Routing", zone)
-            }
-            Some(r) if r.enabled => adopt(Held::EmailRouting, zone),
-            _ => Step::EnableEmailRouting {
-                zone: zone.into(),
-                zone_id: z.id.clone(),
-                adds: missing,
-            },
-        });
+    if stopped {
+        return;
     }
+    let missing: Vec<SeenDns> = needs
+        .iter()
+        .filter(|w| !a.dns.iter().any(|h| same(w, h)))
+        .cloned()
+        .collect();
+    out.push(match routing {
+        Some(r) if r.enabled && !missing.is_empty() => Step::Blocked {
+            why: format!(
+                "Email Routing is on for {zone}, but records it needs are not there ({}): \
+                 repair them in the provider's Email Routing settings",
+                missing
+                    .iter()
+                    .map(record_line)
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
+        },
+        Some(r) if r.enabled && ledger.email_routing.iter().any(|x| x == zone) => {
+            ok("Email Routing", zone)
+        }
+        Some(r) if r.enabled => adopt(Held::EmailRouting, zone),
+        _ => Step::EnableEmailRouting {
+            zone: zone.into(),
+            zone_id: zone_id.into(),
+            adds: missing,
+        },
+    });
+}
 
-    // The rules.
-    for matches in m.matchers() {
-        let ours = ledger.mail_rules.contains(&matches);
+/// One rule per matcher to `worker`.
+fn rule_steps(
+    matchers: &[String],
+    zone_id: &str,
+    worker: &str,
+    a: &Account,
+    ledger: &Ledger,
+    out: &mut Vec<Step>,
+) {
+    for matches in matchers {
+        let ours = ledger.mail_rules.contains(matches);
         let catch_all = matches.starts_with("*@");
-        out.push(match a.rule(&matches) {
-            Some(r) if r.sends_to(worker) && ours => ok("mail rule", &matches),
-            Some(r) if r.sends_to(worker) => adopt(Held::MailRule, &matches),
+        out.push(match a.rule(matches) {
+            Some(r) if r.sends_to(worker) && ours => ok("mail rule", matches),
+            Some(r) if r.sends_to(worker) => adopt(Held::MailRule, matches),
             Some(r) if ours || (catch_all && r.idle()) => Step::SetMailRule {
-                zone_id: z.id.clone(),
+                zone_id: zone_id.into(),
                 matches: matches.clone(),
                 worker: worker.into(),
                 replaces: ours,
@@ -524,14 +611,16 @@ fn wanted_steps(m: &Mail, worker: Option<&str>, a: &Account, ledger: &Ledger, ou
                 ),
             },
             None => Step::SetMailRule {
-                zone_id: z.id.clone(),
+                zone_id: zone_id.into(),
                 matches: matches.clone(),
                 worker: worker.into(),
                 replaces: false,
             },
         });
     }
+}
 
+fn destination_steps(m: &Mail, a: &Account, ledger: &Ledger, out: &mut Vec<Step>) {
     // The forward destination, and its verification.
     let waits = |email: &str, why: &str| Step::Pending {
         what: "forward destination".into(),

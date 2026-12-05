@@ -1,0 +1,9 @@
+summary = "A handed-over message carrying this space's loop header (folded across lines) is stored and never forwarded again."
+tool = "handover"
+input.options = { addresses = ["mail"], forward_to = "user@example-b.test" }
+input.context = { space = "rough-pear", verified = true }
+input.handover = { from = "user@example-b.test", to = "mail@rough-pear.example.test", domain = "rough-pear.example.test" }
+input.raw = "X-Pigeon-Data: tenant-a,\r\n rough-pear\r\nSubject: back\r\n\r\nX-Pigeon-Data: ignored-in-body\r\n"
+
+[expect]
+output = { verdict = "accept", mailbox = "mail", looped = true, why = ["listed", "loop"] }

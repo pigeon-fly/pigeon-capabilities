@@ -32,13 +32,13 @@ use serde_json::{Value, json};
 
 pub use generate::{Taken, Why, check, generate};
 pub use lease::{
-    Ending, Lease, LeaseChange, Offer, Proposed, check_change, expired, finish, grant, leases_for,
-    lookup, propose, propose_end,
+    CreateChange, Created, Ending, Lease, LeaseChange, NewSpace, Offer, Proposed, check_change,
+    create, expired, finish, grant, leases_for, lookup, propose, propose_end,
 };
 pub use ledger::{Aside, Ledger, REUSE_DAYS};
 pub use plan::{
-    BorrowerPlan, Forwarding, LeaseTable, LenderPlan, Limits, borrower_plan, check_borrower,
-    lender_plan,
+    BorrowerPlan, Forwarding, LeaseTable, LenderPlan, Limits, MailForwarding, MailMirror, MailName,
+    borrower_plan, check_borrower, lender_plan, mail_domain,
 };
 pub use words::Words;
 
@@ -83,6 +83,9 @@ pub mod codes {
     pub const HALF: Code = Code::new("spaces.names.half");
     /// A borrowed name used beyond its lease's limits.
     pub const LIMIT: Code = Code::new("spaces.names.limit");
+    /// Mail on a lent name: a zone with no room for another mail domain (30, its apex
+    /// included).
+    pub const MAIL: Code = Code::new("spaces.names.mail");
 
     /// Every code, with what it means.
     pub const ALL: &[(Code, &str)] = &[
@@ -103,6 +106,10 @@ pub mod codes {
         (ONWARD, "A borrowed name is never lent onward."),
         (HALF, "A lease only one record holds."),
         (LIMIT, "A borrowed name used beyond its lease."),
+        (
+            MAIL,
+            "A zone holds at most 30 mail domains, its apex included.",
+        ),
     ];
 }
 
@@ -175,7 +182,15 @@ pub fn declaration() -> Declaration {
             .describe("What the lender's Worker does with a request for a lent name.")
             .input(json!({"type": "object", "required": ["table", "host", "method", "path"], "properties": {
                 "table": object(), "host": {"type": "string"}, "method": {"type": "string"},
-                "path": {"type": "string"}
+                "path": {"type": "string"}, "cookie": {"type": "string"}
+            }})),
+    )
+    .tool(
+        tool("forward_mail")
+            .read()
+            .describe("What the lender's Worker does with mail for an address of a lent name.")
+            .input(json!({"type": "object", "required": ["table", "recipient"], "properties": {
+                "table": object(), "recipient": {"type": "string"}
             }})),
     )
     .tool(
@@ -193,6 +208,12 @@ pub fn declaration() -> Declaration {
             "Lend a new name to another space: both owners approve",
             &[Effect::Create, Effect::Expose][..],
             Approvers::BothSpaces,
+        ),
+        (
+            "create",
+            "Create a space named by a new lent name, with its lease",
+            &[Effect::Create, Effect::Expose][..],
+            Approvers::Person,
         ),
         (
             "end",
@@ -295,6 +316,36 @@ struct ForwardArgs {
     host: String,
     method: String,
     path: String,
+    /// The request's `Cookie` header: a gate session cookie in it lets a `gate` lease forward.
+    #[serde(default)]
+    cookie: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ForwardMailArgs {
+    table: LeaseTable,
+    recipient: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateArgs {
+    lender: Record,
+    space: NewSpace,
+    #[serde(default)]
+    ledger: Ledger,
+    #[serde(default)]
+    reserved: Vec<String>,
+    /// The ids of the platform's spaces: a new name is none of them.
+    #[serde(default)]
+    spaces: Vec<String>,
+    #[serde(default)]
+    zone: Option<String>,
+    #[serde(rename = "for")]
+    uses: Vec<pigeon_web_routes::Use>,
+    #[serde(default)]
+    until: Option<pigeon_kit::Day>,
 }
 
 #[derive(Deserialize)]
@@ -376,7 +427,34 @@ impl Pure for Names {
             }
             "forward" => {
                 let a: ForwardArgs = args(input)?;
-                output(&a.table.forward(&a.host, &a.method, &a.path, env.now_ms))
+                let session = pigeon_web_routes::gate::has_session(&a.cookie);
+                output(
+                    &a.table
+                        .forward(&a.host, &a.method, &a.path, session, env.now_ms),
+                )
+            }
+            "forward_mail" => {
+                let a: ForwardMailArgs = args(input)?;
+                output(&a.table.forward_mail(&a.recipient, env.now_ms))
+            }
+            "create" => {
+                let a: CreateArgs = args(input)?;
+                let offer = Offer {
+                    zone: a.zone,
+                    uses: a.uses,
+                    until: a.until,
+                    replaces: None,
+                };
+                output(&create(
+                    env,
+                    &a.lender,
+                    &a.space,
+                    &a.ledger,
+                    &offer,
+                    &a.reserved,
+                    &a.spaces,
+                    &Words::builtin(),
+                )?)
             }
             "check_change" => {
                 let a: ChangeArgs = args(input)?;

@@ -5,7 +5,7 @@ tool = "apply"
 id = "tenant-a"
 title = "Tenant A"
 account = { kind = "linked", account_id = "00000000000000000000000000000001" }
-zone = [{ name = "example-b.test", primary = true }]
+zone = [{ name = "example-b.test", primary = true, face = "site" }]
 site = [{ name = "main", bucket = "example-b-site" }]
 route = [
   { hosts = ["example-b.test"], path = "/", site = "main" },

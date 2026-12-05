@@ -1,0 +1,10 @@
+summary = "A message a lender handed over for mail+tag@ a lent name takes the same path as one from Email Routing: the lent name is the domain, the mailbox is mail, the size is the raw bytes', and it is forwarded as listed."
+tool = "handover"
+input.options = { addresses = ["mail"], forward_to = "user@example-b.test" }
+input.context = { space = "rough-pear", verified = true }
+input.handover = { from = "sender@example-b.test", to = "<Mail+News@Rough-Pear.Example.Test>", domain = "rough-pear.example.test" }
+input.raw = "From: sender@example-b.test\r\nTo: mail+news@rough-pear.example.test\r\nSubject: hi\r\n\r\nhello\r\n"
+
+[expect]
+exact = true
+output = { verdict = "accept", domain = "rough-pear.example.test", mailbox = "mail", to = "mail+news@rough-pear.example.test", path = "buffered", forward = { to = "user@example-b.test", header = { name = "X-Pigeon-Data", value = "rough-pear" } }, why = ["listed", "forward_listed"] }

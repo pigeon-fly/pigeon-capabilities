@@ -27,6 +27,13 @@ target) reads the envelope and bytes, and runs the writes and effects. Placement
   the recipient or on the receiving domain, the mail is the catch-all's with scope `listed`,
   or Email Routing has not verified the destination. A forward carries `X-Pigeon-Data:
   <space>`. `path` is `buffered` up to 8 MiB, else `large`.
+- `handover(Option<&Settings>, &Context, &Handover { from, to, domain }, raw) -> Decision`: a
+  message a lender's Worker handed over for a lent name (`spaces.names`), raw, over HTTPS with
+  the borrower's origin key, which the host checks first. It takes the same path as one from
+  Email Routing (`decide`): the domain is the lent name's, the size the raw bytes', the loop
+  marks read from its header section (`loop_marks`). Only `mail@` and `mail+tag@` the lent name
+  (`LENT_LOCAL`) is received, in the `mail` mailbox; any other recipient is
+  `unknown_address`, the words for a name never given. Then `store` as for any message.
 - `store::store(&Arrival, raw, &Held) -> (Plan, Vec<Blob>)` (and `plan`/`plan_with` for a
   parse put together elsewhere): the raw bytes at `blobs/sha256/…` create-only, the HTML and
   files by their own SHA-256, `derived/<id>/text.txt` and `derived/<id>/message.json`; one
@@ -47,7 +54,7 @@ target) reads the envelope and bytes, and runs the writes and effects. Placement
 - `reparse::page(after, items) -> PagePlan` (four a page: parse, buffered or large, or skip
   as `missing`, `mismatched`, `over_limit`; `next`) and `reparse(item_id, raw, source, held)`
   (the derived writes only; no line, no forward).
-- Tools, with fixtures: read `status`, `addresses`, `decide`, `store`, `reparse_plan`;
+- Tools, with fixtures: read `status`, `addresses`, `decide`, `handover`, `store`, `reparse_plan`;
   writes `addresses_set` and `forward_set` (update), `destination_add` (create, expose: it
   sends mail outward), `reparse` (update). `console.toml`: the receiving panel and the
   addresses table.

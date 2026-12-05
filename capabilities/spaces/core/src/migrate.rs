@@ -40,8 +40,8 @@ use sha2::{Digest as _, Sha256};
 use crate::codes;
 use crate::meaning;
 use crate::record::{
-    ALL_APPS, Accept, AccessRule, Account, Borrow, Lend, Place, PlatformHost, Record, Redirect,
-    Repo, Route, Selection, Share, Site, Zone,
+    ALL_APPS, Accept, AccessRule, Account, Borrow, Face, Lend, Place, PlatformHost, Record,
+    Redirect, Repo, Route, Selection, Share, Site, Zone,
 };
 
 /// Where each catalogue capability sat in the reshaped layout, deepest first so children are
@@ -602,6 +602,8 @@ fn convert(value: Value, ctx: &Context) -> Result<Converted, Problems> {
         .map(|(i, name)| Zone {
             name,
             primary: i == 0,
+            // Today's sites are public: they keep their face.
+            face: Face::Site,
         })
         .collect();
 
@@ -730,6 +732,7 @@ fn convert(value: Value, ctx: &Context) -> Result<Converted, Problems> {
                             r.borrow.push(Borrow {
                                 name: host.clone(),
                                 from: ctx.home.clone(),
+                                face: Face::Site,
                             });
                         }
                         subdomains.push(Subdomain {

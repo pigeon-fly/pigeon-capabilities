@@ -5,7 +5,7 @@ tool = "apply"
 id = "tenant-a"
 title = "Tenant A"
 account = { kind = "linked", account_id = "00000000000000000000000000000001" }
-zone = [{ name = "example.test", primary = true }]
+zone = [{ name = "example.test", primary = true, face = "site" }]
 site = [{ name = "landing", bucket = "example-site" }]
 route = [
   { hosts = ["example.test"], path = "/", site = "landing" },
@@ -42,7 +42,7 @@ rules = [{ matches = "*@example.test", worker = "example", enabled = true }]
 destinations = [{ email = "user@example-b.test", verified = true }]
 
 [input.ledger]
-workers = { example = "v1:40424dca80b2ecb9ed43db6d5ba49a61327f3d116126f5df751ac6137815a79d" }
+workers = { example = "v1:dc99c2407a7e45036e106c51760e68fc1f65a3d2b432ffa79c69a79e0a979dde" }
 buckets = ["example-site"]
 domains = ["example.test", "www.example.test"]
 email_routing = ["example.test"]

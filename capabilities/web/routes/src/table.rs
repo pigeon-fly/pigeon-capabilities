@@ -5,11 +5,14 @@
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::gate::Face;
+
 /// Everything that decides what answers at a host and path, for one space.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Table {
-    /// The space's zones, own and borrowed; exactly one own zone is primary.
+    /// The space's zones, own and borrowed; exactly one own zone is primary, or, with no zone
+    /// of its own, a borrowed one (the one marked, else the first).
     #[serde(default, rename = "zone", skip_serializing_if = "Vec::is_empty")]
     pub zones: Vec<Zone>,
     /// What answers where: a site or a redirect.
@@ -41,7 +44,8 @@ pub enum Use {
 pub struct Zone {
     /// `example.test`, or a borrowed `rough-pear.example.test`.
     pub name: String,
-    /// Canonical links, feeds and the sitemap use it. Exactly one own zone is primary.
+    /// Canonical links, feeds and the sitemap use it. Exactly one own zone is primary; a space
+    /// with no zone of its own may mark a borrowed name, and else its first borrowed name is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub primary: bool,
     /// Set when the zone is a borrowed name: what its lease allows (`[[borrow]]`'s lease).
@@ -52,6 +56,9 @@ pub struct Zone {
         skip_serializing_if = "Option::is_none"
     )]
     pub borrowed_for: Option<Vec<Use>>,
+    /// What its hosts show: the gate (the default) until a visitor signs in, or the site.
+    #[serde(default, skip_serializing_if = "Face::is_gate")]
+    pub face: Face,
 }
 
 impl Zone {

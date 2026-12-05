@@ -1,0 +1,8 @@
+summary = "A space without email.receive's settings rejects a handed-over message as it does any other."
+tool = "handover"
+input.context = { space = "rough-pear" }
+input.handover = { from = "sender@example-b.test", to = "mail@rough-pear.example.test", domain = "rough-pear.example.test" }
+input.raw = "Subject: x\r\n\r\nx\r\n"
+
+[expect]
+output = { verdict = "reject", code = "email.receive.not_set_up" }

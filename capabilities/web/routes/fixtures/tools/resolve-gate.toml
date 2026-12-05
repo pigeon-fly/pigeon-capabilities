@@ -1,0 +1,33 @@
+summary = "By default a zone's face is the gate: a public page answers the gate until the visitor has signed in with a passkey on this host."
+tool = "resolve"
+input.host = "example.test"
+input.path = "/blog/"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[[input.table.route]]
+hosts = ["example-b.test"]
+redirect = { to = "https://example.test", keep_path = true, status = 301 }
+
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/"
+site = "main"
+
+[[input.table.access]]
+hosts = ["example.test"]
+path = "/abc/"
+allow = ["members"]
+
+[input.table.console]
+mount = "path"
+path = "/console/"
+
+[expect]
+exact = true
+output = { answer = "serve", site = "main", mount = "/", path = "/blog/", access = "gate", rp_id = "example.test" }

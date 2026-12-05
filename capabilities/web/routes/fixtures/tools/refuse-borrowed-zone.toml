@@ -3,10 +3,12 @@ tool = "check"
 
 [[input.table.zone]]
 name = "example-b.test"
+face = "site"
 primary = true
 
 [[input.table.zone]]
 name = "soft-car.example.test"
+face = "site"
 borrowed_for = ["console"]
 
 [[input.table.route]]

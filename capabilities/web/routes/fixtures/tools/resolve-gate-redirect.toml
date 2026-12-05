@@ -1,0 +1,33 @@
+summary = "Behind the gate, a redirect host shows nothing either until signed in."
+tool = "resolve"
+input.host = "example-b.test"
+input.path = "/x"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[[input.table.route]]
+hosts = ["example-b.test"]
+redirect = { to = "https://example.test", keep_path = true, status = 301 }
+
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/"
+site = "main"
+
+[[input.table.access]]
+hosts = ["example.test"]
+path = "/abc/"
+allow = ["members"]
+
+[input.table.console]
+mount = "path"
+path = "/console/"
+
+[expect]
+exact = true
+output = { answer = "redirect", location = "https://example.test/x", status = 301, cache = "public, max-age=3600", access = "gate", rp_id = "example-b.test" }

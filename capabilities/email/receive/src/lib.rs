@@ -27,8 +27,8 @@ pub mod settings;
 pub mod store;
 
 pub use decide::{
-    BUFFERED_MAX, Context, Decision, Envelope, Forward, LOOP_HEADER, Path, ROUTING_MAX_MESSAGE,
-    Why, decide,
+    BUFFERED_MAX, Context, Decision, Envelope, Forward, Handover, LENT_LOCAL, LOOP_HEADER, Path,
+    ROUTING_MAX_MESSAGE, Why, decide, handover, loop_marks,
 };
 pub use large::{Answer, Ask, Large, Receipt};
 pub use reparse::{Failed, PagePlan, Sighting, page, reparse};
@@ -96,6 +96,12 @@ pub fn declaration() -> Declaration {
                 .read()
                 .describe("What becomes of a message, from its envelope: rejected, or stored and forwarded or not.")
                 .input(obj(&["context", "envelope"])),
+        )
+        .tool(
+            tool("handover")
+                .read()
+                .describe("What becomes of a message a lender handed over for a lent name, from its raw bytes: the same path as one from Email Routing.")
+                .input(obj(&["context", "handover"])),
         )
         .tool(
             tool("store")
@@ -197,6 +203,37 @@ struct DecideArgs {
     options: Option<Value>,
     context: Context,
     envelope: Envelope,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HandoverArgs {
+    #[serde(default)]
+    options: Option<Value>,
+    context: Context,
+    handover: Handover,
+    #[serde(default)]
+    raw: Option<String>,
+    #[serde(default)]
+    raw_base64: Option<String>,
+}
+
+/// The message's bytes, given as text or base64.
+fn raw_bytes(raw: Option<String>, raw_base64: Option<String>) -> Result<Vec<u8>, Problems> {
+    match (raw, raw_base64) {
+        (Some(t), None) => Ok(t.into_bytes()),
+        (None, Some(b)) => base64::engine::general_purpose::STANDARD
+            .decode(b.trim())
+            .map_err(|_| {
+                Problems::one(
+                    Problem::error(codes::RAW, "raw_base64 is not base64").at_path("raw_base64"),
+                )
+            }),
+        _ => Err(Problems::one(Problem::error(
+            codes::RAW,
+            "give the message as raw (text) or raw_base64",
+        ))),
+    }
 }
 
 #[derive(Deserialize)]
@@ -355,25 +392,15 @@ impl Pure for Tools {
                 let s = a.options.as_ref().map(Settings::from_options).transpose()?;
                 output(&decide(s.as_ref(), &a.context, &a.envelope))
             }
+            "handover" => {
+                let a: HandoverArgs = args(input)?;
+                let s = a.options.as_ref().map(Settings::from_options).transpose()?;
+                let raw = raw_bytes(a.raw, a.raw_base64)?;
+                output(&handover(s.as_ref(), &a.context, &a.handover, &raw))
+            }
             "store" => {
                 let a: StoreArgs = args(input)?;
-                let raw = match (a.raw, a.raw_base64) {
-                    (Some(t), None) => t.into_bytes(),
-                    (None, Some(b)) => base64::engine::general_purpose::STANDARD
-                        .decode(b.trim())
-                        .map_err(|_| {
-                        Problems::one(
-                            Problem::error(codes::RAW, "raw_base64 is not base64")
-                                .at_path("raw_base64"),
-                        )
-                    })?,
-                    _ => {
-                        return Err(Problems::one(Problem::error(
-                            codes::RAW,
-                            "give the message as raw (text) or raw_base64",
-                        )));
-                    }
-                };
+                let raw = raw_bytes(a.raw, a.raw_base64)?;
                 if raw.is_empty() {
                     return Err(Problems::one(Problem::error(codes::EMPTY, decide::EMPTY)));
                 }

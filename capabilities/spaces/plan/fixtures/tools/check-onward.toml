@@ -5,14 +5,14 @@ tool = "check"
 id = "tenant-b"
 title = "Tenant B"
 account = { kind = "linked" }
-zone = [{ name = "example-c.test", primary = true }]
+zone = [{ name = "example-c.test", primary = true, face = "site" }]
 borrow = [{ name = "rough-pear.example-b.test", from = "tenant-a" }]
 
 [input.next]
 id = "tenant-b"
 title = "Tenant B"
 account = { kind = "linked" }
-zone = [{ name = "example-c.test", primary = true }]
+zone = [{ name = "example-c.test", primary = true, face = "site" }]
 borrow = [{ name = "rough-pear.example-b.test", from = "tenant-a" }]
 lend = [{ name = "soft-car", zone = "rough-pear.example-b.test", to = "tenant-c", for = ["site"] }]
 

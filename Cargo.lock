@@ -1034,7 +1034,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "pigeon-kit",
@@ -1074,7 +1074,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-names"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -1212,8 +1212,9 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-routes"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "base64",
  "pigeon-kit",
  "pigeon-kit-testing",
  "serde",

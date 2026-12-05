@@ -1,0 +1,33 @@
+summary = "Behind the gate, a path nothing serves answers the gate too, so paths are not told apart."
+tool = "resolve"
+input.host = "www.example.test"
+input.path = "/"
+
+[[input.table.zone]]
+name = "example.test"
+primary = true
+
+[[input.table.zone]]
+name = "example-b.test"
+
+[[input.table.route]]
+hosts = ["example-b.test"]
+redirect = { to = "https://example.test", keep_path = true, status = 301 }
+
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/"
+site = "main"
+
+[[input.table.access]]
+hosts = ["example.test"]
+path = "/abc/"
+allow = ["members"]
+
+[input.table.console]
+mount = "path"
+path = "/console/"
+
+[expect]
+exact = true
+output = { answer = "not_found", access = "gate", rp_id = "www.example.test" }

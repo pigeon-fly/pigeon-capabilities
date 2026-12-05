@@ -47,6 +47,7 @@ audit_bucket = "example-backup-bucket"
 [[zone]]
 name = "example-c.test"
 primary = true
+face = "site"
 
 [[site]]
 name = "private"

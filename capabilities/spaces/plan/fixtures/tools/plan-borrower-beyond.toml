@@ -14,7 +14,7 @@ route = [{ hosts = ["www.rough-pear.example-b.test"], site = "main" }]
 id = "tenant-a"
 title = "Tenant A"
 account = { kind = "linked" }
-zone = [{ name = "example-b.test", primary = true }]
+zone = [{ name = "example-b.test", primary = true, face = "site" }]
 lend = [{ name = "rough-pear", to = "tenant-b", for = ["site"] }]
 
 [input.resolved]

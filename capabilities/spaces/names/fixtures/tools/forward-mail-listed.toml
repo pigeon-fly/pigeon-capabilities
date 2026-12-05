@@ -1,0 +1,21 @@
+summary = "Mail to mail@ of a name lent for mail (any case, angle brackets) is handed to the borrower."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "forward_mail"
+input.recipient = "<Mail@Rough-Pear.Example.Test>"
+
+[input.table.rows."rough-pear.example.test"]
+to = "rough-pear"
+for = ["site", "mail"]
+
+[input.table.rows."soft-car.example.test"]
+to = "tenant-b"
+for = ["site"]
+
+[input.table.rows."blue-night.example.test"]
+to = "tenant-c"
+for = ["mail"]
+until = "2027-01-01"
+
+[expect]
+exact = true
+output = { answer = "forward", to = "rough-pear", domain = "rough-pear.example.test", address = "mail@rough-pear.example.test", recipient = "mail@rough-pear.example.test" }

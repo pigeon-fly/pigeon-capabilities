@@ -4,6 +4,7 @@ input.scripted = ["main"]
 
 [[input.table.zone]]
 name = "example.test"
+face = "site"
 primary = true
 
 [[input.table.route]]

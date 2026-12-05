@@ -2,5 +2,11 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.0"
+breaking = true
+summary = "An id may be a lent name (`Record::lent_name`) and never changes (`change_problems`); `worker_for` keeps a lent-name id when a zone is added; an id lent to another space is refused. `face` on `[[zone]]` and `[[borrow]]` (`gate`, the default, or `site`). `mail` is a lease use (one address, `mail@<name>.<zone>`); a zone holds at most 30 mail domains, its apex included (`Record::mail_domains`)."
+migration = "A zone or borrowed name that serves its site publicly writes `face = \"site\"`; `migrate` writes it for today's records, whose sites are public. Rust callers build `Zone` and `Borrow` with `face`."
+
+[[entry]]
 version = "0.1.0"
 summary = "Made: the new record (generic capabilities, zones, sites, routes, access, share and accept, lend and borrow), its checks, digest over meaning and diff, and the one-time migration from today's stored layouts."

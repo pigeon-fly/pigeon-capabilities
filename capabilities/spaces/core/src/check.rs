@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::codes;
 use crate::record::{
-    ALL_APPS, Account, CONSOLE, LEASE_USES, Mount, Record, Repo, Route, Who, in_zone,
+    ALL_APPS, Account, CONSOLE, LEASE_USES, MAX_MAIL_DOMAINS, Mount, Record, Repo, Route, Who,
+    in_zone,
 };
 
 /// The most routes one record may hold.
@@ -120,11 +121,15 @@ fn problem(code: pigeon_kit::Code, at: impl Into<String>, message: impl Into<Str
     Problem::error(code, message).at_path(at)
 }
 
-/// The name of a space's Worker, from what it serves: its primary zone without the TLD
-/// (`example-b.test` gives `example-b`), else the label of the first name it borrows (today's
-/// platform subdomains followed the space's id; lent names are generated, so a zone wins).
-/// `None` when it serves nothing yet.
+/// The name of a space's Worker, from what it serves: a space whose id is a lent name
+/// ([`Record::lent_name`]) keeps its id, so adding a zone later moves neither its Worker nor its
+/// bucket; else its primary zone without the TLD (`example-b.test` gives `example-b`), else the
+/// label of the first name it borrows (today's platform subdomains followed the space's id;
+/// lent names are generated, so a zone wins). `None` when it serves nothing yet.
 pub fn worker_for(record: &Record) -> Option<String> {
+    if record.lent_name().is_some() {
+        return Some(record.id.clone());
+    }
     record
         .primary_zone()
         .and_then(|z| {
@@ -171,7 +176,7 @@ pub fn hosts(record: &Record) -> BTreeSet<String> {
 pub fn validate(record: &Record, others: &[Record], rules: &Rules) -> Problems {
     let others: Vec<&Record> = others.iter().filter(|o| o.id != record.id).collect();
     let mut out = Problems::new();
-    check_id(record, &mut out);
+    check_id(record, &others, &mut out);
     check_title(record, &mut out);
     check_account(record, &others, &mut out);
     check_zones(record, rules, &mut out);
@@ -189,8 +194,24 @@ pub fn validate(record: &Record, others: &[Record], rules: &Rules) -> Problems {
     out
 }
 
-fn check_id(r: &Record, out: &mut Problems) {
+fn check_id(r: &Record, others: &[&Record], out: &mut Problems) {
     let id = &r.id;
+    // An id may be a lent name (`first-second`): then it is the first label of a name this
+    // record borrows, never of a name another space borrows.
+    if r.lent_name().is_none() {
+        let label_of = |b: &crate::record::Borrow| {
+            b.name
+                .split_once('.')
+                .is_some_and(|(label, _)| label.eq_ignore_ascii_case(id))
+        };
+        if others.iter().any(|o| o.borrow.iter().any(label_of)) {
+            out.push(problem(
+                codes::ID,
+                "id",
+                format!("the id `{id}` is a name lent to another space"),
+            ));
+        }
+    }
     if id.contains('.') && !id.contains('/') {
         // Only the home space may be named for one of its zones.
         if !r.is_home() {
@@ -928,7 +949,7 @@ fn check_leases(r: &Record, others: &[&Record], rules: &Rules, out: &mut Problem
             out.push(problem(
                 codes::LEND,
                 format!("{at}.for"),
-                "a lease says what the borrower may serve: site, console",
+                "a lease says what the borrower may serve: site, console, mail",
             ));
         }
         for (j, u) in l.uses.iter().enumerate() {
@@ -936,7 +957,7 @@ fn check_leases(r: &Record, others: &[&Record], rules: &Rules, out: &mut Problem
                 out.push(problem(
                     codes::LEND,
                     format!("{at}.for.{j}"),
-                    format!("`{u}` is not site or console, or is listed twice"),
+                    format!("`{u}` is not site, console or mail, or is listed twice"),
                 ));
             }
         }
@@ -947,6 +968,19 @@ fn check_leases(r: &Record, others: &[&Record], rules: &Rules, out: &mut Problem
                 codes::LEND,
                 format!("{at}.until"),
                 format!("`{until}` is not a day: write YYYY-MM-DD"),
+            ));
+        }
+    }
+    for z in &r.zones {
+        let n = r.mail_domains(&z.name);
+        if n > MAX_MAIL_DOMAINS {
+            out.push(problem(
+                codes::LEND,
+                "lend",
+                format!(
+                    "{} would hold {n} mail domains, its apex included; a zone holds at most {MAX_MAIL_DOMAINS}",
+                    z.name
+                ),
             ));
         }
     }
@@ -1083,10 +1117,24 @@ fn check_console(r: &Record, out: &mut Problems) {
     }
 }
 
-/// What approving `next` would break against its stored version `current`: its account kind
-/// (home or linked) never changes once stored. The other spaces' claims are [`validate`]'s.
+/// What approving `next` would break against its stored version `current`: its id never
+/// changes (a space named by a lent name keeps it when it adds zones, and a zone never becomes
+/// its id), and its account kind (home or linked) never changes once stored. The other spaces'
+/// claims are [`validate`]'s.
 pub fn change_problems(current: Option<&Record>, next: &Record) -> Problems {
     let mut out = Problems::new();
+    if let Some(c) = current
+        && c.id != next.id
+    {
+        out.push(problem(
+            codes::ID,
+            "id",
+            format!(
+                "space {} keeps its id: a change may not rename it {}",
+                c.id, next.id
+            ),
+        ));
+    }
     if let Some(c) = current
         && c.account.kind() != next.account.kind()
     {

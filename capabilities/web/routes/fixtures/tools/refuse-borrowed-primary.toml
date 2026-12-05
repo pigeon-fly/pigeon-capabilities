@@ -1,0 +1,24 @@
+summary = "A borrowed name marked primary beside a zone the space owns is refused: the own zone is primary."
+tool = "check"
+
+[[input.table.zone]]
+name = "example-b.test"
+face = "site"
+primary = true
+
+[[input.table.zone]]
+name = "rough-pear.example.test"
+face = "site"
+primary = true
+borrowed_for = ["site"]
+
+[[input.table.route]]
+hosts = ["example-b.test"]
+site = "main"
+
+[[input.table.route]]
+hosts = ["rough-pear.example.test"]
+redirect = { to = "https://example-b.test", keep_path = true }
+
+[expect]
+problems = ["web.routes.primary"]

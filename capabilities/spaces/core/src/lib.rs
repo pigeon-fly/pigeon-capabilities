@@ -42,7 +42,7 @@ pub use check::{Rules, change_problems, console, validate};
 pub use meaning::{Change, diff, digest, federation_changed, leases_changed};
 pub use migrate::{Context, Migration, migrate, migrate_all, proposal};
 pub use record::{
-    Accept, AccessRule, Account, Borrow, Lend, Mount, Place, Record, Redirect, Repo, Route,
+    Accept, AccessRule, Account, Borrow, Face, Lend, Mount, Place, Record, Redirect, Repo, Route,
     Selection, Share, Site, Who, Zone,
 };
 pub use trust::{Trust, TrustKey, trust_changed, trust_peers};

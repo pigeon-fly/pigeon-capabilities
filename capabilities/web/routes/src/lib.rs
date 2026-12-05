@@ -20,6 +20,7 @@
 
 pub mod codes;
 pub mod compile;
+pub mod gate;
 pub mod names;
 pub mod resolve;
 pub mod table;
@@ -29,7 +30,7 @@ use std::collections::BTreeSet;
 pub use compile::{Compiled, Host, Mount, Target, compile};
 pub use names::Who;
 pub use resolve::{Access, Answer, Resolved, SitePrivate, canonical, private_paths, resolve};
-pub use table::{AccessRule, ConsoleMount, Lend, Redirect, Route, Table, Use, Zone};
+pub use table::{AccessRule, ConsoleMount, Face, Lend, Redirect, Route, Table, Use, Zone};
 
 use pigeon_kit::declare::code;
 use pigeon_kit::machine::{args, output, unknown_tool};

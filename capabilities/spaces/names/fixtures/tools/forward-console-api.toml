@@ -11,10 +11,12 @@ lender_cookies = ["zone_hint"]
 [input.table.rows."rough-pear.example.test"]
 to = "tenant-a"
 for = ["site"]
+face = "site"
 
 [input.table.rows."soft-car.example.test"]
 to = "tenant-b"
 for = ["site", "console"]
+face = "site"
 until = "2027-01-01"
 
 [expect]

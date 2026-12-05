@@ -250,3 +250,71 @@ pub fn decide(settings: Option<&Settings>, cx: &Context, envelope: &Envelope) ->
         why,
     }
 }
+
+/// The one local part a name lent for mail receives at: `mail@rough-pear.example.test` (and its
+/// `+tag` forms), as `spaces.names` lends it.
+pub const LENT_LOCAL: &str = "mail";
+
+/// A message a lender's Worker handed over for a name it lends (`spaces.names`'
+/// `LeaseTable::forward_mail`), raw, over HTTPS with the borrower's origin key, which the host
+/// checks before this is asked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Handover {
+    /// The SMTP envelope sender, as the lender received it.
+    pub from: String,
+    /// The SMTP envelope recipient: `mail@<name>.<zone>` or `mail+tag@<name>.<zone>`.
+    pub to: String,
+    /// The lent name the mail is for: `rough-pear.example.test`, the receiving domain.
+    pub domain: String,
+}
+
+/// The values of every [`LOOP_HEADER`] in `raw`'s header section (unfolded).
+pub fn loop_marks(raw: &[u8]) -> Vec<String> {
+    let text = String::from_utf8_lossy(raw);
+    let mut headers: Vec<String> = Vec::new();
+    for line in text.split('\n') {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if line.is_empty() {
+            break;
+        }
+        match headers.last_mut() {
+            Some(last) if line.starts_with([' ', '\t']) => last.push_str(line),
+            _ => headers.push(line.to_owned()),
+        }
+    }
+    headers
+        .iter()
+        .filter_map(|h| h.split_once(':'))
+        .filter(|(name, _)| name.trim().eq_ignore_ascii_case(LOOP_HEADER))
+        .map(|(_, value)| value.trim().to_owned())
+        .collect()
+}
+
+/// Decides for a message a lender handed over: the same path as one from Email Routing
+/// ([`decide`]), its domain the lent name's and its size and loop marks read from the raw
+/// bytes. Only `mail@` (and `mail+tag@`) the lent name is received, in the `mail` mailbox; any
+/// other recipient is rejected as an unknown address, as for a name never given.
+pub fn handover(settings: Option<&Settings>, cx: &Context, h: &Handover, raw: &[u8]) -> Decision {
+    let Some(settings) = settings else {
+        return Decision::reject(codes::NOT_SET_UP, NOT_SET_UP);
+    };
+    let domain = h.domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    let to = normal_address(&h.to);
+    let lent = to.rsplit_once('@').is_some_and(|(local, d)| {
+        d == domain && local.split_once('+').map_or(local, |(base, _)| base) == LENT_LOCAL
+    });
+    if !lent {
+        return Decision::reject(codes::UNKNOWN_ADDRESS, UNKNOWN_ADDRESS);
+    }
+    let mut s = settings.clone();
+    s.domain = Some(domain);
+    s.addresses = vec![LENT_LOCAL.to_owned()];
+    let envelope = Envelope {
+        from: h.from.clone(),
+        to,
+        size: u64::try_from(raw.len()).unwrap_or(u64::MAX),
+        loop_marks: loop_marks(raw),
+    };
+    decide(Some(&s), cx, &envelope)
+}

@@ -50,6 +50,20 @@ Component `spaces.plan`, layer 2 (Part). Depends on `spaces` (the record), `spac
   Problems with the record refuse the plan: its table (`web.routes.*`), the console's mount
   (`console.*`), a borrowed name used beyond its lease (`spaces.names.limit`), a name lent
   onward or moved (`spaces.names.onward`, `.transfer`).
+- **A space named by its lent name** (`spaces.names::create`) is planned in its own account
+  with the borrowed name as its only zone (`web.routes` makes it the primary): its steps name
+  no zone (its Worker, at workers.dev as the protected origin, its buckets, a forward
+  destination). Its mail (`email.receive` on, no zone of its own, or `domain` the borrowed
+  name) is `mail@<name>.<zone>` and `Mail::lent_by` the lender: no Email Routing step and no
+  rule in its plan. The lender's plan, in the lender's account, carries what serves the name:
+  the web wildcard, and for a name lent for mail (`lender_plan`'s `mail` and `mirrors`) the
+  name's own `AAAA 100::`, the `*.<zone>` MX and SPF mirrors, Email Routing on for the name
+  and its one rule to the lender's Worker. Creates may be delegated; removals stay with the
+  person. Each side's ledger keeps its own. The ledger names a web DNS record by its name, an
+  MX or TXT record as `<name> <TYPE> <content>` (`account::dns_key`); `RemoveDns` then carries
+  its `type` and `content`, `AddDns` an MX's `priority`. When the space later adopts a zone,
+  that zone is primary, the borrowed name stays served, and the id, Worker and bucket stay
+  (`tests/lent_name.rs`).
 - `Step::effects` (create, update, delete, revoke), `Step::observes` (the observation keys its
   basis names: `worker:`, `workers_dev:`, `bucket:`, `domain:`, `dns:`, `route:`, `client:`,
   `party:`, `zone:`, and for mail `routing:<zone>`, `mail_dns:<zone>`, `rule:<matcher>`,
@@ -74,7 +88,4 @@ Component `spaces.plan`, layer 2 (Part). Depends on `spaces` (the record), `spac
   (`email_routing`, `mail_rules`, `destinations`).
 - Visitor sign-in relying parties for private paths are `site_passkeys`' at run time; the plan
   makes only the console's.
-- `web.routes` refuses a table whose only zones are borrowed (no own primary zone), so a space
-  with no zone of its own cannot serve a borrowed name yet; the fixtures give the borrower an
-  unrouted zone of its own. That rule belongs to `web.routes`.
 - Uploading the Worker, the tables' bytes, the origin key and every API call are the host's.

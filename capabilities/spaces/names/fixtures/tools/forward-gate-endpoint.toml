@@ -1,0 +1,24 @@
+summary = "A gate name's challenge goes to its borrower."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "forward"
+input.host = "rough-pear.example.test"
+input.method = "POST"
+input.path = "/_pigeon/gate/challenge"
+
+[input.table.rows."rough-pear.example.test"]
+to = "tenant-a"
+for = ["site"]
+
+[input.table.rows."soft-car.example.test"]
+to = "tenant-b"
+for = ["site", "console"]
+face = "site"
+
+[input.table.rows."blue-night.example.test"]
+to = "tenant-c"
+for = ["site"]
+until = "2027-01-01"
+
+[expect]
+exact = true
+output = { answer = "gate_endpoint", to = "tenant-a", path = "/_pigeon/gate/challenge", drop_cookies = [], strip_domain_cookies = true }

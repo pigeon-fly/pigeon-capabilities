@@ -21,11 +21,12 @@ use std::collections::BTreeMap;
 use pigeon_kit::{Problem, Problems};
 use pigeon_spaces::{Mount, Record};
 use pigeon_web_routes::names::{CONSOLE_API, in_zone, normal_host, under};
-use pigeon_web_routes::{Use, Zone};
+use pigeon_web_routes::{Face, Use, Zone, gate};
 use serde::{Deserialize, Serialize};
 
 use crate::codes;
 use crate::lease::{Lease, leases_of};
+use pigeon_spaces::record::LENT_MAIL_LOCAL;
 
 /// The address a wildcard record points at: proxied, so only the Worker route answers.
 pub const WILDCARD_CONTENT: &str = "100::";
@@ -34,7 +35,16 @@ pub const CONSOLE_PATH: &str = "/console/";
 /// The Worker's own paths, which a visitor's sign-in posts to.
 pub const OWN_PATH: &str = "/_pigeon/";
 
-/// One DNS record the plan adds, never deletes.
+/// The MX hosts Email Routing writes for a mail domain, with their priorities.
+pub const MAIL_MX: [(&str, u16); 3] = [
+    ("route1.mx.cloudflare.net", 51),
+    ("route2.mx.cloudflare.net", 96),
+    ("route3.mx.cloudflare.net", 29),
+];
+/// The SPF record Email Routing writes for a mail domain.
+pub const MAIL_SPF: &str = "v=spf1 include:_spf.mx.cloudflare.net ~all";
+
+/// One DNS record the plan adds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DnsRecord {
     /// `*.example.test`.
@@ -43,6 +53,43 @@ pub struct DnsRecord {
     pub kind: String,
     pub content: String,
     pub proxied: bool,
+    /// An MX's priority.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<u16>,
+}
+
+impl DnsRecord {
+    fn aaaa(name: String) -> Self {
+        DnsRecord {
+            name,
+            kind: "AAAA".into(),
+            content: WILDCARD_CONTENT.into(),
+            proxied: true,
+            priority: None,
+        }
+    }
+
+    /// The MX and SPF records Email Routing writes for mail at `name`.
+    pub fn mail(name: &str) -> Vec<Self> {
+        let mut out: Vec<DnsRecord> = MAIL_MX
+            .iter()
+            .map(|(host, priority)| DnsRecord {
+                name: name.to_owned(),
+                kind: "MX".into(),
+                content: (*host).to_owned(),
+                proxied: false,
+                priority: Some(*priority),
+            })
+            .collect();
+        out.push(DnsRecord {
+            name: name.to_owned(),
+            kind: "TXT".into(),
+            content: MAIL_SPF.into(),
+            proxied: false,
+            priority: None,
+        });
+        out
+    }
 }
 
 /// One Worker route.
@@ -68,9 +115,51 @@ pub struct Row {
     pub to: String,
     #[serde(rename = "for")]
     pub uses: Vec<Use>,
+    /// What the name shows: the gate (the default) or the site (the borrower's `[[borrow]]`).
+    #[serde(default, skip_serializing_if = "Face::is_gate")]
+    pub face: Face,
     /// The day it ends at the start of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<pigeon_kit::Day>,
+}
+
+impl Row {
+    /// Whether it serves the web: a site or the console.
+    pub fn web(&self) -> bool {
+        self.uses.contains(&Use::Site) || self.uses.contains(&Use::Console)
+    }
+}
+
+/// What the lender's Worker does with a message Email Routing hands it for a lent name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+pub enum MailForwarding {
+    /// Hand the raw message, over HTTPS with the origin key, to `to`'s protected origin as mail
+    /// for `address` (`mail@<name>.<zone>`, its `+tag` dropped) at `domain` (the lent name).
+    Forward {
+        to: String,
+        domain: String,
+        address: String,
+        recipient: String,
+    },
+    /// The same answer as for an address never given: not a lent name with mail, another
+    /// local part, or expired.
+    NotFound,
+}
+
+/// The local part `local` names, without its `+tag`: `None` unless it is an address's form
+/// (`a` or `a+tag`).
+fn base_local(local: &str) -> Option<&str> {
+    let (base, tag) = match local.split_once('+') {
+        Some((b, t)) => (b, Some(t)),
+        None => (local, None),
+    };
+    let tag_ok = tag.is_none_or(|t| {
+        !t.is_empty()
+            && t.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-+".contains(&b))
+    });
+    (tag_ok && !base.is_empty()).then_some(base)
 }
 
 /// The lender's lease table, by full host. Only whole leases (both records hold their half).
@@ -85,34 +174,55 @@ pub struct LeaseTable {
     pub lender_cookies: Vec<String>,
 }
 
-/// What the lender's Worker does with a request for a lent name.
+/// What the lender's Worker does with a request for a name under its lending zones.
+///
+/// No enumeration: a name lent with face `gate` (the default) answers exactly as an unknown,
+/// expired or never-given one: the gate page ([`Forwarding::Gate`], `web.routes::gate::page`),
+/// and the gate's endpoints of the same shape (forwarded to the borrower for a lease,
+/// [`Forwarding::GateEndpoint`]; answered by the lender itself otherwise,
+/// [`Forwarding::GateDecoy`]). Only a name lent with face `site` shows that it exists.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "answer", rename_all = "snake_case")]
 pub enum Forwarding {
     /// Forward to `to`'s protected origin with its origin key, the path and query unchanged;
     /// drop `drop_cookies` from the request and any `Set-Cookie` with a `Domain` from the
-    /// answer.
+    /// answer. For a `gate` lease, only with a gate session cookie; the borrower checks it and
+    /// answers the gate page itself when it does not hold.
     Forward {
         to: String,
         path: String,
         drop_cookies: Vec<String>,
         strip_domain_cookies: bool,
     },
-    /// The same answer as a name never given: unknown, expired, or a method the lease does
-    /// not carry.
+    /// A `gate` lease's endpoint (`POST` [`gate::CHALLENGE`] or [`gate::VERIFY`]): forwarded
+    /// as [`Forwarding::Forward`] is.
+    GateEndpoint {
+        to: String,
+        path: String,
+        drop_cookies: Vec<String>,
+        strip_domain_cookies: bool,
+    },
+    /// The lender answers the gate page itself: `web.routes::gate::page()`, byte for byte.
+    Gate,
+    /// The lender answers a gate endpoint itself, of the same shape as a borrower's: a fresh
+    /// challenge (`gate::challenge`) for `challenge`, `gate::refused()` for `verify`.
+    GateDecoy { endpoint: String },
+    /// A `site` lease, and a method it does not carry.
     NotFound,
 }
 
 impl LeaseTable {
-    /// What answers `method` on `host` at `path` at `now_ms`.
-    pub fn forward(&self, host: &str, method: &str, path: &str, now_ms: i64) -> Forwarding {
+    /// What answers `method` on `host` at `path` at `now_ms`; `session` is whether the
+    /// request carries a gate session cookie (`web.routes::gate::has_session`).
+    pub fn forward(
+        &self,
+        host: &str,
+        method: &str,
+        path: &str,
+        session: bool,
+        now_ms: i64,
+    ) -> Forwarding {
         let host = normal_host(host);
-        let Some(row) = self.rows.get(&host) else {
-            return Forwarding::NotFound;
-        };
-        if row.until.is_some_and(|u| now_ms >= u.start_ms()) {
-            return Forwarding::NotFound;
-        }
         let path = if path.starts_with('/') {
             path.to_owned()
         } else {
@@ -120,6 +230,35 @@ impl LeaseTable {
         };
         let bare = path.split(['?', '#']).next().unwrap_or("/");
         let method = method.to_ascii_uppercase();
+        let endpoint = match (method.as_str(), bare) {
+            ("POST", gate::CHALLENGE) => Some("challenge"),
+            ("POST", gate::VERIFY) => Some("verify"),
+            _ => None,
+        };
+        let row = self
+            .rows
+            .get(&host)
+            .filter(|r| r.web() && r.until.is_none_or(|u| now_ms < u.start_ms()));
+        let Some(row) = row else {
+            return match endpoint {
+                Some(e) => Forwarding::GateDecoy {
+                    endpoint: e.to_owned(),
+                },
+                None => Forwarding::Gate,
+            };
+        };
+        let gated = row.face.is_gate();
+        if gated && endpoint.is_some() {
+            return Forwarding::GateEndpoint {
+                to: row.to.clone(),
+                path,
+                drop_cookies: self.lender_cookies.clone(),
+                strip_domain_cookies: true,
+            };
+        }
+        if gated && !session {
+            return Forwarding::Gate;
+        }
         let allowed = match method.as_str() {
             "GET" | "HEAD" => true,
             "POST" if under(bare, OWN_PATH) => true,
@@ -130,13 +269,48 @@ impl LeaseTable {
             _ => false,
         };
         if !allowed {
-            return Forwarding::NotFound;
+            return if gated {
+                Forwarding::Gate
+            } else {
+                Forwarding::NotFound
+            };
         }
         Forwarding::Forward {
             to: row.to.clone(),
             path,
             drop_cookies: self.lender_cookies.clone(),
             strip_domain_cookies: true,
+        }
+    }
+}
+
+impl LeaseTable {
+    /// What answers mail for `recipient` at `now_ms`: the borrower only for
+    /// `mail@<name>.<zone>` (or `mail+tag@`) of a name lent for mail and unexpired; anything
+    /// else, the same [`MailForwarding::NotFound`] as a name never given.
+    pub fn forward_mail(&self, recipient: &str, now_ms: i64) -> MailForwarding {
+        let r = recipient
+            .trim()
+            .trim_matches(['<', '>'])
+            .to_ascii_lowercase();
+        let Some((local, domain)) = r.rsplit_once('@') else {
+            return MailForwarding::NotFound;
+        };
+        let domain = domain.trim_end_matches('.');
+        let Some(row) = self.rows.get(domain) else {
+            return MailForwarding::NotFound;
+        };
+        if !row.uses.contains(&Use::Mail) || row.until.is_some_and(|u| now_ms >= u.start_ms()) {
+            return MailForwarding::NotFound;
+        }
+        match base_local(local) {
+            Some(base) if base == LENT_MAIL_LOCAL => MailForwarding::Forward {
+                to: row.to.clone(),
+                domain: domain.to_owned(),
+                address: format!("{base}@{domain}"),
+                recipient: format!("{local}@{domain}"),
+            },
+            _ => MailForwarding::NotFound,
         }
     }
 }
@@ -166,13 +340,53 @@ pub fn set_cookie_passes(header: &str) -> bool {
     })
 }
 
+/// A name lent for mail, as the lender's account receives it: Email Routing on for the name
+/// (a mail domain of the zone, with the MX and SPF records the provider writes at it, and its
+/// DKIM key), an explicit proxied `AAAA 100::` at the name (an explicit record there stops the
+/// wildcard covering it, so the web would stop answering without it), and one literal rule per
+/// address's rule (`mail@<name>.<zone>`) to the lender's Worker, which hands the message over.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MailName {
+    /// `rough-pear.example.test`: the mail domain.
+    pub host: String,
+    pub zone: String,
+    /// The borrower.
+    pub to: String,
+    /// The AAAA record at the name.
+    pub dns: DnsRecord,
+    /// The records Email Routing writes at the name: its three MX and SPF (no DKIM key on a
+    /// subdomain).
+    pub routing: Vec<DnsRecord>,
+    /// `*.<name>.<zone>`: the zone's wildcard mirrored under the name (`AAAA 100::` proxied,
+    /// the MX and SPF), so a child of a lent name answers as a child of a guess does.
+    pub children: Vec<DnsRecord>,
+    /// The one rule's matcher: `mail@rough-pear.example.test`.
+    pub rule: String,
+    /// The Worker each rule sends to: the lender's.
+    pub worker: String,
+}
+
+/// Per zone with a name lent for mail: `*.<zone>` MX and SPF records equal to a lent name's, so
+/// a guessed name's MX and SPF answers are a lent one's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MailMirror {
+    pub zone: String,
+    pub records: Vec<DnsRecord>,
+}
+
 /// The lender's plan input.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LenderPlan {
     pub space: String,
-    /// One per zone with a whole lease.
+    /// One per zone with a whole lease for a site or the console.
     pub wildcards: Vec<Wildcard>,
     pub table: LeaseTable,
+    /// Each name lent for mail.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mail: Vec<MailName>,
+    /// Each zone with a name lent for mail.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mirrors: Vec<MailMirror>,
     /// Halves (a lend the borrower does not hold), and expired leases left out.
     #[serde(default, skip_serializing_if = "Problems::is_empty")]
     pub notes: Problems,
@@ -203,6 +417,8 @@ pub fn lender_plan(
         lender_cookies: lender_cookies.to_vec(),
     };
     let mut zones = Vec::new();
+    let mut mail = Vec::new();
+    let mut mail_zones: Vec<String> = Vec::new();
     for (lease, whole) in leases_of(lender, borrowers) {
         let host = lease.host();
         if !whole {
@@ -225,28 +441,54 @@ pub fn lender_plan(
             );
             continue;
         }
-        if !zones.contains(&lease.zone) {
+        let web = lease.uses.contains(&Use::Site) || lease.uses.contains(&Use::Console);
+        if web && !zones.contains(&lease.zone) {
             zones.push(lease.zone.clone());
+        }
+        if lease.mail() {
+            if !mail_zones.contains(&lease.zone) {
+                mail_zones.push(lease.zone.clone());
+            }
+            mail.push(MailName {
+                dns: DnsRecord::aaaa(host.clone()),
+                routing: DnsRecord::mail(&host),
+                children: {
+                    let child = format!("*.{host}");
+                    let mut c = vec![DnsRecord::aaaa(child.clone())];
+                    c.extend(DnsRecord::mail(&child));
+                    c
+                },
+                rule: lease.mail_address().unwrap_or_default(),
+                worker: worker.clone(),
+                host: host.clone(),
+                zone: lease.zone.clone(),
+                to: lease.borrower.clone(),
+            });
         }
         table.rows.insert(
             host,
             Row {
                 to: lease.borrower.clone(),
                 uses: lease.uses.clone(),
+                face: lease.face,
                 until: lease.until,
             },
         );
     }
     zones.sort();
+    mail_zones.sort();
+    mail.sort_by(|a, b| a.host.cmp(&b.host));
+    let mirrors = mail_zones
+        .into_iter()
+        .map(|zone| MailMirror {
+            records: DnsRecord::mail(&format!("*.{zone}")),
+            zone,
+        })
+        .collect();
     let wildcards = zones
         .into_iter()
         .map(|zone| Wildcard {
-            dns: DnsRecord {
-                name: format!("*.{zone}"),
-                kind: "AAAA".into(),
-                content: WILDCARD_CONTENT.into(),
-                proxied: true,
-            },
+            dns: DnsRecord::aaaa(format!("*.{zone}")),
             route: WorkerRoute {
                 pattern: format!("*.{zone}/*"),
                 worker: worker.clone(),
@@ -258,6 +500,8 @@ pub fn lender_plan(
         space: lender.id.clone(),
         wildcards,
         table,
+        mail,
+        mirrors,
         notes,
     })
 }
@@ -278,8 +522,12 @@ pub struct Limits {
     /// Names under it (`a.rough-pear.example.test`): never; a wildcard certificate covers
     /// one level.
     pub subdomains: bool,
-    /// Mail: not yet; it needs MX records in the lender's zone.
+    /// Mail at the name, when `for` has `mail`: received by the lender's Email Routing and
+    /// handed over by its Worker.
     pub mail: bool,
+    /// The one address mail is received at: `mail@rough-pear.example.test`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
     /// Lending it onward: never.
     pub lend: bool,
     /// Cookies with a `Domain`: never; they are dropped on the way out.
@@ -298,7 +546,8 @@ impl Limits {
             site: lease.uses.contains(&Use::Site),
             console_path: lease.uses.contains(&Use::Console),
             subdomains: false,
-            mail: false,
+            mail: lease.mail(),
+            address: lease.mail_address(),
             lend: false,
             domain_cookies: false,
             seen_by_lender: true,
@@ -355,6 +604,7 @@ pub fn borrower_plan(
                 name: l.host(),
                 primary: false,
                 borrowed_for: Some(l.uses.clone()),
+                face: l.face,
             })
             .collect(),
         limits: leases.iter().map(Limits::of).collect(),
@@ -432,6 +682,44 @@ pub fn check_borrower(borrower: &Record, limits: &[Limits]) -> Problems {
         },
         _ => {}
     }
+    if let Some(domain) = mail_domain(borrower, limits)
+        && let Some((l, own)) = find(&domain)
+    {
+        let at = format!("capabilities.{}.options", pigeon_spaces::record::RECEIVE);
+        if !own {
+            out.push(limit(
+                at,
+                format!(
+                    "{domain} is under {}, which receives mail at its own name only",
+                    l.host
+                ),
+            ));
+        } else if !l.mail {
+            out.push(limit(at, format!("{} is not lent for mail", l.host)));
+        } else {
+            let listed: Vec<String> = mail_options(borrower)
+                .and_then(|o| o.get("addresses"))
+                .and_then(|a| a.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str())
+                        .map(str::to_ascii_lowercase)
+                        .collect()
+                })
+                .unwrap_or_default();
+            for a in listed {
+                if a != LENT_MAIL_LOCAL {
+                    out.push(limit(
+                        at.clone(),
+                        format!(
+                            "{a}@{}: a lent name receives mail at {LENT_MAIL_LOCAL}@ only",
+                            l.host
+                        ),
+                    ));
+                }
+            }
+        }
+    }
     for (i, l) in borrower.lend.iter().enumerate() {
         let lent_under = l.zone.as_deref().and_then(find).is_some();
         if lent_under {
@@ -448,4 +736,24 @@ pub fn check_borrower(borrower: &Record, limits: &[Limits]) -> Problems {
         }
     }
     out
+}
+
+fn mail_options(record: &Record) -> Option<&serde_json::Map<String, serde_json::Value>> {
+    record
+        .capabilities
+        .get(pigeon_spaces::record::RECEIVE)
+        .map(|s| &s.options)
+}
+
+/// The domain a space receives mail on, when it turns `email.receive` on: its `domain` option,
+/// else its primary zone, else (no zone of its own) the first name lent to it for mail.
+pub fn mail_domain(record: &Record, limits: &[Limits]) -> Option<String> {
+    let options = mail_options(record)?;
+    options
+        .get("domain")
+        .and_then(|d| d.as_str())
+        .map(str::to_owned)
+        .or_else(|| record.primary_zone().map(str::to_owned))
+        .or_else(|| limits.iter().find(|l| l.mail).map(|l| l.host.clone()))
+        .map(|d| d.trim_end_matches('.').to_ascii_lowercase())
 }

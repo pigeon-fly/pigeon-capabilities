@@ -1,0 +1,13 @@
+summary = "A space named by a lent name lives in an account of its own, never the home space."
+tool = "create"
+input.for = ["mail"]
+input.space = { title = "Tenant A", account = { kind = "home" } }
+
+[input.lender]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[expect]
+problems = ["spaces.names.peer"]

@@ -2,5 +2,11 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.0"
+breaking = true
+summary = "A zone's `face`: `gate` (the default) or `site`. Behind the gate every path, redirect and unrouted path of the zone answers `Access::Gate` until the visitor signs in with a passkey; private paths and the console stay as they are. `gate`: the page, its fixed headers, the challenge options with no allowCredentials, the one refusal, and the session cookie, the same for every host. A space whose only zones are borrowed names is planned with a borrowed primary."
+migration = "The default is now the gate: a zone that serves its site publicly writes `face = \"site\"` (`[[zone]]` in the record, `Zone::face` in the table). Rust callers build `Zone` with `face` and match `Access::Gate`."
+
+[[entry]]
 version = "0.1.0"
 summary = "Zones, the route table, private paths, lent names and the console's mount: compile, resolve, a site's private paths and canonical URL."

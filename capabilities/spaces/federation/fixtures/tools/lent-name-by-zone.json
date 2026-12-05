@@ -1,0 +1,82 @@
+{
+  "summary": "A call addressed by the zone a lent-name space adopted, not by its id, names no space here: refused as unknown, never resolved through the zone.",
+  "tool": "permitted",
+  "input": {
+    "call": "example-b.test:cloud.digitalocean.droplet_jobs",
+    "caller": {
+      "person": "person-b",
+      "app": "app-a",
+      "registered": true
+    },
+    "source": {
+      "id": "home-a",
+      "title": "Home A",
+      "account": {
+        "kind": "home"
+      },
+      "accept": [
+        {
+          "peer": "rough-pear",
+          "person": "person-b",
+          "app": "app-a",
+          "tools": [
+            "cloud.digitalocean.droplet_job",
+            "cloud.digitalocean.droplet_jobs"
+          ]
+        }
+      ]
+    },
+    "destination": {
+      "id": "rough-pear",
+      "title": "Tenant A",
+      "account": {
+        "kind": "linked"
+      },
+      "share": [
+        {
+          "peer": "home-a",
+          "person": "person-b",
+          "app": "app-a",
+          "tools": [
+            "cloud.digitalocean.droplet_jobs",
+            "cloud.digitalocean.droplet_status"
+          ]
+        }
+      ],
+      "zone": [
+        {
+          "name": "example-b.test",
+          "primary": true
+        }
+      ],
+      "borrow": [
+        {
+          "name": "rough-pear.example.test",
+          "from": "home-a"
+        }
+      ]
+    },
+    "access": {
+      "person": "person-b",
+      "home": "home-a",
+      "spaces": [
+        "home-a",
+        "rough-pear"
+      ],
+      "roles": {
+        "home-a": "owner",
+        "rough-pear": "viewer"
+      }
+    },
+    "tool": {
+      "name": "droplet_jobs",
+      "access": "read",
+      "shareable": true
+    }
+  },
+  "expect": {
+    "problems": [
+      "federation.unknown_space"
+    ]
+  }
+}

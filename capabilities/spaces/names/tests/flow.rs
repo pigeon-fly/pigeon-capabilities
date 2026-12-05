@@ -120,9 +120,14 @@ fn a_lease_from_proposal_to_reuse() {
     // The lender forwards it; the borrower serves it within its limits.
     let plan = lender_plan(&home, &both, &[], today).unwrap();
     assert_eq!(plan.wildcards[0].dns.name, "*.example.test");
-    match plan.table.forward(&host, "GET", "/", env.now_ms) {
+    // Its face is the gate: without a session the lender answers the gate, as for any name.
+    assert_eq!(
+        plan.table.forward(&host, "GET", "/", false, env.now_ms),
+        Forwarding::Gate
+    );
+    match plan.table.forward(&host, "GET", "/", true, env.now_ms) {
         Forwarding::Forward { to, .. } => assert_eq!(to, "tenant-a"),
-        Forwarding::NotFound => panic!("{host} is not forwarded"),
+        other => panic!("{host} is not forwarded: {other:?}"),
     }
     let bplan = borrower_plan(&tenant, &both, today);
     assert_eq!(bplan.zones[0].name, host);
@@ -144,8 +149,8 @@ fn a_lease_from_proposal_to_reuse() {
     assert!(lookup("tenant-a", &host, &both, later.day_utc()).is_err());
     let plan = lender_plan(&home, &both, &[], later.day_utc()).unwrap();
     assert_eq!(
-        plan.table.forward(&host, "GET", "/", later.now_ms),
-        Forwarding::NotFound
+        plan.table.forward(&host, "GET", "/", true, later.now_ms),
+        Forwarding::Gate
     );
 
     // Kept aside: the seed that drew it draws another; after 180 days, it again.
@@ -190,12 +195,13 @@ fn an_expired_lease_forwards_nothing_from_its_end_day() {
     let plan = lender_plan(&home, &both, &[], env.day_utc()).unwrap();
     let last = until.start_ms() - 1;
     assert!(matches!(
-        plan.table.forward(&host, "GET", "/", last),
+        plan.table.forward(&host, "GET", "/", true, last),
         Forwarding::Forward { .. }
     ));
     assert_eq!(
-        plan.table.forward(&host, "GET", "/", until.start_ms()),
-        Forwarding::NotFound
+        plan.table
+            .forward(&host, "GET", "/", true, until.start_ms()),
+        Forwarding::Gate
     );
     assert!(lookup("home-a", &host, &both, until).is_err());
 

@@ -1,0 +1,21 @@
+summary = "A borrower receives mail on a lent name at mail@ only."
+tool = "borrower_plan"
+
+[input.borrower]
+id = "rough-pear"
+title = "Tenant A"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+
+[input.borrower.capabilities."email.receive"]
+options = { addresses = ["mail", "billing"] }
+
+[[input.lenders]]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "rough-pear", for = ["site", "mail"] }]
+
+[expect]
+problems = ["spaces.names.limit"]

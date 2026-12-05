@@ -1,0 +1,16 @@
+summary = "An id that is a name lent to another space is refused."
+tool = "validate"
+
+[input.record]
+id = "rough-pear"
+title = "Tenant B"
+account = { kind = "linked" }
+
+[[input.others]]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+
+[expect]
+problems = ["spaces.id"]

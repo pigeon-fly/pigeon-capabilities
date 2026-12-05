@@ -1,4 +1,4 @@
-summary = "A site's name takes GET and HEAD; a POST elsewhere answers as a name never given."
+summary = "A site's name takes GET and HEAD; a POST elsewhere is not found (a name lent with face site shows that it exists)."
 tool = "forward"
 input.host = "rough-pear.example.test"
 input.method = "POST"
@@ -10,10 +10,12 @@ lender_cookies = ["zone_hint"]
 [input.table.rows."rough-pear.example.test"]
 to = "tenant-a"
 for = ["site"]
+face = "site"
 
 [input.table.rows."soft-car.example.test"]
 to = "tenant-b"
 for = ["site", "console"]
+face = "site"
 until = "2027-01-01"
 
 [expect]

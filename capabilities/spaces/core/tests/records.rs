@@ -324,7 +324,7 @@ fn the_record_refuses_what_cannot_hold() {
         ["spaces.share"]
     );
     assert_eq!(
-        with(&|r| r.lend[0].uses = vec!["mail".into()]),
+        with(&|r| r.lend[0].uses = vec!["post".into()]),
         ["spaces.lend"]
     );
     assert_eq!(
@@ -351,7 +351,8 @@ fn the_record_refuses_what_cannot_hold() {
     assert_eq!(
         with(&|r| r.borrow.push(pigeon_spaces::Borrow {
             name: "example-b.example.test".into(),
-            from: "home-a".into()
+            from: "home-a".into(),
+            face: pigeon_spaces::Face::Gate,
         })),
         ["spaces.taken"]
     );
@@ -384,4 +385,38 @@ fn the_console_is_data_of_the_record() {
     let mut off = c.clone();
     off.capabilities.remove("web.console");
     assert_eq!(pigeon_spaces::console(&off).unwrap(), None);
+}
+
+#[test]
+fn a_zone_holds_at_most_thirty_mail_domains_its_apex_included() {
+    let mut home = parse(
+        r#"
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+
+[capabilities."email.receive"]
+options = { addresses = ["hello"] }
+"#,
+    )
+    .unwrap();
+    for i in 0..29 {
+        home.lend.push(pigeon_spaces::Lend {
+            name: format!("name-{i}"),
+            zone: None,
+            to: format!("tenant-{i}"),
+            uses: vec!["mail".into()],
+            until: None,
+        });
+    }
+    assert_eq!(home.mail_domains("example.test"), 30);
+    let ok = |r: &Record| !validate(r, &[], &Rules::default()).has_errors();
+    assert!(ok(&home), "{}", validate(&home, &[], &Rules::default()));
+    let mut over = home.clone();
+    over.lend[0].name = "name-x".into();
+    over.lend.push(home.lend[0].clone());
+    assert!(!ok(&over));
+    over.capabilities.clear();
+    assert!(ok(&over));
 }

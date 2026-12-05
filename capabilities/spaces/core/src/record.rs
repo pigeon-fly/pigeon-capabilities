@@ -165,6 +165,49 @@ impl Record {
             .any(|b| b.name.eq_ignore_ascii_case(host))
     }
 
+    /// Whether the space receives mail at `zone`'s apex itself: `email.receive` is on and its
+    /// `domain` (the primary zone when unset) is `zone`.
+    pub fn mail_at_apex(&self, zone: &str) -> bool {
+        let Some(sel) = self.capabilities.get(RECEIVE) else {
+            return false;
+        };
+        let domain = sel
+            .options
+            .get("domain")
+            .and_then(Value::as_str)
+            .or(self.primary_zone());
+        domain.is_some_and(|d| d.trim_end_matches('.').eq_ignore_ascii_case(zone))
+    }
+
+    /// How many mail domains of `zone` its leases and its own mail use: one per name lent there
+    /// for mail, and the apex when the space receives mail there.
+    pub fn mail_domains(&self, zone: &str) -> usize {
+        let primary = self.primary_zone();
+        let lent = self
+            .lend
+            .iter()
+            .filter(|l| l.uses.iter().any(|u| u == "mail"))
+            .filter(|l| {
+                l.zone
+                    .as_deref()
+                    .or(primary)
+                    .is_some_and(|z| z.eq_ignore_ascii_case(zone))
+            })
+            .count();
+        lent + usize::from(self.mail_at_apex(zone))
+    }
+
+    /// The borrowed name the space is named by, when its id is a lent name: the `[[borrow]]`
+    /// whose first label is the id (`first-second` for `first-second.example.test`). Such a
+    /// space keeps that id when it later adds zones of its own; a zone never becomes its id.
+    pub fn lent_name(&self) -> Option<&Borrow> {
+        self.borrow.iter().find(|b| {
+            b.name
+                .split_once('.')
+                .is_some_and(|(label, _)| label.eq_ignore_ascii_case(&self.id))
+        })
+    }
+
     /// The site named `name`.
     pub fn site(&self, name: &str) -> Option<&Site> {
         self.sites.iter().find(|s| s.name == name)
@@ -290,6 +333,38 @@ pub struct Zone {
     /// Canonical links, feeds and the sitemap use it. One zone is primary.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub primary: bool,
+    /// What its hosts show: the passkey gate (the default) until a visitor signs in, or the
+    /// site, public (`web.routes`).
+    #[serde(default, skip_serializing_if = "Face::is_gate")]
+    pub face: Face,
+}
+
+/// What a zone or a borrowed name shows: the gate (the default) or the site.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Face {
+    /// Every path answers the passkey gate until the visitor has signed in; for a borrowed
+    /// name, it cannot be told from a name never given.
+    #[default]
+    Gate,
+    /// The site, public: a borrowed name then shows that it exists.
+    Site,
+}
+
+impl Face {
+    pub fn is_gate(&self) -> bool {
+        *self == Face::Gate
+    }
+
+    /// `gate` or `site`.
+    pub fn word(&self) -> &'static str {
+        match self {
+            Face::Gate => "gate",
+            Face::Site => "site",
+        }
+    }
 }
 
 /// One site the space builds and serves. Where it answers is its routes'.
@@ -459,7 +534,9 @@ pub struct Lend {
     pub zone: Option<String>,
     /// The borrowing space.
     pub to: String,
-    /// What the borrower may serve there: `site`, `console`.
+    /// What the borrower may serve there: `site`, `console`, `mail` (one address at the name,
+    /// [`LENT_MAIL_LOCAL`]`@<name>.<zone>`, received by the lender's Email Routing and Worker and
+    /// handed over).
     #[serde(rename = "for")]
     pub uses: Vec<String>,
     /// The UTC day the lease ends at the start of (`2027-06-01`); absent, it runs until it is
@@ -468,8 +545,18 @@ pub struct Lend {
     pub until: Option<String>,
 }
 
-/// The uses a lease may grant today. `mail` comes later.
-pub const LEASE_USES: &[&str] = &["site", "console"];
+/// The uses a lease may grant.
+pub const LEASE_USES: &[&str] = &["site", "console", "mail"];
+
+/// The one local part a name lent for mail receives at: `mail@rough-pear.example.test` (and
+/// its `+tag` forms).
+pub const LENT_MAIL_LOCAL: &str = "mail";
+
+/// The most mail domains one zone holds in Email Routing, its apex included.
+pub const MAX_MAIL_DOMAINS: usize = 30;
+
+/// The component that receives mail.
+pub const RECEIVE: &str = "email.receive";
 
 /// A name another space lent this one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -479,6 +566,10 @@ pub struct Borrow {
     pub name: String,
     /// The lending space.
     pub from: String,
+    /// What the name shows: the gate (the default; the lender answers it exactly as for a name
+    /// never given) or the site.
+    #[serde(default, skip_serializing_if = "Face::is_gate")]
+    pub face: Face,
 }
 
 /// How the console is mounted, read from `capabilities."web.console".options`.

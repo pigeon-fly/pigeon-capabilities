@@ -1,0 +1,23 @@
+summary = "Once the space owns a zone, that zone is primary and the borrowed name stays served, here redirecting to it."
+tool = "check"
+
+[[input.table.zone]]
+name = "example-b.test"
+face = "site"
+primary = true
+
+[[input.table.zone]]
+name = "rough-pear.example.test"
+face = "site"
+borrowed_for = ["site"]
+
+[[input.table.route]]
+hosts = ["example-b.test"]
+site = "main"
+
+[[input.table.route]]
+hosts = ["rough-pear.example.test"]
+redirect = { to = "https://example-b.test", keep_path = true }
+
+[expect]
+output.primary = "example-b.test"

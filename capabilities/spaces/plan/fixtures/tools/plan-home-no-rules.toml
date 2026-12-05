@@ -5,7 +5,7 @@ tool = "plan"
 id = "home-a"
 title = "Home A"
 account = { kind = "home" }
-zone = [{ name = "example.test", primary = true }]
+zone = [{ name = "example.test", primary = true, face = "site" }]
 
 [input.resolved]
 space = "home-a"

@@ -1,4 +1,4 @@
-summary = "From its end day a lease forwards nothing: the answer of a name never given."
+summary = "From its end day a lease forwards nothing: the gate, the answer of a name never given."
 env = { now = "2027-01-01T00:00:00Z" }
 tool = "forward"
 input.host = "soft-car.example.test"
@@ -11,12 +11,14 @@ lender_cookies = ["zone_hint"]
 [input.table.rows."rough-pear.example.test"]
 to = "tenant-a"
 for = ["site"]
+face = "site"
 
 [input.table.rows."soft-car.example.test"]
 to = "tenant-b"
 for = ["site", "console"]
+face = "site"
 until = "2027-01-01"
 
 [expect]
 exact = true
-output = { answer = "not_found" }
+output = { answer = "gate" }

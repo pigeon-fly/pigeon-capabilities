@@ -1,4 +1,4 @@
-summary = "A name never given is not found."
+summary = "A name never given answers the gate page, from the lender."
 tool = "forward"
 input.host = "dim-jar.example.test"
 input.method = "GET"
@@ -10,12 +10,14 @@ lender_cookies = ["zone_hint"]
 [input.table.rows."rough-pear.example.test"]
 to = "tenant-a"
 for = ["site"]
+face = "site"
 
 [input.table.rows."soft-car.example.test"]
 to = "tenant-b"
 for = ["site", "console"]
+face = "site"
 until = "2027-01-01"
 
 [expect]
 exact = true
-output = { answer = "not_found" }
+output = { answer = "gate" }

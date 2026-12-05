@@ -1,0 +1,21 @@
+summary = "Any other local part of a lent name answers exactly as a name never given."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "forward_mail"
+input.recipient = "nobody@rough-pear.example.test"
+
+[input.table.rows."rough-pear.example.test"]
+to = "rough-pear"
+for = ["site", "mail"]
+
+[input.table.rows."soft-car.example.test"]
+to = "tenant-b"
+for = ["site"]
+
+[input.table.rows."blue-night.example.test"]
+to = "tenant-c"
+for = ["mail"]
+until = "2027-01-01"
+
+[expect]
+exact = true
+output = { answer = "not_found" }

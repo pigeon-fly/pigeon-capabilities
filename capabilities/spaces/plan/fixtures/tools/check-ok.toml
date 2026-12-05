@@ -5,7 +5,7 @@ tool = "check"
 id = "tenant-a"
 title = "Tenant A"
 account = { kind = "linked" }
-zone = [{ name = "example-b.test", primary = true }]
+zone = [{ name = "example-b.test", primary = true, face = "site" }]
 site = [{ name = "main", bucket = "example-b-site" }]
 route = [{ hosts = ["example-b.test"], site = "main" }]
 

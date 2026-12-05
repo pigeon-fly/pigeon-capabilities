@@ -1,0 +1,25 @@
+summary = "A space whose id is a lent name: its only zone is the name it borrows, lent for its site and its mail; it may add a zone of its own and keep its id."
+tool = "validate"
+
+[input.current]
+id = "rough-pear"
+title = "Tenant A"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+
+[input.record]
+id = "rough-pear"
+title = "Tenant A"
+account = { kind = "linked" }
+zone = [{ name = "example-b.test", primary = true }]
+borrow = [{ name = "rough-pear.example.test", from = "home-a" }]
+
+[[input.others]]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "rough-pear", for = ["site", "mail"] }]
+
+[expect]
+output = { valid = true }

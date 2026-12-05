@@ -5,7 +5,7 @@
 
 use pigeon_kit::problem::Code;
 
-/// No own zone is primary, or more than one is.
+/// No own zone is primary, more than one is, or a borrowed name is beside an own zone.
 pub const PRIMARY: Code = Code::new("web.routes.primary");
 /// A host is not a lowercase DNS name, or a route names none.
 pub const HOST: Code = Code::new("web.routes.host");

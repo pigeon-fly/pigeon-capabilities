@@ -42,6 +42,7 @@ site = "landing"
 [[zone]]
 name = "example.test"
 primary = true
+face = "site"
 
 [[site]]
 name = "landing"

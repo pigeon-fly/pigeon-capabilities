@@ -16,8 +16,9 @@
 use pigeon_kit::address::valid_space_id;
 use pigeon_kit::change::Digest;
 use pigeon_kit::{Address, Day, Env, Problem, Problems, Subject};
-use pigeon_spaces::{Borrow, Lend, Record};
-use pigeon_web_routes::Use;
+use pigeon_spaces::record::{LENT_MAIL_LOCAL, MAX_MAIL_DOMAINS};
+use pigeon_spaces::{Account, Borrow, Lend, Record};
+use pigeon_web_routes::{Face, Use};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -39,12 +40,27 @@ pub struct Lease {
     /// What the borrower may serve there.
     #[serde(rename = "for")]
     pub uses: Vec<Use>,
+    /// What the name shows, as the borrower's `[[borrow]]` says: the gate (the default), which
+    /// the lender answers exactly as for a name never given, or the site.
+    #[serde(default, skip_serializing_if = "Face::is_gate")]
+    pub face: Face,
     /// The day it ends at the start of; none, until ended or released.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<Day>,
 }
 
 impl Lease {
+    /// Whether it is lent for mail.
+    pub fn mail(&self) -> bool {
+        self.uses.contains(&Use::Mail)
+    }
+
+    /// The one address it receives mail at, when lent for mail: `mail@rough-pear.example.test`.
+    pub fn mail_address(&self) -> Option<String> {
+        self.mail()
+            .then(|| format!("{LENT_MAIL_LOCAL}@{}", self.host()))
+    }
+
     /// `rough-pear.example.test`.
     pub fn host(&self) -> String {
         format!("{}.{}", self.name, self.zone)
@@ -81,6 +97,10 @@ impl Lease {
         Borrow {
             name: self.host(),
             from: self.lender.clone(),
+            face: match self.face {
+                Face::Gate => pigeon_spaces::Face::Gate,
+                Face::Site => pigeon_spaces::Face::Site,
+            },
         }
     }
 
@@ -101,10 +121,17 @@ impl Lease {
                  traffic it forwards to {}.",
                 self.lender, self.zone, self.lender, self.borrower
             ),
-            format!(
-                "{host} serves at its own name only: no names under it, no mail, and it is never \
-                 lent onward or passed to another space."
-            ),
+            if self.mail() {
+                format!(
+                    "{host} serves at its own name only: no names under it, and it is never lent \
+                     onward or passed to another space."
+                )
+            } else {
+                format!(
+                    "{host} serves at its own name only: no names under it, no mail, and it is \
+                     never lent onward or passed to another space."
+                )
+            },
             "Cookies stay apart: a cookie for the whole zone is never set or read through it."
                 .to_owned(),
             "It grants no access to either space's tools: a name is not a share.".to_owned(),
@@ -117,6 +144,17 @@ impl Lease {
         if uses.contains(&"console") {
             out.push(format!(
                 "The console mounts at a path, {host}/console/, never on a name of its own."
+            ));
+        }
+        if self.mail() {
+            out.push(format!(
+                "Mail to {} reaches {} through {}'s Email Routing and Worker, which can see it; \
+                 {host} gets its own MX, SPF and DKIM records in {}, so a guess at the name can \
+                 find it.",
+                self.mail_address().unwrap_or_default(),
+                self.borrower,
+                self.lender,
+                self.zone
             ));
         }
         if let Some(u) = self.until {
@@ -169,24 +207,28 @@ pub fn leases_of(lender: &Record, borrowers: &[Record]) -> Vec<(Lease, bool)> {
         .iter()
         .filter_map(|l| {
             let zone = l.zone.as_deref().or(primary)?.to_ascii_lowercase();
-            let lease = Lease {
+            let mut lease = Lease {
                 name: l.name.to_ascii_lowercase(),
                 zone,
                 lender: lender.id.clone(),
                 borrower: l.to.clone(),
                 uses: l.uses.iter().filter_map(|u| use_of(u)).collect(),
+                face: Face::Gate,
                 until: l
                     .until
                     .as_deref()
                     .and_then(|d| pigeon_kit::env::parse_date(d).ok()),
             };
             let host = lease.host();
-            let whole = borrowers.iter().any(|b| {
-                b.id == lease.borrower
-                    && b.borrow
-                        .iter()
-                        .any(|x| x.name.eq_ignore_ascii_case(&host) && x.from == lender.id)
-            });
+            let half = borrowers
+                .iter()
+                .filter(|b| b.id == lease.borrower)
+                .flat_map(|b| b.borrow.iter())
+                .find(|x| x.name.eq_ignore_ascii_case(&host) && x.from == lender.id);
+            let whole = half.is_some();
+            if half.is_some_and(|x| x.face == pigeon_spaces::Face::Site) {
+                lease.face = Face::Site;
+            }
             Some((lease, whole))
         })
         .collect()
@@ -277,21 +319,26 @@ pub fn basis(
     ])
 }
 
-/// Every problem with `offer` from `lender` to `borrower`, but the name's.
+/// Every problem with `offer` from `lender` to `borrower` (none: a space made for the name),
+/// but the name's.
 fn check_offer(
     lender: &Record,
-    borrower: &Record,
+    borrower: Option<&str>,
     offer: &Offer,
     today: Day,
 ) -> (Option<String>, Problems) {
     let mut out = Problems::new();
-    if borrower.id == lender.id {
+    let Some(borrower) = borrower else {
+        let zone = check_terms(lender, offer, today, &mut out);
+        return (zone, out);
+    };
+    if borrower == lender.id {
         out.push(err(
             codes::PEER,
             "borrower",
             "a space does not lend a name to itself",
         ));
-    } else if let Some((_, platform)) = borrower.id.split_once('@') {
+    } else if let Some((_, platform)) = borrower.split_once('@') {
         // Across platforms a lent name would be served by another platform's Worker, which
         // this platform's forwarding cannot reach: refused even when the home space trusts
         // that platform (open question 10).
@@ -304,17 +351,23 @@ fn check_offer(
             err(
                 codes::PEER,
                 "borrower",
-                format!("`{}` is a space on {platform}: {why}", borrower.id),
+                format!("`{borrower}` is a space on {platform}: {why}"),
             )
             .with("platform", platform),
         );
-    } else if !valid_space_id(&borrower.id) {
+    } else if !valid_space_id(borrower) {
         out.push(err(
             codes::PEER,
             "borrower",
-            format!("`{}` is not a space of this platform", borrower.id),
+            format!("`{borrower}` is not a space of this platform"),
         ));
     }
+    let zone = check_terms(lender, offer, today, &mut out);
+    (zone, out)
+}
+
+/// The offer's zone, use, addresses and end day, checked.
+fn check_terms(lender: &Record, offer: &Offer, today: Day, out: &mut Problems) -> Option<String> {
     let zone = offer
         .zone
         .clone()
@@ -349,18 +402,12 @@ fn check_offer(
         out.push(err(
             codes::USE,
             "for",
-            "a lease says what the borrower may serve: site, console",
+            "a lease says what the borrower may serve: site, console, mail",
         ));
     }
     for (i, u) in offer.uses.iter().enumerate() {
         let at = format!("for.{i}");
-        if *u == Use::Mail {
-            out.push(err(
-                codes::USE,
-                &at,
-                "mail is not lent yet: it needs MX records in the lender's zone",
-            ));
-        } else if offer.uses[..i].contains(u) {
+        if offer.uses[..i].contains(u) {
             out.push(err(
                 codes::USE,
                 &at,
@@ -368,6 +415,7 @@ fn check_offer(
             ));
         }
     }
+    check_mail(lender, zone.as_deref(), offer, out);
     if let Some(u) = offer.until
         && u <= today
     {
@@ -377,7 +425,32 @@ fn check_offer(
             format!("{u} is not after today, {today}"),
         ));
     }
-    (zone, out)
+    zone
+}
+
+/// Mail on a lent name (one address, `mail@<name>.<zone>`): room in the zone, which holds at
+/// most [`MAX_MAIL_DOMAINS`] mail domains, its apex included when the lender receives mail
+/// there.
+fn check_mail(lender: &Record, zone: Option<&str>, offer: &Offer, out: &mut Problems) {
+    if !offer.uses.contains(&Use::Mail) {
+        return;
+    }
+    if let Some(z) = zone {
+        let held = lender.mail_domains(z);
+        if held + 1 > MAX_MAIL_DOMAINS {
+            out.push(
+                err(
+                    codes::MAIL,
+                    "for",
+                    format!(
+                        "{z} holds {held} mail domains, its apex included; a zone holds at most \
+                         {MAX_MAIL_DOMAINS}"
+                    ),
+                )
+                .with("zone", z),
+            );
+        }
+    }
 }
 
 /// The lease `replaces` names, checked: a whole lease from `lender` to `borrower`. A lease to
@@ -417,7 +490,7 @@ pub fn propose(
     words: &Words,
 ) -> Result<Proposed, Problems> {
     let today = env.day_utc();
-    let (zone, mut out) = check_offer(lender, borrower, offer, today);
+    let (zone, mut out) = check_offer(lender, Some(&borrower.id), offer, today);
     let replaces = match &offer.replaces {
         Some(h) => match replaced(lender, borrower, h) {
             Ok(l) => Some(l.host()),
@@ -434,16 +507,7 @@ pub fn propose(
     out.check()?;
     let taken = Taken::of(&zone, lender, ledger, extra, today);
     let name = generate(env, &taken, words)?;
-    let mut uses = offer.uses.clone();
-    uses.sort();
-    let lease = Lease {
-        name,
-        zone,
-        lender: lender.id.clone(),
-        borrower: borrower.id.clone(),
-        uses,
-        until: offer.until,
-    };
+    let lease = lease_of(name, zone, &lender.id, &borrower.id, offer);
     let terms = lease.terms();
     let change = LeaseChange {
         peer: borrower.id.clone(),
@@ -458,6 +522,122 @@ pub fn propose(
     Ok(Proposed {
         lease,
         terms,
+        subject,
+    })
+}
+
+fn lease_of(name: String, zone: String, lender: &str, borrower: &str, offer: &Offer) -> Lease {
+    let mut uses = offer.uses.clone();
+    uses.sort();
+    Lease {
+        name,
+        zone,
+        lender: lender.to_owned(),
+        borrower: borrower.to_owned(),
+        uses,
+        face: Face::Gate,
+        until: offer.until,
+    }
+}
+
+/// What a new space named by a lent name holds besides its id and the name: its title and
+/// account (linked: a space of its own account, never the home space).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewSpace {
+    pub title: String,
+    pub account: Account,
+    /// What the name shows: the gate (the default) or the site.
+    #[serde(default, skip_serializing_if = "Face::is_gate")]
+    pub face: Face,
+}
+
+/// A space created for a lent name: the lease, its card's words, both records after the grant
+/// (the lender's `[[lend]]`; the new space's record, its id the name, with its `[[borrow]]`),
+/// and the one subject the lender's owner approves (`<lender>:spaces.names:create`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Created {
+    pub lease: Lease,
+    pub terms: Vec<String>,
+    pub lender: Record,
+    pub borrower: Record,
+    pub subject: Subject,
+}
+
+/// What the `create` subject carries: the lease, its card's words and the new space's record.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateChange {
+    pub lease: Lease,
+    pub terms: Vec<String>,
+    pub borrower: Record,
+}
+
+/// Creates a space whose id is a lent name, in one step with its lease: checks the offer,
+/// generates a name in `offer.zone` (the lender's primary when unset) that is free there and
+/// is no space's id (`ids`, the platform's spaces), and writes the lender's `[[lend]]` and the
+/// new record (`id` the name, `[[borrow]]` the name). The new space owns no zone: its only
+/// zone is the borrowed name, which `web.routes` plans as its primary until it adds one of its
+/// own; its id never changes then. `extra` are labels reserved in that zone beyond the usual.
+#[allow(clippy::too_many_arguments)]
+pub fn create(
+    env: &Env,
+    lender: &Record,
+    space: &NewSpace,
+    ledger: &Ledger,
+    offer: &Offer,
+    extra: &[String],
+    ids: &[String],
+    words: &Words,
+) -> Result<Created, Problems> {
+    let today = env.day_utc();
+    let (zone, mut out) = check_offer(lender, None, offer, today);
+    if offer.replaces.is_some() {
+        out.push(err(
+            codes::TRANSFER,
+            "replaces",
+            "a new space takes a new name; a lent name never moves to another space",
+        ));
+    }
+    if !matches!(space.account, Account::Linked { .. }) {
+        out.push(err(
+            codes::PEER,
+            "space.account",
+            "a space named by a lent name lives in an account of its own (linked)",
+        ));
+    }
+    let Some(zone) = zone else {
+        return Err(out);
+    };
+    out.check()?;
+    let mut reserved = extra.to_vec();
+    reserved.extend(ids.iter().map(|i| i.to_ascii_lowercase()));
+    let taken = Taken::of(&zone, lender, ledger, &reserved, today);
+    let name = generate(env, &taken, words)?;
+    let mut lease = lease_of(name.clone(), zone, &lender.id, &name, offer);
+    lease.face = space.face;
+    let mut borrower = Record::new(name, space.title.clone(), space.account.clone());
+    borrower.borrow.push(lease.borrow_row());
+    let mut next = lender.clone();
+    let primary = next.primary_zone().map(str::to_owned);
+    next.lend.push(lease.lend_row(primary.as_deref()));
+    let terms = lease.terms();
+    let change = CreateChange {
+        lease: lease.clone(),
+        terms: terms.clone(),
+        borrower: borrower.clone(),
+    };
+    let subject = Subject::typed(Address::new(lender.id.as_str(), NAME, "create"), &change)?
+        .observed(
+            format!("record:{}", lender.id),
+            pigeon_spaces::digest(lender)?.to_string(),
+        )
+        .observed(format!("names:{}", lender.id), ledger.digest()?.to_string());
+    Ok(Created {
+        lease,
+        terms,
+        lender: next,
+        borrower,
         subject,
     })
 }

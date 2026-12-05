@@ -43,3 +43,4 @@ tools = ["cloud.digitalocean.droplet_jobs", "cloud.digitalocean.droplet_status"]
 [[borrow]]
 name = "incumbent-a.example.test"
 from = "home-a"
+face = "site"

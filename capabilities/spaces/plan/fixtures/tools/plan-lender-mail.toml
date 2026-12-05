@@ -1,0 +1,45 @@
+summary = "A lender with a name lent for mail: in its own account and zone, the name's own AAAA record, the zone's wildcard mirrored under the name, the wildcard's MX and SPF mirrors, Email Routing on for the name and its one rule, mail@ the name, to the lender's Worker."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+worker = "example"
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "rough-pear", for = ["mail"] }]
+
+[[input.peers]]
+id = "rough-pear"
+title = "Tenant B"
+account = { kind = "linked" }
+borrow = [{ name = "rough-pear.example.test", from = "tenant-a" }]
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+zones = [{ name = "example.test", id = "zone-a", active = true }]
+
+[expect.output]
+stopped = false
+plan = { steps = [
+  { step = "ok", what = "zone", name = "example.test" },
+  { step = "upload_worker", name = "example" },
+  { step = "add_dns", zone_id = "zone-a", name = "rough-pear.example.test", type = "AAAA", content = "100::", proxied = true },
+  { step = "add_dns", zone_id = "zone-a", name = "*.rough-pear.example.test", type = "AAAA", content = "100::", proxied = true },
+  { step = "add_dns", zone_id = "zone-a", name = "*.rough-pear.example.test", type = "MX", content = "route1.mx.cloudflare.net", priority = 51 },
+  { step = "add_dns", zone_id = "zone-a", name = "*.rough-pear.example.test", type = "MX", content = "route2.mx.cloudflare.net", priority = 96 },
+  { step = "add_dns", zone_id = "zone-a", name = "*.rough-pear.example.test", type = "MX", content = "route3.mx.cloudflare.net", priority = 29 },
+  { step = "add_dns", zone_id = "zone-a", name = "*.rough-pear.example.test", type = "TXT", content = "v=spf1 include:_spf.mx.cloudflare.net ~all" },
+  { step = "add_dns", zone_id = "zone-a", name = "*.example.test", type = "MX", content = "route1.mx.cloudflare.net", priority = 51 },
+  { step = "add_dns", zone_id = "zone-a", name = "*.example.test", type = "MX", content = "route2.mx.cloudflare.net", priority = 96 },
+  { step = "add_dns", zone_id = "zone-a", name = "*.example.test", type = "MX", content = "route3.mx.cloudflare.net", priority = 29 },
+  { step = "add_dns", zone_id = "zone-a", name = "*.example.test", type = "TXT", content = "v=spf1 include:_spf.mx.cloudflare.net ~all" },
+  { step = "enable_email_routing", zone = "rough-pear.example.test", zone_id = "zone-a" },
+  { step = "set_mail_rule", zone_id = "zone-a", matches = "mail@rough-pear.example.test", worker = "example", replaces = false },
+] }
