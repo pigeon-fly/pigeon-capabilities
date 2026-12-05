@@ -403,9 +403,19 @@ impl Execute {
 }
 
 /// The space's record and settings as the Worker is uploaded with them
-/// ([`SPACE_BINDING`]): `{"record": …, "settings": …}`, each the file's text.
+/// ([`SPACE_BINDING`]): `{"record": …, "settings": …}`, each the file's TOML written again
+/// without its comments ([`compact`]): a text binding holds at most 5 KiB.
 pub fn space_binding(record: &str, settings: &str) -> String {
-    json!({"record": record, "settings": settings}).to_string()
+    json!({"record": compact(record), "settings": compact(settings)}).to_string()
+}
+
+/// `text`, a TOML document, written again from what it holds: no comments, no blank lines,
+/// the same values. A text that does not read is kept as it is (reading the space refuses it).
+pub fn compact(text: &str) -> String {
+    match text.parse::<toml::Table>() {
+        Ok(t) => toml::to_string(&t).unwrap_or_else(|_| text.to_owned()),
+        Err(_) => text.to_owned(),
+    }
 }
 
 /// The record and the settings a space binding holds.

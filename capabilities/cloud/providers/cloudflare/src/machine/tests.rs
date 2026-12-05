@@ -657,3 +657,18 @@ fn the_digest_with_a_forward_destination_is_the_hosts_bundle_digest() {
         pigeon_spaces_plan::host::run::bundle_digest(modules, None)
     );
 }
+
+#[test]
+fn the_space_binding_drops_comments_and_keeps_the_values() {
+    let record = format!("# a long comment\n{}\n# another, about nothing\n", RECORD);
+    let b = space_binding(&record, SETTINGS);
+    let (r, s) = super::executor::read_space_binding(&b).expect("reads");
+    assert!(!r.contains('#') && !s.lines().any(|l| l.trim_start().starts_with('#')));
+    let parsed = |t: &str| t.parse::<toml::Table>().expect("toml");
+    assert_eq!(parsed(&r), parsed(RECORD));
+    assert_eq!(parsed(&s), parsed(SETTINGS));
+    // The same space with or without its comments uploads the same binding.
+    assert_eq!(b, space_binding(RECORD, SETTINGS));
+    // A text that does not read is kept, for reading the space to refuse.
+    assert!(space_binding("not = [toml", "").contains("not = [toml"));
+}

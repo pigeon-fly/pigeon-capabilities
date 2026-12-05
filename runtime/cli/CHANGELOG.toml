@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.2.1"
+summary = "Uploads the space binding without comments (cloud.cloudflare 0.2.1)."
+
+[[entry]]
 version = "0.2.0"
 summary = "`enrol`: after a console space's first apply, the one-time enrolment code for its first passkey (printed once), its hash put into the Worker as `ENROL`, and the console's first state written where the host keeps its objects (the bootstrap's last step, gone with the hosts' code)."
 

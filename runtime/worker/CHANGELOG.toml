@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.2.1"
+summary = "The space binding without comments (cloud.cloudflare 0.2.1): a commented space fits the 5 KiB text binding."
+
+[[entry]]
 version = "0.2.0"
 summary = "Buckets by role (`[buckets]`): `SITE` holds the public site and is all the public path reads; a gated site is read from `GATED`, after the session check; mail lives in `DATA` under `mail/` and the host's objects under `_pigeon/`; `AUDIT` holds an `approvals.audit` record per decision and per run. The executor runs in a SQLite Durable Object, `Executor` (`EXECUTOR`, one per space): an approval hands it the id and its alarm runs it at once, one at a time, oldest first; the alarm tends the space hourly (sweep, account read, clearing), so a console space needs no cron (one left from before only arms the alarm). A run found stopped after its last step, the Worker's own upload, is applied, not failed. The settings of runtime 0.1 serve as before."
 

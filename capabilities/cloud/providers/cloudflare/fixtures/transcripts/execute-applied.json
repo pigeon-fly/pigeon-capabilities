@@ -92,7 +92,7 @@
   {
     "effect": {
       "effect": "mint",
-      "name": "pigeon:rough-pear:0d38983e1b9f:2026-12-04T09:59:55Z"
+      "name": "pigeon:rough-pear:32dec2704dde:2026-12-04T09:59:55Z"
     },
     "outcome": {
       "expires_on": "2026-12-05T10:15:00Z",
@@ -201,7 +201,7 @@
   {
     "effect": {
       "effect": "mint",
-      "name": "pigeon:rough-pear:0d38983e1b9f:2026-12-04T09:59:55Z"
+      "name": "pigeon:rough-pear:32dec2704dde:2026-12-04T09:59:55Z"
     },
     "outcome": {
       "expires_on": "2026-12-05T10:15:00Z",
@@ -349,7 +349,7 @@
   },
   {
     "effect": {
-      "digest": "sha256:4527dedd8a20377e7c8ea16ff2cb1de498911ddf75deefc9acaea5d8dc9ea5d0",
+      "digest": "sha256:69a38b4b61e6f586f52d52b92ca59abc7ef7625f84697cf35d19996fb3e1e1a4",
       "effect": "upload",
       "key": {
         "id": "tok-write",
