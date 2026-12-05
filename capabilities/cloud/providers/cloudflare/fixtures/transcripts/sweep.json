@@ -1,0 +1,68 @@
+[
+  {
+    "effect": {
+      "body": null,
+      "effect": "send",
+      "key": {
+        "key": "parent"
+      },
+      "what": "GET /accounts/<account>/tokens?page=1&per_page=50"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": [
+          {
+            "expires_on": "2026-12-04T09:15:00Z",
+            "id": "old",
+            "name": "pigeon:rough-pear:0123456789ab:2026-12-04T09:00:00Z",
+            "status": "active"
+          },
+          {
+            "expires_on": "2026-12-04T10:14:00Z",
+            "id": "fresh",
+            "name": "pigeon:rough-pear:0123456789ab:2026-12-04T09:59:00Z",
+            "status": "active"
+          },
+          {
+            "expires_on": "2026-12-04T09:15:00Z",
+            "id": "other-space",
+            "name": "pigeon:tenant-a:0123456789ab:2026-12-04T09:00:00Z",
+            "status": "active"
+          },
+          {
+            "id": "parent",
+            "name": "rough-pear mint",
+            "status": "active"
+          }
+        ],
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  },
+  {
+    "effect": {
+      "body": null,
+      "effect": "send",
+      "key": {
+        "key": "parent"
+      },
+      "what": "DELETE /accounts/<account>/tokens/old"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": {
+          "id": "old"
+        },
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  }
+]

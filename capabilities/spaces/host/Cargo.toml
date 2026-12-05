@@ -1,0 +1,27 @@
+[package]
+name = "pigeon-spaces-host"
+description = "A space's host as data: its record and settings checked together, the runtime's offer, the route table, the lease table and the host's plan"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+pigeon-spaces.workspace = true
+pigeon-spaces-catalogue.workspace = true
+pigeon-spaces-names.workspace = true
+pigeon-spaces-plan.workspace = true
+pigeon-web.workspace = true
+pigeon-web-routes.workspace = true
+pigeon-email-receive.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

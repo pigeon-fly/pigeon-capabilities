@@ -1,0 +1,645 @@
+//! The jobs against a world in memory: recorded answers by `METHOD path`, buckets, staged
+//! bytes and mints in turn. Each test's effects and outcomes are its transcript, kept under
+//! `fixtures/transcripts/`.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::{BTreeMap, VecDeque};
+
+use pigeon_cloud_tokens::{Status, group, left_behind};
+use pigeon_kit::Day;
+use pigeon_spaces_plan::host::proposal::Inputs;
+use pigeon_spaces_plan::host::run::{BUNDLE_FILES, BundleRef, ModuleRef};
+use pigeon_web::publish::{Entry, Manifest, sha256_hex};
+use serde_json::{Value, json};
+
+use super::executor::{Execute, Executor, Snapshot, Sweep, space_binding};
+use super::read::ReadAccount;
+use super::run::{check_digest, texts};
+use super::*;
+
+const ACCOUNT: &str = "00000000000000000000000000000001";
+const NOW: i64 = 1_796_378_400_000;
+
+const RECORD: &str = r#"
+id = "rough-pear"
+title = "rough-pear"
+account = { kind = "home" }
+worker = "space"
+
+[capabilities.site]
+pin = "^0.2"
+placement = "inline"
+
+[capabilities."email.receive"]
+pin = "^0.1"
+placement = "inline"
+
+[capabilities."email.receive".options]
+addresses = ["mail"]
+
+[[borrow]]
+name = "rough-pear.example.test"
+from = "tenant-a"
+
+[[site]]
+name = "main"
+bucket = "space-site"
+build = ".pigeon/site.toml"
+template = "site@1"
+
+[[route]]
+hosts = ["rough-pear.example.test"]
+path = "/"
+site = "main"
+"#;
+
+const SETTINGS: &str = r#"
+account = "00000000000000000000000000000001"
+mail_bucket = "space-mail"
+compatibility_date = "2026-11-01"
+console = true
+
+[lender]
+space = "tenant-a"
+name = "rough-pear.example.test"
+for = ["site", "mail"]
+key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+[ledger]
+bucket = "space-site"
+key = "_pigeon/ledger.json"
+
+[manifest]
+bucket = "space-site"
+key = "_pigeon/site-manifest.json"
+
+[uploads]
+bucket = "space-site"
+key = "_pigeon/uploads.json"
+"#;
+
+fn groups() -> Value {
+    let names = [
+        group::ACCOUNT_SETTINGS_READ,
+        group::WORKERS_SCRIPTS_READ,
+        group::WORKERS_SCRIPTS_WRITE,
+        group::R2_READ,
+        group::R2_WRITE,
+        group::MAIL_ADDRESSES_READ,
+        group::MAIL_ADDRESSES_WRITE,
+    ];
+    Value::Array(
+        names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| json!({"id": format!("{:032x}", i + 1), "name": n, "scopes": ["com.cloudflare.api.account"]}))
+            .collect(),
+    )
+}
+
+fn ok(result: Value) -> Outcome {
+    Outcome::Answer {
+        status: 200,
+        body: json!({"success": true, "errors": [], "messages": [], "result": result}),
+    }
+}
+
+/// An account and its buckets in memory.
+struct World {
+    answers: BTreeMap<String, Outcome>,
+    objects: BTreeMap<(String, String), Vec<u8>>,
+    staged: BTreeMap<String, Vec<u8>>,
+    mints: VecDeque<(String, String)>,
+    /// Every effect and its outcome, in order.
+    transcript: Vec<Value>,
+}
+
+impl World {
+    fn before() -> World {
+        let acct = format!("/accounts/{ACCOUNT}");
+        let mut answers = BTreeMap::new();
+        let mut put = |m: &str, p: String, r: Value| {
+            answers.insert(format!("{m} {p}"), ok(r));
+        };
+        put(
+            "GET",
+            format!("{acct}/workers/subdomain"),
+            json!({"subdomain": "example"}),
+        );
+        put(
+            "GET",
+            format!("{acct}/workers/scripts"),
+            json!([{"id": "tenant-b"}]),
+        );
+        put(
+            "GET",
+            format!("{acct}/r2/buckets?per_page=1000"),
+            json!({"buckets": [{"name": "example-backup-bucket"}]}),
+        );
+        put("GET", format!("{acct}/tokens/permission_groups"), groups());
+        put(
+            "GET",
+            format!("{acct}/tokens?page=1&per_page=50"),
+            json!([]),
+        );
+        put(
+            "DELETE",
+            format!("{acct}/tokens/tok-read"),
+            json!({"id": "tok-read"}),
+        );
+        put(
+            "DELETE",
+            format!("{acct}/tokens/tok-write"),
+            json!({"id": "tok-write"}),
+        );
+        put("POST", format!("{acct}/r2/buckets"), json!({}));
+        put(
+            "PUT",
+            format!("{acct}/workers/scripts/space"),
+            json!({"id": "space"}),
+        );
+        put(
+            "POST",
+            format!("{acct}/workers/scripts/space/subdomain"),
+            json!({"enabled": true}),
+        );
+        World {
+            answers,
+            objects: BTreeMap::new(),
+            staged: BTreeMap::new(),
+            mints: [("tok-read", "read"), ("tok-write", "write")]
+                .iter()
+                .map(|(i, p)| ((*i).to_owned(), (*p).to_owned()))
+                .collect(),
+            transcript: Vec::new(),
+        }
+    }
+
+    fn stage(&mut self, bytes: Vec<u8>) -> String {
+        let h = sha256_hex(&bytes);
+        self.staged.insert(h.clone(), bytes);
+        h
+    }
+
+    fn answer(&mut self, e: &Effect) -> Outcome {
+        let o = match e {
+            Effect::Send { request, .. } => {
+                let k = format!("{} {}", request.method.as_str(), request.path);
+                self.answers.get(&k).cloned().unwrap_or(Outcome::Answer {
+                    status: 404,
+                    body: json!({"success": false, "errors": [{"code": 7003, "message": "no route"}], "result": null}),
+                })
+            }
+            Effect::Get { bucket, key } => {
+                Outcome::object(self.objects.get(&(bucket.clone(), key.clone())).cloned())
+            }
+            Effect::Put {
+                bucket, key, bytes, ..
+            } => {
+                self.objects
+                    .insert((bucket.clone(), key.clone()), bytes.clone());
+                Outcome::Done
+            }
+            Effect::PutStaged {
+                bucket,
+                key,
+                sha256,
+                ..
+            } => match self.staged.get(sha256).cloned() {
+                Some(b) => {
+                    self.objects.insert((bucket.clone(), key.clone()), b);
+                    Outcome::Done
+                }
+                None => Outcome::Failed {
+                    message: format!("nothing is staged as {sha256}"),
+                },
+            },
+            Effect::Delete { bucket, key } => {
+                self.objects.remove(&(bucket.clone(), key.clone()));
+                Outcome::Done
+            }
+            Effect::Upload {
+                request,
+                bundle,
+                digest,
+                texts,
+                ..
+            } => {
+                let modules: Vec<(String, Vec<u8>)> = bundle
+                    .modules
+                    .iter()
+                    .map(|m| (m.name.clone(), self.staged[&m.sha256].clone()))
+                    .collect();
+                match check_digest(
+                    bundle,
+                    modules.iter().map(|(n, b)| (n.as_str(), b.as_slice())),
+                    texts,
+                    digest,
+                ) {
+                    Err(p) => Outcome::Failed {
+                        message: p.to_string(),
+                    },
+                    Ok(()) => {
+                        let k = format!("{} {}", request.method.as_str(), request.path);
+                        self.answers.get(&k).cloned().unwrap_or(Outcome::Answer {
+                            status: 500,
+                            body: json!({"success": false, "errors": [{"code": 10000, "message": "internal"}], "result": null}),
+                        })
+                    }
+                }
+            }
+            Effect::Mint { .. } => match self.mints.pop_front() {
+                Some((id, purpose)) => Outcome::Minted {
+                    name: format!("pigeon:rough-pear:{purpose}"),
+                    id,
+                    expires_on: Some("2026-12-05T10:15:00Z".into()),
+                },
+                None => Outcome::Failed {
+                    message: "no mint left".into(),
+                },
+            },
+            Effect::LendKey { .. } => Outcome::Public {
+                public: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".into(),
+            },
+        };
+        self.transcript
+            .push(json!({"effect": e.describe(), "outcome": o}));
+        o
+    }
+
+    /// The `METHOD path` of each call, with its key, the account's prefix dropped.
+    fn calls(&self) -> Vec<(String, String)> {
+        let acct = format!("/accounts/{ACCOUNT}");
+        self.transcript
+            .iter()
+            .filter(|t| {
+                matches!(
+                    t["effect"]["effect"].as_str(),
+                    Some("send" | "upload" | "mint")
+                )
+            })
+            .map(|t| {
+                let e = &t["effect"];
+                let key = match (e["effect"].as_str(), e["key"]["key"].as_str()) {
+                    (Some("mint"), _) => "parent".to_owned(),
+                    (_, Some("minted")) => e["key"]["id"].as_str().unwrap_or("").to_owned(),
+                    (_, k) => k.unwrap_or("").to_owned(),
+                };
+                let what = match e["effect"].as_str() {
+                    Some("mint") => "POST /tokens".to_owned(),
+                    _ => e["what"].as_str().unwrap_or("").replace(&acct, ""),
+                };
+                (key, what.replace("/accounts/<account>", ""))
+            })
+            .collect()
+    }
+
+    /// Checks the transcript against its fixture (`fixtures/transcripts/<name>.json`); a
+    /// difference prints the transcript made now, to keep in its place once it is right.
+    fn check(&self, name: &str, want: &str) {
+        let text = serde_json::to_string_pretty(&self.transcript).unwrap() + "\n";
+        assert!(
+            text == want,
+            "{name}: the transcript differs from fixtures/transcripts/{name}.json; now:\n{text}"
+        );
+    }
+}
+
+fn site(w: &mut World) -> Manifest {
+    let mut objects = BTreeMap::new();
+    for k in ["index.html", "404.html"] {
+        let sha256 = w.stage(format!("<p>{k}</p>").into_bytes());
+        objects.insert(
+            k.to_owned(),
+            Entry {
+                sha256,
+                size: 10,
+                content_type: "text/html; charset=utf-8".into(),
+                cache_control: "public, max-age=300".into(),
+            },
+        );
+    }
+    Manifest {
+        template: "site".into(),
+        version: "1".into(),
+        output: "v1:00".into(),
+        objects,
+    }
+}
+
+fn bundle(w: &mut World, texts: &[(String, String)]) -> BundleRef {
+    let mut modules = Vec::new();
+    let mut parts = Vec::new();
+    for ((name, kind), bytes) in BUNDLE_FILES
+        .iter()
+        .zip([b"export default {}".to_vec(), vec![0, 97, 115, 109]])
+    {
+        modules.push(ModuleRef {
+            name: (*name).to_owned(),
+            content_type: (*kind).to_owned(),
+            sha256: w.stage(bytes.clone()),
+        });
+        parts.push(((*name).to_owned(), bytes));
+    }
+    BundleRef {
+        digest: Some(super::run::digest_with(
+            parts.iter().map(|(n, b)| (n.as_str(), b.as_slice())),
+            texts,
+        )),
+        modules,
+    }
+}
+
+fn executor() -> Executor {
+    Executor {
+        account: ACCOUNT.into(),
+        space: "rough-pear".into(),
+        worker: Some("space".into()),
+        forward_to: None,
+        now_ms: NOW,
+        offer: offer(),
+    }
+}
+
+/// The runtime's offer: `site` as a stand-in declaration (a template is its domain's alone).
+fn offer() -> pigeon_kit::declare::Offer {
+    pigeon_spaces_host::offer(vec![
+        pigeon_kit::Declaration::new(
+            "site",
+            "The site template.",
+            pigeon_kit::Version::new(0, 2, 0),
+        ),
+        pigeon_email_receive::declaration(),
+    ])
+}
+
+fn inputs(w: &mut World) -> Inputs {
+    let t = texts(None, Some(&space_binding(RECORD, SETTINGS)));
+    Inputs {
+        record: RECORD.into(),
+        host: SETTINGS.into(),
+        site: Some(site(w)),
+        bundle: Some(bundle(w, &t)),
+    }
+}
+
+/// The digest the command line computes against the same account, on the owner's key.
+fn digest(inputs: &Inputs) -> String {
+    let mut w = World::before();
+    let space = pigeon_spaces_host::Space::load(RECORD, SETTINGS, &offer(), &|_| None).unwrap();
+    let got = drive(
+        ReadAccount {
+            account: ACCOUNT.into(),
+            record: space.record.clone(),
+            settings: space.settings.clone(),
+            worker: Some("space".into()),
+            key: Key::Run,
+        },
+        &mut |e| w.answer(e),
+    )
+    .result
+    .unwrap();
+    space
+        .plan(
+            &got.read,
+            inputs.site.as_ref(),
+            inputs.bundle.as_ref().and_then(|b| b.digest.clone()),
+            Day(20_791),
+            vec![],
+        )
+        .unwrap()
+        .digest
+}
+
+fn pairs(v: &[(&str, &str)]) -> Vec<(String, String)> {
+    v.iter()
+        .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+        .collect()
+}
+
+fn execute(w: &mut World, inputs: Inputs, approved: &str) -> pigeon_cloud_tokens::Outcome {
+    let job = Execute {
+        executor: executor(),
+        id: "p1".into(),
+        inputs,
+        approved: approved.into(),
+        person: "owner".into(),
+        today: Day(20_791),
+    };
+    drive(job, &mut |e| w.answer(e)).result.unwrap()
+}
+
+#[test]
+fn an_approved_plan_mints_reads_applies_and_revokes_in_order() {
+    let mut w = World::before();
+    let inputs = inputs(&mut w);
+    let digest = digest(&inputs);
+    let out = execute(&mut w, inputs, &digest);
+    assert_eq!(out.status, Status::Applied, "{out:#?}");
+    assert_eq!(
+        w.calls(),
+        pairs(&[
+            ("parent", "GET /tokens/permission_groups"),
+            ("parent", "GET /tokens?page=1&per_page=50"),
+            ("parent", "POST /tokens"),
+            ("tok-read", "GET /workers/subdomain"),
+            ("tok-read", "GET /workers/scripts"),
+            ("tok-read", "GET /r2/buckets?per_page=1000"),
+            ("parent", "DELETE /tokens/tok-read"),
+            ("parent", "POST /tokens"),
+            ("tok-write", "POST /r2/buckets"),
+            ("tok-write", "POST /r2/buckets"),
+            ("tok-write", "POST /workers/scripts/space/subdomain"),
+            // The Worker replaces itself last.
+            ("tok-write", "PUT /workers/scripts/space"),
+            ("parent", "DELETE /tokens/tok-write"),
+        ])
+    );
+    let ids: Vec<(&str, &str, bool)> = out
+        .tokens
+        .iter()
+        .map(|t| (t.id.as_str(), t.purpose.as_str(), t.revoked))
+        .collect();
+    assert_eq!(
+        ids,
+        [("tok-read", "read", true), ("tok-write", "write", true)]
+    );
+    assert!(!left_behind(&out.tokens));
+    // The site was published from what was staged, and the ledger kept.
+    assert!(
+        w.objects
+            .contains_key(&("space-site".to_owned(), "index.html".to_owned()))
+    );
+    assert!(
+        w.objects
+            .contains_key(&("space-site".to_owned(), "_pigeon/ledger.json".to_owned()))
+    );
+    w.check(
+        "execute-applied",
+        include_str!("../../fixtures/transcripts/execute-applied.json"),
+    );
+}
+
+#[test]
+fn a_changed_digest_refuses_and_revokes_the_read_token() {
+    let mut w = World::before();
+    let inputs = inputs(&mut w);
+    let other = pigeon_kit::Digest::of("x", &json!(1)).to_string();
+    let out = execute(&mut w, inputs, &other);
+    assert_eq!(out.status, Status::Refused);
+    assert!(
+        out.reason.as_deref().unwrap_or("").contains("plan again"),
+        "{out:#?}"
+    );
+    let calls = w.calls();
+    assert_eq!(calls.iter().filter(|(_, k)| k == "POST /tokens").count(), 1);
+    assert!(calls.contains(&("parent".into(), "DELETE /tokens/tok-read".into())));
+    assert!(!left_behind(&out.tokens));
+    assert!(w.objects.is_empty(), "nothing written");
+    w.check(
+        "execute-refused",
+        include_str!("../../fixtures/transcripts/execute-refused.json"),
+    );
+}
+
+#[test]
+fn a_failed_step_still_revokes_the_write_token() {
+    let mut w = World::before();
+    w.answers
+        .remove(&format!("PUT /accounts/{ACCOUNT}/workers/scripts/space"));
+    let inputs = inputs(&mut w);
+    let digest = digest(&inputs);
+    let out = execute(&mut w, inputs, &digest);
+    assert_eq!(out.status, Status::Failed, "{out:#?}");
+    assert_eq!(
+        w.calls().last(),
+        Some(&("parent".to_owned(), "DELETE /tokens/tok-write".to_owned()))
+    );
+    assert!(!left_behind(&out.tokens));
+    w.check(
+        "execute-failed",
+        include_str!("../../fixtures/transcripts/execute-failed.json"),
+    );
+}
+
+#[test]
+fn a_bundle_whose_modules_differ_is_refused_at_upload() {
+    let mut w = World::before();
+    let mut inputs = inputs(&mut w);
+    // The digest names other texts than the Worker is uploaded with.
+    let b = inputs.bundle.as_mut().unwrap();
+    b.digest = Some(format!("sha256:{}", "0".repeat(64)));
+    let digest = digest(&inputs);
+    let out = execute(&mut w, inputs, &digest);
+    assert_eq!(out.status, Status::Failed, "{out:#?}");
+    assert!(out.reason.as_deref().unwrap_or("").contains("modules make"));
+    assert!(!left_behind(&out.tokens));
+}
+
+#[test]
+fn another_accounts_proposal_is_refused_before_any_token() {
+    let mut w = World::before();
+    let inputs = inputs(&mut w);
+    let digest = digest(&inputs);
+    let job = Execute {
+        executor: Executor {
+            account: "00000000000000000000000000000002".into(),
+            ..executor()
+        },
+        id: "p1".into(),
+        inputs,
+        approved: digest,
+        person: "owner".into(),
+        today: Day(20_791),
+    };
+    let out = drive(job, &mut |e| w.answer(e)).result.unwrap();
+    assert_eq!(out.status, Status::Refused);
+    assert!(w.transcript.is_empty());
+}
+
+#[test]
+fn the_sweep_revokes_only_this_spaces_old_tokens() {
+    let acct = format!("/accounts/{ACCOUNT}");
+    let mut w = World::before();
+    w.answers.insert(
+        format!("GET {acct}/tokens?page=1&per_page=50"),
+        ok(json!([
+            {"id": "old", "name": "pigeon:rough-pear:0123456789ab:2026-12-04T09:00:00Z", "expires_on": "2026-12-04T09:15:00Z", "status": "active"},
+            {"id": "fresh", "name": "pigeon:rough-pear:0123456789ab:2026-12-04T09:59:00Z", "expires_on": "2026-12-04T10:14:00Z", "status": "active"},
+            {"id": "other-space", "name": "pigeon:tenant-a:0123456789ab:2026-12-04T09:00:00Z", "expires_on": "2026-12-04T09:15:00Z", "status": "active"},
+            {"id": "parent", "name": "rough-pear mint", "status": "active"}
+        ])),
+    );
+    w.answers.insert(
+        format!("DELETE {acct}/tokens/old"),
+        ok(json!({"id": "old"})),
+    );
+    let revoked = drive(
+        Sweep {
+            executor: executor(),
+        },
+        &mut |e| w.answer(e),
+    )
+    .result
+    .unwrap();
+    assert_eq!(revoked, ["old"]);
+    w.check(
+        "sweep",
+        include_str!("../../fixtures/transcripts/sweep.json"),
+    );
+}
+
+#[test]
+fn a_snapshot_reads_on_a_read_token_and_revokes_it() {
+    let mut w = World::before();
+    let snap = drive(
+        Snapshot {
+            executor: executor(),
+            record: RECORD.into(),
+            settings: SETTINGS.into(),
+        },
+        &mut |e| w.answer(e),
+    )
+    .result
+    .unwrap();
+    let read = snap.read.expect("read");
+    assert_eq!(read.account.workers_dev.as_deref(), Some("example"));
+    assert_eq!(snap.tokens.len(), 1);
+    assert!(snap.tokens[0].revoked && snap.tokens[0].proposal.is_none());
+    w.check(
+        "snapshot",
+        include_str!("../../fixtures/transcripts/snapshot.json"),
+    );
+}
+
+#[test]
+fn a_run_resumes_from_its_snapshot_and_asks_again() {
+    let mut w = World::before();
+    let inputs = inputs(&mut w);
+    let digest = digest(&inputs);
+    let job = Execute {
+        executor: executor(),
+        id: "p1".into(),
+        inputs,
+        approved: digest,
+        person: "owner".into(),
+        today: Day(20_791),
+    };
+    let env = pigeon_kit::Env::test();
+    let mut run = pigeon_kit::Run::start(Scripted::new(job), "p1", &env);
+    let Step::Do(first) = run.step(&env, None) else {
+        panic!("asks")
+    };
+    let o = w.answer(&first[0].effect);
+    let Step::Do(second) = run.step(&env, Some(o)) else {
+        panic!("asks again")
+    };
+    let saved = run.snapshot();
+    let mut again = pigeon_kit::Run::<Scripted<Execute>>::resume(saved).expect("resumes");
+    let Step::Do(asked) = again.step(&env, None) else {
+        panic!("asks after resuming")
+    };
+    assert_eq!(asked[0].key, second[0].key);
+    assert_eq!(asked[0].effect, second[0].effect);
+}

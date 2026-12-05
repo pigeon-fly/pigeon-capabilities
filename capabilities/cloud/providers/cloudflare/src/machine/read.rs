@@ -1,0 +1,136 @@
+//! The account read: what the record's plan needs, through the API, into `spaces.plan`'s
+//! [`Account`](pigeon_spaces_plan::account::Account) by [`Reading`], with the [`Ids`] a run
+//! needs to change what it read; and the host's own objects. Merged from the two first hosts'
+//! own reads: a space with zones reads them (their DNS, routes and Email Routing), the account's
+//! custom domains and forward destinations; one without (a borrower) reads none of them.
+
+use pigeon_spaces::Record;
+use pigeon_spaces::host::{HostSettings, Location};
+use pigeon_spaces_host::Read;
+use serde::{Deserialize, Serialize};
+
+use super::{Halt, Job, Key, Script};
+use crate::Account;
+use crate::seen::{Ids, Reading};
+
+/// Reads the account for a plan.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReadAccount {
+    pub account: String,
+    pub record: Record,
+    pub settings: HostSettings,
+    /// The space's Worker: whether its workers.dev address is on is read.
+    pub worker: Option<String>,
+    /// The key the calls are sent with.
+    pub key: Key,
+}
+
+/// What a read ends with.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Got {
+    pub read: Read,
+    pub ids: Ids,
+    /// What the read noticed (Email Routing's settings unread, say).
+    pub notes: Vec<String>,
+}
+
+impl Job for ReadAccount {
+    type Done = Got;
+    const NAME: &'static str = "cloud.cloudflare.read";
+
+    fn run(&self, cx: &mut Script<'_>) -> Result<Got, Halt> {
+        read(
+            cx,
+            &self.account,
+            &self.record,
+            &self.settings,
+            self.worker.as_deref(),
+            &self.key,
+        )
+    }
+}
+
+fn object<V: serde::de::DeserializeOwned>(
+    cx: &mut Script<'_>,
+    buckets: &[String],
+    loc: &Location,
+) -> Result<Option<V>, Halt> {
+    if !buckets.contains(&loc.bucket) {
+        return Ok(None);
+    }
+    cx.get_json(&loc.bucket, &loc.key)
+}
+
+/// The read, in a job of its own or within another (the executor's).
+pub fn read(
+    cx: &mut Script<'_>,
+    account: &str,
+    record: &Record,
+    settings: &HostSettings,
+    worker: Option<&str>,
+    key: &Key,
+) -> Result<Got, Halt> {
+    let api = Account::new(account);
+    let zoned = !record.zones.is_empty();
+    let mut notes = Vec::new();
+    let mut r = Reading::new(account, cx.call(api.workers_subdomain(), key)?);
+    for z in &record.zones {
+        let zones = cx.all(api.zones(&z.name), key)?;
+        r.zone(crate::zone_named(zones, &z.name));
+    }
+    for s in cx.call(api.scripts(), key)? {
+        let workers_dev = match worker {
+            Some(w) if w == s.id => cx.call(api.script_subdomain(&s.id), key)?,
+            _ => false,
+        };
+        r.worker(s.id, workers_dev);
+    }
+    r.buckets(cx.all(api.buckets(), key)?);
+    if zoned {
+        r.domains(record, cx.call(api.domains(), key)?);
+        for (name, id) in r.zones.clone() {
+            r.dns(&id, cx.all(api.dns_records(&id), key)?);
+            r.routes(&id, cx.call(api.worker_routes(&id), key)?);
+            let settings = cx.try_call(api.routing(&id), key)?;
+            let needs = cx.try_call(api.routing_dns(&id), key)?;
+            if let Some(note) = r.routing(&name, settings, needs)? {
+                notes.push(note);
+            }
+            let rules = cx.all(api.rules(&id), key)?;
+            let catch_all = cx.call(api.catch_all(&id), key)?;
+            r.rules(&name, rules, catch_all);
+        }
+        r.destinations(cx.all(api.destinations(), key)?);
+    }
+    r.lent_mail(record);
+    let Reading {
+        account: a, ids, ..
+    } = r;
+
+    let ledger = object(cx, &a.buckets, &settings.ledger)?.unwrap_or_default();
+    let manifest = object(cx, &a.buckets, &settings.manifest)?;
+    let uploads = object(cx, &a.buckets, &settings.uploads)?.unwrap_or_default();
+    let leases = match &settings.leases {
+        Some(loc) => object(cx, &a.buckets, loc)?,
+        None => None,
+    };
+    let lend_key = match &settings.lend_key {
+        Some(loc) if !record.lend.is_empty() && a.buckets.contains(&loc.bucket) => cx
+            .get(&loc.bucket, &loc.key)?
+            .map(|b| String::from_utf8_lossy(&b).trim().to_owned())
+            .filter(|k| pigeon_spaces_names::lend::public_key_reads(k)),
+        _ => None,
+    };
+    Ok(Got {
+        read: Read {
+            account: a,
+            ledger,
+            manifest,
+            uploads,
+            leases,
+            lend_key,
+        },
+        ids,
+        notes,
+    })
+}

@@ -27,6 +27,7 @@
 #![forbid(unsafe_code)]
 
 pub mod check;
+pub mod host;
 pub mod meaning;
 pub mod migrate;
 pub mod record;
@@ -108,10 +109,16 @@ pub mod codes {
     pub const MIGRATE_DROPPED: Code = Code::new("spaces.migrate.dropped");
     /// Platform subdomains need the home space's record to lend them.
     pub const MIGRATE_NO_HOME: Code = Code::new("spaces.migrate.no_home");
+    /// The host settings (`.pigeon/host.toml`) do not read or do not hold.
+    pub const HOST: Code = Code::new("spaces.host");
 
     /// Every code, with what it means.
     pub const ALL: &[(Code, &str)] = &[
         (PARSE, "The record does not parse."),
+        (
+            HOST,
+            "The host settings (`.pigeon/host.toml`) do not read or do not hold.",
+        ),
         (ID, "The id is not a space id."),
         (TITLE, "The title is not 1 to 80 printable characters."),
         (

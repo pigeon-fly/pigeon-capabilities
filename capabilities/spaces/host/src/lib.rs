@@ -1,0 +1,464 @@
+//! A space's host as data (design.md, "The runtime: hosts as data"): the record
+//! (`.pigeon/space.toml`) and the host settings (`.pigeon/host.toml`,
+//! `spaces.core::host::HostSettings`) read and checked together, what the runtime carries
+//! ([`offer`]), the route table its Worker compiles, a lender's lease table, and the host's
+//! plan against what was read of the account ([`Space::plan`]).
+//!
+//! Merged from the two first hosts' own `space` crates (plan.md, "H: hosts as data", H3): a
+//! borrower (settings with `[lender]`: a lent name, no zone) and a lender (zones of its own,
+//! `[[lend]]` rows with their origins in `[lend]`) are the same code, told apart by data.
+#![forbid(unsafe_code)]
+
+use pigeon_kit::declare::Offer;
+use pigeon_kit::{Day, Declaration, Problem, Problems};
+use pigeon_spaces::Record;
+use pigeon_spaces::host::{HostSettings, LenderPin};
+use pigeon_spaces_catalogue::Resolved;
+use pigeon_spaces_names::BorrowerPlan;
+use pigeon_spaces_names::lend::Leases;
+use pigeon_spaces_plan::host::{self as plan_host, Carries, HostPlan, Lending, Stage, Uploads};
+use pigeon_spaces_plan::{Ledger, account::Account};
+use pigeon_web::publish::Manifest;
+use pigeon_web_routes::Compiled;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+pub use pigeon_spaces::host::{Location, OLD_PATH, PATH};
+
+/// The component that receives mail.
+pub const RECEIVE: &str = pigeon_email_receive::NAME;
+/// The site template's component.
+pub const SITE: &str = "site";
+
+/// Components the runtime links into the Worker for every space, without a selection in the
+/// record: a capability's dependency on one of them is met by the runtime itself.
+pub const LINKED_PARTS: &[&str] = &[
+    "web",
+    "web.blocks",
+    "web.routes",
+    "content",
+    "content.archive",
+    "content.manifest",
+    "email",
+    "transfer",
+];
+
+/// `site` depends on `web.console` for its `console` variant. The runtime builds only the
+/// `public` variant, so the dependency is dropped from the offer.
+pub const NOT_SERVED: &[&str] = &["web.console"];
+
+/// The day a borrower's lease is read on. The lease as the settings pin it has no end, so
+/// every day reads it alike; a lease with an end is the lender's to finish.
+pub const LEASE_DAY: Day = Day(0);
+
+/// Problem codes.
+pub mod codes {
+    use pigeon_kit::Code;
+
+    /// The record and the host settings do not hold together.
+    pub const SPACE: Code = Code::new("spaces.host.space");
+    /// A borrower's lender, as the settings pin it, does not hold.
+    pub const LENDER: Code = Code::new("spaces.host.lender");
+    /// A lender's `[[lend]]` rows and the settings' `[lend]` do not agree.
+    pub const LEND: Code = Code::new("spaces.host.lend");
+
+    pub const ALL: &[(Code, &str)] = &[
+        (
+            SPACE,
+            "The record and the host settings do not hold together.",
+        ),
+        (
+            LENDER,
+            "A borrower's lender, as the settings pin it, does not hold.",
+        ),
+        (
+            LEND,
+            "A lender's `[[lend]]` rows and the settings' `[lend]` do not agree.",
+        ),
+    ];
+}
+
+fn one(code: pigeon_kit::Code, message: impl Into<String>) -> Problems {
+    Problems::one(Problem::error(code, message))
+}
+
+/// What `spaces.host` is.
+pub fn declaration() -> Declaration {
+    let mut d = Declaration::new(
+        "spaces.host",
+        "A space's host as data: its record and settings checked together, the runtime's \
+         offer, the route table, the lease table and the host's plan",
+        pigeon_kit::version!(),
+    );
+    for (c, summary) in codes::ALL {
+        d = d.problem(pigeon_kit::declare::code(c.clone()).summary(*summary));
+    }
+    d
+}
+
+/// What the runtime carries, from the declarations of what it links inline (`site` and
+/// `email.receive`: the runtime gives them, a template being its own domain's alone).
+pub fn offer(inline: Vec<Declaration>) -> Offer {
+    let met: Vec<&str> = LINKED_PARTS.iter().chain(NOT_SERVED).copied().collect();
+    pigeon_spaces_catalogue::inline(inline, &met)
+}
+
+/// Reads the record.
+pub fn parse_record(text: &str) -> Result<Record, Problems> {
+    pigeon_spaces::parse_file(".pigeon/space.toml", text)
+}
+
+/// The lender's record as a borrower sees it: its id, the zone the name is under, and its one
+/// `[[lend]]` row for this space.
+pub fn lender(record: &Record, pin: &LenderPin) -> Result<Record, Problems> {
+    if pin.split().is_none() {
+        return Err(one(
+            codes::LENDER,
+            format!("[lender] name `{}` is not <name>.<zone>", pin.name),
+        ));
+    }
+    pigeon_spaces_names::stand_in::lender(record, &pin.space, &pin.name, &pin.uses)
+}
+
+/// A record and its host settings, read and checked together.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Space {
+    /// The record, its `${NAME}` placeholders filled.
+    pub record: Record,
+    /// What the runtime carries ([`offer`]).
+    pub offer: Offer,
+    pub settings: HostSettings,
+    /// The records of the spaces it lends to or borrows from, as far as this space sees them.
+    pub peers: Vec<Record>,
+    /// Notes that refuse nothing.
+    pub notes: Vec<String>,
+}
+
+impl Space {
+    /// Reads and checks the record and the settings; `var` fills `${NAME}` placeholders in
+    /// capability options (an unset one is left out, and noted).
+    pub fn load(
+        record: &str,
+        settings: &str,
+        offer: &Offer,
+        var: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Space, Problems> {
+        let mut record = parse_record(record)?;
+        let settings = HostSettings::parse(PATH, settings)?;
+        let unset = record.substitute(var);
+        let mut notes: Vec<String> = unset
+            .into_iter()
+            .map(|u| format!("{u} is unset: left out (mail is stored, not forwarded)"))
+            .collect();
+        let problems = validate(&record, &settings);
+        if problems.has_errors() {
+            return Err(problems);
+        }
+        notes.extend(problems.iter().map(|p| p.to_string()));
+        if let Some(l) = &settings.lender
+            && l.key.trim().is_empty()
+        {
+            notes.push(
+                "the settings' [lender] has no key: the Worker refuses every request until it is \
+                 set"
+                .into(),
+            );
+        }
+        let peers = peers(&record, &settings)?;
+        Ok(Space {
+            record,
+            offer: offer.clone(),
+            settings,
+            peers,
+            notes,
+        })
+    }
+
+    /// What the record runs on the runtime.
+    pub fn resolve(&self) -> Result<Resolved, Problems> {
+        pigeon_spaces_catalogue::resolve(&self.offer, &self.record)
+    }
+
+    /// What the host carries: a borrower (a lent name, `[lender]`) or a lender.
+    pub fn carries(&self) -> Carries {
+        carries(&self.settings)
+    }
+
+    /// The Worker the space runs in.
+    pub fn worker(&self) -> Option<String> {
+        self.record
+            .worker
+            .clone()
+            .or_else(|| pigeon_spaces::check::worker_for(&self.record))
+    }
+
+    /// The account the space runs in: the settings' (for a `home` record), else the record's
+    /// linked account, else `fallback` (the environment's).
+    pub fn account_id(&self, fallback: Option<&str>) -> Result<String, Problems> {
+        if self.settings.account.is_empty()
+            && let Some(f) = fallback.filter(|f| !f.is_empty())
+            && !matches!(
+                self.record.account,
+                pigeon_spaces::Account::Linked {
+                    account_id: Some(_)
+                }
+            )
+        {
+            return Ok(f.to_owned());
+        }
+        pigeon_spaces_plan::host::proposal::account_id(&self.record, &self.settings.account)
+    }
+
+    /// The names it borrows, as the planner serves them.
+    pub fn borrowed(&self) -> BorrowerPlan {
+        pigeon_spaces_names::borrower_plan(&self.record, &self.peers, LEASE_DAY)
+    }
+
+    /// The route table the Worker serves, compiled.
+    pub fn routes(&self) -> Result<Compiled, Problems> {
+        let zones = match self.carries() {
+            Carries::Borrower => self.borrowed().zones,
+            Carries::Lender => vec![],
+        };
+        let table = pigeon_spaces_plan::table(&self.record, &zones, None)?;
+        pigeon_web_routes::compile(&table)
+    }
+
+    /// The lease table a lender's Worker reads on `today`: whole, unexpired leases with each
+    /// row's origin from the settings. None for a space that lends nothing.
+    pub fn leases(&self, today: Day) -> Result<Option<Leases>, Problems> {
+        if self.settings.leases.is_none() {
+            return Ok(None);
+        }
+        let s = &self.settings;
+        pigeon_spaces_names::lend::leases(&self.record, &self.peers, today, &|name| {
+            s.lend.get(name).map(|h| pigeon_spaces_names::lend::Origin {
+                origin: h.origin.clone(),
+                forward_to: h.forward_to.clone(),
+            })
+        })
+        .map(Some)
+    }
+
+    /// `email.receive`'s options as the record gives them, if mail is on.
+    pub fn mail_options(&self) -> Option<Map<String, Value>> {
+        self.record.selection(RECEIVE).map(|s| s.options.clone())
+    }
+
+    /// The site the record serves, if it has one: the runtime serves one.
+    pub fn site(&self) -> Option<&pigeon_spaces::record::Site> {
+        self.record.sites.first()
+    }
+
+    /// How far a plan goes: a lender's every stage (`mail`); a borrower's none.
+    pub fn stage(&self) -> Option<Stage> {
+        match self.carries() {
+            Carries::Lender => Some(Stage::Mail),
+            Carries::Borrower => None,
+        }
+    }
+
+    /// The host's plan against `read` on `today`: the site's build and the Worker bundle's
+    /// digest, when given.
+    pub fn plan(
+        &self,
+        read: &Read,
+        site: Option<&Manifest>,
+        bundle: Option<String>,
+        today: Day,
+        notes: Vec<String>,
+    ) -> Result<HostPlan, Problems> {
+        let resolved = self.resolve().map_err(|p| {
+            let mut out = one(codes::SPACE, "the catalogue does not resolve");
+            out.extend(p);
+            out
+        })?;
+        let mut all = self.notes.clone();
+        all.extend(notes);
+        let lending = match (&self.settings.leases, &self.settings.lend_key) {
+            (Some(at), Some(key)) => {
+                let leases = self.leases(today)?.unwrap_or_default();
+                let current = read.leases.as_ref();
+                Some(Lending {
+                    bucket: at.bucket.clone(),
+                    key: at.key.clone(),
+                    digest: leases.digest(),
+                    hosts: leases.table.rows.keys().cloned().collect(),
+                    current: current.map(Leases::digest),
+                    current_empty: current.is_none_or(Leases::is_empty),
+                    key_bucket: key.bucket.clone(),
+                    key_key: key.key.clone(),
+                    public: read.lend_key.clone(),
+                })
+            }
+            _ => None,
+        };
+        plan_host::make(&plan_host::Made {
+            host: self.settings.host_name(&self.record.id),
+            carries: self.carries(),
+            record: &self.record,
+            resolved: &resolved,
+            peers: self.peers.clone(),
+            account: &read.account,
+            ledger: &read.ledger,
+            uploads: &read.uploads.bundles,
+            published: read.manifest.as_ref(),
+            mail_bucket: &self.settings.mail_bucket,
+            site,
+            bundle,
+            lending,
+            stage: self.stage(),
+            today,
+            notes: all,
+        })
+    }
+}
+
+/// What a host with `settings` carries.
+pub fn carries(settings: &HostSettings) -> Carries {
+    if settings.lender.is_some() {
+        Carries::Borrower
+    } else {
+        Carries::Lender
+    }
+}
+
+/// The records of the spaces `record` lends to or borrows from: a borrower's lender as its
+/// settings pin it; a lender's borrowers, each lease the record grants and the settings give
+/// an origin taken as held.
+pub fn peers(record: &Record, settings: &HostSettings) -> Result<Vec<Record>, Problems> {
+    match &settings.lender {
+        Some(pin) => Ok(vec![lender(record, pin)?]),
+        None => pigeon_spaces_names::stand_in::borrowers(record, &|name| {
+            settings.lend.contains_key(name)
+        }),
+    }
+}
+
+/// The record's problems with its settings. A borrower's: `spaces::check::validate` against
+/// the lender's side of the lease, the lease's limits, and the record named by the one name
+/// the settings pin. A lender's: the record alone, and its `[[lend]]` rows each with an origin.
+pub fn validate(record: &Record, settings: &HostSettings) -> Problems {
+    let mut out = Problems::new();
+    match &settings.lender {
+        Some(pin) => {
+            let lender = match lender(record, pin) {
+                Ok(l) => l,
+                Err(p) => return p,
+            };
+            out.extend(pigeon_spaces::validate(
+                record,
+                std::slice::from_ref(&lender),
+                &pigeon_spaces::Rules::default(),
+            ));
+            let plan = pigeon_spaces_names::borrower_plan(
+                record,
+                std::slice::from_ref(&lender),
+                LEASE_DAY,
+            );
+            out.extend(pigeon_spaces_names::check_borrower(record, &plan.limits));
+            out.extend(plan.notes.iter().cloned());
+            match record.lent_name() {
+                Some(b) if b.name == pin.name && b.from == pin.space => {}
+                _ => out.push(Problem::error(
+                    codes::LENDER,
+                    format!(
+                        "the record's id must be the label of the name it borrows from {} \
+                         ({}), as the settings' [lender] pins it",
+                        pin.space, pin.name
+                    ),
+                )),
+            }
+        }
+        None => {
+            out.extend(pigeon_spaces::validate(
+                record,
+                &[],
+                &pigeon_spaces::Rules::default(),
+            ));
+            out.extend(lend_problems(record, settings));
+        }
+    }
+    out
+}
+
+/// What is wrong between the record's `[[lend]]` rows and the settings' `[lend]`: a lent name
+/// without an origin, an origin that is not `https://` and a host alone, an entry for no lent
+/// name (a note).
+pub fn lend_problems(record: &Record, settings: &HostSettings) -> Problems {
+    let mut out = Problems::new();
+    if !record.lend.is_empty() && (settings.leases.is_none() || settings.lend_key.is_none()) {
+        out.push(Problem::error(
+            codes::LEND,
+            "the record lends names: the settings need [leases] and [lend_key]",
+        ));
+    }
+    for (i, l) in record.lend.iter().enumerate() {
+        match settings.lend.get(&l.name) {
+            None => out.push(
+                Problem::error(
+                    codes::LEND,
+                    format!(
+                        "`{}` is lent, and the settings have no [lend.\"{}\"] origin",
+                        l.name, l.name
+                    ),
+                )
+                .at_path(format!("lend.{i}")),
+            ),
+            Some(h) => {
+                let rest = h.origin.strip_prefix("https://").unwrap_or_default();
+                let rest = rest.trim_end_matches('/');
+                if rest.is_empty() || rest.contains(['/', '?', '#', '@']) {
+                    out.push(Problem::error(
+                        codes::LEND,
+                        format!(
+                            "[lend.\"{}\"] origin must be https:// and a host only",
+                            l.name
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    for name in settings.lend.keys() {
+        if !record.lend.iter().any(|l| l.name == *name) {
+            out.push(Problem::note(
+                codes::LEND,
+                format!(
+                    "[lend.\"{name}\"] in the settings lends nothing: the record has no such \
+                     [[lend]]"
+                ),
+            ));
+        }
+    }
+    out
+}
+
+/// What was read before a plan: the account in `spaces.plan`'s shape and the host's own
+/// objects. The executor keeps its last read as the snapshot a proposal is planned against.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Read {
+    pub account: Account,
+    #[serde(default)]
+    pub ledger: Ledger,
+    #[serde(default)]
+    pub manifest: Option<Manifest>,
+    #[serde(default)]
+    pub uploads: Uploads,
+    /// A lender's lease table as the Worker reads it now, if one was written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leases: Option<Leases>,
+    /// A lender's lending key's public half, if it was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lend_key: Option<String>,
+}
+
+impl Read {
+    /// Whether the bucket of `loc` exists now.
+    pub fn has_bucket(&self, loc: &Location) -> bool {
+        self.account.buckets.contains(&loc.bucket)
+    }
+}
+
+#[cfg(test)]
+mod tests;

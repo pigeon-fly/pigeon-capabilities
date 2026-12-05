@@ -16,7 +16,8 @@ use pigeon_spaces_plan::account::{
 use crate::{AddressInfo, DnsRecord, DomainInfo, RouteInfo, RoutingSettings, RuleInfo, ZoneInfo};
 
 /// The ids behind what was read, for the steps that change or remove it.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Ids {
     /// Custom domain ids by hostname.
     pub domains: BTreeMap<String, String>,
@@ -31,7 +32,7 @@ pub struct Ids {
 }
 
 /// A DNS record read: its zone, its id, its type and its content.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DnsId {
     pub zone: String,
     pub id: String,

@@ -1,0 +1,201 @@
+[
+  {
+    "effect": {
+      "body": null,
+      "effect": "send",
+      "key": {
+        "key": "parent"
+      },
+      "what": "GET /accounts/<account>/tokens/permission_groups"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": [
+          {
+            "id": "00000000000000000000000000000001",
+            "name": "Account Settings Read",
+            "scopes": [
+              "com.cloudflare.api.account"
+            ]
+          },
+          {
+            "id": "00000000000000000000000000000002",
+            "name": "Workers Scripts Read",
+            "scopes": [
+              "com.cloudflare.api.account"
+            ]
+          },
+          {
+            "id": "00000000000000000000000000000003",
+            "name": "Workers Scripts Write",
+            "scopes": [
+              "com.cloudflare.api.account"
+            ]
+          },
+          {
+            "id": "00000000000000000000000000000004",
+            "name": "Workers R2 Storage Read",
+            "scopes": [
+              "com.cloudflare.api.account"
+            ]
+          },
+          {
+            "id": "00000000000000000000000000000005",
+            "name": "Workers R2 Storage Write",
+            "scopes": [
+              "com.cloudflare.api.account"
+            ]
+          },
+          {
+            "id": "00000000000000000000000000000006",
+            "name": "Email Routing Addresses Read",
+            "scopes": [
+              "com.cloudflare.api.account"
+            ]
+          },
+          {
+            "id": "00000000000000000000000000000007",
+            "name": "Email Routing Addresses Write",
+            "scopes": [
+              "com.cloudflare.api.account"
+            ]
+          }
+        ],
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  },
+  {
+    "effect": {
+      "body": null,
+      "effect": "send",
+      "key": {
+        "key": "parent"
+      },
+      "what": "GET /accounts/<account>/tokens?page=1&per_page=50"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": [],
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  },
+  {
+    "effect": {
+      "effect": "mint",
+      "name": "pigeon:rough-pear:06f44e05361a:2026-12-04T09:59:55Z"
+    },
+    "outcome": {
+      "expires_on": "2026-12-05T10:15:00Z",
+      "id": "tok-read",
+      "name": "pigeon:rough-pear:read",
+      "outcome": "minted"
+    }
+  },
+  {
+    "effect": {
+      "body": null,
+      "effect": "send",
+      "key": {
+        "id": "tok-read",
+        "key": "minted"
+      },
+      "what": "GET /accounts/<account>/workers/subdomain"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": {
+          "subdomain": "example"
+        },
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  },
+  {
+    "effect": {
+      "body": null,
+      "effect": "send",
+      "key": {
+        "id": "tok-read",
+        "key": "minted"
+      },
+      "what": "GET /accounts/<account>/workers/scripts"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": [
+          {
+            "id": "tenant-b"
+          }
+        ],
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  },
+  {
+    "effect": {
+      "body": null,
+      "effect": "send",
+      "key": {
+        "id": "tok-read",
+        "key": "minted"
+      },
+      "what": "GET /accounts/<account>/r2/buckets?per_page=1000"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": {
+          "buckets": [
+            {
+              "name": "example-backup-bucket"
+            }
+          ]
+        },
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  },
+  {
+    "effect": {
+      "body": null,
+      "effect": "send",
+      "key": {
+        "key": "parent"
+      },
+      "what": "DELETE /accounts/<account>/tokens/tok-read"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": {
+          "id": "tok-read"
+        },
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  }
+]

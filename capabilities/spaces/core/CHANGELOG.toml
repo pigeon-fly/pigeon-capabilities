@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.2"
+summary = "`host`: a space's host settings, `.pigeon/host.toml` (`HostSettings`): one type for every host, the union of the two hosts' own `host/host.toml` (which read as they are), with the runtime's pin (`runtime`, `bundle`), `console`, a borrower's `LenderPin` and a lender's `LeaseHost`s; `convert` writes an old file as the new one. Code `spaces.host`."
+
+[[entry]]
 version = "0.2.1"
 summary = "From the hosts' own space crates: `Record::lent_host` (the full host a `[[lend]]` row lends), `Record::substitute` and `placeholder` (`${NAME}` in capability options filled from the host's variables, an unset one removed and named)."
 

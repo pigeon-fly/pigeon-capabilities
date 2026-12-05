@@ -1,0 +1,334 @@
+//! Running exactly a plan: authorized, its steps in order (the running Worker's own upload
+//! last), the ledger written after each. Merged from the two first hosts' own runs.
+//!
+//! The run's bytes are never in its effects: the site's objects are written from what was
+//! staged or built by SHA-256 ([`Effect::PutStaged`]) and the Worker's modules are loaded by
+//! the runtime from the bundle's hashes ([`Effect::Upload`]), checked against its digest.
+//! Resumable: a step that fails stops the run with the ledger as far as it got; a new plan
+//! then starts from there.
+
+use pigeon_kit::{Problem, Problems};
+use pigeon_spaces::host::{HostSettings, Location};
+use pigeon_spaces_host::Read;
+use pigeon_spaces_names::lend::Leases;
+use pigeon_spaces_plan::host::run::{Authorization, BUNDLE_FILES, BundleRef, in_order};
+use pigeon_spaces_plan::host::{Carries, HostPlan, HostStep, unsupported};
+use pigeon_spaces_plan::{Ledger, Step};
+use pigeon_web::publish::Manifest;
+use serde::{Deserialize, Serialize};
+
+use super::{Effect, Halt, Job, Key, Outcome, Script, stop};
+use crate::apply::{calls, worker_bindings};
+use crate::seen::Ids;
+use crate::{Account, Binding, KEEP_SECRETS};
+
+/// The plain-text binding the forward destination is uploaded as.
+pub const FORWARD_TO: &str = pigeon_spaces_names::lend::FORWARD_TO_BINDING;
+
+/// The plain-text binding the space's record and settings are uploaded as: what the runtime's
+/// one Worker serves the space by.
+pub const SPACE_BINDING: &str = "PIGEON_SPACE";
+
+/// Runs an approved plan.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RunPlan {
+    pub plan: HostPlan,
+    pub auth: Authorization,
+    /// The key a bootstrap runs on, in words.
+    pub bootstrap: String,
+    pub account: String,
+    pub settings: HostSettings,
+    pub carries: Carries,
+    /// What was read for the plan.
+    pub read: Read,
+    #[serde(default)]
+    pub ids: Ids,
+    /// The site's build, when the plan publishes it.
+    #[serde(default)]
+    pub site: Option<Manifest>,
+    /// The Worker bundle, by its modules' hashes and digest.
+    #[serde(default)]
+    pub bundle: Option<BundleRef>,
+    /// The plain-text bindings the Worker is uploaded with, covered by the bundle's digest:
+    /// the forward destination, the space.
+    #[serde(default)]
+    pub texts: Vec<(String, String)>,
+    /// The lease table the plan writes.
+    #[serde(default)]
+    pub leases: Option<Leases>,
+    /// The Worker running this, whose upload goes last (the executor replaces itself).
+    #[serde(default)]
+    pub upload_last: Option<String>,
+    pub key: Key,
+}
+
+/// What a run ends with: the ledger, and the account as the run left it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Ran {
+    pub ledger: Ledger,
+    pub read: Read,
+}
+
+impl Job for RunPlan {
+    type Done = Ran;
+    const NAME: &'static str = "cloud.cloudflare.run";
+
+    fn run(&self, cx: &mut Script<'_>) -> Result<Ran, Halt> {
+        let mut r = Running {
+            job: self,
+            read: self.read.clone(),
+        };
+        self.auth.check(&self.plan)?;
+        cx.say(format!("authorized: {}", self.auth.words(&self.bootstrap)));
+        for step in in_order(&self.plan, self.upload_last.as_deref()) {
+            r.step(cx, step)?;
+        }
+        // The ledger once more, now its bucket surely exists.
+        let l = r.read.ledger.clone();
+        r.record_ledger(cx, &l)?;
+        cx.say("applied");
+        Ok(Ran {
+            ledger: r.read.ledger.clone(),
+            read: r.read,
+        })
+    }
+}
+
+/// The text a forward destination and a space are uploaded with, covered by the digest.
+pub fn texts(forward_to: Option<&str>, space: Option<&str>) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    if let Some(f) = forward_to {
+        out.push((FORWARD_TO.to_owned(), f.to_owned()));
+    }
+    if let Some(s) = space {
+        out.push((SPACE_BINDING.to_owned(), s.to_owned()));
+    }
+    out
+}
+
+struct Running<'a> {
+    job: &'a RunPlan,
+    read: Read,
+}
+
+fn under(line: &str, h: Halt) -> Halt {
+    match h {
+        Halt::Stop(p) => {
+            let mut out = Problems::one(Problem::error(super::codes::JOB, line.to_owned()));
+            out.extend(p);
+            Halt::Stop(out)
+        }
+        ask => ask,
+    }
+}
+
+impl Running<'_> {
+    fn ready(&self, loc: &Location) -> bool {
+        self.read.has_bucket(loc)
+    }
+
+    fn record_ledger(&mut self, cx: &mut Script<'_>, ledger: &Ledger) -> Result<(), Halt> {
+        self.read.ledger = ledger.clone();
+        let loc = &self.job.settings.ledger;
+        if self.ready(loc) {
+            cx.put_json(&loc.bucket, &loc.key, ledger)?;
+        }
+        Ok(())
+    }
+
+    fn step(&mut self, cx: &mut Script<'_>, step: &HostStep) -> Result<(), Halt> {
+        cx.say(format!("- {}", step.line()));
+        let job = self.job;
+        match step {
+            HostStep::Space(s) => {
+                self.space(cx, s).map_err(|h| under(&s.line(), h))?;
+                let next = self.read.ledger.after(s);
+                self.record_ledger(cx, &next)?;
+            }
+            HostStep::Publish(p) => {
+                let built = job
+                    .site
+                    .as_ref()
+                    .ok_or_else(|| stop("the site's manifest was not given"))?;
+                if built.digest() != p.manifest {
+                    return Err(stop(
+                        "the site's manifest is not the one the plan publishes",
+                    ));
+                }
+                for key in &p.put {
+                    let e = built
+                        .objects
+                        .get(key)
+                        .ok_or_else(|| stop(format!("{key} is not in the manifest")))?;
+                    cx.done(Effect::PutStaged {
+                        bucket: p.bucket.clone(),
+                        key: key.clone(),
+                        sha256: e.sha256.clone(),
+                        content_type: e.content_type.clone(),
+                        cache_control: Some(e.cache_control.clone()),
+                    })?;
+                }
+                for key in &p.delete {
+                    cx.done(Effect::Delete {
+                        bucket: p.bucket.clone(),
+                        key: key.clone(),
+                    })?;
+                }
+                let loc = &job.settings.manifest;
+                cx.put_json(&loc.bucket, &loc.key, built)?;
+                self.read.manifest = Some(built.clone());
+            }
+            HostStep::Leases(w) => {
+                let leases = job
+                    .leases
+                    .as_ref()
+                    .ok_or_else(|| stop("the lease table was not given"))?;
+                if w.digest != leases.digest() {
+                    return Err(stop(
+                        "the lease table changed since the plan was made: plan again",
+                    ));
+                }
+                cx.put_json(&w.bucket, &w.key, leases)?;
+                self.read.leases = Some(leases.clone());
+            }
+            HostStep::LendKey {
+                worker,
+                bucket,
+                key,
+            } => {
+                let public = match cx.ask(Effect::LendKey {
+                    worker: worker.clone(),
+                    bucket: bucket.clone(),
+                    object: key.clone(),
+                    key: job.key.clone(),
+                })? {
+                    Outcome::Public { public } => public,
+                    Outcome::Failed { message } => {
+                        return Err(stop(format!("the lending key: {message}")));
+                    }
+                    other => return Err(stop(format!("the lending key was answered {other:?}"))),
+                };
+                cx.say(format!("  the lending key's public half: {public}"));
+                self.read.lend_key = Some(public);
+            }
+            HostStep::Published { .. }
+            | HostStep::LeasesWritten { .. }
+            | HostStep::LendKeyMade { .. } => {}
+        }
+        Ok(())
+    }
+
+    fn space(&mut self, cx: &mut Script<'_>, s: &Step) -> Result<(), Halt> {
+        let job = self.job;
+        let api = Account::new(&job.account);
+        if unsupported(job.carries, s) {
+            return Err(stop(format!("this host cannot apply {}", s.name())));
+        }
+        let Step::UploadWorker { name, .. } = s else {
+            for call in calls(&api, &self.read.account, &job.ids, s)? {
+                cx.call(call, &job.key)?;
+            }
+            if let Step::CreateBucket { name, .. } = s {
+                self.read.account.buckets.push(name.clone());
+            }
+            return Ok(());
+        };
+        let bundle = job
+            .bundle
+            .as_ref()
+            .ok_or_else(|| stop("the plan uploads the Worker and no bundle was given"))?;
+        bundle.check_files()?;
+        let digest = bundle
+            .digest
+            .clone()
+            .ok_or_else(|| stop("the bundle names no digest"))?;
+        let forward_to = job
+            .texts
+            .iter()
+            .find(|(n, _)| n == FORWARD_TO)
+            .map(|(_, t)| t.as_str());
+        let mut bindings = worker_bindings(&job.settings.mail_bucket, s, forward_to);
+        for (n, t) in job.texts.iter().filter(|(n, _)| n != FORWARD_TO) {
+            bindings.push(Binding::PlainText {
+                name: n.clone(),
+                text: t.clone(),
+            });
+        }
+        let call = api.upload_worker(
+            name,
+            BUNDLE_FILES[0].0,
+            &job.settings.compatibility_date,
+            &bindings,
+            KEEP_SECRETS,
+            vec![],
+        )?;
+        let crate::Call { request, read } = call;
+        let what = request.what();
+        let answer = match cx.ask(Effect::Upload {
+            request,
+            bundle: bundle.clone(),
+            digest: digest.clone(),
+            texts: job.texts.clone(),
+            key: job.key.clone(),
+        })? {
+            Outcome::Answer { status, body } => {
+                let bytes = match body {
+                    serde_json::Value::String(s) => s.into_bytes(),
+                    v => serde_json::to_vec(&v).unwrap_or_default(),
+                };
+                crate::Response::new(status, bytes)
+            }
+            Outcome::Failed { message } => return Err(stop(format!("{what}: {message}"))),
+            other => return Err(stop(format!("{what} was answered {other:?}"))),
+        };
+        read(&answer)?;
+        self.read.uploads.bundles.insert(name.clone(), digest);
+        let loc = &job.settings.uploads;
+        if self.ready(loc) {
+            let uploads = self.read.uploads.clone();
+            cx.put_json(&loc.bucket, &loc.key, &uploads)?;
+        }
+        Ok(())
+    }
+}
+
+/// The bundle's digest with the texts it is uploaded with: as `spaces.plan`'s `bundle_digest`
+/// for the forward destination alone, each further text added by its name.
+pub fn digest_with<'a>(
+    modules: impl IntoIterator<Item = (&'a str, &'a [u8])>,
+    texts: &[(String, String)],
+) -> String {
+    use sha2::{Digest as _, Sha256};
+    let mut h = Sha256::new();
+    for (name, bytes) in modules {
+        h.update(name.as_bytes());
+        h.update([0]);
+        h.update((bytes.len() as u64).to_be_bytes());
+        h.update(bytes);
+    }
+    for (n, t) in texts {
+        h.update(b"\0");
+        h.update(n.as_bytes());
+        h.update(b"\0");
+        h.update(t.as_bytes());
+    }
+    format!("sha256:{}", hex::encode(h.finalize()))
+}
+
+/// Whether `bundle`'s loaded modules with `texts` make `digest`.
+pub fn check_digest<'a>(
+    bundle: &BundleRef,
+    modules: impl IntoIterator<Item = (&'a str, &'a [u8])>,
+    texts: &[(String, String)],
+    digest: &str,
+) -> Result<(), Problems> {
+    bundle.check_files()?;
+    let d = digest_with(modules, texts);
+    if d != digest {
+        return Err(Problems::one(Problem::error(
+            super::codes::EFFECT,
+            format!("the bundle's modules make {d}, not {digest}"),
+        )));
+    }
+    Ok(())
+}

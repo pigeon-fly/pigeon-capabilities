@@ -1,0 +1,397 @@
+[
+  {
+    "effect": {
+      "body": null,
+      "effect": "send",
+      "key": {
+        "key": "parent"
+      },
+      "what": "GET /accounts/<account>/tokens/permission_groups"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": [
+          {
+            "id": "00000000000000000000000000000001",
+            "name": "Account Settings Read",
+            "scopes": [
+              "com.cloudflare.api.account"
+            ]
+          },
+          {
+            "id": "00000000000000000000000000000002",
+            "name": "Workers Scripts Read",
+            "scopes": [
+              "com.cloudflare.api.account"
+            ]
+          },
+          {
+            "id": "00000000000000000000000000000003",
+            "name": "Workers Scripts Write",
+            "scopes": [
+              "com.cloudflare.api.account"
+            ]
+          },
+          {
+            "id": "00000000000000000000000000000004",
+            "name": "Workers R2 Storage Read",
+            "scopes": [
+              "com.cloudflare.api.account"
+            ]
+          },
+          {
+            "id": "00000000000000000000000000000005",
+            "name": "Workers R2 Storage Write",
+            "scopes": [
+              "com.cloudflare.api.account"
+            ]
+          },
+          {
+            "id": "00000000000000000000000000000006",
+            "name": "Email Routing Addresses Read",
+            "scopes": [
+              "com.cloudflare.api.account"
+            ]
+          },
+          {
+            "id": "00000000000000000000000000000007",
+            "name": "Email Routing Addresses Write",
+            "scopes": [
+              "com.cloudflare.api.account"
+            ]
+          }
+        ],
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  },
+  {
+    "effect": {
+      "body": null,
+      "effect": "send",
+      "key": {
+        "key": "parent"
+      },
+      "what": "GET /accounts/<account>/tokens?page=1&per_page=50"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": [],
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  },
+  {
+    "effect": {
+      "effect": "mint",
+      "name": "pigeon:rough-pear:0d38983e1b9f:2026-12-04T09:59:55Z"
+    },
+    "outcome": {
+      "expires_on": "2026-12-05T10:15:00Z",
+      "id": "tok-read",
+      "name": "pigeon:rough-pear:read",
+      "outcome": "minted"
+    }
+  },
+  {
+    "effect": {
+      "body": null,
+      "effect": "send",
+      "key": {
+        "id": "tok-read",
+        "key": "minted"
+      },
+      "what": "GET /accounts/<account>/workers/subdomain"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": {
+          "subdomain": "example"
+        },
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  },
+  {
+    "effect": {
+      "body": null,
+      "effect": "send",
+      "key": {
+        "id": "tok-read",
+        "key": "minted"
+      },
+      "what": "GET /accounts/<account>/workers/scripts"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": [
+          {
+            "id": "tenant-b"
+          }
+        ],
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  },
+  {
+    "effect": {
+      "body": null,
+      "effect": "send",
+      "key": {
+        "id": "tok-read",
+        "key": "minted"
+      },
+      "what": "GET /accounts/<account>/r2/buckets?per_page=1000"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": {
+          "buckets": [
+            {
+              "name": "example-backup-bucket"
+            }
+          ]
+        },
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  },
+  {
+    "effect": {
+      "body": null,
+      "effect": "send",
+      "key": {
+        "key": "parent"
+      },
+      "what": "DELETE /accounts/<account>/tokens/tok-read"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": {
+          "id": "tok-read"
+        },
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  },
+  {
+    "effect": {
+      "effect": "mint",
+      "name": "pigeon:rough-pear:0d38983e1b9f:2026-12-04T09:59:55Z"
+    },
+    "outcome": {
+      "expires_on": "2026-12-05T10:15:00Z",
+      "id": "tok-write",
+      "name": "pigeon:rough-pear:write",
+      "outcome": "minted"
+    }
+  },
+  {
+    "effect": {
+      "body": {
+        "name": "space-site"
+      },
+      "effect": "send",
+      "key": {
+        "id": "tok-write",
+        "key": "minted"
+      },
+      "what": "POST /accounts/<account>/r2/buckets"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": {},
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  },
+  {
+    "effect": {
+      "bucket": "space-site",
+      "content_type": "application/json",
+      "effect": "put",
+      "object": "_pigeon/ledger.json"
+    },
+    "outcome": {
+      "outcome": "done"
+    }
+  },
+  {
+    "effect": {
+      "body": {
+        "name": "space-mail"
+      },
+      "effect": "send",
+      "key": {
+        "id": "tok-write",
+        "key": "minted"
+      },
+      "what": "POST /accounts/<account>/r2/buckets"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": {},
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  },
+  {
+    "effect": {
+      "bucket": "space-site",
+      "content_type": "application/json",
+      "effect": "put",
+      "object": "_pigeon/ledger.json"
+    },
+    "outcome": {
+      "outcome": "done"
+    }
+  },
+  {
+    "effect": {
+      "bucket": "space-site",
+      "effect": "put_staged",
+      "object": "404.html",
+      "sha256": "c84d9255a439442540ce7b044b88045723314af075d946d37a5a37205450b88e"
+    },
+    "outcome": {
+      "outcome": "done"
+    }
+  },
+  {
+    "effect": {
+      "bucket": "space-site",
+      "effect": "put_staged",
+      "object": "index.html",
+      "sha256": "4e65d041b20a36eb3e82d578caa7c94f2f4ebdc45df4f55dea41c86b49563f5f"
+    },
+    "outcome": {
+      "outcome": "done"
+    }
+  },
+  {
+    "effect": {
+      "bucket": "space-site",
+      "content_type": "application/json",
+      "effect": "put",
+      "object": "_pigeon/site-manifest.json"
+    },
+    "outcome": {
+      "outcome": "done"
+    }
+  },
+  {
+    "effect": {
+      "body": {
+        "enabled": true
+      },
+      "effect": "send",
+      "key": {
+        "id": "tok-write",
+        "key": "minted"
+      },
+      "what": "POST /accounts/<account>/workers/scripts/space/subdomain"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": {
+          "enabled": true
+        },
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  },
+  {
+    "effect": {
+      "bucket": "space-site",
+      "content_type": "application/json",
+      "effect": "put",
+      "object": "_pigeon/ledger.json"
+    },
+    "outcome": {
+      "outcome": "done"
+    }
+  },
+  {
+    "effect": {
+      "digest": "sha256:4527dedd8a20377e7c8ea16ff2cb1de498911ddf75deefc9acaea5d8dc9ea5d0",
+      "effect": "upload",
+      "key": {
+        "id": "tok-write",
+        "key": "minted"
+      },
+      "what": "PUT /accounts/<account>/workers/scripts/space"
+    },
+    "outcome": {
+      "body": {
+        "errors": [
+          {
+            "code": 10000,
+            "message": "internal"
+          }
+        ],
+        "result": null,
+        "success": false
+      },
+      "outcome": "answer",
+      "status": 500
+    }
+  },
+  {
+    "effect": {
+      "body": null,
+      "effect": "send",
+      "key": {
+        "key": "parent"
+      },
+      "what": "DELETE /accounts/<account>/tokens/tok-write"
+    },
+    "outcome": {
+      "body": {
+        "errors": [],
+        "messages": [],
+        "result": {
+          "id": "tok-write"
+        },
+        "success": true
+      },
+      "outcome": "answer",
+      "status": 200
+    }
+  }
+]

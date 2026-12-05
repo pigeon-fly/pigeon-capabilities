@@ -1,0 +1,465 @@
+//! The executor: the only thing that changes an account once it is stood up. It holds the
+//! account's parent key (its only permission is to create API tokens; the Worker secret
+//! `MINT_KEY`) and, for each plan the owner approved with a passkey ([`Execute`]):
+//!
+//! 1. lists the permission groups and the account's tokens with the parent, and checks the
+//!    soft ceiling (`cloud.tokens::ceiling`);
+//! 2. mints a read-only token, reads the account with it ([`read`](super::read)), and revokes
+//!    it;
+//! 3. plans again from the proposal's inputs (`spaces.host`) and refuses unless the digest is
+//!    the approved one;
+//! 4. mints a token for exactly the plan's steps (`cloud.tokens::needs`, 15 minutes), runs the
+//!    plan with it ([`run`](super::run), the running Worker's own upload last), and revokes it.
+//!
+//! Every token minted is recorded (`cloud.tokens::TokenUse`: never its value) before it is
+//! used and revoked whatever happens after; [`Sweep`] revokes any left behind. Merged from the
+//! first borrower's own executor.
+
+use pigeon_cloud_tokens::{
+    Needs, Outcome as RunOutcome, PermissionGroups, READ_TTL_MS, SOFT_CEILING, Status, TokenUse,
+    WRITE_TTL_MS, ceiling, listed, mint_body, skewed,
+};
+use pigeon_kit::{Day, Digest, Env, Problems};
+use pigeon_spaces::host::HostSettings;
+use pigeon_spaces_host::{Read, Space};
+use pigeon_spaces_plan::host::proposal::{Inputs, space_changes};
+use pigeon_spaces_plan::host::run::{Authorization, check_approved};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use super::read::{Got, read};
+use super::run::{RunPlan, SPACE_BINDING, texts};
+use super::{Effect, Halt, Job, Key, Outcome, Script, stop};
+use crate::Account;
+
+/// The key a bootstrap runs on, in words, as the executor's runs never are.
+pub const BOOTSTRAP_KEY: &str = "a long-lived key";
+
+/// What every executor job knows: the account and space it serves.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Executor {
+    pub account: String,
+    pub space: String,
+    /// The Worker this runs in: read for its workers.dev address, uploaded last.
+    #[serde(default)]
+    pub worker: Option<String>,
+    /// The Worker's forward destination (`FORWARD_TO`), uploaded again with it.
+    #[serde(default)]
+    pub forward_to: Option<String>,
+    /// The time the job runs at (its tokens' names and expiry).
+    pub now_ms: i64,
+    /// What the runtime carries (`spaces.host::offer`), to plan with.
+    pub offer: pigeon_kit::declare::Offer,
+}
+
+impl Executor {
+    fn env(&self) -> Env {
+        Env::test().with_now(self.now_ms)
+    }
+
+    /// The permission groups, once the account has room for another token.
+    fn groups(&self, cx: &mut Script<'_>) -> Result<PermissionGroups, Halt> {
+        let api = Account::new(&self.account);
+        let groups = PermissionGroups::parse(&cx.call(api.permission_groups(), &Key::Parent)?)?;
+        let tokens = listed(&serde_json::Value::Array(
+            cx.all(api.tokens(), &Key::Parent)?,
+        ))?;
+        ceiling(&tokens, self.now_ms, SOFT_CEILING)?;
+        Ok(groups)
+    }
+
+    /// Mints a token for `needs`, recorded in `tokens` before it is used.
+    #[allow(clippy::too_many_arguments)]
+    fn mint(
+        &self,
+        cx: &mut Script<'_>,
+        groups: &PermissionGroups,
+        needs: &Needs,
+        digest: &Digest,
+        ttl_ms: i64,
+        purpose: &str,
+        proposal: Option<&str>,
+        tokens: &mut Vec<TokenUse>,
+    ) -> Result<Key, Halt> {
+        let body = mint_body(
+            needs,
+            groups,
+            &self.space,
+            digest,
+            ttl_ms,
+            &skewed(&self.env()),
+        )?;
+        match cx.ask(Effect::Mint { body })? {
+            Outcome::Minted {
+                id,
+                name,
+                expires_on,
+            } => {
+                tokens.push(TokenUse {
+                    id: id.clone(),
+                    name,
+                    purpose: purpose.to_owned(),
+                    expires_on,
+                    minted_ms: self.now_ms,
+                    revoked: false,
+                    proposal: proposal.map(str::to_owned),
+                });
+                Ok(Key::Minted(id))
+            }
+            Outcome::Failed { message } => Err(stop(format!("minting a token: {message}"))),
+            other => Err(stop(format!("minting a token was answered {other:?}"))),
+        }
+    }
+
+    /// Revokes the last token in `tokens`; a failure is left for the sweep and said in `log`.
+    fn revoke_last(
+        &self,
+        cx: &mut Script<'_>,
+        tokens: &mut [TokenUse],
+        log: &mut Vec<String>,
+    ) -> Result<(), Halt> {
+        let Some(t) = tokens.last_mut() else {
+            return Ok(());
+        };
+        let api = Account::new(&self.account);
+        match cx.try_call(api.revoke(&t.id), &Key::Parent) {
+            Ok(Ok(())) => t.revoked = true,
+            Ok(Err(p)) | Err(Halt::Stop(p)) => {
+                log.push(format!("token {} not revoked (the sweep will): {p}", t.id))
+            }
+            Err(ask) => return Err(ask),
+        }
+        Ok(())
+    }
+
+    /// Reads the account on a read-only token minted for `digest`, and revokes it.
+    #[allow(clippy::too_many_arguments)]
+    fn read_with(
+        &self,
+        cx: &mut Script<'_>,
+        space: &Space,
+        groups: &PermissionGroups,
+        digest: &Digest,
+        proposal: Option<&str>,
+        tokens: &mut Vec<TokenUse>,
+        log: &mut Vec<String>,
+    ) -> Result<Result<Got, Problems>, Halt> {
+        let needs = Needs::read_for(&self.account, Vec::<String>::new());
+        let key = self.mint(
+            cx,
+            groups,
+            &needs,
+            digest,
+            READ_TTL_MS,
+            "read",
+            proposal,
+            tokens,
+        )?;
+        let got = match read(
+            cx,
+            &self.account,
+            &space.record,
+            &space.settings,
+            self.worker.as_deref(),
+            &key,
+        ) {
+            Ok(g) => Ok(g),
+            Err(Halt::Stop(p)) => Err(p),
+            Err(ask) => return Err(ask),
+        };
+        self.revoke_last(cx, tokens, log)?;
+        Ok(got)
+    }
+}
+
+/// Reads the account for the snapshot a proposal is planned against.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub executor: Executor,
+    /// The record and the settings, as the Worker serves them.
+    pub record: String,
+    pub settings: String,
+}
+
+/// What a snapshot ends with: the read (or why not), the tokens it took and what it said.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Snapped {
+    pub read: Option<Read>,
+    #[serde(default)]
+    pub reason: Option<String>,
+    pub tokens: Vec<TokenUse>,
+    pub log: Vec<String>,
+}
+
+impl Snapshot {
+    fn snap(
+        &self,
+        cx: &mut Script<'_>,
+        tokens: &mut Vec<TokenUse>,
+        log: &mut Vec<String>,
+    ) -> Result<Result<Got, Problems>, Halt> {
+        let e = &self.executor;
+        let space = Space::load(&self.record, &self.settings, &e.offer, &|_| None)?;
+        let groups = e.groups(cx)?;
+        let digest = Digest::of(&format!("{}.snapshot", e.space), &json!({"at": e.now_ms}));
+        e.read_with(cx, &space, &groups, &digest, None, tokens, log)
+    }
+}
+
+impl Job for Snapshot {
+    type Done = Snapped;
+    const NAME: &'static str = "cloud.cloudflare.snapshot";
+
+    fn run(&self, cx: &mut Script<'_>) -> Result<Snapped, Halt> {
+        let mut tokens = Vec::new();
+        let mut log = Vec::new();
+        let r = match self.snap(cx, &mut tokens, &mut log) {
+            Ok(r) => r,
+            Err(Halt::Stop(p)) => Err(p),
+            Err(ask) => return Err(ask),
+        };
+        Ok(match r {
+            Ok(g) => Snapped {
+                read: Some(g.read),
+                reason: None,
+                tokens,
+                log,
+            },
+            Err(p) => Snapped {
+                read: None,
+                reason: Some(p.to_string()),
+                tokens,
+                log,
+            },
+        })
+    }
+}
+
+/// Applies an approved proposal's inputs, if planning them now gives the approved digest.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Execute {
+    pub executor: Executor,
+    /// The proposal's id.
+    pub id: String,
+    pub inputs: Inputs,
+    /// The approved plan's digest.
+    pub approved: String,
+    /// Who approved it.
+    pub person: String,
+    pub today: Day,
+}
+
+enum Stop {
+    Refused(Problems),
+    Failed(Problems),
+}
+
+impl Job for Execute {
+    type Done = RunOutcome;
+    const NAME: &'static str = "cloud.cloudflare.execute";
+
+    fn run(&self, cx: &mut Script<'_>) -> Result<RunOutcome, Halt> {
+        let mut out = RunOutcome::started(self.executor.now_ms);
+        match self.go(cx, &mut out)? {
+            Ok(()) => out.status = Status::Applied,
+            Err(Stop::Refused(p)) => {
+                out.status = Status::Refused;
+                out.reason = Some(p.to_string());
+            }
+            Err(Stop::Failed(p)) => {
+                out.status = Status::Failed;
+                out.reason = Some(p.to_string());
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// A halt as the executor's stop: an ask goes up; a stop fails the run.
+fn failed<T>(r: Result<T, Halt>) -> Result<Result<T, Stop>, Halt> {
+    match r {
+        Ok(t) => Ok(Ok(t)),
+        Err(Halt::Stop(p)) => Ok(Err(Stop::Failed(p))),
+        Err(ask) => Err(ask),
+    }
+}
+
+macro_rules! go {
+    ($e:expr) => {
+        match $e {
+            Ok(t) => t,
+            Err(s) => return Ok(Err(s)),
+        }
+    };
+}
+
+impl Execute {
+    /// The space the inputs make, its account checked against the executor's.
+    pub fn load(&self) -> Result<Space, Problems> {
+        self.inputs.check()?;
+        let f = self.executor.forward_to.clone();
+        let space = Space::load(
+            &self.inputs.record,
+            &self.inputs.host,
+            &self.executor.offer,
+            &|v| (v == super::run::FORWARD_TO).then(|| f.clone()).flatten(),
+        )?;
+        let account = space.account_id(None)?;
+        if account != self.executor.account || space.record.id != self.executor.space {
+            return Err(Problems::one(pigeon_kit::Problem::error(
+                super::codes::JOB,
+                "the proposal is for another space or account than this executor's",
+            )));
+        }
+        Ok(space)
+    }
+
+    fn go(&self, cx: &mut Script<'_>, out: &mut RunOutcome) -> Result<Result<(), Stop>, Halt> {
+        let e = &self.executor;
+        let space = go!(self.load().map_err(Stop::Refused));
+        let digest = go!(Digest::parse(&self.approved).map_err(|_| {
+            Stop::Refused(Problems::one(pigeon_kit::Problem::error(
+                super::codes::JOB,
+                format!("`{}` is not a plan digest", self.approved),
+            )))
+        }));
+        let groups = go!(failed(e.groups(cx))?);
+        let got = go!(e
+            .read_with(
+                cx,
+                &space,
+                &groups,
+                &digest,
+                Some(&self.id),
+                &mut out.tokens,
+                &mut out.log,
+            )?
+            .map_err(Stop::Failed));
+        let fresh = go!(space
+            .plan(
+                &got.read,
+                self.inputs.site.as_ref(),
+                self.inputs.bundle.as_ref().and_then(|b| b.digest.clone()),
+                self.today,
+                vec![],
+            )
+            .map_err(Stop::Refused));
+        out.digest = Some(fresh.digest.clone());
+        out.lines = fresh.lines.clone();
+        go!(check_approved(&self.approved, &fresh).map_err(Stop::Refused));
+
+        let steps = space_changes(&fresh);
+        let needs = go!(
+            pigeon_cloud_tokens::needs(&steps, &e.account, &got.read.account.zones)
+                .map_err(Stop::Refused)
+        );
+        // A plan that only publishes writes through the bindings: no token at all.
+        let key = if needs.is_empty() {
+            Key::None
+        } else {
+            go!(failed(e.mint(
+                cx,
+                &groups,
+                &needs,
+                &digest,
+                WRITE_TTL_MS,
+                "write",
+                Some(&self.id),
+                &mut out.tokens,
+            ))?)
+        };
+        let space_text = space_binding(&self.inputs.record, &self.inputs.host);
+        let job = RunPlan {
+            plan: fresh.clone(),
+            auth: Authorization::Approved {
+                proposal: self.id.clone(),
+                digest: self.approved.clone(),
+                person: self.person.clone(),
+            },
+            bootstrap: BOOTSTRAP_KEY.into(),
+            account: e.account.clone(),
+            settings: space.settings.clone(),
+            carries: space.carries(),
+            read: got.read,
+            ids: got.ids,
+            site: self.inputs.site.clone(),
+            bundle: self.inputs.bundle.clone(),
+            texts: texts(e.forward_to.as_deref(), Some(&space_text)),
+            leases: go!(space.leases(self.today).map_err(Stop::Refused)),
+            upload_last: e.worker.clone(),
+            key,
+        };
+        let mut sub = Vec::new();
+        std::mem::swap(&mut sub, &mut cx.lines);
+        let applied = failed(job.run(cx))?;
+        std::mem::swap(&mut sub, &mut cx.lines);
+        out.log.extend(sub);
+        if !needs.is_empty() {
+            e.revoke_last(cx, &mut out.tokens, &mut out.log)?;
+        }
+        go!(applied);
+        Ok(Ok(()))
+    }
+}
+
+/// The space's record and settings as the Worker is uploaded with them
+/// ([`SPACE_BINDING`]): `{"record": …, "settings": …}`, each the file's text.
+pub fn space_binding(record: &str, settings: &str) -> String {
+    json!({"record": record, "settings": settings}).to_string()
+}
+
+/// The record and the settings a space binding holds.
+pub fn read_space_binding(text: &str) -> Result<(String, String), Problems> {
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|e| {
+        Problems::one(pigeon_kit::Problem::error(
+            super::codes::JOB,
+            format!("{SPACE_BINDING} does not read: {e}"),
+        ))
+    })?;
+    match (v["record"].as_str(), v["settings"].as_str()) {
+        (Some(r), Some(s)) => Ok((r.to_owned(), s.to_owned())),
+        _ => Err(Problems::one(pigeon_kit::Problem::error(
+            super::codes::JOB,
+            format!("{SPACE_BINDING} holds no record and settings"),
+        ))),
+    }
+}
+
+/// Revokes the space's minted tokens that expired or are older than the longest a token
+/// lives (`cloud.tokens::sweep`); ends with their ids.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sweep {
+    pub executor: Executor,
+}
+
+impl Job for Sweep {
+    type Done = Vec<String>;
+    const NAME: &'static str = "cloud.cloudflare.sweep";
+
+    fn run(&self, cx: &mut Script<'_>) -> Result<Vec<String>, Halt> {
+        let e = &self.executor;
+        let api = Account::new(&e.account);
+        let tokens = listed(&serde_json::Value::Array(
+            cx.all(api.tokens(), &Key::Parent)?,
+        ))?;
+        let ours: Vec<_> = tokens
+            .into_iter()
+            .filter(|t| pigeon_cloud_tokens::parse(&t.name).is_some_and(|m| m.space == e.space))
+            .collect();
+        let mut revoked = Vec::new();
+        for id in pigeon_cloud_tokens::sweep(&ours, e.now_ms) {
+            cx.call(api.revoke(&id), &Key::Parent)
+                .map_err(|h| match h {
+                    Halt::Stop(p) => stop(format!("revoking {id}: {p}")),
+                    ask => ask,
+                })?;
+            revoked.push(id);
+        }
+        Ok(revoked)
+    }
+}
+
+/// The settings' text is what a proposal carries as its `host`.
+pub fn settings_of(text: &str) -> Result<HostSettings, Problems> {
+    HostSettings::parse(pigeon_spaces::host::PATH, text)
+}
