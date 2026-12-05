@@ -300,14 +300,20 @@ like the initial stand-up; the space receives mail.
 | N5: console and approvals | the borrower | `web.console` at `/console` on the lent name, passkeys, approvals (as I6) | an apply waits for the owner's passkey |
 | N6: a zone of its own (later) | the borrower's account | The space adopts its zone; sites and console move to it; the name stays the id and the lookup; a checklist of what could link the two | the zone serves the space; nothing public names the lent name |
 
-**Mail on a lent name.** Cloudflare's Email Routing onboards subdomains one at a time: each gets
-its own MX and SPF records, has no catch-all (literal addresses only), and a zone holds at most 30
-mail domains. Mail at `<address>@<name>.<zone>` would put the name in DNS, where a guess at it is
-answered, and would not scale to many leases. So mail for a borrower arrives at the lender's apex
-instead: `<name>@<zone>` and `<name>+<tag>@<zone>`, which the lender's existing catch-all already
-gives its Worker; the Worker looks up the lease and hands the raw message to the borrower's
-origin. No DNS changes per lease, and the address is only as public as the borrower makes it.
-At N6 the space's own zone takes its mail directly.
+**Mail on a lent name** is on the name itself, `<local>@<name>.<zone>`, through Cloudflare's
+Email Routing alone. Email Routing onboards a subdomain on its own and has no catch-all there, so
+per mail lease the lender's plan adds: the subdomain onboarded (its MX, SPF and DKIM), an explicit
+proxied `AAAA 100::` at the name (an explicit record there stops the wildcard covering it), and a
+literal routing rule per listed address to the lender's Worker. Once per zone with any mail
+lease, wildcard `*.<zone>` MX and SPF records mirror them, so a guessed name's MX and SPF answers
+equal a lent one's. Limits: at most 200 addresses a name and 30 mail domains a zone, the apex
+included.
+
+What still shows: the DKIM record exists only at a lent name; a child of a lent name answers
+NXDOMAIN where a child of a guess gets the wildcard; Cloudflare's mail servers likely answer an
+onboarded and an unknown subdomain differently. So a name with mail can be found by guessing,
+and a name without mail cannot. The later fix is an MX of the lender's own behind the wildcard,
+accepting every address alike and handing messages to its Worker.
 
 N1, the crate gaps:
 - **`web.routes`**: a space whose only zone is borrowed can be planned (today the primary must be
@@ -316,14 +322,15 @@ N1, the crate gaps:
 - **`spaces/core`**: an id may be a lent name (`first-second`), checked as a borrowed name of its
   own record; the id never changes when zones are added, and a zone never becomes the id.
 - **`spaces/names`**: `create`: generate a name and write a new borrower record whose id is that
-  name, in one step with the grant; `for = ["mail"]` stops being refused and means the apex
-  address form above; `LeaseTable::forward_mail(recipient)` answers the borrower for `<name>@` and
-  `<name>+tag@`, and nothing for any other address, exactly as for an unknown name.
+  name, in one step with the grant; `for = ["mail"]` stops being refused and lists the addresses;
+  the lender's mail steps above; `LeaseTable::forward_mail(recipient)` answers the borrower for a
+  listed address at its name (`a+tag@` as `a@`), and nothing otherwise, exactly as for an unknown
+  name.
 - **`spaces/plan`**: a borrower plan in another account than the lender's: the borrower's steps
   name no zone, the lender's steps run in the lender's account, and each side's ledger keeps its
   own.
 - **`email/receive`**: a message handed over by a lender (raw, over HTTPS, with the origin key)
-  takes the same path as one from Email Routing; the domain is the lent address's.
+  takes the same path as one from Email Routing; the domain is the lent name.
 - **`spaces/federation`**: peers address the space by its id, the lent name; nothing it sends
   carries the zone it adopts later unless the space says so.
 
