@@ -140,7 +140,10 @@ fn buckets_by_role_keep_the_host_s_objects_in_the_data_bucket() {
     assert_eq!(s.uploads.bucket, "rough-pear-data");
     assert_eq!(s.audit, Some(Audit::default()));
     assert_eq!(b.role("rough-pear-gated-site"), Some(Role::Gated));
-    assert_eq!(b.role("rough-pear-data-audit").map(Role::binding), Some("AUDIT"));
+    assert_eq!(
+        b.role("rough-pear-data-audit").map(Role::binding),
+        Some("AUDIT")
+    );
     assert_eq!(b.role("elsewhere"), None);
     // Parsing what a job carries again changes nothing.
     let again: HostSettings = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
@@ -161,9 +164,13 @@ fn the_old_form_has_no_mail_prefix_and_needs_its_locations() {
 
 #[test]
 fn buckets_by_role_refuse_their_old_locations_and_a_bucket_twice() {
-    let with_mail = BY_ROLE.replace("console = true", "console = true\nmail_bucket = \"space-mail\"");
+    let with_mail = BY_ROLE.replace(
+        "console = true",
+        "console = true\nmail_bucket = \"space-mail\"",
+    );
     assert!(HostSettings::parse(PATH, &with_mail).is_err());
-    let with_ledger = format!("{BY_ROLE}\n[ledger]\nbucket = \"rough-pear-public-site\"\nkey = \"l.json\"\n");
+    let with_ledger =
+        format!("{BY_ROLE}\n[ledger]\nbucket = \"rough-pear-public-site\"\nkey = \"l.json\"\n");
     assert!(HostSettings::parse(PATH, &with_ledger).is_err());
     let twice = BY_ROLE.replace(
         "gated = \"rough-pear-gated-site\"",

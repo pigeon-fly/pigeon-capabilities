@@ -44,6 +44,9 @@ pub enum Decision {
     Object {
         key: String,
         index: Option<Directory>,
+        /// Served behind the gate or an `[[access]]` row: read from the gated bucket, never
+        /// the public one.
+        gated: bool,
     },
     Redirect {
         location: String,
@@ -109,6 +112,7 @@ fn site(table: &Compiled, host: &str, path: &str, gated: bool) -> Decision {
             Some(o) => Decision::Object {
                 key: o.key,
                 index: o.index,
+                gated: resolved.access != Access::Public,
             },
             None => served(true),
         },

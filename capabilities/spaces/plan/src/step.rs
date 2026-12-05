@@ -421,9 +421,9 @@ impl Step {
                 retention_days,
                 ..
             } => match retention_days {
-                Some(d) => format!(
-                    "lock bucket {name}: nothing in it overwritten or deleted for {d} days"
-                ),
+                Some(d) => {
+                    format!("lock bucket {name}: nothing in it overwritten or deleted for {d} days")
+                }
                 None => format!("lock bucket {name}: nothing in it ever overwritten or deleted"),
             },
             Step::UploadWorker {

@@ -100,6 +100,51 @@ pub struct Record {
     pub line: String,
 }
 
+impl Record {
+    /// A record of `kind` at `at_ms` with `line` and nothing else: a host that keeps its own
+    /// proposals (a space's console, before they are approvals) fills in what it knows.
+    pub fn new(kind: Kind, at_ms: i64, actor: impl Into<String>, line: impl Into<String>) -> Self {
+        Record {
+            kind,
+            at_ms,
+            approval: None,
+            digest: None,
+            subjects: Vec::new(),
+            actor: actor.into(),
+            by: None,
+            party: None,
+            approve: None,
+            via: None,
+            reason: String::new(),
+            rule: None,
+            state: None,
+            run: None,
+            key: None,
+            ran: None,
+            verdict: None,
+            codes: Vec::new(),
+            grant: None,
+            held_until_ms: None,
+            undo: None,
+            undoes: None,
+            line: line.into(),
+        }
+    }
+
+    /// Where it is kept in an audit bucket: `YYYY/MM/DD/<at_ms>-<id>.json`, by the day it
+    /// happened (UTC), so a day's records list together and in order. `id` names what it is
+    /// of (a proposal), and is kept to `[a-z0-9-]`.
+    pub fn key(&self, id: &str) -> String {
+        let (y, m, d) = pigeon_kit::Day::of_ms(self.at_ms).ymd();
+        let id: String = id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+        format!("{y:04}/{m:02}/{d:02}/{:013}-{id}.json", self.at_ms)
+    }
+}
+
 /// The grant `a` was decided under, by its last delegated decision.
 fn grant_of(a: &Approval) -> Option<String> {
     a.delegated().last().and_then(|d| match &d.via {
@@ -488,5 +533,18 @@ mod tests {
     #[test]
     fn tool_fixtures() {
         pigeon_kit_testing::check_tools!(Audit, "fixtures/tools");
+    }
+
+    #[test]
+    fn a_host_s_record_is_kept_by_day_and_time() {
+        // 2026-12-05T10:00:00.123Z
+        let at = pigeon_kit::Day::from_ymd(2026, 12, 5).start_ms() + 36_000_123;
+        let r = Record::new(Kind::Decision, at, "owner", "approved p1");
+        assert_eq!(r.key("P1/x"), format!("2026/12/05/{at:013}-p1x.json"));
+        let v = serde_json::to_value(&r).unwrap();
+        assert_eq!(
+            v,
+            json!({"kind": "decision", "at_ms": at, "subjects": [], "actor": "owner", "line": "approved p1"})
+        );
     }
 }

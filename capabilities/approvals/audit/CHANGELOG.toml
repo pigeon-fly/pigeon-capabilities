@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "`Record::new` (a record with only its kind, time, actor and line, for a host that keeps its own proposals) and `Record::key` (`YYYY/MM/DD/<ms>-<id>.json`: where an audit bucket keeps it)."
+
+[[entry]]
 version = "0.1.1"
 summary = "A decision made on another platform is recorded in words as one: who, as which party, on which platform, and whether with their passkey. Depends on `approvals` `^0.2`."
 

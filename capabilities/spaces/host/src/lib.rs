@@ -77,7 +77,10 @@ pub mod codes {
             LEND,
             "A lender's `[[lend]]` rows and the settings' `[lend]` do not agree.",
         ),
-        (BUCKET, "A site is kept in a bucket it may not be served from."),
+        (
+            BUCKET,
+            "A site is kept in a bucket it may not be served from.",
+        ),
     ];
 }
 
@@ -312,13 +315,12 @@ impl Space {
             buckets: self
                 .settings
                 .host_buckets(self.record.sites.iter().map(|s| s.bucket.as_str())),
-            lock: self
-                .settings
-                .audit_lock()
-                .map(|(bucket, retention_days)| plan_host::BucketLock {
+            lock: self.settings.audit_lock().map(|(bucket, retention_days)| {
+                plan_host::BucketLock {
                     bucket: bucket.to_owned(),
                     retention_days,
-                }),
+                }
+            }),
             executor: self
                 .settings
                 .executor_object()

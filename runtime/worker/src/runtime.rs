@@ -1,9 +1,12 @@
 //! The Worker's events, bound to workers-rs: `fetch`, `email` and `scheduled`, for a lender
 //! or a borrower as the space's settings say.
 //!
-//! Bindings (the upload's metadata): `SITE` (the site bucket), `MAIL` (the mail bucket),
-//! `PIGEON_SPACE` (the record and settings) and `FORWARD_TO` (plain text; unset, mail is
-//! stored, not forwarded). Secrets, kept by every upload: a lender's `LEND_KEY` (signs what it
+//! Bindings (the upload's metadata): with `[buckets]`, each bucket by its role (`SITE` the
+//! public site and nothing else, `GATED` a site behind the gate, `DATA` mail under `mail/` and
+//! the host's objects under `_pigeon/`, `AUDIT` the audit records) and `EXECUTOR`, the
+//! executor's Durable Object; before it, `SITE` (the site bucket, the host's objects in it)
+//! and `MAIL` (the mail bucket). `PIGEON_SPACE` (the record and settings) and `FORWARD_TO`
+//! (plain text; unset, mail is stored, not forwarded). Secrets, kept by every upload: a lender's `LEND_KEY` (signs what it
 //! forwards to a lent name); a borrower's `ENROL` (the enrolment code's hash) and `MINT_KEY`
 //! (the executor's parent key, put there by the owner alone).
 
@@ -75,6 +78,84 @@ fn kit_env() -> Result<KitEnv> {
         now_ms: now_ms(),
         entropy,
     })
+}
+
+// Buckets by what they hold.
+
+/// Whether the space's buckets are bound by role (`[buckets]`).
+fn by_role(s: &Served) -> bool {
+    s.space.settings.buckets.is_some()
+}
+
+/// The binding of bucket `name`: by its role, or before `[buckets]`, `MAIL` for the mail
+/// bucket and `SITE` for any other.
+fn binding_of(s: &Served, name: &str) -> &'static str {
+    match &s.space.settings.buckets {
+        Some(b) => b
+            .role(name)
+            .map(pigeon_spaces::host::Role::binding)
+            .unwrap_or("DATA"),
+        None if name == s.space.settings.mail_bucket => "MAIL",
+        None => "SITE",
+    }
+}
+
+/// The bucket a site is served from: the public one, or for a path behind the gate the gated
+/// one. The public path has no other bucket to read.
+fn site_bucket(env: &Env, s: &Served, gated: bool) -> Result<worker::Bucket> {
+    env.bucket(if gated && by_role(s) { "GATED" } else { "SITE" })
+}
+
+/// Where the host keeps its own objects: `DATA`, or before `[buckets]` `SITE`.
+fn state_store(env: &Env, s: &Served) -> Result<R2> {
+    Ok(R2::new(
+        env.bucket(if by_role(s) { "DATA" } else { "SITE" })?,
+        "",
+    ))
+}
+
+/// Where mail is kept: `DATA` under `mail/`, or before `[buckets]` `MAIL`.
+fn mail_binding(env: &Env, s: &Served) -> Result<(worker::Bucket, &'static str)> {
+    if by_role(s) {
+        Ok((env.bucket("DATA")?, s.space.settings.mail_prefix()))
+    } else {
+        Ok((env.bucket("MAIL")?, ""))
+    }
+}
+
+/// What the console works on, owned: its state, the mail, the other bound buckets by name,
+/// the audit bucket.
+struct Stores {
+    state: R2,
+    mail: R2,
+    named: Vec<(String, R2)>,
+    audit: Option<R2>,
+}
+
+impl Stores {
+    fn of(env: &Env, s: &Served) -> Result<Stores> {
+        let (mail, prefix) = mail_binding(env, s)?;
+        let mut named = Vec::new();
+        let mut audit = None;
+        if let Some(b) = &s.space.settings.buckets {
+            use pigeon_spaces::host::Role;
+            for (role, name) in b.all() {
+                match role {
+                    Role::Public | Role::Gated => {
+                        named.push((name.to_owned(), R2::new(env.bucket(role.binding())?, "")))
+                    }
+                    Role::Audit => audit = Some(R2::new(env.bucket(role.binding())?, "")),
+                    Role::Data => {}
+                }
+            }
+        }
+        Ok(Stores {
+            state: state_store(env, s)?,
+            mail: R2::new(mail, prefix),
+            named,
+            audit,
+        })
+    }
 }
 
 /// A fixed answer with exactly its headers (a gate answer's own content policy among them;
@@ -154,8 +235,9 @@ async fn object(
     env: &Env,
     key: &str,
     status: u16,
+    gated: bool,
 ) -> Result<Option<Response>> {
-    let bucket = env.bucket("SITE")?;
+    let bucket = site_bucket(env, s, gated)?;
     let etag = req.headers().get("if-none-match")?;
     let mut get = bucket.get(key);
     if let (Some(tag), 200) = (&etag, status) {
@@ -186,8 +268,14 @@ async fn object(
 }
 
 /// The 404: a lent name's fixed one, or a lender's with the site's 404 page when `with_page`.
-async fn not_found(s: &Served, req: &Request, env: &Env, with_page: bool) -> Result<Response> {
-    if with_page && let Some(r) = object(s, req, env, serve::NOT_FOUND_PAGE, 404).await? {
+async fn not_found(
+    s: &Served,
+    req: &Request,
+    env: &Env,
+    with_page: bool,
+    gated: bool,
+) -> Result<Response> {
+    if with_page && let Some(r) = object(s, req, env, serve::NOT_FOUND_PAGE, 404, gated).await? {
         return Ok(r);
     }
     if s.borrower() {
@@ -218,17 +306,17 @@ async fn site(s: &Served, req: &Request, env: &Env, d: Decision) -> Result<Respo
             "routes": s.routes_digest,
             "worker": env!("CARGO_PKG_VERSION"),
         })),
-        Decision::NotFound { page } => not_found(s, req, env, page).await,
-        Decision::Object { key, index } => {
-            if let Some(r) = object(s, req, env, &key, 200).await? {
+        Decision::NotFound { page } => not_found(s, req, env, page, false).await,
+        Decision::Object { key, index, gated } => {
+            if let Some(r) = object(s, req, env, &key, 200, gated).await? {
                 return Ok(r);
             }
             if let Some(dir) = index
-                && env.bucket("SITE")?.head(&dir.key).await?.is_some()
+                && site_bucket(env, s, gated)?.head(&dir.key).await?.is_some()
             {
                 return redirect(s, &dir.location, 301, "public, max-age=3600");
             }
-            not_found(s, req, env, true).await
+            not_found(s, req, env, true, gated).await
         }
         // The gate's decisions are a borrower's, answered before the site.
         Decision::Gate
@@ -268,7 +356,7 @@ thread_local! {
 /// The lease table, read from `SITE` at most every [`LEASES_TTL_MS`]; empty until one is
 /// written (every name then answers as never given). A table that does not read keeps the one
 /// before.
-async fn leases(env: &Env) -> Rc<Leases> {
+async fn leases(env: &Env, s: &Served) -> Rc<Leases> {
     let now = now_ms();
     let cached = LEASES.with(|c| c.borrow().clone());
     if let Some((at, l)) = &cached
@@ -277,7 +365,11 @@ async fn leases(env: &Env) -> Rc<Leases> {
         return l.clone();
     }
     let read = async {
-        let Some(obj) = env.bucket("SITE")?.get(names::LEASES_KEY).execute().await? else {
+        let (binding, key) = match &s.space.settings.leases {
+            Some(l) => (binding_of(s, &l.bucket), l.key.as_str()),
+            None => ("SITE", names::LEASES_KEY),
+        };
+        let Some(obj) = env.bucket(binding)?.get(key).execute().await? else {
             return Ok::<_, worker::Error>(Some(Leases::default()));
         };
         let Some(body) = obj.body() else {
@@ -311,7 +403,7 @@ async fn lender(req: Request, env: &Env, s: &Served) -> Result<Response> {
         None => url.path().to_owned(),
     };
     if serve::lent(&s.routes, &host) {
-        return lent(req, env, &host, &path).await;
+        return lent(req, env, s, &host, &path).await;
     }
     let method = req.method().to_string();
     let d = serve::decide(&s.routes, s.primary(), &method, &host, &path);
@@ -319,8 +411,8 @@ async fn lender(req: Request, env: &Env, s: &Served) -> Result<Response> {
 }
 
 /// A lent name, or one never given: the lease table answers.
-async fn lent(mut req: Request, env: &Env, host: &str, path: &str) -> Result<Response> {
-    let table = leases(env).await;
+async fn lent(mut req: Request, env: &Env, s: &Served, host: &str, path: &str) -> Result<Response> {
+    let table = leases(env, s).await;
     let cookie = req.headers().get("cookie")?.unwrap_or_default();
     let authorization = req.headers().get("authorization")?.unwrap_or_default();
     let method = req.method();
@@ -394,10 +486,10 @@ async fn lent(mut req: Request, env: &Env, host: &str, path: &str) -> Result<Res
 /// Mail for a name under the zone: handed over to its lease's origin, signed; a copy forwarded
 /// when the lease names one. Any other address is refused as one never given; a handover that
 /// fails throws, so Email Routing answers a temporary failure and the sender retries.
-async fn lent_mail(message: ForwardableEmailMessage, env: &Env) -> Result<()> {
+async fn lent_mail(message: ForwardableEmailMessage, env: &Env, s: &Served) -> Result<()> {
     let to = message.to();
     let from = message.from();
-    let table = leases(env).await;
+    let table = leases(env, s).await;
     let now = now_ms();
     let Some(h) = names::mail(&table, &to, now) else {
         message.set_reject("5.1.1 address not found");
@@ -472,7 +564,7 @@ async fn email(message: ForwardableEmailMessage, env: Env, _ctx: Context) -> Res
         return Ok(());
     }
     if mail::lent_recipient(&message.to(), s.primary()) {
-        return lent_mail(message, &env).await;
+        return lent_mail(message, &env, &s).await;
     }
     let settings = mail::settings(s.mail.as_ref());
     let cx = MailContext {
@@ -494,7 +586,8 @@ async fn email(message: ForwardableEmailMessage, env: Env, _ctx: Context) -> Res
         loop_marks,
         at_ms: now_ms(),
     };
-    let bucket = MailBucket(env.bucket("MAIL")?);
+    let (b, prefix) = mail_binding(&env, &s)?;
+    let bucket = MailBucket(b, prefix);
     let mut raw = Raw(message.raw_byte_stream());
     match mail::receive(&bucket, settings.as_ref(), &cx, &arrived, &mut raw).await {
         Done::Rejected { code, reason } => {
@@ -580,16 +673,39 @@ fn verdict(v: Verdict) -> Result<Response> {
 fn console_of<'a>(
     cfg: &'a console::Config,
     env: &Env,
-    site: &'a R2,
-    mail: &'a R2,
+    stores: &'a Stores,
 ) -> Console<'a, R2, FetchHttp> {
     Console {
-        cfg,
-        site,
-        mail,
-        http: &FetchHttp,
+        buckets: stores.named.iter().map(|(n, b)| (n.clone(), b)).collect(),
+        audit: stores.audit.as_ref(),
         mint_key: secret(env, crate::keys::MINT_SECRET),
         enrol: secret(env, crate::keys::ENROL_SECRET),
+        ..Console::new(cfg, &stores.state, &stores.mail, &FetchHttp)
+    }
+}
+
+/// The executor's object for this space, when the Worker is bound to one.
+fn executor_stub(env: &Env, s: &Served) -> Option<worker::Stub> {
+    let ns = env.durable_object(EXECUTOR).ok()?;
+    let id = ns.id_from_name(s.id()).ok()?;
+    id.get_stub().ok()
+}
+
+/// Asks the executor's object to `what` (`enqueue` an approved proposal's id, or `arm` its
+/// alarm); a failure is logged: the object's next alarm finds every approved proposal anyway.
+async fn tell_executor(env: &Env, s: &Served, what: &str, id: Option<&str>) {
+    let Some(stub) = executor_stub(env, s) else {
+        return;
+    };
+    let body = serde_json::json!({ "id": id }).to_string();
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post).with_body(Some(body.into()));
+    let sent = match Request::new_with_init(&format!("https://executor/{what}"), &init) {
+        Ok(r) => stub.fetch_with_request(r).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = sent {
+        worker::console_log!("the executor was not told to {what}: {e}");
     }
 }
 
@@ -616,9 +732,8 @@ async fn borrower(mut req: Request, env: &Env, s: &Served) -> Result<Response> {
         return page(&serve::not_found(), false);
     };
 
-    let site_bucket = R2(env.bucket("SITE")?);
-    let mail_bucket = R2(env.bucket("MAIL")?);
-    let console = console_of(cfg, env, &site_bucket, &mail_bucket);
+    let stores = Stores::of(env, s)?;
+    let console = console_of(cfg, env, &stores);
     let cookie = header("cookie");
     let authorization = header("authorization");
     let origin = header("origin");
@@ -650,6 +765,14 @@ async fn borrower(mut req: Request, env: &Env, s: &Served) -> Result<Response> {
     }
     let who = console.who(&creq, kit.now_ms).await;
     if let Some(r) = console.route(&who, &creq, &kit).await {
+        // An approval is handed to the executor's object, which runs it now; the owner's
+        // page arms its alarm, so the hourly sweep runs once there is an owner.
+        for id in console.take_queued() {
+            tell_executor(env, s, "enqueue", Some(&id)).await;
+        }
+        if matches!(who, console::Who::Owner(_)) && creq.bare() == console::PAGE {
+            tell_executor(env, s, "arm", None).await;
+        }
         return reply(&r, method == "HEAD");
     }
     let session = console::auth::is_owner(&who);
@@ -682,7 +805,8 @@ async fn handover(env: &Env, s: &Served, signed: &Verified, raw: Vec<u8>) -> Res
         at_ms: now_ms(),
     };
     let size = raw.len() as u64;
-    let bucket = MailBucket(env.bucket("MAIL")?);
+    let (b, prefix) = mail_binding(env, s)?;
+    let bucket = MailBucket(b, prefix);
     match mail::handover(&bucket, settings.as_ref(), &cx, &arrived, raw).await {
         Done::Rejected { code, reason } => {
             worker::console_log!(
@@ -723,8 +847,9 @@ async fn handover(env: &Env, s: &Served, signed: &Verified, raw: Vec<u8>) -> Res
     }
 }
 
-/// Every ten minutes, for a space with a console: the sweep, approved proposals not yet run,
-/// the snapshot, and clearing what expired.
+/// The cron, for a space whose executor runs under the R2 lock (runtime 0.1's form): the
+/// sweep, approved proposals not yet run, the snapshot, clearing what expired. A space with the
+/// executor's object has no cron; one left from before only arms the object's alarm.
 #[event(scheduled)]
 async fn scheduled(_event: worker::ScheduledEvent, env: Env, _ctx: worker::ScheduleContext) {
     let Some(s) = space(&env) else {
@@ -733,16 +858,162 @@ async fn scheduled(_event: worker::ScheduledEvent, env: Env, _ctx: worker::Sched
     let Some(cfg) = &s.console else {
         return;
     };
-    let (Ok(site), Ok(mail)) = (env.bucket("SITE"), env.bucket("MAIL")) else {
+    if s.space.settings.executor_object() {
+        tell_executor(&env, &s, "arm", None).await;
+        return;
+    }
+    let Ok(stores) = Stores::of(&env, &s) else {
         return;
     };
-    let (site, mail) = (R2(site), R2(mail));
-    let console = console_of(cfg, &env, &site, &mail);
+    let console = console_of(cfg, &env, &stores);
     let Ok(kit) = kit_env() else {
         return;
     };
     for line in console.scheduled(&kit).await {
         worker::console_log!("cron: {line}");
+    }
+}
+
+/// The binding the executor's object is reached by.
+const EXECUTOR: &str = pigeon_cloud_cloudflare::apply::EXECUTOR_BINDING;
+
+/// How often the object's alarm tends the space when nothing is queued: the sweep (minted
+/// tokens live minutes), the account read, clearing what expired.
+const TEND_EVERY_MS: i64 = 60 * 60 * 1000;
+
+/// The executor's object, one per space (by the space's id): approved proposals queued in its
+/// SQLite storage and run by its alarm, one alarm at a time, oldest first (plan.md, "R3").
+#[worker::durable_object]
+pub struct Executor {
+    state: worker::State,
+    env: Env,
+}
+
+#[derive(serde::Deserialize)]
+struct Told {
+    #[serde(default)]
+    id: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct Queued {
+    id: String,
+}
+
+#[derive(serde::Deserialize)]
+struct Tended {
+    at_ms: i64,
+}
+
+impl Executor {
+    fn sql(&self) -> worker::SqlStorage {
+        self.state.storage().sql()
+    }
+
+    fn tables(&self) -> Result<()> {
+        let sql = self.sql();
+        sql.exec(
+            "CREATE TABLE IF NOT EXISTS queue (id TEXT PRIMARY KEY, at_ms INTEGER NOT NULL)",
+            None,
+        )?;
+        sql.exec(
+            "CREATE TABLE IF NOT EXISTS tended (one INTEGER PRIMARY KEY CHECK (one = 1), at_ms INTEGER NOT NULL)",
+            None,
+        )?;
+        Ok(())
+    }
+
+    /// Sets the alarm `in_ms` from now unless one is due sooner.
+    async fn arm(&self, in_ms: i64) -> Result<()> {
+        let storage = self.state.storage();
+        let at = now_ms() + in_ms;
+        match storage.get_alarm().await? {
+            Some(t) if t <= at => Ok(()),
+            _ => storage.set_alarm(in_ms).await,
+        }
+    }
+
+    fn queued(&self) -> Result<Vec<String>> {
+        let rows: Vec<Queued> = self
+            .sql()
+            .exec("SELECT id FROM queue ORDER BY at_ms, id", None)?
+            .to_array()?;
+        Ok(rows.into_iter().map(|q| q.id).collect())
+    }
+
+    fn last_tended(&self) -> Result<i64> {
+        let rows: Vec<Tended> = self
+            .sql()
+            .exec("SELECT at_ms FROM tended WHERE one = 1", None)?
+            .to_array()?;
+        Ok(rows.first().map(|t| t.at_ms).unwrap_or(0))
+    }
+}
+
+impl worker::DurableObject for Executor {
+    fn new(state: worker::State, env: Env) -> Self {
+        Executor { state, env }
+    }
+
+    async fn fetch(&self, mut req: Request) -> Result<Response> {
+        self.tables()?;
+        let told: Told = req.json().await.unwrap_or(Told { id: None });
+        match (req.path().as_str(), told.id) {
+            ("/enqueue", Some(id)) => {
+                self.sql().exec(
+                    "INSERT OR IGNORE INTO queue (id, at_ms) VALUES (?, ?)",
+                    vec![id.into(), now_ms().into()],
+                )?;
+                self.arm(0).await?;
+                Response::ok("queued")
+            }
+            ("/arm", _) => {
+                let since = now_ms() - self.last_tended()?;
+                self.arm((TEND_EVERY_MS - since).max(0)).await?;
+                Response::ok("armed")
+            }
+            _ => Response::error("Not found", 404),
+        }
+    }
+
+    async fn alarm(&self) -> Result<Response> {
+        self.tables()?;
+        let Some(s) = space(&self.env) else {
+            return Response::ok("no space");
+        };
+        let Some(cfg) = &s.console else {
+            return Response::ok("no console");
+        };
+        let stores = Stores::of(&self.env, &s)?;
+        let console = console_of(cfg, &self.env, &stores);
+        let kit = kit_env()?;
+        let queue = self.queued()?;
+        for line in console.alarm(&kit, &queue).await {
+            worker::console_log!("executor: {line}");
+        }
+        for id in &queue {
+            self.sql()
+                .exec("DELETE FROM queue WHERE id = ?", vec![id.as_str().into()])?;
+        }
+        let now = now_ms();
+        let mut last = self.last_tended()?;
+        if now - last >= TEND_EVERY_MS {
+            for line in console.tend(&kit).await {
+                worker::console_log!("executor: {line}");
+            }
+            last = now;
+            self.sql().exec(
+                "INSERT INTO tended (one, at_ms) VALUES (1, ?) ON CONFLICT (one) DO UPDATE SET at_ms = excluded.at_ms",
+                vec![now.into()],
+            )?;
+        }
+        // Approved while this alarm ran: at once; else the next tending.
+        if self.queued()?.is_empty() {
+            self.arm((last + TEND_EVERY_MS - now_ms()).max(0)).await?;
+        } else {
+            self.arm(0).await?;
+        }
+        Response::ok("done")
     }
 }
 
@@ -752,12 +1023,26 @@ fn err(e: worker::Error) -> String {
     format!("r2: {e}")
 }
 
-/// A bucket through workers-rs, for the console: conditional writes on the etag.
-struct R2(worker::Bucket);
+/// A bucket through workers-rs, for the console: conditional writes on the etag. Its keys are
+/// under `prefix` (mail's `mail/` in the data bucket), which listing strips.
+struct R2 {
+    bucket: worker::Bucket,
+    prefix: &'static str,
+}
+
+impl R2 {
+    fn new(bucket: worker::Bucket, prefix: &'static str) -> Self {
+        R2 { bucket, prefix }
+    }
+
+    fn at(&self, key: &str) -> String {
+        format!("{}{key}", self.prefix)
+    }
+}
 
 impl Store for R2 {
     async fn get(&self, key: &str) -> std::result::Result<Option<Got>, String> {
-        let Some(o) = self.0.get(key).execute().await.map_err(err)? else {
+        let Some(o) = self.bucket.get(self.at(key)).execute().await.map_err(err)? else {
             return Ok(None);
         };
         let etag = o.etag();
@@ -769,7 +1054,7 @@ impl Store for R2 {
     }
 
     async fn has(&self, key: &str) -> std::result::Result<bool, String> {
-        Ok(self.0.head(key).await.map_err(err)?.is_some())
+        Ok(self.bucket.head(self.at(key)).await.map_err(err)?.is_some())
     }
 
     async fn put(
@@ -779,8 +1064,8 @@ impl Store for R2 {
         content_type: &str,
         cache_control: Option<&str>,
     ) -> std::result::Result<(), String> {
-        self.0
-            .put(key, bytes)
+        self.bucket
+            .put(self.at(key), bytes)
             .http_metadata(HttpMetadata {
                 content_type: Some(content_type.to_owned()),
                 cache_control: cache_control.map(str::to_owned),
@@ -799,8 +1084,8 @@ impl Store for R2 {
         etag: &str,
     ) -> std::result::Result<bool, String> {
         let r = self
-            .0
-            .put(key, bytes)
+            .bucket
+            .put(self.at(key), bytes)
             .http_metadata(HttpMetadata {
                 content_type: Some("application/json".into()),
                 cache_control: Some("no-store".into()),
@@ -817,21 +1102,22 @@ impl Store for R2 {
     }
 
     async fn delete(&self, key: &str) -> std::result::Result<(), String> {
-        self.0.delete(key).await.map_err(err)
+        self.bucket.delete(self.at(key)).await.map_err(err)
     }
 
     async fn list(&self, prefix: &str) -> std::result::Result<Vec<Listed>, String> {
         let mut out = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..10 {
-            let mut l = self.0.list().prefix(prefix);
+            let mut l = self.bucket.list().prefix(self.at(prefix));
             if let Some(c) = &cursor {
                 l = l.cursor(c.clone());
             }
             let page = l.execute().await.map_err(err)?;
             for o in page.objects() {
+                let key = o.key();
                 out.push(Listed {
-                    key: o.key(),
+                    key: key.strip_prefix(self.prefix).unwrap_or(&key).to_owned(),
                     uploaded_ms: o.uploaded().as_millis() as i64,
                 });
             }
@@ -896,12 +1182,18 @@ impl pigeon_runtime_transport::Http for FetchHttp {
     }
 }
 
-/// The mail bucket through workers-rs.
-struct MailBucket(worker::Bucket);
+/// The mail bucket through workers-rs: its keys under a prefix (`mail/` in the data bucket).
+struct MailBucket(worker::Bucket, &'static str);
+
+impl MailBucket {
+    fn at(&self, key: &str) -> String {
+        format!("{}{key}", self.1)
+    }
+}
 
 impl mail::Bucket for MailBucket {
     async fn head(&self, key: &str) -> std::result::Result<Option<Head>, String> {
-        let Some(o) = self.0.head(key).await.map_err(err)? else {
+        let Some(o) = self.0.head(self.at(key)).await.map_err(err)? else {
             return Ok(None);
         };
         let sha256 = o.custom_metadata().map_err(err)?.get(SHA256_META).cloned();
@@ -921,7 +1213,7 @@ impl mail::Bucket for MailBucket {
     ) -> std::result::Result<(), String> {
         let meta = HashMap::from([(SHA256_META.to_owned(), sha256.to_owned())]);
         self.0
-            .put(key, bytes)
+            .put(self.at(key), bytes)
             .http_metadata(HttpMetadata {
                 content_type: Some(content_type.to_owned()),
                 ..Default::default()
@@ -941,7 +1233,7 @@ impl mail::Bucket for MailBucket {
     ) -> std::result::Result<Vec<u8>, String> {
         let o = self
             .0
-            .get(key)
+            .get(self.at(key))
             .range(Range::OffsetWithLength { offset, length })
             .execute()
             .await
@@ -951,7 +1243,7 @@ impl mail::Bucket for MailBucket {
     }
 
     async fn delete(&self, key: &str) -> std::result::Result<(), String> {
-        self.0.delete(key).await.map_err(err)
+        self.0.delete(self.at(key)).await.map_err(err)
     }
 
     async fn start_multipart(
@@ -963,7 +1255,7 @@ impl mail::Bucket for MailBucket {
         let meta = HashMap::from([(SHA256_META.to_owned(), sha256.to_owned())]);
         let up = self
             .0
-            .create_multipart_upload(key)
+            .create_multipart_upload(self.at(key))
             .http_metadata(HttpMetadata {
                 content_type: Some(content_type.to_owned()),
                 ..Default::default()
@@ -982,7 +1274,10 @@ impl mail::Bucket for MailBucket {
         number: u16,
         bytes: Vec<u8>,
     ) -> std::result::Result<String, String> {
-        let up = self.0.resume_multipart_upload(key, upload).map_err(err)?;
+        let up = self
+            .0
+            .resume_multipart_upload(self.at(key), upload)
+            .map_err(err)?;
         let part = up.upload_part(number, bytes).await.map_err(err)?;
         Ok(part.etag())
     }
@@ -993,7 +1288,10 @@ impl mail::Bucket for MailBucket {
         upload: &str,
         parts: Vec<(u16, String)>,
     ) -> std::result::Result<(), String> {
-        let up = self.0.resume_multipart_upload(key, upload).map_err(err)?;
+        let up = self
+            .0
+            .resume_multipart_upload(self.at(key), upload)
+            .map_err(err)?;
         up.complete(parts.into_iter().map(|(n, e)| UploadedPart::new(n, e)))
             .await
             .map_err(err)?;

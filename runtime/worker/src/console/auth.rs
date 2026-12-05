@@ -70,7 +70,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     /// Keeps `c` until it is answered or expires, by the hash of its value.
     pub async fn keep_challenge(&self, c: &Challenge) -> Result<(), String> {
-        put_json(self.site, &at::challenge(&hash(&c.challenge)), c).await
+        put_json(self.state, &at::challenge(&hash(&c.challenge)), c).await
     }
 
     /// Takes the challenge `value` once, for `purpose`, before it expires.
@@ -80,7 +80,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         purpose: &str,
         now_ms: i64,
     ) -> Result<(), String> {
-        let bytes = take(self.site, &at::challenge(&hash(value)))
+        let bytes = take(self.state, &at::challenge(&hash(value)))
             .await?
             .ok_or("no such challenge")?;
         let mut stored: Option<Challenge> = serde_json::from_slice(&bytes).ok();
@@ -96,8 +96,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// Every passkey of the space.
     pub async fn passkeys(&self) -> Result<Vec<Stored>, String> {
         let mut out = Vec::new();
-        for l in self.site.list(at::PASSKEYS).await? {
-            if let Some((p, _)) = get_json::<S, Stored>(self.site, &l.key).await? {
+        for l in self.state.list(at::PASSKEYS).await? {
+            if let Some((p, _)) = get_json::<S, Stored>(self.state, &l.key).await? {
                 out.push(p);
             }
         }
@@ -112,11 +112,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         now_ms: i64,
     ) -> Result<(), String> {
         let key = at::passkey(&hash(&credential.id));
-        if self.site.has(&key).await? {
+        if self.state.has(&key).await? {
             return Err("that passkey is already enrolled".into());
         }
         put_json(
-            self.site,
+            self.state,
             &key,
             &Stored {
                 credential,
@@ -140,7 +140,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         self.take_challenge(&client.challenge, purpose, now_ms)
             .await?;
         let key = at::passkey(&hash(&a.id));
-        let (stored, _) = get_json::<S, Stored>(self.site, &key)
+        let (stored, _) = get_json::<S, Stored>(self.state, &key)
             .await?
             .ok_or("not a passkey of this space")?;
         let known = Known {
@@ -153,7 +153,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let v =
             passkeys::assert(a, credential, &client.challenge, rp).map_err(|p| p.to_string())?;
         let count = v.sign_count;
-        update(self.site, &key, |p: &mut Stored| {
+        update(self.state, &key, |p: &mut Stored| {
             let was = p.credential.sign_count;
             if (count != 0 || was != 0) && count <= was {
                 return Err("the passkey's counter went backwards".into());
@@ -177,7 +177,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let id = b64url(&env.bytes::<32>("pigeon.console.session"));
         let h = hash(&id);
         put_json(
-            self.site,
+            self.state,
             &at::session(&h),
             &SessionRecord {
                 person: person.into(),
@@ -196,7 +196,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         if value.len() != 43 {
             return None;
         }
-        let (s, _) = get_json::<S, SessionRecord>(self.site, &at::session(&hash(value)))
+        let (s, _) = get_json::<S, SessionRecord>(self.state, &at::session(&hash(value)))
             .await
             .ok()??;
         (s.expires_ms > now_ms).then_some(s)
@@ -204,7 +204,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     pub(super) async fn sign_out(&self, req: &Req<'_>) -> Result<Reply, Reply> {
         if let Some(v) = cookie_value(req.cookie) {
-            self.site
+            self.state
                 .delete(&at::session(&hash(v)))
                 .await
                 .map_err(internal)?;
@@ -224,7 +224,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             return None;
         }
         let h = hash(key);
-        let (p, _) = get_json::<S, Proposer>(self.site, &at::proposer(&h))
+        let (p, _) = get_json::<S, Proposer>(self.state, &at::proposer(&h))
             .await
             .ok()??;
         (!p.revoked && p.expires_ms > now_ms).then(|| h[..12].to_owned())
@@ -233,8 +233,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// Every proposer key, by id.
     pub async fn proposers(&self) -> Result<Vec<(String, Proposer)>, String> {
         let mut out = Vec::new();
-        for l in self.site.list(at::PROPOSERS).await? {
-            if let Some((p, _)) = get_json::<S, Proposer>(self.site, &l.key).await? {
+        for l in self.state.list(at::PROPOSERS).await? {
+            if let Some((p, _)) = get_json::<S, Proposer>(self.state, &l.key).await? {
                 let h = l
                     .key
                     .trim_start_matches(at::PROPOSERS)
@@ -261,7 +261,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         );
         let h = hash(&key);
         put_json(
-            self.site,
+            self.state,
             &at::proposer(&h),
             &Proposer {
                 label,
@@ -280,10 +280,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     pub(super) async fn proposer_revoke(&self, req: &Req<'_>) -> Result<Reply, Reply> {
         let b: IdBody = parse(req.body)?;
-        for l in self.site.list(at::PROPOSERS).await.map_err(internal)? {
+        for l in self.state.list(at::PROPOSERS).await.map_err(internal)? {
             let h = l.key.trim_start_matches(at::PROPOSERS);
             if h.starts_with(&b.id) && b.id.len() == 12 {
-                update(self.site, &l.key, |p: &mut Proposer| {
+                update(self.state, &l.key, |p: &mut Proposer| {
                     p.revoked = true;
                     Ok(true)
                 })
@@ -304,7 +304,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         if h != want || now_ms >= until {
             return None;
         }
-        let (state, _) = get_json::<S, State>(self.site, keys::STATE).await.ok()??;
+        let (state, _) = get_json::<S, State>(self.state, keys::STATE).await.ok()??;
         (!state.enrol_used.contains(&h)).then_some(h)
     }
 
@@ -337,7 +337,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let credential = passkeys::register(registration, &client.challenge, &self.cfg.rp, OWNER)
             .map_err(|p| p.to_string())?;
         let mut spent = false;
-        update(self.site, keys::STATE, |s: &mut State| {
+        update(self.state, keys::STATE, |s: &mut State| {
             if s.enrol_used.iter().any(|h| h == hash) {
                 return Err("the enrolment code is used".into());
             }

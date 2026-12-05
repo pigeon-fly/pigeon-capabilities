@@ -299,7 +299,12 @@ impl Running<'_> {
         };
         read(&answer)?;
         if let Some(m) = &migration
-            && let Some(w) = self.read.account.workers.iter_mut().find(|w| w.name == *name)
+            && let Some(w) = self
+                .read
+                .account
+                .workers
+                .iter_mut()
+                .find(|w| w.name == *name)
         {
             w.migration_tag = Some(m.new_tag.clone());
         }

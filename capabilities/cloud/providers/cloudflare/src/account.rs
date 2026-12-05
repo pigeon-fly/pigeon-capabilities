@@ -152,7 +152,15 @@ impl Account {
         keep: &[&str],
         modules: Vec<Module>,
     ) -> Result<Call<()>, Problems> {
-        self.upload_worker_migrating(name, main, compatibility_date, bindings, keep, None, modules)
+        self.upload_worker_migrating(
+            name,
+            main,
+            compatibility_date,
+            bindings,
+            keep,
+            None,
+            modules,
+        )
     }
 
     /// [`upload_worker`](Self::upload_worker), carrying a Durable Object `migration`.

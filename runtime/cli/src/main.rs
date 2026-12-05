@@ -10,6 +10,9 @@
 //!   sent; the owner approves it with a passkey and the Worker's executor applies it.
 //! - `apply --plan plan.json`: a bootstrap: read and plan again, refuse unless the digest is
 //!   the one given, then run it on the run's key.
+//! - `enrol`: for a space with a console, after its first apply: a one-time enrolment code
+//!   for the first passkey (printed once, to the owner), its hash put into the Worker as
+//!   `ENROL`, and the console's first state written where the host keeps its objects.
 //! - `lend-key`: the lending key's public half, which a borrower pins.
 //! - `convert-host`: a host's old `host/host.toml` as `.pigeon/host.toml`, once.
 //!
@@ -89,6 +92,9 @@ enum Command {
         #[command(flatten)]
         args: Args,
     },
+    /// Make the one-time enrolment code for the console's first passkey (30 minutes) and put
+    /// its hash into the Worker; prints the code once. Run by the owner, on the run's key.
+    Enrol,
     /// Print the lending key's public half, for a borrower to pin as `[lender] key`.
     LendKey,
     /// Write .pigeon/host.toml from a host's old host/host.toml.
@@ -629,6 +635,69 @@ async fn main() -> Result<()> {
                 println!("{l}");
             }
             ended.result.map_err(|p| anyhow!("the run stopped:\n{p}"))?;
+        }
+        Command::Enrol => {
+            use pigeon_cloud_cloudflare::{Account, http::Secret};
+            use pigeon_web_console::host::{ENROL_SECRET, LOCK, STATE, STATE_EMPTY};
+            let r = load(&root)?;
+            let s = settings(&r);
+            if !s.console {
+                bail!("{PATH} runs no console (`console = true`): nothing to enrol");
+            }
+            let worker = r
+                .space
+                .worker()
+                .ok_or_else(|| anyhow!("the record names no Worker"))?;
+            let d = direct(&r)?;
+            let api = Account::new(&d.account);
+            use pigeon_runtime_transport::call;
+            // The console's first state and the lock, where the host keeps its objects,
+            // unless they are there: a second enrolment keeps the codes already used.
+            let bucket = &s.ledger.bucket;
+            for (key, text) in [
+                (STATE, STATE_EMPTY),
+                (LOCK, pigeon_cloud_tokens::proposal::Lock::FREE),
+            ] {
+                let there = call(&d.api, &d.token, api.get_object(bucket, key))
+                    .await
+                    .map_err(|e| anyhow!("{e}"))?;
+                if there.is_none() {
+                    call(
+                        &d.api,
+                        &d.token,
+                        api.put_object(
+                            bucket,
+                            key,
+                            text.as_bytes().to_vec(),
+                            "application/json",
+                            Some("no-store"),
+                        ),
+                    )
+                    .await
+                    .map_err(|e| anyhow!("{e}"))?;
+                }
+            }
+            let seed = os_seed().map_err(|e| anyhow!(e))?;
+            let mut random = [0u8; 20];
+            random.copy_from_slice(&seed[..20]);
+            let (code, kept) = pigeon_identity_passkeys::enrol::enrol_code(random, now_ms());
+            call(
+                &d.api,
+                &d.token,
+                api.put_secret(&worker, ENROL_SECRET, &Secret::new(kept)),
+            )
+            .await
+            .map_err(|e| anyhow!("{e}"))?;
+            let name = s
+                .lender
+                .as_ref()
+                .map(|l| l.name.clone())
+                .unwrap_or_else(|| r.space.record.id.clone());
+            println!("enrolment code (one use, 30 minutes; not shown again):\n\n  {code}\n");
+            println!(
+                "Open https://{name}, choose \"Have an enrolment code?\", enter it and create the \
+                 passkey when the browser asks."
+            );
         }
         Command::LendKey => {
             let r = load(&root)?;

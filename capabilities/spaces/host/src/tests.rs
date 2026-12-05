@@ -312,8 +312,14 @@ fn how_a_route_serves_follows_face_and_access() {
         allow: vec!["members".into()],
     });
     assert_eq!(served(&r, "rough-pear.example.test", "/"), Served::Mixed);
-    assert_eq!(served(&r, "rough-pear.example.test", "/reports/"), Served::Gated);
-    assert_eq!(served(&r, "rough-pear.example.test", "/reports/q4/"), Served::Gated);
+    assert_eq!(
+        served(&r, "rough-pear.example.test", "/reports/"),
+        Served::Gated
+    );
+    assert_eq!(
+        served(&r, "rough-pear.example.test", "/reports/q4/"),
+        Served::Gated
+    );
 }
 
 fn changes(p: &HostPlan) -> Vec<String> {
@@ -348,13 +354,18 @@ fn buckets_by_role_plan_every_bucket_the_lock_and_the_executor() {
         "rough-pear-data-audit",
     ] {
         assert_eq!(
-            lines.iter().filter(|l| **l == format!("create bucket {b}")).count(),
+            lines
+                .iter()
+                .filter(|l| **l == format!("create bucket {b}"))
+                .count(),
             1,
             "{lines:#?}"
         );
     }
     assert!(
-        lines.contains(&"lock bucket rough-pear-data-audit: nothing in it ever overwritten or deleted".into()),
+        lines.contains(
+            &"lock bucket rough-pear-data-audit: nothing in it ever overwritten or deleted".into()
+        ),
         "{lines:#?}"
     );
     let upload = p
@@ -372,7 +383,10 @@ fn buckets_by_role_plan_every_bucket_the_lock_and_the_executor() {
     };
     assert_eq!(name, "rough-pear");
     let x = executor.as_ref().expect("the executor's object");
-    assert_eq!((x.class.as_str(), x.tag.as_str(), x.migrate), ("Executor", "v1", true));
+    assert_eq!(
+        (x.class.as_str(), x.tag.as_str(), x.migrate),
+        ("Executor", "v1", true)
+    );
     // The buckets and the lock come before the Worker.
     let at = |l: &str| p.lines.iter().position(|x| x.starts_with(l)).unwrap();
     assert!(at("lock bucket") < at("upload Worker"));
@@ -388,25 +402,35 @@ fn buckets_by_role_plan_every_bucket_the_lock_and_the_executor() {
                     done.account.buckets.push(name.clone())
                 }
                 pigeon_spaces_plan::Step::UploadWorker { name, .. } => {
-                    done.account.workers.push(pigeon_spaces_plan::account::SeenWorker {
-                        name: name.clone(),
-                        workers_dev: false,
-                        migration_tag: Some("v1".into()),
-                    });
+                    done.account
+                        .workers
+                        .push(pigeon_spaces_plan::account::SeenWorker {
+                            name: name.clone(),
+                            workers_dev: false,
+                            migration_tag: Some("v1".into()),
+                        });
                     done.uploads.bundles.insert(name.clone(), "bundle-1".into());
                 }
                 _ => {}
             }
         }
     }
-    done.account.locks.push(pigeon_spaces_plan::account::SeenLock {
-        bucket: "rough-pear-data-audit".into(),
-        locked: true,
-        retention_days: None,
-    });
+    done.account
+        .locks
+        .push(pigeon_spaces_plan::account::SeenLock {
+            bucket: "rough-pear-data-audit".into(),
+            locked: true,
+            retention_days: None,
+        });
     done.manifest = Some(manifest());
     let again = s
-        .plan(&done, Some(&manifest()), Some("bundle-1".into()), Day(20_791), vec![])
+        .plan(
+            &done,
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
         .expect("plan");
     let left = changes(&again);
     assert!(
@@ -416,7 +440,13 @@ fn buckets_by_role_plan_every_bucket_the_lock_and_the_executor() {
     // A lock taken off outside pigeon is planned back.
     done.account.locks[0].locked = false;
     let back = s
-        .plan(&done, Some(&manifest()), Some("bundle-1".into()), Day(20_791), vec![])
+        .plan(
+            &done,
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
         .expect("plan");
     assert!(changes(&back).iter().any(|l| l.starts_with("lock bucket")));
 }

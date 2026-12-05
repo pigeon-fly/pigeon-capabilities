@@ -520,7 +520,15 @@ outcome; never a value. A failure to write it is logged and does not stop the ru
 |---|---|---|
 | R3.1 settings (done) | `spaces.core`: `[buckets]`, `[audit]`, the Worker named after the space; `spaces.host`: the site's bucket checked against its access | the two live hosts' settings read and plan unchanged |
 | R3.2 plan (done) | `spaces.plan`: the host's buckets, `lock_bucket`, the executor object on the upload; `cloud.cloudflare`: the lock call and read, bindings by role, the Durable Object binding and migration | a plan for a space with `[buckets]` from an empty account, and again once applied |
-| R3.3 runtime 0.2.0 | `runtime/worker`: bindings by role, `Executor`, no cron, audit records; old settings still served by `SITE`/`MAIL` | the console tests run on the queue; a release with its digest |
+| R3.3 runtime 0.2.0 (done) | `runtime/worker`: bindings by role, `Executor`, no cron, audit records; old settings still served by `SITE`/`MAIL` | the console tests run on the queue; a release with its digest |
+
+Found on the way: nothing in the runtime ever set a cron trigger; a space's `*/10` came from the
+host bootstrap that H7 removed, and so did the console's first `STATE`, `LOCK` and `ENROL`. The
+CLI's `pigeon enrol` now does the last three for a space with a console: it writes the empty
+state and the free lock to the ledger's bucket when they are absent, and puts a fresh enrolment
+code as the Worker's `ENROL` secret, printing it once. A space on runtime 0.2 runs approved
+proposals from `Executor`'s alarm, armed by the approval itself and by the owner opening the
+console; the hourly tend (clearing, sweeping, refreshing) runs from the same alarm.
 
 ## Stand-up: wire the hosts, migrate, test, deploy
 

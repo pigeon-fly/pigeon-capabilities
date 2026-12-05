@@ -18,23 +18,28 @@ pub use pigeon_cloud_tokens::proposal::{
     CHALLENGE_KEEP_MS, HISTORY_KEEP_MS, LOCK_MS, Lock, STAGE_KEEP_MS,
 };
 
-/// The two buckets, for the executor: the site bucket and the mail bucket by name.
+/// The Worker's buckets, for the executor: the console's state bucket (the ledger's), the
+/// mail bucket before `[buckets]`, and every other bucket bound, by name.
 pub struct Buckets<'a, S> {
-    pub site_name: &'a str,
-    pub site: &'a S,
+    pub state_name: &'a str,
+    pub state: &'a S,
     pub mail_name: &'a str,
     pub mail: &'a S,
+    pub named: &'a [(String, &'a S)],
 }
 
 impl<S: Store> Buckets<'_, S> {
     fn of(&self, bucket: &str) -> Result<&S, String> {
-        if bucket == self.site_name {
-            Ok(self.site)
-        } else if bucket == self.mail_name {
-            Ok(self.mail)
-        } else {
-            Err(format!("the Worker has no binding for bucket {bucket}"))
+        if bucket == self.state_name {
+            return Ok(self.state);
         }
+        if let Some((_, s)) = self.named.iter().find(|(n, _)| n == bucket) {
+            return Ok(s);
+        }
+        if bucket == self.mail_name {
+            return Ok(self.mail);
+        }
+        Err(format!("the Worker has no binding for bucket {bucket}"))
     }
 }
 
@@ -64,10 +69,11 @@ impl<S: Store> Objects for Buckets<'_, S> {
 impl<S: Store, H: Http> Console<'_, S, H> {
     fn buckets(&self) -> Buckets<'_, S> {
         Buckets {
-            site_name: &self.cfg.settings.ledger.bucket,
-            site: self.site,
+            state_name: &self.cfg.settings.ledger.bucket,
+            state: self.state,
             mail_name: &self.cfg.settings.mail_bucket,
             mail: self.mail,
+            named: &self.buckets,
         }
     }
 
@@ -90,14 +96,14 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     /// Takes the lock for `holder`; false when another run holds it.
     pub async fn lock(&self, holder: &str, now_ms: i64) -> Result<bool, String> {
-        let (l, etag) = get_json::<S, Lock>(self.site, keys::LOCK)
+        let (l, etag) = get_json::<S, Lock>(self.state, keys::LOCK)
             .await?
             .ok_or("no executor lock: run the bootstrap")?;
         if l.holder.is_some() && l.until_ms > now_ms {
             return Ok(false);
         }
         put_json_if(
-            self.site,
+            self.state,
             keys::LOCK,
             &Lock {
                 holder: Some(holder.into()),
@@ -110,7 +116,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     /// Lets the lock go, if `holder` still has it.
     pub async fn unlock(&self, holder: &str) -> Result<(), String> {
-        update(self.site, keys::LOCK, |l: &mut Lock| {
+        update(self.state, keys::LOCK, |l: &mut Lock| {
             if l.holder.as_deref() != Some(holder) {
                 return Ok(false);
             }
@@ -123,7 +129,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     async fn record_tokens(&self, tokens: &[TokenUse]) {
         for t in tokens {
-            if let Err(e) = put_json(self.site, &at::token(&t.id), t).await {
+            if let Err(e) = put_json(self.state, &at::token(&t.id), t).await {
                 crate::log(&format!("token {} not recorded: {e}", t.id));
             }
         }
@@ -132,8 +138,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// Every token the executor minted, newest first.
     pub async fn tokens(&self) -> Result<Vec<TokenUse>, String> {
         let mut out = Vec::new();
-        for l in self.site.list(at::TOKENS).await? {
-            if let Some((t, _)) = get_json::<S, TokenUse>(self.site, &l.key).await? {
+        for l in self.state.list(at::TOKENS).await? {
+            if let Some((t, _)) = get_json::<S, TokenUse>(self.state, &l.key).await? {
                 out.push(t);
             }
         }
@@ -159,7 +165,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let key = at::proposal(id);
         // Approved → running, conditionally: never twice.
         let mut taken = false;
-        let p = update(self.site, &key, |p: &mut Proposal| {
+        let p = update(self.state, &key, |p: &mut Proposal| {
             let bound = p
                 .approval
                 .as_ref()
@@ -190,7 +196,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             o
         } else {
             let buckets = self.buckets();
-            let staged = Staged(self.site);
+            let staged = Staged(self.state);
             let mut runner = self.runner(&buckets, &staged);
             let ended = runner
                 .run(Execute {
@@ -220,12 +226,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             RunStatus::Failed => Status::Failed,
         };
         let kept = outcome.clone();
-        update(self.site, &key, |p: &mut Proposal| {
+        update(self.state, &key, |p: &mut Proposal| {
             p.status = status;
             p.outcome = Some(kept.clone());
             Ok(true)
         })
         .await?;
+        self.audit(id, &run_record(&p, &outcome, env.now_ms)).await;
         Ok(Some(outcome))
     }
 
@@ -236,7 +243,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             return;
         }
         let buckets = self.buckets();
-        let staged = Staged(self.site);
+        let staged = Staged(self.state);
         let mut runner = self.runner(&buckets, &staged);
         let ended = runner
             .run(ReadNow {
@@ -262,7 +269,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     read,
                     read_at_ms: env.now_ms,
                 };
-                if let Err(e) = put_json(self.site, keys::SNAPSHOT, &s).await {
+                if let Err(e) = put_json(self.state, keys::SNAPSHOT, &s).await {
                     crate::log(&format!("snapshot not kept: {e}"));
                 }
             }
@@ -273,13 +280,81 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         }
     }
 
-    /// The cron: clear what expired; then, under the lock, the sweep, the approved proposals
-    /// not yet run, and the snapshot. Answers what it did, for the log.
-    pub async fn scheduled(&self, env: &Env) -> Vec<String> {
+    /// The executor's object's alarm (runtime 0.2): one at a time by construction, so no lock.
+    /// A proposal still running died with the last alarm and is marked failed; then `queue`,
+    /// oldest first, and any other approved proposal (one whose hand-over was lost). Answers
+    /// what it did, for the log.
+    pub async fn alarm(&self, env: &Env, queue: &[String]) -> Vec<String> {
+        let mut said = Vec::new();
+        match self.stopped_runs(env.now_ms).await {
+            Ok(ids) => {
+                for id in ids {
+                    said.push(format!("proposal {id}: the run stopped"));
+                    self.audit(&id, &stopped_record(&id, env.now_ms)).await;
+                }
+            }
+            Err(e) => said.push(format!("stopped runs: {e}")),
+        }
+        let mut ids: Vec<String> = queue.to_vec();
+        if let Ok(ps) = self.proposals().await {
+            let mut rest: Vec<&Proposal> = ps
+                .iter()
+                .filter(|p| p.status == Status::Approved && !ids.contains(&p.id))
+                .collect();
+            rest.sort_by_key(|p| p.approval.as_ref().map(|a| a.at_ms).unwrap_or_default());
+            ids.extend(rest.into_iter().map(|p| p.id.clone()));
+        }
+        for id in ids {
+            match self.run_locked(env, &id).await {
+                Ok(Some(o)) => said.push(format!("proposal {id}: {:?}", o.status)),
+                Ok(None) => said.push(format!("proposal {id}: not approved; left")),
+                Err(e) => said.push(format!("proposal {id}: {e}")),
+            }
+        }
+        said
+    }
+
+    /// What the alarm does every hour, and the cron did every ten minutes: clear what
+    /// expired, revoke this space's leftover minted tokens, read the account. Without a lock:
+    /// the caller holds one (the cron) or is one (the object).
+    pub async fn tend(&self, env: &Env) -> Vec<String> {
         let mut said = Vec::new();
         if let Err(e) = self.clear(env.now_ms).await {
             said.push(format!("clearing: {e}"));
         }
+        if self.mint_key.is_none() {
+            said.push(format!("no {}: nothing swept or read", keys::MINT_SECRET));
+            return said;
+        }
+        let buckets = self.buckets();
+        let staged = Staged(self.state);
+        let mut runner = self.runner(&buckets, &staged);
+        let ended = runner
+            .run(Sweep {
+                executor: self.cfg.executor(env.now_ms),
+            })
+            .await;
+        match ended.result {
+            Ok(ids) => {
+                for id in &ids {
+                    let _ = update(self.state, &at::token(id), |t: &mut TokenUse| {
+                        t.revoked = true;
+                        Ok(true)
+                    })
+                    .await;
+                }
+                said.push(format!("swept {} token(s)", ids.len()));
+            }
+            Err(e) => said.push(format!("sweep: {e}")),
+        }
+        self.refresh(env).await;
+        said
+    }
+
+    /// The cron: clear what expired; then, under the lock, the sweep, the approved proposals
+    /// not yet run, and the snapshot. Answers what it did, for the log.
+    pub async fn scheduled(&self, env: &Env) -> Vec<String> {
+        let mut said = Vec::new();
         let holder = hex::encode(env.bytes::<8>("pigeon.console.cron"));
         match self.lock(&holder, env.now_ms).await {
             Ok(true) => {}
@@ -301,32 +376,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             ),
             Err(e) => said.push(format!("stopped runs: {e}")),
         }
-        if self.mint_key.is_none() {
-            said.push(format!("no {}: nothing swept or read", keys::MINT_SECRET));
-        } else {
-            let buckets = self.buckets();
-            let staged = Staged(self.site);
-            let mut runner = self.runner(&buckets, &staged);
-            let ended = runner
-                .run(Sweep {
-                    executor: self.cfg.executor(env.now_ms),
-                })
-                .await;
-            match ended.result {
-                Ok(ids) => {
-                    for id in &ids {
-                        let _ = update(self.site, &at::token(id), |t: &mut TokenUse| {
-                            t.revoked = true;
-                            Ok(true)
-                        })
-                        .await;
-                    }
-                    said.push(format!("swept {} token(s)", ids.len()));
-                }
-                Err(e) => said.push(format!("sweep: {e}")),
-            }
-            self.refresh(env).await;
-        }
+        said.extend(self.tend(env).await);
         if let Err(e) = self.unlock(&holder).await {
             said.push(e);
         }
@@ -351,17 +401,28 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             if p.status != Status::Running {
                 continue;
             }
-            update(self.site, &at::proposal(&p.id), |q: &mut Proposal| {
+            let finished = self.uploaded_last(&p).await;
+            update(self.state, &at::proposal(&p.id), |q: &mut Proposal| {
                 if q.status != Status::Running {
                     return Ok(false);
                 }
                 let mut o = Outcome::started(now_ms);
-                o.reason = Some(
-                    "the run stopped before it ended: nothing after its last step was done; \
-                     propose again"
-                        .into(),
-                );
-                q.status = Status::Failed;
+                if finished {
+                    o.status = RunStatus::Applied;
+                    o.reason = Some(
+                        "the run stopped after its last step, the Worker's own upload (a new \
+                         version restarts the executor): applied, its outcome not recorded"
+                            .into(),
+                    );
+                    q.status = Status::Applied;
+                } else {
+                    o.reason = Some(
+                        "the run stopped before it ended: nothing after its last step was \
+                         done; propose again"
+                            .into(),
+                    );
+                    q.status = Status::Failed;
+                }
                 q.outcome = Some(o);
                 Ok(true)
             })
@@ -371,23 +432,50 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Ok(ids)
     }
 
+    /// Whether `p`'s plan uploads the Worker, and the Worker was uploaded with `p`'s bundle:
+    /// the upload is a run's last step, so the run did everything.
+    async fn uploaded_last(&self, p: &Proposal) -> bool {
+        let (Some(worker), Some(digest)) = (
+            self.cfg.worker.as_deref(),
+            p.inputs.bundle.as_ref().and_then(|b| b.digest.as_deref()),
+        ) else {
+            return false;
+        };
+        let uploads_worker = p.lines.iter().any(|l| {
+            l.starts_with(&format!("upload Worker {worker}"))
+                || l.starts_with(&format!("upload a new version of Worker {worker}"))
+        });
+        if !uploads_worker {
+            return false;
+        }
+        let loc = &self.cfg.settings.uploads;
+        let buckets = self.buckets();
+        let Ok(store) = buckets.of(&loc.bucket) else {
+            return false;
+        };
+        match get_json::<S, pigeon_spaces_plan::host::Uploads>(store, &loc.key).await {
+            Ok(Some((u, _))) => u.bundles.get(worker).map(String::as_str) == Some(digest),
+            _ => false,
+        }
+    }
+
     /// Clears expired challenges and sessions, marks proposals that waited a day expired, and
     /// deletes staged artifacts no waiting proposal needs, and old history.
     pub async fn clear(&self, now_ms: i64) -> Result<(), String> {
-        for l in self.site.list(at::CHALLENGES).await? {
+        for l in self.state.list(at::CHALLENGES).await? {
             if l.uploaded_ms + CHALLENGE_KEEP_MS < now_ms {
-                self.site.delete(&l.key).await?;
+                self.state.delete(&l.key).await?;
             }
         }
-        for l in self.site.list(at::SESSIONS).await? {
+        for l in self.state.list(at::SESSIONS).await? {
             if l.uploaded_ms + SESSION_TTL_MS < now_ms {
-                self.site.delete(&l.key).await?;
+                self.state.delete(&l.key).await?;
             }
         }
         let mut needed = std::collections::BTreeSet::new();
         for p in self.proposals().await? {
             if p.status == Status::Pending && p.expires_ms <= now_ms {
-                update(self.site, &at::proposal(&p.id), |q: &mut Proposal| {
+                update(self.state, &at::proposal(&p.id), |q: &mut Proposal| {
                     if q.status != Status::Pending {
                         return Ok(false);
                     }
@@ -408,20 +496,65 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     needed.extend(b.modules.iter().map(|m| m.sha256.clone()));
                 }
             } else if p.created_ms + HISTORY_KEEP_MS < now_ms {
-                self.site.delete(&at::proposal(&p.id)).await?;
+                self.state.delete(&at::proposal(&p.id)).await?;
             }
         }
-        for l in self.site.list(keys::STAGE).await? {
+        for l in self.state.list(keys::STAGE).await? {
             let sha = &l.key[keys::STAGE.len()..];
             if l.uploaded_ms + STAGE_KEEP_MS < now_ms && !needed.contains(sha) {
-                self.site.delete(&l.key).await?;
+                self.state.delete(&l.key).await?;
             }
         }
-        for l in self.site.list(at::TOKENS).await? {
+        for l in self.state.list(at::TOKENS).await? {
             if l.uploaded_ms + HISTORY_KEEP_MS < now_ms {
-                self.site.delete(&l.key).await?;
+                self.state.delete(&l.key).await?;
             }
         }
         Ok(())
     }
+}
+
+/// The audit record of a run's end: the proposal, its digest, its steps, who approved it, the
+/// outcome and its reason; never a value.
+pub fn run_record(p: &Proposal, o: &Outcome, at_ms: i64) -> pigeon_approvals_audit::Record {
+    use pigeon_approvals_audit::{Kind, Record};
+    let by = p.approval.as_ref().map(|a| a.person.clone());
+    let what = match o.status {
+        RunStatus::Applied => "applied",
+        RunStatus::Refused => "refused",
+        RunStatus::Failed => "failed",
+    };
+    let tokens: Vec<&str> = o.tokens.iter().map(|t| t.id.as_str()).collect();
+    let line = if tokens.is_empty() {
+        format!("proposal {} {what}", p.id)
+    } else {
+        format!("proposal {} {what}; tokens {}", p.id, tokens.join(", "))
+    };
+    let mut r = Record::new(Kind::Run, at_ms, p.by.clone(), line);
+    r.approval = Some(p.id.clone());
+    r.digest = Some(p.digest.clone());
+    r.subjects = p.lines.clone();
+    r.by = by;
+    r.run = Some(match o.status {
+        RunStatus::Applied => pigeon_approvals::RunStatus::Done,
+        RunStatus::Refused | RunStatus::Failed => pigeon_approvals::RunStatus::Failed,
+    });
+    if let Some(reason) = &o.reason {
+        r.reason = reason.clone();
+    }
+    r
+}
+
+/// The audit record of a run found stopped.
+pub fn stopped_record(id: &str, at_ms: i64) -> pigeon_approvals_audit::Record {
+    use pigeon_approvals_audit::{Kind, Record};
+    let mut r = Record::new(
+        Kind::Ended,
+        at_ms,
+        "executor",
+        format!("proposal {id}: the run stopped before it ended"),
+    );
+    r.approval = Some(id.to_owned());
+    r.run = Some(pigeon_approvals::RunStatus::Failed);
+    r
 }

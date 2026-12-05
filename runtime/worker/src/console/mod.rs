@@ -8,7 +8,8 @@
 //! enrolment with a one-time code (the first passkey, `gate::ENROL_OPTIONS` and `gate::ENROL`,
 //! [`auth`]), a proposer key (the command line's `propose`), and the gate's sign-in itself.
 //!
-//! State is JSON under `_pigeon/console/` in the site bucket ([`crate::store`]): challenges
+//! State is JSON under `_pigeon/console/` in the data bucket (before `[buckets]`, the site
+//! bucket; [`crate::store`]): challenges
 //! (one use, five minutes), sessions (12 hours, kept by the hash of their id), passkeys,
 //! proposer keys (by hash), proposals, the tokens the executor minted (never a value), the
 //! executor's snapshot of the account, the enrolment state and the executor's lock (both made
@@ -118,16 +119,58 @@ impl Config {
 /// The console over its buckets, with the Worker's secrets.
 pub struct Console<'a, S, H> {
     pub cfg: &'a Config,
-    /// The site bucket, where the console keeps its objects.
-    pub site: &'a S,
-    /// The mail bucket, for its count and the executor.
+    /// Where the console keeps its objects (`_pigeon/`): the data bucket, or before
+    /// `[buckets]` the site bucket.
+    pub state: &'a S,
+    /// The mail, for its count: the data bucket under `mail/`, or the mail bucket.
     pub mail: &'a S,
+    /// Every other bucket the Worker is bound to, by name, for the executor (a site's
+    /// publish).
+    pub buckets: Vec<(String, &'a S)>,
+    /// The audit bucket, when there is one: a record per decision and per run.
+    pub audit: Option<&'a S>,
+    /// Proposals approved by this request, for the Worker to hand to the executor's object.
+    pub queued: std::cell::RefCell<Vec<String>>,
     /// The executor's API calls.
     pub http: &'a H,
     /// `MINT_KEY`, once the owner has put it there.
     pub mint_key: Option<String>,
     /// `ENROL`: the enrolment code's hash and expiry.
     pub enrol: Option<String>,
+}
+
+impl<'a, S, H> Console<'a, S, H> {
+    /// A console keeping its objects in `state`, mail in `mail`, and nothing else bound.
+    pub fn new(cfg: &'a Config, state: &'a S, mail: &'a S, http: &'a H) -> Self {
+        Console {
+            cfg,
+            state,
+            mail,
+            buckets: Vec::new(),
+            audit: None,
+            queued: Default::default(),
+            http,
+            mint_key: None,
+            enrol: None,
+        }
+    }
+
+    /// The ids approved by this request, taken.
+    pub fn take_queued(&self) -> Vec<String> {
+        std::mem::take(&mut *self.queued.borrow_mut())
+    }
+}
+
+impl<S: Store, H> Console<'_, S, H> {
+    /// Keeps `record` in the audit bucket, if there is one; a failure is logged, never
+    /// stops what it records.
+    pub async fn audit(&self, id: &str, record: &pigeon_approvals_audit::Record) {
+        let Some(a) = self.audit else { return };
+        let key = record.key(id);
+        if let Err(e) = crate::store::put_json(a, &key, record).await {
+            crate::log(&format!("audit {key} not kept: {e}"));
+        }
+    }
 }
 
 /// The value of the gate's cookie in a `Cookie` header.
@@ -191,7 +234,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                             .unwrap_or_else(|r| r),
                     ),
                     ("/_pigeon/console/reject", _, true) => {
-                        Some(self.reject(req, env).await.unwrap_or_else(|r| r))
+                        Some(self.reject(session, req, env).await.unwrap_or_else(|r| r))
                     }
                     ("/_pigeon/console/passkeys/begin", _, true) => {
                         Some(self.passkey_begin(session, env).await.unwrap_or_else(|r| r))

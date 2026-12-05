@@ -184,11 +184,13 @@ impl Reading {
                 (Some(Some(a)), Some(b)) => Some(a.max(b)),
             });
         }
-        self.account.locks.push(pigeon_spaces_plan::account::SeenLock {
-            bucket: bucket.to_owned(),
-            locked,
-            retention_days: days.flatten(),
-        });
+        self.account
+            .locks
+            .push(pigeon_spaces_plan::account::SeenLock {
+                bucket: bucket.to_owned(),
+                locked,
+                retention_days: days.flatten(),
+            });
     }
 
     /// The account's buckets.

@@ -100,6 +100,8 @@ struct Api {
     calls: RefCell<Vec<(String, String)>>,
     /// The upload's parts, by name.
     uploaded: RefCell<Vec<String>>,
+    /// The upload's metadata.
+    metadata: RefCell<Value>,
 }
 
 impl pigeon_runtime_transport::Http for Api {
@@ -121,10 +123,16 @@ impl pigeon_runtime_transport::Http for Api {
                 *n += 1;
                 ok(json!({"id": format!("tok-{n}"), "name": "pigeon:rough-pear:x", "value": format!("value-{n}")}))
             }
-            "POST /r2/buckets" | "POST /workers/scripts/space/subdomain" => ok(json!({})),
-            "PUT /workers/scripts/space" => {
+            "POST /r2/buckets" => ok(json!({})),
+            w if w.starts_with("POST /workers/scripts/") && w.ends_with("/subdomain") => {
+                ok(json!({}))
+            }
+            w if w.starts_with("PUT /r2/buckets/") && w.ends_with("/lock") => ok(json!({})),
+            w if w.starts_with("PUT /workers/scripts/") => {
                 if let Body::Multipart(parts) = &r.body {
                     *self.uploaded.borrow_mut() = parts.iter().map(|p| p.name.clone()).collect();
+                    *self.metadata.borrow_mut() =
+                        serde_json::from_slice(&parts[0].bytes).unwrap_or_default();
                 }
                 ok(json!({"id": "space"}))
             }
@@ -187,6 +195,10 @@ fn stage(site: &Memory, bytes: &[u8]) -> String {
 }
 
 fn inputs(site: &Memory) -> Inputs {
+    inputs_of(site, RECORD, SETTINGS)
+}
+
+fn inputs_of(site: &Memory, record: &str, settings: &str) -> Inputs {
     let page = b"<h1>hi</h1>".to_vec();
     let mut m = Manifest::default();
     m.objects.insert(
@@ -202,7 +214,7 @@ fn inputs(site: &Memory) -> Inputs {
         ("index.js", b"export default {}"),
         ("index_bg.wasm", b"\0asm"),
     ];
-    let texts = space_texts(None, RECORD, SETTINGS);
+    let texts = space_texts(None, record, settings);
     let modules = files
         .iter()
         .zip(BUNDLE_FILES)
@@ -213,8 +225,8 @@ fn inputs(site: &Memory) -> Inputs {
         })
         .collect();
     Inputs {
-        record: RECORD.into(),
-        host: SETTINGS.into(),
+        record: record.into(),
+        host: settings.into(),
         site: Some(m),
         bundle: Some(BundleRef {
             digest: Some(bundle_digest(files, &texts)),
@@ -229,12 +241,8 @@ fn the_cron_reads_the_account_and_an_approved_proposal_is_applied() {
     let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
     block(put_json(&site, keys::LOCK, &Lock::default())).unwrap();
     let console = Console {
-        cfg: &cfg,
-        site: &site,
-        mail: &mail,
-        http: &api,
         mint_key: Some("parent".into()),
-        enrol: None,
+        ..Console::new(&cfg, &site, &mail, &api)
     };
 
     // The cron: the sweep and the snapshot, on the parent key and a read token, revoked.
@@ -330,12 +338,8 @@ fn without_the_parent_key_nothing_runs() {
     let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
     block(put_json(&site, keys::LOCK, &Lock::default())).unwrap();
     let console = Console {
-        cfg: &cfg,
-        site: &site,
-        mail: &mail,
-        http: &api,
         mint_key: None,
-        enrol: None,
+        ..Console::new(&cfg, &site, &mail, &api)
     };
     let said = block(console.scheduled(&env()));
     assert!(said.iter().any(|l| l.contains("MINT_KEY")), "{said:?}");
@@ -348,12 +352,8 @@ fn a_run_that_stopped_is_marked_failed_by_the_cron() {
     let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
     block(put_json(&site, keys::LOCK, &Lock::default())).unwrap();
     let console = Console {
-        cfg: &cfg,
-        site: &site,
-        mail: &mail,
-        http: &api,
         mint_key: None,
-        enrol: None,
+        ..Console::new(&cfg, &site, &mail, &api)
     };
     let p = Proposal {
         id: "00bb".into(),
@@ -386,4 +386,225 @@ fn a_run_that_stopped_is_marked_failed_by_the_cron() {
         .unwrap();
     assert_eq!(kept.status, Status::Failed);
     assert!(kept.outcome.unwrap().reason.unwrap().contains("stopped"));
+}
+
+/// The space with its buckets by role, on runtime 0.2: its site gated.
+fn by_role() -> (String, String) {
+    let record = RECORD
+        .replace("worker = \"space\"", "worker = \"rough-pear\"")
+        .replace(
+            "bucket = \"space-site\"",
+            "bucket = \"rough-pear-gated-site\"\nbucket_override = true",
+        );
+    let settings = r#"
+runtime = "0.2.0"
+account = "00000000000000000000000000000001"
+compatibility_date = "2026-11-01"
+console = true
+
+[buckets]
+public = "rough-pear-public-site"
+gated = "rough-pear-gated-site"
+data = "rough-pear-data"
+audit = "rough-pear-data-audit"
+
+[audit]
+
+[lender]
+space = "tenant-a"
+name = "rough-pear.example.test"
+for = ["site", "mail"]
+key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+"#;
+    (record, settings.to_owned())
+}
+
+#[test]
+fn the_alarm_runs_an_approved_proposal_on_buckets_by_role_and_audits_it() {
+    let (record, settings) = by_role();
+    let space = Space::load(&record, &settings, &crate::space::offer(), &|_| None).expect("space");
+    let cfg =
+        Config::new(&space, &record, &settings, None, "rough-pear.example.test").expect("config");
+    let (data, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let (public, gated, audit) = (Memory::default(), Memory::default(), Memory::default());
+    let console = Console {
+        mint_key: Some("parent".into()),
+        buckets: vec![
+            ("rough-pear-public-site".into(), &public),
+            ("rough-pear-gated-site".into(), &gated),
+            ("rough-pear-data-audit".into(), &audit),
+        ],
+        audit: Some(&audit),
+        ..Console::new(&cfg, &data, &mail, &api)
+    };
+
+    // The hourly tend: no lock object is needed.
+    let said = block(console.tend(&env()));
+    assert!(said.iter().any(|l| l == "swept 0 token(s)"), "{said:?}");
+    let (snap, _) = block(get_json::<_, Snapshot>(&data, keys::SNAPSHOT))
+        .unwrap()
+        .expect("the snapshot is kept in the data bucket");
+
+    let inputs = inputs_of(&data, &record, &settings);
+    let space = cfg.load(&inputs).expect("the proposal is this space's");
+    let plan = space
+        .plan(
+            &snap.read,
+            inputs.site.as_ref(),
+            inputs.bundle.as_ref().and_then(|b| b.digest.clone()),
+            env().day_utc(),
+            vec![],
+        )
+        .expect("plan");
+    assert!(!plan.stopped, "{:#?}", plan.lines);
+    let mut p = Proposal {
+        id: "00cc".into(),
+        created_ms: NOW,
+        expires_ms: NOW + 60_000,
+        status: Status::Approved,
+        by: "owner".into(),
+        inputs,
+        digest: plan.digest.clone(),
+        lines: plan.lines.clone(),
+        kinds: vec![],
+        approval_bundle: plan.approval.bundle.clone(),
+        notes: vec![],
+        approval: None,
+        outcome: None,
+    };
+    p.approval = Some(Approval {
+        person: "owner".into(),
+        credential: "cred".into(),
+        at_ms: NOW,
+        binding: console.binding("owner", &p).0,
+    });
+    block(put_json(&data, &at::proposal("00cc"), &p)).unwrap();
+
+    let said = block(console.alarm(&env(), &["00cc".to_owned()]));
+    assert_eq!(said, ["proposal 00cc: Applied"], "{said:?}");
+    // The gated site in its bucket, nothing public; the host's objects in the data bucket.
+    assert_eq!(
+        gated.objects.borrow()["index.html"].0,
+        b"<h1>hi</h1>".to_vec()
+    );
+    assert!(public.objects.borrow().is_empty());
+    assert!(data.objects.borrow().contains_key("_pigeon/ledger.json"));
+    assert!(
+        !gated
+            .objects
+            .borrow()
+            .keys()
+            .any(|k| k.starts_with("_pigeon/"))
+    );
+    // The audit lock set; the Worker bound by role, with its executor's object, made once.
+    let calls = api.calls.borrow();
+    assert!(
+        calls
+            .iter()
+            .any(|(w, _)| w == "PUT /r2/buckets/rough-pear-data-audit/lock")
+    );
+    let meta = api.metadata.borrow();
+    let names: Vec<&str> = meta["bindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["name"].as_str().unwrap())
+        .collect();
+    for n in ["SITE", "GATED", "DATA", "AUDIT", "EXECUTOR", "PIGEON_SPACE"] {
+        assert!(names.contains(&n), "{names:?}");
+    }
+    assert!(!names.contains(&"MAIL"));
+    assert_eq!(
+        meta["migrations"],
+        json!({"new_tag": "v1", "new_sqlite_classes": ["Executor"]})
+    );
+    drop(calls);
+    // One audit record of the run, kept by day; a second alarm runs nothing again.
+    let records: Vec<String> = audit.objects.borrow().keys().cloned().collect();
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert!(records[0].starts_with("2026/12/04/") && records[0].ends_with("-00cc.json"));
+    let r: Value = serde_json::from_slice(&audit.objects.borrow()[&records[0]].0).unwrap();
+    assert_eq!(r["kind"], "run");
+    assert_eq!(r["by"], "owner");
+    assert_eq!(r["run"], "done");
+    assert!(!r.to_string().contains("value-"), "never a token's value");
+    let again = block(console.alarm(&env(), &["00cc".to_owned()]));
+    assert_eq!(again, ["proposal 00cc: not approved; left"]);
+}
+
+#[test]
+fn a_decision_is_audited_without_values() {
+    let p = Proposal {
+        id: "00dd".into(),
+        created_ms: NOW,
+        expires_ms: NOW + 60_000,
+        status: Status::Pending,
+        by: "wbp-1".into(),
+        inputs: Inputs {
+            record: RECORD.into(),
+            host: SETTINGS.into(),
+            site: None,
+            bundle: None,
+        },
+        digest: "v1:ab".into(),
+        lines: vec!["create bucket x".into()],
+        kinds: vec![],
+        approval_bundle: "v1:00".into(),
+        notes: vec![],
+        approval: None,
+        outcome: None,
+    };
+    let r = super::proposals::decision_record(&p, "owner", false, NOW);
+    let v = serde_json::to_value(&r).unwrap();
+    assert_eq!(v["kind"], "decision");
+    assert_eq!(v["approve"], false);
+    assert_eq!(v["actor"], "wbp-1");
+    assert_eq!(v["subjects"], json!(["create bucket x"]));
+    assert!(!v.to_string().contains("rough-pear"), "no record text: {v}");
+}
+
+#[test]
+fn a_run_stopped_after_the_worker_s_own_upload_is_applied() {
+    let cfg = config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let console = Console::new(&cfg, &site, &mail, &api);
+    let inputs = inputs(&site);
+    let digest = inputs.bundle.as_ref().unwrap().digest.clone().unwrap();
+    let running = |id: &str, lines: Vec<String>| Proposal {
+        id: id.into(),
+        created_ms: NOW,
+        expires_ms: NOW + 60_000,
+        status: Status::Running,
+        by: "owner".into(),
+        inputs: inputs.clone(),
+        digest: "v1:00".into(),
+        lines,
+        kinds: vec![],
+        approval_bundle: "v1:00".into(),
+        notes: vec![],
+        approval: None,
+        outcome: None,
+    };
+    // One whose plan uploads the Worker, which carries its bundle; one whose plan does not.
+    let up = running("00ee", vec!["upload a new version of Worker space".into()]);
+    let not = running("00ff", vec!["create bucket x".into()]);
+    block(put_json(&site, &at::proposal("00ee"), &up)).unwrap();
+    block(put_json(&site, &at::proposal("00ff"), &not)).unwrap();
+    block(put_json(
+        &site,
+        "_pigeon/uploads.json",
+        &json!({"bundles": {"space": digest}}),
+    ))
+    .unwrap();
+    let ids = block(console.stopped_runs(NOW)).unwrap();
+    assert_eq!(ids.len(), 2);
+    let status = |id: &str| {
+        block(get_json::<_, Proposal>(&site, &at::proposal(id)))
+            .unwrap()
+            .unwrap()
+            .0
+            .status
+    };
+    assert_eq!(status("00ee"), Status::Applied);
+    assert_eq!(status("00ff"), Status::Failed);
 }

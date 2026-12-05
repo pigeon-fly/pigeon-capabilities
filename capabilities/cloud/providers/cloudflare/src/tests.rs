@@ -718,7 +718,15 @@ audit = "a-data-audit"
         let m = crate::apply::migration_for(&step, &Seen::default()).expect("a migration");
         assert_eq!(m.old_tag, None);
         let c = Account::new(ACCOUNT)
-            .upload_worker_migrating("worker-a", "index.js", "2026-11-01", &b, KEEP_SECRETS, Some(&m), vec![])
+            .upload_worker_migrating(
+                "worker-a",
+                "index.js",
+                "2026-11-01",
+                &b,
+                KEEP_SECRETS,
+                Some(&m),
+                vec![],
+            )
             .expect("an upload");
         let Body::Multipart(parts) = &c.request.body else {
             panic!("multipart");
@@ -744,11 +752,18 @@ audit = "a-data-audit"
             "step": "lock_bucket", "name": "a-data-audit", "replaces": false
         }))
         .expect("a step");
-        let c = calls(&Account::new(ACCOUNT), &Seen::default(), &Ids::default(), &step)
-            .expect("calls");
+        let c = calls(
+            &Account::new(ACCOUNT),
+            &Seen::default(),
+            &Ids::default(),
+            &step,
+        )
+        .expect("calls");
         assert_eq!(
             paths(&c),
-            [format!("Put /accounts/{ACCOUNT}/r2/buckets/a-data-audit/lock")]
+            [format!(
+                "Put /accounts/{ACCOUNT}/r2/buckets/a-data-audit/lock"
+            )]
         );
         let Body::Json(body) = &c[0].request.body else {
             panic!("json");

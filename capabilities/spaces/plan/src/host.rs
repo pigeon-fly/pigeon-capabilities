@@ -505,7 +505,10 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
         }
         // The executor's Durable Object rides on the Worker's upload; its class is made once.
         if let (Step::UploadWorker { name, executor, .. }, Some(class)) = (&mut s, &m.executor) {
-            let at = m.account.worker(name).and_then(|w| w.migration_tag.as_deref());
+            let at = m
+                .account
+                .worker(name)
+                .and_then(|w| w.migration_tag.as_deref());
             *executor = Some(crate::step::ExecutorObject {
                 class: class.clone(),
                 tag: EXECUTOR_TAG.into(),

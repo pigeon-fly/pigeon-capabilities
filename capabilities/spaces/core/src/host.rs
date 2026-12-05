@@ -165,7 +165,10 @@ impl Buckets {
 
     /// The role of bucket `name`, if it is one of these.
     pub fn role(&self, name: &str) -> Option<Role> {
-        self.all().into_iter().find(|(_, b)| *b == name).map(|(r, _)| r)
+        self.all()
+            .into_iter()
+            .find(|(_, b)| *b == name)
+            .map(|(r, _)| r)
     }
 
     fn at(&self, key: &str) -> Location {
@@ -318,7 +321,9 @@ impl HostSettings {
                     ("uploads", &self.uploads),
                 ] {
                     if loc.bucket.is_empty() || loc.key.is_empty() {
-                        err(format!("[{what}] is missing (or name the buckets in [buckets])"));
+                        err(format!(
+                            "[{what}] is missing (or name the buckets in [buckets])"
+                        ));
                     }
                 }
                 if self.audit.is_some() {
@@ -335,7 +340,9 @@ impl HostSettings {
                         ));
                     }
                     if names[..i].iter().any(|(_, n)| n == name) {
-                        err(format!("[buckets] names `{name}` twice: one bucket, one role"));
+                        err(format!(
+                            "[buckets] names `{name}` twice: one bucket, one role"
+                        ));
                     }
                 }
                 if self.mail_bucket != b.data {
@@ -356,7 +363,9 @@ impl HostSettings {
                     if let Some(l) = loc
                         && l.bucket != b.data
                     {
-                        err(format!("with [buckets], [{what}] is kept in the data bucket"));
+                        err(format!(
+                            "with [buckets], [{what}] is kept in the data bucket"
+                        ));
                     }
                 }
             }
@@ -426,7 +435,8 @@ fn is_digest(s: &str) -> bool {
 /// with a hyphen.
 fn is_bucket_name(s: &str) -> bool {
     (3..=63).contains(&s.len())
-        && s.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+        && s.bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
         && !s.starts_with('-')
         && !s.ends_with('-')
 }

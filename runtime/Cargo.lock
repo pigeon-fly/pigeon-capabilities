@@ -957,6 +957,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-approvals-audit"
+version = "0.1.2"
+dependencies = [
+ "pigeon-approvals",
+ "pigeon-kit",
+ "pigeon-policy",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-cloud-cloudflare"
 version = "0.2.0"
 dependencies = [
@@ -1237,14 +1248,16 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
  "getrandom 0.2.17",
  "hex",
  "pigeon-cloud-cloudflare",
+ "pigeon-cloud-tokens",
  "pigeon-email-receive",
+ "pigeon-identity-passkeys",
  "pigeon-kit",
  "pigeon-runtime-transport",
  "pigeon-site",
@@ -1280,12 +1293,14 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
  "getrandom 0.2.17",
  "hex",
+ "pigeon-approvals",
+ "pigeon-approvals-audit",
  "pigeon-cloud-cloudflare",
  "pigeon-cloud-tokens",
  "pigeon-content",
@@ -1306,6 +1321,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "wasm-bindgen",
  "worker",
 ]
 

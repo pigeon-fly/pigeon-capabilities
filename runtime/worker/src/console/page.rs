@@ -31,7 +31,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let tokens = self.tokens().await.map_err(internal)?;
         let proposers = self.proposers().await.map_err(internal)?;
         let mail = self.mail_count().await.map_err(internal)?;
-        let snapshot = get_json::<S, Snapshot>(self.site, keys::SNAPSHOT)
+        let snapshot = get_json::<S, Snapshot>(self.state, keys::SNAPSHOT)
             .await
             .map_err(internal)?
             .map(|(s, _)| s.read_at_ms);

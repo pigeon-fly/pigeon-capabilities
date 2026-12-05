@@ -56,8 +56,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// Every proposal, newest first.
     pub async fn proposals(&self) -> Result<Vec<Proposal>, String> {
         let mut out = Vec::new();
-        for l in self.site.list(at::PROPOSALS).await? {
-            if let Some((p, _)) = get_json::<S, Proposal>(self.site, &l.key).await? {
+        for l in self.state.list(at::PROPOSALS).await? {
+            if let Some((p, _)) = get_json::<S, Proposal>(self.state, &l.key).await? {
                 out.push(p);
             }
         }
@@ -66,7 +66,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 
     pub(super) async fn snapshot_reply(&self) -> Result<Reply, Reply> {
-        match get_json::<S, Snapshot>(self.site, keys::SNAPSHOT)
+        match get_json::<S, Snapshot>(self.state, keys::SNAPSHOT)
             .await
             .map_err(internal)?
         {
@@ -86,7 +86,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             if !is_sha256(x) {
                 return Err(Reply::error(400, format!("`{x}` is not a SHA-256")));
             }
-            if !self.site.has(&at::stage(x)).await.map_err(internal)? {
+            if !self.state.has(&at::stage(x)).await.map_err(internal)? {
                 missing.push(x.clone());
             }
         }
@@ -105,8 +105,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             return Err(Reply::error(422, "the body's SHA-256 is not the path's"));
         }
         let key = at::stage(sha256);
-        if !self.site.has(&key).await.map_err(internal)? {
-            self.site
+        if !self.state.has(&key).await.map_err(internal)? {
+            self.state
                 .put(
                     &key,
                     req.body.to_vec(),
@@ -127,11 +127,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .cfg
             .load(&sub.inputs)
             .map_err(|e| Reply::error(422, e))?;
-        let staged = Staged(self.site);
+        let staged = Staged(self.state);
         if let Some(m) = &sub.inputs.site {
             for (k, e) in &m.objects {
                 if !self
-                    .site
+                    .state
                     .has(&at::stage(&e.sha256))
                     .await
                     .map_err(internal)?
@@ -145,7 +145,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 .await
                 .map_err(|e| Reply::error(422, format!("the Worker bundle: {e}")))?;
         }
-        let (snapshot, _) = get_json::<S, Snapshot>(self.site, keys::SNAPSHOT)
+        let (snapshot, _) = get_json::<S, Snapshot>(self.state, keys::SNAPSHOT)
             .await
             .map_err(internal)?
             .ok_or_else(|| Reply::error(409, "the executor has not read the account yet"))?;
@@ -197,7 +197,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             approval: None,
             outcome: None,
         };
-        put_json(self.site, &at::proposal(&id), &p)
+        put_json(self.state, &at::proposal(&id), &p)
             .await
             .map_err(internal)?;
         Ok(Reply::json(
@@ -248,7 +248,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(Reply::error(404, "no such proposal"));
         }
-        let (p, _) = get_json::<S, Proposal>(self.site, &at::proposal(id))
+        let (p, _) = get_json::<S, Proposal>(self.state, &at::proposal(id))
             .await
             .map_err(internal)?
             .ok_or_else(|| Reply::error(404, "no such proposal"))?;
@@ -303,7 +303,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         }
         let digest = p.digest.clone();
         let mut moved = false;
-        update(self.site, &at::proposal(&p.id), |q: &mut Proposal| {
+        update(self.state, &at::proposal(&p.id), |q: &mut Proposal| {
             if q.status != Status::Pending || q.digest != digest {
                 return Ok(false);
             }
@@ -325,21 +325,32 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 "the proposal changed while it was approved",
             ));
         }
-        // The run is the cron's, never this request's: a request is canceled when its client
-        // goes, and a run cut short leaves the proposal running.
+        self.audit(&p.id, &decision_record(&p, &s.person, true, env.now_ms))
+            .await;
+        // The run is never this request's: a request is canceled when its client goes, and a
+        // run cut short leaves the proposal running. The executor's object runs it at once
+        // (the Worker hands it the id); before it, the next cron run.
+        self.queued.borrow_mut().push(p.id.clone());
+        let reason = if self.cfg.settings.executor_object() {
+            "the executor applies it now"
+        } else {
+            "the next cron run (every ten minutes) applies it"
+        };
         Ok(Reply::json(
             200,
-            json!({"ok": true, "id": p.id, "run": {
-                "status": "queued",
-                "reason": "the next cron run (every ten minutes) applies it"
-            }}),
+            json!({"ok": true, "id": p.id, "run": {"status": "queued", "reason": reason}}),
         ))
     }
 
-    pub(super) async fn reject(&self, req: &Req<'_>, env: &Env) -> Result<Reply, Reply> {
+    pub(super) async fn reject(
+        &self,
+        s: &SessionRecord,
+        req: &Req<'_>,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
         let b: IdBody = parse(req.body)?;
         let p = self.open_proposal(&b.id, env.now_ms).await?;
-        update(self.site, &at::proposal(&p.id), |q: &mut Proposal| {
+        update(self.state, &at::proposal(&p.id), |q: &mut Proposal| {
             if q.status != Status::Pending {
                 return Ok(false);
             }
@@ -348,6 +359,35 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         })
         .await
         .map_err(internal)?;
+        self.audit(&p.id, &decision_record(&p, &s.person, false, env.now_ms))
+            .await;
         Ok(Reply::json(200, json!({"ok": true})))
     }
+}
+
+/// The audit record of a decision on `p` by `person`: approved or rejected, with its digest
+/// and steps; never a value.
+pub fn decision_record(
+    p: &Proposal,
+    person: &str,
+    approve: bool,
+    at_ms: i64,
+) -> pigeon_approvals_audit::Record {
+    use pigeon_approvals_audit::{Kind, Record};
+    let mut r = Record::new(
+        Kind::Decision,
+        at_ms,
+        p.by.clone(),
+        format!(
+            "proposal {} {} by {person}",
+            p.id,
+            if approve { "approved" } else { "rejected" }
+        ),
+    );
+    r.approval = Some(p.id.clone());
+    r.digest = Some(p.digest.clone());
+    r.subjects = p.lines.clone();
+    r.by = Some(person.to_owned());
+    r.approve = Some(approve);
+    r
 }
