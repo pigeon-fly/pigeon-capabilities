@@ -122,13 +122,14 @@ fn problem(code: pigeon_kit::Code, at: impl Into<String>, message: impl Into<Str
 }
 
 /// The name of a space's Worker, from what it serves: a space whose id is a lent name
-/// ([`Record::lent_name`]) keeps its id, so adding a zone later moves neither its Worker nor its
-/// bucket; else its primary zone without the TLD (`example-b.test` gives `example-b`), else the
+/// ([`Record::lent_name`]) gets the neutral [`LENT_WORKER`], never its name (a Worker's
+/// workers.dev address and bucket names must not show the name), and adding a zone later moves
+/// neither its Worker nor its bucket; else its primary zone without the TLD (`example-b.test` gives `example-b`), else the
 /// label of the first name it borrows (today's platform subdomains followed the space's id;
 /// lent names are generated, so a zone wins). `None` when it serves nothing yet.
 pub fn worker_for(record: &Record) -> Option<String> {
     if record.lent_name().is_some() {
-        return Some(record.id.clone());
+        return Some(LENT_WORKER.to_owned());
     }
     record
         .primary_zone()
@@ -144,6 +145,10 @@ pub fn worker_for(record: &Record) -> Option<String> {
                 .map(str::to_owned)
         })
 }
+
+/// The Worker of a space named by its lent name, unless its record names another: neutral, so
+/// nothing in the account shows the name.
+pub const LENT_WORKER: &str = "space";
 
 /// The bucket a space's sites live in by default: its Worker's name and `-site`.
 pub fn bucket_for(record: &Record) -> Option<String> {
@@ -405,6 +410,16 @@ fn check_worker(r: &Record, others: &[&Record], rules: &Rules, out: &mut Problem
             codes::WORKER,
             "worker",
             format!("`{name}` must be a DNS label"),
+        ));
+    }
+    if r.lent_name().is_some() && r.id.split('-').any(|w| !w.is_empty() && name.contains(w)) {
+        out.push(problem(
+            codes::WORKER,
+            "worker",
+            format!(
+                "the worker `{name}` holds a word of the space's lent name: its workers.dev \
+                 address and buckets would show the name"
+            ),
         ));
     }
     let own = platform_worker(r, rules);
