@@ -17,6 +17,7 @@ pub mod front;
 pub mod html;
 pub mod markdown;
 pub mod model;
+pub mod publish;
 pub mod shell;
 
 pub use config::{

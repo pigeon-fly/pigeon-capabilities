@@ -1200,13 +1200,15 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
+ "hex",
  "pigeon-kit",
  "pigeon-kit-testing",
  "pulldown-cmark",
  "serde",
  "serde_json",
+ "sha2",
  "toml",
 ]
 

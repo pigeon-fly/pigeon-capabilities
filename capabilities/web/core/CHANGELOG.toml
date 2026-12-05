@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.1"
+summary = "`publish`: a built site as a bucket holds it (`Manifest`, by key with each object's SHA-256), laid out from an `Output` and its static files, checked, and diffed against the last publish; moved from the hosts (H1)."
+
+[[entry]]
 version = "0.2.0"
 breaking = true
 summary = "The theme's every colour token, light and dark (`[theme.light]`, `[theme.dark]`), `font_family`, `mono_family`, `width`, `text_size`, `line_height`, `radius`, `radius_small` and `density`; `[icons]`; `header`; the footer's `style` (`details` or `swap`); icons and theme colours in the head."

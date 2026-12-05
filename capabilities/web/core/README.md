@@ -19,6 +19,10 @@ Component `web`, layer 1 (Core).
   `PRIVATE_PREFIX`).
 - `shell`: `document(head, body)` (icons and theme colours in the head), `theme_css`,
   `theme_colours`, `BASE_CSS`.
+- `publish`: a built site as a bucket holds it: `lay_out(output, statics, static_cache)`
+  (the `Manifest` of every object by key and SHA-256, and their bytes), `Manifest::check`
+  (no key under the host's `_pigeon/`, none escaping), `diff` (what a publish puts and
+  deletes), `static_content_type`. Moved from the two hosts (H1).
 
 Ported from the platform's `blog` (`markdown.rs`, `content.rs`, `site.rs`, `Date`), and
 `landing`'s and `timeline`'s `safe_link`.

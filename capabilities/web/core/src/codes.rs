@@ -21,6 +21,8 @@ pub const PERMALINK: Code = Code::new("web.permalink");
 pub const EMPTY: Code = Code::new("web.empty");
 /// A file is not UTF-8 text.
 pub const TEXT: Code = Code::new("web.text");
+/// A publish would write a key it may not, or lacks a file's bytes.
+pub const PUBLISH: Code = Code::new("web.publish");
 
 /// Every code, for the declaration.
 pub const ALL: &[(Code, &str)] = &[
@@ -43,6 +45,10 @@ pub const ALL: &[(Code, &str)] = &[
         "A file name or slug is not lowercase letters, digits and dashes.",
     ),
     (PERMALINK, "A collection's permalink pattern is not one."),
+    (
+        PUBLISH,
+        "A publish would write a key it may not, or lacks a file's bytes.",
+    ),
     (EMPTY, "Required text is empty."),
     (TEXT, "A file is not UTF-8 text."),
 ];
