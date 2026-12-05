@@ -281,6 +281,14 @@ impl HostPlan {
     }
 }
 
+/// What a host keeps of its own beside the ledger: what it uploaded.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Uploads {
+    /// The digest of the Worker bundle last uploaded, by Worker.
+    #[serde(default)]
+    pub bundles: BTreeMap<String, String>,
+}
+
 /// What a lender lends with: where its lease table and lending key live, and what is there.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Lending {

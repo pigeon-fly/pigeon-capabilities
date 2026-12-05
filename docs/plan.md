@@ -439,7 +439,7 @@ Where the hosts' code goes:
 |---|---|---|
 | The Cloudflare client's requests and answers | `cloud.cloudflare` (new, as data, like `cloud.digitalocean`) | pure |
 | Sending them | `runtime/transport` | runtime |
-| The account read | `spaces.plan` (a machine from H2) | pure |
+| The account read | `cloud.cloudflare` (`seen`: the answers as `spaces.plan`'s `Account`; a provider may use a part, not the other way round), a machine from H2 | pure |
 | The host's plan: host steps, publish, leases, the bundle check | `spaces.plan` | pure |
 | The run: authorization, bundle by hash, the Worker's own upload last | `spaces.plan` (a machine from H2) | pure |
 | The executor and proposals: mint, read, plan again, check the digest, apply, revoke | `cloud.tokens` and `approvals` (a machine from H2) | pure |

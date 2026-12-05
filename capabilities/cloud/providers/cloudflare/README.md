@@ -6,11 +6,19 @@ objects, Email Routing (settings, rules, forward destinations) and the account's
 (permission groups, list, mint, revoke).
 
 Component `cloud.cloudflare`, layer 2 (Provider). Moved from the two hosts' copies of the same
-client (docs/plan.md, H1).
+client (docs/plan.md, H1). Depends on `spaces`, `spaces.names` and `spaces.plan` for `seen`.
 
 - `Account::<endpoint>` answers a `Call` (one request and how its answer reads) or a `List`
   (a paged request, by page number or cursor, and how each page reads). A host sends the
   request with its token and hands the answer back; nothing here does I/O.
+- `seen::Reading`: the answers, as a space's plan reads the account (`spaces.plan`'s
+  `Account`), and the `Ids` behind them (custom domains, DNS records, routes, literal mail
+  rules, destinations) for the steps that change or remove them. A host makes the calls and
+  folds each answer in: `zone`, `worker`, `buckets`, `domains` (only the record's zones'),
+  `dns`, `routes`, `routing` (a token refused Email Routing's settings reads it from the
+  zone's DNS: Cloudflare's three MX, the SPF include and a DKIM key; it answers a note to
+  show), `rules` (with the catch-all), `destinations` and `lent_mail` (a name the record lends
+  for mail is a mail domain of its zone, on when its MX and SPF are there).
 - Absence is an answer where it is one: a 404 reads as none for the workers.dev subdomain,
   Email Routing, objects, and a token already revoked.
 - Messages name the call as `METHOD path` with the account id replaced (`redact`).

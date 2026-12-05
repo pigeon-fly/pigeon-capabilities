@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.3"
+summary = "`host::Uploads`: the Worker bundle a host last uploaded, by Worker, as both hosts keep it."
+
+[[entry]]
 version = "0.1.2"
 summary = "`host`: a host of one space's plan, moved from the hosts' own code: the space's steps with the host's mail bucket, its site's publish (`web`'s `publish`), a new Worker version when its bundle changed, a lender's lease table and lending key; cut to a stage (`preview`, `domains`, `mail`); a step the host does not carry (`Carries::Lender` or `Borrower`) stops it; its digest (`<host>.host.plan`) and the approval it would be asked as. New code `spaces.plan.host`."
 

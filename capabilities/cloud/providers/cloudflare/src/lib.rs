@@ -6,6 +6,7 @@
 pub mod account;
 pub mod answer;
 pub mod http;
+pub mod seen;
 pub mod types;
 
 pub use account::{Account, KEEP_SECRETS, zone_named};
@@ -44,6 +45,9 @@ pub fn declaration() -> Declaration {
         "Cloudflare's API as a space's host uses it: requests and how their answers read.",
         pigeon_kit::version!(),
     )
+    .depends("spaces", "^0.1")
+    .depends("spaces.names", "^0.1")
+    .depends("spaces.plan", "^0.1")
     .problem(
         code(codes::ANSWER).summary("Cloudflare's answer says the call failed, or does not read"),
     )

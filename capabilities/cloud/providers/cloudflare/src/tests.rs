@@ -328,3 +328,218 @@ fn paths_escape_and_redact() {
         Some("zone-a".into())
     );
 }
+
+mod seen {
+    use super::*;
+    use crate::seen::{Reading, routing_on, same_dns};
+    use pigeon_spaces_plan::account::SeenDns;
+
+    fn record() -> pigeon_spaces::Record {
+        pigeon_spaces::parse(
+            r#"
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "home" }
+worker = "example"
+
+[[zone]]
+name = "example.test"
+primary = true
+
+[[lend]]
+name = "lent-a"
+to = "tenant-b"
+for = ["web", "mail"]
+"#,
+        )
+        .expect("record")
+    }
+
+    fn rec(name: &str, kind: &str, content: &str) -> DnsRecord {
+        DnsRecord {
+            id: format!("id-{kind}-{content}"),
+            name: name.into(),
+            kind: kind.into(),
+            content: content.into(),
+            proxied: false,
+            priority: None,
+        }
+    }
+
+    fn reading() -> Reading {
+        let mut r = Reading::new(ACCOUNT, Some("sub-a".into()));
+        r.zone(Some(ZoneInfo {
+            id: "zone-a".into(),
+            name: "Example.TEST".into(),
+            status: "active".into(),
+        }));
+        r.zone(None);
+        r
+    }
+
+    #[test]
+    fn a_reading_keeps_the_records_zones_and_their_ids() {
+        let mut r = reading();
+        assert_eq!(r.zones, [("example.test".to_owned(), "zone-a".to_owned())]);
+        assert!(r.account.zones[0].active);
+        r.buckets(vec!["b".into(), "a".into()]);
+        assert_eq!(r.account.buckets, ["a", "b"]);
+        r.domains(
+            &record(),
+            vec![
+                DomainInfo {
+                    id: "dom-a".into(),
+                    hostname: "WWW.example.test".into(),
+                    service: "example".into(),
+                    zone_id: "zone-a".into(),
+                },
+                DomainInfo {
+                    id: "dom-b".into(),
+                    hostname: "other.test".into(),
+                    service: "tenant-b".into(),
+                    zone_id: "zone-b".into(),
+                },
+            ],
+        );
+        assert_eq!(
+            r.account.domains.len(),
+            1,
+            "another space's domain is not read"
+        );
+        assert_eq!(r.ids.domains["www.example.test"], "dom-a");
+        r.dns("zone-a", vec![rec("Example.test", "txt", "\"v=x\"")]);
+        assert_eq!(r.account.dns[0].kind, "TXT");
+        let id = &r.ids.dns["example.test"][0];
+        assert!(id.matches(Some("TXT"), Some("v=x")));
+        assert!(!id.matches(Some("MX"), None));
+        r.rules(
+            "example.test",
+            vec![RuleInfo {
+                id: "rule-a".into(),
+                tag: String::new(),
+                matchers: vec![Matcher {
+                    kind: "literal".into(),
+                    field: Some("to".into()),
+                    value: Some("Hello@example.test".into()),
+                }],
+                actions: vec![Action {
+                    kind: "worker".into(),
+                    value: vec!["example".into()],
+                }],
+                enabled: true,
+            }],
+            Some(RuleInfo {
+                id: String::new(),
+                tag: String::new(),
+                matchers: vec![Matcher {
+                    kind: "all".into(),
+                    field: None,
+                    value: None,
+                }],
+                actions: vec![Action {
+                    kind: "forward".into(),
+                    value: vec!["someone@example.test".into()],
+                }],
+                enabled: false,
+            }),
+        );
+        assert_eq!(r.ids.rules["hello@example.test"], "rule-a");
+        assert_eq!(
+            r.account.rule("*@example.test").expect("catch-all").forward,
+            ["someone@example.test"]
+        );
+    }
+
+    #[test]
+    fn email_routing_refused_reads_from_the_zones_dns() {
+        let mail = [
+            rec("example.test", "MX", "route1.mx.cloudflare.net"),
+            rec("example.test", "MX", "route2.mx.cloudflare.net"),
+            rec("example.test", "MX", "route3.mx.cloudflare.net"),
+            rec(
+                "example.test",
+                "TXT",
+                "v=spf1 include:_spf.mx.cloudflare.net ~all",
+            ),
+            rec("cf2024-1._domainkey.example.test", "TXT", "v=DKIM1; k=rsa"),
+        ];
+        let refused = || Err::<Option<RoutingSettings>, String>("HTTP 403: no".into());
+        let mut r = reading();
+        r.dns("zone-a", mail.to_vec());
+        let note = r
+            .routing("example.test", refused(), Ok(vec![]))
+            .expect("read");
+        assert!(note.expect("a note").contains("read from its DNS"));
+        assert!(r.account.routing[0].enabled);
+        assert!(routing_on(&r.account.routing[0].records));
+
+        let mut bare = reading();
+        let note = bare
+            .routing("example.test", refused(), Ok(vec![]))
+            .expect("read");
+        assert!(note.expect("a note").contains("left unread"));
+        assert!(bare.account.routing.is_empty());
+
+        let other = reading().routing(
+            "example.test",
+            Err::<Option<RoutingSettings>, String>("HTTP 500".into()),
+            Ok(vec![]),
+        );
+        assert!(other.is_err());
+
+        let mut ok = reading();
+        assert_eq!(
+            ok.routing::<String>(
+                "example.test",
+                Ok(Some(RoutingSettings {
+                    enabled: true,
+                    status: None
+                })),
+                Ok(mail[..1].to_vec())
+            ),
+            Ok(None)
+        );
+        assert_eq!(ok.account.routing[0].records.len(), 1);
+    }
+
+    #[test]
+    fn a_name_lent_for_mail_is_a_mail_domain_of_its_zone() {
+        let r = record();
+        let needs = pigeon_spaces_names::plan::DnsRecord::mail("lent-a.example.test");
+        let mut off = reading();
+        off.lent_mail(&r);
+        let routing = off.account.routing_of("lent-a.example.test").expect("read");
+        assert!(!routing.enabled);
+        assert_eq!(routing.records.len(), needs.len());
+
+        let mut on = reading();
+        on.dns(
+            "zone-a",
+            needs
+                .iter()
+                .map(|d| rec(&d.name, &d.kind, &d.content))
+                .collect(),
+        );
+        on.lent_mail(&r);
+        assert!(
+            on.account
+                .routing_of("lent-a.example.test")
+                .expect("read")
+                .enabled
+        );
+        assert!(same_dns(
+            &SeenDns {
+                name: "A.test".into(),
+                kind: "txt".into(),
+                content: "\"x\"".into(),
+                proxied: false
+            },
+            &SeenDns {
+                name: "a.test".into(),
+                kind: "TXT".into(),
+                content: "x".into(),
+                proxied: true
+            }
+        ));
+    }
+}
