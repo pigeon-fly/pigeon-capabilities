@@ -301,7 +301,7 @@ like the initial stand-up; the space receives mail.
 | N4: the lease and the space | both | Generate the name against the lender's `Taken`; grant (`[[lend]]` in the lender's record, `[[borrow]]` and the id in the borrower's); apply both sides | the site answers at the lent name; mail arrives; an unknown name answers like one never given |
 | N5: console, approvals and minted keys | the borrower, then each host | `web.console` at `/console` on the lent name, passkeys, approvals (as I6); an executor Worker that holds the account's parent key and applies an approved plan with a key minted for that plan alone | an apply waits for the owner's passkey and runs on a key that is revoked after it |
 | N6: a zone of its own (later) | the borrower's account | The space adopts its zone; sites and console move to it; the name stays the id and the lookup; a checklist of what could link the two | the zone serves the space; nothing public names the lent name |
-| N7: the lender, owned through federation | both hosts | The lender is managed from the borrower's console across platforms (P8, below): trust, grants, a remote approver; the lender's own executor and parent key | a change to the lender is approved with the borrower's passkey and applied on a minted key; no long-lived key reaches the lender's account |
+| N7: the lender, owned through federation (resumes at H6) | both hosts | The lender is managed from the borrower's console across platforms (P8, below): trust, grants, a remote approver; the lender's own executor and parent key | a change to the lender is approved with the borrower's passkey and applied on a minted key; no long-lived key reaches the lender's account |
 
 **Mail on a lent name** is on the name itself, `<local>@<name>.<zone>`, through Cloudflare's
 Email Routing alone. A lent name with mail has one address, `mail@<name>.<zone>`. Email Routing
@@ -413,6 +413,44 @@ N1, the crate gaps:
   name, and forwards the gate's endpoints only for a lease.
 - **`spaces/federation`**: peers address the space by its id, the lent name; nothing it sends
   carries the zone it adopts later unless the space says so.
+
+## H: hosts as data
+
+Decided 2026-12-05 (design.md, "The runtime: hosts as data"): the two hosts' code moves into
+this repository, pure parts into `capabilities/`, I/O into `runtime/`, and each space's
+repository keeps only `.pigeon/` (record, host settings, site), its content and its docs. The
+lender's executor (N7) is built once, in the runtime, rather than copied a second time into its
+host; N7 resumes at H6.
+
+| Phase | Where | What | Done when |
+|---|---|---|---|
+| H0: the boundary | this repository | `runtime/`, a workspace of its own, excluded from the root; `xtask check` refuses a pure crate depending on it and checks its crates' names, READMEs and changelogs; CI builds it; design.md's section | `cargo xtask check` and the runtime's CI pass with three empty crates |
+| H1: the pure parts, as they are | `capabilities/` | The hosts' duplicated pure code, merged once and taken by both hosts in place of their own (table below), with no change in behaviour | both hosts' tests pass on the moved code; their plans against the live accounts show no change |
+| H2: machines | `capabilities/` | The account read, the run and the executor become `kit::machine` machines asking for Cloudflare calls and object reads; their fixtures are transcripts | the executor's tests run without a network, refusals included |
+| H3: the runtime | `runtime/` | The Worker (fetch, mail, cron) and `pigeon`, from the hosts' runtime code with every host-specific line made data; record and settings read at run time, not by `build.rs` | one bundle serves both hosts' fixtures; `pigeon plan` in each repository equals its host's own |
+| H4: host settings as schema | `spaces/core` | `.pigeon/host.toml`: one type for every host, the union of both, with `runtime` and `bundle` | both hosts' settings read; the old `host/host.toml` converts by a command |
+| H5: the borrower cut over | its repository | Two approvals (its live executor reads proposals with the old format): a Worker of its own that reads both formats, then the released bundle | its plan shows no change on the released bundle; its console, mail and lease answer as before |
+| H6: the lender cut over, N7 resumed | pigeon-fly's repository | One apply on its long-lived key: the released bundle with its executor and parent key, the federation endpoints, its record as `home` with trust and grants (N7's bootstrap) | a lender change approved on the borrower's console applies on a minted key; the long-lived key is deleted |
+| H7: the hosts' code goes | both repositories | `host/` deleted; CI is `pigeon check` (the record and settings hold, the pin resolves) | each repository holds no Rust |
+
+Where the hosts' code goes:
+
+| The hosts' code | Destination | Tier |
+|---|---|---|
+| The Cloudflare client's requests and answers | `cloud.cloudflare` (new, as data, like `cloud.digitalocean`) | pure |
+| Sending them | `runtime/transport` | runtime |
+| The account read | `spaces.plan` (a machine from H2) | pure |
+| The host's plan: host steps, publish, leases, the bundle check | `spaces.plan` | pure |
+| The run: authorization, bundle by hash, the Worker's own upload last | `spaces.plan` (a machine from H2) | pure |
+| The executor and proposals: mint, read, plan again, check the digest, apply, revoke | `cloud.tokens` and `approvals` (a machine from H2) | pure |
+| The site's build, its manifest and the publish diff | `site`, `content.manifest` | pure |
+| Record and settings: parse, check, resolve, the offer, peers, the lease table | `spaces.core`, `spaces.catalogue`, `spaces.names` | pure |
+| Lending and borrowing: the lease table, forwarding, origin signatures, the gate | `spaces.names`, `identity.passkeys` | pure |
+| The console: enrolment, sessions, passkeys, proposals and runs, the page | `web.console`, `identity.passkeys`, `approvals.cards` | pure |
+| The console's objects, replaced conditionally | effects named by `buckets.core`; executed by `runtime/worker` | both |
+| Mail handed over or routed | `email.receive` | pure |
+| Serving routes and the site | `web.routes`, `site` | pure |
+| The Worker's entry, bindings and cron; the command line; HTTP; the OS's randomness | `runtime/worker`, `runtime/cli`, `runtime/transport` | runtime |
 
 ## Stand-up: wire the hosts, migrate, test, deploy
 

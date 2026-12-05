@@ -1,0 +1,18 @@
+[package]
+name = "pigeon-runtime-cli"
+description = "pigeon: build, plan, propose, bootstrap and apply any space's repository."
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pigeon"
+path = "src/main.rs"
+
+[dependencies]
+
+[lints]
+workspace = true

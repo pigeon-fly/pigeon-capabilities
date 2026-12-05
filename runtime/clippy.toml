@@ -1,0 +1,5 @@
+# The runtime does I/O: the root's purity lints (clippy.toml one folder up, found by walking
+# upwards) do not apply here, so this file stands in for it with the test allowances only.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-print-in-tests = true

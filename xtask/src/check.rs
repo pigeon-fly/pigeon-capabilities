@@ -58,6 +58,7 @@ pub fn run(root: &Path) -> Result<Problems, Problems> {
             Err(p) => out.extend(p),
         }
         out.extend(sources(c));
+        out.extend(not_runtime(c));
         for d in c.linked() {
             if d.name == "pigeon-kit-testing" {
                 out.push(
@@ -74,6 +75,7 @@ pub fn run(root: &Path) -> Result<Problems, Problems> {
         }
     }
     out.extend(banned(&ws, &bans));
+    out.extend(runtime(root));
     out.extend(kit_codes());
     if !out.has_errors() {
         println!(
@@ -556,6 +558,145 @@ fn folders(root: &Path) -> Problems {
     out
 }
 
+/// The prefix every runtime crate's name carries.
+pub const RUNTIME_PREFIX: &str = "pigeon-runtime";
+
+/// Whether `name` is a runtime crate's.
+pub fn is_runtime(name: &str) -> bool {
+    name == RUNTIME_PREFIX || name.starts_with("pigeon-runtime-")
+}
+
+/// A pure crate may not depend on the runtime, in any kind of dependency: the runtime does I/O
+/// and sits above everything here (docs/design.md, "The runtime").
+fn not_runtime(c: &Crate) -> Problems {
+    let mut out = Problems::new();
+    for d in &c.package.dependencies {
+        if is_runtime(&d.name) {
+            out.push(
+                problem(
+                    "xtask.runtime",
+                    format!(
+                        "{} depends on {}: nothing outside runtime/ may (the runtime does I/O)",
+                        c.name(),
+                        d.name
+                    ),
+                )
+                .at_file(format!("{}/Cargo.toml", c.rel), 0, 0),
+            );
+        }
+    }
+    out
+}
+
+#[derive(Deserialize)]
+struct RootManifest {
+    workspace: RootWorkspace,
+}
+
+#[derive(Deserialize)]
+struct RootWorkspace {
+    #[serde(default)]
+    exclude: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct RuntimeManifest {
+    package: Option<RuntimePackage>,
+}
+
+#[derive(Deserialize)]
+struct RuntimePackage {
+    name: String,
+    version: String,
+}
+
+/// `runtime/`: its own workspace, excluded from the root one; each folder in it a crate named
+/// `pigeon-runtime-<folder>` with a README.md and a CHANGELOG.toml whose newest entry is its
+/// version. Read from the manifests, so the runtime's dependencies (`worker`, `reqwest`) are
+/// never resolved here.
+pub fn runtime(root: &Path) -> Problems {
+    let mut out = Problems::new();
+    let dir = root.join("runtime");
+    if !dir.is_dir() {
+        return out;
+    }
+    let excluded = std::fs::read_to_string(root.join("Cargo.toml"))
+        .ok()
+        .and_then(|t| toml::from_str::<RootManifest>(&t).ok())
+        .is_some_and(|m| m.workspace.exclude.iter().any(|e| e == "runtime"));
+    if !excluded {
+        out.push(problem(
+            "xtask.runtime",
+            "Cargo.toml: the workspace must `exclude = [\"runtime\"]` (runtime/ is a workspace of its own)",
+        ));
+    }
+    if !dir.join("Cargo.toml").is_file() {
+        out.push(problem(
+            "xtask.runtime",
+            "runtime/ has no Cargo.toml: it is a workspace of its own",
+        ));
+    }
+    for d in subdirs(&dir) {
+        let folder = d
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if SKIP.contains(&folder.as_str()) {
+            continue;
+        }
+        let rel = format!("runtime/{folder}");
+        let manifest = std::fs::read_to_string(d.join("Cargo.toml"))
+            .ok()
+            .and_then(|t| toml::from_str::<RuntimeManifest>(&t).ok())
+            .and_then(|m| m.package);
+        let Some(pkg) = manifest.filter(|_| d.join("src").is_dir()) else {
+            out.push(problem(
+                "xtask.runtime",
+                format!("{rel}: every folder in runtime/ is a crate (Cargo.toml and src/)"),
+            ));
+            continue;
+        };
+        let want = format!("{RUNTIME_PREFIX}-{folder}");
+        if pkg.name != want {
+            out.push(
+                problem(
+                    "xtask.runtime",
+                    format!("the crate at {rel} must be named {want}, not {}", pkg.name),
+                )
+                .at_file(format!("{rel}/Cargo.toml"), 0, 0),
+            );
+        }
+        if !d.join("README.md").is_file() {
+            out.push(problem("xtask.files", format!("{rel} has no README.md")));
+        }
+        let file = format!("{rel}/CHANGELOG.toml");
+        match std::fs::read_to_string(d.join("CHANGELOG.toml")) {
+            Err(_) => out.push(problem(
+                "xtask.files",
+                format!("{rel} has no CHANGELOG.toml"),
+            )),
+            Ok(text) => match Changelog::parse(&file, &text) {
+                Err(p) => out.extend(p),
+                Ok(log) => {
+                    let top = log.newest().map(|e| e.version.to_string());
+                    if top.as_deref() != Some(pkg.version.as_str()) {
+                        out.push(Problem::error(
+                            codes::version::CHANGELOG,
+                            format!(
+                                "{}'s newest changelog entry is {}, but the crate is {}",
+                                pkg.name,
+                                top.unwrap_or_else(|| "missing".into()),
+                                pkg.version
+                            ),
+                        ));
+                    }
+                }
+            },
+        }
+    }
+    out
+}
+
 fn subdirs(dir: &Path) -> Vec<std::path::PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -656,5 +797,49 @@ mod tests { fn t() { write("x"); } }
         .expect("parses");
         assert_eq!(f.bans.deny[0].name(), "rand");
         assert_eq!(f.bans.deny[1].wrappers, ["pigeon-kit-env"]);
+    }
+
+    #[test]
+    fn runtime_crates_are_named_and_kept_apart() {
+        assert!(is_runtime("pigeon-runtime-worker"));
+        assert!(!is_runtime("pigeon-runtimes"));
+        assert!(!is_runtime("pigeon-spaces"));
+
+        let root = std::env::temp_dir().join(format!("xtask-runtime-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let w = |p: &str, t: &str| {
+            let f = root.join(p);
+            std::fs::create_dir_all(f.parent().expect("parent")).expect("dir");
+            std::fs::write(f, t).expect("write");
+        };
+        let changelog = "[[entry]]\nversion = \"0.1.0\"\nsummary = \"Made.\"\n";
+        w("Cargo.toml", "[workspace]\nmembers = []\n");
+        w("runtime/Cargo.toml", "[workspace]\nmembers = [\"cli\"]\n");
+        w(
+            "runtime/cli/Cargo.toml",
+            "[package]\nname = \"pigeon-cli\"\nversion = \"0.1.0\"\n",
+        );
+        w("runtime/cli/src/main.rs", "");
+        w("runtime/cli/README.md", "");
+        w("runtime/cli/CHANGELOG.toml", changelog);
+        std::fs::create_dir_all(root.join("runtime/stray")).expect("dir");
+        let p = runtime(&root);
+        let text = p.to_string();
+        assert!(text.contains("exclude"), "{text}");
+        assert!(text.contains("must be named pigeon-runtime-cli"), "{text}");
+        assert!(text.contains("runtime/stray"), "{text}");
+
+        w(
+            "Cargo.toml",
+            "[workspace]\nmembers = []\nexclude = [\"runtime\"]\n",
+        );
+        w(
+            "runtime/cli/Cargo.toml",
+            "[package]\nname = \"pigeon-runtime-cli\"\nversion = \"0.1.0\"\n",
+        );
+        std::fs::remove_dir_all(root.join("runtime/stray")).expect("rm");
+        let p = runtime(&root);
+        assert!(p.is_empty(), "{p}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

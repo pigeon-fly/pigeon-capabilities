@@ -280,7 +280,9 @@ replies, so each host owns only its socket:
   expected after each. `pigeon-kit-testing` replays them, so retries, UIDVALIDITY resets and
   Ctrl-C are tested without a network, the same way on every host.
 - **Hosts stay thin**: a loop of `step` → execute effects → `step(outcome)`. The executors (TLS
-  socket, HTTP, storage) are a host's own code and stay in the host's repository.
+  socket, HTTP, storage) are a host's own code. For a space's own Worker and command line they
+  live once, in this repository's `runtime/` ("The runtime: hosts as data"), not in each
+  space's repository.
 
 ## Declarations, the catalogue and spaces
 
@@ -1559,6 +1561,73 @@ pub struct Problems(Vec<Problem>);     // always a list, reported together
 step 0 too, before `email.import` becomes a machine (step 5). `wire` (contract 2) comes with the
 first capability hosted in another Worker (`site`, which `pigeon-sites` serves, step 7).
 
+## The runtime: hosts as data
+
+A space's host is the Worker that serves it and the command line that plans and applies it.
+The first two hosts (pigeon-fly's, and the borrower's of Rollout 2) were each a Rust workspace
+in the space's own repository: some 18,000 lines between them, most of it copied from one to the
+other (the Cloudflare client, the account read, the host's plan, the run, mail, serving, the
+Worker's runtime), and the rest code any space would need (the console, the executor, lending
+and borrowing). What made the two spaces differ was already data: the record's selections,
+`[[lend]]` or `[[borrow]]`, the console on or off.
+
+Decided (2026-12-05): **the code moves here and a space's repository holds only data.**
+
+```
+the space's repository                     pigeon-capabilities
+  .pigeon/space.toml   the record            kit/, capabilities/   pure: decide, plan, render
+  .pigeon/host.toml    the host's settings   runtime/              I/O: one Worker, one CLI
+  .pigeon/site.toml, content/, static/                  │
+  docs/                                                 └─ a release: the Worker bundle
+                                                           and `pigeon`, by version and digest
+```
+
+**Two tiers in one repository.** `kit/` and `capabilities/` stay pure ("Purity, enforced"
+holds unchanged). `runtime/` is a Cargo workspace of its own, excluded from the root one, so the
+bans never reach it and it may depend on `worker`, `reqwest` and an async runtime. It connects,
+stores, sends and keeps time; everything it decides, it asks a capability. Two rules hold the
+line, both in `cargo xtask check`: nothing outside `runtime/` depends on a runtime crate, and
+every folder in `runtime/` is a crate named `pigeon-runtime-<folder>` with a README and a
+changelog.
+
+| Crate | What |
+|---|---|
+| `runtime/transport` | Cloudflare's API over `fetch` (the Worker) or reqwest (the command line), as `cloud.cloudflare` describes its requests and answers; buckets through bindings or the API; the clock and randomness that become `Env`. |
+| `runtime/worker` | The one Worker: serving (`web.routes`, `site`), mail (`email.receive`), lending and borrowing (`spaces.names`), the passkey gate and the console (`web.console`, `identity.passkeys`), the executor and its cron (`approvals`, `cloud.tokens`, `spaces.plan`), federation (`spaces.federation`, `identity.oauth`). |
+| `runtime/cli` | `pigeon`: build, plan, propose, bootstrap, apply, for any space's repository. |
+
+**One bundle per release, not per space.** As for the console ("one build per platform
+release"), the Worker is built once per runtime version and released with its modules' SHA-256
+and the bundle's digest. Every space runs the same bytes; what differs reaches the Worker as
+data at upload:
+
+- **The record and the host's settings**, as one JSON text binding, checked by the plan
+  against the binding size limit. The route table is compiled from them when the isolate starts
+  (`web.routes` is pure and quick); nothing about a space is compiled in.
+- **Secrets**, as today, and never in a proposal: the parent key (`MINT_KEY`), the lending key's
+  seed, the trust key.
+- **Which capabilities run** comes from the record's selections resolved against the runtime's
+  offer (`spaces.catalogue::resolve`). A capability the record does not select answers nothing.
+
+The plan's Worker step covers the bundle's digest and the bindings, so a change to either is a
+change the owner approves. A proposal names the bundle by release and digest; the executor
+fetches the release's modules and refuses any whose hash differs. Nothing is built from the
+space's repository but its site.
+
+**`.pigeon/host.toml`** replaces each host's `host/host.toml`: one type in `spaces.core` for every
+host, the union of what the two hosts kept (the account, where the ledger, manifest, uploads and
+leases are kept, the compatibility date, the lender's key or the leases' origins) and the
+runtime's pin, `runtime = "<version>"` with `bundle = "sha256:…"`. Bumping the runtime is a
+one-line change to it, planned and approved like any other.
+
+**A thin wrapper, only when needed.** A host with code of its own (a capability not yet here)
+keeps a workspace of one crate whose Worker is `pigeon_runtime_worker::serve(offer![…])` and
+releases its own bundle. Neither host needs one.
+
+**Staged, because the executor is live.** A Worker that runs an executor reads its proposals
+with the format it was built with. A change to that format lands in two approvals: first a
+Worker that reads both, then the change (the borrower's move to a `home` record went this way).
+
 ## Purity, enforced
 
 `xtask check` runs these, and so does CI:
@@ -1574,7 +1643,10 @@ first capability hosted in another Worker (`site`, which `pigeon-sites` serves, 
    `Result<_, String>`; `xtask check` reads the public signatures.
 4. **Both targets build**, with no features: native and `wasm32-unknown-unknown`.
 5. `#![forbid(unsafe_code)]` everywhere.
-6. **The layer rule**: a crate depends only on `kit` and on crates in lower layers; across
+6. **The runtime stays above**: nothing outside `runtime/` depends on a `pigeon-runtime-*`
+   crate; `runtime/` is excluded from the workspace, and its crates are named and documented like
+   the others ("The runtime: hosts as data").
+7. **The layer rule**: a crate depends only on `kit` and on crates in lower layers; across
    domains, only on another domain's `core` and layer-2 parts (`email.import` may use `content`
    and `transfer`; `email.protonmail` may not use `buckets.s3`). `xtask graph` draws the graph
    and fails on a breach or a cycle.
@@ -1817,3 +1889,7 @@ hosts, migrates and tests.
   sensitive actions with the person, and an optional passkey-approved grant lets named agents
   approve the rest within limits, with a hold, undo and instant revoke. `spaces` decided. The
   order of work moved to [plan.md](plan.md): build in phases, stand up at the end.
+- 2026-12-05: the runtime. A space's host (its Worker and command line) moves here as
+  `runtime/`, a workspace of its own above the pure crates; a space's repository keeps only its
+  record, its host settings and its content. One Worker bundle per runtime release, the record
+  and settings passed as data. Phases H0 to H7 in plan.md.

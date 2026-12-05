@@ -16,6 +16,9 @@
 [workspace]
 resolver = "3"
 members = ["[ck]*/**/src/..", "xtask"]
+# The runtime is a workspace of its own: it does I/O, so none of the bans above apply to it, and
+# nothing here may depend on it (`cargo xtask check`, docs/design.md, "The runtime").
+exclude = ["runtime"]
 
 [workspace.package]
 # No shared version: each crate's version is its component's own (docs/design.md, F4).

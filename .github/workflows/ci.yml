@@ -62,3 +62,42 @@ jobs:
 
       - name: Layers and cycles
         run: cargo xtask graph
+
+  # The runtime (runtime/): a workspace of its own that does I/O, so the purity bans and lints
+  # above do not apply; the root's `cargo xtask check` keeps every pure crate from depending on
+  # it. The Worker crate also builds for wasm32.
+  runtime:
+    name: runtime
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: runtime
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain (rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+          rustup component add rustfmt clippy
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            runtime/target
+          key: runtime-${{ runner.os }}-cargo-${{ hashFiles('runtime/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: runtime-${{ runner.os }}-cargo-
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Lints
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace --locked
+
+      - name: wasm32 (the Worker)
+        run: cargo build -p pigeon-runtime-worker --target wasm32-unknown-unknown --locked

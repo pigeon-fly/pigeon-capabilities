@@ -1,0 +1,35 @@
+# The runtime: the code that does I/O for a space, so a host repository holds only its record
+# and settings (docs/design.md, "The runtime"). A workspace of its own, apart from the pure
+# crates: it may depend on `worker`, `reqwest` and an async runtime, and the root's bans do not
+# reach it. Nothing outside runtime/ may depend on it (`cargo xtask check` from the root).
+#
+# - `transport`: Cloudflare's API over `fetch` or reqwest; buckets through bindings or the API;
+#   the clock and randomness that become `Env`.
+# - `worker`: the one Worker every space runs, built and released once per version.
+# - `cli`: the one command line (`pigeon`): build, plan, propose, bootstrap, apply.
+[workspace]
+resolver = "3"
+members = ["transport", "worker", "cli"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/pigeon-fly/pigeon-capabilities"
+publish = false
+
+[workspace.dependencies]
+pigeon-runtime-transport = { path = "transport" }
+
+[workspace.lints.cargo]
+unused_workspace_dependencies = "allow"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "warn"

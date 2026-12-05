@@ -1,0 +1,5 @@
+# Newest first. The top entry equals the crate's version.
+
+[[entry]]
+version = "0.0.1"
+summary = "The crate's place in the runtime (docs/plan.md, H0); its code comes in H3."
