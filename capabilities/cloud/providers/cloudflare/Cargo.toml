@@ -1,0 +1,23 @@
+[package]
+name = "pigeon-cloud-cloudflare"
+description = "cloud.cloudflare: Cloudflare's API as a space's host uses it: requests and how their answers read."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+percent-encoding.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

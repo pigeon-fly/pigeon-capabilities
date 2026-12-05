@@ -127,6 +127,9 @@ pigeon-buckets-digitalocean = { path = "capabilities/buckets/providers/digitaloc
 # Capabilities that other capabilities use (phase 7c: a space's life).
 pigeon-spaces-plan = { path = "capabilities/spaces/plan" }
 
+# Capabilities that other capabilities use (H1: the hosts' code).
+pigeon-cloud-cloudflare = { path = "capabilities/cloud/providers/cloudflare" }
+
 # Capabilities that other capabilities use (phase 9: email).
 pigeon-email = { path = "capabilities/email/core" }
 pigeon-email-imap = { path = "capabilities/email/providers/imap" }

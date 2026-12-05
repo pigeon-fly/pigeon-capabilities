@@ -1,0 +1,330 @@
+use serde_json::json;
+
+use super::*;
+
+const ACCOUNT: &str = "0123456789abcdef0123456789abcdef";
+
+fn ok(result: serde_json::Value) -> Response {
+    Response::new(
+        200,
+        json!({"success": true, "errors": [], "result": result}).to_string(),
+    )
+}
+
+fn ok_paged(result: serde_json::Value, info: serde_json::Value) -> Response {
+    Response::new(
+        200,
+        json!({"success": true, "errors": null, "result": result, "result_info": info}).to_string(),
+    )
+}
+
+fn codes(p: &Problems) -> Vec<String> {
+    p.codes().into_iter().map(|c| c.to_string()).collect()
+}
+
+#[test]
+fn its_declaration_checks() {
+    let problems = pigeon_kit::declare::check(&declaration());
+    assert!(problems.is_empty(), "{problems}");
+}
+
+#[test]
+fn a_failure_names_the_call_with_the_account_hidden() {
+    let a = Account::new(ACCOUNT);
+    let c = a.scripts();
+    assert_eq!(
+        c.request.path,
+        format!("/accounts/{ACCOUNT}/workers/scripts")
+    );
+    let bad = Response::new(
+        403,
+        json!({"success": false, "errors": [{"code": 10000, "message": "Authentication error"}]})
+            .to_string(),
+    );
+    let e = (c.read)(&bad).expect_err("refused");
+    assert_eq!(codes(&e), ["cloud.cloudflare.answer"]);
+    let text = e.to_string();
+    assert!(
+        text.contains(
+            "GET /accounts/<account>/workers/scripts: HTTP 403: 10000 Authentication error"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains(ACCOUNT));
+    let garbled = Response::new(502, "<html>");
+    assert!(
+        (c.read)(&garbled)
+            .expect_err("refused")
+            .to_string()
+            .contains("does not read")
+    );
+}
+
+#[test]
+fn a_404_is_none_where_absence_is_an_answer() {
+    let a = Account::new(ACCOUNT);
+    let gone = Response::new(404, json!({"success": false, "errors": []}).to_string());
+    assert_eq!((a.workers_subdomain().read)(&gone).expect("none"), None);
+    assert_eq!(
+        (a.workers_subdomain().read)(&ok(json!({"subdomain": "sub-a"}))).expect("one"),
+        Some("sub-a".into())
+    );
+    assert_eq!((a.routing("zone-a").read)(&gone).expect("none"), None);
+    assert!(
+        (a.routing_dns("zone-a").read)(&gone)
+            .expect("none")
+            .is_empty()
+    );
+    assert!((a.revoke("token-a").read)(&gone).is_ok());
+    assert_eq!(
+        (a.get_object("bucket-a", "k").read)(&gone).expect("none"),
+        None
+    );
+    assert!((a.delete_object("bucket-a", "k").read)(&gone).is_ok());
+    // Elsewhere a 404 is a failure.
+    assert!((a.scripts().read)(&gone).is_err());
+}
+
+#[test]
+fn routing_dns_reads_both_shapes() {
+    let a = Account::new(ACCOUNT);
+    let rec =
+        json!({"name": "example.test", "type": "MX", "content": "mx.example.test", "priority": 10});
+    let list = (a.routing_dns("zone-a").read)(&ok(json!([rec.clone()]))).expect("list");
+    let wrapped = (a.routing_dns("zone-a").read)(&ok(json!({"record": [rec]}))).expect("wrapped");
+    assert_eq!(list, wrapped);
+    assert_eq!(list[0].priority, Some(10));
+}
+
+#[test]
+fn a_paged_list_reads_every_page_and_stops() {
+    let a = Account::new(ACCOUNT);
+    let l = a.rules("zone-a");
+    let at = l.first();
+    assert_eq!(
+        l.request(&at).path,
+        "/zones/zone-a/email/routing/rules?page=1&per_page=50"
+    );
+    let (items, next) = l
+        .read(
+            &at,
+            &ok_paged(
+                json!([{"id": null, "tag": "rule-a", "enabled": true}]),
+                json!({"page": 1, "total_pages": 2}),
+            ),
+        )
+        .expect("page 1");
+    assert_eq!(items[0].id, "rule-a", "the id is read from the tag");
+    assert_eq!(next, Some(At::Page(2)));
+    let (_, next) = l
+        .read(
+            &At::Page(2),
+            &ok_paged(
+                json!([{"id": "rule-b"}]),
+                json!({"page": 2, "total_pages": 2}),
+            ),
+        )
+        .expect("page 2");
+    assert_eq!(next, None);
+    // An empty page ends it, whatever it says.
+    let (_, next) = l
+        .read(
+            &at,
+            &ok_paged(json!([]), json!({"page": 1, "total_pages": 9})),
+        )
+        .expect("empty");
+    assert_eq!(next, None);
+
+    let t = a.tokens();
+    let (_, next) = t
+        .read(
+            &At::Page(20),
+            &ok_paged(json!([{}]), json!({"page": 20, "total_pages": 99})),
+        )
+        .expect("page 20");
+    assert_eq!(next, None, "tokens stop at 20 pages");
+}
+
+#[test]
+fn a_cursor_list_follows_the_cursor_until_it_repeats_or_ends() {
+    let a = Account::new(ACCOUNT);
+    let l = a.buckets();
+    let at = l.first();
+    assert_eq!(
+        l.request(&at).path,
+        format!("/accounts/{ACCOUNT}/r2/buckets?per_page=1000")
+    );
+    let (items, next) = l
+        .read(
+            &at,
+            &ok_paged(
+                json!({"buckets": [{"name": "bucket-a"}]}),
+                json!({"cursor": "c/1"}),
+            ),
+        )
+        .expect("first");
+    assert_eq!(items, ["bucket-a"]);
+    let next = next.expect("a cursor");
+    assert_eq!(
+        l.request(&next).path,
+        format!("/accounts/{ACCOUNT}/r2/buckets?per_page=1000&cursor=c%2F1")
+    );
+    let (_, again) = l
+        .read(
+            &next,
+            &ok_paged(json!({"buckets": []}), json!({"cursor": "c/1"})),
+        )
+        .expect("same cursor");
+    assert_eq!(again, None);
+    let (_, end) = l
+        .read(
+            &next,
+            &ok_paged(json!({"buckets": []}), json!({"cursor": ""})),
+        )
+        .expect("no cursor");
+    assert_eq!(end, None);
+}
+
+#[test]
+fn a_minted_token_never_prints() {
+    let a = Account::new(ACCOUNT);
+    let c = a.mint(&json!({"name": "n"}));
+    let m = (c.read)(&ok(
+        json!({"id": "token-a", "name": "n", "value": "secret-value"}),
+    ))
+    .expect("minted");
+    assert_eq!(m.value.expose(), "secret-value");
+    assert!(!format!("{m:?}").contains("secret-value"));
+    let e = (c.read)(&ok(json!({"id": "token-a"}))).expect_err("no value");
+    assert!(e.to_string().contains("has no token"));
+}
+
+#[test]
+fn a_secret_leaves_only_in_the_body() {
+    let a = Account::new(ACCOUNT);
+    let s = Secret::new("seed-value");
+    assert!(!format!("{s:?}").contains("seed-value"));
+    let c = a.put_secret("worker-a", "LEND_KEY", &s);
+    assert!(!c.request.what().contains("seed-value"));
+    assert_eq!(
+        c.request.body,
+        Body::Json(json!({"name": "LEND_KEY", "text": "seed-value", "type": "secret_text"}))
+    );
+}
+
+#[test]
+fn an_upload_names_its_bindings_and_keeps_secrets() {
+    let a = Account::new(ACCOUNT);
+    let c = a
+        .upload_worker(
+            "worker-a",
+            "index.js",
+            "2026-11-01",
+            &[Binding::R2Bucket {
+                name: "SITE".into(),
+                bucket_name: "bucket-a".into(),
+            }],
+            KEEP_SECRETS,
+            vec![Module {
+                name: "index.js".into(),
+                content_type: "application/javascript+module".into(),
+                bytes: b"export default {}".to_vec(),
+            }],
+        )
+        .expect("an upload");
+    assert_eq!(c.request.method, Method::Put);
+    let Body::Multipart(parts) = &c.request.body else {
+        panic!("multipart");
+    };
+    let meta: serde_json::Value = serde_json::from_slice(&parts[0].bytes).expect("json");
+    assert_eq!(meta["main_module"], "index.js");
+    assert_eq!(meta["keep_bindings"], json!(["secret_text"]));
+    assert_eq!(meta["bindings"][0]["type"], "r2_bucket");
+    assert_eq!(parts[1].filename.as_deref(), Some("index.js"));
+}
+
+#[test]
+fn multipart_is_framed_with_a_boundary_no_part_holds() {
+    let parts = [
+        Part {
+            name: "metadata".into(),
+            filename: None,
+            content_type: "application/json".into(),
+            bytes: b"{}".to_vec(),
+        },
+        Part {
+            name: "index.js".into(),
+            filename: Some("index.js".into()),
+            content_type: "application/javascript+module".into(),
+            bytes: b"x".to_vec(),
+        },
+    ];
+    let (ct, body) = multipart(&parts).expect("encodes");
+    let b = ct.rsplit("boundary=").next().expect("boundary").to_owned();
+    let text = String::from_utf8(body).expect("utf-8");
+    assert!(text.starts_with(&format!("--{b}\r\n")));
+    assert!(text.contains("name=\"index.js\"; filename=\"index.js\""));
+    assert!(text.ends_with(&format!("--{b}--\r\n")));
+
+    // A module that holds the boundary its bytes would make gets another.
+    let one = |bytes: Vec<u8>| Part {
+        name: "index.js".into(),
+        filename: None,
+        content_type: "application/javascript+module".into(),
+        bytes,
+    };
+    let first = boundary_for(&[one(b"x".to_vec())]);
+    let mut bytes = b"x".to_vec();
+    bytes.extend_from_slice(first.as_bytes());
+    let holding = [one(bytes)];
+    let other = boundary_for(&holding);
+    assert!(
+        !holding[0]
+            .bytes
+            .windows(other.len())
+            .any(|w| w == other.as_bytes())
+    );
+    assert!(multipart(&holding).is_ok());
+
+    let bad = [Part {
+        name: "a\"b".into(),
+        filename: None,
+        content_type: "text/plain".into(),
+        bytes: vec![],
+    }];
+    assert_eq!(
+        codes(&multipart(&bad).expect_err("refused")),
+        ["cloud.cloudflare.invalid"]
+    );
+}
+
+#[test]
+fn paths_escape_and_redact() {
+    assert_eq!(seg("a b/c"), "a%20b%2Fc");
+    assert_eq!(key("dir/a b.txt"), "dir/a%20b.txt");
+    assert_eq!(
+        redact(&format!("/accounts/{ACCOUNT}/r2/buckets")),
+        "/accounts/<account>/r2/buckets"
+    );
+    assert_eq!(
+        redact("/zones/zone-a/dns_records"),
+        "/zones/zone-a/dns_records"
+    );
+    let a = Account::new(ACCOUNT);
+    assert_eq!(
+        a.get_object("bucket-a", "_pigeon/ledger.json").request.path,
+        format!("/accounts/{ACCOUNT}/r2/buckets/bucket-a/objects/_pigeon/ledger.json")
+    );
+    assert_eq!(
+        zone_named(
+            vec![ZoneInfo {
+                id: "zone-a".into(),
+                name: "Example.TEST".into(),
+                status: String::new()
+            }],
+            "example.test"
+        )
+        .map(|z| z.id),
+        Some("zone-a".into())
+    );
+}

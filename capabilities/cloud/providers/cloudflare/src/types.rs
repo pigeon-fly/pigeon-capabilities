@@ -1,0 +1,200 @@
+//! What the API's results read as, and what an upload names.
+
+use serde::{Deserialize, Serialize};
+
+use crate::http::Token;
+
+/// An id that may be `null`.
+fn id_or_none<'de, D>(d: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(d)?.unwrap_or_default())
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ZoneInfo {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub status: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ScriptInfo {
+    pub id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(crate) struct SubdomainInfo {
+    #[serde(default)]
+    pub subdomain: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(crate) struct ScriptSubdomain {
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(crate) struct BucketInfo {
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(crate) struct BucketList {
+    #[serde(default)]
+    pub buckets: Vec<BucketInfo>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct DomainInfo {
+    pub id: String,
+    pub hostname: String,
+    pub service: String,
+    #[serde(default)]
+    pub zone_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DnsRecord {
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub content: String,
+    #[serde(default)]
+    pub proxied: bool,
+    #[serde(default)]
+    pub priority: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RouteInfo {
+    pub id: String,
+    pub pattern: String,
+    #[serde(default)]
+    pub script: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RoutingSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub status: Option<String>,
+}
+
+/// The records Email Routing needs: a list, or (newer answers) `{ record: [...] }`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum RoutingDns {
+    List(Vec<DnsRecord>),
+    Wrapped {
+        #[serde(default)]
+        record: Vec<DnsRecord>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Matcher {
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Action {
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub value: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RuleInfo {
+    /// Its id; read from `tag` when an answer carries only that.
+    #[serde(default, deserialize_with = "id_or_none")]
+    pub id: String,
+    /// The older name for `id`; some answers carry both, some only this.
+    #[serde(default)]
+    pub tag: String,
+    #[serde(default)]
+    pub matchers: Vec<Matcher>,
+    #[serde(default)]
+    pub actions: Vec<Action>,
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+impl RuleInfo {
+    pub(crate) fn mend(r: &mut RuleInfo) {
+        if r.id.is_empty() {
+            r.id = r.tag.clone();
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct AddressInfo {
+    /// Its id; read from `tag` when an answer carries only that.
+    #[serde(default, deserialize_with = "id_or_none")]
+    pub id: String,
+    /// The older name for `id`; some answers carry both, some only this.
+    #[serde(default)]
+    pub tag: String,
+    pub email: String,
+    /// When it was verified; none while it waits.
+    #[serde(default)]
+    pub verified: Option<String>,
+}
+
+impl AddressInfo {
+    pub(crate) fn mend(a: &mut AddressInfo) {
+        if a.id.is_empty() {
+            a.id = a.tag.clone();
+        }
+    }
+}
+
+/// A Worker's binding, as the upload's metadata names it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Binding {
+    R2Bucket { name: String, bucket_name: String },
+    PlainText { name: String, text: String },
+}
+
+/// A Worker module to upload.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Module {
+    pub name: String,
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct MintedRaw {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub expires_on: Option<String>,
+    #[serde(default)]
+    pub value: String,
+}
+
+/// A token just minted: its value is held in a [`Token`] and never printed.
+#[derive(Debug)]
+pub struct MintedToken {
+    pub id: String,
+    pub name: String,
+    pub expires_on: Option<String>,
+    pub value: Token,
+}
