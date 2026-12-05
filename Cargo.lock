@@ -1120,7 +1120,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-plan"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "pigeon-approvals",
  "pigeon-identity-passkeys",
@@ -1129,6 +1129,7 @@ dependencies = [
  "pigeon-spaces",
  "pigeon-spaces-catalogue",
  "pigeon-spaces-names",
+ "pigeon-web",
  "pigeon-web-console",
  "pigeon-web-routes",
  "serde",

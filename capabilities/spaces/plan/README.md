@@ -6,11 +6,24 @@ it", "Zones", "How a lent name is served"). Ported from the platform's `instance
 
 Component `spaces.plan`, layer 2 (Part). Depends on `spaces` (the record), `spaces.catalogue`
 (`Resolved`), `spaces.names` (`lender_plan`, `borrower_plan`, `check_change`, `check_borrower`),
-`web.routes` (the table, compiled), `web.console` (`plan_inputs`) and `identity.passkeys`.
+`web.routes` (the table, compiled), `web.console` (`plan_inputs`), `web` (`publish`: a built
+site's manifest) and `identity.passkeys`.
 
 - `table(record, borrowed, resolved) -> Table`: the space's route table from its record: own
   zones, borrowed names (whole, unexpired leases), enabled routes, private paths, lends, and
   the console's mount from the resolved `web.console` options (none: headless).
+- `host::make(&Made) -> HostPlan`: a host of one space's plan (plan.md, "H: hosts as data").
+  `plan` with what the host adds: its mail bucket (made like a site's bucket), the site's
+  publish (`web`'s `publish::diff` of the build against the last manifest: `publish` or
+  `published`), placed before the Worker; the Worker uploaded again when its built bundle
+  differs from the one it was last uploaded with; a lender's lease table (`leases`, or
+  `leases_written` when it is the record's) and lending key (`lend_key`, `lend_key_made`).
+  Cut to a `Stage` (`preview`, `domains`, `mail`; none is every step). A step the host does
+  not carry stops it (`Carries::Lender`: no capability Worker, OAuth client or relying party;
+  `Carries::Borrower`: nothing of a zone's either). Its digest is taken as
+  `<host>.host.plan`; its approval is `apply`'s subjects for the space steps, `site.publish`
+  for the publish and `spaces.names` `leases` and `lend-key`. A site with no build, or a
+  record that lends with no Worker, is `spaces.plan.host`.
 - `plan(&Inputs, today) -> Plan`: `Inputs { record, resolved, peers, account, ledger, rules,
   scripted, lender_cookies }`. Steps: each own zone in the account and live; a bucket per
   site; the one Worker, uploaded with the compiled route table, the lease table, the console's

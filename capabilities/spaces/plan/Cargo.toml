@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-spaces-plan"
 description = "Set a space up and keep it in step: its host steps from its record, diffed against its account"
-version = "0.1.1"
+version = "0.1.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -14,6 +14,7 @@ pigeon-identity-passkeys.workspace = true
 pigeon-spaces.workspace = true
 pigeon-spaces-catalogue.workspace = true
 pigeon-spaces-names.workspace = true
+pigeon-web.workspace = true
 pigeon-web-console.workspace = true
 pigeon-web-routes.workspace = true
 serde.workspace = true

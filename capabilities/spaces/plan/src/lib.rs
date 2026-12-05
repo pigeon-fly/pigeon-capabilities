@@ -12,11 +12,15 @@
 //! - [`check`]: the problems of a record edit before it is proposed: a lent name moved or lent
 //!   onward, a borrowed name used beyond its lease, a route table or console mount that does not
 //!   hold.
+//! - [`host::make`]: a host of one space's plan: the space's steps with its mail bucket, its
+//!   site's publish, a new Worker version when its code changed, a lender's lease table and
+//!   lending key, cut to a stage, with its digest and the approval it would be asked as.
 //! - [`account`]: what the host reads ([`Account`]), what pigeon made ([`Ledger`]), and the
 //!   observation keys each step's basis names.
 #![forbid(unsafe_code)]
 
 pub mod account;
+pub mod host;
 pub mod mail;
 pub mod plan;
 pub mod propose;
@@ -51,6 +55,8 @@ pub mod codes {
     pub const TABLE: Code = Code::new("spaces.plan.table");
     /// `email.receive`'s options do not hold.
     pub const MAIL: Code = Code::new("spaces.plan.mail");
+    /// A host's plan cannot be made: a site with no build, a record that lends with no Worker.
+    pub const HOST: Code = Code::new("spaces.plan.host");
 
     /// Every code, with what it means.
     pub const ALL: &[(Code, &str)] = &[
@@ -61,6 +67,7 @@ pub mod codes {
         ),
         (TABLE, "The record's rows do not make a route table."),
         (MAIL, "The record's mail options do not hold."),
+        (HOST, "A host's plan cannot be made from what it was given."),
     ];
 }
 
@@ -111,6 +118,7 @@ pub fn declaration() -> Declaration {
     .depends("spaces.names", "^0.1")
     .depends("web.routes", "^0.1")
     .depends("web.console", "^0.1")
+    .depends("web", "^0.2")
     .tool(
         tool("plan")
             .read()

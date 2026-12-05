@@ -1,0 +1,590 @@
+//! A host's plan: [`plan`](crate::plan::plan) for the record against the account, with what a
+//! host of one space adds (its mail bucket, its site's publish, a new Worker version when its
+//! code changed, a lender's lease table and lending key), cut to a [`Stage`], with one digest
+//! and the approval it would be asked as. Moved here from the hosts' own `plan.rs` (plan.md,
+//! "H: hosts as data", H1).
+//!
+//! What a host carries ([`Carries`]): a lender (an own zone) carries every step but a
+//! capability Worker, an OAuth client and a relying party; a borrower (a lent name) carries
+//! no zone, custom domain, DNS record, route or mail routing either: those are the lender's,
+//! in the lender's account. A step a host does not carry stops the plan.
+//!
+//! Stages, each including the ones before: `preview` (buckets, the Worker, the site,
+//! workers.dev), `domains` (custom domains, DNS, routes), `mail` (Email Routing, the rules,
+//! the forward destination). No stage is every step.
+
+use std::collections::BTreeMap;
+
+use pigeon_kit::change::Bundle;
+use pigeon_kit::{Address, Day, Digest, Problem, Problems, Subject};
+use pigeon_spaces::Record;
+use pigeon_spaces_catalogue::Resolved;
+use pigeon_web::publish::{self, Manifest};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::account::{Account, Ledger};
+use crate::codes;
+use crate::step::{Held, Step};
+
+fn problem(message: impl Into<String>) -> Problems {
+    Problems::one(Problem::error(codes::HOST, message))
+}
+
+/// What a host carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Carries {
+    /// A space with zones of its own, which may lend names.
+    Lender,
+    /// A space named by a lent name: no zone of its own.
+    Borrower,
+}
+
+/// Whether a host that carries `carries` cannot apply `step`.
+pub fn unsupported(carries: Carries, step: &Step) -> bool {
+    match carries {
+        Carries::Lender => matches!(
+            step,
+            Step::UploadCapabilityWorker { .. }
+                | Step::RegisterClient { .. }
+                | Step::RemoveClient { .. }
+                | Step::AddRelyingParty { .. }
+                | Step::RemoveRelyingParty { .. }
+        ),
+        Carries::Borrower => match step {
+            Step::CreateBucket { .. }
+            | Step::UploadWorker { .. }
+            | Step::EnableWorkersDev { .. }
+            | Step::DisableWorkersDev { .. }
+            | Step::Ok { .. }
+            | Step::Keep { .. }
+            | Step::Conflict { .. }
+            | Step::Pending { .. }
+            | Step::Blocked { .. } => false,
+            Step::Adopt { what, .. } => !matches!(what, Held::Worker | Held::Bucket),
+            _ => true,
+        },
+    }
+}
+
+/// How far a plan goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    Preview,
+    Domains,
+    Mail,
+}
+
+impl Stage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Stage::Preview => "preview",
+            Stage::Domains => "domains",
+            Stage::Mail => "mail",
+        }
+    }
+}
+
+/// The stage a space step belongs to.
+pub fn stage_of(step: &Step) -> Stage {
+    let by_what = |what: &str| match what {
+        "custom domain" | "dns" | "route" | "oauth client" | "relying party" => Stage::Domains,
+        "Email Routing" | "mail rule" | "forward destination" | "MX" => Stage::Mail,
+        w if w.ends_with(" record") => Stage::Mail,
+        _ => Stage::Preview,
+    };
+    match step {
+        Step::CreateBucket { .. }
+        | Step::UploadWorker { .. }
+        | Step::UploadCapabilityWorker { .. }
+        | Step::EnableWorkersDev { .. }
+        | Step::DisableWorkersDev { .. } => Stage::Preview,
+        Step::AttachDomain { .. }
+        | Step::DetachDomain { .. }
+        | Step::AddDns { .. }
+        | Step::RemoveDns { .. }
+        | Step::AddRoute { .. }
+        | Step::RemoveRoute { .. }
+        | Step::RegisterClient { .. }
+        | Step::RemoveClient { .. }
+        | Step::AddRelyingParty { .. }
+        | Step::RemoveRelyingParty { .. } => Stage::Domains,
+        Step::EnableEmailRouting { .. }
+        | Step::SetMailRule { .. }
+        | Step::RemoveMailRule { .. }
+        | Step::AddDestination { .. }
+        | Step::RemoveDestination { .. } => Stage::Mail,
+        Step::Adopt { what, .. } => match what {
+            Held::Worker | Held::Bucket => Stage::Preview,
+            Held::Domain | Held::Dns | Held::Route => Stage::Domains,
+            Held::EmailRouting | Held::MailRule | Held::Destination => Stage::Mail,
+        },
+        Step::Blocked { why } if why.contains("mail") => Stage::Mail,
+        Step::Blocked { .. } => Stage::Preview,
+        Step::Ok { what, .. }
+        | Step::Keep { what, .. }
+        | Step::Conflict { what, .. }
+        | Step::Pending { what, .. } => by_what(what),
+    }
+}
+
+/// The site's publish.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Publish {
+    pub site: String,
+    pub bucket: String,
+    /// The manifest published, by its digest.
+    pub manifest: String,
+    /// The last manifest, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
+    pub put: Vec<String>,
+    pub delete: Vec<String>,
+}
+
+/// The lease table's write.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WriteLeases {
+    pub bucket: String,
+    pub key: String,
+    /// What is written, by its digest.
+    pub digest: String,
+    /// Its leases, by full host.
+    pub hosts: Vec<String>,
+    /// The table there now, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
+}
+
+/// One step of a host's plan.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HostStep {
+    /// A step of `spaces.plan`, or one the host makes in its shape (the mail bucket).
+    Space(Step),
+    /// Upload the site's changed files and delete the ones it no longer has.
+    Publish(Publish),
+    /// The site in the bucket is the build.
+    Published { site: String, manifest: String },
+    /// Write the lease table the Worker forwards lent names by.
+    Leases(WriteLeases),
+    /// The lease table in the bucket is the record's.
+    LeasesWritten { digest: String, rows: usize },
+    /// Make the lending key: a fresh Ed25519 pair, its seed set as Worker `worker`'s secret
+    /// `LEND_KEY`, its public half written to `bucket`/`key`. The seed is never shown.
+    LendKey {
+        worker: String,
+        bucket: String,
+        key: String,
+    },
+    /// The lending key is made: its public half, which a borrower pins.
+    LendKeyMade { public: String },
+}
+
+impl HostStep {
+    pub fn changes(&self) -> bool {
+        match self {
+            HostStep::Space(s) => s.changes(),
+            HostStep::Publish(_) | HostStep::Leases(_) | HostStep::LendKey { .. } => true,
+            HostStep::Published { .. }
+            | HostStep::LeasesWritten { .. }
+            | HostStep::LendKeyMade { .. } => false,
+        }
+    }
+
+    pub fn stops(&self) -> bool {
+        matches!(self, HostStep::Space(s) if s.stops())
+    }
+
+    pub fn line(&self) -> String {
+        match self {
+            HostStep::Space(s) => s.line(),
+            HostStep::Publish(p) => format!(
+                "publish site {} to bucket {}: {} to upload, {} to delete",
+                p.site,
+                p.bucket,
+                p.put.len(),
+                p.delete.len()
+            ),
+            HostStep::Published { site, .. } => format!("site {site} is published as built"),
+            HostStep::Leases(w) => format!(
+                "write the lease table to bucket {} ({} lease(s){})",
+                w.bucket,
+                w.hosts.len(),
+                if w.hosts.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", w.hosts.join(", "))
+                }
+            ),
+            HostStep::LeasesWritten { rows, .. } => {
+                format!("the lease table is the record's ({rows} lease(s))")
+            }
+            HostStep::LendKey { worker, .. } => format!(
+                "make the lending key: its seed to Worker {worker}'s secret LEND_KEY, its public \
+                 half to the site bucket"
+            ),
+            HostStep::LendKeyMade { public } => format!("the lending key is made: {public}"),
+        }
+    }
+
+    /// How it is shown: `stop`, `change`, `unchanged`, `notice`, `adopt`.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            s if s.stops() => "stop",
+            HostStep::Space(s) => s.kind(),
+            HostStep::Publish(_) | HostStep::Leases(_) | HostStep::LendKey { .. } => "change",
+            HostStep::Published { .. }
+            | HostStep::LeasesWritten { .. }
+            | HostStep::LendKeyMade { .. } => "unchanged",
+        }
+    }
+}
+
+/// The approval a plan would be asked as: `spaces.plan`'s `apply` subjects for its space steps,
+/// a `site.publish` subject for the publish, and `spaces.names` subjects for the lease table
+/// and the lending key.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Approval {
+    pub subjects: Bundle,
+    /// The bundle's digest: what an approval names.
+    pub bundle: String,
+}
+
+/// A plan as `plan.json` keeps it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HostPlan {
+    pub space: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Stage>,
+    /// The Worker bundle's digest, when it was built.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle: Option<String>,
+    /// The route table the Worker carries, by digest.
+    pub routes: String,
+    pub steps: Vec<HostStep>,
+    pub lines: Vec<String>,
+    /// Notes that refuse nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+    pub stopped: bool,
+    pub approval: Approval,
+    /// Over the space, the account, the stage, the bundle, the steps and the approval.
+    pub digest: String,
+}
+
+impl HostPlan {
+    pub fn changes(&self) -> impl Iterator<Item = &HostStep> {
+        self.steps.iter().filter(|s| s.changes())
+    }
+}
+
+/// What a lender lends with: where its lease table and lending key live, and what is there.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lending {
+    /// Where the lease table is written.
+    pub bucket: String,
+    pub key: String,
+    /// The table the record makes: its digest and its hosts.
+    pub digest: String,
+    pub hosts: Vec<String>,
+    /// The table there now, by digest, and whether it holds any lease.
+    pub current: Option<String>,
+    pub current_empty: bool,
+    /// Where the lending key's public half is written.
+    pub key_bucket: String,
+    pub key_key: String,
+    /// The lending key's public half, when it is made.
+    pub public: Option<String>,
+}
+
+/// What a host's plan is made from.
+pub struct Made<'a> {
+    /// The host's name: what its plan's digest is taken as (`<host>.host.plan`).
+    pub host: &'a str,
+    pub carries: Carries,
+    pub record: &'a Record,
+    pub resolved: &'a Resolved,
+    /// The records of the spaces it lends to or borrows from.
+    pub peers: Vec<Record>,
+    /// What the account holds and what pigeon made there.
+    pub account: &'a Account,
+    pub ledger: &'a Ledger,
+    /// The Worker bundle each Worker was last uploaded with, by name.
+    pub uploads: &'a BTreeMap<String, String>,
+    /// The site's last manifest in its bucket, if any.
+    pub published: Option<&'a Manifest>,
+    /// The mail bucket the host keeps beside its site's.
+    pub mail_bucket: &'a str,
+    /// The site's build, when the record has a site.
+    pub site: Option<&'a Manifest>,
+    /// The built Worker bundle's digest.
+    pub bundle: Option<String>,
+    /// A lender's lease table and lending key; none for a borrower.
+    pub lending: Option<Lending>,
+    pub stage: Option<Stage>,
+    pub today: Day,
+    /// Notes from before.
+    pub notes: Vec<String>,
+}
+
+impl Made<'_> {
+    /// What a step marks as changed in the ledger the planner sees, so a Worker whose code
+    /// changed is uploaded again (the plan's module digest covers the record, not the code).
+    pub fn code_changed(&self) -> String {
+        format!("{}: the Worker bundle changed", self.host)
+    }
+}
+
+/// Makes the plan.
+pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
+    let r = m.record;
+    let worker = r
+        .worker
+        .clone()
+        .or_else(|| pigeon_spaces::check::worker_for(r));
+    let mut seen_ledger: Ledger = m.ledger.clone();
+    let mut notes = m.notes.clone();
+    match (&worker, &m.bundle) {
+        (Some(w), Some(b)) => {
+            if seen_ledger.workers.contains_key(w) && m.uploads.get(w) != Some(b) {
+                seen_ledger.workers.insert(w.clone(), m.code_changed());
+            }
+        }
+        (Some(_), None) => notes.push(
+            "the Worker bundle is not built (worker-build): its code is not compared, and apply \
+             needs it"
+                .into(),
+        ),
+        _ => {}
+    }
+    let inputs = crate::Inputs {
+        record: r.clone(),
+        resolved: m.resolved.clone(),
+        peers: m.peers.clone(),
+        account: m.account.clone(),
+        ledger: seen_ledger,
+        adopt: Default::default(),
+        // The home space of a platform of one space: no platform names to keep out of it.
+        rules: Some(pigeon_spaces::Rules::default()),
+        scripted: Default::default(),
+        lender_cookies: vec![],
+    };
+    let planned = crate::plan(&inputs, m.today)?;
+    notes.extend(planned.notes.iter().map(|p| p.to_string()));
+    let routes = match &planned.tables {
+        Some(t) => Digest::of_typed("web.routes.compiled", &t.routes)?.to_string(),
+        None => String::new(),
+    };
+
+    // The mail bucket, made like a site's.
+    let mail = m.mail_bucket;
+    let mail_step = match (
+        m.account.buckets.iter().any(|b| b == mail),
+        m.ledger.buckets.iter().any(|b| b == mail),
+    ) {
+        (false, _) => Step::CreateBucket {
+            name: mail.to_owned(),
+            jurisdiction: None,
+        },
+        (true, true) => Step::Ok {
+            what: "bucket".into(),
+            name: mail.to_owned(),
+        },
+        (true, false) => Step::Conflict {
+            what: "bucket".into(),
+            name: mail.to_owned(),
+            why: crate::plan::NOT_MADE_BUCKET.into(),
+        },
+    };
+
+    // The publish.
+    let publish = match (r.sites.first(), m.site) {
+        (Some(s), Some(built)) => {
+            let old = m.published;
+            let (put, delete) = publish::diff(old, built);
+            Some(if put.is_empty() && delete.is_empty() {
+                HostStep::Published {
+                    site: s.name.clone(),
+                    manifest: built.digest(),
+                }
+            } else {
+                HostStep::Publish(Publish {
+                    site: s.name.clone(),
+                    bucket: s.bucket.clone(),
+                    manifest: built.digest(),
+                    replaces: old.map(Manifest::digest),
+                    put,
+                    delete,
+                })
+            })
+        }
+        (Some(_), None) => return Err(problem("the record has a site and no build was given")),
+        _ => None,
+    };
+
+    // In order: the space's steps, the mail bucket and the publish before the Worker.
+    let is_worker = |s: &Step| match s {
+        Step::UploadWorker { .. }
+        | Step::Adopt {
+            what: Held::Worker, ..
+        } => true,
+        Step::Ok { what, .. } | Step::Conflict { what, .. } => what == "worker",
+        _ => false,
+    };
+    let mut steps: Vec<HostStep> = Vec::new();
+    let mut placed = false;
+    let mut extra = vec![HostStep::Space(mail_step)];
+    extra.extend(publish);
+    for s in planned.steps.iter().cloned() {
+        // The mail bucket is the host's: the planner, not knowing it, keeps it as retired.
+        if matches!(&s, Step::Keep { what, name, .. } if what == "bucket" && name == mail) {
+            continue;
+        }
+        if !placed && is_worker(&s) {
+            steps.append(&mut extra);
+            placed = true;
+        }
+        steps.push(HostStep::Space(s));
+    }
+    steps.append(&mut extra);
+
+    // The lease table and the lending key, once the Worker and the bucket are there.
+    if let Some(l) = &m.lending {
+        let lends = !r.lend.is_empty();
+        if lends || (l.current.is_some() && !l.current_empty) {
+            steps.push(if l.current.as_ref() == Some(&l.digest) {
+                HostStep::LeasesWritten {
+                    digest: l.digest.clone(),
+                    rows: l.hosts.len(),
+                }
+            } else {
+                HostStep::Leases(WriteLeases {
+                    bucket: l.bucket.clone(),
+                    key: l.key.clone(),
+                    digest: l.digest.clone(),
+                    hosts: l.hosts.clone(),
+                    replaces: l.current.clone(),
+                })
+            });
+        }
+        if lends {
+            steps.push(match (&l.public, &worker) {
+                (Some(public), _) => HostStep::LendKeyMade {
+                    public: public.clone(),
+                },
+                (None, Some(w)) => HostStep::LendKey {
+                    worker: w.clone(),
+                    bucket: l.key_bucket.clone(),
+                    key: l.key_key.clone(),
+                },
+                (None, None) => return Err(problem("the record lends names and has no Worker")),
+            });
+        }
+    }
+
+    // The stage.
+    if let Some(stage) = m.stage {
+        steps.retain(|s| match s {
+            HostStep::Space(step) => stage_of(step) <= stage,
+            _ => true,
+        });
+    }
+
+    // What the host does not carry stops the plan.
+    let refusal = match m.carries {
+        Carries::Lender => "this host does not carry",
+        Carries::Borrower => "a borrower's host does not carry",
+    };
+    for s in &mut steps {
+        if let HostStep::Space(step) = s
+            && unsupported(m.carries, step)
+        {
+            *step = Step::Blocked {
+                why: format!("{refusal} {}: {}", step.name(), step.line()),
+            };
+        }
+    }
+
+    let stopped = steps.iter().any(HostStep::stops);
+    let approval = approval(&planned, &steps, r, m.account, m.published)?;
+    let lines = steps.iter().map(HostStep::line).collect();
+    let mut over = json!({
+        "space": r.id, "account_id": m.account.account_id,
+        "bundle": m.bundle, "routes": routes, "steps": steps, "approval": approval.bundle,
+    });
+    if let Some(stage) = m.stage {
+        over["stage"] = json!(stage);
+    }
+    let digest = Digest::of(&format!("{}.host.plan", m.host), &over).to_string();
+    Ok(HostPlan {
+        space: r.id.clone(),
+        stage: m.stage,
+        bundle: m.bundle.clone(),
+        routes,
+        steps,
+        lines,
+        notes,
+        stopped,
+        approval,
+        digest,
+    })
+}
+
+/// The subjects the plan's changes would be approved as.
+fn approval(
+    planned: &crate::Plan,
+    steps: &[HostStep],
+    record: &Record,
+    account: &Account,
+    old: Option<&Manifest>,
+) -> Result<Approval, Problems> {
+    let mut subjects: Vec<Subject> = Vec::new();
+    if !steps.iter().any(HostStep::stops) {
+        let mut cut = planned.clone();
+        cut.steps = steps
+            .iter()
+            .filter_map(|s| match s {
+                HostStep::Space(s) => Some(s.clone()),
+                _ => None,
+            })
+            .collect();
+        subjects.extend(crate::subjects(&cut, record, account)?);
+        let space = record.id.as_str();
+        for s in steps {
+            match s {
+                HostStep::Leases(w) => subjects.push(
+                    Subject::typed(Address::new(space, "spaces.names", "leases"), w)?.observed(
+                        format!("leases:{}", w.bucket),
+                        w.replaces.clone().unwrap_or_else(|| "absent".to_owned()),
+                    ),
+                ),
+                HostStep::LendKey { worker, .. } => subjects.push(
+                    Subject::typed(
+                        Address::new(space, "spaces.names", "lend-key"),
+                        &json!({ "worker": worker }),
+                    )?
+                    .observed("lend-key", "absent"),
+                ),
+                HostStep::Publish(p) => subjects.push(
+                    Subject::typed(Address::new(space, "site", "publish"), p)?.observed(
+                        format!("manifest:{}", p.bucket),
+                        old.map_or_else(|| "absent".to_owned(), Manifest::digest),
+                    ),
+                ),
+                _ => {}
+            }
+        }
+    }
+    let bundle = Bundle(subjects);
+    let digest = bundle.digest().to_string();
+    Ok(Approval {
+        subjects: bundle,
+        bundle: digest,
+    })
+}
+
+#[cfg(test)]
+mod tests;
