@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.0"
+breaking = true
+summary = "The trust key in a host's plan (N7; F1): `host::HostStep::TrustKey` (make it: its secret to the Worker's `TRUST_KEY`, its public half to the data bucket; approved as `spaces.federation` `trust-key`, observed absent) and `TrustKeyMade` (its id and public half, unchanged), after the Worker and its buckets; `host::Trusting` and `host::Made::trusting` say where it is kept and whether it was made."
+migration = "Callers of `host::make` pass `trusting: None` for the plan they made before; matches on `host::HostStep` add `TrustKey` and `TrustKeyMade`."
+
+[[entry]]
 version = "0.2.0"
 breaking = true
 summary = "`Step::LockBucket` (`lock_bucket`: an R2 bucket's lock rule, for days or for ever) and `Step::UploadWorker::executor` (`ExecutorObject`: the Durable Object class the Worker's executor runs in, bound as `EXECUTOR`, with its migration when the Worker is not at its tag yet). `Account`: `SeenWorker::migration_tag`, `locks` (`SeenLock`, observed as `lock:<bucket>`). `host::Made`: `buckets` (every bucket the host keeps beside its sites, made like the mail bucket was), `lock` (`BucketLock`), `executor`, in place of `mail_bucket`."

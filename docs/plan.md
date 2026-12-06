@@ -387,6 +387,14 @@ one space, its home space: the lender's platform is its zone, the borrower's its
   not exist yet: they are granted like the first lease, as the initial stand-up, together with
   the lender's executor upload on a key that expires within a day. After it, the lender's
   long-lived key is deleted everywhere it is kept, CI included.
+- **The trust key (built first, for runtime 0.3).** `federation = true` in `.pigeon/host.toml`
+  (with `[buckets]`) makes the first apply set the Worker secret `TRUST_KEY` (ES256) and keep its
+  public half at `_pigeon/trust-key.pub` in the data bucket; the key's id follows from the key
+  (`spaces/core` `trust::key_id`). `pigeon trust-key` prints the `[[trust]]` row the other side
+  pins. `[[trust]]` rows need `federation = true` (`spaces.host.federation`), and
+  `spaces.federation::platform::rules_for` turns calls across platforms on only for such a home.
+  The Worker keeps the assertion ids it has seen under `_pigeon/federation/seen/`. Still to
+  build: the exchange and read endpoints, the console's panel, and the remote approval.
 - **Open question 10 is answered for this pair only**: `Rules::across_platforms` turns on for
   exactly one trusted platform each side. Leases across platforms, still refused in the pure
   decision, are the lend protocol's (its own Ed25519 key); folding its key into the trust row is

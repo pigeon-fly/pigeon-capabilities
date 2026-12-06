@@ -18,6 +18,14 @@ pub use pigeon_cloud_tokens::proposal::{
     CHALLENGE_KEEP_MS, HISTORY_KEEP_MS, LOCK_MS, Lock, STAGE_KEEP_MS,
 };
 
+/// A fresh seed for a key an approved plan makes (a lending or trust key): the platform's
+/// randomness, Web Crypto in the Worker. It goes straight into the key and the secret.
+fn seed() -> Result<[u8; 32], String> {
+    let mut s = [0u8; 32];
+    getrandom::getrandom(&mut s).map_err(|e| format!("randomness: {e}"))?;
+    Ok(s)
+}
+
 /// The Worker's buckets, for the executor: the console's state bucket (the ledger's), the
 /// mail bucket before `[buckets]`, and every other bucket bound, by name.
 pub struct Buckets<'a, S> {
@@ -90,7 +98,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             objects: buckets,
             staged,
             keys: Keys::new(None, self.mint_key.clone()),
-            seed: None,
+            seed: Some(seed),
         }
     }
 
@@ -459,9 +467,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         }
     }
 
-    /// Clears expired challenges and sessions, marks proposals that waited a day expired, and
-    /// deletes staged artifacts no waiting proposal needs, and old history.
+    /// Clears expired challenges and sessions (and, federating, old assertion ids), marks
+    /// proposals that waited a day expired, and deletes staged artifacts no waiting proposal
+    /// needs, and old history.
     pub async fn clear(&self, now_ms: i64) -> Result<(), String> {
+        if self.cfg.settings.federation {
+            crate::federation::clear(self.state, now_ms).await?;
+        }
         for l in self.state.list(at::CHALLENGES).await? {
             if l.uploaded_ms + CHALLENGE_KEEP_MS < now_ms {
                 self.state.delete(&l.key).await?;

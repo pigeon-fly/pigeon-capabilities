@@ -14,11 +14,14 @@
 //!   /_pigeon/mail` stores a message the lender hands over; `scheduled` runs the executor's
 //!   cron ([`console::run`]).
 //!
+//! A space with `federation = true` also keeps the assertion ids it has seen ([`federation`]).
+//!
 //! [`lend`], [`gate`], [`serve`], [`mail`], [`store`] and [`console`] are written against
 //! small traits so they run natively in tests; `runtime` (wasm32 only) binds them to
 //! workers-rs.
 
 pub mod console;
+pub mod federation;
 pub mod gate;
 pub mod keys;
 pub mod lend;

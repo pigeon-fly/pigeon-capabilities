@@ -3,7 +3,7 @@
 //! A job decides; this crate does what it asks: sends a request with the key it names,
 //! reads and writes objects, writes what was staged by its hash, uploads the Worker from its
 //! modules' hashes, mints a token with the parent key (keeping its value here, by id, never in
-//! an outcome) and makes a lending key. The caller gives the I/O: an [`Http`] (the Worker's
+//! an outcome) and makes a lending key or a trust key. The caller gives the I/O: an [`Http`] (the Worker's
 //! `fetch`, or reqwest in the command line), [`Objects`] (the Worker's bindings, or the API) and
 //! [`Staged`] (the console's stage, or the files the command line built).
 //!
@@ -13,6 +13,8 @@
 
 use std::collections::BTreeMap;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use pigeon_cloud_cloudflare::machine::run::check_digest;
 use pigeon_cloud_cloudflare::machine::{Effect, Ended, Job, Key, Outcome, Scripted};
 use pigeon_cloud_cloudflare::{Account, Body, Call, Part, Request, Response, Secret};
@@ -107,7 +109,7 @@ pub struct Runner<'a, H, O, S> {
     pub objects: &'a O,
     pub staged: &'a S,
     pub keys: Keys,
-    /// A fresh seed, for a lending key; none where none may be made.
+    /// A fresh seed, for a lending key or a trust key; none where none may be made.
     pub seed: Option<Seed>,
 }
 
@@ -245,6 +247,40 @@ impl<H: Http, O: Objects, S: Staged> Runner<'_, H, O, S> {
                 let r = self.send(&call.request, key).await?;
                 (call.read)(&r).map_err(|p| p.to_string())?;
                 let public = lender.public();
+                self.objects
+                    .put(
+                        bucket,
+                        object,
+                        format!("{public}\n").into_bytes(),
+                        "text/plain; charset=utf-8",
+                        Some("no-store"),
+                    )
+                    .await?;
+                Ok(Outcome::Public { public })
+            }
+            Effect::TrustKey {
+                worker,
+                bucket,
+                object,
+                key,
+            } => {
+                let seed = self.seed.ok_or("no trust key can be made here")?;
+                // A seed is a P-256 scalar unless it is zero or past the group's order (about
+                // one in 2^32): then another is drawn.
+                let (secret, public) = (0..4)
+                    .find_map(|_| {
+                        let s = seed().ok()?;
+                        let p = pigeon_identity_oauth::exchange::public_key(&s).ok()?;
+                        Some((s, p))
+                    })
+                    .ok_or("no P-256 key could be made from the seeds given")?;
+                let call = Account::new(&self.account).put_secret(
+                    worker,
+                    pigeon_spaces::trust::SECRET,
+                    &Secret::new(URL_SAFE_NO_PAD.encode(secret)),
+                );
+                let r = self.send(&call.request, key).await?;
+                (call.read)(&r).map_err(|p| p.to_string())?;
                 self.objects
                     .put(
                         bucket,

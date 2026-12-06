@@ -128,6 +128,13 @@ pub fn read(
             .filter(|k| pigeon_spaces_names::lend::public_key_reads(k)),
         _ => None,
     };
+    let trust_key = match settings.trust_key() {
+        Some(loc) if a.buckets.contains(&loc.bucket) => cx
+            .get(&loc.bucket, &loc.key)?
+            .map(|b| String::from_utf8_lossy(&b).trim().to_owned())
+            .filter(|k| pigeon_spaces::trust::p256_point(k)),
+        _ => None,
+    };
     Ok(Got {
         read: Read {
             account: a,
@@ -136,6 +143,7 @@ pub fn read(
             uploads,
             leases,
             lend_key,
+            trust_key,
         },
         ids,
         notes,

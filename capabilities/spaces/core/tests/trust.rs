@@ -89,3 +89,19 @@ fn a_record_without_trust_keeps_its_digest() {
     let v = serde_json::to_value(&r).unwrap();
     assert!(v.get("trust").is_none(), "no trust rows, no field");
 }
+
+#[test]
+fn a_trust_key_s_id_follows_from_the_key_alone() {
+    use pigeon_spaces::trust::key_id;
+    let a = format!("BA{}", "A".repeat(85));
+    let b = format!("BB{}", "A".repeat(85));
+    let id = key_id(&a);
+    assert_eq!(id.len(), 16);
+    assert!(
+        id.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'),
+        "{id}"
+    );
+    assert_eq!(key_id(&a), id, "the same key, the same id");
+    assert_ne!(key_id(&b), id, "a new key, a new id");
+}

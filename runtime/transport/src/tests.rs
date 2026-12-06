@@ -198,3 +198,56 @@ fn a_lending_key_sets_the_secret_and_writes_the_public_half() {
     );
     assert!(http.sent.borrow()[0].0.ends_with("/secrets"));
 }
+
+#[test]
+fn a_trust_key_sets_the_secret_and_writes_the_public_half() {
+    let http = Fake {
+        sent: RefCell::default(),
+        answer: ok,
+    };
+    let (objects, staged) = (Buckets::default(), Memory::default());
+    let mut r = runner(&http, &objects, &staged);
+    let o = pollster::block_on(r.answer(&Effect::TrustKey {
+        worker: "space".into(),
+        bucket: "data".into(),
+        object: "_pigeon/trust-key.pub".into(),
+        key: Key::Run,
+    }));
+    let Outcome::Public { public } = o else {
+        panic!("{o:?}")
+    };
+    // The public half is the seed's P-256 point, never the seed.
+    assert_eq!(
+        public,
+        pigeon_identity_oauth::exchange::public_key(&[7; 32]).unwrap()
+    );
+    assert!(pigeon_spaces::trust::p256_point(&public));
+    assert_eq!(
+        objects.0.borrow()["data/_pigeon/trust-key.pub"],
+        format!("{public}\n").into_bytes()
+    );
+    let sent = http.sent.borrow();
+    assert!(sent[0].0.ends_with("/secrets"), "{:?}", sent[0].0);
+    let body = format!("{:?}", sent[0]);
+    assert!(body.contains("TRUST_KEY"), "{body}");
+    assert!(!body.contains(&public), "the public half is not the secret");
+}
+
+#[test]
+fn no_trust_key_is_made_where_no_seed_is_given() {
+    let http = Fake {
+        sent: RefCell::default(),
+        answer: ok,
+    };
+    let (objects, staged) = (Buckets::default(), Memory::default());
+    let mut r = runner(&http, &objects, &staged);
+    r.seed = None;
+    let o = pollster::block_on(r.answer(&Effect::TrustKey {
+        worker: "space".into(),
+        bucket: "data".into(),
+        object: "_pigeon/trust-key.pub".into(),
+        key: Key::Run,
+    }));
+    assert!(matches!(o, Outcome::Failed { .. }), "{o:?}");
+    assert!(http.sent.borrow().is_empty() && objects.0.borrow().is_empty());
+}

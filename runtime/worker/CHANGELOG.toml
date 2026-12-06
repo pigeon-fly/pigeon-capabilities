@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.0"
+summary = "Federation, in progress (N7; not released yet). F1: the executor draws seeds from Web Crypto, so an approved plan can make a lending or trust key; a federating space keeps the assertion ids it has seen (`federation`: one object per id under `_pigeon/federation/seen/`, cleared by the executor after `SEEN_KEEP_MS`); `TRUST_KEY` is kept across uploads like every secret."
+
+[[entry]]
 version = "0.2.1"
 summary = "The space binding without comments (cloud.cloudflare 0.2.1): a commented space fits the 5 KiB text binding."
 

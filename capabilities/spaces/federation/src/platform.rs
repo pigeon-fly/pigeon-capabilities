@@ -63,6 +63,17 @@ fn untrusted(platform: &str) -> Problems {
     )
 }
 
+/// The rules a host runs calls across platforms by: on only for a host that federates
+/// (`federation = true`, so it holds a trust key) whose home record trusts at least one
+/// platform. On, each call still needs the row for its own platform ([`permitted_out`],
+/// [`exchange`], [`approval_in`]), so a platform no row names stays refused.
+pub fn rules_for(home: &Record, federates: bool) -> Rules {
+    Rules {
+        across_platforms: federates && home.is_home() && !home.trust.is_empty(),
+        ..Rules::default()
+    }
+}
+
 /// The trusted platforms as the exchange takes them, from the home space's `[[trust]]` rows.
 pub fn trusted(home: &Record) -> Vec<Trusted> {
     home.trust.iter().map(trusted_one).collect()

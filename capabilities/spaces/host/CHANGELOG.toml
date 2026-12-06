@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.0"
+breaking = true
+summary = "Federation (N7; F1): `Read::trust_key` (the trust key's public half, once made), passed to the plan as `Trusting` for a host with `federation = true`. `federation_problems` (code `spaces.host.federation`): `[[trust]]` rows need `federation = true`, only a home record federates, and a `[[share]]` or `[[accept]]` naming a platform no row trusts is a note."
+migration = "Rust callers building `Read` add `trust_key: None`."
+
+[[entry]]
 version = "0.1.1"
 summary = "`site_buckets` (code `spaces.host.bucket`): with `[buckets]`, a site lives in the public or the gated bucket and is what its routes serve it as (public to anyone; gated only behind the gate or an `[[access]]` row over the whole route), one site per bucket. The plan makes every bucket of `[buckets]`, locks the audit one, and puts the executor's Durable Object (`EXECUTOR_CLASS`) on the Worker's upload."
 

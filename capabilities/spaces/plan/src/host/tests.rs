@@ -89,7 +89,7 @@ impl World {
     }
 
     fn plan(&self, carries: Carries, stage: Option<Stage>, bundle: &str) -> HostPlan {
-        self.plan_with(carries, stage, bundle, None)
+        self.plan_with(carries, stage, bundle, None, None)
     }
 
     fn plan_with(
@@ -98,6 +98,7 @@ impl World {
         stage: Option<Stage>,
         bundle: &str,
         lending: Option<Lending>,
+        trusting: Option<Trusting>,
     ) -> HostPlan {
         let r = record();
         let site = built();
@@ -117,6 +118,7 @@ impl World {
             site: Some(&site),
             bundle: Some(bundle.into()),
             lending,
+            trusting,
             stage,
             today: Day(20_791),
             notes: vec![],
@@ -293,6 +295,7 @@ fn a_lease_table_is_written_until_it_is_the_records() {
         None,
         "bundle-1",
         Some(lending(Some("v1:bb"))),
+        None,
     );
     let leases = p
         .steps
@@ -315,6 +318,7 @@ fn a_lease_table_is_written_until_it_is_the_records() {
         None,
         "bundle-1",
         Some(lending(Some("v1:aa"))),
+        None,
     );
     assert!(
         same.steps
@@ -322,12 +326,95 @@ fn a_lease_table_is_written_until_it_is_the_records() {
             .any(|s| matches!(s, HostStep::LeasesWritten { .. }))
     );
     // No table and nothing lent: no step.
-    let none = w.plan_with(Carries::Lender, None, "bundle-1", Some(lending(None)));
+    let none = w.plan_with(Carries::Lender, None, "bundle-1", Some(lending(None)), None);
     assert!(
         !none
             .steps
             .iter()
             .any(|s| matches!(s, HostStep::Leases(_) | HostStep::LeasesWritten { .. }))
+    );
+}
+
+#[test]
+fn a_trust_key_is_made_once_and_then_shown() {
+    let w = World::new();
+    let trusting = |public: Option<&str>| Trusting {
+        bucket: "example-data".into(),
+        key: "_pigeon/trust-key.pub".into(),
+        public: public.map(str::to_owned),
+    };
+    let p = w.plan_with(
+        Carries::Lender,
+        None,
+        "bundle-1",
+        None,
+        Some(trusting(None)),
+    );
+    assert!(!p.stopped, "{:#?}", p.lines);
+    let n = names(&p);
+    let (make, upload) = (
+        p.steps
+            .iter()
+            .position(|s| matches!(s, HostStep::TrustKey { .. }))
+            .expect("the key is made"),
+        n.iter()
+            .position(|s| s == "upload_worker")
+            .expect("an upload"),
+    );
+    assert!(
+        upload < make,
+        "the Worker is there before its secret: {n:?}"
+    );
+    match &p.steps[make] {
+        HostStep::TrustKey {
+            worker,
+            bucket,
+            key,
+        } => {
+            assert_eq!(bucket, "example-data");
+            assert_eq!(key, "_pigeon/trust-key.pub");
+            assert!(!worker.is_empty());
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        p.approval
+            .subjects
+            .0
+            .iter()
+            .any(|s| s.to.capability == "spaces.federation" && s.to.tool == "trust-key")
+    );
+
+    let public = format!("BA{}", "A".repeat(85));
+    let made = w.plan_with(
+        Carries::Lender,
+        None,
+        "bundle-1",
+        None,
+        Some(trusting(Some(&public))),
+    );
+    let shown = made
+        .steps
+        .iter()
+        .find_map(|s| match s {
+            HostStep::TrustKeyMade { kid, public } => Some((kid.clone(), public.clone())),
+            _ => None,
+        })
+        .expect("shown");
+    assert_eq!(shown, (pigeon_spaces::trust::key_id(&public), public));
+    assert!(
+        !made
+            .steps
+            .iter()
+            .any(|s| matches!(s, HostStep::TrustKey { .. }))
+    );
+
+    let none = w.plan(Carries::Lender, None, "bundle-1");
+    assert!(
+        !none
+            .steps
+            .iter()
+            .any(|s| matches!(s, HostStep::TrustKey { .. } | HostStep::TrustKeyMade { .. }))
     );
 }
 
@@ -351,6 +438,7 @@ fn a_site_with_no_build_is_refused() {
         site: None,
         bundle: None,
         lending: None,
+        trusting: None,
         stage: None,
         today: Day(20_791),
         notes: vec![],

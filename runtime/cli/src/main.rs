@@ -14,6 +14,9 @@
 //!   for the first passkey (printed once, to the owner), its hash put into the Worker as
 //!   `ENROL`, and the console's first state written where the host keeps its objects.
 //! - `lend-key`: the lending key's public half, which a borrower pins.
+//! - `trust-key`: for a space with `federation = true`, the `[[trust]]` row another platform's
+//!   home record holds for this one: its platform, home space, issuer and the trust key's id
+//!   and public half (from the executor's snapshot, or with `--direct` the account).
 //! - `convert-host`: a host's old `host/host.toml` as `.pigeon/host.toml`, once.
 //!
 //! The Worker uploaded is the runtime's released bundle: the version `.pigeon/host.toml`
@@ -97,6 +100,8 @@ enum Command {
     Enrol,
     /// Print the lending key's public half, for a borrower to pin as `[lender] key`.
     LendKey,
+    /// Print the `[[trust]]` row another platform pins for this space's trust key.
+    TrustKey(Args),
     /// Write .pigeon/host.toml from a host's old host/host.toml.
     ConvertHost {
         /// The runtime's version the space runs.
@@ -453,6 +458,16 @@ fn console(r: &Repo, args: &Args) -> Result<Console> {
     Console::new(&origin)
 }
 
+/// The `[[trust]]` row another platform's home record holds for this space: the platform is
+/// its name, the issuer that name's origin, and the key's id follows from the key.
+fn trust_row(platform: &str, owner: &str, public: &str) -> String {
+    let kid = pigeon_spaces::trust::key_id(public);
+    format!(
+        "[[trust]]\nplatform = \"{platform}\"\nowner = \"{owner}\"\nissuer = \
+         \"https://{platform}\"\nkeys = [{{ kid = \"{kid}\", public = \"{public}\" }}]\n"
+    )
+}
+
 async fn snapshot(c: &Console) -> Result<Snapshot> {
     c.get("/_pigeon/console/account").await
 }
@@ -724,6 +739,41 @@ async fn main() -> Result<()> {
             })?;
             println!("{key}");
         }
+        Command::TrustKey(args) => {
+            let r = load(&root)?;
+            let s = settings(&r);
+            let loc = s.trust_key().ok_or_else(|| {
+                anyhow!("{PATH} does not federate: set `federation = true` (with [buckets])")
+            })?;
+            let public = if s.console && !args.direct {
+                snapshot(&console(&r, &args)?).await?.read.trust_key
+            } else {
+                let d = direct(&r)?;
+                pigeon_runtime_transport::call(
+                    &d.api,
+                    &d.token,
+                    pigeon_cloud_cloudflare::Account::new(&d.account)
+                        .get_object(&loc.bucket, &loc.key),
+                )
+                .await
+                .map_err(|e| anyhow!("{e}"))?
+                .map(|b| String::from_utf8_lossy(&b).trim().to_owned())
+                .filter(|k| pigeon_spaces::trust::p256_point(k))
+            }
+            .ok_or_else(|| {
+                anyhow!(
+                    "no trust key yet: the first apply with `federation = true` makes it ({}/{})",
+                    loc.bucket,
+                    loc.key
+                )
+            })?;
+            let platform = match (&s.lender, r.space.record.primary_zone()) {
+                (Some(l), _) => l.name.clone(),
+                (None, Some(z)) => z.to_owned(),
+                (None, None) => bail!("the space has no name: it borrows none and owns no zone"),
+            };
+            print!("{}", trust_row(&platform, &r.space.record.id, &public));
+        }
         Command::ConvertHost {
             runtime,
             bundle,
@@ -738,4 +788,27 @@ async fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    #[test]
+    fn the_trust_row_printed_is_one_a_home_record_holds() {
+        let public = pigeon_identity_oauth::exchange::public_key(&[7; 32]).unwrap();
+        let row = super::trust_row("blue-fig.example.test", "blue-fig", &public);
+        let text = format!(
+            "id = \"home-a\"\ntitle = \"Home A\"\naccount = {{ kind = \"home\" }}\n\n{row}"
+        );
+        let record = pigeon_spaces::parse(&text).expect("parses");
+        let mut problems = pigeon_kit::Problems::new();
+        pigeon_spaces::trust::check(&record, &mut problems);
+        assert!(problems.is_empty(), "{problems}");
+        let t = record.trusts("blue-fig.example.test").expect("a row");
+        assert_eq!(t.owner, "blue-fig");
+        assert_eq!(t.issuer, "https://blue-fig.example.test");
+        assert_eq!(t.keys[0].kid, pigeon_spaces::trust::key_id(&public));
+        assert_eq!(t.keys[0].public, public);
+    }
 }

@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.0"
+breaking = true
+summary = "The trust key (N7; F1): `machine::Effect::TrustKey` (a fresh P-256 scalar set as the Worker's secret `TRUST_KEY`, its public half written to the data bucket, answered `Outcome::Public`); the account read gives `Read::trust_key` for a federating host; the run makes it for `HostStep::TrustKey`."
+migration = "Runtimes answering `machine::Effect` add `TrustKey` (as `LendKey`, with a P-256 key in place of an Ed25519 one)."
+
+[[entry]]
 version = "0.2.1"
 summary = "`space_binding` writes the record and the settings again without their comments (`compact`): Cloudflare holds a text binding to 5 KiB, and a lender's commented files passed it."
 

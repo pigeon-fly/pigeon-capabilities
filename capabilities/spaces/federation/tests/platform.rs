@@ -157,3 +157,20 @@ fn a_call_across_platforms_and_its_revokes() {
         ["federation.not_granted"]
     );
 }
+
+#[test]
+fn calls_across_platforms_are_on_only_for_a_federating_home_that_trusts() {
+    use pigeon_spaces_federation::platform::rules_for;
+    let mut home = Record::new("home-a", "Home A", Account::Home);
+    assert!(!rules_for(&home, true).across_platforms, "no trust row");
+    home.trust.push(trust("platform-b.example.test", "home-b"));
+    assert!(rules_for(&home, true).across_platforms);
+    assert!(!rules_for(&home, false).across_platforms, "no trust key");
+    let mut linked = home.clone();
+    linked.account = Account::Linked { account_id: None };
+    assert!(
+        !rules_for(&linked, true).across_platforms,
+        "not the home space"
+    );
+    assert_eq!(rules_for(&home, true).direction, Rules::default().direction);
+}

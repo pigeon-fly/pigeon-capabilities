@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.0"
+breaking = true
+summary = "Federation's trust key (plan.md, N7; F1). `HostSettings::federation`: the space federates across platforms, its Worker holding the trust key (`TRUST_KEY`, ES256) whose public half is kept in the data bucket at `TRUST_KEY_PUB` (`trust_key`); it needs `[buckets]`. `trust::SECRET` names the Worker secret; `trust::key_id` gives a key's id from the key alone, as both platforms derive it."
+migration = "Rust callers building `HostSettings` add `federation: false`."
+
+[[entry]]
 version = "0.3.0"
 breaking = true
 summary = "A space named by its lent name gets its id as its Worker (`worker_for`), so the account says which space it holds; the neutral `space` (`LENT_WORKER`) is still accepted without `worker_override`, and the refusal of a Worker holding a word of the name is gone. `HostSettings`: `[buckets]` (`Buckets`: `public`, `gated`, `data`, `audit`, each bound by its `Role`), `[audit]` (`retention_days`, absent: for ever); with `[buckets]` the mail bucket, ledger, manifest and uploads follow from `data` (`derive`, `mail_prefix`), and `host_buckets`, `audit_lock`, `executor_object` (a console on runtime 0.2 or later runs its executor in a Durable Object). `migrate` writes what it wrote before."

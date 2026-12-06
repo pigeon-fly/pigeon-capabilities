@@ -88,6 +88,15 @@ pub enum Effect {
         object: String,
         key: Key,
     },
+    /// Make a trust key: a fresh P-256 scalar set as Worker `worker`'s secret `TRUST_KEY`
+    /// (with `key`), its public half written to `bucket`/`object`. Answered
+    /// [`Outcome::Public`].
+    TrustKey {
+        worker: String,
+        bucket: String,
+        object: String,
+        key: Key,
+    },
 }
 
 impl Effect {
@@ -136,6 +145,14 @@ impl Effect {
                 key,
             } => {
                 json!({"effect": "lend_key", "worker": worker, "bucket": bucket, "object": object, "key": key})
+            }
+            Effect::TrustKey {
+                worker,
+                bucket,
+                object,
+                key,
+            } => {
+                json!({"effect": "trust_key", "worker": worker, "bucket": bucket, "object": object, "key": key})
             }
         }
     }

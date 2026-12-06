@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.0"
+summary = "`trust-key`: for a space with `federation = true`, the `[[trust]]` row another platform's home record holds for it (platform, owner, issuer, the trust key's id and public half), from the executor's snapshot or with `--direct` the account. Plans show the trust key made or to make. For runtime 0.3 (in progress)."
+
+[[entry]]
 version = "0.2.1"
 summary = "Uploads the space binding without comments (cloud.cloudflare 0.2.1)."
 

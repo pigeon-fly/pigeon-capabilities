@@ -969,7 +969,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-cloudflare"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -1249,7 +1249,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1258,6 +1258,7 @@ dependencies = [
  "pigeon-cloud-cloudflare",
  "pigeon-cloud-tokens",
  "pigeon-email-receive",
+ "pigeon-identity-oauth",
  "pigeon-identity-passkeys",
  "pigeon-kit",
  "pigeon-runtime-transport",
@@ -1278,11 +1279,14 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-transport"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
+ "base64 0.22.1",
  "hex",
  "pigeon-cloud-cloudflare",
+ "pigeon-identity-oauth",
  "pigeon-kit",
+ "pigeon-spaces",
  "pigeon-spaces-host",
  "pigeon-spaces-names",
  "pigeon-spaces-plan",
@@ -1294,7 +1298,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -1307,6 +1311,7 @@ dependencies = [
  "pigeon-content",
  "pigeon-email",
  "pigeon-email-receive",
+ "pigeon-identity-oauth",
  "pigeon-identity-passkeys",
  "pigeon-kit",
  "pigeon-runtime-transport",
@@ -1344,7 +1349,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "pigeon-kit",
@@ -1368,7 +1373,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-federation"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "pigeon-approvals",
  "pigeon-identity-membership",
@@ -1381,7 +1386,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-host"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "pigeon-email-receive",
  "pigeon-kit",
@@ -1412,7 +1417,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-plan"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "hex",
  "pigeon-identity-passkeys",

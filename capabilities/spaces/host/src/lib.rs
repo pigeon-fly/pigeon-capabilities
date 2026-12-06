@@ -16,7 +16,9 @@ use pigeon_spaces::host::{HostSettings, LenderPin};
 use pigeon_spaces_catalogue::Resolved;
 use pigeon_spaces_names::BorrowerPlan;
 use pigeon_spaces_names::lend::Leases;
-use pigeon_spaces_plan::host::{self as plan_host, Carries, HostPlan, Lending, Stage, Uploads};
+use pigeon_spaces_plan::host::{
+    self as plan_host, Carries, HostPlan, Lending, Stage, Trusting, Uploads,
+};
 use pigeon_spaces_plan::{Ledger, account::Account};
 use pigeon_web::publish::Manifest;
 use pigeon_web_routes::Compiled;
@@ -63,6 +65,8 @@ pub mod codes {
     pub const LEND: Code = Code::new("spaces.host.lend");
     /// A site is kept in a bucket it may not be served from.
     pub const BUCKET: Code = Code::new("spaces.host.bucket");
+    /// The record's federation rows and the settings' `federation` do not agree.
+    pub const FEDERATION: Code = Code::new("spaces.host.federation");
 
     pub const ALL: &[(Code, &str)] = &[
         (
@@ -80,6 +84,10 @@ pub mod codes {
         (
             BUCKET,
             "A site is kept in a bucket it may not be served from.",
+        ),
+        (
+            FEDERATION,
+            "The record's federation rows and the settings' `federation` do not agree.",
         ),
     ];
 }
@@ -302,6 +310,11 @@ impl Space {
             }
             _ => None,
         };
+        let trusting = self.settings.trust_key().map(|at| Trusting {
+            bucket: at.bucket,
+            key: at.key,
+            public: read.trust_key.clone(),
+        });
         plan_host::make(&plan_host::Made {
             host: self.settings.host_name(&self.record.id),
             carries: self.carries(),
@@ -328,6 +341,7 @@ impl Space {
             site,
             bundle,
             lending,
+            trusting,
             stage: self.stage(),
             today,
             notes: all,
@@ -401,6 +415,46 @@ pub fn validate(record: &Record, settings: &HostSettings) -> Problems {
         }
     }
     out.extend(site_buckets(record, settings));
+    out.extend(federation_problems(record, settings));
+    out
+}
+
+/// What is wrong between the record's federation rows and the settings: `[[trust]]` rows on a
+/// host that holds no trust key, a federating host that is not the home space, and (as notes)
+/// a `[[share]]` or `[[accept]]` naming a platform no row trusts, which no call can cross.
+pub fn federation_problems(record: &Record, settings: &HostSettings) -> Problems {
+    let mut out = Problems::new();
+    if !record.trust.is_empty() && !settings.federation {
+        out.push(Problem::error(
+            codes::FEDERATION,
+            "the record trusts other platforms: the settings need `federation = true`, so the \
+             Worker holds a trust key to sign with",
+        ));
+    }
+    if settings.federation && !record.is_home() {
+        out.push(Problem::error(
+            codes::FEDERATION,
+            "only the home space federates across platforms: its record's account is `home`",
+        ));
+    }
+    let peers = record
+        .share
+        .iter()
+        .map(|s| ("share", s.peer.as_str()))
+        .chain(record.accept.iter().map(|a| ("accept", a.peer.as_str())));
+    for (what, peer) in peers {
+        if let Some((_, platform)) = peer.split_once('@')
+            && record.trusts(platform).is_none()
+        {
+            out.push(Problem::note(
+                codes::FEDERATION,
+                format!(
+                    "[[{what}]] names {peer}, and no [[trust]] row trusts {platform}: no call \
+                     crosses until one does"
+                ),
+            ));
+        }
+    }
     out
 }
 
@@ -591,6 +645,9 @@ pub struct Read {
     /// A lender's lending key's public half, if it was made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lend_key: Option<String>,
+    /// A federating host's trust key's public half, if it was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust_key: Option<String>,
 }
 
 impl Read {

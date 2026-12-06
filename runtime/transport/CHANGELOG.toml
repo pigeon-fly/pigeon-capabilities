@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.1"
+summary = "Answers `Effect::TrustKey`: a fresh seed as a P-256 scalar (another seed when one is not), set as the Worker's secret `TRUST_KEY` (base64url), its public half written where the plan says. Never shown."
+
+[[entry]]
 version = "0.1.0"
 summary = "The account machine's runner over any Http, objects and stage; the console's shared shapes. Moved from the hosts (docs/plan.md, H3)."
 

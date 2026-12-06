@@ -183,16 +183,30 @@ pub enum HostStep {
     },
     /// The lending key is made: its public half, which a borrower pins.
     LendKeyMade { public: String },
+    /// Make the trust key: a fresh P-256 key, its scalar set as Worker `worker`'s secret
+    /// `TRUST_KEY`, its public half written to `bucket`/`key`. The secret is never shown.
+    TrustKey {
+        worker: String,
+        bucket: String,
+        key: String,
+    },
+    /// The trust key is made: its id and public half, which another platform's `[[trust]]`
+    /// row pins.
+    TrustKeyMade { kid: String, public: String },
 }
 
 impl HostStep {
     pub fn changes(&self) -> bool {
         match self {
             HostStep::Space(s) => s.changes(),
-            HostStep::Publish(_) | HostStep::Leases(_) | HostStep::LendKey { .. } => true,
+            HostStep::Publish(_)
+            | HostStep::Leases(_)
+            | HostStep::LendKey { .. }
+            | HostStep::TrustKey { .. } => true,
             HostStep::Published { .. }
             | HostStep::LeasesWritten { .. }
-            | HostStep::LendKeyMade { .. } => false,
+            | HostStep::LendKeyMade { .. }
+            | HostStep::TrustKeyMade { .. } => false,
         }
     }
 
@@ -229,6 +243,13 @@ impl HostStep {
                  half to the site bucket"
             ),
             HostStep::LendKeyMade { public } => format!("the lending key is made: {public}"),
+            HostStep::TrustKey { worker, .. } => format!(
+                "make the trust key: its secret to Worker {worker}'s secret TRUST_KEY, its public \
+                 half to the data bucket"
+            ),
+            HostStep::TrustKeyMade { kid, public } => {
+                format!("the trust key is made: kid {kid}, {public}")
+            }
         }
     }
 
@@ -237,10 +258,14 @@ impl HostStep {
         match self {
             s if s.stops() => "stop",
             HostStep::Space(s) => s.kind(),
-            HostStep::Publish(_) | HostStep::Leases(_) | HostStep::LendKey { .. } => "change",
+            HostStep::Publish(_)
+            | HostStep::Leases(_)
+            | HostStep::LendKey { .. }
+            | HostStep::TrustKey { .. } => "change",
             HostStep::Published { .. }
             | HostStep::LeasesWritten { .. }
-            | HostStep::LendKeyMade { .. } => "unchanged",
+            | HostStep::LendKeyMade { .. }
+            | HostStep::TrustKeyMade { .. } => "unchanged",
         }
     }
 }
@@ -319,6 +344,14 @@ pub struct Lending {
     pub public: Option<String>,
 }
 
+/// A federating host's trust key: where its public half is kept, and that half once made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Trusting {
+    pub bucket: String,
+    pub key: String,
+    pub public: Option<String>,
+}
+
 /// A bucket the host keeps locked: nothing in it overwritten or deleted before
 /// `retention_days`, or ever.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -359,6 +392,8 @@ pub struct Made<'a> {
     pub bundle: Option<String>,
     /// A lender's lease table and lending key; none for a borrower.
     pub lending: Option<Lending>,
+    /// A federating host's trust key; none for a host that does not federate.
+    pub trusting: Option<Trusting>,
     pub stage: Option<Stage>,
     pub today: Day,
     /// Notes from before.
@@ -557,6 +592,22 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
         }
     }
 
+    // The trust key, once the Worker and the data bucket are there.
+    if let Some(t) = &m.trusting {
+        steps.push(match (&t.public, &worker) {
+            (Some(public), _) => HostStep::TrustKeyMade {
+                kid: pigeon_spaces::trust::key_id(public),
+                public: public.clone(),
+            },
+            (None, Some(w)) => HostStep::TrustKey {
+                worker: w.clone(),
+                bucket: t.bucket.clone(),
+                key: t.key.clone(),
+            },
+            (None, None) => return Err(problem("the space federates and has no Worker")),
+        });
+    }
+
     // The stage.
     if let Some(stage) = m.stage {
         steps.retain(|s| match s {
@@ -639,6 +690,13 @@ fn approval(
                         &json!({ "worker": worker }),
                     )?
                     .observed("lend-key", "absent"),
+                ),
+                HostStep::TrustKey { worker, .. } => subjects.push(
+                    Subject::typed(
+                        Address::new(space, "spaces.federation", "trust-key"),
+                        &json!({ "worker": worker }),
+                    )?
+                    .observed("trust-key", "absent"),
                 ),
                 HostStep::Publish(p) => subjects.push(
                     Subject::typed(Address::new(space, "site", "publish"), p)?.observed(

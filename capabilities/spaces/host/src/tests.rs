@@ -457,3 +457,106 @@ fn the_old_form_plans_its_mail_bucket_and_no_executor_object() {
     assert!(!s.settings.executor_object());
     assert_eq!(s.settings.host_buckets(["space-site"]), ["space-mail"]);
 }
+
+const PEER_KEY: &str =
+    "BJqZivj_I0AisOMo6Zvfju7ZHcwg1yTw35QgJkA1tdyH_DHAjCq4SfEDmFZi4F6jLSJRSnPJnX1ib0OWg4zRpiY";
+
+/// The by-role borrower federating: its settings hold a trust key, its record trusts a
+/// platform and shares a read with that platform's home space.
+fn federating() -> (String, String) {
+    let (record, host) = by_role();
+    let record = format!(
+        "{record}
+[[trust]]
+platform = \"platform-b.example.test\"
+owner = \"home-b\"
+issuer = \"https://platform-b.example.test\"
+keys = [{{ kid = \"k1\", public = \"{PEER_KEY}\" }}]
+
+[[share]]
+peer = \"home-b@platform-b.example.test\"
+person = \"person-b\"
+app = \"console\"
+tools = [\"site.publish\"]
+"
+    );
+    let host = host.replace(
+        "runtime = \"0.2.0\"",
+        "runtime = \"0.2.0\"\nconsole = true\nfederation = true",
+    );
+    (record, host)
+}
+
+#[test]
+fn a_federating_host_plans_its_trust_key_after_the_worker() {
+    let (record, host) = federating();
+    let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
+    let mut r = read("00000000000000000000000000000001");
+    let p = s
+        .plan(
+            &r,
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    assert!(!p.stopped, "{:#?}", p.lines);
+    assert!(
+        p.steps.iter().any(|s| matches!(
+            s,
+            pigeon_spaces_plan::host::HostStep::TrustKey { bucket, key, .. }
+                if bucket == "rough-pear-data" && key == pigeon_spaces::host::TRUST_KEY_PUB
+        )),
+        "{:#?}",
+        p.lines
+    );
+    // Once made, the plan shows it and makes no other.
+    r.trust_key = Some(PEER_KEY.to_owned());
+    let again = s
+        .plan(
+            &r,
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    assert!(again.steps.iter().any(|s| matches!(
+        s,
+        pigeon_spaces_plan::host::HostStep::TrustKeyMade { public, .. } if public == PEER_KEY
+    )));
+}
+
+#[test]
+fn trust_rows_need_a_federating_host_and_a_home_record() {
+    let (record, host) = federating();
+    // Trust rows, and no trust key to sign with.
+    let off = host.replace("federation = true", "");
+    let e = Space::load(&record, &off, &offer_(), &|_| None).expect_err("refused");
+    assert!(e.to_string().contains("federation = true"), "{e}");
+    // A share naming a platform no row trusts loads, with a note.
+    let untrusted = record.replace(
+        "peer = \"home-b@platform-b.example.test\"",
+        "peer = \"home-c@platform-c.example.test\"",
+    );
+    let problems = federation_problems(
+        &pigeon_spaces::parse(&untrusted).expect("record"),
+        &pigeon_spaces::host::HostSettings::parse("host.toml", &host).expect("settings"),
+    );
+    assert!(!problems.has_errors(), "{problems}");
+    assert!(
+        problems.to_string().contains("platform-c.example.test"),
+        "{problems}"
+    );
+    // A linked space does not federate.
+    let linked = BORROWER.replace(
+        "account = { kind = \"home\" }",
+        "account = { kind = \"linked\" }",
+    );
+    let problems = federation_problems(
+        &pigeon_spaces::parse(&linked).expect("record"),
+        &pigeon_spaces::host::HostSettings::parse("host.toml", &host).expect("settings"),
+    );
+    assert!(problems.to_string().contains("home space"), "{problems}");
+}

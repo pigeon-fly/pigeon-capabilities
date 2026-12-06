@@ -180,3 +180,25 @@ fn buckets_by_role_refuse_their_old_locations_and_a_bucket_twice() {
     let bad = BY_ROLE.replace("rough-pear-data-audit", "Rough_Audit");
     assert!(HostSettings::parse(PATH, &bad).is_err());
 }
+
+#[test]
+fn federation_keeps_the_trust_key_in_the_data_bucket() {
+    let s = HostSettings::parse(PATH, &format!("federation = true\n{BY_ROLE}")).expect("settings");
+    assert!(s.federation);
+    let at = s.trust_key().expect("a trust key location");
+    assert_eq!(at.bucket, "rough-pear-data");
+    assert_eq!(at.key, TRUST_KEY_PUB);
+    let again = HostSettings::parse(PATH, &s.to_toml().expect("toml")).expect("round trip");
+    assert_eq!(again, s);
+
+    let off = HostSettings::parse(PATH, BY_ROLE).expect("settings");
+    assert!(!off.federation && off.trust_key().is_none());
+    assert!(!off.to_toml().expect("toml").contains("federation"));
+}
+
+#[test]
+fn federation_needs_buckets_by_role() {
+    let e =
+        HostSettings::parse(PATH, &format!("federation = true\n{BORROWER}")).expect_err("refused");
+    assert!(e.to_string().contains("[buckets]"), "{e}");
+}

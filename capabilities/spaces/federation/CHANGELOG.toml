@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "`platform::rules_for`: calls across platforms on only for a host that federates (holds a trust key) whose home record trusts at least one platform; each call still needs its own platform's row."
+
+[[entry]]
 version = "0.1.1"
 summary = "`approval_out` and `approval_in`: an approval across platforms, while calls across platforms are on. Out, the trusted platform's issuer the approval is signed for; in, the approval checked against the home space's trust and answered as `approvals.core::Remote`."
 

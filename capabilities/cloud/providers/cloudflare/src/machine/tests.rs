@@ -262,6 +262,14 @@ impl World {
             Effect::LendKey { .. } => Outcome::Public {
                 public: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".into(),
             },
+            Effect::TrustKey { bucket, object, .. } => {
+                let public = format!("BA{}", "A".repeat(85));
+                self.objects.insert(
+                    (bucket.clone(), object.clone()),
+                    format!("{public}\n").into_bytes(),
+                );
+                Outcome::Public { public }
+            }
         };
         self.transcript
             .push(json!({"effect": e.describe(), "outcome": o}));

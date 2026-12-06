@@ -211,9 +211,33 @@ impl Running<'_> {
                 cx.say(format!("  the lending key's public half: {public}"));
                 self.read.lend_key = Some(public);
             }
+            HostStep::TrustKey {
+                worker,
+                bucket,
+                key,
+            } => {
+                let public = match cx.ask(Effect::TrustKey {
+                    worker: worker.clone(),
+                    bucket: bucket.clone(),
+                    object: key.clone(),
+                    key: job.key.clone(),
+                })? {
+                    Outcome::Public { public } => public,
+                    Outcome::Failed { message } => {
+                        return Err(stop(format!("the trust key: {message}")));
+                    }
+                    other => return Err(stop(format!("the trust key was answered {other:?}"))),
+                };
+                cx.say(format!(
+                    "  the trust key: kid {}, public half {public}",
+                    pigeon_spaces::trust::key_id(&public)
+                ));
+                self.read.trust_key = Some(public);
+            }
             HostStep::Published { .. }
             | HostStep::LeasesWritten { .. }
-            | HostStep::LendKeyMade { .. } => {}
+            | HostStep::LendKeyMade { .. }
+            | HostStep::TrustKeyMade { .. } => {}
         }
         Ok(())
     }

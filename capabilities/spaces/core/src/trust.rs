@@ -24,9 +24,29 @@ use pigeon_kit::Problems;
 use pigeon_kit::address::{SpaceRef, valid_platform, valid_space_id};
 use serde::{Deserialize, Serialize};
 
+use sha2::{Digest, Sha256};
+
 use crate::check::{dns_name, opaque};
 use crate::codes;
 use crate::record::Record;
+
+/// The Worker secret a federating host signs its assertions with: the 32-byte P-256 scalar,
+/// base64url without padding. Made by the first apply of a host with `federation = true`
+/// (`.pigeon/host.toml`), never shown; its public half is kept in the data bucket
+/// ([`crate::host::TRUST_KEY_PUB`]) for the other platform to pin.
+pub const SECRET: &str = "TRUST_KEY";
+
+/// The id a host gives its trust key: the first 16 characters of the base64url SHA-256 of the
+/// public point's bytes, so both sides derive it from the key alone and a new key has a new id.
+/// A `public` that is not base64url is hashed as text.
+pub fn key_id(public: &str) -> String {
+    let bytes = URL_SAFE_NO_PAD
+        .decode(public)
+        .unwrap_or_else(|_| public.as_bytes().to_vec());
+    let mut id = URL_SAFE_NO_PAD.encode(Sha256::digest(&bytes));
+    id.truncate(16);
+    id
+}
 
 /// The most `[[trust]]` rows one record holds.
 pub const MAX_TRUST: usize = 16;
