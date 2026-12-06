@@ -418,3 +418,61 @@ a.marked { white-space: nowrap; }
 .backdrop-end::before { content: ""; position: absolute; z-index: -1; top: calc(var(--section-space, 2rem) / -2); left: -100vmax; right: -100vmax; bottom: -100vmax;
   background: var(--bg); border-top: 1px solid var(--line); pointer-events: none; }
 .hero-walks + .backdrop-end + .block, .hero-dots + .backdrop-end + .block { margin-top: 8px; }
+
+/* site@1 extension: timeline chart */
+/* The timeline as a chart (timeline_chart.rs): a solid panel of rows of bands on one time axis,
+   each band placed by the page's own rules (`.tcN .bK { left; width }`). Bands take their
+   track's colour role (`tl-c-*`, as the list does) as currentColor; a group's gaps are paler and
+   dashed. Hover cards are CSS alone: a band (tabindex 0) shows its card above it on :hover and
+   :focus-visible. Wide screens: the panel is centred on the column (page rule). At 1100px and
+   below, the rows scroll sideways inside the panel, opening at the newest end (rtl outside,
+   ltr inside), cards open below their band, and the caption stays put. */
+.tl-chart .tchart { position: relative; width: max-content; padding: 10px 12px 8px; background: var(--bg); border-radius: 6px; }
+.tchart .trows { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.tchart .trow { position: relative; height: 22px; }
+.tchart .tr-years { height: 20px; }
+.tchart .tr-posts { height: 14px; }
+.tchart .tb { position: absolute; top: 0; height: 22px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 4px;
+  border: 1px solid color-mix(in srgb, currentColor 60%, var(--bg)); border-radius: 3px; background: color-mix(in srgb, currentColor 16%, var(--bg));
+  font: 500 11px/20px var(--font); text-align: center; cursor: default; }
+.tchart .tb.gap { border-style: dashed; background: color-mix(in srgb, currentColor 7%, var(--bg)); }
+.tchart .tb.place { background: color-mix(in srgb, currentColor 12%, var(--bg)); }
+.tchart .tb:hover, .tchart .tb:focus-visible { z-index: 5; outline: none; background: color-mix(in srgb, currentColor 30%, var(--bg));
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px currentColor; }
+.tchart .tbl { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: clip; color: var(--fg); }
+.tchart .tflag { display: block; flex: none; width: 18px; height: 12px; border-radius: 2px; object-fit: cover;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 15%, transparent); }
+.tchart .tl-redact { width: 6ch; height: .85em; border-radius: 2px; vertical-align: -.1em; background: var(--fg); }
+.tchart .ty { position: absolute; top: 0; height: 20px; font: 600 11px/20px var(--font); font-variant-numeric: tabular-nums; text-align: center;
+  color: var(--fg-2); border-left: 1px dotted var(--line-strong); }
+.tchart .ty:first-child { border-left: 0; }
+.tchart .ty.empty { color: var(--muted); opacity: .7; }
+.tchart .tp { position: absolute; top: 0; width: 2px; height: 14px; margin-left: -1px; border-radius: 1px; background: var(--accent); opacity: .8; }
+.tchart .tcard { position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); z-index: 20; display: block;
+  width: max-content; max-width: 24rem; padding: 5px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--card);
+  color: var(--fg); font: 500 11.5px/1.5 var(--font); font-style: normal; text-align: left; white-space: nowrap;
+  box-shadow: 0 4px 14px color-mix(in srgb, #000 25%, transparent); visibility: hidden; opacity: 0; pointer-events: none; }
+.tchart .tb.start .tcard { left: 0; transform: none; }
+.tchart .tb.end .tcard { left: auto; right: 0; transform: none; }
+.tchart .tb:hover .tcard, .tchart .tb:focus-visible .tcard,
+.tchart .tinfo:hover .tcard, .tchart .tinfo:focus-visible .tcard, .tchart .tinfo:focus-within .tcard { visibility: visible; opacity: 1; }
+.tchart .tline { display: block; }
+.tchart .tline .tflag { display: inline-block; margin-right: 6px; vertical-align: -1px; }
+.tl-chart .tcap { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: .9rem; color: var(--fg-2); }
+.tchart .tinfo { position: relative; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
+  border: 1px solid var(--line-strong); background: var(--bg); color: var(--muted); font: italic 600 10px/1 var(--font); cursor: help; }
+.tchart .tinfo:hover, .tchart .tinfo:focus-visible { color: var(--fg); border-color: var(--fg-2); outline: none; }
+.tchart .tkey { display: flex; flex-direction: column; align-items: center; gap: 2px; bottom: calc(100% + 8px); padding: 8px 14px; font-size: 12px; }
+.tchart .tarr { color: var(--muted); line-height: 1; }
+@media (prefers-color-scheme: dark) {
+  .tchart .tcard { box-shadow: 0 4px 14px color-mix(in srgb, #000 55%, transparent); }
+  .tchart .tb { background: color-mix(in srgb, currentColor 22%, var(--bg)); }
+  .tchart .tb.gap { background: color-mix(in srgb, currentColor 10%, var(--bg)); }
+}
+@media (max-width: 1100px) {
+  .tl-chart .tchart { width: auto; margin-left: 0; }
+  .tchart .tscroll { overflow-x: auto; overflow-y: hidden; direction: rtl; scrollbar-width: thin; }
+  .tchart .trows { direction: ltr; padding-bottom: 3.5rem; }
+  .tchart .tb .tcard { bottom: auto; top: calc(100% + 6px); }
+  .tchart .tkey { bottom: auto; top: calc(100% + 8px); }
+}

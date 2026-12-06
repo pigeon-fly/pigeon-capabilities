@@ -29,7 +29,7 @@ use crate::hero::{Contact, Shuffle};
 use crate::sections::{self, Event, Layout, Photo, Point};
 use crate::visuals::{self, Visual};
 use crate::walks::Walks;
-use crate::{codes, data, hero, timeline};
+use crate::{codes, data, hero, timeline, timeline_chart};
 
 /// How a hero draws behind its headline.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +98,18 @@ pub enum Step {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         visual: Option<Visual>,
     },
+}
+
+/// How a timeline is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimelineStyle {
+    /// Every item on one spine, newest first.
+    #[default]
+    List,
+    /// Bands on a time axis, a row per track, then the years and the posts
+    /// ([`timeline_chart`]).
+    Chart,
 }
 
 /// How steps are drawn.
@@ -302,6 +314,15 @@ pub enum Block {
         source: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         collection: Option<String>,
+        /// `list` (the default) or `chart`.
+        #[serde(default, skip_serializing_if = "is_default")]
+        style: TimelineStyle,
+        /// The chart's name for its years row in the key under it (`Years`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        years_label: Option<String>,
+        /// The chart's name for its posts row in the key under it (`Posts`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        posts_label: Option<String>,
     },
     /// Buttons and link rows.
     Links {
@@ -516,7 +537,10 @@ impl Block {
             return None;
         }
         match self {
-            Block::Timeline { .. } => Some(crate::assets::TIMELINE_JS_PATH),
+            Block::Timeline {
+                style: TimelineStyle::List,
+                ..
+            } => Some(crate::assets::TIMELINE_JS_PATH),
             Block::Columns { blocks, .. } => blocks.iter().find_map(|b| b.script(scripts)),
             _ => None,
         }
@@ -605,6 +629,12 @@ pub struct Context<'a> {
 pub fn css(block: &Block, ctx: &Context) -> Option<String> {
     match block {
         Block::Hero { .. } => hero::css(block, ctx),
+        Block::Timeline {
+            source,
+            style: TimelineStyle::List,
+            ..
+        } => timeline::width_css(&timeline_file(source, ctx).ok()?),
+        Block::Timeline { .. } => Some(chart(block, ctx).ok()?.1).filter(|c| !c.is_empty()),
         Block::Columns { blocks, .. } => {
             let all: String = blocks
                 .iter()
@@ -689,6 +719,73 @@ pub fn check(block: &Block) -> Problems {
     }
     sections::problems(block, &mut out);
     out
+}
+
+/// A timeline block's file, parsed (none: an empty timeline).
+fn timeline_file(source: &Option<String>, ctx: &Context) -> Result<timeline::Timeline, Problems> {
+    match source {
+        Some(s) => ctx
+            .timelines
+            .and_then(|ts| ts.get(s))
+            .cloned()
+            .ok_or_else(|| {
+                Problems::one(Problem::error(
+                    codes::MISSING,
+                    format!("timeline: the file {s} is not in the repository"),
+                ))
+            }),
+        None => Ok(timeline::Timeline::default()),
+    }
+}
+
+/// A timeline block's collection's entries.
+fn timeline_entries<'a>(c: &str, ctx: &Context<'a>) -> Result<&'a Vec<Entry>, Problems> {
+    ctx.collections.and_then(|cs| cs.get(c)).ok_or_else(|| {
+        Problems::one(Problem::error(
+            codes::MISSING,
+            format!("timeline: there is no collection `{c}`"),
+        ))
+    })
+}
+
+/// A `style = "chart"` timeline: its HTML and its page rules.
+fn chart(block: &Block, ctx: &Context) -> Result<(String, String), Problems> {
+    let Block::Timeline {
+        label,
+        title,
+        source,
+        collection,
+        years_label,
+        posts_label,
+        ..
+    } = block
+    else {
+        return Ok((String::new(), String::new()));
+    };
+    let t = timeline_file(source, ctx)?;
+    let posts: Option<Vec<timeline::When>> = match collection {
+        Some(c) => Some(
+            timeline_entries(c, ctx)?
+                .iter()
+                .filter_map(|e| e.date.as_ref())
+                .filter_map(|d| timeline::When::parse(&d.ymd()))
+                .collect(),
+        ),
+        None => None,
+    };
+    let words = timeline_chart::Words {
+        label: label.as_deref(),
+        title: title.as_deref(),
+        years: years_label.as_deref().unwrap_or("Years"),
+        posts: posts_label.as_deref().unwrap_or("Posts"),
+    };
+    Ok(timeline_chart::draw(
+        &t,
+        posts.as_deref(),
+        &words,
+        ctx.index,
+        timeline_chart::CONTENT_WIDTH,
+    ))
 }
 
 pub(crate) fn heading(label: &Option<String>, title: &Option<String>) -> String {
@@ -973,31 +1070,19 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
         }
         Block::Posts { .. } => posts(block, ctx)?,
         Block::Timeline {
+            style: TimelineStyle::Chart,
+            ..
+        } => chart(block, ctx)?.0,
+        Block::Timeline {
             label,
             title,
             source,
             collection,
+            ..
         } => {
-            let mut t = match source {
-                Some(s) => ctx
-                    .timelines
-                    .and_then(|ts| ts.get(s))
-                    .cloned()
-                    .ok_or_else(|| {
-                        Problems::one(Problem::error(
-                            codes::MISSING,
-                            format!("timeline: the file {s} is not in the repository"),
-                        ))
-                    })?,
-                None => timeline::Timeline::default(),
-            };
+            let mut t = timeline_file(source, ctx)?;
             if let Some(c) = collection {
-                let entries = ctx.collections.and_then(|cs| cs.get(c)).ok_or_else(|| {
-                    Problems::one(Problem::error(
-                        codes::MISSING,
-                        format!("timeline: there is no collection `{c}`"),
-                    ))
-                })?;
+                let entries = timeline_entries(c, ctx)?;
                 t.tracks.insert(
                     0,
                     timeline::Track {
@@ -1005,6 +1090,7 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
                         label: c.clone(),
                         colour: "accent".into(),
                         toggle: "fixed".into(),
+                        ..timeline::Track::default()
                     },
                 );
                 for e in entries {
@@ -1020,7 +1106,7 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
                         href: Some(e.path.clone()),
                         hide_month: false,
                         redact: None,
-                        children: Vec::new(),
+                        ..timeline::Item::default()
                     });
                 }
             }

@@ -87,7 +87,9 @@ type and needs a `backdrop`.
 
 - **Pages** are TOML files of blocks: `content/index.toml` is `/`, `content/abc.toml` and
   `content/abc/index.toml` are `/abc/`. A file a block reads as its `source` (a prose block's
-  Markdown, a timeline file) is not a page.
+  Markdown, a timeline file) is not a page. A timeline file's `[flags]` must each name a file
+  under `static/` (`site.source`); a timeline block with `style = "chart"` draws the file as a
+  chart (`web.blocks`' README) with no script.
 - **Entries** are `content/<folder>/<slug>.md` or `YYYY-MM-DD-<slug>.md` (the prefix must be the
   `date`), with TOML front matter (`title`, `description`, `date`, `updated`, `tags`,
   `aliases`, `image`, `draft`). Drafts are not built. A collection with a literal prefix
@@ -105,7 +107,7 @@ type and needs a `backdrop`.
   `summaries` then too); otherwise they keep today's list. A `posts` block with
   `filter = "tags"` needs `tag_pages = true` on its collection and a list page (`site.page`).
   On a tag page the block's title is the collection's with a filter, else the tag's name.
-- **Generated**: `assets/site.css`; each page's own rules (the hero's typing and its walks' colour) beside it as
+- **Generated**: `assets/site.css`; each page's own rules (the hero's typing and its walks' colour, a timeline chart's positions, redaction bars' widths) beside it as
   `page.<digest>.css`, private with a private page; the blocks' scripts when a page uses them
   (only the timeline has one, and none with `scripts = false`), Atom
   `<prefix>feed.xml` and RSS `<prefix>rss.xml` per collection with `feed = true`,

@@ -29,6 +29,7 @@ pub mod hero;
 pub mod rng;
 pub mod sections;
 pub mod timeline;
+pub mod timeline_chart;
 pub mod typing;
 pub mod visuals;
 pub mod walks;

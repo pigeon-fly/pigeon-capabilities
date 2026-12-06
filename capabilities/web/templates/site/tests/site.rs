@@ -418,3 +418,82 @@ fn converting_without_the_old_icons_notes_where_to_put_them() {
     );
     assert!(!text.contains("static/apple-touch-icon.png"), "{text}");
 }
+
+#[test]
+fn a_timeline_chart_holds_no_script_no_inline_style_and_no_hidden_text() {
+    let (mut repo, options) = home();
+    let page = "[[block]]\ntype = \"timeline\"\nstyle = \"chart\"\ntitle = \"Timeline\"\nsource = \"content/timeline.toml\"\ncollection = \"posts\"\n";
+    let file = r#"
+[flags]
+AA = "/flags/aa.png"
+
+[[track]]
+id = "names"
+label = "Name"
+kind = "groups"
+colour = "accent"
+lane = "merged"
+group_label = "Given name"
+
+  [[track.group]]
+  label = "Person Hidden A"
+  redact = "Hidden"
+  from = "2020-01"
+
+    [[track.group.span]]
+    label = "Person A"
+    from = "2023-01"
+
+  [[track.group]]
+  label = "B"
+  redacted_width = 6
+  from = "2010-01"
+  to = "2020-01"
+
+[[track]]
+id = "places"
+label = "Places"
+kind = "spans"
+colour = "grey"
+
+  [[track.span]]
+  label = "Town Secret D"
+  redact = "Secret"
+  area = "Region R"
+  country = "AA"
+  from = "2018-01"
+"#;
+    repo.files.insert("content/index.toml".into(), page.into());
+    repo.files
+        .insert("content/timeline.toml".into(), file.into());
+    repo.statics.insert("flags/aa.png".into());
+    let built = build(&repo, &options).expect("it builds");
+    let home = &built.output.files["index.html"].body;
+    assert!(home.contains("<div class=\"tchart tc0\">"), "{home}");
+    assert!(home.contains("src=\"/flags/aa.png\""));
+    let css = built
+        .output
+        .files
+        .iter()
+        .find(|(k, _)| k.starts_with("page.") && k.ends_with(".css"))
+        .map(|(_, f)| f.body.clone())
+        .expect("the page's rules");
+    assert!(css.contains(".tc0 .trows { width: "));
+    assert!(css.contains(".tl .tl-redact.tl-rw-6 { width: 6ch; }"));
+    for (path, file) in built.output.files.iter().chain(&built.output.private) {
+        for needle in ["Hidden", "Secret"] {
+            assert!(!file.body.contains(needle), "{path} holds {needle}");
+        }
+    }
+    for needle in ["<script", "style=", "<style"] {
+        assert!(!home.contains(needle), "the home page holds {needle}");
+    }
+    repo.statics.remove("flags/aa.png");
+    let problems = build(&repo, &options).expect_err("a missing flag is refused");
+    assert!(
+        problems
+            .to_string()
+            .contains("[flags] `AA` is /flags/aa.png, which is not a file under static/"),
+        "{problems}"
+    );
+}

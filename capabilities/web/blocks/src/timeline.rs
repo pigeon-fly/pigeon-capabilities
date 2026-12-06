@@ -10,6 +10,19 @@
 //! key is a static legend and every track that is not `off` is shown.
 //!
 //! A `redact` text is never written: it is drawn as a bar, with "redacted" for screen readers.
+//! `redacted_width` (on a span or group: 1 to 40) sets that bar's width in characters (`ch`);
+//! set alone, without `redact`, the item draws a bar of that width, a space, then its `label`.
+//! So a file can hold only the part of a label that may be shown (`label = "Name B"`,
+//! `redacted_width = 6`) and leave the hidden text out of the repository altogether.
+//!
+//! For the chart ([`crate::timeline_chart`], the block's `style = "chart"`), a span (also a
+//! group's span) may take `country` (ISO 3166-1 alpha-2, in capitals, with an image in the
+//! top-level `[flags]` table: `AA = "/flags/aa.png"`, a site path under `static/`), `area` (spans
+//! of one area, back to back, draw as one band named after it) and `prominent` (its band names
+//! itself beside its flag when both fit). A `groups` track may take `lane = "merged"`: its
+//! groups' spans are drawn over their group on one row, the group named in the gaps.
+
+use std::collections::BTreeMap;
 
 use pigeon_kit::{Problem, Problems};
 use pigeon_web::html::{esc, href, safe_link};
@@ -28,7 +41,7 @@ pub struct When {
     pub day: Option<u8>,
 }
 
-const SHORT: [&str; 12] = [
+pub(crate) const SHORT: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
@@ -108,8 +121,12 @@ impl When {
 /// The colour roles a track may take.
 pub const COLOURS: [&str; 6] = ["accent", "orange", "green", "blue", "pink", "grey"];
 
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 /// One item on the spine.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Item {
     /// The track's id and colour.
     pub track: String,
@@ -135,16 +152,38 @@ pub struct Item {
     /// A group's spans, inside it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Item>,
+    /// The width of the redaction bar, in characters; without `redact`, a bar of this width is
+    /// drawn before the label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redacted_width: Option<u8>,
+    /// A span's country (ISO 3166-1 alpha-2, in capitals), for its flag in the chart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
+    /// A span's area: back-to-back spans of one area are one band in the chart, named after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<String>,
+    /// Whether the chart names the span's band beside its flag (when both fit).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub prominent: bool,
 }
 
 /// A track, for the key.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Track {
     pub id: String,
     pub label: String,
     pub colour: String,
     /// `fixed`, `on` or `off`.
     pub toggle: String,
+    /// `events`, `spans` or `groups`, as the file wrote it (none: a collection's events).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// `merged` (a `groups` track): its groups and their spans on one row of the chart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lane: Option<String>,
+    /// What a group is called in a child's hover card (`{group_label}: {group}`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_label: Option<String>,
 }
 
 /// A whole timeline: its tracks and every item.
@@ -152,11 +191,16 @@ pub struct Track {
 pub struct Timeline {
     pub tracks: Vec<Track>,
     pub items: Vec<Item>,
+    /// Each country's flag: a site path of an image (`/flags/aa.png`), by country code.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub flags: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawFile {
+    #[serde(default)]
+    flags: Option<Spanned<BTreeMap<String, String>>>,
     #[serde(default)]
     track: Vec<Spanned<RawTrack>>,
 }
@@ -176,6 +220,8 @@ struct RawTrack {
     group_label: Option<String>,
     #[serde(default)]
     child_label: Option<String>,
+    #[serde(default)]
+    lane: Option<String>,
     #[serde(default)]
     event: Vec<Spanned<RawEvent>>,
     #[serde(default)]
@@ -211,6 +257,14 @@ struct RawSpan {
     hide_month: bool,
     #[serde(default)]
     redact: Option<String>,
+    #[serde(default)]
+    redacted_width: Option<toml::Value>,
+    #[serde(default)]
+    country: Option<String>,
+    #[serde(default)]
+    area: Option<String>,
+    #[serde(default)]
+    prominent: bool,
 }
 
 #[derive(Deserialize)]
@@ -229,6 +283,8 @@ struct RawGroup {
     redact: Option<String>,
     #[serde(default)]
     gap_label: Option<String>,
+    #[serde(default)]
+    redacted_width: Option<toml::Value>,
     #[serde(default)]
     span: Vec<Spanned<RawSpan>>,
 }
@@ -251,6 +307,29 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
     };
     let mut timeline = Timeline::default();
     let mut ids = std::collections::BTreeSet::new();
+    if let Some(flags) = &raw.flags {
+        let at = flags.span().start;
+        for (code, path) in flags.get_ref() {
+            if !is_country(code) {
+                push(
+                    at,
+                    format!(
+                        "[flags]: `{code}` is not a country code: write two capital letters (ISO 3166-1 alpha-2)"
+                    ),
+                );
+            }
+            if !is_site_path(path) {
+                push(
+                    at,
+                    format!(
+                        "[flags] `{code}`: `{path}` is not a site path: write the image's path under static/, such as `/flags/aa.png`"
+                    ),
+                );
+            }
+        }
+        timeline.flags = flags.get_ref().clone();
+    }
+    let flags = timeline.flags.clone();
     for raw in &raw.track {
         let at = raw.span().start;
         let t = raw.get_ref();
@@ -275,7 +354,21 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
                 format!("track `{}`: toggle `{toggle}`: use fixed, on or off", t.id),
             );
         }
-        let _ = (&t.inside, &t.group_label, &t.child_label);
+        let _ = (&t.inside, &t.child_label);
+        if let Some(lane) = &t.lane {
+            if lane != "merged" {
+                push(at, format!("track `{}`: lane `{lane}`: use merged", t.id));
+            }
+            if t.kind != "groups" {
+                push(
+                    at,
+                    format!(
+                        "track `{}`: lane is only for a track of kind = \"groups\"",
+                        t.id
+                    ),
+                );
+            }
+        }
         let (events, spans, groups) =
             (!t.event.is_empty(), !t.span.is_empty(), !t.group.is_empty());
         let fits = match t.kind.as_str() {
@@ -309,6 +402,9 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
             label: t.label.clone(),
             colour: t.colour.clone(),
             toggle,
+            kind: Some(t.kind.clone()),
+            lane: t.lane.clone(),
+            group_label: t.group_label.clone(),
         });
         let date = |at: usize,
                     what: &str,
@@ -337,9 +433,48 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
                 );
             }
         };
+        let width = |at: usize,
+                     v: &Option<toml::Value>,
+                     push: &mut dyn FnMut(usize, String)|
+         -> Option<u8> {
+            let v = v.as_ref()?;
+            match v.as_integer() {
+                Some(n) if (1..=40).contains(&n) => u8::try_from(n).ok(),
+                _ => {
+                    push(
+                        at,
+                        format!(
+                            "track `{}`: redacted_width `{v}`: write a whole number of characters from 1 to 40",
+                            t.id
+                        ),
+                    );
+                    None
+                }
+            }
+        };
         let span_of = |raw: &Spanned<RawSpan>, push: &mut dyn FnMut(usize, String)| {
             let at = raw.span().start;
             let r = raw.get_ref();
+            if let Some(c) = &r.country {
+                if !is_country(c) {
+                    push(
+                        at,
+                        format!(
+                            "track `{}`: country `{c}`: write two capital letters (ISO 3166-1 alpha-2)",
+                            t.id
+                        ),
+                    );
+                } else if !flags.contains_key(c) {
+                    push(
+                        at,
+                        format!(
+                            "track `{}`: country `{c}` has no flag: add `{c} = \"/flags/….png\"` to [flags]",
+                            t.id
+                        ),
+                    );
+                }
+            }
+            let redacted_width = width(at, &r.redacted_width, push);
             let from = date(at, "from", &r.from, push);
             let to = date(at, "to", &r.to, push);
             if let (Some(f), Some(e)) = (from, to)
@@ -365,6 +500,10 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
                 hide_month: r.hide_month,
                 redact: r.redact.clone(),
                 children: Vec::new(),
+                redacted_width,
+                country: r.country.clone(),
+                area: r.area.clone(),
+                prominent: r.prominent,
             }
         };
         for e in &t.event {
@@ -383,21 +522,26 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
                     href: r.href.clone(),
                     hide_month: r.hide_month,
                     redact: r.redact.clone(),
-                    children: Vec::new(),
+                    ..Item::default()
                 });
             }
         }
-        for s in &t.span {
-            let item = span_of(s, &mut push);
-            timeline.items.push(item);
+        let spans: Vec<Item> = t.span.iter().map(|s| span_of(s, &mut push)).collect();
+        for area in areas_apart(&spans) {
+            push(at, apart(&t.id, &area));
         }
+        timeline.items.extend(spans);
         for g in &t.group {
             let at = g.span().start;
             let r = g.get_ref();
             let from = date(at, "from", &r.from, &mut push);
             let to = date(at, "to", &r.to, &mut push);
             let _ = &r.gap_label;
+            let redacted_width = width(at, &r.redacted_width, &mut push);
             let children: Vec<Item> = r.span.iter().map(|s| span_of(s, &mut push)).collect();
+            for area in areas_apart(&children) {
+                push(at, apart(&t.id, &area));
+            }
             timeline.items.push(Item {
                 track: t.id.clone(),
                 colour: t.colour.clone(),
@@ -410,19 +554,141 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
                 hide_month: r.hide_month,
                 redact: r.redact.clone(),
                 children,
+                redacted_width,
+                ..Item::default()
             });
         }
     }
     out.into_result(timeline)
 }
 
+/// Two capital letters: an ISO 3166-1 alpha-2 code's shape.
+fn is_country(s: &str) -> bool {
+    s.len() == 2 && s.bytes().all(|b| b.is_ascii_uppercase())
+}
+
+/// A site path a page may load an image from: `/…`, not `//…`, nothing to escape a folder.
+fn is_site_path(s: &str) -> bool {
+    s.starts_with('/')
+        && !s.starts_with("//")
+        && !s.split('/').any(|p| p == "..")
+        && safe_link(s)
+        && !s
+            .chars()
+            .any(|c| c.is_whitespace() || c == '"' || c == '\'' || c == '\\')
+}
+
+fn apart(track: &str, area: &str) -> String {
+    format!(
+        "track `{track}`: the spans of area `{area}` are not back to back: each must begin (`from`) when the one before it ends (`to`), with nothing between"
+    )
+}
+
+/// The areas whose spans, in order of their start, are not one unbroken run.
+fn areas_apart(spans: &[Item]) -> Vec<String> {
+    let mut sorted: Vec<&Item> = spans.iter().collect();
+    sorted.sort_by_key(|i| i.from.map_or(i64::MIN, When::key));
+    let mut out: Vec<String> = Vec::new();
+    let mut seen: Vec<&str> = Vec::new();
+    for (k, i) in sorted.iter().enumerate() {
+        let Some(area) = i.area.as_deref() else {
+            continue;
+        };
+        if k > 0 && sorted[k - 1].area.as_deref() == Some(area) {
+            let prev = sorted[k - 1];
+            let touch = matches!((prev.to, i.from), (Some(a), Some(b)) if a.key() == b.key());
+            if !touch && !out.iter().any(|o| o == area) {
+                out.push(area.to_owned());
+            }
+            continue;
+        }
+        if seen.contains(&area) && !out.iter().any(|o| o == area) {
+            out.push(area.to_owned());
+        }
+        seen.push(area);
+    }
+    out
+}
+
+/// A redaction bar, `width` characters wide when given, with "redacted" for screen readers.
+pub(crate) fn bar(width: Option<u8>) -> String {
+    match width {
+        Some(w) => format!(
+            "<span class=\"tl-redact tl-rw-{w}\" aria-hidden=\"true\"></span><span class=\"sr\">redacted</span>"
+        ),
+        None => {
+            "<span class=\"tl-redact\" aria-hidden=\"true\"></span><span class=\"sr\">redacted</span>"
+                .into()
+        }
+    }
+}
+
+/// The longest `hide` text `rest` starts with (the first listed of equal length).
+fn longest<'h>(rest: &str, hide: &'h [(&str, Option<u8>)]) -> Option<&'h (&'h str, Option<u8>)> {
+    let mut best: Option<&(&str, Option<u8>)> = None;
+    for h in hide {
+        if !h.0.is_empty() && rest.starts_with(h.0) && best.is_none_or(|b| h.0.len() > b.0.len()) {
+            best = Some(h);
+        }
+    }
+    best
+}
+
+/// `s`, escaped, with every occurrence of each `hide` text (the longest first where two start at
+/// one place) drawn as a bar of its width; the hidden text itself is never written.
+pub(crate) fn redacted(s: &str, hide: &[(&str, Option<u8>)]) -> String {
+    let mut out = String::new();
+    let mut plain = 0;
+    let mut at = 0;
+    while at < s.len() {
+        let hit = longest(&s[at..], hide);
+        if let Some((h, w)) = hit {
+            out.push_str(&esc(&s[plain..at]));
+            out.push_str(&bar(*w));
+            at += h.len();
+            plain = at;
+        } else {
+            at += s[at..].chars().next().map_or(1, char::len_utf8);
+        }
+    }
+    out.push_str(&esc(&s[plain..]));
+    out
+}
+
+/// How many characters `s` takes once [`redacted`]: a bar counts as its width (6 unless given).
+pub(crate) fn shown_len(s: &str, hide: &[(&str, Option<u8>)]) -> usize {
+    let mut n = 0;
+    let mut at = 0;
+    while at < s.len() {
+        let hit = longest(&s[at..], hide);
+        if let Some((h, w)) = hit {
+            n += usize::from(w.unwrap_or(DEFAULT_BAR));
+            at += h.len();
+        } else {
+            n += 1;
+            at += s[at..].chars().next().map_or(1, char::len_utf8);
+        }
+    }
+    n
+}
+
+/// A bar's width in the chart, in characters, when `redacted_width` does not give one.
+pub(crate) const DEFAULT_BAR: u8 = 6;
+
 /// Text with every occurrence of `redact` drawn as a bar; the text itself is never written.
-fn text(s: &str, redact: &Option<String>) -> String {
-    const REDACTED: &str =
-        "<span class=\"tl-redact\" aria-hidden=\"true\"></span><span class=\"sr\">redacted</span>";
-    match redact.as_deref().filter(|r| !r.is_empty()) {
-        Some(r) => s.split(r).map(esc).collect::<Vec<_>>().join(REDACTED),
+fn text(s: &str, redact: &Option<String>, width: Option<u8>) -> String {
+    match redact.as_deref() {
+        Some(r) => redacted(s, &[(r, width)]),
         None => esc(s),
+    }
+}
+
+/// An item's label: with `redacted_width` and no `redact`, a bar of that width, a space, then
+/// the label; else the label with its `redact` drawn as a bar.
+fn label_text(i: &Item) -> String {
+    match (i.redacted_width, &i.redact) {
+        (Some(w), None) => format!("{} {}", bar(Some(w)), esc(i.label.trim_start())),
+        _ => text(&i.label, &i.redact, i.redacted_width),
     }
 }
 
@@ -443,7 +709,7 @@ fn item_html(i: &Item, out: &mut String) {
         i.from.map(|d| d.text(i.hide_month)).unwrap_or_default()
     };
     let datetime = i.from.map(|d| d.iso(i.hide_month)).unwrap_or_default();
-    let label = text(&i.label, &i.redact);
+    let label = label_text(i);
     let label = match &i.href {
         Some(h) if safe_link(h) => format!("<a href=\"{}\">{label}</a>", href(h)),
         _ => label,
@@ -459,7 +725,7 @@ fn item_html(i: &Item, out: &mut String) {
     if let Some(sub) = &i.sublabel {
         out.push_str(&format!(
             " <span class=\"tl-sub muted\">{}</span>",
-            text(sub, &i.redact)
+            text(sub, &i.redact, i.redacted_width)
         ));
     }
     if !i.children.is_empty() {
@@ -544,10 +810,52 @@ pub fn render_items(items: &Value, scripts: bool) -> String {
                 label: i.track.clone(),
                 colour: i.colour.clone(),
                 toggle: "fixed".into(),
+                ..Track::default()
             });
         }
     }
-    render(&Timeline { tracks, items }, None, None, scripts)
+    render(
+        &Timeline {
+            tracks,
+            items,
+            ..Timeline::default()
+        },
+        None,
+        None,
+        scripts,
+    )
+}
+
+/// Every item, and every group's spans, in file order.
+pub(crate) fn all_items(t: &Timeline) -> impl Iterator<Item = &Item> {
+    t.items
+        .iter()
+        .flat_map(|i| std::iter::once(i).chain(i.children.iter()))
+}
+
+/// Every `redact` text in `t`, with its bar's width.
+pub(crate) fn hidden(t: &Timeline) -> Vec<(String, Option<u8>)> {
+    let mut out: Vec<(String, Option<u8>)> = Vec::new();
+    for i in all_items(t) {
+        if let Some(r) = i.redact.as_deref().filter(|r| !r.is_empty()) {
+            if !out.iter().any(|(h, _)| h == r) {
+                out.push((r.to_owned(), i.redacted_width));
+            }
+        }
+    }
+    out
+}
+
+/// The page rules for the bars' widths `t` sets (`redacted_width`), if any: `.tl-rw-N` is `N`
+/// characters wide.
+pub fn width_css(t: &Timeline) -> Option<String> {
+    let widths: std::collections::BTreeSet<u8> =
+        all_items(t).filter_map(|i| i.redacted_width).collect();
+    let css: String = widths
+        .iter()
+        .map(|w| format!(".tl .tl-redact.tl-rw-{w} {{ width: {w}ch; }}\n"))
+        .collect();
+    (!css.is_empty()).then_some(css)
 }
 
 #[cfg(test)]
@@ -604,6 +912,178 @@ toggle = "off"
         .expect_err("problems");
         assert_eq!(p.len(), 3);
         assert!(p.codes().iter().all(|c| *c == "web.blocks.timeline"));
+    }
+
+    fn problems(text: &str) -> Vec<String> {
+        parse("t.toml", text)
+            .expect_err("problems")
+            .iter()
+            .map(|p| p.message.clone())
+            .collect()
+    }
+
+    const PLACES: &str =
+        "[[track]]\nid = \"p\"\nlabel = \"Places\"\nkind = \"spans\"\ncolour = \"grey\"\n";
+
+    #[test]
+    fn checks_flags_areas_lanes_and_widths() {
+        let p = problems(&format!(
+            "{PLACES}\n  [[track.span]]\n  label = \"City C\"\n  country = \"AA\"\n  from = \"2010\"\n"
+        ));
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert!(p[0].contains("country `AA` has no flag"), "{p:?}");
+
+        let p = problems(&format!(
+            "[flags]\naa = \"flags/aa.png\"\n\n{PLACES}\n  [[track.span]]\n  label = \"City C\"\n  country = \"Aa\"\n"
+        ));
+        assert_eq!(p.len(), 3, "{p:?}");
+
+        // Area R's spans have a gap between them; area S's have another area between them.
+        let p = problems(&format!(
+            "{PLACES}
+  [[track.span]]
+  label = \"Town D\"
+  area = \"Region R\"
+  from = \"2010\"
+  to = \"2011\"
+
+  [[track.span]]
+  label = \"Town E\"
+  area = \"Region R\"
+  from = \"2012\"
+  to = \"2013\"
+
+  [[track.span]]
+  label = \"Town F\"
+  area = \"Region S\"
+  from = \"2013\"
+  to = \"2014\"
+
+  [[track.span]]
+  label = \"Town G\"
+  from = \"2014\"
+  to = \"2015\"
+
+  [[track.span]]
+  label = \"Town H\"
+  area = \"Region S\"
+  from = \"2015\"
+"
+        ));
+        assert_eq!(p.len(), 2, "{p:?}");
+        assert!(p[0].contains("area `Region R` are not back to back"));
+        assert!(p[1].contains("area `Region S` are not back to back"));
+
+        let p = problems(&format!("{PLACES}lane = \"merged\"\n"));
+        assert!(
+            p[0].contains("lane is only for a track of kind = \"groups\""),
+            "{p:?}"
+        );
+        let p = problems(
+            "[[track]]\nid = \"n\"\nlabel = \"Name\"\nkind = \"groups\"\ncolour = \"accent\"\nlane = \"side\"\n",
+        );
+        assert!(p[0].contains("lane `side`: use merged"), "{p:?}");
+
+        for bad in ["0", "41", "6.5", "\"6\"", "-1"] {
+            let p = problems(&format!(
+                "{PLACES}\n  [[track.span]]\n  label = \"B\"\n  redacted_width = {bad}\n"
+            ));
+            assert_eq!(p.len(), 1, "{bad}: {p:?}");
+            assert!(p[0].contains("redacted_width"), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn reads_the_chart_keys() {
+        let t = parse(
+            "t.toml",
+            &format!(
+                "[flags]\nAA = \"/flags/aa.png\"\n\n{PLACES}
+  [[track.span]]
+  label = \"Town D\"
+  area = \"Region R\"
+  country = \"AA\"
+  prominent = true
+  from = \"2010\"
+  to = \"2011\"
+
+  [[track.span]]
+  label = \"Town E\"
+  area = \"Region R\"
+  from = \"2011\"
+
+[[track]]
+id = \"n\"
+label = \"Name\"
+kind = \"groups\"
+colour = \"accent\"
+lane = \"merged\"
+group_label = \"Name\"
+
+  [[track.group]]
+  label = \"B\"
+  redacted_width = 40
+  from = \"2010\"
+"
+            ),
+        )
+        .expect("parses");
+        assert_eq!(t.flags.get("AA").map(String::as_str), Some("/flags/aa.png"));
+        assert_eq!(t.items[0].country.as_deref(), Some("AA"));
+        assert_eq!(t.items[0].area.as_deref(), Some("Region R"));
+        assert!(t.items[0].prominent && !t.items[1].prominent);
+        assert_eq!(t.tracks[1].lane.as_deref(), Some("merged"));
+        assert_eq!(t.items[2].redacted_width, Some(40));
+    }
+
+    #[test]
+    fn a_redacted_width_sets_the_bar_and_draws_one_alone() {
+        let t = parse(
+            "t.toml",
+            "[[track]]\nid = \"n\"\nlabel = \"Name\"\nkind = \"spans\"\ncolour = \"accent\"\n
+  [[track.span]]
+  label = \"Name B\"
+  redacted_width = 6
+  from = \"2010\"
+  to = \"2011\"
+
+  [[track.span]]
+  label = \"Person Hidden A\"
+  redact = \"Hidden\"
+  redacted_width = 9
+  from = \"2011\"
+",
+        )
+        .expect("parses");
+        let html = render(&t, None, None, false);
+        assert!(html.contains(
+            "<span class=\"tl-label\"><span class=\"tl-redact tl-rw-6\" aria-hidden=\"true\"></span><span class=\"sr\">redacted</span> Name B</span>"
+        ));
+        assert!(html.contains(
+            "<span class=\"tl-label\">Person <span class=\"tl-redact tl-rw-9\" aria-hidden=\"true\"></span><span class=\"sr\">redacted</span> A</span>"
+        ));
+        assert!(!html.contains("Hidden"));
+        assert_eq!(
+            width_css(&t).as_deref(),
+            Some(
+                ".tl .tl-redact.tl-rw-6 { width: 6ch; }\n.tl .tl-redact.tl-rw-9 { width: 9ch; }\n"
+            )
+        );
+        assert_eq!(width_css(&Timeline::default()), None);
+    }
+
+    #[test]
+    fn redacts_the_longest_text_first_and_counts_bars() {
+        let hide = [("Na", None), ("Name", Some(3))];
+        assert_eq!(
+            redacted("A Name & Na", &hide),
+            format!("A {} &amp; {}", bar(Some(3)), bar(None))
+        );
+        assert_eq!(shown_len("A Name & Na", &hide), 2 + 3 + 3 + 6);
+        assert_eq!(
+            redacted("Ünïcode", &[("ï", None)]),
+            format!("Ün{}code", bar(None))
+        );
     }
 
     #[test]

@@ -1,0 +1,88 @@
+summary = "A timeline drawn as a chart, with scripts: a merged name lane (a redacted group, a bar of a set width alone), places merged by area with flags, the years and a tick per post. No script, positions in the page's rules, the hidden text nowhere."
+tool = "render"
+input.block = { type = "timeline", style = "chart", title = "Timeline", source = "content/timeline.toml", collection = "posts", years_label = "Years", posts_label = "Writing" }
+input.scripts = true
+input.index = 1
+input.collections.posts = [
+  { collection = "posts", file = "content/posts/2013-07-01-two.md", slug = "two", path = "/two/", title = "Two", date = { ymdhms = [2013, 7, 1, 0, 0, 0], offset_min = 0, has_time = false }, html = "<p>Two.</p>\n", summary = "Two." },
+  { collection = "posts", file = "content/posts/2011-05-02-one.md", slug = "one", path = "/one/", title = "One", date = { ymdhms = [2011, 5, 2, 0, 0, 0], offset_min = 0, has_time = false }, html = "<p>One.</p>\n", summary = "One." },
+]
+input.timelines."content/timeline.toml" = '''
+[flags]
+AA = "/flags/aa.png"
+
+[[track]]
+id = "names"
+label = "Name"
+kind = "groups"
+colour = "accent"
+lane = "merged"
+group_label = "Given name"
+
+  [[track.group]]
+  label = "Person Hidden A"
+  redact = "Hidden"
+  from = "2010-01"
+  to = "2014-01"
+
+    [[track.group.span]]
+    label = "Person A"
+    from = "2012-01"
+    to = "2013-06"
+
+  [[track.group]]
+  label = "B"
+  redacted_width = 5
+  from = "2014-01"
+
+[[track]]
+id = "places"
+label = "Places"
+kind = "spans"
+colour = "grey"
+
+  [[track.span]]
+  label = "Town D"
+  area = "Region R"
+  country = "AA"
+  prominent = true
+  from = "2010-01"
+  to = "2012-03"
+
+  [[track.span]]
+  label = "Town E"
+  area = "Region R"
+  country = "AA"
+  from = "2012-03"
+'''
+
+[expect]
+output.html = '''
+<section class="block timeline tl tl-chart">
+<div class="tchart tc1">
+<div class="tscroll"><div class="trows">
+<div class="trow tr-names"><div class="tb gap tl-c-accent b0 start" tabindex="0" aria-describedby="tc1-0"><span class="tbl">Person <span class="tl-redact" aria-hidden="true"></span><span class="sr">redacted</span> A</span><span class="tcard" id="tc1-0" role="tooltip"><span class="tline">Person <span class="tl-redact" aria-hidden="true"></span><span class="sr">redacted</span> A</span></span></div><div class="tb kid tl-c-accent b1" tabindex="0" aria-describedby="tc1-1"><span class="tbl">Person A</span><span class="tcard" id="tc1-1" role="tooltip"><span class="tline">Person A</span><span class="tline">Given name: Person <span class="tl-redact" aria-hidden="true"></span><span class="sr">redacted</span> A</span></span></div><div class="tb gap tl-c-accent b2" tabindex="0" aria-describedby="tc1-2"><span class="sr">Person <span class="tl-redact" aria-hidden="true"></span><span class="sr">redacted</span> A</span><span class="tcard" id="tc1-2" role="tooltip"><span class="tline">Person <span class="tl-redact" aria-hidden="true"></span><span class="sr">redacted</span> A</span></span></div><div class="tb gap tl-c-accent b3" tabindex="0" aria-describedby="tc1-3"><span class="tbl"><span class="tl-redact tl-rw-5" aria-hidden="true"></span><span class="sr">redacted</span> B</span><span class="tcard" id="tc1-3" role="tooltip"><span class="tline"><span class="tl-redact tl-rw-5" aria-hidden="true"></span><span class="sr">redacted</span> B</span></span></div></div>
+<div class="trow tr-places"><div class="tb place tl-c-grey b4" tabindex="0" aria-describedby="tc1-4"><img class="tflag" src="/flags/aa.png" alt="" width="18" height="12"><span class="tbl">Region R</span><span class="tcard" id="tc1-4" role="tooltip"><span class="tline"><img class="tflag" src="/flags/aa.png" alt="" width="18" height="12">Town D, Jan 2010 – Mar 2012</span><span class="tline"><img class="tflag" src="/flags/aa.png" alt="" width="18" height="12">Town E, Mar 2012 – now</span></span></div></div>
+<div class="trow tr-years"><div class="ty y0">2011</div><div class="ty y1 empty">2012</div><div class="ty y2">2013</div><div class="ty y3 empty">2014</div><div class="ty y4 empty">2015</div></div>
+<div class="trow tr-posts" aria-hidden="true"><i class="tp p0"></i><i class="tp p1"></i></div>
+</div></div>
+<p class="tcap"><span class="ttitle">Timeline</span> <span class="tinfo" tabindex="0" aria-describedby="tc1-key"><span aria-hidden="true">i</span><span class="sr">How to read it</span><span class="tcard tkey" id="tc1-key" role="tooltip"><span class="tk">Name</span><span class="tarr" aria-hidden="true">↓</span><span class="tk">Places</span><span class="tarr" aria-hidden="true">↓</span><span class="tk">Years</span><span class="tarr" aria-hidden="true">↓</span><span class="tk">Writing</span></span></span></p>
+</div>
+</section>'''
+output.css = '''
+.tc1 .trows { width: 1035px; }
+@media (min-width: 1101px) { .tc1 { margin-left: max(calc(50% - 529.5px), calc(50% - 50vw + 16px)); } }
+.tc1 .b0 { left: 0px; width: 207px; }
+.tc1 .b1 { left: 207px; width: 293.25px; }
+.tc1 .b2 { left: 500.25px; width: 120.75px; }
+.tc1 .b3 { left: 621px; width: 414px; }
+.tc1 .b4 { left: 0px; width: 1035px; }
+.tc1 .y0 { left: 0px; width: 207px; }
+.tc1 .y1 { left: 207px; width: 207px; }
+.tc1 .y2 { left: 414px; width: 207px; }
+.tc1 .y3 { left: 621px; width: 207px; }
+.tc1 .y4 { left: 828px; width: 207px; }
+.tc1 .p0 { left: 69.56px; }
+.tc1 .p1 { left: 517.5px; }
+.tl .tl-redact.tl-rw-5 { width: 5ch; }
+'''
