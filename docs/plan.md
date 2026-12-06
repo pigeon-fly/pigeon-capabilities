@@ -576,6 +576,71 @@ code as the Worker's `ENROL` secret, printing it once. A space on runtime 0.2 ru
 proposals from `Executor`'s alarm, armed by the approval itself and by the owner opening the
 console; the hourly tend (clearing, sweeping, refreshing) runs from the same alarm.
 
+## C: the console and the gate in the site's look
+
+Decided 2026-12-06 with the owner, from the design mock-ups made in a session ("Pigeon console
+design", https://claude.ai/artifact/8uysm1PWp1Vx8Bfpd3pqkV: the console's approvals and the gate's
+three states). Once this section exists it wins where the two differ.
+
+The console (`web.console`'s `host` page) and the gate (`web.routes::gate`) are drawn in
+neutral greys, apart from the site. They move to the site's look: `web`'s tokens (one pink
+accent, `#B03A6A` light and `#E07FA8` dark; Inter, with a monospace face for ids, digests and
+commands; 6px corners and 3px tags; the dotted field), light or dark by the browser's
+preference. As in S, the crates carry no space's words or pictures: what names a space comes
+from its record, and the mark is a file the host serves.
+
+**The console** is one page: a top bar (the mark and the wordmark; a green dot that says
+"Signed in with passkey" on hover or focus; the space switcher on the right, a menu that opens
+on All spaces), then Approvals, "Waiting for you": the cards waiting across every space the
+person reaches, stacked, each naming its space. A card is approved in place: Approve with
+passkey turns its last row into "Confirm with your passkey" with the full digest and Cancel
+while the browser asks, then Approved and what happens next; Refuse shows Refused, nothing
+changed, with Undo. A card a delegate approved under a grant shows who approved it, under which
+grant and when it runs, and offers only Stop it. The cards cover every kind `approvals.cards`
+renders: a proposal from the CLI; a change with its before and after; a secret, its value
+hidden ("it changes"); a landing with one of two slots filled; a share that needs both spaces'
+owners; a destructive change, marked; a delegated decision held before it runs.
+
+**The gate** keeps its words and ids ("Sign in with a passkey", "Have an enrolment code?",
+"Enrol", and one failure, "Not signed in.") on the dotted field with the mark and one heading,
+"This site is private.". It still names no host, space or person.
+
+**What holds.** Nothing inline: every rule is in the one style sheet each already serves
+(`host::CSS`, `gate::CSS`), and the card's states are classes the one runtime script sets
+(`host::js`, which already runs the passkey's begin and finish); no capability ships a script.
+The gate stays byte-identical from a lender and its borrowers, so a lender and the spaces it
+lends names to move to a new `web.routes` together. Each crate whose drawn HTML changes fails
+the previous tag's fixtures, so it moves with a breaking entry and its migration.
+
+| Phase | What | Done when |
+|---|---|---|
+| C0: decide | the open questions below, answered here | each has an answer in this section |
+| C1: `web` | the site's tokens as the default theme, light and dark, by `prefers-color-scheme`; the shared rules both pages use (label, tag, chip, the dotted field, the hatched frame) | fixtures pass; minor |
+| C2: `web.blocks` | `approval_card` redrawn as the stacked card: space, title, capability, summary, diff, approvers' slots, destructive, digest, actions, and its states (`data-state`: waiting, signing, approved, refused, held) drawn in markup and shown by CSS; `ApprovalCard` gains `capability`, `approvers`, `delegated` and `never_delegated` (serde defaults) | a fixture per kind above, light and dark; 0.4.0, breaking |
+| C3: `web.console` | `approvals.cards::Card` mapped to `ApprovalCard` here, so `web.blocks` reads no other domain's part; `render::switcher` as the menu, All spaces first; `host::page` and `STYLE` as above; `host::js` switches a card's state around the passkey's begin and finish | the host's page fixtures; 0.3.0, breaking |
+| C4: `web.routes` | `gate::HTML` and `STYLE` as above; `SCRIPT` and the ids unchanged | the gate's fixtures; 0.3.0, breaking |
+| C5: `site` | the `console` variant's `console.css` and `index.html` to the same top bar and cards, from C1 and C2, so the runtime's console matches when it replaces the host's page | its console fixtures |
+| C6: release | `cargo xtask check`, `xtask graph`, the previous tags' fixtures, `xtask record --check`; the changelogs; the host pins the commit (R1) | CI passes on the pinned commit |
+| C7: pigeon-fly | its host serves the mark (and the fonts, if C0 keeps them) under `/_pigeon/console/` and `/_pigeon/gate/`; the pins move, the lent names' gate with them; plan and apply, approved on the new card | screenshots of the console and the gate agree with the mock-ups, desktop and phone, light and dark |
+
+C1 comes first; C2 and C4 can be built side by side; C3 waits for C2; C5 waits for C1 and C2;
+C7 waits for C6.
+
+**Open (C0).**
+
+1. Fonts: the console's and the gate's CSP is `default-src 'none'`, so Inter and the monospace
+   face are either served by the host with `font-src 'self'` added to both CSPs, or left to the
+   system's fonts.
+2. What the host's page keeps of today's: State (the executor key, the account read, stored
+   mail), the proposers' keys, Trusted spaces, and Sign out (at least Sign out needs a place,
+   likely the top bar).
+3. The ceremony page (`/_pigeon/ceremony/card`): a headless space still approves there from
+   `pigeon approve`; approving in place covers only a space with a console. It stays, in the
+   same look.
+4. The mark: `Reply`'s body is text, so the mark is an SVG, or the host gains a binary reply.
+5. The layer rule for C3's mapping: confirm with `xtask graph` that `web.console` may read
+   `approvals.cards`.
+
 ## Stand-up: wire the hosts, migrate, test, deploy
 
 Only now does anything run for real.
