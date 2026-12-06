@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.1"
+summary = "Depends on `web` `^0.3` (its new site keys are all optional)."
+
+[[entry]]
 version = "0.4.0"
 breaking = true
 summary = "Each lease may copy its mail to its own address: `Inputs::copies` (and `host::Made::copies`) are the leases' copy destinations, `${FORWARD_TO}` filled. Each is a forward destination the plan adds, waits on until verified, and never removes while a lease copies to it. `mail::copies` refuses one that is not an address, or one under a name the space receives mail for (it would loop)."

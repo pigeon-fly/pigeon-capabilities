@@ -125,7 +125,7 @@ pub fn declaration() -> Declaration {
     .depends("spaces.names", "^0.1")
     .depends("web.routes", "^0.1")
     .depends("web.console", "^0.1")
-    .depends("web", "^0.2")
+    .depends("web", "^0.3")
     .tool(
         tool("plan")
             .read()

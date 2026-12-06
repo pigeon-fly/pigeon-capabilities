@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.0"
+breaking = true
+summary = "Links, backdrop and tag pages in `site.toml`, all optional and checked: `[theme] external_arrow` (a `↗` after links that leave the site), `[theme] backdrop` (`none` or `dots`) and `backdrop_end` (a block type; needs a backdrop), top-level `[[mark_links]]` (`href`, `image`: a picture in a tile before every link to `href`), `[footer] credit` (Markdown, links only) and `powered_by` (a link), a collection's `tag_pages` and `tag_permalink` (`/blog/tags/:tag/`, checked by `TagPermalink`). `html::LinkStyle`, `styled_anchor`, `mark_tile`, `LEAVES_SITE`; `markdown::render_with` and `render_links` (`render` unchanged); `Date::short` (`2026 Sep 10`)."
+migration = "A site's files need no change: every new key is optional. Rust callers build `SiteConfig` with `mark_links`, `Theme` with `external_arrow`, `backdrop` and `backdrop_end` (or `..Theme::default()`), `Footer` with `credit` and `powered_by`, and `Collection` with `tag_pages: false, tag_permalink: None`."
+
+[[entry]]
 version = "0.2.2"
 summary = "`serve`, moved from the two hosts' Workers: a served path as the object it reads (`object`: a page at its file, a possible directory with its redirect, nothing private, reserved or outside the site), `decode`, the fallback `content_type`, `NOT_FOUND_PAGE`."
 

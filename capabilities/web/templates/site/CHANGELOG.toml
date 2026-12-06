@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.1"
+summary = "Builds the new keys (web 0.3, blocks 0.3): the site's link style in the header, footer, blocks' Markdown and entry pages (feeds stay plain); a mark link's image and a timeline's `[flags]` must be files under static/ (`site.source`); `[theme] backdrop = \"dots\"` behind every page or, with `backdrop_end`, behind pages holding that block, down to it; tag pages (a collection with `tag_pages` gets a page per tag at `tag_permalink`, in the sitemap, without feeds, clash-checked, private when its path is); the generated list and tag pages take `group`, `date_format` and `filter` (then `summaries`) from the first `posts` block for the collection on the list's page, else the home page; timeline charts with their page rules. A site without the new keys builds the same files but the stylesheet."
+
+[[entry]]
 version = "0.2.0"
 breaking = true
 summary = "Draws everything fly@1 did (blocks 0.2, web 0.2). `convert` from fly@1 and branding@1 keeps the whole page: the old look (tokens, fonts, width, compact density, no header, no script), the icons and the mark, the quotes, the outcomes beside their timeline, the checklist, connected steps and tiles with their pictures, the story beside the closing; a `site.static` note names the old files to put under static/. A prose block that reads a source keeps its label."

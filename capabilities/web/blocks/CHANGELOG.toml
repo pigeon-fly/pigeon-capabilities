@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.0"
+breaking = true
+summary = "`posts` takes `group = \"year\"`, `date_format = \"YYYY Mon D\"` and `filter = \"tags\"` (a script-free `<details>` menu of the collection's tag pages, `TagPages` in `Context.tags`), with `tag_name`. Links drawn as the site says: `Context.links` (a `LinkStyle`) for prose and the hero's lede, `chrome::header_with` and `footer_with` (a mark link's tile, `↗`; the footer's `powered_by` and `credit`). The hero's `mark_fit` (`crop`, `cover`) and a headline whose first line may wrap on phones. `timeline`: `style = \"chart\"` draws the file as a script-free chart (a merged name lane, places merged by `area` with flags, years, post ticks, CSS hover cards, sideways scrolling on narrow screens); new file keys `country`, `area`, `prominent`, `lane`, `[flags]` and `redacted_width` (a bar's width, so a file need not hold the hidden text), with checks; `timeline_chart::chart_layout`; `content::css` gives a timeline's page rules. `Block::TYPES`, `Block::holds`. The `render` tool takes `tag_pages`, `external_arrow` and `mark_links`. CSS for all of it, and the page's dotted backdrop."
+migration = "Pages render unchanged. Rust callers build `Context` with `tags` and `links` (or `..Context::default()`); `Block::Posts` with `group`, `date_format` and `filter` (`None`); `Block::Hero` with `mark_fit` (`MarkFit::Crop` keeps today's look); `Block::Timeline` with `style`, `years_label` and `posts_label`; `timeline::Item` with `redacted_width`, `country`, `area` and `prominent`; `timeline::Track` with `kind`, `lane` and `group_label`; `timeline::Timeline` with `flags` (`Item` and `Track` now derive `Default`). `header` and `footer` are unchanged."
+
+[[entry]]
 version = "0.2.0"
 breaking = true
 summary = "fly@1's design: the hero (walks, `wordmark_accent`, `lines`, `shuffle`, `intro`, `status`, `contact`) typing in CSS alone, in a cycle; a `label` on every content block; `quotes`, `checklist`, `story`, `closing`, `events` and `columns`; pictures (`visual`) on tiles and steps; a step's `number` and `wide`; `steps` `style` (`plain`, `list`, `connected`); the footer's swap; `css(&Block, &Context)` for a page's own rules."
