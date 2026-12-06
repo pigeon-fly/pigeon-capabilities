@@ -665,3 +665,60 @@ fn a_lease_copies_to_another_name_but_never_to_its_own() {
         assert!(e.to_string().contains("the lease's own name"), "{e}");
     }
 }
+
+#[test]
+fn a_lent_names_mail_plans_alike_whether_or_not_the_read_saw_the_lease() {
+    let s = Space::load(LENDER, LENDER_HOST, &offer_(), &|v| {
+        (v == "FORWARD_TO").then(|| "owner@example.org".to_owned())
+    })
+    .expect("loads");
+    // The account as a read with the record before the lease saw it: the zone, no Email
+    // Routing for the lent name.
+    let mut before = read("ffffffffffffffffffffffffffffffff");
+    before
+        .account
+        .zones
+        .push(pigeon_spaces_plan::account::SeenZone {
+            name: "example.test".into(),
+            id: "0000000000000000000000000000000a".into(),
+            active: true,
+        });
+    // The same account as a read with the lease saw it: the name's routing, off, with the
+    // records any lent name needs.
+    let mut after = before.clone();
+    after
+        .account
+        .routing
+        .push(pigeon_spaces_plan::account::SeenRouting {
+            zone: "rough-pear.example.test".into(),
+            enabled: false,
+            records: pigeon_spaces_names::plan::DnsRecord::mail("rough-pear.example.test")
+                .iter()
+                .map(|d| pigeon_spaces_plan::account::SeenDns {
+                    name: d.name.clone(),
+                    kind: d.kind.clone(),
+                    content: d.content.clone(),
+                    proxied: d.proxied,
+                })
+                .collect(),
+        });
+    let plan = |r: &Read| {
+        s.plan(r, Some(&manifest()), None, Day(20_791), vec![])
+            .expect("plan")
+    };
+    let (b, a) = (plan(&before), plan(&after));
+    assert!(
+        b.lines
+            .iter()
+            .any(|l| l.contains("rough-pear.example.test: the provider adds MX")),
+        "{:#?}",
+        b.lines
+    );
+    assert_eq!(b.lines, a.lines);
+    assert_eq!(
+        serde_json::to_value(&b.steps).unwrap(),
+        serde_json::to_value(&a.steps).unwrap()
+    );
+    assert_eq!(b.approval.bundle, a.approval.bundle);
+    assert_eq!(b.digest, a.digest);
+}

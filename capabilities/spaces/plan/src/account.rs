@@ -284,6 +284,48 @@ impl Account {
         self.parties.iter().find(|p| p.id == id)
     }
 
+    /// The account with Email Routing for each name `record` lends for mail under a zone it
+    /// holds, as the read gives it (the name's MX and SPF, `DnsRecord::mail`; on when the zone's
+    /// DNS holds them), where the read has none. A read adds these only for the names of the
+    /// record it read with: a proposal planned on a snapshot read before a name was lent then
+    /// plans, and digests, as the executor's plan after reading with it.
+    pub fn with_lent_mail(&self, record: &pigeon_spaces::Record) -> Account {
+        let mut a = self.clone();
+        for l in record
+            .lend
+            .iter()
+            .filter(|l| l.uses.iter().any(|u| u == "mail"))
+        {
+            let Some(zone) = l.zone.as_deref().or(record.primary_zone()) else {
+                continue;
+            };
+            let name = format!("{}.{zone}", l.name).to_ascii_lowercase();
+            if !a.zones.iter().any(|z| z.name.eq_ignore_ascii_case(zone))
+                || a.routing_of(&name).is_some()
+            {
+                continue;
+            }
+            let records: Vec<SeenDns> = pigeon_spaces_names::plan::DnsRecord::mail(&name)
+                .iter()
+                .map(|d| SeenDns {
+                    name: d.name.clone(),
+                    kind: d.kind.clone(),
+                    content: d.content.clone(),
+                    proxied: d.proxied,
+                })
+                .collect();
+            let enabled = records
+                .iter()
+                .all(|w| a.dns.iter().any(|h| crate::mail::same(w, h)));
+            a.routing.push(SeenRouting {
+                zone: name,
+                enabled,
+                records,
+            });
+        }
+        a
+    }
+
     /// Email Routing on `zone`, if it was read.
     pub fn routing_of(&self, zone: &str) -> Option<&SeenRouting> {
         self.routing

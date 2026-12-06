@@ -417,6 +417,8 @@ impl Made<'_> {
 /// Makes the plan.
 pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
     let r = m.record;
+    // Every account read below is this one.
+    let account = m.account.with_lent_mail(r);
     let worker = r
         .worker
         .clone()
@@ -440,7 +442,7 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
         record: r.clone(),
         resolved: m.resolved.clone(),
         peers: m.peers.clone(),
-        account: m.account.clone(),
+        account: account.clone(),
         ledger: seen_ledger,
         adopt: Default::default(),
         // The home space of a platform of one space: no platform names to keep out of it.
@@ -458,7 +460,7 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
 
     // The host's own buckets, made like a site's.
     let bucket_step = |name: &str| match (
-        m.account.buckets.iter().any(|b| b == name),
+        account.buckets.iter().any(|b| b == name),
         m.ledger.buckets.iter().any(|b| b == name),
     ) {
         (false, _) => Step::CreateBucket {
@@ -487,7 +489,7 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
             Some(d) => format!("{d} days"),
             None => "indefinite".into(),
         };
-        let now = m.account.state(&format!("lock:{}", l.bucket));
+        let now = account.state(&format!("lock:{}", l.bucket));
         extra.push(HostStep::Space(if now == want {
             Step::Ok {
                 what: "bucket lock".into(),
@@ -639,10 +641,10 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
     }
 
     let stopped = steps.iter().any(HostStep::stops);
-    let approval = approval(&planned, &steps, r, m.account, m.published)?;
+    let approval = approval(&planned, &steps, r, &account, m.published)?;
     let lines = steps.iter().map(HostStep::line).collect();
     let mut over = json!({
-        "space": r.id, "account_id": m.account.account_id,
+        "space": r.id, "account_id": account.account_id,
         "bundle": m.bundle, "routes": routes, "steps": steps, "approval": approval.bundle,
     });
     if let Some(stage) = m.stage {

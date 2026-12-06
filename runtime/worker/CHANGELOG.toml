@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.6"
+summary = "spaces.plan 0.5.1: a proposal that lends a new name for mail is no longer refused at approval as changed since it was made."
+
+[[entry]]
 version = "0.3.5"
 summary = "cloud.cloudflare 0.3.1: the executor reads a space that owns a zone (a lender) on a token holding that zone's read permissions, so a lender's console gets its snapshot and can take proposals. The console's answer before the first read says how the read starts (MINT_KEY and the owner opening the console, then hourly) instead of a ten-minute cron."
 

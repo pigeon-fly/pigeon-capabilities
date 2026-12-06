@@ -313,7 +313,7 @@ pub fn record_line(d: &SeenDns) -> String {
     )
 }
 
-fn same(a: &SeenDns, b: &SeenDns) -> bool {
+pub(crate) fn same(a: &SeenDns, b: &SeenDns) -> bool {
     a.kind.eq_ignore_ascii_case(&b.kind)
         && norm(&a.name) == norm(&b.name)
         && norm(&txt_value(&a.content)) == norm(&txt_value(&b.content))
