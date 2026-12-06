@@ -651,7 +651,7 @@ script; its markup is unchanged); C6 runtime 0.3.8 (`runtime/releases/0.3.8`). C
 applied it, approved with the owner's passkey; the gate is byte-identical on the lender and its
 borrowers.
 
-**Open (from C7).** A release that moves an inline capability's version (`site` 0.2.1 to 0.2.2
+**Open (from C7), planned as D1.** A release that moves an inline capability's version (`site` 0.2.1 to 0.2.2
 here) cannot be proposed in one step: the live Worker plans the proposal with its own catalogue,
 and `UploadWorker`'s `inline` (`site@<version>`, under its module digest) differs from the new
 command line's, so the console answers 409. C7 took two proposals per space: the first from the
@@ -659,6 +659,52 @@ command line of the Worker's version, with the new pin (the new bundle uploaded)
 the new command line (the new `inline` and the site's styles). The fix belongs in the runtime:
 the Worker plans the upload with the inline versions of the bundle it uploads, checked against
 the pinned digest, so one proposal, still approved as the Worker computes it, is enough.
+
+## D: one proposal per release, figures, and the console on a phone
+
+Decided 2026-12-06 with the owner, after C7. Three fixes, each released as runtime and rolled out
+on the owner's passkey.
+
+**D1, one proposal per release.** A space's Worker plans a proposal again before it keeps it,
+with its own compiled code. The plan's `UploadWorker` names the capabilities the uploaded Worker
+runs inline (`site@0.2.2`) under its module digest, so a release that moves one of them never
+plans the same in the old Worker as in the new command line, and the console refuses it (409).
+C7 took two proposals per space. The fix: a release says what it carries, in the bundle a host
+already pins.
+
+- A release folder may hold a third module, `release.json` (`{"version", "inline": {name:
+  version}}`), uploaded as a text module that nothing imports. The pinned digest covers every
+  module's name and bytes, so the pin covers it: no new root of trust.
+- The Worker, given a proposal: checks the bundle's modules against the host's pin (`bundle` in
+  `.pigeon/host.toml`; today only the command line checks it), and, when the bundle carries
+  `release.json`, plans the upload with the inline versions it names in place of its own. It
+  still computes the digest itself and refuses any other: the passkey approves what it planned.
+  A capability whose options changed between the versions still plans by the old Worker's
+  rules; such a release says so in its changelog and keeps two proposals.
+- `pigeon release-json` prints the file from the command line's own build (it links what the
+  Worker links), and a test holds each release folder's `release.json` to it.
+- Runtime 0.3.9 brings the Worker's side and ships as two modules, as before: 0.3.8's Workers
+  accept nothing else, and it moves no inline version, so it rolls out in one proposal. From
+  0.3.10 every release ships `release.json`.
+
+**D2, figures.** windy-glue's posts embed 95 images as raw HTML (`<figure><img><figcaption>`);
+`prose` shows raw HTML as text (design.md), so the posts show the tags and no image. The images
+themselves are built and published. Raw HTML stays text. Instead, `web`'s Markdown draws an image
+alone in its paragraph as a figure: `![alt](src "caption")` is `<figure><img src alt
+loading="lazy"><figcaption>caption</figcaption></figure>`, without a title only the image in
+the figure. The site's styles draw it. windy-glue's posts are converted by a script (alt, src and
+caption kept; width and height dropped).
+
+**D3, the console on a phone.** A plan line's text is a bare grid item with no wrap, so a long
+word (a trust key, a digest) runs out of its card. Each line's text gets its own element, which
+wraps anywhere (`overflow-wrap: anywhere`, `min-width: 0`), and the label column narrows on a
+phone. Checked at 390px, light and dark.
+
+| Phase | What | Done when |
+|---|---|---|
+| D1 | runtime 0.3.9: the Worker checks the pin and reads `release.json`; `pigeon release-json`; the release test | released; the three spaces on 0.3.9 in one proposal each |
+| D2, D3 | runtime 0.3.10 (`web` and `site` for figures, `web.console` for the lines), with `release.json` | the three spaces on 0.3.10 in one proposal each: D1 proven |
+| D4 | windy-glue's posts as figures | the posts show their images and captions |
 
 ## Stand-up: wire the hosts, migrate, test, deploy
 

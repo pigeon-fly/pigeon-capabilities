@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.3"
+summary = "`offer_as`: the runtime's offer with each inline capability at the version a release names (plan.md D1), refusing a name it does not carry inline or a version that does not read."
+
+[[entry]]
 version = "0.2.2"
 summary = "`lend_problems` refuses a `[lend.\"<name>\"] forward_to` at the lease's own name (or under it): its copy would come back to the lease and be copied again."
 

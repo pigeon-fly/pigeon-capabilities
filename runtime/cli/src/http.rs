@@ -164,6 +164,24 @@ impl Console {
 }
 
 /// A file of a released bundle, from the repository's `runtime/releases/<version>/`.
+/// [`download`], or nothing where the release holds no such file (404).
+pub async fn download_if_there(url: &str) -> Result<Option<Vec<u8>>> {
+    let r = client()?
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| anyhow!("GET {url}: {}", e.without_url()))?;
+    if r.status().as_u16() == 404 {
+        return Ok(None);
+    }
+    if !r.status().is_success() {
+        bail!("GET {url}: HTTP {}", r.status().as_u16());
+    }
+    Ok(Some(
+        r.bytes().await.context("reading the release")?.to_vec(),
+    ))
+}
+
 pub async fn download(url: &str) -> Result<Vec<u8>> {
     let r = client()?
         .get(url)

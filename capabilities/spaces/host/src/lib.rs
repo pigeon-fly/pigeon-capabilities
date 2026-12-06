@@ -120,6 +120,45 @@ pub fn offer(inline: Vec<Declaration>) -> Offer {
     pigeon_spaces_catalogue::inline(inline, &met)
 }
 
+/// `offer` as a release carries it (`spaces.plan`'s `Release`, plan.md D1): each capability
+/// it runs inline at the version `inline` names, in place of the build's own. A name the offer
+/// does not carry inline, or a version that does not read, is refused; one it leaves out keeps
+/// the build's version. Only the versions change: the declarations are still this build's.
+pub fn offer_as(
+    offer: &Offer,
+    inline: &std::collections::BTreeMap<String, String>,
+) -> Result<Offer, Problems> {
+    let mut out = offer.clone();
+    for (name, version) in inline {
+        let v = pigeon_kit::Version::parse(version).map_err(|p| {
+            let mut out = one(
+                codes::SPACE,
+                format!("the release names {name}@{version}, not a version"),
+            );
+            out.extend(p);
+            out
+        })?;
+        let mut found = false;
+        for e in out.entries.iter_mut().filter(|e| {
+            e.declaration.name == *name
+                && e.placements
+                    .allowed
+                    .contains(&pigeon_kit::declare::Placement::Inline)
+        }) {
+            e.declaration.version = v;
+            e.declaration.serves.clear();
+            found = true;
+        }
+        if !found {
+            return Err(one(
+                codes::SPACE,
+                format!("the release names {name}, which this runtime does not carry inline"),
+            ));
+        }
+    }
+    Ok(out)
+}
+
 /// Reads the record.
 pub fn parse_record(text: &str) -> Result<Record, Problems> {
     pigeon_spaces::parse_file(".pigeon/space.toml", text)

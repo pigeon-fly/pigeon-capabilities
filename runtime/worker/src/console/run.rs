@@ -195,6 +195,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .as_ref()
             .map(|a| a.person.clone())
             .unwrap_or_default();
+        let offer = self.offer_for(&p.inputs).await;
         let outcome = if self.mint_key.is_none() {
             let mut o = Outcome::started(env.now_ms);
             o.reason = Some(format!(
@@ -202,13 +203,22 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 keys::MINT_SECRET
             ));
             o
+        } else if let Err(reason) = &offer {
+            let mut o = Outcome::started(env.now_ms);
+            o.status = RunStatus::Refused;
+            o.reason = Some(format!("the Worker bundle: {reason}"));
+            o
         } else {
+            let mut executor = self.cfg.executor(env.now_ms);
+            if let Ok(offer) = offer {
+                executor.offer = offer;
+            }
             let buckets = self.buckets();
             let staged = Staged(self.state);
             let mut runner = self.runner(&buckets, &staged);
             let ended = runner
                 .run(Execute {
-                    executor: self.cfg.executor(env.now_ms),
+                    executor,
                     id: id.to_owned(),
                     inputs: p.inputs.clone(),
                     approved: p.digest.clone(),

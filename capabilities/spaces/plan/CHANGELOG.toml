@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.2"
+summary = "A release says what it carries (plan.md D1): `host::run::RELEASE_FILE` (`release.json`, a text module after `BUNDLE_FILES`), `Release` (the runtime's version and each inline capability's), and `content_type`. `BundleRef::check_files` takes the two modules, then perhaps `release.json`."
+
+[[entry]]
 version = "0.5.1"
 summary = "`Account::with_lent_mail`: Email Routing for each name a record lends for mail, as the read gives it, where the read has none. `host::make` plans on it, so a proposal planned on a snapshot read before a name was lent plans and digests as the executor's plan after reading with the new record (before, its Email Routing step and its observed state differed, and the approval was refused as changed)."
 

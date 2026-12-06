@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.9"
+summary = "`pigeon release-json` prints this build's `release.json`; a release folder that holds one is downloaded with it, under the same pin, and a test holds each to its folder's version and, from 0.3.10, to this build."
+
+[[entry]]
 version = "0.3.8"
 summary = "No change of its own. For runtime 0.3.8."
 

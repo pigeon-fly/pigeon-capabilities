@@ -14,7 +14,7 @@ use pigeon_kit::Env;
 use pigeon_runtime_transport::console::{Snapshot, bundle_digest, space_texts};
 use pigeon_spaces_host::Space;
 use pigeon_spaces_plan::host::proposal::Inputs;
-use pigeon_spaces_plan::host::run::{BUNDLE_FILES, BundleRef, ModuleRef};
+use pigeon_spaces_plan::host::run::{BundleRef, ModuleRef, RELEASE_FILE, content_type};
 use pigeon_web::publish::{Entry, Manifest, sha256_hex};
 use serde_json::{Value, json};
 
@@ -187,8 +187,12 @@ fn env() -> Env {
 }
 
 fn config() -> Config {
-    let space = Space::load(RECORD, SETTINGS, &crate::space::offer(), &|_| None).expect("space");
-    Config::new(&space, RECORD, SETTINGS, None, "rough-pear.example.test").expect("config")
+    config_of(RECORD, SETTINGS)
+}
+
+fn config_of(record: &str, settings: &str) -> Config {
+    let space = Space::load(record, settings, &crate::space::offer(), &|_| None).expect("space");
+    Config::new(&space, record, settings, None, "rough-pear.example.test").expect("config")
 }
 
 fn block<F: std::future::Future>(f: F) -> F::Output {
@@ -213,6 +217,18 @@ fn inputs(site: &Memory) -> Inputs {
 }
 
 fn inputs_of(site: &Memory, record: &str, settings: &str) -> Inputs {
+    inputs_with(
+        site,
+        record,
+        settings,
+        vec![
+            ("index.js", b"export default {}"),
+            ("index_bg.wasm", b"\0asm"),
+        ],
+    )
+}
+
+fn inputs_with(site: &Memory, record: &str, settings: &str, files: Vec<(&str, &[u8])>) -> Inputs {
     let page = b"<h1>hi</h1>".to_vec();
     let mut m = Manifest::default();
     m.objects.insert(
@@ -224,17 +240,12 @@ fn inputs_of(site: &Memory, record: &str, settings: &str) -> Inputs {
             cache_control: "public, max-age=60".into(),
         },
     );
-    let files: Vec<(&str, &[u8])> = vec![
-        ("index.js", b"export default {}"),
-        ("index_bg.wasm", b"\0asm"),
-    ];
     let texts = space_texts(None, record, settings);
     let modules = files
         .iter()
-        .zip(BUNDLE_FILES)
-        .map(|((n, b), (_, kind))| ModuleRef {
+        .map(|(n, b)| ModuleRef {
             name: (*n).to_owned(),
-            content_type: (*kind).to_owned(),
+            content_type: content_type(n).unwrap().to_owned(),
             sha256: stage(site, b),
         })
         .collect();
@@ -699,4 +710,75 @@ fn a_run_stopped_after_the_worker_s_own_upload_is_applied() {
     };
     assert_eq!(status("00ee"), Status::Applied);
     assert_eq!(status("00ff"), Status::Failed);
+}
+
+/// plan.md D1: a bundle that carries release.json is planned with the inline versions it
+/// names, so a release that moves `site` plans the same here as in the new command line.
+#[test]
+fn a_release_names_what_its_worker_runs_inline_and_the_pin_holds() {
+    let cfg = config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let console = Console::new(&cfg, &site, &mail, &api);
+    let js: &[u8] = b"export default {}";
+    let wasm: &[u8] = b"\0asm";
+    let release = br#"{"version": "0.1.0", "inline": {"site": "0.2.9"}}"#;
+    let files = |r: &'static [u8]| -> Vec<(&'static str, &'static [u8])> {
+        vec![
+            ("index.js", js),
+            ("index_bg.wasm", wasm),
+            (RELEASE_FILE.0, r),
+        ]
+    };
+
+    // Without release.json: this build's versions.
+    let plain = inputs(&site);
+    let offer = block(console.offer_for(&plain)).expect("the build's offer");
+    assert_eq!(offer, cfg.offer);
+
+    // With it: the release's, in the plan's upload.
+    let with = inputs_with(&site, RECORD, SETTINGS, files(release));
+    let offer = block(console.offer_for(&with)).expect("the release's offer");
+    let space = cfg.load_with(&with, &offer).expect("loads");
+    let read = pigeon_spaces_host::Read::default();
+    let plan = space
+        .plan(&read, with.site.as_ref(), None, env().day_utc(), vec![])
+        .expect("plan");
+    let text = serde_json::to_string(&plan).unwrap();
+    assert!(text.contains("site@0.2.9"), "{text}");
+
+    // A release for another runtime than the settings name, or naming what is not inline.
+    let other = inputs_with(
+        &site,
+        RECORD,
+        SETTINGS,
+        files(br#"{"version": "0.2.0", "inline": {"site": "0.9.0"}}"#),
+    );
+    let e = block(console.offer_for(&other)).unwrap_err();
+    assert!(e.contains("not the 0.1.0"), "{e}");
+    let unknown = inputs_with(
+        &site,
+        RECORD,
+        SETTINGS,
+        files(br#"{"version": "0.1.0", "inline": {"email.import": "1.0.0"}}"#),
+    );
+    let e = block(console.offer_for(&unknown)).unwrap_err();
+    assert!(e.contains("does not carry inline"), "{e}");
+
+    // The settings' pin: a bundle that does not make it is refused, one that does is taken.
+    let pinned = |pin: &str| {
+        SETTINGS.replace(
+            "runtime = \"0.1.0\"",
+            &format!("runtime = \"0.1.0\"\nbundle = \"{pin}\""),
+        )
+    };
+    let wrong = pinned("sha256:0000000000000000000000000000000000000000000000000000000000000000");
+    let cfg_wrong = config_of(RECORD, &wrong);
+    let c = Console::new(&cfg_wrong, &site, &mail, &api);
+    let e = block(c.offer_for(&inputs_with(&site, RECORD, &wrong, files(release)))).unwrap_err();
+    assert!(e.contains("the host's settings pin"), "{e}");
+    let made = pigeon_spaces_plan::host::run::bundle_digest(files(release), None);
+    let right = pinned(&made);
+    let cfg_right = config_of(RECORD, &right);
+    let c = Console::new(&cfg_right, &site, &mail, &api);
+    block(c.offer_for(&inputs_with(&site, RECORD, &right, files(release)))).expect("pinned");
 }

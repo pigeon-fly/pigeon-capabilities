@@ -5,11 +5,15 @@ use crate::keys;
 use pigeon_cloud_cloudflare::machine::run::check_digest;
 use pigeon_identity_passkeys::{Assertion, issue, purpose, request_options, write_digest};
 use pigeon_kit::Env;
+use pigeon_kit::declare::Offer;
 use pigeon_runtime_transport::console::Snapshot;
 use pigeon_runtime_transport::console::space_texts;
 use pigeon_runtime_transport::{Http, Staged as _};
+use pigeon_spaces_host::offer_as;
 use pigeon_spaces_plan::host::proposal::{Inputs, Submitted};
-use pigeon_spaces_plan::host::run::{BundleRef, check_staged};
+use pigeon_spaces_plan::host::run::{
+    BundleRef, RELEASE_FILE, Release, bundle_digest, check_staged,
+};
 use pigeon_web::publish::{is_sha256, sha256_hex};
 use serde::Deserialize;
 use serde_json::json;
@@ -124,11 +128,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// digest the command line planned; kept for a day.
     pub(super) async fn propose(&self, by: &str, req: &Req<'_>, env: &Env) -> Result<Reply, Reply> {
         let sub: Submitted = parse(req.body)?;
-        let space = self
-            .cfg
+        self.cfg
             .load(&sub.inputs)
             .map_err(|e| Reply::error(422, e))?;
-        let staged = Staged(self.state);
         if let Some(m) = &sub.inputs.site {
             for (k, e) in &m.objects {
                 if !self
@@ -141,11 +143,14 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 }
             }
         }
-        if let Some(b) = &sub.inputs.bundle {
-            self.check_bundle(b, &sub.inputs, &staged)
-                .await
-                .map_err(|e| Reply::error(422, format!("the Worker bundle: {e}")))?;
-        }
+        let offer = self
+            .offer_for(&sub.inputs)
+            .await
+            .map_err(|e| Reply::error(422, format!("the Worker bundle: {e}")))?;
+        let space = self
+            .cfg
+            .load_with(&sub.inputs, &offer)
+            .map_err(|e| Reply::error(422, e))?;
         let (snapshot, _) = get_json::<S, Snapshot>(self.state, keys::SNAPSHOT)
             .await
             .map_err(internal)?
@@ -209,12 +214,42 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     /// Whether a proposal's bundle is staged whole and makes the digest it names, with the
     /// texts it is uploaded with.
+    /// What a proposal plans and runs with (plan.md D1): this build's offer or, when its bundle
+    /// carries a release file, the inline versions that release names. The bundle is checked
+    /// first: staged as named, the digest it names, and the digest the host's settings pin.
+    pub(super) async fn offer_for(&self, inputs: &Inputs) -> Result<Offer, String> {
+        let Some(b) = &inputs.bundle else {
+            return Ok(self.cfg.offer.clone());
+        };
+        let space = self.cfg.load(inputs)?;
+        let loaded = self.check_bundle(b, inputs, &Staged(self.state)).await?;
+        let pin = &space.settings.bundle;
+        let made = bundle_digest(loaded.iter().map(|(n, x)| (n.as_str(), x.as_slice())), None);
+        if !pin.is_empty() && made != *pin {
+            return Err(format!(
+                "its modules make {made}, not the {pin} the host's settings pin"
+            ));
+        }
+        let Some((_, bytes)) = loaded.iter().find(|(n, _)| n == RELEASE_FILE.0) else {
+            return Ok(self.cfg.offer.clone());
+        };
+        let release = Release::parse(bytes).map_err(|p| p.to_string())?;
+        let runtime = &space.settings.runtime;
+        if !runtime.is_empty() && release.version != *runtime {
+            return Err(format!(
+                "{} names runtime {}, not the {runtime} the host's settings name",
+                RELEASE_FILE.0, release.version
+            ));
+        }
+        offer_as(&self.cfg.offer, &release.inline).map_err(|p| p.to_string())
+    }
+
     async fn check_bundle(
         &self,
         b: &BundleRef,
         inputs: &Inputs,
         staged: &Staged<'_, S>,
-    ) -> Result<(), String> {
+    ) -> Result<Vec<(String, Vec<u8>)>, String> {
         let digest = b.digest.as_deref().ok_or("the bundle names no digest")?;
         let mut loaded = Vec::new();
         for m in &b.modules {
@@ -229,7 +264,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             &texts,
             digest,
         )
-        .map_err(|p| p.to_string())
+        .map_err(|p| p.to_string())?;
+        Ok(loaded)
     }
 
     /// What the owner's passkey binds for proposal `p`: the person, the space and proposal,

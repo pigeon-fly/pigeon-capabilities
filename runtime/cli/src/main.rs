@@ -46,7 +46,8 @@ use pigeon_spaces::host::{HostSettings, OLD_PATH, PATH};
 use pigeon_spaces_host::{Read, Space};
 use pigeon_spaces_plan::host::proposal::{Inputs, Submitted};
 use pigeon_spaces_plan::host::run::{
-    Authorization, BUNDLE_FILES, BundleRef, ModuleRef, check_approved,
+    Authorization, BUNDLE_FILES, BundleRef, ModuleRef, RELEASE_FILE, Release, check_approved,
+    content_type,
 };
 use pigeon_spaces_plan::host::{HostPlan, Stage};
 use serde::Deserialize;
@@ -102,6 +103,9 @@ enum Command {
     LendKey,
     /// Print the `[[trust]]` row another platform pins for this space's trust key.
     TrustKey(Args),
+    /// Print this build's release.json: the runtime's version and the capabilities its Worker
+    /// runs inline, at their versions (plan.md D1). Written into each release folder.
+    ReleaseJson,
     /// Write .pigeon/host.toml from a host's old host/host.toml.
     ConvertHost {
         /// The runtime's version the space runs.
@@ -156,6 +160,28 @@ pub fn offer() -> Offer {
         pigeon_site::declaration(),
         pigeon_email_receive::declaration(),
     ])
+}
+
+/// What this build's Worker carries, as a release folder's `release.json` says it.
+pub fn release() -> Release {
+    Release {
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        inline: offer()
+            .entries
+            .iter()
+            .filter(|e| {
+                e.placements
+                    .allowed
+                    .contains(&pigeon_kit::declare::Placement::Inline)
+            })
+            .map(|e| {
+                (
+                    e.declaration.name.clone(),
+                    e.declaration.version.to_string(),
+                )
+            })
+            .collect(),
+    }
 }
 
 fn env_var(name: &str) -> Option<String> {
@@ -269,6 +295,18 @@ async fn bundle_files(r: &Repo, args: &Args) -> Result<Vec<(String, Vec<u8>)>> {
         };
         files.push(((*name).to_owned(), bytes));
     }
+    // A release from D1 on carries release.json too, under the same pin.
+    let name = RELEASE_FILE.0;
+    let release = match &args.bundle {
+        Some(dir) => std::fs::read(dir.join(name)).ok(),
+        None => {
+            let v = &settings(r).runtime;
+            http::download_if_there(&format!("{RELEASES}/{v}/{name}")).await?
+        }
+    };
+    if let Some(bytes) = release {
+        files.push((name.to_owned(), bytes));
+    }
     let pin = &settings(r).bundle;
     let made = bundle_digest(files.iter().map(|(n, b)| (n.as_str(), b.as_slice())), &[]);
     if made != *pin {
@@ -312,10 +350,9 @@ async fn built(r: &Repo, args: &Args) -> Result<Built> {
     );
     let modules = files
         .into_iter()
-        .zip(BUNDLE_FILES)
-        .map(|((name, bytes), (_, kind))| ModuleRef {
+        .map(|(name, bytes)| ModuleRef {
+            content_type: content_type(&name).unwrap_or("text/plain").to_owned(),
             name,
-            content_type: (*kind).to_owned(),
             sha256: staged.keep(bytes),
         })
         .collect();
@@ -724,6 +761,9 @@ async fn main() -> Result<()> {
                  passkey when the browser asks."
             );
         }
+        Command::ReleaseJson => {
+            print!("{}", release().text());
+        }
         Command::LendKey => {
             let r = load(&root)?;
             let loc = settings(&r)
@@ -819,10 +859,23 @@ mod tests {
             let Some(digest) = digest.strip_prefix('`').and_then(|d| d.strip_suffix('`')) else {
                 continue;
             };
-            let files: Vec<(&str, Vec<u8>)> = super::BUNDLE_FILES
+            let mut files: Vec<(&str, Vec<u8>)> = super::BUNDLE_FILES
                 .iter()
                 .map(|(n, _)| (*n, std::fs::read(dir.join(version).join(n)).unwrap()))
                 .collect();
+            if let Ok(bytes) = std::fs::read(dir.join(version).join(super::RELEASE_FILE.0)) {
+                let release = super::Release::parse(&bytes).unwrap();
+                assert_eq!(
+                    release.version, *version,
+                    "release {version}'s release.json"
+                );
+                assert_eq!(
+                    release.text().as_bytes(),
+                    bytes,
+                    "release {version}'s release.json"
+                );
+                files.push((super::RELEASE_FILE.0, bytes));
+            }
             let made = super::bundle_digest(files.iter().map(|(n, b)| (*n, b.as_slice())), &[]);
             assert_eq!(made, digest, "release {version}");
             rows += 1;
@@ -832,6 +885,24 @@ mod tests {
             .filter(|e| e.as_ref().unwrap().path().is_dir())
             .count();
         assert_eq!(rows, folders, "a row for every release folder");
+    }
+
+    /// This build's own release folder, once it is cut, says what this build carries: a
+    /// release from D1 on (0.3.10) holds release.json, and it is `pigeon release-json`'s.
+    #[test]
+    fn this_release_says_what_it_carries() {
+        let release = super::release();
+        assert!(release.inline.contains_key("site"), "{release:?}");
+        assert!(release.inline.contains_key("email.receive"), "{release:?}");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../releases")
+            .join(&release.version);
+        let file = dir.join(super::RELEASE_FILE.0);
+        let since_d1 = pigeon_kit::Version::parse(&release.version).unwrap()
+            >= pigeon_kit::Version::parse("0.3.10").unwrap();
+        if dir.is_dir() && since_d1 {
+            assert_eq!(std::fs::read_to_string(file).unwrap(), release.text());
+        }
     }
 
     #[test]

@@ -91,9 +91,14 @@ impl Config {
 
     /// The space a proposal's inputs make, refused unless it is this one, in this account.
     pub fn load(&self, inputs: &Inputs) -> Result<Space, String> {
+        self.load_with(inputs, &self.offer)
+    }
+
+    /// [`Config::load`] with `offer` in place of this build's (a release's, plan.md D1).
+    pub fn load_with(&self, inputs: &Inputs, offer: &Offer) -> Result<Space, String> {
         inputs.check().map_err(|p| p.to_string())?;
         let f = self.forward_to.clone();
-        let space = Space::load(&inputs.record, &inputs.host, &self.offer, &|v| {
+        let space = Space::load(&inputs.record, &inputs.host, offer, &|v| {
             (v == pigeon_cloud_cloudflare::machine::run::FORWARD_TO)
                 .then(|| f.clone())
                 .flatten()

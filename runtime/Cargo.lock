@@ -1249,7 +1249,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anyhow",
  "clap",
@@ -1279,7 +1279,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-transport"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -1298,7 +1298,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -1388,7 +1388,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-host"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "pigeon-email-receive",
  "pigeon-kit",
@@ -1419,7 +1419,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-plan"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "hex",
  "pigeon-identity-passkeys",

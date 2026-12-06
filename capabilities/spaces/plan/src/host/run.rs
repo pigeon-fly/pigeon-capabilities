@@ -4,6 +4,8 @@
 //! uploads ([`BundleRef`]). The host runs each step against its provider. Moved from the
 //! hosts' own `apply.rs` (plan.md, "H: hosts as data", H1).
 
+use std::collections::BTreeMap;
+
 use pigeon_kit::{Problem, Problems};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -101,6 +103,45 @@ pub const BUNDLE_FILES: &[(&str, &str)] = &[
     ("index_bg.wasm", "application/wasm"),
 ];
 
+/// A release's own description, a third module after [`BUNDLE_FILES`] (plan.md, D1): the
+/// runtime's version and the version of each capability its Worker runs inline. Uploaded as a
+/// text module nothing imports; the pinned digest covers it as it covers the others.
+pub const RELEASE_FILE: (&str, &str) = ("release.json", "text/plain");
+
+/// The content type a bundle's module `name` is uploaded as, if it is one.
+pub fn content_type(name: &str) -> Option<&'static str> {
+    BUNDLE_FILES
+        .iter()
+        .chain(std::iter::once(&RELEASE_FILE))
+        .find(|(n, _)| *n == name)
+        .map(|(_, t)| *t)
+}
+
+/// What a release carries ([`RELEASE_FILE`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Release {
+    /// The runtime's version (`pigeon-runtime-worker`'s).
+    pub version: String,
+    /// Each capability its Worker runs inline, by name, at its version.
+    pub inline: BTreeMap<String, String>,
+}
+
+impl Release {
+    /// Reads the file's bytes.
+    pub fn parse(bytes: &[u8]) -> Result<Release, Problems> {
+        serde_json::from_slice(bytes)
+            .map_err(|e| problem(format!("{} does not read: {e}", RELEASE_FILE.0)))
+    }
+
+    /// The file's text: pretty JSON and a newline, as a release folder keeps it.
+    pub fn text(&self) -> String {
+        let mut t = serde_json::to_string_pretty(self).unwrap_or_default();
+        t.push('\n');
+        t
+    }
+}
+
 /// One module of the bundle, by its bytes' SHA-256 (where it is staged).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModuleRef {
@@ -149,12 +190,17 @@ pub fn check_staged(sha256: &str, bytes: &[u8]) -> Result<(), Problems> {
 }
 
 impl BundleRef {
-    /// Whether its modules are [`BUNDLE_FILES`], in order.
+    /// Whether its modules are [`BUNDLE_FILES`], in order, then perhaps [`RELEASE_FILE`].
     pub fn check_files(&self) -> Result<(), Problems> {
         let names: Vec<&str> = self.modules.iter().map(|m| m.name.as_str()).collect();
         let want: Vec<&str> = BUNDLE_FILES.iter().map(|(n, _)| *n).collect();
-        if names != want {
-            return Err(problem(format!("the bundle is {names:?}, not {want:?}")));
+        let mut with_release = want.clone();
+        with_release.push(RELEASE_FILE.0);
+        if names != want && names != with_release {
+            return Err(problem(format!(
+                "the bundle is {names:?}, not {want:?} (and perhaps {})",
+                RELEASE_FILE.0
+            )));
         }
         Ok(())
     }

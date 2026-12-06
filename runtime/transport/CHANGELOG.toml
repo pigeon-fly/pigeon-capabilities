@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.2"
+summary = "Uploads a bundle's `release.json` as a text module (spaces.plan 0.5.2's `content_type`)."
+
+[[entry]]
 version = "0.1.1"
 summary = "Answers `Effect::TrustKey`: a fresh seed as a P-256 scalar (another seed when one is not), set as the Worker's secret `TRUST_KEY` (base64url), its public half written where the plan says. Never shown."
 

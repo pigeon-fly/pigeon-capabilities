@@ -20,7 +20,7 @@ use pigeon_cloud_cloudflare::machine::{Effect, Ended, Job, Key, Outcome, Scripte
 use pigeon_cloud_cloudflare::{Account, Body, Call, Part, Request, Response, Secret};
 use pigeon_kit::{Env, Machine, Problem, Problems, Step};
 use pigeon_spaces_names::lend::{Lender, SECRET};
-use pigeon_spaces_plan::host::run::{BUNDLE_FILES, check_staged};
+use pigeon_spaces_plan::host::run::{check_staged, content_type};
 
 pub mod console;
 
@@ -201,10 +201,8 @@ impl<H: Http, O: Objects, S: Staged> Runner<'_, H, O, S> {
                     return Err("the upload's request is not multipart".into());
                 };
                 for (m, bytes) in loaded {
-                    let content_type = BUNDLE_FILES
-                        .iter()
-                        .find(|(n, _)| *n == m.name)
-                        .map(|(_, t)| (*t).to_owned())
+                    let content_type = content_type(&m.name)
+                        .map(str::to_owned)
                         .unwrap_or(m.content_type);
                     parts.push(Part {
                         name: m.name.clone(),
