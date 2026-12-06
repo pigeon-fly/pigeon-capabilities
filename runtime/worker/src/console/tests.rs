@@ -102,6 +102,8 @@ struct Api {
     uploaded: RefCell<Vec<String>>,
     /// The upload's metadata.
     metadata: RefCell<Value>,
+    /// The buckets made, which a later read lists.
+    buckets: RefCell<Vec<String>>,
 }
 
 impl pigeon_runtime_transport::Http for Api {
@@ -115,7 +117,12 @@ impl pigeon_runtime_transport::Http for Api {
         Ok(match what.as_str() {
             "GET /workers/subdomain" => ok(json!({"subdomain": "example"})),
             "GET /workers/scripts" => ok(json!([])),
-            "GET /r2/buckets?per_page=1000" => ok(json!({"buckets": []})),
+            "GET /r2/buckets?per_page=1000" => ok(json!({"buckets": self
+                .buckets
+                .borrow()
+                .iter()
+                .map(|n| json!({"name": n}))
+                .collect::<Vec<_>>()})),
             "GET /tokens/permission_groups" => ok(groups()),
             "GET /tokens?page=1&per_page=50" => ok(json!([])),
             "POST /tokens" => {
@@ -123,7 +130,14 @@ impl pigeon_runtime_transport::Http for Api {
                 *n += 1;
                 ok(json!({"id": format!("tok-{n}"), "name": "pigeon:rough-pear:x", "value": format!("value-{n}")}))
             }
-            "POST /r2/buckets" => ok(json!({})),
+            "POST /r2/buckets" => {
+                if let Body::Json(b) = &r.body
+                    && let Some(n) = b["name"].as_str()
+                {
+                    self.buckets.borrow_mut().push(n.to_owned());
+                }
+                ok(json!({}))
+            }
             w if w.starts_with("POST /workers/scripts/") && w.ends_with("/subdomain") => {
                 ok(json!({}))
             }
@@ -530,6 +544,84 @@ fn the_alarm_runs_an_approved_proposal_on_buckets_by_role_and_audits_it() {
     assert!(!r.to_string().contains("value-"), "never a token's value");
     let again = block(console.alarm(&env(), &["00cc".to_owned()]));
     assert_eq!(again, ["proposal 00cc: not approved; left"]);
+}
+
+/// A proposal that turns federation on: the snapshot after its apply holds the trust key it
+/// made, read with the texts applied, not the settings of the Worker that ran it (which did not
+/// federate). Before, the key was missing until the next hourly read, and any proposal made in
+/// between was refused at approval.
+#[test]
+fn the_read_after_an_apply_uses_the_texts_it_applied() {
+    let (record, settings) = by_role();
+    let space = Space::load(&record, &settings, &crate::space::offer(), &|_| None).expect("space");
+    let cfg =
+        Config::new(&space, &record, &settings, None, "rough-pear.example.test").expect("config");
+    let (data, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let (public, gated, audit) = (Memory::default(), Memory::default(), Memory::default());
+    let console = Console {
+        mint_key: Some("parent".into()),
+        buckets: vec![
+            ("rough-pear-public-site".into(), &public),
+            ("rough-pear-gated-site".into(), &gated),
+            ("rough-pear-data-audit".into(), &audit),
+        ],
+        audit: Some(&audit),
+        ..Console::new(&cfg, &data, &mail, &api)
+    };
+    block(console.tend(&env()));
+    let (snap, _) = block(get_json::<_, Snapshot>(&data, keys::SNAPSHOT))
+        .unwrap()
+        .expect("a snapshot");
+    assert_eq!(snap.read.trust_key, None);
+
+    let federating = settings.replace("console = true", "console = true\nfederation = true");
+    let inputs = inputs_of(&data, &record, &federating);
+    let space = cfg.load(&inputs).expect("the proposal is this space's");
+    let plan = space
+        .plan(
+            &snap.read,
+            inputs.site.as_ref(),
+            inputs.bundle.as_ref().and_then(|b| b.digest.clone()),
+            env().day_utc(),
+            vec![],
+        )
+        .expect("plan");
+    assert!(!plan.stopped, "{:#?}", plan.lines);
+    let mut p = Proposal {
+        id: "00dd".into(),
+        created_ms: NOW,
+        expires_ms: NOW + 60_000,
+        status: Status::Approved,
+        by: "owner".into(),
+        inputs,
+        digest: plan.digest.clone(),
+        lines: plan.lines.clone(),
+        kinds: vec![],
+        approval_bundle: plan.approval.bundle.clone(),
+        notes: vec![],
+        approval: None,
+        outcome: None,
+    };
+    p.approval = Some(Approval {
+        person: "owner".into(),
+        credential: "cred".into(),
+        at_ms: NOW,
+        binding: console.binding("owner", &p).0,
+    });
+    block(put_json(&data, &at::proposal("00dd"), &p)).unwrap();
+
+    let said = block(console.alarm(&env(), &["00dd".to_owned()]));
+    assert_eq!(said, ["proposal 00dd: Applied"], "{said:?}");
+    let made = data
+        .objects
+        .borrow()
+        .get(pigeon_spaces::host::TRUST_KEY_PUB)
+        .map(|o| String::from_utf8_lossy(&o.0).trim().to_owned())
+        .expect("the trust key's public half is kept");
+    let (snap, _) = block(get_json::<_, Snapshot>(&data, keys::SNAPSHOT))
+        .unwrap()
+        .expect("a snapshot");
+    assert_eq!(snap.read.trust_key.as_deref(), Some(made.as_str()));
 }
 
 #[test]

@@ -224,7 +224,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             });
             self.record_tokens(&o.tokens).await;
             if o.status == RunStatus::Applied {
-                self.refresh(env).await;
+                // Read with the texts just applied, not this Worker's own: the run replaced
+                // it, and what it turned on (a trust key, a lent name) is read by them alone.
+                self.refresh_with(env, &p.inputs.record, &p.inputs.host)
+                    .await;
             }
             o
         };
@@ -246,6 +249,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     /// Reads the account again (a read token, revoked) and keeps it as the snapshot.
     pub async fn refresh(&self, env: &Env) {
+        self.refresh_with(env, &self.cfg.record_text, &self.cfg.settings_text)
+            .await;
+    }
+
+    /// [`Console::refresh`] with the record and settings given: after an apply, the texts the
+    /// run applied, which the Worker that ran it does not yet hold.
+    pub async fn refresh_with(&self, env: &Env, record: &str, settings: &str) {
         if self.mint_key.is_none() {
             crate::log("the account was not read: no parent key");
             return;
@@ -256,8 +266,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let ended = runner
             .run(ReadNow {
                 executor: self.cfg.executor(env.now_ms),
-                record: self.cfg.record_text.clone(),
-                settings: self.cfg.settings_text.clone(),
+                record: record.to_owned(),
+                settings: settings.to_owned(),
             })
             .await;
         let snapped = match ended.result {

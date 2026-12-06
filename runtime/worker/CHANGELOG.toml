@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.7"
+summary = "The account read after an apply uses the record and settings the run applied, not those of the Worker that ran it: what the apply turned on (a trust key, say) is in the snapshot at once, and a proposal made right after is no longer refused at approval as changed."
+
+[[entry]]
 version = "0.3.6"
 summary = "spaces.plan 0.5.1: a proposal that lends a new name for mail is no longer refused at approval as changed since it was made."
 
