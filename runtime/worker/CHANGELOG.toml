@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.2"
+summary = "spaces.plan 0.4.0 and spaces.host 0.2.1: a lender's plan adds, waits on and keeps each lease's own copy address as a forward destination, so `[lend.\"<name>\"] forward_to` may be a literal address per lease."
+
+[[entry]]
 version = "0.3.1"
 summary = "A lender's console (F5): a lender with `console = true` serves the console a borrower does on its own primary name, at `/console/` and under `/_pigeon/` (the gate's sign-in and enrolment, the console's routes, federation's endpoints); the rest of that name is its site as before. The flow after a borrower's signature check is now shared (`console_answer`), and `serve::lender_console_path` says which paths are the console's. Its executor runs in the same Durable Object."
 

@@ -77,6 +77,10 @@ pub struct Inputs {
     /// Cookie names the space's zone sets for the whole zone: dropped from forwarded requests.
     #[serde(default)]
     pub lender_cookies: Vec<String>,
+    /// Where the leases copy their mail (each lease's `forward_to`, `${FORWARD_TO}` filled):
+    /// forward destinations the plan adds, waits on until verified, and keeps.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<String>,
 }
 
 /// What the Worker carries, for the host to install with it.
@@ -556,6 +560,7 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
         .as_ref()
         .map(|l| l.mail.as_slice())
         .unwrap_or_default();
+    let copies = crate::mail::copies(&inputs.copies, mail.as_ref(), lent_mail)?;
     let mirrors = lender
         .as_ref()
         .map(|l| l.mirrors.as_slice())
@@ -669,6 +674,7 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
         mail.as_ref(),
         receiver.as_deref(),
         lent_mail,
+        &copies,
         a,
         ledger,
         &mut steps,

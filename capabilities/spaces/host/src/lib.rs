@@ -149,6 +149,9 @@ pub struct Space {
     pub peers: Vec<Record>,
     /// Notes that refuse nothing.
     pub notes: Vec<String>,
+    /// Where the leases copy their mail: each `[lend."<name>"]`'s `forward_to`, `${FORWARD_TO}`
+    /// filled (an unset one is left out). Forward destinations the plan keeps.
+    pub copies: Vec<String>,
 }
 
 impl Space {
@@ -182,12 +185,23 @@ impl Space {
             );
         }
         let peers = peers(&record, &settings)?;
+        let mut copies = Vec::new();
+        for (name, h) in &settings.lend {
+            match pigeon_spaces_names::lend::copy_to(h.forward_to.as_deref(), var) {
+                Some(c) => copies.push(c),
+                None if h.forward_to.is_some() => notes.push(format!(
+                    "lend.{name}.forward_to is unset: its mail is handed over, not copied"
+                )),
+                None => {}
+            }
+        }
         Ok(Space {
             record,
             offer: offer.clone(),
             settings,
             peers,
             notes,
+            copies,
         })
     }
 
@@ -345,6 +359,7 @@ impl Space {
             stage: self.stage(),
             today,
             notes: all,
+            copies: self.copies.clone(),
         })
     }
 }

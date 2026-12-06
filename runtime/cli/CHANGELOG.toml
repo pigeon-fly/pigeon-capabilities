@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.2"
+summary = "Plans a lender's lease copy addresses as forward destinations (spaces.plan 0.4.0). For runtime 0.3.2."
+
+[[entry]]
 version = "0.3.1"
 summary = "A lender's console: `propose`, `snapshot`, `trust-key` and the rest reach a lender's console on its primary zone (a borrower's stays on its lent name), and `enrol` sends a lender's owner to `https://<primary>/console/`. For runtime 0.3.1."
 

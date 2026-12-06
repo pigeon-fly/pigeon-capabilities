@@ -76,6 +76,7 @@ struct World {
     ledger: Ledger,
     uploads: BTreeMap<String, String>,
     published: Option<Manifest>,
+    copies: Vec<String>,
 }
 
 impl World {
@@ -85,6 +86,7 @@ impl World {
             ledger: Ledger::default(),
             uploads: BTreeMap::new(),
             published: None,
+            copies: vec![],
         }
     }
 
@@ -122,6 +124,7 @@ impl World {
             stage,
             today: Day(20_791),
             notes: vec![],
+            copies: self.copies.clone(),
         })
         .expect("plan")
     }
@@ -442,6 +445,7 @@ fn a_site_with_no_build_is_refused() {
         stage: None,
         today: Day(20_791),
         notes: vec![],
+        copies: vec![],
     })
     .expect_err("refused");
     assert_eq!(
@@ -595,4 +599,97 @@ mod proposal {
                 .count()
         );
     }
+}
+
+/// The destinations a plan adds and removes.
+fn destination_changes(p: &HostPlan) -> (Vec<String>, Vec<String>) {
+    let (mut added, mut removed) = (vec![], vec![]);
+    for s in &p.steps {
+        match s {
+            HostStep::Space(Step::AddDestination { email }) => added.push(email.clone()),
+            HostStep::Space(Step::RemoveDestination { email }) => removed.push(email.clone()),
+            _ => {}
+        }
+    }
+    (added, removed)
+}
+
+#[test]
+fn each_leases_copy_is_a_destination_added_verified_and_kept() {
+    let mut w = World::new();
+    w.copies = vec![
+        " Copy-A@Example.org ".into(),
+        "copy-b@example.net".into(),
+        "copy-a@example.org".into(),
+    ];
+    let p = w.plan(Carries::Lender, None, "bundle-1");
+    assert_eq!(
+        destination_changes(&p),
+        (
+            vec![
+                "copy-a@example.org".to_owned(),
+                "copy-b@example.net".to_owned()
+            ],
+            vec![]
+        )
+    );
+    let waits = p
+        .steps
+        .iter()
+        .filter(|s| matches!(s, HostStep::Space(Step::Pending { what, .. }) if what == "forward destination"))
+        .count();
+    assert_eq!(waits, 2, "each waits until it is verified");
+
+    // Added and verified: kept while a lease copies to it, removed once none does.
+    w.apply(&p);
+    for email in ["copy-a@example.org", "copy-b@example.net"] {
+        w.account
+            .destinations
+            .push(crate::account::SeenDestination {
+                email: email.into(),
+                verified: true,
+            });
+    }
+    let p = w.plan(Carries::Lender, None, "bundle-1");
+    assert_eq!(destination_changes(&p), (vec![], vec![]));
+    w.copies = vec!["copy-b@example.net".into()];
+    let p = w.plan(Carries::Lender, None, "bundle-1");
+    assert_eq!(
+        destination_changes(&p),
+        (vec![], vec!["copy-a@example.org".to_owned()])
+    );
+}
+
+#[test]
+fn a_copy_that_is_not_an_address_is_refused() {
+    let mut w = World::new();
+    w.copies = vec!["nobody".into()];
+    let r = record();
+    let e = make(&Made {
+        host: "host-a",
+        carries: Carries::Lender,
+        record: &r,
+        resolved: &resolved(&r),
+        peers: vec![],
+        account: &w.account,
+        ledger: &w.ledger,
+        uploads: &w.uploads,
+        published: None,
+        buckets: vec![],
+        lock: None,
+        executor: None,
+        site: Some(&built()),
+        bundle: Some("bundle-1".into()),
+        lending: None,
+        trusting: None,
+        stage: None,
+        today: Day(20_791),
+        notes: vec![],
+        copies: w.copies.clone(),
+    })
+    .expect_err("refused");
+    assert!(
+        e.to_string().contains("not a forward destination address"),
+        "{e}"
+    );
 }

@@ -600,3 +600,46 @@ fn an_approver_from_another_platform_is_the_home_owner_of_a_trusted_one() {
     let off = with("owner:home-b@platform-b.example.test").replace("federation = true\n", "");
     assert!(pigeon_spaces::host::HostSettings::parse("host.toml", &off).is_err());
 }
+
+#[test]
+fn each_lease_may_copy_its_mail_to_its_own_address() {
+    let forward = |v: &str| (v == "FORWARD_TO").then(|| "owner@example.org".to_owned());
+    // The binding: the lender's own address.
+    let s = Space::load(LENDER, LENDER_HOST, &offer_(), &forward).expect("loads");
+    assert_eq!(s.copies, ["owner@example.org"]);
+    // A literal: that lease's own.
+    let own = LENDER_HOST.replace(
+        "forward_to = \"${FORWARD_TO}\"",
+        "forward_to = \"rough-pear@example.net\"",
+    );
+    let s = Space::load(LENDER, &own, &offer_(), &forward).expect("loads");
+    assert_eq!(s.copies, ["rough-pear@example.net"]);
+    let p = s
+        .plan(
+            &read("ffffffffffffffffffffffffffffffff"),
+            Some(&manifest()),
+            None,
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    let added: Vec<&str> = p
+        .steps
+        .iter()
+        .filter_map(|s| match s {
+            pigeon_spaces_plan::host::HostStep::Space(
+                pigeon_spaces_plan::Step::AddDestination { email },
+            ) => Some(email.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(added.contains(&"rough-pear@example.net"), "{added:?}");
+    // The binding unset: no copy, and a note.
+    let s = Space::load(LENDER, LENDER_HOST, &offer_(), &|_| None).expect("loads");
+    assert!(s.copies.is_empty());
+    assert!(
+        s.notes
+            .iter()
+            .any(|n| n.contains("lend.rough-pear.forward_to is unset"))
+    );
+}

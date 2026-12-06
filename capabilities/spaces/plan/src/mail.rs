@@ -396,20 +396,65 @@ fn review(zone: &str, a: &Account, needs: &[SeenDns]) -> Vec<Step> {
     out
 }
 
+/// The leases' copy destinations (`copies`, each lease's `forward_to` resolved): trimmed,
+/// lowercase and once each. Refused: one that is not an address, and one under a zone the
+/// space receives mail for (the copy would come back to it).
+pub fn copies(
+    copies: &[String],
+    mail: Option<&Mail>,
+    lent: &[MailName],
+) -> Result<Vec<String>, Problems> {
+    let mut p = Problems::new();
+    let mut out: Vec<String> = Vec::new();
+    for c in copies {
+        let c = c.trim().to_ascii_lowercase();
+        if !valid_destination(&c) {
+            p.push(problem(
+                format!("\"{c}\" is not a forward destination address"),
+                "lend.forward_to",
+            ));
+            continue;
+        }
+        let domain = c.rsplit_once('@').map_or("", |(_, d)| d);
+        let loops = mail.is_some_and(|m| m.domain == domain)
+            || lent.iter().any(|n| n.host.eq_ignore_ascii_case(domain));
+        if loops {
+            p.push(problem(
+                format!("copying a lease's mail to an address of {domain} would loop"),
+                "lend.forward_to",
+            ));
+            continue;
+        }
+        if !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    p.check()?;
+    Ok(out)
+}
+
 /// The mail steps of `mail` (none: the record turned mail off) received by Worker `worker`,
 /// and of the names the space lends for mail (`lent`: Email Routing on for each name and one
-/// rule, `mail@<name>.<zone>`, to the space's Worker), against the account and the ledger.
+/// rule, `mail@<name>.<zone>`, to the space's Worker), and of the leases' copies (`copies`:
+/// forward destinations each lease's mail is copied to), against the account and the ledger.
 pub(crate) fn steps(
     mail: Option<&Mail>,
     worker: Option<&str>,
     lent: &[MailName],
+    copies: &[String],
     a: &Account,
     ledger: &Ledger,
     out: &mut Vec<Step>,
 ) {
     let mut wanted_rules: Vec<String> = mail.map(Mail::matchers).unwrap_or_default();
     wanted_rules.extend(lent.iter().map(|n| n.rule.clone()));
-    let wanted_dests: Vec<String> = mail.map(Mail::destinations).unwrap_or_default();
+    let mut wanted_dests: Vec<String> = mail.map(Mail::destinations).unwrap_or_default();
+    let copies: Vec<String> = copies
+        .iter()
+        .filter(|c| !wanted_dests.contains(*c))
+        .cloned()
+        .collect();
+    wanted_dests.extend(copies.iter().cloned());
     let mut wanted_routing: Vec<&str> = mail
         .filter(|m| m.lent_by.is_none())
         .map(|m| m.domain.as_str())
@@ -423,6 +468,7 @@ pub(crate) fn steps(
     for n in lent {
         lent_steps(n, a, ledger, out);
     }
+    destination_steps(&copies, a, ledger, out);
 
     // What pigeon set and the record no longer wants.
     for matches in ledger
@@ -518,7 +564,7 @@ fn wanted_steps(m: &Mail, worker: Option<&str>, a: &Account, ledger: &Ledger, ou
         routing_steps(zone, &z.id, a, ledger, out);
         rule_steps(&m.matchers(), &z.id, worker, a, ledger, out);
     }
-    destination_steps(m, a, ledger, out);
+    destination_steps(&m.destinations(), a, ledger, out);
 }
 
 /// A name the space lends for mail: Email Routing on for it, and its one rule (`mail@`).
@@ -620,14 +666,15 @@ fn rule_steps(
     }
 }
 
-fn destination_steps(m: &Mail, a: &Account, ledger: &Ledger, out: &mut Vec<Step>) {
-    // The forward destination, and its verification.
+fn destination_steps(emails: &[String], a: &Account, ledger: &Ledger, out: &mut Vec<Step>) {
+    // The forward destinations, and their verification.
     let waits = |email: &str, why: &str| Step::Pending {
         what: "forward destination".into(),
         name: email.into(),
         why: why.into(),
     };
-    for email in m.destinations() {
+    for email in emails {
+        let email = email.clone();
         let ours = ledger.destinations.contains(&email);
         match a.destination(&email) {
             Some(d) => {
@@ -661,6 +708,30 @@ fn destination_steps(m: &Mail, a: &Account, ledger: &Ledger, out: &mut Vec<Step>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_is_once_lowercase_and_never_back_to_the_space() {
+        let mail = Mail {
+            domain: "example.test".into(),
+            lent_by: None,
+            addresses: vec![],
+            catch_all: true,
+            forward_to: None,
+            forward_scope: Scope::All,
+        };
+        let c = |v: &[&str]| {
+            let v: Vec<String> = v.iter().map(|s| s.to_string()).collect();
+            copies(&v, Some(&mail), &[])
+        };
+        assert_eq!(
+            c(&[" A@Example.org", "a@example.org"]).unwrap(),
+            ["a@example.org"]
+        );
+        let e = c(&["someone@example.test"]).unwrap_err().to_string();
+        assert!(e.contains("would loop"), "{e}");
+        let e = c(&["nobody"]).unwrap_err().to_string();
+        assert!(e.contains("not a forward destination address"), "{e}");
+    }
 
     #[test]
     fn a_split_txt_value_is_the_joined_one() {

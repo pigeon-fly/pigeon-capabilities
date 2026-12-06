@@ -402,6 +402,8 @@ pub struct Made<'a> {
     pub today: Day,
     /// Notes from before.
     pub notes: Vec<String>,
+    /// Where the leases copy their mail, `${FORWARD_TO}` filled ([`crate::Inputs::copies`]).
+    pub copies: Vec<String>,
 }
 
 impl Made<'_> {
@@ -445,6 +447,7 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
         rules: Some(pigeon_spaces::Rules::default()),
         scripted: Default::default(),
         lender_cookies: vec![],
+        copies: m.copies.clone(),
     };
     let planned = crate::plan(&inputs, m.today)?;
     notes.extend(planned.notes.iter().map(|p| p.to_string()));

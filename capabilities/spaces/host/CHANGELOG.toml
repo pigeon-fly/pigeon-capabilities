@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.1"
+summary = "`Space::copies`: each `[lend.\"<name>\"]` `forward_to`, literal or `${FORWARD_TO}` filled, passed to the plan, so each lease's copy address is a forward destination of the lender's account. A `${FORWARD_TO}` left unset is a note."
+
+[[entry]]
 version = "0.2.0"
 breaking = true
 summary = "Federation (N7; F1): `Read::trust_key` (the trust key's public half, once made), passed to the plan as `Trusting` for a host with `federation = true`. `federation_problems` (code `spaces.host.federation`): `[[trust]]` rows need `federation = true`, only a home record federates, and a `[[share]]` or `[[accept]]` naming a platform no row trusts is a note. F3: each of `approvers` names a platform a `[[trust]]` row trusts, and that row's home space."
