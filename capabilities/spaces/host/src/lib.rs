@@ -616,7 +616,8 @@ pub fn site_buckets(record: &Record, settings: &HostSettings) -> Problems {
 
 /// What is wrong between the record's `[[lend]]` rows and the settings' `[lend]`: a lent name
 /// without an origin, an origin that is not `https://` and a host alone, an entry for no lent
-/// name (a note).
+/// name (a note), and a copy of a lease's mail to the lease's own name (it would come back to
+/// the lease, copied again each time).
 pub fn lend_problems(record: &Record, settings: &HostSettings) -> Problems {
     let mut out = Problems::new();
     if !record.lend.is_empty() && (settings.leases.is_none() || settings.lend_key.is_none()) {
@@ -645,6 +646,23 @@ pub fn lend_problems(record: &Record, settings: &HostSettings) -> Problems {
                         codes::LEND,
                         format!(
                             "[lend.\"{}\"] origin must be https:// and a host only",
+                            l.name
+                        ),
+                    ));
+                }
+                let copy_domain = h
+                    .forward_to
+                    .as_deref()
+                    .and_then(|f| f.trim().rsplit_once('@'))
+                    .map(|(_, d)| d.trim_end_matches('.').to_ascii_lowercase());
+                if let (Some(d), Some(host)) = (copy_domain, record.lent_host(l))
+                    && (d == host || d.ends_with(&format!(".{host}")))
+                {
+                    out.push(Problem::error(
+                        codes::LEND,
+                        format!(
+                            "[lend.\"{}\"] forward_to is an address of {host}, the lease's own \
+                             name: its copy would come back to it",
                             l.name
                         ),
                     ));

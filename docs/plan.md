@@ -431,6 +431,8 @@ one space, its home space: the lender's platform is its zone, the borrower's its
   lender's. Either way the lender's plan adds it as a forward destination, waits on it until it
   is verified, and keeps it while a lease copies to it. The addresses live in the space's own
   settings, never in this repository.
+  From runtime 0.3.4 a copy may go to another lent name's address (its lease receives it as
+  any mail for it); a copy to the lease's own name is refused, as it would come back.
 - **Open question 10 is answered for this pair only**: `Rules::across_platforms` turns on for
   exactly one trusted platform each side. Leases across platforms, still refused in the pure
   decision, are the lend protocol's (its own Ed25519 key); folding its key into the trust row is

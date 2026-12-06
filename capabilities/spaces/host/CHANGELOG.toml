@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.2"
+summary = "`lend_problems` refuses a `[lend.\"<name>\"] forward_to` at the lease's own name (or under it): its copy would come back to the lease and be copied again."
+
+[[entry]]
 version = "0.2.1"
 summary = "`Space::copies`: each `[lend.\"<name>\"]` `forward_to`, literal or `${FORWARD_TO}` filled, passed to the plan, so each lease's copy address is a forward destination of the lender's account. A `${FORWARD_TO}` left unset is a note."
 

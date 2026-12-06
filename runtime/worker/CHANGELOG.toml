@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.4"
+summary = "spaces.plan 0.5.0 and spaces.host 0.2.2: a lease may copy its mail to another lent name's address (handed over to that lease), never to its own."
+
+[[entry]]
 version = "0.3.3"
 summary = "site 0.2.1 with web 0.3 and web.blocks 0.3: a site's timeline may draw as a chart (`style = \"chart\"`), posts by year with short dates and tag pages, `[theme] external_arrow`, `backdrop` and `backdrop_end`, `[[mark_links]]`, the footer's `credit` and `powered_by`, and the hero's `mark_fit` and `lede_wide`. Sites without the new keys build as before."
 

@@ -643,3 +643,25 @@ fn each_lease_may_copy_its_mail_to_its_own_address() {
             .any(|n| n.contains("lend.rough-pear.forward_to is unset"))
     );
 }
+
+#[test]
+fn a_lease_copies_to_another_name_but_never_to_its_own() {
+    let with = |to: &str| {
+        LENDER_HOST.replace(
+            "forward_to = \"${FORWARD_TO}\"",
+            &format!("forward_to = \"{to}\""),
+        )
+    };
+    let s = Space::load(LENDER, &with("mail@other.example.test"), &offer_(), &|_| {
+        None
+    })
+    .expect("another name's address");
+    assert_eq!(s.copies, ["mail@other.example.test"]);
+    for own in [
+        "mail@rough-pear.example.test",
+        "x@a.rough-pear.example.test",
+    ] {
+        let e = Space::load(LENDER, &with(own), &offer_(), &|_| None).expect_err(own);
+        assert!(e.to_string().contains("the lease's own name"), "{e}");
+    }
+}
