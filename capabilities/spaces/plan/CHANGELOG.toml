@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.1"
+summary = "The trust key's step names where its public half goes (`<bucket>/<key>`): the data bucket, or before buckets by role the ledger's."
+
+[[entry]]
 version = "0.3.0"
 breaking = true
 summary = "The trust key in a host's plan (N7; F1): `host::HostStep::TrustKey` (make it: its secret to the Worker's `TRUST_KEY`, its public half to the data bucket; approved as `spaces.federation` `trust-key`, observed absent) and `TrustKeyMade` (its id and public half, unchanged), after the Worker and its buckets; `host::Trusting` and `host::Made::trusting` say where it is kept and whether it was made."

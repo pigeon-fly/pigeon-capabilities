@@ -243,9 +243,13 @@ impl HostStep {
                  half to the site bucket"
             ),
             HostStep::LendKeyMade { public } => format!("the lending key is made: {public}"),
-            HostStep::TrustKey { worker, .. } => format!(
+            HostStep::TrustKey {
+                worker,
+                bucket,
+                key,
+            } => format!(
                 "make the trust key: its secret to Worker {worker}'s secret TRUST_KEY, its public \
-                 half to the data bucket"
+                 half to {bucket}/{key}"
             ),
             HostStep::TrustKeyMade { kid, public } => {
                 format!("the trust key is made: kid {kid}, {public}")
