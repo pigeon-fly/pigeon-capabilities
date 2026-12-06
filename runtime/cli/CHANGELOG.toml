@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.8"
+summary = "No change of its own. For runtime 0.3.8."
+
+[[entry]]
 version = "0.3.7"
 summary = "No change of its own. For runtime 0.3.7."
 

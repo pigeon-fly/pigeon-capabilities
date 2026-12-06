@@ -1,11 +1,23 @@
-/* The console's own layout, after the base, the theme and the blocks' styles. */
-.console { display: grid; grid-template-columns: minmax(12rem, 16rem) 1fr; gap: 1.5rem; max-width: 72rem; margin: 0 auto; padding: 1rem; }
-.console-nav ul, .switcher ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
-.console-nav a { display: block; padding: .25rem .5rem; border-radius: var(--radius); text-decoration: none; }
-.console-nav a:hover, .switcher .current a { background: var(--card); }
-.switcher { margin-bottom: 1rem; }
-.area { display: grid; gap: 1rem; margin-bottom: 2rem; }
-.panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; display: grid; gap: .75rem; }
+/* The console's own layout, after the base, the theme and the blocks' styles: a top bar (the
+   site's name, the area links, the switcher on the right), then the areas in one column, the
+   approvals' cards stacked on the hatched frame. */
+.console-root { min-height: 100vh; }
+.console { max-width: 64rem; margin: 0 auto; padding: 1rem 1.25rem 3rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+.console-areas, .area, [data-pigeon-slot="approvals"] { min-width: 0; }
+.console-nav { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; padding-bottom: .75rem; border-bottom: 1px solid var(--line); }
+.console-nav > ul { order: 1; display: flex; flex-wrap: wrap; gap: .25rem; list-style: none; margin: 0; padding: 0; }
+.console-nav a { display: block; padding: .3rem .6rem; border-radius: 6px; color: var(--fg-2); text-decoration: none; font-size: 13px; }
+.console-nav a:hover, .switcher .current a { background: var(--hover); color: var(--fg); }
+.switcher { order: 2; margin-left: auto; }
+.switcher ul { display: flex; flex-wrap: wrap; gap: .25rem; list-style: none; margin: 0; padding: 0; }
+.switcher li { display: flex; align-items: center; gap: .25rem; }
+.switcher .muted { font-size: 11px; }
+.area { display: grid; gap: 1rem; margin-bottom: 1rem; }
+.area > h2 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.02em; }
+[data-pigeon-slot="approvals"] { display: grid; gap: 8px; padding: 8px; border: 1px dashed var(--line-strong); border-radius: 6px; background: repeating-linear-gradient(135deg, transparent 0 7px, var(--line) 7px 8px), var(--raised); }
+[data-pigeon-slot="approvals"] > .muted { margin: 0; padding: 14px; border-radius: 6px; background: var(--card); }
+[data-pigeon-slot="approvals"] .approval-card { margin: 0; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 1rem; display: grid; gap: .75rem; }
 .panel h3 { margin: 0; }
 .propose code { user-select: all; }
 .loading { opacity: .6; }
@@ -13,4 +25,4 @@
 .problems ul { margin: 0; padding-left: 1rem; }
 .ceremony { max-width: 36rem; margin: 2rem auto; padding: 1rem; display: grid; gap: 1rem; }
 [hidden] { display: none !important; }
-@media (max-width: 48rem) { .console { grid-template-columns: 1fr; } }
+@media (max-width: 40rem) { .switcher { margin-left: 0; width: 100%; } }

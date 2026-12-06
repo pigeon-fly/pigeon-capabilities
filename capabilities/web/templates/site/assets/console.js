@@ -144,9 +144,18 @@
           break;
         }
         case 'approval': {
+          // The card answers in place: its state is signing while the passkey is asked.
           const t = { space: at, approval: f.dataset.approval, digest: f.dataset.digest,
             answer: (button && button.value) || 'approve' };
-          done = await ceremony('answer', t, t);
+          const was = f.dataset.state;
+          f.dataset.state = 'signing';
+          try {
+            done = await ceremony('answer', t, t);
+          } catch (err) {
+            f.dataset.state = was;
+            throw err;
+          }
+          f.dataset.state = t.answer === 'approve' ? 'approved' : 'refused';
           break;
         }
         case 'revoke': {

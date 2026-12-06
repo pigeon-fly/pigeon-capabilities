@@ -60,6 +60,42 @@ pub struct ApprovalCard {
     /// For a two-party approval, the half this person answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub half: Option<String>,
+    /// The capability the change is for (`buckets.backblaze`), drawn as a tag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capability: Option<String>,
+    /// The slots a change needs filled (a landing's two, a share's two owners), in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approvers: Vec<Approver>,
+    /// A delegate approved it under a grant: the card is held until it runs, and offers only
+    /// Stop it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegated: Option<Delegated>,
+    /// The policy never lets a delegate answer this one.
+    #[serde(default)]
+    pub never_delegated: bool,
+}
+
+/// One approver's slot on a card.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Approver {
+    /// Who fills it, in words (`the owner`, `home-b's owner`).
+    pub who: String,
+    /// Whether it is filled.
+    #[serde(default)]
+    pub done: bool,
+}
+
+/// How a delegate approved a held card.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Delegated {
+    /// Who approved it (the delegate's name).
+    pub by: String,
+    /// The grant it approved under, in words.
+    pub grant: String,
+    /// When it runs, in words (`at 14:00`, `in 10 minutes`).
+    pub runs: String,
 }
 
 fn shown(v: &Value) -> String {
@@ -108,25 +144,46 @@ pub fn secret_form(f: &SecretForm) -> String {
     o
 }
 
-/// The approval card: its title and space, the change in words and as a diff, the digest the
-/// passkey signs, and approve and refuse.
+/// The digest, short: its first seven and last four characters.
+fn short(digest: &str) -> String {
+    let n = digest.chars().count();
+    if n <= 14 {
+        return digest.to_owned();
+    }
+    let head: String = digest.chars().take(7).collect();
+    let tail: String = digest.chars().skip(n - 4).collect();
+    format!("{head}…{tail}")
+}
+
+/// The approval card, stacked: its space, title and capability; the change in words and as a
+/// diff; the approvers' slots; the digest; and a last row for each state (`data-state`:
+/// `waiting`, `signing`, `approved`, `refused`, `held`), of which CSS shows the card's. The
+/// runtime script moves the state around the passkey's begin and finish.
 pub fn approval_card(c: &ApprovalCard) -> String {
+    let state = if c.delegated.is_some() {
+        "held"
+    } else {
+        "waiting"
+    };
     let mut o = format!(
-        "<form class=\"block form approval-card{}\" data-pigeon-form=\"approval\" data-approval=\"{}\" data-space=\"{}\" data-digest=\"{}\">\n",
+        "<form class=\"block form approval-card{}\" data-pigeon-form=\"approval\" data-approval=\"{}\" data-space=\"{}\" data-digest=\"{}\" data-state=\"{state}\">\n",
         if c.destructive { " destructive" } else { "" },
         esc(&c.id),
         esc(&c.space),
         esc(&c.digest)
     );
     o.push_str(&format!(
-        "<h3>{}</h3>\n<p class=\"muted\">{}{}</p>\n",
-        esc(&c.title),
+        "<header class=\"card-head\"><span class=\"card-space\">{}</span> <h3>{}</h3>{}</header>\n",
         esc(&c.space),
-        c.half
+        esc(&c.title),
+        c.capability
             .as_ref()
-            .map(|h| format!(" · {}", esc(h)))
+            .map(|k| format!(" <span class=\"card-tag\">{}</span>", esc(k)))
             .unwrap_or_default()
     ));
+    if let Some(h) = &c.half {
+        o.push_str(&format!("<p class=\"muted\">{}</p>\n", esc(h)));
+    }
     if c.destructive {
         o.push_str("<p class=\"state state-warn\">This removes or replaces something.</p>\n");
     }
@@ -149,11 +206,40 @@ pub fn approval_card(c: &ApprovalCard) -> String {
         }
         o.push_str("</tbody></table>\n");
     }
+    if !c.approvers.is_empty() {
+        o.push_str("<ul class=\"card-slots\">");
+        for a in &c.approvers {
+            o.push_str(&format!(
+                "<li class=\"{}\">{}<span class=\"sr\">{}</span></li>",
+                if a.done { "done" } else { "open" },
+                esc(&a.who),
+                if a.done { ": approved" } else { ": waiting" }
+            ));
+        }
+        o.push_str("</ul>\n");
+    }
+    if c.never_delegated {
+        o.push_str("<p class=\"muted\">Never delegated: a person approves this one.</p>\n");
+    }
     o.push_str(&format!(
-        "<p class=\"digest muted\"><code>{}</code></p>\n",
+        "<div class=\"card-foot when-waiting\"><code class=\"digest\" title=\"{}\">{}</code><p class=\"actions\"><button type=\"submit\" name=\"answer\" value=\"refuse\" class=\"button button-ghost\">Refuse</button> <button type=\"submit\" name=\"answer\" value=\"approve\" class=\"button button-primary\">Approve with passkey</button></p></div>\n",
+        esc(&c.digest),
+        esc(&short(&c.digest))
+    ));
+    o.push_str(&format!(
+        "<div class=\"card-foot when-signing\" role=\"status\"><span class=\"pulse\"></span><p><b>Confirm with your passkey</b> <span class=\"muted\">You sign <code>{}</code></span></p></div>\n",
         esc(&c.digest)
     ));
-    o.push_str("<p class=\"actions\"><button type=\"submit\" name=\"answer\" value=\"approve\" class=\"button button-primary\">Approve with passkey</button> <button type=\"submit\" name=\"answer\" value=\"refuse\" class=\"button button-ghost\">Refuse</button></p>\n");
+    o.push_str("<div class=\"card-foot when-approved\"><span class=\"card-chip ok\">Approved</span></div>\n");
+    o.push_str("<div class=\"card-foot when-refused\"><span class=\"card-chip\">Refused, nothing changed</span></div>\n");
+    if let Some(d) = &c.delegated {
+        o.push_str(&format!(
+            "<div class=\"card-foot when-held\"><p>Approved by {} under {}; it runs {}.</p><p class=\"actions\"><button type=\"submit\" name=\"answer\" value=\"refuse\" class=\"button button-ghost\">Stop it</button></p></div>\n",
+            esc(&d.by),
+            esc(&d.grant),
+            esc(&d.runs)
+        ));
+    }
     o.push_str("</form>");
     o
 }

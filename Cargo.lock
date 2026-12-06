@@ -1112,7 +1112,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-site"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64",
  "pigeon-kit",
@@ -1289,7 +1289,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "hex",
  "pigeon-kit",
@@ -1303,7 +1303,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-blocks"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "pigeon-kit",
  "pigeon-kit-testing",
@@ -1315,7 +1315,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "hex",
  "pigeon-approvals",
@@ -1337,11 +1337,12 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-routes"
-version = "0.2.3"
+version = "0.3.0"
 dependencies = [
  "base64",
  "pigeon-kit",
  "pigeon-kit-testing",
+ "pigeon-web",
  "serde",
  "serde_json",
 ]

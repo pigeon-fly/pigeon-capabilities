@@ -626,20 +626,30 @@ the previous tag's fixtures, so it moves with a breaking entry and its migration
 C1 comes first; C2 and C4 can be built side by side; C3 waits for C2; C5 waits for C1 and C2;
 C7 waits for C6.
 
-**Open (C0).**
+**C0, answered** (2026-12-06, building C1 to C6):
 
-1. Fonts: the console's and the gate's CSP is `default-src 'none'`, so Inter and the monospace
-   face are either served by the host with `font-src 'self'` added to both CSPs, or left to the
-   system's fonts.
-2. What the host's page keeps of today's: State (the executor key, the account read, stored
-   mail), the proposers' keys, Trusted spaces, and Sign out (at least Sign out needs a place,
-   likely the top bar).
-3. The ceremony page (`/_pigeon/ceremony/card`): a headless space still approves there from
-   `pigeon approve`; approving in place covers only a space with a console. It stays, in the
-   same look.
-4. The mark: `Reply`'s body is text, so the mark is an SVG, or the host gains a binary reply.
-5. The layer rule for C3's mapping: confirm with `xtask graph` that `web.console` may read
-   `approvals.cards`.
+1. Fonts: the system's. `look` names Inter first, then the system's sans-serif, and a
+   monospace stack; nothing is fetched, so neither CSP changes and C7 serves no font.
+2. The host's page keeps all of today's below the approvals, under "This space": State,
+   Trusted spaces, Passkeys, Minted tokens and Proposer keys, and Decided (closed proposals)
+   between. Sign out is in the top bar.
+3. The ceremony page stays as it is; a headless space still approves there. Its restyle comes
+   with the site variant's next change, not here.
+4. No mark yet: `Reply`'s body is text, so the top bar draws a wordmark from the console's host
+   name (`View::name`, the part from its first dot in the accent). The gate has no mark and no
+   wordmark: it names nothing. A mark the host serves is C7's or later.
+5. Not needed yet: the host's page draws the plan's proposals (`ProposalView`) and its trusted
+   spaces' waiting ones, not `approvals.cards`, so `web.console` maps no card. The mapping
+   comes when the runtime's console replaces the host's page (C5's variant).
+
+**Built** (2026-12-06): C1 `web` 0.3.1 (`look`: `look_css!`, `LOOK_CSS`); C2 `web.blocks`
+0.4.0 (the stacked `approval_card` and its states; fixtures for a CLI proposal with a diff, a
+landing with one slot filled, a destructive change never delegated, and a delegated decision
+held); C3 `web.console` 0.3.0 (`host::page`, `host::js`, `host::STYLE`; `View` gains `space`
+and `name`); C4 `web.routes` 0.3.0 (the gate); C5 `site` 0.2.2 (the console variant's CSS and
+script; its markup is unchanged); C6 runtime 0.3.8 (`runtime/releases/0.3.8`). Left: C7, which
+is the owner's: pigeon-fly's host pins runtime 0.3.8 with its bundle digest, with the spaces it lends
+names to in the same plan, applied with the owner's passkey; then the screenshots.
 
 ## Stand-up: wire the hosts, migrate, test, deploy
 

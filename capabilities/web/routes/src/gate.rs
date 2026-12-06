@@ -71,11 +71,14 @@ pub const HTML: &str = r#"<!doctype html>
 <link rel="stylesheet" href="/_pigeon/gate/gate.css">
 <script src="/_pigeon/gate/gate.js" defer></script>
 </head>
-<body>
+<body class="dots">
 <main>
-<button id="go" type="button">Sign in with a passkey</button>
-<p><button id="have-code" class="link" type="button">Have an enrolment code?</button></p>
-<p id="enrol" hidden><input id="code" type="text" autocomplete="off" spellcheck="false" aria-label="Enrolment code"> <button id="enrol-go" type="button">Enrol</button></p>
+<h1>This site is <em>private.</em></h1>
+<div class="frame"><div class="card">
+<button id="go" class="btn btn-primary btn-big" type="button">Sign in with a passkey</button>
+<p id="enrol" hidden><label for="code" class="label">Enrolment code</label><span class="row"><input id="code" type="text" autocomplete="off" spellcheck="false"> <button id="enrol-go" class="btn btn-big" type="button">Enrol</button></span></p>
+<p class="more"><button id="have-code" class="link" type="button">Have an enrolment code?</button></p>
+</div></div>
 <p id="msg" role="status"></p>
 </main>
 </body>
@@ -128,11 +131,24 @@ document.addEventListener("DOMContentLoaded", () => {
 "#;
 
 /// The gate page's style sheet, served at [`CSS`].
-pub const STYLE: &str = "body{font:16px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0}\n\
-main{text-align:center}\n\
-button,input{font:inherit;padding:.6em 1.2em}\n\
-button.link{background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font-size:.9em}\n\
-input{padding:.6em .8em}\n";
+pub const STYLE: &str = concat!(
+    pigeon_web::look_css!(),
+    "body{min-height:100vh;display:grid;place-items:center;padding:48px 20px}\n\
+main{width:100%;max-width:380px;display:grid;gap:22px;justify-items:center;text-align:center}\n\
+h1{margin:0;font:600 30px/1.15 var(--font);letter-spacing:-.025em;text-shadow:0 0 18px var(--bg),0 0 6px var(--bg)}\n\
+h1 em{font-style:normal;color:var(--accent)}\n\
+.frame{width:100%}.card{display:grid;gap:14px}\n\
+#go{width:100%}\n\
+#enrol{margin:0;padding-top:14px;border-top:1px solid var(--line);display:grid;gap:8px;text-align:left}\n\
+#enrol[hidden]{display:none}\n\
+#enrol .row{display:flex;gap:8px}\n\
+#code{flex:1 1 auto;min-width:0;height:44px;padding:0 12px;border-radius:var(--radius);border:1px solid var(--line-strong);background:var(--sunk);font-family:var(--font-mono)}\n\
+.more{margin:0}#enrol:not([hidden])+.more{display:none}\n\
+button.link{min-height:32px;background:none;border:0;padding:0 8px;color:var(--fg-2);font-size:12.5px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}\n\
+#msg{margin:0;min-height:28px}\n\
+#msg:not(:empty){display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 12px;border-radius:999px;border:1px solid var(--orange);background:var(--card);color:var(--orange);font-size:12.5px;font-weight:500}\n\
+#msg:not(:empty)::before{content:\"\";width:6px;height:6px;border-radius:50%;background:var(--orange)}\n"
+);
 
 /// The fixed headers of every gate answer: one content type, never cached, the gate's [`CSP`].
 pub fn fixed_headers(content_type: &str) -> Vec<(String, String)> {
@@ -357,6 +373,21 @@ mod tests {
             assert_eq!(csp[0].1, CSP);
             assert!(!CSP.contains("unsafe-inline"));
         }
+    }
+
+    #[test]
+    fn the_page_keeps_the_scripts_ids_in_the_platforms_look_and_names_nobody() {
+        for id in ["go", "have-code", "enrol", "code", "enrol-go", "msg"] {
+            assert!(HTML.contains(&format!("id=\"{id}\"")), "{id}");
+            assert!(SCRIPT.contains(&format!("$(\"{id}\")")), "{id}");
+        }
+        assert!(
+            HTML.contains("Sign in with a passkey") && HTML.contains("Have an enrolment code?")
+        );
+        assert!(!HTML.contains("style=") && !HTML.contains("<script>"));
+        assert!(STYLE.starts_with(pigeon_web::look::LOOK_CSS));
+        assert!(STYLE.contains("#enrol[hidden]{display:none}"));
+        assert!(!STYLE.contains("url(") && !HTML.contains(".test"));
     }
 
     #[test]

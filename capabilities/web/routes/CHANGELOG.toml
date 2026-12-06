@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.0"
+breaking = true
+summary = "The gate in the platform's look (web 0.3.1's `look`): \"This site is private.\" on the dotted field, Sign in with a passkey in a hatched frame, Have an enrolment code? opening the code's field, and Not signed in. as a chip. `SCRIPT`, the ids and the words are unchanged; it still names no host, space or person, and is the same from a lender and its borrowers."
+migration = "Nothing to change in code. A lender and every space it lends names to move to this version together, so the gate stays byte-identical across them."
+
+[[entry]]
 version = "0.2.3"
 summary = "`gate::session_cookie`, `gate::cleared_cookie` and `gate::session_value`, moved from the hosts' own console: the session cookie set, ended and read."
 

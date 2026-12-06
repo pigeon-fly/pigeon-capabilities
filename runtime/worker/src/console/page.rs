@@ -70,6 +70,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             })
             .collect();
         Ok(host::page(&host::View {
+            space: &self.cfg.space,
+            name: &self.cfg.rp.id,
             mint_key: self.mint_key.is_some(),
             account_read_ms: snapshot,
             mail,

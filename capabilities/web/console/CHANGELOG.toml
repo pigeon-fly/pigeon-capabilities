@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.0"
+breaking = true
+summary = "`host::page` in the platform's look (web 0.3.1's `look`): a top bar (the wordmark, a green dot that says Signed in with passkey, the space switcher as a menu opening on All spaces, Sign out), then Approvals, Waiting for you: this space's open proposals and its trusted spaces' waiting ones, stacked, each naming its space, approved in place (Approve with passkey turns the card's last row into Confirm with your passkey and the digest while the browser asks, then Approved). Decided proposals below, then This space: its state, trusted spaces, passkeys, minted tokens and proposer keys. `host::js` sets the card's state around the passkey; `host::STYLE` begins with `LOOK_CSS`. Nothing inline; the CSP is unchanged."
+migration = "A host building `host::View` sets `space` (the space's name, which the cards and the switcher show) and `name` (the console's host name, drawn as the wordmark: the part from its first dot in the accent)."
+
+[[entry]]
 version = "0.2.0"
 breaking = true
 summary = "Federation's reads (N7): `proposals` and `account` are declared as shareable reads, and `host::federation` holds what a host needs to share them and read them from a trusted space of another platform: the endpoints (`TOKEN`, `CALL`), the exchanged tokens' keys, the console's caller and the owner's access, the peers an `[[accept]]` names (`peers`), and the shared shapes (`SharedProposal`, `PeerRead`). The page shows a \"Trusted spaces\" section, read only, from `View::peers`. F3: where the peer names this space among its approvers (`SharedProposals::approver`, `PeerRead::approver`), a waiting proposal there carries \"Approve with a passkey\" and \"Reject\": the owner's passkey here (`REMOTE_BEGIN`, `REMOTE_FINISH`; refusing takes the session alone, `REMOTE_REJECT`), the decision sent to `APPROVE` (`Approve`)."

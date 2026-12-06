@@ -1,0 +1,16 @@
+summary = "A destructive change, marked, that no delegate may answer."
+tool = "approval_card"
+input = { id = "ap-3", space = "tenant-a", title = "Delete the bucket example-backup-bucket", capability = "buckets.backblaze", summary = ["Deletes the bucket and every object in it."], destructive = true, never_delegated = true, digest = "v1:0000000000000000000000000000000000000000000000000000000000000003" }
+
+[expect]
+output.html = '''
+<form class="block form approval-card destructive" data-pigeon-form="approval" data-approval="ap-3" data-space="tenant-a" data-digest="v1:0000000000000000000000000000000000000000000000000000000000000003" data-state="waiting">
+<header class="card-head"><span class="card-space">tenant-a</span> <h3>Delete the bucket example-backup-bucket</h3> <span class="card-tag">buckets.backblaze</span></header>
+<p class="state state-warn">This removes or replaces something.</p>
+<ul class="card-summary"><li>Deletes the bucket and every object in it.</li></ul>
+<p class="muted">Never delegated: a person approves this one.</p>
+<div class="card-foot when-waiting"><code class="digest" title="v1:0000000000000000000000000000000000000000000000000000000000000003">v1:0000…0003</code><p class="actions"><button type="submit" name="answer" value="refuse" class="button button-ghost">Refuse</button> <button type="submit" name="answer" value="approve" class="button button-primary">Approve with passkey</button></p></div>
+<div class="card-foot when-signing" role="status"><span class="pulse"></span><p><b>Confirm with your passkey</b> <span class="muted">You sign <code>v1:0000000000000000000000000000000000000000000000000000000000000003</code></span></p></div>
+<div class="card-foot when-approved"><span class="card-chip ok">Approved</span></div>
+<div class="card-foot when-refused"><span class="card-chip">Refused, nothing changed</span></div>
+</form>'''

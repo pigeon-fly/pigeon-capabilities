@@ -379,6 +379,11 @@ pub struct TokenView<'a> {
 /// What the page shows.
 #[derive(Clone, Debug)]
 pub struct View<'a> {
+    /// The space whose console this is.
+    pub space: &'a str,
+    /// The name the console is served on, drawn as the wordmark (its part from the first `.`
+    /// accented).
+    pub name: &'a str,
     /// Whether the parent key ([`MINT_SECRET`]) is set.
     pub mint_key: bool,
     /// When the executor last read the account.
@@ -399,9 +404,155 @@ pub struct View<'a> {
     pub peers: &'a [federation::PeerRead],
 }
 
-/// The section for the trusted spaces' proposals: read only, approved over there.
+/// The key drawn on "Approve with passkey" (no title, hidden from screen readers).
+const KEY: &str = "<svg class=\"key\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" \
+stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" \
+aria-hidden=\"true\"><circle cx=\"7.5\" cy=\"15.5\" r=\"4.5\"/><path d=\"M10.7 12.3 20 3\"/>\
+<path d=\"m16 7 3 3\"/><path d=\"m18.5 4.5 2 2\"/></svg>";
+
+/// The wordmark: the console's name, its part from the first `.` accented (`pigeon.fly`).
+fn wordmark(name: &str) -> String {
+    match name.split_once('.') {
+        Some((a, b)) if !a.is_empty() => {
+            format!("{}<em>.{}</em>", esc(a), esc(b))
+        }
+        _ => esc(name),
+    }
+}
+
+/// A digest's short form, as a card's last row shows it (`v1:4be0…19c7`).
+fn short(digest: &str) -> String {
+    let n = digest.chars().count();
+    if n <= 16 {
+        return digest.to_owned();
+    }
+    let head: String = digest.chars().take(7).collect();
+    let tail: String = digest.chars().skip(n - 4).collect();
+    format!("{head}\u{2026}{tail}")
+}
+
+/// A proposal's lines with their kinds.
+fn lines_list(lines: &[String], kinds: &[String]) -> String {
+    let mut h = String::from("<ol class=\"lines\">");
+    for (line, kind) in lines.iter().zip(kinds.iter()) {
+        h.push_str(&format!(
+            "<li class=\"{0}\"><span class=\"kind\">{0}</span> {1}</li>",
+            esc(kind),
+            esc(line)
+        ));
+    }
+    h.push_str("</ol>");
+    h
+}
+
+/// A card's last rows: waiting (the digest and the two answers), signing (what the passkey
+/// signs) and done (what came of it, filled by the script). `data` names the proposal on both
+/// buttons; `approve` and `reject` are their attribute names.
+fn answers(digest: &str, data: &str, approve: &str, reject: &str) -> String {
+    format!(
+        "<div class=\"foot when-waiting\"><code class=\"digest\" title=\"{d}\">{s}</code>\
+         <span class=\"acts\"><button type=\"button\" class=\"btn\" {reject} {data}>Reject</button> \
+         <button type=\"button\" class=\"btn btn-primary\" {approve} {data}>{KEY}Approve with passkey</button></span></div>\n\
+         <div class=\"foot when-signing\" role=\"status\"><span class=\"pulse\" aria-hidden=\"true\"></span>\
+         <span><b>Confirm with your passkey</b><span class=\"sub\">You sign <code>{d}</code></span></span></div>\n\
+         <div class=\"foot when-done\" role=\"status\"><span class=\"chip ok\">Approved</span>\
+         <span class=\"result\"></span><code class=\"digest\">{s}</code></div>\n",
+        d = esc(digest),
+        s = esc(&short(digest)),
+    )
+}
+
+/// One of this space's proposals, as a card.
+fn proposal_card(space: &str, p: &ProposalView<'_>) -> String {
+    let state = if p.open { "waiting" } else { "closed" };
+    let mut h = format!(
+        "<article class=\"card proposal {}\" data-space=\"{}\" data-state=\"{state}\">\n\
+         <div class=\"head\"><span class=\"chip ok\">{}</span><h3>Proposal <code>{}</code></h3>\
+         <span class=\"tag\">{}</span></div>\n",
+        esc(p.status.split(',').next().unwrap_or("")),
+        esc(space),
+        esc(space),
+        esc(p.id),
+        esc(p.status)
+    );
+    h.push_str(&format!(
+        "<p class=\"meta\">Proposed {} by {}; waits until {}.</p>\n",
+        esc(&time(p.created_ms)),
+        esc(p.by),
+        esc(&time(p.expires_ms))
+    ));
+    h.push_str(&lines_list(p.lines, p.kinds));
+    if let Some((at_ms, credential)) = p.approval {
+        h.push_str(&format!(
+            "<p class=\"meta\">Approved {} with passkey <code>{}</code>.</p>",
+            esc(&time(at_ms)),
+            esc(credential)
+        ));
+    }
+    if let Some((at_ms, status, reason)) = &p.outcome {
+        h.push_str(&format!(
+            "<p class=\"meta\">Run {}: {}{}</p>",
+            esc(&time(*at_ms)),
+            esc(status),
+            reason
+                .map(|r| format!(" &mdash; {}", esc(r)))
+                .unwrap_or_default()
+        ));
+    }
+    if p.open {
+        h.push_str(&answers(
+            p.digest,
+            &format!("data-id=\"{}\"", esc(p.id)),
+            &format!("data-approve=\"{}\"", esc(p.id)),
+            &format!("data-reject=\"{}\"", esc(p.id)),
+        ));
+    } else {
+        h.push_str(&format!(
+            "<p class=\"meta\"><code class=\"digest\" title=\"{}\">{}</code></p>",
+            esc(p.digest),
+            esc(&short(p.digest))
+        ));
+    }
+    h.push_str("</article>\n");
+    h
+}
+
+/// A trusted space's proposal this space approves, waiting: a card answered here, sent there.
+fn peer_card(p: &federation::PeerRead, q: &federation::SharedProposal) -> String {
+    let data = format!(
+        "data-platform=\"{}\" data-space=\"{}\" data-id=\"{}\" data-digest=\"{}\"",
+        esc(&p.platform),
+        esc(&p.space),
+        esc(&q.id),
+        esc(&q.digest)
+    );
+    let mut h = format!(
+        "<article class=\"card proposal waiting\" data-space=\"{}\" data-state=\"waiting\">\n\
+         <div class=\"head\"><span class=\"chip accent\">{}</span><h3>Proposal <code>{}</code></h3>\
+         <span class=\"tag\">on {}</span></div>\n\
+         <p class=\"meta\">Proposed {}; waits until {}.</p>\n",
+        esc(&p.space),
+        esc(&p.space),
+        esc(&q.id),
+        esc(&p.platform),
+        esc(&time(q.created_ms)),
+        esc(&time(q.expires_ms))
+    );
+    h.push_str(&lines_list(&q.lines, &q.kinds));
+    h.push_str(&answers(
+        &q.digest,
+        &data,
+        "data-remote-approve",
+        "data-remote-reject",
+    ));
+    h.push_str("</article>\n");
+    h
+}
+
+/// The section for the trusted spaces: what was read from each, read only (a waiting proposal
+/// this space approves is also a card under "Waiting for you").
 fn peers_section(peers: &[federation::PeerRead]) -> String {
-    let mut h = String::from("<section><h2>Trusted spaces</h2>");
+    let mut h = String::from("<section class=\"card\"><h2>Trusted spaces</h2>");
     for p in peers {
         h.push_str(&format!(
             "<article class=\"peer\"><h3><code>{}</code> on {}</h3>",
@@ -421,7 +572,7 @@ fn peers_section(peers: &[federation::PeerRead]) -> String {
                 for q in ps.iter().take(10) {
                     h.push_str(&format!(
                         "<div class=\"proposal {}\"><p>Proposal <code>{}</code> &middot; {} \
-                         &middot; proposed {}, waits until {}</p><p>Plan digest <code>{}</code></p><ol>",
+                         &middot; proposed {}, waits until {}</p><p>Plan digest <code>{}</code></p>",
                         esc(q.status.split(',').next().unwrap_or("")),
                         esc(&q.id),
                         esc(&q.status),
@@ -429,29 +580,9 @@ fn peers_section(peers: &[federation::PeerRead]) -> String {
                         esc(&time(q.expires_ms)),
                         esc(&q.digest)
                     ));
-                    for (line, kind) in q.lines.iter().zip(q.kinds.iter()) {
-                        h.push_str(&format!(
-                            "<li class=\"{0}\"><span class=\"kind\">{0}</span> {1}</li>",
-                            esc(kind),
-                            esc(line)
-                        ));
-                    }
-                    h.push_str("</ol>");
+                    h.push_str(&lines_list(&q.lines, &q.kinds));
                     if let Some(at) = q.approved_ms {
                         h.push_str(&format!("<p>Approved {}.</p>", esc(&time(at))));
-                    }
-                    if p.approver && q.status == "waiting" {
-                        let data = format!(
-                            "data-platform=\"{}\" data-space=\"{}\" data-id=\"{}\" data-digest=\"{}\"",
-                            esc(&p.platform),
-                            esc(&p.space),
-                            esc(&q.id),
-                            esc(&q.digest)
-                        );
-                        h.push_str(&format!(
-                            "<p><button type=\"button\" data-remote-approve {data}>Approve with a passkey</button> \
-                             <button type=\"button\" data-remote-reject {data}>Reject</button></p>"
-                        ));
                     }
                     if let Some(o) = &q.outcome {
                         h.push_str(&format!(
@@ -474,13 +605,99 @@ fn peers_section(peers: &[federation::PeerRead]) -> String {
     h
 }
 
-/// The console's page.
-pub fn page(v: &View<'_>) -> Reply {
-    let mut h = head("Console");
-    h.push_str("<body>\n<header><h1>Console</h1>");
-    h.push_str("<button id=\"signout\" type=\"button\">Sign out</button></header>\n<main>\n");
+/// The top bar: the wordmark, the signed-in dot, the space switcher and Sign out.
+fn top_bar(v: &View<'_>, waiting: &[(&str, usize)]) -> String {
+    let all: usize = waiting.iter().map(|(_, n)| n).sum();
+    let mut h = format!(
+        "<nav class=\"top\" aria-label=\"Console\">\n<div class=\"brand\"><span class=\"wm\">{}</span>\
+         <span class=\"signed\"><button type=\"button\" class=\"signed-dot\" aria-label=\"Signed in with passkey\" \
+         aria-describedby=\"signed-tip\"></button><span id=\"signed-tip\" role=\"tooltip\" class=\"tip\">Signed in with passkey</span></span></div>\n\
+         <div class=\"right\">\n<details class=\"switcher\"><summary><span class=\"sw-dot\" aria-hidden=\"true\"></span>\
+         <span class=\"sw-name\">All spaces</span><span class=\"sw-n\">{all}</span></summary>\n<ul>\
+         <li><button type=\"button\" data-space=\"\" aria-pressed=\"true\"><span class=\"sw-dot\" aria-hidden=\"true\"></span>\
+         <span class=\"sw-name\">All spaces</span><span class=\"sw-n\">{all}</span></button></li>",
+        wordmark(v.name)
+    );
+    for (i, (space, n)) in waiting.iter().enumerate() {
+        h.push_str(&format!(
+            "<li><button type=\"button\" data-space=\"{0}\" aria-pressed=\"false\"><span class=\"sw-dot {1}\" aria-hidden=\"true\"></span>\
+             <span class=\"sw-name\">{0}</span><span class=\"sw-n\">{2}</span></button></li>",
+            esc(space),
+            if i == 0 { "ok" } else { "accent" },
+            if i == 0 {
+                "this console".to_owned()
+            } else {
+                format!("{n} waiting")
+            }
+        ));
+    }
+    h.push_str(
+        "</ul></details>\n<button id=\"signout\" class=\"btn\" type=\"button\">Sign out</button>\n</div>\n</nav>\n",
+    );
+    h
+}
 
-    h.push_str("<section><h2>State</h2><dl>");
+/// The console's page: the top bar; Approvals, "Waiting for you", one card per proposal that
+/// waits (this space's, and a trusted space's this space approves), each approved in place;
+/// what was decided before; and the space's own settings.
+pub fn page(v: &View<'_>) -> Reply {
+    let shown: Vec<&ProposalView<'_>> = v.proposals.iter().take(30).collect();
+    let mine_waiting: Vec<&&ProposalView<'_>> = shown.iter().filter(|p| p.open).collect();
+    let peer_waiting: Vec<(&federation::PeerRead, &federation::SharedProposal)> = v
+        .peers
+        .iter()
+        .filter(|p| p.approver)
+        .flat_map(|p| {
+            p.proposals
+                .iter()
+                .flatten()
+                .take(10)
+                .filter(|q| q.status == "waiting")
+                .map(move |q| (p, q))
+        })
+        .collect();
+    let mut waiting: Vec<(&str, usize)> = vec![(v.space, mine_waiting.len())];
+    for p in v.peers {
+        let n = peer_waiting
+            .iter()
+            .filter(|(r, _)| r.space == p.space && r.platform == p.platform)
+            .count();
+        waiting.push((&p.space, n));
+    }
+
+    let mut h = head("Console");
+    h.push_str("<body>\n");
+    h.push_str(&top_bar(v, &waiting));
+    h.push_str("<main>\n<section class=\"approvals\" aria-labelledby=\"waiting\">\n<p class=\"label\">Approvals</p>\
+                <h1 id=\"waiting\">Waiting for you</h1>\n");
+    if mine_waiting.is_empty() && peer_waiting.is_empty() {
+        h.push_str("<p class=\"empty card\">Nothing waits for you.</p>\n");
+    } else {
+        h.push_str("<div class=\"frame stack\">\n");
+        for p in &mine_waiting {
+            h.push_str(&proposal_card(v.space, p));
+        }
+        for (p, q) in &peer_waiting {
+            h.push_str(&peer_card(p, q));
+        }
+        h.push_str("</div>\n");
+    }
+    h.push_str("<p class=\"empty card filtered\" hidden>Nothing waits for you in this space.</p>\n</section>\n");
+
+    let decided: Vec<&&ProposalView<'_>> = shown.iter().filter(|p| !p.open).collect();
+    if !decided.is_empty() {
+        h.push_str("<section class=\"decided\"><p class=\"label\">Before</p><h2>Decided</h2>\n<div class=\"stack\">\n");
+        for p in decided {
+            h.push_str(&proposal_card(v.space, p));
+        }
+        h.push_str("</div></section>\n");
+    }
+
+    h.push_str(&format!(
+        "<section class=\"settings\"><p class=\"label\">This space</p><h2><code>{}</code></h2>\n",
+        esc(v.space)
+    ));
+    h.push_str("<section class=\"card\"><h2>State</h2><dl>");
     h.push_str(&format!(
         "<dt>Executor key</dt><dd>{}</dd>",
         if v.mint_key {
@@ -499,66 +716,11 @@ pub fn page(v: &View<'_>) -> Reply {
         v.mail
     ));
 
-    h.push_str("<section><h2>Proposals</h2>");
-    if v.proposals.is_empty() {
-        h.push_str("<p>None.</p>");
-    }
-    for p in v.proposals.iter().take(30) {
-        h.push_str(&format!(
-            "<article class=\"proposal {}\"><h3>Proposal <code>{}</code> &middot; {}</h3>",
-            esc(p.status.split(',').next().unwrap_or("")),
-            esc(p.id),
-            esc(p.status)
-        ));
-        h.push_str(&format!(
-            "<p>Proposed {} by {}; waits until {}.</p><p>Plan digest <code>{}</code></p><ol>",
-            esc(&time(p.created_ms)),
-            esc(p.by),
-            esc(&time(p.expires_ms)),
-            esc(p.digest)
-        ));
-        for (line, kind) in p.lines.iter().zip(p.kinds.iter()) {
-            h.push_str(&format!(
-                "<li class=\"{}\"><span class=\"kind\">{}</span> {}</li>",
-                esc(kind),
-                esc(kind),
-                esc(line)
-            ));
-        }
-        h.push_str("</ol>");
-        if let Some((at_ms, credential)) = p.approval {
-            h.push_str(&format!(
-                "<p>Approved {} with passkey <code>{}</code>.</p>",
-                esc(&time(at_ms)),
-                esc(credential)
-            ));
-        }
-        if let Some((at_ms, status, reason)) = &p.outcome {
-            h.push_str(&format!(
-                "<p>Run {}: {}{}</p>",
-                esc(&time(*at_ms)),
-                status,
-                reason
-                    .map(|r| format!(" &mdash; {}", esc(r)))
-                    .unwrap_or_default()
-            ));
-        }
-        if p.open {
-            h.push_str(&format!(
-                "<p><button type=\"button\" data-approve=\"{0}\">Approve with a passkey</button> \
-                 <button type=\"button\" data-reject=\"{0}\">Reject</button></p>",
-                esc(p.id)
-            ));
-        }
-        h.push_str("</article>");
-    }
-    h.push_str("</section>\n");
-
     if !v.peers.is_empty() {
         h.push_str(&peers_section(v.peers));
     }
 
-    h.push_str("<section><h2>Passkeys</h2><ul>");
+    h.push_str("<section class=\"card\"><h2>Passkeys</h2><ul>");
     for k in v.passkeys {
         h.push_str(&format!(
             "<li><code>{}</code> &middot; added {} ({})</li>",
@@ -568,11 +730,11 @@ pub fn page(v: &View<'_>) -> Reply {
         ));
     }
     h.push_str(
-        "</ul><button id=\"add-passkey\" type=\"button\">Add a passkey</button></section>\n",
+        "</ul><p><button id=\"add-passkey\" class=\"btn\" type=\"button\">Add a passkey</button></p></section>\n",
     );
 
     h.push_str(
-        "<section><h2>Minted tokens</h2><table><thead><tr><th>Id</th><th>For</th>\
+        "<section class=\"card\"><h2>Minted tokens</h2><div class=\"scroll\"><table><thead><tr><th>Id</th><th>For</th>\
          <th>Proposal</th><th>Minted</th><th>Expires</th><th>Revoked</th></tr></thead><tbody>",
     );
     for t in v.tokens.iter().take(50) {
@@ -586,10 +748,10 @@ pub fn page(v: &View<'_>) -> Reply {
             if t.revoked { "yes" } else { "not yet" }
         ));
     }
-    h.push_str("</tbody></table></section>\n");
+    h.push_str("</tbody></table></div></section>\n");
 
     h.push_str(&format!(
-        "<section><h2>Proposer keys</h2><p>For <code>{}</code>: it can \
+        "<section class=\"card\"><h2>Proposer keys</h2><p>For <code>{}</code>: it can \
          stage and propose, never approve.</p><ul>",
         esc(v.propose_command)
     ));
@@ -603,16 +765,17 @@ pub fn page(v: &View<'_>) -> Reply {
                 " &middot; revoked".to_owned()
             } else {
                 format!(
-                    " <button type=\"button\" data-revoke-proposer=\"{}\">Revoke</button>",
+                    " <button type=\"button\" class=\"btn\" data-revoke-proposer=\"{}\">Revoke</button>",
                     esc(id)
                 )
             }
         ));
     }
     h.push_str(
-        "</ul><p><input id=\"proposer-label\" maxlength=\"60\" placeholder=\"label\"> \
-         <button id=\"new-proposer\" type=\"button\">New proposer key</button></p>\
-         <p><output id=\"proposer-key\"></output></p></section>\n",
+        "</ul><p class=\"row\"><label class=\"sr\" for=\"proposer-label\">Label</label>\
+         <input id=\"proposer-label\" maxlength=\"60\" placeholder=\"label\"> \
+         <button id=\"new-proposer\" class=\"btn\" type=\"button\">New proposer key</button></p>\
+         <p><output id=\"proposer-key\"></output></p></section>\n</section>\n",
     );
     h.push_str("<p id=\"msg\" role=\"status\"></p>\n</main>\n</body>\n</html>\n");
     Reply::Html {
@@ -653,28 +816,54 @@ function registration(c) {
     publicKey: enc(r.getPublicKey()), publicKeyAlgorithm: r.getPublicKeyAlgorithm() };
 }
 const on = (sel, f) => document.querySelectorAll(sel).forEach(el => el.addEventListener("click", () => f(el).catch(e => say(e.message))));
+const card = el => el.closest("[data-state]");
+const state = (el, s) => { const c = card(el); if (c) { c.dataset.state = s; } };
+const done = (el, text) => {
+  const c = card(el);
+  if (c) { c.dataset.state = "done"; const r = c.querySelector(".result"); if (r) { r.textContent = text; } }
+  say(text);
+  setTimeout(() => location.reload(), 1500);
+};
+async function inPlace(el, f) {
+  state(el, "signing");
+  try { await f(); } catch (e) { state(el, "waiting"); throw e; }
+}
+function pick(space) {
+  document.querySelectorAll(".switcher [data-space]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.space === space)));
+  const chosen = document.querySelector(".switcher [data-space=\"" + CSS.escape(space) + "\"]");
+  const name = document.querySelector(".switcher summary .sw-name");
+  const n = document.querySelector(".switcher summary .sw-n");
+  if (chosen && name && n) { name.textContent = chosen.querySelector(".sw-name").textContent; n.textContent = chosen.querySelector(".sw-n").textContent; }
+  let shown = 0;
+  document.querySelectorAll("main article.proposal[data-space]").forEach(a => {
+    const keep = !space || a.dataset.space === space;
+    a.hidden = !keep;
+    if (keep && a.dataset.state !== "closed") { shown += 1; }
+  });
+  const empty = document.querySelector(".approvals .filtered");
+  if (empty) { empty.hidden = !space || shown > 0; }
+  const d = document.querySelector(".switcher");
+  if (d) { d.open = false; }
+}
 document.addEventListener("DOMContentLoaded", () => {
-  on("[data-approve]", async el => {
+  on("[data-approve]", el => inPlace(el, async () => {
     const id = el.dataset.approve;
-    say("Approving " + id + "...");
     const o = await post("/_pigeon/console/approve/begin", { id });
     const c = await navigator.credentials.get(getOptions(o));
     const r = await post("/_pigeon/console/approve/finish", { id, assertion: assertion(c) });
-    say("Proposal " + id + ": " + (r.run && r.run.status) + (r.run && r.run.reason ? " - " + r.run.reason : ""));
-    setTimeout(() => location.reload(), 1500);
-  });
+    done(el, "Proposal " + id + ": " + ((r.run && r.run.status) || "approved") + (r.run && r.run.reason ? " - " + r.run.reason : ""));
+  }));
   const remote = el => ({ platform: el.dataset.platform, space: el.dataset.space, id: el.dataset.id, digest: el.dataset.digest });
-  on("[data-remote-approve]", async el => {
+  on("[data-remote-approve]", el => inPlace(el, async () => {
     const t = remote(el);
-    say("Approving " + t.id + " on " + t.platform + "...");
     const o = await post("/_pigeon/console/remote/begin", t);
     const c = await navigator.credentials.get(getOptions(o));
     const r = await post("/_pigeon/console/remote/finish", Object.assign({ assertion: assertion(c) }, t));
-    say("Proposal " + t.id + " on " + t.platform + ": " + (r.status || "sent"));
-    setTimeout(() => location.reload(), 1500);
-  });
+    done(el, "Proposal " + t.id + " on " + t.platform + ": " + (r.status || "sent"));
+  }));
   on("[data-remote-reject]", async el => { await post("/_pigeon/console/remote/reject", remote(el)); location.reload(); });
   on("[data-reject]", async el => { await post("/_pigeon/console/reject", { id: el.dataset.reject }); location.reload(); });
+  on(".switcher [data-space]", async el => pick(el.dataset.space));
   on("#add-passkey", async () => {
     const o = await post("/_pigeon/console/passkeys/begin");
     say("First, a passkey you have.");
@@ -694,19 +883,65 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 "##;
 
-/// The console's one style sheet.
-pub const STYLE: &str = r##"body{font:15px/1.45 system-ui,sans-serif;margin:0;color:#1d1d1f;background:#fafafa}
-header{display:flex;justify-content:space-between;align-items:center;padding:.8em 1.5em;border-bottom:1px solid #ddd;background:#fff}
-h1{font-size:1.2em;margin:0}main{max-width:60em;margin:0 auto;padding:1em 1.5em}
-section{margin:1.5em 0}h2{font-size:1.05em;border-bottom:1px solid #e5e5e5;padding-bottom:.3em}
-article.proposal{background:#fff;border:1px solid #ddd;border-radius:6px;padding:.6em 1em;margin:.8em 0}
-h3{font-size:1em;margin:.3em 0}code{font-size:.9em;word-break:break-all}
-li .kind{display:inline-block;min-width:6em;color:#666;font-size:.85em}
-li.change .kind{color:#a15c00}li.stop .kind{color:#b00020}
-table{border-collapse:collapse;width:100%;font-size:.9em}th,td{text-align:left;padding:.25em .5em;border-bottom:1px solid #eee}
-button{font:inherit;padding:.35em .9em;cursor:pointer}dl{display:grid;grid-template-columns:max-content 1fr;gap:.2em 1em}dd{margin:0}
-#msg{min-height:1.4em;color:#333}
-"##;
+/// The console's one style sheet: the platform's look (`web::look`), then the page's own rules.
+pub const STYLE: &str = concat!(
+    pigeon_web::look_css!(),
+    r##".top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 40px;border-bottom:1px solid var(--line);background:var(--raised)}
+.brand,.right{display:flex;align-items:center;gap:12px}
+.wm{font:600 18px/1 var(--font);letter-spacing:-.02em}.wm em{font-style:normal;color:var(--accent)}
+.signed{position:relative;display:inline-flex;align-items:center}
+.signed-dot{width:24px;height:24px;padding:0;border:0;border-radius:999px;background:transparent;cursor:default;display:inline-flex;align-items:center;justify-content:center}
+.signed-dot::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px color-mix(in srgb,var(--green) 18%,transparent)}
+.tip{position:absolute;z-index:6;left:50%;top:100%;margin-top:6px;transform:translateX(-50%);white-space:nowrap;padding:5px 8px;border-radius:4px;background:var(--fg);color:var(--bg);font-size:11.5px;font-weight:500;pointer-events:none;opacity:0;transition:opacity .12s}
+.signed:hover .tip,.signed:focus-within .tip{opacity:1}
+.switcher{position:relative;min-width:220px}
+.switcher summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:40px;padding:0 10px;border-radius:var(--radius);background:var(--card);border:1px solid var(--line-strong);font-weight:600;cursor:pointer}
+.switcher summary::-webkit-details-marker{display:none}
+.switcher summary::after{content:"";width:7px;height:7px;margin:0 2px 3px 4px;border:solid var(--muted);border-width:0 1.8px 1.8px 0;transform:rotate(45deg)}
+.switcher ul{position:absolute;z-index:5;top:100%;left:0;right:0;margin:4px 0 0;padding:4px;list-style:none;background:var(--card);border:1px solid var(--line-strong);border-radius:var(--radius);box-shadow:0 8px 24px rgba(20,20,24,.14);display:grid;gap:2px}
+.switcher li button{width:100%;display:flex;align-items:center;gap:8px;min-height:36px;padding:0 8px;border:0;border-radius:4px;background:transparent;text-align:left;cursor:pointer}
+.switcher li button[aria-pressed="true"]{background:var(--accent-soft);font-weight:600}
+.sw-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--fg-2)}.sw-dot.ok{background:var(--green)}.sw-dot.accent{background:var(--accent)}
+.sw-n{margin-left:auto;font-weight:400;font-size:11px;color:var(--muted)}
+main{max-width:1120px;padding:32px 40px 48px;display:grid;gap:48px}
+section{display:grid;gap:14px}
+h1,h2{margin:0;font:600 24px/1.2 var(--font);letter-spacing:-.015em}h1{font-size:28px}
+.card h2{font-size:14px}.card h3,.proposal h3{margin:0;font-size:13px;font-weight:600}
+.label+h1,.label+h2{margin-top:-8px}
+.stack{display:grid;gap:8px}
+.proposal{display:grid;gap:12px;min-width:0}
+.proposal .head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.proposal .head .tag{margin-left:auto}
+.proposal.applied .tag,.proposal.approved .tag{color:var(--green)}
+.meta{margin:0;color:var(--fg-2);font-size:12px}
+.lines{margin:0;padding:0;list-style:none;display:grid;gap:4px}
+.lines li{display:grid;grid-template-columns:88px minmax(0,1fr);gap:10px}
+.kind{font:400 11px/1.6 var(--font-mono);color:var(--muted)}
+.lines li.change .kind{color:var(--orange)}.lines li.stop .kind,.lines li.delete .kind{color:var(--orange);font-weight:600}
+.digest{font-size:11px;color:var(--muted)}
+.foot{display:none;align-items:center;gap:10px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--line)}
+.foot .acts,.foot .result+.digest{margin-left:auto}.acts{display:flex;gap:8px}
+[data-state="waiting"] .when-waiting,[data-state="done"] .when-done{display:flex}
+[data-state="signing"] .when-signing{display:flex;padding:12px;border:1px solid var(--accent-line);border-radius:var(--radius);background:var(--accent-soft)}
+.when-signing b{display:block;font-weight:600}.sub{display:block;font-size:12px;color:var(--fg-2)}.sub code{font-size:11px;overflow-wrap:anywhere}
+.pulse{width:10px;height:10px;flex:none;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 22%,transparent)}
+.result{font-size:12px;color:var(--fg-2)}
+.empty{margin:0;color:var(--muted)}
+.settings>.card{display:grid;gap:10px}.settings>.card p,.settings>.card h2{margin:0}
+.settings ul{margin:0;padding-left:18px}
+.settings ul:empty,.settings p:has(> output:empty){display:none}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}dt{color:var(--muted)}dd{margin:0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th{font-size:11px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;text-align:left;padding:0 10px 8px;color:var(--muted);border-bottom:1px solid var(--line)}
+td{padding:8px 10px;border-bottom:1px solid var(--line)}tr:last-child td{border-bottom:0}
+code{font-size:.92em;overflow-wrap:anywhere}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input{min-height:32px;padding:0 10px;border-radius:var(--radius);border:1px solid var(--line-strong);background:var(--sunk)}
+.peer{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--line)}.peer p{margin:0}.error{color:var(--orange)}
+#msg{min-height:1.4em;margin:0;color:var(--fg-2)}
+@media (max-width:640px){.top{padding:12px 16px}main{padding:24px 16px 40px}.switcher{min-width:0;flex:1 1 auto}}
+"##
+);
 
 #[cfg(test)]
 mod tests;

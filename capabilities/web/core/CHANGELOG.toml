@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.1"
+summary = "`look`: the platform's own look (`look_css!`, `LOOK_CSS`) for the pages a host serves on its own name (the console, the gate), apart from any site's theme: the tokens (one pink accent, light and dark by `prefers-color-scheme`; the system's Inter or sans-serif and a monospace face; 6px corners, 3px tags) and the shared rules (label, button, chip, tag, the dotted field, the hatched frame, card). It fetches nothing: no font or image."
+
+[[entry]]
 version = "0.3.0"
 breaking = true
 summary = "Links, backdrop and tag pages in `site.toml`, all optional and checked: `[theme] external_arrow` (a `↗` after links that leave the site), `[theme] backdrop` (`none` or `dots`) and `backdrop_end` (a block type; needs a backdrop), top-level `[[mark_links]]` (`href`, `image`: a picture in a tile before every link to `href`), `[footer] credit` (Markdown, links only) and `powered_by` (a link), a collection's `tag_pages` and `tag_permalink` (`/blog/tags/:tag/`, checked by `TagPermalink`). `html::LinkStyle`, `styled_anchor`, `mark_tile`, `LEAVES_SITE`; `markdown::render_with` and `render_links` (`render` unchanged); `Date::short` (`2026 Sep 10`)."

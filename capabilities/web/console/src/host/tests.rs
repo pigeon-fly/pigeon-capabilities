@@ -92,6 +92,8 @@ fn the_page_escapes_every_value_and_offers_only_what_waits() {
         },
     )];
     let body = page(&View {
+        space: "home-a",
+        name: "home-a.example.test",
         mint_key: false,
         account_read_ms: None,
         mail: 3,
@@ -105,7 +107,9 @@ fn the_page_escapes_every_value_and_offers_only_what_waits() {
     .body();
     assert!(body.contains("data-approve=\"p&lt;1&gt;\""));
     assert!(!body.contains("data-approve=\"p2\""));
-    assert!(body.contains("<article class=\"proposal approved\">"));
+    assert!(body.contains(
+        "<article class=\"card proposal approved\" data-space=\"home-a\" data-state=\"closed\">"
+    ));
     assert!(body.contains("add the &lt;bucket&gt; space-mail"));
     assert!(body.contains("Run 1970-01-01T00:00:00Z: Applied &mdash; a &lt;reason&gt;"));
     assert!(body.contains("&lt;laptop&gt;") && body.contains("<code>host propose</code>"));
@@ -113,7 +117,7 @@ fn the_page_escapes_every_value_and_offers_only_what_waits() {
     assert!(!body.contains("<script>") && !body.contains("style="));
     assert!(!body.contains("Trusted spaces"));
     assert_eq!(js().headers()[0].1, "text/javascript; charset=utf-8");
-    assert!(css().body().starts_with("body{"));
+    assert!(css().body().starts_with(pigeon_web::look::LOOK_CSS));
 }
 
 #[test]
@@ -153,6 +157,8 @@ fn a_trusted_space_s_proposals_are_shown_read_only() {
         },
     ];
     let body = page(&View {
+        space: "home-a",
+        name: "home-a.example.test",
         mint_key: true,
         account_read_ms: None,
         mail: 0,
@@ -179,6 +185,8 @@ fn a_trusted_space_s_proposals_are_shown_read_only() {
         ps[0].status = "waiting".into();
     }
     let body = page(&View {
+        space: "home-a",
+        name: "home-a.example.test",
         mint_key: true,
         account_read_ms: None,
         mail: 0,
@@ -196,6 +204,8 @@ fn a_trusted_space_s_proposals_are_shown_read_only() {
     ));
     waiting[0].approver = false;
     let body = page(&View {
+        space: "home-a",
+        name: "home-a.example.test",
         mint_key: true,
         account_read_ms: None,
         mail: 0,
@@ -208,4 +218,71 @@ fn a_trusted_space_s_proposals_are_shown_read_only() {
     })
     .body();
     assert!(!body.contains("data-remote-approve"));
+}
+
+#[test]
+fn the_page_wears_the_platforms_look_and_approves_in_place() {
+    let lines = lines();
+    let kinds = vec!["create".to_owned()];
+    let open = ProposalView {
+        id: "p1",
+        status: "waiting",
+        created_ms: 0,
+        by: "owner",
+        expires_ms: 1,
+        digest: "v1:4be0d9c2aa00e83f19c7",
+        lines: &lines,
+        kinds: &kinds,
+        approval: None,
+        outcome: None,
+        open: true,
+    };
+    let view = View {
+        space: "home-a",
+        name: "home-a.example.test",
+        mint_key: true,
+        account_read_ms: None,
+        mail: 0,
+        proposals: vec![open],
+        passkeys: &[],
+        tokens: vec![],
+        proposers: &[],
+        propose_command: "host propose",
+        peers: &[],
+    };
+    let body = page(&view).body();
+    // The top bar: the wordmark accented from its first dot, the signed-in dot, the switcher
+    // on All spaces with this space in it, and Sign out.
+    assert!(body.contains("<span class=\"wm\">home-a<em>.example.test</em></span>"));
+    assert!(body.contains("aria-label=\"Signed in with passkey\""));
+    assert!(
+        body.contains("<span class=\"sw-name\">All spaces</span><span class=\"sw-n\">1</span>")
+    );
+    assert!(body.contains("data-space=\"home-a\" aria-pressed=\"false\""));
+    assert!(body.contains("id=\"signout\""));
+    // One card waiting, its three last rows: the answers, the passkey's ask, and what came of it.
+    assert!(body.contains("<h1 id=\"waiting\">Waiting for you</h1>"));
+    assert!(body.contains("data-state=\"waiting\""));
+    for row in ["when-waiting", "when-signing", "when-done"] {
+        assert!(body.contains(&format!("class=\"foot {row}\"")), "{row}");
+    }
+    assert!(body.contains(
+        "<code class=\"digest\" title=\"v1:4be0d9c2aa00e83f19c7\">v1:4be0\u{2026}19c7</code>"
+    ));
+    assert!(body.contains("You sign <code>v1:4be0d9c2aa00e83f19c7</code>"));
+    assert!(!body.contains("style=") && !body.contains("<script>"));
+    assert!(!body.contains("Decided"));
+    // The script moves a card through those states, and the style sheet shows each.
+    assert!(
+        SCRIPT.contains("state(el, \"signing\")") && SCRIPT.contains("dataset.state = \"done\"")
+    );
+    assert!(STYLE.contains("[data-state=\"signing\"] .when-signing"));
+    assert!(!STYLE.contains("url(") && !STYLE.contains("@import"));
+    // Nothing waiting: said so.
+    let none = page(&View {
+        proposals: vec![],
+        ..view
+    })
+    .body();
+    assert!(none.contains("Nothing waits for you."));
 }

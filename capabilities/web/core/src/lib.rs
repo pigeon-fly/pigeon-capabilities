@@ -15,6 +15,7 @@ pub mod config;
 pub mod date;
 pub mod front;
 pub mod html;
+pub mod look;
 pub mod markdown;
 pub mod model;
 pub mod publish;
