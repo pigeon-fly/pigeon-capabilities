@@ -441,7 +441,7 @@ web/
 | `prose` | Markdown, raw HTML shown as text | `landing`, `blog` |
 | `tiles` | a grid of feature tiles | `branding` |
 | `steps` | numbered steps | `branding` |
-| `posts` | a list of a collection's entries, newest first, paged | `blog` |
+| `posts` | a list of a collection's entries, newest first, paged; optionally by year, with short dates, and a menu of the collection's tag pages | `blog` |
 | `article` | one entry: title, date, body, tags | `blog` |
 | `timeline` | dated events, spans and groups on one spine | `timeline` (its renderer, now a block) |
 | `links` | buttons and link rows | `landing` |

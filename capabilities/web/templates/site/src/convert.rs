@@ -163,6 +163,8 @@ fn collection(path: &str, permalink: &str, feed: bool, title: &str) -> Collectio
         feed,
         title: Some(title.into()),
         dated: None,
+        tag_pages: false,
+        tag_permalink: None,
     }
 }
 
@@ -325,6 +327,9 @@ fn blog(repo: &Repo, file: &Table, major: u64, ctx: &mut Ctx) -> Result<(), Prob
             tag: None,
             empty: None,
             summaries: false,
+            group: None,
+            date_format: None,
+            filter: None,
         });
     } else {
         let hero =

@@ -17,6 +17,8 @@ nav = [{ label = "Blog", href = "/blog/posts/" }]
 path = "content/blog/posts"
 permalink = "/blog/posts/:slug/"
 feed = true
+tag_pages = true                               # a page per tag its entries use, at:
+tag_permalink = "/blog/tags/:tag/"             # literal segments and :tag once
 
 [collections.pages]
 path = "content/blog/pages"
@@ -60,6 +62,19 @@ footer as one line whose wording swaps for its `alternate` when pressed, without
   `date`), with TOML front matter (`title`, `description`, `date`, `updated`, `tags`,
   `aliases`, `image`, `draft`). Drafts are not built. A collection with a literal prefix
   (`/blog/posts/`) gets a list there unless a page takes the path.
+- **Tag pages**: a collection with `tag_pages = true` gets a page per tag its entries use, at
+  `tag_permalink` with `:tag` the tag as written (`tag_permalink` is required with
+  `tag_pages` and refused without it, `web.permalink`; a tag that is not a slug is refused,
+  `site.entry`). Each lists the tag's entries; it is in the sitemap and `search.json`, has no
+  feed, and clashes like any page (`site.clash`). It is private when its path is (then listing
+  private entries too); a public tag page is made only for a tag a public entry uses, and a
+  public page's menu names only public tag pages.
+- **The list's look**: the generated list page and the tag pages draw their `posts` block like
+  the first `posts` block for that collection on the page at the list's path (when a page takes
+  it), else on the home page, when that block sets `group`, `date_format` or `filter` (its
+  `summaries` then too); otherwise they keep today's list. A `posts` block with
+  `filter = "tags"` needs `tag_pages = true` on its collection and a list page (`site.page`).
+  On a tag page the block's title is the collection's with a filter, else the tag's name.
 - **Generated**: `assets/site.css`; each page's own rules (the hero's typing and its walks' colour) beside it as
   `page.<digest>.css`, private with a private page; the blocks' scripts when a page uses them
   (only the timeline has one, and none with `scripts = false`), Atom
