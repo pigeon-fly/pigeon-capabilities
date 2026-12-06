@@ -73,8 +73,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             Some((s, _)) => Ok(Reply::json(200, serde_json::to_value(s).map_err(internal)?)),
             None => Err(Reply::error(
                 409,
-                "the executor has not read the account yet (is MINT_KEY there?); it reads every \
-                 ten minutes",
+                "the executor has not read the account yet: it reads it once MINT_KEY is there \
+                 and the owner has opened the console, then every hour; a read that fails is \
+                 in the Worker's log (\"the account was not read\")",
             )),
         }
     }

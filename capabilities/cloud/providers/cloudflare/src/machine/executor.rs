@@ -132,6 +132,54 @@ impl Executor {
         Ok(())
     }
 
+    /// The ids of the zones the space owns, looked up on an account-only token (revoked after);
+    /// none, and no token, for a space that owns no zone. A zone not in the account is left
+    /// out: the read reports it as missing.
+    #[allow(clippy::too_many_arguments)]
+    fn zone_ids(
+        &self,
+        cx: &mut Script<'_>,
+        space: &Space,
+        groups: &PermissionGroups,
+        digest: &Digest,
+        proposal: Option<&str>,
+        tokens: &mut Vec<TokenUse>,
+        log: &mut Vec<String>,
+    ) -> Result<Result<Vec<String>, Problems>, Halt> {
+        if space.record.zones.is_empty() {
+            return Ok(Ok(Vec::new()));
+        }
+        let needs = Needs::read_for(&self.account, Vec::<String>::new());
+        let key = self.mint(
+            cx,
+            groups,
+            &needs,
+            digest,
+            READ_TTL_MS,
+            "read",
+            proposal,
+            tokens,
+        )?;
+        let api = Account::new(&self.account);
+        let mut ids = Vec::new();
+        let mut failed = None;
+        for z in &space.record.zones {
+            match cx.all(api.zones(&z.name), &key) {
+                Ok(found) => ids.extend(crate::zone_named(found, &z.name).map(|z| z.id)),
+                Err(Halt::Stop(p)) => {
+                    failed = Some(p);
+                    break;
+                }
+                Err(ask) => return Err(ask),
+            }
+        }
+        self.revoke_last(cx, tokens, log)?;
+        Ok(match failed {
+            Some(p) => Err(p),
+            None => Ok(ids),
+        })
+    }
+
     /// Reads the account on a read-only token minted for `digest`, and revokes it.
     #[allow(clippy::too_many_arguments)]
     fn read_with(
@@ -144,7 +192,14 @@ impl Executor {
         tokens: &mut Vec<TokenUse>,
         log: &mut Vec<String>,
     ) -> Result<Result<Got, Problems>, Halt> {
-        let needs = Needs::read_for(&self.account, Vec::<String>::new());
+        // A token holds a zone's permissions only for the zones it names, by id: a space that
+        // owns zones has them looked up first, on an account-only token, so the read's token
+        // reads exactly those zones (and no other of the account's).
+        let zones = match self.zone_ids(cx, space, groups, digest, proposal, tokens, log)? {
+            Ok(ids) => ids,
+            Err(p) => return Ok(Err(p)),
+        };
+        let needs = Needs::read_for(&self.account, zones);
         let key = self.mint(
             cx,
             groups,

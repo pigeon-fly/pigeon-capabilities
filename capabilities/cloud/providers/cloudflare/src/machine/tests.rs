@@ -89,11 +89,20 @@ fn groups() -> Value {
         group::MAIL_ADDRESSES_READ,
         group::MAIL_ADDRESSES_WRITE,
     ];
+    let zone = [
+        group::ZONE_READ,
+        group::DNS_READ,
+        group::ROUTES_READ,
+        group::ZONE_SETTINGS_READ,
+        group::MAIL_RULES_READ,
+    ];
+    let account = names.iter().map(|n| (*n, "com.cloudflare.api.account"));
+    let zoned = zone.iter().map(|n| (*n, "com.cloudflare.api.account.zone"));
     Value::Array(
-        names
-            .iter()
+        account
+            .chain(zoned)
             .enumerate()
-            .map(|(i, n)| json!({"id": format!("{:032x}", i + 1), "name": n, "scopes": ["com.cloudflare.api.account"]}))
+            .map(|(i, (n, scope))| json!({"id": format!("{:032x}", i + 1), "name": n, "scopes": [scope]}))
             .collect(),
     )
 }
@@ -679,4 +688,115 @@ fn the_space_binding_drops_comments_and_keeps_the_values() {
     assert_eq!(b, space_binding(RECORD, SETTINGS));
     // A text that does not read is kept, for reading the space to refuse.
     assert!(space_binding("not = [toml", "").contains("not = [toml"));
+}
+
+/// A space that owns a zone: a lender of names under it.
+const ZONED: &str = r#"
+id = "tenant-a"
+title = "tenant-a"
+account = { kind = "home" }
+worker = "space"
+worker_override = true
+
+[capabilities.site]
+pin = "^0.2"
+placement = "inline"
+
+[[zone]]
+name = "example.test"
+primary = true
+face = "site"
+
+[[site]]
+name = "main"
+bucket = "space-site"
+build = ".pigeon/site.toml"
+template = "site@1"
+
+[[route]]
+hosts = ["example.test"]
+path = "/"
+site = "main"
+"#;
+
+const ZONED_SETTINGS: &str = r#"
+account = "00000000000000000000000000000001"
+mail_bucket = "space-mail"
+compatibility_date = "2026-11-01"
+console = true
+
+[ledger]
+bucket = "space-site"
+key = "_pigeon/ledger.json"
+
+[manifest]
+bucket = "space-site"
+key = "_pigeon/site-manifest.json"
+
+[uploads]
+bucket = "space-site"
+key = "_pigeon/uploads.json"
+"#;
+
+#[test]
+fn a_space_that_owns_a_zone_reads_it_on_a_token_for_that_zone() {
+    const ZONE: &str = "0000000000000000000000000000000a";
+    let mut w = World::before();
+    let acct = format!("/accounts/{ACCOUNT}");
+    let mut put = |m: &str, p: String, r: Value| {
+        w.answers.insert(format!("{m} {p}"), ok(r));
+    };
+    put(
+        "GET",
+        format!("/zones?name=example.test&account.id={ACCOUNT}&page=1&per_page=50"),
+        json!([{"id": ZONE, "name": "example.test", "status": "active"}]),
+    );
+    put("GET", format!("{acct}/workers/domains"), json!([]));
+    put(
+        "DELETE",
+        format!("{acct}/tokens/tok-zones"),
+        json!({"id": "tok-zones"}),
+    );
+    w.mints.push_front(("tok-zones".into(), "read".into()));
+    let mut minted: Vec<Value> = Vec::new();
+    let snap = drive(
+        Snapshot {
+            executor: executor(),
+            record: ZONED.into(),
+            settings: ZONED_SETTINGS.into(),
+        },
+        &mut |e| {
+            if let Effect::Mint { body } = e {
+                minted.push(body.clone());
+            }
+            w.answer(e)
+        },
+    )
+    .result
+    .unwrap();
+    // Two read tokens, both revoked: the first finds the zone, the second reads it.
+    assert_eq!(snap.tokens.len(), 2, "{:?} {:?}", snap.reason, snap.log);
+    assert!(snap.tokens.iter().all(|t| t.revoked));
+    let zone_key = format!("com.cloudflare.api.account.zone.{ZONE}");
+    let names_zone = |b: &Value| b.to_string().contains(&zone_key);
+    assert!(!names_zone(&minted[0]), "the lookup's token holds no zone");
+    assert!(
+        names_zone(&minted[1]),
+        "the read's token holds the zone: {}",
+        minted[1]
+    );
+    let calls = w.calls();
+    let by = |path: &str| {
+        calls
+            .iter()
+            .find(|(_, w)| w.contains(path))
+            .map(|(k, _)| k.clone())
+    };
+    assert_eq!(by("/zones?name=").as_deref(), Some("tok-zones"));
+    assert_eq!(
+        by(&format!("/zones/{ZONE}/dns_records")).as_deref(),
+        Some("tok-read"),
+        "{calls:#?} {:?}",
+        snap.reason
+    );
 }

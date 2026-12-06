@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.5"
+summary = "For runtime 0.3.5 (a lender's executor reads its zones)."
+
+[[entry]]
 version = "0.3.4"
 summary = "A lease's copy may go to another lent name (spaces.plan 0.5.0, spaces.host 0.2.2). For runtime 0.3.4."
 

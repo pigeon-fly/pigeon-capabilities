@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.1"
+summary = "The executor's read of a space that owns zones: its read-only token now holds `READ_ZONE` on exactly those zones, looked up first on an account-only token (revoked after). Before, the token held no zone, so reading the zone's DNS was refused and a zoned space's console never had a snapshot to plan against."
+
+[[entry]]
 version = "0.3.0"
 breaking = true
 summary = "The trust key (N7; F1): `machine::Effect::TrustKey` (a fresh P-256 scalar set as the Worker's secret `TRUST_KEY`, its public half written to the data bucket, answered `Outcome::Public`); the account read gives `Read::trust_key` for a federating host; the run makes it for `HostStep::TrustKey`."

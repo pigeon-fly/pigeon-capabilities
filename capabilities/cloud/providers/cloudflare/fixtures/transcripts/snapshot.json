@@ -61,6 +61,41 @@
             "scopes": [
               "com.cloudflare.api.account"
             ]
+          },
+          {
+            "id": "00000000000000000000000000000008",
+            "name": "Zone Read",
+            "scopes": [
+              "com.cloudflare.api.account.zone"
+            ]
+          },
+          {
+            "id": "00000000000000000000000000000009",
+            "name": "DNS Read",
+            "scopes": [
+              "com.cloudflare.api.account.zone"
+            ]
+          },
+          {
+            "id": "0000000000000000000000000000000a",
+            "name": "Workers Routes Read",
+            "scopes": [
+              "com.cloudflare.api.account.zone"
+            ]
+          },
+          {
+            "id": "0000000000000000000000000000000b",
+            "name": "Zone Settings Read",
+            "scopes": [
+              "com.cloudflare.api.account.zone"
+            ]
+          },
+          {
+            "id": "0000000000000000000000000000000c",
+            "name": "Email Routing Rules Read",
+            "scopes": [
+              "com.cloudflare.api.account.zone"
+            ]
           }
         ],
         "success": true

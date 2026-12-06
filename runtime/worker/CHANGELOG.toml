@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.5"
+summary = "cloud.cloudflare 0.3.1: the executor reads a space that owns a zone (a lender) on a token holding that zone's read permissions, so a lender's console gets its snapshot and can take proposals. The console's answer before the first read says how the read starts (MINT_KEY and the owner opening the console, then hourly) instead of a ten-minute cron."
+
+[[entry]]
 version = "0.3.4"
 summary = "spaces.plan 0.5.0 and spaces.host 0.2.2: a lease may copy its mail to another lent name's address (handed over to that lease), never to its own."
 
