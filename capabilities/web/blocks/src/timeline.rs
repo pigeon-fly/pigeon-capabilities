@@ -527,9 +527,6 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
             }
         }
         let spans: Vec<Item> = t.span.iter().map(|s| span_of(s, &mut push)).collect();
-        for area in areas_apart(&spans) {
-            push(at, apart(&t.id, &area));
-        }
         timeline.items.extend(spans);
         for g in &t.group {
             let at = g.span().start;
@@ -539,9 +536,6 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
             let _ = &r.gap_label;
             let redacted_width = width(at, &r.redacted_width, &mut push);
             let children: Vec<Item> = r.span.iter().map(|s| span_of(s, &mut push)).collect();
-            for area in areas_apart(&children) {
-                push(at, apart(&t.id, &area));
-            }
             timeline.items.push(Item {
                 track: t.id.clone(),
                 colour: t.colour.clone(),
@@ -576,38 +570,6 @@ fn is_site_path(s: &str) -> bool {
         && !s
             .chars()
             .any(|c| c.is_whitespace() || c == '"' || c == '\'' || c == '\\')
-}
-
-fn apart(track: &str, area: &str) -> String {
-    format!(
-        "track `{track}`: the spans of area `{area}` are not back to back: each must begin (`from`) when the one before it ends (`to`), with nothing between"
-    )
-}
-
-/// The areas whose spans, in order of their start, are not one unbroken run.
-fn areas_apart(spans: &[Item]) -> Vec<String> {
-    let mut sorted: Vec<&Item> = spans.iter().collect();
-    sorted.sort_by_key(|i| i.from.map_or(i64::MIN, When::key));
-    let mut out: Vec<String> = Vec::new();
-    let mut seen: Vec<&str> = Vec::new();
-    for (k, i) in sorted.iter().enumerate() {
-        let Some(area) = i.area.as_deref() else {
-            continue;
-        };
-        if k > 0 && sorted[k - 1].area.as_deref() == Some(area) {
-            let prev = sorted[k - 1];
-            let touch = matches!((prev.to, i.from), (Some(a), Some(b)) if a.key() == b.key());
-            if !touch && !out.iter().any(|o| o == area) {
-                out.push(area.to_owned());
-            }
-            continue;
-        }
-        if seen.contains(&area) && !out.iter().any(|o| o == area) {
-            out.push(area.to_owned());
-        }
-        seen.push(area);
-    }
-    out
 }
 
 /// A redaction bar, `width` characters wide when given, with "redacted" for screen readers.
@@ -938,9 +900,12 @@ toggle = "off"
         ));
         assert_eq!(p.len(), 3, "{p:?}");
 
-        // Area R's spans have a gap between them; area S's have another area between them.
-        let p = problems(&format!(
-            "{PLACES}
+        // An area may come back: each back-to-back run of it is its own band, so a gap or
+        // another span between an area's spans is no problem.
+        parse(
+            "t.toml",
+            &format!(
+                "{PLACES}
   [[track.span]]
   label = \"Town D\"
   area = \"Region R\"
@@ -969,10 +934,9 @@ toggle = "off"
   area = \"Region S\"
   from = \"2015\"
 "
-        ));
-        assert_eq!(p.len(), 2, "{p:?}");
-        assert!(p[0].contains("area `Region R` are not back to back"));
-        assert!(p[1].contains("area `Region S` are not back to back"));
+            ),
+        )
+        .expect("an area may come back");
 
         let p = problems(&format!("{PLACES}lane = \"merged\"\n"));
         assert!(

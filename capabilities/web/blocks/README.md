@@ -127,7 +127,7 @@ Component `web.blocks`, layer 2 (Part).
   no script, its positions in the page's own stylesheet. For the chart:
   - a span (also a group's) takes `country` (ISO 3166-1 alpha-2, in capitals; its flag must be
     in `[flags]`), `area` (back-to-back spans of one area are one band named after the area;
-    spans of an area with a gap or another span between them are refused) and `prominent` (its
+    an area may come back later, as a band of its own) and `prominent` (its
     band shows its flag, then its name, where both fit);
   - the top-level `[flags]` maps a country code to a site path of an image (`AA =
     "/flags/aa.png"`); `site` refuses one that is not a file under `static/`;
