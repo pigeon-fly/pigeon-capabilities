@@ -140,6 +140,7 @@ fn a_trusted_space_s_proposals_are_shown_read_only() {
                 }),
             }]),
             account: Some(serde_json::json!({"read_at_ms": 0})),
+            approver: true,
             errors: vec![],
         },
         PeerRead {
@@ -147,6 +148,7 @@ fn a_trusted_space_s_proposals_are_shown_read_only() {
             platform: "platform-c.example.test".into(),
             proposals: None,
             account: None,
+            approver: false,
             errors: vec!["no <answer>".into()],
         },
     ];
@@ -168,6 +170,42 @@ fn a_trusted_space_s_proposals_are_shown_read_only() {
     assert!(body.contains("add the &lt;bucket&gt; b"));
     assert!(body.contains("Its account read 1970-01-01T00:00:00Z."));
     assert!(body.contains("no &lt;answer&gt;"));
-    // Approved over there: no button here.
+    // Applied already: no button here, and never the local one.
     assert!(!body.contains("data-approve=\"p&lt;1&gt;\""));
+    assert!(!body.contains("data-remote-approve"));
+    // A waiting one, where this space approves: approved here, sent there.
+    let mut waiting = peers.clone();
+    if let Some(ps) = waiting[0].proposals.as_mut() {
+        ps[0].status = "waiting".into();
+    }
+    let body = page(&View {
+        mint_key: true,
+        account_read_ms: None,
+        mail: 0,
+        proposals: vec![],
+        passkeys: &[],
+        tokens: vec![],
+        proposers: &[],
+        propose_command: "host propose",
+        peers: &waiting,
+    })
+    .body();
+    assert!(body.contains(
+        "data-remote-approve data-platform=\"platform-b.example.test\" data-space=\"home-b\" \
+         data-id=\"p&lt;1&gt;\" data-digest=\"d1\""
+    ));
+    waiting[0].approver = false;
+    let body = page(&View {
+        mint_key: true,
+        account_read_ms: None,
+        mail: 0,
+        proposals: vec![],
+        passkeys: &[],
+        tokens: vec![],
+        proposers: &[],
+        propose_command: "host propose",
+        peers: &waiting,
+    })
+    .body();
+    assert!(!body.contains("data-remote-approve"));
 }

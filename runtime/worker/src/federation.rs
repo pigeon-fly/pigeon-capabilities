@@ -31,9 +31,14 @@ use pigeon_web_console::host::federation as fed;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::console::{Console, Reply, Req, bearer};
+use pigeon_cloud_tokens::proposal::{Approval, Status};
+use pigeon_identity_oauth::approval;
+use pigeon_identity_passkeys::{Assertion, issue, purpose, request_options, write_digest};
+use pigeon_web_console::host::{SessionRecord, Who};
+
+use crate::console::{Console, Reply, Req, bearer, internal};
 use crate::keys;
-use crate::store::{Store, get_json, put_json};
+use crate::store::{Store, get_json, put_json, update};
 
 /// Where the seen ids are kept, under the host's prefix.
 pub const SEEN: &str = "_pigeon/federation/seen/";
@@ -92,7 +97,12 @@ fn redact(line: &str, known: &[String]) -> String {
 /// The proposals as another platform's console reads them, newest first: what each would do
 /// and where it is, never its inputs, who sent it or how it was approved. Any address in
 /// `known` (the forward destinations) is replaced.
-pub fn proposals_view(proposals: &[Proposal], known: &[String], now_ms: i64) -> Value {
+pub fn proposals_view(
+    proposals: &[Proposal],
+    known: &[String],
+    approver: bool,
+    now_ms: i64,
+) -> Value {
     let one = |p: &Proposal| fed::SharedProposal {
         id: p.id.clone(),
         status: p.word(now_ms).to_owned(),
@@ -111,6 +121,7 @@ pub fn proposals_view(proposals: &[Proposal], known: &[String], now_ms: i64) -> 
     };
     json!(fed::SharedProposals {
         proposals: proposals.iter().map(one).collect(),
+        approver,
     })
 }
 
@@ -169,6 +180,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let r = match req.bare() {
             fed::TOKEN => self.exchange_in(req, env).await,
             fed::CALL => self.call_in(req, env).await,
+            fed::APPROVE => self.approve_in(req, env).await,
             _ => return None,
         };
         Some(match r {
@@ -230,6 +242,106 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Ok(Reply::json(200, answer))
     }
 
+    /// A decision another platform's owner made on a proposal waiting here: the assertion
+    /// checked against the trust rows (`approval_in`), its id seen once, the approver one the
+    /// settings name, the proposal open and its digest the one approved. Until the approver
+    /// is known, a refusal answers as the gate; after, it says why.
+    async fn approve_in(&self, req: &Req<'_>, env: &Env) -> Result<Reply, Federated> {
+        let body: fed::Approve =
+            serde_json::from_slice(req.body).map_err(|e| refused(format!("the body: {e}")))?;
+        let jti = jti_of(&body.assertion).ok_or_else(|| refused("not an assertion"))?;
+        let record = &self.cfg.record;
+        let incoming = Incoming {
+            audience: self.cfg.origin().to_owned(),
+            seen: seen(self.state, &jti).await.map_err(refused)?,
+        };
+        let rules = rules_for(record, self.cfg.settings.federation);
+        let (remote, v) =
+            platform::approval_in(&body.assertion, record, &incoming, &rules, env.now_ms)
+                .map_err(refused)?;
+        remember(self.state, &v.jti).await.map_err(refused)?;
+        if remote.target != record.id {
+            return Err(refused(format!("a decision for {}", remote.target)));
+        }
+        if !self.cfg.settings.approves(&remote.space, &remote.platform) {
+            return Err(refused(format!(
+                "owner:{}@{} is not one of the approvers",
+                remote.space, remote.platform
+            )));
+        }
+        let conflict = |why: &str| Federated::Answer(Reply::error(409, why));
+        let id = remote.approval.as_str();
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(conflict("no such proposal"));
+        }
+        let key = crate::console::at::proposal(id);
+        let p = get_json::<S, Proposal>(self.state, &key)
+            .await
+            .map_err(refused)?
+            .map(|(p, _)| p)
+            .ok_or_else(|| conflict("no such proposal"))?;
+        if !p.open(env.now_ms) {
+            return Err(conflict("the proposal no longer waits"));
+        }
+        if p.digest != remote.digest {
+            return Err(conflict(
+                "the proposal is not the one approved: its digest differs",
+            ));
+        }
+        let person = format!("{}@{}", remote.person, remote.platform);
+        let binding = self.binding(&person, &p).0;
+        let digest = p.digest.clone();
+        let mut moved = false;
+        update(self.state, &key, |q: &mut Proposal| {
+            if q.status != Status::Pending || q.digest != digest {
+                return Ok(false);
+            }
+            if remote.approve {
+                q.status = Status::Approved;
+                q.approval = Some(Approval {
+                    person: person.clone(),
+                    credential: format!("remote:{}", remote.platform),
+                    at_ms: env.now_ms,
+                    binding: binding.clone(),
+                });
+            } else {
+                q.status = Status::Rejected;
+            }
+            moved = true;
+            Ok(true)
+        })
+        .await
+        .map_err(refused)?;
+        if !moved {
+            return Err(conflict("the proposal changed while it was decided"));
+        }
+        self.audit(
+            &p.id,
+            &crate::console::proposals::decision_record(&p, &person, remote.approve, env.now_ms),
+        )
+        .await;
+        crate::log(&format!(
+            "federation: proposal {} {} by {person}",
+            p.id,
+            if remote.approve {
+                "approved"
+            } else {
+                "rejected"
+            }
+        ));
+        if remote.approve {
+            self.queued.borrow_mut().push(p.id.clone());
+        }
+        Ok(Reply::json(
+            200,
+            json!({
+                "ok": true,
+                "id": p.id,
+                "status": if remote.approve { "approved, queued" } else { "rejected" },
+            }),
+        ))
+    }
+
     async fn call_in(&self, req: &Req<'_>, env: &Env) -> Result<Reply, Federated> {
         let token = bearer(req.authorization).ok_or_else(|| refused("no token"))?;
         let key = fed::token_key(&pigeon_identity_oauth::server::hash(token));
@@ -254,7 +366,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let body = if tool == fed::PROPOSALS {
             let known = self.known_addresses(snapshot.as_ref()).await;
             let proposals = self.proposals().await.map_err(refused)?;
-            proposals_view(&proposals, &known, env.now_ms)
+            let approver = self.cfg.settings.approves(&kept.space, &kept.platform);
+            proposals_view(&proposals, &known, approver, env.now_ms)
         } else {
             account_view(snapshot.as_ref())
         };
@@ -414,7 +527,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             match r {
                 Ok((200, v)) if *tool == fed::PROPOSALS => {
                     match serde_json::from_value::<fed::SharedProposals>(v) {
-                        Ok(p) => read.proposals = Some(p.proposals),
+                        Ok(p) => {
+                            read.proposals = Some(p.proposals);
+                            read.approver = p.approver;
+                        }
                         Err(e) => read.errors.push(format!("{tool}: {e}")),
                     }
                 }
@@ -426,6 +542,177 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             }
         }
         read
+    }
+}
+
+/// The `jti` of a JWT, read before it is checked: what the seen ids are asked for.
+fn jti_of(jwt: &str) -> Option<String> {
+    use base64::Engine as _;
+    let claims = jwt.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(claims)
+        .ok()?;
+    let v: Value = serde_json::from_slice(&bytes).ok()?;
+    Some(v.get("jti")?.as_str()?.to_owned())
+}
+
+/// What the owner's passkey binds when they approve a proposal waiting on another platform:
+/// the person, that platform, space and proposal, and the plan's digest.
+pub fn remote_binding(person: &str, t: &fed::RemoteTarget) -> String {
+    let d = write_digest(
+        "approve-remote",
+        person,
+        &json!({"platform": t.platform, "space": t.space, "proposal": t.id}),
+        &json!({"plan": t.digest}),
+        None,
+    );
+    purpose("approve-remote", &d)
+}
+
+impl<S: Store, H: Http> Console<'_, S, H> {
+    /// **Approvals, out.** The owner deciding on a trusted space's proposal from this console:
+    /// approving takes their passkey here ([`fed::REMOTE_BEGIN`], [`fed::REMOTE_FINISH`]),
+    /// refusing only their session ([`fed::REMOTE_REJECT`]). The decision is signed with the
+    /// trust key and sent to the other platform, which decides whether it counts. None when
+    /// the path is not one of these or the request is not the owner's.
+    pub async fn remote_decision<W: Web>(
+        &self,
+        who: &Who,
+        req: &Req<'_>,
+        web: &W,
+        env: &Env,
+    ) -> Option<Reply> {
+        let path = req.bare();
+        if ![fed::REMOTE_BEGIN, fed::REMOTE_FINISH, fed::REMOTE_REJECT].contains(&path) {
+            return None;
+        }
+        let Who::Owner(session) = who else {
+            return None;
+        };
+        if req.method != "POST" {
+            return None;
+        }
+        if !self.same_origin(req) {
+            return Some(Reply::error(403, "not from the console's origin"));
+        }
+        Some(
+            self.remote_route(session, path, req, web, env)
+                .await
+                .unwrap_or_else(|r| r),
+        )
+    }
+
+    async fn remote_route<W: Web>(
+        &self,
+        session: &SessionRecord,
+        path: &str,
+        req: &Req<'_>,
+        web: &W,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
+        let (target, assertion): (fed::RemoteTarget, Option<Value>) = if path == fed::REMOTE_FINISH
+        {
+            let f: fed::RemoteFinish = Reply::parse(req.body)?;
+            (f.target, Some(f.assertion))
+        } else {
+            (Reply::parse(req.body)?, None)
+        };
+        let record = &self.cfg.record;
+        let peer = fed::peers(record)
+            .into_iter()
+            .find(|p| p.platform.eq_ignore_ascii_case(&target.platform) && p.space == target.space)
+            .ok_or_else(|| Reply::error(404, "not a space this one accepts"))?;
+        let rules = rules_for(record, self.cfg.settings.federation);
+        let audience = platform::approval_out(record, &peer.platform, &rules)
+            .map_err(|p| Reply::error(403, p.to_string()))?;
+        let purpose = remote_binding(&session.person, &target);
+        let approve = match (path, assertion) {
+            (fed::REMOTE_BEGIN, _) => {
+                let c = issue(env, &purpose);
+                self.keep_challenge(&c).await.map_err(internal)?;
+                let mine: Vec<String> = self
+                    .passkeys()
+                    .await
+                    .map_err(internal)?
+                    .into_iter()
+                    .filter(|k| k.credential.person == session.person)
+                    .map(|k| k.credential.id)
+                    .collect();
+                return Ok(Reply::json(
+                    200,
+                    request_options(&c, &self.cfg.rp.id, &mine),
+                ));
+            }
+            (_, Some(a)) => {
+                let a: Assertion = serde_json::from_value(a)
+                    .map_err(|e| Reply::error(400, format!("the assertion: {e}")))?;
+                let v = self
+                    .check_assertion(&a, &purpose, env.now_ms)
+                    .await
+                    .map_err(|e| Reply::error(403, e))?;
+                if v.person != session.person {
+                    return Err(Reply::error(403, "another person's passkey"));
+                }
+                true
+            }
+            _ => false,
+        };
+        let secret = self
+            .trust_secret()
+            .ok_or_else(|| Reply::error(409, "no trust key: run `pigeon apply` to make one"))?;
+        let decision = approval::Decision {
+            person: session.person.clone(),
+            space: record.id.clone(),
+            target: peer.space.clone(),
+            approval: target.id.clone(),
+            digest: target.digest.clone(),
+            approve,
+            passkey: approve,
+        };
+        let claims = approval::Claims::new(env, self.cfg.origin(), &audience, &decision);
+        let signed = exchange::public_key(&secret)
+            .map(|public| pigeon_spaces::trust::key_id(&public))
+            .and_then(|kid| approval::sign(&secret, &kid, &claims))
+            .map_err(|p| Reply::error(500, format!("the trust key: {p}")))?;
+        let origin = peer.origin.trim_end_matches('/');
+        let sent = web
+            .post_json(
+                &format!("{origin}{}", fed::APPROVE),
+                None,
+                &json!(fed::Approve { assertion: signed }),
+            )
+            .await;
+        crate::log(&format!(
+            "federation: {} proposal {} on {}@{}: {}",
+            if approve { "approved" } else { "rejected" },
+            target.id,
+            peer.space,
+            peer.platform,
+            match &sent {
+                Ok((s, _)) => s.to_string(),
+                Err(e) => e.clone(),
+            }
+        ));
+        match sent {
+            Ok((200, v)) => Ok(Reply::json(
+                200,
+                json!({"ok": true, "id": target.id, "status": v.get("status").cloned().unwrap_or(Value::Null)}),
+            )),
+            Ok((409, v)) => Err(Reply::error(
+                409,
+                v.get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("refused there"),
+            )),
+            Ok((status, _)) => Err(Reply::error(
+                502,
+                format!(
+                    "refused there ({status}): is this space one of {}'s approvers?",
+                    peer.space
+                ),
+            )),
+            Err(e) => Err(Reply::error(502, e)),
+        }
     }
 }
 

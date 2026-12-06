@@ -440,6 +440,19 @@ fn peers_section(peers: &[federation::PeerRead]) -> String {
                     if let Some(at) = q.approved_ms {
                         h.push_str(&format!("<p>Approved {}.</p>", esc(&time(at))));
                     }
+                    if p.approver && q.status == "waiting" {
+                        let data = format!(
+                            "data-platform=\"{}\" data-space=\"{}\" data-id=\"{}\" data-digest=\"{}\"",
+                            esc(&p.platform),
+                            esc(&p.space),
+                            esc(&q.id),
+                            esc(&q.digest)
+                        );
+                        h.push_str(&format!(
+                            "<p><button type=\"button\" data-remote-approve {data}>Approve with a passkey</button> \
+                             <button type=\"button\" data-remote-reject {data}>Reject</button></p>"
+                        ));
+                    }
                     if let Some(o) = &q.outcome {
                         h.push_str(&format!(
                             "<p>Run {}: {}{}</p>",
@@ -650,6 +663,17 @@ document.addEventListener("DOMContentLoaded", () => {
     say("Proposal " + id + ": " + (r.run && r.run.status) + (r.run && r.run.reason ? " - " + r.run.reason : ""));
     setTimeout(() => location.reload(), 1500);
   });
+  const remote = el => ({ platform: el.dataset.platform, space: el.dataset.space, id: el.dataset.id, digest: el.dataset.digest });
+  on("[data-remote-approve]", async el => {
+    const t = remote(el);
+    say("Approving " + t.id + " on " + t.platform + "...");
+    const o = await post("/_pigeon/console/remote/begin", t);
+    const c = await navigator.credentials.get(getOptions(o));
+    const r = await post("/_pigeon/console/remote/finish", Object.assign({ assertion: assertion(c) }, t));
+    say("Proposal " + t.id + " on " + t.platform + ": " + (r.status || "sent"));
+    setTimeout(() => location.reload(), 1500);
+  });
+  on("[data-remote-reject]", async el => { await post("/_pigeon/console/remote/reject", remote(el)); location.reload(); });
   on("[data-reject]", async el => { await post("/_pigeon/console/reject", { id: el.dataset.reject }); location.reload(); });
   on("#add-passkey", async () => {
     const o = await post("/_pigeon/console/passkeys/begin");

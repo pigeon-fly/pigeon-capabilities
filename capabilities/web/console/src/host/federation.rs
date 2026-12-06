@@ -39,6 +39,16 @@ pub const CALL: &str = "/_pigeon/federation/call";
 /// Where exchanged tokens are kept, by hash, until they expire.
 pub const TOKENS: &str = "_pigeon/federation/tokens/";
 
+/// Where another platform sends a decision on a proposal waiting here: `{"assertion": …}`,
+/// an `identity.oauth::approval` assertion its trust key signed.
+pub const APPROVE: &str = "/_pigeon/federation/approve";
+
+/// The owner's console, deciding on a trusted space's proposal: the passkey ceremony's two
+/// steps ([`RemoteTarget`], then [`RemoteFinish`]), and a refusal (signed in, no passkey).
+pub const REMOTE_BEGIN: &str = "/_pigeon/console/remote/begin";
+pub const REMOTE_FINISH: &str = "/_pigeon/console/remote/finish";
+pub const REMOTE_REJECT: &str = "/_pigeon/console/remote/reject";
+
 /// The app a console calls through, as a `[[share]]` or `[[accept]]` row names it. A grant
 /// across platforms names its app (`*` never crosses).
 pub const APP: &str = "console";
@@ -192,6 +202,36 @@ pub struct SharedOutcome {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SharedProposals {
     pub proposals: Vec<SharedProposal>,
+    /// Whether the space that read them approves them (the host's `approvers`).
+    #[serde(default)]
+    pub approver: bool,
+}
+
+/// A proposal waiting on another platform, as the owner decides on it here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteTarget {
+    pub platform: String,
+    pub space: String,
+    /// The proposal's id there.
+    pub id: String,
+    /// The plan's digest its card showed.
+    pub digest: String,
+}
+
+/// The owner's passkey assertion for a [`RemoteTarget`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RemoteFinish {
+    #[serde(flatten)]
+    pub target: RemoteTarget,
+    pub assertion: serde_json::Value,
+}
+
+/// What [`APPROVE`] is sent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Approve {
+    pub assertion: String,
 }
 
 /// What the owner's console read from one peer: the reads that answered, and why any did not.
@@ -203,6 +243,9 @@ pub struct PeerRead {
     pub proposals: Option<Vec<SharedProposal>>,
     /// The `account` read's answer.
     pub account: Option<serde_json::Value>,
+    /// Whether this space approves its proposals.
+    #[serde(default)]
+    pub approver: bool,
     /// What went wrong, said to the owner only.
     pub errors: Vec<String>,
 }
@@ -214,6 +257,7 @@ impl PeerRead {
             platform: peer.platform.clone(),
             proposals: None,
             account: None,
+            approver: false,
             errors: Vec::new(),
         }
     }

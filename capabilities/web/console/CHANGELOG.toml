@@ -4,7 +4,7 @@
 [[entry]]
 version = "0.2.0"
 breaking = true
-summary = "Federation's reads (N7): `proposals` and `account` are declared as shareable reads, and `host::federation` holds what a host needs to share them and read them from a trusted space of another platform: the endpoints (`TOKEN`, `CALL`), the exchanged tokens' keys, the console's caller and the owner's access, the peers an `[[accept]]` names (`peers`), and the shared shapes (`SharedProposal`, `PeerRead`). The page shows a \"Trusted spaces\" section, read only, from `View::peers`."
+summary = "Federation's reads (N7): `proposals` and `account` are declared as shareable reads, and `host::federation` holds what a host needs to share them and read them from a trusted space of another platform: the endpoints (`TOKEN`, `CALL`), the exchanged tokens' keys, the console's caller and the owner's access, the peers an `[[accept]]` names (`peers`), and the shared shapes (`SharedProposal`, `PeerRead`). The page shows a \"Trusted spaces\" section, read only, from `View::peers`. F3: where the peer names this space among its approvers (`SharedProposals::approver`, `PeerRead::approver`), a waiting proposal there carries \"Approve with a passkey\" and \"Reject\": the owner's passkey here (`REMOTE_BEGIN`, `REMOTE_FINISH`; refusing takes the session alone, `REMOTE_REJECT`), the decision sent to `APPROVE` (`Approve`)."
 migration = "A host building `host::View` sets `peers` (`&[]` when the space does not federate)."
 
 [[entry]]

@@ -560,3 +560,43 @@ fn trust_rows_need_a_federating_host_and_a_home_record() {
     );
     assert!(problems.to_string().contains("home space"), "{problems}");
 }
+
+#[test]
+fn an_approver_from_another_platform_is_the_home_owner_of_a_trusted_one() {
+    let (record, host) = federating();
+    let with = |a: &str| {
+        host.replace(
+            "federation = true",
+            &format!("federation = true\napprovers = [\"{a}\"]"),
+        )
+    };
+    let problems = |h: &str| {
+        federation_problems(
+            &pigeon_spaces::parse(&record).expect("record"),
+            &pigeon_spaces::host::HostSettings::parse("host.toml", h).expect("settings"),
+        )
+    };
+    let ok = with("owner:home-b@platform-b.example.test");
+    assert!(!problems(&ok).has_errors(), "{}", problems(&ok));
+    Space::load(&record, &ok, &offer_(), &|_| None).expect("loads");
+    let s = pigeon_spaces::host::HostSettings::parse("host.toml", &ok).expect("settings");
+    assert!(s.approves("home-b", "Platform-B.example.test"));
+    assert!(!s.approves("home-c", "platform-b.example.test"));
+
+    let untrusted = problems(&with("owner:home-c@platform-c.example.test"));
+    assert!(
+        untrusted.to_string().contains("no [[trust]] row"),
+        "{untrusted}"
+    );
+    let not_home = problems(&with("owner:other@platform-b.example.test"));
+    assert!(
+        not_home.to_string().contains("home space is home-b"),
+        "{not_home}"
+    );
+
+    // The form, and federation, are the settings' own checks.
+    let bad = with("home-b@platform-b.example.test");
+    assert!(pigeon_spaces::host::HostSettings::parse("host.toml", &bad).is_err());
+    let off = with("owner:home-b@platform-b.example.test").replace("federation = true\n", "");
+    assert!(pigeon_spaces::host::HostSettings::parse("host.toml", &off).is_err());
+}

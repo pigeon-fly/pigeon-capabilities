@@ -81,6 +81,12 @@ pub struct HostSettings {
     /// `[[trust]]` row. The first apply makes the key. Needs `[buckets]`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub federation: bool,
+    /// Who else approves this space's proposals, for a federating host: the owners of spaces on
+    /// other platforms, as `owner:<space>@<platform>`, each approving on their own platform
+    /// with their passkey there (plan.md, "A remote approver"). The platform must be one the
+    /// record trusts, and the space its home. The host's own owner still approves as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approvers: Vec<String>,
     /// A borrower: the space that lends it its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lender: Option<LenderPin>,
@@ -319,6 +325,16 @@ impl HostSettings {
         }
     }
 
+    /// Whether the owner of `space` on `platform` is one of [`HostSettings::approvers`].
+    pub fn approves(&self, space: &str, platform: &str) -> bool {
+        self.federation
+            && self
+                .approvers
+                .iter()
+                .filter_map(|a| remote_owner(a))
+                .any(|(s, p)| s == space && p.eq_ignore_ascii_case(platform))
+    }
+
     /// Whether the Worker's executor runs in a Durable Object: a console on runtime 0.2 or
     /// later (plan.md, "R3"). Before it, the executor ran under an R2 lock object.
     pub fn executor_object(&self) -> bool {
@@ -330,6 +346,19 @@ impl HostSettings {
     pub fn check(&self) -> Problems {
         let mut out = Problems::new();
         let mut err = |m: String| out.push(Problem::error(crate::codes::HOST, m));
+        if !self.approvers.is_empty() && !self.federation {
+            err(
+                "`approvers` approve from other platforms: the settings need `federation = true`"
+                    .into(),
+            );
+        }
+        for a in &self.approvers {
+            if remote_owner(a).is_none() {
+                err(format!(
+                    "`approvers` holds `{a}`, not `owner:<space>@<platform>`"
+                ));
+            }
+        }
         match &self.buckets {
             None => {
                 if self.mail_bucket.is_empty() {
@@ -441,6 +470,17 @@ impl HostSettings {
     pub fn to_toml(&self) -> Result<String, Problems> {
         toml::to_string(self).map_err(|e| one(crate::codes::HOST, e.to_string()))
     }
+}
+
+/// An approver's space and platform: `owner:<space>@<platform>`, or none when it is not one.
+pub fn remote_owner(approver: &str) -> Option<(&str, &str)> {
+    let (space, platform) = approver.strip_prefix("owner:")?.split_once('@')?;
+    let ok = pigeon_kit::address::valid_space_id(space)
+        && !platform.is_empty()
+        && platform
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'));
+    ok.then_some((space, platform))
 }
 
 /// Whether version `v` (`MAJOR.MINOR.PATCH`) is at least `major.minor`; an empty or unreadable

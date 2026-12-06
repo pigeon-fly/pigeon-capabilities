@@ -393,8 +393,7 @@ one space, its home space: the lender's platform is its zone, the borrower's its
   (`spaces/core` `trust::key_id`). `pigeon trust-key` prints the `[[trust]]` row the other side
   pins. `[[trust]]` rows need `federation = true` (`spaces.host.federation`), and
   `spaces.federation::platform::rules_for` turns calls across platforms on only for such a home.
-  The Worker keeps the assertion ids it has seen under `_pigeon/federation/seen/`. Still to
-  build: the remote approval.
+  The Worker keeps the assertion ids it has seen under `_pigeon/federation/seen/`.
 - **Reads across platforms (built second, for runtime 0.3).** A federating space answers
   `POST /_pigeon/federation/token` (an assertion another platform's trust key signed, exchanged
   for a five-minute token) and `POST /_pigeon/federation/call` (`web.console.proposals` and
@@ -404,6 +403,18 @@ one space, its home space: the lender's platform is its zone, the borrower's its
   spaces", read only. A lender forwards a `POST` under `/_pigeon/federation/` on a lease
   without a gate session (`spaces.names` 0.2.5), so a lent borrower is reachable: the lender
   must run a runtime with that change.
+- **Approvals across platforms (built third, for runtime 0.3).** The space a change waits on
+  names who else approves it in its settings: `approvers = ["owner:<space>@<platform>"]`, a
+  platform its record trusts and that row's home space (`spaces.host.federation`). Trust alone
+  lets no one approve. Where the reads say so, a waiting proposal under "Trusted spaces" carries
+  "Approve with a passkey": the owner's passkey on their own console, bound to the platform,
+  space, proposal and plan digest. Their Worker signs the decision
+  (`identity.oauth::approval`, five minutes, with `TRUST_KEY`) and posts it to
+  `/_pigeon/federation/approve`, which checks it (`approval_in`, the id seen once, an approver,
+  the proposal still waiting with that digest), marks it approved by `<person>@<platform>`,
+  audits it and hands it to the executor, which runs it as a local approval. A refusal takes
+  the session alone. A lender has no console of its own yet, so it cannot be approved this way
+  until it has one (F5).
 - **Open question 10 is answered for this pair only**: `Rules::across_platforms` turns on for
   exactly one trusted platform each side. Leases across platforms, still refused in the pure
   decision, are the lend protocol's (its own Ed25519 key); folding its key into the trust row is

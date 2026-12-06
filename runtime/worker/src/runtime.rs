@@ -767,7 +767,13 @@ async fn borrower(mut req: Request, env: &Env, s: &Served) -> Result<Response> {
     }
     // Another platform's token exchange and calls carry their own proof: no session.
     match console.federation(&creq, &kit).await {
-        Some(crate::federation::Federated::Answer(r)) => return reply(&r, false),
+        Some(crate::federation::Federated::Answer(r)) => {
+            // A remote approval is the executor's to run, as a local one is.
+            for id in console.take_queued() {
+                tell_executor(env, s, "enqueue", Some(&id)).await;
+            }
+            return reply(&r, false);
+        }
         Some(crate::federation::Federated::AsTheGate(_)) => {
             return page(&routes_gate::page_for(&method, &path), false);
         }
@@ -779,6 +785,9 @@ async fn borrower(mut req: Request, env: &Env, s: &Served) -> Result<Response> {
         && matches!(method.as_str(), "GET" | "HEAD")
     {
         console.peers = console.peer_reads(&FetchWeb, &kit).await;
+    }
+    if let Some(r) = console.remote_decision(&who, &creq, &FetchWeb, &kit).await {
+        return reply(&r, false);
     }
     if let Some(r) = console.route(&who, &creq, &kit).await {
         // An approval is handed to the executor's object, which runs it now; the owner's

@@ -437,6 +437,29 @@ pub fn federation_problems(record: &Record, settings: &HostSettings) -> Problems
             "only the home space federates across platforms: its record's account is `home`",
         ));
     }
+    for a in &settings.approvers {
+        let Some((space, platform)) = pigeon_spaces::host::remote_owner(a) else {
+            continue;
+        };
+        match record.trusts(platform) {
+            None => out.push(Problem::error(
+                codes::FEDERATION,
+                format!(
+                    "`approvers` names {a}, and no [[trust]] row trusts {platform}: its approval \
+                     could not be checked"
+                ),
+            )),
+            Some(t) if t.owner != space => out.push(Problem::error(
+                codes::FEDERATION,
+                format!(
+                    "`approvers` names {a}, but {platform}'s home space is {}: only its owner \
+                     approves from there",
+                    t.owner
+                ),
+            )),
+            Some(_) => {}
+        }
+    }
     let peers = record
         .share
         .iter()

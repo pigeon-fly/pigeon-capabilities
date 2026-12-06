@@ -193,7 +193,7 @@ fn parse<T: for<'de> Deserialize<'de>>(body: &[u8]) -> Result<T, Reply> {
 }
 
 /// One of the console's own errors as a reply.
-fn internal(e: impl std::fmt::Display) -> Reply {
+pub(crate) fn internal(e: impl std::fmt::Display) -> Reply {
     Reply::internal(e)
 }
 
@@ -289,7 +289,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Some(r.unwrap_or_else(|r| r))
     }
 
-    fn same_origin(&self, req: &Req<'_>) -> bool {
+    pub(crate) fn same_origin(&self, req: &Req<'_>) -> bool {
         req.origin == Some(self.cfg.origin())
     }
 }

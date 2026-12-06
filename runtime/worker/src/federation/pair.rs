@@ -51,9 +51,10 @@ keys = [{{ kid = "{kid}", public = "{public}" }}]
     )
 }
 
-fn settings(me: &str) -> String {
+fn settings_with(me: &str, extra: &str) -> String {
     format!(
         r#"
+{extra}
 runtime = "0.3.0"
 account = "00000000000000000000000000000001"
 compatibility_date = "2026-11-01"
@@ -78,7 +79,11 @@ key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 }
 
 fn config(me: &str, record: &str, forward_to: Option<&str>) -> Config {
-    let s = settings(me);
+    config_with(me, record, forward_to, "")
+}
+
+fn config_with(me: &str, record: &str, forward_to: Option<&str>, extra: &str) -> Config {
+    let s = settings_with(me, extra);
     let space = Space::load(record, &s, &crate::space::offer(), &|_| None).expect("space");
     Config::new(
         &space,
@@ -123,6 +128,8 @@ struct To<'a> {
     serial: RefCell<u8>,
     /// The last exchange's body, to send again.
     exchanged: RefCell<Vec<u8>>,
+    /// The last decision's body, to send again.
+    decided: RefCell<Vec<u8>>,
 }
 
 impl Web for To<'_> {
@@ -139,6 +146,9 @@ impl Web for To<'_> {
         let body = serde_json::to_vec(body).unwrap();
         if path == fed::TOKEN {
             *self.exchanged.borrow_mut() = body.clone();
+        }
+        if path == fed::APPROVE {
+            *self.decided.borrow_mut() = body.clone();
         }
         let auth = bearer.map(|t| format!("Bearer {t}"));
         let req = Req {
@@ -216,6 +226,7 @@ fn a_trusted_space_s_proposals_are_read_until_it_stops_sharing() {
             calls: RefCell::default(),
             serial: RefCell::default(),
             exchanged: RefCell::default(),
+            decided: RefCell::default(),
         };
 
         let reads = a.peer_reads(&web, &env(1)).await;
@@ -270,6 +281,7 @@ fn a_trusted_space_s_proposals_are_read_until_it_stops_sharing() {
             calls: RefCell::default(),
             serial: RefCell::new(50),
             exchanged: RefCell::default(),
+            decided: RefCell::default(),
         };
         let gone = a.peer_reads(&web2, &env(3)).await;
         assert!(gone[0].proposals.is_none() && gone[0].account.is_none());
@@ -325,6 +337,7 @@ fn a_space_that_does_not_federate_answers_nothing_and_reads_nothing() {
             calls: RefCell::default(),
             serial: RefCell::default(),
             exchanged: RefCell::default(),
+            decided: RefCell::default(),
         };
         assert!(b.peer_reads(&web, &env(1)).await.is_empty());
     });
@@ -351,5 +364,281 @@ fn a_bad_body_or_a_get_is_refused_as_the_gate_or_not_answered() {
         ));
         req.method = "GET";
         assert!(b.federation(&req, &env(1)).await.is_none());
+    });
+}
+
+/// home-a's owner, signed in, with a passkey of home-a's: what the browser would answer.
+struct Owner {
+    key: p256::ecdsa::SigningKey,
+    session: SessionRecord,
+}
+
+const ORIGIN_A: &str = "https://home-a.example.test";
+
+impl Owner {
+    async fn enrol(state: &Memory) -> Owner {
+        let key = p256::ecdsa::SigningKey::from_slice(&[3; 32]).unwrap();
+        let point = key.verifying_key().to_encoded_point(false);
+        let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        let credential = pigeon_identity_passkeys::Credential {
+            id: "cred-a".into(),
+            person: "owner".into(),
+            rp_id: "home-a.example.test".into(),
+            point: b64.encode(point.as_bytes()),
+            sign_count: 0,
+            origin: ORIGIN_A.into(),
+        };
+        put_json(
+            state,
+            &at::passkey(&pigeon_web_console::host::hash("cred-a")),
+            &pigeon_web_console::host::Stored {
+                credential,
+                added_ms: NOW,
+                how: "enrolment".into(),
+            },
+        )
+        .await
+        .unwrap();
+        let session: SessionRecord = serde_json::from_value(json!({
+            "person": "owner", "credential": "cred-a", "created_ms": NOW,
+            "expires_ms": NOW + 3_600_000, "id_hash": "s1",
+        }))
+        .unwrap();
+        Owner { key, session }
+    }
+
+    /// The browser's answer to `options`' challenge, counted `count`.
+    fn answer(&self, options: &Value, count: u32) -> Value {
+        use p256::ecdsa::signature::Signer;
+        let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        let challenge = options["challenge"].as_str().expect("a challenge");
+        let client = serde_json::to_vec(&json!({
+            "type": "webauthn.get", "challenge": challenge, "origin": ORIGIN_A,
+        }))
+        .unwrap();
+        let mut data = Sha256::digest(b"home-a.example.test").to_vec();
+        data.push(0x05); // present, verified
+        data.extend_from_slice(&count.to_be_bytes());
+        let mut signed = data.clone();
+        signed.extend_from_slice(&Sha256::digest(&client));
+        let sig: p256::ecdsa::Signature = self.key.sign(&signed);
+        json!({
+            "id": "cred-a",
+            "clientDataJSON": b64.encode(&client),
+            "authenticatorData": b64.encode(&data),
+            "signature": b64.encode(sig.to_der().as_bytes()),
+        })
+    }
+}
+
+fn post<'a>(path: &'a str, body: &'a [u8]) -> Req<'a> {
+    Req {
+        method: "POST",
+        path,
+        cookie: None,
+        authorization: None,
+        origin: Some(ORIGIN_A),
+        body,
+    }
+}
+
+fn json_of(r: &Reply) -> (u16, Value) {
+    match r {
+        Reply::Json { status, body, .. } => (*status, body.clone()),
+        other => panic!("not JSON: {other:?}"),
+    }
+}
+
+#[test]
+fn the_owner_approves_a_trusted_space_s_proposal_with_their_passkey_here() {
+    pollster::block_on(async {
+        let a_cfg = config(
+            "home-a",
+            &record("home-a", "home-b", &public(&SECRET_B), ACCEPT),
+            None,
+        );
+        let shared = record("home-b", "home-a", &public(&SECRET_A), SHARE);
+        let approvers = "approvers = [\"owner:home-a@home-a.example.test\"]";
+        let b_cfg = config_with("home-b", &shared, Some(FORWARD), approvers);
+        let (a_state, b_state) = (Memory::default(), Memory::default());
+        *a_state.now_ms.borrow_mut() = NOW;
+        *b_state.now_ms.borrow_mut() = NOW;
+        for id in ["00aa", "00bb"] {
+            put_json(&b_state, &at::proposal(id), &proposal(id))
+                .await
+                .unwrap();
+        }
+        let owner = Owner::enrol(&a_state).await;
+        let who = Who::Owner(owner.session.clone());
+
+        let mut a = Console::new(&a_cfg, &a_state, &a_state, &NoApi);
+        a.trust_key = Some(trust_key(&SECRET_A));
+        let b = Console::new(&b_cfg, &b_state, &b_state, &NoApi);
+        let web = To {
+            b: &b,
+            calls: RefCell::default(),
+            serial: RefCell::default(),
+            exchanged: RefCell::default(),
+            decided: RefCell::default(),
+        };
+
+        // The read says this space approves there.
+        let reads = a.peer_reads(&web, &env(1)).await;
+        assert!(reads[0].approver, "{reads:?}");
+
+        // Approve 00aa: the passkey here, the decision there.
+        let target = json!({"platform": "home-b.example.test", "space": "home-b", "id": "00aa", "digest": "d1"});
+        let body = serde_json::to_vec(&target).unwrap();
+        let begun = a
+            .remote_decision(&who, &post(fed::REMOTE_BEGIN, &body), &web, &env(2))
+            .await
+            .expect("answered");
+        let (status, options) = json_of(&begun);
+        assert_eq!(status, 200, "{options}");
+        let mut finish = target.clone();
+        finish["assertion"] = owner.answer(&options, 1);
+        let body = serde_json::to_vec(&finish).unwrap();
+        let done = a
+            .remote_decision(&who, &post(fed::REMOTE_FINISH, &body), &web, &env(3))
+            .await
+            .expect("answered");
+        let (status, answer) = json_of(&done);
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(answer["status"], "approved, queued");
+        let (kept, _) = get_json::<_, Proposal>(&b_state, &at::proposal("00aa"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(kept.status, Status::Approved);
+        let approval = kept.approval.clone().unwrap();
+        assert_eq!(approval.person, "owner@home-a.example.test");
+        assert_eq!(approval.credential, "remote:home-a.example.test");
+        // Bound as the executor checks it before it runs.
+        assert_eq!(approval.binding, b.binding(&approval.person, &kept).0);
+        assert_eq!(b.take_queued(), vec!["00aa".to_owned()]);
+
+        // The same passkey answer again is refused: its challenge was taken.
+        let again = a
+            .remote_decision(&who, &post(fed::REMOTE_FINISH, &body), &web, &env(4))
+            .await
+            .unwrap();
+        assert_eq!(json_of(&again).0, 403);
+
+        // The signed approval sent again is refused there, as the gate: seen once.
+        let replay = web.decided.borrow().clone();
+        let mut req = post(fed::APPROVE, &replay);
+        req.origin = None;
+        assert!(matches!(
+            b.federation(&req, &env(40)).await,
+            Some(Federated::AsTheGate(_))
+        ));
+
+        // A digest that is not the proposal's is refused there, and says why.
+        let stale = json!({"platform": "home-b.example.test", "space": "home-b", "id": "00bb", "digest": "d-old"});
+        let body = serde_json::to_vec(&stale).unwrap();
+        let begun = a
+            .remote_decision(&who, &post(fed::REMOTE_BEGIN, &body), &web, &env(5))
+            .await
+            .unwrap();
+        let mut finish = stale.clone();
+        finish["assertion"] = owner.answer(&json_of(&begun).1, 2);
+        let body = serde_json::to_vec(&finish).unwrap();
+        let refused = a
+            .remote_decision(&who, &post(fed::REMOTE_FINISH, &body), &web, &env(6))
+            .await
+            .unwrap();
+        let (status, why) = json_of(&refused);
+        assert_eq!(status, 409, "{why}");
+        assert!(why["error"].as_str().unwrap().contains("digest"), "{why}");
+
+        // Rejecting takes the session alone.
+        let reject = json!({"platform": "home-b.example.test", "space": "home-b", "id": "00bb", "digest": "d1"});
+        let body = serde_json::to_vec(&reject).unwrap();
+        let r = a
+            .remote_decision(&who, &post(fed::REMOTE_REJECT, &body), &web, &env(7))
+            .await
+            .unwrap();
+        assert_eq!(json_of(&r).0, 200);
+        let (kept, _) = get_json::<_, Proposal>(&b_state, &at::proposal("00bb"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(kept.status, Status::Rejected);
+        assert!(b.take_queued().is_empty());
+
+        // Not from the console's origin, or not the owner: nothing is sent.
+        let mut elsewhere = post(fed::REMOTE_REJECT, &body);
+        elsewhere.origin = Some("https://example.test");
+        let r = a
+            .remote_decision(&who, &elsewhere, &web, &env(8))
+            .await
+            .unwrap();
+        assert_eq!(json_of(&r).0, 403);
+        assert!(
+            a.remote_decision(
+                &Who::Nobody,
+                &post(fed::REMOTE_REJECT, &body),
+                &web,
+                &env(8)
+            )
+            .await
+            .is_none()
+        );
+    });
+}
+
+#[test]
+fn a_decision_from_a_space_that_is_not_an_approver_is_answered_as_the_gate() {
+    pollster::block_on(async {
+        let a_cfg = config(
+            "home-a",
+            &record("home-a", "home-b", &public(&SECRET_B), ACCEPT),
+            None,
+        );
+        // home-b shares its reads, and names no approvers.
+        let b_cfg = config(
+            "home-b",
+            &record("home-b", "home-a", &public(&SECRET_A), SHARE),
+            None,
+        );
+        let (a_state, b_state) = (Memory::default(), Memory::default());
+        *a_state.now_ms.borrow_mut() = NOW;
+        put_json(&b_state, &at::proposal("00aa"), &proposal("00aa"))
+            .await
+            .unwrap();
+        let owner = Owner::enrol(&a_state).await;
+        let who = Who::Owner(owner.session.clone());
+        let mut a = Console::new(&a_cfg, &a_state, &a_state, &NoApi);
+        a.trust_key = Some(trust_key(&SECRET_A));
+        let b = Console::new(&b_cfg, &b_state, &b_state, &NoApi);
+        let web = To {
+            b: &b,
+            calls: RefCell::default(),
+            serial: RefCell::default(),
+            exchanged: RefCell::default(),
+            decided: RefCell::default(),
+        };
+        assert!(!a.peer_reads(&web, &env(1)).await[0].approver);
+
+        let target = json!({"platform": "home-b.example.test", "space": "home-b", "id": "00aa", "digest": "d1"});
+        let body = serde_json::to_vec(&target).unwrap();
+        let begun = a
+            .remote_decision(&who, &post(fed::REMOTE_BEGIN, &body), &web, &env(2))
+            .await
+            .unwrap();
+        let mut finish = target.clone();
+        finish["assertion"] = owner.answer(&json_of(&begun).1, 1);
+        let body = serde_json::to_vec(&finish).unwrap();
+        let r = a
+            .remote_decision(&who, &post(fed::REMOTE_FINISH, &body), &web, &env(3))
+            .await
+            .unwrap();
+        let (status, why) = json_of(&r);
+        assert_eq!(status, 502, "{why}");
+        let (kept, _) = get_json::<_, Proposal>(&b_state, &at::proposal("00aa"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(kept.status, Status::Pending);
     });
 }
