@@ -35,6 +35,9 @@ radius = "6px"                                 # cards and frames; default 10px
 radius_small = "3px"                           # buttons and tags; default radius
 density = "compact"                            # sections 64px apart, 11px labels, 24px headings,
                                                # 32px buttons; default "comfortable"
+external_arrow = true                          # links that leave the site end in ↗; default false
+backdrop = "dots"                              # dots behind the page; default "none"
+backdrop_end = "posts"                         # only pages with a posts block, down to it
 
 [theme.light]                                  # any of web's TOKENS, as #rgb or #rrggbb
 accent = "#b03a6a"
@@ -47,6 +50,16 @@ bg = "#141418"
 [icons]                                        # files under static/
 favicon = "/favicon-32.png"
 touch = "/apple-touch-icon.png"
+
+[[mark_links]]                                 # a picture before every link to href
+href = "https://brand.example.test"
+image = "/marks/brand.webp"                    # a file under static/
+
+[footer]
+text = "© Person A"
+links = [{ label = "Source", href = "https://example.test/source" }]
+powered_by = { label = "Powered by Brand", href = "https://brand.example.test" }
+credit = "Icons by [Example](https://icons.example.test)"   # inline Markdown, links only
 ```
 
 The theme's `bg` is also the browser's colour around the page (`theme-color`, light and
@@ -54,6 +67,23 @@ dark). Each look option is checked strictly (a length, a number) and only what i
 written; an unset one keeps today's look. `header = false` (top level) drops the header bar and
 keeps the skip link, for a page whose hero names the site. `[footer] style = "swap"` draws the
 footer as one line whose wording swaps for its `alternate` when pressed, without script.
+
+Links, without script: `[theme] external_arrow = true` ends every link that leaves the site
+(an `http(s)` URL) in the header's nav, the footer and Markdown (a hero's `lede`, `prose`,
+entries) with a `↗` that is not underlined and words for screen readers; feeds keep their
+links plain. Each `[[mark_links]]` entry draws its `image` (a file under `static/`, else
+`site.source`; its `href` is checked as a nav link's) in a small rounded tile, cropped as the
+hero's mark, before the text of every link whose address is exactly its `href`. `[footer]
+powered_by` is a link after the footer's line (with its mark and arrow like any other);
+`credit` is a line of Markdown of which only links are kept, small and to the right. Both work
+with either footer style; the feeds' links are as they were.
+
+`[theme] backdrop = "dots"` draws a full-width field of dots behind the page from its very top
+(the hero's own `style = "dots"` is apart). With `backdrop_end` set to a block type (`posts`),
+only pages holding such a block get it, and it stops just above the first one: that block and
+everything after it, the footer too, sit on the plain background under a 1px line. Without
+`backdrop_end` every page (the 404 too) is on the dots whole. `backdrop_end` must name a block
+type and needs a `backdrop`.
 
 - **Pages** are TOML files of blocks: `content/index.toml` is `/`, `content/abc.toml` and
   `content/abc/index.toml` are `/abc/`. A file a block reads as its `source` (a prose block's

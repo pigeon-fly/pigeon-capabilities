@@ -24,7 +24,7 @@ use pigeon_web::{
 use pigeon_web_blocks::hero::{Contact, Shuffle};
 use pigeon_web_blocks::sections::{self, Event, Layout, Photo, Point};
 use pigeon_web_blocks::walks::{Kind, Walks};
-use pigeon_web_blocks::{Action, Block, HeroStyle, Step, StepsStyle, Tile, Visual};
+use pigeon_web_blocks::{Action, Block, HeroStyle, MarkFit, Step, StepsStyle, Tile, Visual};
 use serde::Serialize;
 use toml::{Table, Value};
 
@@ -150,6 +150,7 @@ fn site_config(title: String, description: String) -> SiteConfig {
         theme: Theme::default(),
         nav: Vec::new(),
         footer: None,
+        mark_links: Vec::new(),
         header: true,
         scripts: true,
         collections: BTreeMap::new(),
@@ -306,6 +307,7 @@ fn blog(repo: &Repo, file: &Table, major: u64, ctx: &mut Ctx) -> Result<(), Prob
             pill: None,
             mark: s(settings, "avatar"),
             mark_alt: s(settings, "avatar").map(|_| s(settings, "title").unwrap_or_default()),
+            mark_fit: MarkFit::Crop,
             wordmark: None,
             headline: config.title.clone(),
             wordmark_accent: None,
@@ -361,6 +363,7 @@ fn blog(repo: &Repo, file: &Table, major: u64, ctx: &mut Ctx) -> Result<(), Prob
             pill: None,
             mark: s(hero, "image"),
             mark_alt: s(hero, "image_alt"),
+            mark_fit: MarkFit::Crop,
             wordmark: None,
             headline: s(hero, "headline").unwrap_or_default(),
             wordmark_accent: None,
@@ -424,6 +427,8 @@ fn landing(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
             alternate: None,
             links: footer_links,
             style: Default::default(),
+            credit: None,
+            powered_by: None,
         });
     }
     let mut pages = collection("content/pages", "/:slug/", false, "Pages");
@@ -459,6 +464,7 @@ fn landing(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
             pill: table(h, "pill").and_then(|p| s(p, "text")),
             mark: None,
             mark_alt: None,
+            mark_fit: MarkFit::Crop,
             wordmark: None,
             headline: s(h, "title").unwrap_or_default(),
             wordmark_accent: None,
@@ -734,6 +740,8 @@ fn branding(repo: &Repo, file: &Table, kind: Kind, ctx: &mut Ctx) -> Result<(), 
                 .collect(),
             // The line swaps to its second wording when pressed, as the old page's did.
             style: pigeon_web::FooterStyle::Swap,
+            credit: None,
+            powered_by: None,
         });
     }
     let index_file = "content/index.toml";
@@ -757,6 +765,7 @@ fn branding(repo: &Repo, file: &Table, kind: Kind, ctx: &mut Ctx) -> Result<(), 
         pill: None,
         mark: Some(OLD_MARK.into()),
         mark_alt: None,
+        mark_fit: MarkFit::Crop,
         wordmark: s(h, "wordmark"),
         wordmark_accent: s(h, "wordmark_accent"),
         headline: String::new(),
@@ -965,6 +974,8 @@ fn timeline(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
             alternate: None,
             links: footer_links,
             style: Default::default(),
+            credit: None,
+            powered_by: None,
         });
     }
     if repo.file("content/timeline.toml").is_none() {
@@ -979,6 +990,7 @@ fn timeline(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
             pill: None,
             mark: None,
             mark_alt: None,
+            mark_fit: MarkFit::Crop,
             wordmark: None,
             headline: config.title.clone(),
             wordmark_accent: None,

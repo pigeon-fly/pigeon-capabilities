@@ -9,9 +9,9 @@
 //! address is not safe ([`crate::html::safe_link`]) are refused when the site is built
 //! ([`unsafe_links`]); [`render`] drops them to their text if one reaches it anyway.
 
-use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd, html};
+use pulldown_cmark::{CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html};
 
-use crate::html::{esc, href, safe_link};
+use crate::html::{LinkStyle, esc, href, safe_link};
 
 /// Lowercase ASCII letters and digits, every other run as one `-`, none at the ends: the slugs
 /// of heading ids and tags. Other letters are dropped.
@@ -75,11 +75,39 @@ pub fn line_of(text: &str, at: usize) -> u32 {
 
 /// Renders a Markdown body. `path` is the page's site path, for `#anchor` links.
 pub fn render(text: &str, path: &str) -> String {
+    render_with(text, path, &LinkStyle::default())
+}
+
+/// How an open link ends.
+enum Open {
+    /// It was dropped: so is its end.
+    Dropped,
+    /// pulldown-cmark writes it.
+    Plain,
+    /// Written here, with what goes before its `</a>`.
+    Styled(&'static str),
+}
+
+/// The address a link is written with: `#x` as `{path}#x`, an email autolink as `mailto:`.
+fn destination(link_type: LinkType, dest_url: &str, path: &str) -> String {
+    if dest_url.starts_with('#') && dest_url.len() > 1 {
+        format!("{path}{dest_url}")
+    } else if link_type == LinkType::Email && !dest_url.starts_with("mailto:") {
+        format!("mailto:{dest_url}")
+    } else {
+        dest_url.to_owned()
+    }
+}
+
+/// [`render`], its links drawn as `style` says: a mark's tile before the text of a link whose
+/// address is a mark link's, and the `↗` after one that leaves the site. A plain style
+/// renders as [`render`].
+pub fn render_with(text: &str, path: &str, style: &LinkStyle) -> String {
     let events: Vec<Event> = Parser::new_ext(text, options()).collect();
     let mut anchors: Vec<String> = Vec::new();
     let mut out: Vec<Event> = Vec::with_capacity(events.len());
-    // For each open link and image: whether it was dropped (its end is dropped too).
-    let mut kept: Vec<bool> = Vec::new();
+    // For each open link and image: how it ends.
+    let mut kept: Vec<Open> = Vec::new();
     let mut i = 0;
     while i < events.len() {
         match &events[i] {
@@ -199,9 +227,12 @@ pub fn render(text: &str, path: &str) -> String {
                 title,
                 id,
             }) => {
-                let ok = safe_link(dest_url);
-                kept.push(ok);
-                if ok {
+                let before = style.before(dest_url);
+                let after = style.after(dest_url);
+                if !safe_link(dest_url) {
+                    kept.push(Open::Dropped);
+                } else if before.is_empty() && after.is_empty() {
+                    kept.push(Open::Plain);
                     let dest = if dest_url.starts_with('#') && dest_url.len() > 1 {
                         CowStr::from(format!("{path}{dest_url}"))
                     } else {
@@ -213,12 +244,24 @@ pub fn render(text: &str, path: &str) -> String {
                         title: title.clone(),
                         id: id.clone(),
                     }));
+                } else {
+                    kept.push(Open::Styled(after));
+                    out.push(Event::Html(CowStr::from(open_link(
+                        *link_type, dest_url, title, path, style,
+                    ))));
+                    if !before.is_empty() {
+                        out.push(Event::Html(CowStr::from(before)));
+                    }
                 }
                 i += 1;
             }
             Event::End(TagEnd::Link) => {
-                if kept.pop().unwrap_or(true) {
-                    out.push(Event::End(TagEnd::Link));
+                match kept.pop().unwrap_or(Open::Plain) {
+                    Open::Dropped => {}
+                    Open::Plain => out.push(Event::End(TagEnd::Link)),
+                    Open::Styled(after) => {
+                        out.push(Event::Html(CowStr::from(format!("{after}</a>"))));
+                    }
                 }
                 i += 1;
             }
@@ -231,6 +274,78 @@ pub fn render(text: &str, path: &str) -> String {
     let mut s = String::new();
     html::push_html(&mut s, out.into_iter());
     s
+}
+
+/// A link's `<a …>` as [`render_with`] writes it: its address, its title, the style's class
+/// and `rel="noopener"` when it leaves the site.
+fn open_link(
+    link_type: LinkType,
+    dest_url: &str,
+    title: &str,
+    path: &str,
+    style: &LinkStyle,
+) -> String {
+    let dest = destination(link_type, dest_url, path);
+    let title = if title.is_empty() {
+        String::new()
+    } else {
+        format!(" title=\"{}\"", esc(title))
+    };
+    let class = style
+        .class(dest_url)
+        .map(|c| format!(" class=\"{c}\""))
+        .unwrap_or_default();
+    let rel = if crate::html::external(dest_url) {
+        " rel=\"noopener\""
+    } else {
+        ""
+    };
+    format!("<a href=\"{}\"{title}{class}{rel}>", href(&dest))
+}
+
+/// One line of Markdown of which only links are kept, for a footer's credit: the text
+/// escaped, every other markup dropped to its text, paragraphs and breaks as spaces, and the
+/// links (unsafe ones dropped to their text) drawn as `style` says. No `<p>` around it.
+pub fn render_links(text: &str, path: &str, style: &LinkStyle) -> String {
+    let mut o = String::new();
+    let mut open: Vec<Option<&'static str>> = Vec::new();
+    let mut paragraphs = 0;
+    for e in Parser::new_ext(text, options()) {
+        match e {
+            Event::Text(t) | Event::Code(t) | Event::Html(t) | Event::InlineHtml(t) => {
+                o.push_str(&esc(&t));
+            }
+            Event::SoftBreak | Event::HardBreak => o.push(' '),
+            Event::Start(Tag::Paragraph) => {
+                if paragraphs > 0 {
+                    o.push(' ');
+                }
+                paragraphs += 1;
+            }
+            Event::Start(Tag::Link {
+                link_type,
+                dest_url,
+                title,
+                ..
+            }) => {
+                if safe_link(&dest_url) {
+                    o.push_str(&open_link(link_type, &dest_url, &title, path, style));
+                    o.push_str(&style.before(&dest_url));
+                    open.push(Some(style.after(&dest_url)));
+                } else {
+                    open.push(None);
+                }
+            }
+            Event::End(TagEnd::Link) => {
+                if let Some(Some(after)) = open.pop() {
+                    o.push_str(after);
+                    o.push_str("</a>");
+                }
+            }
+            _ => {}
+        }
+    }
+    o.trim().to_owned()
 }
 
 /// The text of a Markdown body with its markup gone, for summaries and search: words only, one
@@ -286,6 +401,60 @@ mod tests {
         assert_eq!(
             unsafe_links("a\n\n[x](javascript:1)"),
             vec![(3, "javascript:1".to_string())]
+        );
+    }
+
+    #[test]
+    fn styled_links_in_markdown() {
+        let text = "See [out](https://example.test/a), [in](/a/), [up](#top), \
+                    [brand](https://brand.example.test \"Brand\") and [mail](mailto:user@example.test).";
+        let plain = render(text, "/p/");
+        assert_eq!(render_with(text, "/p/", &LinkStyle::default()), plain);
+        assert!(!plain.contains("↗") && !plain.contains("pfmark"));
+        let marks = [crate::MarkLink {
+            href: "https://brand.example.test".into(),
+            image: "/marks/brand.webp".into(),
+        }];
+        let style = LinkStyle {
+            external_arrow: true,
+            marks: &marks,
+        };
+        let html = render_with(text, "/p/", &style);
+        assert!(html.contains(&format!(
+            "<a href=\"https://example.test/a\" rel=\"noopener\">out{}</a>",
+            crate::html::LEAVES_SITE
+        )));
+        assert!(html.contains("<a href=\"/a/\">in</a>"));
+        assert!(html.contains("<a href=\"/p/#top\">up</a>"));
+        assert!(html.contains("<a href=\"mailto:user@example.test\">mail</a>"));
+        assert!(html.contains("<a href=\"https://brand.example.test\" title=\"Brand\" class=\"marked\" rel=\"noopener\"><span class=\"pfmark\" aria-hidden=\"true\"><img src=\"/marks/brand.webp\" alt=\"\" width=\"64\" height=\"64\"></span>brand<span aria-hidden"));
+        assert_eq!(html.matches("↗").count(), 2);
+        assert_eq!(html.matches("pfmark").count(), 1);
+        // Unsafe links still drop to their text.
+        let dropped = render_with("[go](javascript:1)", "/", &style);
+        assert!(!dropped.contains("<a") && dropped.contains("go"));
+    }
+
+    #[test]
+    fn a_credit_keeps_only_links() {
+        let style = LinkStyle {
+            external_arrow: true,
+            marks: &[],
+        };
+        assert_eq!(
+            render_links(
+                "Icons by *[Example](https://icons.example.test)* <b>x</b>",
+                "",
+                &style
+            ),
+            format!(
+                "Icons by <a href=\"https://icons.example.test\" rel=\"noopener\">Example{}</a> &lt;b&gt;x&lt;/b&gt;",
+                crate::html::LEAVES_SITE
+            )
+        );
+        assert_eq!(
+            render_links("[x](javascript:1) and [y](#a)", "", &LinkStyle::default()),
+            "x and <a href=\"#a\">y</a>"
         );
     }
 

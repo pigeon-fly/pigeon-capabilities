@@ -13,7 +13,7 @@ use pigeon_web::html::{esc, href};
 use pigeon_web::markdown;
 use serde::{Deserialize, Serialize};
 
-use crate::content::{Block, Context, HeroStyle, action};
+use crate::content::{Block, Context, HeroStyle, MarkFit, action};
 use crate::rng::{Rng, order};
 use crate::walks::{self, Walks};
 use crate::{codes, typing};
@@ -203,6 +203,7 @@ pub fn render(block: &Block, ctx: &Context) -> String {
         pill,
         mark,
         mark_alt,
+        mark_fit,
         wordmark,
         wordmark_accent,
         headline,
@@ -247,8 +248,12 @@ pub fn render(block: &Block, ctx: &Context) -> String {
     if mark.is_some() || wordmark.is_some() {
         o.push_str("<div class=\"brandrow\">");
         if let Some(m) = mark {
+            let fit = match mark_fit {
+                MarkFit::Crop => "",
+                MarkFit::Cover => " pmark-cover",
+            };
             o.push_str(&format!(
-                "<span class=\"pmark\"><img src=\"{}\" alt=\"{}\" width=\"64\" height=\"64\"></span>",
+                "<span class=\"pmark{fit}\"><img src=\"{}\" alt=\"{}\" width=\"64\" height=\"64\"></span>",
                 href(m),
                 esc(mark_alt.as_deref().unwrap_or(""))
             ));
@@ -293,7 +298,7 @@ pub fn render(block: &Block, ctx: &Context) -> String {
     if let Some(l) = lede {
         o.push_str(&format!(
             "<div class=\"lede\">{}</div>",
-            markdown::render(l, ctx.page_path)
+            markdown::render_with(l, ctx.page_path, &ctx.links)
         ));
     }
     if !intro.is_empty() {

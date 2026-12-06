@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use pigeon_kit::console::{ChartKind, Column, Format};
 use pigeon_kit::{Problem, Problems};
 use pigeon_web::Entry;
-use pigeon_web::html::{anchor, esc, external, href, safe_link};
+use pigeon_web::html::{LinkStyle, anchor, esc, external, href, safe_link};
 use pigeon_web::markdown;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -41,6 +41,17 @@ pub enum HeroStyle {
     Dots,
     /// `fly`'s walking paths.
     Walks,
+}
+
+/// How a hero's `mark` sits in its tile.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkFit {
+    /// Scaled a touch and cropped by the frame, as an app icon (today's look).
+    #[default]
+    Crop,
+    /// Filling the tile, cropped to cover it: for a photo.
+    Cover,
 }
 
 /// A button or link.
@@ -176,6 +187,10 @@ pub enum Block {
         mark: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mark_alt: Option<String>,
+        /// `crop` (the default: the art scaled and cropped as an app icon) or `cover` (the
+        /// picture fills the tile).
+        #[serde(default, skip_serializing_if = "is_default")]
+        mark_fit: MarkFit,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wordmark: Option<String>,
         /// Drawn right after the wordmark, in the accent (such as `.test`).
@@ -439,6 +454,35 @@ fn is_default<T: Default + PartialEq>(t: &T) -> bool {
 }
 
 impl Block {
+    /// Every block type's name, as `type` writes it ([`Block::type_name`]).
+    pub const TYPES: [&'static str; 20] = [
+        "hero",
+        "prose",
+        "tiles",
+        "steps",
+        "posts",
+        "timeline",
+        "links",
+        "quotes",
+        "checklist",
+        "story",
+        "closing",
+        "events",
+        "columns",
+        "stat",
+        "table",
+        "list",
+        "status",
+        "keyvalue",
+        "diff",
+        "chart",
+    ];
+
+    /// Whether it, or a block it holds, is of the type named `name`.
+    pub fn holds(&self, name: &str) -> bool {
+        self.parts().iter().any(|b| b.type_name() == name)
+    }
+
     /// Its type's name.
     pub fn type_name(&self) -> &'static str {
         match self {
@@ -551,6 +595,9 @@ pub struct Context<'a> {
     /// Each collection's tag pages this page may link to, for `filter = "tags"`. A public page
     /// is given only public tag pages.
     pub tags: Option<&'a BTreeMap<String, TagPages>>,
+    /// How the site draws links in Markdown (`[theme] external_arrow`, `[[mark_links]]`);
+    /// plain by default.
+    pub links: LinkStyle<'a>,
 }
 
 /// The rules `block` adds to its page's own stylesheet (the hero's typed words), if any. A
@@ -859,7 +906,7 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
                 o.push_str(&h);
                 o.push('\n');
             }
-            o.push_str(&markdown::render(md, ctx.page_path));
+            o.push_str(&markdown::render_with(md, ctx.page_path, &ctx.links));
             o.push_str("</section>");
             o
         }

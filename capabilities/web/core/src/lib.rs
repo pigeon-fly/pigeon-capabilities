@@ -22,8 +22,8 @@ pub mod serve;
 pub mod shell;
 
 pub use config::{
-    Collection, Density, Font, Footer, FooterStyle, Link, Permalink, SiteConfig, TagPermalink,
-    TemplateRef, Theme, Variant,
+    Backdrop, Collection, Density, Font, Footer, FooterStyle, Link, MarkLink, Permalink,
+    SiteConfig, TagPermalink, TemplateRef, Theme, Variant,
 };
 pub use date::Date;
 pub use model::{Entry, File, Output, PRIVATE_PREFIX, Repo};

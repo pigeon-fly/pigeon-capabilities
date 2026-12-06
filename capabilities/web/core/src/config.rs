@@ -173,6 +173,29 @@ pub struct Theme {
     /// `comfortable` (the default) or `compact`.
     #[serde(skip_serializing_if = "is_default")]
     pub density: Density,
+    /// Whether every link that leaves the site (in the header, the footer and Markdown) ends
+    /// in a small `↗`, not underlined. Default `false`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub external_arrow: bool,
+    /// What is drawn behind the page: `none` (the default) or `dots`.
+    #[serde(skip_serializing_if = "is_default")]
+    pub backdrop: Backdrop,
+    /// A block type (`posts`): only pages holding a block of this type get the backdrop, and
+    /// it stops just above the first one; that block and all after it sit on the plain
+    /// background. Unset: the backdrop covers every page whole.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backdrop_end: Option<String>,
+}
+
+/// What is drawn behind the whole page (`[theme] backdrop`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Backdrop {
+    /// The plain background.
+    #[default]
+    None,
+    /// A full-width field of small dots, from the very top of the page.
+    Dots,
 }
 
 fn is_default<T: Default + PartialEq>(t: &T) -> bool {
@@ -220,6 +243,9 @@ impl Default for Theme {
             radius: None,
             radius_small: None,
             density: Density::Comfortable,
+            external_arrow: false,
+            backdrop: Backdrop::None,
+            backdrop_end: None,
         }
     }
 }
@@ -254,6 +280,26 @@ pub struct Footer {
     /// those that leave the site).
     #[serde(default, skip_serializing_if = "is_default")]
     pub style: FooterStyle,
+    /// A credit, small and to the right: inline Markdown, of which only links are kept
+    /// (`Icons by [Example](https://icons.example.test)`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit: Option<String>,
+    /// A link after the footer's line (`Powered by Example`), drawn as every other link: with
+    /// its mark ([`MarkLink`]) and its `↗` when the theme sets them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub powered_by: Option<Link>,
+}
+
+/// A link drawn with a small picture: every link whose `href` is this one's (in the header,
+/// the footer and Markdown) gets `image` in a rounded tile before its text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarkLink {
+    /// The link, as written where it appears: a site path, a `#fragment`, or an `http(s)` or
+    /// `mailto` URL.
+    pub href: String,
+    /// The picture, a site path of a file under `static/` (`/marks/example.webp`).
+    pub image: String,
 }
 
 /// How the footer draws its line.
@@ -319,6 +365,9 @@ pub struct SiteConfig {
     pub footer: Option<Footer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icons: Option<Icons>,
+    /// Links drawn with a picture before their text (`[[mark_links]]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mark_links: Vec<MarkLink>,
     /// Whether pages have the header bar (the site's name and nav). `false` keeps only the
     /// skip link, for a page whose hero names the site.
     #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
@@ -384,6 +433,11 @@ fn font_stack(s: &str) -> bool {
 fn hex_colour(s: &str) -> bool {
     s.strip_prefix('#')
         .is_some_and(|h| (h.len() == 3 || h.len() == 6) && h.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// A site path of a file: `/x`, not `//x`, and a safe link.
+fn site_path(p: &str) -> bool {
+    p.starts_with('/') && !p.starts_with("//") && safe_link(p)
 }
 
 /// Whether `s` is a slug: lowercase letters and digits, single dashes between them.
@@ -534,7 +588,7 @@ pub fn parse_site(
         .flat_map(|i| [("favicon", &i.favicon), ("touch", &i.touch)])
     {
         if let Some(p) = path {
-            if !p.starts_with('/') || p.starts_with("//") || !safe_link(p) {
+            if !site_path(p) {
                 out.push(
                     Problem::error(
                         codes::LINK,
@@ -545,12 +599,22 @@ pub fn parse_site(
             }
         }
     }
-    let links = config.nav.iter().map(|l| ("nav", l)).chain(
-        config
-            .footer
-            .iter()
-            .flat_map(|f| f.links.iter().map(|l| ("footer.links", l))),
-    );
+    let links = config
+        .nav
+        .iter()
+        .map(|l| ("nav", l))
+        .chain(
+            config
+                .footer
+                .iter()
+                .flat_map(|f| f.links.iter().map(|l| ("footer.links", l))),
+        )
+        .chain(
+            config
+                .footer
+                .iter()
+                .flat_map(|f| f.powered_by.iter().map(|l| ("footer.powered_by", l))),
+        );
     for (what, l) in links {
         if !safe_link(&l.href) {
             out.push(
@@ -564,6 +628,54 @@ pub fn parse_site(
                 .at_file(FILE, line(&l.href), 0),
             );
         }
+    }
+    if let Some(credit) = config.footer.as_ref().and_then(|f| f.credit.as_deref()) {
+        for (_, link) in crate::markdown::unsafe_links(credit) {
+            out.push(
+                Problem::error(
+                    codes::LINK,
+                    format!(
+                        "footer.credit links to `{link}`: use a site path, a #fragment, or an http(s) or mailto URL"
+                    ),
+                )
+                .at_file(FILE, line("credit"), 0),
+            );
+        }
+    }
+    for m in &config.mark_links {
+        if !safe_link(&m.href) {
+            out.push(
+                Problem::error(
+                    codes::LINK,
+                    format!(
+                        "mark_links `{}`: use a site path, a #fragment, or an http(s) or mailto URL",
+                        m.href
+                    ),
+                )
+                .at_file(FILE, line(&m.href), 0),
+            );
+        }
+        if !site_path(&m.image) {
+            out.push(
+                Problem::error(
+                    codes::LINK,
+                    format!(
+                        "mark_links `{}`: image `{}` is not a site path such as /marks/example.webp",
+                        m.href, m.image
+                    ),
+                )
+                .at_file(FILE, line(&m.image), 0),
+            );
+        }
+    }
+    if config.theme.backdrop_end.is_some() && config.theme.backdrop == Backdrop::None {
+        out.push(
+            Problem::error(
+                codes::PARSE,
+                "theme.backdrop_end needs a backdrop: set theme.backdrop = \"dots\"",
+            )
+            .at_file(FILE, line("backdrop_end"), 0),
+        );
     }
     for (key, c) in &config.collections {
         if !is_slug(key) {
@@ -851,6 +963,83 @@ mod tests {
         .expect_err("refused");
         assert_eq!(p.codes(), ["web.parse"; 4]);
         assert!(is_length("4.5rem") && is_length("0px") && !is_length("px") && !is_length("1e3px"));
+    }
+
+    #[test]
+    fn links_marks_and_the_backdrop() {
+        let text = "template = \"site@1\"\ntitle = \"x\"\n\n[[mark_links]]\nhref = \"https://brand.example.test\"\nimage = \"/marks/brand.webp\"\n\n[theme]\nexternal_arrow = true\nbackdrop = \"dots\"\nbackdrop_end = \"posts\"\n\n[footer]\ntext = \"Person A\"\ncredit = \"Icons by [Example](https://icons.example.test)\"\npowered_by = { label = \"Powered by Brand\", href = \"https://brand.example.test\" }\n";
+        let c = parse_site(text, CARRIED, &[Variant::Public]).expect("a site");
+        assert!(c.theme.external_arrow);
+        assert_eq!(c.theme.backdrop, Backdrop::Dots);
+        assert_eq!(c.theme.backdrop_end.as_deref(), Some("posts"));
+        assert_eq!(c.mark_links[0].image, "/marks/brand.webp");
+        let f = c.footer.as_ref().expect("a footer");
+        assert_eq!(
+            f.powered_by.as_ref().map(|l| l.href.as_str()),
+            Some("https://brand.example.test")
+        );
+        // It round-trips, and a site without the new keys writes none of them.
+        let again: SiteConfig = toml::from_str(&toml::to_string(&c).expect("TOML")).expect("back");
+        assert_eq!(again, c);
+        let plain = parse_site(
+            "template = \"site@1\"\ntitle = \"x\"\n",
+            CARRIED,
+            &[Variant::Public],
+        )
+        .expect("a site");
+        let written = toml::to_string(&plain).expect("TOML");
+        for key in [
+            "mark_links",
+            "external_arrow",
+            "backdrop",
+            "credit",
+            "powered_by",
+        ] {
+            assert!(!written.contains(key), "{written}");
+        }
+    }
+
+    #[test]
+    fn bad_marks_credits_and_backdrops_are_refused() {
+        let p = parse_site(
+            "template = \"site@1\"\ntitle = \"x\"\n\n[[mark_links]]\nhref = \"javascript:1\"\nimage = \"marks/brand.webp\"\n\n[theme]\nbackdrop_end = \"posts\"\n\n[footer]\ncredit = \"[x](javascript:2)\"\npowered_by = { label = \"y\", href = \"data:z\" }\n",
+            CARRIED,
+            &[Variant::Public],
+        )
+        .expect_err("refused");
+        assert_eq!(
+            p.codes(),
+            ["web.link", "web.link", "web.link", "web.link", "web.parse"],
+            "{p}"
+        );
+        let text = p.to_string();
+        assert!(
+            text.contains("footer.powered_by `y` links to `data:z`"),
+            "{text}"
+        );
+        assert!(
+            text.contains("footer.credit links to `javascript:2`"),
+            "{text}"
+        );
+        assert!(
+            text.contains("mark_links `javascript:1`: use a site path"),
+            "{text}"
+        );
+        assert!(
+            text.contains("image `marks/brand.webp` is not a site path"),
+            "{text}"
+        );
+        assert!(
+            text.contains("theme.backdrop_end needs a backdrop"),
+            "{text}"
+        );
+        let p = parse_site(
+            "template = \"site@1\"\ntitle = \"x\"\n\n[theme]\nbackdrop = \"stripes\"\n",
+            CARRIED,
+            &[Variant::Public],
+        )
+        .expect_err("refused");
+        assert_eq!(p.codes(), ["web.parse"]);
     }
 
     #[test]
