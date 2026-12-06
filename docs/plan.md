@@ -651,7 +651,7 @@ script; its markup is unchanged); C6 runtime 0.3.8 (`runtime/releases/0.3.8`). C
 applied it, approved with the owner's passkey; the gate is byte-identical on the lender and its
 borrowers.
 
-**Open (from C7), planned as D1.** A release that moves an inline capability's version (`site` 0.2.1 to 0.2.2
+**Open (from C7), fixed by D1.** A release that moves an inline capability's version (`site` 0.2.1 to 0.2.2
 here) cannot be proposed in one step: the live Worker plans the proposal with its own catalogue,
 and `UploadWorker`'s `inline` (`site@<version>`, under its module digest) differs from the new
 command line's, so the console answers 409. C7 took two proposals per space: the first from the
@@ -706,6 +706,14 @@ phone. Checked at 390px, light and dark.
 | D1 | runtime 0.3.9: the Worker checks the pin and reads `release.json`; `pigeon release-json`; the release test | released; the three spaces on 0.3.9 in one proposal each |
 | D2, D3 | runtime 0.3.10 (`web` and `site` for figures, `web.console` for the lines), with `release.json` | the three spaces on 0.3.10 in one proposal each: D1 proven |
 | D4 | the host's posts as figures | the posts show their images and captions |
+
+**Done** (2026-12-06): D1 runtime 0.3.9 (spaces.plan 0.5.2, spaces.host 0.2.3), each space on it
+in one proposal. D2 `web` 0.3.2 and `site` 0.2.3, D3 `web.console` 0.3.1, released as runtime
+0.3.10, the first release with `release.json`: each space proposed it in one step, accepted by
+its 0.3.9 Worker and applied on the owner's passkey, so a release that moves `site` no longer
+takes two. D4: the host's 95 raw `<figure>`s converted by a script to `![alt](src "caption")`
+(43 captioned, so figures; 52 images), one caption's link moved to its own line, and applied
+with 0.3.10.
 
 ## Stand-up: wire the hosts, migrate, test, deploy
 
