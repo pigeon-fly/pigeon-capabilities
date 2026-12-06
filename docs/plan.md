@@ -687,13 +687,14 @@ already pins.
   accept nothing else, and it moves no inline version, so it rolls out in one proposal. From
   0.3.10 every release ships `release.json`.
 
-**D2, figures.** windy-glue's posts embed 95 images as raw HTML (`<figure><img><figcaption>`);
-`prose` shows raw HTML as text (design.md), so the posts show the tags and no image. The images
-themselves are built and published. Raw HTML stays text. Instead, `web`'s Markdown draws an image
-alone in its paragraph as a figure: `![alt](src "caption")` is `<figure><img src alt
-loading="lazy"><figcaption>caption</figcaption></figure>`, without a title only the image in
-the figure. The site's styles draw it. windy-glue's posts are converted by a script (alt, src and
-caption kept; width and height dropped).
+**D2, figures.** One host's blog posts embed 95 images as raw HTML
+(`<figure><img><figcaption>`); `prose` shows raw HTML as text (design.md), so the posts show the
+tags and no image. The images themselves are built and published. Raw HTML stays text. Instead,
+`web`'s Markdown draws a titled image alone in its paragraph as a figure: `![alt](src "caption")`
+is `<figure><img src alt loading="lazy"><figcaption>caption</figcaption></figure>`. An untitled
+image, or one that shares its paragraph, renders as before, so no page that builds today
+changes. The site's base styles draw the figure. The host's posts are converted by a script
+(alt, src and caption kept; width and height dropped).
 
 **D3, the console on a phone.** A plan line's text is a bare grid item with no wrap, so a long
 word (a trust key, a digest) runs out of its card. Each line's text gets its own element, which
@@ -704,7 +705,7 @@ phone. Checked at 390px, light and dark.
 |---|---|---|
 | D1 | runtime 0.3.9: the Worker checks the pin and reads `release.json`; `pigeon release-json`; the release test | released; the three spaces on 0.3.9 in one proposal each |
 | D2, D3 | runtime 0.3.10 (`web` and `site` for figures, `web.console` for the lines), with `release.json` | the three spaces on 0.3.10 in one proposal each: D1 proven |
-| D4 | windy-glue's posts as figures | the posts show their images and captions |
+| D4 | the host's posts as figures | the posts show their images and captions |
 
 ## Stand-up: wire the hosts, migrate, test, deploy
 

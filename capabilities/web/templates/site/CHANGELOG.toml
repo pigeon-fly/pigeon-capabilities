@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.3"
+summary = "Figures with captions: posts and pages render a titled image alone in its paragraph as a figure with its caption (web 0.3.2)."
+
+[[entry]]
 version = "0.2.2"
 summary = "The `console` variant in the platform's look, with web.blocks 0.4's stacked cards: the area links and the switcher in one bar, the areas in one column, the approvals' cards stacked on the hatched frame; `console.js` sets a card's `data-state` to `signing` while the passkey is asked, then `approved` or `refused` (back again if it fails). Fits a phone's width."
 

@@ -436,7 +436,7 @@ fn lines_list(lines: &[String], kinds: &[String]) -> String {
     let mut h = String::from("<ol class=\"lines\">");
     for (line, kind) in lines.iter().zip(kinds.iter()) {
         h.push_str(&format!(
-            "<li class=\"{0}\"><span class=\"kind\">{0}</span> {1}</li>",
+            "<li class=\"{0}\"><span class=\"kind\">{0}</span> <span class=\"text\">{1}</span></li>",
             esc(kind),
             esc(line)
         ));
@@ -915,6 +915,8 @@ h1,h2{margin:0;font:600 24px/1.2 var(--font);letter-spacing:-.015em}h1{font-size
 .meta{margin:0;color:var(--fg-2);font-size:12px}
 .lines{margin:0;padding:0;list-style:none;display:grid;gap:4px}
 .lines li{display:grid;grid-template-columns:88px minmax(0,1fr);gap:10px}
+.lines .text,.proposal p,.proposal code,.card dd,.card li{overflow-wrap:anywhere;min-width:0}
+main>*,.stack>*,.frame>*{min-width:0}
 .kind{font:400 11px/1.6 var(--font-mono);color:var(--muted)}
 .lines li.change .kind{color:var(--orange)}.lines li.stop .kind,.lines li.delete .kind{color:var(--orange);font-weight:600}
 .digest{font-size:11px;color:var(--muted)}
@@ -939,7 +941,7 @@ code{font-size:.92em;overflow-wrap:anywhere}
 input{min-height:32px;padding:0 10px;border-radius:var(--radius);border:1px solid var(--line-strong);background:var(--sunk)}
 .peer{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--line)}.peer p{margin:0}.error{color:var(--orange)}
 #msg{min-height:1.4em;margin:0;color:var(--fg-2)}
-@media (max-width:640px){.top{padding:12px 16px}main{padding:24px 16px 40px}.switcher{min-width:0;flex:1 1 auto}}
+@media (max-width:640px){.top{padding:12px 16px}main{padding:24px 16px 40px}.switcher{min-width:0;flex:1 1 auto}.lines li{grid-template-columns:64px minmax(0,1fr);gap:8px}}
 "##
 );
 

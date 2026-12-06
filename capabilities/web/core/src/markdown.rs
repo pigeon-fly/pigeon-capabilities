@@ -4,6 +4,9 @@
 //! fenced code is `<pre><code data-lang="x">`; a link to `#x` becomes `{path}#x`, so a page
 //! works on every host it is served from.
 //!
+//! A titled image alone in its paragraph (`![alt](src "caption")`) is a `<figure>` with the
+//! title as its `<figcaption>`; an image with no title renders as before.
+//!
 //! One rule differs from `blog@1`: **raw HTML is shown as text**, never passed through
 //! (design.md: `prose` renders "Markdown, raw HTML shown as text"). Links and images whose
 //! address is not safe ([`crate::html::safe_link`]) are refused when the site is built
@@ -114,6 +117,14 @@ pub fn render_with(text: &str, path: &str, style: &LinkStyle) -> String {
             Event::Html(h) | Event::InlineHtml(h) => {
                 out.push(Event::Text(h.clone()));
                 i += 1;
+            }
+            // A titled image alone in its paragraph is a figure, its title the caption
+            // (plan.md D2): `![alt](src "caption")`.
+            Event::Start(Tag::Paragraph) if figure(&events[i..]).is_some() => {
+                if let Some((html, len)) = figure(&events[i..]) {
+                    out.push(Event::Html(CowStr::from(html)));
+                    i += len;
+                }
             }
             Event::Start(Tag::Heading {
                 level, id, classes, ..
@@ -303,6 +314,47 @@ fn open_link(
     format!("<a href=\"{}\"{title}{class}{rel}>", href(&dest))
 }
 
+/// The figure a paragraph makes when it holds one safe, titled image and nothing else, and how
+/// many events it spans: `<figure><img src alt loading="lazy" /><figcaption>title`.
+fn figure(events: &[Event<'_>]) -> Option<(String, usize)> {
+    let Some(Event::Start(Tag::Image {
+        dest_url, title, ..
+    })) = events.get(1)
+    else {
+        return None;
+    };
+    if title.trim().is_empty() || !safe_link(dest_url) {
+        return None;
+    }
+    let mut alt = String::new();
+    let mut j = 2;
+    loop {
+        match events.get(j)? {
+            Event::End(TagEnd::Image) => break,
+            Event::Text(t) | Event::Code(t) => alt.push_str(t),
+            Event::Start(Tag::Image { .. }) => return None,
+            _ => {}
+        }
+        j += 1;
+    }
+    let mut end = j + 1;
+    while matches!(events.get(end), Some(Event::SoftBreak | Event::HardBreak)) {
+        end += 1;
+    }
+    if !matches!(events.get(end), Some(Event::End(TagEnd::Paragraph))) {
+        return None;
+    }
+    Some((
+        format!(
+            "<figure><img src=\"{}\" alt=\"{}\" loading=\"lazy\" /><figcaption>{}</figcaption></figure>\n",
+            href(dest_url),
+            esc(&alt),
+            esc(title.trim())
+        ),
+        end + 1,
+    ))
+}
+
 /// One line of Markdown of which only links are kept, for a footer's credit: the text
 /// escaped, every other markup dropped to its text, paragraphs and breaks as spaces, and the
 /// links (unsafe ones dropped to their text) drawn as `style` says. No `<p>` around it.
@@ -386,6 +438,26 @@ mod tests {
         assert!(html.contains("<h2 id=\"hello-world-1\">"));
         assert!(html.contains("href=\"/blog/posts/hi/#hello-world\""));
         assert!(html.contains("<pre><code data-lang=\"rust\">let x = 1 &lt; 2;\n</code></pre>"));
+    }
+
+    #[test]
+    fn a_titled_image_alone_is_a_figure() {
+        let html = render("![A gull](/i/g.jpg \"On the <pier>\")\n", "/");
+        assert_eq!(
+            html.trim(),
+            "<figure><img src=\"/i/g.jpg\" alt=\"A gull\" loading=\"lazy\" /><figcaption>On the &lt;pier&gt;</figcaption></figure>"
+        );
+        // Untitled, or sharing its paragraph, it stays an inline image.
+        for text in ["![A gull](/i/g.jpg)\n", "Look: ![A gull](/i/g.jpg \"t\")\n"] {
+            let html = render(text, "/");
+            assert!(!html.contains("<figure>"), "{html}");
+            assert!(html.contains("<img src=\"/i/g.jpg\""), "{html}");
+        }
+        // An unsafe source is never a figure.
+        assert!(!render("![x](javascript:1 \"t\")\n", "/").contains("<figure>"));
+        // Raw figure HTML is still text.
+        let raw = render("<figure><img src=\"/i/g.jpg\"></figure>\n", "/");
+        assert!(raw.contains("&lt;figure&gt;") && !raw.contains("<figure>"));
     }
 
     #[test]

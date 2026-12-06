@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.2"
+summary = "Figures with captions (plan.md D2): in `markdown`, a titled image alone in its paragraph, `![alt](src \"caption\")`, renders as `<figure><img src alt loading=\"lazy\" /><figcaption>caption</figcaption></figure>`; an untitled image, or one sharing its paragraph, renders as before, and raw HTML is still text. The base stylesheet styles `.prose figure` and `figcaption`."
+
+[[entry]]
 version = "0.3.1"
 summary = "`look`: the platform's own look (`look_css!`, `LOOK_CSS`) for the pages a host serves on its own name (the console, the gate), apart from any site's theme: the tokens (one pink accent, light and dark by `prefers-color-scheme`; the system's Inter or sans-serif and a monospace face; 6px corners, 3px tags) and the shared rules (label, button, chip, tag, the dotted field, the hatched frame, card). It fetches nothing: no font or image."
 

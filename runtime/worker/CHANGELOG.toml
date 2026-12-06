@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.10"
+summary = "Figures with captions (web 0.3.2, site 0.2.3) and the console on a phone (web.console 0.3.1). The first release with `release.json`: it moves `site`, and plans in one proposal with a 0.3.9 Worker."
+
+[[entry]]
 version = "0.3.9"
 summary = "One proposal per release (plan.md D1). A proposal's bundle is checked against the digest the host's settings pin (`bundle`), which only the command line checked; when it carries `release.json`, the Worker plans and runs it with the inline versions the release names in place of its own (spaces.host 0.2.3's `offer_as`), so a release that moves `site` plans the same here as in the new command line. It still computes the plan's digest itself. Released as two modules: 0.3.8's Workers take no other."
 

@@ -226,6 +226,9 @@ main { max-width: var(--width, 64rem); margin: 0 auto; padding: 1.5rem var(--gut
 .skip:focus { left: 1rem; top: 1rem; }
 .prose { max-width: var(--measure); }
 .prose img { max-width: 100%; height: auto; }
+.prose figure { margin: 1.5rem 0; }
+.prose figure img { display: block; margin: 0 auto; border-radius: var(--radius); }
+.prose figcaption { margin-top: .5rem; color: var(--muted); font-size: .9em; text-align: center; }
 .prose pre { overflow-x: auto; padding: .75rem 1rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
 .muted { color: var(--muted); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

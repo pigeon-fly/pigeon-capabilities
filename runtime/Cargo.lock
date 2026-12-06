@@ -1249,7 +1249,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.3.9"
+version = "0.3.10"
 dependencies = [
  "anyhow",
  "clap",
@@ -1298,7 +1298,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.3.9"
+version = "0.3.10"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -1335,7 +1335,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-site"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "pigeon-kit",
@@ -1448,7 +1448,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "hex",
  "pigeon-kit",
@@ -1472,7 +1472,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "hex",
  "pigeon-identity-membership",
