@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.1"
+summary = "`federation` no longer needs `[buckets]`: before buckets by role, `HostSettings::trust_key` keeps the trust key's public half in the ledger's bucket, beside the host's other `_pigeon/` objects (the lending key's among them), so a lender on the older layout can federate."
+
+[[entry]]
 version = "0.4.0"
 breaking = true
 summary = "Federation's trust key (plan.md, N7; F1). `HostSettings::federation`: the space federates across platforms, its Worker holding the trust key (`TRUST_KEY`, ES256) whose public half is kept in the data bucket at `TRUST_KEY_PUB` (`trust_key`); it needs `[buckets]`. `trust::SECRET` names the Worker secret; `trust::key_id` gives a key's id from the key alone, as both platforms derive it. F3: `HostSettings::approvers`, the owners of spaces on other platforms (`owner:<space>@<platform>`) who approve this space's proposals from their own console; it needs `federation`. `approves` asks whether one does, `host::remote_owner` reads one."

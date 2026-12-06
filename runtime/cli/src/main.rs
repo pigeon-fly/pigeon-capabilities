@@ -450,12 +450,21 @@ async fn plan_direct(
 }
 
 fn console(r: &Repo, args: &Args) -> Result<Console> {
-    let origin = match (&args.origin, &settings(r).lender) {
+    let origin = match (&args.origin, console_name(r)) {
         (Some(o), _) => o.clone(),
-        (None, Some(l)) => format!("https://{}", l.name),
-        (None, None) => bail!("the space borrows no name: pass --origin"),
+        (None, Some(name)) => format!("https://{name}"),
+        (None, None) => bail!("the space has no name to reach its console on: pass --origin"),
     };
     Console::new(&origin)
+}
+
+/// The name a space's console is on: a borrower's lent name, a lender's primary zone (the
+/// Worker's own, `runtime/worker` `space.rs`).
+fn console_name(r: &Repo) -> Option<String> {
+    match &settings(r).lender {
+        Some(l) => Some(l.name.to_ascii_lowercase()),
+        None => r.space.record.primary_zone().map(str::to_ascii_lowercase),
+    }
 }
 
 /// The `[[trust]]` row another platform's home record holds for this space: the platform is
@@ -703,14 +712,15 @@ async fn main() -> Result<()> {
             )
             .await
             .map_err(|e| anyhow!("{e}"))?;
-            let name = s
-                .lender
-                .as_ref()
-                .map(|l| l.name.clone())
-                .unwrap_or_else(|| r.space.record.id.clone());
+            // A lender's own name serves its site: its console signs in at /console/.
+            let at = match (&s.lender, console_name(&r)) {
+                (Some(_), Some(name)) => format!("https://{name}"),
+                (None, Some(name)) => format!("https://{name}/console/"),
+                (_, None) => format!("https://{}", r.space.record.id),
+            };
             println!("enrolment code (one use, 30 minutes; not shown again):\n\n  {code}\n");
             println!(
-                "Open https://{name}, choose \"Have an enrolment code?\", enter it and create the \
+                "Open {at}, choose \"Have an enrolment code?\", enter it and create the \
                  passkey when the browser asks."
             );
         }

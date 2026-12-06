@@ -161,6 +161,13 @@ pub fn decide_lent(
     site(table, host, path, true)
 }
 
+/// A request to a lender's own name for its console: `/console`, and the Worker's own paths
+/// (`/_pigeon/`: the gate's, the console's, federation's). Everything else is the site's.
+pub fn lender_console_path(path: &str) -> bool {
+    let bare = bare(path);
+    bare == "/console" || bare.starts_with("/console/") || bare.starts_with("/_pigeon/")
+}
+
 /// The content type of a key, when the object carries none.
 pub use pigeon_web::serve::content_type;
 

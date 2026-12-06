@@ -197,8 +197,9 @@ fn federation_keeps_the_trust_key_in_the_data_bucket() {
 }
 
 #[test]
-fn federation_needs_buckets_by_role() {
-    let e =
-        HostSettings::parse(PATH, &format!("federation = true\n{BORROWER}")).expect_err("refused");
-    assert!(e.to_string().contains("[buckets]"), "{e}");
+fn before_buckets_by_role_the_trust_key_is_kept_beside_the_ledger() {
+    let s = HostSettings::parse(PATH, &format!("federation = true\n{BORROWER}")).expect("settings");
+    let at = s.trust_key().expect("a trust key location");
+    assert_eq!(at.bucket, s.ledger.bucket);
+    assert_eq!(at.key, TRUST_KEY_PUB);
 }

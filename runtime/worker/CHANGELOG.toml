@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.1"
+summary = "A lender's console (F5): a lender with `console = true` serves the console a borrower does on its own primary name, at `/console/` and under `/_pigeon/` (the gate's sign-in and enrolment, the console's routes, federation's endpoints); the rest of that name is its site as before. The flow after a borrower's signature check is now shared (`console_answer`), and `serve::lender_console_path` says which paths are the console's. Its executor runs in the same Durable Object."
+
+[[entry]]
 version = "0.3.0"
 summary = "Federation across platforms (N7), released as runtime 0.3.0. F1: the executor draws seeds from Web Crypto, so an approved plan can make a lending or trust key; a federating space keeps the assertion ids it has seen (`federation`: one object per id under `_pigeon/federation/seen/`, cleared by the executor after `SEEN_KEEP_MS`); `TRUST_KEY` is kept across uploads like every secret. F2: reads across platforms. In, at `POST /_pigeon/federation/token` (an assertion another platform's trust key signed, exchanged for a five-minute token kept by its hash) and `POST /_pigeon/federation/call` (`web.console.proposals` and `account`, decided again on every call, the forward address never in either); every refusal is answered as the gate and only logged. Out, `Console::peer_reads`: the owner's page signs one assertion per accepted space with `TRUST_KEY`, exchanges it and calls the reads it shares, and shows them under \"Trusted spaces\". F3: approvals across platforms. Out, the owner approves a trusted space's proposal with their passkey here; the Worker signs the decision (`identity.oauth::approval`, bound to the plan's digest) with `TRUST_KEY` and posts it. In, `POST /_pigeon/federation/approve` checks it against the trust rows (`approval_in`), seen once, from one of `approvers`, for a proposal still waiting with that digest; it is then approved (`remote:<platform>`) and run by the executor as a local approval is, or rejected. Every decision is audited."
 

@@ -406,6 +406,13 @@ async fn lender(req: Request, env: &Env, s: &Served) -> Result<Response> {
     if serve::lent(&s.routes, &host) {
         return lent(req, env, s, &host, &path).await;
     }
+    // The lender's own console, on its own name.
+    if let Some(cfg) = &s.console
+        && host.eq_ignore_ascii_case(&cfg.rp.id)
+        && serve::lender_console_path(&path)
+    {
+        return lender_console(req, env, s, cfg, &path).await;
+    }
     let method = req.method().to_string();
     let d = serve::decide(&s.routes, s.primary(), &method, &host, &path);
     site(s, &req, env, d).await
@@ -711,6 +718,131 @@ async fn tell_executor(env: &Env, s: &Served, what: &str, id: Option<&str>) {
     }
 }
 
+/// What [`console_answer`] made of a request.
+enum Answered {
+    /// The console answered it.
+    Yes(Response),
+    /// Not the console's: the site's (or the gate's), for the owner or not.
+    No { owner: bool },
+}
+
+/// The console on `host` (its relying party's name), for a borrower's signed request or a
+/// request to a lender's own name: the gate's endpoints, another platform's federation calls,
+/// the owner's and the command line's routes. Shared by both, so a lender's console is a
+/// borrower's.
+#[allow(clippy::too_many_arguments)]
+async fn console_answer(
+    env: &Env,
+    s: &Served,
+    cfg: &console::Config,
+    host: &str,
+    method: &str,
+    path: &str,
+    body: &[u8],
+    header: &dyn Fn(&str) -> Option<String>,
+) -> Result<Answered> {
+    let stores = Stores::of(env, s)?;
+    let mut console = console_of(cfg, env, &stores);
+    let cookie = header("cookie");
+    let authorization = header("authorization");
+    let origin = header("origin");
+    let kit = kit_env()?;
+    let creq = Req {
+        method,
+        path,
+        cookie: cookie.as_deref(),
+        authorization: authorization.as_deref(),
+        origin: origin.as_deref(),
+        body,
+    };
+    match routes_gate::endpoint(method, path) {
+        Some("challenge") => {
+            let options = console.challenge(&kit, host).await;
+            return Ok(Answered::Yes(gate_json(&options, None)?));
+        }
+        Some("verify") => {
+            return Ok(Answered::Yes(verdict(
+                console.verify(&kit, host, body).await,
+            )?));
+        }
+        Some("enrol_options") => {
+            return Ok(Answered::Yes(
+                match console.enrol_options(&kit, body).await {
+                    Some(options) => gate_json(&options, None)?,
+                    None => page(&routes_gate::refused(), false)?,
+                },
+            ));
+        }
+        Some("enrol") => return Ok(Answered::Yes(verdict(console.enrol(&kit, body).await)?)),
+        _ => {}
+    }
+    // Another platform's token exchange and calls carry their own proof: no session.
+    match console.federation(&creq, &kit).await {
+        Some(crate::federation::Federated::Answer(r)) => {
+            // A remote approval is the executor's to run, as a local one is.
+            for id in console.take_queued() {
+                tell_executor(env, s, "enqueue", Some(&id)).await;
+            }
+            return Ok(Answered::Yes(reply(&r, false)?));
+        }
+        Some(crate::federation::Federated::AsTheGate(_)) => {
+            return Ok(Answered::Yes(page(
+                &routes_gate::page_for(method, path),
+                false,
+            )?));
+        }
+        None => {}
+    }
+    let who = console.who(&creq, kit.now_ms).await;
+    if matches!(who, console::Who::Owner(_))
+        && creq.bare() == console::PAGE
+        && matches!(method, "GET" | "HEAD")
+    {
+        console.peers = console.peer_reads(&FetchWeb, &kit).await;
+    }
+    if let Some(r) = console.remote_decision(&who, &creq, &FetchWeb, &kit).await {
+        return Ok(Answered::Yes(reply(&r, false)?));
+    }
+    if let Some(r) = console.route(&who, &creq, &kit).await {
+        // An approval is handed to the executor's object, which runs it now; the owner's
+        // page arms its alarm, so the hourly sweep runs once there is an owner.
+        for id in console.take_queued() {
+            tell_executor(env, s, "enqueue", Some(&id)).await;
+        }
+        if matches!(who, console::Who::Owner(_)) && creq.bare() == console::PAGE {
+            tell_executor(env, s, "arm", None).await;
+        }
+        return Ok(Answered::Yes(reply(&r, method == "HEAD")?));
+    }
+    Ok(Answered::No {
+        owner: console::auth::is_owner(&who),
+    })
+}
+
+/// The console on a lender's own name: what [`console_answer`] does not answer is the gate's
+/// (the sign-in page at `/console/`, its assets, and as never given elsewhere under
+/// `/_pigeon/`), or for the owner under `/console/`, the console's redirect.
+async fn lender_console(
+    mut req: Request,
+    env: &Env,
+    s: &Served,
+    cfg: &console::Config,
+    path: &str,
+) -> Result<Response> {
+    let headers = req.headers().clone();
+    let header = |name: &str| headers.get(name).ok().flatten();
+    let method = req.method().to_string().to_ascii_uppercase();
+    let body = match method.as_str() {
+        "GET" | "HEAD" => Vec::new(),
+        _ => req.bytes().await.unwrap_or_default(),
+    };
+    let name = cfg.rp.id.clone();
+    match console_answer(env, s, cfg, &name, &method, path, &body, &header).await? {
+        Answered::Yes(r) => Ok(r),
+        Answered::No { .. } => page(&routes_gate::page_for(&method, path), method == "HEAD"),
+    }
+}
+
 async fn borrower(mut req: Request, env: &Env, s: &Served) -> Result<Response> {
     let (Some(pin), Some(cfg)) = (&s.pinned, &s.console) else {
         return page(&serve::not_found(), false);
@@ -734,73 +866,14 @@ async fn borrower(mut req: Request, env: &Env, s: &Served) -> Result<Response> {
         return page(&serve::not_found(), false);
     };
 
-    let stores = Stores::of(env, s)?;
-    let mut console = console_of(cfg, env, &stores);
-    let cookie = header("cookie");
-    let authorization = header("authorization");
-    let origin = header("origin");
-    let kit = kit_env()?;
-    let creq = Req {
-        method: &method,
-        path: &path,
-        cookie: cookie.as_deref(),
-        authorization: authorization.as_deref(),
-        origin: origin.as_deref(),
-        body: &body,
-    };
     let host = signed.host.clone();
-    match serve::decide_lent(&s.routes, &host, &method, &path, false) {
-        Decision::Mail => return handover(env, s, &signed, body).await,
-        Decision::Challenge => {
-            let options = console.challenge(&kit, &host).await;
-            return gate_json(&options, None);
-        }
-        Decision::Verify => return verdict(console.verify(&kit, &host, &body).await),
-        Decision::EnrolOptions => {
-            return match console.enrol_options(&kit, &body).await {
-                Some(options) => gate_json(&options, None),
-                None => page(&routes_gate::refused(), false),
-            };
-        }
-        Decision::Enrol => return verdict(console.enrol(&kit, &body).await),
-        _ => {}
+    if serve::decide_lent(&s.routes, &host, &method, &path, false) == Decision::Mail {
+        return handover(env, s, &signed, body).await;
     }
-    // Another platform's token exchange and calls carry their own proof: no session.
-    match console.federation(&creq, &kit).await {
-        Some(crate::federation::Federated::Answer(r)) => {
-            // A remote approval is the executor's to run, as a local one is.
-            for id in console.take_queued() {
-                tell_executor(env, s, "enqueue", Some(&id)).await;
-            }
-            return reply(&r, false);
-        }
-        Some(crate::federation::Federated::AsTheGate(_)) => {
-            return page(&routes_gate::page_for(&method, &path), false);
-        }
-        None => {}
-    }
-    let who = console.who(&creq, kit.now_ms).await;
-    if matches!(who, console::Who::Owner(_))
-        && creq.bare() == console::PAGE
-        && matches!(method.as_str(), "GET" | "HEAD")
-    {
-        console.peers = console.peer_reads(&FetchWeb, &kit).await;
-    }
-    if let Some(r) = console.remote_decision(&who, &creq, &FetchWeb, &kit).await {
-        return reply(&r, false);
-    }
-    if let Some(r) = console.route(&who, &creq, &kit).await {
-        // An approval is handed to the executor's object, which runs it now; the owner's
-        // page arms its alarm, so the hourly sweep runs once there is an owner.
-        for id in console.take_queued() {
-            tell_executor(env, s, "enqueue", Some(&id)).await;
-        }
-        if matches!(who, console::Who::Owner(_)) && creq.bare() == console::PAGE {
-            tell_executor(env, s, "arm", None).await;
-        }
-        return reply(&r, method == "HEAD");
-    }
-    let session = console::auth::is_owner(&who);
+    let session = match console_answer(env, s, cfg, &host, &method, &path, &body, &header).await? {
+        Answered::Yes(r) => return Ok(r),
+        Answered::No { owner } => owner,
+    };
     match serve::decide_lent(&s.routes, &host, &method, &path, session) {
         Decision::Gate
         | Decision::Challenge

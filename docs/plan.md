@@ -419,6 +419,13 @@ one space, its home space: the lender's platform is its zone, the borrower's its
   `runtime/releases/0.3.0/`) with the 0.3.0 command line. A host moves to it by proposing
   `runtime = "0.3.0"` and that `bundle` with a 0.3.0 `pigeon`; `federation`, `[[trust]]` and
   `approvers` are each a later proposal of their own.
+- **A lender's console (runtime 0.3.1).** A lender with `console = true` serves the borrower's
+  console on its own primary name: `/console/` (signing in there with the gate, enrolling with
+  `pigeon enrol`'s code) and the Worker's own paths under `/_pigeon/`; the rest of the name is
+  its site as before. Its executor is the same Durable Object, and the command line reaches it
+  on the primary zone. `federation` no longer needs `[buckets]`: before buckets by role, the
+  trust key's public half sits beside the ledger, as the lending key's does. So the first
+  lender moves to the executor without moving its buckets.
 - **Open question 10 is answered for this pair only**: `Rules::across_platforms` turns on for
   exactly one trusted platform each side. Leases across platforms, still refused in the pure
   decision, are the lend protocol's (its own Ed25519 key); folding its key into the trust row is

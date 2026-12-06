@@ -41,7 +41,8 @@ pub struct Served {
     pub forward_to: Option<String>,
     /// `email.receive`'s options, `${FORWARD_TO}` filled.
     pub mail: Option<Map<String, Value>>,
-    /// The console, for a borrower whose settings run one.
+    /// The console, for a space whose settings run one: a borrower's on its lent name, a
+    /// lender's on its primary name.
     pub console: Option<crate::console::Config>,
 }
 
@@ -65,15 +66,21 @@ impl Served {
             .as_ref()
             .map(|l| Pinned::new(&l.name.to_ascii_lowercase(), l.key.trim()));
         let mail = space.mail_options();
-        let console = match (&space.settings.lender, space.settings.console) {
-            (Some(l), true) => Some(crate::console::Config::new(
+        // A borrower's console is on its lent name; a lender's on its primary name.
+        let console_name = match (&space.settings.lender, space.settings.console) {
+            (Some(l), true) => Some(l.name.to_ascii_lowercase()),
+            (None, true) => Some(routes.primary.to_ascii_lowercase()),
+            _ => None,
+        };
+        let console = match console_name {
+            Some(name) => Some(crate::console::Config::new(
                 &space,
                 &record_text,
                 &settings_text,
                 forward_to.clone(),
-                &l.name.to_ascii_lowercase(),
+                &name,
             )?),
-            _ => None,
+            None => None,
         };
         Ok(Served {
             space,
@@ -134,4 +141,122 @@ pub fn served(binding: Option<String>, forward_to: Option<String>) -> Result<Rc<
     let s = Rc::new(Served::read(&text, forward_to)?);
     SERVED.with(|c| *c.borrow_mut() = Some((key, s.clone())));
     Ok(s)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+    use crate::serve::lender_console_path;
+    use pigeon_cloud_cloudflare::machine::executor::space_binding;
+
+    const LENDER: &str = r#"
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+worker = "home-a"
+worker_override = true
+
+[capabilities.site]
+pin = "^0.2"
+placement = "inline"
+
+[[zone]]
+name = "example.test"
+primary = true
+face = "site"
+
+[[site]]
+name = "main"
+bucket = "home-a-site"
+build = ".pigeon/site.toml"
+template = "site@1"
+
+[[route]]
+hosts = ["example.test"]
+path = "/"
+site = "main"
+
+[[lend]]
+name = "rough-pear"
+to = "tenant-a"
+for = ["site"]
+"#;
+
+    const SETTINGS: &str = r#"
+runtime = "0.3.1"
+account = "00000000000000000000000000000001"
+mail_bucket = "home-a-mail"
+compatibility_date = "2026-11-01"
+console = true
+federation = true
+
+[ledger]
+bucket = "home-a-site"
+key = "_pigeon/ledger.json"
+
+[manifest]
+bucket = "home-a-site"
+key = "_pigeon/site-manifest.json"
+
+[uploads]
+bucket = "home-a-site"
+key = "_pigeon/uploads.json"
+
+[leases]
+bucket = "home-a-site"
+key = "_pigeon/leases.json"
+
+[lend_key]
+bucket = "home-a-site"
+key = "_pigeon/lend-key.pub"
+
+[lend."rough-pear"]
+origin = "https://tenant-a.example-sub.workers.dev"
+"#;
+
+    #[test]
+    fn a_lender_with_a_console_has_it_on_its_primary_name() {
+        let s = Served::read(&space_binding(LENDER, SETTINGS), None).expect("served");
+        assert!(!s.borrower());
+        let cfg = s.console.as_ref().expect("a console");
+        assert_eq!(cfg.rp.id, "example.test");
+        assert_eq!(cfg.origin(), "https://example.test");
+        // Its trust key, before buckets by role, beside its ledger.
+        let at = s.space.settings.trust_key().expect("a trust key location");
+        assert_eq!(at.bucket, "home-a-site");
+
+        let off = SETTINGS.replace("console = true\n", "");
+        let s = Served::read(
+            &space_binding(LENDER, &off.replace("federation = true\n", "")),
+            None,
+        )
+        .expect("served");
+        assert!(s.console.is_none());
+    }
+
+    #[test]
+    fn a_lender_s_console_paths_are_its_own_and_the_rest_is_the_site_s() {
+        for p in [
+            "/console",
+            "/console/",
+            "/console/?x=1",
+            "/_pigeon/console/approve/begin",
+            "/_pigeon/gate/verify",
+            "/_pigeon/gate/gate.js",
+            "/_pigeon/federation/token",
+        ] {
+            assert!(lender_console_path(p), "{p}");
+        }
+        for p in [
+            "/",
+            "/consoles",
+            "/about/console/",
+            "/index.html",
+            "/_pigeonx",
+        ] {
+            assert!(!lender_console_path(p), "{p}");
+        }
+    }
 }

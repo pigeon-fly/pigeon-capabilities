@@ -77,8 +77,8 @@ pub struct HostSettings {
     pub console: bool,
     /// The space federates across platforms (plan.md, "Owned through federation"): its Worker
     /// holds the trust key it signs assertions with (the secret `TRUST_KEY`, ES256), whose
-    /// public half is kept in the data bucket at [`TRUST_KEY_PUB`] for the other platform's
-    /// `[[trust]]` row. The first apply makes the key. Needs `[buckets]`.
+    /// public half is kept at [`TRUST_KEY_PUB`] ([`HostSettings::trust_key`]) for the other
+    /// platform's `[[trust]]` row. The first apply makes the key.
     #[serde(default, skip_serializing_if = "is_false")]
     pub federation: bool,
     /// Who else approves this space's proposals, for a federating host: the owners of spaces on
@@ -314,15 +314,21 @@ impl HostSettings {
         ))
     }
 
-    /// Where the trust key's public half is kept: in the data bucket, for a federating host.
+    /// Where the trust key's public half is kept, for a federating host: in the data bucket,
+    /// or before `[buckets]` in the ledger's bucket, beside the host's other `_pigeon/` objects.
     pub fn trust_key(&self) -> Option<Location> {
-        match (&self.buckets, self.federation) {
-            (Some(b), true) => Some(Location {
-                bucket: b.data.clone(),
-                key: TRUST_KEY_PUB.to_owned(),
-            }),
-            _ => None,
+        if !self.federation {
+            return None;
         }
+        let bucket = match &self.buckets {
+            Some(b) => b.data.clone(),
+            None if !self.ledger.bucket.is_empty() => self.ledger.bucket.clone(),
+            None => return None,
+        };
+        Some(Location {
+            bucket,
+            key: TRUST_KEY_PUB.to_owned(),
+        })
     }
 
     /// Whether the owner of `space` on `platform` is one of [`HostSettings::approvers`].
@@ -377,13 +383,6 @@ impl HostSettings {
                 }
                 if self.audit.is_some() {
                     err("[audit] locks the audit bucket: name it in [buckets]".into());
-                }
-                if self.federation {
-                    err(
-                        "`federation` keeps the trust key's public half in the data bucket: \
-                         name the buckets in [buckets]"
-                            .into(),
-                    );
                 }
             }
             Some(b) => {
