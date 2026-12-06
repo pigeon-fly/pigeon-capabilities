@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.3"
+summary = "Builds sites with site 0.2.1 (web 0.3, web.blocks 0.3): timeline charts, tag pages, link styles, the page backdrop. For runtime 0.3.3."
+
+[[entry]]
 version = "0.3.2"
 summary = "Plans a lender's lease copy addresses as forward destinations (spaces.plan 0.4.0). For runtime 0.3.2."
 
