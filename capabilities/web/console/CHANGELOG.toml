@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.2"
+summary = "A plan lists what it changes, in its order, then its unchanged lines as one: `unchanged` and how many (`9 resources`), which opens to list them (`<details>`, no script)."
+
+[[entry]]
 version = "0.3.1"
 summary = "The console on a phone (plan.md D3): a line in a plan's list sets its text in its own column that wraps (a long digest, key or path breaks anywhere), and the cards, the proposal's code and the lists never widen the page past the screen."
 

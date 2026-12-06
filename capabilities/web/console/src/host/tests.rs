@@ -286,3 +286,31 @@ fn the_page_wears_the_platforms_look_and_approves_in_place() {
     .body();
     assert!(none.contains("Nothing waits for you."));
 }
+
+#[test]
+fn unchanged_lines_fold_into_one() {
+    let lines: Vec<String> = [
+        "bucket a is as it should be",
+        "publish site main",
+        "bucket b is as it should be",
+    ]
+    .map(String::from)
+    .into();
+    let kinds: Vec<String> = ["unchanged", "change", "unchanged"]
+        .map(String::from)
+        .into();
+    let h = super::lines_list(&lines, &kinds);
+    assert_eq!(h.matches("<span class=\"kind\">").count(), 2, "{h}");
+    assert!(
+        h.find("publish site main").unwrap() < h.find("2 resources").unwrap(),
+        "{h}"
+    );
+    assert!(
+        h.contains("<details class=\"text\"><summary>2 resources</summary>"),
+        "{h}"
+    );
+    assert!(h.contains("<li>bucket a is as it should be</li><li>bucket b is as it should be</li>"));
+    let one = super::lines_list(&lines[..1], &kinds[..1]);
+    assert!(one.contains("1 resource</summary>"), "{one}");
+    assert!(!super::lines_list(&lines[1..2], &kinds[1..2]).contains("unchanged"));
+}

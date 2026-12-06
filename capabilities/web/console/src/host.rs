@@ -431,15 +431,33 @@ fn short(digest: &str) -> String {
     format!("{head}\u{2026}{tail}")
 }
 
-/// A proposal's lines with their kinds.
+/// A proposal's lines with their kinds: what changes, in the plan's order, then the unchanged
+/// lines as one, `unchanged  9 resources`, which opens to list them.
 fn lines_list(lines: &[String], kinds: &[String]) -> String {
     let mut h = String::from("<ol class=\"lines\">");
+    let mut same = Vec::new();
     for (line, kind) in lines.iter().zip(kinds.iter()) {
+        if kind == "unchanged" {
+            same.push(line);
+            continue;
+        }
         h.push_str(&format!(
             "<li class=\"{0}\"><span class=\"kind\">{0}</span> <span class=\"text\">{1}</span></li>",
             esc(kind),
             esc(line)
         ));
+    }
+    if !same.is_empty() {
+        let n = same.len();
+        let noun = if n == 1 { "resource" } else { "resources" };
+        h.push_str(&format!(
+            "<li class=\"unchanged\"><span class=\"kind\">unchanged</span> <details class=\"text\">\
+             <summary>{n} {noun}</summary><ul>"
+        ));
+        for line in same {
+            h.push_str(&format!("<li>{}</li>", esc(line)));
+        }
+        h.push_str("</ul></details></li>");
     }
     h.push_str("</ol>");
     h
@@ -918,6 +936,7 @@ h1,h2{margin:0;font:600 24px/1.2 var(--font);letter-spacing:-.015em}h1{font-size
 .lines .text,.proposal p,.proposal code,.card dd,.card li{overflow-wrap:anywhere;min-width:0}
 main>*,.stack>*,.frame>*{min-width:0}
 .kind{font:400 11px/1.6 var(--font-mono);color:var(--muted)}
+.lines details ul{margin:4px 0 0;padding:0 0 0 1rem;color:var(--muted)}.lines details li{display:list-item}.lines summary{cursor:pointer}
 .lines li.change .kind{color:var(--orange)}.lines li.stop .kind,.lines li.delete .kind{color:var(--orange);font-weight:600}
 .digest{font-size:11px;color:var(--muted)}
 .foot{display:none;align-items:center;gap:10px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--line)}

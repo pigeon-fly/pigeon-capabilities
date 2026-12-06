@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.11"
+summary = "Released with worker 0.3.11; no change of its own."
+
+[[entry]]
 version = "0.3.10"
 summary = "Built with web 0.3.2 and site 0.2.3, which 0.3.10's `release.json` names."
 
