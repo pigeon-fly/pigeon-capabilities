@@ -84,6 +84,51 @@ Component `web.blocks`, layer 2 (Part).
   label swaps for the `alternate` and back, then the links (`↗` on those that leave the site);
   the default keeps the alternate behind a `<details>`. `chrome::skip` is the skip link alone,
   for a site with `header = false`.
+- The timeline (`timeline`, `timeline_chart`) reads `content/timeline.toml` (`timeline::parse`):
+  `[[track]]` with `id`, `label`, `kind` (`events`, `spans`, `groups`), `colour`, `toggle`,
+  `inside`, `group_label`, `child_label` and `lane`; `[[track.event]]`, `[[track.span]]`,
+  `[[track.group]]` and `[[track.group.span]]` with `label`, `sublabel`, `from`, `to`,
+  `hide_month` and `redact`. A `redact` text is never written: it is drawn as a bar, with
+  "redacted" for screen readers. The block's `style` is `list` (the default: every item on one
+  spine, newest first) or `chart` (`timeline_chart`): rows of bands on one time axis in a panel,
+  no script, its positions in the page's own stylesheet. For the chart:
+  - a span (also a group's) takes `country` (ISO 3166-1 alpha-2, in capitals; its flag must be
+    in `[flags]`), `area` (back-to-back spans of one area are one band named after the area;
+    spans of an area with a gap or another span between them are refused) and `prominent` (its
+    band shows its flag, then its name, where both fit);
+  - the top-level `[flags]` maps a country code to a site path of an image (`AA =
+    "/flags/aa.png"`); `site` refuses one that is not a file under `static/`;
+  - a `groups` track takes `lane = "merged"` (only a groups track): each group's spans are
+    drawn over it, the group's label shows in the gaps between them, and a child's card reads
+    its label, then `{group_label}: {group}`;
+  - a span or group takes `redacted_width` (a whole number of characters, 1 to 40): the width
+    of its redaction bar; set without `redact`, a bar of that width, a space, then the
+    `label`. So a file need not hold the hidden text at all: `label = "Name B"` and
+    `redacted_width = 6` draw a six-character bar before `Name B`, in the list and the chart.
+    The list writes `.tl-rw-N` widths to the page's stylesheet.
+
+  The chart's rows, top to bottom: each `groups` track, each `spans` track (places: back-to-back
+  spans of one area merged, the flag centred), the years (a year with no posts muted), and a
+  2px tick per post of the block's `collection`. Events tracks and `off` tracks are not drawn.
+  The axis starts with the first post's year (no posts: the first dated start) and ends with
+  the year after the newest date drawn; it reads no clock. Every year is as wide as every other
+  (`chart_layout`): the smallest whole width from 1036px over the years up at which each place
+  band gets 30px and each named name band (12 months or longer) `chars × 6.4 + 28` px, months
+  under a band growing and the year's other months giving way. Each band has a hover card
+  (`role="tooltip"`, shown on `:hover` and `:focus-visible`, above the band; below it at 1100px
+  and narrower, where the rows scroll sideways, opening at the newest end). Under the chart,
+  the block's `title` and an (i) whose card lists the rows top to bottom; the block's
+  `years_label` and `posts_label` name the last two (`Years`, `Posts`). Every text the chart
+  writes is redacted with every `redact` in the file.
+
+  ```toml
+  [[block]]
+  type = "timeline"
+  style = "chart"
+  title = "Timeline"
+  source = "content/timeline.toml"
+  collection = "posts"
+  ```
 - Data blocks: `stat`, `table`, `list`, `status`, `keyvalue`, `diff`, `chart`. On a public site
   their data is written in the page (`data = …`); in the console it is a read tool's answer:
   `data::render_console(&kit::console::Block, &answer, now)`.
@@ -102,8 +147,10 @@ dates and redactions).
 
 ## Deferred
 
-- `timeline` draws a list on one spine, newest first, not the platform's year grid with side
-  columns and bars (`layout.rs`); `inside`, `group_label`, `child_label` and `gap_label` are
-  read and checked but not drawn. The redaction leak check over a whole page
-  (`timeline/redact.rs`) is not ported: a `redact` text is never written by the block itself.
+- `timeline`'s list draws one spine, newest first; its chart is not the platform's year grid
+  with side columns (`layout.rs`). `inside`, `child_label` and `gap_label` are read and checked
+  but not drawn; `country`, `area` and `prominent` on a group's spans are read and checked but
+  not drawn. The redaction leak check over a whole page (`timeline/redact.rs`) is not ported: a
+  `redact` text is never written by the block itself (the list redacts each item's own text, the
+  chart every text with every `redact`).
 - Revoking a delegation (the console's third write) comes with delegation (P6).

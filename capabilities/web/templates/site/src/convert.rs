@@ -384,6 +384,9 @@ fn blog(repo: &Repo, file: &Table, major: u64, ctx: &mut Ctx) -> Result<(), Prob
             title: None,
             source: tracks.then(|| "content/timeline.toml".into()),
             collection: Some("posts".into()),
+            style: Default::default(),
+            years_label: None,
+            posts_label: None,
         });
     }
     rewrite_entries(repo, "content/posts/", ctx)?;
@@ -992,6 +995,9 @@ fn timeline(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
             title: None,
             source: Some("content/timeline.toml".into()),
             collection: None,
+            style: Default::default(),
+            years_label: None,
+            posts_label: None,
         },
     ];
     ctx.put_toml(FILE, &config)?;
