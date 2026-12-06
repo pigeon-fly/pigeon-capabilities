@@ -58,6 +58,9 @@ pub struct Config {
     pub offer: Offer,
     /// The lent name's relying party: RP ID the name, its one origin `https://<name>`.
     pub rp: RelyingParty,
+    /// The path of the console's page: `/console/`, or `/` on a lent name that serves no
+    /// site (spaces.host's `console_page`, plan.md E3).
+    pub page: &'static str,
 }
 
 impl Config {
@@ -82,6 +85,7 @@ impl Config {
             forward_to,
             offer: space.offer.clone(),
             rp,
+            page: space.console_page(),
         })
     }
 
@@ -197,6 +201,29 @@ fn parse<T: for<'de> Deserialize<'de>>(body: &[u8]) -> Result<T, Reply> {
     Reply::parse(body)
 }
 
+/// What the owner's `GET` of a path gets from the console's page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageAnswer {
+    /// The page itself.
+    Page,
+    /// A redirect to the page: from `/console` and, when the page is elsewhere, `/console/`.
+    Redirect,
+}
+
+/// The owner's `GET` of `path` (bare, no query) when the console's page is at `page`.
+pub fn page_answer(page: &str, path: &str, get: bool) -> Option<PageAnswer> {
+    if !get {
+        return None;
+    }
+    if path == page {
+        Some(PageAnswer::Page)
+    } else if path == "/console" || path == PAGE {
+        Some(PageAnswer::Redirect)
+    } else {
+        None
+    }
+}
+
 /// One of the console's own errors as a reply.
 pub(crate) fn internal(e: impl std::fmt::Display) -> Reply {
     Reply::internal(e)
@@ -231,11 +258,18 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 if post && !self.same_origin(req) {
                     return Some(Reply::error(403, "not from the console's origin"));
                 }
+                match page_answer(self.cfg.page, path, get) {
+                    Some(PageAnswer::Page) => {
+                        return Some(self.page(env).await.unwrap_or_else(|r| r));
+                    }
+                    Some(PageAnswer::Redirect) => {
+                        return Some(Reply::Redirect {
+                            location: self.cfg.page.into(),
+                        });
+                    }
+                    None => {}
+                }
                 match (path, get, post) {
-                    ("/console", true, _) => Some(Reply::Redirect {
-                        location: PAGE.into(),
-                    }),
-                    (PAGE, true, _) => Some(self.page(env).await.unwrap_or_else(|r| r)),
                     (JS, true, _) => Some(page::js()),
                     (CSS, true, _) => Some(page::css()),
                     ("/_pigeon/console/approve/begin", _, true) => Some(

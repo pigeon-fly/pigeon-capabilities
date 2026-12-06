@@ -316,6 +316,24 @@ impl Space {
         self.record.selection(RECEIVE).map(|s| s.options.clone())
     }
 
+    /// The path of the console's page (plan.md E3): `/` on a borrower's lent name when no
+    /// route serves a site there (the name is then the console's alone, as when the space's
+    /// site is on a zone of its own); `/console/` otherwise.
+    pub fn console_page(&self) -> &'static str {
+        match &self.settings.lender {
+            Some(l)
+                if !self
+                    .record
+                    .routes
+                    .iter()
+                    .any(|r| r.hosts.iter().any(|h| h.eq_ignore_ascii_case(&l.name))) =>
+            {
+                ROOT_PAGE
+            }
+            _ => CONSOLE_PAGE,
+        }
+    }
+
     /// The site the record serves, if it has one: the runtime serves one.
     pub fn site(&self) -> Option<&pigeon_spaces::record::Site> {
         self.record.sites.first()
@@ -404,6 +422,11 @@ impl Space {
         })
     }
 }
+
+/// The console's page on a name that also serves a site.
+pub const CONSOLE_PAGE: &str = "/console/";
+/// The console's page on a lent name that serves no site.
+pub const ROOT_PAGE: &str = "/";
 
 /// What a host of `record` with `settings` carries: a lender without `[lender]`; with it, a
 /// borrower, or a borrower with a zone when the record names a zone of its own.

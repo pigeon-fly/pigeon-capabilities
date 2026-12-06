@@ -832,3 +832,18 @@ fn a_borrower_without_a_zone_still_refuses_a_zones_steps() {
         }
     ));
 }
+
+#[test]
+fn the_console_is_at_the_root_of_a_lent_name_that_serves_no_site() {
+    // A lent name serving the site: `/console/`.
+    let (record, host) = by_role();
+    let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
+    assert_eq!(s.console_page(), CONSOLE_PAGE);
+    // The site on a zone of its own, the lent name the console's alone: `/`.
+    let (record, host) = with_zone();
+    let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
+    assert_eq!(s.console_page(), ROOT_PAGE);
+    // A lender's console shares its name with its site.
+    let s = Space::load(LENDER, LENDER_HOST, &offer_(), &|_| None).expect("loads");
+    assert_eq!(s.console_page(), CONSOLE_PAGE);
+}

@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.1"
+summary = "`Space::console_page` (plan.md E3): the console's page is `/` on a borrower's lent name that no route serves a site on (its site on a zone of its own), `/console/` otherwise (`ROOT_PAGE`, `CONSOLE_PAGE`)."
+
+[[entry]]
 version = "0.3.0"
 breaking = true
 summary = "A host whose settings name a `[lender]` and whose record names a `[[zone]]` carries `BorrowerWithZone` (spaces.plan 0.6.0): its route table serves the borrowed names beside its own zones, the own zone primary, and its plan goes to every stage (`mail`)."

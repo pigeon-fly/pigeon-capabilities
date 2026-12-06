@@ -644,10 +644,11 @@ async fn main() -> Result<()> {
                 );
             }
             println!(
-                "proposal {} ({}) waits for the owner's passkey at {}/console/ until {} ms",
+                "proposal {} ({}) waits for the owner's passkey at {}{} until {} ms",
                 p.id,
                 p.digest,
                 c.origin(),
+                r.space.console_page(),
                 p.expires_ms
             );
         }

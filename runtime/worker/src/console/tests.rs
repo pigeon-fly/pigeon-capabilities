@@ -782,3 +782,29 @@ fn a_release_names_what_its_worker_runs_inline_and_the_pin_holds() {
     let c = Console::new(&cfg_right, &site, &mail, &api);
     block(c.offer_for(&inputs_with(&site, RECORD, &right, files(release)))).expect("pinned");
 }
+
+#[test]
+fn the_owner_s_page_is_where_the_config_says_and_the_old_path_redirects() {
+    // Today's: `/console/`, `/console` redirecting to it.
+    assert_eq!(page_answer(PAGE, "/console/", true), Some(PageAnswer::Page));
+    assert_eq!(
+        page_answer(PAGE, "/console", true),
+        Some(PageAnswer::Redirect)
+    );
+    assert_eq!(page_answer(PAGE, "/", true), None);
+    // At the root (plan.md E3): `/`, and both old paths redirecting to it.
+    assert_eq!(page_answer("/", "/", true), Some(PageAnswer::Page));
+    assert_eq!(
+        page_answer("/", "/console/", true),
+        Some(PageAnswer::Redirect)
+    );
+    assert_eq!(
+        page_answer("/", "/console", true),
+        Some(PageAnswer::Redirect)
+    );
+    assert_eq!(page_answer("/", "/about/", true), None);
+    // Only a GET.
+    assert_eq!(page_answer("/", "/", false), None);
+    // The config takes the space's: the record above routes its site on the lent name.
+    assert_eq!(config().page, PAGE);
+}

@@ -746,9 +746,10 @@ What blocks it today, each with its fix:
    need the lender's signature, and the email event rejects every message). It decides per host
    instead: a host in an own zone is served by the route table and its mail is accepted, stored
    and forwarded; the lent name stays signature-only, and its mail arrives only by handover.
-3. **The console's mount.** A path mount at `/` on the borrowed name (`mount = "path"`, `path =
-   "/"`, `host` the lent name), allowed when no site route is on that host; the Worker serves the
-   console at the mount's path, not at a fixed `/console/`.
+3. **The console's page.** The Worker serves it at a fixed `/console/`. On a lent name that no
+   route serves a site on (the site being on the space's own zone), the page is at `/` instead,
+   and `/console` and `/console/` redirect there; nothing to set, so the console moves when the
+   site does.
 
 And the N6 checklist: canonical links, the feed, the sitemap and forwarded mail name the own zone,
 never the lent name; nothing served on the own zone links to the console.
@@ -757,7 +758,7 @@ never the lent name; nothing served on the own zone links to the console.
 |---|---|---|
 | E1 | `spaces/plan`: a borrower carries its own zone's steps (domains, DNS, mail) | fixtures: a borrower with a zone plans domains and mail; one without still refuses them |
 | E2 | the Worker by host: own-zone web and mail (store, then forward); the lent name unchanged | native tests: an unsigned request on the own zone is served, on the lent name refused; own-zone mail is stored and forwarded |
-| E3 | `web.console`: a path mount at `/` on a borrowed name; the Worker serves the mount's path | the console answers at `/` on the lent name; `/console/` redirects there |
+| E3 | the console's page at `/` on a lent name that serves no site | the console answers at `/` on the lent name; `/console/` redirects there |
 | E4 | the N6 checklist, as tests on the built site and on forwarded mail | no output on the own zone names the lent name |
 | E5 | runtime release, then the space's record and settings (the zone, the public site, the console's mount, the mail options and forward address) | one proposal per space; applied after the owner frees the zone: domains, then mail |
 
@@ -773,6 +774,12 @@ table) and takes their mail by Email Routing (stored, then forwarded); its lent 
 workers.dev address stay signature-only, and the lent name's mail arrives only by the lender's
 handover, stored and never forwarded again (the lender sends the copy). A borrower without a
 zone, and a lender, answer as before. Not released until E5.
+
+**E3 built** (2026-12-06): spaces.host 0.3.1 (`Space::console_page`). A borrower's lent name
+that no route serves a site on has the console at `/`, the gate there before sign-in, and
+`/console` and `/console/` redirecting to it; the passkeys' name is unchanged. A lender's
+console, and a borrower's whose lent name serves its site, stay at `/console/`. `pigeon propose`
+names the page. Not released until E5.
 
 ## Stand-up: wire the hosts, migrate, test, deploy
 

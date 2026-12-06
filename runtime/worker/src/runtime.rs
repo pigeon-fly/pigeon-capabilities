@@ -809,7 +809,7 @@ async fn console_answer(
     }
     let who = console.who(&creq, kit.now_ms).await;
     if matches!(who, console::Who::Owner(_))
-        && creq.bare() == console::PAGE
+        && creq.bare() == cfg.page
         && matches!(method, "GET" | "HEAD")
     {
         console.peers = console.peer_reads(&FetchWeb, &kit).await;
@@ -823,7 +823,7 @@ async fn console_answer(
         for id in console.take_queued() {
             tell_executor(env, s, "enqueue", Some(&id)).await;
         }
-        if matches!(who, console::Who::Owner(_)) && creq.bare() == console::PAGE {
+        if matches!(who, console::Who::Owner(_)) && creq.bare() == cfg.page {
             tell_executor(env, s, "arm", None).await;
         }
         return Ok(Answered::Yes(reply(&r, method == "HEAD")?));
