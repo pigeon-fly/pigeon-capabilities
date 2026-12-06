@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.6.0"
+breaking = true
+summary = "`Carries::BorrowerWithZone` (plan.md E1): a space named by a lent name that also owns a zone carries what a lender does for its own zones (custom domains, DNS, Email Routing and its rules, the forward destination); the plan makes no such step for a borrowed name. A borrower without a zone still refuses them."
+migration = "A `match` on `Carries` adds the `BorrowerWithZone` arm: where it chose a lender's handling for an own zone, the same; where a borrower's for its lent names, the same."
+
+[[entry]]
 version = "0.5.2"
 summary = "A release says what it carries (plan.md D1): `host::run::RELEASE_FILE` (`release.json`, a text module after `BUNDLE_FILES`), `Release` (the runtime's version and each inline capability's), and `content_type`. `BundleRef::check_files` takes the two modules, then perhaps `release.json`."
 

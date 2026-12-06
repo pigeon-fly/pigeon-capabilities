@@ -761,6 +761,12 @@ never the lent name; nothing served on the own zone links to the console.
 | E4 | the N6 checklist, as tests on the built site and on forwarded mail | no output on the own zone names the lent name |
 | E5 | runtime release, then the space's record and settings (the zone, the public site, the console's mount, the mail options and forward address) | one proposal per space; applied after the owner frees the zone: domains, then mail |
 
+**E1 built** (2026-12-06): spaces.plan 0.6.0 (`Carries::BorrowerWithZone`), spaces.host 0.3.0
+(`carries(record, settings)`). A borrower whose record names a zone plans the zone's domains,
+`www`, Email Routing with the catch-all to its Worker and the forward destination, and nothing
+in the lender's zone; one without a zone still refuses them. The Worker still answers such a
+space as a borrower, signature-only, until E2; nothing is released until E5.
+
 ## Stand-up: wire the hosts, migrate, test, deploy
 
 Only now does anything run for real.

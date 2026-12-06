@@ -7,7 +7,9 @@
 //! What a host carries ([`Carries`]): a lender (an own zone) carries every step but a
 //! capability Worker, an OAuth client and a relying party; a borrower (a lent name) carries
 //! no zone, custom domain, DNS record, route or mail routing either: those are the lender's,
-//! in the lender's account. A step a host does not carry stops the plan.
+//! in the lender's account. A borrower with a zone of its own (plan.md E) carries what a
+//! lender does, for its own zones: the plan makes no such step for a borrowed name. A step a
+//! host does not carry stops the plan.
 //!
 //! Stages, each including the ones before: `preview` (buckets, the Worker, the site,
 //! workers.dev), `domains` (custom domains, DNS, routes), `mail` (Email Routing, the rules,
@@ -39,12 +41,15 @@ pub enum Carries {
     Lender,
     /// A space named by a lent name: no zone of its own.
     Borrower,
+    /// A space named by a lent name that also owns a zone (plan.md E, N6): its own zones'
+    /// steps as a lender's; its lent names stay the lender's.
+    BorrowerWithZone,
 }
 
 /// Whether a host that carries `carries` cannot apply `step`.
 pub fn unsupported(carries: Carries, step: &Step) -> bool {
     match carries {
-        Carries::Lender => matches!(
+        Carries::Lender | Carries::BorrowerWithZone => matches!(
             step,
             Step::UploadCapabilityWorker { .. }
                 | Step::RegisterClient { .. }
@@ -629,6 +634,7 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
     let refusal = match m.carries {
         Carries::Lender => "this host does not carry",
         Carries::Borrower => "a borrower's host does not carry",
+        Carries::BorrowerWithZone => "a borrower's host with a zone does not carry",
     };
     for s in &mut steps {
         if let HostStep::Space(step) = s

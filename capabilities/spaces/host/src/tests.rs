@@ -722,3 +722,113 @@ fn a_lent_names_mail_plans_alike_whether_or_not_the_read_saw_the_lease() {
     assert_eq!(b.approval.bundle, a.approval.bundle);
     assert_eq!(b.digest, a.digest);
 }
+
+/// The borrower with a zone of its own (plan.md E): its site public on the zone, `www`
+/// redirected, every address at the zone received and forwarded; its lent name as before.
+fn with_zone() -> (String, String) {
+    let (record, host) = by_role();
+    let record = record
+        .replace(
+            "bucket = \"rough-pear-gated-site\"",
+            "bucket = \"rough-pear-public-site\"",
+        )
+        .replace(
+            "addresses = [\"mail\"]",
+            "addresses = []\ncatch_all = true\nforward_to = \"owner@example.org\"\nforward_scope = \"all\"",
+        )
+        .replace(
+            "[[route]]\nhosts = [\"rough-pear.example.test\"]\npath = \"/\"\nsite = \"main\"\n",
+            "[[zone]]\nname = \"example-b.test\"\nprimary = true\nface = \"site\"\n\n\
+             [[route]]\nhosts = [\"example-b.test\"]\npath = \"/\"\nsite = \"main\"\n\n\
+             [[route]]\nhosts = [\"www.example-b.test\"]\n\
+             redirect = { to = \"https://example-b.test\", keep_path = true, status = 301 }\n",
+        );
+    (record, host)
+}
+
+#[test]
+fn a_borrower_with_a_zone_plans_the_zones_domains_and_mail() {
+    use pigeon_spaces_plan::Step;
+    use pigeon_spaces_plan::account::SeenZone;
+    use pigeon_spaces_plan::host::HostStep;
+
+    let (record, host) = with_zone();
+    let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
+    assert_eq!(s.carries(), Carries::BorrowerWithZone);
+    assert_eq!(s.stage(), Some(Stage::Mail));
+    let compiled = s.routes().expect("routes");
+    assert_eq!(compiled.primary, "example-b.test");
+    assert!(
+        compiled.zone_of("rough-pear.example.test").is_some(),
+        "the lent name is still served"
+    );
+
+    let mut r = read("00000000000000000000000000000001");
+    r.account.zones.push(SeenZone {
+        name: "example-b.test".into(),
+        id: "zone-b".into(),
+        active: true,
+    });
+    let p = s
+        .plan(
+            &r,
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    let refused: Vec<&String> = p
+        .lines
+        .iter()
+        .filter(|l| l.contains("does not carry"))
+        .collect();
+    assert!(refused.is_empty(), "{refused:#?}");
+    let attached: Vec<&str> = p
+        .steps
+        .iter()
+        .filter_map(|s| match s {
+            HostStep::Space(Step::AttachDomain { hostname, .. }) => Some(hostname.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(attached, ["example-b.test", "www.example-b.test"]);
+    // Mail on the own zone; nothing in the lender's zone.
+    assert!(
+        p.lines
+            .iter()
+            .any(|l| l.contains("example-b.test") && l.to_lowercase().contains("email routing")),
+        "{:#?}",
+        p.lines
+    );
+    assert!(
+        p.lines
+            .iter()
+            .all(|l| !l.contains("example.test ") && !l.contains("rough-pear.example.test")),
+        "{:#?}",
+        p.lines
+    );
+}
+
+#[test]
+fn a_borrower_without_a_zone_still_refuses_a_zones_steps() {
+    let (record, host) = by_role();
+    let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
+    assert_eq!(s.carries(), Carries::Borrower);
+    assert!(pigeon_spaces_plan::host::unsupported(
+        s.carries(),
+        &pigeon_spaces_plan::Step::AttachDomain {
+            hostname: "example-b.test".into(),
+            zone_id: "zone-b".into(),
+            worker: "rough-pear".into(),
+        }
+    ));
+    assert!(!pigeon_spaces_plan::host::unsupported(
+        Carries::BorrowerWithZone,
+        &pigeon_spaces_plan::Step::AttachDomain {
+            hostname: "example-b.test".into(),
+            zone_id: "zone-b".into(),
+            worker: "rough-pear".into(),
+        }
+    ));
+}

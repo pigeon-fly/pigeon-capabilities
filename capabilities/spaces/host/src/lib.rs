@@ -249,9 +249,10 @@ impl Space {
         pigeon_spaces_catalogue::resolve(&self.offer, &self.record)
     }
 
-    /// What the host carries: a borrower (a lent name, `[lender]`) or a lender.
+    /// What the host carries: a borrower (a lent name, `[lender]`), one that also owns a zone,
+    /// or a lender.
     pub fn carries(&self) -> Carries {
-        carries(&self.settings)
+        carries(&self.record, &self.settings)
     }
 
     /// The Worker the space runs in.
@@ -287,7 +288,7 @@ impl Space {
     /// The route table the Worker serves, compiled.
     pub fn routes(&self) -> Result<Compiled, Problems> {
         let zones = match self.carries() {
-            Carries::Borrower => self.borrowed().zones,
+            Carries::Borrower | Carries::BorrowerWithZone => self.borrowed().zones,
             Carries::Lender => vec![],
         };
         let table = pigeon_spaces_plan::table(&self.record, &zones, None)?;
@@ -320,10 +321,11 @@ impl Space {
         self.record.sites.first()
     }
 
-    /// How far a plan goes: a lender's every stage (`mail`); a borrower's none.
+    /// How far a plan goes: every stage (`mail`) for a host with a zone of its own; none for
+    /// a borrower without one.
     pub fn stage(&self) -> Option<Stage> {
         match self.carries() {
-            Carries::Lender => Some(Stage::Mail),
+            Carries::Lender | Carries::BorrowerWithZone => Some(Stage::Mail),
             Carries::Borrower => None,
         }
     }
@@ -403,12 +405,13 @@ impl Space {
     }
 }
 
-/// What a host with `settings` carries.
-pub fn carries(settings: &HostSettings) -> Carries {
-    if settings.lender.is_some() {
-        Carries::Borrower
-    } else {
-        Carries::Lender
+/// What a host of `record` with `settings` carries: a lender without `[lender]`; with it, a
+/// borrower, or a borrower with a zone when the record names a zone of its own.
+pub fn carries(record: &Record, settings: &HostSettings) -> Carries {
+    match (settings.lender.is_some(), record.zones.is_empty()) {
+        (false, _) => Carries::Lender,
+        (true, true) => Carries::Borrower,
+        (true, false) => Carries::BorrowerWithZone,
     }
 }
 

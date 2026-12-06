@@ -1388,7 +1388,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-host"
-version = "0.2.3"
+version = "0.3.0"
 dependencies = [
  "pigeon-email-receive",
  "pigeon-kit",
@@ -1419,7 +1419,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-plan"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "hex",
  "pigeon-identity-passkeys",

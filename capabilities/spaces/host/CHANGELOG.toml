@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.0"
+breaking = true
+summary = "A host whose settings name a `[lender]` and whose record names a `[[zone]]` carries `BorrowerWithZone` (spaces.plan 0.6.0): its route table serves the borrowed names beside its own zones, the own zone primary, and its plan goes to every stage (`mail`)."
+migration = "`carries(settings)` is `carries(record, settings)`; `Space::carries` is unchanged."
+
+[[entry]]
 version = "0.2.3"
 summary = "`offer_as`: the runtime's offer with each inline capability at the version a release names (plan.md D1), refusing a name it does not carry inline or a version that does not read."
 

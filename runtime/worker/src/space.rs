@@ -97,7 +97,12 @@ impl Served {
 
     /// A borrower: reached only through its lender, behind the gate.
     pub fn borrower(&self) -> bool {
-        self.space.carries() == Carries::Borrower
+        // A borrower with a zone of its own answers as a borrower until the Worker decides by
+        // host (plan.md E2): its own zone's hosts are not served yet.
+        matches!(
+            self.space.carries(),
+            Carries::Borrower | Carries::BorrowerWithZone
+        )
     }
 
     /// The space's id.

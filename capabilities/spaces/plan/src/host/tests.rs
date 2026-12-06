@@ -279,6 +279,29 @@ fn a_borrower_does_not_carry_a_zones_steps() {
 }
 
 #[test]
+fn a_borrower_with_a_zone_carries_its_zones_steps() {
+    let p = World::new().plan(Carries::BorrowerWithZone, None, "bundle-1");
+    assert!(
+        p.lines.iter().all(|l| !l.contains("does not carry")),
+        "{:#?}",
+        p.lines
+    );
+    assert!(
+        p.lines.iter().any(|l| l.starts_with("serve ")),
+        "{:#?}",
+        p.lines
+    );
+    // What a lender does not carry, it does not carry either.
+    assert!(unsupported(
+        Carries::BorrowerWithZone,
+        &Step::RemoveClient {
+            redirect_uri: "https://example.test/cb".into(),
+            client_id: "c".into()
+        }
+    ));
+}
+
+#[test]
 fn a_lease_table_is_written_until_it_is_the_records() {
     let w = World::new();
     let lending = |current: Option<&str>| Lending {
