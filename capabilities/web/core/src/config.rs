@@ -282,6 +282,13 @@ pub struct Collection {
     /// Whether every entry needs a `date` (feeds need one). Default: whether it has a feed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dated: Option<bool>,
+    /// Whether each tag its entries use gets a page listing them, at `tag_permalink`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tag_pages: bool,
+    /// Where a tag's page goes, such as `/blog/tags/:tag/`: literal segments and `:tag` once.
+    /// Required with `tag_pages`, refused without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_permalink: Option<String>,
 }
 
 impl Collection {
@@ -594,6 +601,38 @@ pub fn parse_site(
                 .at_file(FILE, line(&c.permalink), 0),
             );
         }
+        match (&c.tag_permalink, c.tag_pages) {
+            (Some(t), true) => {
+                if let Err(why) = TagPermalink::parse_why(t) {
+                    out.push(
+                        Problem::error(
+                            codes::PERMALINK,
+                            format!("collection `{key}`: tag_permalink `{t}` {why}"),
+                        )
+                        .at_file(FILE, line(t), 0),
+                    );
+                }
+            }
+            (None, true) => out.push(
+                Problem::error(
+                    codes::PERMALINK,
+                    format!(
+                        "collection `{key}`: tag_pages needs a tag_permalink such as `/blog/tags/:tag/`"
+                    ),
+                )
+                .at_file(FILE, line("tag_pages"), 0),
+            ),
+            (Some(t), false) => out.push(
+                Problem::error(
+                    codes::PERMALINK,
+                    format!(
+                        "collection `{key}`: tag_permalink `{t}` is set without tag_pages = true"
+                    ),
+                )
+                .at_file(FILE, line(t), 0),
+            ),
+            (None, false) => {}
+        }
     }
     let mut folders: BTreeMap<&str, &str> = BTreeMap::new();
     for (key, c) in &config.collections {
@@ -696,6 +735,66 @@ impl Permalink {
     }
 }
 
+/// A tag page's pattern: `/blog/tags/:tag/`. Segments are literal (lowercase letters, digits,
+/// `-`, `_`, `.`) or `:tag`, which appears once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TagPermalink {
+    segments: Vec<String>,
+}
+
+impl TagPermalink {
+    /// Parses a pattern, or `web.permalink` saying what is wrong with it.
+    pub fn parse(s: &str) -> Result<TagPermalink, Problems> {
+        Self::parse_why(s).map_err(|why| {
+            Problems::one(
+                Problem::error(codes::PERMALINK, format!("tag_permalink `{s}` {why}"))
+                    .with("permalink", s),
+            )
+        })
+    }
+
+    fn parse_why(s: &str) -> Result<TagPermalink, String> {
+        let Some(inner) = s.strip_prefix('/').and_then(|r| r.strip_suffix('/')) else {
+            return Err("must start and end with /".into());
+        };
+        let segments: Vec<String> = inner.split('/').map(str::to_owned).collect();
+        let mut tags = 0;
+        for seg in &segments {
+            match seg.as_str() {
+                ":tag" => tags += 1,
+                t if t.starts_with(':') => return Err(format!("has `{t}`: use :tag")),
+                lit if lit.is_empty()
+                    || !lit.bytes().all(|b| {
+                        b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_.".contains(&b)
+                    }) =>
+                {
+                    return Err(format!(
+                        "has the segment `{lit}`: use lowercase letters, digits, - _ and ."
+                    ));
+                }
+                _ => {}
+            }
+        }
+        if tags != 1 {
+            return Err("must have :tag exactly once".into());
+        }
+        Ok(TagPermalink { segments })
+    }
+
+    /// The site path of `tag`'s page; `None` when `tag` is not a slug ([`is_slug`]).
+    pub fn expand(&self, tag: &str) -> Option<String> {
+        if !is_slug(tag) {
+            return None;
+        }
+        let mut out = String::from("/");
+        for seg in &self.segments {
+            out.push_str(if seg == ":tag" { tag } else { seg });
+            out.push('/');
+        }
+        Some(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -766,5 +865,43 @@ mod tests {
         assert!(Permalink::parse("/blog/").is_err());
         assert!(Permalink::parse("blog/:slug/").is_err());
         assert!(Permalink::parse("/:slug/:id/").is_err());
+    }
+
+    #[test]
+    fn tag_permalinks() {
+        let t = TagPermalink::parse("/blog/tags/:tag/").expect("ok");
+        assert_eq!(
+            t.expand("field-notes").as_deref(),
+            Some("/blog/tags/field-notes/")
+        );
+        assert_eq!(t.expand("Not A Slug"), None);
+        assert!(TagPermalink::parse("/blog/tags/").is_err());
+        assert!(TagPermalink::parse("/:tag/:tag/").is_err());
+        assert!(TagPermalink::parse("/:slug/").is_err());
+        assert!(TagPermalink::parse("blog/:tag").is_err());
+    }
+
+    #[test]
+    fn tag_pages_are_checked() {
+        let head = "template = \"site@1\"\ntitle = \"x\"\n\n[collections.posts]\npath = \"content/posts\"\npermalink = \"/blog/posts/:slug/\"\n";
+        let ok = parse_site(
+            &format!("{head}tag_pages = true\ntag_permalink = \"/blog/tags/:tag/\"\n"),
+            CARRIED,
+            &[Variant::Public],
+        )
+        .expect("a site");
+        assert!(ok.collections["posts"].tag_pages);
+        for bad in [
+            "tag_pages = true\n",
+            "tag_permalink = \"/blog/tags/:tag/\"\n",
+            "tag_pages = true\ntag_permalink = \"/blog/tags/\"\n",
+        ] {
+            let p = parse_site(&format!("{head}{bad}"), CARRIED, &[Variant::Public])
+                .expect_err("refused");
+            assert_eq!(p.codes(), ["web.permalink"], "{bad}");
+        }
+        let plain = parse_site(head, CARRIED, &[Variant::Public]).expect("a site");
+        assert!(!plain.collections["posts"].tag_pages);
+        assert!(plain.collections["posts"].tag_permalink.is_none());
     }
 }

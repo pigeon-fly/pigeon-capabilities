@@ -168,6 +168,15 @@ impl Date {
         )
     }
 
+    /// `2025 Jan 2`: the year, the month's first three letters, the day without padding.
+    pub fn short(&self) -> String {
+        let (y, m, d, ..) = self.ymdhms;
+        format!(
+            "{y} {} {d}",
+            &MONTHS[usize::from(m).saturating_sub(1).min(11)][..3]
+        )
+    }
+
     fn offset(&self, sep: char, z: bool) -> String {
         if z && self.offset_min == 0 {
             return "Z".into();
@@ -202,6 +211,12 @@ mod tests {
         let t = Date::parse("2025-01-02T03:04:05+01:30").expect("a time");
         assert_eq!(t.lastmod(), "2025-01-02T03:04:05+01:30");
         assert_eq!(t.instant(), 1_735_776_000 + 3 * 3600 + 4 * 60 + 5 - 90 * 60);
+        assert_eq!(d.long(), "2 January 2025");
+        assert_eq!(d.short(), "2025 Jan 2");
+        assert_eq!(
+            Date::parse("2026-09-10").map(|d| d.short()).as_deref(),
+            Some("2026 Sep 10")
+        );
         assert!(Date::parse("2025-02-30").is_none());
         assert!(Date::parse("2025-1-2").is_none());
         assert_eq!(
