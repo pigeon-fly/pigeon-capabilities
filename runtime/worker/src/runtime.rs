@@ -204,7 +204,7 @@ fn redirect(s: &Served, location: &str, status: u16, cache: &str) -> Result<Resp
     Ok(Response::empty()?.with_status(status).with_headers(h))
 }
 
-fn object_headers(s: &Served, obj: &Object, key: &str) -> Result<Headers> {
+fn object_headers(s: &Served, obj: &Object, key: &str, behind: bool) -> Result<Headers> {
     let h = Headers::new();
     let meta = obj.http_metadata();
     h.set(
@@ -213,7 +213,7 @@ fn object_headers(s: &Served, obj: &Object, key: &str) -> Result<Headers> {
             .as_deref()
             .unwrap_or_else(|| serve::content_type(key)),
     )?;
-    if s.borrower() {
+    if behind {
         // Behind the gate nothing is cached by others.
         h.set("cache-control", "private, no-store")?;
     } else {
@@ -227,6 +227,17 @@ fn object_headers(s: &Served, obj: &Object, key: &str) -> Result<Headers> {
     h.set("etag", &obj.http_etag())?;
     security(&h, s)?;
     Ok(h)
+}
+
+/// Whether `req` is one its lender forwarded (a borrower's lent name or protected origin):
+/// answered privately, with a lent name's one 404.
+fn behind_lender(s: &Served, req: &Request) -> bool {
+    let host = req
+        .url()
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_owned))
+        .unwrap_or_default();
+    s.behind_lender(&host)
 }
 
 /// The object at `key` as a response, honouring `If-None-Match`; none when it is missing.
@@ -250,7 +261,7 @@ async fn object(
     let Some(obj) = get.execute().await? else {
         return Ok(None);
     };
-    let headers = object_headers(s, &obj, key)?;
+    let headers = object_headers(s, &obj, key, behind_lender(s, req))?;
     let head = req.method() == Method::Head;
     match obj.body() {
         // An object without a body answered a condition: not modified.
@@ -279,7 +290,7 @@ async fn not_found(
     if with_page && let Some(r) = object(s, req, env, serve::NOT_FOUND_PAGE, 404, gated).await? {
         return Ok(r);
     }
-    if s.borrower() {
+    if behind_lender(s, req) {
         return page(&serve::not_found(), false);
     }
     let h = Headers::new();
@@ -338,7 +349,8 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let Some(s) = space(&env) else {
         return plain(404, "Not found");
     };
-    if s.borrower() {
+    let host = req.url()?.host_str().unwrap_or_default().to_owned();
+    if s.behind_lender(&host) {
         borrower(req, &env, &s).await
     } else {
         lender(req, &env, &s).await
@@ -403,7 +415,9 @@ async fn lender(req: Request, env: &Env, s: &Served) -> Result<Response> {
         Some(q) => format!("{}?{q}", url.path()),
         None => url.path().to_owned(),
     };
-    if serve::lent(&s.routes, &host) {
+    // A borrower with a zone lends nothing: a name under its zone that no route serves is the
+    // site's 404, not the lease table's.
+    if !s.borrower() && serve::lent(&s.routes, &host) {
         return lent(req, env, s, &host, &path).await;
     }
     // The lender's own console, on its own name.
@@ -566,8 +580,8 @@ async fn email(message: ForwardableEmailMessage, env: Env, _ctx: Context) -> Res
         message.set_reject("4.3.0 not ready");
         return Ok(());
     };
-    if s.borrower() {
-        // A borrower's mail arrives only by the lender's handover.
+    if !s.takes_mail_to(&message.to()) {
+        // A borrower's lent name's mail arrives only by the lender's handover.
         message.set_reject("5.1.1 address not found");
         return Ok(());
     }

@@ -95,14 +95,33 @@ impl Served {
         })
     }
 
-    /// A borrower: reached only through its lender, behind the gate.
+    /// A borrower: named by a lent name and reached through its lender, behind the gate; one
+    /// with a zone of its own also serves that zone directly ([`Served::behind_lender`]).
     pub fn borrower(&self) -> bool {
-        // A borrower with a zone of its own answers as a borrower until the Worker decides by
-        // host (plan.md E2): its own zone's hosts are not served yet.
         matches!(
             self.space.carries(),
             Carries::Borrower | Carries::BorrowerWithZone
         )
+    }
+
+    /// Whether a request to `host` must come through the lender, signed: every host of a
+    /// borrower, except a borrower's own zone's (plan.md E2); no host of a lender.
+    pub fn behind_lender(&self, host: &str) -> bool {
+        match self.space.carries() {
+            Carries::Lender => false,
+            Carries::Borrower => true,
+            Carries::BorrowerWithZone => !crate::serve::own_host(&self.routes, host),
+        }
+    }
+
+    /// Whether a message to `to` arrives directly, by Email Routing: a lender's, or one at a
+    /// borrower's own zone. A borrower's lent name's mail arrives only by the lender's handover.
+    pub fn takes_mail_to(&self, to: &str) -> bool {
+        match self.space.carries() {
+            Carries::Lender => true,
+            Carries::Borrower => false,
+            Carries::BorrowerWithZone => crate::serve::own_recipient(&self.routes, to),
+        }
     }
 
     /// The space's id.
@@ -263,5 +282,167 @@ origin = "https://tenant-a.example-sub.workers.dev"
         ] {
             assert!(!lender_console_path(p), "{p}");
         }
+    }
+
+    const ZONED: &str = r#"
+id = "rough-pear"
+title = "rough-pear"
+account = { kind = "home" }
+worker = "rough-pear"
+
+[capabilities.site]
+pin = "^0.2"
+placement = "inline"
+
+[capabilities."email.receive"]
+pin = "^0.1"
+placement = "inline"
+
+[capabilities."email.receive".options]
+catch_all = true
+forward_to = "owner@example.org"
+forward_scope = "all"
+
+[[borrow]]
+name = "rough-pear.example.test"
+from = "home-a"
+
+[[zone]]
+name = "example-b.test"
+primary = true
+face = "site"
+
+[[site]]
+name = "main"
+bucket = "rough-pear-public-site"
+bucket_override = true
+build = ".pigeon/site.toml"
+template = "site@1"
+
+[[route]]
+hosts = ["example-b.test"]
+path = "/"
+site = "main"
+
+[[route]]
+hosts = ["www.example-b.test"]
+redirect = { to = "https://example-b.test", keep_path = true, status = 301 }
+"#;
+
+    const ZONED_SETTINGS: &str = r#"
+runtime = "0.3.11"
+account = "00000000000000000000000000000001"
+compatibility_date = "2026-11-01"
+console = true
+
+[buckets]
+public = "rough-pear-public-site"
+gated = "rough-pear-gated-site"
+data = "rough-pear-data"
+audit = "rough-pear-data-audit"
+
+[audit]
+
+[lender]
+space = "home-a"
+name = "rough-pear.example.test"
+for = ["site", "mail"]
+key = ""
+"#;
+
+    #[test]
+    fn a_borrower_with_a_zone_serves_its_zone_and_keeps_its_lent_name_behind_the_lender() {
+        use crate::serve::{Decision, decide};
+
+        let s = Served::read(&space_binding(ZONED, ZONED_SETTINGS), None).expect("served");
+        assert!(s.borrower());
+        assert_eq!(s.primary(), "example-b.test");
+        // The console stays on the lent name.
+        assert_eq!(
+            s.console.as_ref().expect("a console").rp.id,
+            "rough-pear.example.test"
+        );
+
+        // Its own zone: served directly, unsigned.
+        for host in [
+            "example-b.test",
+            "www.example-b.test",
+            "EXAMPLE-B.test",
+            "a.example-b.test",
+        ] {
+            assert!(!s.behind_lender(host), "{host}");
+        }
+        // Its lent name, its protected origin and anything else: only through the lender.
+        for host in [
+            "rough-pear.example.test",
+            "rough-pear.example-sub.workers.dev",
+            "example.test",
+            "other.example.test",
+            "example-c.test",
+            "",
+        ] {
+            assert!(s.behind_lender(host), "{host}");
+        }
+        assert!(matches!(
+            decide(&s.routes, s.primary(), "GET", "example-b.test", "/"),
+            Decision::Object { gated: false, .. }
+        ));
+        assert!(matches!(
+            decide(&s.routes, s.primary(), "GET", "www.example-b.test", "/a/?b=1"),
+            Decision::Redirect { ref location, status: 301, .. } if location == "https://example-b.test/a/?b=1"
+        ));
+
+        // A name under its zone that no route serves: the site's 404, as for a lender.
+        assert!(!crate::serve::lent(&s.routes, "example-b.test"));
+        assert!(matches!(
+            decide(&s.routes, s.primary(), "GET", "a.example-b.test", "/"),
+            Decision::NotFound { .. }
+        ));
+
+        // Mail: every address at its own zone directly; the lent name's only by handover.
+        for to in [
+            "hello@example-b.test",
+            "<x+y@Example-B.test>",
+            "a@example-b.test.",
+        ] {
+            assert!(s.takes_mail_to(to), "{to}");
+        }
+        for to in [
+            "mail@rough-pear.example.test",
+            "a@example.test",
+            "a@example-c.test",
+            "nobody",
+        ] {
+            assert!(!s.takes_mail_to(to), "{to}");
+        }
+    }
+
+    #[test]
+    fn a_borrower_without_a_zone_and_a_lender_answer_as_before() {
+        let lender = Served::read(&space_binding(LENDER, SETTINGS), None).expect("served");
+        assert!(!lender.behind_lender("example.test"));
+        assert!(!lender.behind_lender("home-a.example-sub.workers.dev"));
+        assert!(lender.takes_mail_to("a@example.test"));
+
+        let bare = ZONED
+            .replace("[[zone]]\nname = \"example-b.test\"\nprimary = true\nface = \"site\"\n", "")
+            .replace(
+                "[[route]]\nhosts = [\"www.example-b.test\"]\nredirect = { to = \"https://example-b.test\", keep_path = true, status = 301 }\n",
+                "",
+            )
+            .replace("hosts = [\"example-b.test\"]", "hosts = [\"rough-pear.example.test\"]")
+            .replace("rough-pear-public-site\"", "rough-pear-gated-site\"")
+            .replace("catch_all = true\n", "addresses = [\"mail\"]\n");
+        let s = Served::read(&space_binding(&bare, ZONED_SETTINGS), None).expect("served");
+        assert!(s.borrower());
+        for host in [
+            "rough-pear.example.test",
+            "example-b.test",
+            "rough-pear.example-sub.workers.dev",
+        ] {
+            assert!(s.behind_lender(host), "{host}");
+        }
+        assert!(!s.takes_mail_to("mail@rough-pear.example.test"));
+        assert!(!s.takes_mail_to("a@example-b.test"));
     }
 }

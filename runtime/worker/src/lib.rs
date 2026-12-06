@@ -14,6 +14,9 @@
 //!   /_pigeon/mail` stores a message the lender hands over; `scheduled` runs the executor's
 //!   cron ([`console::run`]).
 //!
+//! - A borrower with a zone of its own (plan.md E): its own zone's hosts and mail as a
+//!   lender's, served directly; its lent name and its workers.dev address as a borrower's.
+//!
 //! A space with `federation = true` also keeps the assertion ids it has seen ([`federation`]).
 //!
 //! [`lend`], [`gate`], [`serve`], [`mail`], [`store`] and [`console`] are written against

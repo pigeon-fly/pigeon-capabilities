@@ -6,6 +6,8 @@
 //!   a name under its zones that the table does not serve is a lent name, or one never given
 //!   ([`lent`]), which the lease table answers; its workers.dev address previews the primary
 //!   zone.
+//! - A borrower with a zone of its own (plan.md E): its own zones' hosts as a lender's; its
+//!   lent name, and its workers.dev address, as a borrower's.
 //! - A borrower (a lent name, reached only through the lender, signed): the face is the gate
 //!   ([`decide_lent`]). Without a session every path answers the gate page, and the gate's
 //!   endpoints answer under `/_pigeon/gate/`; the mail handover is the lender's own endpoint.
@@ -64,6 +66,22 @@ pub enum Decision {
 /// Whether `host` is a workers.dev address: the preview, served as the primary zone.
 pub fn is_preview(host: &str) -> bool {
     host.to_ascii_lowercase().ends_with(".workers.dev")
+}
+
+/// Whether `host` is in one of the space's own zones (not a borrowed name, not a workers.dev
+/// address): what a borrower with a zone of its own serves directly, as a lender does
+/// (plan.md E2). Its workers.dev address stays the protected origin its lender forwards to.
+pub fn own_host(table: &Compiled, host: &str) -> bool {
+    let host = pigeon_web_routes::names::normal_host(host);
+    !is_preview(&host) && table.zone_of(&host).is_some_and(|z| !z.borrowed())
+}
+
+/// Whether `to`, a recipient's address, is at one of the space's own zones.
+pub fn own_recipient(table: &Compiled, to: &str) -> bool {
+    to.trim()
+        .trim_matches(['<', '>'])
+        .rsplit_once('@')
+        .is_some_and(|(_, d)| own_host(table, d.trim_end_matches('.')))
 }
 
 /// Whether `host` is a name under one of the space's own zones that its route table does not

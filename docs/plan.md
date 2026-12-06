@@ -767,6 +767,13 @@ never the lent name; nothing served on the own zone links to the console.
 in the lender's zone; one without a zone still refuses them. The Worker still answers such a
 space as a borrower, signature-only, until E2; nothing is released until E5.
 
+**E2 built** (2026-12-06): the runtime Worker decides per host. A borrower with a zone serves its
+own zone's hosts as a lender does (the route table, public caching, the site's 404, no lease
+table) and takes their mail by Email Routing (stored, then forwarded); its lent name and its
+workers.dev address stay signature-only, and the lent name's mail arrives only by the lender's
+handover, stored and never forwarded again (the lender sends the copy). A borrower without a
+zone, and a lender, answer as before. Not released until E5.
+
 ## Stand-up: wire the hosts, migrate, test, deploy
 
 Only now does anything run for real.
