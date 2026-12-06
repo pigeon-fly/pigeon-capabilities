@@ -647,9 +647,18 @@ C7 waits for C6.
 landing with one slot filled, a destructive change never delegated, and a delegated decision
 held); C3 `web.console` 0.3.0 (`host::page`, `host::js`, `host::STYLE`; `View` gains `space`
 and `name`); C4 `web.routes` 0.3.0 (the gate); C5 `site` 0.2.2 (the console variant's CSS and
-script; its markup is unchanged); C6 runtime 0.3.8 (`runtime/releases/0.3.8`). Left: C7, which
-is the owner's: pigeon-fly's host pins runtime 0.3.8 with its bundle digest, with the spaces it lends
-names to in the same plan, applied with the owner's passkey; then the screenshots.
+script; its markup is unchanged); C6 runtime 0.3.8 (`runtime/releases/0.3.8`). C7 done the same day: the three hosts pin runtime 0.3.8 and each
+applied it, approved with the owner's passkey; the gate is byte-identical on the lender and its
+borrowers.
+
+**Open (from C7).** A release that moves an inline capability's version (`site` 0.2.1 to 0.2.2
+here) cannot be proposed in one step: the live Worker plans the proposal with its own catalogue,
+and `UploadWorker`'s `inline` (`site@<version>`, under its module digest) differs from the new
+command line's, so the console answers 409. C7 took two proposals per space: the first from the
+command line of the Worker's version, with the new pin (the new bundle uploaded), then one from
+the new command line (the new `inline` and the site's styles). The fix belongs in the runtime:
+the Worker plans the upload with the inline versions of the bundle it uploads, checked against
+the pinned digest, so one proposal, still approved as the Worker computes it, is enough.
 
 ## Stand-up: wire the hosts, migrate, test, deploy
 
