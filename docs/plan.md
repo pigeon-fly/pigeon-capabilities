@@ -300,7 +300,7 @@ like the initial stand-up; the space receives mail.
 | N3: the borrower's host | the new repository | A host built like pigeon-fly's: its Worker answers only requests carrying its origin key; `site@1`; `email.receive` takes the messages the lender hands over | builds; its preview refuses a request without the key |
 | N4: the lease and the space | both | Generate the name against the lender's `Taken`; grant (`[[lend]]` in the lender's record, `[[borrow]]` and the id in the borrower's); apply both sides | the site answers at the lent name; mail arrives; an unknown name answers like one never given |
 | N5: console, approvals and minted keys | the borrower, then each host | `web.console` at `/console` on the lent name, passkeys, approvals (as I6); an executor Worker that holds the account's parent key and applies an approved plan with a key minted for that plan alone | an apply waits for the owner's passkey and runs on a key that is revoked after it |
-| N6: a zone of its own (later) | the borrower's account | The space adopts its zone; sites and console move to it; the name stays the id and the lookup; a checklist of what could link the two | the zone serves the space; nothing public names the lent name |
+| N6: a zone of its own (section E) | the borrower's account | The space adopts its zone; sites and console move to it; the name stays the id and the lookup; a checklist of what could link the two | the zone serves the space; nothing public names the lent name |
 | N7: the lender, owned through federation (resumes at H6) | both hosts | The lender is managed from the borrower's console across platforms (P8, below): trust, grants, a remote approver; the lender's own executor and parent key | a change to the lender is approved with the borrower's passkey and applied on a minted key; no long-lived key reaches the lender's account |
 
 **Mail on a lent name** is on the name itself, `<local>@<name>.<zone>`, through Cloudflare's
@@ -714,6 +714,52 @@ its 0.3.9 Worker and applied on the owner's passkey, so a release that moves `si
 takes two. D4: the host's 95 raw `<figure>`s converted by a script to `![alt](src "caption")`
 (43 captioned, so figures; 52 images), one caption's link moved to its own line, and applied
 with 0.3.10.
+
+## E: a borrower's own zone (N6)
+
+Decided 2026-12-06 with the owner. A space named by a lent name (`home-a.example.test`, borrowed
+from a lender) takes a zone of its own (`example-b.test`) in its own account. This is N6 of
+Rollout 2, with the owner's choices:
+
+- **Web.** The own zone is primary and serves the space's site in public (the public bucket,
+  `face = "site"`); `www` redirects to the apex. The lent name serves only the console, at its
+  root: `/` behind the gate, `/console/` redirecting to `/`. The host is unchanged, so the
+  passkeys (whose RP ID is the lent name) keep working. The gated site is no longer served; its
+  bucket stays, since a plan never deletes.
+- **Mail.** One store and one forward. `mail@` the lent name keeps today's path: the lender's
+  email event hands it over signed (`POST /_pigeon/mail`) and sends a copy to the owner's
+  forward address (`[lend."<name>"] forward_to` in the lender's host settings). Every address at
+  the own zone (Email Routing's catch-all, MX, SPF, DKIM) reaches the space's Worker directly; it
+  stores the message in the same data bucket (`mail/`), then forwards it to the same address,
+  which the owner verifies once as a destination in the space's account.
+- **Out of scope.** Freeing the zone where it is served today (another platform's custom domains
+  and Email Routing) is the owner's; the space's applies are coordinated after it, domains first,
+  then mail.
+
+What blocks it today, each with its fix:
+
+1. **The plan.** A borrower's host refuses an own zone's steps (`unsupported(Carries::Borrower,
+   ..)` refuses `AttachDomain`, DNS and Email Routing; `a_borrower_does_not_carry_a_zones_steps`).
+   A borrower that owns a zone carries them, as a lender does; one that owns none still refuses
+   them.
+2. **The Worker.** It chooses one mode per space (`carries`: a `[lender]` makes every request
+   need the lender's signature, and the email event rejects every message). It decides per host
+   instead: a host in an own zone is served by the route table and its mail is accepted, stored
+   and forwarded; the lent name stays signature-only, and its mail arrives only by handover.
+3. **The console's mount.** A path mount at `/` on the borrowed name (`mount = "path"`, `path =
+   "/"`, `host` the lent name), allowed when no site route is on that host; the Worker serves the
+   console at the mount's path, not at a fixed `/console/`.
+
+And the N6 checklist: canonical links, the feed, the sitemap and forwarded mail name the own zone,
+never the lent name; nothing served on the own zone links to the console.
+
+| Phase | What | Done when |
+|---|---|---|
+| E1 | `spaces/plan`: a borrower carries its own zone's steps (domains, DNS, mail) | fixtures: a borrower with a zone plans domains and mail; one without still refuses them |
+| E2 | the Worker by host: own-zone web and mail (store, then forward); the lent name unchanged | native tests: an unsigned request on the own zone is served, on the lent name refused; own-zone mail is stored and forwarded |
+| E3 | `web.console`: a path mount at `/` on a borrowed name; the Worker serves the mount's path | the console answers at `/` on the lent name; `/console/` redirects there |
+| E4 | the N6 checklist, as tests on the built site and on forwarded mail | no output on the own zone names the lent name |
+| E5 | runtime release, then the space's record and settings (the zone, the public site, the console's mount, the mail options and forward address) | one proposal per space; applied after the owner frees the zone: domains, then mail |
 
 ## Stand-up: wire the hosts, migrate, test, deploy
 
