@@ -364,3 +364,29 @@ body:has(.hero > .field) { overflow-x: clip; }
 main > .hero-walks:first-child, main > .hero-dots:first-child { margin-top: -1.5rem; }
 .hero-walks, .hero-dots { margin-bottom: 0; }
 .hero-walks + .block, .hero-dots + .block { margin-top: 8px; }
+/* site@1 extension: links, marks, hero, backdrop */
+/* The ↗ that ends a link leaving the site (html::LEAVES_SITE), kept off the underline. */
+a > span[aria-hidden="true"]:has(+ .sr) { display: inline-block; margin-left: .2em; text-decoration: none; }
+/* A mark link's picture, in a small rounded tile before its text, cropped as the hero's mark. */
+a.marked { white-space: nowrap; }
+.pfmark { position: relative; display: inline-block; width: 1.5em; height: 1.5em; margin: -.25em .35em 0 0; border-radius: .3em; overflow: hidden; isolation: isolate;
+  vertical-align: middle; background: color-mix(in srgb, var(--accent) 14%, var(--sunk)); }
+.pfmark img { position: absolute; left: -8%; top: 9%; width: 116%; height: auto; max-width: none; }
+.pfmark::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent); }
+/* The footer's powered-by link and its credit, small, to the right. */
+.footer-powered { margin: .5rem 0 0; }
+.footer-credit { margin: .75rem 0 0; font-size: .8rem; text-align: right; }
+/* The hero's mark filling its tile (mark_fit = "cover"). */
+.hero .pmark-cover img { inset: 0; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+/* On a phone the headline's first line may wrap. */
+@media (max-width: 640px) { .hero h1 .l1 { white-space: normal; } }
+/* The page's backdrop ([theme] backdrop = "dots"): a field of dots from the very top. With
+   backdrop_end, the plain background covers the page from its .backdrop-end mark down, with a
+   line along its top edge. */
+.backdrop-dots { isolation: isolate; overflow: clip; min-height: 100vh;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--fg) 16%, transparent) 1px, transparent 1.6px);
+  background-size: 22px 22px; background-position: 11px 11px; }
+.backdrop-end { position: relative; height: 0; }
+.backdrop-end::before { content: ""; position: absolute; z-index: -1; top: calc(var(--section-space, 2rem) / -2); left: -100vmax; right: -100vmax; bottom: -100vmax;
+  background: var(--bg); border-top: 1px solid var(--line); pointer-events: none; }
+.hero-walks + .backdrop-end + .block, .hero-dots + .backdrop-end + .block { margin-top: 8px; }

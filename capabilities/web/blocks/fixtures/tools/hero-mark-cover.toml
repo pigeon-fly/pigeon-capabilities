@@ -1,0 +1,12 @@
+summary = "mark_fit = \"cover\": the picture fills its tile instead of the app icon's crop."
+tool = "render"
+input.block = { type = "hero", mark = "/mark/photo.webp", mark_alt = "", mark_fit = "cover", headline = "It happened." }
+
+[expect]
+output.html = '''
+<section class="block hero hero-plain">
+<div class="pitch">
+<div class="brandrow"><span class="pmark pmark-cover"><img src="/mark/photo.webp" alt="" width="64" height="64"></span></div>
+<h1>It happened.</h1>
+</div>
+</section>'''

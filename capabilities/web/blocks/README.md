@@ -81,8 +81,15 @@ Component `web.blocks`, layer 2 (Part).
   block's `style = "connected"` sets the steps side by side, their numbers in accent circles on
   a line joining them (one column, the line down the side, on a phone); `list` is the default.
 - `chrome::footer`: `[footer] style = "swap"` writes one line whose wording a hidden checkbox's
-  label swaps for the `alternate` and back, then the links (`↗` on those that leave the site);
-  the default keeps the alternate behind a `<details>`. `chrome::skip` is the skip link alone,
+  label swaps for the `alternate` and back, then the `powered_by` link and the links (`↗` on
+  those that leave the site); the default keeps the alternate behind a `<details>`, then
+  `powered_by` on its own line, then the links. Either way a `credit` (Markdown, links only)
+  comes last, small and to the right. `chrome::header_with` and `chrome::footer_with` draw
+  their links (not the feeds') as a `LinkStyle` says: a mark link's tile (`.pfmark`) before the
+  text, `↗` after a link that leaves the site; `Context.links` carries the same style to the
+  Markdown of `prose` and the hero's `lede`, and the `render` tool takes `external_arrow` and
+  `mark_links`. The hero's `mark_fit = "cover"` fills the mark's tile with the picture (`crop`,
+  the default, is the app icon's crop). `Block::TYPES` names every block type. `chrome::skip` is the skip link alone,
   for a site with `header = false`.
 - Data blocks: `stat`, `table`, `list`, `status`, `keyvalue`, `diff`, `chart`. On a public site
   their data is written in the page (`data = …`); in the console it is a read tool's answer:

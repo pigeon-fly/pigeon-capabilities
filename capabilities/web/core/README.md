@@ -9,11 +9,18 @@ Component `web`, layer 1 (Core).
 - `config`: `SiteConfig` (`template = "site@1"`, `variant`, `title`, `theme` (`accent`,
   `font` or `font_family`, `mono_family`, `[theme.light]` and `[theme.dark]` of `TOKENS` (among them `doubt_1` to `doubt_3`, the hero's wandering walks' muted colours), and
   the look: `width`, `text_size`, `radius`, `radius_small` (lengths in `px`, `rem` or `em`),
-  `line_height` (1 to 3) and `density` (`comfortable` or `compact`)), `icons`, `nav`, `header`
-  (default `true`), `footer` (with `style`: `details` or `swap`), `scripts`, `[collections.*]`), `parse_site`, `Permalink` (`/blog/posts/:slug/`).
+  `line_height` (1 to 3) and `density` (`comfortable` or `compact`), `external_arrow`,
+  `backdrop` (`none` or `dots`) and `backdrop_end` (a block type; needs a backdrop)), `icons`,
+  `nav`, `header` (default `true`), `footer` (with `style`: `details` or `swap`, `credit`
+  (Markdown, links only) and `powered_by` (a link)), `mark_links` (`[[mark_links]]` of `href`
+  and `image`, a site path), `scripts`, `[collections.*]`), `parse_site`, `Permalink`
+  (`/blog/posts/:slug/`).
 - `markdown`: `render(text, path)` (raw HTML shown as text, unsafe links dropped),
-  `unsafe_links`, `slugify`, `plain`.
-- `html`: `esc`, `esc_xml`, `href`, `safe_link`, `anchor`.
+  `render_with(text, path, &LinkStyle)` (the same, a mark link's tile before a link's text and
+  `↗` after one that leaves the site), `render_links` (one line, only links kept: a footer's
+  credit), `unsafe_links`, `slugify`, `plain`.
+- `html`: `esc`, `esc_xml`, `href`, `safe_link`, `anchor`; `LinkStyle` (`external_arrow`,
+  `marks`), `styled_anchor`, `mark_tile`, `LEAVES_SITE` (the `↗` and its screen-reader words).
 - `front`: `+++` TOML front matter; `date`: `Date`.
 - `model`: `Repo` in, `Entry`, `File`, `Output` out (public and private files apart;
   `PRIVATE_PREFIX`).

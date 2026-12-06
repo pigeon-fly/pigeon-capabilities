@@ -1,0 +1,12 @@
+summary = "Prose with the site's link style: a link that leaves the site ends in ↗ (and words for a screen reader), a mark link's picture sits in a tile before its text, and a site link is as it was."
+tool = "render"
+input.page_path = "/about/"
+input.external_arrow = true
+input.mark_links = [{ href = "https://brand.example.test", image = "/marks/brand.webp" }]
+input.block = { type = "prose", markdown = "See [the docs](https://example.test/docs), [Brand](https://brand.example.test) and [home](/).\n" }
+
+[expect]
+output.html = '''
+<section class="block prose">
+<p>See <a href="https://example.test/docs" rel="noopener">the docs<span aria-hidden="true"> ↗</span><span class="sr"> (leaves the site)</span></a>, <a href="https://brand.example.test" class="marked" rel="noopener"><span class="pfmark" aria-hidden="true"><img src="/marks/brand.webp" alt="" width="64" height="64"></span>Brand<span aria-hidden="true"> ↗</span><span class="sr"> (leaves the site)</span></a> and <a href="/">home</a>.</p>
+</section>'''

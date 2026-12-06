@@ -36,7 +36,7 @@ pub mod walks;
 use std::collections::BTreeMap;
 
 pub use content::{
-    Action, Block, Context, HeroStyle, Step, StepsStyle, Tile, article, check, css, render,
+    Action, Block, Context, HeroStyle, MarkFit, Step, StepsStyle, Tile, article, check, css, render,
 };
 pub use visuals::Visual;
 
@@ -117,6 +117,12 @@ struct RenderArgs {
     /// The block's place on its page.
     #[serde(default)]
     index: usize,
+    /// Whether links that leave the site end in `↗` (`[theme] external_arrow`).
+    #[serde(default)]
+    external_arrow: bool,
+    /// Links drawn with a picture (`[[mark_links]]`).
+    #[serde(default)]
+    mark_links: Vec<pigeon_web::MarkLink>,
 }
 
 fn root() -> String {
@@ -172,6 +178,10 @@ impl Pure for Blocks {
                     now_ms: a.now_ms,
                     seed: a.seed,
                     index: a.index,
+                    links: pigeon_web::html::LinkStyle {
+                        external_arrow: a.external_arrow,
+                        marks: &a.mark_links,
+                    },
                 };
                 let html = render(&a.block, &ctx)?;
                 Ok(json!({
@@ -207,5 +217,21 @@ mod tests {
     fn its_declaration_checks() {
         let problems = pigeon_kit::declare::check(&super::declaration());
         assert!(problems.is_empty(), "{problems}");
+    }
+
+    #[test]
+    fn every_block_type_is_named() {
+        for name in super::Block::TYPES {
+            let e = serde_json::from_value::<super::Block>(serde_json::json!({ "type": name }))
+                .err()
+                .map(|e| e.to_string())
+                .unwrap_or_default();
+            assert!(!e.contains("unknown variant"), "{name}: {e}");
+        }
+        let e = serde_json::from_value::<super::Block>(serde_json::json!({ "type": "nope" }))
+            .expect_err("unknown")
+            .to_string();
+        let listed = e.matches('`').count() / 2 - 1;
+        assert_eq!(listed, super::Block::TYPES.len(), "{e}");
     }
 }

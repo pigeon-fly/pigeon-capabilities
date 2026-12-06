@@ -16,10 +16,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use pigeon_kit::{Problem, Problems};
-use pigeon_web::html::{esc, external};
+use pigeon_web::html::{LinkStyle, esc, external};
 use pigeon_web::model::{dir_path, file_of, newest_first};
 use pigeon_web::shell::{BASE_CSS, Head, document, theme_colours, theme_css};
-use pigeon_web::{Collection, Entry, File, Output, Permalink, Repo, SiteConfig, Variant, front};
+use pigeon_web::{
+    Backdrop, Collection, Entry, File, Output, Permalink, Repo, SiteConfig, Variant, front,
+};
 use pigeon_web_blocks::content::{Context, article};
 use pigeon_web_blocks::timeline::{self, Timeline};
 use pigeon_web_blocks::{Block, assets, chrome};
@@ -100,8 +102,28 @@ struct Page {
     image: Option<String>,
     private: bool,
     noindex: bool,
+    /// Whether it is drawn on the theme's backdrop (`[theme] backdrop`).
+    backdrop: bool,
     /// What wrote it, for clash problems.
     from: String,
+}
+
+/// The class of what holds a page drawn on the backdrop, and of the mark its `backdrop_end`
+/// block follows (the backdrop stops there).
+const BACKDROP: &str = "backdrop backdrop-dots";
+const BACKDROP_END: &str = "<div class=\"backdrop-end\" aria-hidden=\"true\"></div>\n";
+
+/// How the site draws its links: `[theme] external_arrow` and `[[mark_links]]`.
+fn link_style(config: &SiteConfig) -> LinkStyle<'_> {
+    LinkStyle {
+        external_arrow: config.theme.external_arrow,
+        marks: &config.mark_links,
+    }
+}
+
+/// Whether every page is drawn on the backdrop whole (a backdrop with no `backdrop_end`).
+fn backdrop_everywhere(config: &SiteConfig) -> bool {
+    config.theme.backdrop != Backdrop::None && config.theme.backdrop_end.is_none()
 }
 
 struct Site<'a> {
@@ -340,7 +362,26 @@ pub fn config(repo: &Repo) -> Result<SiteConfig, Problems> {
         ));
     };
     // The console variant is built by `web.console` (phase 4); this build refuses it.
-    pigeon_web::config::parse_site(text, ("site", &[1]), &[Variant::Public, Variant::Console])
+    let config =
+        pigeon_web::config::parse_site(text, ("site", &[1]), &[Variant::Public, Variant::Console])?;
+    if let Some(end) = &config.theme.backdrop_end {
+        if !Block::TYPES.contains(&end.as_str()) {
+            let line = text
+                .find("backdrop_end")
+                .map_or(0, |at| pigeon_web::markdown::line_of(text, at));
+            return Err(Problems::one(
+                Problem::error(
+                    pigeon_web::codes::PARSE,
+                    format!(
+                        "theme.backdrop_end `{end}` is not a block type: use one of {}",
+                        Block::TYPES.join(", ")
+                    ),
+                )
+                .at_file(pigeon_web::config::FILE, line, 0),
+            ));
+        }
+    }
+    Ok(config)
 }
 
 /// Where a page file is served: `content/index.toml` at `/`, `content/a.toml` at `/a/`,
@@ -474,6 +515,12 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
         return Err(out);
     }
 
+    let links = link_style(&config);
+    let backdrop_end = config
+        .theme
+        .backdrop_end
+        .as_deref()
+        .filter(|_| config.theme.backdrop != Backdrop::None);
     let mut pages: Vec<Page> = Vec::new();
     for (file, path, page) in &page_files {
         let private = site.is_private(path);
@@ -488,11 +535,18 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 &options.commit,
             ),
             index: 0,
+            links,
         };
         let mut body = String::new();
         let mut css = String::new();
         let mut scripts = BTreeSet::new();
+        // With a `backdrop_end`, the page is on the backdrop only if it holds such a block, and
+        // the backdrop stops above the first.
+        let end_at = backdrop_end.and_then(|t| page.blocks.iter().position(|b| b.holds(t)));
         for (index, b) in page.blocks.iter().enumerate() {
+            if end_at == Some(index) {
+                body.push_str(BACKDROP_END);
+            }
             let b = with_source(b, repo);
             let ctx = Context {
                 index,
@@ -521,11 +575,27 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             image: None,
             private,
             noindex: false,
+            backdrop: backdrop_everywhere(&config) || end_at.is_some(),
             from: file.clone(),
         });
     }
     for es in all.values() {
         for e in es {
+            // The entry's own links drawn as the site's are; its feeds keep the plain HTML.
+            let styled;
+            let e = if links.is_plain() {
+                e
+            } else {
+                let text = repo.file(&e.file).unwrap_or_default();
+                let body = front::split(&e.file, text)
+                    .map(|(_, b, _)| b)
+                    .unwrap_or_default();
+                styled = Entry {
+                    html: pigeon_web::markdown::render_with(&body, &e.path, &links),
+                    ..e.clone()
+                };
+                &styled
+            };
             pages.push(Page {
                 path: e.path.clone(),
                 title: e.title.clone(),
@@ -536,6 +606,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 image: e.image.clone(),
                 private: e.private,
                 noindex: false,
+                backdrop: backdrop_everywhere(&config),
                 from: e.file.clone(),
             });
         }
@@ -567,16 +638,25 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             now_ms: None,
             seed: 0,
             index: 0,
+            links,
         };
+        let held = backdrop_end.is_some_and(|t| block.holds(t));
+        let mut body = if held {
+            BACKDROP_END.to_owned()
+        } else {
+            String::new()
+        };
+        body.push_str(&pigeon_web_blocks::render(&block, &ctx)?);
         pages.push(Page {
             title,
             description: config.description.clone(),
-            body: pigeon_web_blocks::render(&block, &ctx)?,
+            body,
             css: String::new(),
             scripts: BTreeSet::new(),
             image: None,
             private,
             noindex: false,
+            backdrop: backdrop_everywhere(&config) || held,
             from: format!("collection `{key}`"),
             path: prefix,
         });
@@ -590,8 +670,16 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
         .nav
         .iter()
         .chain(config.footer.iter().flat_map(|f| f.links.iter()))
+        .chain(config.footer.iter().flat_map(|f| f.powered_by.iter()))
         .map(|l| (pigeon_web::config::FILE.to_owned(), l.href.clone()))
         .collect();
+    if let Some(credit) = config.footer.as_ref().and_then(|f| f.credit.as_deref()) {
+        public_links.extend(
+            pigeon_web::markdown::links(credit)
+                .into_iter()
+                .map(|l| (pigeon_web::config::FILE.to_owned(), l)),
+        );
+    }
     for (file, path, page) in &page_files {
         if site.is_private(path) {
             continue;
@@ -656,6 +744,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 image: None,
                 private: e.private || site.is_private(a),
                 noindex: true,
+                backdrop: backdrop_everywhere(&config),
                 from: format!("{} (alias)", e.file),
             });
         }
@@ -794,13 +883,28 @@ fn write(
     let mut used_scripts: BTreeSet<&'static str> = BTreeSet::new();
     let mut sitemap: Vec<(String, Option<String>)> = Vec::new();
     let mut search: Vec<serde_json::Value> = Vec::new();
+    let links = link_style(config);
     let header = if config.header {
-        chrome::header(&config.title, "/", &config.nav)
+        chrome::header_with(&config.title, "/", &config.nav, &links)
     } else {
         chrome::skip()
     };
-    let footer = chrome::footer(config.footer.as_ref(), &footer_feeds);
+    let footer = chrome::footer_with(config.footer.as_ref(), &footer_feeds, &links);
     let icons = config.icons.clone().unwrap_or_default();
+    for m in &config.mark_links {
+        if !repo.statics.contains(m.image.trim_start_matches('/')) {
+            out.push(
+                Problem::error(
+                    codes::SOURCE,
+                    format!(
+                        "mark_links `{}`: image {} is not a file under static/",
+                        m.href, m.image
+                    ),
+                )
+                .at_file(".pigeon/site.toml", 0, 0),
+            );
+        }
+    }
     for (what, path) in [("favicon", &icons.favicon), ("touch", &icons.touch)] {
         if let Some(path) = path {
             if !repo.statics.contains(path.trim_start_matches('/')) {
@@ -866,6 +970,11 @@ fn write(
         } else {
             format!("{header}<main id=\"main\">\n{}</main>\n{footer}", p.body)
         };
+        let body = if p.backdrop {
+            format!("<div class=\"{BACKDROP}\">\n{body}</div>\n")
+        } else {
+            body
+        };
         let html = mounted(&document(&head, &body), &site.mount);
         used_scripts.extend(p.scripts.iter().copied());
         if !p.private && !p.noindex {
@@ -911,9 +1020,16 @@ fn write(
             theme_colours: Some(theme_colours(&config.theme)),
             ..Head::default()
         },
-        &format!(
-            "{header}<main id=\"main\">\n<h1>Not found</h1>\n<p>There is nothing here. <a href=\"/\">Go home</a>.</p>\n</main>\n{footer}"
-        ),
+        &{
+            let body = format!(
+                "{header}<main id=\"main\">\n<h1>Not found</h1>\n<p>There is nothing here. <a href=\"/\">Go home</a>.</p>\n</main>\n{footer}"
+            );
+            if backdrop_everywhere(config) {
+                format!("<div class=\"{BACKDROP}\">\n{body}</div>\n")
+            } else {
+                body
+            }
+        },
     );
     let generated: Vec<(String, File)> = vec![
         (
