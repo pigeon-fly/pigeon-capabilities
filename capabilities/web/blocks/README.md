@@ -84,6 +84,31 @@ Component `web.blocks`, layer 2 (Part).
   label swaps for the `alternate` and back, then the links (`↗` on those that leave the site);
   the default keeps the alternate behind a `<details>`. `chrome::skip` is the skip link alone,
   for a site with `header = false`.
+- `posts` takes, besides `collection`, `label`, `title`, `limit`, `tag`, `empty` and
+  `summaries`, three options; unset, the list is as before:
+  - `group = "year"`: the entries, still newest first, under a `<section class="pyear">` per
+    year with an `<h3>` (undated ones last, under `Undated`);
+  - `date_format = "YYYY Mon D"`: each row `<li class="prow">` is the date (`2026 Sep 10`,
+    `Date::short`, in a `<time datetime>`) then the title, in two columns;
+  - `filter = "tags"`: the title and, beside it in a `<div class="phead">`, a menu of the
+    collection's tag pages (`Context.tags`, `TagPages`): a `<details class="tagmenu">` whose
+    summary is the current choice (`All categories` or the tag's name) and whose list links the
+    list page and each tag's page, this page's marked `aria-current="page"`. No script, with or
+    without `scripts`. Without tag pages for the collection, `web.blocks.missing`.
+
+  A tag's name is `tag_name`: its words split at `-`, each capitalised, but `and` after the
+  first kept lowercase (`press-and-interviews` is `Press and Interviews`).
+
+  ```toml
+  [[block]]
+  type = "posts"
+  collection = "posts"
+  title = "Posts"
+  group = "year"
+  date_format = "YYYY Mon D"
+  filter = "tags"
+  summaries = false
+  ```
 - Data blocks: `stat`, `table`, `list`, `status`, `keyvalue`, `diff`, `chart`. On a public site
   their data is written in the page (`data = …`); in the console it is a read tool's answer:
   `data::render_console(&kit::console::Block, &answer, now)`.
@@ -94,7 +119,8 @@ Component `web.blocks`, layer 2 (Part).
   (`web.blocks.missing`), `timeline::parse` (`web.blocks.timeline`).
 - `assets`: the stylesheet and the one script (the timeline's switches), linked only when
   `scripts` is on.
-- Tools, with fixtures: `render` (its answer: `html`, `css`, `script`), `render_data`, `secret_form`, `approval_card`, `timeline`.
+- Tools, with fixtures: `render` (its answer: `html`, `css`, `script`; its input may give
+  `tag_pages`, by collection, for `filter = "tags"`), `render_data`, `secret_form`, `approval_card`, `timeline`.
 
 Ported from the platform's `branding` and `fly` (hero, tiles, steps, the sections), `landing` (prose, links, its
 example panel as a `table`), `blog` (posts, article) and `timeline` (its file format, checks,
@@ -102,6 +128,8 @@ dates and redactions).
 
 ## Deferred
 
+- A `<select>` beside the `posts` tag menu that navigates when `scripts` is on: the `<details>`
+  menu works without script, so it is not drawn yet.
 - `timeline` draws a list on one spine, newest first, not the platform's year grid with side
   columns and bars (`layout.rs`); `inside`, `group_label`, `child_label` and `gap_label` are
   read and checked but not drawn. The redaction leak check over a whole page

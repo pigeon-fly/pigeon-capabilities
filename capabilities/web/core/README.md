@@ -10,11 +10,12 @@ Component `web`, layer 1 (Core).
   `font` or `font_family`, `mono_family`, `[theme.light]` and `[theme.dark]` of `TOKENS` (among them `doubt_1` to `doubt_3`, the hero's wandering walks' muted colours), and
   the look: `width`, `text_size`, `radius`, `radius_small` (lengths in `px`, `rem` or `em`),
   `line_height` (1 to 3) and `density` (`comfortable` or `compact`)), `icons`, `nav`, `header`
-  (default `true`), `footer` (with `style`: `details` or `swap`), `scripts`, `[collections.*]`), `parse_site`, `Permalink` (`/blog/posts/:slug/`).
+  (default `true`), `footer` (with `style`: `details` or `swap`), `scripts`, `[collections.*]` (with `tag_pages` and `tag_permalink`)), `parse_site`, `Permalink` (`/blog/posts/:slug/`), `TagPermalink` (`/blog/tags/:tag/`).
 - `markdown`: `render(text, path)` (raw HTML shown as text, unsafe links dropped),
   `unsafe_links`, `slugify`, `plain`.
 - `html`: `esc`, `esc_xml`, `href`, `safe_link`, `anchor`.
-- `front`: `+++` TOML front matter; `date`: `Date`.
+- `front`: `+++` TOML front matter; `date`: `Date` (`long()`: `2 January 2025`, `short()`:
+  `2025 Jan 2`).
 - `model`: `Repo` in, `Entry`, `File`, `Output` out (public and private files apart;
   `PRIVATE_PREFIX`).
 - `shell`: `document(head, body)` (icons and theme colours in the head), `theme_css`,

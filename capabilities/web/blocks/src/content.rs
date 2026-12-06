@@ -104,6 +104,60 @@ pub enum StepsStyle {
     Connected,
 }
 
+/// How a `posts` block groups its entries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PostsGroup {
+    /// Under a heading per year, newest first; undated entries last, under `Undated`.
+    Year,
+}
+
+/// How a `posts` block writes each entry's date.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DateFormat {
+    /// `2026 Sep 10` ([`pigeon_web::Date::short`]), before the title, in a row of two columns.
+    #[serde(rename = "YYYY Mon D")]
+    Short,
+}
+
+/// What a `posts` block lets the reader switch between.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PostsFilter {
+    /// The collection's tags: a menu beside the title linking its list page and each tag's
+    /// page ([`TagPages`]). The collection needs `tag_pages = true`.
+    Tags,
+}
+
+/// A collection's tag pages, for a `posts` block's `filter = "tags"`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TagPages {
+    /// The collection's list page, the menu's `All categories`.
+    pub list: String,
+    /// Each tag the page may link to, and its page's site path.
+    pub tags: BTreeMap<String, String>,
+}
+
+/// A tag's display name: its words (split at `-`) capitalised and joined with spaces, but
+/// `and` after the first word kept lowercase: `press-and-interviews` is `Press and Interviews`.
+pub fn tag_name(tag: &str) -> String {
+    tag.split(['-', ' '])
+        .filter(|w| !w.is_empty())
+        .enumerate()
+        .map(|(i, w)| {
+            if i > 0 && w == "and" {
+                return w.to_owned();
+            }
+            let mut c = w.chars();
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<String>>()
+        .join(" ")
+}
+
 /// A block, as a page's `[[block]]` writes it; `type` names it.
 // The hero is the largest by far; blocks are read once per page, so its size does not matter.
 #[allow(clippy::large_enum_variant)]
@@ -211,6 +265,15 @@ pub enum Block {
         /// Show each entry's summary.
         #[serde(default = "yes")]
         summaries: bool,
+        /// `year`: the entries under a heading per year.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group: Option<PostsGroup>,
+        /// `YYYY Mon D`: each row the short date, then the title.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        date_format: Option<DateFormat>,
+        /// `tags`: a menu of the collection's tag pages beside the title.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        filter: Option<PostsFilter>,
     },
     /// Dated events, spans and groups on one spine: from `source` (a timeline file), and the
     /// entries of `collection` as an events track.
@@ -485,6 +548,9 @@ pub struct Context<'a> {
     pub seed: u64,
     /// The block's place on its page, from 0: names what it writes to the page's stylesheet.
     pub index: usize,
+    /// Each collection's tag pages this page may link to, for `filter = "tags"`. A public page
+    /// is given only public tag pages.
+    pub tags: Option<&'a BTreeMap<String, TagPages>>,
 }
 
 /// The rules `block` adds to its page's own stylesheet (the hero's typed words), if any. A
@@ -631,6 +697,151 @@ pub fn article(e: &Entry) -> String {
     o
 }
 
+/// One entry's row of a `posts` block.
+fn post_row(e: &Entry, date_format: Option<DateFormat>, summaries: bool) -> String {
+    let link = format!("<a href=\"{}\">{}</a>", href(&e.path), esc(&e.title));
+    let mut o = match date_format {
+        None => format!("<li>{link} {}", dateline(e)),
+        Some(DateFormat::Short) => match &e.date {
+            Some(d) => format!(
+                "<li class=\"prow\"><time datetime=\"{}\">{}</time> {link}",
+                esc(&d.lastmod()),
+                esc(&d.short())
+            ),
+            None => format!("<li class=\"prow\"><span></span> {link}"),
+        },
+    };
+    let summary = e.description.as_deref().unwrap_or(&e.summary);
+    if summaries && !summary.is_empty() {
+        o.push_str(&format!("<p class=\"muted\">{}</p>", esc(summary)));
+    }
+    o.push_str("</li>\n");
+    o
+}
+
+/// The heading row of a `posts` block with `filter = "tags"`: its title, and a menu (a
+/// `<details>`, no script) of the collection's list page and each tag's page, the current one
+/// marked as the page when it is this page.
+fn tag_menu(
+    collection: &str,
+    title: &Option<String>,
+    tag: Option<&str>,
+    ctx: &Context,
+) -> Result<String, Problems> {
+    let pages = ctx.tags.and_then(|t| t.get(collection)).ok_or_else(|| {
+        Problems::one(Problem::error(
+            codes::MISSING,
+            format!(
+                "posts: filter = \"tags\" needs collection `{collection}` to have tag_pages = true"
+            ),
+        ))
+    })?;
+    const ALL: &str = "All categories";
+    let current = tag.map_or_else(|| ALL.to_owned(), tag_name);
+    let item = |path: &str, name: &str, here: bool| {
+        format!(
+            "<li><a href=\"{}\"{}>{}</a></li>",
+            href(path),
+            if here && path == ctx.page_path {
+                " aria-current=\"page\""
+            } else {
+                ""
+            },
+            esc(name)
+        )
+    };
+    let mut o = String::from("<div class=\"phead\">");
+    if let Some(t) = title {
+        o.push_str(&format!("<h2>{}</h2>", esc(t)));
+    }
+    o.push_str(&format!(
+        "<details class=\"tagmenu\"><summary>{}</summary><ul>",
+        esc(&current)
+    ));
+    o.push_str(&item(&pages.list, ALL, tag.is_none()));
+    for (t, path) in &pages.tags {
+        o.push_str(&item(path, &tag_name(t), tag == Some(t.as_str())));
+    }
+    o.push_str("</ul></details></div>");
+    Ok(o)
+}
+
+/// `posts`: a collection's entries, newest first.
+fn posts(block: &Block, ctx: &Context) -> Result<String, Problems> {
+    let Block::Posts {
+        collection,
+        label,
+        title,
+        limit,
+        tag,
+        empty,
+        summaries,
+        group,
+        date_format,
+        filter,
+    } = block
+    else {
+        return Ok(String::new());
+    };
+    let entries = ctx
+        .collections
+        .and_then(|c| c.get(collection))
+        .ok_or_else(|| {
+            Problems::one(Problem::error(
+                codes::MISSING,
+                format!("posts: there is no collection `{collection}`"),
+            ))
+        })?;
+    let shown: Vec<&Entry> = entries
+        .iter()
+        .filter(|e| tag.as_ref().is_none_or(|t| e.tags.contains(t)))
+        .take(limit.unwrap_or(usize::MAX))
+        .collect();
+    let mut o = match filter {
+        Some(PostsFilter::Tags) => format!(
+            "<section class=\"block posts\">{}{}\n",
+            heading(label, &None),
+            tag_menu(collection, title, tag.as_deref(), ctx)?
+        ),
+        None => format!("<section class=\"block posts\">{}\n", heading(label, title)),
+    };
+    if shown.is_empty() {
+        o.push_str(&format!(
+            "<p class=\"empty muted\">{}</p>\n",
+            esc(empty.as_deref().unwrap_or("Nothing here yet."))
+        ));
+    } else if *group == Some(PostsGroup::Year) {
+        // Entries come newest first, so each year's are together; undated ones last.
+        let mut years: Vec<(Option<u16>, Vec<&Entry>)> = Vec::new();
+        for e in shown {
+            let y = e.date.as_ref().map(pigeon_web::Date::year);
+            match years.iter_mut().find(|(k, _)| *k == y) {
+                Some((_, es)) => es.push(e),
+                None => years.push((y, vec![e])),
+            }
+        }
+        years.sort_by_key(|(y, _)| std::cmp::Reverse(y.map_or(-1, i32::from)));
+        for (y, es) in years {
+            let name = y.map_or_else(|| "Undated".to_owned(), |y| y.to_string());
+            o.push_str(&format!(
+                "<section class=\"pyear\"><h3>{name}</h3><ol class=\"post-list\">\n"
+            ));
+            for e in es {
+                o.push_str(&post_row(e, *date_format, *summaries));
+            }
+            o.push_str("</ol></section>\n");
+        }
+    } else {
+        o.push_str("<ol class=\"post-list\">\n");
+        for e in shown {
+            o.push_str(&post_row(e, *date_format, *summaries));
+        }
+        o.push_str("</ol>\n");
+    }
+    o.push_str("</section>");
+    Ok(o)
+}
+
 /// Renders `block` (checked with [`check`]) to HTML.
 pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
     let now = ctx.now_ms;
@@ -713,55 +924,7 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
             o.push_str("</ol>\n</section>");
             o
         }
-        Block::Posts {
-            collection,
-            label,
-            title,
-            limit,
-            tag,
-            empty,
-            summaries,
-        } => {
-            let entries = ctx
-                .collections
-                .and_then(|c| c.get(collection))
-                .ok_or_else(|| {
-                    Problems::one(Problem::error(
-                        codes::MISSING,
-                        format!("posts: there is no collection `{collection}`"),
-                    ))
-                })?;
-            let shown: Vec<&Entry> = entries
-                .iter()
-                .filter(|e| tag.as_ref().is_none_or(|t| e.tags.contains(t)))
-                .take(limit.unwrap_or(usize::MAX))
-                .collect();
-            let mut o = format!("<section class=\"block posts\">{}\n", heading(label, title));
-            if shown.is_empty() {
-                o.push_str(&format!(
-                    "<p class=\"empty muted\">{}</p>\n",
-                    esc(empty.as_deref().unwrap_or("Nothing here yet."))
-                ));
-            } else {
-                o.push_str("<ol class=\"post-list\">\n");
-                for e in shown {
-                    o.push_str(&format!(
-                        "<li><a href=\"{}\">{}</a> {}",
-                        href(&e.path),
-                        esc(&e.title),
-                        dateline(e)
-                    ));
-                    let summary = e.description.as_deref().unwrap_or(&e.summary);
-                    if *summaries && !summary.is_empty() {
-                        o.push_str(&format!("<p class=\"muted\">{}</p>", esc(summary)));
-                    }
-                    o.push_str("</li>\n");
-                }
-                o.push_str("</ol>\n");
-            }
-            o.push_str("</section>");
-            o
-        }
+        Block::Posts { .. } => posts(block, ctx)?,
         Block::Timeline {
             label,
             title,
@@ -878,4 +1041,57 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
         | Block::Events { .. }
         | Block::Columns { .. } => sections::render(block, ctx)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tag_names() {
+        assert_eq!(tag_name("press-and-interviews"), "Press and Interviews");
+        assert_eq!(tag_name("and-more"), "And More");
+        assert_eq!(tag_name("notes"), "Notes");
+        assert_eq!(tag_name("year-2026"), "Year 2026");
+    }
+
+    #[test]
+    fn undated_entries_group_last() {
+        let entry = |slug: &str, date: Option<&str>| -> Entry {
+            let mut e: Entry = serde_json::from_value(serde_json::json!({
+                "collection": "posts",
+                "file": format!("content/posts/{slug}.md"),
+                "slug": slug,
+                "path": format!("/posts/{slug}/"),
+                "title": slug,
+                "html": "",
+                "summary": "",
+            }))
+            .expect("an entry");
+            e.date = date.and_then(pigeon_web::Date::parse);
+            e
+        };
+        let mut c = BTreeMap::new();
+        c.insert(
+            "posts".to_owned(),
+            vec![
+                entry("b", Some("2026-01-05")),
+                entry("a", Some("2024-03-01")),
+                entry("z", None),
+            ],
+        );
+        let block: Block = toml::from_str(
+            "type = \"posts\"\ncollection = \"posts\"\ngroup = \"year\"\ndate_format = \"YYYY Mon D\"\n",
+        )
+        .expect("a block");
+        let ctx = Context {
+            collections: Some(&c),
+            ..Context::default()
+        };
+        let html = render(&block, &ctx).expect("renders");
+        let at = |s: &str| html.find(s).expect(s);
+        assert!(at("<h3>2026</h3>") < at("<h3>2024</h3>"));
+        assert!(at("<h3>2024</h3>") < at("<h3>Undated</h3>"));
+        assert!(html.contains("<li class=\"prow\"><span></span> <a href=\"/posts/z/\">z</a></li>"));
+    }
 }

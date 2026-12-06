@@ -19,8 +19,12 @@ use pigeon_kit::{Problem, Problems};
 use pigeon_web::html::{esc, external};
 use pigeon_web::model::{dir_path, file_of, newest_first};
 use pigeon_web::shell::{BASE_CSS, Head, document, theme_colours, theme_css};
-use pigeon_web::{Collection, Entry, File, Output, Permalink, Repo, SiteConfig, Variant, front};
-use pigeon_web_blocks::content::{Context, article};
+use pigeon_web::{
+    Collection, Entry, File, Output, Permalink, Repo, SiteConfig, TagPermalink, Variant, front,
+};
+use pigeon_web_blocks::content::{
+    Context, DateFormat, PostsFilter, PostsGroup, TagPages, article, tag_name,
+};
 use pigeon_web_blocks::timeline::{self, Timeline};
 use pigeon_web_blocks::{Block, assets, chrome};
 use pigeon_web_routes::SitePrivate;
@@ -469,10 +473,68 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 );
             }
         }
+        for b in page.blocks.iter().flat_map(Block::parts) {
+            if let Block::Posts {
+                collection,
+                filter: Some(PostsFilter::Tags),
+                ..
+            } = b
+            {
+                let Some(c) = config.collections.get(collection) else {
+                    continue;
+                };
+                if !c.tag_pages {
+                    out.push(
+                        Problem::error(
+                            codes::PAGE,
+                            format!(
+                                "{file}: a posts block has filter = \"tags\", but collection `{collection}` has no tag_pages = true"
+                            ),
+                        )
+                        .at_file(file, 0, 0),
+                    );
+                }
+                let list = collection_base(collection, c);
+                let listed = Permalink::parse(&c.permalink)
+                    .ok()
+                    .and_then(|p| p.prefix())
+                    .is_some()
+                    || page_files.iter().any(|(_, p, _)| *p == list);
+                if !listed {
+                    out.push(
+                        Problem::error(
+                            codes::PAGE,
+                            format!(
+                                "{file}: a posts block has filter = \"tags\", but collection `{collection}` has no list page at {list}: add a page there"
+                            ),
+                        )
+                        .at_file(file, 0, 0),
+                    );
+                }
+            }
+        }
+    }
+    // Tag pages: each entry's tags must be slugs, the tag's part of its page's path.
+    for (key, _) in config.collections.iter().filter(|(_, c)| c.tag_pages) {
+        for e in all.get(key).into_iter().flatten() {
+            for t in e.tags.iter().filter(|t| !pigeon_web::config::is_slug(t)) {
+                out.push(
+                    Problem::error(
+                        codes::ENTRY,
+                        format!(
+                            "{}: tag `{t}` is not a slug, and collection `{key}` has tag pages: use lowercase letters, digits and single dashes",
+                            e.file
+                        ),
+                    )
+                    .at_file(&e.file, 0, 0),
+                );
+            }
+        }
     }
     if out.has_errors() {
         return Err(out);
     }
+    let (tags_all, tags_public) = tag_indexes(&config, &all, &site);
 
     let mut pages: Vec<Page> = Vec::new();
     for (file, path, page) in &page_files {
@@ -488,6 +550,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 &options.commit,
             ),
             index: 0,
+            tags: Some(if private { &tags_all } else { &tags_public }),
         };
         let mut body = String::new();
         let mut css = String::new();
@@ -550,15 +613,8 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
         }
         let private = site.is_private(&prefix);
         let title = c.title.clone().unwrap_or_else(|| key.clone());
-        let block = Block::Posts {
-            label: None,
-            collection: key.clone(),
-            title: Some(title.clone()),
-            limit: None,
-            tag: None,
-            empty: None,
-            summaries: true,
-        };
+        let look = list_look(key, c, &page_files);
+        let block = look.block(key, Some(title.clone()), None);
         let ctx = Context {
             page_path: &prefix,
             scripts: config.scripts,
@@ -567,6 +623,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             now_ms: None,
             seed: 0,
             index: 0,
+            tags: Some(if private { &tags_all } else { &tags_public }),
         };
         pages.push(Page {
             title,
@@ -580,6 +637,59 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             from: format!("collection `{key}`"),
             path: prefix,
         });
+    }
+    // A page per tag of each collection with `tag_pages`, looking like its list.
+    for (key, c) in config.collections.iter().filter(|(_, c)| c.tag_pages) {
+        let Some(index) = tags_all.get(key) else {
+            continue;
+        };
+        let title = c.title.clone().unwrap_or_else(|| key.clone());
+        let look = list_look(key, c, &page_files);
+        for (tag, path) in &index.tags {
+            let private = site.is_private(path);
+            if !private
+                && !tags_public
+                    .get(key)
+                    .is_some_and(|i| i.tags.contains_key(tag))
+            {
+                out.push(Problem::note(
+                    codes::SKIPPED,
+                    format!(
+                        "collection `{key}`: tag `{tag}` has no page: only private entries use it, and {path} is public"
+                    ),
+                ));
+                continue;
+            }
+            let name = tag_name(tag);
+            let heading = if look.filter.is_some() {
+                title.clone()
+            } else {
+                name.clone()
+            };
+            let block = look.block(key, Some(heading), Some(tag.clone()));
+            let ctx = Context {
+                page_path: path,
+                scripts: config.scripts,
+                collections: Some(if private { &all } else { &public }),
+                timelines: None,
+                now_ms: None,
+                seed: 0,
+                index: 0,
+                tags: Some(if private { &tags_all } else { &tags_public }),
+            };
+            pages.push(Page {
+                title: format!("{name} · {title}"),
+                description: config.description.clone(),
+                body: pigeon_web_blocks::render(&block, &ctx)?,
+                css: String::new(),
+                scripts: BTreeSet::new(),
+                image: None,
+                private,
+                noindex: false,
+                from: format!("collection `{key}`'s tag `{tag}`"),
+                path: path.clone(),
+            });
+        }
     }
     if out.has_errors() {
         return Err(out);
@@ -669,6 +779,119 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
         ));
     }
     Ok(Built { output, notes: out })
+}
+
+/// How a collection's generated list and tag pages draw their posts block.
+#[derive(Clone, Debug, PartialEq)]
+struct ListLook {
+    group: Option<PostsGroup>,
+    date_format: Option<DateFormat>,
+    filter: Option<PostsFilter>,
+    summaries: bool,
+}
+
+impl ListLook {
+    fn block(&self, key: &str, title: Option<String>, tag: Option<String>) -> Block {
+        Block::Posts {
+            label: None,
+            collection: key.to_owned(),
+            title,
+            limit: None,
+            tag,
+            empty: None,
+            summaries: self.summaries,
+            group: self.group,
+            date_format: self.date_format,
+            filter: self.filter,
+        }
+    }
+}
+
+/// The look of `key`'s list and tag pages: that of the first `posts` block for `key` on the
+/// page at the collection's list path (when a page takes it), else on the home page, when that
+/// block sets `group`, `date_format` or `filter` (its `summaries` then too); else today's list
+/// (summaries, no grouping, the long date after the title, no menu).
+fn list_look(key: &str, c: &Collection, page_files: &[(String, String, PageFile)]) -> ListLook {
+    let plain = ListLook {
+        group: None,
+        date_format: None,
+        filter: None,
+        summaries: true,
+    };
+    let list = collection_base(key, c);
+    let page = page_files
+        .iter()
+        .find(|(_, p, _)| *p == list)
+        .or_else(|| page_files.iter().find(|(_, p, _)| p == "/"));
+    let Some((_, _, page)) = page else {
+        return plain;
+    };
+    let first = page
+        .blocks
+        .iter()
+        .flat_map(Block::parts)
+        .find_map(|b| match b {
+            Block::Posts {
+                collection,
+                summaries,
+                group,
+                date_format,
+                filter,
+                ..
+            } if collection == key => Some(ListLook {
+                group: *group,
+                date_format: *date_format,
+                filter: *filter,
+                summaries: *summaries,
+            }),
+            _ => None,
+        });
+    match first {
+        Some(l) if l.group.is_some() || l.date_format.is_some() || l.filter.is_some() => l,
+        _ => plain,
+    }
+}
+
+/// Each collection with `tag_pages`' tags and their pages: every one (for private pages), and
+/// those a public page may name (a public entry uses the tag, and its page is public).
+fn tag_indexes(
+    config: &SiteConfig,
+    all: &BTreeMap<String, Vec<Entry>>,
+    site: &Site,
+) -> (BTreeMap<String, TagPages>, BTreeMap<String, TagPages>) {
+    let (mut every, mut public) = (BTreeMap::new(), BTreeMap::new());
+    for (key, c) in config.collections.iter().filter(|(_, c)| c.tag_pages) {
+        let Some(pattern) = c
+            .tag_permalink
+            .as_deref()
+            .and_then(|t| TagPermalink::parse(t).ok())
+        else {
+            continue;
+        };
+        let list = collection_base(key, c);
+        let mut e_all = TagPages {
+            list: list.clone(),
+            tags: BTreeMap::new(),
+        };
+        let mut e_public = TagPages {
+            list,
+            tags: BTreeMap::new(),
+        };
+        for e in all.get(key).into_iter().flatten() {
+            for t in &e.tags {
+                let Some(path) = pattern.expand(t) else {
+                    continue;
+                };
+                if !e.private && !site.is_private(&path) {
+                    e_public.tags.insert(t.clone(), path.clone());
+                }
+                e_all.tags.insert(t.clone(), path);
+            }
+        }
+        every.insert(key.clone(), e_all);
+        public.insert(key.clone(), e_public);
+    }
+    (every, public)
 }
 
 /// A prose block with a `source` reads it in (its front matter, if any, left out).

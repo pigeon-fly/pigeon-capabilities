@@ -1,0 +1,45 @@
+summary = "A posts block with group = \"year\" and date_format = \"YYYY Mon D\": a heading per year, newest first, each row its short date then its title."
+tool = "render"
+input.block = { type = "posts", collection = "posts", title = "Posts", group = "year", date_format = "YYYY Mon D", summaries = false }
+
+[[input.collections.posts]]
+collection = "posts"
+file = "content/posts/2026-09-10-third.md"
+slug = "third"
+path = "/blog/posts/third/"
+title = "Third post"
+date = { ymdhms = [2026, 9, 10, 0, 0, 0], offset_min = 0, has_time = false }
+html = "<p>Three.</p>\n"
+summary = "Three."
+
+[[input.collections.posts]]
+collection = "posts"
+file = "content/posts/2025-02-01-second.md"
+slug = "second"
+path = "/blog/posts/second/"
+title = "Second post"
+date = { ymdhms = [2025, 2, 1, 0, 0, 0], offset_min = 0, has_time = false }
+html = "<p>Two.</p>\n"
+summary = "Two."
+
+[[input.collections.posts]]
+collection = "posts"
+file = "content/posts/2025-01-02-hello.md"
+slug = "hello"
+path = "/blog/posts/hello/"
+title = "Hello"
+date = { ymdhms = [2025, 1, 2, 0, 0, 0], offset_min = 0, has_time = false }
+html = "<p>Hi.</p>\n"
+summary = "Hi."
+
+[expect]
+output.html = '''
+<section class="block posts"><h2>Posts</h2>
+<section class="pyear"><h3>2026</h3><ol class="post-list">
+<li class="prow"><time datetime="2026-09-10">2026 Sep 10</time> <a href="/blog/posts/third/">Third post</a></li>
+</ol></section>
+<section class="pyear"><h3>2025</h3><ol class="post-list">
+<li class="prow"><time datetime="2025-02-01">2025 Feb 1</time> <a href="/blog/posts/second/">Second post</a></li>
+<li class="prow"><time datetime="2025-01-02">2025 Jan 2</time> <a href="/blog/posts/hello/">Hello</a></li>
+</ol></section>
+</section>'''

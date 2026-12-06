@@ -36,7 +36,8 @@ pub mod walks;
 use std::collections::BTreeMap;
 
 pub use content::{
-    Action, Block, Context, HeroStyle, Step, StepsStyle, Tile, article, check, css, render,
+    Action, Block, Context, DateFormat, HeroStyle, PostsFilter, PostsGroup, Step, StepsStyle,
+    TagPages, Tile, article, check, css, render, tag_name,
 };
 pub use visuals::Visual;
 
@@ -117,6 +118,9 @@ struct RenderArgs {
     /// The block's place on its page.
     #[serde(default)]
     index: usize,
+    /// Each collection's tag pages, for `filter = "tags"`.
+    #[serde(default)]
+    tag_pages: BTreeMap<String, TagPages>,
 }
 
 fn root() -> String {
@@ -172,6 +176,7 @@ impl Pure for Blocks {
                     now_ms: a.now_ms,
                     seed: a.seed,
                     index: a.index,
+                    tags: Some(&a.tag_pages),
                 };
                 let html = render(&a.block, &ctx)?;
                 Ok(json!({
