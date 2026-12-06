@@ -1,0 +1,7 @@
+summary = "A posts block with filter = \"tags\" whose collection has no tag pages is refused."
+tool = "render"
+input.block = { type = "posts", collection = "posts", filter = "tags" }
+input.collections.posts = []
+
+[expect]
+problems = ["web.blocks.missing"]

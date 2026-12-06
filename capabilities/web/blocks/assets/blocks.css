@@ -364,3 +364,30 @@ body:has(.hero > .field) { overflow-x: clip; }
 main > .hero-walks:first-child, main > .hero-dots:first-child { margin-top: -1.5rem; }
 .hero-walks, .hero-dots { margin-bottom: 0; }
 .hero-walks + .block, .hero-dots + .block { margin-top: 8px; }
+
+/* site@1 extension: posts list and tag pages. A posts block's `group = "year"` (a heading per
+   year), `date_format = "YYYY Mon D"` (rows of two columns, the date first) and
+   `filter = "tags"` (the title and a menu of tag pages, a <details> styled like a select, no
+   script). Tokens only, so light and dark alike. */
+.pyear h3 { font-size: .95rem; font-weight: 600; margin: 2rem 0 .4rem; padding-bottom: .45rem; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.pyear:first-of-type h3 { margin-top: .5rem; }
+.post-list:has(> .prow) { gap: 0; margin: 0; }
+.prow { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); column-gap: .75rem; align-items: baseline; padding: .4rem 0; }
+.prow > time, .prow > span { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.prow > p { grid-column: 2; }
+.phead { display: flex; justify-content: space-between; align-items: center; gap: .75rem 1rem; }
+.phead > h2 { margin: 0; }
+.tagmenu { position: relative; }
+.tagmenu > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: .5rem; padding: .35rem .75rem; border: 1px solid var(--line); border-radius: var(--radius-sm, var(--radius)); background: var(--card); color: var(--fg); font-size: .9rem; }
+.tagmenu > summary::-webkit-details-marker { display: none; }
+.tagmenu > summary::after { content: "▾"; color: var(--muted); font-size: .8em; }
+.tagmenu > summary:hover { border-color: var(--line-strong); }
+.tagmenu > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tagmenu > ul { position: absolute; right: 0; top: calc(100% + .25rem); z-index: 10; min-width: 100%; width: max-content; max-width: min(20rem, 90vw); list-style: none; margin: 0; padding: .25rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 20px rgb(0 0 0 / .12); }
+.tagmenu > ul a { display: block; padding: .35rem .6rem; border-radius: var(--radius-sm, var(--radius)); color: var(--fg); text-decoration: none; font-size: .9rem; }
+.tagmenu > ul a:hover { background: var(--hover); }
+.tagmenu > ul a[aria-current="page"] { color: var(--accent); font-weight: 600; }
+@media (max-width: 640px) {
+  .phead { flex-wrap: wrap; }
+  .tagmenu > ul { left: 0; right: auto; }
+}

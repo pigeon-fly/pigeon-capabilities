@@ -1,0 +1,36 @@
+summary = "A posts block with filter = \"tags\" on a tag's page: the title, then a menu (a details element, no script) of the list page and each tag's page, the current tag marked."
+tool = "render"
+input.block = { type = "posts", collection = "posts", title = "Posts", tag = "field-notes", filter = "tags", summaries = false }
+input.scripts = false
+input.page_path = "/blog/tags/field-notes/"
+input.tag_pages.posts = { list = "/blog/posts/", tags = { field-notes = "/blog/tags/field-notes/", press-and-interviews = "/blog/tags/press-and-interviews/" } }
+
+[[input.collections.posts]]
+collection = "posts"
+file = "content/posts/2025-02-01-second.md"
+slug = "second"
+path = "/blog/posts/second/"
+title = "Second post"
+date = { ymdhms = [2025, 2, 1, 0, 0, 0], offset_min = 0, has_time = false }
+html = "<p>Two.</p>\n"
+summary = "Two."
+tags = ["field-notes"]
+
+[[input.collections.posts]]
+collection = "posts"
+file = "content/posts/2025-01-02-hello.md"
+slug = "hello"
+path = "/blog/posts/hello/"
+title = "Hello"
+date = { ymdhms = [2025, 1, 2, 0, 0, 0], offset_min = 0, has_time = false }
+html = "<p>Hi.</p>\n"
+summary = "Hi."
+tags = ["press-and-interviews"]
+
+[expect]
+output.html = '''
+<section class="block posts"><div class="phead"><h2>Posts</h2><details class="tagmenu"><summary>Field Notes</summary><ul><li><a href="/blog/posts/">All categories</a></li><li><a href="/blog/tags/field-notes/" aria-current="page">Field Notes</a></li><li><a href="/blog/tags/press-and-interviews/">Press and Interviews</a></li></ul></details></div>
+<ol class="post-list">
+<li><a href="/blog/posts/second/">Second post</a> <time datetime="2025-02-01">1 February 2025</time></li>
+</ol>
+</section>'''
