@@ -473,6 +473,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     pub async fn clear(&self, now_ms: i64) -> Result<(), String> {
         if self.cfg.settings.federation {
             crate::federation::clear(self.state, now_ms).await?;
+            crate::federation::clear_tokens(self.state, now_ms).await?;
         }
         for l in self.state.list(at::CHALLENGES).await? {
             if l.uploaded_ms + CHALLENGE_KEEP_MS < now_ms {

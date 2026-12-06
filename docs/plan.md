@@ -394,7 +394,16 @@ one space, its home space: the lender's platform is its zone, the borrower's its
   pins. `[[trust]]` rows need `federation = true` (`spaces.host.federation`), and
   `spaces.federation::platform::rules_for` turns calls across platforms on only for such a home.
   The Worker keeps the assertion ids it has seen under `_pigeon/federation/seen/`. Still to
-  build: the exchange and read endpoints, the console's panel, and the remote approval.
+  build: the remote approval.
+- **Reads across platforms (built second, for runtime 0.3).** A federating space answers
+  `POST /_pigeon/federation/token` (an assertion another platform's trust key signed, exchanged
+  for a five-minute token) and `POST /_pigeon/federation/call` (`web.console.proposals` and
+  `account`, as a `[[share]]` row allows, decided again on every call; the forward address is
+  never in either). Every refusal answers exactly as the gate. The owner's console page reads
+  each space an `[[accept]]` row names on a trusted platform and shows it under "Trusted
+  spaces", read only. A lender forwards a `POST` under `/_pigeon/federation/` on a lease
+  without a gate session (`spaces.names` 0.2.5), so a lent borrower is reachable: the lender
+  must run a runtime with that change.
 - **Open question 10 is answered for this pair only**: `Rules::across_platforms` turns on for
   exactly one trusted platform each side. Leases across platforms, still refused in the pure
   decision, are the lend protocol's (its own Ed25519 key); folding its key into the trust row is

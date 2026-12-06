@@ -2,7 +2,7 @@
 
 [[entry]]
 version = "0.3.0"
-summary = "Federation, in progress (N7; not released yet). F1: the executor draws seeds from Web Crypto, so an approved plan can make a lending or trust key; a federating space keeps the assertion ids it has seen (`federation`: one object per id under `_pigeon/federation/seen/`, cleared by the executor after `SEEN_KEEP_MS`); `TRUST_KEY` is kept across uploads like every secret."
+summary = "Federation, in progress (N7; not released yet). F1: the executor draws seeds from Web Crypto, so an approved plan can make a lending or trust key; a federating space keeps the assertion ids it has seen (`federation`: one object per id under `_pigeon/federation/seen/`, cleared by the executor after `SEEN_KEEP_MS`); `TRUST_KEY` is kept across uploads like every secret. F2: reads across platforms. In, at `POST /_pigeon/federation/token` (an assertion another platform's trust key signed, exchanged for a five-minute token kept by its hash) and `POST /_pigeon/federation/call` (`web.console.proposals` and `account`, decided again on every call, the forward address never in either); every refusal is answered as the gate and only logged. Out, `Console::peer_reads`: the owner's page signs one assertion per accepted space with `TRUST_KEY`, exchanges it and calls the reads it shares, and shows them under \"Trusted spaces\"."
 
 [[entry]]
 version = "0.2.1"

@@ -681,6 +681,7 @@ fn console_of<'a>(
         audit: stores.audit.as_ref(),
         mint_key: secret(env, crate::keys::MINT_SECRET),
         enrol: secret(env, crate::keys::ENROL_SECRET),
+        trust_key: secret(env, pigeon_spaces::trust::SECRET),
         ..Console::new(cfg, &stores.state, &stores.mail, &FetchHttp)
     }
 }
@@ -734,7 +735,7 @@ async fn borrower(mut req: Request, env: &Env, s: &Served) -> Result<Response> {
     };
 
     let stores = Stores::of(env, s)?;
-    let console = console_of(cfg, env, &stores);
+    let mut console = console_of(cfg, env, &stores);
     let cookie = header("cookie");
     let authorization = header("authorization");
     let origin = header("origin");
@@ -764,7 +765,21 @@ async fn borrower(mut req: Request, env: &Env, s: &Served) -> Result<Response> {
         Decision::Enrol => return verdict(console.enrol(&kit, &body).await),
         _ => {}
     }
+    // Another platform's token exchange and calls carry their own proof: no session.
+    match console.federation(&creq, &kit).await {
+        Some(crate::federation::Federated::Answer(r)) => return reply(&r, false),
+        Some(crate::federation::Federated::AsTheGate(_)) => {
+            return page(&routes_gate::page_for(&method, &path), false);
+        }
+        None => {}
+    }
     let who = console.who(&creq, kit.now_ms).await;
+    if matches!(who, console::Who::Owner(_))
+        && creq.bare() == console::PAGE
+        && matches!(method.as_str(), "GET" | "HEAD")
+    {
+        console.peers = console.peer_reads(&FetchWeb, &kit).await;
+    }
     if let Some(r) = console.route(&who, &creq, &kit).await {
         // An approval is handed to the executor's object, which runs it now; the owner's
         // page arms its alarm, so the hourly sweep runs once there is an owner.
@@ -1180,6 +1195,40 @@ impl pigeon_runtime_transport::Http for FetchHttp {
         let status = resp.status_code();
         let body = resp.bytes().await.map_err(e)?;
         Ok(cf::Response { status, body })
+    }
+}
+
+/// Another platform's federation endpoints through the runtime's `fetch`.
+struct FetchWeb;
+
+impl crate::federation::Web for FetchWeb {
+    async fn post_json(
+        &self,
+        url: &str,
+        bearer: Option<&str>,
+        body: &serde_json::Value,
+    ) -> std::result::Result<(u16, serde_json::Value), String> {
+        let e = |e: worker::Error| format!("{url}: {e}");
+        let h = Headers::new();
+        h.set("content-type", "application/json").map_err(e)?;
+        h.set("accept", "application/json").map_err(e)?;
+        if let Some(t) = bearer {
+            h.set("authorization", &format!("Bearer {t}")).map_err(e)?;
+        }
+        let bytes = serde_json::to_vec(body).map_err(|x| format!("{url}: {x}"))?;
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post)
+            .with_headers(h)
+            .with_body(Some(
+                worker::js_sys::Uint8Array::from(bytes.as_slice()).into(),
+            ));
+        let r = Request::new_with_init(url, &init).map_err(e)?;
+        let mut resp = Fetch::Request(r).send().await.map_err(e)?;
+        let status = resp.status_code();
+        let text = resp.text().await.map_err(e)?;
+        // The gate's page is not JSON: a refusal reads as its status alone.
+        let v = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+        Ok((status, v))
     }
 }
 

@@ -100,6 +100,7 @@ fn the_page_escapes_every_value_and_offers_only_what_waits() {
         tokens: vec![],
         proposers: &proposers,
         propose_command: "host propose",
+        peers: &[],
     })
     .body();
     assert!(body.contains("data-approve=\"p&lt;1&gt;\""));
@@ -110,6 +111,63 @@ fn the_page_escapes_every_value_and_offers_only_what_waits() {
     assert!(body.contains("&lt;laptop&gt;") && body.contains("<code>host propose</code>"));
     assert!(body.contains("no MINT_KEY yet") && body.contains("3 message(s)"));
     assert!(!body.contains("<script>") && !body.contains("style="));
+    assert!(!body.contains("Trusted spaces"));
     assert_eq!(js().headers()[0].1, "text/javascript; charset=utf-8");
     assert!(css().body().starts_with("body{"));
+}
+
+#[test]
+fn a_trusted_space_s_proposals_are_shown_read_only() {
+    use super::federation::{PeerRead, SharedOutcome, SharedProposal};
+    let peers = vec![
+        PeerRead {
+            space: "home-b".into(),
+            platform: "platform-b.example.test".into(),
+            proposals: Some(vec![SharedProposal {
+                id: "p<1>".into(),
+                status: "applied".into(),
+                created_ms: 0,
+                expires_ms: 0,
+                digest: "d1".into(),
+                lines: vec!["add the <bucket> b".into()],
+                kinds: vec!["add".into()],
+                notes: vec![],
+                approved_ms: Some(0),
+                outcome: Some(SharedOutcome {
+                    status: "Applied".into(),
+                    reason: None,
+                    at_ms: 0,
+                }),
+            }]),
+            account: Some(serde_json::json!({"read_at_ms": 0})),
+            errors: vec![],
+        },
+        PeerRead {
+            space: "home-c".into(),
+            platform: "platform-c.example.test".into(),
+            proposals: None,
+            account: None,
+            errors: vec!["no <answer>".into()],
+        },
+    ];
+    let body = page(&View {
+        mint_key: true,
+        account_read_ms: None,
+        mail: 0,
+        proposals: vec![],
+        passkeys: &[],
+        tokens: vec![],
+        proposers: &[],
+        propose_command: "host propose",
+        peers: &peers,
+    })
+    .body();
+    assert!(body.contains("<h2>Trusted spaces</h2>"));
+    assert!(body.contains("<code>home-b</code> on platform-b.example.test"));
+    assert!(body.contains("Proposal <code>p&lt;1&gt;</code>"));
+    assert!(body.contains("add the &lt;bucket&gt; b"));
+    assert!(body.contains("Its account read 1970-01-01T00:00:00Z."));
+    assert!(body.contains("no &lt;answer&gt;"));
+    // Approved over there: no button here.
+    assert!(!body.contains("data-approve=\"p&lt;1&gt;\""));
 }

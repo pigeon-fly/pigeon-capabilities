@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.0"
+breaking = true
+summary = "Federation's reads (N7): `proposals` and `account` are declared as shareable reads, and `host::federation` holds what a host needs to share them and read them from a trusted space of another platform: the endpoints (`TOKEN`, `CALL`), the exchanged tokens' keys, the console's caller and the owner's access, the peers an `[[accept]]` names (`peers`), and the shared shapes (`SharedProposal`, `PeerRead`). The page shows a \"Trusted spaces\" section, read only, from `View::peers`."
+migration = "A host building `host::View` sets `peers` (`&[]` when the space does not federate)."
+
+[[entry]]
 version = "0.1.1"
 summary = "`host`, moved from the hosts' own console: the console a host serves on its own name until the runtime's. Its paths, content policy and object keys, the records it keeps (sessions, passkeys, proposer keys, its state), who a request is from, its replies with their headers, and its page (from a `View`), script and style sheet."
 

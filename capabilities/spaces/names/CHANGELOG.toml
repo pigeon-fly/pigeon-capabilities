@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.5"
+summary = "`LeaseTable::forward`: a `POST` under `FEDERATION_PATH` (`/_pigeon/federation/`) on a `gate` lease is forwarded without a gate session, as the gate's endpoints are: another platform's token exchange carries its own proof, and the borrower answers the gate when it does not hold. A name never given still answers `Gate`."
+
+[[entry]]
 version = "0.2.4"
 summary = "`lend::lent_recipient` (mail for a lent name, not the zone's own) and `lend::copy_to` (a lease's copy of its mail, `${FORWARD_TO}` filled), moved from the hosts' own mail code."
 

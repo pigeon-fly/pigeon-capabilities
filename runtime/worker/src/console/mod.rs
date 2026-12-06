@@ -44,6 +44,8 @@ pub use pigeon_web_console::host::{
 #[derive(Clone, Debug)]
 pub struct Config {
     pub space: String,
+    /// The space's record: whom it trusts and shares with, read on every federated call.
+    pub record: pigeon_spaces::Record,
     pub account: String,
     pub worker: Option<String>,
     pub settings: HostSettings,
@@ -71,6 +73,7 @@ impl Config {
             .map_err(|p| p.to_string())?;
         Ok(Config {
             space: space.record.id.clone(),
+            record: space.record.clone(),
             account: space.account_id(None).map_err(|p| p.to_string())?,
             worker: space.worker(),
             settings: space.settings.clone(),
@@ -137,6 +140,11 @@ pub struct Console<'a, S, H> {
     pub mint_key: Option<String>,
     /// `ENROL`: the enrolment code's hash and expiry.
     pub enrol: Option<String>,
+    /// `TRUST_KEY`, for a federating space: what it signs assertions to other platforms with.
+    pub trust_key: Option<String>,
+    /// What the owner's page shows from the trusted spaces of other platforms, read before it
+    /// is rendered ([`Console::peer_reads`]).
+    pub peers: Vec<pigeon_web_console::host::federation::PeerRead>,
 }
 
 impl<'a, S, H> Console<'a, S, H> {
@@ -152,6 +160,8 @@ impl<'a, S, H> Console<'a, S, H> {
             http,
             mint_key: None,
             enrol: None,
+            trust_key: None,
+            peers: Vec::new(),
         }
     }
 

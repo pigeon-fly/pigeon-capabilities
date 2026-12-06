@@ -34,6 +34,10 @@ pub const WILDCARD_CONTENT: &str = "100::";
 pub const CONSOLE_PATH: &str = "/console/";
 /// The Worker's own paths, which a visitor's sign-in posts to.
 pub const OWN_PATH: &str = "/_pigeon/";
+/// Federation's endpoints on a borrowed name (another platform's token exchange and calls):
+/// a `POST` here carries its own proof, so a lease forwards it without a gate session, and the
+/// borrower answers the gate when the proof does not hold.
+pub const FEDERATION_PATH: &str = "/_pigeon/federation/";
 
 /// The MX hosts Email Routing writes for a mail domain, with their priorities.
 pub const MAIL_MX: [(&str, u16); 3] = [
@@ -186,8 +190,9 @@ pub struct LeaseTable {
 pub enum Forwarding {
     /// Forward to `to`'s protected origin with its origin key, the path and query unchanged;
     /// drop `drop_cookies` from the request and any `Set-Cookie` with a `Domain` from the
-    /// answer. For a `gate` lease, only with a gate session cookie; the borrower checks it and
-    /// answers the gate page itself when it does not hold.
+    /// answer. For a `gate` lease, only with a gate session cookie, or for a `POST` under
+    /// [`FEDERATION_PATH`]; the borrower checks it and answers the gate page itself when it
+    /// does not hold.
     Forward {
         to: String,
         path: String,
@@ -259,7 +264,8 @@ impl LeaseTable {
                 strip_domain_cookies: true,
             };
         }
-        if gated && !session {
+        let federation = method == "POST" && under(bare, FEDERATION_PATH);
+        if gated && !session && !federation {
             return Forwarding::Gate;
         }
         let allowed = match method.as_str() {

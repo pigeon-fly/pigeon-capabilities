@@ -106,6 +106,21 @@ fn a_gate_lease_without_a_session_answers_as_a_name_never_given() {
 }
 
 #[test]
+fn federation_goes_to_the_borrower_for_a_lease_without_a_session() {
+    let l = leases();
+    for path in ["/_pigeon/federation/token", "/_pigeon/federation/call"] {
+        let p = proxy(answer(&l, GATED, "POST", path, "", NOW));
+        assert_eq!(p.path, path);
+        // A name never given answers as the gate; a GET is the gate's, as any other.
+        assert_eq!(
+            answer(&l, "never-given.example.test", "POST", path, "", NOW),
+            Answer::Gate
+        );
+        assert_eq!(answer(&l, GATED, "GET", path, "", NOW), Answer::Gate);
+    }
+}
+
+#[test]
 fn enrolment_goes_to_the_borrower_for_a_lease_and_is_refused_otherwise() {
     let l = leases();
     for path in [gate::ENROL_OPTIONS, gate::ENROL] {

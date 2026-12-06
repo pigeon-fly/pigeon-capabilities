@@ -24,6 +24,7 @@ pigeon-approvals-audit.workspace = true
 pigeon-approvals.workspace = true
 pigeon-identity-passkeys.workspace = true
 pigeon-identity-oauth.workspace = true
+pigeon-spaces-federation.workspace = true
 pigeon-web.workspace = true
 pigeon-web-routes.workspace = true
 pigeon-web-console.workspace = true

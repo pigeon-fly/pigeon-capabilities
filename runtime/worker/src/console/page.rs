@@ -78,6 +78,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             tokens,
             proposers: &proposers,
             propose_command: "pigeon propose",
+            peers: &self.peers,
         }))
     }
 }

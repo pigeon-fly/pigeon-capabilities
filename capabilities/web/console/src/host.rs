@@ -7,6 +7,8 @@
 //! Before sign-in nothing here answers: the gate does (`web.routes::gate`). The page has no
 //! inline script or style ([`CSP`]), and every value on it is escaped ([`esc`]).
 
+pub mod federation;
+
 use pigeon_identity_passkeys::Credential;
 use pigeon_web_routes::gate;
 use serde::{Deserialize, Serialize};
@@ -392,6 +394,71 @@ pub struct View<'a> {
     pub proposers: &'a [(String, Proposer)],
     /// The command a proposer key is for (`<host> propose`).
     pub propose_command: &'a str,
+    /// What was read from the spaces of other platforms this one accepts (`[[accept]]`); none
+    /// when the space does not federate.
+    pub peers: &'a [federation::PeerRead],
+}
+
+/// The section for the trusted spaces' proposals: read only, approved over there.
+fn peers_section(peers: &[federation::PeerRead]) -> String {
+    let mut h = String::from("<section><h2>Trusted spaces</h2>");
+    for p in peers {
+        h.push_str(&format!(
+            "<article class=\"peer\"><h3><code>{}</code> on {}</h3>",
+            esc(&p.space),
+            esc(&p.platform)
+        ));
+        if let Some(at) = p.account_read_ms() {
+            h.push_str(&format!("<p>Its account read {}.</p>", esc(&time(at))));
+        }
+        for e in &p.errors {
+            h.push_str(&format!("<p class=\"error\">{}</p>", esc(e)));
+        }
+        match &p.proposals {
+            None => {}
+            Some(ps) if ps.is_empty() => h.push_str("<p>No proposals.</p>"),
+            Some(ps) => {
+                for q in ps.iter().take(10) {
+                    h.push_str(&format!(
+                        "<div class=\"proposal {}\"><p>Proposal <code>{}</code> &middot; {} \
+                         &middot; proposed {}, waits until {}</p><p>Plan digest <code>{}</code></p><ol>",
+                        esc(q.status.split(',').next().unwrap_or("")),
+                        esc(&q.id),
+                        esc(&q.status),
+                        esc(&time(q.created_ms)),
+                        esc(&time(q.expires_ms)),
+                        esc(&q.digest)
+                    ));
+                    for (line, kind) in q.lines.iter().zip(q.kinds.iter()) {
+                        h.push_str(&format!(
+                            "<li class=\"{0}\"><span class=\"kind\">{0}</span> {1}</li>",
+                            esc(kind),
+                            esc(line)
+                        ));
+                    }
+                    h.push_str("</ol>");
+                    if let Some(at) = q.approved_ms {
+                        h.push_str(&format!("<p>Approved {}.</p>", esc(&time(at))));
+                    }
+                    if let Some(o) = &q.outcome {
+                        h.push_str(&format!(
+                            "<p>Run {}: {}{}</p>",
+                            esc(&time(o.at_ms)),
+                            esc(&o.status),
+                            o.reason
+                                .as_deref()
+                                .map(|r| format!(" &mdash; {}", esc(r)))
+                                .unwrap_or_default()
+                        ));
+                    }
+                    h.push_str("</div>");
+                }
+            }
+        }
+        h.push_str("</article>");
+    }
+    h.push_str("</section>\n");
+    h
 }
 
 /// The console's page.
@@ -473,6 +540,10 @@ pub fn page(v: &View<'_>) -> Reply {
         h.push_str("</article>");
     }
     h.push_str("</section>\n");
+
+    if !v.peers.is_empty() {
+        h.push_str(&peers_section(v.peers));
+    }
 
     h.push_str("<section><h2>Passkeys</h2><ul>");
     for k in v.passkeys {

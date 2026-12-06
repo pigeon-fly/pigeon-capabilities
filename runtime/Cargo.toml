@@ -34,6 +34,7 @@ pigeon-web-routes = { path = "../capabilities/web/routes" }
 pigeon-web-console = { path = "../capabilities/web/console" }
 pigeon-identity-passkeys = { path = "../capabilities/identity/passkeys" }
 pigeon-identity-oauth = { path = "../capabilities/identity/oauth" }
+pigeon-spaces-federation = { path = "../capabilities/spaces/federation" }
 pigeon-content = { path = "../capabilities/content/core" }
 pigeon-site = { path = "../capabilities/web/templates/site" }
 pigeon-email = { path = "../capabilities/email/core" }

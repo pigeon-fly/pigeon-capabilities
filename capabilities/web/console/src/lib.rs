@@ -171,6 +171,20 @@ pub fn declaration() -> Declaration {
             .approvers(Approvers::Person),
     )
     .tool(
+        tool(host::federation::PROPOSALS)
+            .read()
+            .shareable()
+            .describe("The space's proposals, newest first: each one's status, digest, the plan's lines, and its approval if it has one. What another platform's console shows beside its own.")
+            .input(json!({"type": "object", "properties": {}})),
+    )
+    .tool(
+        tool(host::federation::ACCOUNT)
+            .read()
+            .shareable()
+            .describe("The executor's last read of the space's account: when it read it, the Workers, buckets and zones it saw, and pigeon's ledger.")
+            .input(json!({"type": "object", "properties": {}})),
+    )
+    .tool(
         tool("answer")
             .approve()
             .describe("Approve or refuse an approval card, bound to its digest, with a passkey.")
