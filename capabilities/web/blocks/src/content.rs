@@ -225,6 +225,10 @@ pub enum Block {
         /// Markdown under the headline.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lede: Option<String>,
+        /// Whether the lede runs the full width of the column (`true`) rather than the usual
+        /// reading width.
+        #[serde(default, skip_serializing_if = "is_default")]
+        lede_wide: bool,
         /// Paragraphs under the headline; a newline is a line break wide screens keep.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         intro: Vec<String>,

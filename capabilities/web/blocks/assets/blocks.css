@@ -422,8 +422,8 @@ a.marked { white-space: nowrap; }
 /* site@1 extension: timeline chart */
 /* The timeline as a chart (timeline_chart.rs): a solid panel of rows of bands on one time axis,
    each band placed by the page's own rules (`.tcN .bK { left; width }`). Bands take their
-   track's colour role (`tl-c-*`, as the list does) as currentColor; a group's gaps are paler and
-   dashed. Hover cards are CSS alone: a band (tabindex 0) shows its card above it on :hover and
+   track's colour role (`tl-c-*`, as the list does) as currentColor; a group's gaps look like its
+   children. Hover cards are CSS alone: a band (tabindex 0) shows its card above it on :hover and
    :focus-visible. Wide screens: the panel is centred on the column (page rule). At 1100px and
    below, the rows scroll sideways inside the panel, opening at the newest end (rtl outside,
    ltr inside), cards open below their band, and the caption stays put. */
@@ -435,7 +435,6 @@ a.marked { white-space: nowrap; }
 .tchart .tb { position: absolute; top: 0; height: 22px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 4px;
   border: 1px solid color-mix(in srgb, currentColor 60%, var(--bg)); border-radius: 3px; background: color-mix(in srgb, currentColor 16%, var(--bg));
   font: 500 11px/20px var(--font); text-align: center; cursor: default; }
-.tchart .tb.gap { border-style: dashed; background: color-mix(in srgb, currentColor 7%, var(--bg)); }
 .tchart .tb.place { background: color-mix(in srgb, currentColor 12%, var(--bg)); }
 .tchart .tb:hover, .tchart .tb:focus-visible { z-index: 5; outline: none; background: color-mix(in srgb, currentColor 30%, var(--bg));
   box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px currentColor; }
@@ -467,7 +466,6 @@ a.marked { white-space: nowrap; }
 @media (prefers-color-scheme: dark) {
   .tchart .tcard { box-shadow: 0 4px 14px color-mix(in srgb, #000 55%, transparent); }
   .tchart .tb { background: color-mix(in srgb, currentColor 22%, var(--bg)); }
-  .tchart .tb.gap { background: color-mix(in srgb, currentColor 10%, var(--bg)); }
 }
 @media (max-width: 1100px) {
   .tl-chart .tchart { width: auto; margin-left: 0; }
@@ -476,3 +474,12 @@ a.marked { white-space: nowrap; }
   .tchart .tb .tcard { bottom: auto; top: calc(100% + 6px); }
   .tchart .tkey { bottom: auto; top: calc(100% + 8px); }
 }
+
+/* site@1 extension: look adjustments. A name lane's gaps (the legal name where no common name
+   covers it) look like the names beside them; a year with posts is in the accent; date rows'
+   titles read as text, underlined on hover; a hero lede may run the column's full width. */
+.tchart .ty { color: var(--accent); }
+.tchart .ty.empty { color: var(--muted); }
+.prow > a { color: var(--fg); text-decoration: none; }
+.prow > a:hover, .prow > a:focus-visible { color: var(--accent); text-decoration: underline; }
+.hero .lede.wide { max-width: none; }

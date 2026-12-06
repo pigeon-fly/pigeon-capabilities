@@ -89,7 +89,8 @@ Component `web.blocks`, layer 2 (Part).
   text, `↗` after a link that leaves the site; `Context.links` carries the same style to the
   Markdown of `prose` and the hero's `lede`, and the `render` tool takes `external_arrow` and
   `mark_links`. The hero's `mark_fit = "cover"` fills the mark's tile with the picture (`crop`,
-  the default, is the app icon's crop). `Block::TYPES` names every block type. `chrome::skip` is the skip link alone,
+  the default, is the app icon's crop); `lede_wide = true` lets the lede run the column's full
+  width. `Block::TYPES` names every block type. `chrome::skip` is the skip link alone,
   for a site with `header = false`.
 - `posts` takes, besides `collection`, `label`, `title`, `limit`, `tag`, `empty` and
   `summaries`, three options; unset, the list is as before:

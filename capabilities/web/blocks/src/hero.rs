@@ -211,6 +211,7 @@ pub fn render(block: &Block, ctx: &Context) -> String {
         typed,
         shuffle,
         lede,
+        lede_wide,
         intro,
         status,
         contact,
@@ -297,7 +298,8 @@ pub fn render(block: &Block, ctx: &Context) -> String {
     o.push('\n');
     if let Some(l) = lede {
         o.push_str(&format!(
-            "<div class=\"lede\">{}</div>",
+            "<div class=\"lede{}\">{}</div>",
+            if *lede_wide { " wide" } else { "" },
             markdown::render_with(l, ctx.page_path, &ctx.links)
         ));
     }

@@ -43,6 +43,10 @@ const FLAG_BESIDE: f64 = 18.0 + 6.0 + 16.0;
 /// A band at least this many months long is named inside itself.
 const NAMED_MONTHS: usize = 12;
 /// How close two widths may be and count as equal.
+/// How many grow-and-give-way passes `solve` makes at one year width.
+const PASSES: usize = 200;
+/// How far short of a need its band may end, in px, once the passes have settled.
+const SETTLED: f64 = 0.5;
 const EPS: f64 = 1e-6;
 
 /// What a run of months must hold: months `from..to` (from the axis' first month) together at
@@ -85,7 +89,8 @@ impl Layout {
 /// Lays out `years` years of months so that every year has the same width, the smallest whole
 /// number of px from `content_width / years` up that meets every need: months under a need that
 /// is not met grow in proportion (never shrink) and are fixed, then each year's other months
-/// share what is left of the year; a year whose fixed months pass its width fails that width.
+/// share what is left of the year; a year whose fixed months pass its width shrinks whole, and the
+/// passes go on until every need is met (to half a pixel) or the width fails.
 pub fn chart_layout(years: usize, needs: &[Need], content_width: f64) -> Layout {
     let months = years * 12;
     if years == 0 {
@@ -143,9 +148,9 @@ fn solve(years: usize, needs: &[Need], yw: u32) -> Option<Vec<f64>> {
     let yw = f64::from(yw);
     let mut w = vec![yw / 12.0; years * 12];
     let mut fixed = vec![false; years * 12];
-    // Each pass meets at least one need for the first time, and a need met with all its months
-    // fixed stays met, so this many passes are enough.
-    for _ in 0..needs.len() + 2 {
+    // Growing one need's months and giving way in each year can unmeet another need that shares
+    // a year, by a little less each pass; enough passes settle it to within half a pixel.
+    for _ in 0..PASSES {
         let mut grew = false;
         for n in needs {
             let sum: f64 = w[n.from..n.to].iter().sum();
@@ -168,17 +173,16 @@ fn solve(years: usize, needs: &[Need], yw: u32) -> Option<Vec<f64>> {
             let r = y * 12..y * 12 + 12;
             let used: f64 = r.clone().filter(|m| fixed[*m]).map(|m| w[m]).sum();
             let free: f64 = r.clone().filter(|m| !fixed[*m]).map(|m| w[m]).sum();
-            if used > yw + EPS {
-                return None;
-            }
-            if free > EPS {
-                let k = (yw - used) / free;
-                for m in r.filter(|m| !fixed[*m]) {
+            // A year whose fixed months pass its width shrinks whole to it; the next pass grows
+            // the needs that then fall short, from months in the years beside it.
+            if used > yw + EPS || free <= EPS {
+                let k = yw / (used + free);
+                for m in r {
                     w[m] *= k;
                 }
-            } else if used < yw {
-                let k = yw / used;
-                for m in r {
+            } else {
+                let k = (yw - used) / free;
+                for m in r.filter(|m| !fixed[*m]) {
                     w[m] *= k;
                 }
             }
@@ -186,7 +190,7 @@ fn solve(years: usize, needs: &[Need], yw: u32) -> Option<Vec<f64>> {
     }
     needs
         .iter()
-        .all(|n| w[n.from..n.to].iter().sum::<f64>() >= n.px - EPS)
+        .all(|n| w[n.from..n.to].iter().sum::<f64>() >= n.px - SETTLED)
         .then_some(w)
 }
 
