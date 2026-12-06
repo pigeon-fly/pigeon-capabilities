@@ -560,7 +560,7 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
         .as_ref()
         .map(|l| l.mail.as_slice())
         .unwrap_or_default();
-    let copies = crate::mail::copies(&inputs.copies, mail.as_ref(), lent_mail)?;
+    let copies = crate::mail::copies(&inputs.copies, mail.as_ref())?;
     let mirrors = lender
         .as_ref()
         .map(|l| l.mirrors.as_slice())

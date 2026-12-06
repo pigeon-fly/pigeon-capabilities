@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.3"
+summary = "spaces.plan 0.5.0 and spaces.host 0.2.2: a lease may copy its mail to another lent name's address (handed over to that lease), never to its own."
+
+[[entry]]
 version = "0.3.2"
 summary = "spaces.plan 0.4.0 and spaces.host 0.2.1: a lender's plan adds, waits on and keeps each lease's own copy address as a forward destination, so `[lend.\"<name>\"] forward_to` may be a literal address per lease."
 

@@ -397,13 +397,10 @@ fn review(zone: &str, a: &Account, needs: &[SeenDns]) -> Vec<Step> {
 }
 
 /// The leases' copy destinations (`copies`, each lease's `forward_to` resolved): trimmed,
-/// lowercase and once each. Refused: one that is not an address, and one under a zone the
-/// space receives mail for (the copy would come back to it).
-pub fn copies(
-    copies: &[String],
-    mail: Option<&Mail>,
-    lent: &[MailName],
-) -> Result<Vec<String>, Problems> {
+/// lowercase and once each. Refused: one that is not an address, and one at the domain the
+/// space's own mail is received on. A copy to another lent name is handed over to that name's
+/// lease, as any mail for it; a copy to the lease's own name is refused with the settings.
+pub fn copies(copies: &[String], mail: Option<&Mail>) -> Result<Vec<String>, Problems> {
     let mut p = Problems::new();
     let mut out: Vec<String> = Vec::new();
     for c in copies {
@@ -416,9 +413,7 @@ pub fn copies(
             continue;
         }
         let domain = c.rsplit_once('@').map_or("", |(_, d)| d);
-        let loops = mail.is_some_and(|m| m.domain == domain)
-            || lent.iter().any(|n| n.host.eq_ignore_ascii_case(domain));
-        if loops {
+        if mail.is_some_and(|m| m.lent_by.is_none() && m.domain == domain) {
             p.push(problem(
                 format!("copying a lease's mail to an address of {domain} would loop"),
                 "lend.forward_to",
@@ -721,7 +716,7 @@ mod tests {
         };
         let c = |v: &[&str]| {
             let v: Vec<String> = v.iter().map(|s| s.to_string()).collect();
-            copies(&v, Some(&mail), &[])
+            copies(&v, Some(&mail))
         };
         assert_eq!(
             c(&[" A@Example.org", "a@example.org"]).unwrap(),
