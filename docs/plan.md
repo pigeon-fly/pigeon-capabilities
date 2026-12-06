@@ -415,6 +415,10 @@ one space, its home space: the lender's platform is its zone, the borrower's its
   audits it and hands it to the executor, which runs it as a local approval. A refusal takes
   the session alone. A lender has no console of its own yet, so it cannot be approved this way
   until it has one (F5).
+- **Released as runtime 0.3.0** (bundle `sha256:35ec26d982a79875f488bfa287a42e8c1262d7ea5edb5ec63fd5dbf5da0ac1b3`,
+  `runtime/releases/0.3.0/`) with the 0.3.0 command line. A host moves to it by proposing
+  `runtime = "0.3.0"` and that `bundle` with a 0.3.0 `pigeon`; `federation`, `[[trust]]` and
+  `approvers` are each a later proposal of their own.
 - **Open question 10 is answered for this pair only**: `Rules::across_platforms` turns on for
   exactly one trusted platform each side. Leases across platforms, still refused in the pure
   decision, are the lend protocol's (its own Ed25519 key); folding its key into the trust row is

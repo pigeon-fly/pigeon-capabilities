@@ -794,6 +794,36 @@ async fn main() -> Result<()> {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+    /// Every release folder's modules give the digest `releases/README.md` lists for it, the
+    /// digest a host pins (`bundle`): what `pigeon` checks a downloaded release against.
+    #[test]
+    fn each_release_is_the_bundle_its_row_pins() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../releases");
+        let readme = std::fs::read_to_string(dir.join("README.md")).unwrap();
+        let mut rows = 0;
+        for line in readme.lines() {
+            let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+            let [_, version, digest, _] = cells.as_slice() else {
+                continue;
+            };
+            let Some(digest) = digest.strip_prefix('`').and_then(|d| d.strip_suffix('`')) else {
+                continue;
+            };
+            let files: Vec<(&str, Vec<u8>)> = super::BUNDLE_FILES
+                .iter()
+                .map(|(n, _)| (*n, std::fs::read(dir.join(version).join(n)).unwrap()))
+                .collect();
+            let made = super::bundle_digest(files.iter().map(|(n, b)| (*n, b.as_slice())), &[]);
+            assert_eq!(made, digest, "release {version}");
+            rows += 1;
+        }
+        let folders = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().path().is_dir())
+            .count();
+        assert_eq!(rows, folders, "a row for every release folder");
+    }
+
     #[test]
     fn the_trust_row_printed_is_one_a_home_record_holds() {
         let public = pigeon_identity_oauth::exchange::public_key(&[7; 32]).unwrap();
