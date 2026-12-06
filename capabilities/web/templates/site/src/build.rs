@@ -450,6 +450,20 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 (Block::Timeline { .. }, Some(text)) if !timelines.contains_key(src) => {
                     match timeline::parse(src, text) {
                         Ok(t) => {
+                            // A flag is an image the site serves: it must be under static/.
+                            for (code, path) in &t.flags {
+                                if !repo.statics.contains(path.trim_start_matches('/')) {
+                                    out.push(
+                                        Problem::error(
+                                            codes::SOURCE,
+                                            format!(
+                                                "{src}: [flags] `{code}` is {path}, which is not a file under static/"
+                                            ),
+                                        )
+                                        .at_file(src, 0, 0),
+                                    );
+                                }
+                            }
                             timelines.insert(src.to_owned(), t);
                         }
                         Err(p) => out.extend(p),
