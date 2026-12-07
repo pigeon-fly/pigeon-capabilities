@@ -92,6 +92,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     "by": p.by,
                     "digest": p.digest,
                     "lines": p.lines,
+                    "kinds": p.kinds,
                     "notes": p.notes,
                     "approved_ms": p.approval.as_ref().map(|a| a.at_ms),
                     "outcome": p.outcome.as_ref().map(|o| json!({

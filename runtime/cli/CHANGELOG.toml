@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.14"
+summary = "`pigeon status` lists a proposal's changes and counts its unchanged lines, by their kinds."
+
+[[entry]]
 version = "0.3.13"
 summary = "`pigeon status`: the console's status, the Worker against the repository's pins and each proposal's state."
 

@@ -829,8 +829,8 @@ fn a_proposer_reads_the_status_of_its_proposals_and_the_worker() {
             by: "cli".into(),
             inputs: inputs.clone(),
             digest: format!("v1:{id}"),
-            lines: vec!["[change] upload a new version of Worker space".into()],
-            kinds: vec![],
+            lines: vec!["upload a new version of Worker space".into()],
+            kinds: vec!["change".into()],
             approval_bundle: String::new(),
             notes: vec![],
             approval: None,
@@ -861,6 +861,7 @@ fn a_proposer_reads_the_status_of_its_proposals_and_the_worker() {
         .map(|p| (p["id"].as_str().unwrap(), p["word"].as_str().unwrap()))
         .collect();
     assert_eq!(ids, [("00bb", "waiting"), ("00aa", "applied")]);
+    assert_eq!(body["proposals"][0]["kinds"], json!(["change"]));
     assert!(
         !body.to_string().contains("\"inputs\""),
         "no inputs in the status"

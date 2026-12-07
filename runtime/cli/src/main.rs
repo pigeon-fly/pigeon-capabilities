@@ -561,11 +561,19 @@ fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -
             out.push_str(&format!(": {reason}"));
         }
         out.push('\n');
-        for l in p["lines"].as_array().into_iter().flatten() {
-            let l = s(l);
-            if !l.contains("[unchanged]") {
-                out.push_str(&format!("  {l}\n"));
+        // What changes, then the unchanged lines as one count (the console's own fold).
+        let lines = p["lines"].as_array().cloned().unwrap_or_default();
+        let kinds = p["kinds"].as_array().cloned().unwrap_or_default();
+        let mut unchanged = 0;
+        for (i, l) in lines.iter().enumerate() {
+            if kinds.get(i).and_then(Value::as_str) == Some("unchanged") {
+                unchanged += 1;
+            } else {
+                out.push_str(&format!("  {}\n", s(l)));
             }
+        }
+        if unchanged > 0 {
+            out.push_str(&format!("  unchanged: {unchanged} resource(s)\n"));
         }
     }
     out
@@ -1001,7 +1009,7 @@ mod tests {
     }
 
     /// `pigeon status` says whether the Worker that answers is the one pinned, and each
-    /// proposal's state with its changes, the unchanged lines left out.
+    /// proposal's state with its changes, the unchanged lines counted by their kind.
     #[test]
     fn status_reads_against_the_pins() {
         let st = serde_json::json!({
@@ -1011,7 +1019,8 @@ mod tests {
             "read_at_ms": 40_000,
             "proposals": [
                 {"id": "00bb", "created_ms": 0, "by": "cli", "word": "failed",
-                 "lines": ["[unchanged] the bucket", "[change] upload"],
+                 "lines": ["bucket b is as it should be", "upload", "custom domain d is as it should be"],
+                 "kinds": ["unchanged", "change", "unchanged"],
                  "outcome": {"reason": "the plan changed"}},
             ],
         });
@@ -1020,7 +1029,7 @@ mod tests {
             t,
             "space rough-pear answers: runtime 0.3.12 (as pinned), routes v1:aa (the \
              repository has v1:bb)\nthe account was read 60 s ago\nproposal 00bb (1 min ago, \
-             by cli): failed: the plan changed\n  [change] upload\n"
+             by cli): failed: the plan changed\n  upload\n  unchanged: 2 resource(s)\n"
         );
     }
 }
