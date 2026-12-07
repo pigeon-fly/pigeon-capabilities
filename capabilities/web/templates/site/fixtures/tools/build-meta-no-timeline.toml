@@ -1,0 +1,20 @@
+summary = "A collection whose meta row shows a place needs a timeline block naming the collection: without one the build is refused, naming the collection."
+tool = "build"
+input.repo.files.".pigeon/site.toml" = '''
+template = "site@1"
+title = "Example"
+
+[collections.posts]
+path = "content/posts"
+permalink = "/blog/posts/:slug/"
+meta = ["tags", "place"]
+meta_tracks = { place = "places" }
+'''
+input.repo.files."content/index.toml" = '''
+[[block]]
+type = "posts"
+collection = "posts"
+'''
+
+[expect]
+problems = ["site.source"]

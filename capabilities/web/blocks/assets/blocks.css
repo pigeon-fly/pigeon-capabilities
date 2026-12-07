@@ -535,3 +535,17 @@ a.marked { white-space: nowrap; }
 .prow > a { color: var(--fg); text-decoration: none; }
 .prow > a:hover, .prow > a:focus-visible { color: var(--accent); text-decoration: underline; }
 .hero .lede.wide { max-width: none; }
+
+/* An article's meta row (a collection's `meta`): Category · Place · Name, after the text. It
+   keeps to the article's own column, so it sits right whether the article is left or centred. */
+.post-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem 0; margin: 2rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
+.post-meta > div { display: inline-flex; align-items: baseline; gap: .4em; }
+.post-meta > div + div::before { content: "·"; margin: 0 .6em; color: var(--muted); }
+.post-meta dt { font-size: .75rem; letter-spacing: .04em; text-transform: uppercase; }
+.post-meta dt::after { content: ":"; }
+.post-meta dd { margin: 0; }
+.post-meta a { color: var(--accent); text-decoration-color: var(--accent-line); text-underline-offset: 3px; }
+.post-meta .tflag { display: inline-block; width: 18px; height: 12px; margin-right: .35em; border-radius: 2px; object-fit: cover; vertical-align: -1px; }
+.post-meta .tl-redact { width: 6ch; height: .8em; border-radius: 2px; vertical-align: -.05em; }
+/* On a phone, one item a line: no separator to start a wrapped line. */
+@media (max-width: 640px) { .post-meta { flex-direction: column; } .post-meta > div + div::before { content: none; } }

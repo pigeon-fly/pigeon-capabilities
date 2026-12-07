@@ -4,8 +4,8 @@
 [[entry]]
 version = "0.4.0"
 breaking = true
-summary = "Three look options in `site.toml`, each off by default: `[theme] article` (`left`, the default, or `centred`: an entry's article in the middle, as wide as the text's measure), `[theme] site_name` (`plain`, the default, or `link`: the header's site name drawn as a link off the home page), and `[footer] layout` (`stacked`, the default, or `split`: two columns) with `[footer] powered_text` (the words before `powered_by`'s link in the split layout). New enums `ArticleAlign`, `SiteName` and `FooterLayout`."
-migration = "A site's files need no change: every new key is optional and its default keeps today's look. Rust callers build `Theme` with `article` and `site_name` (or `..Theme::default()`) and `Footer` with `powered_text: None` and `layout: FooterLayout::Stacked` (or `..Footer::default()`)."
+summary = "Three look options in `site.toml`, each off by default: `[theme] article` (`left`, the default, or `centred`: an entry's article in the middle, as wide as the text's measure), `[theme] site_name` (`plain`, the default, or `link`: the header's site name drawn as a link off the home page), and `[footer] layout` (`stacked`, the default, or `split`: two columns) with `[footer] powered_text` (the words before `powered_by`'s link in the split layout). New enums `ArticleAlign`, `SiteName` and `FooterLayout`. A collection's meta row, optional and checked: `meta` (any of `tags`, `place`, `name`, in order; `config::META_ITEMS`) and `meta_tracks = { place = \"<track id>\", name = \"<track id>\" }` (`config::MetaTracks`). An unknown or repeated item, or `place` or `name` without its track id, is refused (`web.parse`), naming the collection. Unset, nothing changes."
+migration = "A site's files need no change: every new key is optional and its default keeps today's look. Rust callers build `Theme` with `article` and `site_name` (or `..Theme::default()`) and `Footer` with `powered_text: None` and `layout: FooterLayout::Stacked` (or `..Footer::default()`). Likewise, Rust callers build `Collection` with `meta: Vec::new()` and `meta_tracks: MetaTracks::default()`."
 
 [[entry]]
 version = "0.3.3"

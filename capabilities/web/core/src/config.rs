@@ -386,6 +386,41 @@ pub struct Collection {
     /// Required with `tag_pages`, refused without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag_permalink: Option<String>,
+    /// What a row at the end of each entry shows, in order: any of [`META_ITEMS`] (`tags`,
+    /// `place`, `name`). Empty (the default): no row, and the entry's tags as a plain list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meta: Vec<String>,
+    /// The timeline tracks `place` and `name` in `meta` read, by track `id`.
+    #[serde(default, skip_serializing_if = "MetaTracks::is_empty")]
+    pub meta_tracks: MetaTracks,
+}
+
+/// The items a collection's `meta` may list.
+pub const META_ITEMS: [&str; 3] = ["tags", "place", "name"];
+
+/// A collection's `meta_tracks`: the timeline track each of `place` and `name` reads.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MetaTracks {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl MetaTracks {
+    fn is_empty(&self) -> bool {
+        self.place.is_none() && self.name.is_none()
+    }
+
+    /// The track `item` (`place` or `name`) reads, if set.
+    pub fn of(&self, item: &str) -> Option<&str> {
+        match item {
+            "place" => self.place.as_deref(),
+            "name" => self.name.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 impl Collection {
@@ -796,6 +831,38 @@ pub fn parse_site(
             ),
             (None, false) => {}
         }
+        for (i, m) in c.meta.iter().enumerate() {
+            if !META_ITEMS.contains(&m.as_str()) {
+                out.push(
+                    Problem::error(
+                        codes::PARSE,
+                        format!(
+                            "collection `{key}`: meta `{m}` is not an item: use {}",
+                            META_ITEMS.join(", ")
+                        ),
+                    )
+                    .at_file(FILE, line("meta"), 0),
+                );
+            } else if c.meta[..i].contains(m) {
+                out.push(
+                    Problem::error(
+                        codes::PARSE,
+                        format!("collection `{key}`: meta lists `{m}` twice"),
+                    )
+                    .at_file(FILE, line("meta"), 0),
+                );
+            } else if m != "tags" && c.meta_tracks.of(m).is_none_or(str::is_empty) {
+                out.push(
+                    Problem::error(
+                        codes::PARSE,
+                        format!(
+                            "collection `{key}`: meta `{m}` needs its timeline track: set meta_tracks = {{ {m} = \"<track id>\" }}"
+                        ),
+                    )
+                    .at_file(FILE, line("meta"), 0),
+                );
+            }
+        }
     }
     let mut folders: BTreeMap<&str, &str> = BTreeMap::new();
     for (key, c) in &config.collections {
@@ -1181,5 +1248,49 @@ mod tests {
         let plain = parse_site(head, CARRIED, &[Variant::Public]).expect("a site");
         assert!(!plain.collections["posts"].tag_pages);
         assert!(plain.collections["posts"].tag_permalink.is_none());
+    }
+
+    #[test]
+    fn meta_is_checked() {
+        let head = "template = \"site@1\"\ntitle = \"x\"\n\n[collections.posts]\npath = \"content/posts\"\npermalink = \"/blog/posts/:slug/\"\n";
+        let ok = parse_site(
+            &format!(
+                "{head}meta = [\"tags\", \"place\", \"name\"]\nmeta_tracks = {{ place = \"places\", name = \"names\" }}\n"
+            ),
+            CARRIED,
+            &[Variant::Public],
+        )
+        .expect("a site");
+        let c = &ok.collections["posts"];
+        assert_eq!(c.meta, ["tags", "place", "name"]);
+        assert_eq!(c.meta_tracks.of("place"), Some("places"));
+        assert_eq!(c.meta_tracks.of("name"), Some("names"));
+        let plain = parse_site(head, CARRIED, &[Variant::Public]).expect("a site");
+        assert!(plain.collections["posts"].meta.is_empty());
+        for (bad, why) in [
+            ("meta = [\"weather\"]\n", "meta `weather` is not an item"),
+            ("meta = [\"tags\", \"tags\"]\n", "meta lists `tags` twice"),
+            (
+                "meta = [\"place\"]\n",
+                "meta `place` needs its timeline track",
+            ),
+            (
+                "meta = [\"name\"]\nmeta_tracks = { place = \"places\" }\n",
+                "meta `name` needs its timeline track",
+            ),
+        ] {
+            let p = parse_site(&format!("{head}{bad}"), CARRIED, &[Variant::Public])
+                .expect_err("refused");
+            assert_eq!(p.codes(), ["web.parse"], "{bad}");
+            let m = &p.iter().next().expect("one").message;
+            assert!(m.contains("collection `posts`") && m.contains(why), "{m}");
+        }
+        let p = parse_site(
+            &format!("{head}meta_tracks = {{ weather = \"w\" }}\n"),
+            CARRIED,
+            &[Variant::Public],
+        )
+        .expect_err("refused");
+        assert_eq!(p.codes(), ["web.parse"]);
     }
 }

@@ -24,7 +24,7 @@ use pigeon_web::{
     TagPermalink, Variant, front,
 };
 use pigeon_web_blocks::content::{
-    Context, DateFormat, PostsFilter, PostsGroup, TagPages, article, tag_name,
+    Context, DateFormat, Meta, PostsFilter, PostsGroup, TagPages, article, article_with, tag_name,
 };
 use pigeon_web_blocks::timeline::{self, Timeline};
 use pigeon_web_blocks::{Block, assets, chrome};
@@ -599,6 +599,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             }
         }
     }
+    let meta_timelines = meta_timelines(&config, &page_files, &timelines, &mut out);
     if out.has_errors() {
         return Err(out);
     }
@@ -689,12 +690,18 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 };
                 &styled
             };
+            let (body, css) = entry_body(
+                e,
+                config.collections.get(&e.collection),
+                meta_timelines.get(&e.collection).copied(),
+                if e.private { &tags_all } else { &tags_public },
+            );
             pages.push(Page {
                 path: e.path.clone(),
                 title: e.title.clone(),
                 description: e.summary.clone(),
-                body: centred(article(e), &config),
-                css: String::new(),
+                body: centred(body, &config),
+                css,
                 scripts: BTreeSet::new(),
                 image: e.image.clone(),
                 private: e.private,
@@ -985,6 +992,119 @@ fn list_look(key: &str, c: &Collection, page_files: &[(String, String, PageFile)
         Some(l) if l.group.is_some() || l.date_format.is_some() || l.filter.is_some() => l,
         _ => plain,
     }
+}
+
+/// The timeline each collection whose `meta` lists `place` or `name` reads: the file of the
+/// first `timeline` block (pages in file order) that names the collection
+/// (`collection = "posts"`). None, or a track `meta_tracks` names that it lacks, is refused,
+/// naming the collection.
+fn meta_timelines<'t>(
+    config: &SiteConfig,
+    page_files: &[(String, String, PageFile)],
+    timelines: &'t BTreeMap<String, Timeline>,
+    out: &mut Problems,
+) -> BTreeMap<String, &'t Timeline> {
+    let mut found = BTreeMap::new();
+    for (key, c) in &config.collections {
+        let reads: Vec<&str> = c
+            .meta
+            .iter()
+            .filter(|m| *m != "tags")
+            .map(String::as_str)
+            .collect();
+        if reads.is_empty() {
+            continue;
+        }
+        let source = page_files.iter().find_map(|(_, _, p)| {
+            p.blocks
+                .iter()
+                .flat_map(Block::parts)
+                .find_map(|b| match b {
+                    Block::Timeline {
+                        source: Some(src),
+                        collection: Some(of),
+                        ..
+                    } if of == key => Some(src.as_str()),
+                    _ => None,
+                })
+        });
+        let Some(source) = source else {
+            out.push(
+                Problem::error(
+                    codes::SOURCE,
+                    format!(
+                        "collection `{key}`: meta `{}` reads a timeline, but no page has a timeline block with a source and collection = \"{key}\"",
+                        reads[0]
+                    ),
+                )
+                .at_file(pigeon_web::config::FILE, 0, 0),
+            );
+            continue;
+        };
+        // A file that does not parse (or is missing) is refused already.
+        let Some(t) = timelines.get(source) else {
+            continue;
+        };
+        for item in reads {
+            let id = c.meta_tracks.of(item).unwrap_or_default();
+            let kind = t
+                .tracks
+                .iter()
+                .find(|tr| tr.id == id)
+                .map(|tr| tr.kind.as_deref());
+            let why = match kind {
+                None => format!("{source} has no track `{id}`"),
+                Some(Some("spans" | "groups")) => continue,
+                Some(_) => format!("track `{id}` in {source} is not of kind spans or groups"),
+            };
+            out.push(
+                Problem::error(
+                    codes::SOURCE,
+                    format!("collection `{key}`: meta `{item}` reads track `{id}`, but {why}"),
+                )
+                .at_file(pigeon_web::config::FILE, 0, 0),
+            );
+        }
+        found.insert(key.clone(), t);
+    }
+    found
+}
+
+/// An entry's page body, with its collection's meta row, and its page rules (the row's
+/// redaction bars' widths).
+fn entry_body(
+    e: &Entry,
+    c: Option<&Collection>,
+    t: Option<&Timeline>,
+    tags: &BTreeMap<String, TagPages>,
+) -> (String, String) {
+    let Some(c) = c.filter(|c| !c.meta.is_empty()) else {
+        return (article(e), String::new());
+    };
+    let date = e
+        .date
+        .as_ref()
+        .and_then(|d| timeline::When::parse(&d.ymd()));
+    let on = |item: &str| {
+        let (t, date, id) = (t?, date?, c.meta_tracks.of(item)?);
+        timeline::covering(t, id, date)
+    };
+    let meta: Vec<Meta> = c
+        .meta
+        .iter()
+        .filter_map(|m| match m.as_str() {
+            "tags" => Some(Meta::Tags(tags.get(&e.collection))),
+            "place" => Some(Meta::Place(on("place"))),
+            "name" => Some(Meta::Name(on("name"))),
+            _ => None,
+        })
+        .collect();
+    let widths = meta.iter().flat_map(|m| match m {
+        Meta::Place(Some(c)) | Meta::Name(Some(c)) => c.widths.clone(),
+        _ => Vec::new(),
+    });
+    let css = timeline::bar_css(".post-meta", widths).unwrap_or_default();
+    (article_with(e, &meta), css)
 }
 
 /// Each collection with `tag_pages`' tags and their pages: every one (for private pages), and

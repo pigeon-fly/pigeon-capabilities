@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.19"
+summary = "Builds sites with site 0.2.4 (web 0.4.0, blocks 0.4.1): the backdrop's plain background reaches the bottom of a long page; optional centred articles, a split footer, the site name as a link off the home page, and a collection's meta row of category, place and name."
+
+[[entry]]
 version = "0.3.18"
 summary = "A site moved to another bucket is published whole, and a publish keeps the bucket with its manifest (web 0.3.3, spaces.plan 0.6.1, cloudflare 0.3.3). A host's next plan after this version publishes its site whole once, since no kept manifest names its bucket yet."
 

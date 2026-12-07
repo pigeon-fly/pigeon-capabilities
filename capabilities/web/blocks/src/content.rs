@@ -823,8 +823,29 @@ pub fn dateline(e: &Entry) -> String {
     }
 }
 
-/// `article`: one entry, whole.
+/// One item of an article's meta row ([`article_with`]), in the order the collection's `meta`
+/// lists them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Meta<'a> {
+    /// The entry's tags, `Category`: each named as the tag menu names it ([`tag_name`]) and
+    /// linked to its page when `pages` has one.
+    Tags(Option<&'a TagPages>),
+    /// `Place`: the place timeline's span covering the entry's date, with its flag.
+    Place(Option<timeline::Covered>),
+    /// `Name`: the name timeline's span covering the entry's date.
+    Name(Option<timeline::Covered>),
+}
+
+/// `article`: one entry, whole, with no meta row.
 pub fn article(e: &Entry) -> String {
+    article_with(e, &[])
+}
+
+/// `article` with a meta row after the text: `<dl class="post-meta">`, one `<div>` of a `<dt>`
+/// and a `<dd>` per item of `meta` that has something (no tags, or no span covering the date:
+/// left out; nothing at all: no row). With [`Meta::Tags`] the row holds the tags in place of
+/// the plain list of them.
+pub fn article_with(e: &Entry, meta: &[Meta]) -> String {
     let mut o = String::from("<article class=\"block article\">\n<header>");
     o.push_str(&format!("<h1>{}</h1>", esc(&e.title)));
     let date = dateline(e);
@@ -834,15 +855,53 @@ pub fn article(e: &Entry) -> String {
     o.push_str("</header>\n<div class=\"prose\">\n");
     o.push_str(&e.html);
     o.push_str("</div>\n");
-    if !e.tags.is_empty() {
+    let tags_in_row = meta.iter().any(|m| matches!(m, Meta::Tags(_)));
+    if !e.tags.is_empty() && !tags_in_row {
         o.push_str("<ul class=\"tags\">");
         for t in &e.tags {
             o.push_str(&format!("<li>{}</li>", esc(t)));
         }
         o.push_str("</ul>\n");
     }
+    o.push_str(&meta_row(e, meta));
     o.push_str("</article>");
     o
+}
+
+/// An article's meta row, or nothing when no item has anything.
+fn meta_row(e: &Entry, meta: &[Meta]) -> String {
+    let covered = |c: &timeline::Covered| match &c.flag {
+        Some(f) => format!("{}{}", timeline_chart::flag_img(f), c.label),
+        None => c.label.clone(),
+    };
+    let mut items = String::new();
+    for m in meta {
+        let (term, value) = match m {
+            Meta::Tags(_) if e.tags.is_empty() => continue,
+            Meta::Tags(pages) => {
+                let tags: Vec<String> = e
+                    .tags
+                    .iter()
+                    .map(|t| {
+                        let name = esc(&tag_name(t));
+                        match pages.and_then(|p| p.tags.get(t)) {
+                            Some(path) => format!("<a href=\"{}\">{name}</a>", href(path)),
+                            None => name,
+                        }
+                    })
+                    .collect();
+                ("Category", tags.join(", "))
+            }
+            Meta::Place(Some(c)) => ("Place", covered(c)),
+            Meta::Name(Some(c)) => ("Name", covered(c)),
+            Meta::Place(None) | Meta::Name(None) => continue,
+        };
+        items.push_str(&format!("<div><dt>{term}</dt><dd>{value}</dd></div>"));
+    }
+    if items.is_empty() {
+        return items;
+    }
+    format!("<dl class=\"post-meta\">{items}</dl>\n")
 }
 
 /// One entry's row of a `posts` block.
@@ -1190,6 +1249,96 @@ mod tests {
         assert_eq!(tag_name("and-more"), "And More");
         assert_eq!(tag_name("notes"), "Notes");
         assert_eq!(tag_name("year-2026"), "Year 2026");
+    }
+
+    fn dated(slug: &str, date: &str, tags: &[&str]) -> Entry {
+        let mut e: Entry = serde_json::from_value(serde_json::json!({
+            "collection": "posts",
+            "file": format!("content/posts/{slug}.md"),
+            "slug": slug,
+            "path": format!("/posts/{slug}/"),
+            "title": slug,
+            "html": "<p>Text.</p>\n",
+            "summary": "",
+            "tags": tags,
+        }))
+        .expect("an entry");
+        e.date = pigeon_web::Date::parse(date);
+        e
+    }
+
+    #[test]
+    fn an_article_draws_its_meta_row() {
+        let e = dated(
+            "a",
+            "2015-06-10",
+            &["personal-essays", "press-and-interviews"],
+        );
+        let pages = TagPages {
+            list: "/blog/".into(),
+            tags: [(
+                "personal-essays".to_owned(),
+                "/blog/tags/personal-essays/".to_owned(),
+            )]
+            .into(),
+        };
+        let place = timeline::Covered {
+            label: "Example City".into(),
+            flag: Some("/flags/aa.png".into()),
+            widths: vec![],
+        };
+        let name = timeline::Covered {
+            label: timeline::redacted("Person Hidden", &[("Hidden", Some(6))]),
+            flag: None,
+            widths: vec![6],
+        };
+        let html = article_with(
+            &e,
+            &[
+                Meta::Tags(Some(&pages)),
+                Meta::Place(Some(place)),
+                Meta::Name(Some(name)),
+            ],
+        );
+        assert!(html.contains(
+            "</div>\n<dl class=\"post-meta\"><div><dt>Category</dt><dd><a href=\"/blog/tags/personal-essays/\">Personal Essays</a>, Press and Interviews</dd></div><div><dt>Place</dt><dd><img class=\"tflag\" src=\"/flags/aa.png\" alt=\"\" width=\"18\" height=\"12\">Example City</dd></div><div><dt>Name</dt><dd>Person <span class=\"tl-redact tl-rw-6\" aria-hidden=\"true\"></span><span class=\"sr\">redacted</span></dd></div></dl>\n</article>"
+        ), "{html}");
+        assert!(!html.contains("Hidden"));
+        assert!(
+            !html.contains("<ul class=\"tags\">"),
+            "the row holds the tags"
+        );
+    }
+
+    #[test]
+    fn an_article_without_meta_is_as_it_was() {
+        let e = dated("a", "2015-06-10", &["personal-essays"]);
+        let html = article(&e);
+        assert_eq!(html, article_with(&e, &[]));
+        assert!(html.ends_with(
+            "<div class=\"prose\">\n<p>Text.</p>\n</div>\n<ul class=\"tags\"><li>personal-essays</li></ul>\n</article>"
+        ), "{html}");
+        assert!(!html.contains("post-meta"));
+        // Items with nothing to show: no row, and the plain tags stay without `tags` in it.
+        let html = article_with(&e, &[Meta::Place(None), Meta::Name(None)]);
+        assert!(!html.contains("post-meta"));
+        assert!(html.contains("<ul class=\"tags\">"));
+        // `tags` listed but the entry has none: no row.
+        let html = article_with(&dated("b", "2015-06-10", &[]), &[Meta::Tags(None)]);
+        assert!(!html.contains("post-meta") && !html.contains("class=\"tags\""));
+    }
+
+    #[test]
+    fn an_article_with_tags_only() {
+        let e = dated("a", "2015-06-10", &["field-notes"]);
+        let html = article_with(&e, &[Meta::Tags(None)]);
+        assert!(
+            html.contains(
+                "<dl class=\"post-meta\"><div><dt>Category</dt><dd>Field Notes</dd></div></dl>\n"
+            ),
+            "{html}"
+        );
+        assert!(!html.contains("<ul class=\"tags\">"));
     }
 
     #[test]
