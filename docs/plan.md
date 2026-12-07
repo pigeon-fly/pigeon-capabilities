@@ -789,6 +789,11 @@ under the catch-all and forwarded with a loop header naming the space's id, not 
 mail to the lent name is not taken by the email event (it arrives only by the lender's
 handover). No code changed.
 
+**E5 under way** (2026-12-07): runtime 0.3.12 carries E2 and E3. The space's record and settings
+(the zone as primary, the site in the public bucket with the apex and www, mail by catch-all and
+forwarded) wait on a branch of the host's repository until the zone is free of its current host;
+then the domains, and after them the mail, apply in proposals the owner approves.
+
 ## Stand-up: wire the hosts, migrate, test, deploy
 
 Only now does anything run for real.
