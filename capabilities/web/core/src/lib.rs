@@ -23,8 +23,8 @@ pub mod serve;
 pub mod shell;
 
 pub use config::{
-    Backdrop, Collection, Density, Font, Footer, FooterStyle, Link, MarkLink, Permalink,
-    SiteConfig, TagPermalink, TemplateRef, Theme, Variant,
+    ArticleAlign, Backdrop, Collection, Density, Font, Footer, FooterLayout, FooterStyle, Link,
+    MarkLink, Permalink, SiteConfig, SiteName, TagPermalink, TemplateRef, Theme, Variant,
 };
 pub use date::Date;
 pub use model::{Entry, File, Output, PRIVATE_PREFIX, Repo};

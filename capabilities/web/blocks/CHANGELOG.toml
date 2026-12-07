@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.1"
+summary = "`chrome::header_at`: the header on a given page, the site's name marked `aria-current=\"page\"` where it is current and with the class `link` for `[theme] site_name = \"link\"` (`header` and `header_with` unchanged). `chrome::footer_with` draws `[footer] layout = \"split\"` in two columns: `.footer-start` (the feeds, then the line) and `.footer-end` (`powered_text` and the `powered_by` link, the links, the credit); the stacked and swap footers are unchanged. CSS for the split footer (one column under 640px), `.site-name.link` and `.article.centred`. The backdrop's `.backdrop-end` is now a wrapper, not a mark: its plain background is measured from the end of the page's content, so the dots no longer show again under a long list."
+
+[[entry]]
 version = "0.4.0"
 breaking = true
 summary = "`approval_card` drawn as the stacked card: its space, title and capability (a tag), the change in words and as a diff, the approvers' slots, a destructive change marked, a decision a person must make (`never_delegated`), and a last row for each state (`data-state`: `waiting`, `signing`, `approved`, `refused`, `held`) of which CSS shows the card's; a card a delegate approved (`delegated`) is held and offers only Stop it. `ApprovalCard` gains `capability`, `approvers` (`Approver`), `delegated` (`Delegated`) and `never_delegated`, all optional in JSON. The card's styles in `blocks.css`."

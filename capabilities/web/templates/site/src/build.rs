@@ -20,8 +20,8 @@ use pigeon_web::html::{LinkStyle, esc, external};
 use pigeon_web::model::{dir_path, file_of, newest_first};
 use pigeon_web::shell::{BASE_CSS, Head, document, theme_colours, theme_css};
 use pigeon_web::{
-    Backdrop, Collection, Entry, File, Output, Permalink, Repo, SiteConfig, TagPermalink, Variant,
-    front,
+    ArticleAlign, Backdrop, Collection, Entry, File, Output, Permalink, Repo, SiteConfig, SiteName,
+    TagPermalink, Variant, front,
 };
 use pigeon_web_blocks::content::{
     Context, DateFormat, PostsFilter, PostsGroup, TagPages, article, tag_name,
@@ -111,16 +111,30 @@ struct Page {
     from: String,
 }
 
-/// The class of what holds a page drawn on the backdrop, and of the mark its `backdrop_end`
-/// block follows (the backdrop stops there).
+/// The class of what holds a page drawn on the backdrop, and the wrapper that holds its
+/// `backdrop_end` block and every block after it (the backdrop stops at its top).
 const BACKDROP: &str = "backdrop backdrop-dots";
-const BACKDROP_END: &str = "<div class=\"backdrop-end\" aria-hidden=\"true\"></div>\n";
+const BACKDROP_END: &str = "<div class=\"backdrop-end\">\n";
+const BACKDROP_END_CLOSE: &str = "</div>\n";
 
 /// How the site draws its links: `[theme] external_arrow` and `[[mark_links]]`.
 fn link_style(config: &SiteConfig) -> LinkStyle<'_> {
     LinkStyle {
         external_arrow: config.theme.external_arrow,
         marks: &config.mark_links,
+    }
+}
+
+/// An entry's article, in the middle of the column with `[theme] article = "centred"`.
+fn centred(article: String, config: &SiteConfig) -> String {
+    if config.theme.article == ArticleAlign::Centred {
+        article.replacen(
+            "<article class=\"block article\"",
+            "<article class=\"block article centred\"",
+            1,
+        )
+    } else {
+        article
     }
 }
 
@@ -638,6 +652,9 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             }
             scripts.extend(b.script(config.scripts));
         }
+        if end_at.is_some() {
+            body.push_str(BACKDROP_END_CLOSE);
+        }
         pages.push(Page {
             path: path.clone(),
             title: page.title.clone().unwrap_or_else(|| config.title.clone()),
@@ -676,7 +693,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 path: e.path.clone(),
                 title: e.title.clone(),
                 description: e.summary.clone(),
-                body: article(e),
+                body: centred(article(e), &config),
                 css: String::new(),
                 scripts: BTreeSet::new(),
                 image: e.image.clone(),
@@ -717,6 +734,9 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             String::new()
         };
         body.push_str(&pigeon_web_blocks::render(&block, &ctx)?);
+        if held {
+            body.push_str(BACKDROP_END_CLOSE);
+        }
         pages.push(Page {
             title,
             description: config.description.clone(),
@@ -779,6 +799,9 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 String::new()
             };
             body.push_str(&pigeon_web_blocks::render(&block, &ctx)?);
+            if held {
+                body.push_str(BACKDROP_END_CLOSE);
+            }
             pages.push(Page {
                 title: format!("{name} · {title}"),
                 description: config.description.clone(),
@@ -1130,11 +1153,24 @@ fn write(
     let mut sitemap: Vec<(String, Option<String>)> = Vec::new();
     let mut search: Vec<serde_json::Value> = Vec::new();
     let links = link_style(config);
-    let header = if config.header {
-        chrome::header_with(&config.title, "/", &config.nav, &links)
-    } else {
-        chrome::skip()
+    // With `[theme] site_name = "link"`, the home page's header marks the name as the current
+    // page and every other page's (the 404's too) draws it as a link. Without, one header.
+    let name_link = config.theme.site_name == SiteName::Link;
+    let header_for = |current: bool| {
+        if config.header {
+            chrome::header_at(
+                &config.title,
+                "/",
+                &config.nav,
+                &links,
+                current && name_link,
+                name_link,
+            )
+        } else {
+            chrome::skip()
+        }
     };
+    let (home_header, header) = (header_for(true), header_for(false));
     let footer = chrome::footer_with(config.footer.as_ref(), &footer_feeds, &links);
     let icons = config.icons.clone().unwrap_or_default();
     for m in &config.mark_links {
@@ -1211,6 +1247,7 @@ fn write(
                 }
             }),
         };
+        let header = if home { &home_header } else { &header };
         let body = if p.noindex && p.body.starts_with("<main") {
             format!("{header}{}\n{footer}", p.body)
         } else {

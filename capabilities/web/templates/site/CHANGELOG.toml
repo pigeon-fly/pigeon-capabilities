@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.4"
+summary = "Builds the new look options (web 0.4, blocks 0.4.1): `[theme] article = \"centred\"` centres every entry's article; `[theme] site_name = \"link\"` draws the header's site name as a link on every page but the home page (the 404 too), where it is marked current; `[footer] layout = \"split\"` and `powered_text` draw the footer in two columns. With `backdrop_end`, `<div class=\"backdrop-end\">` now wraps the end block and every block after it, so the plain background reaches the bottom of a long page. A site without the new keys builds the same pages, but for that wrapper on a page with a `backdrop_end` block, and the stylesheet."
+
+[[entry]]
 version = "0.2.3"
 summary = "Figures with captions: posts and pages render a titled image alone in its paragraph as a figure with its caption (web 0.3.2)."
 

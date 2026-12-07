@@ -84,7 +84,13 @@ Component `web.blocks`, layer 2 (Part).
   label swaps for the `alternate` and back, then the `powered_by` link and the links (`↗` on
   those that leave the site); the default keeps the alternate behind a `<details>`, then
   `powered_by` on its own line, then the links. Either way a `credit` (Markdown, links only)
-  comes last, small and to the right. `chrome::header_with` and `chrome::footer_with` draw
+  comes last, small and to the right. `[footer] layout = "split"` instead writes two columns,
+  `.footer-start` (the feeds, then the line) and `.footer-end` (`powered_text` and the
+  `powered_by` link, then the links, then the credit), one column under 640px.
+  `chrome::header_at` takes whether the page is current (the site's name gets
+  `aria-current="page"`) and whether the name is drawn as a link (`site-name link`,
+  `[theme] site_name = "link"`); the CSS draws `.article.centred` (`[theme] article`) in the
+  middle, as wide as the measure. `chrome::header_with` and `chrome::footer_with` draw
   their links (not the feeds') as a `LinkStyle` says: a mark link's tile (`.pfmark`) before the
   text, `↗` after a link that leaves the site; `Context.links` carries the same style to the
   Markdown of `prose` and the hero's `lede`, and the `render` tool takes `external_arrow` and

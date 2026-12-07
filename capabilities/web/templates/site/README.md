@@ -38,6 +38,8 @@ density = "compact"                            # sections 64px apart, 11px label
 external_arrow = true                          # links that leave the site end in ↗; default false
 backdrop = "dots"                              # dots behind the page; default "none"
 backdrop_end = "posts"                         # only pages with a posts block, down to it
+article = "centred"                            # posts in the middle; default "left"
+site_name = "link"                             # the name a link off the home page; default "plain"
 
 [theme.light]                                  # any of web's TOKENS, as #rgb or #rrggbb
 accent = "#b03a6a"
@@ -59,6 +61,8 @@ image = "/marks/brand.webp"                    # a file under static/
 text = "© Person A"
 links = [{ label = "Source", href = "https://example.test/source" }]
 powered_by = { label = "Powered by Brand", href = "https://brand.example.test" }
+layout = "split"                               # two columns; default "stacked"
+powered_text = "Powered by"                    # before powered_by's link, in the split layout
 credit = "Icons by [Example](https://icons.example.test)"   # inline Markdown, links only
 ```
 
@@ -76,12 +80,22 @@ links plain. Each `[[mark_links]]` entry draws its `image` (a file under `static
 hero's mark, before the text of every link whose address is exactly its `href`. `[footer]
 powered_by` is a link after the footer's line (with its mark and arrow like any other);
 `credit` is a line of Markdown of which only links are kept, small and to the right. Both work
-with either footer style; the feeds' links are as they were.
+with either footer style; the feeds' links are as they were. `[footer] layout = "split"` draws
+the footer in two columns: at the left the feeds and then the line (`text`, plain: no
+`alternate`, no swap); at the right `powered_text` and the `powered_by` link on one line, the
+links, then the credit. Under 640px it is one column, left-aligned.
+
+`[theme] article = "centred"` sets each entry's article (`<article class="block article
+centred">`) in the middle of the page, as wide as the text's measure; the header and footer
+stay full width. `[theme] site_name = "link"` draws the header's site name as a link (the
+accent colour, underlined) on every page but the home page (the 404 too); on the home page it
+is marked `aria-current="page"` and drawn as before.
 
 `[theme] backdrop = "dots"` draws a full-width field of dots behind the page from its very top
 (the hero's own `style = "dots"` is apart). With `backdrop_end` set to a block type (`posts`),
 only pages holding such a block get it, and it stops just above the first one: that block and
-everything after it, the footer too, sit on the plain background under a 1px line. Without
+everything after it (wrapped in `<div class="backdrop-end">`), the footer too, sit on the plain
+background under a 1px line. Without
 `backdrop_end` every page (the 404 too) is on the dots whole. `backdrop_end` must name a block
 type and needs a `backdrop`.
 

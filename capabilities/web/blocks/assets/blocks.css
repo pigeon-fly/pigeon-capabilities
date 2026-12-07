@@ -438,20 +438,38 @@ a.marked { white-space: nowrap; }
 /* The footer's powered-by link and its credit, small, to the right. */
 .footer-powered { margin: .5rem 0 0; }
 .footer-credit { margin: .75rem 0 0; font-size: .8rem; text-align: right; }
+/* The footer in two columns ([footer] layout = "split"): the feeds and the line at the start,
+   the powered-by line, the links and the credit at the end; one column on a phone. */
+.site-footer.split { display: grid; grid-template-columns: 1fr auto; gap: 1rem 2rem; align-items: start; }
+.footer-start, .footer-end { display: grid; gap: .5rem; align-content: start; }
+.footer-start > *, .footer-end > * { margin: 0; }
+.footer-end { text-align: right; }
+.footer-end .footer-links { justify-content: flex-end; }
+@media (max-width: 640px) {
+  .site-footer.split { grid-template-columns: 1fr; }
+  .footer-end, .footer-end .footer-credit { text-align: left; }
+  .footer-end .footer-links { justify-content: flex-start; }
+}
+/* The site's name as a link off the home page ([theme] site_name = "link"). */
+.site-name.link:not([aria-current]) { color: var(--accent); text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 3px; }
+.site-name.link:not([aria-current]):hover { text-decoration-color: var(--accent); }
+/* An entry's article in the middle ([theme] article = "centred"). */
+.article.centred { max-width: var(--measure); margin-inline: auto; }
 /* The hero's mark filling its tile (mark_fit = "cover"). */
 .hero .pmark-cover img { inset: 0; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
 /* On a phone the headline's first line may wrap. */
 @media (max-width: 640px) { .hero h1 .l1 { white-space: normal; } }
 /* The page's backdrop ([theme] backdrop = "dots"): a field of dots from the very top. With
-   backdrop_end, the plain background covers the page from its .backdrop-end mark down, with a
-   line along its top edge. */
+   backdrop_end, the plain background covers the page from the top of .backdrop-end (which wraps
+   the end block and all after it) to well below its bottom, the footer too, with a line along
+   its top edge. */
 .backdrop-dots { isolation: isolate; overflow: clip; min-height: 100vh;
   background-image: radial-gradient(circle, color-mix(in srgb, var(--fg) 16%, transparent) 1px, transparent 1.6px);
   background-size: 22px 22px; background-position: 11px 11px; }
-.backdrop-end { position: relative; height: 0; }
+.backdrop-end { position: relative; }
 .backdrop-end::before { content: ""; position: absolute; z-index: -1; top: calc(var(--section-space, 2rem) / -2); left: -100vmax; right: -100vmax; bottom: -100vmax;
   background: var(--bg); border-top: 1px solid var(--line); pointer-events: none; }
-.hero-walks + .backdrop-end + .block, .hero-dots + .backdrop-end + .block { margin-top: 8px; }
+.hero-walks + .backdrop-end > .block:first-child, .hero-dots + .backdrop-end > .block:first-child { margin-top: 8px; }
 
 /* site@1 extension: timeline chart */
 /* The timeline as a chart (timeline_chart.rs): a solid panel of rows of bands on one time axis,

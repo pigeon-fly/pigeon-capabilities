@@ -208,13 +208,24 @@ fn the_backdrop_stops_above_its_end_block() {
     let home = page(&built, "index.html");
     assert!(home.contains("<div class=\"backdrop backdrop-dots\">"));
     let end = home
-        .find("<div class=\"backdrop-end\" aria-hidden=\"true\"></div>")
-        .expect("an end");
+        .find("<div class=\"backdrop-end\">\n<section class=\"block posts\">")
+        .expect("an end wrapping the posts");
     let hero = home.find("block hero").expect("the hero");
-    let posts = home
-        .find("<section class=\"block posts\">")
-        .expect("the posts");
-    assert!(hero < end && end < posts, "{home}");
+    assert!(hero < end, "{home}");
+    // The wrapper holds the posts and every block after them: it closes at the end of main.
+    let close = home
+        .rfind("</section>\n</div>\n</main>")
+        .expect("closed last");
+    assert!(end < close, "{home}");
+    // The collection's list page is wrapped whole.
+    let list = page(&built, "posts/index.html");
+    assert!(
+        list.contains(
+            "<main id=\"main\">\n<div class=\"backdrop-end\">\n<section class=\"block posts\">"
+        ),
+        "{list}"
+    );
+    assert!(list.contains("</section></div>\n</main>"), "{list}");
     // Pages without a posts block are plain.
     for path in ["about/index.html", "posts/hi/index.html", "404.html"] {
         assert!(!page(&built, path).contains("backdrop"), "{path}");
@@ -246,4 +257,107 @@ fn the_stylesheet_has_the_extension() {
     ] {
         assert!(css.contains(rule), "site.css lacks {rule}");
     }
+}
+
+#[test]
+fn the_backdrop_end_wraps_its_block_and_all_after_it() {
+    let mut r = repo("[theme]\nbackdrop = \"dots\"\nbackdrop_end = \"posts\"\n");
+    r.files.insert(
+        "content/index.toml".into(),
+        format!("{HOME}\n[[block]]\ntype = \"prose\"\nmarkdown = \"Last words.\"\n"),
+    );
+    let built = build(&r, &options()).expect("it builds");
+    let home = page(&built, "index.html");
+    let open = home
+        .find("<div class=\"backdrop-end\">\n<section class=\"block posts\">")
+        .expect("the wrapper opens at the posts");
+    let last = home.find("Last words.").expect("the last block");
+    let close = home[last..]
+        .find("</div>\n</main>")
+        .map(|at| at + last)
+        .expect("the wrapper closes after the last block");
+    assert!(open < last && last < close, "{home}");
+    assert_eq!(home.matches("<div class=\"backdrop-end\">").count(), 1);
+    let css = page(&built, "assets/site.css");
+    assert!(css.contains(".hero-walks + .backdrop-end > .block:first-child"));
+    assert!(!css.contains(".backdrop-end + .block"));
+}
+
+const LOOK: &str = r#"
+[theme]
+article = "centred"
+site_name = "link"
+
+[footer]
+layout = "split"
+text = "© Person A"
+powered_text = "Powered by"
+powered_by = { label = "Brand", href = "https://brand.example.test" }
+credit = "Icons by [Example](https://icons.example.test)"
+"#;
+
+#[test]
+fn the_look_options_draw_their_markup() {
+    let built = build(&repo(LOOK), &options()).expect("it builds");
+    // The article in the middle.
+    let post = page(&built, "posts/hi/index.html");
+    assert!(
+        post.contains("<article class=\"block article centred\">"),
+        "{post}"
+    );
+    // Two headers: the home page's name is current; elsewhere (the 404 too) it is a link.
+    let home = page(&built, "index.html");
+    assert!(
+        home.contains("<a class=\"site-name link\" href=\"/\" aria-current=\"page\">Example</a>"),
+        "{home}"
+    );
+    for path in ["about/index.html", "posts/hi/index.html", "404.html"] {
+        let html = page(&built, path);
+        assert!(
+            html.contains("<a class=\"site-name link\" href=\"/\">Example</a>"),
+            "{path}: {html}"
+        );
+    }
+    // The split footer, on every page.
+    for path in ["index.html", "posts/hi/index.html", "404.html"] {
+        let html = page(&built, path);
+        assert!(
+            html.contains("<footer class=\"site-footer split\">\n<div class=\"footer-start\">\n<ul class=\"footer-feeds\"><li><a href=\"/posts/feed.xml\">posts (Atom)</a></li></ul>\n<p class=\"footer-line\">© Person A</p>\n</div>\n<div class=\"footer-end\">\n<p class=\"footer-powered\">Powered by <a href=\"https://brand.example.test\" rel=\"noopener\">Brand</a></p>\n<p class=\"footer-credit\">"),
+            "{path}: {html}"
+        );
+    }
+    let css = page(&built, "assets/site.css");
+    for rule in [
+        ".site-footer.split { display: grid;",
+        ".footer-end { text-align: right; }",
+        ".site-name.link:not([aria-current]) {",
+        ".article.centred { max-width: var(--measure); margin-inline: auto; }",
+    ] {
+        assert!(css.contains(rule), "site.css lacks {rule}");
+    }
+}
+
+#[test]
+fn without_the_look_options_the_markup_is_as_before() {
+    let built = build(&repo(""), &options()).expect("it builds");
+    for (path, file) in &built.output.files {
+        if !path.ends_with(".html") {
+            continue;
+        }
+        for needle in [
+            "centred",
+            "aria-current=\"page\">Example",
+            "site-name link",
+            "split",
+            "footer-start",
+        ] {
+            assert!(!file.body.contains(needle), "{path} holds {needle}");
+        }
+        assert!(
+            file.body
+                .contains("<a class=\"site-name\" href=\"/\">Example</a>\n"),
+            "{path}"
+        );
+    }
+    assert!(page(&built, "posts/hi/index.html").contains("<article class=\"block article\">"));
 }

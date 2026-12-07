@@ -434,6 +434,8 @@ fn landing(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
             style: Default::default(),
             credit: None,
             powered_by: None,
+            powered_text: None,
+            layout: Default::default(),
         });
     }
     let mut pages = collection("content/pages", "/:slug/", false, "Pages");
@@ -748,6 +750,8 @@ fn branding(repo: &Repo, file: &Table, kind: Kind, ctx: &mut Ctx) -> Result<(), 
             style: pigeon_web::FooterStyle::Swap,
             credit: None,
             powered_by: None,
+            powered_text: None,
+            layout: Default::default(),
         });
     }
     let index_file = "content/index.toml";
@@ -983,6 +987,8 @@ fn timeline(repo: &Repo, file: &Table, ctx: &mut Ctx) -> Result<(), Problems> {
             style: Default::default(),
             credit: None,
             powered_by: None,
+            powered_text: None,
+            layout: Default::default(),
         });
     }
     if repo.file("content/timeline.toml").is_none() {

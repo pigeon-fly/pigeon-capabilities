@@ -10,9 +10,11 @@ Component `web`, layer 1 (Core).
   `font` or `font_family`, `mono_family`, `[theme.light]` and `[theme.dark]` of `TOKENS` (among them `doubt_1` to `doubt_3`, the hero's wandering walks' muted colours), and
   the look: `width`, `text_size`, `radius`, `radius_small` (lengths in `px`, `rem` or `em`),
   `line_height` (1 to 3) and `density` (`comfortable` or `compact`), `external_arrow`,
-  `backdrop` (`none` or `dots`) and `backdrop_end` (a block type; needs a backdrop)), `icons`,
-  `nav`, `header` (default `true`), `footer` (with `style`: `details` or `swap`, `credit`
-  (Markdown, links only) and `powered_by` (a link)), `mark_links` (`[[mark_links]]` of `href`
+  `backdrop` (`none` or `dots`) and `backdrop_end` (a block type; needs a backdrop), `article`
+  (`left` or `centred`) and `site_name` (`plain` or `link`)), `icons`,
+  `nav`, `header` (default `true`), `footer` (with `style`: `details` or `swap`, `layout`:
+  `stacked` or `split`, `credit` (Markdown, links only), `powered_by` (a link) and
+  `powered_text` (the words before it, in the split layout)), `mark_links` (`[[mark_links]]` of `href`
   and `image`, a site path), `scripts`, `[collections.*]` (with `tag_pages` and
   `tag_permalink`)), `parse_site`, `Permalink` (`/blog/posts/:slug/`), `TagPermalink`.
 - `markdown`: `render(text, path)` (raw HTML shown as text, unsafe links dropped),

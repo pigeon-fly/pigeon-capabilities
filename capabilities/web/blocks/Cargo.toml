@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-web-blocks"
 description = "Blocks a page is built from: content blocks and the data blocks the console needs, rendered to HTML."
-version = "0.4.0"
+version = "0.4.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

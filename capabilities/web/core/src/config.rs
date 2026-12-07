@@ -185,6 +185,36 @@ pub struct Theme {
     /// background. Unset: the backdrop covers every page whole.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backdrop_end: Option<String>,
+    /// Where an entry's article sits in the page's column: `left` (the default) or `centred`
+    /// (one column the text's measure wide, in the middle).
+    #[serde(skip_serializing_if = "is_default")]
+    pub article: ArticleAlign,
+    /// How the header draws the site's name: `plain` (the default) or `link` (in the accent
+    /// colour and underlined, as a link, on every page but the home page).
+    #[serde(skip_serializing_if = "is_default")]
+    pub site_name: SiteName,
+}
+
+/// Where an entry's article sits (`[theme] article`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArticleAlign {
+    /// At the left of the page's column.
+    #[default]
+    Left,
+    /// In the middle, as wide as the text's measure.
+    Centred,
+}
+
+/// How the header draws the site's name (`[theme] site_name`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SiteName {
+    /// In the text's colour, not underlined.
+    #[default]
+    Plain,
+    /// As a link (accent, underlined) off the home page; on it, as `plain`.
+    Link,
 }
 
 /// What is drawn behind the whole page (`[theme] backdrop`).
@@ -246,6 +276,8 @@ impl Default for Theme {
             external_arrow: false,
             backdrop: Backdrop::None,
             backdrop_end: None,
+            article: ArticleAlign::Left,
+            site_name: SiteName::Plain,
         }
     }
 }
@@ -288,6 +320,13 @@ pub struct Footer {
     /// its mark ([`MarkLink`]) and its `↗` when the theme sets them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub powered_by: Option<Link>,
+    /// The words before `powered_by`'s link (`Powered by`), in the `split` layout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub powered_text: Option<String>,
+    /// `stacked` (the default: one column) or `split` (two: the feeds and the line at the
+    /// left; `powered_text` and `powered_by`, the links and the credit at the right).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub layout: FooterLayout,
 }
 
 /// A link drawn with a small picture: every link whose `href` is this one's (in the header,
@@ -309,6 +348,18 @@ pub enum FooterStyle {
     #[default]
     Details,
     Swap,
+}
+
+/// How the footer lays out its parts (`[footer] layout`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FooterLayout {
+    /// One column, as `style` draws it.
+    #[default]
+    Stacked,
+    /// Two columns: the feeds then the line at the start; the powered-by line, the links and
+    /// the credit at the end. One column on a phone.
+    Split,
 }
 
 /// A collection: a folder of Markdown entries with a permalink pattern.
@@ -997,6 +1048,44 @@ mod tests {
         ] {
             assert!(!written.contains(key), "{written}");
         }
+    }
+
+    #[test]
+    fn the_article_the_site_name_and_the_split_footer() {
+        let text = "template = \"site@1\"\ntitle = \"x\"\n\n[theme]\narticle = \"centred\"\nsite_name = \"link\"\n\n[footer]\nlayout = \"split\"\npowered_text = \"Powered by\"\n";
+        let c = parse_site(text, CARRIED, &[Variant::Public]).expect("a site");
+        assert_eq!(c.theme.article, ArticleAlign::Centred);
+        assert_eq!(c.theme.site_name, SiteName::Link);
+        let f = c.footer.as_ref().expect("a footer");
+        assert_eq!(f.layout, FooterLayout::Split);
+        assert_eq!(f.powered_text.as_deref(), Some("Powered by"));
+        let again: SiteConfig = toml::from_str(&toml::to_string(&c).expect("TOML")).expect("back");
+        assert_eq!(again, c);
+        // The defaults are today's look, and are not written.
+        let plain = parse_site(
+            "template = \"site@1\"\ntitle = \"x\"\n\n[footer]\ntext = \"y\"\n",
+            CARRIED,
+            &[Variant::Public],
+        )
+        .expect("a site");
+        assert_eq!(plain.theme.article, ArticleAlign::Left);
+        assert_eq!(plain.theme.site_name, SiteName::Plain);
+        assert_eq!(
+            plain.footer.as_ref().map(|f| f.layout),
+            Some(FooterLayout::Stacked)
+        );
+        let written = toml::to_string(&plain).expect("TOML");
+        for key in ["article", "site_name", "layout", "powered_text"] {
+            assert!(!written.contains(key), "{written}");
+        }
+        // Unknown values are refused.
+        let p = parse_site(
+            "template = \"site@1\"\ntitle = \"x\"\n\n[theme]\narticle = \"middle\"\n",
+            CARRIED,
+            &[Variant::Public],
+        )
+        .expect_err("refused");
+        assert_eq!(p.codes(), ["web.parse"]);
     }
 
     #[test]

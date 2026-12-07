@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.0"
+breaking = true
+summary = "Three look options in `site.toml`, each off by default: `[theme] article` (`left`, the default, or `centred`: an entry's article in the middle, as wide as the text's measure), `[theme] site_name` (`plain`, the default, or `link`: the header's site name drawn as a link off the home page), and `[footer] layout` (`stacked`, the default, or `split`: two columns) with `[footer] powered_text` (the words before `powered_by`'s link in the split layout). New enums `ArticleAlign`, `SiteName` and `FooterLayout`."
+migration = "A site's files need no change: every new key is optional and its default keeps today's look. Rust callers build `Theme` with `article` and `site_name` (or `..Theme::default()`) and `Footer` with `powered_text: None` and `layout: FooterLayout::Stacked` (or `..Footer::default()`)."
+
+[[entry]]
 version = "0.3.3"
 summary = "`Manifest::bucket`: the bucket a publish wrote it to, as a host keeps it (none in a build). `publish::diff_to`: a publish to a bucket the last manifest does not name puts every object, since that bucket may hold none of them."
 
