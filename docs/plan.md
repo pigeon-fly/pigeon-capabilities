@@ -781,6 +781,14 @@ that no route serves a site on has the console at `/`, the gate there before sig
 console, and a borrower's whose lent name serves its site, stay at `/console/`. `pigeon propose`
 names the page. Not released until E5.
 
+**E4 built** (2026-12-07): three tests hold the checklist. spaces.host: a borrower with a zone
+has its site's canonical base on the zone's apex, and the lent name mounts no site. site: under
+a canonical base every absolute link the build writes (canonical links, feeds, the sitemap,
+robots.txt) is on that base, the XML namespaces aside. The Worker: mail to the zone is kept
+under the catch-all and forwarded with a loop header naming the space's id, not the lent name;
+mail to the lent name is not taken by the email event (it arrives only by the lender's
+handover). No code changed.
+
 ## Stand-up: wire the hosts, migrate, test, deploy
 
 Only now does anything run for real.

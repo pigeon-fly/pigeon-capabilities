@@ -497,3 +497,32 @@ colour = "grey"
         "{problems}"
     );
 }
+
+/// Under a borrower's own zone the canonical base is that zone: every absolute link the built
+/// site writes (canonical links, feeds, the sitemap, robots.txt) is on it, so no output names
+/// another host, the lent name included.
+#[test]
+fn every_absolute_link_is_on_the_canonical_base() {
+    let (repo, mut options) = home();
+    options.canonical = Some("https://example-b.test".into());
+    let out = build(&repo, &options).expect("it builds").output;
+    let mut hosts = std::collections::BTreeSet::new();
+    for (path, file) in &out.files {
+        for (i, _) in file.body.match_indices("://") {
+            let host: String = file.body[i + 3..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
+                .collect();
+            // The XML namespaces of the sitemap and the feeds are names, not links.
+            if !matches!(host.as_str(), "www.sitemaps.org" | "www.w3.org") {
+                hosts.insert(host);
+                assert_eq!(hosts.len(), 1, "{path} links to another host: {hosts:?}");
+            }
+        }
+    }
+    assert_eq!(
+        hosts.into_iter().collect::<Vec<_>>(),
+        ["example-b.test"],
+        "feeds, the sitemap and canonical links use the base"
+    );
+}

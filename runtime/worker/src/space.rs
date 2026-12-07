@@ -417,6 +417,51 @@ key = ""
         }
     }
 
+    /// N6: mail to the own zone is kept and forwarded as the email event decides it, and the
+    /// forward names the space, never the lent name; the lent name's mail is not taken here.
+    #[test]
+    fn a_borrower_with_a_zone_forwards_its_zones_mail_without_its_lent_name() {
+        use pigeon_email_receive::{Context, Envelope, LOOP_HEADER, decide};
+
+        let s = Served::read(&space_binding(ZONED, ZONED_SETTINGS), None).expect("served");
+        assert!(!s.takes_mail_to("mail@rough-pear.example.test"));
+        let to = "hello@example-b.test";
+        assert!(s.takes_mail_to(to));
+        assert!(!crate::mail::lent_recipient(to, s.primary()));
+        // As the email event builds it.
+        let cx = Context {
+            space: s.id().to_owned(),
+            primary_zone: Some(s.primary().to_owned()),
+            verified: None,
+        };
+        let d = decide(
+            crate::mail::settings(s.mail.as_ref()).as_ref(),
+            &cx,
+            &Envelope {
+                from: "someone@example.test".into(),
+                to: to.into(),
+                size: 100,
+                loop_marks: vec![],
+            },
+        );
+        let pigeon_email_receive::Decision::Accept {
+            mailbox,
+            forward: Some(f),
+            ..
+        } = d
+        else {
+            panic!("kept and forwarded: {d:?}");
+        };
+        assert_eq!(mailbox, pigeon_email_receive::CATCH_ALL);
+        assert_eq!(f.to, "owner@example.org");
+        assert_eq!(f.header.name, LOOP_HEADER);
+        assert!(
+            !f.header.value.contains("example.test"),
+            "the forward names {}",
+            f.header.value
+        );
+    }
+
     #[test]
     fn a_borrower_without_a_zone_and_a_lender_answer_as_before() {
         let lender = Served::read(&space_binding(LENDER, SETTINGS), None).expect("served");

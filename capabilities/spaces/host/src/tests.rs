@@ -847,3 +847,26 @@ fn the_console_is_at_the_root_of_a_lent_name_that_serves_no_site() {
     let s = Space::load(LENDER, LENDER_HOST, &offer_(), &|_| None).expect("loads");
     assert_eq!(s.console_page(), CONSOLE_PAGE);
 }
+
+/// N6: the site's canonical base, which its feeds, sitemap and canonical links use, is the
+/// borrower's own zone; the lent name mounts no site, so no build reads it.
+#[test]
+fn a_borrower_with_a_zone_builds_its_site_on_its_zone() {
+    let (record, host) = with_zone();
+    let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
+    let compiled = s.routes().expect("routes");
+    assert_eq!(
+        pigeon_web_routes::canonical(&compiled, "main").as_deref(),
+        Some("https://example-b.test")
+    );
+    if let Some(pigeon_web_routes::Host::Served { mounts, .. }) =
+        compiled.hosts.get("rough-pear.example.test")
+    {
+        assert!(
+            mounts
+                .iter()
+                .all(|m| !matches!(m.target, pigeon_web_routes::Target::Site(_))),
+            "the lent name mounts a site"
+        );
+    }
+}
