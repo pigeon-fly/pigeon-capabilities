@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.12"
+summary = "Plans a borrower's own zone (spaces.plan 0.6) and names the console's page in `pigeon propose`."
+
+[[entry]]
 version = "0.3.11"
 summary = "Released with worker 0.3.11; no change of its own."
 

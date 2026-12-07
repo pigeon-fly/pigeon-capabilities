@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.12"
+summary = "A borrower with a zone of its own (spaces.host 0.3, spaces.plan 0.6) serves that zone directly and takes its mail, forwarding as its settings say, while its lent name stays behind the lender; a lent name that serves no site has the console at `/`, with `/console` redirecting."
+
+[[entry]]
 version = "0.3.11"
 summary = "The console lists a proposal's changes and folds its unchanged lines into one (web.console 0.3.2)."
 
