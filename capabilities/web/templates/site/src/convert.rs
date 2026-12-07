@@ -166,6 +166,8 @@ fn collection(path: &str, permalink: &str, feed: bool, title: &str) -> Collectio
         dated: None,
         tag_pages: false,
         tag_permalink: None,
+        meta: Vec::new(),
+        meta_tracks: Default::default(),
     }
 }
 

@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-site"
 description = "The one site template: pages from blocks, collections, permalinks, feeds and the sitemap, with private pages kept out."
-version = "0.2.3"
+version = "0.2.4"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

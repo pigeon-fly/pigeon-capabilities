@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.1"
+summary = "An article's meta row: `content::article_with(entry, &[Meta])` writes `<dl class=\"post-meta\">` after the text, one `Category`, `Place` or `Name` item per `Meta` that has something (tags named by `tag_name` and linked to their tag pages; a place with its flag as the chart draws it; a name with its redactions drawn as the timeline's bars, never their text), and holds the tags in place of the plain list. `article` is unchanged. `timeline::covering(timeline, track, date)` gives the span of a track covering a date by the chart's month rules (a group's span before the group) as `Covered`; `timeline::bar_css` writes bar widths for any scope. CSS for the row."
+
+[[entry]]
 version = "0.4.0"
 breaking = true
 summary = "`approval_card` drawn as the stacked card: its space, title and capability (a tag), the change in words and as a diff, the approvers' slots, a destructive change marked, a decision a person must make (`never_delegated`), and a last row for each state (`data-state`: `waiting`, `signing`, `approved`, `refused`, `held`) of which CSS shows the card's; a card a delegate approved (`delegated`) is held and offers only Stop it. `ApprovalCard` gains `capability`, `approvers` (`Approver`), `delegated` (`Delegated`) and `never_delegated`, all optional in JSON. The card's styles in `blocks.css`."

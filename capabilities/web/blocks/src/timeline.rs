@@ -811,13 +811,95 @@ pub(crate) fn hidden(t: &Timeline) -> Vec<(String, Option<u8>)> {
 /// The page rules for the bars' widths `t` sets (`redacted_width`), if any: `.tl-rw-N` is `N`
 /// characters wide.
 pub fn width_css(t: &Timeline) -> Option<String> {
-    let widths: std::collections::BTreeSet<u8> =
-        all_items(t).filter_map(|i| i.redacted_width).collect();
+    bar_css(".tl", all_items(t).filter_map(|i| i.redacted_width))
+}
+
+/// The page rules for bars of these widths inside `scope` (a selector), if any.
+pub fn bar_css(scope: &str, widths: impl IntoIterator<Item = u8>) -> Option<String> {
+    let widths: std::collections::BTreeSet<u8> = widths.into_iter().collect();
     let css: String = widths
         .iter()
-        .map(|w| format!(".tl .tl-redact.tl-rw-{w} {{ width: {w}ch; }}\n"))
+        .map(|w| format!("{scope} .tl-redact.tl-rw-{w} {{ width: {w}ch; }}\n"))
         .collect();
     (!css.is_empty()).then_some(css)
+}
+
+/// What a track shows on a date ([`covering`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Covered {
+    /// The label as HTML: escaped, with every hidden text (`redact`, and a `redacted_width`'s
+    /// bar) drawn as the timeline draws it, a bar with "redacted" for screen readers. The hidden
+    /// text itself is never in it.
+    pub label: String,
+    /// The flag's site path (from `[flags]`), when the span has a `country`.
+    pub flag: Option<String>,
+    /// The widths the label's bars take (for [`bar_css`]).
+    pub widths: Vec<u8>,
+}
+
+/// The month a date falls in, counted from year 0: the chart's unit.
+fn month_of(d: When) -> i64 {
+    i64::from(d.year) * 12 + i64::from(d.month.unwrap_or(1)) - 1
+}
+
+/// Whether span `i` holds the month of `d`, by the chart's rules: from the month of `from` (no
+/// `from`: since the start) up to, not including, the month of `to` (the month the next thing
+/// began; no `to`: now).
+fn covers(i: &Item, d: When) -> bool {
+    let m = month_of(d);
+    i.from.is_none_or(|f| month_of(f) <= m) && i.to.is_none_or(|t| m < month_of(t))
+}
+
+/// The span of `track` in `t` that covers `date`, as [`Covered`]; none when no span does (or
+/// the track is not in `t`). In a `groups` track a group's span that covers the date comes
+/// before the group itself. Two spans that both cover it: the first in the file.
+pub fn covering(t: &Timeline, track: &str, date: When) -> Option<Covered> {
+    let hide = hidden(t);
+    let mut group = None;
+    for i in t.items.iter().filter(|i| i.track == track && i.span) {
+        if let Some(c) = i.children.iter().find(|c| covers(c, date)) {
+            return Some(shown(t, c, &hide));
+        }
+        if group.is_none() && covers(i, date) {
+            group = Some(i);
+        }
+    }
+    group.map(|i| shown(t, i, &hide))
+}
+
+/// An item as [`covering`] answers it: its label as the timeline draws it, and its flag.
+fn shown(t: &Timeline, i: &Item, hidden: &[(String, Option<u8>)]) -> Covered {
+    let hide: Vec<(&str, Option<u8>)> = i
+        .redact
+        .as_deref()
+        .filter(|r| !r.is_empty())
+        .map(|r| (r, i.redacted_width))
+        .into_iter()
+        .chain(hidden.iter().map(|(h, w)| (h.as_str(), *w)))
+        .collect();
+    let mut widths = Vec::new();
+    let label = match (i.redacted_width, &i.redact) {
+        (Some(w), None) => {
+            widths.push(w);
+            let rest = i.label.trim_start();
+            format!("{} {}", bar(Some(w)), redacted(rest, &hide))
+        }
+        _ => redacted(&i.label, &hide),
+    };
+    for (h, w) in &hide {
+        if let Some(w) = w
+            && i.label.contains(h)
+        {
+            widths.push(*w);
+        }
+    }
+    widths.sort_unstable();
+    widths.dedup();
+    Covered {
+        label,
+        flag: i.country.as_ref().and_then(|c| t.flags.get(c)).cloned(),
+        widths,
+    }
 }
 
 #[cfg(test)]
@@ -1047,6 +1129,122 @@ group_label = \"Name\"
         assert_eq!(
             redacted("Ünïcode", &[("ï", None)]),
             format!("Ün{}code", bar(None))
+        );
+    }
+
+    const LIFE: &str = r#"
+[flags]
+AA = "/flags/aa.png"
+
+[[track]]
+id = "places"
+label = "Places"
+kind = "spans"
+colour = "grey"
+
+  [[track.span]]
+  label = "Example Town"
+  from = "2010-03"
+  to = "2014-06"
+
+  [[track.span]]
+  label = "Example City"
+  country = "AA"
+  from = "2014-06"
+
+[[track]]
+id = "names"
+label = "Names"
+kind = "groups"
+colour = "accent"
+
+  [[track.group]]
+  label = "Name A"
+  redacted_width = 7
+  to = "2012"
+
+  [[track.group]]
+  label = "Example Name"
+  from = "2012"
+  to = "2030"
+
+    [[track.group.span]]
+    label = "Example Nick"
+    from = "2015-01"
+    to = "2016-01"
+
+  [[track.group]]
+  label = "Person Secret B"
+  redact = "Secret"
+  from = "2030"
+"#;
+
+    fn on(t: &Timeline, track: &str, d: &str) -> Option<Covered> {
+        covering(t, track, When::parse(d).expect("a date"))
+    }
+
+    #[test]
+    fn covering_finds_the_span_by_the_charts_rules() {
+        let t = parse("t.toml", LIFE).expect("parses");
+        // A span's first day, and its first month on any day of it.
+        let c = on(&t, "places", "2010-03-01").expect("covered");
+        assert_eq!(c.label, "Example Town");
+        assert_eq!(c.flag, None);
+        assert_eq!(
+            on(&t, "places", "2010-03-31").map(|c| c.label).as_deref(),
+            Some("Example Town")
+        );
+        // `to` is the month the next span began: that month is the next span's.
+        let c = on(&t, "places", "2014-06-01").expect("covered");
+        assert_eq!(c.label, "Example City");
+        assert_eq!(c.flag.as_deref(), Some("/flags/aa.png"));
+        assert_eq!(
+            on(&t, "places", "2014-05-31").map(|c| c.label).as_deref(),
+            Some("Example Town")
+        );
+        // Before every span: nothing.
+        assert_eq!(on(&t, "places", "2010-02-28"), None);
+        // No `to`: still covering now, and later.
+        assert_eq!(
+            on(&t, "places", "2099-12-31").map(|c| c.label).as_deref(),
+            Some("Example City")
+        );
+        // An unknown track covers nothing.
+        assert_eq!(on(&t, "nowhere", "2015-01-01"), None);
+    }
+
+    #[test]
+    fn covering_prefers_a_groups_span_to_the_group() {
+        let t = parse("t.toml", LIFE).expect("parses");
+        assert_eq!(
+            on(&t, "names", "2015-06-10").map(|c| c.label).as_deref(),
+            Some("Example Nick")
+        );
+        assert_eq!(
+            on(&t, "names", "2016-01-01").map(|c| c.label).as_deref(),
+            Some("Example Name")
+        );
+        assert_eq!(
+            on(&t, "names", "2012-01-01").map(|c| c.label).as_deref(),
+            Some("Example Name")
+        );
+    }
+
+    #[test]
+    fn covering_never_writes_a_hidden_name() {
+        let t = parse("t.toml", LIFE).expect("parses");
+        // No `from`: since the start. Its `redacted_width` draws the bar, then the label.
+        let c = on(&t, "names", "1999-01-01").expect("covered");
+        assert_eq!(c.label, format!("{} Name A", bar(Some(7))));
+        assert_eq!(c.widths, [7]);
+        // A `redact` text is drawn as a bar, never written.
+        let c = on(&t, "names", "2031-01-01").expect("covered");
+        assert!(!c.label.contains("Secret"), "{}", c.label);
+        assert_eq!(c.label, format!("Person {} B", bar(None)));
+        assert!(c.widths.is_empty());
+        assert_eq!(
+            bar_css(".post-meta", c.widths.iter().copied().chain([7])),
+            Some(".post-meta .tl-redact.tl-rw-7 { width: 7ch; }\n".into())
         );
     }
 

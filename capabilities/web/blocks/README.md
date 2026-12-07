@@ -107,6 +107,17 @@ Component `web.blocks`, layer 2 (Part).
   A tag's name is `tag_name`: its words split at `-`, each capitalised, but `and` after the
   first kept lowercase (`press-and-interviews` is `Press and Interviews`).
 
+- **`article`**'s meta row (`article_with(entry, &[Meta])`; `article(entry)` draws none): after
+  the text, `<dl class="post-meta">` holding, in the order given, `<div><dt>Category</dt><dd>`
+  the entry's tags (each named by `tag_name`, linked to its page in `TagPages` when it has one),
+  `Place` (the span with its flag, `<img class="tflag" alt="">`) and `Name`. An item with
+  nothing is left out, and with none there is no row; with `Meta::Tags` the row takes the place
+  of the plain `<ul class="tags">`. `timeline::covering(timeline, track, date)` gives a track's
+  span on a date by the chart's rules (months: from the month of `from`, or the start, up to
+  the month of `to`, the month the next began, or now; in a `groups` track a group's span
+  before the group) as `Covered`: its label with every redaction drawn as the timeline's bar
+  (never the hidden text), its flag, and its bars' widths (`timeline::bar_css`).
+
   ```toml
   [[block]]
   type = "posts"

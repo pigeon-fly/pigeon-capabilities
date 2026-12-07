@@ -14,7 +14,8 @@ Component `web`, layer 1 (Core).
   `nav`, `header` (default `true`), `footer` (with `style`: `details` or `swap`, `credit`
   (Markdown, links only) and `powered_by` (a link)), `mark_links` (`[[mark_links]]` of `href`
   and `image`, a site path), `scripts`, `[collections.*]` (with `tag_pages` and
-  `tag_permalink`)), `parse_site`, `Permalink` (`/blog/posts/:slug/`), `TagPermalink`.
+  `tag_permalink`, and `meta`, of `tags`, `place` and `name`, with `meta_tracks`
+  (`MetaTracks`: `place` and `name`, each a timeline track's id)), `parse_site`, `Permalink` (`/blog/posts/:slug/`), `TagPermalink`.
 - `markdown`: `render(text, path)` (raw HTML shown as text, unsafe links dropped),
   `render_with(text, path, &LinkStyle)` (the same, a mark link's tile before a link's text and
   `↗` after one that leaves the site), `render_links` (one line, only links kept: a footer's

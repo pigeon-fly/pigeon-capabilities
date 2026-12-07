@@ -363,7 +363,7 @@ fn dates(i: &Item) -> String {
     }
 }
 
-fn flag_img(path: &str) -> String {
+pub(crate) fn flag_img(path: &str) -> String {
     format!(
         "<img class=\"tflag\" src=\"{}\" alt=\"\" width=\"18\" height=\"12\">",
         esc(path)

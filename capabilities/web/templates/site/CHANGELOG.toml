@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.4"
+summary = "A collection's `meta` row at the end of each entry (web 0.4, blocks 0.4.1): its tags linked to their tag pages, the place and the name the timeline gives for the entry's date. The timeline is the file of the first `timeline` block naming the collection (`collection = \"posts\"`); none, or a `meta_tracks` track it lacks or that is not of kind spans or groups, is refused (`site.source`), naming the collection. A redaction bar's width goes in the entry's page rules. A site without `meta` builds the same files but the stylesheet."
+
+[[entry]]
 version = "0.2.3"
 summary = "Figures with captions: posts and pages render a titled image alone in its paragraph as a figure with its caption (web 0.3.2)."
 

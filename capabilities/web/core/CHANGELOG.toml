@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.0"
+breaking = true
+summary = "A collection's meta row, optional and checked: `meta` (any of `tags`, `place`, `name`, in order; `config::META_ITEMS`) and `meta_tracks = { place = \"<track id>\", name = \"<track id>\" }` (`config::MetaTracks`). An unknown or repeated item, or `place` or `name` without its track id, is refused (`web.parse`), naming the collection. Unset, nothing changes."
+migration = "A site's files need no change: both keys are optional. Rust callers build `Collection` with `meta: Vec::new()` and `meta_tracks: MetaTracks::default()`."
+
+[[entry]]
 version = "0.3.3"
 summary = "`Manifest::bucket`: the bucket a publish wrote it to, as a host keeps it (none in a build). `publish::diff_to`: a publish to a bucket the last manifest does not name puts every object, since that bucket may hold none of them."
 
