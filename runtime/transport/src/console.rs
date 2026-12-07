@@ -11,6 +11,10 @@ use serde::{Deserialize, Serialize};
 /// inject it.
 pub const PROPOSE_KEY_ENV: &str = "PIGEON_PROPOSE_KEY";
 
+/// Where a space's console answers its status: the Worker's version and routes, and the
+/// newest proposals' outcomes (read with a proposer key, `pigeon status`).
+pub const STATUS_PATH: &str = "/_pigeon/console/status";
+
 /// The executor's last read of the account, which `propose` plans against.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {

@@ -794,6 +794,12 @@ handover). No code changed.
 forwarded) wait on a branch of the host's repository until the zone is free of its current host;
 then the domains, and after them the mail, apply in proposals the owner approves.
 
+**Status read** (2026-12-07, runtime 0.3.13): a proposer key also reads
+`/_pigeon/console/status`: the answering Worker's runtime version and route table, when the
+account was last read, and the newest proposals with their outcomes. `pigeon status` prints it
+against the repository's pins, so a rollout or an apply can be seen through without a session
+or a token in the space's account.
+
 ## Stand-up: wire the hosts, migrate, test, deploy
 
 Only now does anything run for real.

@@ -808,3 +808,63 @@ fn the_owner_s_page_is_where_the_config_says_and_the_old_path_redirects() {
     // The config takes the space's: the record above routes its site on the lent name.
     assert_eq!(config().page, PAGE);
 }
+
+/// The command line sees a proposal through on its proposer key: the Worker that answers (its
+/// version and routes) and each proposal's status and outcome, newest first; nobody else.
+#[test]
+fn a_proposer_reads_the_status_of_its_proposals_and_the_worker() {
+    let cfg = config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let console = Console::new(&cfg, &site, &mail, &api);
+    let inputs = inputs(&site);
+    for (id, at, status) in [
+        ("00aa", NOW - 10, Status::Applied),
+        ("00bb", NOW, Status::Pending),
+    ] {
+        let p = Proposal {
+            id: id.into(),
+            created_ms: at,
+            expires_ms: at + 60_000,
+            status,
+            by: "cli".into(),
+            inputs: inputs.clone(),
+            digest: format!("v1:{id}"),
+            lines: vec!["[change] upload a new version of Worker space".into()],
+            kinds: vec![],
+            approval_bundle: String::new(),
+            notes: vec![],
+            approval: None,
+            outcome: None,
+        };
+        block(put_json(&site, &at::proposal(id), &p)).unwrap();
+    }
+    let req = Req {
+        method: "GET",
+        path: super::STATUS,
+        cookie: None,
+        authorization: None,
+        origin: None,
+        body: &[],
+    };
+    let r = block(console.route(&Who::Proposer { id: "cli".into() }, &req, &env()));
+    let Some(Reply::Json { status, body, .. }) = r else {
+        panic!("{r:?}");
+    };
+    assert_eq!(status, 200);
+    assert_eq!(body["worker"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(body["routes"], cfg.routes.as_str());
+    assert!(cfg.routes.starts_with("v1:"), "{}", cfg.routes);
+    let ids: Vec<_> = body["proposals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["id"].as_str().unwrap(), p["word"].as_str().unwrap()))
+        .collect();
+    assert_eq!(ids, [("00bb", "waiting"), ("00aa", "applied")]);
+    assert!(
+        !body.to_string().contains("\"inputs\""),
+        "no inputs in the status"
+    );
+    // Without a key: the gate's.
+    assert!(block(console.route(&Who::Nobody, &req, &env())).is_none());
+}

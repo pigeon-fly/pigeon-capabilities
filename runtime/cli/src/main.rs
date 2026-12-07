@@ -51,7 +51,7 @@ use pigeon_spaces_plan::host::run::{
 };
 use pigeon_spaces_plan::host::{HostPlan, Stage};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::http::{Api, Console};
 
@@ -103,6 +103,10 @@ enum Command {
     LendKey,
     /// Print the `[[trust]]` row another platform pins for this space's trust key.
     TrustKey(Args),
+    /// Print what the space's console answers now: the runtime version and route table of the
+    /// Worker that answers (against .pigeon/host.toml and the record), and the newest
+    /// proposals with their outcomes. Read with the proposer key.
+    Status(Args),
     /// Print this build's release.json: the runtime's version and the capabilities its Worker
     /// runs inline, at their versions (plan.md D1). Written into each release folder.
     ReleaseJson,
@@ -514,6 +518,59 @@ fn trust_row(platform: &str, owner: &str, public: &str) -> String {
     )
 }
 
+/// The console's status in words: the Worker against what the repository pins, then one
+/// line per proposal, newest first, with how its run ended.
+fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -> String {
+    let s = |v: &Value| v.as_str().unwrap_or("?").to_owned();
+    let mark = |live: &str, want: &str| {
+        if live == want {
+            "as pinned".to_owned()
+        } else {
+            format!("the repository has {want}")
+        }
+    };
+    let worker = s(&st["worker"]);
+    let routes = s(&st["routes"]);
+    let mut out = format!(
+        "space {} answers: runtime {worker} ({}), routes {routes} ({})\n",
+        s(&st["space"]),
+        mark(&worker, want_runtime),
+        mark(&routes, want_routes),
+    );
+    match st["read_at_ms"].as_i64() {
+        Some(at) => out.push_str(&format!(
+            "the account was read {} s ago\n",
+            (now_ms - at).max(0) / 1000
+        )),
+        None => out.push_str("the account has not been read yet\n"),
+    }
+    let proposals = st["proposals"].as_array().cloned().unwrap_or_default();
+    if proposals.is_empty() {
+        out.push_str("no proposals\n");
+    }
+    for p in &proposals {
+        let ago = (now_ms - p["created_ms"].as_i64().unwrap_or(now_ms)).max(0) / 60_000;
+        out.push_str(&format!(
+            "proposal {} ({} min ago, by {}): {}",
+            s(&p["id"]),
+            ago,
+            s(&p["by"]),
+            s(&p["word"])
+        ));
+        if let Some(reason) = p["outcome"]["reason"].as_str() {
+            out.push_str(&format!(": {reason}"));
+        }
+        out.push('\n');
+        for l in p["lines"].as_array().into_iter().flatten() {
+            let l = s(l);
+            if !l.contains("[unchanged]") {
+                out.push_str(&format!("  {l}\n"));
+            }
+        }
+    }
+    out
+}
+
 async fn snapshot(c: &Console) -> Result<Snapshot> {
     c.get("/_pigeon/console/account").await
 }
@@ -790,6 +847,25 @@ async fn main() -> Result<()> {
             })?;
             println!("{key}");
         }
+        Command::Status(args) => {
+            let r = load(&root)?;
+            if !settings(&r).console {
+                bail!("{PATH} has no console: `console = true` gives it one");
+            }
+            let st: Value = console(&r, &args)?
+                .get(pigeon_runtime_transport::console::STATUS_PATH)
+                .await?;
+            let want_runtime = settings(&r).runtime.clone();
+            let want_routes = r
+                .space
+                .routes()
+                .and_then(|t| t.digest())
+                .map_err(|p| anyhow!("{p}"))?;
+            print!(
+                "{}",
+                status_text(&st, &want_runtime, &want_routes, now_ms())
+            );
+        }
         Command::TrustKey(args) => {
             let r = load(&root)?;
             let s = settings(&r);
@@ -922,5 +998,29 @@ mod tests {
         assert_eq!(t.issuer, "https://blue-fig.example.test");
         assert_eq!(t.keys[0].kid, pigeon_spaces::trust::key_id(&public));
         assert_eq!(t.keys[0].public, public);
+    }
+
+    /// `pigeon status` says whether the Worker that answers is the one pinned, and each
+    /// proposal's state with its changes, the unchanged lines left out.
+    #[test]
+    fn status_reads_against_the_pins() {
+        let st = serde_json::json!({
+            "space": "rough-pear",
+            "worker": "0.3.12",
+            "routes": "v1:aa",
+            "read_at_ms": 40_000,
+            "proposals": [
+                {"id": "00bb", "created_ms": 0, "by": "cli", "word": "failed",
+                 "lines": ["[unchanged] the bucket", "[change] upload"],
+                 "outcome": {"reason": "the plan changed"}},
+            ],
+        });
+        let t = super::status_text(&st, "0.3.12", "v1:bb", 100_000);
+        assert_eq!(
+            t,
+            "space rough-pear answers: runtime 0.3.12 (as pinned), routes v1:aa (the \
+             repository has v1:bb)\nthe account was read 60 s ago\nproposal 00bb (1 min ago, \
+             by cli): failed: the plan changed\n  [change] upload\n"
+        );
     }
 }

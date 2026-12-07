@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.13"
+summary = "`pigeon status`: the console's status, the Worker against the repository's pins and each proposal's state."
+
+[[entry]]
 version = "0.3.12"
 summary = "Plans a borrower's own zone (spaces.plan 0.6) and names the console's page in `pigeon propose`."
 

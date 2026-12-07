@@ -69,6 +69,52 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Ok(out)
     }
 
+    /// What the command line reads to see a proposal through: the Worker that answers (its
+    /// runtime version and route table, so a rollout shows when it is live), when the
+    /// account was last read, and the newest proposals with where each is and how its run
+    /// ended. Nothing in it is secret: no inputs, no approval's binding, no token.
+    pub(super) async fn status_reply(&self) -> Result<Reply, Reply> {
+        let read_at_ms = get_json::<S, Snapshot>(self.state, keys::SNAPSHOT)
+            .await
+            .map_err(internal)?
+            .map(|(s, _)| s.read_at_ms);
+        let proposals = self.proposals().await.map_err(internal)?;
+        let proposals: Vec<_> = proposals
+            .iter()
+            .take(super::STATUS_PROPOSALS)
+            .map(|p| {
+                json!({
+                    "id": p.id,
+                    "created_ms": p.created_ms,
+                    "expires_ms": p.expires_ms,
+                    "status": p.status,
+                    "word": p.status.word(),
+                    "by": p.by,
+                    "digest": p.digest,
+                    "lines": p.lines,
+                    "notes": p.notes,
+                    "approved_ms": p.approval.as_ref().map(|a| a.at_ms),
+                    "outcome": p.outcome.as_ref().map(|o| json!({
+                        "status": o.status,
+                        "reason": o.reason,
+                        "at_ms": o.at_ms,
+                        "log": o.log,
+                    })),
+                })
+            })
+            .collect();
+        Ok(Reply::json(
+            200,
+            json!({
+                "space": self.cfg.space,
+                "worker": env!("CARGO_PKG_VERSION"),
+                "routes": self.cfg.routes,
+                "read_at_ms": read_at_ms,
+                "proposals": proposals,
+            }),
+        ))
+    }
+
     pub(super) async fn snapshot_reply(&self) -> Result<Reply, Reply> {
         match get_json::<S, Snapshot>(self.state, keys::SNAPSHOT)
             .await

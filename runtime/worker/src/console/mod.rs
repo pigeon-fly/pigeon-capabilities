@@ -61,6 +61,8 @@ pub struct Config {
     /// The path of the console's page: `/console/`, or `/` on a lent name that serves no
     /// site (spaces.host's `console_page`, plan.md E3).
     pub page: &'static str,
+    /// The route table's digest (`/_pigeon/version`'s `routes`), for the status read.
+    pub routes: String,
 }
 
 impl Config {
@@ -86,6 +88,10 @@ impl Config {
             offer: space.offer.clone(),
             rp,
             page: space.console_page(),
+            routes: space
+                .routes()
+                .and_then(|r| r.digest())
+                .map_err(|p| p.to_string())?,
         })
     }
 
@@ -224,6 +230,12 @@ pub fn page_answer(page: &str, path: &str, get: bool) -> Option<PageAnswer> {
     }
 }
 
+/// The status read: the Worker's version and the proposals' outcomes, for the command line.
+pub const STATUS: &str = pigeon_runtime_transport::console::STATUS_PATH;
+
+/// How many proposals the status read lists, newest first.
+pub const STATUS_PROPOSALS: usize = 20;
+
 /// One of the console's own errors as a reply.
 pub(crate) fn internal(e: impl std::fmt::Display) -> Reply {
     Reply::internal(e)
@@ -308,13 +320,15 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         }
     }
 
-    /// What a proposer (and the owner) may do: read the snapshot, stage, propose.
+    /// What a proposer (and the owner) may do: read the snapshot and the status, stage,
+    /// propose.
     async fn proposer_route(&self, id: &str, req: &Req<'_>, env: &Env) -> Option<Reply> {
         let path = req.bare();
         let get = req.method == "GET";
         let post = req.method == "POST";
         let r = match (path, get, post) {
             ("/_pigeon/console/account", true, _) => self.snapshot_reply().await,
+            (STATUS, true, _) => self.status_reply().await,
             ("/_pigeon/stage/missing", _, true) => self.stage_missing(req).await,
             (p, _, true)
                 if p.strip_prefix('/')
