@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-cloud-cloudflare"
 description = "cloud.cloudflare: Cloudflare's API as a space's host uses it: requests and how their answers read."
-version = "0.3.2"
+version = "0.3.3"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

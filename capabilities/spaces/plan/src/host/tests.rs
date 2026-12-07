@@ -68,6 +68,7 @@ fn built() -> Manifest {
             ("404.html".to_owned(), entry(2)),
         ]
         .into(),
+        bucket: None,
     }
 }
 
@@ -149,7 +150,12 @@ impl World {
                         _ => {}
                     }
                 }
-                HostStep::Publish(_) => self.published = Some(built()),
+                HostStep::Publish(p) => {
+                    self.published = Some(Manifest {
+                        bucket: Some(p.bucket.clone()),
+                        ..built()
+                    })
+                }
                 _ => {}
             }
         }
@@ -165,6 +171,28 @@ fn names(p: &HostPlan) -> Vec<String> {
             other => other.kind().to_owned(),
         })
         .collect()
+}
+
+#[test]
+fn a_site_moved_to_another_bucket_is_published_whole() {
+    let puts = |bucket: Option<&str>| {
+        let mut w = World::new();
+        w.published = Some(Manifest {
+            bucket: bucket.map(str::to_owned),
+            ..built()
+        });
+        let p = w.plan(Carries::Lender, Some(Stage::Preview), "bundle-1");
+        p.steps.iter().find_map(|s| match s {
+            HostStep::Publish(p) => Some(p.put.len()),
+            HostStep::Published { .. } => Some(0),
+            _ => None,
+        })
+    };
+    // Published to the site's bucket: nothing to put.
+    assert_eq!(puts(Some("example-site")), Some(0));
+    // Published elsewhere, or kept before hosts said where: every object.
+    assert_eq!(puts(Some("example-gated")), Some(2));
+    assert_eq!(puts(None), Some(2));
 }
 
 #[test]

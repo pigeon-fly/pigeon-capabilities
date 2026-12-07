@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.18"
+summary = "A site moved to another bucket is published whole, and a publish keeps the bucket with its manifest (web 0.3.3, spaces.plan 0.6.1, cloudflare 0.3.3). A host's next plan after this version publishes its site whole once, since no kept manifest names its bucket yet."
+
+[[entry]]
 version = "0.3.17"
 summary = "A record with a redirect on a path holds (spaces 0.4.2), so its proposal plans and is approved."
 

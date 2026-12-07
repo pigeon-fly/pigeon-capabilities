@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.3"
+summary = "`Manifest::bucket`: the bucket a publish wrote it to, as a host keeps it (none in a build). `publish::diff_to`: a publish to a bucket the last manifest does not name puts every object, since that bucket may hold none of them."
+
+[[entry]]
 version = "0.3.2"
 summary = "Figures with captions (plan.md D2): in `markdown`, a titled image alone in its paragraph, `![alt](src \"caption\")`, renders as `<figure><img src alt loading=\"lazy\" /><figcaption>caption</figcaption></figure>`; an untitled image, or one sharing its paragraph, renders as before, and raw HTML is still text. The base stylesheet styles `.prose figure` and `figcaption`."
 

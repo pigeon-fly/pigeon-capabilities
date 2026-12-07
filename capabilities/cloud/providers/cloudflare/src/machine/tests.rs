@@ -342,6 +342,7 @@ fn site(w: &mut World) -> Manifest {
         version: "1".into(),
         output: "v1:00".into(),
         objects,
+        bucket: None,
     }
 }
 
@@ -492,6 +493,15 @@ fn an_approved_plan_mints_reads_applies_and_revokes_in_order() {
         w.objects
             .contains_key(&("space-site".to_owned(), "_pigeon/ledger.json".to_owned()))
     );
+    // The manifest is kept with the bucket it went to.
+    let kept: Manifest = serde_json::from_slice(
+        &w.objects[&(
+            "space-site".to_owned(),
+            "_pigeon/site-manifest.json".to_owned(),
+        )],
+    )
+    .expect("the manifest");
+    assert_eq!(kept.bucket.as_deref(), Some("space-site"));
     w.check(
         "execute-applied",
         include_str!("../../fixtures/transcripts/execute-applied.json"),

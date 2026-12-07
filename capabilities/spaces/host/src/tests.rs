@@ -157,6 +157,7 @@ fn manifest() -> Manifest {
             ("404.html".to_owned(), entry(2)),
         ]
         .into(),
+        bucket: None,
     }
 }
 
@@ -422,7 +423,11 @@ fn buckets_by_role_plan_every_bucket_the_lock_and_the_executor() {
             locked: true,
             retention_days: None,
         });
-    done.manifest = Some(manifest());
+    // Kept as a run keeps it: with the bucket it went to.
+    done.manifest = Some(Manifest {
+        bucket: Some("rough-pear-gated-site".into()),
+        ..manifest()
+    });
     let again = s
         .plan(
             &done,

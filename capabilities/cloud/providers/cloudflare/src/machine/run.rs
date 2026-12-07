@@ -174,9 +174,14 @@ impl Running<'_> {
                         key: key.clone(),
                     })?;
                 }
+                // Kept with the bucket it went to, so a move to another bucket puts everything.
+                let kept = Manifest {
+                    bucket: Some(p.bucket.clone()),
+                    ..built.clone()
+                };
                 let loc = &job.settings.manifest;
-                cx.put_json(&loc.bucket, &loc.key, built)?;
-                self.read.manifest = Some(built.clone());
+                cx.put_json(&loc.bucket, &loc.key, &kept)?;
+                self.read.manifest = Some(kept);
             }
             HostStep::Leases(w) => {
                 let leases = job

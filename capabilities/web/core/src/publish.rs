@@ -42,6 +42,10 @@ pub struct Manifest {
     /// The site output's own digest.
     pub output: String,
     pub objects: BTreeMap<String, Entry>,
+    /// The bucket a publish wrote it to, as the host keeps it; none in a build, and none in a
+    /// manifest kept before hosts wrote it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket: Option<String>,
 }
 
 impl Manifest {
@@ -104,6 +108,18 @@ pub fn diff(old: Option<&Manifest>, new: &Manifest) -> (Vec<String>, Vec<String>
                 .collect()
         })
         .unwrap_or_default();
+    (put, delete)
+}
+
+/// What a publish to `bucket` changes. As [`diff`] when `old` was published there; else every
+/// object is put, since `bucket` may hold none of them (a site moved to another bucket, or a
+/// manifest that does not say where it went), and what `old` had that the build has not is
+/// still deleted, which is harmless where it is absent.
+pub fn diff_to(old: Option<&Manifest>, new: &Manifest, bucket: &str) -> (Vec<String>, Vec<String>) {
+    let (put, delete) = diff(old, new);
+    if old.is_some_and(|o| o.bucket.as_deref() != Some(bucket)) {
+        return (new.objects.keys().cloned().collect(), delete);
+    }
     (put, delete)
 }
 
@@ -191,6 +207,7 @@ pub fn lay_out(
             version: output.version.clone(),
             output: output.digest.clone(),
             objects,
+            bucket: None,
         },
         bytes,
     ))
@@ -235,6 +252,31 @@ mod tests {
         };
         assert_eq!(diff(Some(&old), &new), (vec!["c".into()], vec!["b".into()]));
         assert_eq!(diff(None, &new).0.len(), 2);
+    }
+
+    #[test]
+    fn a_publish_to_another_bucket_puts_everything() {
+        let old = |bucket: Option<&str>| Manifest {
+            objects: BTreeMap::from([("a".into(), e("1")), ("b".into(), e("2"))]),
+            bucket: bucket.map(str::to_owned),
+            ..Default::default()
+        };
+        let new = Manifest {
+            objects: BTreeMap::from([("a".into(), e("1")), ("c".into(), e("4"))]),
+            ..Default::default()
+        };
+        let here = old(Some("site-a"));
+        assert_eq!(
+            diff_to(Some(&here), &new, "site-a"),
+            (vec!["c".into()], vec!["b".into()])
+        );
+        let everything = (vec!["a".into(), "c".into()], vec!["b".into()]);
+        assert_eq!(
+            diff_to(Some(&old(Some("site-b"))), &new, "site-a"),
+            everything
+        );
+        assert_eq!(diff_to(Some(&old(None)), &new, "site-a"), everything);
+        assert_eq!(diff_to(None, &new, "site-a").0.len(), 2);
     }
 
     #[test]

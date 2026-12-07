@@ -513,7 +513,7 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
     let publish = match (r.sites.first(), m.site) {
         (Some(s), Some(built)) => {
             let old = m.published;
-            let (put, delete) = publish::diff(old, built);
+            let (put, delete) = publish::diff_to(old, built, &s.bucket);
             Some(if put.is_empty() && delete.is_empty() {
                 HostStep::Published {
                     site: s.name.clone(),
