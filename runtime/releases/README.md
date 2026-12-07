@@ -28,3 +28,4 @@ downloads the folder and refuses modules that do not match the pin.
 | 0.3.14 | `sha256:9a965c715413d9218aff79e94ea1a1a6be097f87a673b228a002ef34d464fb41` |
 | 0.3.15 | `sha256:202c42eab0e3d754a4fd03535424ee03e67afb6d0cab684a98f5300e07d065d1` |
 | 0.3.16 | `sha256:b88c75c66b10777c8f6ab5f3a930cb20b805662da92c417d105023a0f236ff65` |
+| 0.3.17 | `sha256:7d3fa25aa5d54beeef6db36b78772750d7283996a7f75ab650bf30adc6a3a602` |

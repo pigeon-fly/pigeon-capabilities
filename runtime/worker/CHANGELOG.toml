@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.17"
+summary = "A record with a redirect on a path holds (spaces 0.4.2), so its proposal plans and is approved."
+
+[[entry]]
 version = "0.3.16"
 summary = "A proposer may ask the console to read zones its record does not name yet (`POST /_pigeon/console/read`, `{\"zones\": [...]}`, at most four, kept for a proposal's life): the executor reads them within a minute and in every read after, so a proposal adding a space's first zone plans against what the account holds (cloudflare 0.3.2). Redirects on a path of a served host (web.routes 0.3.1)."
 

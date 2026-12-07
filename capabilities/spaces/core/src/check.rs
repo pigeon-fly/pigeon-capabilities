@@ -100,6 +100,12 @@ fn build_path(s: &str) -> bool {
 
 /// A route or access path: starts and ends with `/`, segments of letters, digits, `-`, `_`,
 /// `.`, no empty or dot-only segment.
+/// A redirect's path: a route's (`/old/`), or one file (`/feed.xml`), which takes that path and
+/// what is under it (web.routes 0.3.1).
+pub fn redirect_path(s: &str) -> bool {
+    route_path(s) || (!s.ends_with('/') && route_path(&format!("{s}/")))
+}
+
 pub fn route_path(s: &str) -> bool {
     if s == "/" {
         return true;
@@ -673,7 +679,8 @@ fn check_routes(r: &Record, others: &[&Record], rules: &Rules, out: &mut Problem
     let redirect_hosts: Vec<String> = r
         .routes
         .iter()
-        .filter(|x| x.redirect.is_some())
+        // A redirect on a path is part of a served host; only one at / takes the whole host.
+        .filter(|x| x.redirect.is_some() && x.path == "/")
         .flat_map(|x| x.hosts.iter().map(|h| h.to_ascii_lowercase()))
         .collect();
     let owned = if r.is_home() {
@@ -684,7 +691,18 @@ fn check_routes(r: &Record, others: &[&Record], rules: &Rules, out: &mut Problem
     for (i, route) in r.routes.iter().enumerate() {
         let at = format!("route.{i}");
         check_hosts(r, &route.hosts, &format!("{at}.hosts"), out);
-        if !route_path(&route.path) {
+        if route.redirect.is_some() {
+            if !redirect_path(&route.path) {
+                out.push(problem(
+                    codes::ROUTE,
+                    format!("{at}.path"),
+                    format!(
+                        "`{}` must start with / and name a path or a file",
+                        route.path
+                    ),
+                ));
+            }
+        } else if !route_path(&route.path) {
             out.push(problem(
                 codes::ROUTE,
                 format!("{at}.path"),

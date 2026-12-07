@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.2"
+summary = "A redirect route on a path (`check::redirect_path`: a directory, or one file such as `/feed.xml`), as web.routes 0.3.1 compiles it; only a redirect at `/` makes its hosts redirect hosts, so a redirect to a host that redirects one of its paths is no loop."
+
+[[entry]]
 version = "0.4.1"
 summary = "`federation` no longer needs `[buckets]`: before buckets by role, `HostSettings::trust_key` keeps the trust key's public half in the ledger's bucket, beside the host's other `_pigeon/` objects (the lending key's among them), so a lender on the older layout can federate."
 

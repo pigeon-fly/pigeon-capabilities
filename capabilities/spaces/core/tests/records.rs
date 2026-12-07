@@ -343,6 +343,21 @@ fn the_record_refuses_what_cannot_hold() {
         with(&|r| r.capabilities.get_mut("buckets.import").unwrap().pin = Some("two".into())),
         ["version.requirement"]
     );
+    // A redirect on a path of the served host: a file or a directory, never a whole host, so
+    // the redirects to that host do not loop; a path that is none is refused.
+    let on_path = |path: &'static str| {
+        move |r: &mut Record| {
+            let mut red = r.routes[1].clone();
+            red.hosts = vec!["example-d.test".into()];
+            red.path = path.into();
+            red.redirect.as_mut().unwrap().to = "https://example-d.test/feed.xml".into();
+            r.routes.push(red);
+        }
+    };
+    assert!(with(&on_path("/posts/posts_feed.xml")).is_empty());
+    assert!(with(&on_path("/old/")).is_empty());
+    assert_eq!(with(&on_path("/old//x")), ["spaces.route"]);
+    assert_eq!(with(&on_path("feed.xml")), ["spaces.route"]);
     // Claims against the other spaces.
     assert_eq!(
         with(&|r| r.sites[0].bucket = "example-b-site".into()),

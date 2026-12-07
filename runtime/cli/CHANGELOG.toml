@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.17"
+summary = "Released with worker 0.3.17; checks a record with a redirect on a path as it does (spaces 0.4.2)."
+
+[[entry]]
 version = "0.3.16"
 summary = "`pigeon plan` and `pigeon propose`: when the record names a zone the console's last read does not hold, ask the console to read it and wait (up to three minutes) for a read that does."
 
