@@ -1,0 +1,28 @@
+summary = "A redirect on one path of a served host: the old feed's address, its query kept."
+tool = "resolve"
+input.host = "example.test"
+input.path = "/posts/posts_feed.xml?x=1"
+
+[[input.table.zone]]
+name = "example.test"
+face = "site"
+primary = true
+
+[[input.table.route]]
+hosts = ["example.test"]
+site = "main"
+
+# The old feed moved; so did the old tags.
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/posts/posts_feed.xml"
+redirect = { to = "https://example.test/posts/feed.xml" }
+
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/old-tags/"
+redirect = { to = "https://example.test/tags/", status = 308 }
+
+[expect]
+exact = true
+output = { answer = "redirect", location = "https://example.test/posts/feed.xml?x=1", status = 301, cache = "public, max-age=3600", access = "public" }

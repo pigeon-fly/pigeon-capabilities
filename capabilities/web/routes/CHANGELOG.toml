@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.1"
+summary = "A redirect on a path of a host a site serves (`Host::Served::redirects`, `PathRedirect`): requests at or under it go to its `to`, what is under it and the query kept with `keep_path`, before the mounts. A redirect at `/` still takes the whole host; one on a path of a host no site serves is `web.routes.redirect_path`, one pointing under itself `web.routes.redirect_loop`, one on a mounted path `routes.overlap`. A table with none compiles, and digests, as before. A borrowed name with no route is no longer noted as unrouted: the space's console answers at its root."
+
+[[entry]]
 version = "0.3.0"
 breaking = true
 summary = "The gate in the platform's look (web 0.3.1's `look`): \"This site is private.\" on the dotted field, Sign in with a passkey in a hatched frame, Have an enrolment code? opening the code's field, and Not signed in. as a chip. `SCRIPT`, the ids and the words are unchanged; it still names no host, space or person, and is the same from a lender and its borrowers."

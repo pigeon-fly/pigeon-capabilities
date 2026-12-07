@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.2"
+summary = "`executor::Snapshot::also_zones`: up to `MAX_ALSO_ZONES` zones a proposal will name that the record does not yet, read as the record's own (looked up, then DNS read). A space's first zone can be planned before the proposal that adds it is applied."
+
+[[entry]]
 version = "0.3.1"
 summary = "The executor's read of a space that owns zones: its read-only token now holds `READ_ZONE` on exactly those zones, looked up first on an account-only token (revoked after). Before, the token held no zone, so reading the zone's DNS was refused and a zoned space's console never had a snapshot to plan against."
 

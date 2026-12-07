@@ -11,3 +11,7 @@ pub use pigeon_web_console::host::{
 
 /// The lock as the bootstrap first writes it.
 pub const LOCK_FREE: &str = Lock::FREE;
+
+/// The zones a proposal asked the executor to look for, with when each was asked: read as the
+/// record's own until the record names them or a day passes (`console/proposals.rs`).
+pub const ZONES_ASKED: &str = "_pigeon/console/zones-asked.json";

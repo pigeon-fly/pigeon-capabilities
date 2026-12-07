@@ -149,6 +149,8 @@ pub struct Console<'a, S, H> {
     pub audit: Option<&'a S>,
     /// Proposals approved by this request, for the Worker to hand to the executor's object.
     pub queued: std::cell::RefCell<Vec<String>>,
+    /// Whether this request asked the executor to read the account now.
+    pub read_now: std::cell::Cell<bool>,
     /// The executor's API calls.
     pub http: &'a H,
     /// `MINT_KEY`, once the owner has put it there.
@@ -172,12 +174,18 @@ impl<'a, S, H> Console<'a, S, H> {
             buckets: Vec::new(),
             audit: None,
             queued: Default::default(),
+            read_now: Default::default(),
             http,
             mint_key: None,
             enrol: None,
             trust_key: None,
             peers: Vec::new(),
         }
+    }
+
+    /// Whether this request asked for a read now, taken.
+    pub fn take_read_now(&self) -> bool {
+        self.read_now.replace(false)
     }
 
     /// The ids approved by this request, taken.
@@ -337,6 +345,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 self.stage(&p[1 + keys::STAGE.len()..], req).await
             }
             ("/_pigeon/console/proposals", _, true) => self.propose(id, req, env).await,
+            (pigeon_runtime_transport::console::READ_PATH, _, true) => {
+                self.ask_zones(req, env).await
+            }
             _ => return None,
         };
         Some(r.unwrap_or_else(|r| r))

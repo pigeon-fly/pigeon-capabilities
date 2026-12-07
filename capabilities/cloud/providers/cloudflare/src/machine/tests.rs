@@ -615,6 +615,7 @@ fn a_snapshot_reads_on_a_read_token_and_revokes_it() {
             executor: executor(),
             record: RECORD.into(),
             settings: SETTINGS.into(),
+            also_zones: vec![],
         },
         &mut |e| w.answer(e),
     )
@@ -740,6 +741,29 @@ key = "_pigeon/uploads.json"
 
 #[test]
 fn a_space_that_owns_a_zone_reads_it_on_a_token_for_that_zone() {
+    zone_read(ZONED, vec![]);
+}
+
+/// A proposal that adds the space's first zone is planned against a read that looked for it:
+/// the zone asked for is read as the record's own, on a token for that zone.
+#[test]
+fn a_zone_asked_for_is_read_as_the_records_own() {
+    let unzoned = ZONED
+        .replace(
+            "[[zone]]\nname = \"example.test\"\nprimary = true\nface = \"site\"\n",
+            "",
+        )
+        .replace(
+            "[[route]]\nhosts = [\"example.test\"]\npath = \"/\"\nsite = \"main\"\n",
+            "",
+        );
+    assert!(!unzoned.contains("[[zone]]"));
+    zone_read(&unzoned, vec!["Example.Test.".into()]);
+}
+
+/// Drives a snapshot of `record` with `also_zones`, and checks the zone `example.test` was
+/// looked up on an account-only token, then read (its DNS) on a token that names it.
+fn zone_read(record: &str, also_zones: Vec<String>) {
     const ZONE: &str = "0000000000000000000000000000000a";
     let mut w = World::before();
     let acct = format!("/accounts/{ACCOUNT}");
@@ -762,8 +786,9 @@ fn a_space_that_owns_a_zone_reads_it_on_a_token_for_that_zone() {
     let snap = drive(
         Snapshot {
             executor: executor(),
-            record: ZONED.into(),
+            record: record.into(),
             settings: ZONED_SETTINGS.into(),
+            also_zones,
         },
         &mut |e| {
             if let Effect::Mint { body } = e {

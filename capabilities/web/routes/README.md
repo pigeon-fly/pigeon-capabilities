@@ -20,8 +20,9 @@ Component `web.routes`, layer 2 (Part).
 Rules: the longest path wins; one host and path, one route (`routes.overlap`); a host
 redirects or is served (`routes.redirect_and_serve`); `/.well-known/`, `/_pigeon/`, and the
 console's path and `/api/` when it is mounted on a path, are reserved (`routes.reserved`,
-`console.path_taken`); a redirect takes a whole host, to an `https://` URL, 301/302/307/308,
-never to a redirecting host; a private path sits on a served host (one host, one RP ID).
+`console.path_taken`); a redirect at `/` takes a whole host, one on a path takes that path
+(and what is under it) of a host a site serves, before its mounts; either goes to an
+`https://` URL, 301/302/307/308, never to a redirecting host or under itself; a private path sits on a served host (one host, one RP ID).
 
 **The gate (breaking default).** Each zone, own or borrowed, has a `face`: `gate` (the
 default) or `site`. Behind the gate, every path of the zone's hosts (served, redirected or

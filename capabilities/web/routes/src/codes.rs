@@ -13,7 +13,7 @@ pub const HOST: Code = Code::new("web.routes.host");
 pub const PATH: Code = Code::new("web.routes.path");
 /// A route has no target, or both a site and a redirect.
 pub const TARGET: Code = Code::new("web.routes.target");
-/// A redirect is not on a whole host.
+/// A redirect on a path is on a host no site serves.
 pub const REDIRECT_PATH: Code = Code::new("web.routes.redirect_path");
 /// A redirect's `to` is not an `https://` URL without a query.
 pub const REDIRECT_TARGET: Code = Code::new("web.routes.redirect_target");
@@ -40,7 +40,10 @@ pub const ALL: &[(Code, &str)] = &[
     (HOST, "A host is not a lowercase DNS name."),
     (PATH, "A path is not one, such as / or /blog/."),
     (TARGET, "A route has no target, or two."),
-    (REDIRECT_PATH, "A redirect takes a whole host."),
+    (
+        REDIRECT_PATH,
+        "A redirect on a path is on a host no site serves.",
+    ),
     (REDIRECT_TARGET, "A redirect's target is not an https URL."),
     (
         REDIRECT_STATUS,

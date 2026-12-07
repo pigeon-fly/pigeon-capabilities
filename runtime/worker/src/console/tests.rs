@@ -869,3 +869,55 @@ fn a_proposer_reads_the_status_of_its_proposals_and_the_worker() {
     // Without a key: the gate's.
     assert!(block(console.route(&Who::Nobody, &req, &env())).is_none());
 }
+
+/// The command line asks for a zone the record does not name yet: kept a day, newest first,
+/// and the executor told to read now; a name that is no zone's is refused.
+#[test]
+fn a_proposer_asks_the_executor_to_look_for_a_zone() {
+    let cfg = config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let console = Console::new(&cfg, &site, &mail, &api);
+    let ask = |body: &'static str| Req {
+        method: "POST",
+        path: pigeon_runtime_transport::console::READ_PATH,
+        cookie: None,
+        authorization: None,
+        origin: None,
+        body: body.as_bytes(),
+    };
+    let who = Who::Proposer { id: "cli".into() };
+    let r = block(console.route(&who, &ask(r#"{"zones": ["Example-B.test."]}"#), &env()));
+    assert!(matches!(r, Some(Reply::Json { status: 202, .. })), "{r:?}");
+    assert!(console.take_read_now());
+    let asked = block(console.zones_asked(NOW)).unwrap();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].name, "example-b.test");
+    // A day later it is no longer looked for.
+    assert!(
+        block(console.zones_asked(NOW + PROPOSAL_TTL_MS))
+            .unwrap()
+            .is_empty()
+    );
+    // Not a zone's name.
+    for bad in [
+        r#"{"zones": ["localhost"]}"#,
+        r#"{"zones": ["a b.test"]}"#,
+        r#"{"zones": []}"#,
+    ] {
+        let r = block(console.route(&who, &ask(bad), &env()));
+        assert!(
+            matches!(r, Some(Reply::Json { status: 422, .. })),
+            "{bad}: {r:?}"
+        );
+    }
+    assert!(!console.take_read_now());
+    // Nobody: the gate's.
+    assert!(
+        block(console.route(
+            &Who::Nobody,
+            &ask(r#"{"zones": ["example-b.test"]}"#),
+            &env()
+        ))
+        .is_none()
+    );
+}

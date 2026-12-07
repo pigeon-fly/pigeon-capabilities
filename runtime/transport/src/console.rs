@@ -15,6 +15,10 @@ pub const PROPOSE_KEY_ENV: &str = "PIGEON_PROPOSE_KEY";
 /// newest proposals' outcomes (read with a proposer key, `pigeon status`).
 pub const STATUS_PATH: &str = "/_pigeon/console/status";
 
+/// Where the command line asks the executor to read the account again, looking for zones a
+/// proposal will name that the space's record does not yet (`{"zones": [...]}`).
+pub const READ_PATH: &str = "/_pigeon/console/read";
+
 /// The executor's last read of the account, which `propose` plans against.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {

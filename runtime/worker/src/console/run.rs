@@ -270,6 +270,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             crate::log("the account was not read: no parent key");
             return;
         }
+        let also_zones = match self.zones_asked(env.now_ms).await {
+            Ok(a) => a.into_iter().map(|a| a.name).collect(),
+            Err(e) => {
+                crate::log(&format!("the zones asked for do not read: {e}"));
+                Vec::new()
+            }
+        };
         let buckets = self.buckets();
         let staged = Staged(self.state);
         let mut runner = self.runner(&buckets, &staged);
@@ -278,6 +285,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 executor: self.cfg.executor(env.now_ms),
                 record: record.to_owned(),
                 settings: settings.to_owned(),
+                also_zones,
             })
             .await;
         let snapped = match ended.result {

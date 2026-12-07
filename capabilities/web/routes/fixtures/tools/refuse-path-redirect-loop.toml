@@ -1,0 +1,29 @@
+summary = "A redirect on a path never points under itself, and is never a path a site is mounted at."
+tool = "check"
+
+[[input.table.zone]]
+name = "example.test"
+face = "site"
+primary = true
+
+[[input.table.route]]
+hosts = ["example.test"]
+site = "main"
+
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/blog/"
+site = "blog"
+
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/old/"
+redirect = { to = "https://example.test/old/new/" }
+
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/blog/"
+redirect = { to = "https://example.test/" }
+
+[expect]
+problems = ["web.routes.redirect_loop", "routes.overlap"]

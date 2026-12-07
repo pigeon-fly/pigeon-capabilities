@@ -1,0 +1,28 @@
+summary = "A redirect on a directory of a served host keeps what is under it."
+tool = "resolve"
+input.host = "example.test"
+input.path = "/old-tags/rust/"
+
+[[input.table.zone]]
+name = "example.test"
+face = "site"
+primary = true
+
+[[input.table.route]]
+hosts = ["example.test"]
+site = "main"
+
+# The old feed moved; so did the old tags.
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/posts/posts_feed.xml"
+redirect = { to = "https://example.test/posts/feed.xml" }
+
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/old-tags/"
+redirect = { to = "https://example.test/tags/", status = 308 }
+
+[expect]
+exact = true
+output = { answer = "redirect", location = "https://example.test/tags/rust/", status = 308, cache = "public, max-age=3600", access = "public" }

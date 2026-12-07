@@ -579,6 +579,58 @@ fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -
     out
 }
 
+/// The executor's read for planning `r`: when the record names zones the read did not look
+/// for (a proposal adding the space's first zone), the executor is asked to look for them and
+/// the read waited for, up to [`READ_WAIT`]. A zone still not there is not in the account, and
+/// the plan says so.
+async fn snapshot_for(c: &Console, r: &Repo) -> Result<Snapshot> {
+    let s = snapshot(c).await?;
+    let missing = missing_zones(r, &s);
+    if missing.is_empty() {
+        return Ok(s);
+    }
+    println!(
+        "the account's read has no zone {}: asking the executor to look for it",
+        missing.join(", ")
+    );
+    let _: Value = c
+        .post(
+            pigeon_runtime_transport::console::READ_PATH,
+            &json!({ "zones": missing }),
+        )
+        .await?;
+    let started = std::time::Instant::now();
+    loop {
+        tokio::time::sleep(READ_POLL).await;
+        let fresh = snapshot(c).await?;
+        if fresh.read_at_ms > s.read_at_ms {
+            println!("read again ({} s)", started.elapsed().as_secs());
+            return Ok(fresh);
+        }
+        if started.elapsed() > READ_WAIT {
+            bail!(
+                "the executor has not read the account again within {} s: try again shortly",
+                READ_WAIT.as_secs()
+            );
+        }
+    }
+}
+
+/// How long `propose` waits for a read it asked for, and how often it looks.
+const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(180);
+const READ_POLL: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The record's zones the read holds nothing for.
+fn missing_zones(r: &Repo, s: &Snapshot) -> Vec<String> {
+    r.space
+        .record
+        .zones
+        .iter()
+        .map(|z| z.name.to_ascii_lowercase())
+        .filter(|n| !s.read.account.zones.iter().any(|z| z.name == *n))
+        .collect()
+}
+
 async fn snapshot(c: &Console) -> Result<Snapshot> {
     c.get("/_pigeon/console/account").await
 }
@@ -645,7 +697,7 @@ async fn main() -> Result<()> {
             let b = built(&r, &args).await?;
             let plan = if settings(&r).console && !args.direct {
                 let c = console(&r, &args)?;
-                let s = snapshot(&c).await?;
+                let s = snapshot_for(&c, &r).await?;
                 let p = plan_with(&r, &b, &s.read, vec![])?;
                 println!(
                     "(against the executor's read of {} s ago)",
@@ -667,7 +719,7 @@ async fn main() -> Result<()> {
             }
             let b = built(&r, &args).await?;
             let c = console(&r, &args)?;
-            let s = snapshot(&c).await?;
+            let s = snapshot_for(&c, &r).await?;
             let plan = plan_with(&r, &b, &s.read, vec![])?;
             print_plan(&plan);
             if plan.stopped {

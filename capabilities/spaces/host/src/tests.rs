@@ -870,3 +870,20 @@ fn a_borrower_with_a_zone_builds_its_site_on_its_zone() {
         );
     }
 }
+
+/// A borrower's lent name with no route answers the console at its root: no note tells the
+/// owner to redirect it (that would hide the console).
+#[test]
+fn a_lent_name_without_a_route_is_not_noted_as_unrouted() {
+    let (record, host) = with_zone();
+    let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
+    let compiled = s.routes().expect("routes");
+    assert!(
+        compiled
+            .notes
+            .iter()
+            .all(|n| n.code.as_str() != "web.routes.zone_unrouted"),
+        "{:?}",
+        compiled.notes
+    );
+}

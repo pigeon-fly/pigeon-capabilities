@@ -22,7 +22,28 @@ use super::auth::SessionRecord;
 use super::{Console, MAX_PENDING, PROPOSAL_TTL_MS, Reply, Req, STAGE_MAX, at, internal, parse};
 use crate::store::{Store, get_json, put_json, update};
 
+use pigeon_cloud_cloudflare::machine::executor::MAX_ALSO_ZONES;
 pub use pigeon_cloud_tokens::proposal::{Approval, Proposal, Status};
+
+/// A zone a proposal asked the executor to look for, and when.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
+pub struct Asked {
+    pub name: String,
+    pub at_ms: i64,
+}
+
+/// Whether `z` reads as a zone's name: two or more labels of letters, digits and hyphens.
+fn zone_name_reads(z: &str) -> bool {
+    z.len() <= 253
+        && z.split('.').count() >= 2
+        && z.split('.').all(|l| {
+            !l.is_empty()
+                && l.len() <= 63
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
+}
 
 /// The staged objects, by SHA-256, in the site bucket.
 pub struct Staged<'a, S>(pub &'a S);
@@ -114,6 +135,62 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 "proposals": proposals,
             }),
         ))
+    }
+
+    /// The command line asks the executor to read the account again, looking for zones a
+    /// proposal will name that the record does not yet (its first zone, say): the read looks
+    /// for each as the record's own (`also_zones`), so the proposal can be planned against it.
+    /// Kept a day; at most [`MAX_ALSO_ZONES`], newest first. Answers 202; the read follows.
+    pub(super) async fn ask_zones(&self, req: &Req<'_>, env: &Env) -> Result<Reply, Reply> {
+        #[derive(Deserialize)]
+        struct Ask {
+            zones: Vec<String>,
+        }
+        let ask: Ask = parse(req.body)?;
+        let mut names = Vec::new();
+        for z in ask.zones {
+            let z = z.trim().trim_end_matches('.').to_ascii_lowercase();
+            if !zone_name_reads(&z) {
+                return Err(Reply::error(422, format!("`{z}` is not a zone's name")));
+            }
+            if !names.contains(&z) {
+                names.push(z);
+            }
+        }
+        if names.is_empty() || names.len() > MAX_ALSO_ZONES {
+            return Err(Reply::error(
+                422,
+                format!("ask for 1 to {MAX_ALSO_ZONES} zones"),
+            ));
+        }
+        let mut asked = self.zones_asked(env.now_ms).await.map_err(internal)?;
+        asked.retain(|a| !names.contains(&a.name));
+        let mut fresh: Vec<Asked> = names
+            .iter()
+            .map(|n| Asked {
+                name: n.clone(),
+                at_ms: env.now_ms,
+            })
+            .collect();
+        fresh.extend(asked);
+        fresh.truncate(MAX_ALSO_ZONES);
+        put_json(self.state, keys::ZONES_ASKED, &fresh)
+            .await
+            .map_err(internal)?;
+        self.read_now.set(true);
+        Ok(Reply::json(202, json!({"ok": true, "reading": names})))
+    }
+
+    /// The zones asked for within the last day.
+    pub(crate) async fn zones_asked(&self, now_ms: i64) -> Result<Vec<Asked>, String> {
+        let asked = get_json::<S, Vec<Asked>>(self.state, keys::ZONES_ASKED)
+            .await?
+            .map(|(a, _)| a)
+            .unwrap_or_default();
+        Ok(asked
+            .into_iter()
+            .filter(|a| now_ms - a.at_ms < PROPOSAL_TTL_MS)
+            .collect())
     }
 
     pub(super) async fn snapshot_reply(&self) -> Result<Reply, Reply> {

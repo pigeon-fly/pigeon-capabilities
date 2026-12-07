@@ -896,6 +896,10 @@ async fn console_answer(
         for id in console.take_queued() {
             tell_executor(env, s, "enqueue", Some(&id)).await;
         }
+        // Zones asked for: the executor reads the account now, not at the next hour.
+        if console.take_read_now() {
+            tell_executor(env, s, "read", None).await;
+        }
         if matches!(who, console::Who::Owner(_)) && creq.bare() == cfg.page {
             tell_executor(env, s, "arm", None).await;
         }
@@ -1065,6 +1069,8 @@ const EXECUTOR: &str = pigeon_cloud_cloudflare::apply::EXECUTOR_BINDING;
 /// How often the object's alarm tends the space when nothing is queued: the sweep (minted
 /// tokens live minutes), the account read, clearing what expired.
 const TEND_EVERY_MS: i64 = 60 * 60 * 1000;
+/// How soon after a read another asked for (`/read`) is made.
+const READ_AGAIN_MS: i64 = 60 * 1000;
 
 /// The executor's object, one per space (by the space's id): approved proposals queued in its
 /// SQLite storage and run by its alarm, one alarm at a time, oldest first (plan.md, "R3").
@@ -1151,6 +1157,13 @@ impl worker::DurableObject for Executor {
                 )?;
                 self.arm(0).await?;
                 Response::ok("queued")
+            }
+            // Tend (and so read the account) now, or a minute after the last time it did.
+            ("/read", _) => {
+                let since = now_ms() - self.last_tended()?;
+                self.sql().exec("DELETE FROM tended", None)?;
+                self.arm((READ_AGAIN_MS - since).max(0)).await?;
+                Response::ok("reading")
             }
             ("/arm", _) => {
                 let since = now_ms() - self.last_tended()?;

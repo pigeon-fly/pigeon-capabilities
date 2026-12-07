@@ -130,6 +130,7 @@ pub fn resolve(table: &Compiled, host: &str, path: &str) -> Resolved {
             mounts,
             private,
             reserved,
+            redirects,
         }) => {
             if let Some(prefix) = reserved.iter().find(|p| under(&bare, p)) {
                 if prefix == crate::names::CONSOLE_API {
@@ -137,6 +138,29 @@ pub fn resolve(table: &Compiled, host: &str, path: &str) -> Resolved {
                 }
                 return open(Answer::Reserved {
                     prefix: prefix.clone(),
+                });
+            }
+            if let Some(p) = redirects.iter().find(|p| under(&bare, &p.path)) {
+                let r = &p.redirect;
+                let location = if r.keep_path {
+                    // What follows the redirected path: nothing, a query, or a deeper path.
+                    let rest = path
+                        .strip_prefix(p.path.trim_end_matches('/'))
+                        .unwrap_or("");
+                    match rest.strip_prefix('/') {
+                        Some(deeper) if !deeper.is_empty() && !deeper.starts_with('?') => {
+                            format!("{}/{deeper}", r.to.trim_end_matches('/'))
+                        }
+                        Some(q) => format!("{}{q}", r.to),
+                        None => format!("{}{rest}", r.to),
+                    }
+                } else {
+                    r.to.clone()
+                };
+                return public(Answer::Redirect {
+                    location,
+                    status: r.status,
+                    cache: cache_for(r.status).into(),
                 });
             }
             let Some(m) = mounts.iter().find(|m| under(&bare, &m.path)) else {

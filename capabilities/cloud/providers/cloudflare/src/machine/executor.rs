@@ -234,7 +234,14 @@ pub struct Snapshot {
     /// The record and the settings, as the Worker serves them.
     pub record: String,
     pub settings: String,
+    /// Zones a proposal will name that the record does not yet: read as the record's own, so
+    /// a proposal that adds a zone can be planned against it. At most [`MAX_ALSO_ZONES`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also_zones: Vec<String>,
 }
+
+/// How many zones beyond the record's one read looks for.
+pub const MAX_ALSO_ZONES: usize = 4;
 
 /// What a snapshot ends with: the read (or why not), the tokens it took and what it said.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -254,7 +261,17 @@ impl Snapshot {
         log: &mut Vec<String>,
     ) -> Result<Result<Got, Problems>, Halt> {
         let e = &self.executor;
-        let space = Space::load(&self.record, &self.settings, &e.offer, &|_| None)?;
+        let mut space = Space::load(&self.record, &self.settings, &e.offer, &|_| None)?;
+        for name in self.also_zones.iter().take(MAX_ALSO_ZONES) {
+            let name = name.trim().trim_end_matches('.').to_ascii_lowercase();
+            if !name.is_empty() && !space.record.zones.iter().any(|z| z.name == name) {
+                space.record.zones.push(pigeon_spaces::record::Zone {
+                    name,
+                    primary: false,
+                    face: Default::default(),
+                });
+            }
+        }
         let groups = e.groups(cx)?;
         let digest = Digest::of(&format!("{}.snapshot", e.space), &json!({"at": e.now_ms}));
         e.read_with(cx, &space, &groups, &digest, None, tokens, log)

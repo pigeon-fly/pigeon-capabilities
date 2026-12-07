@@ -36,6 +36,14 @@ pub struct Private {
     pub allow: Vec<Who>,
 }
 
+/// A redirect on part of a served host: requests at or under `path` go to `redirect.to`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PathRedirect {
+    /// A directory path as `dir_path` writes it: `/old/`, or `/feed.xml/` for the one file.
+    pub path: String,
+    pub redirect: Redirect,
+}
+
 /// What a host does.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -47,6 +55,9 @@ pub enum Host {
         mounts: Vec<Mount>,
         private: Vec<Private>,
         reserved: Vec<String>,
+        /// Redirects on paths of the host, longest first; before the mounts.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        redirects: Vec<PathRedirect>,
     },
 }
 
@@ -202,6 +213,7 @@ pub fn compile(table: &Table) -> Result<Compiled, Problems> {
     // Routes: one target each; a redirect takes a whole host.
     let mut redirects: BTreeMap<String, (usize, Redirect)> = BTreeMap::new();
     let mut mounts: BTreeMap<String, Vec<(usize, Mount)>> = BTreeMap::new();
+    let mut on_paths: BTreeMap<String, Vec<(usize, PathRedirect)>> = BTreeMap::new();
     for (i, r) in table.routes.iter().enumerate() {
         let at = format!("route.{i}");
         if r.hosts.is_empty() {
@@ -236,13 +248,6 @@ pub fn compile(table: &Table) -> Result<Compiled, Problems> {
                 continue;
             }
             (None, Some(red)) => {
-                if path != "/" {
-                    out.push(err(
-                        own::REDIRECT_PATH,
-                        format!("{at}.path"),
-                        format!("a redirect takes a whole host, so its path is /, not {path}"),
-                    ));
-                }
                 if let Err(why) = redirect_target(&red.to) {
                     out.push(err(
                         own::REDIRECT_TARGET,
@@ -260,6 +265,33 @@ pub fn compile(table: &Table) -> Result<Compiled, Problems> {
                 for (j, h) in r.hosts.iter().enumerate() {
                     let hat = format!("{at}.hosts.{j}");
                     if host_ok(h, hat.clone(), &mut out).is_none() {
+                        continue;
+                    }
+                    if path != "/" {
+                        if redirect_target(&red.to).is_ok_and(|to| to == *h)
+                            && under(&target_path(&red.to), &path)
+                        {
+                            out.push(err(
+                                own::REDIRECT_LOOP,
+                                format!("{at}.redirect.to"),
+                                format!("{} is under {h}{path}, which redirects", red.to),
+                            ));
+                        }
+                        let list = on_paths.entry(h.clone()).or_default();
+                        if let Some((other, _)) = list.iter().find(|(_, p)| p.path == path) {
+                            out.push(err(
+                                codes::routes::OVERLAP,
+                                hat,
+                                format!("{h}{path} is redirected by route.{other} too"),
+                            ));
+                        }
+                        list.push((
+                            i,
+                            PathRedirect {
+                                path: path.clone(),
+                                redirect: red.clone(),
+                            },
+                        ));
                         continue;
                     }
                     if let Some((other, _)) = redirects.insert(h.clone(), (i, red.clone())) {
@@ -321,6 +353,27 @@ pub fn compile(table: &Table) -> Result<Compiled, Problems> {
                 format!("route.{i}"),
                 format!("{host} is redirected by route.{i} and served by route.{j}; a host does one or the other"),
             ));
+        }
+    }
+    // A redirect on a path is part of a served host; a host that only redirects does so whole.
+    for (host, list) in &on_paths {
+        for (i, p) in list {
+            if redirects.contains_key(host) || !mounts.contains_key(host) {
+                out.push(err(
+                    own::REDIRECT_PATH,
+                    format!("route.{i}.path"),
+                    format!(
+                        "{host}{} redirects a path of a host no site serves; to send the whole host, redirect /",
+                        p.path
+                    ),
+                ));
+            } else if mounts[host].iter().any(|(_, m)| m.path == p.path) {
+                out.push(err(
+                    codes::routes::OVERLAP,
+                    format!("route.{i}.path"),
+                    format!("{host}{} is served and redirected", p.path),
+                ));
+            }
         }
     }
     for (i, r) in table.routes.iter().enumerate() {
@@ -566,8 +619,15 @@ pub fn compile(table: &Table) -> Result<Compiled, Problems> {
         }
     }
 
-    // A second zone answers 404 until a route says otherwise (open question 21): say so.
-    for (i, z) in table.zones.iter().enumerate() {
+    // A second zone answers 404 until a route says otherwise (open question 21): say so. Not a
+    // borrowed name: with no route there the space's console is at its root (spaces.host's
+    // `console_page`), and a redirect would hide it.
+    for (i, z) in table
+        .zones
+        .iter()
+        .enumerate()
+        .filter(|(_, z)| !z.borrowed())
+    {
         let routed = redirects
             .keys()
             .chain(mounts.keys())
@@ -624,12 +684,25 @@ pub fn compile(table: &Table) -> Result<Compiled, Problems> {
         {
             reserved.push(CONSOLE_API.into());
         }
+        let mut rs: Vec<PathRedirect> = on_paths
+            .remove(&h)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(_, p)| p)
+            .collect();
+        rs.sort_by(|a, b| {
+            b.path
+                .len()
+                .cmp(&a.path.len())
+                .then_with(|| a.path.cmp(&b.path))
+        });
         hosts.insert(
             h,
             Host::Served {
                 mounts: ms,
                 private: ps,
                 reserved,
+                redirects: rs,
             },
         );
     }
@@ -640,4 +713,12 @@ pub fn compile(table: &Table) -> Result<Compiled, Problems> {
         lent,
         notes,
     })
+}
+
+/// The path of a redirect's `to`, as a directory path (`/` when it names none).
+fn target_path(to: &str) -> String {
+    let rest = to.strip_prefix("https://").unwrap_or(to);
+    rest.find('/')
+        .and_then(|i| dir_path(&rest[i..]))
+        .unwrap_or_else(|| "/".into())
 }

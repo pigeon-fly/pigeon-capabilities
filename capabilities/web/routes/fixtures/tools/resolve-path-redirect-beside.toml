@@ -1,0 +1,28 @@
+summary = "Beside a redirected path the site still serves."
+tool = "resolve"
+input.host = "example.test"
+input.path = "/posts/feed.xml"
+
+[[input.table.zone]]
+name = "example.test"
+face = "site"
+primary = true
+
+[[input.table.route]]
+hosts = ["example.test"]
+site = "main"
+
+# The old feed moved; so did the old tags.
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/posts/posts_feed.xml"
+redirect = { to = "https://example.test/posts/feed.xml" }
+
+[[input.table.route]]
+hosts = ["example.test"]
+path = "/old-tags/"
+redirect = { to = "https://example.test/tags/", status = 308 }
+
+[expect]
+exact = true
+output = { answer = "serve", site = "main", mount = "/", path = "/posts/feed.xml", access = "public" }

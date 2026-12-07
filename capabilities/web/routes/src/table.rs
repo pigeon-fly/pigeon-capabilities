@@ -73,13 +73,14 @@ impl Zone {
 #[serde(deny_unknown_fields)]
 pub struct Route {
     pub hosts: Vec<String>,
-    /// Where on the hosts; `/` when unset. A redirect takes a whole host, so its path is `/`.
+    /// Where on the hosts; `/` when unset. A redirect at `/` takes the whole host; at a path
+    /// (`/old/`, `/feed.xml`) it takes that path and what is under it, on a host a site serves.
     #[serde(default = "root")]
     pub path: String,
     /// A site of the space, by name, mounted at `path`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site: Option<String>,
-    /// The whole host sends visitors elsewhere.
+    /// The host, or the path, sends visitors elsewhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub redirect: Option<Redirect>,
 }
