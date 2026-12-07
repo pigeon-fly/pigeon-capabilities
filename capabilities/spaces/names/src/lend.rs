@@ -554,6 +554,54 @@ pub fn copy_to(forward_to: Option<&str>, var: &dyn Fn(&str) -> Option<String>) -
     (!value.is_empty()).then_some(value)
 }
 
+/// One step of a message's copies: handed over to a lease of this lender, or forwarded out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Copy {
+    /// To a lent name of this lender: handed over signed, as its own mail is, addressed `to`.
+    /// Email Routing refuses to forward a message to the Worker that received it, and every
+    /// lent name's mail is routed to that Worker.
+    HandOver { lease: Handover, to: String },
+    /// To an address outside: forwarded by Email Routing.
+    Forward(String),
+}
+
+/// How many copies one message makes at most.
+pub const MAX_COPIES: usize = 4;
+
+/// Where the copies of one message go, in order, starting with `first` (the copy address a
+/// lease or the space names): a lent name of this lender is handed over, and its own copy
+/// followed in turn; the first address outside is forwarded and ends the chain. A lease already
+/// reached (`reached`, the hosts the message was handed to) is not handed to again, so a
+/// copy chain that comes back ends there.
+pub fn copies(
+    leases: &Leases,
+    first: Option<String>,
+    reached: &[String],
+    var: &dyn Fn(&str) -> Option<String>,
+    now_ms: i64,
+) -> Vec<Copy> {
+    let mut out = Vec::new();
+    let mut reached: Vec<String> = reached.iter().map(|h| h.to_ascii_lowercase()).collect();
+    let mut next = first;
+    while let Some(to) = next.take() {
+        if out.len() >= MAX_COPIES {
+            break;
+        }
+        match mail(leases, &to, now_ms) {
+            Some(lease) => {
+                if reached.contains(&lease.host) {
+                    break;
+                }
+                reached.push(lease.host.clone());
+                next = copy_to(lease.forward_to.as_deref(), var);
+                out.push(Copy::HandOver { lease, to });
+            }
+            None => out.push(Copy::Forward(to)),
+        }
+    }
+    out
+}
+
 /// Headers never passed on to the origin: the visitor's `X-Pigeon-*` (the lender signs its
 /// own), the host and length (set by the fetch), Cloudflare's own and the cookies (passed
 /// filtered, once).

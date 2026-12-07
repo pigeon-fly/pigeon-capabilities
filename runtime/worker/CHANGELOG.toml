@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.3.15"
+summary = "A lender hands a copy of mail to one of its own lent names over, signed, and follows that lease's own copy, instead of forwarding it (Email Routing refuses a forward to the Worker it came from); its own mail's forward does the same (spaces.names 0.2.6)."
+
+[[entry]]
 version = "0.3.14"
 summary = "The status read carries each proposal line's kind."
 

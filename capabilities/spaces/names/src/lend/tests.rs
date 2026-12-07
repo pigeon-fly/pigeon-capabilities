@@ -619,3 +619,58 @@ fn mail_for_a_lent_name_is_told_from_the_zones_own_and_its_copy_filled() {
     assert_eq!(copy_to(Some("  "), &var), None);
     assert_eq!(copy_to(None, &var), None);
 }
+
+/// A copy to a lent name of the same lender is handed over (Email Routing refuses a forward to
+/// the Worker it came from), then that lease's own copy is followed out; a chain that comes
+/// back to a lease already reached ends.
+#[test]
+fn a_copy_to_a_lent_name_is_handed_over_and_its_own_copy_followed() {
+    let mut l = leases();
+    // tenant-c's copy goes to tenant-b's lent name; tenant-b's copy goes out.
+    l.table = serde_json::from_value(json!({"rows": {
+        GATED: {"to": "tenant-b", "for": ["site", "mail"]},
+        SHOWN: {"to": "tenant-c", "for": ["site", "mail"]},
+    }}))
+    .unwrap();
+    l.origins.get_mut(SHOWN).unwrap().forward_to = Some(format!("mail@{GATED}"));
+    let var = |n: &str| (n == "FORWARD_TO").then(|| "owner@example.org".to_owned());
+
+    let c = copies(
+        &l,
+        Some(format!("mail@{GATED}")),
+        &[SHOWN.into()],
+        &var,
+        NOW,
+    );
+    assert_eq!(c.len(), 2, "{c:?}");
+    match &c[0] {
+        Copy::HandOver { lease, to } => {
+            assert_eq!(lease.host, GATED);
+            assert_eq!(to, &format!("mail@{GATED}"));
+            assert_eq!(
+                lease.url,
+                "https://tenant-b.example-sub.workers.dev/_pigeon/mail"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(c[1], Copy::Forward("owner@example.org".into()));
+
+    // An address outside is forwarded, alone.
+    assert_eq!(
+        copies(&l, Some("a@example.org".into()), &[], &var, NOW),
+        [Copy::Forward("a@example.org".into())]
+    );
+    // None: nothing.
+    assert!(copies(&l, None, &[], &var, NOW).is_empty());
+    // Back to a lease already reached: it ends there.
+    l.origins.get_mut(GATED).unwrap().forward_to = Some(format!("mail@{SHOWN}"));
+    let c = copies(
+        &l,
+        Some(format!("mail@{GATED}")),
+        &[SHOWN.into()],
+        &var,
+        NOW,
+    );
+    assert_eq!(c.len(), 1, "{c:?}");
+}

@@ -520,45 +520,91 @@ async fn lent_mail(message: ForwardableEmailMessage, env: &Env, s: &Served) -> R
     let key =
         lend_key(env).ok_or_else(|| worker::Error::RustError("lent mail: no LEND_KEY".into()))?;
     let raw = message.raw_bytes().await?;
-    let signed = Signed::mail(&h.host, now, &raw, &from, &to);
+    if let Err(why) = hand_over(&key, &h, &raw, &from, &to, now).await {
+        worker::console_log!("lent mail: handover failed ({why}); temporary failure");
+        return Err(worker::Error::RustError(format!(
+            "lent mail: handover failed ({why})"
+        )));
+    }
+    worker::console_log!("lent mail: handed over ({} bytes)", raw.len());
+    let v = |name: &str| var(env, name);
+    let first = mail::copy_to(h.forward_to.as_deref(), &v);
+    let copies = names::copies(&table, first, &[h.host.clone()], &v, now);
+    if let Some(e) = send_copies(&message, Some(&key), &copies, &raw, &from, None, now).await {
+        worker::console_log!("lent mail: the copy was not sent: {e}");
+    }
+    Ok(())
+}
+
+/// Hands `raw` over to `lease`'s origin, signed with the lending key, enveloped `from` → `to`.
+async fn hand_over(
+    key: &Lender,
+    lease: &names::Handover,
+    raw: &[u8],
+    from: &str,
+    to: &str,
+    now: i64,
+) -> std::result::Result<(), String> {
+    let signed = Signed::mail(&lease.host, now, raw, from, to);
     let headers = Headers::new();
-    headers.set("content-type", "message/rfc822")?;
+    let e = |e: worker::Error| e.to_string();
+    headers.set("content-type", "message/rfc822").map_err(e)?;
     for (k, v) in key.headers(&signed) {
-        headers.set(&k, &v)?;
+        headers.set(&k, &v).map_err(e)?;
     }
     let mut init = RequestInit::new();
     init.with_method(Method::Post)
         .with_headers(headers)
         .with_redirect(RequestRedirect::Manual)
-        .with_body(Some(
-            worker::js_sys::Uint8Array::from(raw.as_slice()).into(),
-        ));
-    let status = Fetch::Request(Request::new_with_init(&h.url, &init)?)
+        .with_body(Some(worker::js_sys::Uint8Array::from(raw).into()));
+    let status = Fetch::Request(Request::new_with_init(&lease.url, &init).map_err(e)?)
         .send()
         .await
-        .map(|r| r.status_code());
-    match status {
-        Ok(s) if (200..300).contains(&s) => {
-            worker::console_log!("lent mail: handed over ({} bytes)", raw.len());
-        }
-        other => {
-            let why = match other {
-                Ok(s) => format!("HTTP {s}"),
-                Err(e) => e.to_string(),
-            };
-            worker::console_log!("lent mail: handover failed ({why}); temporary failure");
-            return Err(worker::Error::RustError(format!(
-                "lent mail: handover failed ({why})"
-            )));
+        .map(|r| r.status_code())
+        .map_err(e)?;
+    if (200..300).contains(&status) {
+        Ok(())
+    } else {
+        Err(format!("HTTP {status}"))
+    }
+}
+
+/// Sends a message's copies (`spaces.names::lend::copies`): handed over to this lender's own
+/// lent names, since Email Routing refuses a forward back to this Worker, and forwarded out
+/// with `headers`. Answers the first that failed, in words; the rest are still tried.
+async fn send_copies(
+    message: &ForwardableEmailMessage,
+    key: Option<&Lender>,
+    copies: &[names::Copy],
+    raw: &[u8],
+    from: &str,
+    headers: Option<&Headers>,
+    now: i64,
+) -> Option<String> {
+    let mut failed = None;
+    for c in copies {
+        let r = match c {
+            names::Copy::HandOver { lease, to } => match key {
+                Some(key) => hand_over(key, lease, raw, from, to, now)
+                    .await
+                    .map(|()| worker::console_log!("mail: the copy was handed to {}", lease.host)),
+                None => Err("no LEND_KEY".to_owned()),
+            },
+            names::Copy::Forward(to) => {
+                let sent = match headers {
+                    Some(h) => message.forward_with_headers(to, &h.0).await,
+                    None => message.forward(to).await,
+                };
+                sent.map(|_| ()).map_err(|e| format!("{e:?}"))
+            }
+        };
+        if let Err(e) = r
+            && failed.is_none()
+        {
+            failed = Some(e);
         }
     }
-    let v = |name: &str| var(env, name);
-    if let Some(copy) = mail::copy_to(h.forward_to.as_deref(), &v)
-        && let Err(e) = message.forward(&copy).await
-    {
-        worker::console_log!("lent mail: the copy was not forwarded: {e:?}");
-    }
-    Ok(())
+    failed
 }
 
 /// The message's bytes, streamed.
@@ -630,9 +676,36 @@ async fn email(message: ForwardableEmailMessage, env: Env, _ctx: Context) -> Res
             if let Some(f) = &forward {
                 let h = Headers::new();
                 h.set(&f.header.name, &f.header.value)?;
-                if let Err(e) = message.forward_with_headers(&f.to, &h.0).await {
-                    refused = Some(format!("{e:?}"));
-                }
+                // A copy to one of this lender's lent names is handed over, so the message is
+                // read back from the bucket; anything else is forwarded.
+                let table = if s.borrower() {
+                    Rc::new(Leases::default())
+                } else {
+                    leases(&env, &s).await
+                };
+                let v = |name: &str| var(&env, name);
+                let copies = names::copies(&table, Some(f.to.clone()), &[], &v, now_ms());
+                let handing = copies
+                    .iter()
+                    .any(|c| matches!(c, names::Copy::HandOver { .. }));
+                let raw = match (&record.message_key, handing) {
+                    (Some(k), true) => mail::Bucket::read(&bucket, k, 0, record.size).await.ok(),
+                    _ => None,
+                };
+                refused = if handing && raw.is_none() {
+                    Some("the message could not be read back to hand its copy over".to_owned())
+                } else {
+                    send_copies(
+                        &message,
+                        lend_key(&env).as_ref(),
+                        &copies,
+                        raw.as_deref().unwrap_or_default(),
+                        &arrived.from,
+                        Some(&h),
+                        now_ms(),
+                    )
+                    .await
+                };
             }
             let to = forward.as_ref().map(|f| f.to.as_str());
             let outcome = match (&forward, &refused) {
