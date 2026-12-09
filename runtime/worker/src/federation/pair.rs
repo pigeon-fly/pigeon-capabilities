@@ -282,10 +282,35 @@ fn a_trusted_space_s_proposals_are_read_until_it_stops_sharing() {
             b.federation(&replay, &env(90)).await,
             Some(Federated::Refused(_))
         ));
-        // A second read signs a new one, and is answered.
+        // A second read, within the token's life, reads with the same token: no exchange.
+        web.calls.borrow_mut().clear();
         let again = a.peer_reads(&web, &env(2)).await;
         assert!(again[0].errors.is_empty(), "{:?}", again[0].errors);
+        assert_eq!(*web.calls.borrow(), vec![fed::CALL, fed::CALL]);
+        assert_eq!(b_state.list(SEEN).await.unwrap().len(), 1);
+
+        // home-b forgets it (its tokens cleared): the reads are refused, and a new assertion
+        // is signed and exchanged once, then read with.
+        for l in b_state.list(fed::TOKENS).await.unwrap() {
+            b_state.delete(&l.key).await.unwrap();
+        }
+        web.calls.borrow_mut().clear();
+        let renewed = a.peer_reads(&web, &env(3)).await;
+        assert!(renewed[0].errors.is_empty(), "{:?}", renewed[0].errors);
+        assert!(renewed[0].proposals.is_some() && renewed[0].account.is_some());
+        assert_eq!(
+            *web.calls.borrow(),
+            vec![fed::CALL, fed::CALL, fed::TOKEN, fed::CALL, fed::CALL]
+        );
         assert_eq!(b_state.list(SEEN).await.unwrap().len(), 2);
+
+        // Near the token's end it is not used: a new one is asked for first (home-b's clock
+        // here stays at NOW, so it refuses an assertion from minutes ahead).
+        web.calls.borrow_mut().clear();
+        let mut later = env(4);
+        later.now_ms = NOW + EXCHANGED_TTL_MS - TOKEN_MARGIN_MS + 1;
+        a.peer_reads(&web, &later).await;
+        assert_eq!(*web.calls.borrow(), vec![fed::TOKEN]);
 
         // home-b stops sharing: the exchange is refused, as a name never given.
         let unshared = record("home-b", "home-a", &public(&SECRET_A), "");
@@ -1094,5 +1119,91 @@ fn a_peer_that_does_not_answer_the_keys_read_still_answers_the_others() {
         assert_eq!(r.proposals.as_ref().map(Vec::len), Some(1));
         assert_eq!(r.errors.len(), 1, "{:?}", r.errors);
         assert!(r.errors[0].starts_with("proposers"), "{:?}", r.errors);
+    });
+}
+
+/// The owner removes a passkey with another one they keep: the passkey goes, and every
+/// session signed in with it; the last one is never removed.
+#[test]
+fn a_passkey_is_removed_with_another_and_never_the_last() {
+    use crate::console::{PASSKEY_REMOVE_BEGIN, PASSKEY_REMOVE_FINISH};
+    use pigeon_web_console::host::{Stored, hash};
+    pollster::block_on(async {
+        let cfg = config(
+            "home-a",
+            &record("home-a", "home-b", &public(&SECRET_B), ACCEPT),
+            None,
+        );
+        let state = Memory::default();
+        let a = Console::new(&cfg, &state, &state, &NoApi);
+        let owner = Owner::enrol(&state).await;
+        let (mut other, _) = get_json::<_, Stored>(&state, &at::passkey(&hash("cred-a")))
+            .await
+            .unwrap()
+            .unwrap();
+        other.credential.id = "cred-b".into();
+        put_json(&state, &at::passkey(&hash("cred-b")), &other)
+            .await
+            .unwrap();
+        a.new_session(&env(5), "owner", "cred-b").await.unwrap();
+        a.new_session(&env(6), "owner", "cred-a").await.unwrap();
+        let who = Who::Owner(owner.session.clone());
+        let ask = |id: &str| serde_json::to_vec(&json!({ "id": id })).unwrap();
+
+        let body = ask("cred-b");
+        let begun = a
+            .route(&who, &post(PASSKEY_REMOVE_BEGIN, &body), &env(7))
+            .await
+            .expect("answered");
+        let (status, options) = json_of(&begun);
+        assert_eq!(status, 200, "{options}");
+        // An answer to another challenge is refused, and nothing goes.
+        let mut wrong = options.clone();
+        wrong["challenge"] = json!("AAAA");
+        let body =
+            serde_json::to_vec(&json!({"id": "cred-b", "assertion": owner.answer(&wrong, 1)}))
+                .unwrap();
+        let r = a
+            .route(&who, &post(PASSKEY_REMOVE_FINISH, &body), &env(8))
+            .await
+            .unwrap();
+        assert_eq!(json_of(&r).0, 403);
+        assert!(state.has(&at::passkey(&hash("cred-b"))).await.unwrap());
+
+        let body =
+            serde_json::to_vec(&json!({"id": "cred-b", "assertion": owner.answer(&options, 1)}))
+                .unwrap();
+        let done = a
+            .route(&who, &post(PASSKEY_REMOVE_FINISH, &body), &env(9))
+            .await
+            .unwrap();
+        assert_eq!(json_of(&done).0, 200, "{:?}", json_of(&done).1);
+        assert!(!state.has(&at::passkey(&hash("cred-b"))).await.unwrap());
+        assert_eq!(
+            state.list(at::SESSIONS).await.unwrap().len(),
+            1,
+            "the session signed in with it ended; the other kept"
+        );
+
+        // The last one: never. Another person's or no passkey: not found.
+        let body = ask("cred-a");
+        let r = a
+            .route(&who, &post(PASSKEY_REMOVE_BEGIN, &body), &env(10))
+            .await
+            .unwrap();
+        assert_eq!(json_of(&r).0, 409);
+        let body = ask("cred-x");
+        let r = a
+            .route(&who, &post(PASSKEY_REMOVE_BEGIN, &body), &env(11))
+            .await
+            .unwrap();
+        assert_eq!(json_of(&r).0, 404);
+        // Not from the console's origin: refused before anything.
+        let mut req = post(PASSKEY_REMOVE_BEGIN, &body);
+        req.origin = None;
+        assert_eq!(
+            json_of(&a.route(&who, &req, &env(12)).await.unwrap()).0,
+            403
+        );
     });
 }

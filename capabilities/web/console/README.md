@@ -42,7 +42,14 @@ options = { mount = "path", path = "/console/" }            # example.test/conso
   `_pigeon/console/`), the records it keeps (`SessionRecord`, `Stored`, `Proposer`, `State`),
   `Who` a request is from, its `Reply` with its headers (never cached, never framed), and its
   `page(&View)`, `js()` and `css()`: one script and one style sheet, nothing inline, every
-  value escaped. Reading and writing the objects stays the host's until the machines (H2).
+  value escaped. The page's first load is the top bar, Waiting for you and the first page of
+  Decided (`DECIDED_PAGE`); the rest is read when opened from the views under `VIEW`, each a
+  `GET` answered as JSON with HTML rendered here: `decided_view` (`DECIDED`, `?page=N`),
+  `peers_view` (`PEERS`: the trusted spaces' waiting cards, the switcher's entries and Settings'
+  Trusted spaces), and Settings' `space_section`, `passkeys_section`, `tokens_section` (paged,
+  the newest `TOKENS_SHOWN`) and `proposers_section`. `at::PROPOSALS_INDEX`,
+  `at::TOKENS_INDEX` and `at::READ_AT` name what the host keeps so the first load reads a fixed
+  number of objects. Reading and writing the objects stays the host's until the machines (H2).
 - `host::federation`: what the console reads and sends across platforms. The shareable reads
   `proposals`, `account` and `proposers` (`SHARED`; `proposers_view`: each key's 12-character
   id, label, dates and revoked, never its hash); an `[[accept]]` row listing no reads reads

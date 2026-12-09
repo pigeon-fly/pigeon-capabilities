@@ -46,5 +46,19 @@ executor's; otherwise the planning differs. `POST /_pigeon/console/plan` (a prop
 the owner's session, so a newer command line can propose what this Worker plans. The status
 lists both under `features`.
 
+The owner's page reads a fixed number of objects on its first load, whatever the history: the
+session, one listing of the proposals and their index (each entry's key, etag, order and
+status, checked against the listing's etags and mended where they differ, so no writer keeps it;
+a console from before builds it on its first load), the proposals that wait and the first five
+decided. Older pages of Decided, the trusted spaces and each section of Settings are read when
+opened (`GET /_pigeon/console/view/{decided,peers,space,passkeys,tokens,proposers}`). Reads run
+six at a time; peers two at a time, each one's reads at once, its exchanged token kept in the
+isolate until 30 seconds before its end and exchanged again when every read with it is
+refused. Stored mail is counted to one page of a listing (`1000+`), and when the account was
+read is kept apart from the snapshot (`_pigeon/console/read-at.json`). The executor's alarm is
+armed after the answer (`wait_until`), and only when none is set. Every answer of the console's
+routes carries a `server-timing` header: each phase (`session`, `peers`, `index`, `proposals`,
+`render`, `view`) and the bucket operations it took (`r2;desc="N ops"`).
+
 Build with `worker-build --release`; the release's modules are `index.js` and `index_bg.wasm`,
 pinned by their digest in each host's `bundle`.

@@ -1303,4 +1303,310 @@ fn the_status_lists_the_features_the_command_line_may_use() {
         panic!("{r:?}");
     };
     assert_eq!(body["features"], json!(["read_at_ms", "plan"]));
+
+use pigeon_web_console::host;
+
+/// A proposal of the synthetic history: made `n` minutes ago, waiting or applied.
+fn past(n: i64, status: Status) -> Proposal {
+    Proposal {
+        id: format!("{n:04x}"),
+        created_ms: NOW - n * 60_000,
+        expires_ms: NOW - n * 60_000 + PROPOSAL_TTL_MS,
+        status,
+        by: "cli".into(),
+        inputs: Inputs {
+            record: "the record".into(),
+            host: "the settings".into(),
+            site: None,
+            bundle: None,
+        },
+        digest: format!("v1:{n:04x}"),
+        lines: vec![format!("change {n}")],
+        kinds: vec!["change".into()],
+        approval_bundle: String::new(),
+        notes: vec![],
+        approval: None,
+        outcome: None,
+    }
+}
+
+/// A history to read: `proposals` proposals (the newest three waiting), `tokens` minted
+/// tokens, `mail` stored messages, two passkeys, three proposer keys and the account's
+/// snapshot.
+fn history(site: &Memory, mail: &Memory, proposals: i64, tokens: i64, records: i64) {
+    block(async {
+        for n in 1..=proposals {
+            let status = if n <= 3 {
+                Status::Pending
+            } else {
+                Status::Applied
+            };
+            put_json(site, &at::proposal(&format!("{n:04x}")), &past(n, status))
+                .await
+                .unwrap();
+        }
+        for n in 0..tokens {
+            let t = json!({"id": format!("tok-{n}"), "name": "pigeon:rough-pear:x", "purpose": "write",
+                "minted_ms": NOW - n * 1000, "revoked": true, "proposal": format!("{n:04x}")});
+            put_json(site, &at::token(&format!("tok-{n}")), &t)
+                .await
+                .unwrap();
+        }
+        for n in 0..records {
+            put_json(
+                mail,
+                &format!("{}{n:06}.json", page::MAIL_RECORDS),
+                &json!({}),
+            )
+            .await
+            .unwrap();
+        }
+        for id in ["cred-a", "cred-b"] {
+            let k = json!({"credential": {"id": id, "person": "owner", "rp_id": "rough-pear.example.test",
+                "point": "AA"}, "added_ms": NOW, "how": "enrolment"});
+            put_json(site, &at::passkey(&hash(id)), &k).await.unwrap();
+        }
+        for n in 0..3 {
+            let p =
+                json!({"label": format!("key {n}"), "created_ms": NOW - n, "expires_ms": NOW + 1});
+            put_json(site, &at::proposer(&format!("{n:064x}")), &p)
+                .await
+                .unwrap();
+        }
+        let snapshot = format!(
+            "{{\"read\": {{\"zones\": [{}]}}, \"read_at_ms\": {NOW}}}",
+            vec!["{\"name\": \"example.test\"}"; 500].join(",")
+        );
+        site.put(
+            keys::SNAPSHOT,
+            snapshot.into_bytes(),
+            "application/json",
+            None,
+        )
+        .await
+        .unwrap();
+    });
+}
+
+/// What the console's page read before it was split: the session, every proposal, passkey,
+/// token and proposer key one by one, every mail record listed, the whole snapshot.
+fn read_as_before(console: &Console<'_, Memory, Api>, cookie: &str) {
+    block(async {
+        let mut req = post(console.cfg, PAGE, b"");
+        req.method = "GET";
+        req.cookie = Some(cookie);
+        console.who(&req, NOW).await;
+        console.proposals().await.unwrap();
+        console.passkeys().await.unwrap();
+        console.tokens().await.unwrap();
+        console.proposers().await.unwrap();
+        console.mail.list(page::MAIL_RECORDS).await.unwrap();
+        get_json::<_, Value>(console.state, keys::SNAPSHOT)
+            .await
+            .unwrap();
+    });
+}
+
+fn ops(site: &Memory, mail: &Memory) -> usize {
+    let n = site.asked.borrow().len() + mail.asked.borrow().len();
+    site.asked.borrow_mut().clear();
+    mail.asked.borrow_mut().clear();
+    n
+}
+
+/// The owner's first load, as the Worker answers it: who it is, then the page.
+fn first_load(console: &Console<'_, Memory, Api>, cookie: &str) -> String {
+    block(async {
+        let mut req = post(console.cfg, PAGE, b"");
+        req.method = "GET";
+        req.cookie = Some(cookie);
+        let who = console.who(&req, NOW).await;
+        console.mark("session");
+        let r = console.route(&who, &req, &env()).await;
+        match r {
+            Some(Reply::Html { body, .. }) => body,
+            other => panic!("{other:?}"),
+        }
+    })
+}
+
+/// The first load reads a fixed number of objects, whatever the history: measured on 40
+/// proposals, 60 minted tokens and 2 000 stored messages, then on twice the proposals.
+#[test]
+fn the_first_load_reads_a_fixed_number_of_objects_whatever_the_history() {
+    let cfg = config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    history(&site, &mail, 40, 60, 2000);
+    let console = Console::new(&cfg, &site, &mail, &api);
+    let cookie = block(console.new_session(&env(), "owner", "cred-a")).unwrap();
+    let cookie = cookie.split(';').next().unwrap().to_owned();
+    ops(&site, &mail);
+
+    // Before: 1 session + 41 proposals + 3 passkeys + 61 tokens + 4 proposer keys + 1 mail
+    // listing (two pages of R2's thousand) + the snapshot.
+    read_as_before(&console, &cookie);
+    let before = ops(&site, &mail);
+    assert_eq!(before, 1 + 41 + 3 + 61 + 4 + 1 + 1);
+
+    // After, the first time (no index yet: the backfill): every proposal once, and the index
+    // written.
+    let body = first_load(&console, &cookie);
+    let backfill = ops(&site, &mail);
+    assert_eq!(backfill, 1 + 2 + 40 + 1 + 3 + 5);
+    assert_eq!(body.matches("data-state=\"waiting\"").count(), 3);
+    assert_eq!(body.matches("data-state=\"closed\"").count(), 5);
+    assert!(body.contains("1\u{2013}5 of 37 decided") && body.contains("Page 1 of 8"));
+
+    // After: the session, one listing and the index, the three waiting and five decided.
+    let console = Console::new(&cfg, &site, &mail, &api);
+    first_load(&console, &cookie);
+    let timing = console.server_timing();
+    let after = ops(&site, &mail);
+    assert_eq!(after, 1 + 2 + 3 + 5);
+    for phase in [
+        "session;dur=",
+        "index;dur=",
+        "proposals;dur=",
+        "render;dur=",
+    ] {
+        assert!(timing.contains(phase), "{timing}");
+    }
+    assert!(timing.contains("r2;desc=\"11 ops\""), "{timing}");
+    assert!(timing.contains("mended;desc=\"0\""), "{timing}");
+
+    // Twice the history: the same.
+    block(async {
+        for n in 41..=80 {
+            put_json(
+                &site,
+                &at::proposal(&format!("{n:04x}")),
+                &past(n, Status::Rejected),
+            )
+            .await
+            .unwrap();
+        }
+    });
+    let console = Console::new(&cfg, &site, &mail, &api);
+    first_load(&console, &cookie);
+    ops(&site, &mail);
+    first_load(&console, &cookie);
+    assert_eq!(ops(&site, &mail), after);
+
+    // One proposal changed since (approved elsewhere): that one is read again, and the index
+    // written once.
+    block(crate::store::update(
+        &site,
+        &at::proposal("0002"),
+        |p: &mut Proposal| {
+            p.status = Status::Approved;
+            Ok(true)
+        },
+    ))
+    .unwrap();
+    ops(&site, &mail);
+    let body = first_load(&console, &cookie);
+    assert_eq!(ops(&site, &mail), after + 1 + 1 - 1);
+    assert_eq!(body.matches("data-state=\"waiting\"").count(), 2);
+    eprintln!(
+        "first load, 40 proposals, 60 tokens, 2000 messages: {before} reads before, {backfill} \
+         once (the index's backfill), {after} after; {timing}"
+    );
+}
+
+fn owner_get<'a>(cfg: &'a Config, path: &'a str, cookie: &'a str) -> Req<'a> {
+    let mut r = post(cfg, path, b"");
+    r.method = "GET";
+    r.cookie = Some(cookie);
+    r
+}
+
+/// Decided's older pages, the trusted spaces and Settings are read when opened, each its own
+/// `GET` for the owner alone, with what the page showed before.
+#[test]
+fn older_pages_and_settings_are_read_when_opened() {
+    let cfg = config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    history(&site, &mail, 40, 60, 2000);
+    let console = Console {
+        mint_key: Some("k".into()),
+        ..Console::new(&cfg, &site, &mail, &api)
+    };
+    let owner = Who::Owner(owner_session());
+    let view = |path: &str| -> (u16, Value) {
+        match block(console.route(&owner, &owner_get(&cfg, path, ""), &env())) {
+            Some(Reply::Json { status, body, .. }) => (status, body),
+            other => panic!("{path}: {other:?}"),
+        }
+    };
+    let html = |path: &str| view(path).1["html"].as_str().unwrap_or("").to_owned();
+
+    // Decided, page 2 of 8: five cards, read five objects (and the listing and index).
+    ops(&site, &mail);
+    let (status, page2) = view("/_pigeon/console/view/decided?page=2");
+    assert_eq!(status, 200);
+    assert_eq!(
+        (page2["page"].as_u64(), page2["pages"].as_u64()),
+        (Some(1), Some(8))
+    );
+    assert_eq!(page2["range"], "6\u{2013}10 of 37 decided");
+    assert!(
+        page2["html"]
+            .as_str()
+            .unwrap()
+            .contains("Proposal <code>0009</code>")
+    );
+    ops(&site, &mail);
+    view("/_pigeon/console/view/decided?page=8");
+    assert_eq!(ops(&site, &mail), 2 + 2, "the last page holds two");
+
+    // This space: when the account was read, from the snapshot once, then on its own.
+    let space = html(host::SETTINGS_SPACE);
+    assert!(space.contains("MINT_KEY is set"), "{space}");
+    assert!(space.contains("1000+ messages"), "{space}");
+    assert!(space.contains(&format!(
+        "runtime <code>{}</code>",
+        env!("CARGO_PKG_VERSION")
+    )));
+    assert!(space.contains("console <code>on</code>"));
+    ops(&site, &mail);
+    html(host::SETTINGS_SPACE);
+    assert_eq!(
+        ops(&site, &mail),
+        2,
+        "read-at and one page of the mail's listing"
+    );
+
+    // Passkeys, proposer keys, tokens (ten to a page of the newest fifty).
+    let (_, keys) = view(host::SETTINGS_PASSKEYS);
+    assert_eq!(keys["count"], 2);
+    assert!(
+        keys["html"]
+            .as_str()
+            .unwrap()
+            .contains("data-passkey-remove=")
+    );
+    let (_, ps) = view(host::SETTINGS_PROPOSERS);
+    assert_eq!(ps["count"], 3);
+    let (_, tokens) = view(host::SETTINGS_TOKENS);
+    assert_eq!(tokens["count"], 60);
+    let t = tokens["html"].as_str().unwrap();
+    assert_eq!(t.matches("<tr><td><code>tok-").count(), 10);
+    assert!(t.contains("<code>tok-0</code>") && t.contains("Page 1 of 5"));
+    ops(&site, &mail);
+    let t = html("/_pigeon/console/view/tokens?page=5");
+    assert!(t.contains("<code>tok-49</code>") && !t.contains("<code>tok-50</code>"));
+    assert_eq!(ops(&site, &mail), 2 + 10);
+    // Past the last page: the last page.
+    assert!(html("/_pigeon/console/view/tokens?page=9").contains("Page 5 of 5"));
+
+    // The trusted spaces: none here.
+    let (_, peers) = view(host::PEERS);
+    assert_eq!(peers["count"], 0);
+    // No such view.
+    assert_eq!(view("/_pigeon/console/view/nothing").0, 404);
+
+    // Nobody, and a proposer, are not answered.
+    let req = owner_get(&cfg, host::SETTINGS_PASSKEYS, "");
+    assert!(block(console.route(&Who::Nobody, &req, &env())).is_none());
+    assert!(block(console.route(&Who::Proposer { id: "cli".into() }, &req, &env())).is_none());
 }
