@@ -179,12 +179,19 @@ fn a_space_named_by_its_lent_name() {
         .unwrap()
         .table;
     let now = env.now_ms;
-    // Its face is the gate: without a session the lender answers the gate page, exactly as
-    // for an unknown name; the gate's endpoints go to the borrower; with a session, the site.
-    assert_eq!(
-        table.forward(&host, "GET", "/", false, now),
-        Forwarding::Gate
-    );
+    // Its face is the gate: without a session the lender refuses it, exactly as an unknown
+    // name; the sign-in page is at its one path; the gate's endpoints go to the borrower; with
+    // a session, the site.
+    for method in ["GET", "HEAD"] {
+        assert_eq!(
+            table.forward(&host, method, "/", false, now),
+            Forwarding::Refused
+        );
+        assert_eq!(
+            table.forward(&host, method, gate::PATH, false, now),
+            Forwarding::Gate
+        );
+    }
     assert!(matches!(
         table.forward(&host, "POST", gate::CHALLENGE, false, now),
         Forwarding::GateEndpoint { to, .. } if to == name
@@ -199,10 +206,10 @@ fn a_space_named_by_its_lent_name() {
         table.forward(&host, "GET", "/", true, now),
         Forwarding::Forward { to, .. } if to == name
     ));
-    // The page's assets are the lender's own, with a session or without; a GET of an endpoint
-    // is the page.
+    // The page and its assets are the lender's own, with a session or without; a GET of an
+    // endpoint is refused.
     for session in [false, true] {
-        for asset in [gate::JS, gate::CSS] {
+        for asset in [gate::PATH, gate::JS, gate::CSS] {
             assert_eq!(
                 table.forward(&host, "HEAD", asset, session, now),
                 Forwarding::Gate
@@ -211,7 +218,7 @@ fn a_space_named_by_its_lent_name() {
     }
     assert_eq!(
         table.forward(&host, "GET", gate::ENROL, false, now),
-        Forwarding::Gate
+        Forwarding::Refused
     );
     assert!(matches!(
         table.forward_mail(&format!("mail+news@{host}"), now),
@@ -235,8 +242,17 @@ fn a_space_named_by_its_lent_name() {
         (&expired_raw, host.as_str()),
     ] {
         for session in [false, true] {
-            assert_eq!(t.forward(h, "GET", "/", session, now), Forwarding::Gate);
-            assert_eq!(t.forward(h, "POST", "/x", session, now), Forwarding::Gate);
+            for method in ["GET", "HEAD", "POST", "PUT"] {
+                assert_eq!(t.forward(h, method, "/", session, now), Forwarding::Refused);
+                assert_eq!(
+                    t.forward(h, method, "/console/", session, now),
+                    Forwarding::Refused
+                );
+            }
+            assert_eq!(
+                t.forward(h, "POST", "/_pigeon/federation/token", session, now),
+                Forwarding::Refused
+            );
         }
         assert_eq!(
             t.forward(h, "POST", gate::CHALLENGE, false, now),
@@ -255,9 +271,9 @@ fn a_space_named_by_its_lent_name() {
                 Forwarding::GateDecoy { endpoint: e.into() }
             );
         }
-        // The page's assets: the lender's own, for every gate host.
+        // The page and its assets: the lender's own, for every host.
         for session in [false, true] {
-            for asset in [gate::JS, gate::CSS] {
+            for asset in [gate::PATH, gate::JS, gate::CSS] {
                 assert_eq!(t.forward(h, "GET", asset, session, now), Forwarding::Gate);
             }
         }
@@ -275,9 +291,11 @@ fn a_space_named_by_its_lent_name() {
     }
 
     // The gate page is one page, the same from the lender and the borrower, for every host;
-    // so are its assets, and the refusal every failed enrolment answers.
+    // so are its assets, the refusal every failed enrolment answers, and the one empty 404
+    // for everything else.
     for (method, path) in [
         ("GET", "/"),
+        ("GET", gate::PATH),
         ("GET", gate::JS),
         ("HEAD", gate::CSS),
         ("POST", "/x"),
@@ -286,7 +304,9 @@ fn a_space_named_by_its_lent_name() {
         assert_eq!(p, gate::page_for(method, path));
         assert!(!p.body.contains(&name) && !p.body.contains("example.test"));
     }
-    assert_eq!(gate::page_for("GET", "/"), gate::page());
+    assert_eq!(gate::page_for("GET", gate::PATH), gate::page());
+    assert_eq!(gate::page_for("GET", "/"), gate::refused_page());
+    assert_eq!(gate::page_for("HEAD", "/"), gate::refused_page());
     assert_eq!(gate::page_for("GET", gate::JS), gate::script());
     assert_eq!(gate::page_for("GET", gate::CSS), gate::style());
     assert_eq!(gate::refused(), gate::refused());
@@ -301,10 +321,10 @@ fn a_space_named_by_its_lent_name() {
     let half = lender_plan(&home, std::slice::from_ref(&shown), &[], today)
         .unwrap()
         .table;
-    assert!(!matches!(
+    assert_eq!(
         half.forward(&host, "GET", "/", false, now),
-        Forwarding::Forward { .. }
-    ));
+        Forwarding::Refused
+    );
     let open = lender_plan(&open_home, std::slice::from_ref(&shown), &[], today)
         .unwrap()
         .table;

@@ -1,10 +1,10 @@
-summary = "With a gate session cookie, a gate name is forwarded; the borrower checks the session and answers the gate itself when it does not hold."
+summary = "With a gate session cookie of a session id's shape (43 base64url characters), a gate name is forwarded; the borrower checks the session and refuses when it does not hold."
 env = { now = "2027-02-01T10:00:00Z" }
 tool = "forward"
 input.host = "rough-pear.example.test"
 input.method = "GET"
 input.path = "/blog/"
-input.cookie = "a=1; __Host-pigeon-gate=s1"
+input.cookie = "a=1; __Host-pigeon-gate=sssssssssssssssssssssssssssssssssssssssssss"
 
 [input.table.rows."rough-pear.example.test"]
 to = "tenant-a"

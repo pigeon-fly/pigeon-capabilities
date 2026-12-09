@@ -65,12 +65,37 @@ fn proxy(a: Answer) -> Proxy {
     }
 }
 
+/// A session cookie of a session id's shape.
+fn session() -> String {
+    format!(
+        "{}={}",
+        gate::SESSION_COOKIE,
+        "s".repeat(gate::SESSION_ID_LEN)
+    )
+}
+
+/// A proposer key's shape.
+fn key() -> String {
+    format!("Bearer pgp_{}", "k".repeat(KEY_BODY_LEN))
+}
+
 #[test]
 fn a_gate_lease_without_a_session_answers_as_a_name_never_given() {
     let l = leases();
     for host in [GATED, "never-given.example.test"] {
-        assert_eq!(answer(&l, host, "GET", "/", "", NOW), Answer::Gate);
-        assert_eq!(answer(&l, host, "GET", "/a?b=c", "x=1", NOW), Answer::Gate);
+        for method in ["GET", "HEAD"] {
+            assert_eq!(answer(&l, host, method, "/", "", NOW), Answer::Refused);
+            assert_eq!(
+                answer(&l, host, method, "/a?b=c", "x=1", NOW),
+                Answer::Refused
+            );
+            assert_eq!(
+                answer(&l, host, method, "/console/", "", NOW),
+                Answer::Refused
+            );
+            // The sign-in page, at its one path, on every name.
+            assert_eq!(answer(&l, host, method, gate::PATH, "", NOW), Answer::Gate);
+        }
     }
     // The gate's endpoints: the borrower's for a lease, the lender's decoys otherwise.
     let challenge = proxy(answer(&l, GATED, "POST", gate::CHALLENGE, "", NOW));
@@ -81,6 +106,7 @@ fn a_gate_lease_without_a_session_answers_as_a_name_never_given() {
             gate::CHALLENGE
         )
     );
+    assert!(challenge.gated && challenge.endpoint);
     assert_eq!(
         answer(
             &l,
@@ -101,8 +127,96 @@ fn a_gate_lease_without_a_session_answers_as_a_name_never_given() {
             "",
             NOW
         ),
-        Answer::Refused
+        Answer::NotSignedIn
     );
+}
+
+#[test]
+fn only_a_credential_of_the_right_shape_is_forwarded() {
+    let l = leases();
+    let forged = [
+        format!("{}=xyz", gate::SESSION_COOKIE),
+        format!("{}={}", gate::SESSION_COOKIE, "s".repeat(44)),
+        format!("{}={}!", gate::SESSION_COOKIE, "s".repeat(42)),
+        format!("other={}", "s".repeat(gate::SESSION_ID_LEN)),
+    ];
+    for c in &forged {
+        assert_eq!(
+            answer(&l, GATED, "GET", "/", c, NOW),
+            Answer::Refused,
+            "{c}"
+        );
+    }
+    for a in [
+        "Bearer x".to_owned(),
+        "Bearer pgp_short".to_owned(),
+        format!("Bearer xyz_{}", "k".repeat(KEY_BODY_LEN)),
+        format!("Basic pgp_{}", "k".repeat(KEY_BODY_LEN)),
+        format!("Bearer pgp_{}=", "k".repeat(KEY_BODY_LEN - 1)),
+    ] {
+        assert_eq!(
+            answer_for(&l, GATED, "GET", "/", "", &a, NOW),
+            Answer::Refused,
+            "{a}"
+        );
+    }
+    assert!(matches!(
+        answer(&l, GATED, "GET", "/", &session(), NOW),
+        Answer::Proxy(_)
+    ));
+    for a in [key(), format!("bearer  wbp_{}", "k".repeat(KEY_BODY_LEN))] {
+        assert!(matches!(
+            answer_for(&l, GATED, "GET", "/_pigeon/console/status", "", &a, NOW),
+            Answer::Proxy(_)
+        ));
+        // A name never given refuses it, as it refuses everything.
+        assert_eq!(
+            answer_for(&l, "never-given.example.test", "GET", "/", "", &a, NOW),
+            Answer::Refused
+        );
+    }
+    assert!(is_proposer_key(&format!(
+        "pgp_{}",
+        "a".repeat(KEY_BODY_LEN)
+    )));
+    assert!(!is_proposer_key(&format!(
+        "pgp_{}",
+        "a".repeat(KEY_BODY_LEN + 1)
+    )));
+}
+
+#[test]
+fn every_refusal_and_decoy_waits_for_the_floor() {
+    assert_eq!(MIN_REFUSAL_MS, 250);
+    assert_eq!(refusal_wait_ms(NOW, NOW), MIN_REFUSAL_MS);
+    assert_eq!(refusal_wait_ms(NOW, NOW + 100), MIN_REFUSAL_MS - 100);
+    assert_eq!(refusal_wait_ms(NOW, NOW + 400), 0);
+    assert_eq!(refusal_wait_ms(NOW, NOW - 5), MIN_REFUSAL_MS);
+    assert!(Answer::Refused.waits() && Answer::NotSignedIn.waits() && Answer::Challenge.waits());
+    assert!(!Answer::Gate.waits());
+    assert!(!proxy(answer(&leases(), GATED, "GET", "/", &session(), NOW)).endpoint);
+}
+
+#[test]
+fn a_gate_lease_s_refusal_from_its_origin_is_the_lender_s_own() {
+    let l = leases();
+    let page = proxy(answer(&l, GATED, "GET", "/", &session(), NOW));
+    assert!(page.gated && !page.endpoint);
+    assert_eq!(page.back(Some(404), true), Some(Back::Refused));
+    assert_eq!(page.back(None, true), Some(Back::Refused));
+    assert_eq!(page.back(Some(200), false), Some(Back::Pass));
+    assert_eq!(page.back(Some(409), false), Some(Back::Pass));
+    // A 404 with a body is the console's or the site's, for a visitor let through.
+    assert_eq!(page.back(Some(404), false), Some(Back::Pass));
+    let verify = proxy(answer(&l, GATED, "POST", gate::VERIFY, "", NOW));
+    assert_eq!(verify.back(Some(401), false), Some(Back::NotSignedIn));
+    assert_eq!(verify.back(Some(200), false), Some(Back::Endpoint));
+    assert_eq!(verify.back(Some(502), false), Some(Back::Refused));
+    // A `site` lease shows itself: its answers pass, a failure is the lender's 502.
+    let shown = proxy(answer(&l, SHOWN, "GET", "/", "", NOW));
+    assert!(!shown.gated);
+    assert_eq!(shown.back(Some(404), true), Some(Back::Pass));
+    assert_eq!(shown.back(None, true), None);
 }
 
 #[test]
@@ -111,12 +225,13 @@ fn federation_goes_to_the_borrower_for_a_lease_without_a_session() {
     for path in ["/_pigeon/federation/token", "/_pigeon/federation/call"] {
         let p = proxy(answer(&l, GATED, "POST", path, "", NOW));
         assert_eq!(p.path, path);
-        // A name never given answers as the gate; a GET is the gate's, as any other.
+        assert!(p.gated && !p.endpoint);
+        // A name never given refuses it; a GET is refused, as any other.
         assert_eq!(
             answer(&l, "never-given.example.test", "POST", path, "", NOW),
-            Answer::Gate
+            Answer::Refused
         );
-        assert_eq!(answer(&l, GATED, "GET", path, "", NOW), Answer::Gate);
+        assert_eq!(answer(&l, GATED, "GET", path, "", NOW), Answer::Refused);
     }
 }
 
@@ -128,31 +243,33 @@ fn enrolment_goes_to_the_borrower_for_a_lease_and_is_refused_otherwise() {
         assert_eq!(p.path, path);
         assert_eq!(
             answer(&l, "never-given.example.test", "POST", path, "", NOW),
-            Answer::Refused
+            Answer::NotSignedIn
         );
     }
     let mut none = leases();
     none.origins.clear();
     assert_eq!(
         answer(&none, GATED, "POST", gate::ENROL, "", NOW),
-        Answer::Refused
+        Answer::NotSignedIn
     );
 }
 
 #[test]
-fn the_gate_assets_are_the_lenders_own_on_every_gate_host() {
+fn the_sign_in_page_and_its_assets_are_the_lenders_own_on_every_host() {
     let l = leases();
-    let cookie = format!("{}=s1", gate::SESSION_COOKIE);
-    for host in [GATED, "never-given.example.test"] {
+    let cookie = session();
+    for host in [GATED, SHOWN, "never-given.example.test"] {
         for c in ["", cookie.as_str()] {
-            for asset in [gate::JS, gate::CSS] {
-                assert_eq!(answer(&l, host, "GET", asset, c, NOW), Answer::Gate);
+            for path in [gate::PATH, gate::JS, gate::CSS] {
+                for method in ["GET", "HEAD"] {
+                    assert_eq!(answer(&l, host, method, path, c, NOW), Answer::Gate);
+                }
             }
         }
     }
     // What the Worker sends for them: the crate's, byte for byte, its policy in the headers.
     assert_eq!(gate::page_for("GET", gate::JS), gate::script());
-    assert_eq!(gate::page_for("GET", "/"), gate::page());
+    assert_eq!(gate::page_for("GET", gate::PATH), gate::page());
     assert!(
         gate::page()
             .headers
@@ -164,7 +281,7 @@ fn the_gate_assets_are_the_lenders_own_on_every_gate_host() {
 #[test]
 fn with_a_session_the_gate_lease_is_forwarded_path_and_query_kept() {
     let l = leases();
-    let cookie = format!("{}=s1", gate::SESSION_COOKIE);
+    let cookie = session();
     let p = proxy(answer(
         &l,
         "Rough-Pear.Example.Test.",
@@ -176,10 +293,10 @@ fn with_a_session_the_gate_lease_is_forwarded_path_and_query_kept() {
     assert_eq!(p.url, "https://tenant-b.example-sub.workers.dev/a/b?c=d");
     assert_eq!(p.host, GATED);
     assert_eq!(p.path, "/a/b?c=d");
-    // With a session, an unknown name is still the gate.
+    // With a session, an unknown name is still refused.
     assert_eq!(
         answer(&l, "never-given.example.test", "GET", "/", &cookie, NOW),
-        Answer::Gate
+        Answer::Refused
     );
 }
 
@@ -188,16 +305,16 @@ fn a_site_lease_shows_and_refuses_what_it_does_not_carry() {
     let l = leases();
     let p = proxy(answer(&l, SHOWN, "GET", "/", "", NOW));
     assert_eq!(p.url, "https://tenant-c.example-sub.workers.dev/");
-    assert_eq!(answer(&l, SHOWN, "PUT", "/x", "", NOW), Answer::NotFound);
+    assert_eq!(answer(&l, SHOWN, "PUT", "/x", "", NOW), Answer::Refused);
 }
 
 #[test]
 fn a_lease_without_an_origin_answers_as_unknown() {
     let mut l = leases();
     l.origins.clear();
-    let cookie = format!("{}=s1", gate::SESSION_COOKIE);
-    assert_eq!(answer(&l, GATED, "GET", "/", &cookie, NOW), Answer::Gate);
-    assert_eq!(answer(&l, SHOWN, "GET", "/", "", NOW), Answer::Gate);
+    let cookie = session();
+    assert_eq!(answer(&l, GATED, "GET", "/", &cookie, NOW), Answer::Refused);
+    assert_eq!(answer(&l, SHOWN, "GET", "/", "", NOW), Answer::Refused);
     assert_eq!(
         answer(&l, GATED, "POST", gate::CHALLENGE, "", NOW),
         Answer::Challenge

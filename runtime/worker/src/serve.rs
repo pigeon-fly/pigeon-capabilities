@@ -9,14 +9,18 @@
 //! - A borrower with a zone of its own (plan.md E): its own zones' hosts as a lender's; its
 //!   lent name, and its workers.dev address, as a borrower's.
 //! - A borrower (a lent name, reached only through the lender, signed): the face is the gate
-//!   ([`decide_lent`]). Without a session every path answers the gate page, and the gate's
-//!   endpoints answer under `/_pigeon/gate/`; the mail handover is the lender's own endpoint.
-//!   With a session the table answers per path.
+//!   ([`decide_lent`]). Without a session every path is refused ([`refused`], the one empty
+//!   404) but the sign-in page at `/_pigeon/gate/` and the gate's endpoints under it; the mail
+//!   handover is the lender's own endpoint. With a session the table answers per path.
+//!
+//! What every refusal sends is [`refused`], whatever the method: [`lender_page`],
+//! [`borrower_page`] and [`own_name`] say which answers are fixed pages and which those are.
 //!
 //! Files are stored as `pigeon build` lays them out: public files at their site path, private
 //! ones under `_private/` (not served yet), the runtime's own objects under `_pigeon/` (never
 //! served).
 
+use pigeon_spaces_names::lend::Answer as Lent;
 use pigeon_web_routes::{Access, Answer, Compiled, gate, resolve};
 
 use crate::lend::{MAIL_PATH, bare};
@@ -29,8 +33,11 @@ pub const VERSION_PATH: &str = "/_pigeon/version";
 /// What the Worker does for one request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
-    /// `web.routes::gate::page_for(method, path)`: the gate page, or one of its assets.
+    /// `web.routes::gate::page_for(method, path)`: the sign-in page at `gate::PATH`, or one
+    /// of its assets.
     Gate,
+    /// The one refusal ([`refused`]): no session, and not the sign-in page.
+    Refused,
     /// The gate's challenge endpoint.
     Challenge,
     /// The gate's verify endpoint.
@@ -168,10 +175,12 @@ pub fn decide_lent(
         Some("enrol") => return Decision::Enrol,
         _ => {}
     }
-    // The gate's assets are the same for everyone, signed in or not.
-    let get = method.eq_ignore_ascii_case("GET") || method.eq_ignore_ascii_case("HEAD");
-    if !session || (get && gate::is_asset(path)) {
+    // The sign-in page and its assets are the same for everyone, signed in or not.
+    if gate::is_page(method, path) {
         return Decision::Gate;
+    }
+    if !session {
+        return Decision::Refused;
     }
     if method != "GET" && method != "HEAD" {
         return Decision::MethodNotAllowed;
@@ -204,16 +213,76 @@ pub fn security_headers(csp: &str) -> [(&str, &str); 4] {
     ]
 }
 
-/// The one 404 of a lent name: for an unsigned request, a request signed wrong, and a path
-/// nothing answers. Fixed: no space, name or reason in it.
+/// The one refusal: `web.routes::gate::refused_page()`, `404` with an empty body and fixed
+/// headers, sent the same for `GET` and `HEAD`. A lent name's every "never given": an
+/// unsigned request, a request signed wrong, a path nothing answers, no session, a refused
+/// federation call; and the lender's for a name it never gave.
+pub fn refused() -> gate::Page {
+    gate::refused_page()
+}
+
+/// The one 404 of a lent name: [`refused`].
 pub fn not_found() -> gate::Page {
-    gate::Page {
-        status: 404,
-        headers: vec![
-            ("content-type".into(), "text/plain; charset=utf-8".into()),
-            ("cache-control".into(), "no-store".into()),
-            ("x-content-type-options".into(), "nosniff".into()),
-        ],
-        body: "Not found".into(),
+    refused()
+}
+
+/// The fixed page a lender sends for the lease table's answer `a` to `method` at `path`; none
+/// for a challenge (fresh each time) or a request forwarded.
+pub fn lender_page(a: &Lent, method: &str, path: &str) -> Option<gate::Page> {
+    match a {
+        Lent::Gate => Some(gate::page_for(method, path)),
+        Lent::NotSignedIn => Some(gate::refused()),
+        Lent::Refused => Some(refused()),
+        Lent::Challenge | Lent::Proxy(_) => None,
     }
 }
+
+/// The fixed page a borrower sends for a decision the console did not answer; none for the
+/// site's.
+pub fn borrower_page(d: &Decision, method: &str, path: &str) -> Option<gate::Page> {
+    match d {
+        Decision::Gate => Some(gate::page_for(method, path)),
+        // The gate's endpoints and the handover were the console's and the handover's to
+        // answer; what reaches here is refused.
+        Decision::Refused
+        | Decision::Challenge
+        | Decision::Verify
+        | Decision::EnrolOptions
+        | Decision::Enrol
+        | Decision::Mail => Some(refused()),
+        _ => None,
+    }
+}
+
+/// What a lender's own name answers for its console's paths ([`lender_console_path`]), before
+/// the console is asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OwnName {
+    /// The sign-in page or an asset, as on every name.
+    Page(gate::Page),
+    /// Refused: a headless console's path other than federation's and a proposer's.
+    Refused,
+    /// The console's to answer; what it does not answer is refused.
+    Console,
+}
+
+/// A lender's own name: `method` at `path` for a console, `headless` or not.
+pub fn own_name(method: &str, path: &str, headless: bool) -> OwnName {
+    if gate::is_page(method, path) {
+        OwnName::Page(gate::page_for(method, path))
+    } else if headless && !headless_path(path) {
+        OwnName::Refused
+    } else {
+        OwnName::Console
+    }
+}
+
+/// The paths a headless console answers on a lender's own name: federation's, and a
+/// proposer's (the account, the status, the stage, proposals, the read asked for).
+pub fn headless_path(path: &str) -> bool {
+    let bare = bare(path);
+    bare.starts_with("/_pigeon/federation/") || crate::console::proposer_path(bare)
+}
+
+#[cfg(test)]
+mod tests;

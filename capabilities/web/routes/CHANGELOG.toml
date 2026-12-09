@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.0"
+breaking = true
+summary = "The gate refuses instead of showing a sign-in page everywhere. `gate::refused_page()`: the one answer for everything never given, `404` with an empty body and the fixed `REFUSED_HEADERS` (`cache-control: no-store`, `referrer-policy: no-referrer`, `x-content-type-options: nosniff`, `x-robots-tag: noindex`), the same for `GET` and `HEAD`, never a redirect. The sign-in page lives at one path, `gate::PATH` (`/_pigeon/gate/`): `page_for(method, path)` answers the page there and the assets at `JS` and `CSS`, and `refused_page()` for anything else; `is_page`. After a passkey the page goes to the verification's `next`, a path on the host, instead of reloading. `has_session` holds only for a session cookie whose value has a session id's shape (`SESSION_ID_LEN`, 43 base64url characters; `is_session_id`)."
+migration = "A host that sent `page_for` for every sessionless path now sends the one empty 404 there; bookmark `https://<name>/_pigeon/gate/` to sign in. A lender and every space it lends names to move to this version together (runtime 0.4.1), so the refusal and the page stay byte-identical across them."
+
+[[entry]]
 version = "0.3.1"
 summary = "A redirect on a path of a host a site serves (`Host::Served::redirects`, `PathRedirect`): requests at or under it go to its `to`, what is under it and the query kept with `keep_path`, before the mounts. A redirect at `/` still takes the whole host; one on a path of a host no site serves is `web.routes.redirect_path`, one pointing under itself `web.routes.redirect_loop`, one on a mounted path `routes.overlap`. A table with none compiles, and digests, as before. A borrowed name with no route is no longer noted as unrouted: the space's console answers at its root."
 

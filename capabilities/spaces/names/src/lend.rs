@@ -6,9 +6,10 @@
 //!   [`lender_plan`](crate::lender_plan)'s table and each lease's [`Origin`], made by
 //!   [`leases`].
 //! - [`answer`]: a request for a host under a lending zone, as
-//!   [`LeaseTable::forward`](crate::LeaseTable::forward) decides it: the gate page, the gate's
-//!   decoy endpoints, 404, or a [`Proxy`] to the lease's origin. [`mail`]: where a message for a
-//!   lent name is handed over.
+//!   [`LeaseTable::forward`](crate::LeaseTable::forward) decides it: the sign-in page, the
+//!   gate's decoy endpoints, the one refusal, or a [`Proxy`] to the lease's origin; what comes
+//!   back from the origin ([`Proxy::back`]); and the floor under every refusal's time
+//!   ([`MIN_REFUSAL_MS`]). [`mail`]: where a message for a lent name is handed over.
 //! - [`Signed`] and [`Lender`]: the request to the origin, signed with Ed25519 over
 //!   [`message`]: `pigeon-lend-v1\n<METHOD>\n<lent host>\n<path>[?query]\n<time>\n<hex sha256
 //!   of body>` (and, for a mail handover, `\n<mail from>\n<mail to>`), sent as
@@ -47,6 +48,35 @@ pub const MAIL_PATH: &str = "/_pigeon/mail";
 pub const MAX_SKEW_MS: i64 = 60_000;
 /// The value of a lease's `forward_to` that means the lender's Worker's `FORWARD_TO` binding.
 pub const FORWARD_TO_BINDING: &str = "${FORWARD_TO}";
+
+/// The least time, in milliseconds from the request's arrival, before the lender sends a
+/// refusal or a gate endpoint's answer for a name under its zones, whether it answered itself
+/// or its borrower did ([`refusal_wait_ms`]).
+///
+/// Why: a credential of the right shape (a session cookie, a proposer key), a `POST` under
+/// federation's path and a gate endpoint are forwarded for a lease but answered at once for a
+/// name never given, so without a floor the answer's time would tell a lent name from an
+/// unknown one. The forwarded refusal costs one subrequest to the borrower's `workers.dev`
+/// origin and one or two bucket reads there; measured from outside in December 2026 it added
+/// about 90 to 130 ms over a local answer, with rare outliers past 400 ms. 250 ms is about
+/// twice the typical cost: most forwarded refusals land under the floor and are sent at it,
+/// as every local one is. A forward slower than the floor still shows (the tail), so the
+/// floor bounds what one request tells rather than closing it; raise it if the origin gets
+/// slower. It costs nothing for a visitor who is let through, and a sign-in waits it once.
+pub const MIN_REFUSAL_MS: i64 = 250;
+
+/// How long to wait before sending a refusal for a request that arrived at `arrived_ms`, at
+/// `now_ms`: what is left of [`MIN_REFUSAL_MS`], never negative.
+pub fn refusal_wait_ms(arrived_ms: i64, now_ms: i64) -> i64 {
+    (MIN_REFUSAL_MS - now_ms.saturating_sub(arrived_ms).max(0)).clamp(0, MIN_REFUSAL_MS)
+}
+
+/// The prefixes of a proposer key (`pigeon-runtime-transport`'s `PROPOSER_PREFIXES`; the
+/// Worker's tests check they agree). A key is one of them and [`KEY_BODY_LEN`] base64url
+/// characters.
+pub const KEY_PREFIXES: &[&str] = &["pgp_", "wbp_"];
+/// The length of a proposer key after its prefix: 32 random bytes, base64url without padding.
+pub const KEY_BODY_LEN: usize = 43;
 
 /// The lent host the visitor asked for, lowercase.
 pub const H_LENT: &str = "x-pigeon-lent";
@@ -415,21 +445,72 @@ pub struct Proxy {
     pub host: String,
     pub path: String,
     pub drop_cookies: Vec<String>,
+    /// A `gate` lease: what comes back is read by [`Proxy::back`].
+    pub gated: bool,
+    /// One of the gate's endpoints (`challenge`, `verify`, `enrol_options`, `enrol`).
+    pub endpoint: bool,
+}
+
+/// What the lender sends for the origin's answer to a [`Proxy`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Back {
+    /// The origin's answer, its headers through [`response_headers`].
+    Pass,
+    /// The lender's own `web.routes::gate::refused_page()`, after [`MIN_REFUSAL_MS`]: what a
+    /// name never given gets, so a borrower's refusal is not told from it by its headers.
+    Refused,
+    /// The lender's own `gate::refused()`, after the floor: a gate endpoint's failure.
+    NotSignedIn,
+    /// A gate endpoint's answer: the origin's body and status with the gate's fixed JSON
+    /// headers (`gate::json_page`'s) and any `Set-Cookie` that passes, after the floor.
+    Endpoint,
+}
+
+impl Proxy {
+    /// What the lender sends when the origin answers `status` (`None`: it did not answer at
+    /// all), `empty` when that answer has no body (the lender reads it for a `gate` lease's
+    /// `404` only). A `gate` lease's empty `404`, the borrower's refusal, and its failure to
+    /// answer are the lender's own refusal; an endpoint's `401` its own `gate::refused()`. A
+    /// `404` with a body comes only to a visitor the borrower let through (the console's
+    /// "no such proposal", a site's 404 page) and passes. A `site` lease's answer passes, and
+    /// its failure is the lender's `502` (`None`).
+    pub fn back(&self, status: Option<u16>, empty: bool) -> Option<Back> {
+        match (self.gated, self.endpoint, status) {
+            (false, _, Some(_)) => Some(Back::Pass),
+            (false, _, None) => None,
+            (true, true, Some(401)) => Some(Back::NotSignedIn),
+            (true, true, Some(s)) if s < 500 => Some(Back::Endpoint),
+            (true, false, Some(404)) if empty => Some(Back::Refused),
+            (true, false, Some(_)) => Some(Back::Pass),
+            (true, _, _) => Some(Back::Refused),
+        }
+    }
 }
 
 /// What the lender's Worker answers for a host under a lending zone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer {
-    /// `web.routes::gate::page_for(method, path)`, byte for byte: the gate page, or one of
-    /// its assets.
+    /// `web.routes::gate::page_for(method, path)`, byte for byte: the sign-in page at
+    /// `gate::PATH`, or one of its assets.
     Gate,
     /// A fresh `gate::challenge` for the host, as a borrower's would be.
     Challenge,
     /// `gate::refused()`: a verification or an enrolment on a name never given.
+    NotSignedIn,
+    /// `gate::refused_page()`: the one empty 404 for everything never given.
     Refused,
-    /// A `site` lease, and a method it does not carry.
-    NotFound,
     Proxy(Proxy),
+}
+
+impl Answer {
+    /// Whether the lender sends it only after [`MIN_REFUSAL_MS`]: every answer a lease would
+    /// have forwarded (a refusal, a decoy endpoint's).
+    pub fn waits(&self) -> bool {
+        matches!(
+            self,
+            Answer::Challenge | Answer::NotSignedIn | Answer::Refused
+        )
+    }
 }
 
 fn origin_url(origin: &str, path: &str) -> String {
@@ -450,9 +531,11 @@ pub fn answer(
     answer_for(leases, host, method, path, cookie, "", now_ms)
 }
 
-/// [`answer`], with the request's `Authorization` header too: a `Bearer` key (a borrower's
-/// proposer key) counts as a session, so it is forwarded to a lease's borrower, which answers a
-/// key it does not know with the gate page, as the lender answers any name it never gave.
+/// [`answer`], with the request's `Authorization` header too: a `Bearer` proposer key of the
+/// right shape ([`is_proposer_key`]) counts as a session, so it is forwarded to a lease's
+/// borrower, which refuses a key it does not know as the lender refuses any name it never
+/// gave. A session cookie counts only with a session id's shape (`gate::has_session`): nothing
+/// else is forwarded, so nothing else can time a lease against a name never given.
 pub fn answer_for(
     leases: &Leases,
     host: &str,
@@ -464,41 +547,70 @@ pub fn answer_for(
 ) -> Answer {
     let host = pigeon_web_routes::names::normal_host(host);
     let session = pigeon_web_routes::gate::has_session(cookie) || bearer(authorization);
-    match leases.table.forward(&host, method, path, session, now_ms) {
-        Forwarding::Gate => Answer::Gate,
-        Forwarding::GateDecoy { endpoint } => match endpoint.as_str() {
-            "challenge" => Answer::Challenge,
-            _ => Answer::Refused,
-        },
-        Forwarding::NotFound => Answer::NotFound,
-        Forwarding::Forward {
-            path, drop_cookies, ..
-        }
-        | Forwarding::GateEndpoint {
-            path, drop_cookies, ..
-        } => match leases.origins.get(&host) {
-            Some(o) => Answer::Proxy(Proxy {
-                url: origin_url(&o.origin, &path),
-                origin: o.origin.trim_end_matches('/').to_owned(),
-                host,
-                path,
-                drop_cookies,
-            }),
-            None => match pigeon_web_routes::gate::endpoint(method, &path) {
-                Some("challenge") => Answer::Challenge,
-                Some(_) => Answer::Refused,
-                None => Answer::Gate,
-            },
-        },
+    let decoy = |path: &str| match pigeon_web_routes::gate::endpoint(method, path) {
+        Some("challenge") => Answer::Challenge,
+        Some(_) => Answer::NotSignedIn,
+        None => Answer::Refused,
+    };
+    let (path, drop_cookies, gated, endpoint) =
+        match leases.table.forward(&host, method, path, session, now_ms) {
+            Forwarding::Gate => return Answer::Gate,
+            Forwarding::GateDecoy { endpoint } => {
+                return match endpoint.as_str() {
+                    "challenge" => Answer::Challenge,
+                    _ => Answer::NotSignedIn,
+                };
+            }
+            Forwarding::Refused => return Answer::Refused,
+            Forwarding::Forward {
+                path, drop_cookies, ..
+            } => {
+                let gated = leases
+                    .table
+                    .rows
+                    .get(&host)
+                    .is_some_and(|r| r.face.is_gate());
+                (path, drop_cookies, gated, false)
+            }
+            Forwarding::GateEndpoint {
+                path, drop_cookies, ..
+            } => (path, drop_cookies, true, true),
+        };
+    match leases.origins.get(&host) {
+        Some(o) => Answer::Proxy(Proxy {
+            url: origin_url(&o.origin, &path),
+            origin: o.origin.trim_end_matches('/').to_owned(),
+            host,
+            path,
+            drop_cookies,
+            gated,
+            endpoint,
+        }),
+        None => decoy(&path),
     }
 }
 
-/// Whether `authorization` holds a `Bearer` key (any: the borrower checks it).
+/// Whether `key` has a proposer key's shape: one of [`KEY_PREFIXES`], then [`KEY_BODY_LEN`]
+/// base64url characters.
+pub fn is_proposer_key(key: &str) -> bool {
+    KEY_PREFIXES.iter().any(|p| {
+        key.strip_prefix(p).is_some_and(|b| {
+            b.len() == KEY_BODY_LEN
+                && b.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+        })
+    })
+}
+
+/// Whether `authorization` holds a `Bearer` proposer key ([`is_proposer_key`]; whether it is
+/// live is the borrower's to check).
 fn bearer(authorization: &str) -> bool {
     authorization
         .trim()
         .split_once(' ')
-        .is_some_and(|(kind, key)| kind.eq_ignore_ascii_case("bearer") && !key.trim().is_empty())
+        .is_some_and(|(kind, key)| {
+            kind.eq_ignore_ascii_case("bearer") && is_proposer_key(key.trim())
+        })
 }
 
 /// A message handed over to a lease's origin.

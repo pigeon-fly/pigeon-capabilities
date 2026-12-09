@@ -193,7 +193,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// The session a cookie's value names, if it is one and still good; none on a headless
     /// console, which signs nobody in.
     pub async fn session_of(&self, value: &str, now_ms: i64) -> Option<SessionRecord> {
-        if self.cfg.headless() || value.len() != 43 {
+        if self.cfg.headless() || !gate::is_session_id(value) {
             return None;
         }
         let (s, _) = get_json::<S, SessionRecord>(self.state, &at::session(&hash(value)))

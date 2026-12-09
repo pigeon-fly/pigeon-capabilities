@@ -2,8 +2,11 @@
 //! executor that applies an approved plan on a key minted for it (N5).
 //!
 //! Everything here comes after the lender's signature, and before sign-in answers exactly what
-//! the lender's decoy answers for a name it never gave: the gate page for every path, a fresh
+//! the lender answers for a name it never gave: the one refusal (`gate::refused_page`, an empty
+//! 404) for every path but the sign-in page at `gate::PATH` (`/_pigeon/gate/`), a fresh
 //! challenge of the same shape, and `gate::refused()` for every failed verify or enrolment.
+//! Signed in, the page goes to [`Config::page`] (`/console/`, or `/` on a lent name that serves
+//! no site).
 //! Only three things are let past without a session, each with its own secret: the gate's
 //! enrolment with a one-time code (the first passkey, `gate::ENROL_OPTIONS` and `gate::ENROL`,
 //! [`auth`]), a proposer key (the command line's `propose`), and the gate's sign-in itself.
@@ -294,7 +297,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Who::Nobody
     }
 
-    /// The console's answer, or none: then the request is the gate's (no session) or the
+    /// The console's answer, or none: then the request is refused (no session) or the
     /// site's (the owner's session). Nothing is answered here for anyone it is not for. A
     /// headless console answers no owner's route: only a proposer's.
     pub async fn route(&self, who: &Who, req: &Req<'_>, env: &Env) -> Option<Reply> {

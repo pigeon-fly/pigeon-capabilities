@@ -10,6 +10,19 @@ console: passkeys, the owner's page, proposals, approvals, and the executor on t
 secret, which sweeps tokens and keeps a snapshot of the account. With `console = "headless"`
 it runs the proposal queue, the executor and federation's endpoints, and no page: no sign-in,
 no passkeys, no owner's routes, the gate's endpoints answered as for a name never given.
+
+Everything never given is one answer (`serve::refused`, `web.routes::gate::refused_page`):
+`404`, an empty body, `cache-control: no-store`, `referrer-policy: no-referrer`,
+`x-content-type-options: nosniff`, `x-robots-tag: noindex`, for `GET` and `HEAD` alike, never
+a redirect. A lender sends it for a name under its zone it never gave, unknown or expired, for
+a gate lease without a session (or with a cookie or key of the wrong shape), for its own
+headless console's paths, and in place of a borrower's own refusal; a borrower sends it for
+anything unsigned and anything without a session; a refused federation call is the same. A
+lender's refusals and gate endpoint answers wait for `MIN_REFUSAL_MS` (250 ms,
+`spaces.names::lend`) from the request's arrival, and it reads a request's body whatever the
+answer, so neither time nor an upload's progress tells a lease from a name never given. The
+sign-in page has one path, `/_pigeon/gate/`, answered alike on every name; after a passkey it
+goes to the console's page.
 Proposals are approved only by the remote `approvers`, from their own platforms' consoles;
 a proposer's request or a federated call arms the executor's alarm. A console with a page
 refuses to approve, with a passkey here, a proposal that would make it headless: its

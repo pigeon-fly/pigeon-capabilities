@@ -1,6 +1,6 @@
 //! Two federating consoles in memory: home-a's owner reads home-b's proposals and account
 //! through a token exchange, the reads stop when home-b stops sharing, and every refusal is
-//! answered as the gate.
+//! the one refusal, as for a name never given.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -124,7 +124,7 @@ fn env(seed: u8) -> Env {
     }
 }
 
-/// home-b's endpoints, reached as `fetch` would: the gate's refusal is a 404 with no JSON.
+/// home-b's endpoints, reached as `fetch` would: the one refusal is a 404 with no JSON.
 struct To<'a> {
     b: &'a Console<'a, Memory, NoApi>,
     calls: RefCell<Vec<String>>,
@@ -184,7 +184,7 @@ impl Web for To<'_> {
                 Reply::Json { status, body, .. } => Ok((status, body)),
                 other => Err(format!("not JSON: {other:?}")),
             },
-            Some(Federated::AsTheGate(_)) => Ok((404, Value::Null)),
+            Some(Federated::Refused(_)) => Ok((404, Value::Null)),
             None => Ok((404, Value::Null)),
         }
     }
@@ -268,7 +268,7 @@ fn a_trusted_space_s_proposals_are_read_until_it_stops_sharing() {
         assert_eq!(b_state.list(fed::TOKENS).await.unwrap().len(), 1);
         assert_eq!(b_state.list(SEEN).await.unwrap().len(), 1);
 
-        // The same assertion again is refused, as the gate: seen once.
+        // The same assertion again is refused, as a name never given: seen once.
         let replayed = web.exchanged.borrow().clone();
         let replay = Req {
             method: "POST",
@@ -280,14 +280,14 @@ fn a_trusted_space_s_proposals_are_read_until_it_stops_sharing() {
         };
         assert!(matches!(
             b.federation(&replay, &env(90)).await,
-            Some(Federated::AsTheGate(_))
+            Some(Federated::Refused(_))
         ));
         // A second read signs a new one, and is answered.
         let again = a.peer_reads(&web, &env(2)).await;
         assert!(again[0].errors.is_empty(), "{:?}", again[0].errors);
         assert_eq!(b_state.list(SEEN).await.unwrap().len(), 2);
 
-        // home-b stops sharing: the exchange is refused, as the gate.
+        // home-b stops sharing: the exchange is refused, as a name never given.
         let unshared = record("home-b", "home-a", &public(&SECRET_A), "");
         let b2_cfg = config("home-b", &unshared, Some(FORWARD));
         let b2 = Console::new(&b2_cfg, &b_state, &b_state, &NoApi);
@@ -317,7 +317,7 @@ fn a_trusted_space_s_proposals_are_read_until_it_stops_sharing() {
         };
         assert!(matches!(
             b2.federation(&token_req, &env(9)).await,
-            Some(Federated::AsTheGate(_))
+            Some(Federated::Refused(_))
         ));
 
         // Tokens and seen ids are cleared once past their time.
@@ -359,7 +359,7 @@ fn a_space_that_does_not_federate_answers_nothing_and_reads_nothing() {
 }
 
 #[test]
-fn a_bad_body_or_a_get_is_refused_as_the_gate_or_not_answered() {
+fn a_bad_body_or_a_get_is_refused_or_not_answered() {
     pollster::block_on(async {
         let rec = record("home-b", "home-a", &public(&SECRET_A), SHARE);
         let cfg = config("home-b", &rec, None);
@@ -375,7 +375,7 @@ fn a_bad_body_or_a_get_is_refused_as_the_gate_or_not_answered() {
         };
         assert!(matches!(
             b.federation(&req, &env(1)).await,
-            Some(Federated::AsTheGate(_))
+            Some(Federated::Refused(_))
         ));
         req.method = "GET";
         assert!(b.federation(&req, &env(1)).await.is_none());
@@ -539,13 +539,13 @@ fn the_owner_approves_a_trusted_space_s_proposal_with_their_passkey_here() {
             .unwrap();
         assert_eq!(json_of(&again).0, 403);
 
-        // The signed approval sent again is refused there, as the gate: seen once.
+        // The signed approval sent again is refused there, as a name never given: seen once.
         let replay = web.decided.borrow().clone();
         let mut req = post(fed::APPROVE, &replay);
         req.origin = None;
         assert!(matches!(
             b.federation(&req, &env(40)).await,
-            Some(Federated::AsTheGate(_))
+            Some(Federated::Refused(_))
         ));
 
         // A digest that is not the proposal's is refused there, and says why.
@@ -603,7 +603,7 @@ fn the_owner_approves_a_trusted_space_s_proposal_with_their_passkey_here() {
 }
 
 #[test]
-fn a_decision_from_a_space_that_is_not_an_approver_is_answered_as_the_gate() {
+fn a_decision_from_a_space_that_is_not_an_approver_is_refused() {
     pollster::block_on(async {
         let a_cfg = config(
             "home-a",
@@ -916,13 +916,13 @@ fn an_approver_issues_a_proposer_key_to_a_headless_space_and_revokes_it() {
         assert!(!text.contains(&h) && !text.contains(&h[..13]), "{text}");
         assert!(reads[0].account.is_none(), "not accepted");
 
-        // The signed key sent again is refused there, as the gate: seen once.
+        // The signed key sent again is refused there, as a name never given: seen once.
         let replay = web.decided.borrow().clone();
         let mut req = post(fed::PROPOSER, &replay);
         req.origin = None;
         assert!(matches!(
             b.federation(&req, &env(40)).await,
-            Some(Federated::AsTheGate(_))
+            Some(Federated::Refused(_))
         ));
 
         // An approval, signed with the same trust key, is not a proposer key.
@@ -944,7 +944,7 @@ fn an_approver_issues_a_proposer_key_to_a_headless_space_and_revokes_it() {
         req.origin = None;
         assert!(matches!(
             b.federation(&req, &env(42)).await,
-            Some(Federated::AsTheGate(_))
+            Some(Federated::Refused(_))
         ));
 
         // Revoke it by its id: the key stops.

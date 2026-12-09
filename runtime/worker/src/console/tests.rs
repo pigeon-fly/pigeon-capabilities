@@ -866,7 +866,7 @@ fn a_proposer_reads_the_status_of_its_proposals_and_the_worker() {
         !body.to_string().contains("\"inputs\""),
         "no inputs in the status"
     );
-    // Without a key: the gate's.
+    // Without a key: not the console's (refused).
     assert!(block(console.route(&Who::Nobody, &req, &env())).is_none());
 }
 
@@ -911,7 +911,7 @@ fn a_proposer_asks_the_executor_to_look_for_a_zone() {
         );
     }
     assert!(!console.take_read_now());
-    // Nobody: the gate's.
+    // Nobody: not the console's (refused).
     assert!(
         block(console.route(
             &Who::Nobody,

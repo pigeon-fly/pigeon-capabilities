@@ -1,18 +1,23 @@
-//! The gate: what a host whose face is `gate` (the default) answers until its visitor has signed
-//! in with a passkey. Every path answers the gate page; the console and private paths stay as
-//! they are behind it; the gate's own paths sit under the Worker's reserved `/_pigeon/`: its
-//! endpoints ([`CHALLENGE`], [`VERIFY`], [`ENROL_OPTIONS`], [`ENROL`]) and its two assets
-//! ([`JS`], [`CSS`]).
+//! The gate: how a host whose face is `gate` (the default) signs a visitor in with a passkey,
+//! and the one answer for everything it never gives.
 //!
-//! **No enumeration.** A lender answers the gate for a name it lends with `gate` and for every
-//! unknown, expired or never-given name, byte for byte the same: the page and its assets are
+//! **Refusal.** Until its visitor has signed in, a `gate` host answers every path but the gate's
+//! own with [`refused_page`]: `404`, an empty body and the fixed [`REFUSED_HEADERS`], for `GET`
+//! and `HEAD` alike, never a redirect. A browser shows its own error page. A lender answers the
+//! same for every unknown, expired or never-given name, a headless console's paths, and a
+//! refused federation call, so "unknown" and "refused" cannot be told apart.
+//!
+//! **Sign-in.** The sign-in page lives at one fixed path, [`PATH`] (`/_pigeon/gate/`), with its
+//! two assets ([`JS`], [`CSS`]) and its endpoints ([`CHALLENGE`], [`VERIFY`], [`ENROL_OPTIONS`],
+//! [`ENROL`]) under it, in the Worker's reserved `/_pigeon/`. Every name under a lending zone
+//! answers it, unknown ones included, byte for byte the same: the page and its assets are
 //! constants rendered from no per-space input ([`page_for`]), their headers are fixed, their
 //! status 200. For an unknown name the lender answers the endpoints itself with responses of
 //! the same shape: a fresh random challenge with no `allowCredentials`, so discoverable
 //! passkeys are offered ([`challenge_options`]), and, for a verification or an enrolment, a
 //! failure the one way every failure is ([`refused`]): a borrower answers a wrong, expired or
-//! used enrolment code with the same. So a `gate` name cannot be told from an unknown one over
-//! HTTP; only `site` names show they exist.
+//! used enrolment code with the same. Once signed in, the page goes where the verification
+//! says (its `next`, the console's page), and the session cookie lets the host's paths through.
 //!
 //! **Content policy.** The page has no inline script or style: its script and style sheet are
 //! [`SCRIPT`] and [`STYLE`], served at [`JS`] and [`CSS`]. Every gate answer carries its own
@@ -25,7 +30,8 @@ use pigeon_kit::env::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-/// Where the gate's endpoints live: under the Worker's reserved `/_pigeon/`.
+/// The sign-in page's one path (`GET` or `HEAD`, any query), and where the gate's endpoints
+/// and assets live: under the Worker's reserved `/_pigeon/`.
 pub const PATH: &str = "/_pigeon/gate/";
 /// `POST`: a fresh WebAuthn challenge for the host.
 pub const CHALLENGE: &str = "/_pigeon/gate/challenge";
@@ -43,6 +49,8 @@ pub const JS: &str = "/_pigeon/gate/gate.js";
 pub const CSS: &str = "/_pigeon/gate/gate.css";
 /// The session cookie the gate sets once signed in (`__Host-`: this host only, no `Domain`).
 pub const SESSION_COOKIE: &str = "__Host-pigeon-gate";
+/// The length of a session id: 32 random bytes, base64url without padding.
+pub const SESSION_ID_LEN: usize = 43;
 /// How long a challenge may be answered, in milliseconds.
 pub const TIMEOUT_MS: u64 = 60_000;
 /// The label of the env's random stream a challenge is drawn from.
@@ -86,15 +94,17 @@ pub const HTML: &str = r#"<!doctype html>
 "#;
 
 /// The gate page's script, served at [`JS`]. Sign-in: [`CHALLENGE`], the browser's passkey
-/// prompt, the assertion to [`VERIFY`], a reload once a session is set. Enrolment: the code to
-/// [`ENROL_OPTIONS`], the browser's passkey creation, the registration and the code to
-/// [`ENROL`], a reload. Every failure shows the same "Not signed in.".
+/// prompt, the assertion to [`VERIFY`], then once a session is set the answer's `next` (a path
+/// on this host; `/` otherwise). Enrolment: the code to [`ENROL_OPTIONS`], the browser's
+/// passkey creation, the registration and the code to [`ENROL`], then its `next`. Every failure
+/// shows the same "Not signed in.".
 pub const SCRIPT: &str = r#""use strict";
 const b64 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
 const enc = a => btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const $ = id => document.getElementById(id);
 const fail = () => { $("msg").textContent = "Not signed in."; };
 const post = (path, body) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const go = async res => { const r = await res.json(); const n = r && r.next; location.assign(typeof n === "string" && n.startsWith("/") && !n.startsWith("//") ? n : "/"); };
 async function signIn() {
   const o = await (await post("/_pigeon/gate/challenge", {})).json();
   o.challenge = b64(o.challenge);
@@ -104,7 +114,7 @@ async function signIn() {
     id: c.id, clientDataJSON: enc(r.clientDataJSON), authenticatorData: enc(r.authenticatorData),
     signature: enc(r.signature), userHandle: r.userHandle ? enc(r.userHandle) : null });
   if (!res.ok) { throw new Error("refused"); }
-  location.reload();
+  await go(res);
 }
 async function enrol() {
   const code = $("code").value.trim();
@@ -120,7 +130,7 @@ async function enrol() {
     id: c.id, clientDataJSON: enc(r.clientDataJSON), authenticatorData: enc(r.getAuthenticatorData()),
     publicKey: enc(r.getPublicKey()), publicKeyAlgorithm: r.getPublicKeyAlgorithm() } });
   if (!res.ok) { throw new Error("refused"); }
-  location.reload();
+  await go(res);
 }
 document.addEventListener("DOMContentLoaded", () => {
   $("go").addEventListener("click", () => signIn().catch(fail));
@@ -199,15 +209,56 @@ fn bare(path: &str) -> &str {
     path.split(['?', '#']).next().unwrap_or("/")
 }
 
-/// What the gate answers for `method` at `path` (with any `?query`) that is not an endpoint:
-/// `GET` or `HEAD` of an asset path, the asset; anything else, the page. The same from every
-/// host.
+fn get_or_head(method: &str) -> bool {
+    method.eq_ignore_ascii_case("GET") || method.eq_ignore_ascii_case("HEAD")
+}
+
+/// Whether `method` at `path` (with any `?query`) is the sign-in page or one of its assets:
+/// `GET` or `HEAD` of [`PATH`], [`JS`] or [`CSS`]. The same on every host, signed in or not.
+pub fn is_page(method: &str, path: &str) -> bool {
+    get_or_head(method) && matches!(bare(path), PATH | JS | CSS)
+}
+
+/// What a `gate` host answers for `method` at `path` (with any `?query`) that is not an
+/// endpoint and not let through: `GET` or `HEAD` of [`PATH`] the page, of an asset the asset;
+/// anything else, [`refused_page`]. The same from every host.
 pub fn page_for(method: &str, path: &str) -> Page {
-    let get = method.eq_ignore_ascii_case("GET") || method.eq_ignore_ascii_case("HEAD");
+    if !get_or_head(method) {
+        return refused_page();
+    }
     match bare(path) {
-        JS if get => script(),
-        CSS if get => style(),
-        _ => page(),
+        PATH => page(),
+        JS => script(),
+        CSS => style(),
+        _ => refused_page(),
+    }
+}
+
+/// The status of [`refused_page`]: not found. Not `403` (it says something is there), not
+/// `421` (browsers retry it), never a redirect.
+pub const REFUSED_STATUS: u16 = 404;
+
+/// The headers of [`refused_page`], all of them, in this order: nothing per host, per space or
+/// per request (no `content-type` for the empty body, no cookie, no timing).
+pub const REFUSED_HEADERS: [(&str, &str); 4] = [
+    ("cache-control", "no-store"),
+    ("referrer-policy", "no-referrer"),
+    ("x-content-type-options", "nosniff"),
+    ("x-robots-tag", "noindex"),
+];
+
+/// The one answer for everything never given: [`REFUSED_STATUS`], [`REFUSED_HEADERS`], an
+/// empty body; for `GET` and `HEAD` alike. Built from constants only, so every caller sends the
+/// same bytes: an unknown or expired lent name, a `gate` name without a session, a headless
+/// console's paths, a borrower's request without a session, a refused federation call.
+pub fn refused_page() -> Page {
+    Page {
+        status: REFUSED_STATUS,
+        headers: REFUSED_HEADERS
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
+        body: String::new(),
     }
 }
 
@@ -260,7 +311,8 @@ pub fn challenge(env: &Env, host: &str) -> (Value, [u8; 32]) {
 
 /// [`VERIFY`]'s, [`ENROL_OPTIONS`]'s and [`ENROL`]'s answer to every failure (a wrong,
 /// expired or used code included), and to every attempt on an unknown name: one status,
-/// headers and body.
+/// headers and body. (The endpoints' own refusal, which the page's script reads; everything
+/// else never given is [`refused_page`].)
 pub fn refused() -> Page {
     Page {
         status: 401,
@@ -291,13 +343,23 @@ pub fn session_value(cookie_header: Option<&str>) -> Option<&str> {
         .filter(|v| !v.is_empty())
 }
 
-/// Whether `cookie_header` carries a gate session cookie (its value is the borrower's to check;
-/// a lender only forwards on it).
+/// Whether `v` has a session id's shape: [`SESSION_ID_LEN`] base64url characters. Only such a
+/// value is worth a lookup; anything else is no session.
+pub fn is_session_id(v: &str) -> bool {
+    v.len() == SESSION_ID_LEN
+        && v.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Whether `cookie_header` carries a gate session cookie whose value has a session id's shape
+/// ([`is_session_id`]). Whether it is a live session is the borrower's to check; a lender
+/// forwards on it, and on nothing less, so a cookie of any other shape is refused where it
+/// arrives, as for a name never given.
 pub fn has_session(cookie_header: &str) -> bool {
     cookie_header
         .split(';')
         .filter_map(|c| c.trim().split_once('='))
-        .any(|(name, value)| name.trim() == SESSION_COOKIE && !value.trim().is_empty())
+        .any(|(name, value)| name.trim() == SESSION_COOKIE && is_session_id(value.trim()))
 }
 
 /// What a host's face is: the gate (the default) or its site, public.
@@ -306,7 +368,8 @@ pub fn has_session(cookie_header: &str) -> bool {
 )]
 #[serde(rename_all = "snake_case")]
 pub enum Face {
-    /// Every path answers the gate until the visitor has signed in.
+    /// Every path but the sign-in page's is refused ([`refused_page`]) until the visitor has
+    /// signed in.
     #[default]
     Gate,
     /// The site, public (private paths still behind a passkey).
@@ -326,7 +389,7 @@ mod tests {
 
     #[test]
     fn the_page_names_nothing_of_a_space() {
-        let p = page();
+        let p = page_for("GET", PATH);
         assert_eq!(p.status, 200);
         assert!(!p.body.contains(".test"));
         assert_eq!(p, page());
@@ -391,12 +454,24 @@ mod tests {
     }
 
     #[test]
-    fn page_for_answers_assets_and_otherwise_the_page() {
+    fn page_for_answers_the_page_and_assets_and_otherwise_refuses() {
+        assert_eq!(page_for("GET", PATH), page());
+        assert_eq!(page_for("HEAD", &format!("{PATH}?next=1")), page());
         assert_eq!(page_for("GET", JS), script());
         assert_eq!(page_for("head", &format!("{CSS}?v=1")), style());
-        assert_eq!(page_for("POST", JS), page());
-        assert_eq!(page_for("GET", "/"), page());
-        assert_eq!(page_for("GET", "/_pigeon/gate/other.js"), page());
+        for (method, path) in [
+            ("POST", JS),
+            ("POST", PATH),
+            ("GET", "/"),
+            ("GET", "/console/"),
+            ("GET", "/_pigeon/gate"),
+            ("GET", "/_pigeon/gate/other.js"),
+            ("PUT", PATH),
+        ] {
+            assert_eq!(page_for(method, path), refused_page(), "{method} {path}");
+        }
+        assert!(is_page("GET", PATH) && is_page("HEAD", JS) && is_page("get", CSS));
+        assert!(!is_page("POST", PATH) && !is_page("GET", "/") && !is_page("GET", CHALLENGE));
         assert!(is_asset(JS) && is_asset(CSS) && !is_asset(CHALLENGE));
         assert_eq!(script().headers[0].1, "text/javascript; charset=utf-8");
         assert_eq!(style().headers[0].1, "text/css; charset=utf-8");
@@ -405,6 +480,39 @@ mod tests {
             assert!(SCRIPT.contains(&format!("\"{e}\"")), "{e}");
         }
         assert!(!SCRIPT.contains(".test") && !STYLE.contains(".test"));
+        // Signed in, it goes to the answer's `next`, only a path on this host; it never
+        // reloads the page it is on.
+        assert!(SCRIPT.contains("await go(res)") && !SCRIPT.contains("location.reload"));
+        assert!(SCRIPT.contains("!n.startsWith(\"//\")"));
+    }
+
+    #[test]
+    fn the_refusal_is_one_constant_empty_404() {
+        let r = refused_page();
+        assert_eq!(r.status, 404);
+        assert!(r.body.is_empty());
+        assert_eq!(
+            r.headers,
+            vec![
+                ("cache-control".to_owned(), "no-store".to_owned()),
+                ("referrer-policy".to_owned(), "no-referrer".to_owned()),
+                ("x-content-type-options".to_owned(), "nosniff".to_owned()),
+                ("x-robots-tag".to_owned(), "noindex".to_owned()),
+            ]
+        );
+        // Nothing that varies: no type for an empty body, no cookie, no length, no timing.
+        for (k, _) in &r.headers {
+            assert!(
+                !matches!(
+                    k.as_str(),
+                    "content-type" | "set-cookie" | "content-length" | "server-timing" | "location"
+                ),
+                "{k}"
+            );
+        }
+        // The same for GET and HEAD, and from every caller.
+        assert_eq!(page_for("GET", "/"), page_for("HEAD", "/"));
+        assert_eq!(page_for("GET", "/"), r);
     }
 
     #[test]
@@ -426,9 +534,23 @@ mod tests {
     }
 
     #[test]
-    fn a_session_is_its_cookie_set() {
-        assert!(has_session("a=1; __Host-pigeon-gate=xyz"));
+    fn a_session_is_its_cookie_set_with_an_id_s_shape() {
+        let id = "a".repeat(SESSION_ID_LEN);
+        assert!(has_session(&format!("a=1; __Host-pigeon-gate={id}")));
+        assert!(has_session(&format!(
+            "__Host-pigeon-gate=AZaz09-_{}",
+            "x".repeat(35)
+        )));
         assert!(!has_session("__Host-pigeon-gate="));
-        assert!(!has_session("pigeon-gate=xyz"));
+        assert!(!has_session("__Host-pigeon-gate=xyz"));
+        assert!(!has_session(&format!("__Host-pigeon-gate={id}a")));
+        assert!(!has_session(&format!(
+            "__Host-pigeon-gate={}+",
+            "a".repeat(42)
+        )));
+        assert!(!has_session(&format!("pigeon-gate={id}")));
+        // 32 random bytes, as the console issues a session id, have the shape.
+        let (o, _) = challenge(&Env::test(), "rough-pear.example.test");
+        assert!(is_session_id(o["challenge"].as_str().unwrap()));
     }
 }

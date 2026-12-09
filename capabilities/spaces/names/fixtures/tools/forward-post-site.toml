@@ -1,4 +1,4 @@
-summary = "A site's name takes GET and HEAD; a POST elsewhere is not found (a name lent with face site shows that it exists)."
+summary = "A site's name takes GET and HEAD; a POST elsewhere is refused (a name lent with face site shows that it exists)."
 tool = "forward"
 input.host = "rough-pear.example.test"
 input.method = "POST"
@@ -20,4 +20,4 @@ until = "2027-01-01"
 
 [expect]
 exact = true
-output = { answer = "not_found" }
+output = { answer = "refused" }

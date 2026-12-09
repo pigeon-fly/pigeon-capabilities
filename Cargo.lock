@@ -1188,7 +1188,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-names"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "base64",
  "ed25519-dalek",
@@ -1337,7 +1337,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-routes"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "base64",
  "pigeon-kit",

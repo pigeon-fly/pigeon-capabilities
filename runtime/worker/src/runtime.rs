@@ -20,7 +20,7 @@ use pigeon_cloud_cloudflare as cf;
 use pigeon_content::Head;
 use pigeon_email_receive::Context as MailContext;
 use pigeon_kit::Env as KitEnv;
-use pigeon_spaces_names::lend::{self as names, Answer, Leases, Lender, Signed};
+use pigeon_spaces_names::lend::{self as names, Answer, Back, Leases, Lender, Signed};
 use pigeon_web_routes::gate::{self as routes_gate, Page};
 use worker::{
     ByteStream, Conditional, Context, Env, Fetch, ForwardableEmailMessage, Headers, HttpMetadata,
@@ -32,7 +32,7 @@ use crate::console::{self, Console, Reply, Req};
 use crate::gate::{Passkeys, Verdict};
 use crate::lend::{self, Verified};
 use crate::mail::{self, Arrived, Done, Incoming, SHA256_META};
-use crate::serve::{self, Decision};
+use crate::serve::{self, Decision, OwnName};
 use crate::space::{Served, served};
 use crate::store::{Got, Listed, Store};
 
@@ -160,18 +160,41 @@ impl Stores {
 }
 
 /// A fixed answer with exactly its headers (a gate answer's own content policy among them;
-/// nothing of the site's is added).
+/// nothing of the site's is added). An empty body (the refusal's) is sent as no body, for
+/// `GET` and `HEAD` alike, so both go out the same.
 fn page(p: &Page, head: bool) -> Result<Response> {
     let h = Headers::new();
     for (k, v) in &p.headers {
         h.set(k, v)?;
     }
-    let r = if head {
+    let r = if head || p.body.is_empty() {
         Response::empty()?
     } else {
         Response::ok(p.body.clone())?
     };
     Ok(r.with_status(p.status).with_headers(h))
+}
+
+/// The one refusal (`serve::refused`), at once: a borrower's, whose lender holds it to the
+/// floor.
+fn refuse_now() -> Result<Response> {
+    page(&serve::refused(), false)
+}
+
+/// Waits out what is left of `names::MIN_REFUSAL_MS` since the request arrived at
+/// `arrived_ms`. The isolate's clock moves only across I/O, so an answer made without any
+/// waits the whole floor.
+async fn floor(arrived_ms: i64) {
+    let ms = names::refusal_wait_ms(arrived_ms, now_ms());
+    if ms > 0 {
+        worker::Delay::from(std::time::Duration::from_millis(ms as u64)).await;
+    }
+}
+
+/// The one refusal, a lender's: not before the floor.
+async fn refuse(arrived_ms: i64) -> Result<Response> {
+    floor(arrived_ms).await;
+    refuse_now()
 }
 
 fn plain(status: u16, text: &str) -> Result<Response> {
@@ -332,6 +355,7 @@ async fn site(s: &Served, req: &Request, env: &Env, d: Decision) -> Result<Respo
         }
         // The gate's decisions are a borrower's, answered before the site.
         Decision::Gate
+        | Decision::Refused
         | Decision::Challenge
         | Decision::Verify
         | Decision::EnrolOptions
@@ -339,13 +363,15 @@ async fn site(s: &Served, req: &Request, env: &Env, d: Decision) -> Result<Respo
         | Decision::Mail => {
             let method = req.method().to_string();
             let path = req.path();
-            page(&routes_gate::page_for(&method, &path), method == "HEAD")
+            let p = serve::borrower_page(&d, &method, &path).unwrap_or_else(serve::refused);
+            page(&p, method == "HEAD")
         }
     }
 }
 
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
+    let arrived = now_ms();
     let Some(s) = space(&env) else {
         return plain(404, "Not found");
     };
@@ -353,7 +379,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     if s.behind_lender(&host) {
         borrower(req, &env, &s).await
     } else {
-        lender(req, &env, &s).await
+        lender(req, &env, &s, arrived).await
     }
 }
 
@@ -408,7 +434,7 @@ fn lend_key(env: &Env) -> Option<Lender> {
         .and_then(|s| Lender::from_secret(&s.to_string()))
 }
 
-async fn lender(req: Request, env: &Env, s: &Served) -> Result<Response> {
+async fn lender(req: Request, env: &Env, s: &Served, arrived: i64) -> Result<Response> {
     let url = req.url()?;
     let host = url.host_str().unwrap_or_default().to_owned();
     let path = match url.query() {
@@ -418,26 +444,43 @@ async fn lender(req: Request, env: &Env, s: &Served) -> Result<Response> {
     // A borrower with a zone lends nothing: a name under its zone that no route serves is the
     // site's 404, not the lease table's.
     if !s.borrower() && serve::lent(&s.routes, &host) {
-        return lent(req, env, s, &host, &path).await;
+        return lent(req, env, s, &host, &path, arrived).await;
     }
     // The lender's own console, on its own name.
     if let Some(cfg) = &s.console
         && host.eq_ignore_ascii_case(&cfg.rp.id)
         && serve::lender_console_path(&path)
     {
-        return lender_console(req, env, s, cfg, &path).await;
+        return lender_console(req, env, s, cfg, &path, arrived).await;
     }
     let method = req.method().to_string();
     let d = serve::decide(&s.routes, s.primary(), &method, &host, &path);
     site(s, &req, env, d).await
 }
 
-/// A lent name, or one never given: the lease table answers.
-async fn lent(mut req: Request, env: &Env, s: &Served, host: &str, path: &str) -> Result<Response> {
+/// A lent name, or one never given: the lease table answers. Every refusal and every gate
+/// endpoint's answer, the lender's own or the borrower's, waits for the floor
+/// (`names::MIN_REFUSAL_MS`) counted from `arrived`, and a borrower's refusal is replaced by the
+/// lender's own, so neither its time nor its headers tell a lease from a name never given.
+async fn lent(
+    mut req: Request,
+    env: &Env,
+    s: &Served,
+    host: &str,
+    path: &str,
+    arrived: i64,
+) -> Result<Response> {
     let table = leases(env, s).await;
     let cookie = req.headers().get("cookie")?.unwrap_or_default();
     let authorization = req.headers().get("authorization")?.unwrap_or_default();
     let method = req.method();
+    let head = method == Method::Head;
+    // The body is read whatever the answer, as a forward reads it: a name never given takes an
+    // upload as long as a lease does, so how far one gets before the answer tells nothing.
+    let body = match method {
+        Method::Get | Method::Head => Vec::new(),
+        _ => req.bytes().await.unwrap_or_default(),
+    };
     let now = now_ms();
     let p = match names::answer_for(
         &table,
@@ -448,22 +491,24 @@ async fn lent(mut req: Request, env: &Env, s: &Served, host: &str, path: &str) -
         &authorization,
         now,
     ) {
-        Answer::Gate => return page(&routes_gate::page_for(method.as_ref(), path), false),
+        Answer::Proxy(p) => p,
         Answer::Challenge => {
             let (options, _) = routes_gate::challenge(&kit_env()?, host);
+            floor(arrived).await;
             return page(&routes_gate::json_page(&options), false);
         }
-        Answer::Refused => return page(&routes_gate::refused(), false),
-        Answer::NotFound => return plain(404, "Not found"),
-        Answer::Proxy(p) => p,
+        a => {
+            let fixed =
+                serve::lender_page(&a, method.as_ref(), path).unwrap_or_else(serve::refused);
+            if a.waits() {
+                floor(arrived).await;
+            }
+            return page(&fixed, head);
+        }
     };
     let Some(key) = lend_key(env) else {
-        worker::console_log!("lent name: no LEND_KEY; answering the gate");
-        return page(&routes_gate::page_for(method.as_ref(), path), false);
-    };
-    let body = match method {
-        Method::Get | Method::Head => Vec::new(),
-        _ => req.bytes().await?,
+        worker::console_log!("lent name: no LEND_KEY; refused");
+        return refuse(arrived).await;
     };
     let signed = Signed::new(method.as_ref(), &p.host, &p.path, now, &body);
     let incoming: Vec<(String, String)> = req.headers().entries().collect();
@@ -484,25 +529,71 @@ async fn lent(mut req: Request, env: &Env, s: &Served, host: &str, path: &str) -
         .send()
         .await
     {
-        Ok(r) => r,
+        Ok(r) => Some(r),
         Err(e) => {
             worker::console_log!("lent name: the origin did not answer: {e}");
-            return plain(502, "Bad gateway");
+            None
         }
     };
-    let mut back: Vec<(String, String)> = resp
+    let status = resp.as_ref().map(Response::status_code);
+    let mut resp = resp;
+    // A gate lease's 404 is read: empty, it is the borrower's refusal, sent as the lender's own.
+    let read_404 = match (&mut resp, p.gated && status == Some(404)) {
+        (Some(r), true) => Some(r.bytes().await.unwrap_or_default()),
+        _ => None,
+    };
+    let back = p.back(status, read_404.as_ref().is_none_or(Vec::is_empty));
+    let (Some(back), Some(mut resp)) = (back, resp) else {
+        return match back {
+            Some(_) => refuse(arrived).await,
+            None => plain(502, "Bad gateway"),
+        };
+    };
+    let set_cookies: Vec<String> = resp
         .headers()
-        .entries()
-        .filter(|(k, _)| !k.eq_ignore_ascii_case("set-cookie"))
+        .get_all("set-cookie")
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| pigeon_spaces_names::plan::set_cookie_passes(c))
         .collect();
-    for c in resp.headers().get_all("set-cookie").unwrap_or_default() {
-        back.push(("set-cookie".into(), c));
+    match back {
+        Back::Refused => refuse(arrived).await,
+        Back::NotSignedIn => {
+            floor(arrived).await;
+            page(&routes_gate::refused(), false)
+        }
+        Back::Endpoint => {
+            // The borrower's answer in the gate's own headers, as the lender's decoy sends it.
+            let status = resp.status_code();
+            let mut fixed = routes_gate::json_page(&serde_json::Value::Null);
+            fixed.status = status;
+            fixed.body = resp.text().await.unwrap_or_default();
+            for c in set_cookies {
+                fixed.headers.push(("set-cookie".into(), c));
+            }
+            floor(arrived).await;
+            page(&fixed, false)
+        }
+        Back::Pass => {
+            let mut back: Vec<(String, String)> = resp
+                .headers()
+                .entries()
+                .filter(|(k, _)| !k.eq_ignore_ascii_case("set-cookie"))
+                .collect();
+            for c in resp.headers().get_all("set-cookie").unwrap_or_default() {
+                back.push(("set-cookie".into(), c));
+            }
+            let h = Headers::new();
+            for (k, v) in names::response_headers(&back, &p.origin, &p.host) {
+                h.append(&k, &v)?;
+            }
+            Ok(match read_404 {
+                Some(bytes) => Response::from_bytes(bytes)?.with_status(404),
+                None => resp,
+            }
+            .with_headers(h))
+        }
     }
-    let h = Headers::new();
-    for (k, v) in names::response_headers(&back, &p.origin, &p.host) {
-        h.append(&k, &v)?;
-    }
-    Ok(resp.with_headers(h))
 }
 
 /// Mail for a name under the zone: handed over to its lease's origin, signed; a copy forwarded
@@ -755,13 +846,15 @@ fn gate_json(body: &serde_json::Value, set_cookie: Option<&str>) -> Result<Respo
     page(&p, false)
 }
 
-/// A sign-in's or an enrolment's verdict: the session's cookie, or the one refusal.
-fn verdict(v: Verdict) -> Result<Response> {
+/// A sign-in's or an enrolment's verdict: the session's cookie and where the sign-in page goes
+/// next (the console's page, `next`), or the one refusal.
+fn verdict(v: Verdict, next: &str) -> Result<Response> {
     match v {
         Verdict::Refused => page(&routes_gate::refused(), false),
-        Verdict::SignedIn { set_cookie } => {
-            gate_json(&serde_json::json!({"ok": true}), Some(&set_cookie))
-        }
+        Verdict::SignedIn { set_cookie } => gate_json(
+            &serde_json::json!({"ok": true, "next": next}),
+            Some(&set_cookie),
+        ),
     }
 }
 
@@ -811,6 +904,9 @@ enum Answered {
     Yes(Response),
     /// Not the console's: the site's (or the gate's), for the owner or not.
     No { owner: bool },
+    /// Refused: a federation call whose proof does not hold. The one refusal, which a
+    /// lender's own name sends after the floor.
+    Refused,
 }
 
 /// The console on `host` (its relying party's name), for a borrower's signed request or a
@@ -843,7 +939,8 @@ async fn console_answer(
         body,
     };
     // A headless console's passkeys are the decoy's: a fresh challenge, every verify and
-    // enrolment refused (`Passkeys for Console`).
+    // enrolment refused (`Passkeys for Console`). Signed in, the page goes to the console's.
+    let next = cfg.page.unwrap_or("/");
     match routes_gate::endpoint(method, path) {
         Some("challenge") => {
             let options = console.challenge(&kit, host).await;
@@ -852,6 +949,7 @@ async fn console_answer(
         Some("verify") => {
             return Ok(Answered::Yes(verdict(
                 console.verify(&kit, host, body).await,
+                next,
             )?));
         }
         Some("enrol_options") => {
@@ -862,7 +960,12 @@ async fn console_answer(
                 },
             ));
         }
-        Some("enrol") => return Ok(Answered::Yes(verdict(console.enrol(&kit, body).await)?)),
+        Some("enrol") => {
+            return Ok(Answered::Yes(verdict(
+                console.enrol(&kit, body).await,
+                next,
+            )?));
+        }
         _ => {}
     }
     // Another platform's token exchange and calls carry their own proof: no session.
@@ -878,12 +981,7 @@ async fn console_answer(
             }
             return Ok(Answered::Yes(reply(&r, false)?));
         }
-        Some(crate::federation::Federated::AsTheGate(_)) => {
-            return Ok(Answered::Yes(page(
-                &routes_gate::page_for(method, path),
-                false,
-            )?));
-        }
+        Some(crate::federation::Federated::Refused(_)) => return Ok(Answered::Refused),
         None => {}
     }
     let who = console.who(&creq, kit.now_ms).await;
@@ -917,17 +1015,17 @@ async fn console_answer(
     })
 }
 
-/// The console on a lender's own name: what [`console_answer`] does not answer is the gate's
-/// (the sign-in page at `/console/`, its assets, and as never given elsewhere under
-/// `/_pigeon/`), or for the owner under `/console/`, the console's redirect. A headless
-/// console answers only federation's and a proposer's paths; the rest, `/console/` among
-/// them, as never given.
+/// The console on a lender's own name: the sign-in page and its assets at `/_pigeon/gate/`, as
+/// on every name; then what [`console_answer`] answers; everything else refused, after the
+/// floor. A headless console answers only federation's and a proposer's paths; the rest,
+/// `/console/` among them, is refused before the console is asked (`serve::own_name`).
 async fn lender_console(
     mut req: Request,
     env: &Env,
     s: &Served,
     cfg: &console::Config,
     path: &str,
+    arrived: i64,
 ) -> Result<Response> {
     let headers = req.headers().clone();
     let header = |name: &str| headers.get(name).ok().flatten();
@@ -936,34 +1034,29 @@ async fn lender_console(
         "GET" | "HEAD" => Vec::new(),
         _ => req.bytes().await.unwrap_or_default(),
     };
-    if cfg.headless() && !headless_path(path) {
-        return page(&routes_gate::page_for(&method, path), method == "HEAD");
+    match serve::own_name(&method, path, cfg.headless()) {
+        OwnName::Page(p) => return page(&p, method == "HEAD"),
+        OwnName::Refused => return refuse(arrived).await,
+        OwnName::Console => {}
     }
     let name = cfg.rp.id.clone();
     match console_answer(env, s, cfg, &name, &method, path, &body, &header).await? {
         Answered::Yes(r) => Ok(r),
-        Answered::No { .. } => page(&routes_gate::page_for(&method, path), method == "HEAD"),
+        Answered::No { .. } | Answered::Refused => refuse(arrived).await,
     }
-}
-
-/// The paths a headless console answers on a lender's own name: federation's, and a
-/// proposer's (the account, the status, the stage, proposals, the read asked for).
-fn headless_path(path: &str) -> bool {
-    let bare = lend::bare(path);
-    bare.starts_with("/_pigeon/federation/") || console::proposer_path(bare)
 }
 
 async fn borrower(mut req: Request, env: &Env, s: &Served) -> Result<Response> {
     let (Some(pin), Some(cfg)) = (&s.pinned, &s.console) else {
-        return page(&serve::not_found(), false);
+        return refuse_now();
     };
     if !pin.ready() {
-        return page(&serve::not_found(), false);
+        return refuse_now();
     }
     let headers = req.headers().clone();
     let header = |name: &str| headers.get(name).ok().flatten();
     if !lend::has_headers(&header) {
-        return page(&serve::not_found(), false);
+        return refuse_now();
     }
     let url = req.url()?;
     let path = match url.query() {
@@ -973,7 +1066,7 @@ async fn borrower(mut req: Request, env: &Env, s: &Served) -> Result<Response> {
     let method = req.method().to_string().to_ascii_uppercase();
     let body = req.bytes().await.unwrap_or_default();
     let Ok(signed) = lend::verify(pin, &method, &path, &body, &header, now_ms()) else {
-        return page(&serve::not_found(), false);
+        return refuse_now();
     };
 
     let host = signed.host.clone();
@@ -982,16 +1075,14 @@ async fn borrower(mut req: Request, env: &Env, s: &Served) -> Result<Response> {
     }
     let session = match console_answer(env, s, cfg, &host, &method, &path, &body, &header).await? {
         Answered::Yes(r) => return Ok(r),
+        Answered::Refused => return refuse_now(),
         Answered::No { owner } => owner,
     };
-    match serve::decide_lent(&s.routes, &host, &method, &path, session) {
-        Decision::Gate
-        | Decision::Challenge
-        | Decision::Verify
-        | Decision::EnrolOptions
-        | Decision::Enrol
-        | Decision::Mail => page(&routes_gate::page_for(&method, &path), method == "HEAD"),
-        d => site(s, &req, env, d).await,
+    // Without a session: the sign-in page at its one path, everything else the one refusal.
+    let d = serve::decide_lent(&s.routes, &host, &method, &path, session);
+    match serve::borrower_page(&d, &method, &path) {
+        Some(p) => page(&p, method == "HEAD"),
+        None => site(s, &req, env, d).await,
     }
 }
 
@@ -1427,7 +1518,7 @@ impl crate::federation::Web for FetchWeb {
         let mut resp = Fetch::Request(r).send().await.map_err(e)?;
         let status = resp.status_code();
         let text = resp.text().await.map_err(e)?;
-        // The gate's page is not JSON: a refusal reads as its status alone.
+        // A refusal is the one empty 404, not JSON: it reads as its status alone.
         let v = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
         Ok((status, v))
     }

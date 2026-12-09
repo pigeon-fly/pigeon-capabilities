@@ -51,22 +51,27 @@ Component `spaces.names`, layer 2 (Part). Depends on `spaces` (the record's `[[l
 - **No enumeration**: `lookup` and `leases_for` answer only a lease's lender and borrower;
   anyone else, and any name never given, expired or returned, gets the same
   `spaces.names.unknown`. The lender's Worker answers an unknown or expired name exactly as a
-  gate lease without a session: the gate (below).
+  gate lease without a session: the one refusal (below).
 - **Plan inputs**: `lender_plan` (per lending zone a wildcard `AAAA 100::` proxied record and a
   `*.zone/*` route on the lender's Worker; the `LeaseTable`), `borrower_plan` (each borrowed
   name as a `web.routes::Zone` with `borrowed_for`, and its `Limits`), `check_borrower`.
   `LeaseTable::forward(host, method, path, now_ms)` is what the lender's Worker does;
   `plan::request_cookies` and `plan::set_cookie_passes` keep cookies apart.
 - **The gate**: a lease's `face` is the borrower's `[[borrow]]`'s, `gate` by default.
-  `LeaseTable::forward(host, method, path, session, now_ms)` answers `Gate` (the lender serves
-  `web.routes::gate::page_for(method, path)`) for a gate lease without a session, for `GET`
-  or `HEAD` of the gate's assets (`gate::JS`, `gate::CSS`) on a gate lease with or without
-  one, and for every unknown, expired or never-given name, with or without one; `POST` to the
+  `LeaseTable::forward(host, method, path, session, now_ms)` answers `Refused` (the lender
+  sends `web.routes::gate::refused_page()`: `404`, an empty body, fixed headers, for `GET` and
+  `HEAD` alike) for a gate lease without a session and for every unknown, expired or
+  never-given name, with or without one. `Gate` (the lender serves
+  `web.routes::gate::page_for(method, path)`) is only `GET` or `HEAD` of the sign-in page at
+  its one path, `gate::PATH` (`/_pigeon/gate/`), and its assets (`gate::JS`, `gate::CSS`), on
+  every name under the zone, unknown ones included, with or without a session. `POST` to the
   gate's endpoints (`CHALLENGE`, `VERIFY`, `ENROL_OPTIONS`, `ENROL`) is `GateEndpoint`
   (forwarded to the borrower) for a gate lease and `GateDecoy` (the lender's fresh challenge,
-  or its one refusal for `verify`, `enrol_options` and `enrol`) otherwise. With a session a gate lease is `Forward`ed,
-  and the borrower checks it. Only a `site` lease shows that it exists (and answers
-  `NotFound` for a method it does not carry).
+  or its one refusal for `verify`, `enrol_options` and `enrol`) otherwise. With a session
+  cookie of a session id's shape (`gate::has_session`) a gate lease is `Forward`ed, and the
+  borrower checks it. Only a `site` lease shows that it exists (and answers `Refused` for a
+  method it does not carry). No redirect anywhere; DNS keeps its wildcard, so a name never
+  given resolves as a lent one.
 - `stand_in::borrowers(lender, held)` and `stand_in::lender(borrower, lender, name, uses)`:
   the other side of a lease when a host of one space cannot read the other record, each
   stand-in holding only its half (a `[[borrow]]` of the lent host with the lease's face; the
@@ -78,6 +83,13 @@ Component `spaces.names`, layer 2 (Part). Depends on `spaces` (the record's `[[l
   path, time, the body's SHA-256, and a handover's envelope) and the borrower checks it against
   the name and key it pins (`Pinned`, `verify`: one refusal for every failure); cookies and
   `X-Pigeon-*` headers are kept apart both ways (`request_headers`, `response_headers`);
+  `answer_for` forwards a gate lease only with a session cookie of a session id's shape or a
+  `Bearer` proposer key of its shape (`is_proposer_key`: `pgp_` or `wbp_` and 43 base64url
+  characters), so nothing else is answered differently for a lease than for a name never
+  given; `Proxy::back` reads what the origin answers (a gate lease's empty `404` or failure becomes
+  the lender's own refusal, an endpoint's `401` its own `gate::refused()`); every refusal and
+  gate endpoint answer waits for `MIN_REFUSAL_MS` (250 ms) from the request's arrival
+  (`refusal_wait_ms`), so its time does not tell a forwarded refusal from a local one;
   `lent_recipient` tells mail for a lent name from the zone's own, `copy_to` fills a lease's copy.
 - Tools, with fixtures: `generate`, `check`, `lookup`, `leases`, `lender_plan`,
   `borrower_plan`, `forward`, `forward_mail`, `check_change`; writes `create`, `lease`, `end`,
