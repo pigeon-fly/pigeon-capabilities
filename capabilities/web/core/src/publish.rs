@@ -123,6 +123,93 @@ pub fn diff_to(old: Option<&Manifest>, new: &Manifest, bucket: &str) -> (Vec<Str
     (put, delete)
 }
 
+/// Whether `content_type` is a page's (HTML).
+pub fn is_page(content_type: &str) -> bool {
+    content_type
+        .split(';')
+        .next()
+        .is_some_and(|t| t.trim().eq_ignore_ascii_case("text/html"))
+}
+
+/// The order a publish writes `put` in: every object that is not a page first, in key order
+/// (stylesheets, scripts, images, feeds: what pages name), then the pages, the home page
+/// (`index.html`) last. A run that stops partway never serves a page naming an object not yet
+/// written. A key `new` does not hold keeps its place among the objects.
+pub fn put_order(put: &[String], new: &Manifest) -> Vec<String> {
+    let page = |k: &String| new.objects.get(k).is_some_and(|e| is_page(&e.content_type));
+    let mut assets: Vec<String> = put.iter().filter(|k| !page(k)).cloned().collect();
+    let mut pages: Vec<String> = put.iter().filter(|k| page(k)).cloned().collect();
+    assets.sort();
+    pages.sort_by_key(|k| (k.as_str() == "index.html", k.clone()));
+    assets.extend(pages);
+    assets
+}
+
+/// What `bucket` holds partway through a publish of `new` over `old` with `landed` written:
+/// kept as the manifest while the publish is under way, so a run that stops partway is
+/// resumed by [`diff_to`] (only what did not land is put again), not published whole.
+///
+/// Each key `landed` names has `new`'s object. Every other key has `old`'s object where `old`
+/// was published to `bucket`; where it was not, only `old`'s keys `new` drops are kept (to be
+/// deleted, harmless where absent), as `bucket` may hold none of the rest. The template,
+/// version and output are `old`'s (the site is the old one until the publish ends), `new`'s
+/// with no output when there is none.
+pub fn landed(old: Option<&Manifest>, new: &Manifest, bucket: &str, landed: &[String]) -> Manifest {
+    let here = old.is_some_and(|o| o.bucket.as_deref() == Some(bucket));
+    let mut objects: BTreeMap<String, Entry> = old
+        .map(|o| {
+            o.objects
+                .iter()
+                .filter(|(k, _)| here || !new.objects.contains_key(*k))
+                .map(|(k, e)| (k.clone(), e.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    for k in landed {
+        if let Some(e) = new.objects.get(k) {
+            objects.insert(k.clone(), e.clone());
+        }
+    }
+    let (template, version, output) = match old {
+        Some(o) => (o.template.clone(), o.version.clone(), o.output.clone()),
+        None => (new.template.clone(), new.version.clone(), String::new()),
+    };
+    Manifest {
+        template,
+        version,
+        output,
+        objects,
+        bucket: Some(bucket.to_owned()),
+    }
+}
+
+/// How far a publish got, kept beside its manifest ([`landed_key`]) while it is under way:
+/// `put` of the `of` objects it writes had landed when the run named `run` last kept it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Landed {
+    /// The run (a proposal's id) whose publish this is.
+    pub run: String,
+    /// The output of the build being published.
+    pub output: String,
+    pub put: u64,
+    pub of: u64,
+}
+
+impl Landed {
+    /// In words: `stopped after 3 of 11 uploads`.
+    pub fn words(&self) -> String {
+        format!("stopped after {} of {} uploads", self.put, self.of)
+    }
+}
+
+/// Where a publish's progress ([`Landed`]) is kept, beside its manifest at `manifest_key`.
+pub fn landed_key(manifest_key: &str) -> String {
+    match manifest_key.strip_suffix(".json") {
+        Some(stem) => format!("{stem}-landed.json"),
+        None => format!("{manifest_key}-landed"),
+    }
+}
+
 /// The content type of a static file, by its extension.
 pub fn static_content_type(key: &str) -> &'static str {
     let ext = key.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
@@ -277,6 +364,133 @@ mod tests {
         );
         assert_eq!(diff_to(Some(&old(None)), &new, "site-a"), everything);
         assert_eq!(diff_to(None, &new, "site-a").0.len(), 2);
+    }
+
+    fn typed(s: &str, content_type: &str) -> Entry {
+        Entry {
+            content_type: content_type.into(),
+            ..e(s)
+        }
+    }
+
+    #[test]
+    fn a_publish_writes_pages_last_and_the_home_page_after_them() {
+        let html = "text/html; charset=utf-8";
+        let new = Manifest {
+            objects: BTreeMap::from([
+                ("404.html".into(), typed("1", html)),
+                ("about/index.html".into(), typed("2", html)),
+                ("index.html".into(), typed("3", html)),
+                (
+                    "page.ab12.css".into(),
+                    typed("4", "text/css; charset=utf-8"),
+                ),
+                ("robots.txt".into(), typed("5", "text/plain")),
+                ("story/photo.webp".into(), typed("6", "image/webp")),
+            ]),
+            ..Default::default()
+        };
+        let put: Vec<String> = new.objects.keys().cloned().collect();
+        assert_eq!(
+            put_order(&put, &new),
+            [
+                "page.ab12.css",
+                "robots.txt",
+                "story/photo.webp",
+                "404.html",
+                "about/index.html",
+                "index.html"
+            ]
+        );
+        let some = vec!["index.html".to_owned(), "page.ab12.css".to_owned()];
+        assert_eq!(put_order(&some, &new), ["page.ab12.css", "index.html"]);
+    }
+
+    #[test]
+    fn a_publish_stopped_partway_resumes_by_diff() {
+        let old = |bucket: Option<&str>| Manifest {
+            template: "site@1".into(),
+            version: "0.2.3".into(),
+            output: "v1:old".into(),
+            objects: BTreeMap::from([
+                ("index.html".into(), e("1")),
+                ("page.old.css".into(), e("2")),
+                ("robots.txt".into(), e("3")),
+            ]),
+            bucket: bucket.map(str::to_owned),
+        };
+        let new = Manifest {
+            template: "site@1".into(),
+            version: "0.2.4".into(),
+            output: "v1:new".into(),
+            objects: BTreeMap::from([
+                ("index.html".into(), e("4")),
+                ("page.new.css".into(), e("5")),
+                ("robots.txt".into(), e("3")),
+            ]),
+            bucket: None,
+        };
+
+        // Published to this bucket before: a diff, of which the stylesheet landed.
+        let here = old(Some("site-a"));
+        let (put, delete) = diff_to(Some(&here), &new, "site-a");
+        assert_eq!((put.len(), delete.len()), (2, 1));
+        let kept = landed(Some(&here), &new, "site-a", &["page.new.css".into()]);
+        assert_eq!(
+            kept.version, "0.2.3",
+            "the site is the old one until the end"
+        );
+        assert_eq!(
+            diff_to(Some(&kept), &new, "site-a"),
+            (vec!["index.html".into()], vec!["page.old.css".into()])
+        );
+
+        // A whole publish (the manifest named no bucket): what landed is not put again, the
+        // rest is, and what the old site had that the new one drops is still deleted.
+        for whole in [old(None), old(Some("site-b"))] {
+            let kept = landed(Some(&whole), &new, "site-a", &["page.new.css".into()]);
+            assert_eq!(
+                diff_to(Some(&kept), &new, "site-a"),
+                (
+                    vec!["index.html".into(), "robots.txt".into()],
+                    vec!["page.old.css".into()]
+                )
+            );
+        }
+
+        // A first publish: only what landed is there.
+        let kept = landed(None, &new, "site-a", &["robots.txt".into()]);
+        assert_eq!((kept.version.as_str(), kept.output.as_str()), ("0.2.4", ""));
+        assert_eq!(
+            diff_to(Some(&kept), &new, "site-a").0,
+            ["index.html", "page.new.css"]
+        );
+
+        // Everything landed: nothing left but the deletes.
+        let all: Vec<String> = new.objects.keys().cloned().collect();
+        let kept = landed(Some(&here), &new, "site-a", &all);
+        assert_eq!(
+            diff_to(Some(&kept), &new, "site-a"),
+            (vec![], vec!["page.old.css".into()])
+        );
+    }
+
+    #[test]
+    fn a_publishs_progress_is_kept_beside_its_manifest() {
+        assert_eq!(
+            landed_key("_pigeon/site-manifest.json"),
+            "_pigeon/site-manifest-landed.json"
+        );
+        assert_eq!(landed_key("_pigeon/manifest"), "_pigeon/manifest-landed");
+        let l = Landed {
+            run: "p1".into(),
+            output: "v1:new".into(),
+            put: 3,
+            of: 11,
+        };
+        assert_eq!(l.words(), "stopped after 3 of 11 uploads");
+        let back: Landed = serde_json::from_value(serde_json::to_value(&l).unwrap()).unwrap();
+        assert_eq!(back, l);
     }
 
     #[test]

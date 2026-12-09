@@ -430,7 +430,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 
     /// Marks failed every proposal left running; called under the lock, when no run is under
-    /// way. The tokens such a run minted are the sweep's.
+    /// way. One whose publish stopped partway says how far it got (`stopped after N of M
+    /// uploads`). The tokens such a run minted are the sweep's.
     pub async fn stopped_runs(&self, now_ms: i64) -> Result<Vec<String>, String> {
         let mut ids = Vec::new();
         for p in self.proposals().await? {
@@ -438,6 +439,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 continue;
             }
             let finished = self.uploaded_last(&p).await;
+            let landed = self.landed(&p).await;
             update(self.state, &at::proposal(&p.id), |q: &mut Proposal| {
                 if q.status != Status::Running {
                     return Ok(false);
@@ -452,11 +454,16 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     );
                     q.status = Status::Applied;
                 } else {
-                    o.reason = Some(
-                        "the run stopped before it ended: nothing after its last step was \
-                         done; propose again"
+                    o.reason = Some(match &landed {
+                        Some(l) => format!(
+                            "{} of the site's publish, then the run ended: what landed is \
+                             kept, so a new proposal puts only the rest; propose again",
+                            l.words()
+                        ),
+                        None => "the run stopped before it ended: nothing after its last step \
+                                 was done; propose again"
                             .into(),
-                    );
+                    });
                     q.status = Status::Failed;
                 }
                 q.outcome = Some(o);
@@ -466,6 +473,21 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             ids.push(p.id);
         }
         Ok(ids)
+    }
+
+    /// How far `p`'s publish got, when its run kept that and stopped partway
+    /// (`cloud.cloudflare`'s run, `web::publish::Landed`): none when it never published, or
+    /// ended its publish.
+    async fn landed(&self, p: &Proposal) -> Option<pigeon_web::publish::Landed> {
+        let site = p.inputs.site.as_ref()?;
+        let loc = &self.cfg.settings.manifest;
+        let buckets = self.buckets();
+        let store = buckets.of(&loc.bucket).ok()?;
+        let key = pigeon_web::publish::landed_key(&loc.key);
+        let (l, _) = get_json::<S, pigeon_web::publish::Landed>(store, &key)
+            .await
+            .ok()??;
+        (l.run == p.id && l.output == site.output).then_some(l)
     }
 
     /// Whether `p`'s plan uploads the Worker, and the Worker was uploaded with `p`'s bundle:

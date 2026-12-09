@@ -14,7 +14,7 @@ use pigeon_spaces_names::lend::Leases;
 use pigeon_spaces_plan::host::run::{Authorization, BUNDLE_FILES, BundleRef, in_order};
 use pigeon_spaces_plan::host::{Carries, HostPlan, HostStep, unsupported};
 use pigeon_spaces_plan::{Ledger, Step};
-use pigeon_web::publish::Manifest;
+use pigeon_web::publish::{self, Manifest};
 use serde::{Deserialize, Serialize};
 
 use super::{Effect, Halt, Job, Key, Outcome, Script, stop};
@@ -106,6 +106,77 @@ pub fn texts(forward_to: Option<&str>, space: Option<&str>) -> Vec<(String, Stri
     out
 }
 
+/// How many objects a publish writes between keeping what landed ([`publish::landed`]).
+pub const PUT_BATCH: usize = 10;
+
+/// The run's name in what it keeps: its proposal, or `bootstrap`.
+fn run_id(auth: &Authorization) -> String {
+    match auth {
+        Authorization::Approved { proposal, .. } => proposal.clone(),
+        Authorization::Bootstrap => "bootstrap".into(),
+    }
+}
+
+/// A publish under way: what it keeps as it goes, so a run that stops partway is resumed by
+/// diff (the next plan puts only what did not land) and says how far it got.
+struct Progress<'a> {
+    old: Option<Manifest>,
+    built: &'a Manifest,
+    bucket: &'a str,
+    loc: &'a Location,
+    run: String,
+    of: usize,
+    /// Whether it kept anything, to be cleared at the end.
+    kept: bool,
+}
+
+impl Progress<'_> {
+    /// Keeps the manifest of what the bucket holds with `landed` written, and how far it got.
+    fn keep(&mut self, cx: &mut Script<'_>, landed: &[String]) -> Result<(), Halt> {
+        let m = publish::landed(self.old.as_ref(), self.built, self.bucket, landed);
+        cx.put_json(&self.loc.bucket, &self.loc.key, &m)?;
+        let l = publish::Landed {
+            run: self.run.clone(),
+            output: self.built.output.clone(),
+            put: landed.len() as u64,
+            of: self.of as u64,
+        };
+        cx.put_json(&self.loc.bucket, &publish::landed_key(&self.loc.key), &l)?;
+        self.kept = true;
+        Ok(())
+    }
+
+    /// The halt of a publish that stopped with `landed` written: what landed is kept first
+    /// (when keeping it fails, the first failure is the one said), then the stop says how far
+    /// it got. A halt asking for an effect passes as it is.
+    fn stopped(&mut self, cx: &mut Script<'_>, landed: &[String], h: Halt) -> Halt {
+        let Halt::Stop(p) = h else {
+            return h;
+        };
+        if !landed.is_empty()
+            && let Err(Halt::Ask(e)) = self.keep(cx, landed)
+        {
+            return Halt::Ask(e);
+        }
+        let words = publish::Landed {
+            run: self.run.clone(),
+            output: self.built.output.clone(),
+            put: landed.len() as u64,
+            of: self.of as u64,
+        }
+        .words();
+        let mut out = Problems::one(Problem::error(
+            super::codes::JOB,
+            format!(
+                "the publish {words}: what landed is kept with the site's manifest, so the \
+                 next proposal puts only the rest"
+            ),
+        ));
+        out.extend(p);
+        Halt::Stop(out)
+    }
+}
+
 struct Running<'a> {
     job: &'a RunPlan,
     read: Read,
@@ -155,24 +226,54 @@ impl Running<'_> {
                         "the site's manifest is not the one the plan publishes",
                     ));
                 }
-                for key in &p.put {
+                let order = publish::put_order(&p.put, built);
+                let mut progress = Progress {
+                    old: self.read.manifest.clone(),
+                    built,
+                    bucket: &p.bucket,
+                    loc: &job.settings.manifest,
+                    run: run_id(&job.auth),
+                    of: order.len(),
+                    kept: false,
+                };
+                for (i, key) in order.iter().enumerate() {
                     let e = built
                         .objects
                         .get(key)
                         .ok_or_else(|| stop(format!("{key} is not in the manifest")))?;
-                    cx.done(Effect::PutStaged {
+                    let put = cx.done(Effect::PutStaged {
                         bucket: p.bucket.clone(),
                         key: key.clone(),
                         sha256: e.sha256.clone(),
                         content_type: e.content_type.clone(),
                         cache_control: Some(e.cache_control.clone()),
-                    })?;
+                    });
+                    if let Err(h) = put {
+                        return Err(progress.stopped(cx, &order[..i], h));
+                    }
+                    let n = i + 1;
+                    // Kept every batch, once the objects are all written (before the pages),
+                    // and before the deletes.
+                    let page = |k: &String| {
+                        built
+                            .objects
+                            .get(k)
+                            .is_some_and(|e| publish::is_page(&e.content_type))
+                    };
+                    let pages_next = !page(key) && order.get(n).is_some_and(page);
+                    let more = n < order.len() || !p.delete.is_empty();
+                    if more && (n % PUT_BATCH == 0 || pages_next || n == order.len()) {
+                        progress.keep(cx, &order[..n])?;
+                    }
                 }
                 for key in &p.delete {
-                    cx.done(Effect::Delete {
+                    let gone = cx.done(Effect::Delete {
                         bucket: p.bucket.clone(),
                         key: key.clone(),
-                    })?;
+                    });
+                    if let Err(h) = gone {
+                        return Err(progress.stopped(cx, &order, h));
+                    }
                 }
                 // Kept with the bucket it went to, so a move to another bucket puts everything.
                 let kept = Manifest {
@@ -181,6 +282,12 @@ impl Running<'_> {
                 };
                 let loc = &job.settings.manifest;
                 cx.put_json(&loc.bucket, &loc.key, &kept)?;
+                if progress.kept {
+                    cx.done(Effect::Delete {
+                        bucket: loc.bucket.clone(),
+                        key: publish::landed_key(&loc.key),
+                    })?;
+                }
                 self.read.manifest = Some(kept);
             }
             HostStep::Leases(w) => {

@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.4"
+summary = "A publish resumes instead of starting whole again (web 0.4.1): the run writes every object before the pages, the home page last (`publish::put_order`), then deletes; it keeps the manifest of what landed (`publish::landed`) and its progress (`publish::Landed`, beside the manifest) every `PUT_BATCH` objects, before the pages and before the deletes, and again when a write fails, so the next plan puts only what did not land; the progress is cleared once the publish ends. A publish that stops says so: `the publish stopped after N of M uploads`, first among the run's problems."
+
+[[entry]]
 version = "0.3.3"
 summary = "A publish keeps its manifest with the bucket it went to (web 0.3.3's `Manifest::bucket`)."
 

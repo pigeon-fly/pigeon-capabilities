@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.1"
+summary = "A publish that stops partway resumes by diff: `publish::put_order` writes every object that is not a page first, then the pages, the home page last, so a stopped run never serves a page naming an object not yet written; `publish::landed` is the manifest a host keeps while a publish is under way (what landed, the old site's objects where they still are, the keys still to delete), so the next plan puts only what did not land; `publish::Landed` (with `landed_key`) is its progress, `stopped after N of M uploads`, kept beside the manifest."
+
+[[entry]]
 version = "0.4.0"
 breaking = true
 summary = "Three look options in `site.toml`, each off by default: `[theme] article` (`left`, the default, or `centred`: an entry's article in the middle, as wide as the text's measure), `[theme] site_name` (`plain`, the default, or `link`: the header's site name drawn as a link off the home page), and `[footer] layout` (`stacked`, the default, or `split`: two columns) with `[footer] powered_text` (the words before `powered_by`'s link in the split layout). New enums `ArticleAlign`, `SiteName` and `FooterLayout`. A collection's meta row, optional and checked: `meta` (any of `tags`, `place`, `name`, in order; `config::META_ITEMS`) and `meta_tracks = { place = \"<track id>\", name = \"<track id>\" }` (`config::MetaTracks`). An unknown or repeated item, or `place` or `name` without its track id, is refused (`web.parse`), naming the collection. Unset, nothing changes."

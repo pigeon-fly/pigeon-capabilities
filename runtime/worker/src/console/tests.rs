@@ -667,7 +667,7 @@ fn a_decision_is_audited_without_values() {
 }
 
 #[test]
-fn a_run_stopped_after_the_worker_s_own_upload_is_applied() {
+fn a_stopped_run_is_applied_after_the_worker_s_own_upload_and_says_how_far_a_publish_got() {
     let cfg = config();
     let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
     let console = Console::new(&cfg, &site, &mail, &api);
@@ -699,17 +699,41 @@ fn a_run_stopped_after_the_worker_s_own_upload_is_applied() {
         &json!({"bundles": {"space": digest}}),
     ))
     .unwrap();
+    // One whose publish stopped partway, having kept how far it got.
+    let publishing = running(
+        "00dd",
+        vec!["publish site main to bucket space-site: 3 to upload, 0 to delete".into()],
+    );
+    block(put_json(&site, &at::proposal("00dd"), &publishing)).unwrap();
+    block(put_json(
+        &site,
+        &pigeon_web::publish::landed_key("_pigeon/site-manifest.json"),
+        &pigeon_web::publish::Landed {
+            run: "00dd".into(),
+            output: inputs.site.as_ref().unwrap().output.clone(),
+            put: 1,
+            of: 3,
+        },
+    ))
+    .unwrap();
     let ids = block(console.stopped_runs(NOW)).unwrap();
-    assert_eq!(ids.len(), 2);
-    let status = |id: &str| {
+    assert_eq!(ids.len(), 3);
+    let read = |id: &str| {
         block(get_json::<_, Proposal>(&site, &at::proposal(id)))
             .unwrap()
             .unwrap()
             .0
-            .status
     };
-    assert_eq!(status("00ee"), Status::Applied);
-    assert_eq!(status("00ff"), Status::Failed);
+    let reason = |id: &str| read(id).outcome.unwrap().reason.unwrap_or_default();
+    assert_eq!(read("00ee").status, Status::Applied);
+    assert_eq!(read("00ff").status, Status::Failed);
+    assert!(reason("00ff").starts_with("the run stopped before it ended"));
+    assert_eq!(read("00dd").status, Status::Failed);
+    assert!(
+        reason("00dd").starts_with("stopped after 1 of 3 uploads of the site's publish"),
+        "{}",
+        reason("00dd")
+    );
 }
 
 /// plan.md D1: a bundle that carries release.json is planned with the inline versions it

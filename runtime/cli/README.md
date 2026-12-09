@@ -23,3 +23,8 @@ one that does not match.
 
 Environment: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `FORWARD_TO` (the lender's forward
 destination, never committed), `SITE_COMMIT`, `PIGEON_PROPOSE_KEY`.
+
+The site is built with the commit that last changed `.pigeon/site.toml`, `content/` or
+`static/` (`SITE_COMMIT` when set): it seeds what the pages draw, so the same site builds the
+same bytes in every clone. A shallow clone whose history ends before that commit cannot find
+it and is refused; fetch the history (`git fetch --unshallow`) or set `SITE_COMMIT`.
