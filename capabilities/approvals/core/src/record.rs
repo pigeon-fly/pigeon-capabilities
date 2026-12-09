@@ -301,7 +301,7 @@ pub struct Approval {
 pub struct Proposal {
     /// The subjects, in order: one for a call, several for a card.
     pub subjects: Vec<pigeon_kit::Subject>,
-    /// `person:…`, `ai-agent:planner`, `machine:email.import`.
+    /// `person:…`, `ai-agent:planner`, `machine:email.backfill`.
     pub proposer: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,

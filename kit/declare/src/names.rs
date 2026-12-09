@@ -4,7 +4,7 @@
 //! |---|---|---|
 //! | `capabilities/email/core` | `pigeon-email` | `email` |
 //! | `capabilities/email/providers/imap` | `pigeon-email-imap` | `email.imap` |
-//! | `capabilities/email/import` | `pigeon-email-import` | `email.import` |
+//! | `capabilities/email/backfill` | `pigeon-email-backfill` | `email.backfill` |
 //! | `capabilities/web/templates/site` | `pigeon-site` | `site` |
 //! | `kit/env` | `pigeon-kit-env` | `kit.env` |
 //! | `kit/kit` | `pigeon-kit` | `kit` |
@@ -18,7 +18,7 @@ use pigeon_kit_version::Version;
 use serde::{Deserialize, Serialize};
 
 /// The role folders that hold a whole job, as a machine (layer 4).
-pub const JOBS: &[&str] = &["import", "export", "publish", "sync"];
+pub const JOBS: &[&str] = &["import", "backfill", "export", "publish", "sync"];
 
 /// What a crate is, by where it sits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -235,9 +235,9 @@ mod tests {
                 "email.protonmail",
             ),
             (
-                "capabilities/email/import",
-                "pigeon-email-import",
-                "email.import",
+                "capabilities/email/backfill",
+                "pigeon-email-backfill",
+                "email.backfill",
             ),
             (
                 "capabilities/buckets/providers/backblaze",
@@ -267,10 +267,10 @@ mod tests {
                 (krate, component)
             );
         }
-        let n = names_for_path("email/import").unwrap();
-        assert_eq!(n.path, "capabilities/email/import");
+        let n = names_for_path("email/backfill").unwrap();
+        assert_eq!(n.path, "capabilities/email/backfill");
         assert_eq!(n.role, Role::Job);
-        assert_eq!(n.tag(&Version::new(1, 0, 0)), "email.import-v1.0.0");
+        assert_eq!(n.tag(&Version::new(1, 0, 0)), "email.backfill-v1.0.0");
         assert_eq!(names_for_path("git/merge").unwrap().role, Role::Part);
     }
 
@@ -294,19 +294,19 @@ mod tests {
     fn layers() {
         let n = |p: &str| names_for_path(p).unwrap();
         let ok = |a: &str, b: &str| dependency_problem(&n(a), &n(b)).is_none();
-        assert!(ok("email/import", "kit/env"));
-        assert!(ok("email/import", "content/core"));
-        assert!(ok("email/import", "transfer/core"));
-        assert!(ok("email/import", "email/providers/imap"));
+        assert!(ok("email/backfill", "kit/env"));
+        assert!(ok("email/backfill", "content/core"));
+        assert!(ok("email/backfill", "transfer/core"));
+        assert!(ok("email/backfill", "email/providers/imap"));
         assert!(ok("spaces/federation", "identity/membership"));
         assert!(ok("buckets/providers/backblaze", "buckets/providers/s3"));
         assert!(ok("web/console", "web/blocks"));
         assert!(!ok("email/providers/protonmail", "buckets/providers/s3"));
         assert!(!ok("kit/env", "email/core"));
-        assert!(!ok("email/core", "email/import"));
+        assert!(!ok("email/core", "email/backfill"));
         assert!(!ok("content/core", "content/manifest"));
         assert!(!ok("web/blocks", "web/templates/site"));
-        assert!(!ok("buckets/import", "email/import"));
-        assert!(!ok("email/import", "web/templates/site"));
+        assert!(!ok("buckets/import", "email/backfill"));
+        assert!(!ok("email/backfill", "web/templates/site"));
     }
 }

@@ -2,13 +2,13 @@ summary = """
 A card: a bundle of two subjects, one digest and one ceremony. The connection's key is
 declared sensitive, so it is sealed before the digest and never kept. The first runs; the
 second fails, and the run stops there."""
-start.proposal = { proposer = "person-b", lifetime = "draft", subjects = [{ to = { space = { id = "home-a" }, capability = "buckets.backblaze", tool = "connect" }, change = { name = "archive", key_id = "key-id-1", key = "example-secret" } }, { to = { space = { id = "home-a" }, capability = "email.import", tool = "configure" }, change = { mailboxes = "all" } }] }
+start.proposal = { proposer = "person-b", lifetime = "draft", subjects = [{ to = { space = { id = "home-a" }, capability = "buckets.backblaze", tool = "connect" }, change = { name = "archive", key_id = "key-id-1", key = "example-secret" } }, { to = { space = { id = "home-a" }, capability = "email.backfill", tool = "configure" }, change = { mailboxes = "all" } }] }
 
 [[step]]
 expect.do = [{ effect = "current", what = [] }]
 
 [[step]]
-outcome = { outcome = "current", writes = [{ tool = "buckets.backblaze.connect", write = { name = "connect", effects = ["create"], sensitive = ["key"] } }, { tool = "email.import.configure", write = { name = "configure", effects = ["update"] } }] }
+outcome = { outcome = "current", writes = [{ tool = "buckets.backblaze.connect", write = { name = "connect", effects = ["create"], sensitive = ["key"] } }, { tool = "email.backfill.configure", write = { name = "configure", effects = ["update"] } }] }
 expect.do = [{ effect = "save", approval = { state = "proposed", approvers = ["owner:home-a"], rule = "sensitive-writes", bundle = [{ change = { name = "archive", key = { sealed = "v1:b52d27360b0135c6875fde7629889b461b253bf70d9fd7a5e093c25e54482fba" } } }, { change = { mailboxes = "all" } }] } }]
 
 [[step]]
@@ -16,11 +16,11 @@ outcome = { outcome = "done" }
 expect.wait = true
 
 [[step]]
-outcome = { outcome = "decided", approver = { id = "person-b", holds = ["owner:home-a"] }, approve = true, digest = "v1:86094ee5ae0209e7ddf52083630d736d3c21740205fb61588703f294e6ff66ac" }
+outcome = { outcome = "decided", approver = { id = "person-b", holds = ["owner:home-a"] }, approve = true, digest = "v1:1e8ecb792988635b370603f569146fe9a45ddf54db5ef39ea3967905bfaef4f5" }
 expect.do = [{ effect = "save", approval = { state = "approved" } }, { effect = "current", what = [] }]
 
 [[step]]
-outcome = { outcome = "current", writes = [{ tool = "buckets.backblaze.connect", write = { name = "connect", effects = ["create"], sensitive = ["key"] } }, { tool = "email.import.configure", write = { name = "configure", effects = ["update"] } }] }
+outcome = { outcome = "current", writes = [{ tool = "buckets.backblaze.connect", write = { name = "connect", effects = ["create"], sensitive = ["key"] } }, { tool = "email.backfill.configure", write = { name = "configure", effects = ["update"] } }] }
 expect.do = [{ effect = "save", approval = { state = "executed" } }]
 
 [[step]]

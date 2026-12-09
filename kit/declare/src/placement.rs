@@ -229,7 +229,7 @@ impl Offer {
 /// let offer = catalogue![
 ///     pigeon_site_v1 => Placement::Inline,
 ///     pigeon_site_v2 => Placement::Inline,   // a second major, while a space pins site@1
-///     pigeon_email_import => Placement::OwnWorker | Placement::Inline,
+///     pigeon_email_backfill => Placement::OwnWorker | Placement::Inline,
 /// ];
 /// ```
 #[macro_export]

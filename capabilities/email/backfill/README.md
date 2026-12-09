@@ -1,9 +1,9 @@
-# pigeon-email-import
+# pigeon-email-backfill
 
 Imports a mailbox into the space: IMAP (gmail, fastmail, icloud, generic, Proton Mail Bridge)
 or a Proton Mail export, message by message, resumable across versions.
 
-Component `email.import`, layer 4 (Job), depending on `email`, `email.imap`,
+Component `email.backfill`, layer 4 (Job), depending on `email`, `email.imap`,
 `email.protonmail`, `content`, `content.archive`, `content.manifest` and `transfer`. One
 importer where there were two: the Data Worker's `mail_backfill*` (the platform's run) and
 `pigeon-cli`'s `mail-sync`. Nothing here does I/O; the host runs the effects.
@@ -14,7 +14,7 @@ importer where there were two: the Data Worker's `mail_backfill*` (the platform'
   `max_message` (50 MiB unless set, at most 150 MiB), `max_minutes` and `max_messages`.
   `check`, `provider` (the platform's words: the preset, `proton`, or `imap` for generic),
   `endpoint`, `stop_at_ms`.
-- `Import`, a `kit::machine::Machine` (snapshot schema 2; resumes 1 and 2; may idle 30 days).
+- `Backfill`, a `kit::machine::Machine` (snapshot schema 2; resumes 1 and 2; may idle 30 days).
   Effects: `connect` (the host logs in with the secret `password`, accepting only the pinned
   certificate for Bridge), `mail` (an `email.imap` request: `list`, `examine`, `search`,
   `size`), `files` and `read` (an export's listing pages and text files), `stage` (the host
@@ -23,7 +23,7 @@ importer where there were two: the Data Worker's `mail_backfill*` (the platform'
   report), and the kit's `checkpoint`, `sleep` and `progress`.
   - Each mailbox has a cursor (`Folder`: UIDVALIDITY, high-water UID, last UID, counts),
     ported from the platform's `FolderCursor` and `refresh_folders`. A changed UIDVALIDITY
-    starts the mailbox again, with a notice (`email.import.uidvalidity_changed`); the space
+    starts the mailbox again, with a notice (`email.backfill.uidvalidity_changed`); the space
     keeps one copy of each message by its SHA-256.
   - A mailbox left out (by the preset: junk, trash, labels covered by All Mail; by the
     person's choice; `\Noselect`; gone) gets one manifest line saying why, as the platform's.

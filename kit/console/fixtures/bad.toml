@@ -10,12 +10,12 @@ title = "Imports"
 
   [[panel.block]]
   type   = "stat"
-  source = { tool = "email.import.start" }
+  source = { tool = "email.backfill.start" }
   field  = "pending"
 
   [[panel.block]]
   type    = "table"
-  source  = { tool = "email.import.runs" }
+  source  = { tool = "email.backfill.runs" }
   columns = []
 
 [[secret]]

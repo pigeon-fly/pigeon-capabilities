@@ -12,7 +12,7 @@
 //! use pigeon_kit_version::Version;
 //!
 //! fn declaration() -> Declaration {
-//!     Declaration::new("email.import", "Import historical mail into a space", Version::new(1, 0, 0))
+//!     Declaration::new("email.backfill", "Import historical mail into a space", Version::new(1, 0, 0))
 //!         .depends("email", "^1")
 //!         .depends("transfer", "^1")
 //!         .option(OptionSpec::enumeration("mailboxes", &["all", "inbox", "chosen"]).default("all"))
@@ -20,7 +20,7 @@
 //!         .tool(tool("runs").read().shareable().describe("The imports, newest first."))
 //!         .tool(tool("start").write().describe("Start an import."))
 //!         .write(write("start").effects(&[Effect::Create]).delegable(&["bytes"]).approvers(Approvers::Person))
-//!         .problem(code("email.import.uidvalidity_changed").retry())
+//!         .problem(code("email.backfill.uidvalidity_changed").retry())
 //!         .placement(Placement::OwnWorker | Placement::Inline)
 //! }
 //! let d = declaration();
@@ -47,7 +47,7 @@ pub use placement::{Offer, Offered, Placement, Placements};
 /// What a capability is.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Declaration {
-    /// Its component name, derived from its crate's path (`email.import`): `xtask check` holds
+    /// Its component name, derived from its crate's path (`email.backfill`): `xtask check` holds
     /// them equal.
     pub name: String,
     /// One line for people.
@@ -198,7 +198,7 @@ impl Declaration {
         self.writes.iter().find(|w| w.name == name)
     }
 
-    /// The tool a full name (`email.import.runs`) names, if it is one of this capability's.
+    /// The tool a full name (`email.backfill.runs`) names, if it is one of this capability's.
     pub fn find_full_tool(&self, full: &str) -> Option<&ToolSpec> {
         full.strip_prefix(&self.name)
             .and_then(|rest| rest.strip_prefix('.'))
@@ -523,7 +523,7 @@ pub struct CodeSpec {
     pub next: Option<NextKind>,
 }
 
-/// A problem code (`email.import.uidvalidity_changed`); set the rest with the methods.
+/// A problem code (`email.backfill.uidvalidity_changed`); set the rest with the methods.
 pub fn code(code: impl Into<Code>) -> CodeSpec {
     CodeSpec {
         code: code.into(),

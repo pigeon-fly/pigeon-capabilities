@@ -6,7 +6,7 @@ A capability's console schema: its `console.toml` (design.md, "The console"). La
 - `Panel { area, title, description, propose, blocks }` (`[[panel.block]]`).
 - `Block::{Stat, Table, List, Status, KeyValue, Diff, Chart, Timeline}` (`type = "…"`), each
   bound to a `Source { tool, args }` naming one of the capability's read tools by full name
-  (`email.import.runs`). `Column { field, label, format }`, `Format` (`text`, `count`, `bytes`,
+  (`email.backfill.runs`). `Column { field, label, format }`, `Format` (`text`, `count`, `bytes`,
   `duration`, `time`, `date`, `ago`, `state`, `money`, `percent`, `code`, `link`, `bool`),
   `ChartKind`.
 - `SecretSlot { name, label, hint, state }`: the value never comes back; `state` is a read.

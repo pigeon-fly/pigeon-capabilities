@@ -10,7 +10,7 @@ use serde_json::Value;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
-    /// Who asks: `person:…`, `ai-agent:planner`, `machine:email.import`. Rules may match it;
+    /// Who asks: `person:…`, `ai-agent:planner`, `machine:email.backfill`. Rules may match it;
     /// audit lines keep it.
     pub actor: String,
     /// The space, capability and tool.

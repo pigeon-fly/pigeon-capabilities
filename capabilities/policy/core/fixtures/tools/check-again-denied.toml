@@ -5,11 +5,11 @@ version = 2
 
 [[rule]]
 id = "imports-off"
-when = { address = "email.import.*" }
+when = { address = "email.backfill.*" }
 decision = "deny"
 reason = "imports are paused"
 """
-input.request = { actor = "ai-agent:planner", to = "home-a:email.import.start", access = "write", effects = ["create"] }
+input.request = { actor = "ai-agent:planner", to = "home-a:email.backfill.start", access = "write", effects = ["create"] }
 input.filled = ["owner:home-a"]
 
 [expect]

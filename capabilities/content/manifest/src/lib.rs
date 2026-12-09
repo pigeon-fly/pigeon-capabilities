@@ -1,7 +1,7 @@
 //! `content.manifest`: what a run that brings content into a space writes back (design.md,
 //! "Domains and roles"; mapping.md, "ingest"): one line per file or member, immutable parts of
 //! them, the checkpoint it resumes from, its status and its report, under
-//! `ingest/runs/{run}/`. `buckets.import` writes them; `email.import` will too.
+//! `ingest/runs/{run}/`. `buckets.import` writes them; `email.backfill` will too.
 //!
 //! - [`ManifestLine`], [`Origin`] (with [`MailOrigin`]), [`Member`], [`line_id`],
 //!   [`bound_line`], and [`complete`], the proof that an archive was opened completely.

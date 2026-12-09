@@ -21,7 +21,7 @@
 //!
 //! let key = b"example-caller-key";
 //! let env = Env::test();
-//! let mut call = Call::new(Address::new("home-a", "email.import", "runs"), json!({"limit": 5}));
+//! let mut call = Call::new(Address::new("home-a", "email.backfill", "runs"), json!({"limit": 5}));
 //! seal(key, &env, json!({"person": "person-b"}), None, &mut call);
 //! assert!(open(key, &call, env.now_ms + 1_000, None).is_ok());
 //! call.args = json!({"limit": 500});
@@ -487,7 +487,7 @@ mod tests {
 
     fn call() -> Call {
         let mut c = Call::new(
-            Address::new("home-a", "email.import", "runs"),
+            Address::new("home-a", "email.backfill", "runs"),
             json!({"limit": 5}),
         );
         seal(

@@ -141,7 +141,7 @@ impl JobSpec {
         Some(started_ms.saturating_add(total - margin))
     }
 
-    /// What is wrong with it (`email.import.job`, and the providers' own codes).
+    /// What is wrong with it (`email.backfill.job`, and the providers' own codes).
     pub fn check(&self) -> Problems {
         let mut out = Problems::new();
         let mut bad = |at: &str, msg: &str| out.push(Problem::error(codes::JOB, msg).at_path(at));
@@ -221,7 +221,7 @@ mod tests {
 
     fn job(source: serde_json::Value) -> JobSpec {
         serde_json::from_value(json!({
-            "run": "email-import-a", "instance": "home-a", "account": "user@example.test",
+            "run": "email-backfill-a", "instance": "home-a", "account": "user@example.test",
             "source": source
         }))
         .expect("a job")
@@ -238,7 +238,7 @@ mod tests {
     #[test]
     fn bridge_needs_a_pin_and_loopback() {
         let j = job(json!({"kind": "imap", "preset": "protonmail"}));
-        assert_eq!(j.check().codes(), ["email.import.job"]);
+        assert_eq!(j.check().codes(), ["email.backfill.job"]);
         let j = job(
             json!({"kind": "imap", "preset": "protonmail", "host": "example.test", "pin": {"sha256": "AA"}}),
         );

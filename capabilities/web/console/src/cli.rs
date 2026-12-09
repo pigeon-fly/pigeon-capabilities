@@ -3,9 +3,9 @@
 //!
 //! | Console | CLI |
 //! |---|---|
-//! | panels | a read command per read tool: `pigeon email import runs` |
+//! | panels | a read command per read tool: `pigeon email backfill runs` |
 //! | settings | `pigeon space set <capability> key=value`, from its options |
-//! | changes | a proposal command per write: `pigeon propose email import start --bytes …` |
+//! | changes | a proposal command per write: `pigeon propose email backfill start --bytes …` |
 //! | approvals | `pigeon approvals`; `pigeon approve <id>` |
 //! | secret input | `pigeon secret set <capability> <slot>` (value on stdin) |
 //!
@@ -307,7 +307,7 @@ mod tests {
     use serde_json::json;
 
     fn d() -> Declaration {
-        Declaration::new("email.import", "Import mail", Version::new(1, 0, 0))
+        Declaration::new("email.backfill", "Import mail", Version::new(1, 0, 0))
             .option(OptionSpec::enumeration("mailboxes", &["all", "inbox"]).default("all"))
             .tool(tool("runs").read().describe("The imports, newest first."))
             .tool(tool("start").write().describe("Start an import.").input(
@@ -334,27 +334,27 @@ mod tests {
             [
                 "approvals",
                 "approve",
-                "email import runs",
-                "propose email import start",
-                "secret set email.import password",
-                "space set email.import",
+                "email backfill runs",
+                "propose email backfill start",
+                "secret set email.backfill password",
+                "space set email.backfill",
             ]
         );
         let start = all.iter().find(|c| c.kind == Kind::Propose).unwrap();
         assert_eq!(
             start.usage,
-            "pigeon propose email import start --source <string>"
+            "pigeon propose email backfill start --source <string>"
         );
         assert_eq!(start.args[1].choices, ["all", "new"]);
         let secret = all.iter().find(|c| c.kind == Kind::Secret).unwrap();
         assert!(secret.stdin);
         assert_eq!(
             propose_hint(&d(), None).unwrap(),
-            "pigeon space set email.import key=value…"
+            "pigeon space set email.backfill key=value…"
         );
         assert_eq!(
             propose_hint(&d(), Some("start")).unwrap(),
-            "pigeon propose email import start --source <string>"
+            "pigeon propose email backfill start --source <string>"
         );
     }
 }

@@ -79,7 +79,7 @@ expect.do = [{ effect = "record", file = "status" }, { effect = "record", file =
 
 [[step]]
 outcome = { reply = "done" }
-expect.done = { state = "done", provider = "icloud", counters = { files = 2, uploaded = 1, duplicates = 1 }, notices = [{ code = "email.import.uidvalidity_changed", mailbox = "INBOX" }], folders = [
+expect.done = { state = "done", provider = "icloud", counters = { files = 2, uploaded = 1, duplicates = 1 }, notices = [{ code = "email.backfill.uidvalidity_changed", mailbox = "INBOX" }], folders = [
   { raw = "INBOX", expected = 1, done = true, counts = { examined = 2, stored = 1, duplicates = 1 } },
   { raw = "Notes", skip = "not_chosen", done = true },
 ] }

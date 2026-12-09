@@ -30,6 +30,6 @@ files are read by `pigeon-kit-testing`. Layer 0.
 
 ## Deferred
 
-- Recording a transcript from a live run (with `xtask record`, P5 with `email.import`).
+- Recording a transcript from a live run (with `xtask record`, P5 with `email.backfill`).
 - Byte fixtures (`input.eml` and `output.json` pairs) as a format: each parser crate's own tests
   read them until a second one needs the same (P2).

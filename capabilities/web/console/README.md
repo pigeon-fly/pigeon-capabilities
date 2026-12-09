@@ -30,7 +30,7 @@ options = { mount = "path", path = "/console/" }            # example.test/conso
   `allowed`, `"$name"` context arguments (`CONTEXT`, `check_sources`, `bind_args`),
   `render(block, answer, now)`, `check_catalogue`.
 - `cli`: `commands(&[Declaration]) -> Vec<Command>`: a read command per read tool
-  (`pigeon email import runs`), a proposal per write (`pigeon propose email import start`),
+  (`pigeon email backfill runs`), a proposal per write (`pigeon propose email backfill start`),
   `space set <capability>`, `secret set <capability> <slot>` (stdin), `approvals`,
   `approve <id>`; `propose_hint` for a panel's "propose a change".
 - `ceremony`: a headless space's `approve` and `secret set` on the platform's fixed page

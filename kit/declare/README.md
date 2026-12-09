@@ -11,7 +11,7 @@ in its tests with `check` (or `check_at_path`).
   `Declaration::new(name, summary, version!())` and `.depends(name, "^1")`, `.option(..)`,
   `.tool(..)`, `.write(..)`, `.problem(..)`, `.secret(..)`, `.event(..)`, `.placement(..)`,
   `.machine(..)`, `.serves(..)`, `.architecture(..)`, `.changelog(..)`. Lookups: `find_tool`,
-  `find_write`, `find_full_tool("email.import.runs")`, `served`.
+  `find_write`, `find_full_tool("email.backfill.runs")`, `served`.
 - `tool(name)` → `ToolSpec { name, description, input_schema, access, shareable, callerless }`
   with `.read()`, `.write()`, `.approve()`, `.shareable()`, `.callerless()`, `.describe(..)`,
   `.input(schema)`. `Access::{Read, Write, Approve}`.
@@ -26,7 +26,7 @@ in its tests with `check` (or `check_at_path`).
   PersonAndDelegate, BothSpaces}`. Every write declares at least one effect, each once
   (`check`, and `xtask check` over the sources); a write no delegate ever approves declares no
   delegable fields.
-- `code("email.import.x")` → `CodeSpec { code, summary, next }`, `.retry()`, `.next(NextKind)`.
+- `code("email.backfill.x")` → `CodeSpec { code, summary, next }`, `.retry()`, `.next(NextKind)`.
 - `secret(name)` → `SecretSpec`; `MachineSpec { effects, max_idle_ms }`; `Depend`.
 - `Placement::{Inline, OwnWorker, Remote { worker, routes }}`; `Placements { allowed,
   home_only }` (`Placement::OwnWorker | Placement::Inline`, `.home_only()`).

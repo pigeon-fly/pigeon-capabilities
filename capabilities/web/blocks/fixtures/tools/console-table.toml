@@ -1,6 +1,6 @@
 summary = "A console schema's table, drawn from its read tool's answer: counts, bytes, states, and a missing field as a dash."
 tool = "render_data"
-input.block = { type = "table", source = { tool = "email.import.runs" }, rows = "runs", columns = [{ field = "source", label = "From" }, { field = "state", format = "state" }, { field = "messages", format = "count" }, { field = "bytes", format = "bytes" }] }
+input.block = { type = "table", source = { tool = "email.backfill.runs" }, rows = "runs", columns = [{ field = "source", label = "From" }, { field = "state", format = "state" }, { field = "messages", format = "count" }, { field = "bytes", format = "bytes" }] }
 input.answer = { runs = [{ source = "user@example.test", state = "running", messages = 12034, bytes = 1610612736 }, { source = "archive", state = "failed" }] }
 
 [expect]

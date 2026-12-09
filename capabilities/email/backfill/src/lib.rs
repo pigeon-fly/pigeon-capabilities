@@ -1,10 +1,10 @@
-//! `email.import`: imports mail into the space (design.md, "Domains and roles" and "Goal
+//! `email.backfill`: imports mail into the space (design.md, "Domains and roles" and "Goal
 //! tree"; mapping.md, the Data Worker's `mail_backfill*` and `pigeon-cli`'s `mail-sync`).
 //!
 //! - [`JobSpec`]: the run's job (`job.json`, never a secret): the account, the source (an
 //!   IMAP preset with the person's choice of mailboxes, Bridge with its pinned certificate,
 //!   or a Proton export), and its limits (largest message, time, batch).
-//! - [`Import`]: the importer, a [`pigeon_kit::machine::Machine`]. Its host does the I/O the
+//! - [`Backfill`]: the importer, a [`pigeon_kit::machine::Machine`]. Its host does the I/O the
 //!   effects ask for ([`Ask`]: connect, an IMAP request, an export page or file, stage, head,
 //!   put, write, record); each mailbox has a cursor ([`Folder`]) that a UIDVALIDITY change
 //!   starts again. It resumes across versions: schema 2, and schema 1, today's platform run
@@ -23,7 +23,7 @@ pub mod migrate;
 pub use folders::{Counts, Folder, Summary, refresh, summaries};
 pub use job::{BRIDGE, JobSpec, MAX_MESSAGE, MAX_MESSAGE_CEILING, SourceSpec};
 pub use machine::{
-    ATTEMPTS, Answer, Ask, BACKOFF_MS, Budget, Current, Effect, End, Import, Item, Message, Notice,
+    ATTEMPTS, Answer, Ask, BACKOFF_MS, Budget, Current, Effect, End, Backfill, Item, Message, Notice,
     Outcome, PAGE_FILES, Phase, Receipt, RunFile, SINGLE_MAX, Spent, page,
 };
 
@@ -38,13 +38,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 /// The component's name.
-pub const NAME: &str = "email.import";
+pub const NAME: &str = "email.backfill";
 
 /// How long a run's snapshot may idle before it waits for the person to restart or abandon
 /// it: 30 days, as `buckets.import` (design.md, open question 16).
 pub const MAX_IDLE_MS: u64 = 30 * 24 * 3_600_000;
 
-/// What `email.import` is: its machine, tools, write, secret and problem codes.
+/// What `email.backfill` is: its machine, tools, write, secret and problem codes.
 pub fn declaration() -> Declaration {
     let obj = |required: &[&str]| json!({ "type": "object", "required": required });
     let mut d = Declaration::new(
@@ -122,7 +122,7 @@ pub fn declaration() -> Declaration {
     d
 }
 
-/// `email.import`'s tools.
+/// `email.backfill`'s tools.
 pub struct Tools;
 
 #[derive(Deserialize)]
@@ -225,7 +225,7 @@ impl Pure for Tools {
             }
             "status" => {
                 let a: StatusArgs = args(input)?;
-                let i = Import::load(a.state)?;
+                let i = Backfill::load(a.state)?;
                 let r = i.tally.counters.clone();
                 let state = i.ending.as_ref().map_or_else(
                     || {

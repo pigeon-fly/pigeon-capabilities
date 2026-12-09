@@ -8,7 +8,7 @@ and proves what arrived.
 - `parts(size, part_bytes) -> Vec<Part>`: numbered parts (`PART_BYTES` 16 MiB, at most
   `MAX_PARTS` 10,000, a part a whole number of 64-byte blocks); `part_bytes(size, part, n)`;
   `Range::header()` for an HTTP range read.
-- `frames(bytes) -> Vec<Frame>`: a small body as hashed 1 MiB staged frames (`email.import`).
+- `frames(bytes) -> Vec<Frame>`: a small body as hashed 1 MiB staged frames (`email.backfill`).
 - `ChainDigest`: SHA-256 whose state saves at a block boundary (`state_hex`,
   `from_state_hex`, `update`, `finish`), ported from `ingest/backup_digest.rs`.
 - `Resumable { expected, digest, done }`: a transfer read in order that checkpoints as JSON,

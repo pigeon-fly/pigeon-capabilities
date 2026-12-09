@@ -18,11 +18,11 @@
 //!
 //!   [[panel.block]]
 //!   type    = "table"
-//!   source  = { tool = "email.import.runs" }
+//!   source  = { tool = "email.backfill.runs" }
 //!   columns = [{ field = "source", label = "From" }, { field = "bytes", format = "bytes" }]
 //!   empty   = "No imports yet."
 //! "#).unwrap();
-//! let d = Declaration::new("email.import", "Import mail", Version::new(1, 0, 0))
+//! let d = Declaration::new("email.backfill", "Import mail", Version::new(1, 0, 0))
 //!     .tool(tool("runs").read());
 //! assert!(check(&schema, &d).is_empty());
 //! ```
@@ -103,7 +103,7 @@ pub struct Panel {
 }
 
 /// Where a block's data comes from: one of the capability's read tools, by its full name
-/// (`email.import.runs`), with fixed arguments. The space is the console's, at run time.
+/// (`email.backfill.runs`), with fixed arguments. The space is the console's, at run time.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Source {
@@ -531,7 +531,7 @@ mod tests {
     use serde_json::json;
 
     fn declaration() -> Declaration {
-        Declaration::new("email.import", "Import mail", Version::new(1, 0, 0))
+        Declaration::new("email.backfill", "Import mail", Version::new(1, 0, 0))
             .tool(tool("runs").read())
             .tool(tool("status").read())
             .tool(tool("key_state").read())
@@ -550,9 +550,9 @@ mod tests {
         assert_eq!(
             reads,
             [
-                "email.import.runs",
-                "email.import.status",
-                "email.import.key_state"
+                "email.backfill.runs",
+                "email.backfill.status",
+                "email.backfill.key_state"
             ]
         );
         let json = serde_json::to_value(&schema).unwrap();
@@ -608,14 +608,14 @@ mod tests {
         let schema = parse("console.toml", include_str!("../fixtures/good.toml")).unwrap();
         let mut samples = BTreeMap::new();
         samples.insert(
-            "email.import.runs".to_string(),
+            "email.backfill.runs".to_string(),
             json!([{"source": "imap", "state": "done", "messages": 3, "bytes": 10}]),
         );
-        samples.insert("email.import.status".to_string(), json!({"pending": 2}));
+        samples.insert("email.backfill.status".to_string(), json!({"pending": 2}));
         let p = check_fields(&schema, &samples);
         assert!(p.iter().all(|p| p.code == "console.block"));
         assert!(p.iter().any(|p| p.data["field"] == "last.error"), "{p}");
-        samples.insert("email.import.runs".to_string(), json!([]));
+        samples.insert("email.backfill.runs".to_string(), json!([]));
         assert!(
             !check_fields(&schema, &samples)
                 .iter()

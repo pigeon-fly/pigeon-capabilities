@@ -37,12 +37,12 @@ There are no areas (no `site/`, `data/`, `platform/`). The tree is **domain / ro
 |---|---|---|---|
 | `core/` | the domain's types and formats | 1 | `<domain>` (`email`) |
 | `providers/<name>/` | how to talk to one service or protocol (sans-I/O), plus presets | 2 (protocol) or 3 (service) | `<domain>.<name>` (`email.protonmail`) |
-| `<job>/` (`import/`, `export/`, `publish/`, `sync/`) | a whole job, as a machine | 4 | `<domain>.<job>` (`email.import`) |
+| `<job>/` (`import/`, `export/`, `publish/`, `sync/`) | a whole job, as a machine | 4 | `<domain>.<job>` (`email.backfill`) |
 | `templates/<name>/` | something a person picks and pins by name | 3 | `<name>` (`site`) |
 | `<part>/` (any other name) | a library part of the domain | 2 | `<domain>.<part>` (`git.merge`) |
 
 `kit/` is layer 0. Dependencies only point to a lower layer. Across domains, a crate may use
-another domain's `core/` and its layer-2 parts (`email/import` uses `content` and `transfer`),
+another domain's `core/` and its layer-2 parts (`email/backfill` uses `content` and `transfer`),
 but never another domain's providers, templates or jobs.
 
 ### Goal tree
@@ -100,7 +100,7 @@ pigeon-capabilities/
 │   │   │   │   └── tests/fixtures.rs
 │   │   │   ├── jmap/                   (later)                    email.jmap
 │   │   │   └── gmail-api/              (later)                    email.gmail-api
-│   │   └── import/                     pigeon-email-import        email.import
+│   │   └── import/                     pigeon-email-backfill        email.backfill
 │   │       ├── Cargo.toml
 │   │       ├── CHANGELOG.toml
 │   │       ├── src/{lib.rs, machine.rs, effect.rs, cursor.rs, retry.rs, receipt.rs}
@@ -181,7 +181,7 @@ pigeon-capabilities/
 | `email/core` | `pigeon-email` | `email` | `email-v1.0.0` |
 | `email/providers/imap` | `pigeon-email-imap` | `email.imap` | `email.imap-v1.0.0` |
 | `email/providers/protonmail` | `pigeon-email-protonmail` | `email.protonmail` | `email.protonmail-v1.0.0` |
-| `email/import` | `pigeon-email-import` | `email.import` | `email.import-v1.0.0` |
+| `email/backfill` | `pigeon-email-backfill` | `email.backfill` | `email.backfill-v1.0.0` |
 | `buckets/providers/backblaze` | `pigeon-buckets-backblaze` | `buckets.backblaze` | `buckets.backblaze-v1.0.0` |
 | `buckets/import` | `pigeon-buckets-import` | `buckets.import` | `buckets.import-v1.0.0` |
 | `web/blocks` | `pigeon-web-blocks` | `web.blocks` | `web.blocks-v1.0.0` |
@@ -244,7 +244,7 @@ pub trait Machine {
 pub enum Step<E, R> { Do(Vec<E>), Wait, Done(R) }
 ```
 
-`email.import`'s effects, for example:
+`email.backfill`'s effects, for example:
 
 ```rust
 pub enum Effect {
@@ -262,7 +262,7 @@ replies, so each host owns only its socket:
 ```
                        ┌──────────── pigeon-capabilities (pure) ────────────┐
                        │                                                    │
-   host                │  email.import (machine)                            │
+   host                │  email.backfill (machine)                            │
  ┌─────────────┐ steps │    ├─ email.protonmail / email.imap (requests)     │
  │ pigeon-cli  │◄─────►│    ├─ transfer (frames, signing)                   │
  │ Data Worker │effects│    └─ content (dedupe, manifest, receipt)          │
@@ -273,7 +273,7 @@ replies, so each host owns only its socket:
   Bridge / Gmail / iCloud / Fastmail ─────────► the space's Data Worker
 ```
 
-- **One import, every host.** The CLI runs `email.import` over a local socket and SQLite; the
+- **One import, every host.** The CLI runs `email.backfill` over a local socket and SQLite; the
   Data Worker runs **the same version** over `connect()` and its storage. The Python client
   retires. A fix lands once, and a space pins which import logic its imports run.
 - **Fixtures are transcripts.** A machine's fixture is a list of outcomes and the effects
@@ -296,16 +296,16 @@ The catalogue does three jobs. Each goes to the part that knows the answer:
 
 | Job | Question | Owner |
 |---|---|---|
-| **Declaration** | What is `email.import`? Which settings, with which values, does it take? | the capability, in the shape `kit` defines |
+| **Declaration** | What is `email.backfill`? Which settings, with which values, does it take? | the capability, in the shape `kit` defines |
 | **Offer** | What does this host carry, at which versions, and where may each run? | the host (the platform, the CLI) |
 | **Selection** | What does *this* space turn on, pinned how, placed where, with which values? | the space |
 
 ### Declaration: in each capability, typed by `kit`
 
 ```rust
-// capabilities/email/import/src/declare.rs
+// capabilities/email/backfill/src/declare.rs
 pub const DECLARATION: Declaration = Declaration {
-    name: "email.import",                    // checked against the path
+    name: "email.backfill",                    // checked against the path
     summary: "Import historical mail into a space",
     version: version!(),                     // from Cargo.toml, so it cannot drift
     serves: &["1.0"],
@@ -331,14 +331,14 @@ is not a code change.
 pub static OFFER: Offer = catalogue![
     site_v1 => Placement::Inline,
     site_v2 => Placement::Inline,          // a second major, carried only while a space pins site@1
-    email_import => Placement::OwnWorker | Placement::Inline,
+    email_backfill => Placement::OwnWorker | Placement::Inline,
     …
 ];
 ```
 
 The host lists the crates it links and where each may run (home only, inline, its own Worker).
 It cannot list a capability it does not carry, or miss one it does. Two majors of `site` are two
-entries, so the offer replaces the `carried!` table. The CLI's offer is short: `email.import`
+entries, so the offer replaces the `carried!` table. The CLI's offer is short: `email.backfill`
 and its providers. `xtask catalogue` writes `catalogue.json` for the whole repository, for docs.
 Platform settings become the platform's own declaration, checked by the same `options` engine.
 A capability in another Worker sends its declarations in its manifest (`kit::wire`, see
@@ -556,14 +556,14 @@ beside MCP, where settings, records and members are changed.
 ### A capability's schema
 
 ```toml
-# capabilities/email/import/console.toml
+# capabilities/email/backfill/console.toml
 [[panel]]
 area  = "email"
 title = "Imports"
 
   [[panel.block]]
   type    = "table"
-  source  = { tool = "email.import.runs" }
+  source  = { tool = "email.backfill.runs" }
   columns = [
     { field = "source",   label = "From" },
     { field = "state",    format = "state" },
@@ -574,7 +574,7 @@ title = "Imports"
 
   [[panel.block]]
   type   = "stat"
-  source = { tool = "email.import.status" }
+  source = { tool = "email.backfill.status" }
   field  = "pending"
   label  = "Waiting to upload"
 ```
@@ -642,7 +642,7 @@ one-time challenge) go to `approvals/core` and `identity/passkeys`.
 Proposals are made where a person or agent already works, and end in the console:
 
 ```
- pigeon space set email.import mailboxes=inbox     (CLI)
+ pigeon space set email.backfill mailboxes=inbox     (CLI)
  card_propose / instance_propose                    (MCP, agents)
             │
             ▼
@@ -873,7 +873,7 @@ address = "buckets.import.*"
 limits  = { bytes_per_day = "500 GB", cost_usd_per_day = 50 }
 
 [[delegation.allow]]
-address = "email.import.*"
+address = "email.backfill.*"
 
 [[delegation.allow]]
 address = "models.*"
@@ -1017,7 +1017,7 @@ tool; `pigeon space list` shows every space the connection reaches.
 Effect::Call { to: Address, args: Value }
 ```
 
-`email.import` on a Mac can write into any space the connection reaches, and the same
+`email.backfill` on a Mac can write into any space the connection reaches, and the same
 `permitted` runs whichever host executes it.
 
 ### Transport: the host's, and replaceable
@@ -1473,7 +1473,7 @@ and none records which version wrote it. An upgrade during a long import is assu
 
 ```rust
 pub struct Snapshot {
-    pub component: String,   // "email.import"
+    pub component: String,   // "email.backfill"
     pub version: Version,    // the crate version that wrote it
     pub schema: u32,         // the state's shape, declared by the machine
     pub at_ms: i64,          // the latest Env::now_ms it saw
@@ -1540,7 +1540,7 @@ pub struct Problems(Vec<Problem>);     // always a list, reported together
 - **Codes are contract.** `kit` owns the common families (`options.*`, `policy.*`, `approval.*`
   such as `stale`, `expired`, `used`, `floor`; `federation.*`, `snapshot.*`, `wire.*`, `env.*`,
   `host.*`); each capability declares its own under its name
-  (`code("email.import.uidvalidity_changed").next(Retry)`). `xtask check`: every code in a
+  (`code("email.backfill.uidvalidity_changed").next(Retry)`). `xtask check`: every code in a
   crate's fixtures is declared, none twice; removing a code or changing its meaning is a major.
   Messages may be reworded; agents act on `code` and `next`.
 - **One shape, each surface its form**:
@@ -1558,7 +1558,7 @@ pub struct Problems(Vec<Problem>);     // always a list, reported together
 ### When
 
 `env` and `problem` come at step 0: every crate's signatures use them. The snapshot rules come at
-step 0 too, before `email.import` becomes a machine (step 5). `wire` (contract 2) comes with the
+step 0 too, before `email.backfill` becomes a machine (step 5). `wire` (contract 2) comes with the
 first capability hosted in another Worker (`site`, which `pigeon-sites` serves, step 7).
 
 ## The runtime: hosts as data
@@ -1647,7 +1647,7 @@ Worker that reads both, then the change (the borrower's move to a `home` record 
    crate; `runtime/` is excluded from the workspace, and its crates are named and documented like
    the others ("The runtime: hosts as data").
 7. **The layer rule**: a crate depends only on `kit` and on crates in lower layers; across
-   domains, only on another domain's `core` and layer-2 parts (`email.import` may use `content`
+   domains, only on another domain's `core` and layer-2 parts (`email.backfill` may use `content`
    and `transfer`; `email.protonmail` may not use `buckets.s3`). `xtask graph` draws the graph
    and fails on a breach or a cycle.
 
@@ -1668,16 +1668,16 @@ Worker that reads both, then the change (the borrower's move to a `home` record 
 ## Pinning and consuming
 
 1. **Build pin: which versions a host carries.**
-   `pigeon-email-import = { git = "https://github.com/pigeon-fly/pigeon-capabilities", tag = "email.import-v1.0.0" }`.
+   `pigeon-email-backfill = { git = "https://github.com/pigeon-fly/pigeon-capabilities", tag = "email.backfill-v1.0.0" }`.
    `Cargo.lock` records the commit. Bumping is a one-line PR that shows the changelog in between.
 2. **Space pin: which carried version a space runs.** Set only with the person's passkey. Today
-   it is `Instance.pins` (`{"email.import": "^1", "site": "^1"}`); once `spaces/core` moves, each
+   it is `Instance.pins` (`{"email.backfill": "^1", "site": "^1"}`); once `spaces/core` moves, each
    capability the space turns on carries its own `pin` (see "Selection: in the space").
 3. **Carrying two majors**: two renamed dependencies on two tags, registered as two entries in the platform's
    offer (`catalogue![…]`). `spaces.catalogue::resolve` picks the newest offered version the space's pin allows, so a
-   space can stay on `email.import` 1.x while another moves to 2.x. Carry at most two majors, and
+   space can stay on `email.backfill` 1.x while another moves to 2.x. Carry at most two majors, and
    the older one only while a space pins it (`capabilities_upgrade_plan` reports when it can go).
-4. **The CLI checks before it runs.** `pigeon data import` asks the space which `email.import`
+4. **The CLI checks before it runs.** `pigeon data import` asks the space which `email.backfill`
    version it pins and refuses to run a carried version outside that range. A Mac's import then
    behaves exactly as the Worker's would for that space.
 
@@ -1716,18 +1716,18 @@ hosts, migrates and tests.
    the crates? **Decided: MIT**, so anyone can embed the crates.
 2. **Tags or a registry**: git tags now; a private sparse Cargo registry served from R2 later
    would allow `version = "^1"` requirements.
-3. **Which host leads `email.import`**: this plan switches the CLI first and the Data Worker
+3. **Which host leads `email.backfill`**: this plan switches the CLI first and the Data Worker
    second. Or should the Worker lead, since it holds the running backfills and their checkpoints?
    **Decided (P9): the Data Worker leads, the CLI follows.** The Worker holds the running
    backfills, their checkpoints and their manifest parts, so it switches first and no live run
-   is left on the old code: its run record resumes as `email.import`'s schema 1
+   is left on the old code: its run record resumes as `email.backfill`'s schema 1
    (`{"from": "platform", "job", "run"}`), migrated into per-mailbox cursors with its counts and
    its next manifest part, its sealed password never read (the host passes the secret). The
    CLI has only its `cursors` table, which migrates the same way whenever it switches
    (`{"from": "cli", …}`), and then checks the space's pin before it runs ("Pinning and
    consuming", 4). Both migrations are in the crate, so the order is a choice of risk, not a
    constraint.
-4. **Space-pinned import logic**: should `email.import` and `buckets.import` be pinned per space
+4. **Space-pinned import logic**: should `email.backfill` and `buckets.import` be pinned per space
    (as above), or follow whatever the platform carries, as most components do today?
    **Decided (P9): pinned per space, both.** They are the machines whose runs outlive a
    deploy, so the space's pin says which carried version a run may resume on:
@@ -1795,7 +1795,7 @@ hosts, migrates and tests.
     **Decided (P7): 30 days.** `buckets.import` declares `max_idle_ms` of 30 days; past it,
     `decide_resume` answers `Idle` and the run waits for the person. A stopped run's own
     checkpoint survives the wait, so restarting it continues after its last finished key.
-    **Confirmed (P9) for `email.import`: 30 days too.** It declares the same `max_idle_ms`;
+    **Confirmed (P9) for `email.backfill`: 30 days too.** It declares the same `max_idle_ms`;
     past it the run waits for the person. Its checkpoint keeps each mailbox's UIDVALIDITY and
     last UID (or the export's cursor), so a restart continues after the last finished message;
     a mailbox whose UIDVALIDITY changed during the wait is read again from its start, with a
@@ -1848,7 +1848,7 @@ hosts, migrates and tests.
 
 - 2026-12-03: first design (flat `capabilities/<name>`).
 - 2026-12-03: restructured by area, domain and role at the person's ask (`data/email/providers/
-  protonmail`, `data/email/providers/imap`, `data/email/import`, `data/bucket/import`). Added the
+  protonmail`, `data/email/providers/imap`, `data/email/backfill`, `data/bucket/import`). Added the
   layer rule, names derived from the path, and the `Machine` shape. The machine shape came from
   finding the IMAP import written three times (Data Worker, Python client, `pigeon-cli`).
 - 2026-12-03: areas dropped at the person's ask: domains side by side, the same role folders in

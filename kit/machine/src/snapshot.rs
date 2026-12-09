@@ -18,7 +18,7 @@ pub const SNAPSHOT_KIND: &str = "snapshot";
 /// this, as JSON.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
-    /// The component that wrote it (`email.import`).
+    /// The component that wrote it (`email.backfill`).
     pub component: String,
     /// The crate version that wrote it.
     pub version: Version,

@@ -2,7 +2,7 @@ summary = "A capability's reads become commands, its writes proposals, its optio
 tool = "commands"
 
 [[input.declarations]]
-name = "email.import"
+name = "email.backfill"
 summary = "Import mail"
 version = "1.0.0"
 options = [{ name = "mailboxes", kind = "enumeration", choices = [{ value = "all" }, { value = "inbox" }], default = "all" }]
@@ -17,8 +17,8 @@ secrets = [{ name = "password", purpose = "The mailbox's app password." }]
 output.commands = [
   { words = ["approvals"], kind = "approvals" },
   { words = ["approve"], kind = "approve", usage = "pigeon approve <id>" },
-  { words = ["email", "import", "runs"], kind = "read", tool = "email.import.runs", usage = "pigeon email import runs" },
-  { words = ["propose", "email", "import", "start"], kind = "propose", tool = "email.import.start", summary = "Start an import", usage = "pigeon propose email import start --source <string>" },
-  { words = ["secret", "set", "email.import", "password"], kind = "secret", stdin = true, usage = "pigeon secret set email.import password < value" },
-  { words = ["space", "set", "email.import"], kind = "set", usage = "pigeon space set email.import key=value…" },
+  { words = ["email", "backfill", "runs"], kind = "read", tool = "email.backfill.runs", usage = "pigeon email backfill runs" },
+  { words = ["propose", "email", "backfill", "start"], kind = "propose", tool = "email.backfill.start", summary = "Start an import", usage = "pigeon propose email backfill start --source <string>" },
+  { words = ["secret", "set", "email.backfill", "password"], kind = "secret", stdin = true, usage = "pigeon secret set email.backfill password < value" },
+  { words = ["space", "set", "email.backfill"], kind = "set", usage = "pigeon space set email.backfill key=value…" },
 ]

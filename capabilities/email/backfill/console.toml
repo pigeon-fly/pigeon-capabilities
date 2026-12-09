@@ -5,11 +5,11 @@
 area = "email"
 title = "Imports"
 description = "Each import of mail into this space: its state, and what it read, stored and left."
-propose = "pigeon propose email.import.start --space <space>"
+propose = "pigeon propose email.backfill.start --space <space>"
 
   [[panel.block]]
   type = "table"
-  source = { tool = "email.import.runs", args = { runs = "$runs" } }
+  source = { tool = "email.backfill.runs", args = { runs = "$runs" } }
   rows = "runs"
   columns = [
     { field = "run", label = "Run", format = "code" },
@@ -31,7 +31,7 @@ description = "One import: where it is, and each mailbox it reads or leaves out,
 
   [[panel.block]]
   type = "keyvalue"
-  source = { tool = "email.import.status", args = { state = "$state" } }
+  source = { tool = "email.backfill.status", args = { state = "$state" } }
   rows = [
     { field = "state", label = "State", format = "state" },
     { field = "provider", label = "Provider" },
@@ -44,7 +44,7 @@ description = "One import: where it is, and each mailbox it reads or leaves out,
 
   [[panel.block]]
   type = "table"
-  source = { tool = "email.import.status", args = { state = "$state" } }
+  source = { tool = "email.backfill.status", args = { state = "$state" } }
   rows = "folders"
   columns = [
     { field = "mailbox", label = "Mailbox" },

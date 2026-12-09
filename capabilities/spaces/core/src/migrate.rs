@@ -68,7 +68,7 @@ const RENAMED: &[(&str, &str)] = &[("email", "data-email")];
 pub const RENAMES: &[(&str, &str)] = &[
     ("data", "content"),
     ("data-ingest", "buckets.import"),
-    ("data-ingest-email", "email.import"),
+    ("data-ingest-email", "email.backfill"),
     ("data-email", "email.receive"),
     ("digitalocean", "cloud.digitalocean"),
 ];

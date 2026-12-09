@@ -314,7 +314,7 @@ pub struct Receipt {
 /// An import run's state (snapshot schema 2). Only `job` is needed to start one.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Import {
+pub struct Backfill {
     pub job: JobSpec,
     pub budget: Budget,
     pub spent: Spent,
@@ -367,9 +367,9 @@ pub struct Import {
     pub report: Option<Report>,
 }
 
-impl Default for Import {
+impl Default for Backfill {
     fn default() -> Self {
-        Import::new(JobSpec::default(), Budget::default())
+        Backfill::new(JobSpec::default(), Budget::default())
     }
 }
 
@@ -387,10 +387,10 @@ fn has(problems: &Problems, code: &str) -> bool {
     problems.iter().any(|p| p.code.as_str() == code)
 }
 
-impl Import {
+impl Backfill {
     /// A run of `job` within `budget`.
     pub fn new(job: JobSpec, budget: Budget) -> Self {
-        Import {
+        Backfill {
             job,
             budget,
             spent: Spent::default(),
@@ -1537,7 +1537,7 @@ pub fn page(
     (items, cursor, left)
 }
 
-impl Machine for Import {
+impl Machine for Backfill {
     type Effect = Effect;
     type Outcome = Outcome;
     type Receipt = Receipt;

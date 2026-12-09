@@ -1,6 +1,6 @@
 summary = "The old space draft: a spaces.core write, the record's version in its basis."
 tool = "plan"
-input.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "spaces.core", tool = "set" }, change = { capabilities = { "email.import" = { pin = "^1" } } }, basis = [{ what = "record", digest = "v1:0000000000000000000000000000000000000000000000000000000000000007" }] }] }
+input.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "spaces.core", tool = "set" }, change = { capabilities = { "email.backfill" = { pin = "^1" } } }, basis = [{ what = "record", digest = "v1:0000000000000000000000000000000000000000000000000000000000000007" }] }] }
 input.current.writes = [{ tool = "spaces.core.set", write = { name = "set", effects = ["update"] } }]
 input.current.observed = [{ what = "record", digest = "v1:0000000000000000000000000000000000000000000000000000000000000007" }]
 

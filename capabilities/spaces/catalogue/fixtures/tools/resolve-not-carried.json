@@ -217,7 +217,7 @@
             "subdomain": "console"
           }
         },
-        "email.import": {}
+        "email.backfill": {}
       },
       "zone": [
         {

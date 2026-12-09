@@ -759,7 +759,7 @@ fn a_release_names_what_its_worker_runs_inline_and_the_pin_holds() {
         &site,
         RECORD,
         SETTINGS,
-        files(br#"{"version": "0.1.0", "inline": {"email.import": "1.0.0"}}"#),
+        files(br#"{"version": "0.1.0", "inline": {"email.backfill": "1.0.0"}}"#),
     );
     let e = block(console.offer_for(&unknown)).unwrap_err();
     assert!(e.contains("does not carry inline"), "{e}");

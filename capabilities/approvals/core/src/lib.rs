@@ -19,7 +19,7 @@
 //! use serde_json::json;
 //!
 //! let env = Env::test();
-//! let to = Address::new("home-a", "email.import", "start");
+//! let to = Address::new("home-a", "email.backfill", "start");
 //! let proposal = Proposal {
 //!     subjects: vec![Subject::new(to.clone(), json!({"mailboxes": "all"}))],
 //!     proposer: "ai-agent:planner".into(),

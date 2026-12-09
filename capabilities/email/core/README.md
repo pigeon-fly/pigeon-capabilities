@@ -25,7 +25,7 @@ message the platform stored reads.
 
 ## Deferred
 
-- The manifest line for a message is `email.import`'s: a core may not depend on
+- The manifest line for a message is `email.backfill`'s: a core may not depend on
   `content.manifest` (a part). `Place` carries every field the line's origin needs.
 - Receiving (Email Routing, `data-worker/mail.rs`) is `email/receive`, a later phase.
 - `ingest/mail_digest.rs` (BLAKE3 over a stream) waits for a pure BLAKE3 in the workspace.

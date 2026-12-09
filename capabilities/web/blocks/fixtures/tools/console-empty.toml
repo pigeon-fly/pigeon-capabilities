@@ -1,6 +1,6 @@
 summary = "An empty answer shows the block's empty line."
 tool = "render_data"
-input.block = { type = "table", source = { tool = "email.import.runs" }, columns = [{ field = "source" }], empty = "No imports yet. Run `pigeon data import` on a Mac." }
+input.block = { type = "table", source = { tool = "email.backfill.runs" }, columns = [{ field = "source" }], empty = "No imports yet. Run `pigeon data import` on a Mac." }
 input.answer = []
 
 [expect]

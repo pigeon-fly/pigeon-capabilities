@@ -183,7 +183,7 @@ pub struct EffectKey {
 }
 
 impl fmt::Display for EffectKey {
-    /// `component/run/step.index`, such as `email.import/run-1/3.0`.
+    /// `component/run/step.index`, such as `email.backfill/run-1/3.0`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,

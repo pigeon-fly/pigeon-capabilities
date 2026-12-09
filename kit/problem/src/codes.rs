@@ -1,5 +1,5 @@
 //! The common code families `kit` owns. Capabilities declare their own codes under their
-//! component name (`email.import.uidvalidity_changed`), never in these families.
+//! component name (`email.backfill.uidvalidity_changed`), never in these families.
 //!
 //! Codes are contract: a code here is never removed or given another meaning within a major.
 

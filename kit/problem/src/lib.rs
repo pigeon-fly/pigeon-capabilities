@@ -6,7 +6,7 @@
 //! every problem found is reported together.
 //!
 //! The common code families live in [`codes`]; each capability declares its own codes under
-//! its component name (`email.import.uidvalidity_changed`).
+//! its component name (`email.backfill.uidvalidity_changed`).
 //!
 //! ```
 //! use pigeon_kit_problem::{codes, Location, Problem, Problems};
@@ -30,7 +30,7 @@ use serde_json::Value;
 pub mod codes;
 
 /// A stable, dotted problem code: `options.required`, `approval.stale`,
-/// `email.import.uidvalidity_changed`.
+/// `email.backfill.uidvalidity_changed`.
 ///
 /// Codes are contract: agents act on them. Removing a code or changing its meaning is a major
 /// release. Each part is lowercase ASCII letters, digits, `_` or `-`; there are at least two.
@@ -58,7 +58,7 @@ impl Code {
         self.0.split('.').next().unwrap_or("")
     }
 
-    /// Whether this code is in `prefix` (`approval`, or `email.import`).
+    /// Whether this code is in `prefix` (`approval`, or `email.backfill`).
     pub fn is_in(&self, prefix: &str) -> bool {
         self.0
             .strip_prefix(prefix)
@@ -165,7 +165,7 @@ impl Severity {
 ///
 /// On the wire, one key names the kind: `{"path": "federation.0.tools"}`,
 /// `{"file": {"path": ".pigeon/site.toml", "line": 4, "col": 1}}`,
-/// `{"address": "home-a:email.import.runs"}`, `{"step": 3}`.
+/// `{"address": "home-a:email.backfill.runs"}`, `{"step": 3}`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Location {
@@ -179,7 +179,7 @@ pub enum Location {
         #[serde(default)]
         col: u32,
     },
-    /// An address, as `kit::address::Address` writes it (`home-a:email.import.runs`). Held as
+    /// An address, as `kit::address::Address` writes it (`home-a:email.backfill.runs`). Held as
     /// text so this crate depends on nothing in `kit`.
     Address(String),
     /// A machine's step, or an item's index in a list of steps.

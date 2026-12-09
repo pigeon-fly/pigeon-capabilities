@@ -74,10 +74,10 @@ one template `site` replaces them, and each stays frozen in the platform until n
 | `data.read.backblaze`, `.scaleway`, `.digitalocean` (connectors) | `capabilities/data_read/scope.rs` → `buckets/core` (read scopes); `cloud/s3api.rs` signing and listing (extract) → `buckets/providers/s3`; `ingest/scaleway.rs`, `ingest/backblaze.rs`, `capabilities/ingest/scaleway_source.rs` → `buckets/providers/{scaleway,backblaze}`; DigitalOcean Spaces settings → `buckets/providers/digitalocean` | the `data_read_*` tools, credentials, `ingest/net.rs`, `probe.rs` |
 | `data-ingest` 2.0.0 (bucket import) | `ingest/engine.rs` (4.7k) → `buckets/import` (as a machine); `decide`, `shard`, `estimate`, `admission`, `timing`, `metrics`, `watch` → `buckets/import`; `manifest.rs`, `audit.rs`, `container_job.rs` → `content/manifest`; `archive.rs`, `transform_links.rs` → `content/archive`; `capabilities/ingest/{declaration,hosts}.rs` → `buckets/import` (run declarations) | `ingest.rs`, `connections`, `*_compute.rs`, `ingest-runner` (the container host), Scaleway and DigitalOcean compute |
 | `data-email` 2.0.0 (receiving mail) | `data-worker/mail.rs` (730) → `email/receive`; `src/email` (1.1k) → `email/core` | `capabilities/email.rs` (Email Routing, forwarding, addresses), the Data Worker's `mail_large*`, `mail_reparse` |
-| `data-ingest-email` (historical import) | `ingest/mail_backfill/imap.rs` (290) + the Data Worker's session logic (extract from `mail_backfill_imap.rs`) → `email/providers/imap`; `mail_backfill_manifest.rs` (extract) + `mail-export-manifest.py` → `email/providers/protonmail` (export); `mail_backfill.rs` (extract the run) → `email/import`; `ingest/mail_digest.rs` → `email/core` | the Data Worker's transport (`connect()`), storage and alarms; `mail_import.rs` routes; `capabilities/mail_backfill.rs` |
+| `data-ingest-email` (historical import) | `ingest/mail_backfill/imap.rs` (290) + the Data Worker's session logic (extract from `mail_backfill_imap.rs`) → `email/providers/imap`; `mail_backfill_manifest.rs` (extract) + `mail-export-manifest.py` → `email/providers/protonmail` (export); `mail_backfill.rs` (extract the run) → `email/backfill`; `ingest/mail_digest.rs` → `email/core` | the Data Worker's transport (`connect()`), storage and alarms; `mail_import.rs` routes; `capabilities/mail_backfill.rs` |
 | upload paths (in `data`) | `ingest/protocol.rs` → `transfer/core`; `immutable_multipart.rs` (930) → `transfer/multipart`; `managed_destination.rs` → `transfer/destinations`; `source_credentials.rs` → `buckets/core` (credential shapes, no secrets) | the Data Worker's `mail_import`, `immutable_multipart`, `managed_dest` routes |
 
-`pigeon-cli`'s `mail-sync` and run engine also land in `email/providers/imap` and `email/import`
+`pigeon-cli`'s `mail-sync` and run engine also land in `email/providers/imap` and `email/backfill`
 (plan.md, P9).
 
 ## Spaces and their setup
@@ -192,7 +192,7 @@ question 7 in design.md).
   `now_ms` to `Env` with no change in behaviour.
 - **Snapshots** (`kit::machine::Snapshot`): each long job's state becomes its machine's snapshot,
   with storage left in the host: `pigeon-cli`'s `state.rs` checkpoints and the Data Worker's
-  backfill checkpoints (`email.import`), the ingest engine's runs (`buckets.import`),
+  backfill checkpoints (`email.backfill`), the ingest engine's runs (`buckets.import`),
   `land/state.rs` (`git.land`), `retire.rs`'s journal (`spaces.retire`).
 - **Problems** (`kit::problem`): the six `Problem` structs (`blog`, `landing`, `timeline`,
   `branding`, `sites/templates.rs`, `console/options.rs`) and `contract`'s `Refused` become

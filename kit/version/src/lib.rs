@@ -300,7 +300,7 @@ impl fmt::Display for Requirement {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
-    /// A capability: its tools and behaviour, such as `spaces` or `email.import`.
+    /// A capability: its tools and behaviour, such as `spaces` or `email.backfill`.
     #[default]
     Capability,
     /// A connector a capability carries to another service, such as `ci.buildkite`.

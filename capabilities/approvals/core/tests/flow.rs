@@ -12,10 +12,10 @@ use serde_json::json;
 fn proposal() -> Proposal {
     Proposal {
         subjects: vec![Subject::new(
-            Address::new("home-a", "email.import", "start"),
+            Address::new("home-a", "email.backfill", "start"),
             json!({"mailboxes": "all"}),
         )],
-        proposer: "machine:email.import".into(),
+        proposer: "machine:email.backfill".into(),
         reason: String::new(),
         lifetime: Default::default(),
         after: None,
@@ -26,7 +26,7 @@ fn current() -> Current {
     Current {
         policy: pigeon_policy::DEFAULT.into(),
         writes: vec![Declared::new(
-            "email.import",
+            "email.backfill",
             write("start").effects(&[Does::Create]),
         )],
         observed: vec![],
@@ -65,10 +65,10 @@ fn a_resumed_flow_asks_again_under_the_same_keys() {
 fn machines_wait_on_an_approval_as_an_effect() {
     let env = Env::test();
     let subject = proposal().subjects.remove(0);
-    let p = machine::proposal_for(&Common::Approve(subject), "email.import", "run-1")
+    let p = machine::proposal_for(&Common::Approve(subject), "email.backfill", "run-1")
         .expect("an approve effect files a proposal");
-    assert_eq!(p.proposer, "machine:email.import");
-    assert!(machine::proposal_for(&Common::Checkpoint, "email.import", "run-1").is_none());
+    assert_eq!(p.proposer, "machine:email.backfill");
+    assert!(machine::proposal_for(&Common::Checkpoint, "email.backfill", "run-1").is_none());
 
     let space = p.subjects[0].to.space.clone();
     let mut a = Approval::new(&env, p, ApproverSet::person(&space), None, vec![]);
@@ -102,7 +102,7 @@ fn machines_wait_on_an_approval_as_an_effect() {
 fn a_delegate_answers_a_waiting_machine_after_the_hold() {
     let env = Env::test();
     let subject = proposal().subjects.remove(0);
-    let p = machine::proposal_for(&Common::Approve(subject), "email.import", "run-1").unwrap();
+    let p = machine::proposal_for(&Common::Approve(subject), "email.backfill", "run-1").unwrap();
     let mut a = pigeon_approvals::executor::file(&env, &p, &current()).unwrap();
     assert_eq!(a.floor, Some(vec![]), "a create passes the floor");
     let delegate = Approver {

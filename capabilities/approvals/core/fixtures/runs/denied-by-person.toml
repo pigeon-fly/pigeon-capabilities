@@ -1,5 +1,5 @@
 summary = "A space draft (the record's version in its basis); the person refuses it."
-start.proposal = { proposer = "person-b", lifetime = "draft", subjects = [{ to = { space = { id = "home-a" }, capability = "spaces.core", tool = "set" }, change = { capabilities = { "email.import" = { pin = "^1" } } }, basis = [{ what = "record", digest = "v1:0000000000000000000000000000000000000000000000000000000000000007" }] }] }
+start.proposal = { proposer = "person-b", lifetime = "draft", subjects = [{ to = { space = { id = "home-a" }, capability = "spaces.core", tool = "set" }, change = { capabilities = { "email.backfill" = { pin = "^1" } } }, basis = [{ what = "record", digest = "v1:0000000000000000000000000000000000000000000000000000000000000007" }] }] }
 
 [[step]]
 expect.do = [{ effect = "current", what = ["record"] }]

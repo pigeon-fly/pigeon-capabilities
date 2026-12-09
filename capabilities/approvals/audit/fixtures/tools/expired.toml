@@ -4,7 +4,7 @@ tool = "records"
 
 [input.before]
 id = "apr-0000000000000001"
-bundle = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" }, change = { mailboxes = "all", password = { sealed = "v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }]
+bundle = [{ to = { space = { id = "home-a" }, capability = "email.backfill", tool = "start" }, change = { mailboxes = "all", password = { sealed = "v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }]
 digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 approvers = ["owner:home-a"]
 proposer = "ai-agent:planner"
@@ -15,7 +15,7 @@ rule = "writes"
 
 [input.after]
 id = "apr-0000000000000001"
-bundle = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" }, change = { mailboxes = "all", password = { sealed = "v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }]
+bundle = [{ to = { space = { id = "home-a" }, capability = "email.backfill", tool = "start" }, change = { mailboxes = "all", password = { sealed = "v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } } }]
 digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 approvers = ["owner:home-a"]
 proposer = "ai-agent:planner"
@@ -25,4 +25,4 @@ expires_ms = 1796379000000
 rule = "writes"
 ended = { code = "approval.expired", message = "it waited too long" }
 [expect]
-output = [{ kind = "ended", at_ms = 1796379000000, state = "expired", codes = ["approval.expired"], line = "home-a:email.import.start was not run: it waited too long" }]
+output = [{ kind = "ended", at_ms = 1796379000000, state = "expired", codes = ["approval.expired"], line = "home-a:email.backfill.start was not run: it waited too long" }]

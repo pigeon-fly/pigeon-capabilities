@@ -5,11 +5,11 @@ version = 2
 
 [[rule]]
 id = "imports-two-eyes"
-when = { address = "email.import.*" }
+when = { address = "email.backfill.*" }
 need = "person+delegate"
 reason = "imports need two approvers now"
 """
-input.request = { actor = "ai-agent:planner", to = "home-a:email.import.start", access = "write", effects = ["create"] }
+input.request = { actor = "ai-agent:planner", to = "home-a:email.backfill.start", access = "write", effects = ["create"] }
 input.filled = ["owner:home-a"]
 
 [expect]

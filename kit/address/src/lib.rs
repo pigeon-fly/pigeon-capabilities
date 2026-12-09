@@ -7,9 +7,9 @@
 //! # Text form
 //!
 //! ```text
-//! home-a:email.import.runs                        a space on this platform
-//! tenant-a@platform-b.example.test:email.import.runs   a space on another platform
-//! email.import.runs                               a tool, no space (ToolRef)
+//! home-a:email.backfill.runs                        a space on this platform
+//! tenant-a@platform-b.example.test:email.backfill.runs   a space on another platform
+//! email.backfill.runs                               a tool, no space (ToolRef)
 //! ```
 //!
 //! The space comes before the first `:`; `@` splits a space from its platform. The tool is the
@@ -22,11 +22,11 @@
 //! ```
 //! use pigeon_kit_address::Address;
 //!
-//! let a: Address = "home-a:email.import.runs".parse().unwrap();
-//! assert_eq!(a.capability, "email.import");
+//! let a: Address = "home-a:email.backfill.runs".parse().unwrap();
+//! assert_eq!(a.capability, "email.backfill");
 //! assert_eq!(a.tool, "runs");
 //! assert!(a.space.is_local());
-//! assert_eq!(a.to_string(), "home-a:email.import.runs");
+//! assert_eq!(a.to_string(), "home-a:email.backfill.runs");
 //! ```
 #![forbid(unsafe_code)]
 
@@ -163,11 +163,11 @@ impl FromStr for SpaceRef {
     }
 }
 
-/// A tool of a capability, with no space: `email.import.runs`. What a console source or a
+/// A tool of a capability, with no space: `email.backfill.runs`. What a console source or a
 /// policy rule names.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ToolRef {
-    /// The capability's component name: `email.import`.
+    /// The capability's component name: `email.backfill`.
     pub capability: String,
     /// The tool's name within it: `runs`.
     pub tool: String,
@@ -187,7 +187,7 @@ impl ToolRef {
         let Some((capability, tool)) = s.rsplit_once('.') else {
             return Err(invalid(
                 s,
-                "a tool is named `capability.tool`, such as email.import.runs",
+                "a tool is named `capability.tool`, such as email.backfill.runs",
             ));
         };
         if !valid_component(capability) {
@@ -232,7 +232,7 @@ impl FromStr for ToolRef {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Address {
     pub space: SpaceRef,
-    /// The capability's component name: `email.import`.
+    /// The capability's component name: `email.backfill`.
     pub capability: String,
     /// The tool's name within the capability: `runs`.
     pub tool: String,
@@ -257,7 +257,7 @@ impl Address {
         let Some((space, tool)) = s.split_once(':') else {
             return Err(invalid(
                 s,
-                "an address is `space:capability.tool`, such as home-a:email.import.runs",
+                "an address is `space:capability.tool`, such as home-a:email.backfill.runs",
             ));
         };
         let space = SpaceRef::parse(space)
@@ -361,7 +361,7 @@ pub fn valid_platform(p: &str) -> bool {
 }
 
 /// A component's name: dotted parts, each a lowercase letter then letters, digits, `_` or `-`
-/// (`email`, `email.import`, `email.gmail-api`, `site`).
+/// (`email`, `email.backfill`, `email.gmail-api`, `site`).
 pub fn valid_component(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 128
@@ -404,8 +404,8 @@ mod tests {
 
     #[test]
     fn parses_and_prints() {
-        let a = Address::parse("home-a:email.import.runs").unwrap();
-        assert_eq!(a, Address::new("home-a", "email.import", "runs"));
+        let a = Address::parse("home-a:email.backfill.runs").unwrap();
+        assert_eq!(a, Address::new("home-a", "email.backfill", "runs"));
         let r =
             Address::parse("tenant-a@platform-b.example.test:digitalocean.droplet_jobs").unwrap();
         assert_eq!(
@@ -423,7 +423,7 @@ mod tests {
         let dns = Address::parse("example.test:spaces.show").unwrap();
         assert_eq!(dns.space.id, "example.test");
         assert!(a.problems().is_empty());
-        assert_eq!(a.tool_ref().to_string(), "email.import.runs");
+        assert_eq!(a.tool_ref().to_string(), "email.backfill.runs");
         assert_eq!(
             ToolRef::parse("email.gmail-api.list").unwrap(),
             ToolRef::new("email.gmail-api", "list")
@@ -440,7 +440,7 @@ mod tests {
             ":email.runs",
             "Home-A:email.runs",
             "home-a:Email.runs",
-            "home-a:email.import.",
+            "home-a:email.backfill.",
             "home-a:.runs",
             "a/b/c:email.runs",
             "-a:email.runs",
@@ -506,11 +506,11 @@ mod tests {
 
     #[test]
     fn wire_forms() {
-        let a = Address::parse("home-a:email.import.runs").unwrap();
+        let a = Address::parse("home-a:email.backfill.runs").unwrap();
         let v = serde_json::to_value(&a).unwrap();
         assert_eq!(
             v,
-            json!({"space": {"id": "home-a"}, "capability": "email.import", "tool": "runs"})
+            json!({"space": {"id": "home-a"}, "capability": "email.backfill", "tool": "runs"})
         );
         assert_eq!(serde_json::from_value::<Address>(v).unwrap(), a);
         #[derive(Serialize, Deserialize, PartialEq, Debug)]
@@ -520,7 +520,7 @@ mod tests {
         }
         let t = T { to: a };
         let v = serde_json::to_value(&t).unwrap();
-        assert_eq!(v, json!({"to": "home-a:email.import.runs"}));
+        assert_eq!(v, json!({"to": "home-a:email.backfill.runs"}));
         assert_eq!(serde_json::from_value::<T>(v).unwrap(), t);
     }
 }

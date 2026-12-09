@@ -11,7 +11,7 @@ Jobs that ask their host for effects, and pure tools (design.md, "Two shapes" an
   `NONE`, `contains`).
 - `Run<M>`: `start(machine, run, &Env)`, `step(&Env, outcome)` → `Step<Keyed<Effect>, _>`,
   `snapshot()`, `resume(Snapshot)`. Each effect carries an `EffectKey { component, run, step,
-  index }` (written `email.import/run-1/3.0`); a resumed run asked `step(None)` while its last
+  index }` (written `email.backfill/run-1/3.0`); a resumed run asked `step(None)` while its last
   effects are pending asks again under the same keys. The run keeps the latest `now_ms` it has
   seen and passes the later of that and the host's to the machine.
 - `Snapshot { component, version, schema, run, step, pending, at_ms, state, digest }`: `new`,

@@ -49,7 +49,7 @@ pub struct Change {
 /// One subject, in words.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SubjectCard {
-    /// `home-a:email.import.start`.
+    /// `home-a:email.backfill.start`.
     pub address: String,
     /// The write's summary with the change's fields filled in, or what it is when it has none.
     pub summary: String,

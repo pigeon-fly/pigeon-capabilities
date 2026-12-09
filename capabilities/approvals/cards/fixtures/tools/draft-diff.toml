@@ -1,6 +1,6 @@
 summary = "A space draft with a diff of its declared fields against the record now."
 tool = "render"
-input.current = { writes = [{ tool = "spaces.core.set", write = { name = "set", summary = "Pin email.import at {capabilities.email.pin}", effects = ["update"] } }] }
+input.current = { writes = [{ tool = "spaces.core.set", write = { name = "set", summary = "Pin email.backfill at {capabilities.email.pin}", effects = ["update"] } }] }
 input.before = [{ capabilities = { email = { pin = "^1" } } }]
 [input.approval]
 id = "apr-0000000000000001"
@@ -13,4 +13,4 @@ created_ms = 1796378400000
 expires_ms = 1796379000000
 
 [expect]
-output = { title = "Pin email.import at ^2", subjects = [{ does = ["changes (the previous value is kept)"], destructive = false, diff = [{ path = "capabilities.email.pin", before = "^1", after = "^2" }, { path = "capabilities.email.placement", after = "inline" }], basis = [{ what = "record", digest = "rec-7" }] }] }
+output = { title = "Pin email.backfill at ^2", subjects = [{ does = ["changes (the previous value is kept)"], destructive = false, diff = [{ path = "capabilities.email.pin", before = "^1", after = "^2" }, { path = "capabilities.email.placement", after = "inline" }], basis = [{ what = "record", digest = "rec-7" }] }] }

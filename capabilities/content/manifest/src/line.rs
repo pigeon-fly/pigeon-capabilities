@@ -22,7 +22,7 @@ pub struct Origin {
     /// The listing's size of the top-level object.
     pub listed_size: u64,
     pub modified: Option<String>,
-    /// Where a message came from, for a line `email.import` writes.
+    /// Where a message came from, for a line `email.backfill` writes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mail: Option<MailOrigin>,
 }

@@ -217,7 +217,7 @@
           }
         },
         "source": {},
-        "email.import": {}
+        "email.backfill": {}
       },
       "zone": [
         {

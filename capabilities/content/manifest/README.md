@@ -4,7 +4,7 @@ Run manifests: lines, ids, parts, checkpoints, counters, status and reports.
 
 Component `content.manifest`, layer 2 (Part), depending on `content` and `content.archive`.
 What a run that brings content into a space writes back under `ingest/runs/{run}/`:
-`buckets.import` writes it, and `email.import` (P9) will. Ported from the platform's
+`buckets.import` writes it, and `email.backfill` (P9) will. Ported from the platform's
 `ingest/manifest.rs` and the recording parts of `ingest/engine.rs`. Wire names are kept, so
 an older run's lines, checkpoints and reports read.
 

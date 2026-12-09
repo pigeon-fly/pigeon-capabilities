@@ -1,12 +1,12 @@
-# Every block type, bound to email.import's read tools: the design's example, widened.
+# Every block type, bound to email.backfill's read tools: the design's example, widened.
 [[panel]]
 area    = "email"
 title   = "Imports"
-propose = "pigeon space set email.import mailboxes=inbox"
+propose = "pigeon space set email.backfill mailboxes=inbox"
 
   [[panel.block]]
   type    = "table"
-  source  = { tool = "email.import.runs" }
+  source  = { tool = "email.backfill.runs" }
   columns = [
     { field = "source",   label = "From" },
     { field = "state",    format = "state" },
@@ -17,36 +17,36 @@ propose = "pigeon space set email.import mailboxes=inbox"
 
   [[panel.block]]
   type   = "stat"
-  source = { tool = "email.import.status" }
+  source = { tool = "email.backfill.status" }
   field  = "pending"
   label  = "Waiting to upload"
 
   [[panel.block]]
   type   = "list"
-  source = { tool = "email.import.runs", args = { limit = 5 } }
+  source = { tool = "email.backfill.runs", args = { limit = 5 } }
   title  = "source"
   detail = "state"
 
   [[panel.block]]
   type   = "status"
-  source = { tool = "email.import.status" }
+  source = { tool = "email.backfill.status" }
   field  = "state"
   detail = "last.error"
 
   [[panel.block]]
   type   = "keyvalue"
-  source = { tool = "email.import.status" }
+  source = { tool = "email.backfill.status" }
   rows   = [{ field = "pending", label = "Pending", format = "count" }]
 
   [[panel.block]]
   type   = "diff"
-  source = { tool = "email.import.status" }
+  source = { tool = "email.backfill.status" }
   before = "options.before"
   after  = "options.after"
 
   [[panel.block]]
   type   = "chart"
-  source = { tool = "email.import.runs" }
+  source = { tool = "email.backfill.runs" }
   x      = "day"
   y      = "bytes"
   kind   = "bar"
@@ -54,10 +54,10 @@ propose = "pigeon space set email.import mailboxes=inbox"
 
   [[panel.block]]
   type   = "timeline"
-  source = { tool = "email.import.runs" }
+  source = { tool = "email.backfill.runs" }
 
 [[secret]]
 name  = "application_key"
 label = "Application key"
 hint  = "A read-only key for the source."
-state = { tool = "email.import.key_state" }
+state = { tool = "email.backfill.key_state" }

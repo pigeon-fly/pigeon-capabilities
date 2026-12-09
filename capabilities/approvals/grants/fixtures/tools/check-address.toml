@@ -1,7 +1,7 @@
 summary = "An address the grant does not allow waits for the person."
 tool = "check"
 input.approver = "ai-agent:executor"
-input.current = { writes = [{ tool = "email.import.start", write = { name = "start", effects = ["create"], delegable = ["provider"] } }] }
+input.current = { writes = [{ tool = "email.backfill.start", write = { name = "start", effects = ["create"], delegable = ["provider"] } }] }
 
 [input.grant]
 id = "grant-1"
@@ -23,7 +23,7 @@ limits.cost_usd = { max = 100 }
 
 [input.approval]
 id = "apr-0000000000000001"
-bundle = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" }, change = { provider = "digitalocean" } }]
+bundle = [{ to = { space = { id = "home-a" }, capability = "email.backfill", tool = "start" }, change = { provider = "digitalocean" } }]
 digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 approvers = ["owner:home-a"]
 proposer = "ai-agent:planner"

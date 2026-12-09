@@ -20,7 +20,7 @@ use serde::Deserialize;
 use crate::codes;
 use crate::folders::{Counts, Folder};
 use crate::job::JobSpec;
-use crate::machine::{Budget, Import};
+use crate::machine::{Budget, Backfill};
 
 fn bad(why: impl Into<String>) -> Problems {
     Problems::one(Problem::error(codes::STATE, why))
@@ -131,9 +131,9 @@ fn skip(word: Option<&str>) -> Option<Skip> {
     serde_json::from_value(serde_json::Value::String(word?.to_owned())).ok()
 }
 
-/// The import a schema 1 state resumes as. `email.import.state` if it does not read, is
+/// The import a schema 1 state resumes as. `email.backfill.state` if it does not read, is
 /// finished, or is another run's or account's.
-pub fn from_one(state: serde_json::Value) -> Result<Import, Problems> {
+pub fn from_one(state: serde_json::Value) -> Result<Backfill, Problems> {
     let one: One = serde_json::from_value(state)
         .map_err(|e| bad(format!("a schema 1 import does not read: {e}")))?;
     match one {
@@ -142,7 +142,7 @@ pub fn from_one(state: serde_json::Value) -> Result<Import, Problems> {
     }
 }
 
-fn platform(mut job: JobSpec, mut run: PlatformRun) -> Result<Import, Problems> {
+fn platform(mut job: JobSpec, mut run: PlatformRun) -> Result<Backfill, Problems> {
     if run.id != job.run {
         return Err(bad("the platform's run is not the job's run"));
     }
@@ -181,7 +181,7 @@ fn platform(mut job: JobSpec, mut run: PlatformRun) -> Result<Import, Problems> 
         failed: c.failed,
         ..Counters::default()
     };
-    let mut import = Import::new(job, Budget::default());
+    let mut import = Backfill::new(job, Budget::default());
     import.settled = Checkpoint {
         seq: run.manifest.seq,
         after_key: None,
@@ -217,8 +217,8 @@ fn platform(mut job: JobSpec, mut run: PlatformRun) -> Result<Import, Problems> 
     Ok(import)
 }
 
-fn cli(job: JobSpec, cursors: &[CliCursor]) -> Import {
-    let mut import = Import::new(job, Budget::default());
+fn cli(job: JobSpec, cursors: &[CliCursor]) -> Backfill {
+    let mut import = Backfill::new(job, Budget::default());
     for c in cursors.iter().filter(|c| c.account == import.job.account) {
         let shown = decode_name(&c.mailbox).unwrap_or_else(|| c.mailbox.clone());
         let mut f = Folder::new(&shown);
@@ -236,7 +236,7 @@ mod tests {
     use serde_json::json;
 
     fn job() -> serde_json::Value {
-        json!({"run": "email-import-a", "instance": "home-a", "account": "user@example.test",
+        json!({"run": "email-backfill-a", "instance": "home-a", "account": "user@example.test",
                "source": {"kind": "imap", "preset": "fastmail"}})
     }
 
@@ -255,7 +255,7 @@ mod tests {
     #[test]
     fn a_platform_run_keeps_its_place() {
         let i = from_one(json!({"from": "platform", "job": job(), "run": {
-            "id": "email-import-a", "provider": "fastmail", "account": "user@example.test",
+            "id": "email-backfill-a", "provider": "fastmail", "account": "user@example.test",
             "sealed_password": "never read",
             "uid_validity": 9, "max_uid": 30, "last_uid": 12, "expected": 30,
             "counts": {"examined": 12, "stored": 10, "duplicates": 2, "failed": 0, "bytes_read": 1200, "bytes_written": 1000},
@@ -275,7 +275,7 @@ mod tests {
             "id": "email-other", "provider": "fastmail", "account": "user@example.test"}}));
         assert_eq!(
             e.err().map(|p| p.codes().join(",")),
-            Some("email.import.state".into())
+            Some("email.backfill.state".into())
         );
     }
 }

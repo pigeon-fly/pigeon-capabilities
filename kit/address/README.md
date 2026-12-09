@@ -8,16 +8,16 @@ Every call names a space (design.md, "Federation"). Layer 0.
   `platform_or(here)`, `is_on(platform, here)`; `seen_from(here)` (a reference naming this
   platform is local, so its text, wire form and digests are a local one's) and
   `seen_from_other(here, there)` (how the other platform names it, for an assertion).
-- `ToolRef { capability, tool }`: a tool with no space (`email.import.runs`), as console sources
+- `ToolRef { capability, tool }`: a tool with no space (`email.backfill.runs`), as console sources
   and policy rules name tools; `in_space(space)`.
 - `valid_space_id`, `valid_platform`, `valid_component`, `valid_tool`.
 
 ## Text form (chosen here)
 
 ```text
-home-a:email.import.runs                              space:capability.tool
-tenant-a@platform-b.example.test:email.import.runs    space@platform:capability.tool
-email.import.runs                                     ToolRef
+home-a:email.backfill.runs                              space:capability.tool
+tenant-a@platform-b.example.test:email.backfill.runs    space@platform:capability.tool
+email.backfill.runs                                     ToolRef
 ```
 
 The space is before the first `:`, `@` splits off the platform, and the tool is after the last

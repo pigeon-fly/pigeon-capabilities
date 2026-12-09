@@ -6,7 +6,7 @@ the platform is [mapping.md](mapping.md).
 ## Approach: build first, stand up at the end
 
 The repository is built in ten phases, P0 to P9. Each phase is a series of commits here, with no
-deploys and no change to the platform, the CLI or the Data Worker along the way. Everything is
+deploys and no change to the platform or the Data Worker along the way. Everything is
 wired into the hosts in one last phase, the stand-up, and tested there end to end.
 
 - **One branch per phase** (`build/phase-N`), merged with `--no-ff` so its commits stay in the
@@ -15,8 +15,7 @@ wired into the hosts in one last phase, the stand-up, and tested there end to en
   little to write as we go. Running anything for real waits for the stand-up.
 - **No releases while building.** Crates stay at `0.x` with no per-crate tags; 1.0 releases and
   tags come at the stand-up.
-- **The hosts do not change.** The platform, `pigeon-cli` and the Data Worker keep running
-  today's code. Moving them onto these crates, the record migration and the switch-over all wait
+- **The hosts do not change.** The platform and the Data Worker keep running today's code. Moving them onto these crates, the record migration and the switch-over all wait
   for the stand-up.
 - **Privacy**: fixtures are recorded with placeholders (`xtask record`), and every PR passes the
   platform's privacy check before it merges.
@@ -102,8 +101,8 @@ the ones it settled.
 - `web/console`: the console as a capability: `mount` options, its writes, its plan inputs.
 - `console.toml` for the crates built so far (approvals, spaces, web).
 - `identity/passkeys`: credentials per domain, exact origin checks.
-- `identity/oauth`: from `pigeon_core::oauth` and `pigeon-cli`'s client side; a client per console
-  origin.
+- `identity/oauth`: from `pigeon_core::oauth`, with the client side a command line needs; a client
+  per console origin.
 - The CLI's read and proposal commands, generated from declarations, as data; the CLI changes at
   the stand-up.
 - Settles: open questions 12, 13, 17 and 18.
@@ -149,7 +148,8 @@ the ones it settled.
 - `email/providers/imap`: the CLI's and the platform's parsers merged; gmail, fastmail, icloud
   and generic presets.
 - `email/providers/protonmail`: Bridge and the `.eml` export.
-- `email/import` as a machine, with snapshot fixtures and its `console.toml`.
+- `email/backfill` (built as `email/import`, renamed to `email.backfill`) as a machine, with
+  snapshot fixtures and its `console.toml`.
 - `transfer` and `content/manifest` already exist from P7.
 - Settles: open questions 3, 4 and 16.
 
@@ -170,7 +170,7 @@ Each crate's README lists its own gaps; these are the ones the stand-up or a lat
   per-path redirects inside a site. The console's script is syntax-checked, not yet run in a
   browser.
 - **Imports**: archive members are not walked (`buckets.import`); attachments are not lines of
-  their own and the end-of-run completeness check is not ported (`email.import`); Gmail API,
+  their own and the end-of-run completeness check is not ported (`email.backfill`); Gmail API,
   JMAP and Email Routing sources are not built.
 - **Not ported yet**: `architecture` layout and draw, observability monitors, git.land's bisect
   and incidents, agents' prompts and handoff, transfer destinations, tenancy's adoption of
@@ -811,9 +811,12 @@ Only now does anything run for real.
    in each space's Worker; the console as a capability; the ceremony page.
 3. **Side by side on the platform**: the new policy, approvals, federation and plan decisions run
    beside the old ones, compared without acting; each switches once they agree.
-4. **`pigeon-cli`**, by PR: `kit::problem`; `email.import` as a machine; `approvals`, `approve`,
-   `secret set` and the generated commands.
-5. **The Data Worker**: the backfill on `email.import`; the Python client retires.
+4. **The runtime's `pigeon` command line** (`runtime/cli`): `kit::problem`; the host of
+   `email.backfill` for mail only a local machine reaches, such as Proton Mail Bridge;
+   `approvals`, `approve`, `secret set` and the generated commands.
+5. **The space Worker** (`runtime/worker`): the default host of `email.backfill`, inline or in a
+   Worker of its own; the account's mail passwords are Worker secrets. Nothing of
+   pigeon-security's Data Worker or its Python client is carried over.
 6. **End to end**: two zones with the redirect, the blog paths, a private path; the console on a
    space's zone and a headless space through it; a lent name; a delegated import; an import from
    a Mac resumed across an upgrade.

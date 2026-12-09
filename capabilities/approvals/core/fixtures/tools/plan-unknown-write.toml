@@ -1,6 +1,6 @@
 summary = "A subject of a write the host does not carry is refused."
 tool = "plan"
-input.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "email.import", tool = "start" }, change = {} }] }
+input.proposal = { proposer = "ai-agent:planner", subjects = [{ to = { space = { id = "home-a" }, capability = "email.backfill", tool = "start" }, change = {} }] }
 input.current.writes = []
 
 [expect]
