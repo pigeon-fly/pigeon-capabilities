@@ -800,6 +800,37 @@ account was last read, and the newest proposals with their outcomes. `pigeon sta
 against the repository's pins, so a rollout or an apply can be seen through without a session
 or a token in the space's account.
 
+## HL: headless spaces
+
+A space federating with another platform whose changes are approved only from there: its owner
+signs in on the other platform's console, not on one of its own (design.md, "The console, per
+space"). Before, `console` was all or nothing: `false` also took the executor and the
+federation endpoints away, and a borrower without a console answered nothing at all, its site
+and its lender's mail handover included.
+
+**Built** (2026-12-09; spaces 0.5.0, spaces.host 0.4.0, runtime 0.4.0, not yet released):
+
+- **The setting.** `console` in `.pigeon/host.toml` is `true`, `false` or `"headless"`
+  (`ConsoleMode`; anything else is refused). Headless runs the proposal queue, the executor and
+  federation's endpoints, and no page: `runs_executor`, `serves_console_page`, `headless`. It
+  needs `federation = true` and at least one of `approvers`. A borrower on the runtime with no
+  console is refused: it would serve nothing.
+- **The record.** Each approver's platform is trusted (`[[trust]]`, as for any approver) and each
+  approver is shared `web.console.proposals` (`[[share]]`, person `owner`, app `console`), so
+  their console reads what they approve. No site is served behind the gate (a gated face, an
+  `[[access]]` row, the gated bucket): a headless console signs nobody in, so nobody could read
+  it.
+- **The Worker.** No owner's route answers and no session is ever one; the gate's endpoints
+  answer as the lender's decoy does for a name never given; a lender's own name answers only
+  federation's and a proposer's paths. A proposer's request or a federated call that is answered
+  arms the executor's alarm, which no page will. Remote approvals (`/_pigeon/federation/approve`)
+  are taken and run as before.
+- **The lock-out guard.** A console with a page refuses to approve, with its own passkey, a
+  proposal whose settings are headless. Its approvers approve that proposal from their own
+  console, so the remote path has worked once before the page goes.
+- **The command line.** `plan`, `propose`, `status` and `trust-key` go through a headless console
+  as through one with a page; `enrol` is refused (no passkeys of its own).
+
 ## Stand-up: wire the hosts, migrate, test, deploy
 
 Only now does anything run for real.

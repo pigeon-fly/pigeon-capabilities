@@ -17,7 +17,7 @@ use super::{
     Console, OWNER, PROPOSER_TTL_MS, Reply, Req, SESSION_TTL_MS, State, Who, at, cookie_value,
     hash, internal, parse,
 };
-use crate::gate::{Passkeys, Session, Verdict};
+use crate::gate::{NoPasskeys, Passkeys, Session, Verdict};
 use crate::store::{Store, get_json, put_json, take, update};
 
 pub use pigeon_identity_passkeys::enrol::enrol_purpose;
@@ -191,9 +191,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Ok(session_cookie(&id))
     }
 
-    /// The session a cookie's value names, if it is one and still good.
+    /// The session a cookie's value names, if it is one and still good; none on a headless
+    /// console, which signs nobody in.
     pub async fn session_of(&self, value: &str, now_ms: i64) -> Option<SessionRecord> {
-        if value.len() != 43 {
+        if self.cfg.headless() || value.len() != 43 {
             return None;
         }
         let (s, _) = get_json::<S, SessionRecord>(self.state, &at::session(&hash(value)))
@@ -432,7 +433,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 }
 
-/// The gate's sign-in: the seam N3 left (`gate::Passkeys`).
+/// The gate's sign-in: the seam N3 left (`gate::Passkeys`). A headless console answers as
+/// [`NoPasskeys`], the lender's decoy for a name never given.
 impl<S: Store, H: Http> Passkeys for Console<'_, S, H> {
     async fn session(&self, cookie_header: Option<&str>) -> Option<Session> {
         let v = cookie_value(cookie_header)?;
@@ -444,6 +446,9 @@ impl<S: Store, H: Http> Passkeys for Console<'_, S, H> {
 
     /// The gate's own challenge, byte for byte the decoy's shape, kept for five minutes.
     async fn challenge(&self, env: &Env, host: &str) -> Value {
+        if self.cfg.headless() {
+            return NoPasskeys.challenge(env, host).await;
+        }
         let (options, bytes) = gate::challenge(env, host);
         let c = Challenge {
             purpose: SIGN_IN.into(),
@@ -459,6 +464,9 @@ impl<S: Store, H: Http> Passkeys for Console<'_, S, H> {
     /// A live, unused code: the first passkey's creation options. Anything else: none, so the
     /// one refusal.
     async fn enrol_options(&self, env: &Env, body: &[u8]) -> Option<Value> {
+        if self.cfg.headless() {
+            return NoPasskeys.enrol_options(env, body).await;
+        }
         let b: CodeBody = serde_json::from_slice(body).ok()?;
         let hash = self.enrol_open(&b.code, env.now_ms).await?;
         match self.enrol_begin(&hash, env).await {
@@ -472,6 +480,9 @@ impl<S: Store, H: Http> Passkeys for Console<'_, S, H> {
 
     /// The first passkey with a live, unused code; every failure is the one refusal.
     async fn enrol(&self, env: &Env, body: &[u8]) -> Verdict {
+        if self.cfg.headless() {
+            return NoPasskeys.enrol(env, body).await;
+        }
         let Ok(b) = serde_json::from_slice::<EnrolBody>(body) else {
             return Verdict::Refused;
         };
@@ -488,7 +499,10 @@ impl<S: Store, H: Http> Passkeys for Console<'_, S, H> {
     }
 
     /// Every failure is the one refusal.
-    async fn verify(&self, env: &Env, _host: &str, body: &[u8]) -> Verdict {
+    async fn verify(&self, env: &Env, host: &str, body: &[u8]) -> Verdict {
+        if self.cfg.headless() {
+            return NoPasskeys.verify(env, host, body).await;
+        }
         let Ok(a) = serde_json::from_slice::<Assertion>(body) else {
             return Verdict::Refused;
         };

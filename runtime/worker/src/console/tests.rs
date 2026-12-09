@@ -806,7 +806,7 @@ fn the_owner_s_page_is_where_the_config_says_and_the_old_path_redirects() {
     // Only a GET.
     assert_eq!(page_answer("/", "/", false), None);
     // The config takes the space's: the record above routes its site on the lent name.
-    assert_eq!(config().page, PAGE);
+    assert_eq!(config().page, Some(PAGE));
 }
 
 /// The command line sees a proposal through on its proposer key: the Worker that answers (its
@@ -920,4 +920,202 @@ fn a_proposer_asks_the_executor_to_look_for_a_zone() {
         ))
         .is_none()
     );
+}
+
+/// The settings, headless: approved from platform-b by its home space's owner.
+fn headless_settings() -> String {
+    SETTINGS.replace(
+        "console = true",
+        "console = \"headless\"\nfederation = true\napprovers = [\"owner:home-b@platform-b.example.test\"]",
+    )
+}
+
+/// The space's console as a headless Worker runs it: no page.
+fn headless_config() -> Config {
+    let mut cfg = config();
+    cfg.settings = pigeon_spaces::host::HostSettings::parse("host.toml", &headless_settings())
+        .expect("settings");
+    cfg.page = None;
+    cfg
+}
+
+fn owner_session() -> auth::SessionRecord {
+    serde_json::from_value(json!({
+        "person": "owner", "credential": "cred-a", "created_ms": NOW,
+        "expires_ms": NOW + 3_600_000, "id_hash": "s1",
+    }))
+    .unwrap()
+}
+
+fn post<'a>(cfg: &'a Config, path: &'a str, body: &'a [u8]) -> Req<'a> {
+    Req {
+        method: "POST",
+        path,
+        cookie: None,
+        authorization: None,
+        origin: Some(cfg.origin()),
+        body,
+    }
+}
+
+/// A headless console signs nobody in: a session made before it was headless is not one, and
+/// no owner's route answers, even for an owner.
+#[test]
+fn a_headless_console_answers_no_owner_s_route() {
+    let on = config();
+    let cfg = headless_config();
+    assert!(cfg.headless() && !on.headless());
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let cookie = block(Console::new(&on, &site, &mail, &api).new_session(&env(), "owner", "c"))
+        .expect("a session");
+    let cookie = cookie.split(';').next().unwrap().to_owned();
+    let console = Console::new(&cfg, &site, &mail, &api);
+    let mut req = post(&cfg, "/console/", b"");
+    req.method = "GET";
+    req.cookie = Some(&cookie);
+    assert!(matches!(
+        block(Console::new(&on, &site, &mail, &api).who(&req, NOW)),
+        Who::Owner(_)
+    ));
+    assert!(matches!(block(console.who(&req, NOW)), Who::Nobody));
+
+    let owner = Who::Owner(owner_session());
+    for (method, path) in [
+        ("GET", "/console/"),
+        ("GET", "/console"),
+        ("GET", "/"),
+        ("GET", JS),
+        ("GET", CSS),
+        ("POST", "/_pigeon/console/approve/begin"),
+        ("POST", "/_pigeon/console/approve/finish"),
+        ("POST", "/_pigeon/console/reject"),
+        ("POST", "/_pigeon/console/passkeys/begin"),
+        ("POST", "/_pigeon/console/passkeys/finish"),
+        ("POST", "/_pigeon/console/proposers"),
+        ("POST", "/_pigeon/console/proposers/revoke"),
+        ("POST", "/_pigeon/console/signout"),
+        ("GET", STATUS),
+    ] {
+        let mut r = post(&cfg, path, br#"{"id":"00aa"}"#);
+        r.method = method;
+        assert!(
+            block(console.route(&owner, &r, &env())).is_none(),
+            "{method} {path}"
+        );
+    }
+}
+
+/// A headless console's gate endpoints answer as the lender's decoy for a name never given:
+/// a fresh challenge with nothing kept, every verify and enrolment refused.
+#[test]
+fn a_headless_console_s_gate_is_the_decoy_s() {
+    use crate::gate::{NoPasskeys, Passkeys, Verdict};
+    let cfg = headless_config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let console = Console {
+        enrol: Some("anything".into()),
+        ..Console::new(&cfg, &site, &mail, &api)
+    };
+    let host = "rough-pear.example.test";
+    assert_eq!(
+        block(console.challenge(&env(), host)),
+        block(NoPasskeys.challenge(&env(), host))
+    );
+    assert!(site.objects.borrow().is_empty(), "no challenge kept");
+    assert_eq!(block(console.verify(&env(), host, b"{}")), Verdict::Refused);
+    assert_eq!(
+        block(console.enrol_options(&env(), br#"{"code":"x"}"#)),
+        None
+    );
+    assert_eq!(block(console.enrol(&env(), b"{}")), Verdict::Refused);
+    assert!(block(console.session(Some("__Host-pigeon-gate=x"))).is_none());
+}
+
+/// A proposer's routes are a headless console's as they were: the status read here.
+#[test]
+fn a_headless_console_answers_a_proposer() {
+    let cfg = headless_config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let console = Console::new(&cfg, &site, &mail, &api);
+    let mut req = post(&cfg, STATUS, b"");
+    req.method = "GET";
+    let r = block(console.route(&Who::Proposer { id: "cli".into() }, &req, &env()));
+    assert!(matches!(r, Some(Reply::Json { status: 200, .. })), "{r:?}");
+    for p in [
+        STATUS,
+        "/_pigeon/console/account",
+        "/_pigeon/console/proposals",
+        "/_pigeon/stage/missing",
+        "/_pigeon/stage/ab",
+        pigeon_runtime_transport::console::READ_PATH,
+    ] {
+        assert!(proposer_path(p), "{p}");
+    }
+    for p in ["/console/", "/_pigeon/console/approve/begin", JS] {
+        assert!(!proposer_path(p), "{p}");
+    }
+}
+
+/// The lock-out guard: a proposal that makes the console headless is not approved with a
+/// passkey here (its approvers approve it from their own consoles); any other is.
+#[test]
+fn a_proposal_that_makes_the_console_headless_is_not_approved_here() {
+    let cfg = config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let console = Console::new(&cfg, &site, &mail, &api);
+    let open = |id: &str, host: String| Proposal {
+        id: id.into(),
+        created_ms: NOW,
+        expires_ms: NOW + 60_000,
+        status: Status::Pending,
+        by: "cli".into(),
+        inputs: Inputs {
+            record: RECORD.into(),
+            host,
+            site: None,
+            bundle: None,
+        },
+        digest: "v1:00".into(),
+        lines: vec![],
+        kinds: vec![],
+        approval_bundle: "v1:00".into(),
+        notes: vec![],
+        approval: None,
+        outcome: None,
+    };
+    block(put_json(
+        &site,
+        &at::proposal("00aa"),
+        &open("00aa", headless_settings()),
+    ))
+    .unwrap();
+    block(put_json(
+        &site,
+        &at::proposal("00bb"),
+        &open("00bb", SETTINGS.into()),
+    ))
+    .unwrap();
+    let owner = Who::Owner(owner_session());
+    for path in [
+        "/_pigeon/console/approve/begin",
+        "/_pigeon/console/approve/finish",
+    ] {
+        let body = if path.ends_with("begin") {
+            br#"{"id":"00aa"}"#.to_vec()
+        } else {
+            br#"{"id":"00aa","assertion":{"id":"c","clientDataJSON":"","authenticatorData":"","signature":""}}"#.to_vec()
+        };
+        let r = block(console.route(&owner, &post(&cfg, path, &body), &env()));
+        let Some(Reply::Json { status, body, .. }) = r else {
+            panic!("{path}: {r:?}");
+        };
+        assert_eq!(status, 409, "{path}: {body}");
+        assert!(body.to_string().contains("headless"), "{body}");
+    }
+    let r = block(console.route(
+        &owner,
+        &post(&cfg, "/_pigeon/console/approve/begin", br#"{"id":"00bb"}"#),
+        &env(),
+    ));
+    assert!(matches!(r, Some(Reply::Json { status: 200, .. })), "{r:?}");
 }

@@ -427,6 +427,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     ) -> Result<Reply, Reply> {
         let b: IdBody = parse(req.body)?;
         let p = self.open_proposal(&b.id, env.now_ms).await?;
+        approved_here(&p)?;
         let (_, purpose) = self.binding(&s.person, &p);
         let c = issue(env, &purpose);
         self.keep_challenge(&c).await.map_err(internal)?;
@@ -454,6 +455,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     ) -> Result<Reply, Reply> {
         let b: FinishBody = parse(req.body)?;
         let p = self.open_proposal(&b.id, env.now_ms).await?;
+        approved_here(&p)?;
         let (binding, purpose) = self.binding(&s.person, &p);
         let v = self
             .check_assertion(&b.assertion, &purpose, env.now_ms)
@@ -523,6 +525,21 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         self.audit(&p.id, &decision_record(&p, &s.person, false, env.now_ms))
             .await;
         Ok(Reply::json(200, json!({"ok": true})))
+    }
+}
+
+/// Whether `p` may be approved with a passkey on this console: not when its settings make the
+/// console headless, which takes this page away. Its approvers approve it from their own
+/// consoles, so the remote path has worked once before the page goes (federation's
+/// `approve_in` is not refused).
+pub fn approved_here(p: &Proposal) -> Result<(), Reply> {
+    match pigeon_spaces::host::HostSettings::parse(pigeon_spaces::host::PATH, &p.inputs.host) {
+        Ok(s) if s.headless() => Err(Reply::error(
+            409,
+            "this proposal makes the console headless: approve it from an approver's console \
+             (`approvers`), so their approvals are known to work before this page goes",
+        )),
+        _ => Ok(()),
     }
 }
 

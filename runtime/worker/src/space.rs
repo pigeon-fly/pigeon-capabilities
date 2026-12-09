@@ -41,8 +41,8 @@ pub struct Served {
     pub forward_to: Option<String>,
     /// `email.receive`'s options, `${FORWARD_TO}` filled.
     pub mail: Option<Map<String, Value>>,
-    /// The console, for a space whose settings run one: a borrower's on its lent name, a
-    /// lender's on its primary name.
+    /// The console, for a space whose settings run its executor (on or headless): a
+    /// borrower's on its lent name, a lender's on its primary name.
     pub console: Option<crate::console::Config>,
 }
 
@@ -67,7 +67,7 @@ impl Served {
             .map(|l| Pinned::new(&l.name.to_ascii_lowercase(), l.key.trim()));
         let mail = space.mail_options();
         // A borrower's console is on its lent name; a lender's on its primary name.
-        let console_name = match (&space.settings.lender, space.settings.console) {
+        let console_name = match (&space.settings.lender, space.settings.runs_executor()) {
             (Some(l), true) => Some(l.name.to_ascii_lowercase()),
             (None, true) => Some(routes.primary.to_ascii_lowercase()),
             _ => None,
@@ -258,6 +258,49 @@ origin = "https://tenant-a.example-sub.workers.dev"
         )
         .expect("served");
         assert!(s.console.is_none());
+    }
+
+    /// The lender, headless: approved from platform-b by its home space's owner.
+    fn headless() -> (String, String) {
+        let record = format!(
+            "{LENDER}
+[[trust]]
+platform = \"platform-b.example.test\"
+owner = \"home-b\"
+issuer = \"https://platform-b.example.test\"
+keys = [{{ kid = \"k1\", public = \"BJqZivj_I0AisOMo6Zvfju7ZHcwg1yTw35QgJkA1tdyH_DHAjCq4SfEDmFZi4F6jLSJRSnPJnX1ib0OWg4zRpiY\" }}]
+
+[[share]]
+peer = \"home-b@platform-b.example.test\"
+person = \"owner\"
+app = \"console\"
+tools = [\"web.console.proposals\"]
+"
+        );
+        let settings = SETTINGS.replace(
+            "console = true",
+            "console = \"headless\"\napprovers = [\"owner:home-b@platform-b.example.test\"]",
+        );
+        (record, settings)
+    }
+
+    #[test]
+    fn a_headless_console_runs_its_executor_and_serves_no_page() {
+        let (record, settings) = headless();
+        let s = Served::read(&space_binding(&record, &settings), None).expect("served");
+        let cfg = s
+            .console
+            .as_ref()
+            .expect("a console: its executor and queue");
+        assert!(cfg.headless());
+        assert_eq!(cfg.page, None);
+        assert_eq!(cfg.rp.id, "example.test");
+        assert!(s.space.settings.executor_object());
+
+        let on = Served::read(&space_binding(LENDER, SETTINGS), None).expect("served");
+        let cfg = on.console.as_ref().expect("a console");
+        assert!(!cfg.headless());
+        assert_eq!(cfg.page, Some(pigeon_spaces_host::CONSOLE_PAGE));
     }
 
     #[test]

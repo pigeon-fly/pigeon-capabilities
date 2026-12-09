@@ -83,12 +83,15 @@ fn config(me: &str, record: &str, forward_to: Option<&str>) -> Config {
 }
 
 fn config_with(me: &str, record: &str, forward_to: Option<&str>, extra: &str) -> Config {
-    let s = settings_with(me, extra);
-    let space = Space::load(record, &s, &crate::space::offer(), &|_| None).expect("space");
+    config_of(me, record, forward_to, &settings_with(me, extra))
+}
+
+fn config_of(me: &str, record: &str, forward_to: Option<&str>, s: &str) -> Config {
+    let space = Space::load(record, s, &crate::space::offer(), &|_| None).expect("space");
     Config::new(
         &space,
         record,
-        &s,
+        s,
         forward_to.map(str::to_owned),
         &format!("{me}.example.test"),
     )
@@ -640,5 +643,77 @@ fn a_decision_from_a_space_that_is_not_an_approver_is_answered_as_the_gate() {
             .unwrap()
             .unwrap();
         assert_eq!(kept.status, Status::Pending);
+    });
+}
+
+/// home-b headless: no page and no passkeys of its own, home-a's owner its one approver. The
+/// remote approval is taken and queued as on a console with a page; home-b's own owner's
+/// routes answer nothing.
+#[test]
+fn a_headless_space_is_approved_from_its_approver_s_console() {
+    pollster::block_on(async {
+        let a_cfg = config(
+            "home-a",
+            &record("home-a", "home-b", &public(&SECRET_B), ACCEPT),
+            None,
+        );
+        let shared = record("home-b", "home-a", &public(&SECRET_A), SHARE);
+        let headless = settings_with(
+            "home-b",
+            "approvers = [\"owner:home-a@home-a.example.test\"]",
+        )
+        .replace("console = true", "console = \"headless\"");
+        let b_cfg = config_of("home-b", &shared, Some(FORWARD), &headless);
+        assert!(b_cfg.headless());
+        let (a_state, b_state) = (Memory::default(), Memory::default());
+        *a_state.now_ms.borrow_mut() = NOW;
+        *b_state.now_ms.borrow_mut() = NOW;
+        put_json(&b_state, &at::proposal("00aa"), &proposal("00aa"))
+            .await
+            .unwrap();
+        let owner = Owner::enrol(&a_state).await;
+        let who = Who::Owner(owner.session.clone());
+        let mut a = Console::new(&a_cfg, &a_state, &a_state, &NoApi);
+        a.trust_key = Some(trust_key(&SECRET_A));
+        let b = Console::new(&b_cfg, &b_state, &b_state, &NoApi);
+        let web = To {
+            b: &b,
+            calls: RefCell::default(),
+            serial: RefCell::default(),
+            exchanged: RefCell::default(),
+            decided: RefCell::default(),
+        };
+        let reads = a.peer_reads(&web, &env(1)).await;
+        assert!(reads[0].approver, "{reads:?}");
+
+        let target = json!({"platform": "home-b.example.test", "space": "home-b", "id": "00aa", "digest": "d1"});
+        let body = serde_json::to_vec(&target).unwrap();
+        let begun = a
+            .remote_decision(&who, &post(fed::REMOTE_BEGIN, &body), &web, &env(2))
+            .await
+            .expect("answered");
+        let mut finish = target.clone();
+        finish["assertion"] = owner.answer(&json_of(&begun).1, 1);
+        let body = serde_json::to_vec(&finish).unwrap();
+        let done = a
+            .remote_decision(&who, &post(fed::REMOTE_FINISH, &body), &web, &env(3))
+            .await
+            .expect("answered");
+        let (status, answer) = json_of(&done);
+        assert_eq!(status, 200, "{answer}");
+        let (kept, _) = get_json::<_, Proposal>(&b_state, &at::proposal("00aa"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(kept.status, Status::Approved);
+        assert_eq!(kept.approval.unwrap().person, "owner@home-a.example.test");
+        assert_eq!(b.take_queued(), vec!["00aa".to_owned()]);
+
+        // home-b's own owner's routes answer nothing: no page to approve or reject on.
+        let r = Req {
+            origin: Some("https://home-b.example.test"),
+            ..post("/_pigeon/console/reject", br#"{"id":"00aa"}"#)
+        };
+        assert!(b.route(&who, &r, &env(4)).await.is_none());
     });
 }

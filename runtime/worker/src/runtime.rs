@@ -842,6 +842,8 @@ async fn console_answer(
         origin: origin.as_deref(),
         body,
     };
+    // A headless console's passkeys are the decoy's: a fresh challenge, every verify and
+    // enrolment refused (`Passkeys for Console`).
     match routes_gate::endpoint(method, path) {
         Some("challenge") => {
             let options = console.challenge(&kit, host).await;
@@ -870,6 +872,10 @@ async fn console_answer(
             for id in console.take_queued() {
                 tell_executor(env, s, "enqueue", Some(&id)).await;
             }
+            // A headless console has no owner's page to arm the executor's alarm.
+            if cfg.headless() && (200..300).contains(&r.status()) {
+                tell_executor(env, s, "arm", None).await;
+            }
             return Ok(Answered::Yes(reply(&r, false)?));
         }
         Some(crate::federation::Federated::AsTheGate(_)) => {
@@ -881,18 +887,19 @@ async fn console_answer(
         None => {}
     }
     let who = console.who(&creq, kit.now_ms).await;
-    if matches!(who, console::Who::Owner(_))
-        && creq.bare() == cfg.page
-        && matches!(method, "GET" | "HEAD")
-    {
+    let on_page = matches!(who, console::Who::Owner(_)) && Some(creq.bare()) == cfg.page;
+    if on_page && matches!(method, "GET" | "HEAD") {
         console.peers = console.peer_reads(&FetchWeb, &kit).await;
     }
-    if let Some(r) = console.remote_decision(&who, &creq, &FetchWeb, &kit).await {
+    if !cfg.headless()
+        && let Some(r) = console.remote_decision(&who, &creq, &FetchWeb, &kit).await
+    {
         return Ok(Answered::Yes(reply(&r, false)?));
     }
     if let Some(r) = console.route(&who, &creq, &kit).await {
         // An approval is handed to the executor's object, which runs it now; the owner's
-        // page arms its alarm, so the hourly sweep runs once there is an owner.
+        // page arms its alarm, so the hourly sweep runs once there is an owner. A headless
+        // console has no page: any proposer's request that is answered arms it.
         for id in console.take_queued() {
             tell_executor(env, s, "enqueue", Some(&id)).await;
         }
@@ -900,7 +907,7 @@ async fn console_answer(
         if console.take_read_now() {
             tell_executor(env, s, "read", None).await;
         }
-        if matches!(who, console::Who::Owner(_)) && creq.bare() == cfg.page {
+        if on_page || (cfg.headless() && (200..300).contains(&r.status())) {
             tell_executor(env, s, "arm", None).await;
         }
         return Ok(Answered::Yes(reply(&r, method == "HEAD")?));
@@ -912,7 +919,9 @@ async fn console_answer(
 
 /// The console on a lender's own name: what [`console_answer`] does not answer is the gate's
 /// (the sign-in page at `/console/`, its assets, and as never given elsewhere under
-/// `/_pigeon/`), or for the owner under `/console/`, the console's redirect.
+/// `/_pigeon/`), or for the owner under `/console/`, the console's redirect. A headless
+/// console answers only federation's and a proposer's paths; the rest, `/console/` among
+/// them, as never given.
 async fn lender_console(
     mut req: Request,
     env: &Env,
@@ -927,11 +936,21 @@ async fn lender_console(
         "GET" | "HEAD" => Vec::new(),
         _ => req.bytes().await.unwrap_or_default(),
     };
+    if cfg.headless() && !headless_path(path) {
+        return page(&routes_gate::page_for(&method, path), method == "HEAD");
+    }
     let name = cfg.rp.id.clone();
     match console_answer(env, s, cfg, &name, &method, path, &body, &header).await? {
         Answered::Yes(r) => Ok(r),
         Answered::No { .. } => page(&routes_gate::page_for(&method, path), method == "HEAD"),
     }
+}
+
+/// The paths a headless console answers on a lender's own name: federation's, and a
+/// proposer's (the account, the status, the stage, proposals, the read asked for).
+fn headless_path(path: &str) -> bool {
+    let bare = lend::bare(path);
+    bare.starts_with("/_pigeon/federation/") || console::proposer_path(bare)
 }
 
 async fn borrower(mut req: Request, env: &Env, s: &Served) -> Result<Response> {

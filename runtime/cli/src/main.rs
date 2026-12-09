@@ -4,16 +4,21 @@
 //!
 //! - `check`: the record and the settings read and hold, and the site builds (for CI).
 //! - `build`: the site into `target/site/` (`public/`, `private/`, `manifest.json`).
-//! - `plan`: the account read (with the run's key, or for a space with a console against its
-//!   executor's snapshot), the plan printed and written to `plan.json`. Reads only.
-//! - `propose`: for a space with a console: the plan, its artifacts staged and the proposal
-//!   sent; the owner approves it with a passkey and the Worker's executor applies it.
+//! - `plan`: the account read (with the run's key, or for a space with a console, headless or
+//!   not, against its executor's snapshot), the plan printed and written to `plan.json`.
+//!   Reads only.
+//! - `propose`: for a space with a console, headless or not: the plan, its artifacts staged
+//!   and the proposal sent; the owner approves it with a passkey (or, headless, an approver
+//!   from their own platform's console) and the Worker's executor applies it.
 //! - `apply --plan plan.json`: a bootstrap: read and plan again, refuse unless the digest is
 //!   the one given, then run it on the run's key.
-//! - `enrol`: for a space with a console, after its first apply: a one-time enrolment code
-//!   for the first passkey (printed once, to the owner), its hash put into the Worker as
-//!   `ENROL`, and the console's first state written where the host keeps its objects.
+//! - `enrol`: for a space with a console page (`console = true`), after its first apply: a
+//!   one-time enrolment code for the first passkey (printed once, to the owner), its hash put
+//!   into the Worker as `ENROL`, and the console's first state written where the host keeps
+//!   its objects. A headless console has no passkeys: refused.
 //! - `lend-key`: the lending key's public half, which a borrower pins.
+//! - `status`: for a space with a console, headless or not: the Worker's version and the
+//!   proposals' outcomes.
 //! - `trust-key`: for a space with `federation = true`, the `[[trust]]` row another platform's
 //!   home record holds for this one: its platform, home space, issuer and the trust key's id
 //!   and public half (from the executor's snapshot, or with `--direct` the account).
@@ -695,7 +700,7 @@ async fn main() -> Result<()> {
         Command::Plan(args) => {
             let r = load(&root)?;
             let b = built(&r, &args).await?;
-            let plan = if settings(&r).console && !args.direct {
+            let plan = if settings(&r).runs_executor() && !args.direct {
                 let c = console(&r, &args)?;
                 let s = snapshot_for(&c, &r).await?;
                 let p = plan_with(&r, &b, &s.read, vec![])?;
@@ -714,7 +719,7 @@ async fn main() -> Result<()> {
         }
         Command::Propose(args) => {
             let r = load(&root)?;
-            if !settings(&r).console {
+            if !settings(&r).runs_executor() {
                 bail!("{PATH} names no console: `pigeon apply` a plan instead");
             }
             let b = built(&r, &args).await?;
@@ -820,7 +825,13 @@ async fn main() -> Result<()> {
             use pigeon_web_console::host::{ENROL_SECRET, LOCK, STATE, STATE_EMPTY};
             let r = load(&root)?;
             let s = settings(&r);
-            if !s.console {
+            if s.headless() {
+                bail!(
+                    "{PATH} names a headless console: it has no passkeys of its own; its \
+                     approvals come from the approvers' consoles (`approvers`)"
+                );
+            }
+            if !s.serves_console_page() {
                 bail!("{PATH} runs no console (`console = true`): nothing to enrol");
             }
             let worker = r
@@ -909,7 +920,7 @@ async fn main() -> Result<()> {
         }
         Command::Status(args) => {
             let r = load(&root)?;
-            if !settings(&r).console {
+            if !settings(&r).runs_executor() {
                 bail!("{PATH} has no console: `console = true` gives it one");
             }
             let st: Value = console(&r, &args)?
@@ -932,7 +943,7 @@ async fn main() -> Result<()> {
             let loc = s.trust_key().ok_or_else(|| {
                 anyhow!("{PATH} does not federate: set `federation = true` (with [buckets])")
             })?;
-            let public = if s.console && !args.direct {
+            let public = if s.runs_executor() && !args.direct {
                 snapshot(&console(&r, &args)?).await?.read.trust_key
             } else {
                 let d = direct(&r)?;

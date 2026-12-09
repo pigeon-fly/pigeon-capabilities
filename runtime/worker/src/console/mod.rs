@@ -8,6 +8,11 @@
 //! enrolment with a one-time code (the first passkey, `gate::ENROL_OPTIONS` and `gate::ENROL`,
 //! [`auth`]), a proposer key (the command line's `propose`), and the gate's sign-in itself.
 //!
+//! A headless console (`console = "headless"`, [`Config::page`] none) keeps the proposals and
+//! the executor and drops the rest: no page, no session, no owner's route, the gate's endpoints
+//! answered as the decoy's. Its proposals are approved from other platforms (federation's
+//! `approve_in`), and a console with a page does not approve one that would make it headless.
+//!
 //! State is JSON under `_pigeon/console/` in the data bucket (before `[buckets]`, the site
 //! bucket; [`crate::store`]): challenges
 //! (one use, five minutes), sessions (12 hours, kept by the hash of their id), passkeys,
@@ -59,8 +64,9 @@ pub struct Config {
     /// The lent name's relying party: RP ID the name, its one origin `https://<name>`.
     pub rp: RelyingParty,
     /// The path of the console's page: `/console/`, or `/` on a lent name that serves no
-    /// site (spaces.host's `console_page`, plan.md E3).
-    pub page: &'static str,
+    /// site (spaces.host's `console_page`, plan.md E3). None for a headless console: no page,
+    /// no sign-in, no owner's routes; proposals approved only from other platforms.
+    pub page: Option<&'static str>,
     /// The route table's digest (`/_pigeon/version`'s `routes`), for the status read.
     pub routes: String,
 }
@@ -87,12 +93,20 @@ impl Config {
             forward_to,
             offer: space.offer.clone(),
             rp,
-            page: space.console_page(),
+            page: space
+                .settings
+                .serves_console_page()
+                .then(|| space.console_page()),
             routes: space
                 .routes()
                 .and_then(|r| r.digest())
                 .map_err(|p| p.to_string())?,
         })
+    }
+
+    /// Whether the console is headless: it serves no page and signs nobody in.
+    pub fn headless(&self) -> bool {
+        self.page.is_none()
     }
 
     pub fn origin(&self) -> &str {
@@ -238,6 +252,21 @@ pub fn page_answer(page: &str, path: &str, get: bool) -> Option<PageAnswer> {
     }
 }
 
+/// Whether `path` (bare) is one of a proposer's routes ([`Console::route`] for a proposer):
+/// the account, the status, the stage, proposals, the read asked for.
+pub fn proposer_path(path: &str) -> bool {
+    matches!(
+        path,
+        "/_pigeon/console/account"
+            | STATUS
+            | "/_pigeon/stage/missing"
+            | "/_pigeon/console/proposals"
+            | pigeon_runtime_transport::console::READ_PATH
+    ) || path
+        .strip_prefix('/')
+        .is_some_and(|k| k.starts_with(keys::STAGE))
+}
+
 /// The status read: the Worker's version and the proposals' outcomes, for the command line.
 pub const STATUS: &str = pigeon_runtime_transport::console::STATUS_PATH;
 
@@ -266,7 +295,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 
     /// The console's answer, or none: then the request is the gate's (no session) or the
-    /// site's (the owner's session). Nothing is answered here for anyone it is not for.
+    /// site's (the owner's session). Nothing is answered here for anyone it is not for. A
+    /// headless console answers no owner's route: only a proposer's.
     pub async fn route(&self, who: &Who, req: &Req<'_>, env: &Env) -> Option<Reply> {
         let path = req.bare();
         let get = req.method == "GET" || req.method == "HEAD";
@@ -275,16 +305,17 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             Who::Nobody => None,
             Who::Proposer { id } => self.proposer_route(id, req, env).await,
             Who::Owner(session) => {
+                let page = self.cfg.page?;
                 if post && !self.same_origin(req) {
                     return Some(Reply::error(403, "not from the console's origin"));
                 }
-                match page_answer(self.cfg.page, path, get) {
+                match page_answer(page, path, get) {
                     Some(PageAnswer::Page) => {
                         return Some(self.page(env).await.unwrap_or_else(|r| r));
                     }
                     Some(PageAnswer::Redirect) => {
                         return Some(Reply::Redirect {
-                            location: self.cfg.page.into(),
+                            location: page.into(),
                         });
                     }
                     None => {}

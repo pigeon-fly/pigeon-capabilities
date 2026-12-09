@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.4.0"
+summary = "A headless console (spaces 0.5.0, spaces.host 0.4.0): with `console = \"headless\"` the Worker runs the proposal queue, the executor and federation, and serves no page: no owner's routes, no session, the gate's endpoints answered as for a name never given, and on a lender's own name only federation's and a proposer's paths. A proposer's or a federated request that is answered arms the executor's alarm. `console::Config::page` is `Option`, none when headless. A console with a page refuses to approve here a proposal whose settings are headless (its approvers approve it from their consoles). A borrower's settings with no console are refused, where before it served nothing."
+
+[[entry]]
 version = "0.3.19"
 summary = "Builds sites with site 0.2.4 (web 0.4.0, blocks 0.4.1): the backdrop's plain background reaches the bottom of a long page; optional centred articles, a split footer, the site name as a link off the home page, and a collection's meta row of category, place and name."
 

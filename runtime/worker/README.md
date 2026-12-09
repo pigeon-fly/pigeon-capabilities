@@ -5,9 +5,15 @@ The Worker every space runs, reading the space's record and settings as data; re
 It reads the space from its `PIGEON_SPACE` binding (`{"record": …, "settings": …}`), or from
 the space baked in at build time (`PIGEON_BAKED_RECORD`, `PIGEON_BAKED_SETTINGS`), and serves as
 what the space is: a lender (its names, sites and mail, names lent to borrowers) or a borrower
-(answering only its lender's signed requests). With `console = true` and a lender pin it also
-runs the console: passkeys, proposals, approvals, and the executor on the `MINT_KEY` secret,
-with a cron that sweeps tokens and keeps a snapshot of the account.
+(answering only its lender's signed requests). With `console = true` it also runs the
+console: passkeys, the owner's page, proposals, approvals, and the executor on the `MINT_KEY`
+secret, which sweeps tokens and keeps a snapshot of the account. With `console = "headless"`
+it runs the proposal queue, the executor and federation's endpoints, and no page: no sign-in,
+no passkeys, no owner's routes, the gate's endpoints answered as for a name never given.
+Proposals are approved only by the remote `approvers`, from their own platforms' consoles;
+a proposer's request or a federated call arms the executor's alarm. A console with a page
+refuses to approve, with a passkey here, a proposal that would make it headless: its
+approvers approve that one, so their path has worked before the page goes.
 
 Build with `worker-build --release`; the release's modules are `index.js` and `index_bg.wasm`,
 pinned by their digest in each host's `bundle`.
