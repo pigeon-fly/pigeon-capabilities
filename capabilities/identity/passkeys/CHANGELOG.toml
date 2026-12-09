@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "The owner's ceremonies across platforms: `approve_remote_purpose` (an approval, as the console has bound it) and `ProposerBinding` with `proposer_digest` and `proposer_purpose` (a proposer key: the person, platform, space, key hash, label, expiry and revoke), whose actions (`APPROVE_REMOTE`, `PROPOSER_REMOTE`) differ, so neither challenge answers the other."
+
+[[entry]]
 version = "0.1.1"
 summary = "`enrol`, moved from the hosts' own console: the one-time code a space's first passkey is enrolled with (160 bits, base32, kept only as `<sha256>:<expiry>`), and its challenge's purpose."
 

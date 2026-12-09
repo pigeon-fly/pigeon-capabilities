@@ -27,6 +27,15 @@ Component `identity.oauth`, layer 2 (Part).
   `issue` answers a 5-minute access token (`Exchanged`, kept by hash; no refresh token).
   With no trusted platform the exchange is refused as `unsupported_grant_type`: off by
   default, and off until the stand-up (open question 10).
+- `approval`: an approval across platforms (`pigeon-approval+jwt`): `Claims::new`, `sign`,
+  `check(jwt, Expect, now_ms) -> Verified`; an approval takes a passkey.
+- `proposer`: a proposer key across platforms (`pigeon-proposer+jwt`), only its hash crossing:
+  `Claims { iss, aud, sub, space, target, key_hash, label, expires_ms, revoke, passkey, iat,
+  exp, jti }` from a `Decision`, `sign` (refuses what `check` would), `check(jwt, Expect,
+  now_ms) -> Verified`: the approval's checks, then a passkey always, the hash (64 lowercase
+  hex; a revocation names the 12-character id, `expires_ms` 0), the label (`clean_label`: at
+  most 60 characters, no control characters) and the expiry (at most `MAX_TTL_MS`, 90 days,
+  after `iat`). None of the three types is taken for another.
 - Randomness (`Pkce::new`, `new_state`, `token`, `ports`, a `jti`) comes from the `Env`.
 - Tools, with fixtures: `metadata`, `register`, `console_client`, `authorize`, `token` (with
   `exchange` for the token exchange; refusals for the wrong audience, expiry, a replayed `jti`,

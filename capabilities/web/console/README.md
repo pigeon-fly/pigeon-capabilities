@@ -43,8 +43,20 @@ options = { mount = "path", path = "/console/" }            # example.test/conso
   `Who` a request is from, its `Reply` with its headers (never cached, never framed), and its
   `page(&View)`, `js()` and `css()`: one script and one style sheet, nothing inline, every
   value escaped. Reading and writing the objects stays the host's until the machines (H2).
+- `host::federation`: what the console reads and sends across platforms. The shareable reads
+  `proposals`, `account` and `proposers` (`SHARED`; `proposers_view`: each key's 12-character
+  id, label, dates and revoked, never its hash); an `[[accept]]` row listing no reads reads
+  `DEFAULT_READS` (`proposals`, `account`), so `proposers` only where it is named. Proposer
+  keys cross by hash only: the command line makes a key and prints a `ProposerRequest`, one
+  line, `pigeon-proposer:v1:<space>@<platform>:<key hash>:<label base64url>`; the owner pastes it
+  under the trusted space and confirms with their passkey (`REMOTE_PROPOSER_BEGIN` and
+  `REMOTE_PROPOSER_FINISH`, sent a `RemoteProposer`: the request, or an id to revoke); their
+  host signs `identity.oauth::proposer` and sends it to `PROPOSER` there, whose host checks it
+  (`spaces.federation::proposer_in`), requires the owner among its approvers, and keeps
+  (`proposer_record`) or revokes (`revoked_hash`: exactly one key with that id) the record.
 - Tools, with fixtures: `plan`, `spaces`, `commands`, `check`, `ceremony`; the writes `secret`
-  and `revoke`; `answer` (approve).
+  and `revoke`; `answer` (approve). `proposals`, `account` and `proposers` are read and
+  shareable, answered by the host.
 
 ## Decided here
 

@@ -19,8 +19,8 @@ use sha2::{Digest as _, Sha256};
 pub const OWNER: &str = "owner";
 /// How long a session lasts.
 pub const SESSION_TTL_MS: i64 = 12 * 60 * 60 * 1000;
-/// How long a proposer key lives.
-pub const PROPOSER_TTL_MS: i64 = 90 * 24 * 60 * 60 * 1000;
+/// How long a proposer key lives: the most another platform may issue one for, too.
+pub const PROPOSER_TTL_MS: i64 = pigeon_identity_oauth::proposer::MAX_TTL_MS;
 /// The largest artifact staged.
 pub const STAGE_MAX: usize = 32 * 1024 * 1024;
 
@@ -617,9 +617,53 @@ fn peers_section(peers: &[federation::PeerRead]) -> String {
                 }
             }
         }
+        h.push_str(&peer_proposers(p));
         h.push_str("</article>");
     }
     h.push_str("</section>\n");
+    h
+}
+
+/// A trusted space's proposer keys, when it shares them, each with Revoke; and a form to add
+/// one from the request the command line printed. Both take the owner's passkey here
+/// ([`federation::REMOTE_PROPOSER_BEGIN`]); the space there decides whether they may.
+fn peer_proposers(p: &federation::PeerRead) -> String {
+    let data = format!(
+        "data-platform=\"{}\" data-space=\"{}\"",
+        esc(&p.platform),
+        esc(&p.space)
+    );
+    let mut h = String::from("<div class=\"peer-proposers\"><h4>Proposer keys</h4>");
+    match &p.proposers {
+        None => {}
+        Some(ks) if ks.is_empty() => h.push_str("<p>No proposer keys.</p>"),
+        Some(ks) => {
+            h.push_str("<ul>");
+            for k in ks {
+                h.push_str(&format!(
+                    "<li><code>{}</code> {} &middot; until {}{}</li>",
+                    esc(&k.id),
+                    esc(&k.label),
+                    esc(&time(k.expires_ms)),
+                    if k.revoked {
+                        " &middot; revoked".to_owned()
+                    } else {
+                        format!(
+                            " <button type=\"button\" class=\"btn\" data-proposer-revoke {data} data-id=\"{}\">{KEY}Revoke</button>",
+                            esc(&k.id)
+                        )
+                    }
+                ));
+            }
+            h.push_str("</ul>");
+        }
+    }
+    h.push_str(&format!(
+        "<p class=\"row\"><label class=\"sr\" for=\"proposer-request-{n}\">Request</label>\
+         <input id=\"proposer-request-{n}\" class=\"proposer-request\" placeholder=\"pigeon-proposer:v1:&hellip;\" autocomplete=\"off\" spellcheck=\"false\"> \
+         <button type=\"button\" class=\"btn\" data-proposer-add {data}>{KEY}Add proposer key</button></p></div>",
+        n = esc(&format!("{}-{}", p.space, p.platform)),
+    ));
     h
 }
 
@@ -880,6 +924,23 @@ document.addEventListener("DOMContentLoaded", () => {
     done(el, "Proposal " + t.id + " on " + t.platform + ": " + (r.status || "sent"));
   }));
   on("[data-remote-reject]", async el => { await post("/_pigeon/console/remote/reject", remote(el)); location.reload(); });
+  const peer = el => ({ platform: el.dataset.platform, space: el.dataset.space });
+  async function keyCeremony(t) {
+    const o = await post("/_pigeon/console/remote/proposer/begin", t);
+    const c = await navigator.credentials.get(getOptions(o.options));
+    return post("/_pigeon/console/remote/proposer/finish", Object.assign({ expires_ms: o.expires_ms, assertion: assertion(c) }, t));
+  }
+  on("[data-proposer-add]", async el => {
+    const input = el.closest(".peer-proposers").querySelector(".proposer-request");
+    const r = await keyCeremony(Object.assign(peer(el), { request: input.value.trim() }));
+    input.value = "";
+    say("Proposer key " + (r.id || "") + " for " + el.dataset.space + " on " + el.dataset.platform + ": " + (r.status || "added"));
+    setTimeout(() => location.reload(), 1500);
+  });
+  on("[data-proposer-revoke]", async el => {
+    await keyCeremony(Object.assign(peer(el), { id: el.dataset.id }));
+    location.reload();
+  });
   on("[data-reject]", async el => { await post("/_pigeon/console/reject", { id: el.dataset.reject }); location.reload(); });
   on(".switcher [data-space]", async el => pick(el.dataset.space));
   on("#add-passkey", async () => {
@@ -959,6 +1020,7 @@ code{font-size:.92em;overflow-wrap:anywhere}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 input{min-height:32px;padding:0 10px;border-radius:var(--radius);border:1px solid var(--line-strong);background:var(--sunk)}
 .peer{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--line)}.peer p{margin:0}.error{color:var(--orange)}
+.peer-proposers{display:grid;gap:6px}.peer-proposers h4{margin:0;font-size:12px;font-weight:600}.peer-proposers ul{margin:0;padding-left:18px}.proposer-request{flex:1 1 320px;font-family:var(--font-mono)}
 #msg{min-height:1.4em;margin:0;color:var(--fg-2)}
 @media (max-width:640px){.top{padding:12px 16px}main{padding:24px 16px 40px}.switcher{min-width:0;flex:1 1 auto}.lines li{grid-template-columns:64px minmax(0,1fr);gap:8px}}
 "##

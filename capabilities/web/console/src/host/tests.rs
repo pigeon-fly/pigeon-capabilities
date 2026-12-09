@@ -144,6 +144,7 @@ fn a_trusted_space_s_proposals_are_shown_read_only() {
                 }),
             }]),
             account: Some(serde_json::json!({"read_at_ms": 0})),
+            proposers: None,
             approver: true,
             errors: vec![],
         },
@@ -152,6 +153,7 @@ fn a_trusted_space_s_proposals_are_shown_read_only() {
             platform: "platform-c.example.test".into(),
             proposals: None,
             account: None,
+            proposers: None,
             approver: false,
             errors: vec!["no <answer>".into()],
         },
@@ -313,4 +315,72 @@ fn unchanged_lines_fold_into_one() {
     let one = super::lines_list(&lines[..1], &kinds[..1]);
     assert!(one.contains("1 resource</summary>"), "{one}");
     assert!(!super::lines_list(&lines[1..2], &kinds[1..2]).contains("unchanged"));
+}
+
+#[test]
+fn a_trusted_space_s_proposer_keys_are_added_and_revoked_with_a_passkey() {
+    use super::federation::{
+        PeerRead, REMOTE_PROPOSER_BEGIN, REMOTE_PROPOSER_FINISH, SharedProposer,
+    };
+    let mut peer = PeerRead {
+        space: "home-b".into(),
+        platform: "platform-b.example.test".into(),
+        proposals: None,
+        account: None,
+        proposers: None,
+        approver: true,
+        errors: vec![],
+    };
+    let view = |peers: &[PeerRead]| {
+        page(&View {
+            space: "home-a",
+            name: "home-a.example.test",
+            mint_key: true,
+            account_read_ms: None,
+            mail: 0,
+            proposals: vec![],
+            passkeys: &[],
+            tokens: vec![],
+            proposers: &[],
+            propose_command: "host propose",
+            peers,
+        })
+        .body()
+    };
+    // Not shared: no list, but a request can still be pasted.
+    let body = view(std::slice::from_ref(&peer));
+    assert!(body.contains(
+        "data-proposer-add data-platform=\"platform-b.example.test\" data-space=\"home-b\""
+    ));
+    assert!(body.contains("class=\"proposer-request\""));
+    assert!(!body.contains("data-proposer-revoke"));
+    peer.proposers = Some(vec![
+        SharedProposer {
+            id: "3f1c0e6b2a9d".into(),
+            label: "<laptop>".into(),
+            created_ms: 0,
+            expires_ms: 0,
+            revoked: false,
+        },
+        SharedProposer {
+            id: "00aa11bb22cc".into(),
+            label: "ci".into(),
+            created_ms: 0,
+            expires_ms: 0,
+            revoked: true,
+        },
+    ]);
+    let body = view(std::slice::from_ref(&peer));
+    assert!(body.contains("<code>3f1c0e6b2a9d</code> &lt;laptop&gt;"));
+    assert!(body.contains(
+        "data-proposer-revoke data-platform=\"platform-b.example.test\" data-space=\"home-b\" \
+         data-id=\"3f1c0e6b2a9d\""
+    ));
+    assert!(
+        !body.contains("data-id=\"00aa11bb22cc\""),
+        "revoked already"
+    );
+    assert!(!body.contains("<script>") && !body.contains("style=\""));
+    assert!(SCRIPT.contains(REMOTE_PROPOSER_BEGIN) && SCRIPT.contains(REMOTE_PROPOSER_FINISH));
+    assert!(SCRIPT.contains("[data-proposer-add]") && SCRIPT.contains("[data-proposer-revoke]"));
 }

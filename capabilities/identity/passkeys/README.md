@@ -18,6 +18,10 @@ Component `identity.passkeys`, layer 2 (Part).
   challenge for one purpose, used once within `CHALLENGE_TTL_MS` (5 minutes).
 - `write_digest(action, person, target, change, anchor)` and `purpose(action, &digest)`: what a
   passkey-bound write binds (`console:write:<action>:v1:…`); `value_hash` for a secret's value.
+- `approve_remote_purpose(person, platform, space, proposal, plan)` and
+  `proposer_purpose(person, &ProposerBinding)`: the owner's ceremonies across platforms, an
+  approval (`approve-remote`) and a proposer key (`proposer-remote`: the platform, space, key
+  hash, label, expiry and revoke), so neither's challenge answers the other.
 - `request_options` and `creation_options`: the browser's ceremony options.
 - `enrol`: a space's first passkey is enrolled with a one-time code (`enrol_code(random, now)`:
   160 bits in base32, shown in groups of four; only `<sha256>:<expiry>` is kept, read back by
