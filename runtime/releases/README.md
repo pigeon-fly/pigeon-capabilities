@@ -19,6 +19,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 - 0.4.0 plans from 0.3.18 and 0.3.19: spaces.plan 0.6.1 and web 0.3.3 (`publish::diff_to`)
   came in 0.3.18, and no planning crate changed a plan since; 0.3.17 and before publish a kept
   manifest with no `bucket` by diff, not whole.
+- 0.4.1 plans from 0.3.18, 0.3.19 and 0.4.0: its changes to spaces.names, web.routes, web and
+  cloud.cloudflare are in serving, refusing and the executor's order of puts, not in a plan; the
+  same inputs planned with the 0.4.0 and the 0.4.1 `pigeon` against one snapshot gave the same
+  digest for a lender, a borrower and a space with a site of its own.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -47,3 +51,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.3.18 | `sha256:20c818470c101addb27791e151018d4a2858d876ee558f7d5fadd09069db1399` |
 | 0.3.19 | `sha256:72084f1f500e8114dbeb677ce9af53953ed5d1935dc99406ab9af2f6abde196f` |
 | 0.4.0 | `sha256:32b3c9c0428338e82aac34181d9b422629a474d99e86b7b89c11e9e4015aed79` |
+| 0.4.1 | `sha256:a725d1da9e56cd95f064a7863be4d41abf2a58942d64f49b90a420f52168a03b` |

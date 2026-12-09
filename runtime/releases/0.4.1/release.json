@@ -1,0 +1,7 @@
+{
+  "version": "0.4.1",
+  "inline": {
+    "email.receive": "0.1.0",
+    "site": "0.2.4"
+  }
+}
