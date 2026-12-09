@@ -620,7 +620,7 @@ async fn lent_mail(message: ForwardableEmailMessage, env: &Env, s: &Served) -> R
     worker::console_log!("lent mail: handed over ({} bytes)", raw.len());
     let v = |name: &str| var(env, name);
     let first = mail::copy_to(h.forward_to.as_deref(), &v);
-    let copies = names::copies(&table, first, &[h.host.clone()], &v, now);
+    let copies = names::copies(&table, first, std::slice::from_ref(&h.host), &v, now);
     if let Some(e) = send_copies(&message, Some(&key), &copies, &raw, &from, None, now).await {
         worker::console_log!("lent mail: the copy was not sent: {e}");
     }
