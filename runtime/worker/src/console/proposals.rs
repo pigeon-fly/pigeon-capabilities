@@ -80,12 +80,18 @@ struct FinishBody {
 impl<S: Store, H: Http> Console<'_, S, H> {
     /// Every proposal, newest first.
     pub async fn proposals(&self) -> Result<Vec<Proposal>, String> {
-        let mut out = Vec::new();
-        for l in self.state.list(at::PROPOSALS).await? {
-            if let Some((p, _)) = get_json::<S, Proposal>(self.state, &l.key).await? {
-                out.push(p);
-            }
-        }
+        let keys: Vec<String> = self
+            .state
+            .list(at::PROPOSALS)
+            .await?
+            .into_iter()
+            .map(|l| l.key)
+            .collect();
+        let mut out: Vec<Proposal> = super::index::values::<S, Proposal>(self.state, &keys)
+            .await?
+            .into_iter()
+            .map(|(_, p)| p)
+            .collect();
         out.sort_by_key(|p| -p.created_ms);
         Ok(out)
     }

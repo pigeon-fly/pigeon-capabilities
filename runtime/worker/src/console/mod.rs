@@ -21,6 +21,7 @@
 //! by the bootstrap and only replaced conditionally).
 
 pub mod auth;
+pub mod index;
 pub mod page;
 pub mod proposals;
 pub mod run;
@@ -41,8 +42,8 @@ use crate::store::Store;
 
 pub use pigeon_cloud_tokens::proposal::{MAX_PENDING, PROPOSAL_TTL_MS};
 pub use pigeon_web_console::host::{
-    CSP, CSS, JS, OWNER, PAGE, PROPOSER_TTL_MS, Reply, Req, SESSION_TTL_MS, STAGE_MAX, State, Who,
-    at, bearer, hash,
+    CSP, CSS, JS, OWNER, PAGE, PASSKEY_REMOVE_BEGIN, PASSKEY_REMOVE_FINISH, PROPOSER_TTL_MS, Reply,
+    Req, SESSION_TTL_MS, STAGE_MAX, State, VIEW, Who, at, bearer, hash,
 };
 
 /// What the console runs with: the space as the Worker serves it.
@@ -176,6 +177,13 @@ pub struct Console<'a, S, H> {
     /// What the owner's page shows from the trusted spaces of other platforms, read before it
     /// is rendered ([`Console::peer_reads`]).
     pub peers: Vec<pigeon_web_console::host::federation::PeerRead>,
+    /// The Worker's clock in milliseconds, for `server-timing` ([`Console::mark`]); none
+    /// where time does not pass (tests).
+    pub clock: Option<fn() -> f64>,
+    /// Each phase of this request and how long it took, and what was counted on the way.
+    pub timing: std::cell::RefCell<Vec<(&'static str, f64)>>,
+    pub counted: std::cell::RefCell<Vec<(&'static str, usize)>>,
+    pub since: std::cell::Cell<f64>,
 }
 
 impl<'a, S, H> Console<'a, S, H> {
@@ -194,7 +202,34 @@ impl<'a, S, H> Console<'a, S, H> {
             enrol: None,
             trust_key: None,
             peers: Vec::new(),
+            clock: None,
+            timing: Default::default(),
+            counted: Default::default(),
+            since: Default::default(),
         }
+    }
+
+    /// Starts the clock: the first phase is timed from now.
+    pub fn start(&self, clock: fn() -> f64) -> &Self {
+        self.since.set(clock());
+        self
+    }
+
+    /// Ends the phase `name`: the time since the last one ended (or the clock started).
+    pub fn mark(&self, name: &'static str) {
+        let now = self.clock.map_or(0.0, |c| c());
+        let took = if self.clock.is_some() {
+            now - self.since.get()
+        } else {
+            0.0
+        };
+        self.since.set(now);
+        self.timing.borrow_mut().push((name, took));
+    }
+
+    /// Counts `n` of `what` on the way (`server-timing`'s descriptions).
+    pub fn note(&self, what: &'static str, n: usize) {
+        self.counted.borrow_mut().push((what, n));
     }
 
     /// Whether this request asked for a read now, taken.
@@ -209,6 +244,22 @@ impl<'a, S, H> Console<'a, S, H> {
 }
 
 impl<S: Store, H> Console<'_, S, H> {
+    /// How many bucket operations this request asked for (the mail bucket's too, when it is
+    /// another).
+    pub fn ops(&self) -> usize {
+        let mail = if std::ptr::eq(self.state, self.mail) {
+            0
+        } else {
+            self.mail.ops()
+        };
+        self.state.ops() + mail
+    }
+
+    /// The `server-timing` of this request's answer: each phase, then the bucket operations.
+    pub fn server_timing(&self) -> String {
+        page::server_timing(&self.timing.borrow(), self.ops(), &self.counted.borrow())
+    }
+
     /// Keeps `record` in the audit bucket, if there is one; a failure is logged, never
     /// stops what it records.
     pub async fn audit(&self, id: &str, record: &pigeon_approvals_audit::Record) {
@@ -321,6 +372,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     None => {}
                 }
                 match (path, get, post) {
+                    (p, true, _) if p.starts_with(VIEW) => {
+                        Some(self.view(session, req, env).await.unwrap_or_else(|r| r))
+                    }
                     (JS, true, _) => Some(page::js()),
                     (CSS, true, _) => Some(page::css()),
                     ("/_pigeon/console/approve/begin", _, true) => Some(
@@ -341,6 +395,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     }
                     ("/_pigeon/console/passkeys/finish", _, true) => Some(
                         self.passkey_finish(session, req, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
+                    (PASSKEY_REMOVE_BEGIN | PASSKEY_REMOVE_FINISH, _, true) => Some(
+                        self.passkey_remove(session, req, env)
                             .await
                             .unwrap_or_else(|r| r),
                     ),

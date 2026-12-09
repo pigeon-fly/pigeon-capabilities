@@ -289,6 +289,9 @@ pub struct PeerRead {
     pub approver: bool,
     /// What went wrong, said to the owner only.
     pub errors: Vec<String>,
+    /// The shared reads asked for, by short name.
+    #[serde(default)]
+    pub tools: Vec<String>,
 }
 
 impl PeerRead {
@@ -301,6 +304,7 @@ impl PeerRead {
             proposers: None,
             approver: false,
             errors: Vec::new(),
+            tools: peer.tools.clone(),
         }
     }
 

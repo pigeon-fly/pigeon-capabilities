@@ -305,8 +305,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     read,
                     read_at_ms: env.now_ms,
                 };
-                if let Err(e) = put_json(self.state, keys::SNAPSHOT, &s).await {
-                    crate::log(&format!("snapshot not kept: {e}"));
+                match put_json(self.state, keys::SNAPSHOT, &s).await {
+                    Err(e) => crate::log(&format!("snapshot not kept: {e}")),
+                    Ok(()) => self.keep_read_at(env.now_ms).await,
                 }
             }
             None => crate::log(&format!(

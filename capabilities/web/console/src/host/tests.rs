@@ -57,6 +57,32 @@ fn keys_are_read_from_their_headers_and_never_logged() {
     assert_eq!(at::stage("ab"), "_pigeon/stage/ab");
 }
 
+fn view<'a>(
+    waiting: Vec<ProposalView<'a>>,
+    decided: Vec<ProposalView<'a>>,
+    total: usize,
+) -> View<'a> {
+    View {
+        space: "home-a",
+        name: "home-a.example.test",
+        waiting,
+        decided: Paged {
+            items: decided,
+            page: 0,
+            total,
+            size: DECIDED_PAGE,
+        },
+        peers: false,
+    }
+}
+
+fn body_of(r: &Reply) -> (String, Value) {
+    match r {
+        Reply::Json { body, .. } => (body["html"].as_str().unwrap_or("").to_owned(), body.clone()),
+        other => (other.body(), Value::Null),
+    }
+}
+
 #[test]
 fn the_page_escapes_every_value_and_offers_only_what_waits() {
     let lines = lines();
@@ -82,6 +108,23 @@ fn the_page_escapes_every_value_and_offers_only_what_waits() {
         outcome: Some((0, "Applied".into(), Some("a <reason>"))),
         ..open.clone()
     };
+    let body = page(&view(vec![open], vec![done], 1)).body();
+    assert!(body.contains("data-approve=\"p&lt;1&gt;\""));
+    assert!(!body.contains("data-approve=\"p2\""));
+    assert!(body.contains(
+        "<article class=\"card proposal approved\" data-space=\"home-a\" data-state=\"closed\">"
+    ));
+    assert!(body.contains("add the &lt;bucket&gt; space-mail"));
+    assert!(body.contains("Run 1970-01-01T00:00:00Z: Applied &mdash; a &lt;reason&gt;"));
+    assert!(!body.contains("<script>") && !body.contains("style="));
+    // Settings are not on the first load: only their tabs, each read when opened.
+    assert!(!body.contains("MINT_KEY") && !body.contains("Proposer keys</h2>"));
+    assert!(body.contains("<a href=\"#settings/proposers\" data-tab=\"proposers\">"));
+    assert!(!body.contains("data-tab=\"peers\"") && !body.contains("peers-status"));
+    assert_eq!(js().headers()[0].1, "text/javascript; charset=utf-8");
+    assert!(css().body().starts_with(pigeon_web::look::LOOK_CSS));
+
+    // Settings' sections, each escaped.
     let proposers = vec![(
         "k1".to_owned(),
         Proposer {
@@ -91,37 +134,172 @@ fn the_page_escapes_every_value_and_offers_only_what_waits() {
             revoked: false,
         },
     )];
-    let body = page(&View {
-        space: "home-a",
-        name: "home-a.example.test",
+    let h = proposers_section(&proposers, "host propose");
+    assert!(h.contains("&lt;laptop&gt;") && h.contains("<code>host propose</code>"));
+    assert!(h.contains("data-revoke-proposer=\"k1\"") && h.contains("id=\"new-proposer\""));
+    let space = SpaceView {
+        space: "home-<a>",
         mint_key: false,
         account_read_ms: None,
-        mail: 3,
-        proposals: vec![open, done],
-        passkeys: &[],
-        tokens: vec![],
-        proposers: &proposers,
-        propose_command: "host propose",
-        peers: &[],
-    })
-    .body();
-    assert!(body.contains("data-approve=\"p&lt;1&gt;\""));
-    assert!(!body.contains("data-approve=\"p2\""));
-    assert!(body.contains(
-        "<article class=\"card proposal approved\" data-space=\"home-a\" data-state=\"closed\">"
-    ));
-    assert!(body.contains("add the &lt;bucket&gt; space-mail"));
-    assert!(body.contains("Run 1970-01-01T00:00:00Z: Applied &mdash; a &lt;reason&gt;"));
-    assert!(body.contains("&lt;laptop&gt;") && body.contains("<code>host propose</code>"));
-    assert!(body.contains("no MINT_KEY yet") && body.contains("3 message(s)"));
-    assert!(!body.contains("<script>") && !body.contains("style="));
-    assert!(!body.contains("Trusted spaces"));
-    assert_eq!(js().headers()[0].1, "text/javascript; charset=utf-8");
-    assert!(css().body().starts_with(pigeon_web::look::LOOK_CSS));
+        mail: (3, false),
+        runtime: "0.4.1",
+        console: "on",
+        site: Some("0.2.4"),
+    };
+    let h = space_section(&space);
+    assert!(h.contains("<code>home-&lt;a&gt;</code>") && h.contains("no MINT_KEY yet"));
+    assert!(h.contains("3 messages <span class=\"meta\">counted, not listed</span>"));
+    assert!(
+        h.contains("runtime <code>0.4.1</code>") && h.contains("site template <code>0.2.4</code>")
+    );
+    assert!(h.contains("<dt>Account read</dt><dd>never"));
+    let more = space_section(&SpaceView {
+        mail: (1000, true),
+        ..space
+    });
+    assert!(more.contains("1000+ messages"));
 }
 
 #[test]
-fn a_trusted_space_s_proposals_are_shown_read_only() {
+fn decided_is_paged_and_older_pages_are_read_when_opened() {
+    let lines = lines();
+    let kinds = vec!["create".to_owned()];
+    let ids: Vec<String> = (0..5).map(|i| format!("p{i}")).collect();
+    let cards: Vec<ProposalView<'_>> = ids
+        .iter()
+        .map(|id| ProposalView {
+            id,
+            status: "applied",
+            created_ms: 0,
+            by: "owner",
+            expires_ms: 1,
+            digest: "v1:00",
+            lines: &lines,
+            kinds: &kinds,
+            approval: None,
+            outcome: None,
+            open: false,
+        })
+        .collect();
+    let body = page(&view(vec![], cards.clone(), 12)).body();
+    assert!(body.contains("data-page=\"0\" data-pages=\"3\""));
+    assert!(body.contains("<span class=\"meta range\">1\u{2013}5 of 12 decided</span>"));
+    assert!(body.contains(
+        "<span class=\"meta where\">Page 1 of 3 &middot; older pages load when you open them</span>"
+    ));
+    assert!(body.contains("data-decided=\"0\" disabled>&larr; Newer"));
+    assert!(body.contains("data-decided=\"1\">Older &rarr;"));
+    assert_eq!(body.matches("data-state=\"closed\"").count(), 5);
+    assert!(body.contains("Nothing waits for you."));
+
+    // The last page, as the script reads it.
+    let last = Paged {
+        items: cards[..2].to_vec(),
+        page: 2,
+        total: 12,
+        size: DECIDED_PAGE,
+    };
+    let (html, j) = body_of(&decided_view("home-a", &last));
+    assert_eq!(html.matches("<article").count(), 2);
+    assert_eq!(
+        (j["page"].as_u64(), j["pages"].as_u64()),
+        (Some(2), Some(3))
+    );
+    assert_eq!(j["range"], "11\u{2013}12 of 12 decided");
+
+    // One page: no pager to show. None decided: no section.
+    let one = page(&view(vec![], cards[..1].to_vec(), 1)).body();
+    assert!(one.contains("<nav class=\"pager\" aria-label=\"Decided pages\" hidden>"));
+    let none = page(&view(vec![], vec![], 0)).body();
+    assert!(!none.contains("Decided"));
+
+    // `?page=N` counts from 1; anything else is the first.
+    assert_eq!(page_number("/_pigeon/console/view/decided?page=3"), 2);
+    assert_eq!(page_number("/_pigeon/console/view/decided?x=1&page=1"), 0);
+    assert_eq!(page_number("/_pigeon/console/view/decided?page=x"), 0);
+    assert_eq!(page_number(DECIDED), 0);
+}
+
+#[test]
+fn settings_sections_carry_what_the_page_did() {
+    let key = |id: &str| Stored {
+        credential: serde_json::from_value(json!({
+            "id": id, "point": "AA", "sign_count": 0, "person": "owner",
+            "rp_id": "home-a.example.test"
+        }))
+        .expect("a credential"),
+        added_ms: 0,
+        how: "enrolment".into(),
+    };
+    let two = vec![key("cred-a"), key("cred-<b>")];
+    let h = passkeys_section(&two, "cred-a");
+    assert!(h.contains("id=\"add-passkey\""));
+    assert!(h.contains("data-passkey-remove=\"cred-&lt;b&gt;\""));
+    assert!(
+        !h.contains("data-passkey-remove=\"cred-a\""),
+        "the one signed in with"
+    );
+    // The last passkey is never offered for removal.
+    assert!(!passkeys_section(&two[1..], "cred-a").contains("data-passkey-remove"));
+
+    let ids: Vec<String> = (0..10).map(|i| format!("tok-{i}")).collect();
+    let tokens = Paged {
+        items: ids
+            .iter()
+            .map(|id| TokenView {
+                id,
+                purpose: "write",
+                proposal: None,
+                minted_ms: 0,
+                expires_on: None,
+                revoked: true,
+            })
+            .collect(),
+        page: 1,
+        total: 25,
+        size: TOKENS_PAGE,
+    };
+    let h = tokens_section(&tokens);
+    assert_eq!(h.matches("<tr><td><code>tok-").count(), 10);
+    assert!(h.contains("data-tokens=\"0\">&larr; Newer") && h.contains("data-tokens=\"2\">Older"));
+    assert!(h.contains("Page 2 of 3"));
+    let empty: Paged<TokenView<'_>> = Paged {
+        items: vec![],
+        page: 0,
+        total: 0,
+        size: TOKENS_PAGE,
+    };
+    assert!(tokens_section(&empty).contains("No token minted yet."));
+
+    // Every path the script reads or posts to is one the console answers.
+    for path in [
+        PEERS,
+        DECIDED,
+        VIEW,
+        PASSKEY_REMOVE_BEGIN,
+        PASSKEY_REMOVE_FINISH,
+        federation::REMOTE_BEGIN,
+        federation::REMOTE_FINISH,
+        federation::REMOTE_REJECT,
+    ] {
+        assert!(SCRIPT.contains(path), "{path}");
+    }
+    let body = page(&view(vec![], vec![], 0)).body();
+    for p in [
+        SETTINGS_SPACE,
+        SETTINGS_PASSKEYS,
+        SETTINGS_TOKENS,
+        SETTINGS_PROPOSERS,
+    ] {
+        let tab = p.strip_prefix(VIEW).unwrap();
+        assert!(body.contains(&format!("data-panel=\"{tab}\"")), "{tab}");
+    }
+    // Reads are same-origin `fetch`es, which the content policy allows.
+    assert!(CSP.contains("connect-src 'self'") && SCRIPT.contains("fetch(path"));
+}
+
+#[test]
+fn a_trusted_space_s_proposals_are_read_after_the_page() {
     use super::federation::{PeerRead, SharedOutcome, SharedProposal};
     let peers = vec![
         PeerRead {
@@ -147,6 +325,7 @@ fn a_trusted_space_s_proposals_are_shown_read_only() {
             proposers: None,
             approver: true,
             errors: vec![],
+            tools: vec!["proposals".into(), "account".into()],
         },
         PeerRead {
             space: "home-c".into(),
@@ -156,70 +335,56 @@ fn a_trusted_space_s_proposals_are_shown_read_only() {
             proposers: None,
             approver: false,
             errors: vec!["no <answer>".into()],
+            tools: vec![],
         },
     ];
-    let body = page(&View {
-        space: "home-a",
-        name: "home-a.example.test",
-        mint_key: true,
-        account_read_ms: None,
-        mail: 0,
-        proposals: vec![],
-        passkeys: &[],
-        tokens: vec![],
-        proposers: &[],
-        propose_command: "host propose",
-        peers: &peers,
-    })
-    .body();
-    assert!(body.contains("<h2>Trusted spaces</h2>"));
-    assert!(body.contains("<code>home-b</code> on platform-b.example.test"));
-    assert!(body.contains("Proposal <code>p&lt;1&gt;</code>"));
-    assert!(body.contains("add the &lt;bucket&gt; b"));
-    assert!(body.contains("Its account read 1970-01-01T00:00:00Z."));
-    assert!(body.contains("no &lt;answer&gt;"));
+    // The first load only says they are being read.
+    let mut first = view(vec![], vec![], 0);
+    first.peers = true;
+    let body = page(&first).body();
+    assert!(body.contains("<body data-peers=\"true\">") && body.contains("id=\"peers-status\""));
+    assert!(body.contains("data-tab=\"peers\""));
+    assert!(!body.contains("home-b"));
+
+    let (html, j) = body_of(&peers_view(&peers));
+    assert!(html.contains("<h2>Trusted spaces</h2>"));
+    assert!(html.contains("<code>home-b</code> on platform-b.example.test"));
+    assert!(
+        html.contains(
+            "Shares <code>web.console.proposals</code>, <code>web.console.account</code>"
+        )
+    );
+    assert!(html.contains("Proposal <code>p&lt;1&gt;</code>"));
+    assert!(html.contains("add the &lt;bucket&gt; b"));
+    assert!(html.contains("Its account read 1970-01-01T00:00:00Z."));
+    assert!(html.contains("no &lt;answer&gt;"));
+    assert_eq!(j["count"], 2);
+    assert_eq!(
+        j["spaces"],
+        json!([
+            {"space": "home-b", "platform": "platform-b.example.test", "waiting": 0},
+            {"space": "home-c", "platform": "platform-c.example.test", "waiting": 0}
+        ])
+    );
     // Applied already: no button here, and never the local one.
-    assert!(!body.contains("data-approve=\"p&lt;1&gt;\""));
-    assert!(!body.contains("data-remote-approve"));
+    assert_eq!(j["waiting"], "");
+    assert!(
+        !j.to_string().contains("data-approve=") && !j.to_string().contains("data-remote-approve")
+    );
     // A waiting one, where this space approves: approved here, sent there.
     let mut waiting = peers.clone();
     if let Some(ps) = waiting[0].proposals.as_mut() {
         ps[0].status = "waiting".into();
     }
-    let body = page(&View {
-        space: "home-a",
-        name: "home-a.example.test",
-        mint_key: true,
-        account_read_ms: None,
-        mail: 0,
-        proposals: vec![],
-        passkeys: &[],
-        tokens: vec![],
-        proposers: &[],
-        propose_command: "host propose",
-        peers: &waiting,
-    })
-    .body();
-    assert!(body.contains(
+    let (_, j) = body_of(&peers_view(&waiting));
+    assert!(j["waiting"].as_str().unwrap().contains(
         "data-remote-approve data-platform=\"platform-b.example.test\" data-space=\"home-b\" \
          data-id=\"p&lt;1&gt;\" data-digest=\"d1\""
     ));
+    assert_eq!(j["spaces"][0]["waiting"], 1);
     waiting[0].approver = false;
-    let body = page(&View {
-        space: "home-a",
-        name: "home-a.example.test",
-        mint_key: true,
-        account_read_ms: None,
-        mail: 0,
-        proposals: vec![],
-        passkeys: &[],
-        tokens: vec![],
-        proposers: &[],
-        propose_command: "host propose",
-        peers: &waiting,
-    })
-    .body();
-    assert!(!body.contains("data-remote-approve"));
+    let (_, j) = body_of(&peers_view(&waiting));
+    assert!(!j.to_string().contains("data-remote-approve"));
 }
 
 #[test]
@@ -239,28 +404,16 @@ fn the_page_wears_the_platforms_look_and_approves_in_place() {
         outcome: None,
         open: true,
     };
-    let view = View {
-        space: "home-a",
-        name: "home-a.example.test",
-        mint_key: true,
-        account_read_ms: None,
-        mail: 0,
-        proposals: vec![open],
-        passkeys: &[],
-        tokens: vec![],
-        proposers: &[],
-        propose_command: "host propose",
-        peers: &[],
-    };
-    let body = page(&view).body();
+    let body = page(&view(vec![open], vec![], 0)).body();
     // The top bar: the wordmark accented from its first dot, the signed-in dot, the switcher
-    // on All spaces with this space in it, and Sign out.
+    // on All spaces with this space in it, Settings and Sign out.
     assert!(body.contains("<span class=\"wm\">home-a<em>.example.test</em></span>"));
     assert!(body.contains("aria-label=\"Signed in with passkey\""));
     assert!(
         body.contains("<span class=\"sw-name\">All spaces</span><span class=\"sw-n\">1</span>")
     );
     assert!(body.contains("data-space=\"home-a\" aria-pressed=\"false\""));
+    assert!(body.contains("id=\"settings-link\" class=\"btn\" href=\"#settings\""));
     assert!(body.contains("id=\"signout\""));
     // One card waiting, its three last rows: the answers, the passkey's ask, and what came of it.
     assert!(body.contains("<h1 id=\"waiting\">Waiting for you</h1>"));
@@ -274,19 +427,19 @@ fn the_page_wears_the_platforms_look_and_approves_in_place() {
     assert!(body.contains("You sign <code>v1:4be0d9c2aa00e83f19c7</code>"));
     assert!(!body.contains("style=") && !body.contains("<script>"));
     assert!(!body.contains("Decided"));
+    assert!(body.contains("<p id=\"nothing-waits\" class=\"empty card\" hidden>"));
     // The script moves a card through those states, and the style sheet shows each.
     assert!(
         SCRIPT.contains("state(el, \"signing\")") && SCRIPT.contains("dataset.state = \"done\"")
     );
     assert!(STYLE.contains("[data-state=\"signing\"] .when-signing"));
+    assert!(STYLE.contains("[hidden]{display:none!important}"));
     assert!(!STYLE.contains("url(") && !STYLE.contains("@import"));
     // Nothing waiting: said so.
-    let none = page(&View {
-        proposals: vec![],
-        ..view
-    })
-    .body();
-    assert!(none.contains("Nothing waits for you."));
+    let none = page(&view(vec![], vec![], 0)).body();
+    assert!(
+        none.contains("<p id=\"nothing-waits\" class=\"empty card\">Nothing waits for you.</p>")
+    );
 }
 
 #[test]
@@ -330,23 +483,9 @@ fn a_trusted_space_s_proposer_keys_are_added_and_revoked_with_a_passkey() {
         proposers: None,
         approver: true,
         errors: vec![],
+        tools: vec![],
     };
-    let view = |peers: &[PeerRead]| {
-        page(&View {
-            space: "home-a",
-            name: "home-a.example.test",
-            mint_key: true,
-            account_read_ms: None,
-            mail: 0,
-            proposals: vec![],
-            passkeys: &[],
-            tokens: vec![],
-            proposers: &[],
-            propose_command: "host propose",
-            peers,
-        })
-        .body()
-    };
+    let view = |peers: &[PeerRead]| body_of(&peers_view(peers)).0;
     // Not shared: no list, but a request can still be pasted.
     let body = view(std::slice::from_ref(&peer));
     assert!(body.contains(

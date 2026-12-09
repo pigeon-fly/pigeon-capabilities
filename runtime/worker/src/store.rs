@@ -13,11 +13,13 @@ pub struct Got {
     pub etag: String,
 }
 
-/// An object listed: its key and when it was written.
+/// An object listed: its key, when it was written, and its etag (as [`Got`]'s), which
+/// changes with every write.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {
     pub key: String,
     pub uploaded_ms: i64,
+    pub etag: String,
 }
 
 /// A bucket.
@@ -39,6 +41,17 @@ pub trait Store {
     async fn delete(&self, key: &str) -> Result<(), String>;
     /// Every object under `prefix`.
     async fn list(&self, prefix: &str) -> Result<Vec<Listed>, String>;
+    /// How many objects are under `prefix`, counted to `cap` (one page of a listing, never
+    /// every page): the count, and whether there are more.
+    async fn count(&self, prefix: &str, cap: usize) -> Result<(usize, bool), String> {
+        let n = self.list(prefix).await?.len();
+        Ok((n.min(cap), n > cap))
+    }
+    /// How many operations this bucket has been asked for: what a console's answer reports
+    /// (`server-timing`), and what tests count.
+    fn ops(&self) -> usize {
+        0
+    }
 }
 
 /// The value at `key`, with its etag; none when absent. One that does not read is an error.
@@ -123,9 +136,26 @@ pub mod memory {
         pub objects: RefCell<Objects>,
         pub serial: RefCell<u64>,
         pub now_ms: RefCell<i64>,
+        /// Every operation asked for, by its name (`get`, `list`, …), in turn.
+        pub asked: RefCell<Vec<&'static str>>,
     }
 
     impl Memory {
+        fn ask(&self, op: &'static str) {
+            self.asked.borrow_mut().push(op);
+        }
+
+        /// How many of the operations asked for were `op`.
+        pub fn asked(&self, op: &str) -> usize {
+            self.asked.borrow().iter().filter(|o| **o == op).count()
+        }
+
+        fn insert(&self, key: &str, bytes: Vec<u8>) {
+            let e = self.next();
+            let at = *self.now_ms.borrow();
+            self.objects.borrow_mut().insert(key.into(), (bytes, e, at));
+        }
+
         fn next(&self) -> u64 {
             let mut n = self.serial.borrow_mut();
             *n += 1;
@@ -144,6 +174,7 @@ pub mod memory {
 
     impl Store for Memory {
         async fn get(&self, key: &str) -> Result<Option<Got>, String> {
+            self.ask("get");
             Ok(self.objects.borrow().get(key).map(|(b, e, _)| Got {
                 bytes: b.clone(),
                 etag: e.to_string(),
@@ -151,6 +182,7 @@ pub mod memory {
         }
 
         async fn has(&self, key: &str) -> Result<bool, String> {
+            self.ask("has");
             Ok(self.objects.borrow().contains_key(key))
         }
 
@@ -161,13 +193,13 @@ pub mod memory {
             _content_type: &str,
             _cache_control: Option<&str>,
         ) -> Result<(), String> {
-            let e = self.next();
-            let at = *self.now_ms.borrow();
-            self.objects.borrow_mut().insert(key.into(), (bytes, e, at));
+            self.ask("put");
+            self.insert(key, bytes);
             Ok(())
         }
 
         async fn put_if(&self, key: &str, bytes: Vec<u8>, etag: &str) -> Result<bool, String> {
+            self.ask("put");
             let current = self
                 .objects
                 .borrow()
@@ -176,26 +208,33 @@ pub mod memory {
             if current.as_deref() != Some(etag) {
                 return Ok(false);
             }
-            self.put(key, bytes, "", None).await?;
+            self.insert(key, bytes);
             Ok(true)
         }
 
         async fn delete(&self, key: &str) -> Result<(), String> {
+            self.ask("delete");
             self.objects.borrow_mut().remove(key);
             Ok(())
         }
 
         async fn list(&self, prefix: &str) -> Result<Vec<Listed>, String> {
+            self.ask("list");
             Ok(self
                 .objects
                 .borrow()
                 .iter()
                 .filter(|(k, _)| k.starts_with(prefix))
-                .map(|(k, (_, _, at))| Listed {
+                .map(|(k, (_, e, at))| Listed {
                     key: k.clone(),
                     uploaded_ms: *at,
+                    etag: e.to_string(),
                 })
                 .collect())
+        }
+
+        fn ops(&self) -> usize {
+            self.asked.borrow().len()
         }
     }
 

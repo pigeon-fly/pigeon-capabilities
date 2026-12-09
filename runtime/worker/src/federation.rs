@@ -29,6 +29,7 @@
 //! sends them ([`Console::remote_decision`], [`fed::REMOTE_PROPOSER_BEGIN`] and
 //! [`fed::REMOTE_PROPOSER_FINISH`]), and reads a space's keys by id ([`fed::PROPOSERS`]).
 
+use futures_util::stream::{self, StreamExt as _};
 use pigeon_cloud_tokens::proposal::Proposal;
 use pigeon_identity_oauth::exchange::{self, EXCHANGED_TTL_MS, Exchanged, MAX_LIFETIME_S, SKEW_S};
 use pigeon_kit::{Address, Env};
@@ -512,20 +513,25 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 })
                 .collect();
         };
-        let mut out = Vec::new();
-        for (i, peer) in peers.iter().enumerate() {
-            // Each assertion its own id.
-            let env = Env {
-                now_ms: env.now_ms,
-                entropy: Sha256::new()
-                    .chain_update(env.entropy)
-                    .chain_update((i as u64).to_be_bytes())
-                    .finalize()
-                    .into(),
-            };
-            out.push(self.peer_read(web, &env, &secret, peer).await);
-        }
-        out
+        // Every peer at once, and each one's reads at once: a peer's three reads, two peers
+        // at a time, keep within a Worker's six open connections.
+        let secret = &secret;
+        stream::iter(peers.iter().enumerate())
+            .map(|(i, peer)| {
+                // Each assertion its own id.
+                let env = Env {
+                    now_ms: env.now_ms,
+                    entropy: Sha256::new()
+                        .chain_update(env.entropy)
+                        .chain_update((i as u64).to_be_bytes())
+                        .finalize()
+                        .into(),
+                };
+                async move { self.peer_read(web, &env, secret, peer).await }
+            })
+            .buffered(PEERS_AT_ONCE)
+            .collect()
+            .await
     }
 
     /// The trust key's secret half, decoded.
@@ -565,65 +571,46 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             return read;
         };
         let tools: Vec<String> = allowed.iter().map(|(_, o)| o.tool.clone()).collect();
-        let claims = exchange::Claims::new(
-            env,
-            self.cfg.origin(),
-            &first.audience,
-            &first.person,
-            &first.app,
-            &first.source,
-            &first.target,
-            &tools,
-        );
-        let signed = exchange::public_key(secret)
-            .map(|public| pigeon_spaces::trust::key_id(&public))
-            .and_then(|kid| exchange::sign(secret, &kid, &claims));
-        let assertion = match signed {
-            Ok(a) => a,
-            Err(p) => {
-                read.errors.push(format!("the trust key: {p}"));
-                return read;
+        let origin = peer.origin.trim_end_matches('/');
+        let kept = format!("{origin} {} {}", peer.space, tools.join(" "));
+        // A token exchanged before, while it lives; else (or when every read with it is refused:
+        // the peer may have forgotten it) a new one.
+        let mut fresh = false;
+        let mut token = match cached_token(&kept, env.now_ms) {
+            Some(t) => t,
+            None => {
+                fresh = true;
+                match self
+                    .exchange_token(web, env, secret, peer, first, &tools)
+                    .await
+                {
+                    Ok(t) => t,
+                    Err(e) => {
+                        read.errors.push(e);
+                        return read;
+                    }
+                }
             }
         };
-        let request = exchange::Request {
-            subject_token: assertion,
-            subject_token_type: exchange::JWT_TYPE.into(),
-            audience: Some(first.audience.clone()),
-            scope: None,
-            requested_token_type: None,
-        };
-        let origin = peer.origin.trim_end_matches('/');
-        let token = match web
-            .post_json(&format!("{origin}{}", fed::TOKEN), None, &json!(request))
-            .await
-        {
-            Ok((200, v)) => match v.get("access_token").and_then(Value::as_str) {
-                Some(t) => t.to_owned(),
-                None => {
-                    read.errors.push("the exchange answered no token".into());
+        let mut answers = self.peer_calls(web, origin, &token, &allowed).await;
+        if !fresh && answers.iter().all(refused_read) {
+            forget_token(&kept);
+            token = match self
+                .exchange_token(web, env, secret, peer, first, &tools)
+                .await
+            {
+                Ok(t) => t,
+                Err(e) => {
+                    read.errors.push(e);
                     return read;
                 }
-            },
-            Ok((status, _)) => {
-                read.errors
-                    .push(format!("the exchange was refused ({status}): is this space trusted there and shared with?"));
-                return read;
-            }
-            Err(e) => {
-                read.errors.push(format!("the exchange: {e}"));
-                return read;
-            }
-        };
-        for (tool, o) in &allowed {
-            let r = web
-                .post_json(
-                    &format!("{origin}{}", fed::CALL),
-                    Some(&token),
-                    &json!(fed::Call {
-                        tool: o.tool.clone()
-                    }),
-                )
-                .await;
+            };
+            answers = self.peer_calls(web, origin, &token, &allowed).await;
+        }
+        if !answers.iter().all(refused_read) {
+            keep_token(&kept, &token.0, token.1);
+        }
+        for ((tool, _), r) in allowed.iter().zip(answers) {
             match r {
                 Ok((200, v)) if *tool == fed::PROPOSALS => {
                     match serde_json::from_value::<fed::SharedProposals>(v) {
@@ -649,6 +636,126 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         }
         read
     }
+
+    /// Each allowed read called with `token`, all at once, answered in their order.
+    async fn peer_calls<W: Web>(
+        &self,
+        web: &W,
+        origin: &str,
+        token: &(String, i64),
+        allowed: &[(&str, platform::Outbound)],
+    ) -> Vec<Result<(u16, Value), String>> {
+        let url = format!("{origin}{}", fed::CALL);
+        let bodies: Vec<Value> = allowed
+            .iter()
+            .map(|(_, o)| {
+                json!(fed::Call {
+                    tool: o.tool.clone()
+                })
+            })
+            .collect();
+        futures_util::future::join_all(
+            bodies
+                .iter()
+                .map(|b| web.post_json(&url, Some(&token.0), b)),
+        )
+        .await
+    }
+
+    /// A new token from `peer` for `tools`, and until when to keep it; or why there is none.
+    async fn exchange_token<W: Web>(
+        &self,
+        web: &W,
+        env: &Env,
+        secret: &[u8],
+        peer: &fed::Peer,
+        first: &platform::Outbound,
+        tools: &[String],
+    ) -> Result<(String, i64), String> {
+        let claims = exchange::Claims::new(
+            env,
+            self.cfg.origin(),
+            &first.audience,
+            &first.person,
+            &first.app,
+            &first.source,
+            &first.target,
+            tools,
+        );
+        let signed = exchange::public_key(secret)
+            .map(|public| pigeon_spaces::trust::key_id(&public))
+            .and_then(|kid| exchange::sign(secret, &kid, &claims));
+        let assertion = signed.map_err(|p| format!("the trust key: {p}"))?;
+        let request = exchange::Request {
+            subject_token: assertion,
+            subject_token_type: exchange::JWT_TYPE.into(),
+            audience: Some(first.audience.clone()),
+            scope: None,
+            requested_token_type: None,
+        };
+        let origin = peer.origin.trim_end_matches('/');
+        match web
+            .post_json(&format!("{origin}{}", fed::TOKEN), None, &json!(request))
+            .await
+        {
+            Ok((200, v)) => match v.get("access_token").and_then(Value::as_str) {
+                Some(t) => {
+                    // As long as the peer says, never past the longest it gives, less a margin.
+                    let lives_ms = v
+                        .get("expires_in")
+                        .and_then(Value::as_i64)
+                        .map_or(EXCHANGED_TTL_MS, |s| (s * 1000).min(EXCHANGED_TTL_MS));
+                    Ok((t.to_owned(), env.now_ms + lives_ms - TOKEN_MARGIN_MS))
+                }
+                None => Err("the exchange answered no token".into()),
+            },
+            Ok((status, _)) => Err(format!(
+                "the exchange was refused ({status}): is this space trusted there and shared with?"
+            )),
+            Err(e) => Err(format!("the exchange: {e}")),
+        }
+    }
+}
+
+/// How many peers are read at once (each with up to three reads at once).
+pub const PEERS_AT_ONCE: usize = 2;
+
+/// How long before its end a peer's token is no longer used.
+pub const TOKEN_MARGIN_MS: i64 = 30_000;
+
+thread_local! {
+    /// The tokens exchanged with peers, kept in the isolate until near their end: by the peer's
+    /// origin, space and the reads asked for.
+    static PEER_TOKENS: std::cell::RefCell<std::collections::BTreeMap<String, (String, i64)>> =
+        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// The token kept for `key`, with until when, if it is still good at `now_ms`.
+fn cached_token(key: &str, now_ms: i64) -> Option<(String, i64)> {
+    PEER_TOKENS.with(|t| {
+        let mut t = t.borrow_mut();
+        t.retain(|_, (_, until)| *until > now_ms);
+        t.get(key).cloned()
+    })
+}
+
+fn keep_token(key: &str, token: &str, until_ms: i64) {
+    PEER_TOKENS.with(|t| {
+        t.borrow_mut()
+            .insert(key.to_owned(), (token.to_owned(), until_ms));
+    });
+}
+
+fn forget_token(key: &str) {
+    PEER_TOKENS.with(|t| {
+        t.borrow_mut().remove(key);
+    });
+}
+
+/// Whether a read's answer says its token is no good there: refused, or no JSON (a gate's
+/// page). A peer that forgot a token, or ended it, answers so.
+fn refused_read(r: &Result<(u16, Value), String>) -> bool {
+    matches!(r, Ok((status, v)) if *status != 200 || v.is_null())
 }
 
 /// The `jti` of a JWT, read before it is checked: what the seen ids are asked for.

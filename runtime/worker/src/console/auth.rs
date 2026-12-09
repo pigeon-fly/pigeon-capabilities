@@ -14,8 +14,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
-    Console, OWNER, PROPOSER_TTL_MS, Reply, Req, SESSION_TTL_MS, State, Who, at, cookie_value,
-    hash, internal, parse,
+    Console, OWNER, PASSKEY_REMOVE_BEGIN, PROPOSER_TTL_MS, Reply, Req, SESSION_TTL_MS, State, Who,
+    at, cookie_value, hash, internal, parse,
 };
 use crate::gate::{NoPasskeys, Passkeys, Session, Verdict};
 use crate::store::{Store, get_json, put_json, take, update};
@@ -94,12 +94,18 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     /// Every passkey of the space.
     pub async fn passkeys(&self) -> Result<Vec<Stored>, String> {
-        let mut out = Vec::new();
-        for l in self.state.list(at::PASSKEYS).await? {
-            if let Some((p, _)) = get_json::<S, Stored>(self.state, &l.key).await? {
-                out.push(p);
-            }
-        }
+        let keys: Vec<String> = self
+            .state
+            .list(at::PASSKEYS)
+            .await?
+            .into_iter()
+            .map(|l| l.key)
+            .collect();
+        let mut out: Vec<Stored> = super::index::values::<S, Stored>(self.state, &keys)
+            .await?
+            .into_iter()
+            .map(|(_, p)| p)
+            .collect();
         out.sort_by_key(|p| p.added_ms);
         Ok(out)
     }
@@ -241,16 +247,24 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     /// Every proposer key, by the hash it is kept under: newest first.
     pub async fn proposers_kept(&self) -> Result<Vec<(String, Proposer)>, String> {
-        let mut out = Vec::new();
-        for l in self.state.list(at::PROPOSERS).await? {
-            if let Some((p, _)) = get_json::<S, Proposer>(self.state, &l.key).await? {
-                let h = l
-                    .key
-                    .trim_start_matches(at::PROPOSERS)
-                    .trim_end_matches(".json");
-                out.push((h.to_owned(), p));
-            }
-        }
+        let keys: Vec<String> = self
+            .state
+            .list(at::PROPOSERS)
+            .await?
+            .into_iter()
+            .map(|l| l.key)
+            .collect();
+        let mut out: Vec<(String, Proposer)> =
+            super::index::values::<S, Proposer>(self.state, &keys)
+                .await?
+                .into_iter()
+                .map(|(k, p)| {
+                    let h = k
+                        .trim_start_matches(at::PROPOSERS)
+                        .trim_end_matches(".json");
+                    (h.to_owned(), p)
+                })
+                .collect();
         out.sort_by_key(|(_, p)| -p.created_ms);
         Ok(out)
     }
@@ -438,6 +452,101 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         .await
         .map_err(|e| Reply::error(409, e))?;
         Ok(Reply::json(200, json!({"ok": true})))
+    }
+}
+
+/// [`PASSKEY_REMOVE_BEGIN`]'s and [`PASSKEY_REMOVE_FINISH`]'s body.
+#[derive(Deserialize)]
+struct RemoveBody {
+    id: String,
+    #[serde(default)]
+    assertion: Option<Assertion>,
+}
+
+impl<S: Store, H: Http> Console<'_, S, H> {
+    // Removing a passkey: confirmed with one the owner keeps.
+
+    /// What binds removing passkey `id`.
+    fn remove_binding(&self, person: &str, id: &str) -> String {
+        let d = write_digest(
+            "passkey-remove",
+            person,
+            &json!({"space": self.cfg.space}),
+            &json!({"credential": id}),
+            None,
+        );
+        purpose("passkey-remove", &d)
+    }
+
+    /// Removes one of the person's passkeys, never the last: the first step asks for a
+    /// passkey (options bound to the one removed), the second checks its assertion, deletes
+    /// the passkey and ends every session signed in with it.
+    pub(super) async fn passkey_remove(
+        &self,
+        s: &SessionRecord,
+        req: &Req<'_>,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
+        let b: RemoveBody = parse(req.body)?;
+        let mine: Vec<String> = self
+            .passkeys()
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .filter(|p| p.credential.person == s.person)
+            .map(|p| p.credential.id)
+            .collect();
+        if !mine.contains(&b.id) {
+            return Err(Reply::error(404, "not a passkey of yours"));
+        }
+        if mine.len() < 2 {
+            return Err(Reply::error(409, "your only passkey is never removed"));
+        }
+        let binding = self.remove_binding(&s.person, &b.id);
+        if req.bare() == PASSKEY_REMOVE_BEGIN {
+            let c = Challenge {
+                purpose: binding,
+                challenge: b64url(&env.bytes::<32>("pigeon.console.passkey.remove")),
+                expires_ms: env.now_ms + CHALLENGE_TTL_MS,
+            };
+            self.keep_challenge(&c).await.map_err(internal)?;
+            return Ok(Reply::json(
+                200,
+                request_options(&c, &self.cfg.rp.id, &mine),
+            ));
+        }
+        let a = b
+            .assertion
+            .as_ref()
+            .ok_or_else(|| Reply::error(400, "no assertion"))?;
+        let v = self
+            .check_assertion(a, &binding, env.now_ms)
+            .await
+            .map_err(|e| Reply::error(403, e))?;
+        if v.person != s.person {
+            return Err(Reply::error(403, "another person's passkey"));
+        }
+        self.state
+            .delete(&at::passkey(&hash(&b.id)))
+            .await
+            .map_err(internal)?;
+        let sessions: Vec<String> = self
+            .state
+            .list(at::SESSIONS)
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .map(|l| l.key)
+            .collect();
+        for (key, kept) in super::index::values::<S, SessionRecord>(self.state, &sessions)
+            .await
+            .map_err(internal)?
+        {
+            if kept.credential == b.id {
+                self.state.delete(&key).await.map_err(internal)?;
+            }
+        }
+        Ok(Reply::json(200, json!({"ok": true, "removed": b.id})))
     }
 }
 

@@ -45,6 +45,11 @@ fn now_ms() -> i64 {
     worker::Date::now().as_millis() as i64
 }
 
+/// The clock a console's `server-timing` is kept by (it moves only across I/O in a Worker).
+fn clock_ms() -> f64 {
+    worker::js_sys::Date::now()
+}
+
 fn var(env: &Env, name: &str) -> Option<String> {
     env.var(name)
         .ok()
@@ -345,15 +350,15 @@ async fn site(s: &Served, req: &Request, env: &Env, d: Decision) -> Result<Respo
 }
 
 #[event(fetch)]
-async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
+async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     let Some(s) = space(&env) else {
         return plain(404, "Not found");
     };
     let host = req.url()?.host_str().unwrap_or_default().to_owned();
     if s.behind_lender(&host) {
-        borrower(req, &env, &s).await
+        borrower(req, &env, &s, &ctx).await
     } else {
-        lender(req, &env, &s).await
+        lender(req, &env, &s, &ctx).await
     }
 }
 
@@ -408,7 +413,7 @@ fn lend_key(env: &Env) -> Option<Lender> {
         .and_then(|s| Lender::from_secret(&s.to_string()))
 }
 
-async fn lender(req: Request, env: &Env, s: &Served) -> Result<Response> {
+async fn lender(req: Request, env: &Env, s: &Served, ctx: &Context) -> Result<Response> {
     let url = req.url()?;
     let host = url.host_str().unwrap_or_default().to_owned();
     let path = match url.query() {
@@ -425,7 +430,7 @@ async fn lender(req: Request, env: &Env, s: &Served) -> Result<Response> {
         && host.eq_ignore_ascii_case(&cfg.rp.id)
         && serve::lender_console_path(&path)
     {
-        return lender_console(req, env, s, cfg, &path).await;
+        return lender_console(req, env, s, cfg, &path, ctx).await;
     }
     let method = req.method().to_string();
     let d = serve::decide(&s.routes, s.primary(), &method, &host, &path);
@@ -805,6 +810,25 @@ async fn tell_executor(env: &Env, s: &Served, what: &str, id: Option<&str>) {
     }
 }
 
+/// Asks the executor's object to arm its alarm after the answer has gone (`wait_until`): the
+/// object sets one only when none is set.
+fn arm_later(ctx: &Context, env: &Env, s: &Served) {
+    let Some(stub) = executor_stub(env, s) else {
+        return;
+    };
+    ctx.wait_until(async move {
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post).with_body(Some("{}".into()));
+        let sent = match Request::new_with_init("https://executor/arm", &init) {
+            Ok(r) => stub.fetch_with_request(r).await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = sent {
+            worker::console_log!("the executor was not told to arm: {e}");
+        }
+    });
+}
+
 /// What [`console_answer`] made of a request.
 enum Answered {
     /// The console answered it.
@@ -827,9 +851,12 @@ async fn console_answer(
     path: &str,
     body: &[u8],
     header: &dyn Fn(&str) -> Option<String>,
+    ctx: &Context,
 ) -> Result<Answered> {
     let stores = Stores::of(env, s)?;
     let mut console = console_of(cfg, env, &stores);
+    console.clock = Some(clock_ms);
+    console.start(clock_ms);
     let cookie = header("cookie");
     let authorization = header("authorization");
     let origin = header("origin");
@@ -874,7 +901,7 @@ async fn console_answer(
             }
             // A headless console has no owner's page to arm the executor's alarm.
             if cfg.headless() && (200..300).contains(&r.status()) {
-                tell_executor(env, s, "arm", None).await;
+                arm_later(ctx, env, s);
             }
             return Ok(Answered::Yes(reply(&r, false)?));
         }
@@ -887,9 +914,13 @@ async fn console_answer(
         None => {}
     }
     let who = console.who(&creq, kit.now_ms).await;
-    let on_page = matches!(who, console::Who::Owner(_)) && Some(creq.bare()) == cfg.page;
-    if on_page && matches!(method, "GET" | "HEAD") {
+    console.mark("session");
+    let owner = matches!(who, console::Who::Owner(_));
+    let on_page = owner && Some(creq.bare()) == cfg.page;
+    // The trusted spaces are read for their view only, after the page.
+    if owner && method == "GET" && creq.bare() == pigeon_web_console::host::PEERS {
         console.peers = console.peer_reads(&FetchWeb, &kit).await;
+        console.mark("peers");
     }
     if !cfg.headless()
         && let Some(r) = console.remote_decision(&who, &creq, &FetchWeb, &kit).await
@@ -908,9 +939,13 @@ async fn console_answer(
             tell_executor(env, s, "read", None).await;
         }
         if on_page || (cfg.headless() && (200..300).contains(&r.status())) {
-            tell_executor(env, s, "arm", None).await;
+            arm_later(ctx, env, s);
         }
-        return Ok(Answered::Yes(reply(&r, method == "HEAD")?));
+        let mut answer = reply(&r, method == "HEAD")?;
+        answer
+            .headers_mut()
+            .set("server-timing", &console.server_timing())?;
+        return Ok(Answered::Yes(answer));
     }
     Ok(Answered::No {
         owner: console::auth::is_owner(&who),
@@ -928,6 +963,7 @@ async fn lender_console(
     s: &Served,
     cfg: &console::Config,
     path: &str,
+    ctx: &Context,
 ) -> Result<Response> {
     let headers = req.headers().clone();
     let header = |name: &str| headers.get(name).ok().flatten();
@@ -940,7 +976,7 @@ async fn lender_console(
         return page(&routes_gate::page_for(&method, path), method == "HEAD");
     }
     let name = cfg.rp.id.clone();
-    match console_answer(env, s, cfg, &name, &method, path, &body, &header).await? {
+    match console_answer(env, s, cfg, &name, &method, path, &body, &header, ctx).await? {
         Answered::Yes(r) => Ok(r),
         Answered::No { .. } => page(&routes_gate::page_for(&method, path), method == "HEAD"),
     }
@@ -953,7 +989,7 @@ fn headless_path(path: &str) -> bool {
     bare.starts_with("/_pigeon/federation/") || console::proposer_path(bare)
 }
 
-async fn borrower(mut req: Request, env: &Env, s: &Served) -> Result<Response> {
+async fn borrower(mut req: Request, env: &Env, s: &Served, ctx: &Context) -> Result<Response> {
     let (Some(pin), Some(cfg)) = (&s.pinned, &s.console) else {
         return page(&serve::not_found(), false);
     };
@@ -980,10 +1016,11 @@ async fn borrower(mut req: Request, env: &Env, s: &Served) -> Result<Response> {
     if serve::decide_lent(&s.routes, &host, &method, &path, false) == Decision::Mail {
         return handover(env, s, &signed, body).await;
     }
-    let session = match console_answer(env, s, cfg, &host, &method, &path, &body, &header).await? {
-        Answered::Yes(r) => return Ok(r),
-        Answered::No { owner } => owner,
-    };
+    let session =
+        match console_answer(env, s, cfg, &host, &method, &path, &body, &header, ctx).await? {
+            Answered::Yes(r) => return Ok(r),
+            Answered::No { owner } => owner,
+        };
     match serve::decide_lent(&s.routes, &host, &method, &path, session) {
         Decision::Gate
         | Decision::Challenge
@@ -1184,9 +1221,12 @@ impl worker::DurableObject for Executor {
                 self.arm((READ_AGAIN_MS - since).max(0)).await?;
                 Response::ok("reading")
             }
+            // Only when no alarm is set: one that is set rearms itself when it runs.
             ("/arm", _) => {
-                let since = now_ms() - self.last_tended()?;
-                self.arm((TEND_EVERY_MS - since).max(0)).await?;
+                if self.state.storage().get_alarm().await?.is_none() {
+                    let since = now_ms() - self.last_tended()?;
+                    self.arm((TEND_EVERY_MS - since).max(0)).await?;
+                }
                 Response::ok("armed")
             }
             _ => Response::error("Not found", 404),
@@ -1245,11 +1285,21 @@ fn err(e: worker::Error) -> String {
 struct R2 {
     bucket: worker::Bucket,
     prefix: &'static str,
+    /// How many operations it was asked for (`server-timing`).
+    ops: std::cell::Cell<usize>,
 }
 
 impl R2 {
     fn new(bucket: worker::Bucket, prefix: &'static str) -> Self {
-        R2 { bucket, prefix }
+        R2 {
+            bucket,
+            prefix,
+            ops: Default::default(),
+        }
+    }
+
+    fn op(&self) {
+        self.ops.set(self.ops.get() + 1);
     }
 
     fn at(&self, key: &str) -> String {
@@ -1259,6 +1309,7 @@ impl R2 {
 
 impl Store for R2 {
     async fn get(&self, key: &str) -> std::result::Result<Option<Got>, String> {
+        self.op();
         let Some(o) = self.bucket.get(self.at(key)).execute().await.map_err(err)? else {
             return Ok(None);
         };
@@ -1271,6 +1322,7 @@ impl Store for R2 {
     }
 
     async fn has(&self, key: &str) -> std::result::Result<bool, String> {
+        self.op();
         Ok(self.bucket.head(self.at(key)).await.map_err(err)?.is_some())
     }
 
@@ -1281,6 +1333,7 @@ impl Store for R2 {
         content_type: &str,
         cache_control: Option<&str>,
     ) -> std::result::Result<(), String> {
+        self.op();
         self.bucket
             .put(self.at(key), bytes)
             .http_metadata(HttpMetadata {
@@ -1300,6 +1353,7 @@ impl Store for R2 {
         bytes: Vec<u8>,
         etag: &str,
     ) -> std::result::Result<bool, String> {
+        self.op();
         let r = self
             .bucket
             .put(self.at(key), bytes)
@@ -1319,7 +1373,25 @@ impl Store for R2 {
     }
 
     async fn delete(&self, key: &str) -> std::result::Result<(), String> {
+        self.op();
         self.bucket.delete(self.at(key)).await.map_err(err)
+    }
+
+    async fn count(&self, prefix: &str, cap: usize) -> std::result::Result<(usize, bool), String> {
+        self.op();
+        let page = self
+            .bucket
+            .list()
+            .prefix(self.at(prefix))
+            .limit(cap.clamp(1, 1000) as u32)
+            .execute()
+            .await
+            .map_err(err)?;
+        Ok((page.objects().len(), page.truncated()))
+    }
+
+    fn ops(&self) -> usize {
+        self.ops.get()
     }
 
     async fn list(&self, prefix: &str) -> std::result::Result<Vec<Listed>, String> {
@@ -1330,12 +1402,14 @@ impl Store for R2 {
             if let Some(c) = &cursor {
                 l = l.cursor(c.clone());
             }
+            self.op();
             let page = l.execute().await.map_err(err)?;
             for o in page.objects() {
                 let key = o.key();
                 out.push(Listed {
                     key: key.strip_prefix(self.prefix).unwrap_or(&key).to_owned(),
                     uploaded_ms: o.uploaded().as_millis() as i64,
+                    etag: o.etag(),
                 });
             }
             match (page.truncated(), page.cursor()) {

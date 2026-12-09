@@ -30,6 +30,41 @@ pub const PAGE: &str = "/console/";
 pub const JS: &str = "/_pigeon/console/console.js";
 pub const CSS: &str = "/_pigeon/console/console.css";
 
+/// What the page reads after its first load, each a `GET` the owner's session answers with
+/// JSON (`{"html": …}`, rendered here, escaped): every path under this prefix.
+pub const VIEW: &str = "/_pigeon/console/view/";
+/// A page of what was decided (`?page=N`, from 1): [`decided_view`].
+pub const DECIDED: &str = "/_pigeon/console/view/decided";
+/// What the trusted spaces of other platforms hold: [`peers_view`].
+pub const PEERS: &str = "/_pigeon/console/view/peers";
+/// Settings, one section each: [`space_section`], [`passkeys_section`], [`tokens_section`]
+/// (`?page=N`), [`proposers_section`].
+pub const SETTINGS_SPACE: &str = "/_pigeon/console/view/space";
+pub const SETTINGS_PASSKEYS: &str = "/_pigeon/console/view/passkeys";
+pub const SETTINGS_TOKENS: &str = "/_pigeon/console/view/tokens";
+pub const SETTINGS_PROPOSERS: &str = "/_pigeon/console/view/proposers";
+/// Removing a passkey: the owner confirms with one they keep (`{"id"}`, then
+/// `{"id", "assertion"}`). The last passkey is never removed.
+pub const PASSKEY_REMOVE_BEGIN: &str = "/_pigeon/console/passkeys/remove/begin";
+pub const PASSKEY_REMOVE_FINISH: &str = "/_pigeon/console/passkeys/remove/finish";
+
+/// How many decided proposals a page shows.
+pub const DECIDED_PAGE: usize = 5;
+/// How many minted tokens a page of Settings shows, and how many are shown at most.
+pub const TOKENS_PAGE: usize = 10;
+pub const TOKENS_SHOWN: usize = 50;
+
+/// The page a view path asks for (`?page=N`, from 1), from 0; the first when it names none.
+pub fn page_number(path: &str) -> usize {
+    path.split_once('?')
+        .map(|(_, q)| q)
+        .unwrap_or("")
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("page="))
+        .and_then(|n| n.parse::<usize>().ok())
+        .map_or(0, |n| n.saturating_sub(1))
+}
+
 /// The console's content policy: its own script and style, nothing inline.
 pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
@@ -81,6 +116,12 @@ pub mod at {
     pub fn proposer(hash: &str) -> String {
         format!("_pigeon/console/proposers/{hash}.json")
     }
+    /// What the page reads instead of every proposal (or token): each one's key, etag and
+    /// order, checked against a listing on every read and mended where it differs.
+    pub const PROPOSALS_INDEX: &str = "_pigeon/console/index/proposals.json";
+    pub const TOKENS_INDEX: &str = "_pigeon/console/index/tokens.json";
+    /// When the executor last read the account, apart from what it read.
+    pub const READ_AT: &str = "_pigeon/console/read-at.json";
     pub const PROPOSERS: &str = "_pigeon/console/proposers/";
     pub fn proposal(id: &str) -> String {
         format!("_pigeon/console/proposals/{id}.json")
@@ -376,7 +417,41 @@ pub struct TokenView<'a> {
     pub revoked: bool,
 }
 
-/// What the page shows.
+/// One page of a list, newest first.
+#[derive(Clone, Debug)]
+pub struct Paged<T> {
+    pub items: Vec<T>,
+    /// Which page, from 0.
+    pub page: usize,
+    /// How many there are on every page.
+    pub total: usize,
+    /// How many a page holds.
+    pub size: usize,
+}
+
+impl<T> Paged<T> {
+    /// How many pages there are: at least one.
+    pub fn pages(&self) -> usize {
+        self.total.div_ceil(self.size.max(1)).max(1)
+    }
+
+    /// `6–10 of 37`, or none when the list is empty.
+    pub fn range(&self) -> Option<String> {
+        let from = self.page * self.size;
+        (self.total > 0 && !self.items.is_empty()).then(|| {
+            format!(
+                "{}\u{2013}{} of {}",
+                from + 1,
+                from + self.items.len(),
+                self.total
+            )
+        })
+    }
+}
+
+/// What the page's first load shows: the top bar, what waits here and the first page of what
+/// was decided. The rest is read when it is opened ([`VIEW`]): older pages, the trusted
+/// spaces (and what waits there), and Settings.
 #[derive(Clone, Debug)]
 pub struct View<'a> {
     /// The space whose console this is.
@@ -384,24 +459,30 @@ pub struct View<'a> {
     /// The name the console is served on, drawn as the wordmark (its part from the first `.`
     /// accented).
     pub name: &'a str,
+    /// This space's proposals that wait, newest first.
+    pub waiting: Vec<ProposalView<'a>>,
+    /// The first page of the ones decided, newest first.
+    pub decided: Paged<ProposalView<'a>>,
+    /// Whether the space reads trusted spaces of other platforms (`[[accept]]`): the script
+    /// then asks for them ([`PEERS`]).
+    pub peers: bool,
+}
+
+/// Settings' This space.
+#[derive(Clone, Debug)]
+pub struct SpaceView<'a> {
+    pub space: &'a str,
     /// Whether the parent key ([`MINT_SECRET`]) is set.
     pub mint_key: bool,
     /// When the executor last read the account.
     pub account_read_ms: Option<i64>,
-    /// How many messages are stored.
-    pub mail: usize,
-    /// Newest first; the first 30 are shown.
-    pub proposals: Vec<ProposalView<'a>>,
-    pub passkeys: &'a [Stored],
-    /// The first 50 are shown.
-    pub tokens: Vec<TokenView<'a>>,
-    /// By id.
-    pub proposers: &'a [(String, Proposer)],
-    /// The command a proposer key is for (`<host> propose`).
-    pub propose_command: &'a str,
-    /// What was read from the spaces of other platforms this one accepts (`[[accept]]`); none
-    /// when the space does not federate.
-    pub peers: &'a [federation::PeerRead],
+    /// How many messages are stored, and whether there are more than that (counted to one
+    /// page of a listing, never listed).
+    pub mail: (usize, bool),
+    /// The runtime's version, the console's mode, the site template's version.
+    pub runtime: &'a str,
+    pub console: &'a str,
+    pub site: Option<&'a str>,
 }
 
 /// The key drawn on "Approve with passkey" (no title, hidden from screen readers).
@@ -567,16 +648,33 @@ fn peer_card(p: &federation::PeerRead, q: &federation::SharedProposal) -> String
     h
 }
 
-/// The section for the trusted spaces: what was read from each, read only (a waiting proposal
-/// this space approves is also a card under "Waiting for you").
+/// Settings' Trusted spaces: for each, what it shares, when its account was read, its recent
+/// proposals (read only: a waiting one this space approves is also a card under "Waiting for
+/// you"), and its proposer keys with Revoke and Issue.
 fn peers_section(peers: &[federation::PeerRead]) -> String {
-    let mut h = String::from("<section class=\"card\"><h2>Trusted spaces</h2>");
+    let mut h = String::from(
+        "<section class=\"card\"><p class=\"label\">Federation</p><h2>Trusted spaces</h2>",
+    );
+    if peers.is_empty() {
+        h.push_str("<p class=\"empty\">No trusted space is read.</p>");
+    }
     for p in peers {
         h.push_str(&format!(
             "<article class=\"peer\"><h3><code>{}</code> on {}</h3>",
             esc(&p.space),
             esc(&p.platform)
         ));
+        if !p.tools.is_empty() {
+            let tools: Vec<String> = p
+                .tools
+                .iter()
+                .map(|t| format!("<code>{}</code>", esc(&federation::full(t))))
+                .collect();
+            h.push_str(&format!(
+                "<p class=\"meta\">Shares {}</p>",
+                tools.join(", ")
+            ));
+        }
         if let Some(at) = p.account_read_ms() {
             h.push_str(&format!("<p>Its account read {}.</p>", esc(&time(at))));
         }
@@ -587,6 +685,10 @@ fn peers_section(peers: &[federation::PeerRead]) -> String {
             None => {}
             Some(ps) if ps.is_empty() => h.push_str("<p>No proposals.</p>"),
             Some(ps) => {
+                h.push_str(&format!(
+                    "<details class=\"peer-proposals\"><summary>Its latest proposals ({})</summary>",
+                    ps.len().min(10)
+                ));
                 for q in ps.iter().take(10) {
                     h.push_str(&format!(
                         "<div class=\"proposal {}\"><p>Proposal <code>{}</code> &middot; {} \
@@ -615,6 +717,7 @@ fn peers_section(peers: &[federation::PeerRead]) -> String {
                     }
                     h.push_str("</div>");
                 }
+                h.push_str("</details>");
             }
         }
         h.push_str(&peer_proposers(p));
@@ -661,145 +764,273 @@ fn peer_proposers(p: &federation::PeerRead) -> String {
     h.push_str(&format!(
         "<p class=\"row\"><label class=\"sr\" for=\"proposer-request-{n}\">Request</label>\
          <input id=\"proposer-request-{n}\" class=\"proposer-request\" placeholder=\"pigeon-proposer:v1:&hellip;\" autocomplete=\"off\" spellcheck=\"false\"> \
-         <button type=\"button\" class=\"btn\" data-proposer-add {data}>{KEY}Add proposer key</button></p></div>",
+         <button type=\"button\" class=\"btn\" data-proposer-add {data}>{KEY}Issue proposer key</button></p></div>",
         n = esc(&format!("{}-{}", p.space, p.platform)),
     ));
     h
 }
 
-/// The top bar: the wordmark, the signed-in dot, the space switcher and Sign out.
-fn top_bar(v: &View<'_>, waiting: &[(&str, usize)]) -> String {
-    let all: usize = waiting.iter().map(|(_, n)| n).sum();
-    let mut h = format!(
-        "<nav class=\"top\" aria-label=\"Console\">\n<div class=\"brand\"><span class=\"wm\">{}</span>\
+/// The gear drawn on Settings (hidden from screen readers).
+const GEAR: &str = "<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" \
+stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"3\"/>\
+<path d=\"M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1\"/></svg>";
+
+/// The top bar: the wordmark, the signed-in dot, the space switcher (this space; the script
+/// adds the trusted spaces once read), Settings and Sign out.
+fn top_bar(v: &View<'_>) -> String {
+    let all = v.waiting.len();
+    format!(
+        "<nav class=\"top\" aria-label=\"Console\">\n<div class=\"brand\"><span class=\"wm\">{wm}</span>\
          <span class=\"signed\"><button type=\"button\" class=\"signed-dot\" aria-label=\"Signed in with passkey\" \
          aria-describedby=\"signed-tip\"></button><span id=\"signed-tip\" role=\"tooltip\" class=\"tip\">Signed in with passkey</span></span></div>\n\
          <div class=\"right\">\n<details class=\"switcher\"><summary><span class=\"sw-dot\" aria-hidden=\"true\"></span>\
          <span class=\"sw-name\">All spaces</span><span class=\"sw-n\">{all}</span></summary>\n<ul>\
          <li><button type=\"button\" data-space=\"\" aria-pressed=\"true\"><span class=\"sw-dot\" aria-hidden=\"true\"></span>\
-         <span class=\"sw-name\">All spaces</span><span class=\"sw-n\">{all}</span></button></li>",
-        wordmark(v.name)
-    );
-    for (i, (space, n)) in waiting.iter().enumerate() {
-        h.push_str(&format!(
-            "<li><button type=\"button\" data-space=\"{0}\" aria-pressed=\"false\"><span class=\"sw-dot {1}\" aria-hidden=\"true\"></span>\
-             <span class=\"sw-name\">{0}</span><span class=\"sw-n\">{2}</span></button></li>",
-            esc(space),
-            if i == 0 { "ok" } else { "accent" },
-            if i == 0 {
-                "this console".to_owned()
-            } else {
-                format!("{n} waiting")
-            }
-        ));
-    }
-    h.push_str(
-        "</ul></details>\n<button id=\"signout\" class=\"btn\" type=\"button\">Sign out</button>\n</div>\n</nav>\n",
-    );
-    h
+         <span class=\"sw-name\">All spaces</span><span class=\"sw-n\">{all}</span></button></li>\
+         <li><button type=\"button\" data-space=\"{space}\" aria-pressed=\"false\"><span class=\"sw-dot ok\" aria-hidden=\"true\"></span>\
+         <span class=\"sw-name\">{space}</span><span class=\"sw-n\">this console</span></button></li>\
+         </ul></details>\n<a id=\"settings-link\" class=\"btn\" href=\"#settings\">{GEAR}Settings</a>\n\
+         <button id=\"signout\" class=\"btn btn-quiet\" type=\"button\">Sign out</button>\n</div>\n</nav>\n",
+        wm = wordmark(v.name),
+        space = esc(v.space),
+    )
 }
 
-/// The console's page: the top bar; Approvals, "Waiting for you", one card per proposal that
-/// waits (this space's, and a trusted space's this space approves), each approved in place;
-/// what was decided before; and the space's own settings.
+/// The pager under a paged list: Newer, where it is, Older. `data` names the list for the
+/// script (`data-decided`, `data-tokens`).
+fn pager(label: &str, data: &str, page: usize, pages: usize, note: &str) -> String {
+    format!(
+        "<nav class=\"pager\" aria-label=\"{label}\"{hidden}><button type=\"button\" class=\"btn\" {data}=\"{newer}\"{first}>&larr; Newer</button>\
+         <span class=\"meta where\">Page {n} of {pages}{note}</span>\
+         <button type=\"button\" class=\"btn btn-primary\" {data}=\"{older}\"{last}>Older &rarr;</button></nav>",
+        label = esc(label),
+        hidden = if pages <= 1 { " hidden" } else { "" },
+        newer = page.saturating_sub(1),
+        older = page + 1,
+        first = if page == 0 { " disabled" } else { "" },
+        last = if page + 1 >= pages { " disabled" } else { "" },
+        n = page + 1,
+    )
+}
+
+/// The decided cards of one page.
+fn decided_cards(space: &str, p: &Paged<ProposalView<'_>>) -> String {
+    p.items.iter().map(|c| proposal_card(space, c)).collect()
+}
+
+/// The note the Decided pager carries.
+const OLDER_ON_OPEN: &str = " &middot; older pages load when you open them";
+
+/// The console's page, as the first load shows it: the top bar; Approvals, "Waiting for you",
+/// one card per proposal of this space that waits, approved in place (the trusted spaces'
+/// are added by the script once read); the first page of Decided, older pages read when
+/// opened; and Settings, empty until opened, each section read then.
 pub fn page(v: &View<'_>) -> Reply {
-    let shown: Vec<&ProposalView<'_>> = v.proposals.iter().take(30).collect();
-    let mine_waiting: Vec<&&ProposalView<'_>> = shown.iter().filter(|p| p.open).collect();
-    let peer_waiting: Vec<(&federation::PeerRead, &federation::SharedProposal)> = v
-        .peers
-        .iter()
-        .filter(|p| p.approver)
-        .flat_map(|p| {
-            p.proposals
+    let mut h = head("Console");
+    h.push_str(&format!(
+        "<body data-peers=\"{}\">\n",
+        if v.peers { "true" } else { "false" }
+    ));
+    h.push_str(&top_bar(v));
+    h.push_str(
+        "<main id=\"approvals\">\n<section class=\"approvals\" aria-labelledby=\"waiting\">\n<p class=\"label\">Approvals</p>\
+         <h1 id=\"waiting\">Waiting for you</h1>\n<div id=\"waiting-cards\" class=\"frame stack\">\n",
+    );
+    for p in &v.waiting {
+        h.push_str(&proposal_card(v.space, p));
+    }
+    h.push_str("</div>\n");
+    h.push_str(&format!(
+        "<p id=\"nothing-waits\" class=\"empty card\"{}>Nothing waits for you.</p>\n",
+        if v.waiting.is_empty() { "" } else { " hidden" }
+    ));
+    if v.peers {
+        h.push_str(
+            "<p id=\"peers-status\" class=\"meta\" role=\"status\">Reading the trusted spaces&hellip;</p>\n",
+        );
+    }
+    h.push_str("<p class=\"empty card filtered\" hidden>Nothing waits for you in this space.</p>\n</section>\n");
+
+    let d = &v.decided;
+    if d.total > 0 {
+        h.push_str(&format!(
+            "<section id=\"decided\" class=\"decided\" data-page=\"{}\" data-pages=\"{}\" aria-labelledby=\"decided-title\">\
+             <p class=\"label\">Before</p><div class=\"title-row\"><h2 id=\"decided-title\">Decided</h2>\
+             <span class=\"meta range\">{}</span></div>\n<div id=\"decided-cards\" class=\"stack\">\n{}</div>\n{}</section>\n",
+            d.page,
+            d.pages(),
+            esc(&d.range().map(|r| format!("{r} decided")).unwrap_or_default()),
+            decided_cards(v.space, d),
+            pager("Decided pages", "data-decided", d.page, d.pages(), OLDER_ON_OPEN),
+        ));
+    }
+    h.push_str("</main>\n");
+
+    h.push_str(
+        "<main id=\"settings\" hidden aria-labelledby=\"settings-title\">\n<div class=\"settings-head\">\
+         <a class=\"back\" href=\"#\">&larr; Approvals</a><h1 id=\"settings-title\">Settings</h1>\
+         <span class=\"meta\">Read when you open them, not with the approvals page.</span></div>\n\
+         <div class=\"settings-grid\"><nav class=\"tabs\" aria-label=\"Settings sections\">",
+    );
+    let mut tabs = vec![("space", "This space")];
+    if v.peers {
+        tabs.push(("peers", "Trusted spaces"));
+    }
+    tabs.extend([
+        ("passkeys", "Passkeys"),
+        ("tokens", "Minted tokens"),
+        ("proposers", "Proposer keys"),
+    ]);
+    for (tab, label) in &tabs {
+        h.push_str(&format!(
+            "<a href=\"#settings/{tab}\" data-tab=\"{tab}\"><span>{label}</span><span class=\"n\"></span></a>"
+        ));
+    }
+    h.push_str("</nav>\n<div class=\"panels\">");
+    for (tab, _) in &tabs {
+        h.push_str(&format!(
+            "<div class=\"panel\" data-panel=\"{tab}\" hidden><p class=\"meta\">Reading&hellip;</p></div>"
+        ));
+    }
+    h.push_str("</div></div>\n</main>\n");
+    h.push_str("<p id=\"msg\" role=\"status\"></p>\n</body>\n</html>\n");
+    Reply::Html {
+        body: h,
+        set_cookie: None,
+    }
+}
+
+/// One section the script puts in place: its HTML and how many it lists (shown beside its
+/// tab in Settings).
+pub fn section(html: String, count: Option<usize>) -> Reply {
+    Reply::json(200, json!({"ok": true, "html": html, "count": count}))
+}
+
+/// A page of what was decided ([`DECIDED`]): its cards, where it is and how many pages.
+pub fn decided_view(space: &str, p: &Paged<ProposalView<'_>>) -> Reply {
+    Reply::json(
+        200,
+        json!({
+            "ok": true,
+            "html": decided_cards(space, p),
+            "page": p.page,
+            "pages": p.pages(),
+            "total": p.total,
+            "range": p.range().map(|r| format!("{r} decided")),
+        }),
+    )
+}
+
+/// What the trusted spaces hold ([`PEERS`]): the cards of their proposals that wait for this
+/// space, each space and how many of its wait (for the switcher), and Settings' Trusted
+/// spaces.
+pub fn peers_view(peers: &[federation::PeerRead]) -> Reply {
+    let mut waiting = String::new();
+    let mut spaces = Vec::new();
+    for p in peers {
+        let mut n = 0;
+        if p.approver {
+            for q in p
+                .proposals
                 .iter()
                 .flatten()
                 .take(10)
                 .filter(|q| q.status == "waiting")
-                .map(move |q| (p, q))
-        })
-        .collect();
-    let mut waiting: Vec<(&str, usize)> = vec![(v.space, mine_waiting.len())];
-    for p in v.peers {
-        let n = peer_waiting
-            .iter()
-            .filter(|(r, _)| r.space == p.space && r.platform == p.platform)
-            .count();
-        waiting.push((&p.space, n));
-    }
-
-    let mut h = head("Console");
-    h.push_str("<body>\n");
-    h.push_str(&top_bar(v, &waiting));
-    h.push_str("<main>\n<section class=\"approvals\" aria-labelledby=\"waiting\">\n<p class=\"label\">Approvals</p>\
-                <h1 id=\"waiting\">Waiting for you</h1>\n");
-    if mine_waiting.is_empty() && peer_waiting.is_empty() {
-        h.push_str("<p class=\"empty card\">Nothing waits for you.</p>\n");
-    } else {
-        h.push_str("<div class=\"frame stack\">\n");
-        for p in &mine_waiting {
-            h.push_str(&proposal_card(v.space, p));
+            {
+                waiting.push_str(&peer_card(p, q));
+                n += 1;
+            }
         }
-        for (p, q) in &peer_waiting {
-            h.push_str(&peer_card(p, q));
-        }
-        h.push_str("</div>\n");
+        spaces.push(json!({"space": p.space, "platform": p.platform, "waiting": n}));
     }
-    h.push_str("<p class=\"empty card filtered\" hidden>Nothing waits for you in this space.</p>\n</section>\n");
+    Reply::json(
+        200,
+        json!({
+            "ok": true,
+            "waiting": waiting,
+            "spaces": spaces,
+            "html": peers_section(peers),
+            "count": peers.len(),
+        }),
+    )
+}
 
-    let decided: Vec<&&ProposalView<'_>> = shown.iter().filter(|p| !p.open).collect();
-    if !decided.is_empty() {
-        h.push_str("<section class=\"decided\"><p class=\"label\">Before</p><h2>Decided</h2>\n<div class=\"stack\">\n");
-        for p in decided {
-            h.push_str(&proposal_card(v.space, p));
-        }
-        h.push_str("</div></section>\n");
-    }
-
-    h.push_str(&format!(
-        "<section class=\"settings\"><p class=\"label\">This space</p><h2><code>{}</code></h2>\n",
-        esc(v.space)
-    ));
-    h.push_str("<section class=\"card\"><h2>State</h2><dl>");
-    h.push_str(&format!(
-        "<dt>Executor key</dt><dd>{}</dd>",
-        if v.mint_key {
+/// Settings' This space: the executor's key, when the account was read, the stored mail
+/// (counted, not listed) and what runs.
+pub fn space_section(v: &SpaceView<'_>) -> String {
+    let mail = match v.mail {
+        (n, true) => format!("{n}+ messages"),
+        (1, false) => "1 message".to_owned(),
+        (n, false) => format!("{n} messages"),
+    };
+    format!(
+        "<section class=\"card\"><p class=\"label\">This space</p><h2><code>{space}</code></h2><dl>\
+         <dt>Executor key</dt><dd>{key}</dd>\
+         <dt>Account read</dt><dd>{read} <span class=\"meta\">by the executor</span></dd>\
+         <dt>Stored mail</dt><dd>{mail} <span class=\"meta\">counted, not listed</span></dd></dl>\
+         <p class=\"meta versions\"><span>runtime <code>{runtime}</code></span> <span>console <code>{console}</code></span>{site}</p></section>\n",
+        space = esc(v.space),
+        key = if v.mint_key {
             "MINT_KEY is set"
         } else {
             "no MINT_KEY yet: add it to the Worker in the dashboard"
-        }
-    ));
-    h.push_str(&format!(
-        "<dt>Account read</dt><dd>{}</dd>",
-        v.account_read_ms
-            .map_or_else(|| "never".to_owned(), |t| esc(&time(t)))
-    ));
-    h.push_str(&format!(
-        "<dt>Stored mail</dt><dd>{} message(s)</dd></dl></section>\n",
-        v.mail
-    ));
+        },
+        read = v
+            .account_read_ms
+            .map_or_else(|| "never".to_owned(), |t| esc(&time(t))),
+        runtime = esc(v.runtime),
+        console = esc(v.console),
+        site = v
+            .site
+            .map(|s| format!(" <span>site template <code>{}</code></span>", esc(s)))
+            .unwrap_or_default(),
+    )
+}
 
-    if !v.peers.is_empty() {
-        h.push_str(&peers_section(v.peers));
-    }
-
-    h.push_str("<section class=\"card\"><h2>Passkeys</h2><ul>");
-    for k in v.passkeys {
+/// Settings' Passkeys: each with when and how it was added, Remove on every one but the
+/// passkey this session signed in with (and none when there is only one), and Add.
+pub fn passkeys_section(passkeys: &[Stored], signed_in_with: &str) -> String {
+    let mut h = String::from(
+        "<section class=\"card\"><p class=\"label\">Sign-in</p><div class=\"title-row\"><h2>Passkeys</h2>\
+         <button id=\"add-passkey\" class=\"btn\" type=\"button\">Add a passkey</button></div>\
+         <div class=\"scroll\"><table><thead><tr><th>Id</th><th>Added</th><th>How</th><th><span class=\"sr\">Actions</span></th></tr></thead><tbody>",
+    );
+    for k in passkeys {
+        let act = if k.credential.id == signed_in_with {
+            "<span class=\"meta\">this session</span>".to_owned()
+        } else if passkeys.len() > 1 {
+            format!(
+                "<button type=\"button\" class=\"btn\" data-passkey-remove=\"{}\">{KEY}Remove</button>",
+                esc(&k.credential.id)
+            )
+        } else {
+            String::new()
+        };
         h.push_str(&format!(
-            "<li><code>{}</code> &middot; added {} ({})</li>",
-            esc(&k.credential.id),
+            "<tr><td><code>{}</code></td><td>{}</td><td>{}</td><td>{act}</td></tr>",
+            esc(&short(&k.credential.id)),
             esc(&time(k.added_ms)),
-            esc(&k.how)
+            esc(&k.how),
         ));
     }
-    h.push_str(
-        "</ul><p><button id=\"add-passkey\" class=\"btn\" type=\"button\">Add a passkey</button></p></section>\n",
-    );
+    h.push_str("</tbody></table></div></section>\n");
+    h
+}
 
+/// Settings' Minted tokens: one page, newest first, paged as Decided is.
+pub fn tokens_section(p: &Paged<TokenView<'_>>) -> String {
+    let mut h = String::from(
+        "<section class=\"card\"><p class=\"label\">Executor</p><h2>Minted tokens</h2>",
+    );
+    if p.items.is_empty() {
+        h.push_str("<p class=\"empty\">No token minted yet.</p></section>\n");
+        return h;
+    }
     h.push_str(
-        "<section class=\"card\"><h2>Minted tokens</h2><div class=\"scroll\"><table><thead><tr><th>Id</th><th>For</th>\
+        "<div class=\"scroll\"><table><thead><tr><th>Id</th><th>For</th>\
          <th>Proposal</th><th>Minted</th><th>Expires</th><th>Revoked</th></tr></thead><tbody>",
     );
-    for t in v.tokens.iter().take(50) {
+    for t in &p.items {
         h.push_str(&format!(
             "<tr><td><code>{}</code></td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
             esc(t.id),
@@ -810,14 +1041,28 @@ pub fn page(v: &View<'_>) -> Reply {
             if t.revoked { "yes" } else { "not yet" }
         ));
     }
-    h.push_str("</tbody></table></div></section>\n");
-
-    h.push_str(&format!(
-        "<section class=\"card\"><h2>Proposer keys</h2><p>For <code>{}</code>: it can \
-         stage and propose, never approve.</p><ul>",
-        esc(v.propose_command)
+    h.push_str("</tbody></table></div>");
+    h.push_str(&pager(
+        "Minted token pages",
+        "data-tokens",
+        p.page,
+        p.pages(),
+        "",
     ));
-    for (id, p) in v.proposers {
+    h.push_str(&format!(
+        "<p class=\"meta\">The newest {TOKENS_SHOWN} are shown, {TOKENS_PAGE} to a page.</p></section>\n"
+    ));
+    h
+}
+
+/// Settings' Proposer keys: each with Revoke, and New.
+pub fn proposers_section(proposers: &[(String, Proposer)], propose_command: &str) -> String {
+    let mut h = format!(
+        "<section class=\"card\"><p class=\"label\">Proposing</p><h2>Proposer keys</h2><p>For <code>{}</code>: it can \
+         stage and propose, never approve.</p><ul>",
+        esc(propose_command)
+    );
+    for (id, p) in proposers {
         h.push_str(&format!(
             "<li><code>{}</code> {} &middot; until {}{}</li>",
             esc(id),
@@ -837,25 +1082,30 @@ pub fn page(v: &View<'_>) -> Reply {
         "</ul><p class=\"row\"><label class=\"sr\" for=\"proposer-label\">Label</label>\
          <input id=\"proposer-label\" maxlength=\"60\" placeholder=\"label\"> \
          <button id=\"new-proposer\" class=\"btn\" type=\"button\">New proposer key</button></p>\
-         <p><output id=\"proposer-key\"></output></p></section>\n</section>\n",
+         <p><output id=\"proposer-key\"></output></p>\
+         <p class=\"meta\">A trusted space's keys are issued under Trusted spaces.</p></section>\n",
     );
-    h.push_str("<p id=\"msg\" role=\"status\"></p>\n</main>\n</body>\n</html>\n");
-    Reply::Html {
-        body: h,
-        set_cookie: None,
-    }
+    h
 }
 
-/// The console's one script.
+/// The console's one script: every action by delegation (cards and sections arrive after the
+/// first load), the trusted spaces read once the page is up, Decided paged, and Settings.
 pub const SCRIPT: &str = r##""use strict";
 const b64 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
 const enc = a => btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const say = t => { const m = document.getElementById("msg"); if (m) { m.textContent = t; } };
-async function post(path, body) {
-  const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
+const $ = s => document.querySelector(s);
+const $$ = s => document.querySelectorAll(s);
+async function answer(r) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { throw new Error(j.error || ("HTTP " + r.status)); }
   return j;
+}
+async function post(path, body) {
+  return answer(await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) }));
+}
+async function read(path) {
+  return answer(await fetch(path, { headers: { accept: "application/json" } }));
 }
 function getOptions(o) {
   o.challenge = b64(o.challenge);
@@ -877,7 +1127,16 @@ function registration(c) {
   return { id: c.id, clientDataJSON: enc(r.clientDataJSON), authenticatorData: enc(r.getAuthenticatorData()),
     publicKey: enc(r.getPublicKey()), publicKeyAlgorithm: r.getPublicKeyAlgorithm() };
 }
-const on = (sel, f) => document.querySelectorAll(sel).forEach(el => el.addEventListener("click", () => f(el).catch(e => say(e.message))));
+const acts = [];
+const on = (sel, f) => acts.push([sel, f]);
+document.addEventListener("click", ev => {
+  const t = ev.target instanceof Element ? ev.target : null;
+  if (!t) { return; }
+  for (const [sel, f] of acts) {
+    const el = t.closest(sel);
+    if (el) { f(el).catch(e => say(e.message)); return; }
+  }
+});
 const card = el => el.closest("[data-state]");
 const state = (el, s) => { const c = card(el); if (c) { c.dataset.state = s; } };
 const done = (el, text) => {
@@ -890,75 +1149,204 @@ async function inPlace(el, f) {
   state(el, "signing");
   try { await f(); } catch (e) { state(el, "waiting"); throw e; }
 }
-function pick(space) {
-  document.querySelectorAll(".switcher [data-space]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.space === space)));
-  const chosen = document.querySelector(".switcher [data-space=\"" + CSS.escape(space) + "\"]");
-  const name = document.querySelector(".switcher summary .sw-name");
-  const n = document.querySelector(".switcher summary .sw-n");
-  if (chosen && name && n) { name.textContent = chosen.querySelector(".sw-name").textContent; n.textContent = chosen.querySelector(".sw-n").textContent; }
+let chosen = "";
+function filter() {
   let shown = 0;
-  document.querySelectorAll("main article.proposal[data-space]").forEach(a => {
-    const keep = !space || a.dataset.space === space;
+  $$("article.proposal[data-space]").forEach(a => {
+    const keep = !chosen || a.dataset.space === chosen;
     a.hidden = !keep;
-    if (keep && a.dataset.state !== "closed") { shown += 1; }
+    if (keep && a.closest("#waiting-cards")) { shown += 1; }
   });
-  const empty = document.querySelector(".approvals .filtered");
-  if (empty) { empty.hidden = !space || shown > 0; }
-  const d = document.querySelector(".switcher");
+  const empty = $(".approvals .filtered");
+  const all = $$("#waiting-cards article").length;
+  if (empty) { empty.hidden = !chosen || shown > 0 || all === 0; }
+  const none = $("#nothing-waits");
+  if (none) { none.hidden = all > 0; }
+}
+function summary() {
+  const b = $(".switcher [aria-pressed=\"true\"]");
+  const name = $(".switcher summary .sw-name");
+  const n = $(".switcher summary .sw-n");
+  if (b && name && n) { name.textContent = b.querySelector(".sw-name").textContent; n.textContent = b.querySelector(".sw-n").textContent; }
+}
+function pick(space) {
+  chosen = space;
+  $$(".switcher [data-space]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.space === space)));
+  summary();
+  filter();
+  const d = $(".switcher");
   if (d) { d.open = false; }
 }
-document.addEventListener("DOMContentLoaded", () => {
-  on("[data-approve]", el => inPlace(el, async () => {
-    const id = el.dataset.approve;
-    const o = await post("/_pigeon/console/approve/begin", { id });
-    const c = await navigator.credentials.get(getOptions(o));
-    const r = await post("/_pigeon/console/approve/finish", { id, assertion: assertion(c) });
-    done(el, "Proposal " + id + ": " + ((r.run && r.run.status) || "approved") + (r.run && r.run.reason ? " - " + r.run.reason : ""));
-  }));
-  const remote = el => ({ platform: el.dataset.platform, space: el.dataset.space, id: el.dataset.id, digest: el.dataset.digest });
-  on("[data-remote-approve]", el => inPlace(el, async () => {
-    const t = remote(el);
-    const o = await post("/_pigeon/console/remote/begin", t);
-    const c = await navigator.credentials.get(getOptions(o));
-    const r = await post("/_pigeon/console/remote/finish", Object.assign({ assertion: assertion(c) }, t));
-    done(el, "Proposal " + t.id + " on " + t.platform + ": " + (r.status || "sent"));
-  }));
-  on("[data-remote-reject]", async el => { await post("/_pigeon/console/remote/reject", remote(el)); location.reload(); });
-  const peer = el => ({ platform: el.dataset.platform, space: el.dataset.space });
-  async function keyCeremony(t) {
-    const o = await post("/_pigeon/console/remote/proposer/begin", t);
-    const c = await navigator.credentials.get(getOptions(o.options));
-    return post("/_pigeon/console/remote/proposer/finish", Object.assign({ expires_ms: o.expires_ms, assertion: assertion(c) }, t));
+function addSpace(s) {
+  const ul = $(".switcher ul");
+  if (!ul) { return; }
+  const b = document.createElement("button");
+  b.type = "button";
+  b.dataset.space = s.space;
+  b.setAttribute("aria-pressed", "false");
+  const dot = document.createElement("span");
+  dot.className = "sw-dot accent";
+  dot.setAttribute("aria-hidden", "true");
+  const name = document.createElement("span");
+  name.className = "sw-name";
+  name.textContent = s.space;
+  const n = document.createElement("span");
+  n.className = "sw-n";
+  n.textContent = s.waiting + " waiting";
+  b.append(dot, name, n);
+  const li = document.createElement("li");
+  li.append(b);
+  ul.append(li);
+}
+let peers = null;
+function readPeers() {
+  if (!peers) {
+    const status = $("#peers-status");
+    peers = read("/_pigeon/console/view/peers").then(j => {
+      const box = $("#waiting-cards");
+      if (box && j.waiting) { box.insertAdjacentHTML("beforeend", j.waiting); }
+      (j.spaces || []).forEach(addSpace);
+      const all = String($$("#waiting-cards article").length);
+      $$(".switcher [data-space=\"\"] .sw-n").forEach(n => { n.textContent = all; });
+      summary();
+      filter();
+      if (status) { status.hidden = true; }
+      return j;
+    });
+    peers.catch(e => { if (status) { status.textContent = "The trusted spaces were not read: " + e.message; } });
   }
-  on("[data-proposer-add]", async el => {
-    const input = el.closest(".peer-proposers").querySelector(".proposer-request");
-    const r = await keyCeremony(Object.assign(peer(el), { request: input.value.trim() }));
-    input.value = "";
-    say("Proposer key " + (r.id || "") + " for " + el.dataset.space + " on " + el.dataset.platform + ": " + (r.status || "added"));
-    setTimeout(() => location.reload(), 1500);
-  });
-  on("[data-proposer-revoke]", async el => {
-    await keyCeremony(Object.assign(peer(el), { id: el.dataset.id }));
-    location.reload();
-  });
-  on("[data-reject]", async el => { await post("/_pigeon/console/reject", { id: el.dataset.reject }); location.reload(); });
-  on(".switcher [data-space]", async el => pick(el.dataset.space));
-  on("#add-passkey", async () => {
-    const o = await post("/_pigeon/console/passkeys/begin");
-    say("First, a passkey you have.");
-    const a = await navigator.credentials.get(getOptions(o.get));
-    say("Now the new passkey.");
-    const c = await navigator.credentials.create(createOptions(o.create));
-    await post("/_pigeon/console/passkeys/finish", { assertion: assertion(a), registration: registration(c) });
-    location.reload();
-  });
-  on("#new-proposer", async () => {
-    const label = document.getElementById("proposer-label").value;
-    const r = await post("/_pigeon/console/proposers", { label });
-    document.getElementById("proposer-key").textContent = "Shown once: " + r.key;
-  });
-  on("[data-revoke-proposer]", async el => { await post("/_pigeon/console/proposers/revoke", { id: el.dataset.revokeProposer }); location.reload(); });
-  on("#signout", async () => { await post("/_pigeon/console/signout"); location.assign("/"); });
+  return peers;
+}
+const skeleton = n => "<div class=\"card skeleton\" aria-hidden=\"true\"><span></span><span></span></div>".repeat(n);
+const decided = new Map();
+async function decidedPage(n) {
+  const sec = $("#decided");
+  const box = $("#decided-cards");
+  if (!sec || !box) { return; }
+  const now = Number(sec.dataset.page);
+  if (n < 0 || n >= Number(sec.dataset.pages) || n === now) { return; }
+  if (!decided.has(now)) { decided.set(now, { html: box.innerHTML, page: now, pages: Number(sec.dataset.pages), range: sec.querySelector(".range").textContent }); }
+  let p = decided.get(n);
+  if (!p) {
+    box.setAttribute("aria-busy", "true");
+    box.innerHTML = skeleton(Math.max(box.children.length, 1));
+    try {
+      p = await read("/_pigeon/console/view/decided?page=" + (n + 1));
+    } catch (e) {
+      box.innerHTML = decided.get(now).html;
+      box.removeAttribute("aria-busy");
+      throw e;
+    }
+    decided.set(n, p);
+  }
+  box.innerHTML = p.html;
+  box.removeAttribute("aria-busy");
+  sec.dataset.page = String(p.page);
+  sec.dataset.pages = String(p.pages);
+  sec.querySelector(".range").textContent = p.range || "";
+  sec.querySelector(".where").textContent = "Page " + (p.page + 1) + " of " + p.pages + " · older pages load when you open them";
+  const newer = sec.querySelector(".pager .btn:first-child");
+  const older = sec.querySelector(".pager .btn:last-child");
+  newer.dataset.decided = String(p.page - 1);
+  older.dataset.decided = String(p.page + 1);
+  newer.disabled = p.page === 0;
+  older.disabled = p.page + 1 >= p.pages;
+  filter();
+}
+const loaded = new Set();
+async function section(tab, query) {
+  const panel = $("[data-panel=\"" + tab + "\"]");
+  if (!panel) { return; }
+  const j = tab === "peers" ? await readPeers() : await read("/_pigeon/console/view/" + tab + (query || ""));
+  panel.innerHTML = j.html;
+  const n = $("[data-tab=\"" + tab + "\"] .n");
+  if (n && j.count !== null && j.count !== undefined) { n.textContent = String(j.count); }
+  loaded.add(tab);
+}
+function route() {
+  const h = location.hash;
+  const open = h === "#settings" || h.startsWith("#settings/");
+  const approvals = $("#approvals");
+  const settings = $("#settings");
+  if (!approvals || !settings) { return; }
+  approvals.hidden = open;
+  settings.hidden = !open;
+  const link = $("#settings-link");
+  if (link) { link.setAttribute("aria-current", open ? "page" : "false"); }
+  if (!open) { return; }
+  let tab = h.split("/")[1] || "space";
+  if (!$("[data-panel=\"" + tab + "\"]")) { tab = "space"; }
+  $$("[data-tab]").forEach(a => a.setAttribute("aria-current", a.dataset.tab === tab ? "page" : "false"));
+  $$("[data-panel]").forEach(p => { p.hidden = p.dataset.panel !== tab; });
+  if (!loaded.has(tab)) {
+    section(tab).catch(e => { const p = $("[data-panel=\"" + tab + "\"]"); if (p) { p.textContent = e.message; } });
+  }
+}
+on("[data-approve]", el => inPlace(el, async () => {
+  const id = el.dataset.approve;
+  const o = await post("/_pigeon/console/approve/begin", { id });
+  const c = await navigator.credentials.get(getOptions(o));
+  const r = await post("/_pigeon/console/approve/finish", { id, assertion: assertion(c) });
+  done(el, "Proposal " + id + ": " + ((r.run && r.run.status) || "approved") + (r.run && r.run.reason ? " - " + r.run.reason : ""));
+}));
+const remote = el => ({ platform: el.dataset.platform, space: el.dataset.space, id: el.dataset.id, digest: el.dataset.digest });
+on("[data-remote-approve]", el => inPlace(el, async () => {
+  const t = remote(el);
+  const o = await post("/_pigeon/console/remote/begin", t);
+  const c = await navigator.credentials.get(getOptions(o));
+  const r = await post("/_pigeon/console/remote/finish", Object.assign({ assertion: assertion(c) }, t));
+  done(el, "Proposal " + t.id + " on " + t.platform + ": " + (r.status || "sent"));
+}));
+on("[data-remote-reject]", async el => { await post("/_pigeon/console/remote/reject", remote(el)); location.reload(); });
+const peer = el => ({ platform: el.dataset.platform, space: el.dataset.space });
+async function keyCeremony(t) {
+  const o = await post("/_pigeon/console/remote/proposer/begin", t);
+  const c = await navigator.credentials.get(getOptions(o.options));
+  return post("/_pigeon/console/remote/proposer/finish", Object.assign({ expires_ms: o.expires_ms, assertion: assertion(c) }, t));
+}
+on("[data-proposer-add]", async el => {
+  const input = el.closest(".peer-proposers").querySelector(".proposer-request");
+  const r = await keyCeremony(Object.assign(peer(el), { request: input.value.trim() }));
+  input.value = "";
+  say("Proposer key " + (r.id || "") + " for " + el.dataset.space + " on " + el.dataset.platform + ": " + (r.status || "added"));
+  setTimeout(() => location.reload(), 1500);
+});
+on("[data-proposer-revoke]", async el => {
+  await keyCeremony(Object.assign(peer(el), { id: el.dataset.id }));
+  location.reload();
+});
+on("[data-reject]", async el => { await post("/_pigeon/console/reject", { id: el.dataset.reject }); location.reload(); });
+on(".switcher [data-space]", async el => pick(el.dataset.space));
+on("[data-decided]", async el => decidedPage(Number(el.dataset.decided)));
+on("[data-tokens]", async el => section("tokens", "?page=" + (Number(el.dataset.tokens) + 1)));
+on("#add-passkey", async () => {
+  const o = await post("/_pigeon/console/passkeys/begin");
+  say("First, a passkey you have.");
+  const a = await navigator.credentials.get(getOptions(o.get));
+  say("Now the new passkey.");
+  const c = await navigator.credentials.create(createOptions(o.create));
+  await post("/_pigeon/console/passkeys/finish", { assertion: assertion(a), registration: registration(c) });
+  location.reload();
+});
+on("[data-passkey-remove]", async el => {
+  const id = el.dataset.passkeyRemove;
+  const o = await post("/_pigeon/console/passkeys/remove/begin", { id });
+  say("Confirm with a passkey you keep.");
+  const a = await navigator.credentials.get(getOptions(o));
+  await post("/_pigeon/console/passkeys/remove/finish", { id, assertion: assertion(a) });
+  location.reload();
+});
+on("#new-proposer", async () => {
+  const label = document.getElementById("proposer-label").value;
+  const r = await post("/_pigeon/console/proposers", { label });
+  document.getElementById("proposer-key").textContent = "Shown once: " + r.key;
+});
+on("[data-revoke-proposer]", async el => { await post("/_pigeon/console/proposers/revoke", { id: el.dataset.revokeProposer }); location.reload(); });
+on("#signout", async () => { await post("/_pigeon/console/signout"); location.assign("/"); });
+window.addEventListener("hashchange", route);
+document.addEventListener("DOMContentLoaded", () => {
+  route();
+  if (document.body.dataset.peers === "true") { readPeers().catch(() => {}); }
 });
 "##;
 
@@ -1008,9 +1396,20 @@ main>*,.stack>*,.frame>*{min-width:0}
 .pulse{width:10px;height:10px;flex:none;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 22%,transparent)}
 .result{font-size:12px;color:var(--fg-2)}
 .empty{margin:0;color:var(--muted)}
-.settings>.card{display:grid;gap:10px}.settings>.card p,.settings>.card h2{margin:0}
-.settings ul{margin:0;padding-left:18px}
-.settings ul:empty,.settings p:has(> output:empty){display:none}
+.right>.btn{display:inline-flex;align-items:center;gap:8px;min-height:40px;text-decoration:none}.btn-quiet{border-color:transparent;background:transparent;color:var(--muted)}
+#settings-link[aria-current="page"]{background:var(--accent-soft);border-color:var(--accent-line)}
+.title-row{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px}.title-row .btn{align-self:center}
+.pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}.pager .btn:disabled{opacity:.45;cursor:default}
+[hidden]{display:none!important}.frame:empty{display:none}
+.skeleton{display:grid;gap:10px;padding:16px 20px;background:var(--raised)}.skeleton span{display:block;height:12px;width:40%;border-radius:3px;background:var(--hover)}.skeleton span+span{width:70%;height:10px}
+.settings-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px}.settings-head h1{flex:1 1 auto}.back{font-size:13px;flex-basis:100%}
+.settings-grid{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px;align-items:start}
+.tabs{display:grid;gap:2px}.tabs a{display:flex;justify-content:space-between;gap:8px;min-height:36px;align-items:center;padding:0 10px;border-radius:var(--radius);color:var(--fg);text-decoration:none}
+.tabs a:hover{background:var(--hover)}.tabs a[aria-current="page"]{background:var(--accent-soft);color:var(--accent);font-weight:600}.tabs .n{font-size:11px;color:var(--muted);font-weight:400}
+.panel>.card{display:grid;gap:10px}.panel .card p,.panel .card h2{margin:0}
+.panel ul{margin:0;padding-left:18px}
+.panel ul:empty,.panel p:has(> output:empty){display:none}
+.peer-proposals summary{cursor:pointer;color:var(--fg-2);font-size:12px}.peer-proposals>div{margin-top:8px}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}dt{color:var(--muted)}dd{margin:0}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:12px}
@@ -1022,7 +1421,7 @@ input{min-height:32px;padding:0 10px;border-radius:var(--radius);border:1px soli
 .peer{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--line)}.peer p{margin:0}.error{color:var(--orange)}
 .peer-proposers{display:grid;gap:6px}.peer-proposers h4{margin:0;font-size:12px;font-weight:600}.peer-proposers ul{margin:0;padding-left:18px}.proposer-request{flex:1 1 320px;font-family:var(--font-mono)}
 #msg{min-height:1.4em;margin:0;color:var(--fg-2)}
-@media (max-width:640px){.top{padding:12px 16px}main{padding:24px 16px 40px}.switcher{min-width:0;flex:1 1 auto}.lines li{grid-template-columns:64px minmax(0,1fr);gap:8px}}
+@media (max-width:640px){.top{padding:12px 16px}main{padding:24px 16px 40px}.switcher{min-width:0;flex:1 1 auto}.settings-grid{grid-template-columns:minmax(0,1fr)}.tabs{grid-auto-flow:column;overflow-x:auto}.lines li{grid-template-columns:64px minmax(0,1fr);gap:8px}}
 "##
 );
 
