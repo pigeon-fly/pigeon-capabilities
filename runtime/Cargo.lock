@@ -958,7 +958,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-approvals-audit"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -1279,7 +1279,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-transport"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "hex",

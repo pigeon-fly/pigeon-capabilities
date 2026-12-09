@@ -2,7 +2,7 @@
 
 [[entry]]
 version = "0.4.0"
-summary = "Released with worker 0.4.0: `plan`, `propose`, `status` and `trust-key` go through a headless console as through one with a page; `enrol` is refused for a headless console, whose approvals come from the approvers' consoles."
+summary = "Released with worker 0.4.0: `plan`, `propose`, `status` and `trust-key` go through a headless console as through one with a page; `enrol` is refused for a headless console, whose approvals come from the approvers' consoles. `pigeon proposer-key new [--label …]`: a proposer key made from the OS's randomness, printed once, and the request (only its hash) an approver pastes into their console under this space."
 
 [[entry]]
 version = "0.3.19"

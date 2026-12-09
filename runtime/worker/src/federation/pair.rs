@@ -131,8 +131,20 @@ struct To<'a> {
     serial: RefCell<u8>,
     /// The last exchange's body, to send again.
     exchanged: RefCell<Vec<u8>>,
-    /// The last decision's body, to send again.
+    /// The last decision's (or proposer key's) body, to send again.
     decided: RefCell<Vec<u8>>,
+}
+
+impl<'a> To<'a> {
+    fn new(b: &'a Console<'a, Memory, NoApi>) -> Self {
+        To {
+            b,
+            calls: RefCell::default(),
+            serial: RefCell::default(),
+            exchanged: RefCell::default(),
+            decided: RefCell::default(),
+        }
+    }
 }
 
 impl Web for To<'_> {
@@ -150,7 +162,7 @@ impl Web for To<'_> {
         if path == fed::TOKEN {
             *self.exchanged.borrow_mut() = body.clone();
         }
-        if path == fed::APPROVE {
+        if path == fed::APPROVE || path == fed::PROPOSER {
             *self.decided.borrow_mut() = body.clone();
         }
         let auth = bearer.map(|t| format!("Bearer {t}"));
@@ -715,5 +727,372 @@ fn a_headless_space_is_approved_from_its_approver_s_console() {
             ..post("/_pigeon/console/reject", br#"{"id":"00aa"}"#)
         };
         assert!(b.route(&who, &r, &env(4)).await.is_none());
+    });
+}
+
+const ACCEPT_KEYS: &str = r#"
+[[accept]]
+peer = "home-b@home-b.example.test"
+person = "owner"
+app = "console"
+tools = ["web.console.proposals", "web.console.proposers"]
+"#;
+
+const SHARE_KEYS: &str = r#"
+[[share]]
+peer = "home-a@home-a.example.test"
+person = "owner"
+app = "console"
+tools = ["web.console.proposals", "web.console.account", "web.console.proposers"]
+"#;
+
+const APPROVER: &str = "approvers = [\"owner:home-a@home-a.example.test\"]";
+
+/// A proposer key as the command line makes one, from `seed`, and its hash.
+fn proposer_key(seed: u8) -> (String, String) {
+    let key = format!(
+        "{}{}",
+        crate::console::auth::PROPOSER_PREFIXES[0],
+        pigeon_identity_passkeys::b64url(&[seed; 32])
+    );
+    let h = pigeon_web_console::host::hash(&key);
+    (key, h)
+}
+
+/// home-a's console, accepting home-b's proposals and keys, with its trust key.
+fn home_a() -> Config {
+    config(
+        "home-a",
+        &record("home-a", "home-b", &public(&SECRET_B), ACCEPT_KEYS),
+        None,
+    )
+}
+
+/// home-b sharing its keys, with `extra` in its settings; headless when they name approvers.
+fn home_b(extra: &str) -> Config {
+    let shared = record("home-b", "home-a", &public(&SECRET_A), SHARE_KEYS);
+    let mut settings = settings_with("home-b", extra);
+    if !extra.is_empty() {
+        settings = settings.replace("console = true", "console = \"headless\"");
+    }
+    config_of("home-b", &shared, Some(FORWARD), &settings)
+}
+
+/// The owner's ceremony for `body` on home-a: begin, their passkey (counted `count`), finish.
+async fn ceremony(
+    a: &Console<'_, Memory, NoApi>,
+    owner: &Owner,
+    web: &To<'_>,
+    body: Value,
+    count: u32,
+) -> (u16, Value) {
+    let who = Who::Owner(owner.session.clone());
+    let b = serde_json::to_vec(&body).unwrap();
+    let begun = a
+        .remote_decision(
+            &who,
+            &post(fed::REMOTE_PROPOSER_BEGIN, &b),
+            web,
+            &env(10 + 2 * count as u8),
+        )
+        .await
+        .expect("answered");
+    let (status, begun) = json_of(&begun);
+    if status != 200 {
+        return (status, begun);
+    }
+    let mut finish = body.clone();
+    finish["expires_ms"] = begun["expires_ms"].clone();
+    finish["assertion"] = owner.answer(&begun["options"], count);
+    let f = serde_json::to_vec(&finish).unwrap();
+    let done = a
+        .remote_decision(
+            &who,
+            &post(fed::REMOTE_PROPOSER_FINISH, &f),
+            web,
+            &env(11 + 2 * count as u8),
+        )
+        .await
+        .expect("answered");
+    json_of(&done)
+}
+
+fn issue_body(h: &str, label: &str) -> Value {
+    let request = fed::ProposerRequest::new("home-b", "home-b.example.test", h, label)
+        .unwrap()
+        .text();
+    json!({"platform": "home-b.example.test", "space": "home-b", "request": request})
+}
+
+fn revoke_body(id: &str) -> Value {
+    json!({"platform": "home-b.example.test", "space": "home-b", "id": id})
+}
+
+/// Who `key` is on `b`, and what its status read answers.
+async fn as_proposer(b: &Console<'_, Memory, NoApi>, key: &str) -> (Who, Option<u16>) {
+    let auth = format!("Bearer {key}");
+    let req = Req {
+        method: "GET",
+        path: crate::console::STATUS,
+        cookie: None,
+        authorization: Some(&auth),
+        origin: None,
+        body: b"",
+    };
+    let who = b.who(&req, NOW + 1).await;
+    let status = b.route(&who, &req, &env(60)).await.map(|r| r.status());
+    (who, status)
+}
+
+/// home-a's owner issues a proposer key to headless home-b, whose one approver they are: only
+/// the key's hash crosses, home-b keeps it and the key proposes there; the read lists it by
+/// id; revoked by that id, it stops. A replay, or an approval sent as a key, is refused there.
+#[test]
+fn an_approver_issues_a_proposer_key_to_a_headless_space_and_revokes_it() {
+    pollster::block_on(async {
+        let a_state = Memory::default();
+        let a_cfg = home_a();
+        let b_cfg = home_b(APPROVER);
+        assert!(b_cfg.headless());
+        let (b_state, b_audit) = (Memory::default(), Memory::default());
+        *a_state.now_ms.borrow_mut() = NOW;
+        *b_state.now_ms.borrow_mut() = NOW;
+        let owner = Owner::enrol(&a_state).await;
+        let mut a = Console::new(&a_cfg, &a_state, &a_state, &NoApi);
+        a.trust_key = Some(trust_key(&SECRET_A));
+        let mut b = Console::new(&b_cfg, &b_state, &b_state, &NoApi);
+        b.audit = Some(&b_audit);
+        let web = To::new(&b);
+
+        // Before: no keys, and the key is nobody there.
+        let (key, h) = proposer_key(9);
+        let id = h[..12].to_owned();
+        assert_eq!(as_proposer(&b, &key).await, (Who::Nobody, None));
+        let reads = a.peer_reads(&web, &env(1)).await;
+        assert!(reads[0].errors.is_empty(), "{:?}", reads[0].errors);
+        assert_eq!(reads[0].proposers.as_deref(), Some(&[][..]));
+
+        // Issue: the passkey here, the hash there.
+        let (status, answer) = ceremony(&a, &owner, &web, issue_body(&h, "laptop"), 1).await;
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(
+            (answer["id"].as_str(), answer["status"].as_str()),
+            (Some(id.as_str()), Some("added"))
+        );
+        let sent = String::from_utf8(web.decided.borrow().clone()).unwrap();
+        assert!(!sent.contains(&key));
+        let (kept, _) =
+            get_json::<_, pigeon_web_console::host::Proposer>(&b_state, &at::proposer(&h))
+                .await
+                .unwrap()
+                .expect("kept by its hash");
+        assert_eq!(kept.label, "laptop");
+        assert!(!kept.revoked);
+        assert_eq!(kept.expires_ms, NOW + crate::console::PROPOSER_TTL_MS);
+        assert_eq!(
+            as_proposer(&b, &key).await,
+            (Who::Proposer { id: id.clone() }, Some(200))
+        );
+        let audits = b_audit.list("").await.unwrap();
+        assert_eq!(audits.len(), 1);
+        let (rec, _) = get_json::<_, Value>(&b_audit, &audits[0].key)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(rec["kind"], "proposer_key");
+        assert_eq!(rec["by"], "owner@home-a.example.test");
+        assert_eq!(rec["approve"], true);
+
+        // The read names it by its id, never its hash.
+        let reads = a.peer_reads(&web, &env(4)).await;
+        assert!(reads[0].errors.is_empty(), "{:?}", reads[0].errors);
+        let ks = reads[0].proposers.as_ref().expect("proposers");
+        assert_eq!(ks.len(), 1);
+        assert_eq!(
+            (ks[0].id.as_str(), ks[0].label.as_str(), ks[0].revoked),
+            (id.as_str(), "laptop", false)
+        );
+        let text = serde_json::to_string(&reads).unwrap();
+        assert!(!text.contains(&h) && !text.contains(&h[..13]), "{text}");
+        assert!(reads[0].account.is_none(), "not accepted");
+
+        // The signed key sent again is refused there, as the gate: seen once.
+        let replay = web.decided.borrow().clone();
+        let mut req = post(fed::PROPOSER, &replay);
+        req.origin = None;
+        assert!(matches!(
+            b.federation(&req, &env(40)).await,
+            Some(Federated::AsTheGate(_))
+        ));
+
+        // An approval, signed with the same trust key, is not a proposer key.
+        let decision = approval::Decision {
+            person: "owner".into(),
+            space: "home-a".into(),
+            target: "home-b".into(),
+            approval: "00aa".into(),
+            digest: "d1".into(),
+            approve: true,
+            passkey: true,
+        };
+        let claims =
+            approval::Claims::new(&env(41), ORIGIN_A, "https://home-b.example.test", &decision);
+        let kid = pigeon_spaces::trust::key_id(&public(&SECRET_A));
+        let signed = approval::sign(&SECRET_A, &kid, &claims).unwrap();
+        let body = serde_json::to_vec(&fed::Proposer { assertion: signed }).unwrap();
+        let mut req = post(fed::PROPOSER, &body);
+        req.origin = None;
+        assert!(matches!(
+            b.federation(&req, &env(42)).await,
+            Some(Federated::AsTheGate(_))
+        ));
+
+        // Revoke it by its id: the key stops.
+        let (status, answer) = ceremony(&a, &owner, &web, revoke_body(&id), 2).await;
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(answer["status"], "revoked");
+        let (kept, _) =
+            get_json::<_, pigeon_web_console::host::Proposer>(&b_state, &at::proposer(&h))
+                .await
+                .unwrap()
+                .unwrap();
+        assert!(kept.revoked);
+        assert_eq!(as_proposer(&b, &key).await, (Who::Nobody, None));
+        assert_eq!(b_audit.list("").await.unwrap().len(), 2);
+        let reads = a.peer_reads(&web, &env(5)).await;
+        assert!(reads[0].proposers.as_ref().unwrap()[0].revoked);
+
+        // An id no key has is refused there, and says why.
+        let (status, why) = ceremony(&a, &owner, &web, revoke_body("0123456789ab"), 3).await;
+        assert_eq!(status, 409, "{why}");
+        assert!(
+            why["error"].as_str().unwrap().contains("no proposer key"),
+            "{why}"
+        );
+
+        // A request for another space is refused here, before any passkey.
+        let other = fed::ProposerRequest::new("home-c", "home-b.example.test", &h, "")
+            .unwrap()
+            .text();
+        let body = json!({"platform": "home-b.example.test", "space": "home-b", "request": other});
+        let (status, _) = ceremony(&a, &owner, &web, body, 4).await;
+        assert_eq!(status, 400);
+    });
+}
+
+/// A space whose settings do not name home-a's owner as an approver refuses its keys, as the
+/// gate: home-a's owner hears it was refused there, and nothing is kept.
+#[test]
+fn a_proposer_key_from_a_space_that_is_not_an_approver_is_refused() {
+    pollster::block_on(async {
+        let a_state = Memory::default();
+        let a_cfg = home_a();
+        let b_cfg = home_b("");
+        let b_state = Memory::default();
+        *a_state.now_ms.borrow_mut() = NOW;
+        let owner = Owner::enrol(&a_state).await;
+        let mut a = Console::new(&a_cfg, &a_state, &a_state, &NoApi);
+        a.trust_key = Some(trust_key(&SECRET_A));
+        let b = Console::new(&b_cfg, &b_state, &b_state, &NoApi);
+        let web = To::new(&b);
+        let (key, h) = proposer_key(9);
+        let (status, why) = ceremony(&a, &owner, &web, issue_body(&h, "laptop"), 1).await;
+        assert_eq!(status, 502, "{why}");
+        assert!(b_state.list(at::PROPOSERS).await.unwrap().is_empty());
+        assert_eq!(as_proposer(&b, &key).await, (Who::Nobody, None));
+    });
+}
+
+/// At most [`MAX_PROPOSERS`] keys are live at once: revoked and ended ones do not count, a
+/// hash kept already is refused, and one past the cap waits for a revocation.
+#[test]
+fn a_space_keeps_at_most_so_many_live_proposer_keys() {
+    pollster::block_on(async {
+        let a_state = Memory::default();
+        let a_cfg = home_a();
+        let b_cfg = home_b(APPROVER);
+        let b_state = Memory::default();
+        *a_state.now_ms.borrow_mut() = NOW;
+        *b_state.now_ms.borrow_mut() = NOW;
+        let kept = |expires_ms: i64, revoked: bool| pigeon_web_console::host::Proposer {
+            label: String::new(),
+            created_ms: NOW - 10,
+            expires_ms,
+            revoked,
+        };
+        for n in 0..MAX_PROPOSERS as u8 - 1 {
+            let (_, h) = proposer_key(100 + n);
+            put_json(&b_state, &at::proposer(&h), &kept(NOW + 1_000, false))
+                .await
+                .unwrap();
+        }
+        let (_, ended) = proposer_key(1);
+        put_json(&b_state, &at::proposer(&ended), &kept(NOW, false))
+            .await
+            .unwrap();
+        let (_, revoked) = proposer_key(2);
+        put_json(&b_state, &at::proposer(&revoked), &kept(NOW + 1_000, true))
+            .await
+            .unwrap();
+        let owner = Owner::enrol(&a_state).await;
+        let mut a = Console::new(&a_cfg, &a_state, &a_state, &NoApi);
+        a.trust_key = Some(trust_key(&SECRET_A));
+        let b = Console::new(&b_cfg, &b_state, &b_state, &NoApi);
+        let web = To::new(&b);
+
+        let (_, h1) = proposer_key(9);
+        let (status, answer) = ceremony(&a, &owner, &web, issue_body(&h1, "eighth"), 1).await;
+        assert_eq!(status, 200, "{answer}");
+        let (status, why) = ceremony(&a, &owner, &web, issue_body(&h1, "again"), 2).await;
+        assert_eq!(status, 409, "{why}");
+        assert!(why["error"].as_str().unwrap().contains("already"), "{why}");
+        let (_, h2) = proposer_key(10);
+        let (status, why) = ceremony(&a, &owner, &web, issue_body(&h2, "ninth"), 3).await;
+        assert_eq!(status, 409, "{why}");
+        assert!(
+            why["error"].as_str().unwrap().contains("revoke one first"),
+            "{why}"
+        );
+        assert!(
+            get_json::<_, Value>(&b_state, &at::proposer(&h2))
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        // One revoked, the next is taken.
+        let (status, _) = ceremony(&a, &owner, &web, revoke_body(&h1[..12]), 4).await;
+        assert_eq!(status, 200);
+        let (status, answer) = ceremony(&a, &owner, &web, issue_body(&h2, "ninth"), 5).await;
+        assert_eq!(status, 200, "{answer}");
+    });
+}
+
+/// A peer that does not share its keys (or runs an older runtime) refuses that read alone:
+/// its proposals are still read, and the error names the read.
+#[test]
+fn a_peer_that_does_not_answer_the_keys_read_still_answers_the_others() {
+    pollster::block_on(async {
+        let a_cfg = home_a();
+        let b_cfg = config(
+            "home-b",
+            &record("home-b", "home-a", &public(&SECRET_A), SHARE),
+            None,
+        );
+        let (a_state, b_state) = (Memory::default(), Memory::default());
+        *b_state.now_ms.borrow_mut() = NOW;
+        put_json(&b_state, &at::proposal("p1"), &proposal("p1"))
+            .await
+            .unwrap();
+        let mut a = Console::new(&a_cfg, &a_state, &a_state, &NoApi);
+        a.trust_key = Some(trust_key(&SECRET_A));
+        let b = Console::new(&b_cfg, &b_state, &b_state, &NoApi);
+        let web = To::new(&b);
+        let reads = a.peer_reads(&web, &env(1)).await;
+        let r = &reads[0];
+        assert!(r.proposers.is_none());
+        assert_eq!(r.proposals.as_ref().map(Vec::len), Some(1));
+        assert_eq!(r.errors.len(), 1, "{:?}", r.errors);
+        assert!(r.errors[0].starts_with("proposers"), "{:?}", r.errors);
     });
 }

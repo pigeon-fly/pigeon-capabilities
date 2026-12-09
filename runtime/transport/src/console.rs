@@ -11,6 +11,10 @@ use serde::{Deserialize, Serialize};
 /// inject it.
 pub const PROPOSE_KEY_ENV: &str = "PIGEON_PROPOSE_KEY";
 
+/// How a proposer key starts: the runtime's, then the first borrower's own (still taken). A
+/// key is the first of these and 32 random bytes, base64url; it is kept by its SHA-256.
+pub const PROPOSER_PREFIXES: &[&str] = &["pgp_", "wbp_"];
+
 /// Where a space's console answers its status: the Worker's version and routes, and the
 /// newest proposals' outcomes (read with a proposer key, `pigeon status`).
 pub const STATUS_PATH: &str = "/_pigeon/console/status";

@@ -21,7 +21,9 @@ policy calls, now over any `Approval`.
   enough).
 - `Record { kind, at_ms, approval, digest, subjects, actor, by, party, approve, via, reason,
   rule, state, run, key, ran, verdict, codes, grant, held_until_ms, undo, undoes, line }`;
-  `line` is one sentence for people.
+  `line` is one sentence for people. A host keeps its own records with `Record::new`; kind
+  `proposer_key` is one of a proposer key an approver on another platform issued (`approve`
+  true) or revoked (`approve` false).
   No record holds a change's values, so sealed and sensitive fields never reach it.
 - As a `Pure` capability (`Audit`): `records`, `revoked` and `call`, with fixtures for each
   kind of record.

@@ -15,5 +15,13 @@ a proposer's request or a federated call arms the executor's alarm. A console wi
 refuses to approve, with a passkey here, a proposal that would make it headless: its
 approvers approve that one, so their path has worked before the page goes.
 
+Proposer keys cross platforms by their hash. An approver's console issues or revokes one for a
+trusted space after its owner's passkey (`/_pigeon/console/remote/proposer/begin`, `finish`),
+signs a proposer assertion with `TRUST_KEY` and posts it to the space's
+`/_pigeon/federation/proposer`. There the assertion is checked against the trust rows and taken
+once, its owner must be one of the `approvers`, at most 8 keys are live, and the record is kept
+(or revoked) by the hash, with an audit record. `web.console.proposers` is the shared read of a
+space's keys, by id only.
+
 Build with `worker-build --release`; the release's modules are `index.js` and `index_bg.wasm`,
 pinned by their digest in each host's `bundle`.

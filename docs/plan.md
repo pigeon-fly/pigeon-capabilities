@@ -830,6 +830,22 @@ and its lender's mail handover included.
   console, so the remote path has worked once before the page goes.
 - **The command line.** `plan`, `propose`, `status` and `trust-key` go through a headless console
   as through one with a page; `enrol` is refused (no passkeys of its own).
+- **Proposer keys across platforms** (identity.oauth 0.1.2, identity.passkeys 0.1.2,
+  spaces.federation 0.1.3, web.console 0.3.3, approvals.audit 0.1.3, runtime.transport 0.1.5).
+  A headless space has no page to make a proposer key on, so an approver issues it. `pigeon
+  proposer-key new [--label …]` makes the key on the proposer's machine, prints it once (kept as
+  `PIGEON_PROPOSE_KEY`) and prints a request, `pigeon-proposer:v1:<space>@<platform>:<key
+  hash>:<label>`: only the key's SHA-256 ever leaves. The owner of an approving space pastes it
+  into their console under the trusted space and confirms with their passkey
+  (`/_pigeon/console/remote/proposer/{begin,finish}`); their Worker signs a
+  `pigeon-proposer+jwt` with its trust key and posts it to `/_pigeon/federation/proposer`
+  there. The space checks it against its `[[trust]]` rows, takes its id once, and keeps the
+  record by the hash only if the owner is one of its `approvers` (else answered as the gate);
+  at most 8 keys are live at once, a hash kept already is refused, and each issue or revocation
+  is an audit record (`proposer_key`). A revocation is the same ceremony naming the key's id
+  (12 hex). The approver's console reads a space's keys by id with `web.console.proposers`,
+  where the `[[accept]]` row names it and the `[[share]]` row shares it; a peer that does not
+  answer it leaves the other reads as they were.
 
 ## Stand-up: wire the hosts, migrate, test, deploy
 

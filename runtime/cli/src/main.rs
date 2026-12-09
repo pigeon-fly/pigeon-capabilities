@@ -22,6 +22,10 @@
 //! - `trust-key`: for a space with `federation = true`, the `[[trust]]` row another platform's
 //!   home record holds for this one: its platform, home space, issuer and the trust key's id
 //!   and public half (from the executor's snapshot, or with `--direct` the account).
+//! - `proposer-key new [--label <text>]`: for a space with a console and `federation = true`
+//!   (headless, typically): a proposer key made here from the OS's randomness and printed
+//!   once, and the request (`web.console`'s `ProposerRequest`, only the key's hash) the owner
+//!   pastes into an approver's console under this space; that owner's passkey issues it.
 //! - `convert-host`: a host's old `host/host.toml` as `.pigeon/host.toml`, once.
 //!
 //! The Worker uploaded is the runtime's released bundle: the version `.pigeon/host.toml`
@@ -57,6 +61,10 @@ use pigeon_spaces_plan::host::run::{
 use pigeon_spaces_plan::host::{HostPlan, Stage};
 use serde::Deserialize;
 use serde_json::{Value, json};
+
+use pigeon_identity_passkeys::b64url;
+use pigeon_runtime_transport::console::{PROPOSE_KEY_ENV, PROPOSER_PREFIXES};
+use pigeon_web_console::host::{self, federation::ProposerRequest};
 
 use crate::http::{Api, Console};
 
@@ -112,6 +120,9 @@ enum Command {
     /// Worker that answers (against .pigeon/host.toml and the record), and the newest
     /// proposals with their outcomes. Read with the proposer key.
     Status(Args),
+    /// Proposer keys issued from an approver's console on another platform.
+    #[command(subcommand)]
+    ProposerKey(ProposerKeyCommand),
     /// Print this build's release.json: the runtime's version and the capabilities its Worker
     /// runs inline, at their versions (plan.md D1). Written into each release folder.
     ReleaseJson,
@@ -126,6 +137,17 @@ enum Command {
         /// The space has a console (passkeys, proposals, the executor).
         #[arg(long)]
         console: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProposerKeyCommand {
+    /// Make a proposer key and print it once, with the request an approver's console takes
+    /// (only the key's hash). Nothing is sent: the key works once an approver issues it.
+    New {
+        /// What the key is for, as the consoles list it (at most 60 characters).
+        #[arg(long, default_value = "")]
+        label: String,
     },
 }
 
@@ -520,6 +542,35 @@ fn trust_row(platform: &str, owner: &str, public: &str) -> String {
     format!(
         "[[trust]]\nplatform = \"{platform}\"\nowner = \"{owner}\"\nissuer = \
          \"https://{platform}\"\nkeys = [{{ kid = \"{kid}\", public = \"{public}\" }}]\n"
+    )
+}
+
+/// A new proposer key from `seed`, as the console makes one (`PROPOSER_PREFIXES`' first and
+/// the seed, base64url), and the request for it to `space@platform`.
+fn proposer_request(
+    seed: &[u8; 32],
+    space: &str,
+    platform: &str,
+    label: &str,
+) -> Result<(String, ProposerRequest)> {
+    let key = format!("{}{}", PROPOSER_PREFIXES[0], b64url(seed));
+    let request = ProposerRequest::new(space, platform, &host::hash(&key), label)
+        .map_err(|p| anyhow!("{p}"))?;
+    Ok((key, request))
+}
+
+/// What `proposer-key new` prints: the key once, then the request and what to do with it.
+fn proposer_text(key: &str, r: &ProposerRequest) -> String {
+    format!(
+        "proposer key (shown once; keep it as {PROPOSE_KEY_ENV}):\n{key}\n\n\
+         request:\n{}\n\n\
+         Paste the request into the console of one of {space}'s approvers, under {space}@{platform}, \
+         and confirm it with that owner's passkey. Only the key's hash is in it; the key works \
+         once it is issued, for {days} days.\n",
+        r.text(),
+        space = r.space,
+        platform = r.platform,
+        days = host::PROPOSER_TTL_MS / 86_400_000,
     )
 }
 
@@ -972,6 +1023,27 @@ async fn main() -> Result<()> {
             };
             print!("{}", trust_row(&platform, &r.space.record.id, &public));
         }
+        Command::ProposerKey(ProposerKeyCommand::New { label }) => {
+            let r = load(&root)?;
+            let s = settings(&r);
+            if !s.runs_executor() {
+                bail!(
+                    "{PATH} has no console: `console = true` or `console = \"headless\"` gives it one"
+                );
+            }
+            if !s.federation {
+                bail!(
+                    "{PATH} does not federate: a key from another platform's approver needs \
+                     `federation = true` (a console with a page makes keys on its page)"
+                );
+            }
+            let platform = console_name(&r).ok_or_else(|| {
+                anyhow!("the space has no name: it borrows none and owns no zone")
+            })?;
+            let seed = os_seed().map_err(|e| anyhow!(e))?;
+            let (key, request) = proposer_request(&seed, &r.space.record.id, &platform, &label)?;
+            print!("{}", proposer_text(&key, &request));
+        }
         Command::ConvertHost {
             runtime,
             bundle,
@@ -1069,6 +1141,41 @@ mod tests {
         assert_eq!(t.issuer, "https://blue-fig.example.test");
         assert_eq!(t.keys[0].kid, pigeon_spaces::trust::key_id(&public));
         assert_eq!(t.keys[0].public, public);
+    }
+
+    /// The request `proposer-key new` prints reads back as the console reads it, with the
+    /// key's hash and never the key; the key is the console's shape.
+    #[test]
+    fn a_proposer_key_s_request_round_trips() {
+        use pigeon_web_console::host::federation::ProposerRequest;
+        let (key, r) =
+            super::proposer_request(&[7; 32], "rough-pear", "Blue-Fig.Example.Test", "laptop\n")
+                .unwrap();
+        assert!(key.starts_with("pgp_") && key.len() == 4 + 43, "{key}");
+        let back = ProposerRequest::parse(&r.text()).unwrap();
+        assert_eq!(back, r);
+        assert_eq!(
+            (
+                back.space.as_str(),
+                back.platform.as_str(),
+                back.label.as_str()
+            ),
+            ("rough-pear", "blue-fig.example.test", "laptop")
+        );
+        assert_eq!(back.key_hash, pigeon_web_console::host::hash(&key));
+        let text = super::proposer_text(&key, &r);
+        assert_eq!(text.matches(&key).count(), 1, "{text}");
+        assert!(
+            text.contains("PIGEON_PROPOSE_KEY") && text.contains(&r.text()),
+            "{text}"
+        );
+        assert!(
+            text.contains("under rough-pear@blue-fig.example.test"),
+            "{text}"
+        );
+        let (other, _) =
+            super::proposer_request(&[8; 32], "rough-pear", "blue-fig.example.test", "").unwrap();
+        assert_ne!(other, key);
     }
 
     /// `pigeon status` says whether the Worker that answers is the one pinned, and each

@@ -35,6 +35,9 @@ pub enum Kind {
     Stopped,
     /// The person revoked a delegation grant.
     Revoked,
+    /// An approver on another platform issued a proposer key (`approve` true) or revoked one
+    /// (`approve` false), with their passkey: a host's record, by the key's id.
+    ProposerKey,
 }
 
 /// One audit record.
@@ -546,5 +549,7 @@ mod tests {
             v,
             json!({"kind": "decision", "at_ms": at, "subjects": [], "actor": "owner", "line": "approved p1"})
         );
+        let k = Record::new(Kind::ProposerKey, at, "owner@example.test", "key issued");
+        assert_eq!(serde_json::to_value(&k).unwrap()["kind"], "proposer_key");
     }
 }

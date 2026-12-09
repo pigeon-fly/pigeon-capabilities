@@ -4,9 +4,9 @@
 //! **Reads, in** ([`Console::federation`]): another platform exchanges an assertion it signed
 //! for a five-minute token at `POST /_pigeon/federation/token`
 //! (`spaces.federation::platform::exchange`), and calls a shared read with it at `POST
-//! /_pigeon/federation/call` (`permitted_in`, decided again on every call). The two reads are
+//! /_pigeon/federation/call` (`permitted_in`, decided again on every call). The reads are
 //! `web.console`'s `proposals` and `account`, as [`proposals_view`] and [`account_view`] give
-//! them: the forward address is never in either. Tokens are kept by hash under
+//! them (the forward address is never in either), and `proposers`, the keys by id only. Tokens are kept by hash under
 //! `_pigeon/federation/tokens/` until they expire.
 //!
 //! **Seen ids.** An assertion another platform signs (a token exchange or an approval) is used
@@ -20,6 +20,14 @@
 //! the same instant could both pass this check. What either could do is bounded elsewhere: an
 //! approval fills its slot by a conditional write, so it counts once, and an exchanged token is
 //! a read, scoped and short.
+//!
+//! **Proposer keys, in and out.** An approver on another platform (one the host's `approvers`
+//! name) issues or revokes a proposer key here by its hash: its console signs an
+//! `identity.oauth::proposer` assertion after its owner's passkey and posts it to
+//! [`fed::PROPOSER`] ([`Console::federation`]); the record is kept by the hash, at most
+//! [`MAX_PROPOSERS`] live at once, and the decision kept in the audit bucket. The same console
+//! sends them ([`Console::remote_decision`], [`fed::REMOTE_PROPOSER_BEGIN`] and
+//! [`fed::REMOTE_PROPOSER_FINISH`]), and reads a space's keys by id ([`fed::PROPOSERS`]).
 
 use pigeon_cloud_tokens::proposal::Proposal;
 use pigeon_identity_oauth::exchange::{self, EXCHANGED_TTL_MS, Exchanged, MAX_LIFETIME_S, SKEW_S};
@@ -32,7 +40,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use pigeon_cloud_tokens::proposal::{Approval, Status};
-use pigeon_identity_oauth::approval;
+use pigeon_identity_oauth::{approval, proposer};
 use pigeon_identity_passkeys::{Assertion, issue, purpose, request_options, write_digest};
 use pigeon_web_console::host::{SessionRecord, Who};
 
@@ -82,6 +90,10 @@ pub async fn clear<S: Store>(store: &S, now_ms: i64) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// How many proposer keys may be live (not revoked, not expired) at once: an issue past it is
+/// refused until one is revoked or ends.
+pub const MAX_PROPOSERS: usize = 8;
 
 /// The text that stands for a forward address in what is shared.
 pub const ADDRESS: &str = "<forward address>";
@@ -181,6 +193,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             fed::TOKEN => self.exchange_in(req, env).await,
             fed::CALL => self.call_in(req, env).await,
             fed::APPROVE => self.approve_in(req, env).await,
+            fed::PROPOSER => self.proposer_in(req, env).await,
             _ => return None,
         };
         Some(match r {
@@ -342,6 +355,89 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         ))
     }
 
+    /// A proposer key another platform's owner issued or revoked for this space: the
+    /// assertion checked against the trust rows (`proposer_in`), its id seen once, the owner
+    /// one of the approvers. An issue is kept by the key's hash (a hash kept already, or
+    /// [`MAX_PROPOSERS`] live, is refused); a revocation marks the one key its id names. Until
+    /// the approver is known, a refusal answers as the gate; after, it says why.
+    async fn proposer_in(&self, req: &Req<'_>, env: &Env) -> Result<Reply, Federated> {
+        let body: fed::Proposer =
+            serde_json::from_slice(req.body).map_err(|e| refused(format!("the body: {e}")))?;
+        let jti = jti_of(&body.assertion).ok_or_else(|| refused("not an assertion"))?;
+        let record = &self.cfg.record;
+        let incoming = Incoming {
+            audience: self.cfg.origin().to_owned(),
+            seen: seen(self.state, &jti).await.map_err(refused)?,
+        };
+        let rules = rules_for(record, self.cfg.settings.federation);
+        let v = platform::proposer_in(&body.assertion, record, &incoming, &rules, env.now_ms)
+            .map_err(refused)?;
+        remember(self.state, &v.jti).await.map_err(refused)?;
+        if v.target != record.id {
+            return Err(refused(format!("a proposer key for {}", v.target)));
+        }
+        if !self.cfg.settings.approves(&v.space, &v.platform) {
+            return Err(refused(format!(
+                "owner:{}@{} is not one of the approvers",
+                v.space, v.platform
+            )));
+        }
+        let conflict = |why: &str| Federated::Answer(Reply::error(409, why));
+        let kept = self.proposers_kept().await.map_err(refused)?;
+        let status = match fed::proposer_record(&v, env.now_ms) {
+            Some(p) => {
+                if kept.iter().any(|(h, _)| *h == v.key_hash) {
+                    return Err(conflict("that proposer key is kept here already"));
+                }
+                let live = kept
+                    .iter()
+                    .filter(|(_, p)| !p.revoked && p.expires_ms > env.now_ms)
+                    .count();
+                if live >= MAX_PROPOSERS {
+                    return Err(conflict(&format!(
+                        "{MAX_PROPOSERS} proposer keys are live here: revoke one first"
+                    )));
+                }
+                put_json(self.state, &crate::console::at::proposer(&v.key_hash), &p)
+                    .await
+                    .map_err(refused)?;
+                "added"
+            }
+            None => {
+                let h = fed::revoked_hash(kept.iter().map(|(h, _)| h.as_str()), v.id())
+                    .map_err(|p| conflict(&p.to_string()))?;
+                update(
+                    self.state,
+                    &crate::console::at::proposer(h),
+                    |p: &mut pigeon_web_console::host::Proposer| {
+                        if p.revoked {
+                            return Ok(false);
+                        }
+                        p.revoked = true;
+                        Ok(true)
+                    },
+                )
+                .await
+                .map_err(refused)?;
+                "revoked"
+            }
+        };
+        let person = format!("{}@{}", v.person, v.platform);
+        self.audit(
+            &format!("proposer-{}-{status}", v.id()),
+            &proposer_audit(&v, &person, env.now_ms),
+        )
+        .await;
+        crate::log(&format!(
+            "federation: proposer key {} {status} by {person}",
+            v.id()
+        ));
+        Ok(Reply::json(
+            200,
+            json!({"ok": true, "id": v.id(), "status": status}),
+        ))
+    }
+
     async fn call_in(&self, req: &Req<'_>, env: &Env) -> Result<Reply, Federated> {
         let token = bearer(req.authorization).ok_or_else(|| refused("no token"))?;
         let key = fed::token_key(&pigeon_identity_oauth::server::hash(token));
@@ -363,13 +459,17 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         platform::permitted_in(&address, &kept, record, record, &spec, &rules, env.now_ms)
             .map_err(refused)?;
         let snapshot = self.snapshot().await?;
-        let body = if tool == fed::PROPOSALS {
-            let known = self.known_addresses(snapshot.as_ref()).await;
-            let proposals = self.proposals().await.map_err(refused)?;
-            let approver = self.cfg.settings.approves(&kept.space, &kept.platform);
-            proposals_view(&proposals, &known, approver, env.now_ms)
-        } else {
-            account_view(snapshot.as_ref())
+        let body = match tool {
+            fed::PROPOSALS => {
+                let known = self.known_addresses(snapshot.as_ref()).await;
+                let proposals = self.proposals().await.map_err(refused)?;
+                let approver = self.cfg.settings.approves(&kept.space, &kept.platform);
+                proposals_view(&proposals, &known, approver, env.now_ms)
+            }
+            fed::PROPOSERS => json!(fed::proposers_view(
+                &self.proposers_kept().await.map_err(refused)?
+            )),
+            _ => account_view(snapshot.as_ref()),
         };
         Ok(Reply::json(200, body))
     }
@@ -534,6 +634,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                         Err(e) => read.errors.push(format!("{tool}: {e}")),
                     }
                 }
+                Ok((200, v)) if *tool == fed::PROPOSERS => {
+                    match serde_json::from_value::<fed::SharedProposers>(v) {
+                        Ok(p) => read.proposers = Some(p.proposers),
+                        Err(e) => read.errors.push(format!("{tool}: {e}")),
+                    }
+                }
                 Ok((200, v)) => read.account = Some(v),
                 Ok((status, _)) => read.errors.push(format!(
                     "{tool} was refused ({status}): is it still shared?"
@@ -554,6 +660,31 @@ fn jti_of(jwt: &str) -> Option<String> {
         .ok()?;
     let v: Value = serde_json::from_slice(&bytes).ok()?;
     Some(v.get("jti")?.as_str()?.to_owned())
+}
+
+/// The audit record of a proposer key `person` (owner of `v.space` on `v.platform`) issued or
+/// revoked here, by the key's id.
+fn proposer_audit(
+    v: &proposer::Verified,
+    person: &str,
+    at_ms: i64,
+) -> pigeon_approvals_audit::Record {
+    use pigeon_approvals_audit::{Kind, Record};
+    let line = if v.revoke {
+        format!("proposer key {} revoked by {person}", v.id())
+    } else {
+        format!(
+            "proposer key {} ({}) issued by {person}, until {}",
+            v.id(),
+            v.label,
+            pigeon_kit::env::format_time(v.expires_ms)
+        )
+    };
+    let mut r = Record::new(Kind::ProposerKey, at_ms, person, line);
+    r.by = Some(person.to_owned());
+    r.approve = Some(!v.revoke);
+    r.via = Some(pigeon_approvals::Via::Passkey);
+    r
 }
 
 /// What the owner's passkey binds when they approve a proposal waiting on another platform:
@@ -583,7 +714,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         env: &Env,
     ) -> Option<Reply> {
         let path = req.bare();
-        if ![fed::REMOTE_BEGIN, fed::REMOTE_FINISH, fed::REMOTE_REJECT].contains(&path) {
+        let key = [fed::REMOTE_PROPOSER_BEGIN, fed::REMOTE_PROPOSER_FINISH].contains(&path);
+        if !key && ![fed::REMOTE_BEGIN, fed::REMOTE_FINISH, fed::REMOTE_REJECT].contains(&path) {
             return None;
         }
         let Who::Owner(session) = who else {
@@ -595,11 +727,145 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         if !self.same_origin(req) {
             return Some(Reply::error(403, "not from the console's origin"));
         }
-        Some(
-            self.remote_route(session, path, req, web, env)
+        let r = if key {
+            self.remote_proposer(session, path, req, web, env).await
+        } else {
+            self.remote_route(session, path, req, web, env).await
+        };
+        Some(r.unwrap_or_else(|r| r))
+    }
+
+    /// The trusted space `platform`/`space` names, as the record accepts it.
+    fn accepted_peer(&self, platform: &str, space: &str) -> Result<fed::Peer, Reply> {
+        fed::peers(&self.cfg.record)
+            .into_iter()
+            .find(|p| p.platform.eq_ignore_ascii_case(platform) && p.space == space)
+            .ok_or_else(|| Reply::error(404, "not a space this one accepts"))
+    }
+
+    /// The owner's passkey for `purpose`, at begin (the options) or at finish (the assertion
+    /// checked, theirs): none at finish when it holds.
+    async fn owner_passkey(
+        &self,
+        session: &SessionRecord,
+        purpose: &str,
+        assertion: Option<Value>,
+        env: &Env,
+    ) -> Result<Option<Value>, Reply> {
+        let Some(a) = assertion else {
+            let c = issue(env, purpose);
+            self.keep_challenge(&c).await.map_err(internal)?;
+            let mine: Vec<String> = self
+                .passkeys()
                 .await
-                .unwrap_or_else(|r| r),
-        )
+                .map_err(internal)?
+                .into_iter()
+                .filter(|k| k.credential.person == session.person)
+                .map(|k| k.credential.id)
+                .collect();
+            return Ok(Some(json!(request_options(&c, &self.cfg.rp.id, &mine))));
+        };
+        let a: Assertion = serde_json::from_value(a)
+            .map_err(|e| Reply::error(400, format!("the assertion: {e}")))?;
+        let v = self
+            .check_assertion(&a, purpose, env.now_ms)
+            .await
+            .map_err(|e| Reply::error(403, e))?;
+        if v.person != session.person {
+            return Err(Reply::error(403, "another person's passkey"));
+        }
+        Ok(None)
+    }
+
+    /// The owner issuing or revoking a trusted space's proposer key: at begin, the passkey's
+    /// options and the key's expiry; at finish, the passkey checked for the same key and
+    /// expiry, the decision signed with the trust key and sent to [`fed::PROPOSER`] there,
+    /// and its answer.
+    async fn remote_proposer<W: Web>(
+        &self,
+        session: &SessionRecord,
+        path: &str,
+        req: &Req<'_>,
+        web: &W,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
+        let (mut target, assertion): (fed::RemoteProposer, Option<Value>) =
+            if path == fed::REMOTE_PROPOSER_FINISH {
+                let f: fed::RemoteProposerFinish = Reply::parse(req.body)?;
+                (f.target, Some(f.assertion))
+            } else {
+                (Reply::parse(req.body)?, None)
+            };
+        let record = &self.cfg.record;
+        let peer = self.accepted_peer(&target.platform, &target.space)?;
+        let rules = rules_for(record, self.cfg.settings.federation);
+        let audience = platform::proposer_out(record, &peer.platform, &rules)
+            .map_err(|p| Reply::error(403, p.to_string()))?;
+        let bad = |p: pigeon_kit::Problems| Reply::error(400, p.to_string());
+        if assertion.is_none() {
+            target.expires_ms = target.expiry(env.now_ms);
+        }
+        let purpose = target.purpose(&session.person).map_err(bad)?;
+        if let Some(options) = self
+            .owner_passkey(session, &purpose, assertion, env)
+            .await?
+        {
+            return Ok(Reply::json(
+                200,
+                json!(fed::RemoteProposerBegun {
+                    options,
+                    expires_ms: target.expires_ms,
+                }),
+            ));
+        }
+        let secret = self
+            .trust_secret()
+            .ok_or_else(|| Reply::error(409, "no trust key: run `pigeon apply` to make one"))?;
+        let decision = target.decision(&session.person, &record.id).map_err(bad)?;
+        let claims = proposer::Claims::new(env, self.cfg.origin(), &audience, &decision);
+        let signed = exchange::public_key(&secret)
+            .map(|public| pigeon_spaces::trust::key_id(&public))
+            .and_then(|kid| proposer::sign(&secret, &kid, &claims))
+            .map_err(|p| Reply::error(500, format!("the trust key: {p}")))?;
+        let origin = peer.origin.trim_end_matches('/');
+        let sent = web
+            .post_json(
+                &format!("{origin}{}", fed::PROPOSER),
+                None,
+                &json!(fed::Proposer { assertion: signed }),
+            )
+            .await;
+        let id = proposer::key_id(&decision.key_hash).to_owned();
+        crate::log(&format!(
+            "federation: {} proposer key {id} on {}@{}: {}",
+            if decision.revoke { "revoked" } else { "issued" },
+            peer.space,
+            peer.platform,
+            match &sent {
+                Ok((s, _)) => s.to_string(),
+                Err(e) => e.clone(),
+            }
+        ));
+        match sent {
+            Ok((200, v)) => Ok(Reply::json(
+                200,
+                json!({"ok": true, "id": id, "status": v.get("status").cloned().unwrap_or(Value::Null)}),
+            )),
+            Ok((409, v)) => Err(Reply::error(
+                409,
+                v.get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("refused there"),
+            )),
+            Ok((status, _)) => Err(Reply::error(
+                502,
+                format!(
+                    "refused there ({status}): is this space one of {}'s approvers?",
+                    peer.space
+                ),
+            )),
+            Err(e) => Err(Reply::error(502, e)),
+        }
     }
 
     async fn remote_route<W: Web>(
@@ -618,41 +884,18 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             (Reply::parse(req.body)?, None)
         };
         let record = &self.cfg.record;
-        let peer = fed::peers(record)
-            .into_iter()
-            .find(|p| p.platform.eq_ignore_ascii_case(&target.platform) && p.space == target.space)
-            .ok_or_else(|| Reply::error(404, "not a space this one accepts"))?;
+        let peer = self.accepted_peer(&target.platform, &target.space)?;
         let rules = rules_for(record, self.cfg.settings.federation);
         let audience = platform::approval_out(record, &peer.platform, &rules)
             .map_err(|p| Reply::error(403, p.to_string()))?;
         let purpose = remote_binding(&session.person, &target);
         let approve = match (path, assertion) {
             (fed::REMOTE_BEGIN, _) => {
-                let c = issue(env, &purpose);
-                self.keep_challenge(&c).await.map_err(internal)?;
-                let mine: Vec<String> = self
-                    .passkeys()
-                    .await
-                    .map_err(internal)?
-                    .into_iter()
-                    .filter(|k| k.credential.person == session.person)
-                    .map(|k| k.credential.id)
-                    .collect();
-                return Ok(Reply::json(
-                    200,
-                    request_options(&c, &self.cfg.rp.id, &mine),
-                ));
+                let options = self.owner_passkey(session, &purpose, None, env).await?;
+                return Ok(Reply::json(200, options.unwrap_or(Value::Null)));
             }
             (_, Some(a)) => {
-                let a: Assertion = serde_json::from_value(a)
-                    .map_err(|e| Reply::error(400, format!("the assertion: {e}")))?;
-                let v = self
-                    .check_assertion(&a, &purpose, env.now_ms)
-                    .await
-                    .map_err(|e| Reply::error(403, e))?;
-                if v.person != session.person {
-                    return Err(Reply::error(403, "another person's passkey"));
-                }
+                self.owner_passkey(session, &purpose, Some(a), env).await?;
                 true
             }
             _ => false,

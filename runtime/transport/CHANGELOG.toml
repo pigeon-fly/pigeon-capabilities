@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.5"
+summary = "`console::PROPOSER_PREFIXES`, how a proposer key starts: moved from the Worker, so the command line makes a key as the console does."
+
+[[entry]]
 version = "0.1.4"
 summary = "`console::READ_PATH`, where a proposer asks the console to read zones its record does not name yet."
 

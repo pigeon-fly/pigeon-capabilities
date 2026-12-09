@@ -8,5 +8,5 @@ host's own `Http`, `Objects` and `Staged`, so the Worker and the command line ru
 replay scripts. `Keys` holds the run's token, the parent key and the tokens minted on it, by id.
 
 `console` holds what both sides of the console agree on: the snapshot the cron keeps, the
-proposer key's variable, and the bundle digest with the space's texts (`PIGEON_SPACE`,
+proposer key's variable and prefixes, and the bundle digest with the space's texts (`PIGEON_SPACE`,
 `FORWARD_TO`).

@@ -26,8 +26,7 @@ pub use pigeon_web_console::host::{
 };
 pub use pigeon_web_routes::gate::cleared_cookie;
 
-/// How a proposer key starts: the runtime's, then the first borrower's own (still taken).
-pub const PROPOSER_PREFIXES: &[&str] = &["pgp_", "wbp_"];
+pub use pigeon_runtime_transport::console::PROPOSER_PREFIXES;
 
 /// The client data a ceremony signed.
 pub fn client_data(b64: &str) -> Result<ClientData, String> {
@@ -233,6 +232,15 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     /// Every proposer key, by id.
     pub async fn proposers(&self) -> Result<Vec<(String, Proposer)>, String> {
+        let mut out = self.proposers_kept().await?;
+        for (h, _) in &mut out {
+            h.truncate(12);
+        }
+        Ok(out)
+    }
+
+    /// Every proposer key, by the hash it is kept under: newest first.
+    pub async fn proposers_kept(&self) -> Result<Vec<(String, Proposer)>, String> {
         let mut out = Vec::new();
         for l in self.state.list(at::PROPOSERS).await? {
             if let Some((p, _)) = get_json::<S, Proposer>(self.state, &l.key).await? {
@@ -240,7 +248,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     .key
                     .trim_start_matches(at::PROPOSERS)
                     .trim_end_matches(".json");
-                out.push((h[..12.min(h.len())].to_owned(), p));
+                out.push((h.to_owned(), p));
             }
         }
         out.sort_by_key(|(_, p)| -p.created_ms);

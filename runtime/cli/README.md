@@ -13,6 +13,7 @@ pigeon: build, plan, propose, bootstrap and apply any space's repository.
 | `pigeon apply --plan plan.json` | Applies a plan on the account's token: the bootstrap, for a space with no console. |
 | `pigeon enrol` | The one-time code for a console's first passkey (`console = true`); a headless console has none, its approvals coming from the approvers' consoles. |
 | `pigeon status` | The Worker's version and the proposals' outcomes, from the console (headless or not). |
+| `pigeon proposer-key new [--label TEXT]` | Makes a proposer key for a federating space (headless, typically), prints it once and the request an approver pastes into their console under this space; only the key's hash is in it. |
 | `pigeon lend-key` | Makes a lender's key and keeps its public half. |
 | `pigeon convert-host` | Writes `.pigeon/host.toml` from a host's old settings. |
 
