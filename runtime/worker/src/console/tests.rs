@@ -1119,3 +1119,164 @@ fn a_proposal_that_makes_the_console_headless_is_not_approved_here() {
     ));
     assert!(matches!(r, Some(Reply::Json { status: 200, .. })), "{r:?}");
 }
+
+/// A proposer's request to the dry plan or to propose, with `body`.
+fn proposer_post<'a>(path: &'a str, body: &'a [u8]) -> Req<'a> {
+    Req {
+        method: "POST",
+        path,
+        cookie: None,
+        authorization: None,
+        origin: None,
+        body,
+    }
+}
+
+/// The executor's snapshot of an empty account, read 5 ms before [`NOW`].
+fn keep_empty_snapshot(site: &Memory) {
+    let snapshot = Snapshot {
+        read: pigeon_spaces_host::Read::default(),
+        read_at_ms: NOW - 5,
+    };
+    block(put_json(site, keys::SNAPSHOT, &snapshot)).unwrap();
+}
+
+/// The dry plan answers what a proposal of the same inputs plans here, and keeps nothing; a
+/// proposal of that digest is taken. Only for a proposer's (or the owner's) key.
+#[test]
+fn the_dry_plan_is_what_a_proposal_plans_and_keeps_nothing() {
+    use pigeon_runtime_transport::console::{PLAN_PATH, PlanView};
+    let cfg = config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    block(put_json(&site, keys::LOCK, &Lock::default())).unwrap();
+    let console = Console {
+        mint_key: Some("parent".into()),
+        ..Console::new(&cfg, &site, &mail, &api)
+    };
+    block(console.scheduled(&env()));
+    let inputs = inputs(&site);
+    let before = site.objects.borrow().len();
+    let body = serde_json::to_vec(&json!({ "inputs": inputs })).unwrap();
+    let who = Who::Proposer { id: "cli".into() };
+
+    let r = block(console.route(&who, &proposer_post(PLAN_PATH, &body), &env()));
+    let Some(Reply::Json { status, body, .. }) = r else {
+        panic!("{r:?}");
+    };
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["ok"], true);
+    let view: PlanView = serde_json::from_value(body).unwrap();
+    assert_eq!(view.worker, env!("CARGO_PKG_VERSION"));
+    assert_eq!(view.read_at_ms, Some(NOW));
+    assert!(view.inline.contains_key("site"), "{view:?}");
+    assert!(!view.steps.is_empty() && view.changes > 0, "{view:?}");
+    assert!(view.steps.iter().all(|s| s.digest.starts_with("v1:")));
+    assert_eq!(view.publish.len(), 1, "{view:?}");
+    assert_eq!(view.publish[0].put, 1);
+    assert_eq!(site.objects.borrow().len(), before, "nothing kept");
+    assert!(block(console.proposals()).unwrap().is_empty());
+
+    // The same inputs proposed at that digest are taken.
+    let sub = json!({ "inputs": inputs, "digest": view.digest, "read_at_ms": NOW });
+    let sub = serde_json::to_vec(&sub).unwrap();
+    let r = block(console.route(
+        &who,
+        &proposer_post("/_pigeon/console/proposals", &sub),
+        &env(),
+    ));
+    let Some(Reply::Json { status, body, .. }) = r else {
+        panic!("{r:?}");
+    };
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["digest"], view.digest.as_str());
+
+    // A body that is not a proposal's inputs; nobody's request.
+    let r = block(console.route(&who, &proposer_post(PLAN_PATH, b"{\"x\":1}"), &env()));
+    assert!(
+        matches!(r, Some(Reply::Json { status, .. }) if (400..500).contains(&status)),
+        "{r:?}"
+    );
+    let body = serde_json::to_vec(&json!({ "inputs": inputs })).unwrap();
+    assert!(block(console.route(&Who::Nobody, &proposer_post(PLAN_PATH, &body), &env())).is_none());
+    assert!(proposer_path(PLAN_PATH));
+}
+
+/// A proposal planned otherwise is refused with the plan here, and says why only as far as it
+/// can tell: the snapshot moved when the proposal names another read than the one kept;
+/// another runtime's planning otherwise.
+#[test]
+fn a_proposal_planned_otherwise_is_refused_with_the_plan_here() {
+    let cfg = config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let console = Console::new(&cfg, &site, &mail, &api);
+    keep_empty_snapshot(&site);
+    let inputs = inputs(&site);
+    let who = Who::Proposer { id: "cli".into() };
+    let refusal = |read_at_ms: Option<i64>| {
+        let mut sub = json!({ "inputs": inputs, "digest": "v1:00" });
+        if let Some(at) = read_at_ms {
+            sub["read_at_ms"] = json!(at);
+        }
+        let sub = serde_json::to_vec(&sub).unwrap();
+        let r = block(console.route(
+            &who,
+            &proposer_post("/_pigeon/console/proposals", &sub),
+            &env(),
+        ));
+        let Some(Reply::Json { status, body, .. }) = r else {
+            panic!("{r:?}");
+        };
+        assert_eq!(status, 409, "{body}");
+        body
+    };
+
+    let moved = refusal(Some(NOW - 60_000));
+    assert_eq!(moved["why"], "snapshot_moved");
+    assert!(
+        moved["error"].as_str().unwrap().contains("snapshot moved"),
+        "{moved}"
+    );
+    let logic = format!("different logic (worker {})", env!("CARGO_PKG_VERSION"));
+    for body in [refusal(Some(NOW - 5)), refusal(None)] {
+        assert_eq!(body["why"], "planned_differently", "{body}");
+        let error = body["error"].as_str().unwrap();
+        assert!(!error.contains("snapshot moved"), "{error}");
+        assert!(error.contains(&logic), "{error}");
+    }
+    let body = refusal(None);
+    assert_eq!(body["ok"], false);
+    assert_eq!(body["proposed"], "v1:00");
+    assert_eq!(body["worker"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(body["read_at_ms"], NOW - 5);
+    assert_eq!(body["routes"], cfg.routes.as_str());
+    assert!(body["digest"].as_str().unwrap().starts_with("v1:"));
+    assert!(body["approval_bundle"].as_str().unwrap().starts_with("v1:"));
+    assert!(body["inline"]["site"].is_string(), "{body}");
+    assert_eq!(body["publish"][0]["put"], 1, "{body}");
+    let step = &body["steps"][0];
+    assert!(step["kind"].is_string() && step["digest"].is_string() && step["line"].is_string());
+    assert!(
+        !body.to_string().contains("<h1>"),
+        "no value in the refusal"
+    );
+    assert!(
+        block(console.proposals()).unwrap().is_empty(),
+        "nothing kept"
+    );
+}
+
+/// The status says what the console takes beyond 0.4.0's, so the command line sends a
+/// proposal's read and asks for a dry plan only where they are read.
+#[test]
+fn the_status_lists_the_features_the_command_line_may_use() {
+    let cfg = config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let console = Console::new(&cfg, &site, &mail, &api);
+    let mut req = post(&cfg, STATUS, b"");
+    req.method = "GET";
+    let r = block(console.route(&Who::Proposer { id: "cli".into() }, &req, &env()));
+    let Some(Reply::Json { body, .. }) = r else {
+        panic!("{r:?}");
+    };
+    assert_eq!(body["features"], json!(["read_at_ms", "plan"]));
+}

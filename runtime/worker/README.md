@@ -23,5 +23,15 @@ once, its owner must be one of the `approvers`, at most 8 keys are live, and the
 (or revoked) by the hash, with an audit record. `web.console.proposers` is the shared read of a
 space's keys, by id only.
 
+A proposal is planned again here, with this build's planning crates and the inline versions of
+the bundle's `release.json`, and refused (409) unless its digest is the one planned here. The
+refusal carries the plan made here (the Worker's version, the read, the inline versions, each
+step's kind, digest and line, the publishes' counts, the approval's bundle, the routes) and
+says "the snapshot moved" only when the proposal names a `read_at_ms` that is not the
+executor's; otherwise the planning differs. `POST /_pigeon/console/plan` (a proposal's
+`inputs`, no digest) answers the same plan without keeping anything, for a proposer's key or
+the owner's session, so a newer command line can propose what this Worker plans. The status
+lists both under `features`.
+
 Build with `worker-build --release`; the release's modules are `index.js` and `index_bg.wasm`,
 pinned by their digest in each host's `bundle`.

@@ -5,6 +5,21 @@ One folder per version of the runtime Worker (`runtime/worker`), built with
 version in `.pigeon/host.toml` (`runtime`) and pins its modules' digest (`bundle`); `pigeon`
 downloads the folder and refuses modules that do not match the pin.
 
+From 0.4.0 a folder also holds `compat.json`, beside the bundle and not in it (`release.json`
+takes no other key, so an older Worker would refuse a bundle that carried it, and the pin covers
+only the bundle): `{"plans_from": [...]}`, the Worker versions that plan a proposal as this
+release's `pigeon` does, the release itself among them. `pigeon propose` reads it from its own
+version's folder and, when the Worker that answers is not listed and has no dry plan
+(`/_pigeon/console/plan`, worker 0.4.1 on), stops before staging with the step to take.
+A version is listed only when no planning crate the two link (spaces, spaces.plan, spaces.host,
+spaces.names, web, web.routes, cloud.cloudflare) changed a plan between them; check by planning
+the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 hold none:
+`propose` then cannot tell, and goes ahead as before. The release test holds the rule.
+
+- 0.4.0 plans from 0.3.18 and 0.3.19: spaces.plan 0.6.1 and web 0.3.3 (`publish::diff_to`)
+  came in 0.3.18, and no planning crate changed a plan since; 0.3.17 and before publish a kept
+  manifest with no `bucket` by diff, not whole.
+
 | Version | Bundle digest (modules only) |
 |---|---|
 | 0.1.0 | `sha256:490d41ef98cc91967fae113fe2960c0ba43d481c27b8b4a6bb483be0fc76a440` |

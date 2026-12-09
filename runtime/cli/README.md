@@ -9,7 +9,7 @@ pigeon: build, plan, propose, bootstrap and apply any space's repository.
 | `pigeon check` | Reads `.pigeon/space.toml` and `.pigeon/host.toml` and reports their problems. |
 | `pigeon build [--out DIR]` | Builds the site from `.pigeon/site.toml`. |
 | `pigeon plan [--direct] [--out plan.json]` | Plans the space against what its console (headless or not) last read, or against the account itself (`--direct`). |
-| `pigeon propose` | Stages the site and the released Worker in the console and proposes the plan (`PIGEON_PROPOSE_KEY`). |
+| `pigeon propose [--yes]` | Stages the site and the released Worker in the console and proposes the plan (`PIGEON_PROPOSE_KEY`). When another runtime's Worker answers, its dry plan is shown beside this one's and, once confirmed (`--yes` without a terminal), proposed as it planned it; a Worker without a dry plan whose planning this release does not share (`compat.json`, `runtime/releases/README.md`) stops it before staging, with the step to take. |
 | `pigeon apply --plan plan.json` | Applies a plan on the account's token: the bootstrap, for a space with no console. |
 | `pigeon enrol` | The one-time code for a console's first passkey (`console = true`); a headless console has none, its approvals coming from the approvers' consoles. |
 | `pigeon status` | The Worker's version and the proposals' outcomes, from the console (headless or not). |

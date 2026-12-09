@@ -1,10 +1,17 @@
 //! What the command line and the Worker's console agree on: the executor's snapshot of the
 //! account that a proposal is planned against, and the plain-text bindings a bundle's digest
-//! covers.
+//! covers; what a proposal sends and how a plan is shown across the two (a dry plan, a
+//! refusal); and the compatibility file beside a release.
+
+use std::collections::BTreeMap;
 
 use pigeon_cloud_cloudflare::machine::executor::space_binding;
 use pigeon_cloud_cloudflare::machine::run::{digest_with, texts};
+use pigeon_kit::Digest;
+use pigeon_kit::declare::{Offer, Placement};
 use pigeon_spaces_host::Read;
+use pigeon_spaces_plan::host::proposal::Inputs;
+use pigeon_spaces_plan::host::{HostPlan, HostStep};
 use serde::{Deserialize, Serialize};
 
 /// The environment variable holding a proposer key, when the session's proxy does not
@@ -22,6 +29,180 @@ pub const STATUS_PATH: &str = "/_pigeon/console/status";
 /// Where the command line asks the executor to read the account again, looking for zones a
 /// proposal will name that the space's record does not yet (`{"zones": [...]}`).
 pub const READ_PATH: &str = "/_pigeon/console/read";
+
+/// Where a proposer asks the console what it would plan for a proposal's inputs, storing
+/// nothing (a dry run: [`PlanAsked`] in, a [`PlanView`] out). Answered for the same keys as a
+/// proposal.
+pub const PLAN_PATH: &str = "/_pigeon/console/plan";
+
+/// What a console's status lists under `features`, beyond what worker 0.4.0 answered: it
+/// reads a proposal's `read_at_ms` ([`Submission`]) ...
+pub const FEATURE_READ_AT: &str = "read_at_ms";
+/// ... and answers the dry plan at [`PLAN_PATH`].
+pub const FEATURE_PLAN: &str = "plan";
+/// Every feature this build's console has, as its status lists them.
+pub const FEATURES: &[&str] = &[FEATURE_READ_AT, FEATURE_PLAN];
+
+/// The file beside a release's bundle (`runtime/releases/<v>/compat.json`; never in the
+/// bundle, since `release.json` takes no other key) naming the Workers whose planning that
+/// release's command line shares ([`Compat`]).
+pub const COMPAT_FILE: &str = "compat.json";
+
+/// What a release's [`COMPAT_FILE`] says: the live Worker versions that plan a proposal as
+/// this release's command line does (the same planning crates), so a proposal it makes
+/// against one of them is not refused for its digest. Always holds the release itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Compat {
+    pub plans_from: Vec<String>,
+}
+
+impl Compat {
+    /// Reads the file's bytes.
+    pub fn parse(bytes: &[u8]) -> Result<Compat, String> {
+        serde_json::from_slice(bytes).map_err(|e| format!("{COMPAT_FILE} does not read: {e}"))
+    }
+
+    /// Whether Worker `version` plans as this release's command line does.
+    pub fn plans_like(&self, version: &str) -> bool {
+        self.plans_from.iter().any(|v| v == version)
+    }
+}
+
+/// What a proposal sends: spaces.plan's `Submitted` and, to a console whose status lists
+/// [`FEATURE_READ_AT`], the `read_at_ms` of the read the command line planned against, so a
+/// refusal says whether the read moved or the planning differs. Sent without it to a console
+/// that does not list it (`Submitted` takes no other key there).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Submission {
+    pub inputs: Inputs,
+    pub digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_at_ms: Option<i64>,
+}
+
+/// What the dry plan ([`PLAN_PATH`]) takes: a proposal without its digest.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanAsked {
+    pub inputs: Inputs,
+}
+
+/// A plan as a console shows it to the command line, in its dry plan and in the refusal of a
+/// proposal planned otherwise: who planned it and against which read, the inline versions it
+/// planned with, each step's kind, digest and line, the publishes' counts, the approval's
+/// bundle and the route table. Enough to tell two plans apart; never a value.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlanView {
+    /// The runtime version that planned it.
+    pub worker: String,
+    /// The read of the account it was planned against.
+    #[serde(default)]
+    pub read_at_ms: Option<i64>,
+    /// The inline capabilities' versions it planned with (a release's, plan.md D1).
+    #[serde(default)]
+    pub inline: BTreeMap<String, String>,
+    pub digest: String,
+    #[serde(default)]
+    pub steps: Vec<StepView>,
+    #[serde(default)]
+    pub publish: Vec<PublishView>,
+    #[serde(default)]
+    pub approval_bundle: String,
+    #[serde(default)]
+    pub routes: String,
+    #[serde(default)]
+    pub stopped: bool,
+    /// How many steps change something.
+    #[serde(default)]
+    pub changes: usize,
+    #[serde(default)]
+    pub notes: Vec<String>,
+}
+
+/// One step of a [`PlanView`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepView {
+    pub kind: String,
+    /// [`step_digest`].
+    pub digest: String,
+    pub line: String,
+}
+
+/// A publish step's counts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublishView {
+    pub site: String,
+    pub bucket: String,
+    pub put: usize,
+    pub delete: usize,
+}
+
+impl PlanView {
+    /// `plan` as runtime `worker` planned it with `offer`, against the read of `read_at_ms`.
+    pub fn of(worker: &str, read_at_ms: Option<i64>, plan: &HostPlan, offer: &Offer) -> Self {
+        PlanView {
+            worker: worker.to_owned(),
+            read_at_ms,
+            inline: inline_versions(offer),
+            digest: plan.digest.clone(),
+            steps: plan
+                .steps
+                .iter()
+                .enumerate()
+                .map(|(i, s)| StepView {
+                    kind: s.kind().to_owned(),
+                    digest: step_digest(s),
+                    line: plan.lines.get(i).cloned().unwrap_or_else(|| s.line()),
+                })
+                .collect(),
+            publish: plan
+                .steps
+                .iter()
+                .filter_map(|s| match s {
+                    HostStep::Publish(p) => Some(PublishView {
+                        site: p.site.clone(),
+                        bucket: p.bucket.clone(),
+                        put: p.put.len(),
+                        delete: p.delete.len(),
+                    }),
+                    _ => None,
+                })
+                .collect(),
+            approval_bundle: plan.approval.bundle.clone(),
+            routes: plan.routes.clone(),
+            stopped: plan.stopped,
+            changes: plan.changes().count(),
+            notes: plan.notes.clone(),
+        }
+    }
+}
+
+/// A step's digest, over the step as planned (its canonical JSON): two plans' steps with the
+/// same digest are the same step.
+pub fn step_digest(step: &HostStep) -> String {
+    match Digest::of_typed("host.step", step) {
+        Ok(d) => d.to_string(),
+        Err(_) => Digest::of_text("host.step", &format!("{step:?}")).to_string(),
+    }
+}
+
+/// The capabilities `offer` runs inline, by name, at their versions (a `release.json`'s
+/// `inline`).
+pub fn inline_versions(offer: &Offer) -> BTreeMap<String, String> {
+    offer
+        .entries
+        .iter()
+        .filter(|e| e.placements.allowed.contains(&Placement::Inline))
+        .map(|e| {
+            (
+                e.declaration.name.clone(),
+                e.declaration.version.to_string(),
+            )
+        })
+        .collect()
+}
 
 /// The executor's last read of the account, which `propose` plans against.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
