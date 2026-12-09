@@ -9,7 +9,11 @@
 //!   Reads only.
 //! - `propose`: for a space with a console, headless or not: the plan, its artifacts staged
 //!   and the proposal sent; the owner approves it with a passkey (or, headless, an approver
-//!   from their own platform's console) and the Worker's executor applies it.
+//!   from their own platform's console) and the Worker's executor applies it. The Worker
+//!   plans it again and refuses another digest, so another runtime's Worker is asked first: its
+//!   dry plan, shown beside this one's and proposed once confirmed (`--yes`), or, before 0.4.1,
+//!   this release's `compat.json`, which stops the proposal before staging when that Worker's
+//!   planning is not this pigeon's.
 //! - `apply --plan plan.json`: a bootstrap: read and plan again, refuse unless the digest is
 //!   the one given, then run it on the run's key.
 //! - `enrol`: for a space with a console page (`console = true`), after its first apply: a
@@ -49,11 +53,14 @@ use pigeon_cloud_cloudflare::machine::read::ReadAccount;
 use pigeon_cloud_cloudflare::machine::run::RunPlan;
 use pigeon_kit::declare::Offer;
 use pigeon_kit::{Day, Env};
-use pigeon_runtime_transport::console::{Snapshot, bundle_digest, space_texts};
+use pigeon_runtime_transport::console::{
+    COMPAT_FILE, Compat, FEATURE_PLAN, FEATURE_READ_AT, PLAN_PATH, PlanAsked, PlanView, Snapshot,
+    StepView, Submission, bundle_digest, space_texts,
+};
 use pigeon_runtime_transport::{ApiObjects, Keys, Memory, Runner};
 use pigeon_spaces::host::{HostSettings, OLD_PATH, PATH};
 use pigeon_spaces_host::{Read, Space};
-use pigeon_spaces_plan::host::proposal::{Inputs, Submitted};
+use pigeon_spaces_plan::host::proposal::Inputs;
 use pigeon_spaces_plan::host::run::{
     Authorization, BUNDLE_FILES, BundleRef, ModuleRef, RELEASE_FILE, Release, check_approved,
     content_type,
@@ -99,8 +106,18 @@ enum Command {
     },
     /// Read the account and print the plan; writes plan.json.
     Plan(Args),
-    /// Plan, stage the artifacts and send the proposal for the owner's approval.
-    Propose(Args),
+    /// Plan, stage the artifacts and send the proposal for the owner's approval. When the
+    /// Worker that answers is another runtime's, its dry plan is shown beside this one's and,
+    /// once confirmed, proposed as it planned it; a Worker without one whose planning this
+    /// pigeon does not share (the release's compat.json) is refused before anything is staged.
+    Propose {
+        #[command(flatten)]
+        args: Args,
+        /// Propose the plan another runtime's Worker made without asking, when it is not this
+        /// pigeon's (for a run with no one at the terminal).
+        #[arg(long)]
+        yes: bool,
+    },
     /// Apply exactly the plan in plan.json, on the run's key (a bootstrap).
     Apply {
         /// The plan made by `plan`.
@@ -353,12 +370,31 @@ async fn bundle_files(r: &Repo, args: &Args) -> Result<Vec<(String, Vec<u8>)>> {
     Ok(files)
 }
 
-/// A proposal's inputs from the repository, their bytes kept in `staged`.
+/// A proposal's inputs from the repository, their bytes kept in `staged`, and the space as the
+/// Worker plans it: with the inline versions the bundle's `release.json` names (plan.md D1),
+/// as the Worker's `offer_for` does, else this build's.
 struct Built {
     inputs: Inputs,
     staged: Memory,
     forward_to: Option<String>,
     notes: Vec<String>,
+    space: Space,
+    offer: Offer,
+}
+
+/// The offer a bundle's files plan with: this build's, its inline versions those the bundle's
+/// `release.json` names when it holds one (`spaces.host::offer_as`, as the Worker plans).
+fn offer_of(files: &[(String, Vec<u8>)]) -> Result<Offer> {
+    let Some((_, bytes)) = files.iter().find(|(n, _)| n == RELEASE_FILE.0) else {
+        return Ok(offer());
+    };
+    let release = Release::parse(bytes).map_err(|p| anyhow!("{p}"))?;
+    pigeon_spaces_host::offer_as(&offer(), &release.inline).map_err(|p| {
+        anyhow!(
+            "the bundle's {} names what this pigeon does not run inline:\n{p}",
+            RELEASE_FILE.0
+        )
+    })
 }
 
 async fn built(r: &Repo, args: &Args) -> Result<Built> {
@@ -374,6 +410,13 @@ async fn built(r: &Repo, args: &Args) -> Result<Built> {
     };
     let forward_to = env_var("FORWARD_TO");
     let files = bundle_files(r, args).await?;
+    let offer = offer_of(&files)?;
+    let space = if offer == r.space.offer {
+        r.space.clone()
+    } else {
+        Space::load(&r.record_text, &r.settings_text, &offer, &env_var)
+            .map_err(|p| anyhow!("the record and its settings do not hold:\n{p}"))?
+    };
     let texts = space_texts(forward_to.as_deref(), &r.record_text, &r.settings_text);
     let digest = bundle_digest(
         files.iter().map(|(n, b)| (n.as_str(), b.as_slice())),
@@ -400,13 +443,15 @@ async fn built(r: &Repo, args: &Args) -> Result<Built> {
         staged,
         forward_to,
         notes,
+        space,
+        offer,
     })
 }
 
-fn plan_with(r: &Repo, b: &Built, read: &Read, notes: Vec<String>) -> Result<HostPlan> {
+fn plan_with(b: &Built, read: &Read, notes: Vec<String>) -> Result<HostPlan> {
     let mut all = b.notes.clone();
     all.extend(notes);
-    r.space
+    b.space
         .plan(
             read,
             b.inputs.site.as_ref(),
@@ -513,7 +558,7 @@ async fn plan_direct(
     {
         bail!("the mail stage needs Email Routing's settings, which the key cannot read");
     }
-    let plan = plan_with(r, b, &got.read, got.notes.clone())?;
+    let plan = plan_with(b, &got.read, got.notes.clone())?;
     Ok((plan, got))
 }
 
@@ -705,6 +750,209 @@ struct Missing {
     missing: Vec<String>,
 }
 
+/// This pigeon's version: the runtime whose planning it carries.
+const PIGEON: &str = env!("CARGO_PKG_VERSION");
+
+/// The Worker that answers a space's console, from its status: its runtime version and what it
+/// takes beyond 0.4.0's (none listed before 0.4.1).
+#[derive(Debug, Deserialize)]
+struct Live {
+    #[serde(rename = "worker")]
+    version: String,
+    #[serde(default)]
+    features: Vec<String>,
+}
+
+impl Live {
+    fn has(&self, feature: &str) -> bool {
+        self.features.iter().any(|f| f == feature)
+    }
+}
+
+async fn live_worker(c: &Console) -> Result<Live> {
+    c.get(pigeon_runtime_transport::console::STATUS_PATH).await
+}
+
+/// Whether Worker `live` plans as this pigeon does, by this pigeon's release's compat.json
+/// (`runtime/releases/<this version>/`, the planning this pigeon carries): when it does not,
+/// stops before anything is staged, with the step to take. A release without the file (before
+/// 0.4.0, or not cut yet) cannot say: the proposal goes ahead, as before.
+async fn check_worker(live: &str) -> Result<()> {
+    if live == PIGEON {
+        return Ok(());
+    }
+    let url = format!("{RELEASES}/{PIGEON}/{COMPAT_FILE}");
+    let Some(bytes) = http::download_if_there(&url).await? else {
+        eprintln!(
+            "note: Worker {live} answers and this pigeon is {PIGEON}, whose release has no \
+             {COMPAT_FILE}: whether they plan alike is not known"
+        );
+        return Ok(());
+    };
+    let compat = Compat::parse(&bytes).map_err(|e| anyhow!("{url}: {e}"))?;
+    match compat_stop(&compat, live) {
+        Some(stop) => Err(anyhow!(stop)),
+        None => Ok(()),
+    }
+}
+
+/// What stops a proposal from this pigeon to Worker `live`, by this pigeon's `compat`: none
+/// when `live` plans as it does; else why, and the stepping path.
+fn compat_stop(compat: &Compat, live: &str) -> Option<String> {
+    if live == PIGEON || compat.plans_like(live) {
+        return None;
+    }
+    let oldest = compat
+        .plans_from
+        .iter()
+        .filter_map(|v| pigeon_kit::Version::parse(v).ok().map(|p| (p, v)))
+        .min()
+        .map_or(PIGEON, |(_, v)| v.as_str());
+    Some(format!(
+        "Worker {live} answers this space and does not plan as pigeon {PIGEON} does (runtime \
+         {PIGEON} plans from Worker {}): it would refuse this proposal's digest, so nothing was \
+         staged. Step through first: pin runtime {oldest} (and its bundle digest) in {PATH} and \
+         propose it with the pigeon built at runtime {live}, whose planning Worker {live} \
+         shares; once Worker {oldest} answers (`pigeon status`), pin the runtime you want again \
+         and propose it with this pigeon.",
+        compat.plans_from.join(", ")
+    ))
+}
+
+/// Whether `p` is worth proposing: a plan that stops, or changes nothing, is said and not sent.
+fn worth_proposing(p: &PlanView) -> bool {
+    if p.stopped {
+        println!("the plan is stopped: nothing to propose");
+        return false;
+    }
+    if p.changes == 0 {
+        println!("nothing to change: no proposal sent");
+        return false;
+    }
+    true
+}
+
+/// Stages what the Worker lacks of `b`'s artifacts.
+async fn stage(c: &Console, b: &Built) -> Result<()> {
+    let hashes: Vec<String> = b.staged.0.keys().cloned().collect();
+    let missing: Missing = c
+        .post("/_pigeon/stage/missing", &json!({ "hashes": hashes }))
+        .await?;
+    for h in &missing.missing {
+        let bytes = b.staged.0.get(h).cloned().context("a staged hash")?;
+        let _: serde_json::Value = c.post_bytes(&format!("/_pigeon/stage/{h}"), bytes).await?;
+    }
+    println!(
+        "staged {} artifact(s) ({} already there)",
+        missing.missing.len(),
+        hashes.len() - missing.missing.len()
+    );
+    Ok(())
+}
+
+/// Asks at the terminal whether to go on (`question`); `yes` answers it. Refused without a
+/// terminal to ask at.
+fn confirm(yes: bool, question: &str) -> Result<()> {
+    use std::io::{BufRead as _, IsTerminal as _, Write as _};
+    if yes {
+        println!("{question} yes (--yes)");
+        return Ok(());
+    }
+    if !std::io::stdin().is_terminal() {
+        bail!("{question} Nobody is at the terminal to say: pass --yes to propose it");
+    }
+    print!("{question} [y/N] ");
+    std::io::stdout().flush()?;
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line)?;
+    if matches!(line.trim(), "y" | "Y" | "yes") {
+        Ok(())
+    } else {
+        bail!("not proposed")
+    }
+}
+
+/// Two plans of the same inputs side by side: who planned each and against which read, then
+/// what differs. A step in both (the same digest) is not shown; `-` is only this pigeon's,
+/// `+` only the Worker's.
+fn plan_diff(mine: &PlanView, theirs: &PlanView) -> String {
+    let at = |v: &PlanView| v.read_at_ms.map_or("?".to_owned(), |a| a.to_string());
+    let mut out = format!(
+        "the Worker plans otherwise than this pigeon:\n  - pigeon {} (read of {}): {}\n  + \
+         Worker {} (read of {}): {}\n",
+        mine.worker,
+        at(mine),
+        mine.digest,
+        theirs.worker,
+        at(theirs),
+        theirs.digest
+    );
+    if mine.inline != theirs.inline {
+        let list = |v: &PlanView| {
+            v.inline
+                .iter()
+                .map(|(n, x)| format!("{n}@{x}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        out.push_str(&format!(
+            "  inline: - {}\n          + {}\n",
+            list(mine),
+            list(theirs)
+        ));
+    }
+    if mine.routes != theirs.routes {
+        out.push_str(&format!(
+            "  routes: - {}\n          + {}\n",
+            mine.routes, theirs.routes
+        ));
+    }
+    let mut left: Vec<Option<&StepView>> = mine.steps.iter().map(Some).collect();
+    let mut same = 0;
+    let mut steps = String::new();
+    for s in &theirs.steps {
+        match left
+            .iter_mut()
+            .find(|m| m.is_some_and(|m| m.digest == s.digest))
+        {
+            Some(m) => {
+                *m = None;
+                same += 1;
+            }
+            None => steps.push_str(&format!("  + [{}] {}\n", s.kind, s.line)),
+        }
+    }
+    for s in left.into_iter().flatten() {
+        steps.push_str(&format!("  - [{}] {}\n", s.kind, s.line));
+    }
+    out.push_str(&steps);
+    out.push_str(&format!("  {same} step(s) the same\n"));
+    if mine.approval_bundle != theirs.approval_bundle {
+        out.push_str(&format!(
+            "  approval bundle: - {}\n                   + {}\n",
+            mine.approval_bundle, theirs.approval_bundle
+        ));
+    }
+    out
+}
+
+/// A proposal's refusal in words: the Worker's error and, when it says how it planned (from
+/// runtime 0.4.1), its plan beside this pigeon's.
+fn refusal_text(status: u16, answer: &Value, mine: &PlanView) -> String {
+    let error = answer["error"].as_str().unwrap_or("refused");
+    let mut out = format!("POST /_pigeon/console/proposals: HTTP {status}: {error}");
+    if status == 409
+        && answer.get("steps").is_some()
+        && let Ok(theirs) = serde_json::from_value::<PlanView>(answer.clone())
+    {
+        out.push('\n');
+        out.push_str(&plan_diff(mine, &theirs));
+    } else if answer.get("error").is_none() {
+        out.push_str(&format!(": {answer}"));
+    }
+    out
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
@@ -754,7 +1002,7 @@ async fn main() -> Result<()> {
             let plan = if settings(&r).runs_executor() && !args.direct {
                 let c = console(&r, &args)?;
                 let s = snapshot_for(&c, &r).await?;
-                let p = plan_with(&r, &b, &s.read, vec![])?;
+                let p = plan_with(&b, &s.read, vec![])?;
                 println!(
                     "(against the executor's read of {} s ago)",
                     (now_ms() - s.read_at_ms) / 1000
@@ -768,52 +1016,73 @@ async fn main() -> Result<()> {
                 .with_context(|| format!("writing {}", args.out.display()))?;
             println!("wrote {}", args.out.display());
         }
-        Command::Propose(args) => {
+        Command::Propose { args, yes } => {
             let r = load(&root)?;
             if !settings(&r).runs_executor() {
                 bail!("{PATH} names no console: `pigeon apply` a plan instead");
             }
-            let b = built(&r, &args).await?;
             let c = console(&r, &args)?;
-            let s = snapshot_for(&c, &r).await?;
-            let plan = plan_with(&r, &b, &s.read, vec![])?;
-            print_plan(&plan);
-            if plan.stopped {
-                bail!("the plan is stopped: nothing to propose");
+            let live = live_worker(&c).await?;
+            // Another runtime answers: plan as it does when it can say how (its dry plan), or
+            // stop before staging when its planning is not this pigeon's.
+            let dry = live.version != PIGEON && live.has(FEATURE_PLAN);
+            if !dry {
+                check_worker(&live.version).await?;
             }
-            if plan.changes().count() == 0 {
-                println!("nothing to change: no proposal sent");
+            let b = built(&r, &args).await?;
+            let s = snapshot_for(&c, &r).await?;
+            let plan = plan_with(&b, &s.read, vec![])?;
+            print_plan(&plan);
+            let mine = PlanView::of(PIGEON, Some(s.read_at_ms), &plan, &b.offer);
+            if !dry && !worth_proposing(&mine) {
                 return Ok(());
             }
-            let hashes: Vec<String> = b.staged.0.keys().cloned().collect();
-            let missing: Missing = c
-                .post("/_pigeon/stage/missing", &json!({ "hashes": hashes }))
-                .await?;
-            for h in &missing.missing {
-                let bytes = b.staged.0.get(h).cloned().context("a staged hash")?;
-                let _: serde_json::Value =
-                    c.post_bytes(&format!("/_pigeon/stage/{h}"), bytes).await?;
+            stage(&c, &b).await?;
+            let (digest, read_at_ms) = if dry {
+                let theirs: PlanView = c
+                    .post(
+                        PLAN_PATH,
+                        &PlanAsked {
+                            inputs: b.inputs.clone(),
+                        },
+                    )
+                    .await?;
+                if theirs.digest != mine.digest {
+                    print!("{}", plan_diff(&mine, &theirs));
+                }
+                if !worth_proposing(&theirs) {
+                    return Ok(());
+                }
+                if theirs.digest != mine.digest {
+                    confirm(
+                        yes,
+                        &format!(
+                            "propose the plan Worker {} made ({}), for the owner to approve?",
+                            theirs.worker, theirs.digest
+                        ),
+                    )?;
+                }
+                (theirs.digest, theirs.read_at_ms.unwrap_or(s.read_at_ms))
+            } else {
+                (mine.digest.clone(), s.read_at_ms)
+            };
+            let sub = Submission {
+                inputs: b.inputs,
+                digest: digest.clone(),
+                read_at_ms: live.has(FEATURE_READ_AT).then_some(read_at_ms),
+            };
+            let (status, answer) = c.post_any("/_pigeon/console/proposals", &sub).await?;
+            if !(200..300).contains(&status) {
+                bail!("{}", refusal_text(status, &answer, &mine));
             }
-            println!(
-                "staged {} artifact(s) ({} already there)",
-                missing.missing.len(),
-                hashes.len() - missing.missing.len()
-            );
-            let p: Proposed = c
-                .post(
-                    "/_pigeon/console/proposals",
-                    &Submitted {
-                        inputs: b.inputs,
-                        digest: plan.digest.clone(),
-                    },
-                )
-                .await?;
-            if p.digest != plan.digest {
+            let p: Proposed = serde_json::from_value(answer)
+                .context("POST /_pigeon/console/proposals: the answer does not read")?;
+            if p.digest != digest {
                 bail!(
                     "the Worker planned {} for proposal {}, not {}",
                     p.digest,
                     p.id,
-                    plan.digest
+                    digest
                 );
             }
             println!(
@@ -842,7 +1111,7 @@ async fn main() -> Result<()> {
                 bootstrap: BOOTSTRAP_KEY.into(),
                 account: d.account.clone(),
                 settings: r.space.settings.clone(),
-                carries: r.space.carries(),
+                carries: b.space.carries(),
                 read: got.read,
                 ids: got.ids,
                 site: b.inputs.site.clone(),
@@ -1071,6 +1340,7 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../releases");
         let readme = std::fs::read_to_string(dir.join("README.md")).unwrap();
         let mut rows = 0;
+        let mut versions = Vec::new();
         for line in readme.lines() {
             let cells: Vec<&str> = line.split('|').map(str::trim).collect();
             let [_, version, digest, _] = cells.as_slice() else {
@@ -1098,6 +1368,7 @@ mod tests {
             }
             let made = super::bundle_digest(files.iter().map(|(n, b)| (*n, b.as_slice())), &[]);
             assert_eq!(made, digest, "release {version}");
+            versions.push((*version).to_owned());
             rows += 1;
         }
         let folders = std::fs::read_dir(&dir)
@@ -1105,6 +1376,181 @@ mod tests {
             .filter(|e| e.as_ref().unwrap().path().is_dir())
             .count();
         assert_eq!(rows, folders, "a row for every release folder");
+        for version in &versions {
+            each_release_from_0_4_0_says_whose_planning_it_shares(&dir, version, &versions);
+        }
+    }
+
+    /// A release from 0.4.0 on holds compat.json beside its bundle (never in it: release.json
+    /// takes no other key, and the pin covers only the bundle): the Workers it plans as, which
+    /// `pigeon propose` checks before staging. It names the release itself and only releases
+    /// no newer, each once. Releases before 0.4.0 may lack it; `propose` then cannot tell.
+    fn each_release_from_0_4_0_says_whose_planning_it_shares(
+        dir: &std::path::Path,
+        version: &str,
+        versions: &[String],
+    ) {
+        use pigeon_kit::Version;
+        let v = Version::parse(version).unwrap();
+        let file = dir.join(version).join(super::COMPAT_FILE);
+        let Ok(bytes) = std::fs::read(&file) else {
+            assert!(
+                v < Version::parse("0.4.0").unwrap(),
+                "release {version} has no {}",
+                super::COMPAT_FILE
+            );
+            return;
+        };
+        let compat = super::Compat::parse(&bytes).unwrap();
+        assert!(compat.plans_like(version), "release {version}: {compat:?}");
+        let mut seen = std::collections::BTreeSet::new();
+        for from in &compat.plans_from {
+            assert!(seen.insert(from), "release {version} lists {from} twice");
+            assert!(
+                versions.contains(from),
+                "release {version} lists {from}, no release"
+            );
+            assert!(
+                Version::parse(from).unwrap() <= v,
+                "release {version} lists a newer {from}"
+            );
+        }
+    }
+
+    /// The compatibility check: a Worker this pigeon's release plans from goes ahead; another
+    /// stops with the step to take, the oldest Worker listed to step to.
+    #[test]
+    fn a_worker_whose_planning_differs_stops_the_proposal_with_the_step() {
+        let compat = super::Compat {
+            plans_from: vec!["0.3.19".into(), "0.3.18".into(), super::PIGEON.into()],
+        };
+        assert_eq!(super::compat_stop(&compat, "0.3.18"), None);
+        assert_eq!(super::compat_stop(&compat, super::PIGEON), None);
+        let none = super::Compat { plans_from: vec![] };
+        assert_eq!(super::compat_stop(&none, super::PIGEON), None, "itself");
+        let stop = super::compat_stop(&compat, "0.3.16").unwrap();
+        assert!(stop.contains("Worker 0.3.16 answers"), "{stop}");
+        assert!(stop.contains("nothing was staged"), "{stop}");
+        assert!(stop.contains("pin runtime 0.3.18"), "{stop}");
+        assert!(
+            stop.contains("the pigeon built at runtime 0.3.16"),
+            "{stop}"
+        );
+    }
+
+    fn view(worker: &str, digest: &str, steps: &[(&str, &str, &str)]) -> super::PlanView {
+        super::PlanView {
+            worker: worker.into(),
+            read_at_ms: Some(1_000),
+            inline: [("site".to_owned(), "0.2.4".to_owned())].into(),
+            digest: digest.into(),
+            steps: steps
+                .iter()
+                .map(|(kind, digest, line)| super::StepView {
+                    kind: (*kind).into(),
+                    digest: (*digest).into(),
+                    line: (*line).into(),
+                })
+                .collect(),
+            publish: vec![],
+            approval_bundle: "v1:ab".into(),
+            routes: "v1:rr".into(),
+            stopped: false,
+            changes: 1,
+            notes: vec![],
+        }
+    }
+
+    /// Two plans' differences, step by step: a step both make is counted, not shown.
+    #[test]
+    fn the_step_diff_shows_only_what_differs() {
+        let mine = view(
+            "0.4.1",
+            "v1:aa",
+            &[
+                ("unchanged", "v1:01", "bucket b is as it should be"),
+                (
+                    "change",
+                    "v1:02",
+                    "publish site main: 3 to upload, 0 to delete",
+                ),
+            ],
+        );
+        let mut theirs = view(
+            "0.4.0",
+            "v1:bb",
+            &[
+                ("unchanged", "v1:01", "bucket b is as it should be"),
+                (
+                    "change",
+                    "v1:03",
+                    "publish site main: 9 to upload, 0 to delete",
+                ),
+            ],
+        );
+        theirs.inline.insert("site".into(), "0.2.3".into());
+        let d = super::plan_diff(&mine, &theirs);
+        assert!(d.contains("- pigeon 0.4.1 (read of 1000): v1:aa"), "{d}");
+        assert!(d.contains("+ Worker 0.4.0 (read of 1000): v1:bb"), "{d}");
+        assert!(d.contains("inline: - site@0.2.4"), "{d}");
+        assert!(d.contains("+ site@0.2.3"), "{d}");
+        assert!(
+            d.contains("  + [change] publish site main: 9 to upload"),
+            "{d}"
+        );
+        assert!(
+            d.contains("  - [change] publish site main: 3 to upload"),
+            "{d}"
+        );
+        assert!(!d.contains("bucket b"), "{d}");
+        assert!(d.contains("1 step(s) the same"), "{d}");
+        assert!(!d.contains("routes"), "{d}");
+    }
+
+    /// A 409 from a Worker that says how it planned shows its plan beside this pigeon's; an
+    /// older Worker's only its error.
+    #[test]
+    fn a_refusal_shows_the_worker_s_plan_when_it_gives_one() {
+        let mine = view("0.4.1", "v1:aa", &[("change", "v1:02", "upload")]);
+        let mut body =
+            serde_json::to_value(view("0.4.1", "v1:bb", &[("change", "v1:03", "upload")])).unwrap();
+        body["ok"] = false.into();
+        body["error"] = "planned by different logic (worker 0.4.1)".into();
+        let t = super::refusal_text(409, &body, &mine);
+        assert!(t.contains("HTTP 409: planned by different logic"), "{t}");
+        assert!(
+            t.contains("+ [change] upload") && t.contains("- [change] upload"),
+            "{t}"
+        );
+        let old = serde_json::json!({"ok": false, "error": "the snapshot moved; plan again",
+            "digest": "v1:bb", "proposed": "v1:aa"});
+        let t = super::refusal_text(409, &old, &mine);
+        assert_eq!(
+            t,
+            "POST /_pigeon/console/proposals: HTTP 409: the snapshot moved; plan again"
+        );
+    }
+
+    /// The CLI plans with the inline versions the bundle's release.json names, as the Worker
+    /// does; without one, its own.
+    #[test]
+    fn a_bundle_s_release_sets_the_inline_versions_planned_with() {
+        let own = super::offer_of(&[]).unwrap();
+        assert_eq!(own, super::offer());
+        let files = vec![(
+            super::RELEASE_FILE.0.to_owned(),
+            br#"{"version": "0.3.18", "inline": {"site": "0.2.3"}}"#.to_vec(),
+        )];
+        let offer = super::offer_of(&files).unwrap();
+        assert_eq!(
+            pigeon_runtime_transport::console::inline_versions(&offer)["site"],
+            "0.2.3"
+        );
+        let files = vec![(
+            super::RELEASE_FILE.0.to_owned(),
+            br#"{"version": "0.3.18", "inline": {"email.import": "1.0.0"}}"#.to_vec(),
+        )];
+        assert!(super::offer_of(&files).is_err());
     }
 
     /// This build's own release folder, once it is cut, says what this build carries: a

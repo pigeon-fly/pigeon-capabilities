@@ -6,11 +6,13 @@ use pigeon_cloud_cloudflare::machine::run::check_digest;
 use pigeon_identity_passkeys::{Assertion, issue, purpose, request_options, write_digest};
 use pigeon_kit::Env;
 use pigeon_kit::declare::Offer;
-use pigeon_runtime_transport::console::Snapshot;
+pub use pigeon_runtime_transport::console::PLAN_PATH;
 use pigeon_runtime_transport::console::space_texts;
+use pigeon_runtime_transport::console::{FEATURES, PlanAsked, PlanView, Snapshot, Submission};
 use pigeon_runtime_transport::{Http, Staged as _};
 use pigeon_spaces_host::offer_as;
-use pigeon_spaces_plan::host::proposal::{Inputs, Submitted};
+use pigeon_spaces_plan::host::HostPlan;
+use pigeon_spaces_plan::host::proposal::Inputs;
 use pigeon_spaces_plan::host::run::{
     BundleRef, RELEASE_FILE, Release, bundle_digest, check_staged,
 };
@@ -91,7 +93,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 
     /// What the command line reads to see a proposal through: the Worker that answers (its
-    /// runtime version and route table, so a rollout shows when it is live), when the
+    /// runtime version, what it takes beyond 0.4.0's (`features`: a proposal's `read_at_ms`,
+    /// the dry plan) and route table, so a rollout shows when it is live), when the
     /// account was last read, and the newest proposals with where each is and how its run
     /// ended. Nothing in it is secret: no inputs, no approval's binding, no token.
     pub(super) async fn status_reply(&self) -> Result<Reply, Reply> {
@@ -130,6 +133,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             json!({
                 "space": self.cfg.space,
                 "worker": env!("CARGO_PKG_VERSION"),
+                "features": FEATURES,
                 "routes": self.cfg.routes,
                 "read_at_ms": read_at_ms,
                 "proposals": proposals,
@@ -248,14 +252,17 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Ok(Reply::json(200, json!({"ok": true, "staged": sha256})))
     }
 
-    /// A proposal: checked, planned here against the snapshot, refused unless that is the
-    /// digest the command line planned; kept for a day.
-    pub(super) async fn propose(&self, by: &str, req: &Req<'_>, env: &Env) -> Result<Reply, Reply> {
-        let sub: Submitted = parse(req.body)?;
-        self.cfg
-            .load(&sub.inputs)
-            .map_err(|e| Reply::error(422, e))?;
-        if let Some(m) = &sub.inputs.site {
+    /// What a proposal of `inputs` plans here: the inputs checked (this space, its site
+    /// staged), the offer they plan with (this build's, or the release their bundle carries),
+    /// planned against the executor's snapshot. The plan, the offer and the snapshot's
+    /// `read_at_ms`.
+    pub(super) async fn plan_for(
+        &self,
+        inputs: &Inputs,
+        env: &Env,
+    ) -> Result<(HostPlan, Offer, i64), Reply> {
+        self.cfg.load(inputs).map_err(|e| Reply::error(422, e))?;
+        if let Some(m) = &inputs.site {
             for (k, e) in &m.objects {
                 if !self
                     .state
@@ -268,12 +275,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             }
         }
         let offer = self
-            .offer_for(&sub.inputs)
+            .offer_for(inputs)
             .await
             .map_err(|e| Reply::error(422, format!("the Worker bundle: {e}")))?;
         let space = self
             .cfg
-            .load_with(&sub.inputs, &offer)
+            .load_with(inputs, &offer)
             .map_err(|e| Reply::error(422, e))?;
         let (snapshot, _) = get_json::<S, Snapshot>(self.state, keys::SNAPSHOT)
             .await
@@ -282,18 +289,34 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let plan = space
             .plan(
                 &snapshot.read,
-                sub.inputs.site.as_ref(),
-                sub.inputs.bundle.as_ref().and_then(|b| b.digest.clone()),
+                inputs.site.as_ref(),
+                inputs.bundle.as_ref().and_then(|b| b.digest.clone()),
                 env.day_utc(),
                 vec![],
             )
             .map_err(|e| Reply::error(422, e.to_string()))?;
+        Ok((plan, offer, snapshot.read_at_ms))
+    }
+
+    /// The dry plan (`console::PLAN_PATH`): what a proposal of these inputs would plan here,
+    /// with its digest, for the command line to show and propose as planned here. The same
+    /// checks as a proposal's, for the same keys; nothing is kept.
+    pub(super) async fn dry_plan(&self, req: &Req<'_>, env: &Env) -> Result<Reply, Reply> {
+        let asked: PlanAsked = parse(req.body)?;
+        let (plan, offer, read_at_ms) = self.plan_for(&asked.inputs, env).await?;
+        let view = PlanView::of(env!("CARGO_PKG_VERSION"), Some(read_at_ms), &plan, &offer);
+        let mut body = serde_json::to_value(view).map_err(internal)?;
+        body["ok"] = json!(true);
+        Ok(Reply::json(200, body))
+    }
+
+    /// A proposal: checked, planned here against the snapshot, refused unless that is the
+    /// digest the command line planned; kept for a day.
+    pub(super) async fn propose(&self, by: &str, req: &Req<'_>, env: &Env) -> Result<Reply, Reply> {
+        let sub: Submission = parse(req.body)?;
+        let (plan, offer, read_at_ms) = self.plan_for(&sub.inputs, env).await?;
         if plan.digest != sub.digest {
-            return Err(Reply::json(
-                409,
-                json!({"ok": false, "error": "the plan here is not the one proposed: the snapshot moved; plan again",
-                    "digest": plan.digest, "proposed": sub.digest}),
-            ));
+            return Err(refused_digest(&sub, &plan, &offer, read_at_ms));
         }
         if plan.stopped || plan.changes().count() == 0 {
             return Err(Reply::error(422, "the plan is stopped or changes nothing"));
@@ -526,6 +549,46 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .await;
         Ok(Reply::json(200, json!({"ok": true})))
     }
+}
+
+/// The refusal of a proposal whose digest is not the one planned here (409): why, as far as
+/// can be told, and the plan here as [`PlanView`], for the command line to set beside its own.
+/// "The snapshot moved" only when the proposal names the read it was planned against and that
+/// read is not the one kept; otherwise the planning differs (another runtime's logic).
+pub fn refused_digest(sub: &Submission, plan: &HostPlan, offer: &Offer, read_at_ms: i64) -> Reply {
+    let worker = env!("CARGO_PKG_VERSION");
+    let (why, error) = match sub.read_at_ms {
+        Some(at) if at != read_at_ms => (
+            "snapshot_moved",
+            format!(
+                "the plan here is not the one proposed: the snapshot moved (proposed against the \
+                 read of {at}, the executor's is of {read_at_ms}); plan again"
+            ),
+        ),
+        Some(_) => (
+            "planned_differently",
+            format!(
+                "the plan here is not the one proposed: planned by different logic (worker \
+                 {worker}), against the same read of the account"
+            ),
+        ),
+        None => (
+            "planned_differently",
+            format!(
+                "the plan here is not the one proposed: planned by different logic (worker \
+                 {worker}), or against another read than the executor's (of {read_at_ms}): the \
+                 proposal does not say which read it was planned against"
+            ),
+        ),
+    };
+    let view = PlanView::of(worker, Some(read_at_ms), plan, offer);
+    let mut body = serde_json::to_value(view).unwrap_or_else(|_| json!({}));
+    body["ok"] = json!(false);
+    body["error"] = json!(error);
+    body["why"] = json!(why);
+    body["proposed"] = json!(sub.digest);
+    body["proposed_read_at_ms"] = json!(sub.read_at_ms);
+    Reply::json(409, body)
 }
 
 /// Whether `p` may be approved with a passkey on this console: not when its settings make the

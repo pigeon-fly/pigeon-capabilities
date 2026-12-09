@@ -9,4 +9,7 @@ replay scripts. `Keys` holds the run's token, the parent key and the tokens mint
 
 `console` holds what both sides of the console agree on: the snapshot the cron keeps, the
 proposer key's variable and prefixes, and the bundle digest with the space's texts (`PIGEON_SPACE`,
-`FORWARD_TO`).
+`FORWARD_TO`); what a proposal sends (`Submission`, with the read it was planned against where
+the status lists it) and the dry plan takes (`PlanAsked`, `PLAN_PATH`); a plan as the two show
+it to each other (`PlanView`, each step by kind, digest and line); and a release's
+`compat.json` (`Compat`), the Workers whose planning it shares.

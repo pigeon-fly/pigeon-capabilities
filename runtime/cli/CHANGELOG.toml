@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.4.1"
+summary = "`pigeon propose` reads the console's status first. A Worker of another runtime with a dry plan (0.4.1 on) is asked what it plans; its steps are shown beside this pigeon's and, once confirmed (`--yes` for no one at the terminal), its digest proposed, which the owner's passkey approves as it planned it. One without (0.4.0 and before) whose planning this pigeon's release does not share (`runtime/releases/<v>/compat.json`, `plans_from`) stops the proposal before anything is staged, with the step to take. A proposal names the read it was planned against where the status lists `read_at_ms`, and a 409 that carries the Worker's plan is shown step by step beside this pigeon's. Plans with the inline versions the bundle's `release.json` names, as the Worker does, not this build's. The release test requires compat.json from 0.4.0 on: it names the release itself and only releases no newer."
+
+[[entry]]
 version = "0.4.0"
 summary = "Released with worker 0.4.0: `plan`, `propose`, `status` and `trust-key` go through a headless console as through one with a page; `enrol` is refused for a headless console, whose approvals come from the approvers' consoles. `pigeon proposer-key new [--label …]`: a proposer key made from the OS's randomness, printed once, and the request (only its hash) an approver pastes into their console under this space."
 

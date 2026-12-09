@@ -8,6 +8,7 @@ use pigeon_runtime_transport::console::PROPOSE_KEY_ENV;
 use pigeon_web_console::host::CLI_COOKIE;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 fn client() -> Result<reqwest::Client> {
     reqwest::Client::builder()
@@ -112,6 +113,16 @@ impl Console {
         what: &str,
         r: reqwest::RequestBuilder,
     ) -> Result<R> {
+        let (status, body) = self.json_answer(what, r).await?;
+        if !(200..300).contains(&status) {
+            bail!("{what}: HTTP {status}: {}", String::from_utf8_lossy(&body));
+        }
+        serde_json::from_slice(&body).with_context(|| format!("{what}: the answer does not read"))
+    }
+
+    /// The console's JSON answer, whatever its status, with that status; a gate's page (not
+    /// JSON) refused.
+    async fn json_answer(&self, what: &str, r: reqwest::RequestBuilder) -> Result<(u16, Vec<u8>)> {
         let r = r
             .send()
             .await
@@ -130,10 +141,19 @@ impl Console {
                  does not forward this name"
             );
         }
-        if !(200..300).contains(&status) {
-            bail!("{what}: HTTP {status}: {}", String::from_utf8_lossy(&body));
-        }
-        serde_json::from_slice(&body).with_context(|| format!("{what}: the answer does not read"))
+        Ok((status, body.to_vec()))
+    }
+
+    /// `POST path` with `body`: the answer's status and JSON, a refusal included, for the
+    /// caller to read (a proposal's 409 carries the plan the Worker made).
+    pub async fn post_any<B: Serialize>(&self, path: &str, body: &B) -> Result<(u16, Value)> {
+        let what = format!("POST {path}");
+        let (status, bytes) = self
+            .json_answer(&what, self.request(reqwest::Method::POST, path).json(body))
+            .await?;
+        let v = serde_json::from_slice(&bytes)
+            .with_context(|| format!("{what}: HTTP {status}: the answer does not read"))?;
+        Ok((status, v))
     }
 
     pub async fn get<R: DeserializeOwned>(&self, path: &str) -> Result<R> {

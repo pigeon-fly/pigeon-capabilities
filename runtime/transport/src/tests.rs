@@ -251,3 +251,61 @@ fn no_trust_key_is_made_where_no_seed_is_given() {
     assert!(matches!(o, Outcome::Failed { .. }), "{o:?}");
     assert!(http.sent.borrow().is_empty() && objects.0.borrow().is_empty());
 }
+
+/// A proposal names its read only when asked to: without one it is exactly spaces.plan's
+/// `Submitted`, which a Worker before 0.4.1 reads and which refuses any other key.
+#[test]
+fn a_submission_without_its_read_is_a_submitted() {
+    use crate::console::Submission;
+    use pigeon_spaces_plan::host::proposal::{Inputs, Submitted};
+    let inputs = Inputs {
+        record: "id = \"home-a\"".into(),
+        host: String::new(),
+        site: None,
+        bundle: None,
+    };
+    let bare = Submission {
+        inputs,
+        digest: "v1:00".into(),
+        read_at_ms: None,
+    };
+    let text = serde_json::to_string(&bare).unwrap();
+    let old: Submitted = serde_json::from_str(&text).expect("an old Worker reads it");
+    assert_eq!(old.digest, "v1:00");
+    let with = Submission {
+        read_at_ms: Some(7),
+        ..bare
+    };
+    let text = serde_json::to_string(&with).unwrap();
+    assert!(serde_json::from_str::<Submitted>(&text).is_err(), "{text}");
+    assert_eq!(serde_json::from_str::<Submission>(&text).unwrap(), with);
+}
+
+/// A release's compat.json: the Workers it plans as, and nothing else.
+#[test]
+fn a_compat_file_names_the_workers_it_plans_as() {
+    use crate::console::Compat;
+    let c = Compat::parse(br#"{"plans_from": ["0.3.18", "0.4.0"]}"#).unwrap();
+    assert!(c.plans_like("0.3.18") && c.plans_like("0.4.0"));
+    assert!(!c.plans_like("0.3.17"));
+    assert!(Compat::parse(br#"{"plans_from": [], "other": 1}"#).is_err());
+    assert!(Compat::parse(b"[]").is_err());
+}
+
+/// A step's digest is the step's: the same step, the same digest; another, another.
+#[test]
+fn a_step_s_digest_follows_the_step() {
+    use crate::console::step_digest;
+    use pigeon_spaces_plan::host::HostStep;
+    let a = HostStep::LeasesWritten {
+        digest: "v1:aa".into(),
+        rows: 1,
+    };
+    let b = HostStep::LeasesWritten {
+        digest: "v1:aa".into(),
+        rows: 2,
+    };
+    assert_eq!(step_digest(&a), step_digest(&a.clone()));
+    assert_ne!(step_digest(&a), step_digest(&b));
+    assert!(step_digest(&a).starts_with("v1:"));
+}
