@@ -1303,6 +1303,7 @@ fn the_status_lists_the_features_the_command_line_may_use() {
         panic!("{r:?}");
     };
     assert_eq!(body["features"], json!(["read_at_ms", "plan"]));
+}
 
 use pigeon_web_console::host;
 
