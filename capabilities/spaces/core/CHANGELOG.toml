@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.0"
+breaking = true
+summary = "A headless console: `HostSettings::console` is `ConsoleMode` (`false`, `true` or `\"headless\"`, anything else refused), and `runs_executor` (on or headless), `serves_console_page` (on only) and `headless` say what of it runs; `executor_object` follows `runs_executor`. A headless console needs `federation = true` and at least one of `approvers`, who alone approve; a borrower on the runtime (`runtime` set) with the console off serves nothing, and is refused."
+migration = "`settings.console` as a bool is `settings.runs_executor()` (or `serves_console_page()` for the owner's page); Rust callers building `HostSettings` write `console: ConsoleMode::Off` or `ConsoleMode::On`. A borrower's settings on the runtime without `console` add `console = true`."
+
+[[entry]]
 version = "0.4.2"
 summary = "A redirect route on a path (`check::redirect_path`: a directory, or one file such as `/feed.xml`), as web.routes 0.3.1 compiles it; only a redirect at `/` makes its hosts redirect hosts, so a redirect to a host that redirects one of its paths is no loop."
 

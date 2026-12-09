@@ -13,6 +13,11 @@ same code, told apart by data.
 - `Space::load`: the record, `${NAME}` placeholders filled from the host's variables, and the
   settings; `validate` (a borrower against its lender's side of the lease, a lender's
   `[[lend]]` rows each with an origin).
+- A headless console (`console = "headless"`, `headless_problems`): each approver's platform
+  trusted, each approver sharing `web.console.proposals` with the space (`[[share]]`, person
+  `owner`, app `console`), and no site served behind the gate (a gated face, an `[[access]]`
+  row, the gated bucket), since a headless console signs nobody in. `Space::console_page` is
+  the page's path when the settings serve it.
 - `offer`, `resolve`: what the runtime carries (`site` and `email.receive`, inline).
 - `Space::routes`, `Space::leases`, `Space::plan`; `Read`, what was read before a plan.
 

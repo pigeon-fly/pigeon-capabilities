@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.0"
+breaking = true
+summary = "A headless console (spaces 0.5.0, `ConsoleMode`): `Space::load` refuses one whose approvers do not each share `web.console.proposals` with the space (`[[share]]`, person `owner`, app `console`; their platforms trusted, as for any approver), or whose record serves a site behind the gate (a gated face, an `[[access]]` row, the gated bucket), which a headless console signs nobody into (`headless_problems`, `PROPOSALS_TOOL`). `Space::settings` carries spaces 0.5.0's `HostSettings`."
+migration = "Read `space.settings.console` through `runs_executor()` or `serves_console_page()`; a borrower's settings on the runtime without `console` add `console = true`."
+
+[[entry]]
 version = "0.3.1"
 summary = "`Space::console_page` (plan.md E3): the console's page is `/` on a borrower's lent name that no route serves a site on (its site on a zone of its own), `/console/` otherwise (`ROOT_PAGE`, `CONSOLE_PAGE`)."
 

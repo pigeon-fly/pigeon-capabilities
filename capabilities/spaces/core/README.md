@@ -43,6 +43,12 @@ Component `spaces`, layer 1 (Core).
   approve.
 - `migrate`: today's stored instance records, in the flat or the reshaped layout, to the new
   form (`migrate`, `migrate_all`), and the one bundle that approves it all (`proposal`).
+- `host`: a space's host settings, `.pigeon/host.toml` (`HostSettings`). `console` is
+  `ConsoleMode`: `false` (`Off`), `true` (`On`: the owner's page, local passkey approvals, the
+  proposal queue, the executor, federation's endpoints) or `"headless"` (`Headless`: the queue,
+  the executor and federation, no page; proposals approved only by the remote `approvers`).
+  `runs_executor`, `serves_console_page`, `headless`. A headless console needs
+  `federation = true` and an approver; a borrower on the runtime needs a console.
 - Tools: `parse`, `validate`, `digest`, `diff`, `migration` (reads); `set`, `share`, `lease`,
   `trust`, `migrate` (writes, answering the subjects to propose).
 

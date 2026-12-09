@@ -72,9 +72,11 @@ pub struct HostSettings {
     /// and images, no script, no frames, no forms).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub csp: String,
-    /// The console and its executor run in the space's Worker.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub console: bool,
+    /// The console and its executor run in the space's Worker: `true`, `false`, or
+    /// `"headless"`, the executor and the proposal queue without the owner's page
+    /// ([`ConsoleMode`]).
+    #[serde(default, skip_serializing_if = "ConsoleMode::is_off")]
+    pub console: ConsoleMode,
     /// The space federates across platforms (plan.md, "Owned through federation"): its Worker
     /// holds the trust key it signs assertions with (the secret `TRUST_KEY`, ES256), whose
     /// public half is kept at [`TRUST_KEY_PUB`] ([`HostSettings::trust_key`]) for the other
@@ -108,6 +110,75 @@ fn static_cache() -> String {
 
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+/// What of the console runs in the space's Worker (`console` in the settings).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ConsoleMode {
+    /// `false`: none of it.
+    #[default]
+    Off,
+    /// `true`: the owner's page, local passkey approvals, the proposal queue, the executor and
+    /// the federation endpoints.
+    On,
+    /// `"headless"`: no page of its own and no local approval; proposals are approved by the
+    /// remote `approvers`, from their own consoles, and the executor applies them (design.md,
+    /// "The console, per space").
+    Headless,
+}
+
+impl ConsoleMode {
+    /// The word `console` takes for a headless space.
+    pub const HEADLESS: &'static str = "headless";
+
+    pub fn is_off(&self) -> bool {
+        *self == ConsoleMode::Off
+    }
+}
+
+impl From<bool> for ConsoleMode {
+    fn from(on: bool) -> Self {
+        if on {
+            ConsoleMode::On
+        } else {
+            ConsoleMode::Off
+        }
+    }
+}
+
+impl Serialize for ConsoleMode {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            ConsoleMode::Off => s.serialize_bool(false),
+            ConsoleMode::On => s.serialize_bool(true),
+            ConsoleMode::Headless => s.serialize_str(ConsoleMode::HEADLESS),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ConsoleMode {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Mode;
+        impl serde::de::Visitor<'_> for Mode {
+            type Value = ConsoleMode;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("true, false or \"headless\"")
+            }
+            fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<ConsoleMode, E> {
+                Ok(v.into())
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<ConsoleMode, E> {
+                if v == ConsoleMode::HEADLESS {
+                    Ok(ConsoleMode::Headless)
+                } else {
+                    Err(E::custom(format!(
+                        "`console` is true, false or \"headless\", not \"{v}\""
+                    )))
+                }
+            }
+        }
+        d.deserialize_any(Mode)
+    }
 }
 
 /// A space's buckets by what may be read from them; the Worker binds each under its role's
@@ -341,17 +412,55 @@ impl HostSettings {
                 .any(|(s, p)| s == space && p.eq_ignore_ascii_case(platform))
     }
 
+    /// Whether the Worker runs the executor and takes proposals: a console, headless or not.
+    pub fn runs_executor(&self) -> bool {
+        !self.console.is_off()
+    }
+
+    /// Whether the Worker serves the owner's console page, and approves with a passkey here.
+    pub fn serves_console_page(&self) -> bool {
+        self.console == ConsoleMode::On
+    }
+
+    /// Whether the console is headless: its proposals approved only from other platforms.
+    pub fn headless(&self) -> bool {
+        self.console == ConsoleMode::Headless
+    }
+
     /// Whether the Worker's executor runs in a Durable Object: a console on runtime 0.2 or
     /// later (plan.md, "R3"). Before it, the executor ran under an R2 lock object.
     pub fn executor_object(&self) -> bool {
-        self.console && runtime_at_least(&self.runtime, (0, 2))
+        self.runs_executor() && runtime_at_least(&self.runtime, (0, 2))
     }
 
-    /// Whether the settings hold alone: a borrower lends nothing, a lender's leases and key
-    /// are kept somewhere, the pin is whole.
+    /// Whether the settings hold alone: a borrower lends nothing and, on the runtime, runs a
+    /// console; a headless console federates and has approvers; a lender's leases and key are
+    /// kept somewhere, the pin is whole.
     pub fn check(&self) -> Problems {
         let mut out = Problems::new();
         let mut err = |m: String| out.push(Problem::error(crate::codes::HOST, m));
+        if self.headless() && !self.federation {
+            err(
+                "`console = \"headless\"` is approved from other platforms: the settings need \
+                 `federation = true`"
+                    .into(),
+            );
+        }
+        if self.headless() && self.approvers.is_empty() {
+            err(
+                "`console = \"headless\"` has no page to approve on: `approvers` names who \
+                 approves, or nobody can"
+                    .into(),
+            );
+        }
+        // A host with code of its own (no `runtime`) ran its console itself.
+        if self.lender.is_some() && self.console.is_off() && !self.runtime.is_empty() {
+            err(
+                "a borrower ([lender]) with no console serves nothing, not even its site or its \
+                 lender's mail: `console = true` or `console = \"headless\"`"
+                    .into(),
+            );
+        }
         if !self.approvers.is_empty() && !self.federation {
             err(
                 "`approvers` approve from other platforms: the settings need `federation = true`"

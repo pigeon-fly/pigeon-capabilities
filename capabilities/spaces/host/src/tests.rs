@@ -263,6 +263,7 @@ fn by_role() -> (String, String) {
 runtime = "0.2.0"
 account = "00000000000000000000000000000001"
 compatibility_date = "2026-11-01"
+console = true
 
 [buckets]
 public = "rough-pear-public-site"
@@ -334,7 +335,6 @@ fn changes(p: &HostPlan) -> Vec<String> {
 #[test]
 fn buckets_by_role_plan_every_bucket_the_lock_and_the_executor() {
     let (record, host) = by_role();
-    let host = host.replace("runtime = \"0.2.0\"", "runtime = \"0.2.0\"\nconsole = true");
     let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
     assert!(s.settings.executor_object());
     let p = s
@@ -487,7 +487,7 @@ tools = [\"site.publish\"]
     );
     let host = host.replace(
         "runtime = \"0.2.0\"",
-        "runtime = \"0.2.0\"\nconsole = true\nfederation = true",
+        "runtime = \"0.2.0\"\nfederation = true",
     );
     (record, host)
 }
@@ -890,5 +890,75 @@ fn a_lent_name_without_a_route_is_not_noted_as_unrouted() {
             .all(|n| n.code.as_str() != "web.routes.zone_unrouted"),
         "{:?}",
         compiled.notes
+    );
+}
+
+/// The borrower with a zone, headless: approved from platform-b by its home space's owner,
+/// who reads its proposals; its site public on its own zone.
+fn headless() -> (String, String) {
+    let (record, host) = with_zone();
+    let record = format!(
+        "{record}
+[[trust]]
+platform = \"platform-b.example.test\"
+owner = \"home-b\"
+issuer = \"https://platform-b.example.test\"
+keys = [{{ kid = \"k1\", public = \"{PEER_KEY}\" }}]
+
+[[share]]
+peer = \"home-b@platform-b.example.test\"
+person = \"owner\"
+app = \"console\"
+tools = [\"web.console.proposals\", \"web.console.account\"]
+"
+    );
+    let host = host.replace(
+        "console = true",
+        "console = \"headless\"\nfederation = true\napprovers = [\"owner:home-b@platform-b.example.test\"]",
+    );
+    (record, host)
+}
+
+#[test]
+fn a_headless_space_loads_with_its_approvers_shared_and_its_site_public() {
+    let (record, host) = headless();
+    let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
+    assert!(s.settings.headless() && s.settings.executor_object());
+    assert!(!s.settings.serves_console_page());
+}
+
+#[test]
+fn a_headless_space_shares_its_proposals_with_each_approver() {
+    let (record, host) = headless();
+    let unshared = record.replace(
+        "tools = [\"web.console.proposals\", \"web.console.account\"]",
+        "tools = [\"web.console.account\"]",
+    );
+    let e = Space::load(&unshared, &host, &offer_(), &|_| None).expect_err("refused");
+    assert!(e.to_string().contains("web.console.proposals"), "{e}");
+    let someone_else = record.replace("person = \"owner\"", "person = \"person-b\"");
+    assert!(Space::load(&someone_else, &host, &offer_(), &|_| None).is_err());
+    // An approver whose platform no row trusts is refused as for any federating host.
+    let untrusted = host.replace("platform-b.example.test\"]", "platform-c.example.test\"]");
+    let e = Space::load(&record, &untrusted, &offer_(), &|_| None).expect_err("refused");
+    assert!(e.to_string().contains("no [[trust]] row"), "{e}");
+}
+
+#[test]
+fn a_headless_space_serves_no_site_behind_the_gate() {
+    let (record, host) = headless();
+    // Its zone's face the gate: the site behind it, and nobody signs in.
+    let gated = record.replace("face = \"site\"", "face = \"gate\"");
+    let e = Space::load(&gated, &host, &offer_(), &|_| None).expect_err("refused");
+    assert!(e.to_string().contains("behind the gate"), "{e}");
+    // In the gated bucket, whatever its routes say.
+    let problems = headless_problems(
+        &pigeon_spaces::parse(&record.replace("rough-pear-public-site", "rough-pear-gated-site"))
+            .expect("record"),
+        &HostSettings::parse("host.toml", &host).expect("settings"),
+    );
+    assert!(
+        problems.to_string().contains("behind the gate"),
+        "{problems}"
     );
 }

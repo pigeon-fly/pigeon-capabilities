@@ -62,7 +62,7 @@ fn both_old_host_files_read_as_settings() {
         Some("tenant-a")
     );
     assert_eq!(b.host_name("rough-pear"), "rough-pear");
-    assert!(!b.console);
+    assert!(b.console.is_off());
     let l = HostSettings::parse(OLD_PATH, LENDER).expect("lender");
     assert_eq!(l.static_cache, "public, max-age=3600");
     assert_eq!(l.lend.len(), 1);
@@ -87,13 +87,13 @@ fn convert_pins_the_runtime_and_keeps_the_rest() {
     let s = HostSettings::parse(PATH, &text).expect("reads");
     assert_eq!(s.runtime, "0.1.0");
     assert_eq!(s.bundle, bundle);
-    assert!(s.console);
+    assert_eq!(s.console, ConsoleMode::On);
     let old = HostSettings::parse(OLD_PATH, BORROWER).expect("old");
     assert_eq!(
         HostSettings {
             runtime: String::new(),
             bundle: String::new(),
-            console: false,
+            console: ConsoleMode::Off,
             ..s.clone()
         },
         old
@@ -202,4 +202,61 @@ fn before_buckets_by_role_the_trust_key_is_kept_beside_the_ledger() {
     let at = s.trust_key().expect("a trust key location");
     assert_eq!(at.bucket, s.ledger.bucket);
     assert_eq!(at.key, TRUST_KEY_PUB);
+}
+
+const APPROVER: &str = "approvers = [\"owner:home-b@platform-b.example.test\"]";
+
+#[test]
+fn console_reads_as_true_false_or_headless_and_nothing_else() {
+    let with = |c: &str| BY_ROLE.replace("console = true", c);
+    let on = HostSettings::parse(PATH, BY_ROLE).expect("on");
+    assert_eq!(on.console, ConsoleMode::On);
+    assert!(on.runs_executor() && on.serves_console_page() && !on.headless());
+    let headless = with(&format!(
+        "console = \"headless\"\nfederation = true\n{APPROVER}"
+    ));
+    let h = HostSettings::parse(PATH, &headless).expect("headless");
+    assert_eq!(h.console, ConsoleMode::Headless);
+    assert!(h.runs_executor() && h.headless() && !h.serves_console_page());
+    assert!(h.executor_object());
+    // Written back as it was read.
+    let text = h.to_toml().expect("toml");
+    assert!(text.contains("console = \"headless\""), "{text}");
+    assert_eq!(HostSettings::parse(PATH, &text).expect("round trip"), h);
+    let json: HostSettings = serde_json::from_value(serde_json::to_value(&h).unwrap()).unwrap();
+    assert_eq!(json, h);
+    assert!(on.to_toml().expect("toml").contains("console = true"));
+
+    let off = HostSettings::parse(OLD_PATH, BORROWER).expect("off");
+    assert!(!off.runs_executor() && !off.serves_console_page());
+    assert!(!off.to_toml().expect("toml").contains("console"));
+
+    for bad in ["console = \"on\"", "console = \"Headless\"", "console = 1"] {
+        let e = HostSettings::parse(PATH, &with(bad)).expect_err(bad);
+        assert!(e.to_string().contains("\"headless\""), "{bad}: {e}");
+    }
+}
+
+#[test]
+fn a_headless_console_federates_and_has_approvers() {
+    let with = |c: &str| BY_ROLE.replace("console = true", c);
+    let alone = with("console = \"headless\"");
+    let e = HostSettings::parse(PATH, &alone).expect_err("refused");
+    assert!(e.to_string().contains("federation = true"), "{e}");
+    assert!(e.to_string().contains("nobody can"), "{e}");
+    let no_approvers = with("console = \"headless\"\nfederation = true");
+    let e = HostSettings::parse(PATH, &no_approvers).expect_err("refused");
+    assert!(e.to_string().contains("`approvers`"), "{e}");
+    assert!(!e.to_string().contains("federation = true"), "{e}");
+}
+
+#[test]
+fn a_borrower_on_the_runtime_runs_a_console() {
+    let off = BY_ROLE.replace("console = true\n", "");
+    let e = HostSettings::parse(PATH, &off).expect_err("refused");
+    assert!(e.to_string().contains("serves nothing"), "{e}");
+    // An old host's own code ran its console: its file still reads.
+    HostSettings::parse(OLD_PATH, BORROWER).expect("old borrower");
+    // A lender needs none.
+    HostSettings::parse(OLD_PATH, &format!("runtime = \"0.3.0\"\n{LENDER}")).expect("lender");
 }

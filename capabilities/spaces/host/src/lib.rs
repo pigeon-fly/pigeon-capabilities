@@ -318,7 +318,8 @@ impl Space {
 
     /// The path of the console's page (plan.md E3): `/` on a borrower's lent name when no
     /// route serves a site there (the name is then the console's alone, as when the space's
-    /// site is on a zone of its own); `/console/` otherwise.
+    /// site is on a zone of its own); `/console/` otherwise. Served only when the settings
+    /// serve the page (`serves_console_page`): a headless console has none.
     pub fn console_page(&self) -> &'static str {
         match &self.settings.lender {
             Some(l)
@@ -496,8 +497,74 @@ pub fn validate(record: &Record, settings: &HostSettings) -> Problems {
     }
     out.extend(site_buckets(record, settings));
     out.extend(federation_problems(record, settings));
+    out.extend(headless_problems(record, settings));
     out
 }
+
+/// What a headless console (`console = "headless"`) needs of its record: each approver shares
+/// `web.console.proposals` with this space (`[[share]]`, person `owner`, app `console`), so
+/// their console reads what they approve; and no site served behind the gate, which only a
+/// session here opens and a headless console signs nobody in. The approvers' `[[trust]]` rows
+/// are [`federation_problems`]'.
+pub fn headless_problems(record: &Record, settings: &HostSettings) -> Problems {
+    let mut out = Problems::new();
+    if !settings.headless() {
+        return out;
+    }
+    for a in &settings.approvers {
+        let Some((space, platform)) = pigeon_spaces::host::remote_owner(a) else {
+            continue;
+        };
+        let shared = record.share.iter().any(|s| {
+            s.peer
+                .split_once('@')
+                .is_some_and(|(sp, p)| sp == space && p.eq_ignore_ascii_case(platform))
+                && s.person == "owner"
+                && s.app == "console"
+                && s.tools.iter().any(|t| t == PROPOSALS_TOOL)
+        });
+        if !shared {
+            out.push(Problem::error(
+                codes::FEDERATION,
+                format!(
+                    "the console is headless and `approvers` names {a}: the record needs a \
+                     [[share]] with peer = \"{space}@{platform}\", person = \"owner\", app = \
+                     \"console\" and tools holding \"{PROPOSALS_TOOL}\", or they never see what \
+                     they approve"
+                ),
+            ));
+        }
+    }
+    let gated = settings.buckets.as_ref().map(|b| b.gated.as_str());
+    for site in &record.sites {
+        let behind = Some(site.bucket.as_str()) == gated
+            || record
+                .routes
+                .iter()
+                .filter(|r| r.site.as_deref() == Some(site.name.as_str()))
+                .any(|r| {
+                    r.hosts
+                        .iter()
+                        .any(|h| served(record, h, &r.path) != Served::Public)
+                });
+        if behind {
+            out.push(Problem::error(
+                codes::SPACE,
+                format!(
+                    "the console is headless: site {} is served behind the gate, which only a \
+                     session on this console opens, and a headless console signs nobody in; \
+                     serve it to anyone (face = \"site\", the public bucket, no [[access]] \
+                     row) or turn the console on",
+                    site.name
+                ),
+            ));
+        }
+    }
+    out
+}
+
+/// The read a headless console's approvers need shared: `web.console`'s `proposals`.
+pub const PROPOSALS_TOOL: &str = "web.console.proposals";
 
 /// What is wrong between the record's federation rows and the settings: `[[trust]]` rows on a
 /// host that holds no trust key, a federating host that is not the home space, and (as notes)
