@@ -1,4 +1,4 @@
-summary = "A name lent with face gate (the default) answers the gate page from the lender without a session, exactly as a name never given."
+summary = "A name lent with face gate (the default) is refused by the lender without a session (the one empty 404), exactly as a name never given."
 env = { now = "2027-02-01T10:00:00Z" }
 tool = "forward"
 input.host = "rough-pear.example.test"
@@ -21,4 +21,4 @@ until = "2027-01-01"
 
 [expect]
 exact = true
-output = { answer = "gate" }
+output = { answer = "refused" }

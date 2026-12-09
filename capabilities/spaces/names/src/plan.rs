@@ -36,7 +36,7 @@ pub const CONSOLE_PATH: &str = "/console/";
 pub const OWN_PATH: &str = "/_pigeon/";
 /// Federation's endpoints on a borrowed name (another platform's token exchange and calls):
 /// a `POST` here carries its own proof, so a lease forwards it without a gate session, and the
-/// borrower answers the gate when the proof does not hold.
+/// borrower refuses it (`web.routes::gate::refused_page`) when the proof does not hold.
 pub const FEDERATION_PATH: &str = "/_pigeon/federation/";
 
 /// The MX hosts Email Routing writes for a mail domain, with their priorities.
@@ -181,18 +181,21 @@ pub struct LeaseTable {
 /// What the lender's Worker does with a request for a name under its lending zones.
 ///
 /// No enumeration: a name lent with face `gate` (the default) answers exactly as an unknown,
-/// expired or never-given one: the gate page and its assets ([`Forwarding::Gate`],
-/// `web.routes::gate::page_for`), and the gate's endpoints of the same shape (forwarded to the
-/// borrower for a lease, [`Forwarding::GateEndpoint`]; answered by the lender itself otherwise,
-/// [`Forwarding::GateDecoy`]). Only a name lent with face `site` shows that it exists.
+/// expired or never-given one. Everything is refused with the one empty 404
+/// ([`Forwarding::Refused`], `web.routes::gate::refused_page`) but the sign-in page at
+/// `web.routes::gate::PATH` and its assets, which the lender answers itself for every name
+/// ([`Forwarding::Gate`]), and the gate's endpoints, of the same shape whoever answers them
+/// (forwarded to the borrower for a lease, [`Forwarding::GateEndpoint`]; answered by the lender
+/// itself otherwise, [`Forwarding::GateDecoy`]). Only a name lent with face `site` shows that
+/// it exists.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "answer", rename_all = "snake_case")]
 pub enum Forwarding {
     /// Forward to `to`'s protected origin with its origin key, the path and query unchanged;
     /// drop `drop_cookies` from the request and any `Set-Cookie` with a `Domain` from the
-    /// answer. For a `gate` lease, only with a gate session cookie, or for a `POST` under
-    /// [`FEDERATION_PATH`]; the borrower checks it and answers the gate page itself when it
-    /// does not hold.
+    /// answer. For a `gate` lease, only with a gate session cookie of a session id's shape (or
+    /// a proposer key, `lend::answer_for`), or for a `POST` under [`FEDERATION_PATH`]; the
+    /// borrower checks it and refuses when it does not hold.
     Forward {
         to: String,
         path: String,
@@ -207,21 +210,23 @@ pub enum Forwarding {
         drop_cookies: Vec<String>,
         strip_domain_cookies: bool,
     },
-    /// The lender answers the gate itself: `web.routes::gate::page_for(method, path)`, byte for
-    /// byte (the page, or for `GET`/`HEAD` of [`gate::JS`] or [`gate::CSS`] the asset; for
-    /// every gate host, a lease's included, whatever its session).
+    /// The lender answers the sign-in page itself: `web.routes::gate::page_for(method, path)`,
+    /// byte for byte, for `GET` or `HEAD` of [`gate::PATH`], [`gate::JS`] or [`gate::CSS`]; on
+    /// every name under the zone, a lease's included, whatever its session or face.
     Gate,
     /// The lender answers a gate endpoint itself, of the same shape as a borrower's: a fresh
     /// challenge (`gate::challenge`) for `challenge`, `gate::refused()` for `verify`,
     /// `enrol_options` and `enrol` (as a borrower answers a wrong, expired or used code).
     GateDecoy { endpoint: String },
-    /// A `site` lease, and a method it does not carry.
-    NotFound,
+    /// The one refusal, `web.routes::gate::refused_page()`: a name never given, unknown or
+    /// expired; a `gate` lease without a session; a method a lease does not carry.
+    Refused,
 }
 
 impl LeaseTable {
     /// What answers `method` on `host` at `path` at `now_ms`; `session` is whether the
-    /// request carries a gate session cookie (`web.routes::gate::has_session`).
+    /// request carries a gate session cookie of a session id's shape
+    /// (`web.routes::gate::has_session`).
     pub fn forward(
         &self,
         host: &str,
@@ -238,8 +243,10 @@ impl LeaseTable {
         };
         let bare = path.split(['?', '#']).next().unwrap_or("/");
         let method = method.to_ascii_uppercase();
+        if gate::is_page(&method, bare) {
+            return Forwarding::Gate;
+        }
         let endpoint = gate::endpoint(&method, bare);
-        let asset = matches!(method.as_str(), "GET" | "HEAD") && gate::is_asset(bare);
         let row = self
             .rows
             .get(&host)
@@ -249,13 +256,10 @@ impl LeaseTable {
                 Some(e) => Forwarding::GateDecoy {
                     endpoint: e.to_owned(),
                 },
-                None => Forwarding::Gate,
+                None => Forwarding::Refused,
             };
         };
         let gated = row.face.is_gate();
-        if gated && asset {
-            return Forwarding::Gate;
-        }
         if gated && endpoint.is_some() {
             return Forwarding::GateEndpoint {
                 to: row.to.clone(),
@@ -266,7 +270,7 @@ impl LeaseTable {
         }
         let federation = method == "POST" && under(bare, FEDERATION_PATH);
         if gated && !session && !federation {
-            return Forwarding::Gate;
+            return Forwarding::Refused;
         }
         let allowed = match method.as_str() {
             "GET" | "HEAD" => true,
@@ -278,11 +282,7 @@ impl LeaseTable {
             _ => false,
         };
         if !allowed {
-            return if gated {
-                Forwarding::Gate
-            } else {
-                Forwarding::NotFound
-            };
+            return Forwarding::Refused;
         }
         Forwarding::Forward {
             to: row.to.clone(),

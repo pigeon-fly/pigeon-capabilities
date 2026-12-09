@@ -1,10 +1,10 @@
-summary = "A name never given answers the gate even with a session cookie."
+summary = "A name never given is refused even with a session cookie of the right shape."
 env = { now = "2027-02-01T10:00:00Z" }
 tool = "forward"
 input.host = "lone-quill.example.test"
 input.method = "GET"
 input.path = "/"
-input.cookie = "__Host-pigeon-gate=s1"
+input.cookie = "__Host-pigeon-gate=sssssssssssssssssssssssssssssssssssssssssss"
 
 [input.table.rows."rough-pear.example.test"]
 to = "tenant-a"
@@ -22,4 +22,4 @@ until = "2027-01-01"
 
 [expect]
 exact = true
-output = { answer = "gate" }
+output = { answer = "refused" }

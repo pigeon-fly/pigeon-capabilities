@@ -1,4 +1,4 @@
-summary = "A name never given answers the gate page, from the lender."
+summary = "A name never given is refused, by the lender: the one empty 404."
 tool = "forward"
 input.host = "dim-jar.example.test"
 input.method = "GET"
@@ -20,4 +20,4 @@ until = "2027-01-01"
 
 [expect]
 exact = true
-output = { answer = "gate" }
+output = { answer = "refused" }

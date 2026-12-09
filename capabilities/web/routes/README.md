@@ -26,21 +26,32 @@ console's path and `/api/` when it is mounted on a path, are reserved (`routes.r
 
 **The gate (breaking default).** Each zone, own or borrowed, has a `face`: `gate` (the
 default) or `site`. Behind the gate, every path of the zone's hosts (served, redirected or
-unrouted) resolves with `Access::Gate { rp_id }`: the Worker answers the gate page until the
-visitor has a session; private paths (`Access::Passkey`) and the console stay as they are, and
-the gate's endpoints sit under the reserved `/_pigeon/` (`gate::CHALLENGE`, `gate::VERIFY`,
-and for the first passkey `gate::ENROL_OPTIONS` and `gate::ENROL`). A zone that serves its
-site publicly writes `face = "site"`. `gate` holds what both a lender and a borrower answer,
-from no per-space input: `page()` (status 200, fixed headers, one HTML with no inline script
-or style), its assets `script()` at `gate::JS` and `style()` at `gate::CSS`, `page_for(method,
-path)` (`GET`/`HEAD` of an asset path the asset, anything else the page), `endpoint(method,
-path)`, `challenge_options(host, bytes)` / `challenge(env, host)` (a fresh challenge, no
+unrouted) resolves with `Access::Gate { rp_id }`: until the visitor has a session the Worker
+refuses every path with the one empty 404 but the sign-in page, which lives at one fixed path,
+`gate::PATH` (`/_pigeon/gate/`), on every name; private paths (`Access::Passkey`) and the
+console stay as they are, and the gate's endpoints sit under the reserved `/_pigeon/`
+(`gate::CHALLENGE`, `gate::VERIFY`, and for the first passkey `gate::ENROL_OPTIONS` and
+`gate::ENROL`). A zone that serves its site publicly writes `face = "site"`. `gate` holds what
+both a lender and a borrower answer, from no per-space input: `refused_page()` (the one
+refusal: `404`, an empty body and the fixed `REFUSED_HEADERS`, `cache-control: no-store`,
+`referrer-policy: no-referrer`, `x-content-type-options: nosniff`, `x-robots-tag: noindex`;
+never a redirect, never `403` or `421`), `page()` (status 200, fixed headers, one HTML with no
+inline script or style), its assets `script()` at `gate::JS` and `style()` at `gate::CSS`,
+`page_for(method, path)` (`GET`/`HEAD` of `gate::PATH` the page, of an asset the asset,
+anything else `refused_page()`), `is_page(method, path)`, `endpoint(method, path)`,
+`challenge_options(host, bytes)` / `challenge(env, host)` (a fresh challenge, no
 `allowCredentials`, so discoverable passkeys are used), `json_page(body)` (an endpoint's
 answer), `refused()` (every failed verify or enrolment, a wrong, expired or used code
-included), `SESSION_COOKIE` and `has_session`; `session_cookie`, `cleared_cookie` and
-`session_value` set, end and read a session. Every gate answer carries the fixed
-`gate::CSP` (`script-src 'self'`, `style-src 'self'`, nothing inline); a host sends it with
-exactly the crate's headers.
+included), `SESSION_COOKIE`, `SESSION_ID_LEN`, `is_session_id` and `has_session` (a session
+cookie whose value has a session id's shape: 43 base64url characters; a lender forwards on
+nothing less); `session_cookie`, `cleared_cookie` and `session_value` set, end and read a
+session. Every gate answer carries the fixed `gate::CSP` (`script-src 'self'`, `style-src
+'self'`, nothing inline); a host sends it with exactly the crate's headers.
+
+**Signing in.** Bookmark `https://<name>/_pigeon/gate/`. After a passkey verifies, the page
+goes to the verification's `next` (the console's page, e.g. `/console/`), and the session
+cookie lets the host's paths through. Every other sessionless request, on a lent name or a
+name never given, is the same empty 404, which a browser shows as its own error page.
 
 The page signs in with a passkey; behind "Have an enrolment code?" it takes a one-time code,
 asks `ENROL_OPTIONS` for creation options, creates the passkey and posts it with the code to

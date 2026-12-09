@@ -1,7 +1,8 @@
 //! The gate, as this Worker answers it (`web.routes::gate`): the face of the lent name.
 //!
-//! Without a session every path answers [`gate::page_for`] (the page, or its script and style
-//! sheet), sent with exactly the crate's headers. The gate's endpoints answer what a passkey
+//! Without a session every path but the sign-in page's is refused ([`gate::page_for`]: the
+//! page at `gate::PATH` and its script and style sheet, or else `gate::refused_page`), sent
+//! with exactly the crate's headers. The gate's endpoints answer what a passkey
 //! check answers ([`Passkeys`], the console's): a challenge is a fresh one with no credentials
 //! to offer ([`gate::challenge`]); a verification, or an enrolment with a wrong, expired or
 //! used code, fails as [`gate::refused`], exactly as the lender's decoy answers for a name

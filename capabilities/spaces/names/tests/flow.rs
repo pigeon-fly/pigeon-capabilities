@@ -120,9 +120,15 @@ fn a_lease_from_proposal_to_reuse() {
     // The lender forwards it; the borrower serves it within its limits.
     let plan = lender_plan(&home, &both, &[], today).unwrap();
     assert_eq!(plan.wildcards[0].dns.name, "*.example.test");
-    // Its face is the gate: without a session the lender answers the gate, as for any name.
+    // Its face is the gate: without a session the lender refuses it, as any name; the
+    // sign-in page is at its one path.
     assert_eq!(
         plan.table.forward(&host, "GET", "/", false, env.now_ms),
+        Forwarding::Refused
+    );
+    assert_eq!(
+        plan.table
+            .forward(&host, "GET", "/_pigeon/gate/", false, env.now_ms),
         Forwarding::Gate
     );
     match plan.table.forward(&host, "GET", "/", true, env.now_ms) {
@@ -150,7 +156,7 @@ fn a_lease_from_proposal_to_reuse() {
     let plan = lender_plan(&home, &both, &[], later.day_utc()).unwrap();
     assert_eq!(
         plan.table.forward(&host, "GET", "/", true, later.now_ms),
-        Forwarding::Gate
+        Forwarding::Refused
     );
 
     // Kept aside: the seed that drew it draws another; after 180 days, it again.
@@ -201,7 +207,7 @@ fn an_expired_lease_forwards_nothing_from_its_end_day() {
     assert_eq!(
         plan.table
             .forward(&host, "GET", "/", true, until.start_ms()),
-        Forwarding::Gate
+        Forwarding::Refused
     );
     assert!(lookup("home-a", &host, &both, until).is_err());
 

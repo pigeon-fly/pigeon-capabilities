@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-web-routes"
 description = "Zones and routes: what answers at each host and path, and who may enter."
-version = "0.3.1"
+version = "0.4.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

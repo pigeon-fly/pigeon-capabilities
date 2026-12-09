@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.0"
+breaking = true
+summary = "Refuse instead of the gate page (web.routes 0.4.0). `LeaseTable::forward` answers `Refused` (was `Gate`, or `NotFound` for a site lease's method it does not carry) for every name never given, unknown or expired, and for a gate lease without a session; `Gate` only for `GET` or `HEAD` of the sign-in page at `/_pigeon/gate/` and its assets, on every name under the zone. `lend::answer_for` forwards a gate lease only with a session cookie of a session id's shape or a `Bearer` proposer key of its shape (`is_proposer_key`, `KEY_PREFIXES`, `KEY_BODY_LEN`); `Answer::Refused` is the one empty 404 and `Answer::NotSignedIn` an endpoint's `gate::refused()`. `Proxy` carries `gated` and `endpoint`, and `Proxy::back` says what the lender sends for the origin's answer: a gate lease's empty `404` (the borrower's refusal) or failure as its own refusal, an endpoint's `401` as its own `gate::refused()`. `MIN_REFUSAL_MS` (250 ms) and `refusal_wait_ms`: the least time before a lender sends a refusal or a gate endpoint's answer, so a forwarded refusal is not told from a local one by its time."
+migration = "Match `Forwarding::Refused` where `Forwarding::Gate` or `Forwarding::NotFound` stood for a refusal, and `Answer::Refused` / `Answer::NotSignedIn` where `Answer::Gate`, `Answer::NotFound` and `Answer::Refused` were; build `Proxy` with `gated` and `endpoint`. The `forward` tool's `answer` is `refused` where it was `gate` or `not_found`."
+
+[[entry]]
 version = "0.2.6"
 summary = "`lend::copies`: where a message's copies go, a lent name of the same lender handed over (Email Routing refuses a forward to the Worker it came from) and its own copy followed, the first address outside forwarded."
 

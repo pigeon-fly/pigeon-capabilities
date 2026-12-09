@@ -162,14 +162,15 @@ pub fn account_view(snapshot: Option<&Snapshot>) -> Value {
 pub enum Federated {
     /// A token, or a read's answer.
     Answer(Reply),
-    /// Refused: answered exactly as the gate answers a name never given, so the web does not
+    /// Refused: answered with the one refusal (`web.routes::gate::refused_page`, an empty
+    /// 404), exactly as a name never given, so the web does not
     /// show which names are lent or federate. Why is logged here, never sent.
-    AsTheGate(String),
+    Refused(String),
 }
 
-/// A refusal: logged, answered as the gate.
+/// A refusal: logged, answered as a name never given.
 fn refused(why: impl std::fmt::Display) -> Federated {
-    Federated::AsTheGate(why.to_string())
+    Federated::Refused(why.to_string())
 }
 
 /// Deletes the exchanged tokens past their life at `now_ms`.
@@ -199,7 +200,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Some(match r {
             Ok(reply) => Federated::Answer(reply),
             Err(f) => {
-                if let Federated::AsTheGate(why) = &f {
+                if let Federated::Refused(why) = &f {
                     crate::log(&format!("federation: refused {}: {why}", req.bare()));
                 }
                 f
@@ -258,7 +259,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// A decision another platform's owner made on a proposal waiting here: the assertion
     /// checked against the trust rows (`approval_in`), its id seen once, the approver one the
     /// settings name, the proposal open and its digest the one approved. Until the approver
-    /// is known, a refusal answers as the gate; after, it says why.
+    /// is known, a refusal answers as a name never given; after, it says why.
     async fn approve_in(&self, req: &Req<'_>, env: &Env) -> Result<Reply, Federated> {
         let body: fed::Approve =
             serde_json::from_slice(req.body).map_err(|e| refused(format!("the body: {e}")))?;
@@ -359,7 +360,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// assertion checked against the trust rows (`proposer_in`), its id seen once, the owner
     /// one of the approvers. An issue is kept by the key's hash (a hash kept already, or
     /// [`MAX_PROPOSERS`] live, is refused); a revocation marks the one key its id names. Until
-    /// the approver is known, a refusal answers as the gate; after, it says why.
+    /// the approver is known, a refusal answers as a name never given; after, it says why.
     async fn proposer_in(&self, req: &Req<'_>, env: &Env) -> Result<Reply, Federated> {
         let body: fed::Proposer =
             serde_json::from_slice(req.body).map_err(|e| refused(format!("the body: {e}")))?;

@@ -1298,7 +1298,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -1404,7 +1404,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-names"
-version = "0.2.6"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -1491,7 +1491,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-routes"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "pigeon-kit",

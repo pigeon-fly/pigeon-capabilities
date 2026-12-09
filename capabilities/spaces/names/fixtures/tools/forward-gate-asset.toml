@@ -4,7 +4,7 @@ tool = "forward"
 input.host = "rough-pear.example.test"
 input.method = "GET"
 input.path = "/_pigeon/gate/gate.js"
-input.cookie = "__Host-pigeon-gate=s1"
+input.cookie = "__Host-pigeon-gate=sssssssssssssssssssssssssssssssssssssssssss"
 
 [input.table.rows."rough-pear.example.test"]
 to = "tenant-a"
