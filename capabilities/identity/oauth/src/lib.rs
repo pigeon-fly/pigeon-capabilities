@@ -17,11 +17,15 @@
 //! - [`approval`]: an approval across platforms: the person's own platform vouches that they
 //!   approved (with their passkey) or refused a change waiting on another, signed with the key
 //!   its trust row names, of a type no call's assertion shares.
+//! - [`proposer`]: a proposer key issued (or revoked) across platforms: the owner's platform
+//!   vouches, with the same key and their passkey, for a key's hash, label and expiry, of a
+//!   type neither an approval nor a call's assertion shares.
 #![forbid(unsafe_code)]
 
 pub mod approval;
 pub mod client;
 pub mod exchange;
+pub mod proposer;
 pub mod server;
 pub mod urls;
 
@@ -77,6 +81,16 @@ pub mod codes {
     pub const APPROVAL_MALFORMED: Code = Code::new("identity.oauth.approval.malformed");
     /// An approval from another platform was made without a passkey.
     pub const APPROVAL_PASSKEY: Code = Code::new("identity.oauth.approval.passkey");
+    /// A proposer key's assertion from another platform is not one (`proposer`).
+    pub const PROPOSER_MALFORMED: Code = Code::new("identity.oauth.proposer.malformed");
+    /// A proposer key from another platform was issued or revoked without a passkey.
+    pub const PROPOSER_PASSKEY: Code = Code::new("identity.oauth.proposer.passkey");
+    /// A proposer key is not named by its hash (64 lowercase hex), or a revocation by its id.
+    pub const PROPOSER_KEY: Code = Code::new("identity.oauth.proposer.key");
+    /// A proposer key's label is too long or holds control characters.
+    pub const PROPOSER_LABEL: Code = Code::new("identity.oauth.proposer.label");
+    /// A proposer key ends before it is issued or past the cap; or a revocation names an expiry.
+    pub const PROPOSER_EXPIRY: Code = Code::new("identity.oauth.proposer.expiry");
 
     pub const ALL: &[(Code, &str)] = &[
         (
@@ -126,6 +140,26 @@ pub mod codes {
         (
             APPROVAL_PASSKEY,
             "An approval from another platform takes the person's passkey there.",
+        ),
+        (
+            PROPOSER_MALFORMED,
+            "The proposer key from another platform is not one.",
+        ),
+        (
+            PROPOSER_PASSKEY,
+            "A proposer key from another platform takes the person's passkey there.",
+        ),
+        (
+            PROPOSER_KEY,
+            "The proposer key is not named by its hash, or its revocation by its id.",
+        ),
+        (
+            PROPOSER_LABEL,
+            "The proposer key's label is too long or holds control characters.",
+        ),
+        (
+            PROPOSER_EXPIRY,
+            "The proposer key's expiry is out of bounds.",
         ),
     ];
 }

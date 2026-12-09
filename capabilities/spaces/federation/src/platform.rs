@@ -24,8 +24,8 @@
 
 use pigeon_approvals::Remote;
 use pigeon_identity_membership::{Access, Role};
-use pigeon_identity_oauth::approval;
 use pigeon_identity_oauth::exchange::{self, Claims, Exchanged, Expect, Key, Trusted, Verified};
+use pigeon_identity_oauth::{approval, proposer};
 use pigeon_kit::address::SpaceRef;
 use pigeon_kit::codes::federation as fed;
 use pigeon_kit::declare::{Access as ToolAccess, ToolSpec};
@@ -486,4 +486,45 @@ pub fn approval_in(
         passkey: v.passkey,
     };
     Ok((remote, v))
+}
+
+/// Where a proposer key issued (or revoked) here for a space on `platform` goes: that
+/// platform's issuer, the proposer assertion's audience. Refused while calls across platforms
+/// are off, or when the home space does not trust `platform`. The host then signs
+/// `identity.oauth::proposer::Claims` with its trust key, after the person's passkey.
+pub fn proposer_out(home: &Record, platform: &str, rules: &Rules) -> Result<String, Problems> {
+    approval_out(home, platform, rules)
+}
+
+/// Checks a proposer key another platform signed for a space here
+/// (`identity.oauth::proposer::check`, against the home space's trust). Whether the person
+/// may issue keys for the target is the host's to decide, as for an approval: the owner of
+/// `space@platform` must be one of its approvers (`HostSettings::approves`). The host then
+/// keeps or revokes the key's record by its hash (or, to revoke, its id), and keeps the
+/// assertion's `jti` until it expires.
+pub fn proposer_in(
+    jwt: &str,
+    home: &Record,
+    incoming: &Incoming,
+    rules: &Rules,
+    now_ms: i64,
+) -> Result<proposer::Verified, Problems> {
+    if !rules.across_platforms {
+        return Err(off());
+    }
+    if !home.is_home() {
+        return Err(one(
+            fed::PLATFORM,
+            format!(
+                "{} is not the home space: only its record says which platforms are trusted",
+                home.id
+            ),
+        ));
+    }
+    let expect = proposer::Expect {
+        audience: incoming.audience.clone(),
+        trusted: trusted(home),
+        seen: incoming.seen.clone(),
+    };
+    proposer::check(jwt, &expect, now_ms)
 }

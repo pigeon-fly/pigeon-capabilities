@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "`proposer`: a proposer key issued (or revoked) across platforms. The owner's platform signs (ES256, with the key its trust row names, after their passkey) a key's hash, label and expiry for a space on another; `check` verifies it as an approval is verified, then the hash (64 lowercase hex; a revocation names the key's 12-character id), the label (at most 60 characters, no control characters) and the expiry (at most `MAX_TTL_MS`, 90 days, on). Its type (`pigeon-proposer+jwt`) never stands in for an approval or a call's assertion, nor they for it: `exchange::read` refuses it too. Codes `identity.oauth.proposer.{malformed,passkey,key,label,expiry}`."
+
+[[entry]]
 version = "0.1.1"
 summary = "`approval`: an approval across platforms. The person's own platform signs (ES256, with the key its trust row names) that they approved, with their passkey, or refused a change waiting on another; `check` verifies it as the exchange verifies an assertion, and refuses an approval without a passkey. Its type (`pigeon-approval+jwt`) keeps it from ever standing in for a call's assertion, which `exchange::read` now refuses."
 

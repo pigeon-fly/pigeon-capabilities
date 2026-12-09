@@ -30,6 +30,13 @@ crate decides; the host dispatches in the destination's scope and logs the `Perm
   destination, tool, rules, now_ms) -> Permit { via: platform }` on every call: the token
   live, the trust still there, the tool read and shareable, in the token's scope and still
   shared. `*` grants never cross platforms; the direction rule is within one platform.
+  `approval_out(home, platform, rules)` and `approval_in(jwt, home, incoming, rules, now_ms)`:
+  an approval across platforms. `proposer_out(home, platform, rules)` (the trusted platform's
+  issuer a proposer key is signed for) and `proposer_in(jwt, home, incoming, rules, now_ms) ->
+  identity.oauth::proposer::Verified`: a proposer key (its hash) issued or revoked across
+  platforms, checked against the home space's trust. Whether the person may issue keys is the
+  host's, as for approvals: the owner of `space@platform` among its approvers
+  (`HostSettings::approves`).
 - Tools: `permitted`, `permitted_out`, `exchange`, `permitted_in`, `reach`.
 
 Peers are addressed by a space's id, never by a zone: a space whose id is its lent name

@@ -222,6 +222,9 @@ pub fn read(jwt: &str) -> Result<Unverified, Problems> {
     if header.typ.as_deref() == Some(crate::approval::TYP) {
         return Err(malformed("it is an approval, not a call's assertion"));
     }
+    if header.typ.as_deref() == Some(crate::proposer::TYP) {
+        return Err(malformed("it is a proposer key's, not a call's assertion"));
+    }
     let claims: Claims = serde_json::from_slice(&part(c, "claims")?)
         .map_err(|e| malformed(&format!("its claims do not read ({e})")))?;
     Ok(Unverified {

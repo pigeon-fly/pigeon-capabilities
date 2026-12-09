@@ -7,7 +7,8 @@
 //!   subdomain cannot answer for its parent's RP ID.
 //! - [`issue`] and [`redeem`]: one-time challenges for one purpose; [`write_digest`] and
 //!   [`purpose`]: what a passkey-bound write binds (the console's three writes and the
-//!   ceremony page's).
+//!   ceremony page's); [`approve_remote_purpose`] and [`proposer_purpose`]: the owner's
+//!   ceremonies across platforms, an approval and a proposer key, never one for the other.
 //! - [`enrol`]: the one-time code a space's first passkey is enrolled with, kept by its hash.
 //!
 //! Ported from the platform's `pigeon_core::webauthn`, `passkeys.rs` (sign-in options and
@@ -21,7 +22,9 @@ pub mod rp;
 pub mod webauthn;
 
 pub use challenge::{
-    CHALLENGE_TTL_MS, Challenge, issue, purpose, redeem, value_hash, write_digest,
+    APPROVE_REMOTE, CHALLENGE_TTL_MS, Challenge, PROPOSER_REMOTE, ProposerBinding,
+    approve_remote_purpose, issue, proposer_digest, proposer_purpose, purpose, redeem, value_hash,
+    write_digest,
 };
 pub use rp::{Known, RelyingParty, host_within, origin_host};
 pub use webauthn::{

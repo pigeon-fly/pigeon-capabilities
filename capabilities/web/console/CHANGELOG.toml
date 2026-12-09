@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.3"
+summary = "Proposer keys across platforms, by hash only. `host::federation`: the shareable read `proposers` (`web.console.proposers`: each key's 12-character id, label, dates and revoked, never its hash; `proposers_view`; read from a peer only where its `[[accept]]` row names it, `DEFAULT_READS` staying `proposals` and `account`), `PROPOSER` (`/_pigeon/federation/proposer`, sent `Proposer { assertion }`), `REMOTE_PROPOSER_BEGIN` and `REMOTE_PROPOSER_FINISH` with `RemoteProposer` (a pasted request, or an id to revoke), `RemoteProposerBegun` and `RemoteProposerFinish`; `ProposerRequest`, the command line's one-line request (`pigeon-proposer:v1:<space>@<platform>:<key hash>:<label base64url>`), and `revoked_hash` and `proposer_record` for the space that keeps it. `PeerRead` gains `proposers`; the page lists a trusted space's keys with Revoke and a form to paste a request, both confirmed with the owner's passkey by the one script. Code `web.console.proposer`."
+
+[[entry]]
 version = "0.3.2"
 summary = "A plan lists what it changes, in its order, then its unchanged lines as one: `unchanged` and how many (`9 resources`), which opens to list them (`<details>`, no script)."
 

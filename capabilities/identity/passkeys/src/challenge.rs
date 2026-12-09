@@ -81,6 +81,72 @@ pub fn purpose(action: &str, digest: &Digest) -> String {
     format!("console:write:{action}:{digest}")
 }
 
+/// The action of an approval across platforms: the owner approving, here, a proposal waiting
+/// on another platform.
+pub const APPROVE_REMOTE: &str = "approve-remote";
+/// The action of a proposer key issued (or revoked) across platforms: the owner, here, for a
+/// space on another platform. Never [`APPROVE_REMOTE`], so neither ceremony's challenge answers
+/// the other's.
+pub const PROPOSER_REMOTE: &str = "proposer-remote";
+
+/// What the owner's passkey binds when they approve a proposal waiting on `platform`: the
+/// person, that platform, space and proposal, and the plan's digest. The purpose the console
+/// has used since approvals crossed platforms.
+pub fn approve_remote_purpose(
+    person: &str,
+    platform: &str,
+    space: &str,
+    proposal: &str,
+    plan: &str,
+) -> String {
+    let d = write_digest(
+        APPROVE_REMOTE,
+        person,
+        &json!({"platform": platform, "space": space, "proposal": proposal}),
+        &json!({"plan": plan}),
+        None,
+    );
+    purpose(APPROVE_REMOTE, &d)
+}
+
+/// A proposer key for a space on another platform, as the owner's passkey binds it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProposerBinding {
+    /// The other platform.
+    pub platform: String,
+    /// The space there the key proposes to.
+    pub space: String,
+    /// The key's hash; to revoke, its id.
+    pub key_hash: String,
+    pub label: String,
+    /// When the key ends; 0 to revoke.
+    pub expires_ms: i64,
+    pub revoke: bool,
+}
+
+/// The digest a proposer key's ceremony binds: the person, the platform and space, and the
+/// key, its label, expiry and whether it is revoked.
+pub fn proposer_digest(person: &str, b: &ProposerBinding) -> Digest {
+    write_digest(
+        PROPOSER_REMOTE,
+        person,
+        &json!({"platform": b.platform, "space": b.space}),
+        &json!({
+            "key_hash": b.key_hash,
+            "label": b.label,
+            "expires_ms": b.expires_ms,
+            "revoke": b.revoke,
+        }),
+        None,
+    )
+}
+
+/// The challenge purpose of a proposer key's ceremony (`console:write:proposer-remote:v1:…`).
+pub fn proposer_purpose(person: &str, b: &ProposerBinding) -> String {
+    purpose(PROPOSER_REMOTE, &proposer_digest(person, b))
+}
+
 /// How a secret's value is bound, and kept out of every record: base64url(SHA-256(value)),
 /// the value trimmed. The browser computes the same before `begin`, so the value is sent once.
 pub fn value_hash(value: &str) -> String {
@@ -156,6 +222,51 @@ mod tests {
         assert_eq!(value_hash(" k1 "), value_hash("k1"));
         assert!(
             bound_text("secret", "person-b", &t, &json!({}), None).contains("buckets.backblaze")
+        );
+    }
+
+    fn binding() -> ProposerBinding {
+        ProposerBinding {
+            platform: "example.test".into(),
+            space: "tenant-a".into(),
+            key_hash: "3f1c0e6b2a9d4e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f".into(),
+            label: "laptop".into(),
+            expires_ms: 1_000,
+            revoke: false,
+        }
+    }
+
+    #[test]
+    fn a_proposer_ceremony_binds_every_field_and_is_never_an_approvals() {
+        let p = proposer_purpose("person-b", &binding());
+        assert!(p.starts_with("console:write:proposer-remote:v1:"));
+        let changes: [fn(&mut ProposerBinding); 6] = [
+            |b| b.platform = "platform-c.example.test".into(),
+            |b| b.space = "tenant-b".into(),
+            |b| b.key_hash = "3f1c0e6b2a9d".into(),
+            |b| b.label = "phone".into(),
+            |b| b.expires_ms = 2_000,
+            |b| b.revoke = true,
+        ];
+        for change in changes {
+            let mut b = binding();
+            change(&mut b);
+            assert_ne!(proposer_purpose("person-b", &b), p, "{b:?}");
+        }
+        assert_ne!(proposer_purpose("person-c", &binding()), p);
+
+        let a = approve_remote_purpose("person-b", "example.test", "tenant-a", "a1b2c3", "v1:00");
+        assert!(a.starts_with("console:write:approve-remote:v1:"));
+        let env = Env::test();
+        let mut stored = Some(issue(&env, &a));
+        assert!(
+            redeem(&mut stored, &p, env.now_ms).is_err(),
+            "an approval's challenge answers no proposer key's"
+        );
+        let mut stored = Some(issue(&env, &p));
+        assert!(
+            redeem(&mut stored, &a, env.now_ms).is_err(),
+            "nor a proposer key's an approval's"
         );
     }
 }

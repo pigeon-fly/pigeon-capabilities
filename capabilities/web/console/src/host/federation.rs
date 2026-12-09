@@ -13,24 +13,40 @@
 //! Every call is decided again on the peer against its records as they are then, so a removed
 //! `[[share]]` or `[[trust]]` row ends it at once; this side drops a peer whose `[[accept]]`
 //! or `[[trust]]` row is gone before it asks.
+//!
+//! A proposer key crosses the same way an approval does, and only by its hash: the command
+//! line makes a key, keeps it, and prints a request ([`ProposerRequest`]); the owner pastes it
+//! here under the trusted space, confirms with their passkey ([`REMOTE_PROPOSER_BEGIN`],
+//! [`REMOTE_PROPOSER_FINISH`]); this platform signs an `identity.oauth::proposer` assertion and
+//! sends it to [`PROPOSER`] there, which keeps the record by the hash. A revocation names the
+//! key by its id, as [`PROPOSERS`] lists it.
 
 use pigeon_identity_membership::{Access, Role};
+use pigeon_identity_oauth::proposer::{
+    self as oauth_proposer, ID_LEN, clean_label, is_hash, key_id,
+};
+use pigeon_identity_passkeys::{ProposerBinding, b64url, proposer_purpose, unb64url};
 use pigeon_kit::address::SpaceRef;
 use pigeon_kit::declare::ToolSpec;
-use pigeon_kit::{Address, Declaration};
+use pigeon_kit::{Address, Declaration, Problem, Problems};
 use pigeon_spaces::Record;
 use pigeon_spaces_federation::Caller;
 use serde::{Deserialize, Serialize};
 
-use super::OWNER;
-use crate::NAME;
+use super::{OWNER, PROPOSER_TTL_MS};
+use crate::{NAME, codes};
 
 /// The read of a space's proposals another platform's console shows.
 pub const PROPOSALS: &str = "proposals";
 /// The read of the executor's last look at the space's account.
 pub const ACCOUNT: &str = "account";
-/// Both shared reads.
-pub const SHARED: &[&str] = &[PROPOSALS, ACCOUNT];
+/// The read of the space's proposer keys: each one's id, label and dates, never its hash.
+pub const PROPOSERS: &str = "proposers";
+/// Every shared read.
+pub const SHARED: &[&str] = &[PROPOSALS, ACCOUNT, PROPOSERS];
+/// The shared reads an `[[accept]]` row that lists none reads. `proposers` is read only where
+/// the row names it: a peer on an older runtime does not answer it.
+pub const DEFAULT_READS: &[&str] = &[PROPOSALS, ACCOUNT];
 
 /// Where another platform exchanges its assertion for a token (RFC 8693, as JSON).
 pub const TOKEN: &str = "/_pigeon/federation/token";
@@ -48,6 +64,17 @@ pub const APPROVE: &str = "/_pigeon/federation/approve";
 pub const REMOTE_BEGIN: &str = "/_pigeon/console/remote/begin";
 pub const REMOTE_FINISH: &str = "/_pigeon/console/remote/finish";
 pub const REMOTE_REJECT: &str = "/_pigeon/console/remote/reject";
+
+/// Where another platform sends a proposer key for a space here, or its revocation:
+/// `{"assertion": …}` ([`Proposer`]), an `identity.oauth::proposer` assertion its trust key
+/// signed. Its owner must be one of the host's approvers.
+pub const PROPOSER: &str = "/_pigeon/federation/proposer";
+
+/// The owner's console, issuing or revoking a trusted space's proposer key: the passkey
+/// ceremony's two steps ([`RemoteProposer`], answered [`RemoteProposerBegun`]; then
+/// [`RemoteProposerFinish`]).
+pub const REMOTE_PROPOSER_BEGIN: &str = "/_pigeon/console/remote/proposer/begin";
+pub const REMOTE_PROPOSER_FINISH: &str = "/_pigeon/console/remote/proposer/finish";
 
 /// The app a console calls through, as a `[[share]]` or `[[accept]]` row names it. A grant
 /// across platforms names its app (`*` never crosses).
@@ -122,8 +149,8 @@ impl Peer {
 }
 
 /// The peers `record` reads: each `[[accept]]` row for the owner through the console naming a
-/// space on a platform a `[[trust]]` row trusts, with the shared reads it accepts (every one,
-/// when the row lists none).
+/// space on a platform a `[[trust]]` row trusts, with the shared reads it accepts
+/// ([`DEFAULT_READS`] when the row lists none).
 pub fn peers(record: &Record) -> Vec<Peer> {
     let mut out: Vec<Peer> = Vec::new();
     for a in &record.accept {
@@ -141,7 +168,10 @@ pub fn peers(record: &Record) -> Vec<Peer> {
         };
         let tools: Vec<String> = SHARED
             .iter()
-            .filter(|t| a.tools.as_ref().is_none_or(|ts| ts.contains(&full(t))))
+            .filter(|t| match &a.tools {
+                Some(ts) => ts.contains(&full(t)),
+                None => DEFAULT_READS.contains(t),
+            })
             .map(|t| (*t).to_owned())
             .collect();
         if tools.is_empty() {
@@ -234,6 +264,13 @@ pub struct Approve {
     pub assertion: String,
 }
 
+/// What [`PROPOSER`] is sent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Proposer {
+    pub assertion: String,
+}
+
 /// What the owner's console read from one peer: the reads that answered, and why any did not.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PeerRead {
@@ -243,6 +280,10 @@ pub struct PeerRead {
     pub proposals: Option<Vec<SharedProposal>>,
     /// The `account` read's answer.
     pub account: Option<serde_json::Value>,
+    /// The `proposers` read's answer, newest first; none when it is not shared or did not
+    /// answer.
+    #[serde(default)]
+    pub proposers: Option<Vec<SharedProposer>>,
     /// Whether this space approves its proposals.
     #[serde(default)]
     pub approver: bool,
@@ -257,6 +298,7 @@ impl PeerRead {
             platform: peer.platform.clone(),
             proposals: None,
             account: None,
+            proposers: None,
             approver: false,
             errors: Vec::new(),
         }
@@ -266,6 +308,293 @@ impl PeerRead {
     pub fn account_read_ms(&self) -> Option<i64> {
         self.account.as_ref()?.get("read_at_ms")?.as_i64()
     }
+}
+
+/// A proposer key as another platform's console reads it (`proposers`): its id, never its
+/// hash.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SharedProposer {
+    /// The first [`ID_LEN`] hex characters of its hash.
+    pub id: String,
+    pub label: String,
+    pub created_ms: i64,
+    pub expires_ms: i64,
+    pub revoked: bool,
+}
+
+/// The `proposers` read's answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SharedProposers {
+    pub proposers: Vec<SharedProposer>,
+}
+
+/// The `proposers` read from the keys as kept, by hash (or by id): newest first, each named
+/// by its id only.
+pub fn proposers_view(kept: &[(String, super::Proposer)]) -> SharedProposers {
+    let mut proposers: Vec<SharedProposer> = kept
+        .iter()
+        .map(|(h, p)| SharedProposer {
+            id: key_id(h).to_owned(),
+            label: p.label.clone(),
+            created_ms: p.created_ms,
+            expires_ms: p.expires_ms,
+            revoked: p.revoked,
+        })
+        .collect();
+    proposers.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then(a.id.cmp(&b.id)));
+    SharedProposers { proposers }
+}
+
+/// The record kept for a proposer key another platform issued (checked by
+/// `spaces.federation::proposer_in`, its owner one of the approvers), at `now_ms`: by
+/// `v.key_hash`, at `host::at::proposer`. None for a revocation.
+pub fn proposer_record(v: &oauth_proposer::Verified, now_ms: i64) -> Option<super::Proposer> {
+    (!v.revoke).then(|| super::Proposer {
+        label: v.label.clone(),
+        created_ms: now_ms,
+        expires_ms: v.expires_ms,
+        revoked: false,
+    })
+}
+
+fn refused(why: impl Into<String>) -> Problems {
+    Problems::one(Problem::error(codes::PROPOSER, why))
+}
+
+/// The one kept hash whose id is `id`: what a revocation ends. None, or more than one (two
+/// keys whose hashes begin alike), is refused, so a revocation never ends the wrong key.
+pub fn revoked_hash<'a>(
+    hashes: impl IntoIterator<Item = &'a str>,
+    id: &str,
+) -> Result<&'a str, Problems> {
+    if !oauth_proposer::is_id(id) {
+        return Err(refused(format!(
+            "a key's id is {ID_LEN} lowercase hex characters"
+        )));
+    }
+    let mut found = hashes.into_iter().filter(|h| is_hash(h) && key_id(h) == id);
+    match (found.next(), found.next()) {
+        (Some(h), None) => Ok(h),
+        (None, _) => Err(refused(format!("no proposer key {id}"))),
+        (Some(_), Some(_)) => Err(refused(format!(
+            "more than one proposer key is {id}: revoke it where it was made"
+        ))),
+    }
+}
+
+/// The request the command line prints for a proposer key it made, and the owner pastes into
+/// their console under the trusted space, one line:
+///
+/// ```text
+/// pigeon-proposer:v1:<space>@<platform>:<key_hash>:<label, base64url without padding>
+/// ```
+///
+/// The space and platform are the key's target (the space it proposes to); the hash is the
+/// key's SHA-256, 64 lowercase hex; the label is at most 60 characters, none of them control
+/// characters, and may be empty. Only the hash crosses: the key stays where it was made.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProposerRequest {
+    pub space: String,
+    pub platform: String,
+    pub key_hash: String,
+    pub label: String,
+}
+
+/// A request's first part.
+pub const REQUEST_PREFIX: &str = "pigeon-proposer:v1:";
+
+impl ProposerRequest {
+    /// The request for `key_hash` to `space@platform`, its label cleaned
+    /// (`identity.oauth::proposer::clean_label`) and its platform in lower case.
+    pub fn new(space: &str, platform: &str, key_hash: &str, label: &str) -> Result<Self, Problems> {
+        let r = ProposerRequest {
+            space: space.to_owned(),
+            platform: platform.to_ascii_lowercase(),
+            key_hash: key_hash.to_owned(),
+            label: clean_label(label),
+        };
+        r.check()?;
+        Ok(r)
+    }
+
+    /// The one line the command line prints.
+    pub fn text(&self) -> String {
+        format!(
+            "{REQUEST_PREFIX}{}@{}:{}:{}",
+            self.space,
+            self.platform,
+            self.key_hash,
+            b64url(self.label.as_bytes())
+        )
+    }
+
+    /// Reads a pasted request (surrounding space trimmed); anything else is refused.
+    pub fn parse(text: &str) -> Result<Self, Problems> {
+        let bad = |why: &str| refused(format!("this is not a proposer key's request: {why}"));
+        let rest = text
+            .trim()
+            .strip_prefix(REQUEST_PREFIX)
+            .ok_or_else(|| bad(&format!("it does not begin {REQUEST_PREFIX}")))?;
+        let parts: Vec<&str> = rest.split(':').collect();
+        let [target, key_hash, label] = parts.as_slice() else {
+            return Err(bad("it is not <space>@<platform>:<key hash>:<label>"));
+        };
+        let target = SpaceRef::parse(target).map_err(|_| bad("its target is not a space"))?;
+        let Some(platform) = target.platform.clone() else {
+            return Err(bad("its target names no platform (<space>@<platform>)"));
+        };
+        let label = unb64url(label, "label")
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok())
+            .ok_or_else(|| bad("its label is not base64url text"))?;
+        let r = ProposerRequest {
+            space: target.id,
+            platform,
+            key_hash: (*key_hash).to_owned(),
+            label,
+        };
+        r.check()?;
+        Ok(r)
+    }
+
+    fn check(&self) -> Result<(), Problems> {
+        let target = format!("{}@{}", self.space, self.platform);
+        if SpaceRef::parse(&target)
+            .ok()
+            .is_none_or(|t| t.id != self.space || t.platform.as_deref() != Some(&self.platform))
+            || self.platform != self.platform.to_ascii_lowercase()
+        {
+            return Err(refused(format!("{target} is not a space on a platform")));
+        }
+        if !is_hash(&self.key_hash) {
+            return Err(refused(
+                "a proposer key is named by its SHA-256: 64 lowercase hex",
+            ));
+        }
+        if clean_label(&self.label) != self.label {
+            return Err(refused(
+                "a label is at most 60 characters, none of them control characters",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// The owner's console, issuing a proposer key for a trusted space (`request`, the pasted
+/// [`ProposerRequest`] text) or revoking one (`id`, as [`PROPOSERS`] lists it): exactly one.
+/// [`REMOTE_PROPOSER_BEGIN`] is sent it as is and answers [`RemoteProposerBegun`];
+/// [`REMOTE_PROPOSER_FINISH`] is sent it again with the expiry begin answered and the passkey's
+/// assertion ([`RemoteProposerFinish`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteProposer {
+    /// The trusted space's platform.
+    pub platform: String,
+    /// The trusted space.
+    pub space: String,
+    /// To issue: the request the command line printed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub request: String,
+    /// To revoke: the key's id.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    /// When the key ends, as begin answered it; 0 at begin and to revoke.
+    #[serde(default)]
+    pub expires_ms: i64,
+}
+
+impl RemoteProposer {
+    /// The expiry begin answers at `now_ms`: [`PROPOSER_TTL_MS`] on, or 0 to revoke.
+    pub fn expiry(&self, now_ms: i64) -> i64 {
+        if self.request.is_empty() {
+            0
+        } else {
+            now_ms + PROPOSER_TTL_MS
+        }
+    }
+
+    /// What the passkey binds, read from the body: the request, which must be for this
+    /// trusted space, or the id; with the expiry it carries (at begin, [`Self::expiry`]).
+    pub fn binding(&self) -> Result<ProposerBinding, Problems> {
+        let platform = self.platform.to_ascii_lowercase();
+        match (self.request.is_empty(), self.id.is_empty()) {
+            (false, true) => {
+                let r = ProposerRequest::parse(&self.request)?;
+                if r.space != self.space || r.platform != platform {
+                    return Err(refused(format!(
+                        "the request is for {}@{}, not {}@{platform}",
+                        r.space, r.platform, self.space
+                    )));
+                }
+                Ok(ProposerBinding {
+                    platform,
+                    space: r.space,
+                    key_hash: r.key_hash,
+                    label: r.label,
+                    expires_ms: self.expires_ms,
+                    revoke: false,
+                })
+            }
+            (true, false) => {
+                if !oauth_proposer::is_id(&self.id) {
+                    return Err(refused(format!(
+                        "a key's id is {ID_LEN} lowercase hex characters"
+                    )));
+                }
+                Ok(ProposerBinding {
+                    platform,
+                    space: self.space.clone(),
+                    key_hash: self.id.clone(),
+                    label: String::new(),
+                    expires_ms: 0,
+                    revoke: true,
+                })
+            }
+            _ => Err(refused(
+                "a proposer key is issued from a request or revoked by its id: one of them",
+            )),
+        }
+    }
+
+    /// The challenge purpose of `person`'s ceremony for it
+    /// (`identity.passkeys::proposer_purpose`).
+    pub fn purpose(&self, person: &str) -> Result<String, Problems> {
+        Ok(proposer_purpose(person, &self.binding()?))
+    }
+
+    /// What is signed once `person`, owner of `home` here, confirmed it with their passkey.
+    pub fn decision(&self, person: &str, home: &str) -> Result<oauth_proposer::Decision, Problems> {
+        let b = self.binding()?;
+        Ok(oauth_proposer::Decision {
+            person: person.to_owned(),
+            space: home.to_owned(),
+            target: b.space,
+            key_hash: b.key_hash,
+            label: b.label,
+            expires_ms: b.expires_ms,
+            revoke: b.revoke,
+            passkey: true,
+        })
+    }
+}
+
+/// What [`REMOTE_PROPOSER_BEGIN`] answers: the browser's options for the passkey, and the
+/// expiry finish is sent back.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RemoteProposerBegun {
+    pub options: serde_json::Value,
+    pub expires_ms: i64,
+}
+
+/// The owner's passkey assertion for a [`RemoteProposer`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RemoteProposerFinish {
+    #[serde(flatten)]
+    pub target: RemoteProposer,
+    pub assertion: serde_json::Value,
 }
 
 #[cfg(test)]
@@ -315,6 +644,11 @@ mod tests {
             "[[accept]]\npeer = \"home-b@platform-b.example.test\"\nperson = \"owner\"\napp = \"console\"\n",
         );
         assert_eq!(peers(&r)[0].tools, vec![PROPOSALS, ACCOUNT]);
+        let named = record(
+            "[[accept]]\npeer = \"home-b@platform-b.example.test\"\nperson = \"owner\"\napp = \"console\"\n\
+             tools = [\"web.console.proposals\", \"web.console.proposers\"]\n",
+        );
+        assert_eq!(peers(&named)[0].tools, vec![PROPOSALS, PROPOSERS]);
         assert_eq!(shared(&full(ACCOUNT)), Some(ACCOUNT));
         assert_eq!(shared("web.console.answer"), None);
         assert_eq!(shared("web.consoleproposals"), None);
@@ -330,5 +664,225 @@ mod tests {
         let access = owner_access("home-a");
         assert_eq!(access.exact_role("home-a"), Some(Role::Owner));
         assert_eq!(caller().app, APP);
+    }
+
+    /// A placeholder key hash, never a real key's.
+    const HASH: &str = "3f1c0e6b2a9d4e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f";
+
+    fn kept(
+        h: &str,
+        label: &str,
+        created_ms: i64,
+        revoked: bool,
+    ) -> (String, super::super::Proposer) {
+        (
+            h.to_owned(),
+            super::super::Proposer {
+                label: label.into(),
+                created_ms,
+                expires_ms: created_ms + PROPOSER_TTL_MS,
+                revoked,
+            },
+        )
+    }
+
+    #[test]
+    fn the_proposers_read_names_keys_by_id_only() {
+        let other = format!("00{}", &HASH[2..]);
+        let v = proposers_view(&[kept(HASH, "laptop", 1, false), kept(&other, "ci", 2, true)]);
+        assert_eq!(
+            v.proposers,
+            vec![
+                SharedProposer {
+                    id: "00".to_owned() + &HASH[2..12],
+                    label: "ci".into(),
+                    created_ms: 2,
+                    expires_ms: 2 + PROPOSER_TTL_MS,
+                    revoked: true,
+                },
+                SharedProposer {
+                    id: HASH[..12].into(),
+                    label: "laptop".into(),
+                    created_ms: 1,
+                    expires_ms: 1 + PROPOSER_TTL_MS,
+                    revoked: false,
+                },
+            ]
+        );
+        let text = serde_json::to_string(&v).unwrap();
+        assert!(
+            !text.contains(HASH) && !text.contains(&HASH[..13]),
+            "{text}"
+        );
+        assert_eq!(PROPOSER_TTL_MS, oauth_proposer::MAX_TTL_MS);
+    }
+
+    #[test]
+    fn the_proposers_read_is_declared_read_and_shareable() {
+        let d = crate::declaration();
+        let s = spec(&d, PROPOSERS).expect("declared");
+        assert!(s.shareable && s.access == pigeon_kit::declare::Access::Read);
+        assert_eq!(full(PROPOSERS), "web.console.proposers");
+        assert_eq!(shared("web.console.proposers"), Some(PROPOSERS));
+    }
+
+    #[test]
+    fn a_request_round_trips_and_anything_else_is_refused() {
+        let r =
+            ProposerRequest::new("tenant-a", "Example.Test", HASH, "laptop: work\u{7}").unwrap();
+        assert_eq!(r.platform, "example.test");
+        assert_eq!(r.label, "laptop: work");
+        let text = r.text();
+        assert!(text.starts_with("pigeon-proposer:v1:tenant-a@example.test:"));
+        assert_eq!(ProposerRequest::parse(&format!("  {text}\n")).unwrap(), r);
+        let empty = ProposerRequest::new("tenant-a", "example.test", HASH, "").unwrap();
+        assert!(empty.text().ends_with(':'));
+        assert_eq!(ProposerRequest::parse(&empty.text()).unwrap(), empty);
+
+        let label = |s: &str| b64url(s.as_bytes());
+        for bad in [
+            String::new(),
+            format!("pigeon-proposer:v2:tenant-a@example.test:{HASH}:"),
+            format!("pigeon-proposer:v1:tenant-a:{HASH}:"),
+            format!("pigeon-proposer:v1:Tenant A@example.test:{HASH}:"),
+            format!("pigeon-proposer:v1:tenant-a@Example.test:{HASH}:"),
+            format!(
+                "pigeon-proposer:v1:tenant-a@example.test:{}:",
+                HASH.to_uppercase()
+            ),
+            format!("pigeon-proposer:v1:tenant-a@example.test:{}:", &HASH[..12]),
+            format!("pigeon-proposer:v1:tenant-a@example.test:{HASH}"),
+            format!(
+                "pigeon-proposer:v1:tenant-a@example.test:{HASH}:{}:x",
+                label("a")
+            ),
+            format!("pigeon-proposer:v1:tenant-a@example.test:{HASH}:***"),
+            format!(
+                "pigeon-proposer:v1:tenant-a@example.test:{HASH}:{}",
+                label(&"x".repeat(61))
+            ),
+            format!(
+                "pigeon-proposer:v1:tenant-a@example.test:{HASH}:{}",
+                label("a\nb")
+            ),
+            format!(
+                "pigeon-proposer:v1:tenant-a@example.test:{HASH}:{}",
+                b64url(&[0xff, 0xfe])
+            ),
+        ] {
+            assert_eq!(
+                ProposerRequest::parse(&bad).unwrap_err().codes(),
+                ["web.console.proposer"],
+                "{bad}"
+            );
+        }
+        assert!(ProposerRequest::new("tenant-a", "example.test", "abc", "x").is_err());
+    }
+
+    #[test]
+    fn the_ceremony_binds_the_request_for_this_space_or_an_id() {
+        let text = ProposerRequest::new("tenant-a", "example.test", HASH, "laptop")
+            .unwrap()
+            .text();
+        let mut t = RemoteProposer {
+            platform: "example.test".into(),
+            space: "tenant-a".into(),
+            request: text.clone(),
+            id: String::new(),
+            expires_ms: 0,
+        };
+        t.expires_ms = t.expiry(1_000);
+        assert_eq!(t.expires_ms, 1_000 + PROPOSER_TTL_MS);
+        let b = t.binding().unwrap();
+        assert_eq!(
+            (b.key_hash.as_str(), b.label.as_str(), b.revoke),
+            (HASH, "laptop", false)
+        );
+        let d = t.decision("person-b", "home-b").unwrap();
+        assert_eq!(
+            (d.space.as_str(), d.target.as_str()),
+            ("home-b", "tenant-a")
+        );
+        assert!(d.passkey && !d.revoke);
+        let p = t.purpose("person-b").unwrap();
+        assert!(p.starts_with("console:write:proposer-remote:v1:"));
+        let mut later = t.clone();
+        later.expires_ms += 1;
+        assert_ne!(later.purpose("person-b").unwrap(), p, "the expiry is bound");
+
+        let finish: RemoteProposerFinish = serde_json::from_value(serde_json::json!({
+            "platform": "example.test", "space": "tenant-a", "request": text,
+            "expires_ms": t.expires_ms, "assertion": {"id": "c1"}
+        }))
+        .unwrap();
+        assert_eq!(finish.target.purpose("person-b").unwrap(), p);
+
+        let mut elsewhere = t.clone();
+        elsewhere.space = "tenant-b".into();
+        assert_eq!(
+            elsewhere.binding().unwrap_err().codes(),
+            ["web.console.proposer"]
+        );
+
+        let revoke = RemoteProposer {
+            platform: "example.test".into(),
+            space: "tenant-a".into(),
+            request: String::new(),
+            id: HASH[..12].into(),
+            expires_ms: 0,
+        };
+        assert_eq!(revoke.expiry(1_000), 0);
+        let b = revoke.binding().unwrap();
+        assert!(b.revoke && b.key_hash == HASH[..12] && b.expires_ms == 0);
+        assert_ne!(revoke.purpose("person-b").unwrap(), p);
+
+        let mut both = revoke.clone();
+        both.request = text;
+        let mut neither = revoke.clone();
+        neither.id.clear();
+        let mut full_hash = revoke.clone();
+        full_hash.id = HASH.into();
+        for bad in [both, neither, full_hash] {
+            assert_eq!(bad.binding().unwrap_err().codes(), ["web.console.proposer"]);
+        }
+    }
+
+    #[test]
+    fn a_revocation_ends_one_key_or_none() {
+        let a = HASH.to_owned();
+        let b = format!("{}0000", &HASH[..60]);
+        let c = format!("ff{}", &HASH[2..]);
+        let hashes = [a.as_str(), c.as_str()];
+        assert_eq!(revoked_hash(hashes, &HASH[..12]).unwrap(), HASH);
+        assert!(revoked_hash([c.as_str()], &HASH[..12]).is_err());
+        assert!(
+            revoked_hash([a.as_str(), b.as_str()], &HASH[..12]).is_err(),
+            "ambiguous"
+        );
+        assert!(revoked_hash(hashes, HASH).is_err(), "an id, not a hash");
+    }
+
+    #[test]
+    fn a_kept_record_follows_the_assertion() {
+        let v = oauth_proposer::Verified {
+            platform: "platform-b.example.test".into(),
+            person: "person-b".into(),
+            space: "home-b".into(),
+            target: "tenant-a".into(),
+            key_hash: HASH.into(),
+            label: "laptop".into(),
+            expires_ms: 9_000,
+            revoke: false,
+            jti: "j1".into(),
+            jti_until_ms: 1,
+        };
+        let r = proposer_record(&v, 5).unwrap();
+        assert_eq!(
+            (r.label.as_str(), r.created_ms, r.expires_ms, r.revoked),
+            ("laptop", 5, 9_000, false)
+        );
+        let mut v = v;
+        v.revoke = true;
+        assert!(proposer_record(&v, 5).is_none());
     }
 }

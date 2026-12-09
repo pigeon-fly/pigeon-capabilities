@@ -67,12 +67,16 @@ pub mod codes {
     pub const CONTEXT: Code = Code::new("web.console.context");
     /// A ceremony request is wrong: its way back is not the CLI's loopback address.
     pub const CEREMONY: Code = Code::new("web.console.ceremony");
+    /// A proposer key's request or revocation is wrong: not a request, for another space, or
+    /// an id that names no one key.
+    pub const PROPOSER: Code = Code::new("web.console.proposer");
 
     pub const ALL: &[(Code, &str)] = &[
         (WRITE, "A console write's body is wrong."),
         (READ, "The console may not make this read."),
         (CONTEXT, "A source's arguments are not all given."),
         (CEREMONY, "A ceremony request is wrong."),
+        (PROPOSER, "A proposer key's request or revocation is wrong."),
     ];
 }
 
@@ -182,6 +186,13 @@ pub fn declaration() -> Declaration {
             .read()
             .shareable()
             .describe("The executor's last read of the space's account: when it read it, the Workers, buckets and zones it saw, and pigeon's ledger.")
+            .input(json!({"type": "object", "properties": {}})),
+    )
+    .tool(
+        tool(host::federation::PROPOSERS)
+            .read()
+            .shareable()
+            .describe("The space's proposer keys, newest first: each one's id (the first 12 hex characters of its hash, never the hash), label, when it was made and ends, and whether it is revoked.")
             .input(json!({"type": "object", "properties": {}})),
     )
     .tool(
