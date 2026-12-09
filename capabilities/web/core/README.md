@@ -33,7 +33,10 @@ Component `web`, layer 1 (Core).
 - `publish`: a built site as a bucket holds it: `lay_out(output, statics, static_cache)`
   (the `Manifest` of every object by key and SHA-256, and their bytes), `Manifest::check`
   (no key under the host's `_pigeon/`, none escaping), `diff` (what a publish puts and
-  deletes), `static_content_type`. Moved from the two hosts (H1).
+  deletes; `diff_to` for a bucket), `put_order` (pages after what they name, the home page
+  last), `landed` (the manifest kept while a publish is under way, so a stopped run resumes
+  by diff) with its progress `Landed` at `landed_key`, `static_content_type`. Moved from the
+  two hosts (H1).
 - `serve`: the inverse, a served path as the object it reads: `object(rel)` (a page at its
   file, anything else at its path; a path that may be a directory, with its redirect; nothing
   private, reserved or outside the site), `decode`, `content_type` (the fallback),

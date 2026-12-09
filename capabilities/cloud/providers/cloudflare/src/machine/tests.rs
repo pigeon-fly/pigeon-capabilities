@@ -530,6 +530,144 @@ fn a_changed_digest_refuses_and_revokes_the_read_token() {
     );
 }
 
+/// A site of eleven stylesheets and two pages, each staged but `unstaged`.
+fn big_site(w: &mut World, unstaged: &str) -> Manifest {
+    let mut objects = BTreeMap::new();
+    let mut add = |w: &mut World, k: String, content_type: &str| {
+        let bytes = format!("/* {k} */").into_bytes();
+        let sha256 = if k == unstaged {
+            sha256_hex(&bytes)
+        } else {
+            w.stage(bytes)
+        };
+        objects.insert(
+            k,
+            Entry {
+                sha256,
+                size: 10,
+                content_type: content_type.into(),
+                cache_control: "public, max-age=300".into(),
+            },
+        );
+    };
+    for i in 0..11 {
+        add(w, format!("a{i:02}.css"), "text/css; charset=utf-8");
+    }
+    for k in ["index.html", "404.html"] {
+        add(w, k.to_owned(), "text/html; charset=utf-8");
+    }
+    Manifest {
+        template: "site".into(),
+        version: "1".into(),
+        output: "v1:big".into(),
+        objects,
+        bucket: None,
+    }
+}
+
+/// The digest planned against `w` as it is now.
+fn digest_in(w: &mut World, inputs: &Inputs) -> String {
+    let space = pigeon_spaces_host::Space::load(RECORD, SETTINGS, &offer(), &|_| None).unwrap();
+    let got = drive(
+        ReadAccount {
+            account: ACCOUNT.into(),
+            record: space.record.clone(),
+            settings: space.settings.clone(),
+            worker: Some("space".into()),
+            key: Key::Run,
+        },
+        &mut |e| w.answer(e),
+    )
+    .result
+    .unwrap();
+    space
+        .plan(
+            &got.read,
+            inputs.site.as_ref(),
+            inputs.bundle.as_ref().and_then(|b| b.digest.clone()),
+            Day(20_791),
+            vec![],
+        )
+        .unwrap()
+        .digest
+}
+
+fn puts(w: &World, from: usize) -> Vec<String> {
+    w.transcript[from..]
+        .iter()
+        .filter(|t| t["effect"]["effect"] == "put_staged")
+        .map(|t| t["effect"]["object"].as_str().unwrap_or("").to_owned())
+        .collect()
+}
+
+#[test]
+fn a_publish_stopped_partway_keeps_what_landed_and_resumes_by_diff() {
+    let site = (
+        "space-site".to_owned(),
+        "_pigeon/site-manifest.json".to_owned(),
+    );
+    let landed = (
+        "space-site".to_owned(),
+        "_pigeon/site-manifest-landed.json".to_owned(),
+    );
+    let mut w = World::before();
+    let t = texts(None, Some(&space_binding(RECORD, SETTINGS)));
+    let inputs = Inputs {
+        record: RECORD.into(),
+        host: SETTINGS.into(),
+        site: Some(big_site(&mut w, "a10.css")),
+        bundle: Some(bundle(&mut w, &t)),
+    };
+    let digest = digest(&inputs);
+    let out = execute(&mut w, inputs.clone(), &digest);
+    assert_eq!(out.status, Status::Failed, "{out:#?}");
+    let reason = out.reason.clone().unwrap_or_default();
+    assert!(
+        reason.contains("stopped after 10 of 13 uploads"),
+        "{reason}"
+    );
+    // The objects first, the pages last: no page went out naming what is not there.
+    let first = puts(&w, 0);
+    assert_eq!(first.len(), 11);
+    assert!(first.iter().all(|k| k.ends_with(".css")), "{first:?}");
+    for k in ["index.html", "404.html", "a10.css"] {
+        assert!(!w.objects.contains_key(&("space-site".into(), k.into())));
+    }
+    // What landed is kept, with how far it got.
+    let kept: Manifest = serde_json::from_slice(&w.objects[&site]).unwrap();
+    assert_eq!(kept.bucket.as_deref(), Some("space-site"));
+    assert_eq!(kept.objects.len(), 10);
+    let l: pigeon_web::publish::Landed = serde_json::from_slice(&w.objects[&landed]).unwrap();
+    assert_eq!((l.run.as_str(), l.put, l.of), ("p1", 10, 13));
+    // The Worker was not replaced, and the write token was revoked.
+    assert!(
+        !w.calls()
+            .iter()
+            .any(|(_, c)| c == "PUT /workers/scripts/space")
+    );
+    assert!(!left_behind(&out.tokens));
+
+    // The next proposal, with everything staged, puts only what did not land.
+    w.stage(b"/* a10.css */".to_vec());
+    w.answers.insert(
+        format!("GET /accounts/{ACCOUNT}/r2/buckets?per_page=1000"),
+        ok(json!({"buckets": [
+            {"name": "example-backup-bucket"}, {"name": "space-site"}, {"name": "space-mail"}
+        ]})),
+    );
+    w.mints
+        .extend([("tok-read", "read"), ("tok-write", "write")].map(|(i, p)| (i.into(), p.into())));
+    let digest = digest_in(&mut w, &inputs);
+    let from = w.transcript.len();
+    let out = execute(&mut w, inputs, &digest);
+    assert_eq!(out.status, Status::Applied, "{out:#?}");
+    assert_eq!(puts(&w, from), ["a10.css", "404.html", "index.html"]);
+    let kept: Manifest = serde_json::from_slice(&w.objects[&site]).unwrap();
+    assert_eq!(kept.objects.len(), 13);
+    assert_eq!(kept.output, "v1:big");
+    assert!(!w.objects.contains_key(&landed), "its progress is cleared");
+}
+
 #[test]
 fn a_failed_step_still_revokes_the_write_token() {
     let mut w = World::before();

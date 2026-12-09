@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.4.1"
+summary = "A shallow clone whose history ends before the commit that last changed the site is refused by `build`, `plan` and `propose` (fetch the history, or set `SITE_COMMIT`): that commit seeds what the pages draw, and such a clone found its oldest commit instead, so the same site built differently in each clone and was published again with only its drawings changed."
+
+[[entry]]
 version = "0.4.0"
 summary = "Released with worker 0.4.0: `plan`, `propose`, `status` and `trust-key` go through a headless console as through one with a page; `enrol` is refused for a headless console, whose approvals come from the approvers' consoles. `pigeon proposer-key new [--label …]`: a proposer key made from the OS's randomness, printed once, and the request (only its hash) an approver pastes into their console under this space."
 

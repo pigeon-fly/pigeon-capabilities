@@ -251,7 +251,7 @@ fn build_site(r: &Repo) -> Result<Option<site::Built>> {
         return Ok(None);
     };
     let table = r.space.routes().map_err(|p| anyhow!("{p}"))?;
-    let commit = site_commit(&r.root);
+    let commit = site_commit(&r.root)?;
     site::build(
         &r.root,
         &table,
@@ -263,29 +263,55 @@ fn build_site(r: &Repo) -> Result<Option<site::Built>> {
 }
 
 /// The commit that last changed the site's files (`SITE_COMMIT` when set), short; `local`
-/// outside git.
-fn site_commit(root: &Path) -> String {
+/// outside git. It seeds what the pages draw, so a build must find the same one in every
+/// clone: a shallow clone whose history ends before that commit names its oldest commit
+/// instead (it seems to add every file), and is refused.
+fn site_commit(root: &Path) -> Result<String> {
     if let Some(c) = env_var("SITE_COMMIT") {
-        return c.trim().to_owned();
+        return Ok(c.trim().to_owned());
     }
-    std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args([
-            "log",
-            "-1",
-            "--format=%h",
-            "--",
-            ".pigeon/site.toml",
-            "content",
-            "static",
-        ])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-        .filter(|c| !c.is_empty())
-        .unwrap_or_else(|| "local".into())
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+            .filter(|c| !c.is_empty())
+    };
+    let Some(found) = git(&[
+        "log",
+        "-1",
+        "--format=%h %H",
+        "--",
+        ".pigeon/site.toml",
+        "content",
+        "static",
+    ]) else {
+        return Ok("local".into());
+    };
+    let (short, full) = found.split_once(' ').unwrap_or((&found, &found));
+    let shallow = git(&["rev-parse", "--git-path", "shallow"])
+        .map(|p| root.join(p))
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    shallow_check(short, full, &shallow)
+}
+
+/// `short` as the site's commit, unless `full` is where a shallow clone's history ends (a line
+/// of its `shallow` file): then the commit that last changed the site is not in the clone.
+fn shallow_check(short: &str, full: &str, shallow: &str) -> Result<String> {
+    if shallow.lines().any(|l| l.trim() == full) {
+        bail!(
+            "this clone is shallow and its history ends at {short}, which may not be the commit \
+             that last changed the site: that commit seeds what the pages draw, so a build here \
+             would differ from one in a full clone and publish pages that did not change. \
+             Fetch the history (`git fetch --unshallow`), or set SITE_COMMIT to that commit"
+        );
+    }
+    Ok(short.to_owned())
 }
 
 fn now_ms() -> i64 {
@@ -1176,6 +1202,26 @@ mod tests {
         let (other, _) =
             super::proposer_request(&[8; 32], "rough-pear", "blue-fig.example.test", "").unwrap();
         assert_ne!(other, key);
+    }
+
+    /// The site's commit seeds its pages: a shallow clone whose history ends at the commit
+    /// found (so it seems to add every file) is refused, any other commit is taken.
+    #[test]
+    fn a_shallow_clone_does_not_seed_the_site_with_where_its_history_ends() {
+        let full = "1234567890abcdef1234567890abcdef12345678";
+        let shallow = format!("{full}\nfedcba0987654321fedcba0987654321fedcba09\n");
+        let e = super::shallow_check("1234567", full, &shallow).unwrap_err();
+        assert!(e.to_string().contains("git fetch --unshallow"), "{e}");
+        assert!(e.to_string().contains("SITE_COMMIT"), "{e}");
+        let other = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        assert_eq!(
+            super::shallow_check("aaaaaaa", other, &shallow).unwrap(),
+            "aaaaaaa"
+        );
+        assert_eq!(
+            super::shallow_check("1234567", full, "").unwrap(),
+            "1234567"
+        );
     }
 
     /// `pigeon status` says whether the Worker that answers is the one pinned, and each
