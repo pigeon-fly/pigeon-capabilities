@@ -129,6 +129,48 @@ pub struct Card {
     pub subjects: Vec<SubjectCard>,
 }
 
+/// One line of a card, with its kind, as a list of a plan's steps shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Line {
+    /// The write (`buckets.import.start`) for a subject's summary; `does`, `field` or
+    /// `approvers` for the rest.
+    pub kind: String,
+    pub text: String,
+}
+
+impl Card {
+    /// The card as lines: for each subject its summary (kind: its write), what it does, and
+    /// each field (sensitive ones hidden); then who approves.
+    pub fn lines(&self) -> Vec<Line> {
+        let line = |kind: &str, text: String| Line {
+            kind: kind.to_owned(),
+            text,
+        };
+        let mut out = Vec::new();
+        for s in &self.subjects {
+            let write = s
+                .address
+                .split_once(':')
+                .map_or(s.address.as_str(), |(_, w)| w);
+            out.push(line(write, s.summary.clone()));
+            if !s.does.is_empty() {
+                out.push(line("does", format!("it {}", s.does.join(", "))));
+            }
+            for f in &s.fields {
+                out.push(line("field", format!("{} = {}", f.path, text_of(&f.value))));
+            }
+        }
+        let who: Vec<String> = self.approvers.iter().map(|a| a.words.clone()).collect();
+        if !who.is_empty() {
+            out.push(line(
+                "approvers",
+                format!("approved by {}", who.join(" and ")),
+            ));
+        }
+        out
+    }
+}
+
 /// An effect in words.
 pub fn effect_words(e: Effect) -> &'static str {
     match e {
@@ -511,6 +553,54 @@ mod tests {
                 .unwrap()
                 .contains("example-secret")
         );
+    }
+
+    #[test]
+    fn a_card_reads_as_lines_with_secrets_hidden() {
+        let env = Env {
+            now_ms: 1_000,
+            entropy: [1; 32],
+        };
+        let s = Subject::new(
+            Address::new("home-a", "buckets.backblaze", "connect"),
+            json!({"name": "archive", "key": "example-secret"}),
+        );
+        let w = write("connect")
+            .summary("Connect Backblaze as {name}")
+            .effects(&[Effect::Create])
+            .sensitive(&["key"]);
+        let d = Declaration::new(
+            "buckets.backblaze",
+            "Backblaze",
+            pigeon_kit::Version::new(0, 1, 0),
+        )
+        .write(w);
+        let current = Current::carrying(pigeon_policy::DEFAULT, [&d]);
+        let p = pigeon_approvals::Proposal {
+            subjects: vec![s],
+            proposer: "person:home-a".into(),
+            reason: String::new(),
+            lifetime: Default::default(),
+            after: None,
+        };
+        let a = pigeon_approvals::executor::file(&env, &p, &current).unwrap();
+        let lines = render(&a, &current, &[], env.now_ms).unwrap().lines();
+        let kinds: Vec<&str> = lines.iter().map(|l| l.kind.as_str()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "buckets.backblaze.connect",
+                "does",
+                "field",
+                "field",
+                "approvers"
+            ]
+        );
+        assert_eq!(lines[0].text, "Connect Backblaze as archive");
+        assert_eq!(lines[1].text, "it creates");
+        assert_eq!(lines[4].text, "approved by the owner of home-a");
+        let all = serde_json::to_string(&lines).unwrap();
+        assert!(!all.contains("example-secret"), "{all}");
     }
 
     #[test]

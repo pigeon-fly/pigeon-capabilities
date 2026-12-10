@@ -14,6 +14,11 @@
 //!   dry plan, shown beside this one's and proposed once confirmed (`--yes`), or, before 0.4.1,
 //!   this release's `compat.json`, which stops the proposal before staging when that Worker's
 //!   planning is not this pigeon's.
+//! - `propose-write <capability> <write> --change <file.json>`: for a space with a console: a
+//!   capability write's subject (`<space>:buckets.import.start`, its change the job) proposed
+//!   in place of a host plan; the console checks it against what its Worker carries and the
+//!   capability's own check, shows its card, and once the owner approves it with a passkey the
+//!   executor checks it again and hands it to the capability (a bucket import is queued).
 //! - `apply --plan plan.json`: a bootstrap: read and plan again, refuse unless the digest is
 //!   the one given, then run it on the run's key.
 //! - `enrol`: for a space with a console page (`console = true`), after its first apply: a
@@ -53,8 +58,9 @@ use pigeon_cloud_cloudflare::machine::run::RunPlan;
 use pigeon_kit::declare::Offer;
 use pigeon_kit::{Day, Env};
 use pigeon_runtime_transport::console::{
-    COMPAT_FILE, Compat, FEATURE_PLAN, FEATURE_READ_AT, PLAN_PATH, PlanAsked, PlanView, Snapshot,
-    StepView, Submission, bundle_digest, space_texts,
+    COMPAT_FILE, Compat, FEATURE_PLAN, FEATURE_READ_AT, FEATURE_WRITES, PLAN_PATH, PlanAsked,
+    PlanView, Snapshot, StepView, Submission, WRITE_PATH, WriteSubmission, bundle_digest,
+    space_texts,
 };
 use pigeon_runtime_transport::{ApiObjects, Keys, Memory, Runner};
 use pigeon_spaces::host::{HostSettings, PATH};
@@ -116,6 +122,23 @@ enum Command {
         /// pigeon's (for a run with no one at the terminal).
         #[arg(long)]
         yes: bool,
+    },
+    /// Propose a capability write (`buckets.import start --change job.json`) for the owner's
+    /// approval: the console checks it, shows its card and, once approved with a passkey,
+    /// hands it to the capability. Sent with the proposer key, as `propose`.
+    ProposeWrite {
+        /// The capability: `buckets.import`.
+        capability: String,
+        /// Its write: `start`.
+        write: String,
+        /// The change, as JSON (`buckets.import start`: the job).
+        #[arg(long)]
+        change: PathBuf,
+        /// Why, as the console shows it.
+        #[arg(long, default_value = "")]
+        reason: String,
+        #[command(flatten)]
+        args: Args,
     },
     /// Apply exactly the plan in plan.json, on the run's key (a bootstrap).
     Apply {
@@ -630,6 +653,42 @@ fn proposer_text(key: &str, r: &ProposerRequest) -> String {
     )
 }
 
+/// The proposal of `capability`'s write `write` in `space`, its change the JSON `change`.
+fn write_submission(
+    space: &str,
+    capability: &str,
+    write: &str,
+    change: &str,
+    reason: &str,
+) -> Result<WriteSubmission> {
+    let to = pigeon_kit::address::Address::new(space, capability, write);
+    let problems = to.problems();
+    if !problems.is_empty() {
+        bail!("{to}: {problems}");
+    }
+    let change: Value = serde_json::from_str(change).context("the change is not JSON")?;
+    Ok(WriteSubmission {
+        subject: pigeon_kit::change::Subject::new(to, change),
+        reason: reason.to_owned(),
+    })
+}
+
+/// What `propose-write` prints of the console's answer: the proposal, then its card's lines.
+fn write_proposed_text(answer: &Value, page: &str) -> String {
+    let s = |v: &Value| v.as_str().unwrap_or("?").to_owned();
+    let mut out = format!(
+        "proposal {} ({}, {}) waits for the owner's passkey at {page} until {} ms\n",
+        s(&answer["id"]),
+        s(&answer["write"]),
+        s(&answer["digest"]),
+        answer["expires_ms"].as_i64().unwrap_or_default(),
+    );
+    for l in answer["lines"].as_array().into_iter().flatten() {
+        out.push_str(&format!("  {}\n", s(l)));
+    }
+    out
+}
+
 /// The console's status in words: the Worker against what the repository pins, then one
 /// line per proposal, newest first, with how its run ended.
 fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -> String {
@@ -673,6 +732,9 @@ fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -
             out.push_str(&format!(": {reason}"));
         }
         out.push('\n');
+        if let Some(write) = p["write"].as_str() {
+            out.push_str(&format!("  write {write}\n"));
+        }
         // What changes, then the unchanged lines as one count (the console's own fold).
         let lines = p["lines"].as_array().cloned().unwrap_or_default();
         let kinds = p["kinds"].as_array().cloned().unwrap_or_default();
@@ -1104,6 +1166,39 @@ async fn main() -> Result<()> {
                 r.space.console_page(),
                 p.expires_ms
             );
+        }
+        Command::ProposeWrite {
+            capability,
+            write,
+            change,
+            reason,
+            args,
+        } => {
+            let r = load(&root)?;
+            if !settings(&r).runs_executor() {
+                bail!("{PATH} names no console: a write is proposed to a space's console");
+            }
+            let text = std::fs::read_to_string(&change)
+                .with_context(|| format!("reading {}", change.display()))?;
+            let sub = write_submission(&r.space.record.id, &capability, &write, &text, &reason)?;
+            let c = console(&r, &args)?;
+            let live = live_worker(&c).await?;
+            if !live.has(FEATURE_WRITES) {
+                bail!(
+                    "Worker {} does not take a capability write as a proposal: its runtime \
+                     needs upgrading first",
+                    live.version
+                );
+            }
+            let (status, answer) = c.post_any(WRITE_PATH, &sub).await?;
+            if !(200..300).contains(&status) {
+                bail!(
+                    "the console refused it (HTTP {status}): {}",
+                    answer["error"].as_str().unwrap_or("no reason given")
+                );
+            }
+            let page = format!("{}{}", c.origin(), r.space.console_page());
+            print!("{}", write_proposed_text(&answer, &page));
         }
         Command::Apply { plan, args } => {
             let approved: HostPlan = serde_json::from_slice(
@@ -1643,6 +1738,40 @@ mod tests {
         );
     }
 
+    /// `propose-write` sends the subject the console takes: this space, the capability's
+    /// write, the change as given; and prints the answer's lines.
+    #[test]
+    fn a_write_proposal_is_the_subject_of_this_space() {
+        let sub = super::write_submission(
+            "home-a",
+            "buckets.import",
+            "start",
+            r#"{"run": "run-1", "max_minutes": 60}"#,
+            "first copy",
+        )
+        .unwrap();
+        assert_eq!(sub.subject.to.to_string(), "home-a:buckets.import.start");
+        assert_eq!(sub.subject.change["run"], "run-1");
+        assert!(sub.subject.basis.is_empty());
+        let wire = serde_json::to_value(&sub).unwrap();
+        let back: pigeon_runtime_transport::console::WriteSubmission =
+            serde_json::from_value(wire).unwrap();
+        assert_eq!(back, sub);
+        assert!(super::write_submission("home-a", "buckets.import", "start", "{", "").is_err());
+        assert!(super::write_submission("home-a", "Buckets", "start", "{}", "").is_err());
+
+        let answer = serde_json::json!({
+            "id": "00cc", "write": "buckets.import.start", "digest": "v1:aa",
+            "expires_ms": 5, "lines": ["Copy a bucket's objects", "it creates, spends"],
+        });
+        assert_eq!(
+            super::write_proposed_text(&answer, "https://home-a.example.test/console/"),
+            "proposal 00cc (buckets.import.start, v1:aa) waits for the owner's passkey at \
+             https://home-a.example.test/console/ until 5 ms\n  Copy a bucket's objects\n  \
+             it creates, spends\n"
+        );
+    }
+
     /// `pigeon status` says whether the Worker that answers is the one pinned, and each
     /// proposal's state with its changes, the unchanged lines counted by their kind.
     #[test]
@@ -1665,6 +1794,27 @@ mod tests {
             "space rough-pear answers: runtime 0.3.12 (as pinned), routes v1:aa (the \
              repository has v1:bb)\nthe account was read 60 s ago\nproposal 00bb (1 min ago, \
              by cli): failed: the plan changed\n  upload\n  unchanged: 2 resource(s)\n"
+        );
+
+        // A capability write: its kind, then its card's lines.
+        let st = serde_json::json!({
+            "space": "rough-pear", "worker": "0.3.12", "routes": "v1:bb", "read_at_ms": null,
+            "proposals": [
+                {"id": "00cc", "created_ms": 100_000, "by": "owner", "word": "applied",
+                 "write": "buckets.import.start",
+                 "lines": ["Copy a bucket's objects", "field run = run-1"],
+                 "kinds": ["buckets.import.start", "field"],
+                 "outcome": {"reason": "queued for Importer: run run-1"}},
+            ],
+        });
+        let t = super::status_text(&st, "0.3.12", "v1:bb", 100_000);
+        assert!(
+            t.ends_with(
+                "proposal 00cc (0 min ago, by owner): applied: queued for Importer: run \
+                 run-1\n  write buckets.import.start\n  Copy a bucket's objects\n  field run \
+                 = run-1\n"
+            ),
+            "{t}"
         );
     }
 }

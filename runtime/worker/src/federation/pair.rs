@@ -210,6 +210,7 @@ fn proposal(id: &str) -> Proposal {
         notes: vec![],
         approval: None,
         outcome: None,
+        write: None,
     }
 }
 

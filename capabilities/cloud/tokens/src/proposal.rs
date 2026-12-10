@@ -1,5 +1,6 @@
 //! A proposal as an executor keeps it, from its arrival to its run: its inputs, the plan's digest
-//! and lines as planned on arrival, the owner's approval and the run's [`Outcome`]; and the lock
+//! and lines as planned on arrival, the owner's approval and the run's [`Outcome`]; or, in place
+//! of a host plan, a capability write's approval ([`Proposal::write`]); and the lock
 //! that lets one run at a time, with how long each kind of object is kept. The host keeps them
 //! (objects replaced conditionally). Moved from the hosts' own console (plan.md, "H: hosts as
 //! data", H1).
@@ -90,9 +91,22 @@ pub struct Proposal {
     pub approval: Option<Approval>,
     #[serde(default)]
     pub outcome: Option<Outcome>,
+    /// A capability write proposed in place of a host plan (plan.md B3): `approvals`' record of
+    /// its subjects, their digest (the proposal's `digest`), who must approve and its one run.
+    /// Its `inputs` are then empty and plan nothing. None for a host plan, and in every
+    /// proposal kept before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write: Option<pigeon_approvals::Approval>,
 }
 
 impl Proposal {
+    /// The write it carries, by its tool's full name (`buckets.import.start`): none for a host
+    /// plan.
+    pub fn write_tool(&self) -> Option<String> {
+        let a = self.write.as_ref()?;
+        a.bundle.0.first().map(|s| s.to.tool_ref().to_string())
+    }
+
     /// Waiting and not expired.
     pub fn open(&self, now_ms: i64) -> bool {
         self.status == Status::Pending && self.expires_ms > now_ms
@@ -130,6 +144,18 @@ mod tests {
         let l: Lock = serde_json::from_str(Lock::FREE).unwrap();
         assert_eq!(l, Lock::default());
         assert_eq!(serde_json::to_string(&l).unwrap(), Lock::FREE);
+    }
+
+    #[test]
+    fn a_proposal_kept_before_writes_reads_as_a_host_plan_and_is_kept_the_same() {
+        let kept = r#"{"id":"00aa","created_ms":1,"expires_ms":2,"status":"pending","by":"owner",
+            "inputs":{"record":"","host":"","site":null,"bundle":null},"digest":"v1:00",
+            "lines":["create bucket b"],"kinds":["create"],"approval_bundle":"v1:00"}"#;
+        let p: Proposal = serde_json::from_str(kept).unwrap();
+        assert!(p.write.is_none());
+        assert_eq!(p.write_tool(), None);
+        let again = serde_json::to_value(&p).unwrap();
+        assert!(again.get("write").is_none(), "{again}");
     }
 
     #[test]

@@ -190,6 +190,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         if !taken {
             return Ok(None);
         }
+        if p.write.is_some() {
+            return self.run_write(env, p).await.map(Some);
+        }
         let person = p
             .approval
             .as_ref()
@@ -439,6 +442,20 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             if p.status != Status::Running {
                 continue;
             }
+            if let Some((status, o, a)) = self.write_stopped(&p, now_ms).await {
+                update(self.state, &at::proposal(&p.id), |q: &mut Proposal| {
+                    if q.status != Status::Running {
+                        return Ok(false);
+                    }
+                    q.status = status;
+                    q.outcome = Some(o.clone());
+                    q.write = Some(a.clone());
+                    Ok(true)
+                })
+                .await?;
+                ids.push(p.id);
+                continue;
+            }
             let finished = self.uploaded_last(&p).await;
             let landed = self.landed(&p).await;
             update(self.state, &at::proposal(&p.id), |q: &mut Proposal| {
@@ -542,6 +559,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 update(self.state, &at::proposal(&p.id), |q: &mut Proposal| {
                     if q.status != Status::Pending {
                         return Ok(false);
+                    }
+                    if let Some(a) = q.write.as_mut() {
+                        a.expire(now_ms);
                     }
                     q.status = Status::Expired;
                     Ok(true)

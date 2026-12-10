@@ -123,6 +123,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     "digest": p.digest,
                     "lines": p.lines,
                     "kinds": p.kinds,
+                    "write": p.write_tool(),
                     "notes": p.notes,
                     "approved_ms": p.approval.as_ref().map(|a| a.at_ms),
                     "outcome": p.outcome.as_ref().map(|o| json!({
@@ -355,6 +356,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             notes: plan.notes.clone(),
             approval: None,
             outcome: None,
+            write: None,
         };
         put_json(self.state, &at::proposal(&id), &p)
             .await
@@ -422,8 +424,19 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 
     /// What the owner's passkey binds for proposal `p`: the person, the space and proposal,
-    /// the plan's digest and its approval bundle.
+    /// the plan's digest and its approval bundle; for a capability write, its approval's id
+    /// and digest (the subjects').
     pub fn binding(&self, person: &str, p: &Proposal) -> (String, String) {
+        if let Some(a) = &p.write {
+            let d = write_digest(
+                "approve",
+                person,
+                &json!({"space": self.cfg.space, "proposal": p.id}),
+                &json!({"approval": a.id, "subjects": a.digest.to_string()}),
+                None,
+            );
+            return (d.to_string(), purpose("approve", &d));
+        }
         let d = write_digest(
             "apply",
             person,
@@ -495,8 +508,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         }
         let digest = p.digest.clone();
         let mut moved = false;
+        let mut refused = None;
         update(self.state, &at::proposal(&p.id), |q: &mut Proposal| {
             if q.status != Status::Pending || q.digest != digest {
+                return Ok(false);
+            }
+            if let Err(e) = self.decide_write(q, &v.person, true, env.now_ms) {
+                refused = Some(e);
                 return Ok(false);
             }
             q.status = Status::Approved;
@@ -511,6 +529,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         })
         .await
         .map_err(internal)?;
+        if let Some(e) = refused {
+            return Err(Reply::error(409, format!("not approved: {e}")));
+        }
         if !moved {
             return Err(Reply::error(
                 409,
@@ -546,6 +567,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             if q.status != Status::Pending {
                 return Ok(false);
             }
+            // Refusing only narrows: signed in is enough.
+            let _ = self.decide_write(q, &s.person, false, env.now_ms);
             q.status = Status::Rejected;
             Ok(true)
         })

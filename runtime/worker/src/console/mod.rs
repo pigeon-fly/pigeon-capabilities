@@ -11,6 +11,10 @@
 //! enrolment with a one-time code (the first passkey, `gate::ENROL_OPTIONS` and `gate::ENROL`,
 //! [`auth`]), a proposer key (the command line's `propose`), and the gate's sign-in itself.
 //!
+//! Beside host plans, a proposal may carry a capability write's subject ([`writes`], plan.md B3:
+//! `<space>:buckets.import.start`): filed with `approvals`, approved with the same passkey
+//! ceremony, checked again by the executor and handed to the capability once.
+//!
 //! A headless console (`console = "headless"`, [`Config::page`] none) keeps the proposals and
 //! the executor and drops the rest: no page, no session, no owner's route, the gate's endpoints
 //! answered as the decoy's. Its proposals are approved from other platforms (federation's
@@ -28,6 +32,7 @@ pub mod index;
 pub mod page;
 pub mod proposals;
 pub mod run;
+pub mod writes;
 
 use pigeon_cloud_cloudflare::machine::executor::Executor;
 use pigeon_identity_passkeys::RelyingParty;
@@ -307,7 +312,8 @@ pub fn page_answer(page: &str, path: &str, get: bool) -> Option<PageAnswer> {
 }
 
 /// Whether `path` (bare) is one of a proposer's routes ([`Console::route`] for a proposer):
-/// the account, the status, the stage, proposals, the read asked for, the dry plan.
+/// the account, the status, the stage, proposals (host plans and capability writes), the read
+/// asked for, the dry plan.
 pub fn proposer_path(path: &str) -> bool {
     matches!(
         path,
@@ -317,6 +323,7 @@ pub fn proposer_path(path: &str) -> bool {
             | "/_pigeon/console/proposals"
             | pigeon_runtime_transport::console::READ_PATH
             | proposals::PLAN_PATH
+            | writes::WRITE_PATH
     ) || path
         .strip_prefix('/')
         .is_some_and(|k| k.starts_with(keys::STAGE))
@@ -423,7 +430,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 
     /// What a proposer (and the owner) may do: read the snapshot and the status, stage,
-    /// propose.
+    /// propose a host plan or a capability write.
     async fn proposer_route(&self, id: &str, req: &Req<'_>, env: &Env) -> Option<Reply> {
         let path = req.bare();
         let get = req.method == "GET";
@@ -439,6 +446,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 self.stage(&p[1 + keys::STAGE.len()..], req).await
             }
             ("/_pigeon/console/proposals", _, true) => self.propose(id, req, env).await,
+            (writes::WRITE_PATH, _, true) => self.propose_write(id, req, env).await,
             (proposals::PLAN_PATH, _, true) => self.dry_plan(req, env).await,
             (pigeon_runtime_transport::console::READ_PATH, _, true) => {
                 self.ask_zones(req, env).await

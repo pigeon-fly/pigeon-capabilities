@@ -1,0 +1,530 @@
+//! Capability writes as proposals (plan.md B3): a proposal that carries a write's subject
+//! (`<space>:buckets.import.start` with its job) in place of a host plan.
+//!
+//! - **Proposing** ([`WRITE_PATH`], a proposer key or the owner's session): the subject is for
+//!   this space, its write is one the runtime carries (the offer's declarations) and runs
+//!   ([`CapabilityRuns`]), its change passes the capability's own check, and the policy
+//!   (`pigeon_policy::DEFAULT`) decides who approves: for now only a write the owner of this
+//!   space approves alone is taken. It is filed with `approvals` (`executor::file`: its digest,
+//!   approvers and floor), shown by its card (`approvals.cards`) as the proposal's lines, and
+//!   kept as an ordinary proposal whose [`Proposal::write`] holds the approval.
+//! - **Approving**: the owner's passkey is bound to the approval's id and digest
+//!   ([`Console::binding`]), and the approval is decided by them (`Approval::decide`).
+//! - **Running**: the executor takes it once (approved → running, conditionally), checks it
+//!   again (`approvals.core::executor::claim`: not expired or stale, still carried, of the
+//!   shape approved, the policy satisfied) and hands each subject to its capability's entry in
+//!   [`Runs`], once by its order's key. `buckets.import.start` records the approved run under
+//!   [`RUNS`] for the `Importer` to take (B4).
+
+use pigeon_approvals::executor::{self, Current, Order};
+use pigeon_approvals::record::{Approver, Lifetime, Via};
+use pigeon_approvals::{Approval as Record, RunStatus as ApprovalRun, State};
+use pigeon_buckets_import::JobSpec;
+use pigeon_cloud_tokens::{Outcome, Status as RunStatus};
+use pigeon_kit::Env;
+use pigeon_kit::address::SpaceRef;
+use pigeon_kit::change::Subject;
+use pigeon_kit::problem::{Code, Problem, Problems};
+use pigeon_policy::Party;
+use pigeon_runtime_transport::Http;
+use pigeon_runtime_transport::console::WriteSubmission;
+use pigeon_spaces_plan::host::proposal::Inputs;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::proposals::{Proposal, Status};
+use super::{Console, MAX_PENDING, PROPOSAL_TTL_MS, Reply, Req, at, internal, parse};
+use crate::store::{Store, get_json, put_json, update};
+
+pub use pigeon_runtime_transport::console::WRITE_PATH;
+
+/// Where approved runs are kept for the host that runs them, by run id: `<run>.json`.
+pub const RUNS: &str = "_pigeon/console/runs/";
+
+/// `buckets.import`'s `start`: the one write the console runs so far.
+pub const BUCKETS_IMPORT_START: &str = "buckets.import.start";
+
+/// The problem a run handed on that its capability did not take.
+pub const DISPATCH: Code = Code::new("runtime.dispatch");
+
+/// Where approved run `run` is kept.
+pub fn run_key(run: &str) -> String {
+    format!("{RUNS}{run}.json")
+}
+
+/// The inputs of a write's proposal: none (it plans no host).
+pub fn no_inputs() -> Inputs {
+    Inputs {
+        record: String::new(),
+        host: String::new(),
+        site: None,
+        bundle: None,
+    }
+}
+
+/// What a run may spend, from its approval: writes, bytes and minutes; none is no bound.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunBudget {
+    pub writes: Option<u64>,
+    pub bytes: Option<u64>,
+    /// The approved run time.
+    pub minutes: Option<u64>,
+}
+
+impl RunBudget {
+    /// The budget approval `a` gives a run of `minutes`: approved with the owner's passkey it
+    /// bounds no writes or bytes (a delegation grant's limits will, B7); the minutes are the
+    /// approved job's own.
+    pub fn of(_a: &Record, minutes: Option<u64>) -> RunBudget {
+        RunBudget {
+            writes: None,
+            bytes: None,
+            minutes,
+        }
+    }
+
+    /// As `buckets.import`'s machine takes it.
+    pub fn machine(&self) -> pigeon_buckets_import::Budget {
+        pigeon_buckets_import::Budget {
+            writes: self.writes,
+            bytes: self.bytes,
+        }
+    }
+}
+
+/// One approved subject handed to its capability.
+pub struct Dispatch<'a> {
+    /// The console's proposal.
+    pub proposal: &'a str,
+    /// The approval, claimed.
+    pub approval: &'a Record,
+    pub order: &'a Order,
+    pub now_ms: i64,
+}
+
+impl Dispatch<'_> {
+    /// Who approved it, and when: the last approving decision.
+    pub fn approved(&self) -> (String, i64) {
+        self.approval
+            .decisions
+            .iter()
+            .rev()
+            .find(|d| d.approve)
+            .map_or((String::new(), 0), |d| (d.by.clone(), d.at_ms))
+    }
+}
+
+/// The dispatch seam: what runs an approved capability write, by `capability.write`.
+#[allow(async_fn_in_trait)]
+pub trait CapabilityRuns {
+    /// Whether it runs `tool` (`buckets.import.start`).
+    fn runs(&self, tool: &str) -> bool;
+    /// The capability's own check of a subject for `space`: refused unless it takes it.
+    fn check(&self, space: &str, subject: &Subject) -> Result<(), String>;
+    /// Hands an approved order on. Once: an order handed on before is answered again, as it
+    /// was. The answer is kept in the approval's run.
+    async fn dispatch<S: Store>(&self, state: &S, d: &Dispatch<'_>) -> Result<Value, Problems>;
+    /// What was kept for `order` when it was handed on; none when it never was.
+    async fn kept<S: Store>(&self, state: &S, order: &Order) -> Result<Option<Value>, String>;
+}
+
+/// The writes this runtime runs, by tool: `buckets.import.start` alone.
+pub struct Runs;
+
+impl CapabilityRuns for Runs {
+    fn runs(&self, tool: &str) -> bool {
+        tool == BUCKETS_IMPORT_START
+    }
+
+    fn check(&self, space: &str, subject: &Subject) -> Result<(), String> {
+        match subject.to.tool_ref().to_string().as_str() {
+            BUCKETS_IMPORT_START => import_start::check(space, subject).map(drop),
+            other => Err(format!("{other} is not a write this console runs")),
+        }
+    }
+
+    async fn dispatch<S: Store>(&self, state: &S, d: &Dispatch<'_>) -> Result<Value, Problems> {
+        match d.order.subject.to.tool_ref().to_string().as_str() {
+            BUCKETS_IMPORT_START => import_start::dispatch(state, d).await,
+            other => Err(Problems::one(Problem::error(
+                DISPATCH,
+                format!("{other} is not a write this console runs"),
+            ))),
+        }
+    }
+
+    async fn kept<S: Store>(&self, state: &S, order: &Order) -> Result<Option<Value>, String> {
+        match order.subject.to.tool_ref().to_string().as_str() {
+            BUCKETS_IMPORT_START => import_start::kept(state, order).await,
+            _ => Ok(None),
+        }
+    }
+}
+
+/// `buckets.import.start`: the approved run recorded for the `Importer` (B4 enqueues it there).
+pub mod import_start {
+    use super::*;
+
+    /// An approved import as kept at [`run_key`]: what the `Importer` takes. Never a secret:
+    /// the source's key is the Worker's, named by the space's selection.
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+    pub struct Queued {
+        pub run: String,
+        /// The console's proposal and the approval it ran under.
+        pub proposal: String,
+        pub approval: String,
+        /// The order's idempotency key (`<approval>/<digest>/<index>`).
+        pub key: String,
+        /// The subject's digest.
+        pub subject: String,
+        pub job: JobSpec,
+        pub budget: RunBudget,
+        pub approved_by: String,
+        pub approved_ms: i64,
+        pub queued_ms: i64,
+        /// `queued`, until the `Importer` takes it.
+        pub status: String,
+    }
+
+    /// The job, refused unless it checks and writes to `space`.
+    pub fn check(space: &str, subject: &Subject) -> Result<JobSpec, String> {
+        let job: JobSpec = subject.change_as().map_err(|p| p.to_string())?;
+        job.check()
+            .into_result(())
+            .map_err(|p| format!("the job: {p}"))?;
+        if job.space != space || !subject.to.is_in(&SpaceRef::local(space)) {
+            return Err(format!(
+                "the job writes to space {}, not to {space}",
+                job.space
+            ));
+        }
+        Ok(job)
+    }
+
+    fn answer(q: &Queued) -> Value {
+        json!({
+            "run": q.run,
+            "status": q.status,
+            "queued_for": "Importer",
+            "kept": run_key(&q.run),
+        })
+    }
+
+    pub async fn dispatch<S: Store>(state: &S, d: &Dispatch<'_>) -> Result<Value, Problems> {
+        let refuse = |m: String| Problems::one(Problem::error(DISPATCH, m));
+        let space = d.order.subject.to.space.id.clone();
+        let job = check(&space, &d.order.subject).map_err(refuse)?;
+        let key = run_key(&job.run);
+        if let Some((q, _)) = get_json::<S, Queued>(state, &key).await.map_err(refuse)? {
+            if q.key == d.order.key {
+                return Ok(answer(&q));
+            }
+            return Err(refuse(format!(
+                "run {} was started before, under approval {}: a run id starts once",
+                job.run, q.approval
+            )));
+        }
+        let (approved_by, approved_ms) = d.approved();
+        let q = Queued {
+            run: job.run.clone(),
+            proposal: d.proposal.to_owned(),
+            approval: d.approval.id.clone(),
+            key: d.order.key.clone(),
+            subject: d.order.subject.digest().to_string(),
+            budget: RunBudget::of(d.approval, job.max_minutes),
+            job,
+            approved_by,
+            approved_ms,
+            queued_ms: d.now_ms,
+            status: "queued".into(),
+        };
+        put_json(state, &key, &q).await.map_err(refuse)?;
+        Ok(answer(&q))
+    }
+
+    pub async fn kept<S: Store>(state: &S, order: &Order) -> Result<Option<Value>, String> {
+        let Ok(job) = order.subject.change_as::<JobSpec>() else {
+            return Ok(None);
+        };
+        if job.check().into_result(()).is_err() {
+            return Ok(None);
+        }
+        let got = get_json::<S, Queued>(state, &run_key(&job.run)).await?;
+        Ok(got
+            .filter(|(q, _)| q.key == order.key)
+            .map(|(q, _)| answer(&q)))
+    }
+}
+
+/// The orders of a claimed approval, again: each subject under its run's key.
+fn orders_of(a: &Record) -> Vec<Order> {
+    let Some(run) = &a.run else {
+        return Vec::new();
+    };
+    a.bundle
+        .0
+        .iter()
+        .enumerate()
+        .map(|(index, subject)| Order {
+            key: format!("{}/{index}", run.key),
+            index,
+            approval: a.id.clone(),
+            subject: subject.clone(),
+        })
+        .collect()
+}
+
+impl<S: Store, H: Http> Console<'_, S, H> {
+    /// What the runtime carries now, as the approvals' executor reads it: every write the
+    /// offer declares, under the default policy.
+    pub fn current(&self) -> Current {
+        Current::carrying(pigeon_policy::DEFAULT, self.cfg.offer.declarations())
+    }
+
+    /// The owner of this space, as an approver.
+    fn owner(&self, person: &str, via: Via) -> Approver {
+        let mut a = Approver::owner(person, &SpaceRef::local(&self.cfg.space));
+        a.via = via;
+        a
+    }
+
+    /// A capability write proposed ([`WRITE_PATH`]): checked, filed, its card made, kept.
+    pub(super) async fn propose_write(
+        &self,
+        by: &str,
+        req: &Req<'_>,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
+        let sub: WriteSubmission = parse(req.body)?;
+        let subject = sub.subject;
+        let refused = |e: String| Reply::error(422, e);
+        if !subject.to.is_in(&SpaceRef::local(&self.cfg.space)) {
+            return Err(refused(format!(
+                "the subject is for {}, not {}",
+                subject.to.space, self.cfg.space
+            )));
+        }
+        let tool = subject.to.tool_ref().to_string();
+        let current = self.current();
+        if current.write_for(&subject.to).is_none() {
+            return Err(refused(format!(
+                "{tool} is not a write this runtime carries"
+            )));
+        }
+        if !Runs.runs(&tool) {
+            return Err(refused(format!("{tool} is not a write this console runs")));
+        }
+        Runs.check(&self.cfg.space, &subject).map_err(refused)?;
+        let open = self
+            .proposals()
+            .await
+            .map_err(internal)?
+            .iter()
+            .filter(|p| p.open(env.now_ms))
+            .count();
+        if open >= MAX_PENDING {
+            return Err(Reply::error(
+                429,
+                format!("{MAX_PENDING} proposals already wait"),
+            ));
+        }
+        let filed = pigeon_approvals::Proposal {
+            subjects: vec![subject],
+            proposer: by.to_owned(),
+            reason: sub.reason,
+            lifetime: Lifetime::Draft,
+            after: None,
+        };
+        let mut a = executor::file(env, &filed, &current).map_err(|p| refused(p.to_string()))?;
+        let owner = Party::Owner(SpaceRef::local(&self.cfg.space));
+        if a.approvers.parties() != [owner] {
+            return Err(refused(format!(
+                "{tool} asks for {}: only a write the owner of {} approves alone is proposed \
+                 here",
+                a.approvers.words(),
+                self.cfg.space
+            )));
+        }
+        a.expires_ms = a.expires_ms.min(env.now_ms + PROPOSAL_TTL_MS);
+        let card = pigeon_approvals_cards::render(&a, &current, &[], env.now_ms)
+            .map_err(|p| refused(p.to_string()))?;
+        let (kinds, lines): (Vec<String>, Vec<String>) =
+            card.lines().into_iter().map(|l| (l.kind, l.text)).unzip();
+        let id = hex::encode(env.bytes::<12>("pigeon.console.proposal"));
+        let p = Proposal {
+            id: id.clone(),
+            created_ms: env.now_ms,
+            expires_ms: a.expires_ms,
+            status: Status::Pending,
+            by: by.to_owned(),
+            inputs: no_inputs(),
+            digest: a.digest.to_string(),
+            lines,
+            kinds,
+            approval_bundle: String::new(),
+            notes: Vec::new(),
+            approval: None,
+            outcome: None,
+            write: Some(a),
+        };
+        put_json(self.state, &at::proposal(&id), &p)
+            .await
+            .map_err(internal)?;
+        Ok(Reply::json(
+            200,
+            json!({
+                "ok": true,
+                "id": id,
+                "write": tool,
+                "digest": p.digest,
+                "lines": p.lines,
+                "expires_ms": p.expires_ms,
+                "card": card,
+            }),
+        ))
+    }
+
+    /// The owner `person` approves write proposal `q` with their passkey: its approval decided
+    /// for its digest. Why not, when it is not approved by it.
+    pub(super) fn decide_write(
+        &self,
+        q: &mut Proposal,
+        person: &str,
+        approve: bool,
+        now_ms: i64,
+    ) -> Result<(), String> {
+        let Some(a) = q.write.as_mut() else {
+            return Ok(());
+        };
+        let via = if approve { Via::Passkey } else { Via::Session };
+        let digest = a.digest.to_string();
+        a.decide(&self.owner(person, via), approve, &digest, "", now_ms)
+            .map_err(|p| p.to_string())?;
+        if approve && a.state != State::Approved {
+            return Err(format!(
+                "it still waits for {}",
+                pigeon_policy::ApproverSet::of(a.missing()).words()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Runs write proposal `p`, taken (running): its approval checked again and claimed, kept,
+    /// then each subject handed to its capability, once; the outcome kept and audited.
+    pub(super) async fn run_write(&self, env: &Env, p: Proposal) -> Result<Outcome, String> {
+        let now = env.now_ms;
+        let mut a = p.write.clone().ok_or("not a write's proposal")?;
+        let mut o = Outcome::started(now);
+        o.digest = Some(a.digest.to_string());
+        match executor::claim(&mut a, &self.current(), now) {
+            Err(problems) => {
+                o.status = RunStatus::Refused;
+                o.reason = Some(problems.to_string());
+            }
+            Ok(orders) => {
+                // Claimed (executed) before anything runs: a run that stops here runs nothing
+                // twice.
+                let claimed = a.clone();
+                update(self.state, &at::proposal(&p.id), |q: &mut Proposal| {
+                    q.write = Some(claimed.clone());
+                    Ok(true)
+                })
+                .await?;
+                o.status = RunStatus::Applied;
+                for order in &orders {
+                    let d = Dispatch {
+                        proposal: &p.id,
+                        approval: &a,
+                        order,
+                        now_ms: now,
+                    };
+                    match Runs.dispatch(self.state, &d).await {
+                        Ok(v) => {
+                            o.log.push(format!("{}: {v}", order.key));
+                            if let Some(run) = v["run"].as_str() {
+                                o.reason = Some(format!(
+                                    "queued for {}: run {run}",
+                                    v["queued_for"].as_str().unwrap_or("its host")
+                                ));
+                            }
+                            executor::finish(&mut a, order.index, Ok(&v), now);
+                        }
+                        Err(problems) => {
+                            o.status = RunStatus::Failed;
+                            o.reason = Some(problems.to_string());
+                            executor::finish(&mut a, order.index, Err(&problems), now);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        let status = match o.status {
+            RunStatus::Applied => Status::Applied,
+            RunStatus::Refused => Status::Refused,
+            RunStatus::Failed => Status::Failed,
+        };
+        let (kept, ended) = (o.clone(), a.clone());
+        update(self.state, &at::proposal(&p.id), |q: &mut Proposal| {
+            q.status = status;
+            q.outcome = Some(kept.clone());
+            q.write = Some(ended.clone());
+            Ok(true)
+        })
+        .await?;
+        self.audit(&p.id, &super::run::run_record(&p, &o, now))
+            .await;
+        Ok(o)
+    }
+
+    /// How write proposal `p`, found running when no run is under way, ended: applied when
+    /// every subject was handed on before it stopped, failed otherwise; its approval's run
+    /// finished to match.
+    pub(super) async fn write_stopped(
+        &self,
+        p: &Proposal,
+        now_ms: i64,
+    ) -> Option<(Status, Outcome, Record)> {
+        let mut a = p.write.clone()?;
+        let orders = orders_of(&a);
+        let mut o = Outcome::started(now_ms);
+        o.digest = Some(a.digest.to_string());
+        let mut all = !orders.is_empty();
+        for order in &orders {
+            match Runs.kept(self.state, order).await {
+                Ok(Some(v)) => {
+                    executor::finish(&mut a, order.index, Ok(&v), now_ms);
+                }
+                _ => {
+                    all = false;
+                    let why = Problems::one(Problem::error(
+                        DISPATCH,
+                        "the run stopped before this subject was handed on",
+                    ));
+                    executor::finish(&mut a, order.index, Err(&why), now_ms);
+                    break;
+                }
+            }
+        }
+        let status = if all
+            && a.run
+                .as_ref()
+                .is_some_and(|r| r.status == ApprovalRun::Done)
+        {
+            o.status = RunStatus::Applied;
+            o.reason = Some(
+                "the run stopped after it handed every subject on: queued, its outcome not \
+                 recorded"
+                    .into(),
+            );
+            Status::Applied
+        } else {
+            o.reason = Some(
+                "the run stopped before it handed its subjects on: nothing ran; propose again"
+                    .into(),
+            );
+            Status::Failed
+        };
+        Some((status, o, a))
+    }
+}

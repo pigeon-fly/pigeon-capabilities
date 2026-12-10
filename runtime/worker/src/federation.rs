@@ -298,6 +298,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         if !p.open(env.now_ms) {
             return Err(conflict("the proposal no longer waits"));
         }
+        if p.write.is_some() {
+            return Err(conflict(
+                "a capability write is approved on its own space's console, with the owner's \
+                 passkey",
+            ));
+        }
         if p.digest != remote.digest {
             return Err(conflict(
                 "the proposal is not the one approved: its digest differs",

@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.4"
+summary = "`Proposal::write`: a proposal may carry a capability write's approval (`approvals`' record: its subject, digest, approvers and one run) in place of a host plan; absent in what was kept before, which reads as before (plan.md B3)."
+
+[[entry]]
 version = "0.1.3"
 summary = "`needs`: `lock_bucket` needs Workers R2 Storage Write."
 

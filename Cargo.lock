@@ -358,7 +358,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-approvals"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "pigeon-kit",
  "pigeon-kit-testing",
@@ -381,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-approvals-cards"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -593,8 +593,9 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-tokens"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
+ "pigeon-approvals",
  "pigeon-kit",
  "pigeon-kit-testing",
  "pigeon-spaces-plan",
