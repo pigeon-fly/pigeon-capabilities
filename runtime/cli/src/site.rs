@@ -12,8 +12,8 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use pigeon_web::{Output, Repo};
 use pigeon_web_routes::Compiled;
 
-use pigeon_web::publish;
 pub use pigeon_web::publish::Manifest;
+use pigeon_web::{image, publish};
 
 /// A built site: its objects' bytes and the manifest.
 #[derive(Clone, Debug)]
@@ -80,10 +80,35 @@ pub fn repo(root: &Path) -> Result<Repo> {
     }
     let mut statics = Vec::new();
     walk(&root.join("static"), &root.join("static"), &mut statics)?;
+    let statics = statics.iter().map(|p| slash(p)).collect::<BTreeSet<_>>();
+    let images = image_facts(&root.join("static"), &statics)?;
     Ok(Repo {
         files,
-        statics: statics.iter().map(|p| slash(p)).collect::<BTreeSet<_>>(),
+        statics,
+        images,
     })
+}
+
+/// What the pictures among `statics` say of themselves (`web.core`'s `image::facts`): read from
+/// each `.jpg`, `.jpeg`, `.png` and `.webp` file's first 64 KiB, never the whole file. A picture
+/// whose header does not say is left out.
+fn image_facts(
+    dir: &Path,
+    statics: &BTreeSet<String>,
+) -> Result<BTreeMap<String, pigeon_web::ImageFacts>> {
+    use std::io::Read as _;
+    let mut out = BTreeMap::new();
+    for path in statics.iter().filter(|p| image::is_picture(p)) {
+        let file = dir.join(path);
+        let mut head = Vec::with_capacity(image::HEAD);
+        std::fs::File::open(&file)
+            .and_then(|f| f.take(image::HEAD as u64).read_to_end(&mut head))
+            .with_context(|| format!("reading {}", file.display()))?;
+        if let Some(f) = image::facts(&head) {
+            out.insert(path.clone(), f);
+        }
+    }
+    Ok(out)
 }
 
 /// Builds site `name` as the route table serves it: its canonical URL and private paths from
@@ -158,4 +183,49 @@ pub fn write(out: &Path, built: &Built) -> Result<()> {
         serde_json::to_vec_pretty(&built.manifest)?,
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use pigeon_web::ImageFacts;
+
+    /// A PNG's signature and `IHDR` chunk (its CRC not checked), then `tail` bytes.
+    fn png(width: u32, height: u32, tail: usize) -> Vec<u8> {
+        let mut p = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        p.extend(width.to_be_bytes());
+        p.extend(height.to_be_bytes());
+        p.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        p.resize(p.len() + tail, 0);
+        p
+    }
+
+    #[test]
+    fn the_repo_holds_its_pictures_facts() {
+        let root = std::env::temp_dir().join(format!("pigeon-site-images-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".pigeon")).unwrap();
+        std::fs::create_dir_all(root.join("static/photos")).unwrap();
+        std::fs::write(root.join(".pigeon/site.toml"), "title = \"x\"\n").unwrap();
+        // Larger than what is read: only the head matters.
+        std::fs::write(root.join("static/photos/a.PNG"), png(640, 480, 200 * 1024)).unwrap();
+        std::fs::write(root.join("static/photos/b.jpg"), b"not a picture").unwrap();
+        std::fs::write(root.join("static/notes.txt"), png(1, 1, 0)).unwrap();
+        let repo = super::repo(&root);
+        std::fs::remove_dir_all(&root).unwrap();
+        let repo = repo.unwrap();
+        assert_eq!(repo.statics.len(), 3);
+        assert_eq!(
+            repo.images.into_iter().collect::<Vec<_>>(),
+            [(
+                "photos/a.PNG".to_owned(),
+                ImageFacts {
+                    width: 640,
+                    height: 480,
+                    gps: false
+                }
+            )]
+        );
+    }
 }
