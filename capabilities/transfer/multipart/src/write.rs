@@ -1,5 +1,5 @@
 //! What a multipart upload publishes: one blob, create-only, with a write id that proves the
-//! object was this upload's. Ported from the platform's `ingest/immutable_multipart.rs`.
+//! object was this upload's.
 
 use pigeon_content::{blob_key, valid_sha256};
 use pigeon_kit::{Problem, Problems};

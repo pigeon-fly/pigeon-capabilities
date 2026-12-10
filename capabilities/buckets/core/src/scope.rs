@@ -1,6 +1,5 @@
 //! The part of a declared account a space may read: one bucket, under a prefix; and the
-//! continuation tokens of its listings, bound to the space and the listing. Ported from the
-//! platform's `capabilities/data_read/scope.rs`.
+//! continuation tokens of its listings, bound to the space and the listing.
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -162,8 +161,7 @@ impl Scope {
     }
 }
 
-/// What a continuation token is bound to. The field names are the platform's, so its tokens
-/// still read.
+/// What a continuation token is bound to. The field names are part of the token's format.
 #[derive(Serialize)]
 pub struct PageScope<'a> {
     instance: &'a str,

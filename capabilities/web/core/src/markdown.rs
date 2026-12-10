@@ -1,13 +1,12 @@
-//! Markdown, as every site renders it: pulldown-cmark with tables, footnotes, strikethrough,
-//! task lists and heading attributes, no smart punctuation (from the platform's `blog`
-//! template, which follows Zola). Headings get a slugified `id`, with `-1`, `-2` for repeats;
-//! fenced code is `<pre><code data-lang="x">`; a link to `#x` becomes `{path}#x`, so a page
-//! works on every host it is served from.
+//! Markdown, as every site renders it: pulldown-cmark with tables, footnotes, strikethrough, task
+//! lists and heading attributes, no smart punctuation (as Zola renders it). Headings get a
+//! slugified `id`, with `-1`, `-2` for repeats; fenced code is `<pre><code data-lang="x">`; a link
+//! to `#x` becomes `{path}#x`, so a page works on every host it is served from.
 //!
 //! A titled image alone in its paragraph (`![alt](src "caption")`) is a `<figure>` with the
 //! title as its `<figcaption>`; an image with no title renders as before.
 //!
-//! One rule differs from `blog@1`: **raw HTML is shown as text**, never passed through
+//! One rule differs from Zola: **raw HTML is shown as text**, never passed through
 //! (design.md: `prose` renders "Markdown, raw HTML shown as text"). Links and images whose
 //! address is not safe ([`crate::html::safe_link`]) are refused when the site is built
 //! ([`unsafe_links`]); [`render`] drops them to their text if one reaches it anyway.

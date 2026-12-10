@@ -1,4 +1,4 @@
-summary = "fly's 'before you start': a card with a green edge, points led in bold, an outside link marked with an arrow."
+summary = "A 'before you start' checklist: a card with a green edge, points led in bold, an outside link marked with an arrow."
 tool = "render"
 input.block = { type = "checklist", title = "Before you start", items = [{ lead = "Use your own device.", text = "Chat apps keep a history." }, { lead = "Need support?", link = { title = "Find services", url = "https://example.test/help" } }, { lead = "Read more.", text = "Our notes:", link = { title = "Notes", url = "/notes/" } }] }
 

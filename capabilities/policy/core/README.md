@@ -2,8 +2,7 @@
 
 The policy: rules over declared attributes that allow, deny or ask for approver sets
 (design.md, "Policy by declared attributes", "Approver sets"). Component `policy`, layer 1
-(Core). Ported from the platform's `pigeon_core::{policy, policy_file}`; the tool-call gate,
-`ACTIONS`' policy field and the Lander's path rules fold into one rule set.
+(Core). Tool calls, writes and the Lander's path rules all go through one rule set.
 
 - `Policy::parse(text)`: `.pigeon/policy.toml`, **version 2** (`file`): `[[rule]]` with `id`,
   `when` and `except` (`access`, `destructive`, `sensitive`, `trust`, `effects`, `approvers`, `address`,
@@ -30,11 +29,10 @@ The policy: rules over declared attributes that allow, deny or ask for approver 
   `**` any parts), `PathPattern` (`ci/**`), `NamePattern` (`ai-agent:*`), `glob`.
 - `DEFAULT`: the policy a space starts with (`src/default.toml`).
 - As a `Pure` capability (`PolicyCapability`): `parse`, `decide`, `undelegable`, `check_again`, with fixtures
-  in `fixtures/tools` (the old tool-call gate, landings by path, a card's bundle, federation's
+  in `fixtures/tools` (tool calls, landings by path, a card's bundle, federation's
   two owners, refusals).
 
 ## Deferred
 
-- Reading today's version 1 file (actions and targets, `@session/`): the stand-up moves its
-  rules to addresses (`git.land`, `agents.*`) and paths.
+
 - `policy/privacy` and `policy/proxy` are other crates (P7).

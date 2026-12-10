@@ -1,4 +1,4 @@
-summary = "fly's familiar quotes: a 3-column grid of quote cards, then a note led in bold."
+summary = "Familiar quotes: a 3-column grid of quote cards, then a note led in bold."
 tool = "render"
 input.block = { type = "quotes", label = "Does this sound familiar?", title = "When it stops making sense", quotes = ["Something feels wrong.", "No one can tell me <why>."], note_lead = "Trust your instinct.", note = "It is normal." }
 

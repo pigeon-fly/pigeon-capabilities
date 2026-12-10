@@ -1,6 +1,4 @@
 //! What content is, by its bytes (never its name), and a path's normalised form.
-//!
-//! Ported from the platform's `ingest/metrics.rs` (`Kind`, `sniff`, `normalise`).
 
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;

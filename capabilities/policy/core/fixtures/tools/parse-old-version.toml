@@ -1,4 +1,4 @@
-summary = "Today's version 1 file (actions and targets) is not read: it moves at the stand-up."
+summary = "A version 1 file (actions and targets) is not read: only version 2 is."
 tool = "parse"
 input.text = """
 version = 1

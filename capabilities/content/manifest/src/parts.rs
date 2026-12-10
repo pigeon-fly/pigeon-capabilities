@@ -1,5 +1,5 @@
 //! Manifest parts: the open lines of a run cut into immutable JSON-lines parts, and the
-//! checkpoints between them. Ported from the platform's `ingest/engine.rs` (`checkpoint`).
+//! checkpoints between them.
 
 use serde::{Deserialize, Serialize};
 

@@ -3,9 +3,8 @@
 What a space holds, as a tree: index rows, browse nodes and entries, and run history.
 
 Component `content.browse`, layer 2 (Part), depending on `content`, `content.archive` and
-`content.manifest`. Ported from the platform's `ingest/index.rs`, `ingest/browse.rs` and
-`ingest/browse_run.rs`, as typed rows rather than SQL: the host's storage (SQLite in the CLI,
-D1 or Durable Object storage in a Worker) holds them, each insert idempotent.
+`content.manifest`. Typed rows rather than SQL: the host's storage (SQLite in the CLI, D1 or Durable
+Object storage in a Worker) holds them, each insert idempotent.
 
 - `index_rows(run, lines, dry_run) -> IndexRows`: blobs (only `upload` and `duplicate` lines
   of a live run prove a blob is stored, `proves_stored`), sightings and hints (with transform

@@ -1,7 +1,6 @@
-//! `buckets.s3`: S3-compatible object storage, sans I/O (design.md, "Domains and roles";
-//! mapping.md, `data.read.*`). Builds signed requests a host sends as they are, and reads the
-//! answers. Path-style addressing only. Ported from the platform's `core/s3.rs` and
-//! `cloud/s3api.rs`; the signing time comes from [`pigeon_kit::Env`].
+//! `buckets.s3`: S3-compatible object storage, sans I/O (design.md, "Domains and roles"). Builds
+//! signed requests a host sends as they are, and reads the answers. Path-style addressing only.
+//! The signing time comes from [`pigeon_kit::Env`].
 //!
 //! - [`sign`] (AWS Signature Version 4), [`presign_get`], [`uri_encode`], [`object_path`],
 //!   [`amz_date`].

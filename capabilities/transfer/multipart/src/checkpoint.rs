@@ -1,7 +1,7 @@
 //! A multipart upload's checkpoint: the parts verified so far, as a chain of SHA-256 states,
 //! and the parts pinned ahead of it. Saved before every provider request, so a retried or
 //! delayed request can only send the same bytes for a part, and a resumed upload goes on from
-//! the verified prefix. Ported from the platform's `ingest/immutable_multipart.rs`.
+//! the verified prefix.
 
 use std::collections::BTreeMap;
 

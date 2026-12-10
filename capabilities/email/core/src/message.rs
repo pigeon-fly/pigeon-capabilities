@@ -1,6 +1,5 @@
 //! One email as pigeon keeps it: the message schema, where it came from, its addresses,
-//! headers, attachments and taxonomy. Ported from the platform's `pigeon-email` (`lib.rs`);
-//! the wire names are kept, so a message stored by the platform reads.
+//! headers, attachments and taxonomy. The wire names are stable, so a stored message reads.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -279,7 +278,7 @@ pub struct Field {
 }
 
 /// The taxonomy: what the message is. `signals` are filled by [`parse`]; `doc_type`, `labels`
-/// and `fields` stay empty until a classifier fills them (docs/plans/ingest.md).
+/// and `fields` stay empty until a classifier fills them.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Taxonomy {
     /// The document type, usually one of [`DOC_TYPES`].

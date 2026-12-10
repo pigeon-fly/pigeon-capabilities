@@ -5,10 +5,9 @@ Workers, hostnames, links, outside services, resources, versions, route kinds an
 its allow-listed public view, the routes' declared checks (`// route: <kind>`) and the calls
 between Workers' MCP tools at `dispatch(..)` sites.
 
-Component `architecture.scan`, layer 2 (Part). Ported from the platform's architecture
-capability: the model types and `public`/`public_drawable` from `architecture.rs`, `scan.rs`
-whole, and the text helpers. Sources come in as `{path, text}`; a file's Worker is the one of
-its longest matching path prefix, which the host gives.
+Component `architecture.scan`, layer 2 (Part): the model types, `public`/`public_drawable`, the scan
+and the text helpers. Sources come in as `{path, text}`; a file's Worker is the one of its longest
+matching path prefix, which the host gives.
 
 Tools (read): `routes`, `tool_calls`, `public`.
 

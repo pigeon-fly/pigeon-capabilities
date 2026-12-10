@@ -79,7 +79,7 @@ fn is_time(t: &str) -> bool {
 }
 
 /// What a name of exactly [`name`]'s shape says; `None` for any other name (the parent key, a
-/// person's token, the platform's older `pigeon:<purpose>:<time>`).
+/// person's token, an older `pigeon:<purpose>:<time>`).
 pub fn parse(name: &str) -> Option<Minted> {
     let rest = name.strip_prefix(PREFIX)?;
     let split = rest.len().checked_sub(TIME_LEN + 1)?;

@@ -1,6 +1,5 @@
 //! A run's grant: what a runner may write to the space's managed destination, for how long,
-//! signed by the space and carried by the runner as a token. Ported from the platform's
-//! `ingest/managed_destination.rs` (`Grant`, `issue`, `verify`).
+//! signed by the space and carried by the runner as a token.
 
 use hmac::{Hmac, Mac};
 use pigeon_kit::{Env, Problem, Problems};
@@ -21,7 +20,7 @@ const DOMAIN: &[u8] = b"pigeon-data-ingest-destination-v1\n";
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Grant {
-    /// The space whose destination it writes (the platform's `instance`).
+    /// The space whose destination it writes (`instance` on the wire).
     #[serde(rename = "instance")]
     pub space: String,
     pub run: String,

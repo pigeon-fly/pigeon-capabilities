@@ -1,4 +1,4 @@
-//! The fixtures are the contract (kit/fixtures): the platform's federation canary, ported.
+//! The fixtures are the contract (kit/fixtures): the federation canary.
 
 #[test]
 fn tools() {

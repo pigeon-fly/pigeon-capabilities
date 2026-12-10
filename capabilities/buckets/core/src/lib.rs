@@ -1,6 +1,5 @@
-//! `buckets`: object storage a space reads from (design.md, "Domains and roles"; mapping.md,
-//! `data.read.*` and `ingest` → `buckets/*`). Hosts do the I/O; this crate says what may be
-//! read and checks what came back.
+//! `buckets`: object storage a space reads from (design.md, "Domains and roles"). Hosts do the I/O;
+//! this crate says what may be read and checks what came back.
 //!
 //! - [`Account`], [`Provider`], [`Mode`], [`validate`], [`find`]: declared storage accounts.
 //! - [`Profile`] and [`Scope`]: the bucket and prefix a space may read, space-relative paths,
@@ -8,9 +7,6 @@
 //! - [`Listing`], [`Object`], [`Bucket`]: what listings answer, for every provider.
 //! - [`Keys`] and [`parse_keys`]: a key pair that never shows its secret.
 //! - [`valid_name`] and [`provider_refusal`]: connections and what a refusal may say.
-//!
-//! Ported from the platform's `capabilities/data_read.rs`, `data_read/scope.rs` and
-//! `ingest/connections.rs`.
 #![forbid(unsafe_code)]
 
 pub mod account;

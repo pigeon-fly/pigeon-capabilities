@@ -1,5 +1,4 @@
-//! `content`: what pigeon keeps, whatever it came from (design.md, "Domains and roles";
-//! mapping.md, "Data").
+//! `content`: what pigeon keeps, whatever it came from (design.md, "Domains and roles").
 //!
 //! - **Addresses**: one blob per SHA-256 at [`blob_key`]; conflicting bytes aside at
 //!   [`quarantine_key`].
@@ -11,9 +10,6 @@
 //! - **Deletes are tombstones** ([`Tombstone`]): hidden, the bytes kept and restorable; a
 //!   purge is separate, only after the grace ([`Tombstone::purgeable`]). `content.retention`
 //!   plans both, as two writes.
-//!
-//! Ported from the platform's `pigeon_ingest::{blob_key, decide, unchanged, metrics}` and the
-//! tombstone of `archive_delete.rs`.
 #![forbid(unsafe_code)]
 
 pub mod address;

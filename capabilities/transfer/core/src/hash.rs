@@ -1,7 +1,5 @@
 //! Hashing: SHA-256 hex, and a SHA-256 whose state can be saved between chunks
 //! ([`ChainDigest`]), so a transfer resumes without reading again what it already hashed.
-//!
-//! Ported from the platform's `ingest/backup_digest.rs` and `datastore::sha256_hex`.
 
 use pigeon_kit::{Problem, Problems};
 use serde::{Deserialize, Serialize};

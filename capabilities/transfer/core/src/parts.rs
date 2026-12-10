@@ -1,7 +1,4 @@
-//! Chunking: a size split into numbered parts, and small bodies into staged frames.
-//!
-//! Ported from the platform's `ingest/immutable_multipart.rs` (`PART_BYTES`, `MAX_BYTES`,
-//! `part_bytes`) and the email import's staged 1 MiB frames.
+//! Chunking: a size split into numbered parts, and small bodies into staged 1 MiB frames.
 
 use pigeon_kit::{Problem, Problems};
 use serde::{Deserialize, Serialize};

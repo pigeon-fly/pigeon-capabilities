@@ -2,8 +2,7 @@
 
 Signed transfer requests and run grants: HMAC over method, path, time and body digest.
 
-Component `transfer.signing`, layer 2 (Part). Ported from the platform's `ingest/protocol.rs`
-and the grant of `ingest/managed_destination.rs`; time comes from `Env`.
+Component `transfer.signing`, layer 2 (Part). Time comes from `Env`.
 
 - `sign(env, method, path, body, key) -> "t=<ms>,v1=<hex>"`, `verify(env, header, …)`,
   `verify_digest` (a claimed digest before a large body), `message`, `SIGNATURE_HEADER`,

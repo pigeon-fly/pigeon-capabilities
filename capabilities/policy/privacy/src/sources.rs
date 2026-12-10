@@ -1,6 +1,6 @@
 //! Where the deny-list's terms come from: the records the host holds, read at runtime and never
-//! kept (ported from the platform's `privacy` capability). The host reads the records, people
-//! and its own configuration ids; this module sorts their values into [`Sources`].
+//! kept. The host reads the records, people and its own configuration ids; this module sorts their
+//! values into [`Sources`].
 
 use serde_json::Value;
 

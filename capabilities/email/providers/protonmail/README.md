@@ -12,7 +12,7 @@ files.
   their special use. `endpoint(host, port)` refuses any host but loopback
   (`email.protonmail.host`). `Pin` (`of_pem`, `check(der)`) accepts exactly the pinned
   certificate by SHA-256 (`email.protonmail.pin`, which asks the person); `fingerprint` shows
-  it as Bridge does. Ported from `pigeon-cli`'s `mail-sync` and `mail-import.py`.
+  it as Bridge does.
 - `labels`: Proton's system label IDs (0 Inbox … 16 Snoozed), `labels.json` (type 1 labels,
   type 3 folders), the mailbox Bridge shows for each (`Folders/…`, `Labels/…`), and
   `Labels::place(ids)`: a message's folder (a custom one before a system one; All Mail when
@@ -20,10 +20,10 @@ files.
 - `export`: `plan(files)` reads a listing (a directory, or a zip's entries, a single top
   directory allowed) as one of three shapes: `proton` (`<id>.eml` with
   `<id>.metadata.json`, and `labels.json`), `tree` (the directory is the mailbox; `INBOX` at
-  the top) or `manifest` (the platform's `manifest.jsonl`). Every path is checked first
+  the top) or `manifest` (an upload's `manifest.jsonl`). Every path is checked first
   (`safe_path`: relative, at most 512 bytes, no control characters, backslashes, or empty,
   `.` or `..` parts). `Metadata::parse`, `manifest_entries(text, offset, previous)` (whole
-  lines only, sorted, the Data Worker's `valid_export_entry`), `export_id(prefix)`.
+  lines only, sorted, each entry valid), `export_id(prefix)`.
 - Tools, with fixtures: `bridge`, `pin`, `labels`, `plan`, `metadata`, `manifest`.
 
 ## Deferred

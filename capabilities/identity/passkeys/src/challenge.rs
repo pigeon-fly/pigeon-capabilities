@@ -1,5 +1,5 @@
-//! Challenges and what they are bound to: the pure parts of the platform's console write path
-//! (`console/write.rs`: the purpose binding and the one-time challenge).
+//! Challenges and what they are bound to: the pure parts of the console's write path (the
+//! purpose binding and the one-time challenge).
 //!
 //! A ceremony's challenge is issued for one **purpose**, a string naming the action and the
 //! digest of exactly what the passkey approves (`console:write:secret:v1:…`). The host keeps

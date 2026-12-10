@@ -1,5 +1,5 @@
 //! `content.retention`: deleting what a space no longer needs, safely (design.md, "Domains and
-//! roles"; mapping.md, `archive_delete.rs` → `content/retention`).
+//! roles").
 //!
 //! - A **delete** is a tombstone ([`pigeon_content::Tombstone`]): the blob is hidden and its
 //!   bytes kept, undoable by a **restore**, and decided only on evidence ([`review`]): today,
@@ -9,9 +9,6 @@
 //!
 //! Each write's tool answers the subjects the person approves; the read tools `tombstones`,
 //! `purged` and `restored` answer what the host stores once they have.
-//!
-//! Ported from the platform's `ingest/archive_delete.rs`, where a delete removed the object
-//! at once; here the object stays until the purge.
 #![forbid(unsafe_code)]
 
 pub mod codes;

@@ -2,8 +2,7 @@
 
 Git objects, packs, bundles and tarballs, read and written without a git binary.
 
-Component `git`, layer 1 (Core). Ported from the platform's `pigeon_core::{gitobj, pack, bundle,
-tarball}`.
+Component `git`, layer 1 (Core).
 
 - `object`: blobs, trees of files and commits, their ids, and an undeltified v2 pack of them.
 - `pack`: a pack's objects with deltas resolved (thin packs against what the receiver has),

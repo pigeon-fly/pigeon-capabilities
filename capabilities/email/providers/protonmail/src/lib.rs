@@ -7,7 +7,7 @@
 //!   each, so a message read from an export sits where Bridge would have it.
 //! - [`export`]: the export, as a listing the host gives (a directory or a zip's entries):
 //!   Proton's `<id>.eml` and `<id>.metadata.json` pairs with `labels.json`, a plain tree of
-//!   `.eml` files, or the platform's `manifest.jsonl`. Paths are checked before they name
+//!   `.eml` files, or an upload's `manifest.jsonl`. Paths are checked before they name
 //!   anything.
 //! - Tools, with fixtures: `bridge`, `pin`, `labels`, `plan`, `metadata`, `manifest`.
 #![forbid(unsafe_code)]
@@ -33,7 +33,7 @@ use serde_json::{Value, json};
 
 /// The component's name.
 pub const NAME: &str = "email.protonmail";
-/// The provider word in a message's place (`mail:proton:<mailbox>`), as the platform has it.
+/// The provider word in a message's place (`mail:proton:<mailbox>`).
 pub const PROVIDER: &str = "proton";
 
 /// What `email.protonmail` is: its tools, the secret Bridge needs and its problem codes.
@@ -82,7 +82,7 @@ pub fn declaration() -> Declaration {
     .tool(
         tool("manifest")
             .read()
-            .describe("The entries of the platform's manifest.jsonl from an offset, each checked.")
+            .describe("The entries of an upload's manifest.jsonl from an offset, each checked.")
             .input(obj(&["text"])),
     );
     for (c, summary) in codes::ALL {

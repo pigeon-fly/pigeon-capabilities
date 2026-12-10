@@ -1,7 +1,6 @@
 //! A resumable MIME range walk, for a message too large to parse whole: fed in ranges, it keeps
 //! only headers and candidate boundary lines, and finds each body part's byte range. [`Decode`]
 //! decodes a part's transfer encoding across range reads. Both save as JSON between reads.
-//! Ported from the platform's `pigeon-email` (`stream.rs`).
 
 use mail_parser::MessageParser;
 use serde::{Deserialize, Serialize};

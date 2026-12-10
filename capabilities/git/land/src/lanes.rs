@@ -20,7 +20,7 @@
 //! It is deploy_failed once an incident (a lane's deploy that failed, attributed by
 //! the host's bisect) finds it the cause, or finds its commit holds the cause, or cannot isolate the
 //! cause; error once a lane's deploy carrying it could not be run on the gateway's side. A
-//! failed deploy outside an incident (one an older Lander recorded) fails what it carried.
+//! failed deploy outside an incident fails what it carried.
 
 use serde::{Deserialize, Serialize};
 

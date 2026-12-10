@@ -1,8 +1,7 @@
 # pigeon-spaces-retire
 
 Retire a space: an ordered teardown of what pigeon made for it, and nothing else, its data kept
-or exported first, each step journalled (design.md, "A space's life"). Ported from the
-platform's `instances/retire.rs`.
+or exported first, each step journalled (design.md, "A space's life").
 
 Component `spaces.retire`, layer 2 (Part). Depends on `spaces` (the record), `spaces.names`
 (leases, `finish`, the names ledger) and `spaces.plan` (`Account`, `Ledger`, the observation

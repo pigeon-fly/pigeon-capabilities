@@ -1,5 +1,5 @@
 //! Reading S3 answers: bucket and object listings, version listings, HEAD metadata and error
-//! bodies. Ported from the platform's `core/s3.rs` and `cloud/s3api.rs`.
+//! bodies.
 
 use pigeon_buckets::{Bucket, Listing, Object};
 use pigeon_kit::env::Day;
@@ -207,7 +207,7 @@ pub fn parse_http_date(s: &str) -> Option<i64> {
     Some(date.start_ms() + ((h * 60 + m - offset_min) * 60 + sec) * 1000)
 }
 
-/// `ms` as RFC 3339 in UTC with milliseconds, as the platform wrote HEAD times.
+/// `ms` as RFC 3339 in UTC with milliseconds: how HEAD times are written.
 pub fn rfc3339_millis(ms: i64) -> String {
     let day = Day::of_ms(ms);
     let rem = ms - day.start_ms();

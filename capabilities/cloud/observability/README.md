@@ -4,11 +4,10 @@ How the platform's Workers are doing: the metrics and logs queries to send, and 
 answers, the deploys and billable usage fold into a per-Worker summary, error lists and error
 spikes after deploys.
 
-Component `cloud.observability`, layer 2 (Part). Extracted from the platform's observability
-capability (`observability.rs`): the GraphQL invocations query and its folds (per script and
-per hour), spikes after deploys, the logs queries and their folds, `observability_errors`'
-arguments and answer, the log-line redactor, billable usage kept to whitelisted FOCUS fields
-and the Workers list-price estimate. It only reads.
+Component `cloud.observability`, layer 2 (Part): the GraphQL invocations query and its folds (per
+script and per hour), spikes after deploys, the logs queries and their folds,
+`observability_errors`' arguments and answer, the log-line redactor, billable usage kept to
+whitelisted FOCUS fields and the Workers list-price estimate. It only reads.
 
 Tools (read): `metrics_query`, `logs_query`, `summary`, `errors`, `redact`.
 

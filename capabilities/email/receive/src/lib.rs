@@ -1,6 +1,6 @@
-//! `email.receive`: receiving mail (design.md, "Domains and roles"; mapping.md, `data-email`;
-//! plan.md, "Rollout 1", R0). Email Routing hands each message for the space's domain to the
-//! space's Worker; this crate decides and plans, the Worker does the I/O.
+//! `email.receive`: receiving mail (design.md, "Domains and roles"; plan.md, "Rollout 1", R0).
+//! Email Routing hands each message for the space's domain to the space's Worker; this crate
+//! decides and plans, the Worker does the I/O.
 //!
 //! - [`Settings`] (`capabilities."email.receive".options`): `domain`, `addresses`,
 //!   `catch_all`, `forward_to`, `forward_scope`; [`option_specs`] and

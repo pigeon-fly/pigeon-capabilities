@@ -1,9 +1,7 @@
-//! Document and package formats: zips kept whole, because their members are the format's own
-//! parts, not files anyone stored. Decided by content first, from the archive's member names
-//! and, when the first member is `mimetype`, its text; a name alone never is.
-//!
-//! Ported from the platform's `ingest/archive.rs` (`Container`, `classify`), over the names
-//! the host's zip reader lists instead of the reader itself.
+//! Document and package formats: zips kept whole, because their members are the format's own parts,
+//! not files anyone stored. Decided by content first, from the archive's member names and, when the
+//! first member is `mimetype`, its text; a name alone never is. It reads the names the host's zip
+//! reader lists, not the reader itself.
 
 use serde::{Deserialize, Serialize};
 

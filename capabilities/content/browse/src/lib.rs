@@ -1,5 +1,4 @@
-//! `content.browse`: what a space holds, as rows its host stores (design.md, "Domains and
-//! roles"; mapping.md, `data` → `content/browse`).
+//! `content.browse`: what a space holds, as rows its host stores (design.md, "Domains and roles").
 //!
 //! - [`index_rows`]: the dedupe index rows a manifest part adds (blobs, sightings, hints).
 //! - [`project_lines`]: the browse tree's nodes and entries (accounts, buckets or mailboxes,
@@ -7,8 +6,6 @@
 //! - [`part_history`] and [`page`]: a run's history, every line, paged and filtered.
 //!
 //! The rows are typed; the host's storage (SQLite, D1) holds them, each insert idempotent.
-//! Ported from the platform's `ingest/index.rs`, `ingest/browse.rs` and
-//! `ingest/browse_run.rs`.
 #![forbid(unsafe_code)]
 
 pub mod codes;

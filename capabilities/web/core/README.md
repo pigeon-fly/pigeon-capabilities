@@ -42,9 +42,6 @@ Component `web`, layer 1 (Core).
   private, reserved or outside the site), `decode`, `content_type` (the fallback),
   `NOT_FOUND_PAGE`. Moved from the two hosts (H1).
 
-Ported from the platform's `blog` (`markdown.rs`, `content.rs`, `site.rs`, `Date`), and
-`landing`'s and `timeline`'s `safe_link`.
-
 ## Deferred
 
-- Non-ASCII letters are dropped from slugs, not transliterated (as `blog@1` documents).
+- Non-ASCII letters are dropped from slugs, not transliterated.

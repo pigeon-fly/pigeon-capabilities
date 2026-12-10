@@ -1,6 +1,6 @@
 [
   {
-    "name": "a redirect table, as the platform's redirects capability declared it",
+    "name": "a redirect table, as a redirects capability declares it",
     "specs": [
       {"name": "redirects", "kind": "rows", "key": "host", "max_items": 20, "columns": [
         {"name": "host", "kind": "string", "pattern": "[a-z0-9.-]+", "mono": true},

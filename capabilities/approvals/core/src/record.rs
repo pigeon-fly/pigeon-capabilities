@@ -1,9 +1,8 @@
 //! An approval: one bundle of subjects, one digest, one approver set, used once.
 //!
-//! Ported from the platform's `pigeon_core::approval`: approved for exactly one digest, only by
-//! the parties its set asks for, expiring while it waits and again once approved, and run
-//! once. What was seven mechanisms (a tool call, a space draft, a plan, a card, a console
-//! write, a delegated grant, a landing) is one record over a [`Bundle`] of
+//! Approved for exactly one digest, only by the parties its set asks for, expiring while it
+//! waits and again once approved, and run once. A tool call, a space draft, a plan, a card, a
+//! console write, a delegated grant and a landing are all one record over a [`Bundle`] of
 //! [`Subject`](pigeon_kit::Subject)s.
 //!
 //! ```text
@@ -23,8 +22,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// How long a proposal of each kind may wait for its approvers, and how long it may then wait
-/// to run. Ported from the platform's lifetimes: a call 10 minutes, a plan 30 minutes, a draft
-/// or a card 7 days; once approved, 10 minutes to run.
+/// to run: a call 10 minutes, a plan 30 minutes, a draft or a card 7 days; once approved, 10
+/// minutes to run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Lifetime {

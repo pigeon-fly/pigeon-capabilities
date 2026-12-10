@@ -1,5 +1,4 @@
-//! Named connections to source buckets, and what a provider's refusal may say. Ported from the
-//! platform's `capabilities/ingest/connections.rs`.
+//! Named connections to source buckets, and what a provider's refusal may say.
 
 /// Whether `name` is a connection name: 1 to 48 of `a-z0-9-`, starting with a letter and
 /// ending with a letter or digit.

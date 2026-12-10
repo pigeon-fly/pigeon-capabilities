@@ -1,8 +1,7 @@
 //! git.rebase: a branch's changed paths laid onto a main that moved, one whole path at a time.
 //!
-//! Ported from the platform's `pigeon_core::rebase`. There is no content merge here
-//! (`git.merge` does text); a path both sides changed is the caller's to refuse or merge. The
-//! Lander (`git.land`) uses it to rebase a landing.
+//! There is no content merge here (`git.merge` does text); a path both sides changed is the
+//! caller's to refuse or merge. The Lander (`git.land`) uses it to rebase a landing.
 #![forbid(unsafe_code)]
 
 pub mod rebase;

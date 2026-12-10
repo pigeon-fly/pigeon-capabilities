@@ -1,8 +1,7 @@
 //! What becomes of one message Email Routing hands over, decided from its envelope before a
 //! byte is stored: rejected (with a reason safe to send back), or stored in a mailbox and
-//! perhaps forwarded. Ported from the Data Worker's `mail.rs` (`receive`) and
-//! `datastore::EmailConfig` (`mailbox_for`, `forward_for`, `looped`), with the catch-all now
-//! a setting: off, mail to an address that is not listed is rejected.
+//! perhaps forwarded. The catch-all is a setting: off, mail to an address that is not listed
+//! is rejected.
 
 use serde::{Deserialize, Serialize};
 

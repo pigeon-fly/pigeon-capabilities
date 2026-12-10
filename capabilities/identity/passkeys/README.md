@@ -38,12 +38,9 @@ Component `identity.passkeys`, layer 2 (Part).
 - **Origins are exact**: a page on a lent subdomain (`rough-pear.example.test`) cannot answer
   for its parent's RP ID (`example.test`), though WebAuthn would let a browser try.
 
-Ported from the platform's `pigeon_core::webauthn` (registration, assertion, the DER
-signature), `passkeys.rs` (sign-in and enrolment options), `site_passkeys` (a relying party
-per host) and `console/write.rs` (the purpose binding, `redeem`). The fixtures' keys and
-signatures were made with a fixed test key.
+The fixtures' keys and signatures were made with a fixed test key. Lineage: `docs/lineage.md`.
 
 ## Deferred
 
 - Storing credentials and challenges, and the ceremony pages' I/O, are the host's.
-- Attestation is not read: the browser's `getPublicKey()` gives the key, as on the platform.
+- Attestation is not read: the browser's `getPublicKey()` gives the key.

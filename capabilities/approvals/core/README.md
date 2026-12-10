@@ -1,9 +1,9 @@
 # pigeon-approvals
 
 Approvals: one subject, one digest, approver sets, and the executor's pure part (design.md,
-"Approvals: one subject, one executor"). Component `approvals`, layer 1 (Core). Ported from the
-platform's `pigeon_core::approval`; the tool-call gate, space drafts, linked plans, cards and
-landings become one record over a bundle of `kit::change::Subject`s.
+"Approvals: one subject, one executor"). Component `approvals`, layer 1 (Core). Tool calls,
+space drafts, linked plans, cards and landings are one record over a bundle of
+`kit::change::Subject`s.
 
 - `record`: `Approval` (id, sealed `Bundle`, its `Digest`, each write's change-schema digest,
   `ApproverSet`, proposer, `State` = proposed, approved, denied, expired, stale, executed,

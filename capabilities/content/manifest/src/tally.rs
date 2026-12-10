@@ -1,6 +1,5 @@
 //! A run's tally: its counters, flag counts, the report's lists and duplicate groups, as each
-//! line is recorded; then the report. Ported from the platform's `ingest/engine.rs`
-//! (`count_line`, `count_verdict`, `report`).
+//! line is recorded; then the report.
 
 use std::collections::BTreeMap;
 

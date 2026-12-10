@@ -2,18 +2,18 @@
 //! blocks"). Each is a typed shape a page's `content/*.toml` writes as `[[block]]`, checked when
 //! the site is built and rendered to HTML.
 //!
-//! | Block | Comes from |
+//! | Block | What it holds |
 //! |---|---|
-//! | `hero` | `branding` (`dots`, typing), `fly` (`walks`), `landing` (pill, actions), `blog@2` (picture, bio) |
+//! | `hero` | the masthead: dots or walks, typed words, a pill, actions, a picture and a bio |
+//! | `prose` | Markdown |
+//! | `tiles`, `steps` | cards with small pictures, and numbered steps |
+//! | `posts`, `article` | a blog's list of posts, and one post |
+//! | `timeline` | dated events and spans |
+//! | `links` | a list of links |
+//! | `quotes`, `checklist`, `story`, `closing`, `events`, `columns` | a landing page's sections ([`sections`]) |
+//! | `stat`, `table`, `list`, `status`, `keyvalue`, `diff`, `chart` | the console's data blocks |
 //!
 //! Every content block but the hero takes a `label`, a small line above its title.
-//! | `prose` | `landing`, `blog` |
-//! | `tiles`, `steps` | `branding` |
-//! | `posts`, `article` | `blog` |
-//! | `timeline` | `timeline` |
-//! | `links` | `landing` |
-//! | `quotes`, `checklist`, `story`, `closing`, `events`, `columns` | `fly` ([`sections`](crate::sections)) |
-//! | `stat`, `table`, `list`, `status`, `keyvalue`, `diff`, `chart` | the console's data blocks |
 
 use std::collections::BTreeMap;
 
@@ -37,9 +37,9 @@ use crate::{codes, data, hero, timeline, timeline_chart};
 pub enum HeroStyle {
     #[default]
     Plain,
-    /// `branding`'s field of dots.
+    /// A field of dots.
     Dots,
-    /// `fly`'s walking paths.
+    /// Walking paths through the dots.
     Walks,
 }
 
@@ -120,7 +120,7 @@ pub enum StepsStyle {
     #[default]
     Plain,
     /// A list of outcomes: each number in a soft accent circle beside its title and body
-    /// (`fly@1`'s "What you get").
+    /// ("What you get").
     List,
     /// Side by side, their numbers in accent circles on a line joining them; wide steps on
     /// rows of their own first.
@@ -272,8 +272,7 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
         steps: Vec<Step>,
-        /// `plain` (the default), `list` (`fly`'s outcomes: numbers in soft accent circles) or
-        /// `connected`.
+        /// `plain` (the default), `list` (outcomes: numbers in soft accent circles) or `connected`.
         #[serde(default, skip_serializing_if = "is_default")]
         style: StepsStyle,
     },

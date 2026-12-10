@@ -8,7 +8,7 @@
 //! ```
 //!
 //! Jobs run in lanes, each with its own cap: `default` for jobs people and planners send,
-//! `ai-agents` for AI agents' turns (`docs/plans/ai-agents.md`), so neither starves the other.
+//! `ai-agents` for AI agents' turns, so neither starves the other.
 
 use pigeon_kit::Problems;
 use serde::{Deserialize, Serialize};

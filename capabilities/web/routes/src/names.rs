@@ -1,5 +1,5 @@
 //! Hostnames, paths, redirect targets and who may enter: the small parsers the table's checks
-//! use (from the platform's `instances/record.rs`: `label`, `dns_name`, `redirect_target`).
+//! use: `label`, `dns_name`, `redirect_target`.
 
 use std::fmt;
 

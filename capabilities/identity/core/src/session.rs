@@ -1,4 +1,4 @@
-//! The console's sign-in session rules (mapping.md, `console` session → `identity/core`).
+//! The console's sign-in session rules.
 //!
 //! After one passkey sign-in the console sets a session cookie. This module builds and clears
 //! that cookie, reads the token back out of a request, decides whether a stored session is still
@@ -91,7 +91,7 @@ pub enum SignOut {
 }
 
 /// The sign-out for a request whose session cookie holds `token` (none when it holds no
-/// well-formed one), whose session is `live` in the Directory.
+/// well-formed one), whose session is `live` in the host's session store.
 pub fn sign_out(token: Option<&str>, live: bool) -> SignOut {
     match (token, live) {
         (None, _) => SignOut::Refuse,

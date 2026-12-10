@@ -1,8 +1,8 @@
 # pigeon-approvals-cards
 
 Approval cards: subjects in words, diffs of declared fields, declared sensitive fields hidden.
-Component `approvals.cards`, layer 2. From the platform's `cards.rs` pure rules (title, steps,
-state, view) and `cards/steps.rs` text, now over any `Approval`.
+Component `approvals.cards`, layer 2. A card's title, steps, state, view and text, over any
+`Approval`.
 
 - `render(&Approval, &Current, before, now_ms) -> Card { id, title, state, status, digest,
   proposer, reason, expires, approvers: [Slot { party, words, by }], destructive, delegable,

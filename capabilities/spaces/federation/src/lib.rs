@@ -1,11 +1,10 @@
 //! Calls across spaces: who may reach which tool.
 //!
-//! Every call is addressed to a space ([`Address`]), and every crossing between spaces is a
-//! grant. This crate is the platform's `mcp-federation` decision (`permitted` and
-//! `Available::load`) with the I/O taken out: the host reads both records and the person's
-//! memberships on every call, asks [`permitted`] (or [`reach`] for the list a connection
-//! shows), dispatches in the destination's own scope, and logs the [`Permit`] it got. Nothing
-//! here holds a credential, and arguments are never part of a decision or its record.
+//! Every call is addressed to a space ([`Address`]), and every crossing between spaces is a grant.
+//! This crate is the decision, with the I/O taken out: the host reads both records and the person's
+//! memberships on every call, asks [`permitted`] (or [`reach`] for the list a connection shows),
+//! dispatches in the destination's own scope, and logs the [`Permit`] it got. Nothing here holds a
+//! credential, and arguments are never part of a decision or its record.
 //!
 //! A call across spaces needs all of these, as today:
 //!
@@ -77,7 +76,7 @@ impl Caller {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {
-    /// From the home space to a linked space only: today's rule, and the default.
+    /// From the home space to a linked space only: the default.
     #[default]
     HomeToLinked,
     /// Between any two spaces, linked ones included.
@@ -410,7 +409,7 @@ impl Reached {
 }
 
 /// Every space and tool a connection may call: its own space first, then each peer by id. A
-/// space with no tool the caller may call is left out. It replaces `federated_instances`.
+/// space with no tool the caller may call is left out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reach {
     /// The connection's space.

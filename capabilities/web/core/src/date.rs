@@ -1,6 +1,5 @@
 //! A date as a page's front matter writes it: `2025-01-02`, `2025-01-02T03:04:05Z` or with an
-//! offset. Kept as written, so a feed prints it as the author meant (from the platform's
-//! `blog` template's `Date`).
+//! offset. Kept as written, so a feed prints it as the author meant.
 
 use serde::{Deserialize, Serialize};
 

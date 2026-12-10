@@ -1,8 +1,7 @@
-//! Rewriting a repository's whole history to take strings out of it
-//! (docs/plans/history-rewrite.md): every commit's files, file names and message, with a
-//! replacement map, keeping each commit's author, committer, dates and shape. Pure: it reads a
-//! pack holding the whole history and answers the rewritten objects as a new pack, so the
-//! platform can push them with one ref update.
+//! Rewriting a repository's whole history to take strings out of it: every commit's files, file
+//! names and message, with a replacement map, keeping each commit's author, committer, dates and
+//! shape. Pure: it reads a pack holding the whole history and answers the rewritten objects as a
+//! new pack, so the host can push them with one ref update.
 //!
 //! A pack of the whole history inflates to far more than a Worker may hold, so [`Store`] keeps
 //! the pack as it came (compressed) with an index of its objects, and inflates each object when

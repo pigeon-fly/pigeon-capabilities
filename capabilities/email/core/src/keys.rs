@@ -1,7 +1,6 @@
 //! Where a message sits, as a sighting: the account, a bucket naming the provider and mailbox,
 //! and a key naming its place there. A message read twice from the same place is one sighting;
-//! its raw bytes, by SHA-256, are one blob (the dedupe key). Ported from the Data Worker's
-//! `mail_backfill_manifest::origin` and `skipped_folder`, so the platform's lines keep their ids.
+//! its raw bytes, by SHA-256, are one blob (the dedupe key).
 
 use pigeon_content::{Source as Sighting, sighting_id};
 use pigeon_kit::{Problem, Problems};
@@ -171,7 +170,7 @@ pub fn message_id_key(id: &str) -> Option<String> {
 }
 
 /// Whether `account` can name an account at a provider: 1 to 254 printable ASCII bytes, no
-/// slash or backslash (the platform's `valid_account`).
+/// slash or backslash.
 pub fn valid_account(account: &str) -> bool {
     (1..=254).contains(&account.len())
         && account

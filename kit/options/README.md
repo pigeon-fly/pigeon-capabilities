@@ -1,7 +1,7 @@
 # pigeon-kit-options
 
-The settings engine (design.md, "Declarations"). Layer 0. The engine of the platform's console
-options module, without its per-capability entries, drawers or record plumbing.
+The settings engine (design.md, "Declarations"). Layer 0. Only the engine: per-capability
+entries, drawers and record plumbing belong to each capability's declaration.
 
 - `OptionSpec { name, label, hint, kind, optional, default, shown_if, sensitive }`, built with
   `OptionSpec::{bool, string, enumeration, choices, resolved, multi, bytes, count, duration,
@@ -17,15 +17,15 @@ options module, without its per-capability entries, drawers or record plumbing.
 
 `fixtures/validate.json`: cases of specs, values and the codes expected.
 
-## Deviations
+## Notes
 
-- The platform's `Pattern` held a Rust function beside a JavaScript regex; here a pattern is
-  one regular expression, data, checked by `regex-lite` (so a declaration can travel as JSON).
+- A pattern is one regular expression, data, checked by `regex-lite` (so a declaration can
+  travel as JSON), never a function.
 - `Placement`, `Modes`, connections, credentials and checks are not option kinds: placement is
   the declaration's (`kit::declare`), secrets are console slots (`kit::console`), and checks are
   read tools.
 
 ## Deferred
 
-- Cross-field rules (the platform's `Options::rules`): a capability checks those in its own
-  `Pure` tool for now; a declarative form can come with P2's `spaces/catalogue`.
+- Cross-field rules: a capability checks those in its own `Pure` tool for now; a declarative
+  form can come with P2's `spaces/catalogue`.

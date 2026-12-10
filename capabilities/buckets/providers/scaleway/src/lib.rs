@@ -1,7 +1,6 @@
-//! `buckets.scaleway`: Scaleway Object Storage as a source (mapping.md,
-//! `ingest/scaleway_source.rs`, `cloud/s3api.rs`). A connection names a project, a region, a
-//! bucket and a prefix; the space reads it read-only through an account of its own. Running a
-//! job on a Scaleway Instance is `cloud`'s, not this crate's.
+//! `buckets.scaleway`: Scaleway Object Storage as a source. A connection names a project, a region,
+//! a bucket and a prefix; the space reads it read-only through an account of its own. Running a job
+//! on a Scaleway Instance is `cloud`'s, not this crate's.
 #![forbid(unsafe_code)]
 
 use pigeon_buckets::{Account, Mode};

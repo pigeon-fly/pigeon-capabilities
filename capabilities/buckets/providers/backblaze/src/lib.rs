@@ -1,8 +1,6 @@
-//! `buckets.backblaze`: Backblaze B2 as a source (mapping.md, `ingest/backblaze.rs`). A
-//! connection names a bucket and prefix in a region; its key must be read-only and scoped to
-//! exactly them, which only B2's native authorization answer proves (an S3 listing proves
-//! access, not that the key cannot write). Ported from the platform's `ingest/backblaze.rs`
-//! and `core/s3.rs` (`backblaze_read_scope`).
+//! `buckets.backblaze`: Backblaze B2 as a source. A connection names a bucket and prefix in a
+//! region; its key must be read-only and scoped to exactly them, which only B2's native
+//! authorization answer proves (an S3 listing proves access, not that the key cannot write).
 #![forbid(unsafe_code)]
 
 use pigeon_buckets_s3::{Source as S3Source, narrow, valid_prefix};

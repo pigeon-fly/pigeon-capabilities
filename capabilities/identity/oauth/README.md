@@ -41,9 +41,8 @@ Component `identity.oauth`, layer 2 (Part).
   `exchange` for the token exchange; refusals for the wrong audience, expiry, a replayed `jti`,
   an untrusted platform, scope widening, an unknown key, no actor), `callback`.
 
-Ported from the platform's `pigeon_core::oauth` and `oauth` capability (its routes' checks
-without their storage) and `pigeon-cli`'s `auth.rs` (its pure parts; the listener, the
-browser and HTTP stay in the CLI).
+The routes' checks are here without their storage; the client's listener, the browser and HTTP
+stay in the CLI. Lineage: `docs/lineage.md`.
 
 ## Deferred
 
