@@ -21,6 +21,10 @@ Component `web.blocks`, layer 2 (Part).
   for the page's stylesheet, a feed form and its plain text; problems at lines of the body.
   Photos must be files under `static/` (`web.blocks.missing`), have `alt`, and carry no GPS
   location by the host's `Repo::images` (`web.blocks.gallery`). Styles: `gallery::CSS`.
+- `render_with_fences(block, ctx, &dyn Fences)`: `render`, with the fences a template answers
+  in a `prose` block's Markdown (a column's too) drawn in their place, as `FencedBlock` (`html`,
+  the fences' rules each once, and their problems by the prose part's index in
+  `Block::parts`, at lines of its Markdown). With no answered fence it is `render`'s HTML.
 - A landing page's sections (`sections`): `quotes` (quote cards three to a row, then a note with its
   `note_lead` in bold), `checklist` (points `{ lead, text, link = { title, url } }` in a card with a
   green edge), `story` (`paragraphs`, a `photo = { src, alt, paragraph }` floated at 128×160 in
