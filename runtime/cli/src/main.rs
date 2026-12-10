@@ -1927,7 +1927,8 @@ mod tests {
     }
 
     /// The CLI plans with the inline versions the bundle's release.json names, as the Worker
-    /// does; without one, its own.
+    /// does; without one, its own. A name this build does not carry is passed over (a release
+    /// that adds a capability: spaces.host 0.4.2).
     #[test]
     fn a_bundle_s_release_sets_the_inline_versions_planned_with() {
         let own = super::offer_of(&[]).unwrap();
@@ -1944,6 +1945,11 @@ mod tests {
         let files = vec![(
             super::RELEASE_FILE.0.to_owned(),
             br#"{"version": "0.3.18", "inline": {"email.import": "1.0.0"}}"#.to_vec(),
+        )];
+        assert_eq!(super::offer_of(&files).unwrap(), super::offer());
+        let files = vec![(
+            super::RELEASE_FILE.0.to_owned(),
+            br#"{"version": "0.3.18", "inline": {"site": "two"}}"#.to_vec(),
         )];
         assert!(super::offer_of(&files).is_err());
     }

@@ -784,7 +784,8 @@ fn a_release_names_what_its_worker_runs_inline_and_the_pin_holds() {
     let text = serde_json::to_string(&plan).unwrap();
     assert!(text.contains("site@0.2.9"), "{text}");
 
-    // A release for another runtime than the settings name, or naming what is not inline.
+    // A release for another runtime than the settings name is refused; one naming what this
+    // build does not carry inline is planned without it (a release that adds a capability).
     let other = inputs_with(
         &site,
         RECORD,
@@ -799,8 +800,8 @@ fn a_release_names_what_its_worker_runs_inline_and_the_pin_holds() {
         SETTINGS,
         files(br#"{"version": "0.1.0", "inline": {"email.import": "1.0.0"}}"#),
     );
-    let e = block(console.offer_for(&unknown)).unwrap_err();
-    assert!(e.contains("does not carry inline"), "{e}");
+    let offer = block(console.offer_for(&unknown)).expect("passed over");
+    assert_eq!(offer, cfg.offer);
 
     // The settings' pin: a bundle that does not make it is refused, one that does is taken.
     let pinned = |pin: &str| {

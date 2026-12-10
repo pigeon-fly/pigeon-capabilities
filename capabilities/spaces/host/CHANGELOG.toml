@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.2"
+summary = "`offer_as` passes over a capability the release names that this build does not carry inline, where it refused the whole release: a Worker can plan its own upgrade to a runtime that adds a capability (runtime 0.5.1, the step from 0.5.0 to 0.6.0). The offer still lacks the capability, so a space that selects it is refused when it is resolved and planned, as before."
+
+[[entry]]
 version = "0.4.1"
 summary = "`buckets.import`, hosted (plan.md, B1): `offer` carries it inline with the host's options (`import_options`: `source`, `endpoint`, `region`, `bucket`, `prefix`, and `key_id` and `secret` naming Worker secrets as `${NAME}`, `IMPORT_SECRETS`, `SECRET_PATTERN`), its `buckets` and `buckets.s3` met by the runtime (`LINKED_PARTS`). `Space::load` never fills a secret's name from the host's variables; `import_secrets` names them. `import_problems` (`spaces.host.import`): the selection needs `[buckets] content`, a console on runtime 0.2 or later, and two secret names of its own, none the Worker's (`RESERVED_SECRETS`). `Space::plan` gives spaces.plan 0.7.0's `Made::importer` (`IMPORTER_CLASS`, `Importer`) for a space that selects it; one that does not plans exactly as before."
 

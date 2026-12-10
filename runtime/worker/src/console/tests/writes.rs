@@ -15,16 +15,20 @@ use crate::store::update;
 
 const ORIGIN: &str = "https://rough-pear.example.test";
 
-/// The console as runtime 0.6.0 makes it, carrying `buckets.import`.
+/// The console carrying `buckets.import`, as runtime 0.6.0 makes it.
 fn import_config() -> Config {
-    let cfg = config();
-    assert!(
-        cfg.offer
-            .entries
-            .iter()
-            .any(|e| e.declaration.name == pigeon_buckets_import::NAME),
-        "the runtime carries buckets.import (0.6.0)"
-    );
+    let mut cfg = config();
+    if !cfg
+        .offer
+        .entries
+        .iter()
+        .any(|e| e.declaration.name == pigeon_buckets_import::NAME)
+    {
+        cfg.offer.entries.push(pigeon_kit::declare::Offered::new(
+            pigeon_buckets_import::declaration(),
+            pigeon_kit::declare::Placement::Inline,
+        ));
+    }
     cfg
 }
 

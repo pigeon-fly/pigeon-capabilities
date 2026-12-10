@@ -1335,3 +1335,58 @@ fn without_the_selection_a_lender_a_borrower_and_a_headless_space_plan_as_before
         }
     }
 }
+
+/// A release that names a capability this build does not carry inline (a Worker planning its
+/// own upgrade to a runtime that adds one) is planned as this build's offer: the name is passed
+/// over, the versions it does carry are the release's, and a space that selects the capability
+/// is still refused when it is resolved (and so planned), since the offer lacks it.
+#[test]
+fn a_release_naming_a_capability_this_build_lacks_is_planned_without_it() {
+    let without = offer(vec![
+        Declaration::new(
+            "site",
+            "The site template.",
+            pigeon_kit::Version::new(0, 2, 0),
+        ),
+        pigeon_email_receive::declaration(),
+    ]);
+    let release: std::collections::BTreeMap<String, String> = [
+        ("buckets.import".to_owned(), "0.4.0".to_owned()),
+        ("site".to_owned(), "0.2.5".to_owned()),
+    ]
+    .into_iter()
+    .collect();
+    let planned = offer_as(&without, &release).expect("passed over");
+    let names: Vec<&str> = planned
+        .entries
+        .iter()
+        .map(|e| e.declaration.name.as_str())
+        .collect();
+    assert!(!names.contains(&"buckets.import"), "{names:?}");
+    let site = planned
+        .entries
+        .iter()
+        .find(|e| e.declaration.name == "site")
+        .expect("site");
+    assert_eq!(site.declaration.version, pigeon_kit::Version::new(0, 2, 5));
+    let bad: std::collections::BTreeMap<String, String> = [("site".to_owned(), "two".to_owned())]
+        .into_iter()
+        .collect();
+    assert!(
+        offer_as(&without, &bad).is_err(),
+        "a version that does not read"
+    );
+    let lacking = Space::load(&import_space(), IMPORT_HOST, &planned, &|_| None).expect("loads");
+    let refused = lacking
+        .resolve()
+        .expect_err("a space that selects it is refused");
+    assert!(
+        refused
+            .to_string()
+            .contains("does not carry buckets.import"),
+        "{refused}"
+    );
+    let carrying = offer_as(&offer_with_import(), &release).unwrap();
+    let s = Space::load(&import_space(), IMPORT_HOST, &carrying, &|_| None).expect("loads");
+    assert!(s.resolve().is_ok(), "a build that carries it resolves it");
+}

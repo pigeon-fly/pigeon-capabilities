@@ -233,9 +233,12 @@ pub fn offer(inline: Vec<Declaration>) -> Offer {
 }
 
 /// `offer` as a release carries it (`spaces.plan`'s `Release`, plan.md D1): each capability
-/// it runs inline at the version `inline` names, in place of the build's own. A name the offer
-/// does not carry inline, or a version that does not read, is refused; one it leaves out keeps
-/// the build's version. Only the versions change: the declarations are still this build's.
+/// it runs inline at the version `inline` names, in place of the build's own. A version that
+/// does not read is refused; a name the offer leaves out keeps the build's version. A name the
+/// offer does not carry inline is passed over: a newer release may carry a capability this
+/// build does not know, and a Worker plans its own upgrade to it. The offer still lacks it, so
+/// a space that selects it is refused when resolved ([`Space::resolve`]) as before; one that
+/// does not plans as it would. Only the versions change: the declarations are still this build's.
 pub fn offer_as(
     offer: &Offer,
     inline: &std::collections::BTreeMap<String, String>,
@@ -250,7 +253,6 @@ pub fn offer_as(
             out.extend(p);
             out
         })?;
-        let mut found = false;
         for e in out.entries.iter_mut().filter(|e| {
             e.declaration.name == *name
                 && e.placements
@@ -259,13 +261,6 @@ pub fn offer_as(
         }) {
             e.declaration.version = v;
             e.declaration.serves.clear();
-            found = true;
-        }
-        if !found {
-            return Err(one(
-                codes::SPACE,
-                format!("the release names {name}, which this runtime does not carry inline"),
-            ));
         }
     }
     Ok(out)
