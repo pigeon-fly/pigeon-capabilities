@@ -19,13 +19,13 @@ supersedes. Nothing here depends on the old platform or stays compatible with it
 
 | # | Friction (seen in the old platform and while building `pigeon-cli`): why the replacement exists | Here |
 |---|---|---|
-| F1 | Pure code sits in crates that depend on `worker`: by a quick scan, nearly 10,000 lines of `pigeon-core` never touch it (`versions`, `privacy`, `merge3`, `pack`, `policy`, `approval`). Native hosts can't use them; `pigeon-cli` rewrote PKCE. | No crate here may depend on `worker`, an async runtime or anything that does I/O. CI enforces it. |
+| F1 | Pure code sits in crates that depend on `worker`: by a quick scan, nearly 10,000 lines of the old platform's core crate never touch it (`versions`, `privacy`, `merge3`, `pack`, `policy`, `approval`). Native hosts can't use them; `pigeon-cli` rewrote PKCE. | No crate here may depend on `worker`, an async runtime or anything that does I/O. CI enforces it. |
 | F2 | The same logic is written once per host. **Mail import over IMAP exists three times**: the Data Worker (`mail_backfill_imap.rs` over the ingest crate's IMAP module), the Python client (`mail-import.py`) and `pigeon-cli` (`mail-sync` plus its run engine). The Proton export manifest exists twice (Python, Worker). | Logic is written once as a **machine** that asks its host for effects (see "Two shapes"). Each host only executes effects. |
 | F3 | The old platform's workspace builds WASM by default, so native tools need their own repository. | No default target. Every crate builds natively and for `wasm32-unknown-unknown`. |
 | F4 | All crates share the workspace version `0.1.0`; real versions exist only at run time, and two template majors are hand-kept lists inside `pigeon-blog`. | **Crate version = component version.** Two majors means two Cargo dependencies. |
 | F5 | A consumer pins a whole monorepo commit to use one crate, and the GitHub mirror trails the source of truth. | GitHub is the source of truth here; consumers pin per-crate tags. |
 | F6 | Tests may live only in the 60-second smoke suite, and version rules are checked after the fact. | Each crate has its own tests and fixtures. A release that breaks the previous release's fixtures must be a major bump with a migration. |
-| F7 | Big mixed crates: `pigeon-ingest` (17k lines) holds the bucket engine, mail backfill, Backblaze and Scaleway specifics, the data store and the wire protocol together. | One concern per crate, placed by domain and role. |
+| F7 | Big mixed crates: the old platform's ingest crate (17k lines) holds the bucket engine, mail backfill, Backblaze and Scaleway specifics, the data store and the wire protocol together. | One concern per crate, placed by domain and role. |
 | F8 | The public mirror needs a deny-list scan. | Public from day one: placeholders only, scanned by CI. |
 
 ## Domains and roles
@@ -1391,7 +1391,7 @@ pub struct Answer  { pub result: Result<Value, Problems> }                     /
 
 **Today.** Mixed: `approval.rs` takes `now_ms` (33 times) and `caller::sign` takes `now_ms` and
 a nonce, but `s3.rs` reads `Date::now()` inside its signing, and `tokens.rs`, `identity.rs`,
-`notify.rs` and `artifacts.rs` read the clock themselves; `pigeon-core` depends on `getrandom`.
+`notify.rs` and `artifacts.rs` read the clock themselves; the old platform's core crate depends on `getrandom`.
 
 **Design.**
 

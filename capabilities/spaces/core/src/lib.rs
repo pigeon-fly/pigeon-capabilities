@@ -1,6 +1,6 @@
 //! A space's record: what it runs, where, and whom it trusts (design.md, "Declarations, the
 //! catalogue and spaces", "Federation: every call names a space", "Zones and routes", "Names",
-//! "The console, per space"; mapping.md, `instances`: the record).
+//! "The console, per space"; lineage.md, `spaces`).
 //!
 //! - [`record`]: the shape. Generic `capabilities` (each with its `pin`, `placement` and
 //!   `options`), `[[zone]]`, `[[site]]`, `[[route]]`, `[[access]]`, `[[share]]` and

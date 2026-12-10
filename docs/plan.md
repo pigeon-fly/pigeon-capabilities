@@ -871,7 +871,7 @@ pigeon-capabilities became a standalone replacement for the old platform. This c
 - **Compatibility code deleted**: contract 1 (`kit::wire`'s v1), the record migration
   (`spaces.core`'s `migrate`), resuming old runs (`email.import`, `buckets.import`), and the
   old-template converters (`site::convert`, with the CLI's `convert`).
-- **Names**: `pigeon.dev` became `pigeon.fly` (`ci@`, `land@`, `ai-agents@pigeon.fly`).
+- **Names**: the old platform's domain became `pigeon.fly` (`ci@`, `land@`, `ai-agents@pigeon.fly`).
 - **Kept that way**: an `xtask check` rule refuses references to the old platform's crates
   outside `docs/lineage.md`.
 - **Released** as runtime 0.5.0.
