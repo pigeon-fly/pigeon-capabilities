@@ -8,7 +8,7 @@
 
 use pigeon_kit::address::Address;
 use pigeon_kit::change::{Digest, Observed, Subject};
-use pigeon_kit::declare::WriteSpec;
+use pigeon_kit::declare::{Declaration, WriteSpec};
 use pigeon_kit::env::Env;
 use pigeon_kit::problem::{Problem, Problems, codes};
 use pigeon_policy::{Decision, Policy, Request, Verdict};
@@ -70,6 +70,23 @@ fn default_policy() -> String {
 }
 
 impl Current {
+    /// What a host carrying `declarations` has now, under `policy`: every write each declares,
+    /// nothing observed, no grants.
+    pub fn carrying<'a>(
+        policy: &str,
+        declarations: impl IntoIterator<Item = &'a Declaration>,
+    ) -> Current {
+        Current {
+            policy: policy.to_owned(),
+            writes: declarations
+                .into_iter()
+                .flat_map(|d| d.writes.iter().map(|w| Declared::new(&d.name, w.clone())))
+                .collect(),
+            observed: Vec::new(),
+            grants: Vec::new(),
+        }
+    }
+
     /// The write `to` names.
     pub fn write_for(&self, to: &Address) -> Option<&WriteSpec> {
         let full = to.tool_ref().to_string();
@@ -469,4 +486,27 @@ pub fn finish(
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pigeon_kit::declare::{Effect, write};
+
+    #[test]
+    fn a_host_carries_every_write_its_declarations_declare() {
+        let d = pigeon_kit::Declaration::new(
+            "buckets.import",
+            "Copies a bucket",
+            pigeon_kit::Version::new(0, 2, 0),
+        )
+        .write(write("start").effects(&[Effect::Create, Effect::Spend]));
+        let c = Current::carrying(pigeon_policy::DEFAULT, [&d]);
+        assert_eq!(c.policy, pigeon_policy::DEFAULT);
+        let to = Address::new("home-a", "buckets.import", "start");
+        assert_eq!(c.write_for(&to).map(|w| w.name.as_str()), Some("start"));
+        let other = Address::new("home-a", "buckets.import", "stop");
+        assert!(c.write_for(&other).is_none());
+        assert!(c.observed.is_empty() && c.grants.is_empty());
+    }
 }

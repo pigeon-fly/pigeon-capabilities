@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "`Card::lines`: a card as lines with their kinds (the write, what it does, each field, who approves), for lists that show a plan's steps (the console's proposals, `pigeon status`)."
+
+[[entry]]
 version = "0.1.1"
 summary = "Depends on `approvals` `^0.2` (decisions made on another platform)."
 
