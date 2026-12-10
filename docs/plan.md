@@ -894,6 +894,7 @@ open question 3).
   (ETag, size, SHA-256, BLAKE3, kind, flags) plus the runs and their snapshots. D1 is not a
   resource `cloud.cloudflare` plans, and the index serves one space.
 - **The destination:** a fifth bucket role, `CONTENT` (`<space>-content`, `[buckets] content`).
+  Superseded by B10: imports go into the data bucket, and `content` is optional.
   It holds `blobs/`, `quarantine/` and `ingest/runs/`, and nothing serves it. `DATA` keeps the
   console's records.
 - **Staging:** an object up to 16 MiB (`SINGLE_MAX`) is staged in memory. A larger one is
@@ -917,9 +918,12 @@ open question 3).
 | B7: delegated starts | `approvals.grants`, `runtime/worker` | Grants hosted: made, renewed and widened with the passkey; a delegate's approval held (15 minutes by default) and stoppable from the console; revoking with a session; the DigitalOcean preset (1 day, 3 uses, 1000 keys); `approvals.audit` records "decided for you by … under grant …" | a planner proposes and an executor delegate approves a start under a grant; the person stops one in its hold; a revoked grant runs nothing |
 | B8: the CLI host | `runtime/cli` | `pigeon import`: a local folder or a bucket from a Mac, the same machine and snapshots, the same pin, writing to the space's `CONTENT` through the console's minted keys | an import from a Mac stops, the runtime is upgraded within the pin, and it resumes |
 | B9: what the crate left | `buckets.import`, `content.archive`, `content.browse` | Archive members walked (`content.archive::plan`); `transform_links` acted on; BLAKE3 and SimHash computed by the hosts; a browse view of a run by its source paths | a zip's members are lines of their own, and a zip held whole is reopened |
+| B10: imports into the data bucket | `spaces.core`, `spaces.host`, `cloud.cloudflare`, `runtime/worker`, `runtime/cli` | Settled 2026-12-10 by the owner: a space's imports go into its `DATA` bucket (`<space>-data`), not a fifth bucket. `[buckets] content` is no longer needed: without it the content bucket is the data bucket (`content_bucket()` falls back to `data`); naming the data bucket under `content` is still refused (one bucket, one role) and stays unnecessary. The plan adds no bucket and no `CONTENT` binding for it: the `Importer`, the console's runs and `pigeon import` use `DATA`. A selection of `buckets.import` is no longer refused for want of `content`. Mail already keeps its files in `DATA` at `blobs/sha256/…` with `x-amz-meta-sha256` (`pigeon_email::ContentRef::key`, the scheme `content::address` shares), so an imported object identical to a mail part is the same blob and is recorded `unchanged`; `quarantine/` and `ingest/` don't overlap `mail/` or `_pigeon/` | a space selecting `buckets.import` with no `content` plans no new bucket or binding; a run writes `blobs/`, `quarantine/` and `ingest/runs/` in `<space>-data`; a test with a mail blob already there records the import's copy `unchanged` (it has no `x-amz-meta-blake3`: rule 2 compares SHA-256 and size alone); nothing that lists or sweeps `DATA` touches those prefixes. **Cost:** an R2 key is scoped to a bucket, not a prefix, so a key that writes a space's imports also writes its mail and the console's records. This touches only `pigeon import` (B8: the person's own key; the deferred minted keys) and is noted there |
 
 Order: B0 can go first on its own. B1 and B2 come before B3, B3 before B4, and B4 before B5. B6
 releases B0 to B5 together. B7, B8 and B9 each follow B6 and are independent of each other.
+B10 comes before B6's first run (windy-glue's) and F5; it is released in 0.6.1 if B6 goes
+first, else in 0.7.0 with F.
 
 Open, to settle in the phase named:
 
@@ -984,7 +988,7 @@ parent, the pipe closes and the run calls `stop_now` (unix; elsewhere Ctrl-C kil
 takes up the snapshot). A stopped run is continued as a new run from its checkpoint, as the
 console's restart does.
 
-**Deferred: keys minted through the console.** The console mints only Cloudflare API tokens for
+**Deferred: keys minted through the console.** (Since B10 the content bucket is the data bucket, and an R2 token can't be narrowed to a prefix: a minted key would write mail and the console's records too. Settle before building it: a separate bucket for local imports, or a Worker route that takes the bytes instead of a key.) The console mints only Cloudflare API tokens for
 its executor (`MINT_KEY`); nothing gives a proposer an R2 key. Until it does, the person supplies
 an R2 access key for the content bucket in the environment (`PIGEON_R2_KEY_ID`,
 `PIGEON_R2_SECRET`), never an argument, never written. The endpoint would need: a route a proposer
@@ -1068,17 +1072,17 @@ against its `[[trust]]` rows. Nothing new reaches the account any other way.
 | F2: secrets for a headless space | `web.console` (`host::secrets`), `runtime/worker`, `runtime/cli` | `SECRET_PROPOSE` and `SECRET_PUT` answer when headless (proposer key only). A new shared read, `web.console.secrets`, lists a space's slots (set or not, when, by whom) and the hashes waiting. The approver approves a waiting hash from their console with the passkey; their Worker signs an approval assertion (`approval` = the waiting id, `digest` = the hash's binding, which names the slot) and posts it to `/_pigeon/federation/secret`. `pigeon secret set --space damp-jazz buckets.import SOURCE_SECRET` (value on stdin) waits for the approval, then puts. The approver may clear a slot with a session | the two source slots are set on damp-jazz; windy-glue's console and `pigeon status` show them set, and the value is in no request to windy-glue, no bucket, record or log line |
 | F3: runs across federation | `web.console` (`host::imports`), `runtime/worker`, `spaces.federation` | A shared read, `web.console.imports`: each run's state, counts and number of conflicts (no paths). Two federated calls from an approver: `stop` and `abandon` (session; they only narrow), each checked against the space's `approvers` and recorded in `approvals.audit` with the remote person. A start form for a trusted space on the approver's console, which proposes the subject there as a federated call (the space files it as proposed by that approver) and then shows it for F1's approval | from windy-glue's console, the owner sees damp-jazz's runs (state, counts, conflicts counted), stops one, and starts one again from its checkpoint |
 | F4: release and rollout | `runtime/`, the three spaces | Runtime 0.7.0 with F0–F3. `release.json`'s `inline` is 0.6.0's, so no stepping release should be needed, but this is checked first: before proposing, each live 0.6.0 Worker's dry plan of 0.7.0 must answer (0.6.0's lesson). Upgrade windy-glue first (the approving console must show remote writes and secrets before a space asks for them), then pigeon-fly and damp-jazz | the three answer 0.7.0 with routes as pinned; pigeon-fly's and damp-jazz's plans are unchanged except the Worker's version |
-| F5: damp-jazz selects it | damp-jazz's and windy-glue's `.pigeon/` | damp-jazz's record and settings: `[buckets] content`, `[capabilities."buckets.import"]` (`^0.4`, inline; options with `${SOURCE_KEY_ID}` and `${SOURCE_SECRET}`), and `[[share]]` rows for `web.console.imports` and `web.console.secrets` to the owner of windy-glue. windy-glue's `[[accept]]` names them. One proposal per space, approved on windy-glue as now | `pigeon check` passes on both; the plan adds the content bucket and nothing else; windy-glue's console lists damp-jazz's slots and an empty runs list |
+| F5: damp-jazz selects it | damp-jazz's and windy-glue's `.pigeon/` | damp-jazz's record and settings: no new bucket (B10: imports go into `damp-jazz-data`), `[capabilities."buckets.import"]` (`^0.4`, inline; options with `${SOURCE_KEY_ID}` and `${SOURCE_SECRET}`), and `[[share]]` rows for `web.console.imports` and `web.console.secrets` to the owner of windy-glue. windy-glue's `[[accept]]` names them. One proposal per space, approved on windy-glue as now | `pigeon check` passes on both; the plan adds nothing on the account but the selection's secrets' names; windy-glue's console lists damp-jazz's slots and an empty runs list |
 | F6: live, end to end | damp-jazz, windy-glue, the source | The source key set (F2); a dry run proposed, approved on windy-glue from a phone, watched and stopped (F3); then a real run, stopped and resumed from its checkpoint; then a second run over the same source | the report's counters match the source listing; the second run records every object `unchanged`; the audit shows each approval as the remote owner's, by passkey |
 
 Order: F0 before F1. F1, F2 and F3 are independent of each other once F0 lands (F3's start form
-needs F1 to be useful). F4 releases F0–F3 together. F5 follows F4, and F6 follows F5. B6
+needs F1 to be useful). F4 releases F0–F3 together (and B10, if it isn't out already). F5 follows F4, and F6 follows F5. B6
 (windy-glue's own import) is independent of all of these and can run first: it checks the
 `Importer` live before a second space depends on it.
 
 Needed from the person before F5 and F6: damp-jazz's source (endpoint, region, bucket,
-prefix); a read-only key for it, entered only at `pigeon secret set`'s prompt; and a name for
-damp-jazz's content bucket (`damp-jazz-content` by default).
+prefix), and a read-only key for it, entered only at `pigeon secret set`'s prompt. Imports go
+into `damp-jazz-data` (B10).
 
 Settled (2026-12-10, by the owner):
 
