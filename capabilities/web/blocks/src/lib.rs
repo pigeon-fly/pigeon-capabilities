@@ -23,6 +23,7 @@ pub mod codes;
 pub mod content;
 pub mod data;
 pub mod forms;
+pub mod gallery;
 pub mod hero;
 pub mod rng;
 pub mod sections;
