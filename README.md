@@ -1,20 +1,27 @@
 # pigeon-capabilities
 
-Pigeon's **pure capabilities**: code that only computes (parses, checks, renders, plans) and
-never reads or writes anything itself. Each is a crate with its own version, changelog and
-release tag, so the Pigeon platform, `pigeon-cli` and other consumers pin exactly the versions
-they use, and the platform can carry two majors at once.
+Pigeon, as a standalone replacement for the old Pigeon platform (named in
+[docs/lineage.md](docs/lineage.md)). It does not depend on the old platform, is not adopted by
+it, and keeps no compatibility with it.
 
-Capabilities are grouped by domain and role, such as `capabilities/email/providers/protonmail`
-or `capabilities/buckets/import`. A job like an import is written once, as a machine that asks
-its host (the CLI, the Data Worker) for I/O.
+Two tiers live here:
 
-Status: **all ten build phases (P0 to P9) done**: 75 crates, every one pure, with its
-declaration and fixtures. Nothing runs for real yet: the hosts (the platform, `pigeon-cli`, the
-Data Worker) still run today's code. The design is [docs/design.md](docs/design.md), what moves
-from `pigeon-security/pigeon` is [docs/mapping.md](docs/mapping.md), and the order of work is
-[docs/plan.md](docs/plan.md), whose "Built" section lists what each phase left for later.
-Next: the first rollout, pigeon-fly (plan.md, "Rollout 1").
+- **Pure capabilities** (`kit/`, `capabilities/`): code that only computes (parses, checks,
+  renders, plans) and never reads or writes anything itself. Each is a crate with its own
+  version, changelog and release tag. They are grouped by domain and role, such as
+  `capabilities/email/providers/protonmail` or `capabilities/buckets/import`. A job like an
+  import is written once, as a machine that asks its host for I/O.
+- **The runtime** (`runtime/`): the code that does I/O. One Worker and one command line,
+  `pigeon`, released together and pinned by version and digest (see
+  [runtime/README.md](runtime/README.md)).
+
+The hosts are the runtime and the spaces that pin it (pigeon-fly, windy-glue, damp-jazz). A
+space's repository holds only data: its record (`.pigeon/space.toml`), its host settings
+(`.pigeon/host.toml`, which names the runtime's version) and its content.
+
+The design is [docs/design.md](docs/design.md), the order of work is
+[docs/plan.md](docs/plan.md), and which old component each crate supersedes is
+[docs/lineage.md](docs/lineage.md).
 
 `cargo xtask new capabilities/<domain>/<role>` makes a crate; `cargo xtask check` holds every
 crate to the rules (see [xtask/README.md](xtask/README.md)).
