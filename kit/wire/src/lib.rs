@@ -574,7 +574,10 @@ mod tests {
         let v = serde_json::to_value(&m).unwrap();
         assert_eq!(Manifest::parse(&v).unwrap(), m);
         let old = json!({"contract": 1, "worker": "example-sites", "capabilities": []});
-        assert_eq!(Manifest::parse(&old).unwrap_err().codes(), ["wire.contract"]);
+        assert_eq!(
+            Manifest::parse(&old).unwrap_err().codes(),
+            ["wire.contract"]
+        );
         let p = Manifest::parse(&json!({"contract": 3, "worker": "x"})).unwrap_err();
         assert_eq!(p.codes(), ["wire.contract"]);
         assert!(wants(

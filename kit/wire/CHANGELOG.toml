@@ -3,6 +3,7 @@
 
 [[entry]]
 version = "0.2.0"
+breaking = true
 summary = "Contract 1 is gone: `v1` (header signing, its manifests and answers) and its fixtures are deleted, and `accepts` is true for contract 2 only. `AnyManifest` becomes `Manifest::parse`, which refuses any other contract with `wire.contract`."
 migration = "Read a peer's manifest with `Manifest::parse(&value)` instead of `AnyManifest::parse(&value)`; a contract 1 peer is refused."
 

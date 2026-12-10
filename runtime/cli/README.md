@@ -15,7 +15,6 @@ pigeon: build, plan, propose, bootstrap and apply any space's repository.
 | `pigeon status` | The Worker's version and the proposals' outcomes, from the console (headless or not). |
 | `pigeon proposer-key new [--label TEXT]` | Makes a proposer key for a federating space (headless, typically), prints it once and the request an approver pastes into their console under this space; only the key's hash is in it. |
 | `pigeon lend-key` | Makes a lender's key and keeps its public half. |
-| `pigeon convert-host` | Writes `.pigeon/host.toml` from a host's old settings. |
 
 The Worker comes from the release named by `runtime` in `.pigeon/host.toml`, checked against
 its pin (`bundle`); `--bundle DIR` (or `PIGEON_BUNDLE`) uses a local build, `--unpinned` allows

@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.5.0"
+summary = "Runtime 0.5.0: runs spaces 0.6.0 and site 0.3.0 inline, without the old platform's compatibility (the record migration and `spaces.migration`/`spaces.migrate`, the old templates' `site.convert`)."
+
+[[entry]]
 version = "0.4.3"
 summary = "The console's column as wide as a site's (web.console 0.4.2)."
 

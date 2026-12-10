@@ -4,7 +4,7 @@
 [[entry]]
 version = "0.6.0"
 breaking = true
-summary = "The one-time migration of the old platform's stored instance records is gone: the `migrate` module (`migrate`, `migrate_all`, `proposal`, `Context`, `Migration`, `legacy_digest`), the `migration` read, the `migrate` write and the `spaces.migrate.*` problem codes."
+summary = "The one-time migration of the old platform's stored instance records is gone: the `migrate` module (`migrate`, `migrate_all`, `proposal`, `Context`, `Migration`, `legacy_digest`), the `migration` read, the `migrate` write and the `spaces.migrate.*` problem codes. `host::convert` (a host's `host/host.toml` as `.pigeon/host.toml`, once) goes too: every host has its `.pigeon/host.toml`."
 migration = "None: every space's record is already of the new form, written by hand or through `set`."
 
 [[entry]]

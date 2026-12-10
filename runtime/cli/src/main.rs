@@ -30,7 +30,6 @@
 //!   (headless, typically): a proposer key made here from the OS's randomness and printed
 //!   once, and the request (`web.console`'s `ProposerRequest`, only the key's hash) the owner
 //!   pastes into an approver's console under this space; that owner's passkey issues it.
-//! - `convert-host`: a host's old `host/host.toml` as `.pigeon/host.toml`, once.
 //!
 //! The Worker uploaded is the runtime's released bundle: the version `.pigeon/host.toml`
 //! names (`runtime`), checked against its pinned digest (`bundle`); `--bundle <dir>` or
@@ -58,7 +57,7 @@ use pigeon_runtime_transport::console::{
     StepView, Submission, bundle_digest, space_texts,
 };
 use pigeon_runtime_transport::{ApiObjects, Keys, Memory, Runner};
-use pigeon_spaces::host::{HostSettings, OLD_PATH, PATH};
+use pigeon_spaces::host::{HostSettings, PATH};
 use pigeon_spaces_host::{Read, Space};
 use pigeon_spaces_plan::host::proposal::Inputs;
 use pigeon_spaces_plan::host::run::{
@@ -143,18 +142,6 @@ enum Command {
     /// Print this build's release.json: the runtime's version and the capabilities its Worker
     /// runs inline, at their versions (plan.md D1). Written into each release folder.
     ReleaseJson,
-    /// Write .pigeon/host.toml from a host's old host/host.toml.
-    ConvertHost {
-        /// The runtime's version the space runs.
-        #[arg(long)]
-        runtime: String,
-        /// That version's bundle digest.
-        #[arg(long)]
-        bundle: String,
-        /// The space has a console (passkeys, proposals, the executor).
-        #[arg(long)]
-        console: bool,
-    },
 }
 
 #[derive(Subcommand)]
@@ -246,9 +233,7 @@ struct Repo {
 fn load(root: &Path) -> Result<Repo> {
     let record_text =
         std::fs::read_to_string(root.join(".pigeon/space.toml")).context(".pigeon/space.toml")?;
-    let settings_text = std::fs::read_to_string(root.join(PATH)).with_context(|| {
-        format!("{PATH} (a host's old {OLD_PATH} converts with `pigeon convert-host`)")
-    })?;
+    let settings_text = std::fs::read_to_string(root.join(PATH)).context(PATH)?;
     let space = Space::load(&record_text, &settings_text, &offer(), &env_var)
         .map_err(|p| anyhow!("the record and its settings do not hold:\n{p}"))?;
     Ok(Repo {
@@ -1338,18 +1323,6 @@ async fn main() -> Result<()> {
             let seed = os_seed().map_err(|e| anyhow!(e))?;
             let (key, request) = proposer_request(&seed, &r.space.record.id, &platform, &label)?;
             print!("{}", proposer_text(&key, &request));
-        }
-        Command::ConvertHost {
-            runtime,
-            bundle,
-            console,
-        } => {
-            let old = std::fs::read_to_string(root.join(OLD_PATH)).context(OLD_PATH)?;
-            let text = pigeon_spaces::host::convert(&old, &runtime, &bundle, console)
-                .map_err(|p| anyhow!("{p}"))?;
-            let to = root.join(PATH);
-            std::fs::write(&to, text).with_context(|| format!("writing {}", to.display()))?;
-            println!("wrote {PATH}");
         }
     }
     Ok(())
