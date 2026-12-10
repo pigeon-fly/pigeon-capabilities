@@ -31,6 +31,13 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   drops the record migration and `host::convert`, site 0.2.5 drops `convert`) and changes no planning
   crate's plan: spaces.plan, spaces.host, spaces.names, web, web.routes and cloud.cloudflare are
   unchanged but for comments, and spaces' and site's changes are deletions of code no plan calls.
+- 0.5.1 plans from itself only. It is the step from 0.5.0 to 0.6.0, cut after 0.6.0: a 0.5.0
+  Worker refuses to plan a release whose release.json names a capability it does not carry
+  inline, so it cannot plan 0.6.0 (buckets.import). 0.5.1 is 0.6.0's code with buckets.import
+  left out of the offer, so its release.json names only what 0.5.0 carries and a 0.5.0 Worker
+  plans it; and spaces.host 0.4.2 passes such a name over, so a 0.5.1 Worker plans 0.6.0. Its
+  planning crates are 0.6.0's (spaces.plan 0.7.0, cloud.cloudflare 0.4.0), hence no version
+  before it.
 - 0.6.0 plans from itself only: spaces.plan 0.7.0 and cloud.cloudflare 0.4.0 add the
   `IMPORTER` Durable Object (its binding and migration tag v2) and Worker secrets to a plan, and
   spaces 0.7.0 the `[buckets] content` role. A space that selects none of them plans the same
@@ -69,4 +76,5 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.4.2 | `sha256:1157545e8e8a9d8b32d119ae90cd5fd22a735a8d473158745c782274e0a88038` |
 | 0.4.3 | `sha256:93684e54399782a6e205d72b4bedd6e52b97f172aaf5734e7ab1334aa569d164` |
 | 0.5.0 | `sha256:8e8cd6f3c6ccc8269e7a76470cde9e0d05cd3c7c8c461dd3d135481240ba0e5e` |
+| 0.5.1 | `sha256:4ae01fa1547de3315c1db7bd8a2a8cabfb845d5ab11eb890657a4b39ec202a36` |
 | 0.6.0 | `sha256:ae21e77378edf68546dc3b6d463029814a795e45d5d501f08e7e0ea0a2ea6df4` |

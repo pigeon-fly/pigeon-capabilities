@@ -267,13 +267,14 @@ fn find_root(given: Option<PathBuf>) -> Result<PathBuf> {
     }
 }
 
-/// What the runtime carries: `site` and `email.receive` inline in the space's Worker, and
-/// `buckets.import`, run by the space's `Importer` Durable Object (and by `pigeon import`).
+/// What the runtime carries: `site` and `email.receive`, inline in the space's Worker. 0.5.1
+/// is the step from 0.5.0 to 0.6.0: it plans as 0.5.0 does and carries what 0.5.0 carries, so a
+/// 0.5.0 Worker plans it, and it passes over `buckets.import` in 0.6.0's release (spaces.host
+/// 0.4.2), so it plans 0.6.0.
 pub fn offer() -> Offer {
     pigeon_spaces_host::offer(vec![
         pigeon_site::declaration(),
         pigeon_email_receive::declaration(),
-        pigeon_buckets_import::declaration(),
     ])
 }
 
