@@ -21,7 +21,13 @@ Component `web`, layer 1 (Core).
 - `markdown`: `render(text, path)` (raw HTML shown as text, unsafe links dropped),
   `render_with(text, path, &LinkStyle)` (the same, a mark link's tile before a link's text and
   `↗` after one that leaves the site), `render_links` (one line, only links kept: a footer's
-  credit), `unsafe_links`, `slugify`, `plain`.
+  credit), `unsafe_links`, `slugify`, `plain`. Fences a template renders itself (a chart, a
+  gallery): the `Fences` trait answers a `Fence` (`lang`, `info`, `body`, `index` among the
+  answered fences, opening `line`, `Target`: `Page`, `Feed` or `Text`) with a `FenceOutput`
+  (`html`, `css`, `text`, `problems` at body lines) or `None` (code, as before);
+  `render_with_fences`, `render_feed_with_fences` (a `Fenced`: `html`, `css`, `problems` at
+  lines of the text, `problems_in(file, body_line)` at the file's) and `plain_with_fences`.
+  `NoFences` renders as `render_with`, `render` and `plain`, byte for byte.
 - `html`: `esc`, `esc_xml`, `href`, `safe_link`, `anchor`; `LinkStyle` (`external_arrow`,
   `marks`), `styled_anchor`, `mark_tile`, `LEAVES_SITE` (the `↗` and its screen-reader words).
 - `front`: `+++` TOML front matter; `date`: `Date` (`long()`: `2 January 2025`, `short()`:
