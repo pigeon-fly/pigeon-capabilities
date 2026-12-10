@@ -63,6 +63,96 @@ fn a_private_post_and_page_are_in_no_public_file() {
 }
 
 #[test]
+fn a_private_posts_chart_and_gallery_reach_no_public_file() {
+    let (mut repo, options) = home();
+    let fences = r#"```chart
+title = "Harbour tides"
+kind = "dots"
+x = "hour"
+y = "metres"
+caption = "Tide gauge, placeholder values"
+source = "charts/tides.csv"
+```
+
+```gallery
+caption = "The boat shed at night."
+
+[[photo]]
+src = "/img/shed.jpg"
+alt = "A shed by the water"
+focus = "20% 80%"
+```
+"#;
+    repo.files.insert(
+        "content/blog/posts/2025-03-04-secret-plans.md".into(),
+        format!("+++\ntitle = \"Quiet harbour\"\ndate = 2025-03-04\n+++\nOnly members read this.\n\n{fences}"),
+    );
+    repo.files.insert(
+        "content/charts/tides.csv".into(),
+        "hour,metres\n0,1.25\n6,3.75\n12,1.5\n".into(),
+    );
+    // A draft's fences are drawn nowhere.
+    repo.files.insert(
+        "content/blog/posts/2025-05-06-draft.md".into(),
+        format!(
+            "+++\ntitle = \"Not yet\"\ndate = 2025-05-06\ndraft = true\n+++\n{}",
+            fences.replace("Harbour tides", "Draft tides")
+        ),
+    );
+    repo.statics.insert("img/shed.jpg".into());
+    let out = build(&repo, &options).expect("it builds").output;
+    let private = &out.private["blog/posts/secret-plans/index.html"].body;
+    assert!(private.contains("<figure class=\"chart\""), "{private}");
+    assert!(
+        private.contains("<figure class=\"gallery feature\""),
+        "{private}"
+    );
+    // The private page's own rules are private too.
+    let private_css: Vec<_> = out
+        .private
+        .keys()
+        .filter(|k| k.starts_with("blog/posts/secret-plans/page.") && k.ends_with(".css"))
+        .collect();
+    assert_eq!(private_css.len(), 1, "{:?}", out.private.keys());
+    assert!(
+        out.files.keys().all(|k| !k.contains("/page.")),
+        "no public page has rules of its own here: {:?}",
+        out.files.keys()
+    );
+    for (path, file) in &out.files {
+        for needle in [
+            "Harbour tides",
+            "Tide gauge",
+            "3.75",
+            "/img/shed.jpg",
+            "The boat shed",
+            "ch0-",
+            "gf1-",
+            "Draft tides",
+        ] {
+            assert!(
+                !file.body.contains(needle),
+                "the public file {path} holds `{needle}`"
+            );
+        }
+    }
+    assert!(
+        out.files
+            .values()
+            .chain(out.private.values())
+            .all(|f| !f.body.contains("Draft tides")),
+        "a draft's chart is nowhere"
+    );
+    // The CSV a fence reads is no page, public or private.
+    assert!(
+        out.files
+            .keys()
+            .chain(out.private.keys())
+            .all(|k| !k.contains("tides"))
+    );
+}
+
+#[test]
 fn private_pages_are_noindex_without_a_canonical_and_list_private_entries() {
     let (repo, options) = home();
     let out = build(&repo, &options).expect("it builds").output;

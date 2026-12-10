@@ -18,6 +18,7 @@ pub mod build;
 pub mod codes;
 pub mod console;
 pub mod feeds;
+pub mod fences;
 
 pub use build::{Built, Options, PageFile, build};
 
@@ -42,8 +43,9 @@ pub fn declaration() -> Declaration {
         "The one site template: pages from blocks, collections, permalinks, feeds and the sitemap, with private pages kept out.",
         pigeon_kit::version!(),
     )
-    .depends("web", "^0.3")
-    .depends("web.blocks", "^0.3")
+    .depends("web", "^0.5")
+    .depends("web.blocks", "^0.5")
+    .depends("web.charts", "^0.1")
     .depends("web.routes", "^0.1")
     .depends("web.console", "^0.1")
     .tool(
