@@ -1,0 +1,14 @@
+summary = "A header and no rows."
+tool = "render"
+input.body = '''
+title = "Visits per month"
+kind = "line"
+x = "month"
+y = "visits"
+data = """
+month,visits
+"""
+'''
+
+[expect]
+problems = ["web.charts.empty"]

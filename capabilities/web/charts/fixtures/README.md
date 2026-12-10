@@ -1,0 +1,1 @@
+Tool fixtures for `web.charts` (`fixtures/tools/*.toml`), placeholder series only: a line from a source file (a delta headline, markers, ticks), dots from inline data (a range, a value headline, zones, the peak), a falling percent line, each snapshotted byte for byte (HTML, page rules, feed form, search text), and one refusal per problem code.

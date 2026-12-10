@@ -1,0 +1,67 @@
+summary = "A line from a source file: a signed delta headline drawn as an arrow, two markers, ticks and a caption."
+tool = "render"
+input.index = 1
+input.files = { "content/charts/visits.csv" = """
+month,change
+Jan,0
+Feb,12
+Mar,8
+Apr,15
+May,14
+Jun,22
+Jul,19
+Aug,18
+Sep,41
+Oct,57
+Nov,63
+Dec,64
+""" }
+input.body = '''
+title = "Visits per month, change since January"
+kind = "line"
+x = "month"
+y = "change"
+format = "signed"
+unit = "visits"
+headline = { delta = ["Aug", "Dec"], note = "after the new index page went up" }
+markers = [{ at = "Aug", label = "New index page" }, { at = "Sep", label = "Feed linked from Example Weekly" }]
+ticks = ["Jan", "Apr", "Jul", "Oct", "Dec"]
+caption = "Made-up numbers for a fixture · values approximate"
+source = "charts/visits.csv"
+'''
+
+[expect]
+output.html = '''
+<figure class="chart" aria-labelledby="ch1-t"><div class="ch-head"><p class="ch-title" id="ch1-t">Visits per month, change since January</p><p class="ch-stat"><span class="ch-num">+46</span> <span class="ch-unit">visits</span><span class="ch-sub">after the new index page went up</span></p></div><div class="ch-plot wide-r has-m"><div class="ch-area"><svg class="ch-svg" viewBox="0 0 680 200" preserveAspectRatio="none" role="img" aria-label="Visits per month, change since January"><line class="ch-grid zero" x1="0" x2="680" y1="200" y2="200"/><line class="ch-grid" x1="0" x2="680" y1="150" y2="150"/><line class="ch-grid" x1="0" x2="680" y1="100" y2="100"/><line class="ch-grid" x1="0" x2="680" y1="50" y2="50"/><line class="ch-grid" x1="0" x2="680" y1="0" y2="0"/><line class="ch-vgrid" x1="0" x2="0" y1="0" y2="200"/><line class="ch-vgrid" x1="185.45" x2="185.45" y1="0" y2="200"/><line class="ch-vgrid" x1="370.91" x2="370.91" y1="0" y2="200"/><line class="ch-vgrid" x1="556.36" x2="556.36" y1="0" y2="200"/><line class="ch-vgrid" x1="680" x2="680" y1="0" y2="200"/><line class="ch-marker" x1="432.73" x2="432.73" y1="-8" y2="200"/><line class="ch-marker" x1="494.55" x2="494.55" y1="-8" y2="200"/><line class="ch-ref" x1="432.73" x2="680" y1="155" y2="155"/><path class="ch-line" d="M0,200 L61.82,170 L123.64,180 L185.45,162.5 L247.27,165 L309.09,145 L370.91,152.5 L432.73,155 L494.55,97.5 L556.36,57.5 L618.18,42.5 L680,40"/></svg><span class="ch-y ch1-y0" aria-hidden="true">0</span><span class="ch-y ch1-y1" aria-hidden="true">+20</span><span class="ch-y ch1-y2" aria-hidden="true">+40</span><span class="ch-y ch1-y3" aria-hidden="true">+60</span><span class="ch-y ch1-y4" aria-hidden="true">+80</span><span class="ch-x first ch1-x0" aria-hidden="true">Jan</span><span class="ch-x alt ch1-x1" aria-hidden="true">Apr</span><span class="ch-x ch1-x2" aria-hidden="true">Jul</span><span class="ch-x alt ch1-x3" aria-hidden="true">Oct</span><span class="ch-x last ch1-x4" aria-hidden="true">Dec</span><span class="ch-mlabel before ch1-m0" aria-hidden="true">New index page</span><span class="ch-mlabel after ch1-m1" aria-hidden="true">Feed linked from Example Weekly</span><span class="ch-delta up ch1-d" aria-hidden="true"><span class="ch-dlabel">+46</span></span><span class="ch-pt ch-z5 first ch1-p0" tabindex="0" aria-describedby="ch1-c0"><span class="ch-card" id="ch1-c0" role="tooltip">Jan · 0 visits since Jan</span></span><span class="ch-pt ch-z5 first ch1-p1" tabindex="0" aria-describedby="ch1-c1"><span class="ch-card" id="ch1-c1" role="tooltip">Feb · +12 visits since Jan</span></span><span class="ch-pt ch-z5 ch1-p2" tabindex="0" aria-describedby="ch1-c2"><span class="ch-card" id="ch1-c2" role="tooltip">Mar · +8 visits since Jan</span></span><span class="ch-pt ch-z5 ch1-p3" tabindex="0" aria-describedby="ch1-c3"><span class="ch-card" id="ch1-c3" role="tooltip">Apr · +15 visits since Jan</span></span><span class="ch-pt ch-z5 ch1-p4" tabindex="0" aria-describedby="ch1-c4"><span class="ch-card" id="ch1-c4" role="tooltip">May · +14 visits since Jan</span></span><span class="ch-pt ch-z5 ch1-p5" tabindex="0" aria-describedby="ch1-c5"><span class="ch-card" id="ch1-c5" role="tooltip">Jun · +22 visits since Jan</span></span><span class="ch-pt ch-z5 ch1-p6" tabindex="0" aria-describedby="ch1-c6"><span class="ch-card" id="ch1-c6" role="tooltip">Jul · +19 visits since Jan</span></span><span class="ch-pt ch-z5 ch1-p7" tabindex="0" aria-describedby="ch1-c7"><span class="ch-card" id="ch1-c7" role="tooltip">Aug · +18 visits since Jan</span></span><span class="ch-pt ch-z5 ch1-p8" tabindex="0" aria-describedby="ch1-c8"><span class="ch-card" id="ch1-c8" role="tooltip">Sep · +41 visits since Jan</span></span><span class="ch-pt ch-z5 ch1-p9" tabindex="0" aria-describedby="ch1-c9"><span class="ch-card" id="ch1-c9" role="tooltip">Oct · +57 visits since Jan</span></span><span class="ch-pt ch-z5 last ch1-p10" tabindex="0" aria-describedby="ch1-c10"><span class="ch-card" id="ch1-c10" role="tooltip">Nov · +63 visits since Jan</span></span><span class="ch-pt ch-z5 last ch1-p11" tabindex="0" aria-describedby="ch1-c11"><span class="ch-card" id="ch1-c11" role="tooltip">Dec · +64 visits since Jan</span></span></div></div><table class="sr"><caption>Visits per month, change since January</caption><thead><tr><th scope="col">month</th><th scope="col">visits</th></tr></thead><tbody><tr><th scope="row">Jan</th><td>0</td></tr><tr><th scope="row">Feb</th><td>+12</td></tr><tr><th scope="row">Mar</th><td>+8</td></tr><tr><th scope="row">Apr</th><td>+15</td></tr><tr><th scope="row">May</th><td>+14</td></tr><tr><th scope="row">Jun</th><td>+22</td></tr><tr><th scope="row">Jul</th><td>+19</td></tr><tr><th scope="row">Aug</th><td>+18</td></tr><tr><th scope="row">Sep</th><td>+41</td></tr><tr><th scope="row">Oct</th><td>+57</td></tr><tr><th scope="row">Nov</th><td>+63</td></tr><tr><th scope="row">Dec</th><td>+64</td></tr></tbody></table><figcaption>Made-up numbers for a fixture · values approximate</figcaption></figure>'''
+output.css = '''
+.ch1-y0{top:100%}
+.ch1-y1{top:75%}
+.ch1-y2{top:50%}
+.ch1-y3{top:25%}
+.ch1-y4{top:0%}
+.ch1-x0{left:0%}
+.ch1-x1{left:27.27%}
+.ch1-x2{left:54.55%}
+.ch1-x3{left:81.82%}
+.ch1-x4{left:100%}
+.ch1-m0{left:63.64%}
+.ch1-m1{left:72.73%}
+.ch1-d{top:20%;bottom:22.5%}
+.ch1-p0{left:0%;top:100%}
+.ch1-p1{left:9.09%;top:85%}
+.ch1-p2{left:18.18%;top:90%}
+.ch1-p3{left:27.27%;top:81.25%}
+.ch1-p4{left:36.36%;top:82.5%}
+.ch1-p5{left:45.45%;top:72.5%}
+.ch1-p6{left:54.55%;top:76.25%}
+.ch1-p7{left:63.64%;top:77.5%}
+.ch1-p8{left:72.73%;top:48.75%}
+.ch1-p9{left:81.82%;top:28.75%}
+.ch1-p10{left:90.91%;top:21.25%}
+.ch1-p11{left:100%;top:20%}
+'''
+output.feed = '''
+<figure><table><caption>Visits per month, change since January</caption><thead><tr><th scope="col">month</th><th scope="col">visits</th></tr></thead><tbody><tr><th scope="row">Jan</th><td>0</td></tr><tr><th scope="row">Feb</th><td>+12</td></tr><tr><th scope="row">Mar</th><td>+8</td></tr><tr><th scope="row">Apr</th><td>+15</td></tr><tr><th scope="row">May</th><td>+14</td></tr><tr><th scope="row">Jun</th><td>+22</td></tr><tr><th scope="row">Jul</th><td>+19</td></tr><tr><th scope="row">Aug</th><td>+18</td></tr><tr><th scope="row">Sep</th><td>+41</td></tr><tr><th scope="row">Oct</th><td>+57</td></tr><tr><th scope="row">Nov</th><td>+63</td></tr><tr><th scope="row">Dec</th><td>+64</td></tr></tbody></table><figcaption>Made-up numbers for a fixture · values approximate</figcaption></figure>'''
+output.plain = '''
+Visits per month, change since January
+Made-up numbers for a fixture · values approximate'''

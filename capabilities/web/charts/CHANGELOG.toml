@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0).
+
+[[entry]]
+version = "0.1.0"
+summary = "Made: a ```chart fence's TOML spec parsed and checked against its rows (inline CSV or a file under content/), drawn as a script-free figure (an SVG at a 680-wide viewBox, dots, labels and CSS-only hover cards placed by the page's own rules, a screen-reader table, the caption), with a feed form, search text, the stylesheet on theme tokens, a native entry for rows already read, and the `render` tool with fixtures. Kinds `line` and `dots`; formats `count`, `signed`, `percent`; a delta or value headline, markers, zones, peak, ticks. Problems `web.charts.parse`, `.source`, `.field`, `.note`, `.empty`."

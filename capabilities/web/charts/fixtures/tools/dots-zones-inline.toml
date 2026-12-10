@@ -1,0 +1,91 @@
+summary = "Dots from inline data: a range, a value headline with its reference line, four zones, the peak labelled, ticks."
+tool = "render"
+input.index = 0
+input.body = '''
+title = "Pace during a test walk"
+kind = "dots"
+x = "minute"
+y = "pace"
+unit = "steps/min"
+range = [80, 140]
+headline = { label = "Avg. pace", value = 112 }
+zones = [100, 110, 120, 130]
+peak = true
+ticks = ["0", "5", "10"]
+caption = "A placeholder series"
+data = """
+minute,pace
+0,92
+1,99
+2,104
+3,111
+4,117
+5,122
+6,128
+7,133
+8,121
+9,108
+10,104
+"""
+'''
+
+[expect]
+output.html = '''
+<figure class="chart" aria-labelledby="ch0-t"><div class="ch-head"><p class="ch-title" id="ch0-t">Pace during a test walk</p><p class="ch-stat"><span class="ch-num">112</span> <span class="ch-unit">steps/min</span><span class="ch-sub">Avg. pace</span></p></div><div class="ch-plot"><div class="ch-area"><svg class="ch-svg" viewBox="0 0 680 200" preserveAspectRatio="none" role="img" aria-label="Pace during a test walk"><line class="ch-grid" x1="0" x2="680" y1="200" y2="200"/><line class="ch-grid" x1="0" x2="680" y1="133.33" y2="133.33"/><line class="ch-grid" x1="0" x2="680" y1="66.67" y2="66.67"/><line class="ch-grid" x1="0" x2="680" y1="0" y2="0"/><line class="ch-vgrid" x1="0" x2="0" y1="0" y2="200"/><line class="ch-vgrid" x1="340" x2="340" y1="0" y2="200"/><line class="ch-vgrid" x1="680" x2="680" y1="0" y2="200"/><line class="ch-ref" x1="0" x2="680" y1="93.33" y2="93.33"/></svg><span class="ch-y ch0-y0" aria-hidden="true">80</span><span class="ch-y ch0-y1" aria-hidden="true">100</span><span class="ch-y ch0-y2" aria-hidden="true">120</span><span class="ch-y ch0-y3" aria-hidden="true">140</span><span class="ch-x first ch0-x0" aria-hidden="true">0</span><span class="ch-x alt ch0-x1" aria-hidden="true">5</span><span class="ch-x last ch0-x2" aria-hidden="true">10</span><span class="ch-reflabel ch0-ref" aria-hidden="true">Avg. pace 112</span><span class="ch-dot ch-z1 ch0-t0" aria-hidden="true"></span><span class="ch-dot ch-z1 ch0-t1" aria-hidden="true"></span><span class="ch-dot ch-z1 ch0-t2" aria-hidden="true"></span><span class="ch-dot ch-z2 ch0-t3" aria-hidden="true"></span><span class="ch-dot ch-z2 ch0-t4" aria-hidden="true"></span><span class="ch-dot ch-z2 ch0-t5" aria-hidden="true"></span><span class="ch-dot ch-z2 ch0-t6" aria-hidden="true"></span><span class="ch-dot ch-z2 ch0-t7" aria-hidden="true"></span><span class="ch-dot ch-z2 ch0-t8" aria-hidden="true"></span><span class="ch-dot ch-z3 ch0-t9" aria-hidden="true"></span><span class="ch-dot ch-z3 ch0-t10" aria-hidden="true"></span><span class="ch-dot ch-z3 ch0-t11" aria-hidden="true"></span><span class="ch-dot ch-z3 ch0-t12" aria-hidden="true"></span><span class="ch-dot ch-z3 ch0-t13" aria-hidden="true"></span><span class="ch-dot ch-z4 ch0-t14" aria-hidden="true"></span><span class="ch-dot ch-z4 ch0-t15" aria-hidden="true"></span><span class="ch-dot ch-z4 ch0-t16" aria-hidden="true"></span><span class="ch-dot ch-z4 ch0-t17" aria-hidden="true"></span><span class="ch-dot ch-z4 ch0-t18" aria-hidden="true"></span><span class="ch-dot ch-z5 ch0-t19" aria-hidden="true"></span><span class="ch-dot ch-z5 ch0-t20" aria-hidden="true"></span><span class="ch-dot ch-z5 ch0-t21" aria-hidden="true"></span><span class="ch-dot ch-z4 ch0-t22" aria-hidden="true"></span><span class="ch-dot ch-z4 ch0-t23" aria-hidden="true"></span><span class="ch-dot ch-z3 ch0-t24" aria-hidden="true"></span><span class="ch-dot ch-z3 ch0-t25" aria-hidden="true"></span><span class="ch-dot ch-z3 ch0-t26" aria-hidden="true"></span><span class="ch-dot ch-z2 ch0-t27" aria-hidden="true"></span><span class="ch-dot ch-z2 ch0-t28" aria-hidden="true"></span><span class="ch-dot ch-z2 ch0-t29" aria-hidden="true"></span><span class="ch-pt ch-z1 first ch0-p0" tabindex="0" aria-describedby="ch0-c0"><span class="ch-card" id="ch0-c0" role="tooltip">0 · 92 steps/min · zone 1</span></span><span class="ch-pt ch-z1 first ch0-p1" tabindex="0" aria-describedby="ch0-c1"><span class="ch-card" id="ch0-c1" role="tooltip">1 · 99 steps/min · zone 1</span></span><span class="ch-pt ch-z2 ch0-p2" tabindex="0" aria-describedby="ch0-c2"><span class="ch-card" id="ch0-c2" role="tooltip">2 · 104 steps/min · zone 2</span></span><span class="ch-pt ch-z3 ch0-p3" tabindex="0" aria-describedby="ch0-c3"><span class="ch-card" id="ch0-c3" role="tooltip">3 · 111 steps/min · zone 3</span></span><span class="ch-pt ch-z3 ch0-p4" tabindex="0" aria-describedby="ch0-c4"><span class="ch-card" id="ch0-c4" role="tooltip">4 · 117 steps/min · zone 3</span></span><span class="ch-pt ch-z4 ch0-p5" tabindex="0" aria-describedby="ch0-c5"><span class="ch-card" id="ch0-c5" role="tooltip">5 · 122 steps/min · zone 4</span></span><span class="ch-pt ch-z4 ch0-p6" tabindex="0" aria-describedby="ch0-c6"><span class="ch-card" id="ch0-c6" role="tooltip">6 · 128 steps/min · zone 4</span></span><span class="ch-pt ch-z5 peak ch0-p7" tabindex="0" aria-describedby="ch0-c7"><span class="ch-card" id="ch0-c7" role="tooltip">7 · 133 steps/min · zone 5</span></span><span class="ch-pt ch-z4 ch0-p8" tabindex="0" aria-describedby="ch0-c8"><span class="ch-card" id="ch0-c8" role="tooltip">8 · 121 steps/min · zone 4</span></span><span class="ch-pt ch-z2 last ch0-p9" tabindex="0" aria-describedby="ch0-c9"><span class="ch-card" id="ch0-c9" role="tooltip">9 · 108 steps/min · zone 2</span></span><span class="ch-pt ch-z2 last ch0-p10" tabindex="0" aria-describedby="ch0-c10"><span class="ch-card" id="ch0-c10" role="tooltip">10 · 104 steps/min · zone 2</span></span><span class="ch-peak ch0-pk" aria-hidden="true">Peak 133</span></div></div><table class="sr"><caption>Pace during a test walk</caption><thead><tr><th scope="col">minute</th><th scope="col">steps/min</th></tr></thead><tbody><tr><th scope="row">0</th><td>92</td></tr><tr><th scope="row">1</th><td>99</td></tr><tr><th scope="row">2</th><td>104</td></tr><tr><th scope="row">3</th><td>111</td></tr><tr><th scope="row">4</th><td>117</td></tr><tr><th scope="row">5</th><td>122</td></tr><tr><th scope="row">6</th><td>128</td></tr><tr><th scope="row">7</th><td>133</td></tr><tr><th scope="row">8</th><td>121</td></tr><tr><th scope="row">9</th><td>108</td></tr><tr><th scope="row">10</th><td>104</td></tr></tbody></table><figcaption>A placeholder series</figcaption></figure>'''
+output.css = '''
+.ch0-y0{top:100%}
+.ch0-y1{top:66.67%}
+.ch0-y2{top:33.33%}
+.ch0-y3{top:0%}
+.ch0-x0{left:0%}
+.ch0-x1{left:50%}
+.ch0-x2{left:100%}
+.ch0-ref{top:46.67%}
+.ch0-t0{left:2.5%;top:77.08%}
+.ch0-t1{left:5%;top:74.17%}
+.ch0-t2{left:7.5%;top:71.25%}
+.ch0-t3{left:12.5%;top:66.25%}
+.ch0-t4{left:15%;top:64.17%}
+.ch0-t5{left:17.5%;top:62.08%}
+.ch0-t6{left:22.5%;top:57.08%}
+.ch0-t7{left:25%;top:54.17%}
+.ch0-t8{left:27.5%;top:51.25%}
+.ch0-t9{left:32.5%;top:45.83%}
+.ch0-t10{left:35%;top:43.33%}
+.ch0-t11{left:37.5%;top:40.83%}
+.ch0-t12{left:42.5%;top:36.25%}
+.ch0-t13{left:45%;top:34.17%}
+.ch0-t14{left:47.5%;top:32.08%}
+.ch0-t15{left:52.5%;top:27.5%}
+.ch0-t16{left:55%;top:25%}
+.ch0-t17{left:57.5%;top:22.5%}
+.ch0-t18{left:62.5%;top:17.92%}
+.ch0-t19{left:65%;top:15.83%}
+.ch0-t20{left:67.5%;top:13.75%}
+.ch0-t21{left:72.5%;top:16.67%}
+.ch0-t22{left:75%;top:21.67%}
+.ch0-t23{left:77.5%;top:26.67%}
+.ch0-t24{left:82.5%;top:37.08%}
+.ch0-t25{left:85%;top:42.5%}
+.ch0-t26{left:87.5%;top:47.92%}
+.ch0-t27{left:92.5%;top:55%}
+.ch0-t28{left:95%;top:56.67%}
+.ch0-t29{left:97.5%;top:58.33%}
+.ch0-p0{left:0%;top:80%}
+.ch0-p1{left:10%;top:68.33%}
+.ch0-p2{left:20%;top:60%}
+.ch0-p3{left:30%;top:48.33%}
+.ch0-p4{left:40%;top:38.33%}
+.ch0-p5{left:50%;top:30%}
+.ch0-p6{left:60%;top:20%}
+.ch0-p7{left:70%;top:11.67%}
+.ch0-p8{left:80%;top:31.67%}
+.ch0-p9{left:90%;top:53.33%}
+.ch0-p10{left:100%;top:60%}
+.ch0-pk{left:70%;top:11.67%}
+'''
+output.feed = '''
+<figure><table><caption>Pace during a test walk</caption><thead><tr><th scope="col">minute</th><th scope="col">steps/min</th></tr></thead><tbody><tr><th scope="row">0</th><td>92</td></tr><tr><th scope="row">1</th><td>99</td></tr><tr><th scope="row">2</th><td>104</td></tr><tr><th scope="row">3</th><td>111</td></tr><tr><th scope="row">4</th><td>117</td></tr><tr><th scope="row">5</th><td>122</td></tr><tr><th scope="row">6</th><td>128</td></tr><tr><th scope="row">7</th><td>133</td></tr><tr><th scope="row">8</th><td>121</td></tr><tr><th scope="row">9</th><td>108</td></tr><tr><th scope="row">10</th><td>104</td></tr></tbody></table><figcaption>A placeholder series</figcaption></figure>'''
+output.plain = '''
+Pace during a test walk
+A placeholder series'''

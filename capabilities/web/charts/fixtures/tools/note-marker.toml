@@ -1,0 +1,17 @@
+summary = "A marker at a row the data lacks."
+tool = "render"
+input.body = '''
+title = "Visits per month"
+kind = "line"
+x = "month"
+y = "visits"
+markers = [{ at = "Mar", label = "Launch" }]
+data = """
+month,visits
+Jan,3
+Feb,5
+"""
+'''
+
+[expect]
+problems = ["web.charts.note"]
