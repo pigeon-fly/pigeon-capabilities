@@ -1378,6 +1378,10 @@ impl worker::DurableObject for Executor {
         } else {
             self.arm(0).await?;
         }
+        // A delegate's approval held: wake again when its hold ends (plan.md B7).
+        if let Some(at) = console.next_wake(now_ms()).await {
+            self.arm((at - now_ms()).max(0)).await?;
+        }
         Response::ok("done")
     }
 }

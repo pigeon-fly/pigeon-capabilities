@@ -547,3 +547,5 @@ fn a_proposal_kept_before_writes_still_reads() {
         serde_json::from_slice(&site.objects.borrow()[&at::proposal("00ee")].0).unwrap();
     assert!(again.get("write").is_none(), "{again}");
 }
+
+mod delegated;

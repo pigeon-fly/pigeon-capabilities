@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.0"
+breaking = true
+summary = "Delegation grants hosted (plan.md B7), `host::grants`: the paths (`GRANT_BEGIN` and `GRANT_FINISH` to make, renew or widen a grant with the passkey, `GRANT_REVOKE` and `PROPOSAL_STOP` signed in, `GRANTS`, a delegate's `approve_delegated_path`), Settings' Grants section (`grants_section`: each grant's card, what it allows and apart what it never does, its proposer keys and Revoke; a field read back as a card before Approve with passkey), and a held approval on its proposal's card (`ProposalView::held`, `HeldView`: \"Approved for you by … under grant …\", when it runs, and Stop)."
+migration = "A host building `host::ProposalView` sets `held`: `None`, or the delegate, grant, reason and time of an approval held under a grant."
+
+[[entry]]
 version = "0.4.4"
 summary = "Bucket imports in the console (plan.md B5), `host::imports`: the top bar's Imports view (`#imports`, one run at `#imports/<run>`) reads the space's runs when opened (`RUNS_VIEW`, `?page=N`, `RUNS_PAGE` to a page of the `RUNS_SHOWN` most recently kept) and one run (`RUN_VIEW`, `?run=<id>`): its status, source, start and update, progress, the counters from `content.manifest`'s `status.json` (else `checkpoint.json`), the read rate and time left while it moves, its error line, and once ended its report (flags, conflicts and failures, top duplicates). Built purely (`row` from `RunHead` and the run's files; `runs_section`, `run_section`, `report_section`). The rules: `may_stop` (queued, running) and `may_continue` (stopped, idle). Stop (`RUN_STOP`) and Abandon (`RUN_ABANDON`) take the session, since they only narrow; Restart (`RUN_RESTART`) proposes a run continuing from the checkpoint under `next_run`'s id; the start form (`StartForm`, filled from the selection's options) is checked at `RUN_CHECK` (`buckets.import`'s `check`, in words by `check_section`) and then proposed on the capability-write path for the passkey. Depends on `content.manifest`."
 

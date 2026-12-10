@@ -184,6 +184,13 @@ pub struct JobSpec {
     /// The approved run time: the run stops itself, checkpointed, shortly before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_minutes: Option<u64>,
+    /// The most bytes the run may write, as approved: its budget's bytes. A delegation grant
+    /// bounds it (`approvals.grants`); none is no bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<u64>,
+    /// The most objects the run may write, as approved: its budget's writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_writes: Option<u64>,
     /// The stopped run this one continues, and its checkpoint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume: Option<Resume>,
@@ -357,6 +364,12 @@ impl JobSpec {
         }
         if self.max_minutes == Some(0) {
             bad("max_minutes", "more than none");
+        }
+        if self.max_bytes == Some(0) {
+            bad("max_bytes", "more than none");
+        }
+        if self.max_writes == Some(0) {
+            bad("max_writes", "more than none");
         }
         out.extend(self.limits.check().under("limits"));
         out

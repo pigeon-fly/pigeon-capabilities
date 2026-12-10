@@ -99,6 +99,7 @@ fn the_page_escapes_every_value_and_offers_only_what_waits() {
         approval: None,
         outcome: None,
         open: true,
+        held: None,
     };
     let done = ProposalView {
         id: "p2",
@@ -195,6 +196,7 @@ fn decided_is_paged_and_older_pages_are_read_when_opened() {
             approval: None,
             outcome: None,
             open: false,
+            held: None,
         })
         .collect();
     let body = page(&view(vec![], cards.clone(), 12)).body();
@@ -424,6 +426,7 @@ fn the_page_wears_the_platforms_look_and_approves_in_place() {
         approval: None,
         outcome: None,
         open: true,
+        held: None,
     };
     let body = page(&view(vec![open], vec![], 0)).body();
     // The top bar: the wordmark accented from its first dot, the signed-in dot, the switcher

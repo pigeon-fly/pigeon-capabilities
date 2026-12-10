@@ -23,6 +23,7 @@ pigeon-cloud-tokens.workspace = true
 pigeon-approvals-audit.workspace = true
 pigeon-approvals.workspace = true
 pigeon-approvals-cards.workspace = true
+pigeon-approvals-grants.workspace = true
 pigeon-policy.workspace = true
 pigeon-buckets-import.workspace = true
 pigeon-identity-passkeys.workspace = true

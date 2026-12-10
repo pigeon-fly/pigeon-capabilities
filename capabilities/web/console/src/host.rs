@@ -8,6 +8,7 @@
 //! inline script or style ([`CSP`]), and every value on it is escaped ([`esc`]).
 
 pub mod federation;
+pub mod grants;
 pub mod imports;
 pub mod secrets;
 
@@ -406,6 +407,9 @@ pub struct ProposalView<'a> {
     pub outcome: Option<(i64, String, Option<&'a str>)>,
     /// Whether it still waits: then it can be approved or rejected.
     pub open: bool,
+    /// Approved for the person by a delegate and held: who, under which grant, until when;
+    /// shown with Stop (plan.md B7).
+    pub held: Option<grants::HeldView<'a>>,
 }
 
 /// A token the executor minted, as the page shows it.
@@ -599,6 +603,9 @@ fn proposal_card(space: &str, p: &ProposalView<'_>) -> String {
                 .map(|r| format!(" &mdash; {}", esc(r)))
                 .unwrap_or_default()
         ));
+    }
+    if let Some(held) = &p.held {
+        h.push_str(&grants::held_html(p.id, held));
     }
     if p.open {
         h.push_str(&answers(
@@ -881,6 +888,7 @@ pub fn page(v: &View<'_>) -> Reply {
         ("proposers", "Proposer keys"),
         ("tokens", "Minted tokens"),
         ("secrets", "Secrets"),
+        ("grants", "Grants"),
     ];
     if v.peers {
         sections.push(("peers", "Trusted spaces"));
@@ -1429,6 +1437,26 @@ on("[data-run-restart]", async el => {
   const r = await post("/_pigeon/console/runs/restart", { run: el.dataset.runRestart });
   say("Proposal " + r.id + " continues run " + el.dataset.runRestart + " as " + r.run + ": approve it with your passkey under Proposals.");
   setTimeout(() => { location.hash = "#"; location.reload(); }, 1500);
+});
+on("[data-stop]", async el => { await post("/_pigeon/console/proposals/stop", { id: el.dataset.stop, reason: "stopped from the console" }); location.reload(); });
+on("[data-grant-revoke]", async el => { await post("/_pigeon/console/grants/revoke", { id: el.dataset.grantRevoke }); location.reload(); });
+let grantAsked = null;
+on("#grant-review", async () => {
+  const asked = JSON.parse(document.getElementById("grant-text").value);
+  const o = await post("/_pigeon/console/grants/begin", asked);
+  grantAsked = { grant: o.grant, keys: o.keys, options: o.options };
+  const ul = document.getElementById("grant-lines");
+  ul.textContent = "";
+  (o.lines || []).forEach(l => { const li = document.createElement("li"); li.textContent = l; ul.appendChild(li); });
+  document.getElementById("grant-card").hidden = false;
+});
+on("#grant-approve", async () => {
+  if (!grantAsked) { throw new Error("Review the grant first."); }
+  const c = await navigator.credentials.get(getOptions(grantAsked.options));
+  const r = await post("/_pigeon/console/grants/finish", { grant: grantAsked.grant, keys: grantAsked.keys, assertion: assertion(c) });
+  grantAsked = null;
+  say("Grant " + (r.id || "") + ": kept");
+  setTimeout(() => location.reload(), 1500);
 });
 on("#signout", async () => { await post("/_pigeon/console/signout"); location.assign("/_pigeon/gate/"); });
 window.addEventListener("hashchange", route);

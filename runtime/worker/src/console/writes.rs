@@ -9,7 +9,8 @@
 //!   approvers and floor), shown by its card (`approvals.cards`) as the proposal's lines, and
 //!   kept as an ordinary proposal whose [`Proposal::write`] holds the approval.
 //! - **Approving**: the owner's passkey is bound to the approval's id and digest
-//!   ([`Console::binding`]), and the approval is decided by them (`Approval::decide`).
+//!   ([`Console::binding`]), and the approval is decided by them (`Approval::decide`); or a
+//!   delegate's key approves it under a grant, held first ([`super::grants`], plan.md B7).
 //! - **Running**: the executor takes it once (approved → running, conditionally), checks it
 //!   again (`approvals.core::executor::claim`: not expired or stale, still carried, of the
 //!   shape approved, the policy satisfied) and hands each subject to its capability's entry in
@@ -72,14 +73,36 @@ pub struct RunBudget {
 }
 
 impl RunBudget {
-    /// The budget approval `a` gives a run of `minutes`: approved with the owner's passkey it
-    /// bounds no writes or bytes (a delegation grant's limits will, B7); the minutes are the
-    /// approved job's own.
-    pub fn of(_a: &Record, minutes: Option<u64>) -> RunBudget {
+    /// The budget approval `a` gives a run of `job` (plan.md B7, open question settled here).
+    ///
+    /// Approved with the owner's passkey, it is the job's own approved budget: `max_minutes`,
+    /// and `max_bytes` and `max_writes` when the job sets them (a job without them bounds no
+    /// bytes or writes, as before). Approved by a delegate under `grant`, each is also bounded
+    /// by the grant's `max` on that field (`max_bytes`, `max_writes`, `max_minutes`) for
+    /// `buckets.import.start`: the smaller. A limit `per_day` bounds the grant's day (UTC), not
+    /// one run: each approval reserves its job's own value toward it when the delegate
+    /// approves (`approvals.grants::check` with the day's usage, [`super::grants`]), so the
+    /// run's budget is its job's value, which fits what was left of the day.
+    pub fn of(
+        _a: &Record,
+        job: &JobSpec,
+        grant: Option<&pigeon_approvals_grants::Grant>,
+    ) -> RunBudget {
+        let to = pigeon_kit::address::Address::new(&job.space, "buckets.import", "start");
+        let granted = |field: &str| -> Option<u64> {
+            let g = grant?;
+            let allow = g.allow.iter().find(|al| al.address.matches(&to))?;
+            let max = allow.limits.get(field)?.max?.0;
+            (max.is_finite() && max >= 0.0).then(|| max.floor() as u64)
+        };
+        let least = |mine: Option<u64>, field: &str| match (mine, granted(field)) {
+            (Some(x), Some(y)) => Some(x.min(y)),
+            (x, y) => x.or(y),
+        };
         RunBudget {
-            writes: None,
-            bytes: None,
-            minutes,
+            writes: least(job.max_writes, "max_writes"),
+            bytes: least(job.max_bytes, "max_bytes"),
+            minutes: least(job.max_minutes, "max_minutes"),
         }
     }
 
@@ -238,13 +261,20 @@ pub mod import_start {
             )));
         }
         let (approved_by, approved_ms) = d.approved();
+        let grant = match super::super::grants::grant_of(d.approval) {
+            Some((id, _)) => super::super::grants::kept(state, id)
+                .await
+                .map_err(refuse)?
+                .map(|k| k.grant),
+            None => None,
+        };
         let q = Queued {
             run: job.run.clone(),
             proposal: d.proposal.to_owned(),
             approval: d.approval.id.clone(),
             key: d.order.key.clone(),
             subject: d.order.subject.digest().to_string(),
-            budget: RunBudget::of(d.approval, job.max_minutes),
+            budget: RunBudget::of(d.approval, &job, grant.as_ref()),
             job,
             approved_by,
             approved_ms,
@@ -324,6 +354,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         env: &Env,
     ) -> Result<Reply, Reply> {
         let subject = sub.subject;
+        // A key a grant names acts as that name (`ai-agent:planner`).
+        let by = &self.actor(by, env.now_ms).await;
         let refused = |e: String| Reply::error(422, e);
         if !subject.to.is_in(&SpaceRef::local(&self.cfg.space)) {
             return Err(refused(format!(
@@ -443,7 +475,33 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let mut a = p.write.clone().ok_or("not a write's proposal")?;
         let mut o = Outcome::started(now);
         o.digest = Some(a.digest.to_string());
-        match executor::claim(&mut a, &self.current(), now) {
+        let delegated = a.delegated().next().is_some();
+        // Under a grant: the grants as kept now, and the grant's limits checked again.
+        let current = if delegated {
+            self.current_now().await?
+        } else {
+            self.current()
+        };
+        let checked = if delegated && a.state == State::Approved && !a.is_held(now) {
+            self.recheck(&a, &current, now).await
+        } else {
+            Ok(())
+        };
+        let claimed = match checked {
+            Ok(()) => executor::claim(&mut a, &current, now),
+            Err(problems) => {
+                if let Some(f) = problems.iter().next() {
+                    a.end(
+                        State::Denied,
+                        f.code.clone(),
+                        f.message.clone(),
+                        json!(f.data),
+                    );
+                }
+                Err(problems)
+            }
+        };
+        match claimed {
             Err(problems) => {
                 o.status = RunStatus::Refused;
                 o.reason = Some(problems.to_string());
@@ -501,6 +559,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         .await?;
         self.audit(&p.id, &super::run::run_record(&p, &o, now))
             .await;
+        if delegated && let Some(before) = &p.write {
+            // Decided for you under a grant: ran, or ended (revoked, expired, refused).
+            for r in pigeon_approvals_audit::records(Some(before), &a, now) {
+                self.audit(&p.id, &r).await;
+            }
+        }
         Ok(o)
     }
 

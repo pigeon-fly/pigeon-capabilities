@@ -979,6 +979,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-approvals-grants"
+version = "0.1.2"
+dependencies = [
+ "pigeon-approvals",
+ "pigeon-kit",
+ "pigeon-policy",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-buckets"
 version = "0.1.0"
 dependencies = [
@@ -993,7 +1004,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-import"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "pigeon-buckets",
  "pigeon-buckets-s3",
@@ -1362,6 +1373,7 @@ dependencies = [
  "pigeon-approvals",
  "pigeon-approvals-audit",
  "pigeon-approvals-cards",
+ "pigeon-approvals-grants",
  "pigeon-buckets-import",
  "pigeon-cloud-cloudflare",
  "pigeon-cloud-tokens",
@@ -1529,7 +1541,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.4.4"
+version = "0.5.0"
 dependencies = [
  "hex",
  "pigeon-content-manifest",

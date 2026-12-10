@@ -115,12 +115,20 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .iter()
             .take(super::STATUS_PROPOSALS)
             .map(|p| {
+                let held = super::page::held_view(p, now_ms);
                 json!({
                     "id": p.id,
                     "created_ms": p.created_ms,
                     "expires_ms": p.expires_ms,
                     "status": p.status,
-                    "word": p.status.word(),
+                    "word": if held.is_some() { "held" } else { p.status.word() },
+                    "held": held.as_ref().map(|h| json!({
+                        "by": h.by,
+                        "grant": h.grant,
+                        "reason": h.reason,
+                        "until_ms": h.until_ms,
+                        "words": pigeon_web_console::host::grants::held_words(h),
+                    })),
                     "by": p.by,
                     "digest": p.digest,
                     "lines": p.lines,
@@ -139,6 +147,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .collect();
         let secrets = self.secrets_status(now_ms).await.map_err(internal)?;
         let runs = self.runs_status().await.map_err(internal)?;
+        let grants: Vec<_> = self
+            .grants()
+            .await
+            .map_err(internal)?
+            .iter()
+            .map(|k| super::grants::summary(k, now_ms))
+            .collect();
         Ok(Reply::json(
             200,
             json!({
@@ -150,6 +165,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 "proposals": proposals,
                 "secrets": secrets,
                 "runs": runs,
+                "grants": grants,
             }),
         ))
     }
