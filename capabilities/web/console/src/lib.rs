@@ -16,7 +16,8 @@
 //! - [`ceremony`]: a headless space's passkey ceremonies, on the platform's fixed page.
 //! - [`render`]: the switcher, the cards and the revoke form, as the runtime script places them.
 //! - [`host`]: the console a host serves on its own name until the runtime's: its paths, the
-//!   records it keeps, who a request is from, its replies and its page.
+//!   records it keeps, who a request is from, its replies and its page; [`host::secrets`],
+//!   Worker secrets a selection names, entered with the passkey.
 //!
 //! The static bundle itself (pages, CSS, `schema.json`, the one runtime script) is `site`'s
 //! `console` variant, built from each capability's `console.toml`.
@@ -50,7 +51,7 @@ pub use cli::{Command, commands, propose_hint};
 pub use mount::{Placed, place};
 pub use plan::{PlanInputs, Served, plan_inputs};
 pub use spaces::{Choice, How, choices};
-pub use writes::{Bound, Step, Write, bind};
+pub use writes::{Bound, Slot, Step, Write, bind, bind_with, selected_slots, slot_selected};
 
 /// The component's name.
 pub const NAME: &str = "web.console";

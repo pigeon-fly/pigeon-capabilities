@@ -26,6 +26,10 @@
 //! - `trust-key`: for a space with `federation = true`, the `[[trust]]` row another platform's
 //!   home record holds for this one: its platform, home space, issuer and the trust key's id
 //!   and public half (from the executor's snapshot, or with `--direct` the account).
+//! - `secret set <capability> <slot>`: for a space with a console page, the value on stdin
+//!   (never an argument) set as the Worker's secret `<slot>`, a `${SLOT}` the capability's
+//!   selection names: its hash proposed with the proposer key, approved with the owner's
+//!   passkey in the console, then the value sent once. `status` lists each slot as set or not.
 //! - `proposer-key new [--label <text>]`: for a space with a console and `federation = true`
 //!   (headless, typically): a proposer key made here from the OS's randomness and printed
 //!   once, and the request (`web.console`'s `ProposerRequest`, only the key's hash) the owner
@@ -48,13 +52,14 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use clap::{Parser, Subcommand};
 use pigeon_cloud_cloudflare::machine::Key;
 use pigeon_cloud_cloudflare::machine::executor::BOOTSTRAP_KEY;
+use pigeon_cloud_cloudflare::machine::executor::check_secret_name;
 use pigeon_cloud_cloudflare::machine::read::ReadAccount;
 use pigeon_cloud_cloudflare::machine::run::RunPlan;
 use pigeon_kit::declare::Offer;
 use pigeon_kit::{Day, Env};
 use pigeon_runtime_transport::console::{
-    COMPAT_FILE, Compat, FEATURE_PLAN, FEATURE_READ_AT, PLAN_PATH, PlanAsked, PlanView, Snapshot,
-    StepView, Submission, bundle_digest, space_texts,
+    COMPAT_FILE, Compat, FEATURE_PLAN, FEATURE_READ_AT, FEATURE_SECRET, PLAN_PATH, PlanAsked,
+    PlanView, Snapshot, StepView, Submission, bundle_digest, space_texts,
 };
 use pigeon_runtime_transport::{ApiObjects, Keys, Memory, Runner};
 use pigeon_spaces::host::{HostSettings, PATH};
@@ -70,7 +75,7 @@ use serde_json::{Value, json};
 
 use pigeon_identity_passkeys::b64url;
 use pigeon_runtime_transport::console::{PROPOSE_KEY_ENV, PROPOSER_PREFIXES};
-use pigeon_web_console::host::{self, federation::ProposerRequest};
+use pigeon_web_console::host::{self, federation::ProposerRequest, secrets};
 
 use crate::http::{Api, Console};
 
@@ -139,6 +144,10 @@ enum Command {
     /// Proposer keys issued from an approver's console on another platform.
     #[command(subcommand)]
     ProposerKey(ProposerKeyCommand),
+    /// Worker secrets a capability's selection names (`${NAME}`), entered with the owner's
+    /// passkey.
+    #[command(subcommand)]
+    Secret(SecretCommand),
     /// Print this build's release.json: the runtime's version and the capabilities its Worker
     /// runs inline, at their versions (plan.md D1). Written into each release folder.
     ReleaseJson,
@@ -152,6 +161,20 @@ enum ProposerKeyCommand {
         /// What the key is for, as the consoles list it (at most 60 characters).
         #[arg(long, default_value = "")]
         label: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum SecretCommand {
+    /// Set the Worker secret <SLOT> (a `${SLOT}` <CAPABILITY>'s selection names) to the value
+    /// on stdin, never an argument: its hash is proposed with the proposer key, the owner
+    /// approves it with the passkey in the console (Settings, Secrets), then the value is sent
+    /// once and set. It is never shown or kept.
+    Set {
+        capability: String,
+        slot: String,
+        #[command(flatten)]
+        args: Args,
     },
 }
 
@@ -656,6 +679,30 @@ fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -
         )),
         None => out.push_str("the account has not been read yet\n"),
     }
+    for x in st["secrets"]["slots"].as_array().into_iter().flatten() {
+        let state = match x["set_ms"].as_i64() {
+            Some(at) if x["set"] == true => format!(
+                "set {} min ago by {}",
+                (now_ms - at).max(0) / 60_000,
+                s(&x["by"])
+            ),
+            _ => "not set".to_owned(),
+        };
+        out.push_str(&format!(
+            "secret {} of {}: {state}\n",
+            s(&x["slot"]),
+            s(&x["capability"])
+        ));
+    }
+    for w in st["secrets"]["waiting"].as_array().into_iter().flatten() {
+        out.push_str(&format!(
+            "secret {} of {} from the command line ({}): {}\n",
+            s(&w["slot"]),
+            s(&w["capability"]),
+            s(&w["id"]),
+            s(&w["word"])
+        ));
+    }
     let proposals = st["proposals"].as_array().cloned().unwrap_or_default();
     if proposals.is_empty() {
         out.push_str("no proposals\n");
@@ -689,6 +736,98 @@ fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -
         }
     }
     out
+}
+
+/// The secret's value from stdin, never an argument: read whole, trimmed (as its hash is
+/// taken), refused when empty.
+fn secret_from_stdin() -> Result<String> {
+    use std::io::{IsTerminal as _, Read as _};
+    let mut stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        eprintln!(
+            "type the value, then Enter and Ctrl-D (it shows as you type: pipe it in instead)"
+        );
+    }
+    let mut value = String::new();
+    stdin
+        .read_to_string(&mut value)
+        .context("reading the value from stdin")?;
+    let value = value.trim().to_owned();
+    if value.is_empty() {
+        bail!("no value on stdin");
+    }
+    Ok(value)
+}
+
+/// `secret set`: the hash proposed, the owner's approval waited for, the value sent once.
+async fn set_secret(
+    c: &Console,
+    r: &Repo,
+    capability: &str,
+    slot: &str,
+    value: String,
+) -> Result<()> {
+    let hash = pigeon_identity_passkeys::value_hash(&value);
+    let (status, answer) = c
+        .post_any(
+            secrets::SECRET_PROPOSE,
+            &secrets::SecretProposal {
+                capability: capability.to_owned(),
+                slot: slot.to_owned(),
+                hash,
+            },
+        )
+        .await?;
+    if !(200..300).contains(&status) {
+        bail!(
+            "the console refused the secret (HTTP {status}): {}",
+            answer["error"]
+        );
+    }
+    let id = answer["id"].as_str().unwrap_or_default().to_owned();
+    let until = answer["expires_ms"].as_i64().unwrap_or_default();
+    println!(
+        "secret {slot} of {capability} ({id}) waits for the owner's passkey: approve it at \
+         {}{}#settings/secrets within {} min",
+        c.origin(),
+        r.space.console_page(),
+        (until - now_ms()).max(0) / 60_000
+    );
+    loop {
+        tokio::time::sleep(READ_POLL).await;
+        let st: Value = c
+            .get(pigeon_runtime_transport::console::STATUS_PATH)
+            .await?;
+        let word = st["secrets"]["waiting"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|w| w["id"] == id.as_str())
+            .and_then(|w| w["word"].as_str())
+            .map(str::to_owned);
+        match word.as_deref() {
+            Some("approved") => break,
+            Some("waiting") => {}
+            _ => bail!("secret {id} no longer waits: it expired; set it again"),
+        }
+    }
+    let (status, answer) = c
+        .post_any(
+            secrets::SECRET_PUT,
+            &secrets::SecretPut {
+                id: id.clone(),
+                value,
+            },
+        )
+        .await?;
+    if !(200..300).contains(&status) {
+        bail!(
+            "secret {slot} was not set (HTTP {status}): {}",
+            answer["error"]
+        );
+    }
+    println!("secret {slot} of {capability} is set on the Worker; it is shown nowhere");
+    Ok(())
 }
 
 /// The executor's read for planning `r`: when the record names zones the read did not look
@@ -1268,6 +1407,30 @@ async fn main() -> Result<()> {
                 status_text(&st, &want_runtime, &want_routes, now_ms())
             );
         }
+        Command::Secret(SecretCommand::Set {
+            capability,
+            slot,
+            args,
+        }) => {
+            let r = load(&root)?;
+            if !settings(&r).runs_executor() || settings(&r).headless() {
+                bail!("{PATH} has no console page to approve a secret on: `console = true`");
+            }
+            let record = pigeon_spaces::parse(&r.record_text).map_err(|p| anyhow!("{p}"))?;
+            pigeon_web_console::slot_selected(&record, &capability, &slot)
+                .and_then(|()| check_secret_name(&slot))
+                .map_err(|p| anyhow!("{p}"))?;
+            let c = console(&r, &args)?;
+            let live = live_worker(&c).await?;
+            if !live.has(FEATURE_SECRET) {
+                bail!(
+                    "Worker {} takes no secrets: propose runtime {PIGEON} or later first",
+                    live.version
+                );
+            }
+            let value = secret_from_stdin()?;
+            set_secret(&c, &r, &capability, &slot, value).await?;
+        }
         Command::TrustKey(args) => {
             let r = load(&root)?;
             let s = settings(&r);
@@ -1641,6 +1804,29 @@ mod tests {
             super::shallow_check("1234567", full, "").unwrap(),
             "1234567"
         );
+    }
+
+    /// `pigeon status` lists each secret slot as set or not, never more.
+    #[test]
+    fn status_lists_the_secret_slots() {
+        let st = serde_json::json!({
+            "space": "rough-pear", "worker": "0.3.12", "routes": "v1:aa", "proposals": [],
+            "secrets": {
+                "slots": [
+                    {"capability": "buckets.import", "slot": "SOURCE_SECRET", "set": true,
+                     "set_ms": 40_000, "by": "owner"},
+                    {"capability": "buckets.import", "slot": "OTHER_SECRET", "set": false}
+                ],
+                "waiting": [{"capability": "buckets.import", "slot": "OTHER_SECRET",
+                             "id": "00ab", "word": "waiting"}]
+            }
+        });
+        let t = super::status_text(&st, "0.3.12", "v1:aa", 160_000);
+        assert!(t.contains("secret SOURCE_SECRET of buckets.import: set 2 min ago by owner\n"));
+        assert!(t.contains("secret OTHER_SECRET of buckets.import: not set\n"));
+        assert!(t.contains(
+            "secret OTHER_SECRET of buckets.import from the command line (00ab): waiting\n"
+        ));
     }
 
     /// `pigeon status` says whether the Worker that answers is the one pinned, and each

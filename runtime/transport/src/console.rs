@@ -41,7 +41,10 @@ pub const FEATURE_READ_AT: &str = "read_at_ms";
 /// ... and answers the dry plan at [`PLAN_PATH`].
 pub const FEATURE_PLAN: &str = "plan";
 /// Every feature this build's console has, as its status lists them.
-pub const FEATURES: &[&str] = &[FEATURE_READ_AT, FEATURE_PLAN];
+/// Secrets entered with the passkey (plan.md B2): `web.console::host::secrets`'
+/// `SECRET_PROPOSE` and `SECRET_PUT`, and the status's `secrets`.
+pub const FEATURE_SECRET: &str = "secret";
+pub const FEATURES: &[&str] = &[FEATURE_READ_AT, FEATURE_PLAN, FEATURE_SECRET];
 
 /// The file beside a release's bundle (`runtime/releases/<v>/compat.json`; never in the
 /// bundle, since `release.json` takes no other key) naming the Workers whose planning that

@@ -12,7 +12,8 @@
 //!
 //! What no effect carries: a token's value (the runtime keeps each minted one by its id,
 //! [`Key::Minted`]) and the bytes of a staged object or module (asked for by SHA-256, checked
-//! by the runtime: [`Effect::PutStaged`], [`Effect::Upload`]).
+//! by the runtime: [`Effect::PutStaged`], [`Effect::Upload`]), or a secret's value (held by
+//! the runtime for one run and asked for by its SHA-256: [`Effect::PutSecret`]).
 
 pub mod executor;
 pub mod read;
@@ -97,6 +98,15 @@ pub enum Effect {
         object: String,
         key: Key,
     },
+    /// Set Worker `worker`'s secret `name` (with `key`) to the value the runtime holds as
+    /// `sha256`: sealed for this one run, checked against it, never in the job, a transcript
+    /// or an outcome. Answered [`Outcome::Done`].
+    PutSecret {
+        worker: String,
+        name: String,
+        sha256: String,
+        key: Key,
+    },
 }
 
 impl Effect {
@@ -154,6 +164,10 @@ impl Effect {
             } => {
                 json!({"effect": "trust_key", "worker": worker, "bucket": bucket, "object": object, "key": key})
             }
+            // Not even the value's hash: only where it goes.
+            Effect::PutSecret {
+                worker, name, key, ..
+            } => json!({"effect": "put_secret", "worker": worker, "name": name, "key": key}),
         }
     }
 }

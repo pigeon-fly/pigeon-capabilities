@@ -541,6 +541,130 @@ impl Job for Sweep {
     }
 }
 
+/// The Worker secrets and bindings the runtime itself uses: never set by [`PutSecret`]. Its
+/// parent key and enrolment code, the lending and trust keys, the forward destination and
+/// the space's text, the buckets' and Durable Objects' bindings; and every `PIGEON_` name.
+pub const RUNTIME_NAMES: &[&str] = &[
+    "MINT_KEY",
+    "ENROL",
+    pigeon_spaces_names::lend::SECRET,
+    pigeon_spaces::trust::SECRET,
+    super::run::FORWARD_TO,
+    super::run::SPACE_BINDING,
+    crate::apply::EXECUTOR_BINDING,
+    "IMPORTER",
+    "SITE",
+    "GATED",
+    "DATA",
+    "AUDIT",
+    "MAIL",
+    "CONTENT",
+];
+
+/// Whether `name` may be set as a Worker secret for a capability: a `${NAME}` a selection can
+/// name (uppercase letters, digits and `_`, a letter first, at most 64), and none of the
+/// runtime's own ([`RUNTIME_NAMES`], `PIGEON_…`).
+pub fn check_secret_name(name: &str) -> Result<(), Problems> {
+    let refuse = |why: String| {
+        Err(Problems::one(
+            pigeon_kit::Problem::error(super::codes::JOB, why).with("name", name),
+        ))
+    };
+    let reads = name.len() <= 64
+        && name.starts_with(|c: char| c.is_ascii_uppercase())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+    if !reads {
+        return refuse(format!("`{name}` is not a secret's name (A-Z, 0-9 and _)"));
+    }
+    if RUNTIME_NAMES.contains(&name) || name.starts_with("PIGEON_") {
+        return refuse(format!("{name} is the runtime's own: it is never set here"));
+    }
+    Ok(())
+}
+
+/// Sets one Worker secret a capability's selection names (`${NAME}`), with a value the owner
+/// entered and approved with a passkey: on a token minted for exactly that (Workers Scripts
+/// Write, 15 minutes), revoked after. The value is the runtime's, held for this run as its
+/// SHA-256 ([`Effect::PutSecret`]): it is never in the job, its lines or its outcome.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PutSecret {
+    pub executor: Executor,
+    /// The secret's name: the `${NAME}` a selection names.
+    pub name: String,
+    /// The SHA-256 (hex) of the value the runtime holds for this run.
+    pub sha256: String,
+}
+
+impl PutSecret {
+    fn go(&self, cx: &mut Script<'_>, out: &mut RunOutcome) -> Result<Result<(), Stop>, Halt> {
+        let e = &self.executor;
+        go!(check_secret_name(&self.name).map_err(Stop::Refused));
+        let Some(worker) = e.worker.clone() else {
+            return Ok(Err(Stop::Refused(Problems::one(
+                pigeon_kit::Problem::error(
+                    super::codes::JOB,
+                    "the space has no Worker of its own to hold a secret",
+                ),
+            ))));
+        };
+        let line = format!("set Worker {worker}'s secret {}", self.name);
+        out.lines = vec![line.clone()];
+        let groups = go!(failed(e.groups(cx))?);
+        // The token's name says which secret, never anything of its value.
+        let digest = Digest::of(
+            &format!("{}.secret", e.space),
+            &json!({"name": self.name, "at": e.now_ms}),
+        );
+        let mut needs = Needs::new(e.account.clone());
+        needs
+            .account_groups
+            .insert(pigeon_cloud_tokens::group::WORKERS_SCRIPTS_WRITE.to_owned());
+        let key = go!(failed(e.mint(
+            cx,
+            &groups,
+            &needs,
+            &digest,
+            WRITE_TTL_MS,
+            "secret",
+            None,
+            &mut out.tokens,
+        ))?);
+        let put = failed(cx.done(Effect::PutSecret {
+            worker,
+            name: self.name.clone(),
+            sha256: self.sha256.clone(),
+            key,
+        }))?;
+        e.revoke_last(cx, &mut out.tokens, &mut out.log)?;
+        go!(put);
+        out.log.push(line);
+        Ok(Ok(()))
+    }
+}
+
+impl Job for PutSecret {
+    type Done = RunOutcome;
+    const NAME: &'static str = "cloud.cloudflare.put_secret";
+
+    fn run(&self, cx: &mut Script<'_>) -> Result<RunOutcome, Halt> {
+        let mut out = RunOutcome::started(self.executor.now_ms);
+        match self.go(cx, &mut out)? {
+            Ok(()) => out.status = Status::Applied,
+            Err(Stop::Refused(p)) => {
+                out.status = Status::Refused;
+                out.reason = Some(p.to_string());
+            }
+            Err(Stop::Failed(p)) => {
+                out.status = Status::Failed;
+                out.reason = Some(p.to_string());
+            }
+        }
+        Ok(out)
+    }
+}
+
 /// The settings' text is what a proposal carries as its `host`.
 pub fn settings_of(text: &str) -> Result<HostSettings, Problems> {
     HostSettings::parse(pigeon_spaces::host::PATH, text)

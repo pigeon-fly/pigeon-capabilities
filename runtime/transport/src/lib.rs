@@ -2,7 +2,8 @@
 //!
 //! A job decides; this crate does what it asks: sends a request with the key it names,
 //! reads and writes objects, writes what was staged by its hash, uploads the Worker from its
-//! modules' hashes, mints a token with the parent key (keeping its value here, by id, never in
+//! modules' hashes, sets a Worker secret from the value held for the run (by its hash, never
+//! in the job), mints a token with the parent key (keeping its value here, by id, never in
 //! an outcome) and makes a lending key or a trust key. The caller gives the I/O: an [`Http`] (the Worker's
 //! `fetch`, or reqwest in the command line), [`Objects`] (the Worker's bindings, or the API) and
 //! [`Staged`] (the console's stage, or the files the command line built).
@@ -289,6 +290,24 @@ impl<H: Http, O: Objects, S: Staged> Runner<'_, H, O, S> {
                     )
                     .await?;
                 Ok(Outcome::Public { public })
+            }
+            Effect::PutSecret {
+                worker,
+                name,
+                sha256,
+                key,
+            } => {
+                // Held for this run only (the console's request, never a bucket); checked
+                // against the hash the job names, then sent in the request's body alone.
+                let bytes = self.staged.bytes(sha256).await?;
+                check_staged(sha256, &bytes).map_err(|p| p.to_string())?;
+                let value = Secret::new(
+                    String::from_utf8(bytes).map_err(|_| "the secret is not UTF-8".to_owned())?,
+                );
+                let call = Account::new(&self.account).put_secret(worker, name, &value);
+                let r = self.send(&call.request, key).await?;
+                (call.read)(&r).map_err(|p| p.to_string())?;
+                Ok(Outcome::Done)
             }
         }
     }

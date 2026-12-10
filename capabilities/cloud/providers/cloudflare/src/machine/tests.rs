@@ -13,7 +13,9 @@ use pigeon_spaces_plan::host::run::{BUNDLE_FILES, BundleRef, ModuleRef};
 use pigeon_web::publish::{Entry, Manifest, sha256_hex};
 use serde_json::{Value, json};
 
-use super::executor::{Execute, Executor, Snapshot, Sweep, space_binding};
+use super::executor::{
+    Execute, Executor, PutSecret, RUNTIME_NAMES, Snapshot, Sweep, check_secret_name, space_binding,
+};
 use super::read::ReadAccount;
 use super::run::{check_digest, texts};
 use super::*;
@@ -271,6 +273,15 @@ impl World {
             Effect::LendKey { .. } => Outcome::Public {
                 public: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".into(),
             },
+            Effect::PutSecret { sha256, .. } => {
+                if self.staged.contains_key(sha256) {
+                    Outcome::Done
+                } else {
+                    Outcome::Failed {
+                        message: format!("no value is held as {sha256}"),
+                    }
+                }
+            }
             Effect::TrustKey { bucket, object, .. } => {
                 let public = format!("BA{}", "A".repeat(85));
                 self.objects.insert(
@@ -972,4 +983,101 @@ fn zone_read(record: &str, also_zones: Vec<String>) {
         "{calls:#?} {:?}",
         snap.reason
     );
+}
+
+/// A Worker secret a selection names is set on a token minted for it alone, revoked after;
+/// the transcript holds where it went, never the value or its hash.
+#[test]
+fn a_secret_is_put_on_its_own_token_and_never_in_the_transcript() {
+    let acct = format!("/accounts/{ACCOUNT}");
+    let mut w = World::before();
+    w.mints = [("tok-secret".to_owned(), "secret".to_owned())].into();
+    w.answers.insert(
+        format!("DELETE {acct}/tokens/tok-secret"),
+        ok(json!({"id": "tok-secret"})),
+    );
+    let sha256 = w.stage(b"value-of-the-example-key".to_vec());
+    let out = drive(
+        PutSecret {
+            executor: executor(),
+            name: "SOURCE_SECRET".into(),
+            sha256: sha256.clone(),
+        },
+        &mut |e| w.answer(e),
+    )
+    .result
+    .unwrap();
+    assert_eq!(out.status, Status::Applied, "{:?}", out.reason);
+    assert_eq!(out.lines, ["set Worker space's secret SOURCE_SECRET"]);
+    assert_eq!(out.tokens.len(), 1);
+    assert!(out.tokens[0].revoked && out.tokens[0].purpose == "secret");
+    let text = serde_json::to_string(&w.transcript).unwrap();
+    assert!(!text.contains("value-of-the-example-key") && !text.contains(&sha256));
+    assert!(!serde_json::to_string(&out).unwrap().contains(&sha256));
+    w.check(
+        "put-secret",
+        include_str!("../../fixtures/transcripts/put-secret.json"),
+    );
+
+    // A value not held fails the run, and the token is revoked all the same.
+    let mut w = World::before();
+    w.mints = [("tok-secret".to_owned(), "secret".to_owned())].into();
+    w.answers.insert(
+        format!("DELETE {acct}/tokens/tok-secret"),
+        ok(json!({"id": "tok-secret"})),
+    );
+    let out = drive(
+        PutSecret {
+            executor: executor(),
+            name: "SOURCE_SECRET".into(),
+            sha256: "0".repeat(64),
+        },
+        &mut |e| w.answer(e),
+    )
+    .result
+    .unwrap();
+    assert_eq!(out.status, Status::Failed);
+    assert!(out.tokens[0].revoked);
+}
+
+/// The runtime's own names, and names a selection cannot give, are refused before anything is
+/// asked.
+#[test]
+fn the_runtime_s_own_secrets_are_never_put() {
+    for name in RUNTIME_NAMES
+        .iter()
+        .copied()
+        .chain(["PIGEON_ANY", "lower", "1ST", "", "A-B"])
+    {
+        assert!(check_secret_name(name).is_err(), "{name}");
+        let mut w = World::before();
+        let out = drive(
+            PutSecret {
+                executor: executor(),
+                name: name.into(),
+                sha256: w.stage(b"v".to_vec()),
+            },
+            &mut |e| w.answer(e),
+        )
+        .result
+        .unwrap();
+        assert_eq!(out.status, Status::Refused, "{name}");
+        assert!(w.transcript.is_empty(), "{name}");
+    }
+    assert!(check_secret_name("SOURCE_SECRET").is_ok());
+    let mut e = executor();
+    e.worker = None;
+    let mut w = World::before();
+    let out = drive(
+        PutSecret {
+            executor: e,
+            name: "SOURCE_SECRET".into(),
+            sha256: w.stage(b"v".to_vec()),
+        },
+        &mut |e| w.answer(e),
+    )
+    .result
+    .unwrap();
+    assert_eq!(out.status, Status::Refused);
+    assert!(w.transcript.is_empty());
 }

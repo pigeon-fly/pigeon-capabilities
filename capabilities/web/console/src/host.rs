@@ -8,6 +8,7 @@
 //! inline script or style ([`CSP`]), and every value on it is escaped ([`esc`]).
 
 pub mod federation;
+pub mod secrets;
 
 use pigeon_identity_passkeys::Credential;
 use pigeon_web_routes::gate;
@@ -871,6 +872,7 @@ pub fn page(v: &View<'_>) -> Reply {
         ("passkeys", "Passkeys"),
         ("proposers", "Proposer keys"),
         ("tokens", "Minted tokens"),
+        ("secrets", "Secrets"),
     ];
     if v.peers {
         sections.push(("peers", "Trusted spaces"));
@@ -1337,6 +1339,28 @@ on("#new-proposer", async () => {
   document.getElementById("proposer-key").textContent = "Shown once: " + r.key;
 });
 on("[data-revoke-proposer]", async el => { await post("/_pigeon/console/proposers/revoke", { id: el.dataset.revokeProposer }); location.reload(); });
+const sha = async v => enc(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v.trim())));
+on("[data-secret-set]", async el => {
+  const row = el.closest("[data-slot]");
+  const input = row.querySelector("input");
+  const value = input.value;
+  if (!value.trim()) { throw new Error("Enter the value first."); }
+  const t = { capability: row.dataset.capability, slot: row.dataset.slot };
+  const o = await post("/_pigeon/console/secrets/begin", Object.assign({ hash: await sha(value) }, t));
+  const c = await navigator.credentials.get(getOptions(o));
+  const r = await post("/_pigeon/console/secrets/finish", Object.assign({ value, assertion: assertion(c) }, t));
+  input.value = "";
+  say(t.slot + ": " + (r.status || "set"));
+  setTimeout(() => location.reload(), 1500);
+});
+on("[data-secret-approve]", async el => {
+  const id = el.dataset.secretApprove;
+  const o = await post("/_pigeon/console/secrets/approve/begin", { id });
+  const c = await navigator.credentials.get(getOptions(o));
+  await post("/_pigeon/console/secrets/approve/finish", { id, assertion: assertion(c) });
+  say("Approved: the command line sends the value now.");
+  setTimeout(() => location.reload(), 1500);
+});
 on("#signout", async () => { await post("/_pigeon/console/signout"); location.assign("/_pigeon/gate/"); });
 window.addEventListener("hashchange", route);
 document.addEventListener("DOMContentLoaded", () => {

@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.0"
+breaking = true
+summary = "Worker secrets entered with a passkey (plan.md B2): `machine::Effect::PutSecret` (set a Worker's secret to the value the runtime holds for the run by its SHA-256; the transcript names only the Worker and the secret) and `executor::PutSecret`, a job that mints a token for Workers Scripts Write alone, puts the secret and revokes the token. `executor::check_secret_name` refuses names a selection cannot give and the runtime's own (`RUNTIME_NAMES`: `MINT_KEY`, `ENROL`, `LEND_KEY`, `TRUST_KEY`, `FORWARD_TO`, the bindings, every `PIGEON_` name)."
+migration = "Runtimes answering `machine::Effect` add `PutSecret`: look the value up by its SHA-256 where the runtime holds it for this run (never a bucket), check it, and send `Account::put_secret` with the effect's key."
+
+[[entry]]
 version = "0.3.4"
 summary = "A publish resumes instead of starting whole again (web 0.4.1): the run writes every object before the pages, the home page last (`publish::put_order`), then deletes; it keeps the manifest of what landed (`publish::landed`) and its progress (`publish::Landed`, beside the manifest) every `PUT_BATCH` objects, before the pages and before the deletes, and again when a write fails, so the next plan puts only what did not land; the progress is cleared once the publish ends. A publish that stops says so: `the publish stopped after N of M uploads`, first among the run's problems."
 

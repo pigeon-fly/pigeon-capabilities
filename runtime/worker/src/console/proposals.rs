@@ -102,8 +102,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// runtime version, what it takes beyond 0.4.0's (`features`: a proposal's `read_at_ms`,
     /// the dry plan) and route table, so a rollout shows when it is live), when the
     /// account was last read, and the newest proposals with where each is and how its run
-    /// ended. Nothing in it is secret: no inputs, no approval's binding, no token.
-    pub(super) async fn status_reply(&self) -> Result<Reply, Reply> {
+    /// ended, and each secret slot a selection names, set or not (and the secrets the command
+    /// line proposed, while they wait). Nothing in it is secret: no inputs, no approval's
+    /// binding, no token, no secret's value or hash.
+    pub(super) async fn status_reply(&self, now_ms: i64) -> Result<Reply, Reply> {
         let read_at_ms = get_json::<S, Snapshot>(self.state, keys::SNAPSHOT)
             .await
             .map_err(internal)?
@@ -134,6 +136,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 })
             })
             .collect();
+        let secrets = self.secrets_status(now_ms).await.map_err(internal)?;
         Ok(Reply::json(
             200,
             json!({
@@ -143,6 +146,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 "routes": self.cfg.routes,
                 "read_at_ms": read_at_ms,
                 "proposals": proposals,
+                "secrets": secrets,
             }),
         ))
     }

@@ -309,3 +309,31 @@ fn a_step_s_digest_follows_the_step() {
     assert_ne!(step_digest(&a), step_digest(&b));
     assert!(step_digest(&a).starts_with("v1:"));
 }
+
+#[test]
+fn a_secret_is_put_from_the_value_held_for_the_run() {
+    let http = Fake {
+        sent: RefCell::default(),
+        answer: ok,
+    };
+    let objects = Buckets::default();
+    let mut staged = Memory::default();
+    let sha256 = staged.keep(b"value-of-the-example-key".to_vec());
+    let mut r = runner(&http, &objects, &staged);
+    let put = |sha256: &str| Effect::PutSecret {
+        worker: "space".into(),
+        name: "SOURCE_SECRET".into(),
+        sha256: sha256.to_owned(),
+        key: Key::Run,
+    };
+    let o = pollster::block_on(r.answer(&put(&sha256)));
+    assert_eq!(o, Outcome::Done);
+    let sent = format!("{:?}", http.sent.borrow()[0]);
+    assert!(sent.contains("/workers/scripts/space/secrets"), "{sent}");
+    assert!(sent.contains("SOURCE_SECRET") && sent.contains("value-of-the-example-key"));
+    assert!(objects.0.borrow().is_empty(), "nothing is written anywhere");
+    // A hash nothing is held as sends nothing.
+    let o = pollster::block_on(r.answer(&put(&"0".repeat(64))));
+    assert!(matches!(o, Outcome::Failed { .. }), "{o:?}");
+    assert_eq!(http.sent.borrow().len(), 1);
+}

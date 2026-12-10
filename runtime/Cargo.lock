@@ -969,7 +969,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-cloudflare"
-version = "0.3.4"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -1472,7 +1472,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "hex",
  "pigeon-identity-membership",

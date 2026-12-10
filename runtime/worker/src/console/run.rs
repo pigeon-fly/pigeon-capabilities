@@ -75,7 +75,7 @@ impl<S: Store> Objects for Buckets<'_, S> {
 }
 
 impl<S: Store, H: Http> Console<'_, S, H> {
-    fn buckets(&self) -> Buckets<'_, S> {
+    pub(super) fn buckets(&self) -> Buckets<'_, S> {
         Buckets {
             state_name: &self.cfg.settings.ledger.bucket,
             state: self.state,
@@ -135,7 +135,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         .map(drop)
     }
 
-    async fn record_tokens(&self, tokens: &[TokenUse]) {
+    pub(super) async fn record_tokens(&self, tokens: &[TokenUse]) {
         for t in tokens {
             if let Err(e) = put_json(self.state, &at::token(&t.id), t).await {
                 crate::log(&format!("token {} not recorded: {e}", t.id));
@@ -574,7 +574,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 self.state.delete(&l.key).await?;
             }
         }
-        Ok(())
+        self.clear_secrets(now_ms).await
     }
 }
 

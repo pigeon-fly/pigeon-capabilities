@@ -11,6 +11,8 @@
 use pigeon_identity_passkeys::{purpose, value_hash, write_digest};
 use pigeon_kit::console::ConsoleSchema;
 use pigeon_kit::{Declaration, Digest, Problem, Problems};
+use pigeon_spaces::Record;
+use pigeon_spaces::record::placeholder;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -132,6 +134,19 @@ pub fn bind(
     person: &str,
     catalogue: &[(Declaration, ConsoleSchema)],
 ) -> Result<Bound, Problems> {
+    bind_with(write, step, person, &|capability, slot| {
+        slot_declared(capability, slot, catalogue)
+    })
+}
+
+/// [`bind`] with the host's own check of a secret's slot (`slot(capability, slot)`): a hosted
+/// Worker takes the slots its record's selections name ([`slot_selected`]).
+pub fn bind_with(
+    write: &Write,
+    step: Step,
+    person: &str,
+    slot_ok: &dyn Fn(&str, &str) -> Result<(), Problems>,
+) -> Result<Bound, Problems> {
     if write.space().trim().is_empty() || person.trim().is_empty() {
         return Err(bad("a write names its space, and is made by a person"));
     }
@@ -143,7 +158,7 @@ pub fn bind(
             hash,
             value,
         } => {
-            slot_declared(capability, slot, catalogue)?;
+            slot_ok(capability, slot)?;
             let bound_hash = match (step, hash, value) {
                 (_, None, Some(v)) if v.trim().is_empty() => return Err(bad("the value is empty")),
                 (_, None, Some(v)) => value_hash(v),
@@ -192,6 +207,54 @@ pub fn bind(
         change,
         digest,
     })
+}
+
+/// A secret slot a selection names: an option of capability `capability` whose value is
+/// exactly `${name}` (`spaces.core`'s placeholder). The host keeps the value as the Worker's
+/// secret `name`; the record holds only the name.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Slot {
+    pub capability: String,
+    pub option: String,
+    pub name: String,
+}
+
+/// Every secret slot the record's selections name, by capability and name.
+pub fn selected_slots(record: &Record) -> Vec<Slot> {
+    let mut out: Vec<Slot> = record
+        .capabilities
+        .iter()
+        .flat_map(|(capability, s)| {
+            s.options.iter().filter_map(move |(option, value)| {
+                placeholder(value).map(|name| Slot {
+                    capability: capability.clone(),
+                    option: option.clone(),
+                    name: name.to_owned(),
+                })
+            })
+        })
+        .collect();
+    out.sort();
+    out.dedup_by(|a, b| a.capability == b.capability && a.name == b.name);
+    out
+}
+
+/// Whether `capability`'s selection in `record` names the secret `slot` (`${slot}`).
+pub fn slot_selected(record: &Record, capability: &str, slot: &str) -> Result<(), Problems> {
+    if selected_slots(record)
+        .iter()
+        .any(|s| s.capability == capability && s.name == slot)
+    {
+        return Ok(());
+    }
+    Err(Problems::one(
+        Problem::error(
+            pigeon_kit::codes::console::SECRET,
+            format!("no option of {capability}'s selection names ${{{slot}}}"),
+        )
+        .with("capability", capability)
+        .with("slot", slot),
+    ))
 }
 
 /// What the host does once a write's passkey verifies: seal a secret, answer an approval, or
@@ -322,6 +385,58 @@ mod tests {
             then(&secret_write(None, Some("k1"))),
             Then::Seal { .. }
         ));
+    }
+
+    #[test]
+    fn a_hosted_secret_goes_only_into_a_slot_a_selection_names() {
+        let record = pigeon_spaces::parse(
+            "id = \"home-a\"\ntitle = \"home-a\"\naccount = { kind = \"home\" }\n\
+             [capabilities.\"buckets.import\".options]\nsource_key = \"${SOURCE_SECRET}\"\n\
+             bucket = \"example-bucket\"\nother = \"${not_a_name}\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            selected_slots(&record),
+            [Slot {
+                capability: "buckets.import".into(),
+                option: "source_key".into(),
+                name: "SOURCE_SECRET".into(),
+            }]
+        );
+        let slot = |c: &str, s: &str| slot_selected(&record, c, s);
+        let w = |slot: &str, hash: Option<&str>, value: Option<&str>| Write::Secret {
+            space: "home-a".into(),
+            capability: "buckets.import".into(),
+            slot: slot.into(),
+            hash: hash.map(Into::into),
+            value: value.map(Into::into),
+        };
+        let h = value_hash("k1");
+        let begin = bind_with(
+            &w("SOURCE_SECRET", Some(&h), None),
+            Step::Begin,
+            "owner",
+            &slot,
+        )
+        .unwrap();
+        let finish = bind_with(
+            &w("SOURCE_SECRET", None, Some("k1")),
+            Step::Finish,
+            "owner",
+            &slot,
+        )
+        .unwrap();
+        assert_eq!(begin.purpose, finish.purpose);
+        assert_eq!(begin.change, json!({"hash": h}));
+        for other in ["OTHER", "not_a_name", "LEND_KEY"] {
+            assert_eq!(
+                bind_with(&w(other, Some(&h), None), Step::Begin, "owner", &slot)
+                    .unwrap_err()
+                    .codes(),
+                ["console.secret"],
+                "{other}"
+            );
+        }
     }
 
     #[test]
