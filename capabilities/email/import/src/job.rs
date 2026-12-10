@@ -14,7 +14,7 @@ use crate::codes;
 
 /// The largest message read unless the job says: 50 MiB.
 pub const MAX_MESSAGE: u64 = 50 << 20;
-/// The largest a job may set: 150 MiB (the platform's large-message path).
+/// The largest a job may set: 150 MiB.
 pub const MAX_MESSAGE_CEILING: u64 = 150 << 20;
 /// The preset of Proton Mail Bridge.
 pub const BRIDGE: &str = "protonmail";
@@ -41,7 +41,7 @@ pub enum SourceSpec {
     },
     /// A Proton Mail export the host lists and reads under `root`.
     Export {
-        /// Names the export in each message's place (`mail-exports/<id>/` on the platform).
+        /// Names the export in each message's place.
         export_id: String,
         /// Where the host finds it: a directory, a zip, or an upload prefix. Opaque here.
         root: String,
@@ -50,8 +50,7 @@ pub enum SourceSpec {
     },
 }
 
-/// Everything a run needs but the password. The wire names are the platform's (`instance`
-/// for the space).
+/// Everything a run needs but the password. On the wire the space is `instance`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobSpec {
     pub run: String,
@@ -97,8 +96,7 @@ impl Default for JobSpec {
 }
 
 impl JobSpec {
-    /// The provider word of its places (`mail:<provider>:<mailbox>`), as the platform has
-    /// them: the preset's name, `proton` for Bridge and exports, `imap` for a generic server.
+    /// The provider word of its places (`mail:<provider>:<mailbox>`): the preset's name, `proton` for Bridge and exports, `imap` for a generic server.
     pub fn provider(&self) -> &str {
         match &self.source {
             SourceSpec::Imap { preset, .. } => match preset.as_str() {
