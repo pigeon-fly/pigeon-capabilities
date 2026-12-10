@@ -423,7 +423,7 @@ fn a_write_is_refused_when_proposed_unless_it_is_this_space_s_carried_and_checks
     for (subject, why) in [
         (start(&other), "for home-a"),
         (start(&bad), "the job"),
-        (stop, "not a write this runtime carries"),
+        (stop, "not a write this console runs"),
         (basis, "changed since it was proposed"),
     ] {
         let (status, answer) = propose(&console, subject);
