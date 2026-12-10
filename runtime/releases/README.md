@@ -25,6 +25,8 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   digest for a lender, a borrower and a space with a site of its own.
 - 0.4.2 plans from 0.3.18 to 0.4.1: it changes only the console's page (web.console 0.4.1), and
   the 0.4.1 and 0.4.2 `pigeon` planned the same digest for the same three spaces.
+- 0.4.3 plans from 0.3.18 to 0.4.2: it changes only the console's column (web.console 0.4.2), and
+  the 0.4.2 and 0.4.3 `pigeon` planned the same digest for the same three spaces.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -55,3 +57,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.4.0 | `sha256:32b3c9c0428338e82aac34181d9b422629a474d99e86b7b89c11e9e4015aed79` |
 | 0.4.1 | `sha256:a725d1da9e56cd95f064a7863be4d41abf2a58942d64f49b90a420f52168a03b` |
 | 0.4.2 | `sha256:1157545e8e8a9d8b32d119ae90cd5fd22a735a8d473158745c782274e0a88038` |
+| 0.4.3 | `sha256:93684e54399782a6e205d72b4bedd6e52b97f172aaf5734e7ab1334aa569d164` |
