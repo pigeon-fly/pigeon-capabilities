@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.0"
+breaking = true
+summary = "Delegation grants hosted (plan.md B7), `host::grants`: the paths (`GRANT_BEGIN` and `GRANT_FINISH` to make, renew or widen a grant with the passkey, `GRANT_REVOKE` and `PROPOSAL_STOP` signed in, `GRANTS`, a delegate's `approve_delegated_path`), Settings' Grants section (`grants_section`: each grant's card, what it allows and apart what it never does, its proposer keys and Revoke; a field read back as a card before Approve with passkey), and a held approval on its proposal's card (`ProposalView::held`, `HeldView`: \"Approved for you by … under grant …\", when it runs, and Stop)."
+migration = "A host building `host::ProposalView` sets `held`: `None`, or the delegate, grant, reason and time of an approval held under a grant."
+
+[[entry]]
 version = "0.4.3"
 summary = "Worker secrets entered with the passkey (plan.md B2), `host::secrets`: a hosted Worker's secret slots are the `${NAME}`s its record's selections name (`writes::selected_slots`, `slot_selected`), bound as a secret write with the host's own slot check (`writes::bind_with`; `bind` is it with the declared slots). The paths: pasted on the page and confirmed in one ceremony (`SECRET_BEGIN`, `SECRET_FINISH`), or proposed by the command line as the value's hash (`SECRET_PROPOSE`), approved by the owner (`SECRET_APPROVE_BEGIN`, `SECRET_APPROVE_FINISH`) and then sent once (`SECRET_PUT`). What is kept: `SecretSet` (when, by whom; never the value or its hash) and `SecretWaiting` (the slot and the hash, 15 minutes). Settings has a Secrets section (`secrets_section`): each slot `set` or `not set`, a field and Set with passkey, and what the command line proposed with Approve with passkey; the script hashes the value before the passkey and sends it only at the finish."
 

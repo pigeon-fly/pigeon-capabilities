@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.1"
+summary = "A delegation grant may approve a start (plan.md B7): `start` declares its delegable fields (`DELEGABLE`: the source, the destination bucket, the keys, dry or live, keeping archives, and the budget), and the job carries its approved budget, `max_bytes` and `max_writes` (optional; a job without them reads and records as before)."
+
+[[entry]]
 version = "0.3.0"
 breaking = true
 summary = "The job's space is `space` on the wire, not `instance`. A `stop` write (effect `update`: it only narrows) and `Import::stop_now`: the run ends `stopped` after the object in hand, as at `stop_at_ms`. The machine records `job.json` first, and `status.json` at each flush as well as at the start and end. A stored object with no SHA-256 is a conflict (`content` 0.1.1), written to `quarantine/`. Snapshot schema 3; a schema 2 snapshot is migrated, its `instance` moved to `space`."

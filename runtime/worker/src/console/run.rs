@@ -177,8 +177,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             let bound = p
                 .approval
                 .as_ref()
-                .is_some_and(|a| a.binding == self.binding(&a.person, p).0);
-            if p.status != Status::Approved || !bound {
+                .is_some_and(|a| a.binding == self.binding(&a.person, p).0)
+                || super::grants::delegated_ready(p, env.now_ms);
+            // A delegate's approval waits out its hold: left approved, never taken before.
+            if p.status != Status::Approved || !bound || super::grants::held(p, env.now_ms) {
                 return Ok(false);
             }
             p.status = Status::Running;

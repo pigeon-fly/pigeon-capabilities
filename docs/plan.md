@@ -930,7 +930,12 @@ Open, to settle in the phase named:
 - **B6:** which space imports first, and from which source. windy-glue is written above
   because it holds the only console.
 - **B7:** whether a grant's budget is per run or per day (`bytes_per_day`, design.md's example),
-  and how the machine's `Budget` reads it.
+  and how the machine's `Budget` reads it. **Settled (B7): both.** The job carries its approved
+  budget (`max_bytes`, `max_writes`, `max_minutes`), which `buckets.import`'s `start` declares
+  delegable; a grant's limit on one bounds each run, or with `per_day` the grant's UTC day,
+  counted from the jobs its approvals took that day (held or run; never stopped, refused or
+  expired), reserved when the delegate approves. `RunBudget::of` gives the machine's `Budget`
+  the job's values, under a grant no more than the grant's `max` on each.
 
 Found on the way (B1): a job is never a dependency (the layer rule), so `spaces.host` does not
 link `buckets.import`: the runtime passes its declaration to `offer`, as it does `site`'s and

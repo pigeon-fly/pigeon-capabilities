@@ -43,9 +43,14 @@ pub struct ReadAt {
 
 /// A proposal as the page shows it.
 fn proposal_view(p: &Proposal, now_ms: i64) -> host::ProposalView<'_> {
+    let held = held_view(p, now_ms);
     host::ProposalView {
         id: &p.id,
-        status: p.word(now_ms),
+        status: if held.is_some() {
+            "held"
+        } else {
+            p.word(now_ms)
+        },
         created_ms: p.created_ms,
         by: &p.by,
         expires_ms: p.expires_ms,
@@ -61,7 +66,26 @@ fn proposal_view(p: &Proposal, now_ms: i64) -> host::ProposalView<'_> {
             .as_ref()
             .map(|o| (o.at_ms, format!("{:?}", o.status), o.reason.as_deref())),
         open: p.open(now_ms),
+        held,
     }
+}
+
+/// An approval a delegate made for the owner, while it is held (plan.md B7): who, under which
+/// grant, why, and when it runs.
+pub fn held_view(p: &Proposal, now_ms: i64) -> Option<host::grants::HeldView<'_>> {
+    let a = p.write.as_ref().filter(|a| a.is_held(now_ms))?;
+    let d = a.delegated().last()?;
+    let pigeon_approvals::Via::Grant(grant) = &d.via else {
+        return None;
+    };
+    let until_ms = a.held_until_ms?;
+    Some(host::grants::HeldView {
+        by: &d.by,
+        grant,
+        reason: &d.reason,
+        until_ms,
+        runs_in_min: (until_ms - now_ms + 59_999) / 60_000,
+    })
 }
 
 fn keys_of(entries: &[&Entry]) -> Vec<String> {
@@ -262,6 +286,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 )
             }
             super::secrets::SETTINGS_SECRETS => self.secrets_view(now).await?,
+            super::grants::SETTINGS_GRANTS => self.grants_view(now).await?,
             _ => Reply::error(404, "no such view"),
         };
         self.mark("view");

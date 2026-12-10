@@ -2,7 +2,9 @@
 
 Delegation grants (design.md, "Delegation, generally"; "Delegation: agents deciding for you").
 Component `approvals.grants`, layer 2. A DigitalOcean import grant is a preset
-(`presets::digitalocean`).
+(`presets::digitalocean`); `presets::digitalocean_import` is the same grant over the hosted
+`buckets.import.start`'s job (its Spaces endpoint, bucket and account, the exact keys, a per-run
+`max_bytes`), as the console offers it (plan.md B7).
 
 - `Grant { id, person, space, delegate, allow: [Allow { address, limits, expose }],
   created_ms, expires_ms, uses_left, used, used_ms, revoked_ms, revoked_by, rules:
@@ -36,7 +38,7 @@ Component `approvals.grants`, layer 2. A DigitalOcean import grant is a preset
   `preset`, `grant`, `revoke`.
 
 Fixtures (`fixtures/tools`): today's DigitalOcean grant (`check-digitalocean`,
-`preset-digitalocean`, `preset-digitalocean-refused`), a delegated approve within limits
+`preset-digitalocean`, `preset-digitalocean-refused`, `preset-digitalocean-import`), a delegated approve within limits
 (`check-within-limits`), over limits (`check-over-cost`, `check-per-day`,
 `check-unbounded-spend`), the floor (`check-floor-*`, `check-expose-*`,
 `check-policy-floor`), the rules (`check-self-approve`, `check-proposer`, `check-rate`),

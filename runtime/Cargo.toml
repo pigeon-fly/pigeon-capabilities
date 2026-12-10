@@ -30,6 +30,7 @@ pigeon-cloud-tokens = { path = "../capabilities/cloud/tokens" }
 pigeon-approvals-audit = { path = "../capabilities/approvals/audit" }
 pigeon-approvals = { path = "../capabilities/approvals/core" }
 pigeon-approvals-cards = { path = "../capabilities/approvals/cards" }
+pigeon-approvals-grants = { path = "../capabilities/approvals/grants" }
 pigeon-policy = { path = "../capabilities/policy/core" }
 pigeon-buckets-import = { path = "../capabilities/buckets/import" }
 pigeon-web = { path = "../capabilities/web/core" }

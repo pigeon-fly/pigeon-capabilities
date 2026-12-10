@@ -14,7 +14,9 @@
 //!
 //! Beside host plans, a proposal may carry a capability write's subject ([`writes`], plan.md B3:
 //! `<space>:buckets.import.start`): filed with `approvals`, approved with the same passkey
-//! ceremony, checked again by the executor and handed to the capability once.
+//! ceremony, checked again by the executor and handed to the capability once. A delegate's
+//! proposer key may approve one for the owner under a grant the owner made with the passkey,
+//! held before it runs and stoppable until then ([`grants`], plan.md B7).
 //!
 //! A headless console (`console = "headless"`, [`Config::page`] none) keeps the proposals and
 //! the executor and drops the rest: no page, no session, no owner's route, the gate's endpoints
@@ -29,6 +31,7 @@
 //! by the bootstrap and only replaced conditionally).
 
 pub mod auth;
+pub mod grants;
 pub mod imports;
 pub mod index;
 pub mod page;
@@ -333,7 +336,7 @@ pub fn page_answer(page: &str, path: &str, get: bool) -> Option<PageAnswer> {
 
 /// Whether `path` (bare) is one of a proposer's routes ([`Console::route`] for a proposer):
 /// the account, the status, the stage, proposals (host plans and capability writes), the read
-/// asked for, the dry plan.
+/// asked for, the dry plan, the grants and a delegate's approval under one.
 pub fn proposer_path(path: &str) -> bool {
     matches!(
         path,
@@ -344,9 +347,11 @@ pub fn proposer_path(path: &str) -> bool {
             | pigeon_runtime_transport::console::READ_PATH
             | proposals::PLAN_PATH
             | writes::WRITE_PATH
-    ) || path
-        .strip_prefix('/')
-        .is_some_and(|k| k.starts_with(keys::STAGE))
+            | grants::GRANTS
+    ) || grants::approve_delegated_id(path).is_some()
+        || path
+            .strip_prefix('/')
+            .is_some_and(|k| k.starts_with(keys::STAGE))
 }
 
 /// The status read: the Worker's version and the proposals' outcomes, for the command line.
@@ -450,6 +455,28 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                             .await
                             .unwrap_or_else(|r| r),
                     ),
+                    (grants::GRANT_BEGIN, _, true) => Some(
+                        self.grant_begin(session, req, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
+                    (grants::GRANT_FINISH, _, true) => Some(
+                        self.grant_finish(session, req, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
+                    // Revoking a grant and stopping a held approval only narrow: signed in
+                    // is enough (open question 25).
+                    (grants::GRANT_REVOKE, _, true) => Some(
+                        self.grant_revoke(session, req, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
+                    (grants::PROPOSAL_STOP, _, true) => Some(
+                        self.proposal_stop(session, req, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
                     (secrets::SECRET_APPROVE_BEGIN | secrets::SECRET_APPROVE_FINISH, _, true) => {
                         Some(
                             self.secret_approve(session, req, env)
@@ -485,6 +512,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             ("/_pigeon/console/proposals", _, true) => self.propose(id, req, env).await,
             (writes::WRITE_PATH, _, true) => self.propose_write(id, req, env).await,
             (proposals::PLAN_PATH, _, true) => self.dry_plan(req, env).await,
+            (grants::GRANTS, true, _) => self.grants_reply(env.now_ms).await,
+            (p, _, true) if grants::approve_delegated_id(p).is_some() => {
+                let proposal = grants::approve_delegated_id(p).unwrap_or_default();
+                self.approve_delegated(id, proposal, req, env).await
+            }
             (pigeon_runtime_transport::console::READ_PATH, _, true) => {
                 self.ask_zones(req, env).await
             }

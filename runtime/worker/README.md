@@ -60,5 +60,18 @@ armed after the answer (`wait_until`), and only when none is set. Every answer o
 routes carries a `server-timing` header: each phase (`session`, `peers`, `index`, `proposals`,
 `render`, `view`) and the bucket operations it took (`r2;desc="N ops"`).
 
+Delegated starts (plan.md B7, `console::grants`): the owner makes, renews or widens a
+delegation grant with the passkey (`/_pigeon/console/grants/begin`, `finish`; the grant as
+`approvals.grants` keeps it, or its `digitalocean_import` preset, and the proposer keys it
+names as its delegate or proposers), kept at `_pigeon/console/grants/<id>.json`, and revokes it
+signed in (`/_pigeon/console/grants/revoke`). A key a standing grant names acts as that name.
+The delegate's key approves a write proposal for the owner
+(`POST /_pigeon/console/proposals/<id>/approve-delegated`, `{grant, reason}`), checked by
+`approvals.grants`; the approval is held (15 minutes unless the grant says otherwise), shown on
+its card with Stop (`/_pigeon/console/proposals/stop`, signed in), and the executor's alarm
+wakes when the hold ends to check the grant, its limits, the floor, the policy and the basis
+again before it dispatches it once. `GET /_pigeon/console/grants` lists them; the status lists
+each proposal's `held` and the `grants`.
+
 Build with `worker-build --release`; the release's modules are `index.js` and `index_bg.wasm`,
 pinned by their digest in each host's `bundle`.

@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "A preset over the hosted `buckets.import.start` (plan.md B7): `digitalocean_import`, the DigitalOcean grant (a day, three uses, at most 1000 exact keys) bounding the job's own fields: the Spaces endpoint, region, bucket and account, the keys, dry or live, keeping archives, a per-run `max_bytes` and optionally `max_minutes`, and who may propose."
+
+[[entry]]
 version = "0.1.1"
 summary = "Depends on `approvals` `^0.2` (decisions made on another platform)."
 

@@ -36,6 +36,25 @@ use serde_json::{Value, json};
 /// The component's name.
 pub const NAME: &str = "buckets.import";
 
+/// The fields of `start`'s job a delegation grant may bound (`approvals.grants`): where it
+/// reads, which keys, live or dry, and its budget (time, bytes, writes). A grant that names
+/// none of them bounds nothing, and a start spends, so a grant must set a maximum.
+pub const DELEGABLE: &[&str] = &[
+    "source.account",
+    "source.endpoint",
+    "source.region",
+    "source.bucket",
+    "source.prefix",
+    "dest.bucket",
+    "keys",
+    "only_keys",
+    "dry_run",
+    "keep_archives",
+    "max_minutes",
+    "max_bytes",
+    "max_writes",
+];
+
 /// How long a run's snapshot may idle before it waits for the person to restart or abandon
 /// it: 30 days (design.md, open question 16).
 pub const MAX_IDLE_MS: u64 = 30 * 24 * 3_600_000;
@@ -104,7 +123,8 @@ pub fn declaration() -> Declaration {
     .write(
         write("start")
             .summary("Copy a bucket's objects into the space, within the approved time")
-            .effects(&[Does::Create, Does::Spend]),
+            .effects(&[Does::Create, Does::Spend])
+            .delegable(DELEGABLE),
     )
     .write(
         write("stop")

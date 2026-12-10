@@ -393,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-approvals-grants"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-import"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "pigeon-buckets",
  "pigeon-buckets-s3",
@@ -1317,7 +1317,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "hex",
  "pigeon-approvals",

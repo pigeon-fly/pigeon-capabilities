@@ -61,12 +61,17 @@ pub struct WriteSubmission {
 /// Secrets entered with the passkey (plan.md B2): `web.console::host::secrets`'
 /// `SECRET_PROPOSE` and `SECRET_PUT`, and the status's `secrets`.
 pub const FEATURE_SECRET: &str = "secret";
+/// Delegation grants hosted (plan.md B7): `web.console::host::grants`' `GRANTS` and a
+/// delegate's approval under a grant (`approve_delegated_path`), and the status's `grants` and
+/// each proposal's `held`.
+pub const FEATURE_DELEGATED: &str = "delegated";
 /// Every feature this build's console has, as its status lists them.
 pub const FEATURES: &[&str] = &[
     FEATURE_READ_AT,
     FEATURE_PLAN,
     FEATURE_WRITES,
     FEATURE_SECRET,
+    FEATURE_DELEGATED,
 ];
 
 /// The file beside a release's bundle (`runtime/releases/<v>/compat.json`; never in the

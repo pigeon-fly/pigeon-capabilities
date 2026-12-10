@@ -19,6 +19,11 @@
 //!   in place of a host plan; the console checks it against what its Worker carries and the
 //!   capability's own check, shows its card, and once the owner approves it with a passkey the
 //!   executor checks it again and hands it to the capability (a bucket import is queued).
+//! - `approve-delegated <proposal> --grant <id> --reason <text>`: a delegate's proposer key
+//!   approves a capability write's proposal for the owner under a delegation grant the owner
+//!   made with the passkey (plan.md B7); the console checks it against the grant and holds it
+//!   (15 minutes unless the grant says otherwise) before the executor checks it again and runs
+//!   it. The owner may stop it in the console until then.
 //! - `apply --plan plan.json`: a bootstrap: read and plan again, refuse unless the digest is
 //!   the one given, then run it on the run's key.
 //! - `enrol`: for a space with a console page (`console = true`), after its first apply: a
@@ -27,7 +32,7 @@
 //!   its objects. A headless console has no passkeys: refused.
 //! - `lend-key`: the lending key's public half, which a borrower pins.
 //! - `status`: for a space with a console, headless or not: the Worker's version and the
-//!   proposals' outcomes.
+//!   proposals' outcomes, approvals held under a grant and their time left, and the grants.
 //! - `trust-key`: for a space with `federation = true`, the `[[trust]]` row another platform's
 //!   home record holds for this one: its platform, home space, issuer and the trust key's id
 //!   and public half (from the executor's snapshot, or with `--direct` the account).
@@ -63,9 +68,9 @@ use pigeon_cloud_cloudflare::machine::run::RunPlan;
 use pigeon_kit::declare::Offer;
 use pigeon_kit::{Day, Env};
 use pigeon_runtime_transport::console::{
-    COMPAT_FILE, Compat, FEATURE_PLAN, FEATURE_READ_AT, FEATURE_SECRET, FEATURE_WRITES, PLAN_PATH,
-    PlanAsked, PlanView, Snapshot, StepView, Submission, WRITE_PATH, WriteSubmission,
-    bundle_digest, space_texts,
+    COMPAT_FILE, Compat, FEATURE_DELEGATED, FEATURE_PLAN, FEATURE_READ_AT, FEATURE_SECRET,
+    FEATURE_WRITES, PLAN_PATH, PlanAsked, PlanView, Snapshot, StepView, Submission, WRITE_PATH,
+    WriteSubmission, bundle_digest, space_texts,
 };
 use pigeon_runtime_transport::{ApiObjects, Keys, Memory, Runner};
 use pigeon_spaces::host::{HostSettings, PATH};
@@ -141,6 +146,21 @@ enum Command {
         change: PathBuf,
         /// Why, as the console shows it.
         #[arg(long, default_value = "")]
+        reason: String,
+        #[command(flatten)]
+        args: Args,
+    },
+    /// Approve a capability write's proposal for the owner under a delegation grant, with a
+    /// delegate's proposer key (the one the grant names as its delegate). It is held for the
+    /// grant's hold, and the owner can stop it in the console until then.
+    ApproveDelegated {
+        /// The proposal's id, as `propose-write` and `status` print it.
+        proposal: String,
+        /// The grant it is approved under.
+        #[arg(long)]
+        grant: String,
+        /// Why: kept with the approval, as the console and the record show it.
+        #[arg(long)]
         reason: String,
         #[command(flatten)]
         args: Args,
@@ -712,6 +732,25 @@ fn write_proposed_text(answer: &Value, page: &str) -> String {
     out
 }
 
+/// What `approve-delegated` prints: who approved it, under which grant, and when it runs.
+fn delegated_text(answer: &Value, now_ms: i64) -> String {
+    let s = |v: &Value| v.as_str().unwrap_or("?").to_owned();
+    let until = answer["held_until_ms"].as_i64().unwrap_or(now_ms);
+    format!(
+        "proposal {} approved for the owner by {} under grant {}: held, it runs in {} min \
+         unless the owner stops it\n",
+        s(&answer["id"]),
+        s(&answer["by"]),
+        s(&answer["grant"]),
+        minutes_left(until, now_ms)
+    )
+}
+
+/// Whole minutes from `now_ms` to `until_ms`, rounded up; none once past.
+fn minutes_left(until_ms: i64, now_ms: i64) -> i64 {
+    (until_ms - now_ms + 59_999).max(0) / 60_000
+}
+
 /// The console's status in words: the Worker against what the repository pins, then one
 /// line per proposal, newest first, with how its run ended.
 fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -> String {
@@ -762,6 +801,24 @@ fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -
             s(&w["word"])
         ));
     }
+    for g in st["grants"].as_array().into_iter().flatten() {
+        let state = if g["revoked_ms"].is_i64() {
+            "revoked".to_owned()
+        } else if g["stands"] == true {
+            format!(
+                "{} use(s) left, {} min left",
+                g["uses_left"].as_i64().unwrap_or_default(),
+                minutes_left(g["expires_ms"].as_i64().unwrap_or_default(), now_ms)
+            )
+        } else {
+            "expired".to_owned()
+        };
+        out.push_str(&format!(
+            "grant {} for {}: {state}\n",
+            s(&g["id"]),
+            s(&g["delegate"])
+        ));
+    }
     let proposals = st["proposals"].as_array().cloned().unwrap_or_default();
     if proposals.is_empty() {
         out.push_str("no proposals\n");
@@ -781,6 +838,15 @@ fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -
         out.push('\n');
         if let Some(write) = p["write"].as_str() {
             out.push_str(&format!("  write {write}\n"));
+        }
+        if let Some(until) = p["held"]["until_ms"].as_i64() {
+            out.push_str(&format!(
+                "  held: approved for the owner by {} under grant {}; runs in {} min unless \
+                 stopped\n",
+                s(&p["held"]["by"]),
+                s(&p["held"]["grant"]),
+                minutes_left(until, now_ms)
+            ));
         }
         // What changes, then the unchanged lines as one count (the console's own fold).
         let lines = p["lines"].as_array().cloned().unwrap_or_default();
@@ -1338,6 +1404,41 @@ async fn main() -> Result<()> {
             }
             let page = format!("{}{}", c.origin(), r.space.console_page());
             print!("{}", write_proposed_text(&answer, &page));
+        }
+        Command::ApproveDelegated {
+            proposal,
+            grant,
+            reason,
+            args,
+        } => {
+            let r = load(&root)?;
+            if !settings(&r).runs_executor() {
+                bail!("{PATH} names no console: a delegate approves on a space's console");
+            }
+            if reason.trim().is_empty() {
+                bail!("a delegate always says why: --reason");
+            }
+            let c = console(&r, &args)?;
+            let live = live_worker(&c).await?;
+            if !live.has(FEATURE_DELEGATED) {
+                bail!(
+                    "Worker {} takes no delegated approval: its runtime needs upgrading first",
+                    live.version
+                );
+            }
+            let (status, answer) = c
+                .post_any(
+                    &pigeon_web_console::host::grants::approve_delegated_path(&proposal),
+                    &serde_json::json!({"grant": grant, "reason": reason}),
+                )
+                .await?;
+            if !(200..300).contains(&status) {
+                bail!(
+                    "the console refused it (HTTP {status}): {}",
+                    answer["error"].as_str().unwrap_or("no reason given")
+                );
+            }
+            print!("{}", delegated_text(&answer, now_ms()));
         }
         Command::Apply { plan, args } => {
             let approved: HostPlan = serde_json::from_slice(
@@ -1956,6 +2057,43 @@ mod tests {
         assert!(t.contains(
             "secret OTHER_SECRET of buckets.import from the command line (00ab): waiting\n"
         ));
+    }
+
+    /// `pigeon status` lists an approval held under a grant with its time left, and the grants;
+    /// `approve-delegated` says when it runs.
+    #[test]
+    fn status_shows_held_approvals_and_grants() {
+        let st = serde_json::json!({
+            "space": "rough-pear", "worker": "0.6.0", "routes": "v1:aa",
+            "proposals": [{
+                "id": "00ab", "created_ms": 0, "by": "ai-agent:planner", "word": "held",
+                "write": "buckets.import.start", "lines": [], "kinds": [],
+                "held": {"by": "ai-agent:executor", "grant": "grant-1", "until_ms": 900_000},
+            }],
+            "grants": [
+                {"id": "grant-1", "delegate": "ai-agent:executor", "uses_left": 2,
+                 "expires_ms": 3_600_000, "stands": true, "revoked_ms": null},
+                {"id": "grant-0", "delegate": "ai-agent:executor", "uses_left": 1,
+                 "expires_ms": 3_600_000, "stands": false, "revoked_ms": 10},
+            ],
+        });
+        let t = super::status_text(&st, "0.6.0", "v1:aa", 120_000);
+        assert!(
+            t.contains(
+                "  held: approved for the owner by ai-agent:executor under grant grant-1; runs in \
+             13 min unless stopped\n"
+            ),
+            "{t}"
+        );
+        assert!(t.contains("grant grant-1 for ai-agent:executor: 2 use(s) left, 58 min left\n"));
+        assert!(t.contains("grant grant-0 for ai-agent:executor: revoked\n"));
+        let a = serde_json::json!({"id": "00ab", "by": "ai-agent:executor", "grant": "grant-1",
+                                   "held_until_ms": 900_000});
+        assert_eq!(
+            super::delegated_text(&a, 0),
+            "proposal 00ab approved for the owner by ai-agent:executor under grant grant-1: \
+             held, it runs in 15 min unless the owner stops it\n"
+        );
     }
 
     /// `pigeon status` says whether the Worker that answers is the one pinned, and each
