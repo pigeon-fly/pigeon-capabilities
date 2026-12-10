@@ -13,6 +13,7 @@ pub mod config;
 pub mod date;
 pub mod front;
 pub mod html;
+pub mod image;
 pub mod look;
 pub mod markdown;
 pub mod model;
@@ -25,6 +26,7 @@ pub use config::{
     MarkLink, Permalink, SiteConfig, SiteName, TagPermalink, TemplateRef, Theme, Variant,
 };
 pub use date::Date;
+pub use image::ImageFacts;
 pub use model::{Entry, File, Output, PRIVATE_PREFIX, Repo};
 
 use pigeon_kit::declare::code;

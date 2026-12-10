@@ -1,7 +1,11 @@
-//! The site-wide blocks, `header` and `footer`: the site's name, its nav, the footer's line
-//! and links, from `site.toml`. Script-free: a footer's alternate wording is a `<details>`, or
-//! (`style = "swap"`) a checkbox whose label swaps the line's two wordings in CSS. Links are
-//! drawn as the site's [`LinkStyle`] says (`_with`): a mark link's tile, the `↗`.
+//! The site-wide blocks, `header` and `footer`: the site's name (and its mark), its nav, the
+//! footer's line and links, from `site.toml`. Script-free: a footer's alternate wording is a
+//! `<details>`, or (`style = "swap"`) a checkbox whose label swaps the line's two wordings in
+//! CSS; a short credit (`credit_short`) is such a label too, showing the rest of the credit.
+//! Links are drawn as the site's [`LinkStyle`] says (`_with`): a mark link's tile, the `↗`.
+//!
+//! What the original look did not have is styled by [`EXTRA_CSS`], which the site adds only
+//! when it uses it ([`extra_css`]), so a site that sets none of it is served the same bytes.
 
 use pigeon_web::html::{LEAVES_SITE, LinkStyle, anchor, esc, external, href, styled_anchor};
 use pigeon_web::{Footer, FooterLayout, FooterStyle, Link, markdown};
@@ -32,10 +36,43 @@ pub fn header_at(
     current: bool,
     link: bool,
 ) -> String {
+    header_marked(title, home, nav, style, current, link, None)
+}
+
+/// The site's mark (`[theme] site_mark`): a picture drawn before the site's name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SiteMark<'a> {
+    /// Its site path (`/marks/site.png`).
+    pub src: &'a str,
+    /// Its width and height in pixels, when the host read them.
+    pub size: Option<(u32, u32)>,
+}
+
+/// [`header_at`] with the site's mark, if any, in a small rounded tile (cropped to fill, with
+/// the ring a mark link's tile has) before the name: for the eye only (`alt=""`, the tile
+/// `aria-hidden`), since the name follows. Styled by [`EXTRA_CSS`].
+pub fn header_marked(
+    title: &str,
+    home: &str,
+    nav: &[Link],
+    style: &LinkStyle,
+    current: bool,
+    link: bool,
+    mark: Option<SiteMark>,
+) -> String {
     let mut o = skip();
     o.push_str("<header class=\"site-header\">\n");
+    let tile = mark.map_or_else(String::new, |m| {
+        let size = m.size.map_or_else(String::new, |(w, h)| {
+            format!(" width=\"{w}\" height=\"{h}\"")
+        });
+        format!(
+            "<span class=\"site-mark\" aria-hidden=\"true\"><img src=\"{}\" alt=\"\"{size}></span>",
+            href(m.src)
+        )
+    });
     o.push_str(&format!(
-        "<a class=\"site-name{}\" href=\"{}\"{}>{}</a>\n",
+        "<a class=\"site-name{}\" href=\"{}\"{}>{tile}{}</a>\n",
         if link { " link" } else { "" },
         href(home),
         if current {
@@ -97,14 +134,54 @@ pub fn footer_with(
         o.push_str(&links(f, style));
     }
     o.push_str(&feeds_list(feeds));
-    if let Some(c) = footer.and_then(|f| f.credit.as_deref()) {
-        o.push_str(&format!(
-            "<p class=\"footer-credit\">{}</p>\n",
-            markdown::render_links(c, "", style)
-        ));
+    if let Some(c) = footer.and_then(|f| credit(f, style)) {
+        o.push_str(&c);
+        o.push('\n');
     }
     o.push_str("</footer>\n");
     o
+}
+
+/// The styles of what the original footer and header did not have: the split footer's chosen
+/// rows and separator, the short credit's label, the split footer's swap, the site's mark.
+pub const EXTRA_CSS: &str = include_str!("../assets/chrome-extra.css");
+
+/// [`EXTRA_CSS`] when the site uses any of it (`footer`'s [`Footer::needs_extra_css`], or a
+/// site mark), else nothing.
+pub fn extra_css(footer: Option<&Footer>, site_mark: bool) -> &'static str {
+    if site_mark || footer.is_some_and(Footer::needs_extra_css) {
+        EXTRA_CSS
+    } else {
+        ""
+    }
+}
+
+/// The credit, or nothing: its links kept; with `credit_short`, those words as a label that
+/// shows the rest of the credit when pressed (a hidden checkbox, `footer-credit-swap`).
+fn credit(f: &Footer, style: &LinkStyle) -> Option<String> {
+    let c = f.credit.as_deref()?;
+    let rest = f
+        .credit_short
+        .as_deref()
+        .and_then(|s| Some((s, c.strip_prefix(s)?)));
+    Some(match rest {
+        Some((short, rest)) => {
+            let lead = if rest.starts_with(char::is_whitespace) {
+                " "
+            } else {
+                ""
+            };
+            format!(
+                "<p class=\"footer-credit swap\"><input type=\"checkbox\" id=\"footer-credit-swap\" class=\"swap-box\"><label for=\"footer-credit-swap\" class=\"copy\">{}</label><span class=\"more\">{lead}{}</span></p>",
+                esc(short),
+                markdown::render_links(rest.trim_start(), "", style)
+            )
+        }
+        None => format!(
+            "<p class=\"footer-credit\">{}</p>",
+            markdown::render_links(c, "", style)
+        ),
+    })
 }
 
 /// The footer's links, as a row, or nothing.
@@ -136,37 +213,88 @@ fn feeds_list(feeds: &[(String, String)]) -> String {
     o
 }
 
-/// The footer in two columns (`layout = "split"`): at the start the feeds, then the line; at the
-/// end `powered_text` and the `powered_by` link, then the links, then the credit.
+/// The footer in two columns (`layout = "split"`): each column's items in order
+/// ([`Footer::start_items`], [`Footer::end_items`]): by default at the start the feeds, then the
+/// line; at the end `powered_text` and the `powered_by` link, then the links, then the credit.
+/// An item with nothing to show is left out. Each item is on its own line; with `separator`,
+/// a column is one line, its items joined by it (the class `inline`). Chosen columns add the
+/// class `rows`. With `style = "swap"` the line's wording swaps for the alternate when pressed.
 fn split(f: &Footer, feeds: &[(String, String)], style: &LinkStyle) -> String {
-    let mut o =
-        String::from("<footer class=\"site-footer split\">\n<div class=\"footer-start\">\n");
-    o.push_str(&feeds_list(feeds));
-    if let Some(t) = &f.text {
-        o.push_str(&format!("<p class=\"footer-line\">{}</p>\n", esc(t)));
+    let mut class = String::from("site-footer split");
+    if f.rows() {
+        class.push_str(" rows");
     }
-    o.push_str("</div>\n<div class=\"footer-end\">\n");
-    let words = f.powered_text.as_deref().map(esc);
-    let link = f
-        .powered_by
-        .as_ref()
-        .map(|p| styled_anchor(&p.href, &p.label, None, style));
-    let powered = match (words, link) {
-        (Some(w), Some(l)) => Some(format!("{w} {l}")),
-        (w, l) => w.or(l),
-    };
-    if let Some(p) = powered {
-        o.push_str(&format!("<p class=\"footer-powered\">{p}</p>\n"));
+    if f.separator.is_some() {
+        class.push_str(" inline");
     }
-    o.push_str(&links(f, style));
-    if let Some(c) = &f.credit {
-        o.push_str(&format!(
-            "<p class=\"footer-credit\">{}</p>\n",
-            markdown::render_links(c, "", style)
-        ));
+    let mut o = format!("<footer class=\"{class}\">\n");
+    for (side, items) in [("start", f.start_items()), ("end", f.end_items())] {
+        o.push_str(&format!("<div class=\"footer-{side}\">\n"));
+        let drawn: Vec<String> = items
+            .into_iter()
+            .filter_map(|item| split_item(f, item, feeds, style))
+            .collect();
+        match &f.separator {
+            Some(sep) if !drawn.is_empty() => {
+                let sep = format!(
+                    "<span class=\"sep\" aria-hidden=\"true\">{}</span>",
+                    esc(sep)
+                );
+                o.push_str(&drawn.join(&sep));
+                o.push('\n');
+            }
+            _ => {
+                for d in drawn {
+                    o.push_str(&d);
+                    o.push('\n');
+                }
+            }
+        }
+        o.push_str("</div>\n");
     }
-    o.push_str("</div>\n</footer>\n");
+    o.push_str("</footer>\n");
     o
+}
+
+/// One item of the split footer, without its line break, or nothing to show.
+fn split_item(
+    f: &Footer,
+    item: &str,
+    feeds: &[(String, String)],
+    style: &LinkStyle,
+) -> Option<String> {
+    let line = |s: String| {
+        s.strip_suffix('\n')
+            .map(str::to_owned)
+            .filter(|s| !s.is_empty())
+    };
+    match item {
+        "powered" => {
+            let words = f.powered_text.as_deref().map(esc);
+            let link = f
+                .powered_by
+                .as_ref()
+                .map(|p| styled_anchor(&p.href, &p.label, None, style));
+            let powered = match (words, link) {
+                (Some(w), Some(l)) => Some(format!("{w} {l}")),
+                (w, l) => w.or(l),
+            };
+            powered.map(|p| format!("<p class=\"footer-powered\">{p}</p>"))
+        }
+        "line" => match (&f.text, &f.alternate, f.style) {
+            (Some(t), Some(a), FooterStyle::Swap) => Some(format!(
+                "<p class=\"footer-line swap\"><input type=\"checkbox\" id=\"footer-swap\" class=\"swap-box\"><label for=\"footer-swap\" class=\"copy\"><span class=\"t1\">{}</span><span class=\"t2\">{}</span></label></p>",
+                esc(t),
+                esc(a)
+            )),
+            (Some(t), _, _) => Some(format!("<p class=\"footer-line\">{}</p>", esc(t))),
+            _ => None,
+        },
+        "feeds" => line(feeds_list(feeds)),
+        "links" => line(links(f, style)),
+        "credit" => credit(f, style),
+        _ => None,
+    }
 }
 
 /// The footer's one line, `swap` style: the wording, which a hidden checkbox's label swaps for
@@ -307,5 +435,154 @@ mod tests {
         assert!(header_at("Example", "/", &[], &style, true, true).contains(
             "<a class=\"site-name link\" href=\"/\" aria-current=\"page\">Example</a>\n"
         ));
+    }
+
+    #[test]
+    fn chosen_rows_joined_by_a_separator() {
+        let f = Footer {
+            start: Some(vec!["line".into(), "feeds".into()]),
+            end: Some(vec!["powered".into(), "credit".into()]),
+            separator: Some("•".into()),
+            credit_short: Some("Icons".into()),
+            ..split_footer()
+        };
+        let html = footer(Some(&f), &feeds());
+        let sep = "<span class=\"sep\" aria-hidden=\"true\">•</span>";
+        assert_eq!(
+            html,
+            format!(
+                "<footer class=\"site-footer split rows inline\">\n<div class=\"footer-start\">\n<p class=\"footer-line\">© Person A</p>{sep}<ul class=\"footer-feeds\"><li><a href=\"/posts/atom.xml\">Posts (Atom)</a></li></ul>\n</div>\n<div class=\"footer-end\">\n<p class=\"footer-powered\">Powered by <a href=\"https://brand.example.test\" rel=\"noopener\">Brand</a></p>{sep}<p class=\"footer-credit swap\"><input type=\"checkbox\" id=\"footer-credit-swap\" class=\"swap-box\"><label for=\"footer-credit-swap\" class=\"copy\">Icons</label><span class=\"more\"> by <a href=\"https://icons.example.test\" rel=\"noopener\">Example</a></span></p>\n</div>\n</footer>\n"
+            )
+        );
+        // Without the separator: one item a line, as before, in the chosen order.
+        let rows = footer(
+            Some(&Footer {
+                separator: None,
+                credit_short: None,
+                ..f.clone()
+            }),
+            &feeds(),
+        );
+        assert!(
+            rows.starts_with("<footer class=\"site-footer split rows\">\n<div class=\"footer-start\">\n<p class=\"footer-line\">© Person A</p>\n<ul class=\"footer-feeds\">"),
+            "{rows}"
+        );
+        assert!(!rows.contains("footer-links") && !rows.contains("sep"));
+        // A column with nothing to show is empty.
+        let bare = footer(
+            Some(&Footer {
+                end: Some(vec!["links".into()]),
+                links: Vec::new(),
+                ..f
+            }),
+            &feeds(),
+        );
+        assert!(
+            bare.contains("<div class=\"footer-end\">\n</div>\n"),
+            "{bare}"
+        );
+    }
+
+    #[test]
+    fn the_split_footer_swaps_its_line() {
+        let f = Footer {
+            alternate: Some("© Person A (Person B)".into()),
+            style: FooterStyle::Swap,
+            ..split_footer()
+        };
+        let html = footer(Some(&f), &feeds());
+        assert!(
+            html.contains("<p class=\"footer-line swap\"><input type=\"checkbox\" id=\"footer-swap\" class=\"swap-box\"><label for=\"footer-swap\" class=\"copy\"><span class=\"t1\">© Person A</span><span class=\"t2\">© Person A (Person B)</span></label></p>\n"),
+            "{html}"
+        );
+        // Its other parts are where they were, the class unchanged.
+        assert!(html.starts_with(
+            "<footer class=\"site-footer split\">\n<div class=\"footer-start\">\n<ul class=\"footer-feeds\">"
+        ));
+        // Ids are unique: the credit's label has its own.
+        let both = footer(
+            Some(&Footer {
+                credit_short: Some("Icons".into()),
+                ..f
+            }),
+            &feeds(),
+        );
+        assert_eq!(both.matches("id=\"footer-swap\"").count(), 1);
+        assert_eq!(both.matches("id=\"footer-credit-swap\"").count(), 1);
+    }
+
+    #[test]
+    fn the_stacked_footer_takes_a_short_credit() {
+        let f = Footer {
+            layout: FooterLayout::Stacked,
+            credit: Some("Flags by [Example](/credits/)".into()),
+            credit_short: Some("Flags".into()),
+            ..Footer::default()
+        };
+        assert_eq!(
+            footer(Some(&f), &[]),
+            "<footer class=\"site-footer\">\n<p class=\"footer-credit swap\"><input type=\"checkbox\" id=\"footer-credit-swap\" class=\"swap-box\"><label for=\"footer-credit-swap\" class=\"copy\">Flags</label><span class=\"more\"> by <a href=\"/credits/\">Example</a></span></p>\n</footer>\n"
+        );
+    }
+
+    #[test]
+    fn the_extra_styles_come_only_when_used() {
+        assert_eq!(extra_css(None, false), "");
+        assert_eq!(extra_css(Some(&split_footer()), false), "");
+        assert_eq!(extra_css(None, true), EXTRA_CSS);
+        let rows = Footer {
+            separator: Some("·".into()),
+            ..split_footer()
+        };
+        assert_eq!(extra_css(Some(&rows), false), EXTRA_CSS);
+        let swap = Footer {
+            style: FooterStyle::Swap,
+            ..split_footer()
+        };
+        assert_eq!(extra_css(Some(&swap), false), EXTRA_CSS);
+        // Stacked and swapped is the original look, styled by the blocks' stylesheet.
+        let stacked = Footer {
+            layout: FooterLayout::Stacked,
+            ..swap
+        };
+        assert_eq!(extra_css(Some(&stacked), false), "");
+        for class in [
+            ".site-mark",
+            ".footer-credit .more",
+            ".site-footer.inline",
+            ".sep",
+        ] {
+            assert!(EXTRA_CSS.contains(class), "{class}");
+        }
+    }
+
+    #[test]
+    fn the_header_draws_the_site_mark() {
+        let style = LinkStyle::default();
+        let mark = SiteMark {
+            src: "/marks/site one.png",
+            size: Some((64, 48)),
+        };
+        assert_eq!(
+            header_marked("Example", "/", &[], &style, false, true, Some(mark)),
+            "<a class=\"skip\" href=\"#main\">Skip to content</a>\n<header class=\"site-header\">\n<a class=\"site-name link\" href=\"/\"><span class=\"site-mark\" aria-hidden=\"true\"><img src=\"/marks/site%20one.png\" alt=\"\" width=\"64\" height=\"48\"></span>Example</a>\n</header>\n"
+        );
+        let bare = header_marked(
+            "Example",
+            "/",
+            &[],
+            &style,
+            true,
+            false,
+            Some(SiteMark { size: None, ..mark }),
+        );
+        assert!(
+            bare.contains("<a class=\"site-name\" href=\"/\" aria-current=\"page\"><span class=\"site-mark\" aria-hidden=\"true\"><img src=\"/marks/site%20one.png\" alt=\"\"></span>Example</a>"),
+            "{bare}"
+        );
+        assert_eq!(
+            header_marked("Example", "/", &[], &style, true, true, None),
+            header_at("Example", "/", &[], &style, true, true)
+        );
     }
 }

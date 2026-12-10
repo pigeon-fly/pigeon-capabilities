@@ -1,0 +1,11 @@
+/* gallery::CSS: a gallery, layout "feature": the first photo large at the left, the rest stacked
+   beside it, each cropped to fill; 2 photos side by side, 1 alone. A gallery's own crop centres
+   and row sizes are in its page's rules. */
+.prose figure.gallery { margin: 1.75rem 0; }
+.gallery .g-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 6px; aspect-ratio: 3 / 2; }
+.gallery .g-grid img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 6px; margin: 0; }
+.gallery .g-main { grid-row: 1 / -1; }
+.gallery .g-grid.g-n3 { grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.gallery .g-grid.g-n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
+.gallery .g-grid.g-n1 { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+@media (max-width: 520px) { .gallery .g-grid { gap: 4px; aspect-ratio: 4 / 3; } .gallery .g-grid img { border-radius: 4px; } }

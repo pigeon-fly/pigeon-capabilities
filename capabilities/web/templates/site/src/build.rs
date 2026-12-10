@@ -1276,15 +1276,28 @@ fn write(
     // With `[theme] site_name = "link"`, the home page's header marks the name as the current
     // page and every other page's (the 404's too) draws it as a link. Without, one header.
     let name_link = config.theme.site_name == SiteName::Link;
+    // `[theme] site_mark`: the picture before the name, its size when the host read it.
+    let site_mark = config
+        .theme
+        .site_mark
+        .as_deref()
+        .map(|src| chrome::SiteMark {
+            src,
+            size: repo
+                .images
+                .get(src.trim_start_matches('/'))
+                .map(|f| (f.width, f.height)),
+        });
     let header_for = |current: bool| {
         if config.header {
-            chrome::header_at(
+            chrome::header_marked(
                 &config.title,
                 "/",
                 &config.nav,
                 &links,
                 current && name_link,
                 name_link,
+                site_mark,
             )
         } else {
             chrome::skip()
@@ -1302,6 +1315,17 @@ fn write(
                         "mark_links `{}`: image {} is not a file under static/",
                         m.href, m.image
                     ),
+                )
+                .at_file(".pigeon/site.toml", 0, 0),
+            );
+        }
+    }
+    if let Some(mark) = &config.theme.site_mark {
+        if !repo.statics.contains(mark.trim_start_matches('/')) {
+            out.push(
+                Problem::error(
+                    codes::SOURCE,
+                    format!("theme.site_mark {mark} is not a file under static/"),
                 )
                 .at_file(".pigeon/site.toml", 0, 0),
             );
@@ -1442,7 +1466,12 @@ fn write(
         (
             CSS_PATH.trim_start_matches('/').into(),
             File::public(
-                format!("{BASE_CSS}{}{}", theme_css(&config.theme), assets::CSS),
+                format!(
+                    "{BASE_CSS}{}{}{}",
+                    theme_css(&config.theme),
+                    assets::CSS,
+                    chrome::extra_css(config.footer.as_ref(), config.theme.site_mark.is_some())
+                ),
                 File::CSS,
             ),
         ),

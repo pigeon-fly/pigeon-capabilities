@@ -8,6 +8,7 @@ use pigeon_kit::Digest;
 use serde::{Deserialize, Serialize};
 
 use crate::date::Date;
+use crate::image::ImageFacts;
 
 /// Where the host keeps private files: a separate prefix it serves only after the visitor's
 /// passkey check (design.md, "Private paths").
@@ -24,6 +25,11 @@ pub struct Repo {
     /// Paths under `static/`, relative to it (`img/mark.svg`), served at `/img/mark.svg`.
     #[serde(default)]
     pub statics: BTreeSet<String>,
+    /// What the host read from the pictures among `statics` ([`crate::image::facts`]), by the
+    /// same path: their size and whether they carry a GPS location. A picture missing here is
+    /// drawn without a size and not checked for a location.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub images: BTreeMap<String, ImageFacts>,
 }
 
 impl Repo {
