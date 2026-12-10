@@ -40,6 +40,11 @@
 //!   (never an argument) set as the Worker's secret `<slot>`, a `${SLOT}` the capability's
 //!   selection names: its hash proposed with the proposer key, approved with the owner's
 //!   passkey in the console, then the value sent once. `status` lists each slot as set or not.
+//! - `import <folder | s3://bucket/prefix>`, `import --resume <run>`, `import status [<run>]`,
+//!   `import stop <run>`: a `buckets.import` job run on this machine into the space's content
+//!   bucket over R2's S3 API, with the keys the person gives in the environment, its snapshots
+//!   and content index kept in the OS's data folder, resumed within the space's pin
+//!   (`import`, plan.md B8).
 //! - `proposer-key new [--label <text>]`: for a space with a console and `federation = true`
 //!   (headless, typically): a proposer key made here from the OS's randomness and printed
 //!   once, and the request (`web.console`'s `ProposerRequest`, only the key's hash) the owner
@@ -54,6 +59,7 @@
 //! account), `FORWARD_TO`, `PIGEON_PROPOSE_KEY`.
 
 mod http;
+mod import;
 mod site;
 
 use std::path::{Path, PathBuf};
@@ -194,6 +200,12 @@ enum Command {
     /// Print this build's release.json: the runtime's version and the capabilities its Worker
     /// runs inline, at their versions (plan.md D1). Written into each release folder.
     ReleaseJson,
+    /// Import a folder on this machine, or an S3-compatible bucket, into the space's content
+    /// bucket (`buckets.import`, run here): `pigeon import <folder | s3://bucket/prefix>`,
+    /// `--resume <run>`, `status [<run>]`, `stop <run>`. Ctrl-C stops it after the object in
+    /// hand. Keys only from the environment: PIGEON_R2_KEY_ID and PIGEON_R2_SECRET for the
+    /// content bucket, PIGEON_SOURCE_KEY_ID and PIGEON_SOURCE_SECRET for a bucket source.
+    Import(Box<import::command::ImportArgs>),
 }
 
 #[derive(Subcommand)]
@@ -1572,6 +1584,12 @@ async fn main() -> Result<()> {
                 "Open {at}, choose \"Have an enrolment code?\", enter it and create the \
                  passkey when the browser asks."
             );
+        }
+        Command::Import(args) => {
+            let code = import::command::import(&root, *args).await?;
+            if code != 0 {
+                std::process::exit(code);
+            }
         }
         Command::ReleaseJson => {
             print!("{}", release().text());

@@ -15,6 +15,9 @@ pigeon: build, plan, propose, bootstrap and apply any space's repository.
 | `pigeon status` | The Worker's version and the proposals' outcomes, from the console (headless or not). |
 | `pigeon proposer-key new [--label TEXT]` | Makes a proposer key for a federating space (headless, typically), prints it once and the request an approver pastes into their console under this space; only the key's hash is in it. |
 | `pigeon lend-key` | Makes a lender's key and keeps its public half. |
+| `pigeon import <FOLDER \| s3://BUCKET/PREFIX> [--dry-run] [--prefix P] [--key K]… [--only-key K]…` | Runs a `buckets.import` job here: a folder on this machine, or an S3-compatible bucket, into the space's content bucket (`[buckets] content`) over R2's S3 API, as the Worker's importer would. Ctrl-C (or `pigeon import stop RUN`) stops it after the object in hand. |
+| `pigeon import --resume RUN [--restart] [--drain]` | Continues a run kept here: one cut off from its last snapshot, within the space's pin of `buckets.import`; one stopped as a new run from its checkpoint. |
+| `pigeon import status [RUN]` | The runs kept on this machine for the space, with their counters. |
 
 The Worker comes from the release named by `runtime` in `.pigeon/host.toml`, checked against
 its pin (`bundle`); `--bundle DIR` (or `PIGEON_BUNDLE`) uses a local build, `--unpinned` allows
@@ -22,6 +25,30 @@ one that does not match.
 
 Environment: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `FORWARD_TO` (the lender's forward
 destination, never committed), `SITE_COMMIT`, `PIGEON_PROPOSE_KEY`.
+
+### Importing from this machine
+
+`pigeon import` reads the record's selection of `buckets.import` (its pin and, for a bucket, the
+source it names) and the settings' content bucket. It refuses a space that does not select it,
+a pin this pigeon's `buckets.import` does not meet, and a bucket other than the selection's.
+
+- **Keys**, only from the environment and held in memory, never written: `PIGEON_R2_KEY_ID` and
+  `PIGEON_R2_SECRET`, an R2 access key for the content bucket (Object Read & Write on that bucket,
+  made in Cloudflare's dashboard: the console does not mint one yet); `PIGEON_SOURCE_KEY_ID` and
+  `PIGEON_SOURCE_SECRET` for a bucket source. The endpoint is
+  `https://<account>.r2.cloudflarestorage.com` (the settings' `account` or
+  `CLOUDFLARE_ACCOUNT_ID`), or `--dest-endpoint`.
+- **State**, never in the repository: `--state-dir` or `PIGEON_STATE_DIR`, else
+  `~/Library/Application Support/pigeon` (macOS), `%LOCALAPPDATA%\pigeon` (Windows),
+  `$XDG_DATA_HOME/pigeon` or `~/.local/share/pigeon`. Under `imports/<space>/`: `index.jsonl`
+  (what the space holds of each source key, so a second run over an unchanged source records
+  every object `unchanged`) and `runs/<run>/` (its record, job, snapshot and last checkpoint).
+- **A folder** is listed as a bucket: the key is the path relative to the folder with `/`, the
+  ETag `<mtime ns>-<size>` in hex (a file with the same time and size is unchanged;
+  `--revalidate` reads every file), `--prefix` narrows it.
+- **Writes**: blobs under `blobs/sha256/…` create-only (`If-None-Match: *`), with
+  `x-amz-meta-sha256`, objects of 16 MiB or more in parts; the run's files under
+  `ingest/runs/<run>/`, as the Worker writes them.
 
 The site is built with the commit that last changed `.pigeon/site.toml`, `content/` or
 `static/` (`SITE_COMMIT` when set): it seeds what the pages draw, so the same site builds the

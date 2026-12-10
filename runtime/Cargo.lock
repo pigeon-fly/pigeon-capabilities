@@ -1320,8 +1320,13 @@ dependencies = [
  "clap",
  "getrandom 0.2.17",
  "hex",
+ "pigeon-buckets",
+ "pigeon-buckets-import",
+ "pigeon-buckets-s3",
  "pigeon-cloud-cloudflare",
  "pigeon-cloud-tokens",
+ "pigeon-content",
+ "pigeon-content-manifest",
  "pigeon-email-receive",
  "pigeon-identity-oauth",
  "pigeon-identity-passkeys",
@@ -1332,6 +1337,7 @@ dependencies = [
  "pigeon-spaces-host",
  "pigeon-spaces-names",
  "pigeon-spaces-plan",
+ "pigeon-transfer-multipart",
  "pigeon-web",
  "pigeon-web-console",
  "pigeon-web-routes",
@@ -1516,6 +1522,17 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "pigeon-transfer-multipart"
+version = "0.1.0"
+dependencies = [
+ "pigeon-content",
+ "pigeon-kit",
+ "pigeon-transfer",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

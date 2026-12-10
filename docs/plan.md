@@ -964,3 +964,42 @@ runtime's `offer()` still leaves `buckets.import` out: passing its declaration c
 build's `release.json` (`inline`), which then differs from runtime 0.5.0's released one
 (`this_release_says_what_it_carries`), so it goes with B6's version, as B1 said. Until then a
 Worker does not load a space that selects it.
+
+Found on the way (B8): `pigeon import` steps `Run<Import>` in the CLI (`runtime/cli/src/import`)
+with the Worker host's semantics: the same admission (a bucket source the selection names, the
+space's content bucket), the same run files under `ingest/runs/<run>/`, create-only blobs
+checked by a `HEAD` after, and the index updated from each manifest part. It differs where a
+machine with a disk and a person at the terminal allow: a large object is staged in a file of the
+run's folder (a folder's file is put from where it is), not in `ingest/stage/`; and a run whose
+snapshot the space's pin no longer allows is refused (`decide_resume`'s `Drain`) unless the person
+passes `--drain`, where the Worker drains it. The state is kept in the OS's per-user data folder
+(`~/Library/Application Support/pigeon` on macOS; `PIGEON_STATE_DIR`), never in the repository,
+whose `.pigeon/` is committed: per space an `index.jsonl` (no SQLite crate is a dependency) and per
+run its record, job, snapshot and last checkpoint, each replaced whole. A snapshot is saved before
+and after every batch that writes to the bucket and at least every second, so a run killed
+resumes without writing or recording an object twice. Ctrl-C needs a signal handler, which the
+runtime's `unsafe_code = "forbid"` and its dependencies (no `signal-hook`) do not give: `pigeon
+import` starts itself again in a process group of its own holding its stdin; Ctrl-C ends the
+parent, the pipe closes and the run calls `stop_now` (unix; elsewhere Ctrl-C kills and `--resume`
+takes up the snapshot). A stopped run is continued as a new run from its checkpoint, as the
+console's restart does.
+
+**Deferred: keys minted through the console.** The console mints only Cloudflare API tokens for
+its executor (`MINT_KEY`); nothing gives a proposer an R2 key. Until it does, the person supplies
+an R2 access key for the content bucket in the environment (`PIGEON_R2_KEY_ID`,
+`PIGEON_R2_SECRET`), never an argument, never written. The endpoint would need: a route a proposer
+key calls naming an approved local run (a `buckets.import.start` subject approved with the
+passkey, so no key is handed out without an approval); the executor minting, on `MINT_KEY`, an API
+token with only `Workers R2 Storage Bucket Item Write` on the space's content bucket and an
+expiry of the run's approved minutes; its S3 pair (the token's id, and the SHA-256 of its value)
+answered once and kept by id only; and the sweep revoking it at expiry, as for the executor's own
+tokens.
+
+Left for later: the source's local prefix is not in the job (`SourceSpec::Local` has no prefix,
+and `buckets.import` was B9's to change), so it is kept in the run's record and listed by the
+host; it belongs in the job. The CLI's `Content` port, the S3 source's `list` and `read`, and the
+effect handlers (`stage`, `put`, `write` with its indexing) repeat the Worker's
+`runtime/worker/src/import`: they are to be one module in `runtime/transport` once both settle.
+Live, unverified: R2 taking `If-None-Match: *` on `PutObject` and on `CompleteMultipartUpload`
+(a 501 there is completed without it, create-only then up to the `HEAD`), the signed payload hash
+checked, and an import from a Mac stopped, `pigeon` upgraded within the pin, and resumed.
