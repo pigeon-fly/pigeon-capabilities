@@ -2,8 +2,7 @@
 
 The public mirror's boundary: a scan for space-identifying text, and the owner's private lists.
 
-Component `policy.privacy`, layer 2 (Part). Ported from the platform's `pigeon_core::privacy`
-and the pure parts of its `privacy` and `privacy_lists` capabilities.
+Component `policy.privacy`, layer 2 (Part).
 
 - `scan`: `Rules` (the deny-list, derived at runtime from `Sources`, less the platform's
   `Vocabulary` and the owner's exempt list, plus their extra terms), the generic patterns

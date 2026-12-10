@@ -1,5 +1,5 @@
 //! `email.import`: imports mail into the space (design.md, "Domains and roles" and "Goal
-//! tree"; mapping.md, the Data Worker's `mail_backfill*` and `pigeon-cli`'s `mail-sync`).
+//! tree").
 //!
 //! - [`JobSpec`]: the run's job (`job.json`, never a secret): the account, the source (an
 //!   IMAP preset with the person's choice of mailboxes, Bridge with its pinned certificate,
@@ -7,8 +7,7 @@
 //! - [`Import`]: the importer, a [`pigeon_kit::machine::Machine`]. Its host does the I/O the
 //!   effects ask for ([`Ask`]: connect, an IMAP request, an export page or file, stage, head,
 //!   put, write, record); each mailbox has a cursor ([`Folder`]) that a UIDVALIDITY change
-//!   starts again. It resumes across versions: schema 2, and schema 1, today's platform run
-//!   or CLI cursors ([`migrate`]). It ends with a [`Receipt`]: the content report and each
+//!   starts again. It resumes across versions (schema 2). It ends with a [`Receipt`]: the content report and each
 //!   mailbox's summary.
 //! - The write `start` (effects `create` and `spend`): the job a person approves.
 //! - Read tools for the console (`console.toml`): `runs` and `status`.
@@ -18,7 +17,6 @@ pub mod codes;
 pub mod folders;
 pub mod job;
 pub mod machine;
-pub mod migrate;
 
 pub use folders::{Counts, Folder, Summary, refresh, summaries};
 pub use job::{BRIDGE, JobSpec, MAX_MESSAGE, MAX_MESSAGE_CEILING, SourceSpec};

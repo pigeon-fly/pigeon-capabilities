@@ -80,28 +80,6 @@ fn a_borrower_lends_nothing_and_a_pin_is_whole() {
     assert!(HostSettings::parse(PATH, "nonsense = 1\n").is_err());
 }
 
-#[test]
-fn convert_pins_the_runtime_and_keeps_the_rest() {
-    let bundle = format!("sha256:{}", "a".repeat(64));
-    let text = convert(BORROWER, "0.1.0", &bundle, true).expect("converts");
-    let s = HostSettings::parse(PATH, &text).expect("reads");
-    assert_eq!(s.runtime, "0.1.0");
-    assert_eq!(s.bundle, bundle);
-    assert_eq!(s.console, ConsoleMode::On);
-    let old = HostSettings::parse(OLD_PATH, BORROWER).expect("old");
-    assert_eq!(
-        HostSettings {
-            runtime: String::new(),
-            bundle: String::new(),
-            console: ConsoleMode::Off,
-            ..s.clone()
-        },
-        old
-    );
-    let again = HostSettings::parse(PATH, &s.to_toml().expect("toml")).expect("round trip");
-    assert_eq!(again, s);
-}
-
 const BY_ROLE: &str = r#"
 runtime = "0.2.0"
 account = "00000000000000000000000000000001"

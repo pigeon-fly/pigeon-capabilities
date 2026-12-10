@@ -1,6 +1,4 @@
-//! Where content lives: one blob per SHA-256, at a key every host computes the same way.
-//!
-//! Ported from the platform's `pigeon_ingest::blob_key` and `manifest::quarantine_key` (the
+//! Where content lives: one blob per SHA-256, at a key every host computes the same way (the
 //! same scheme as `pigeon_email::ContentRef::key`).
 
 use pigeon_kit::{Problem, Problems};

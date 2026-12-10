@@ -1,8 +1,7 @@
 //! Proton Mail Bridge: an IMAP server on this machine, so an IMAP preset (`email.imap`) with
 //! its quirks: STARTTLS on a loopback port, and its own certificate, pinned exactly (no
 //! authority signs it, and it names `localhost`). The host does the TLS; this says which
-//! certificate to accept. Ported from `pigeon-cli`'s `mail-sync::session` (`fingerprint`,
-//! `PinnedCertificate`) and `mail-import.py`'s Bridge defaults.
+//! certificate to accept.
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;

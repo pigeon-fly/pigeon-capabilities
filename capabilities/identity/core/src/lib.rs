@@ -1,4 +1,4 @@
-//! People and users (mapping.md, `users`: user and link rules; `console` session rules).
+//! People and users.
 //!
 //! Identity is platform-level: one sign-in and one set of passkeys per person, kept by the
 //! host. This crate decides; the host stores and runs.

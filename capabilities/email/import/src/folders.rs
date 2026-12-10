@@ -1,5 +1,5 @@
 //! Each mailbox's cursor: where its reading is, by UIDVALIDITY and UID, and what it held.
-//! Ported from the platform's `FolderCursor` (`ingest/mail_backfill/imap.rs`): `observe`
+//! `observe`
 //! starts a mailbox again when its UIDVALIDITY changes, and `refresh` keeps every cursor
 //! across a new listing, marking a mailbox that is gone `disappeared`.
 
@@ -32,7 +32,7 @@ pub struct Folder {
     /// Why it is not read, if it is not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skip: Option<Skip>,
-    /// The skip a manifest line already says (the platform's `manifest_skip_reason`).
+    /// The skip a manifest line already says.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub noted: Option<Skip>,
     #[serde(skip_serializing_if = "Option::is_none")]

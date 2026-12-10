@@ -1,13 +1,12 @@
 //! Delegation grants (design.md, "Delegation, generally"; "Delegation: agents deciding for
 //! you").
 //!
-//! Ported from the platform's `pigeon_core::approval_grant`, which allowed one hard-coded
-//! shape (a DigitalOcean `data_ingest_plan` on one space). A [`Grant`] now lets one delegate
-//! approve, for the owner of one space, subjects whose address matches an [`Allow`]'s pattern,
-//! within [`Limit`]s on the fields the write declares `delegable`, until an expiry, for a
-//! number of uses, under [`Delegation`] rules: who may propose, `self_approve`, a rate, the
-//! hold before a delegated approval runs, and how the person is told. Any capability opts in
-//! by declaring delegable fields; today's DigitalOcean grant is a preset ([`presets`]).
+//! A [`Grant`] lets one delegate approve, for the owner of one space, subjects whose address
+//! matches an [`Allow`]'s pattern, within [`Limit`]s on the fields the write declares `delegable`,
+//! until an expiry, for a number of uses, under [`Delegation`] rules: who may propose,
+//! `self_approve`, a rate, the hold before a delegated approval runs, and how the person is told.
+//! Any capability opts in by declaring delegable fields; the DigitalOcean import grant is a
+//! preset ([`presets`]).
 //!
 //! A grant is made, renewed and widened only by the person: [`proposal`] files it as a subject
 //! of the `grant` write, which is a trust change, so the floor keeps it from every delegate and

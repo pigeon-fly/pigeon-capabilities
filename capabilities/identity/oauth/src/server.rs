@@ -1,7 +1,6 @@
-//! The authorization server's pure parts, from the platform's `oauth` capability and
-//! `pigeon_core::oauth`: its metadata, client registration (RFC 7591), the authorization
-//! request (PKCE S256 only, the redirect matched exactly), and the token endpoint's checks.
-//! Codes, tokens and clients are stored by the host, as hashes.
+//! The authorization server's pure parts: its metadata, client registration (RFC 7591), the
+//! authorization request (PKCE S256 only, the redirect matched exactly), and the token endpoint's
+//! checks. Codes, tokens and clients are stored by the host, as hashes.
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;

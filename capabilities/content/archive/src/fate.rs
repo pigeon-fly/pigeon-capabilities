@@ -1,5 +1,5 @@
 //! What a decided file's type adds to its line, and whether a zip's own write waits on its
-//! members. Ported from the platform's `ingest/engine.rs` (`fate`, `zip_fate`, `holds`).
+//! members.
 
 use pigeon_content::{Kind, Verdict};
 use serde::{Deserialize, Serialize};

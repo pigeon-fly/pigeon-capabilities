@@ -3,9 +3,8 @@
 //! Deleting content writes a [`Tombstone`]: the blob is hidden from every read, its index row
 //! goes, and its bytes stay, so the delete can be undone ([`Tombstone::restore`]) until it is
 //! purged. A purge removes the bytes for good, only once the tombstone's grace has passed
-//! ([`Tombstone::purgeable`]), and is its own destructive write, approved on its own. This is
-//! the platform's archive deletion (`ingest/archive_delete.rs`: a tombstone fences the index
-//! row, then the object goes, then the tombstone closes) with its two halves pulled apart.
+//! ([`Tombstone::purgeable`]), and is its own destructive write, approved on its own: a
+//! tombstone fences the index row, and only the purge removes the object and closes it.
 
 use pigeon_kit::{Env, Problem, Problems};
 use serde::{Deserialize, Serialize};

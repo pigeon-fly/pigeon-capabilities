@@ -1,27 +1,31 @@
 # pigeon-capabilities: pure capabilities, grouped by domain, packaged and pinned
 
-Status: **designed** (2026-12-03). Nothing moved yet.
+Status: **designed** (2026-12-03), **built** (P0 to P9, then the runtime), **independent**
+(2026-12-10).
 
-This repository holds Pigeon's **pure capabilities**: code that parses, checks, renders, plans
-and decides, but never reads or writes anything itself. Each one is a crate with **its own
-version, changelog and release tag**, grouped by **domain** (`email`, `buckets`, `web`, `git`,
-…) and, within a domain, by **role** (`core`, `providers`, `import`, `templates`). The platform (`pigeon-security/pigeon`), `pigeon-cli` and any other
-**host** pin the versions they use and supply the I/O.
+This repository is Pigeon, as a standalone replacement for the old platform (named in
+[lineage.md](lineage.md)). It holds Pigeon's **pure capabilities**: code that parses, checks,
+renders, plans and decides, but never reads or writes anything itself. Each one is a crate with
+**its own version, changelog and release tag**, grouped by **domain** (`email`, `buckets`,
+`web`, `git`, …) and, within a domain, by **role** (`core`, `providers`, `import`,
+`templates`). The **host** is the runtime (`runtime/`: one Worker, one command line), which
+supplies the I/O; each space pins a runtime release (see "The runtime: hosts as data").
 
-Capabilities move in **one at a time**, from the platform and from `pigeon-cli` (see "Moving
-one in").
+Much of the design was drawn from the old platform: sections headed "Today" describe it, as the
+reason for the design, and [lineage.md](lineage.md) records which old component each crate
+supersedes. Nothing here depends on the old platform or stays compatible with it.
 
 ## The friction this design removes
 
-| # | Friction (seen in the platform and while building `pigeon-cli`) | Here |
+| # | Friction (seen in the old platform and while building `pigeon-cli`): why the replacement exists | Here |
 |---|---|---|
-| F1 | Pure code sits in crates that depend on `worker`: by a quick scan, nearly 10,000 lines of `pigeon-core` never touch it (`versions`, `privacy`, `merge3`, `pack`, `policy`, `approval`). Native hosts can't use them; `pigeon-cli` rewrote PKCE. | No crate here may depend on `worker`, an async runtime or anything that does I/O. CI enforces it. |
-| F2 | The same logic is written once per host. **Mail import over IMAP exists three times**: the Data Worker (`mail_backfill_imap.rs` over `pigeon_ingest::mail_backfill::imap`), the Python client (`mail-import.py`) and `pigeon-cli` (`mail-sync` plus its run engine). The Proton export manifest exists twice (Python, Worker). | Logic is written once as a **machine** that asks its host for effects (see "Two shapes"). Each host only executes effects. |
-| F3 | The platform's workspace builds WASM by default, so native tools need their own repository. | No default target. Every crate builds natively and for `wasm32-unknown-unknown`. |
+| F1 | Pure code sits in crates that depend on `worker`: by a quick scan, nearly 10,000 lines of the old platform's core crate never touch it (`versions`, `privacy`, `merge3`, `pack`, `policy`, `approval`). Native hosts can't use them; `pigeon-cli` rewrote PKCE. | No crate here may depend on `worker`, an async runtime or anything that does I/O. CI enforces it. |
+| F2 | The same logic is written once per host. **Mail import over IMAP exists three times**: the Data Worker (`mail_backfill_imap.rs` over the ingest crate's IMAP module), the Python client (`mail-import.py`) and `pigeon-cli` (`mail-sync` plus its run engine). The Proton export manifest exists twice (Python, Worker). | Logic is written once as a **machine** that asks its host for effects (see "Two shapes"). Each host only executes effects. |
+| F3 | The old platform's workspace builds WASM by default, so native tools need their own repository. | No default target. Every crate builds natively and for `wasm32-unknown-unknown`. |
 | F4 | All crates share the workspace version `0.1.0`; real versions exist only at run time, and two template majors are hand-kept lists inside `pigeon-blog`. | **Crate version = component version.** Two majors means two Cargo dependencies. |
 | F5 | A consumer pins a whole monorepo commit to use one crate, and the GitHub mirror trails the source of truth. | GitHub is the source of truth here; consumers pin per-crate tags. |
 | F6 | Tests may live only in the 60-second smoke suite, and version rules are checked after the fact. | Each crate has its own tests and fixtures. A release that breaks the previous release's fixtures must be a major bump with a migration. |
-| F7 | Big mixed crates: `pigeon-ingest` (17k lines) holds the bucket engine, mail backfill, Backblaze and Scaleway specifics, the data store and the wire protocol together. | One concern per crate, placed by domain and role. |
+| F7 | Big mixed crates: the old platform's ingest crate (17k lines) holds the bucket engine, mail backfill, Backblaze and Scaleway specifics, the data store and the wire protocol together. | One concern per crate, placed by domain and role. |
 | F8 | The public mirror needs a deny-list scan. | Public from day one: placeholders only, scanned by CI. |
 
 ## Domains and roles
@@ -60,7 +64,7 @@ pigeon-capabilities/
 │   ├── Cargo.toml
 │   ├── src/
 │   │   ├── lib.rs
-│   │   ├── version.rs                  Version, Requirement (from pigeon_core::versions)
+│   │   ├── version.rs                  Version, Requirement
 │   │   ├── component.rs                Component, Entry, Kind
 │   │   ├── address.rs                  Address { space, capability, tool }, SpaceRef { platform?, id }
 │   │   ├── change.rs                   Subject { to, change, basis }, Observed, the canonical encoding and its versioned digest
@@ -71,7 +75,7 @@ pigeon-capabilities/
 │   │   ├── pure.rs                     trait Pure, Tool, Error
 │   │   ├── env.rs                      Env { now_ms, entropy }, rng(label), day_utc, durations
 │   │   ├── problem.rs                  Problem { code, at, message, severity, data, next }, Problems
-│   │   ├── wire.rs                     Manifest (declarations), Call, Propose, Answer, caller signing (from pigeon-contract)
+│   │   ├── wire.rs                     Manifest (declarations), Call, Propose, Answer, caller signing
 │   │   ├── machine.rs                  trait Machine, Step, Snapshot { component, version, schema, at_ms, state, digest }, migrate
 │   │   └── fixtures.rs                 the fixture runner, run!()
 │   └── testing/                        pigeon-kit-testing: replays machines on transcripts
@@ -140,7 +144,7 @@ pigeon-capabilities/
 │   │   ├── rebase/                     pigeon-git-rebase          git.rebase
 │   │   └── history/                    pigeon-git-history         git.history
 │   │
-│   ├── spaces/                         a space: what it is, and its life (the platform's `instances`)
+│   ├── spaces/                         a space: what it is, and its life (it supersedes the old `instances`)
 │   │   ├── core/                       pigeon-spaces              spaces (the record, its layout, digest and diff)
 │   │   ├── catalogue/                  pigeon-spaces-catalogue    spaces.catalogue (resolve: what this space runs, and what a caller reaches)
 │   │   ├── federation/                 pigeon-spaces-federation   spaces.federation (permitted, reach: calls across spaces)
@@ -190,12 +194,9 @@ pigeon-capabilities/
 - **Rule**: `core` takes the domain's bare name; `providers/` drops out; `templates/<name>` takes
   the bare name, because templates are already named on their own (`site@1`); anything else is
   `<domain>.<folder>`. The crate is `pigeon-` plus the same parts joined with `-`.
-- **One rename**: the platform declares its bucket connectors as `data.read.backblaze`,
-  `data.read.scaleway` and `data.read.digitalocean`. They become `buckets.<provider>`, with a
-  changelog entry in the platform. The platform's five templates do not move: they are replaced
-  by `site` (see "Web: one template, built from blocks"). See [mapping.md](mapping.md) for every
-  component.
-- **Crates keep their platform names** where they move whole (`pigeon-email`).
+- The old platform's bucket connectors were `data.read.<provider>`; here they are
+  `buckets.<provider>`. Its five templates are replaced by `site` (see "Web: one template, built
+  from blocks"). See [lineage.md](lineage.md) for every component.
 - `xtask check` refuses a crate whose names break the rule, duplicates, and empty role folders.
 
 ### Gmail, Fastmail and iCloud are presets
@@ -213,7 +214,7 @@ Some capabilities answer a question; others run a job. `pigeon-kit` has one trai
 ### `Pure`: a function
 
 Given arguments, it gives an answer. Templates, parsers, checks and planners have this shape.
-The platform hosts each tool as an MCP tool; Rust callers use the crate's typed API directly.
+A host serves each tool to its callers; Rust callers use the crate's typed API directly.
 
 ```rust
 pub trait Pure {
@@ -264,18 +265,18 @@ replies, so each host owns only its socket:
                        │                                                    │
    host                │  email.import (machine)                            │
  ┌─────────────┐ steps │    ├─ email.protonmail / email.imap (requests)     │
- │ pigeon-cli  │◄─────►│    ├─ transfer (frames, signing)                   │
- │ Data Worker │effects│    └─ content (dedupe, manifest, receipt)          │
+ │ pigeon (CLI)│◄─────►│    ├─ transfer (frames, signing)                   │
+ │ the Worker  │effects│    └─ content (dedupe, manifest, receipt)          │
  │ (WASM)      │       │                                                    │
  └─────┬───────┘       └────────────────────────────────────────────────────┘
        │ executes: TCP/TLS socket, HTTPS POST, SQLite or Durable Object storage, timers
        ▼
-  Bridge / Gmail / iCloud / Fastmail ─────────► the space's Data Worker
+  Bridge / Gmail / iCloud / Fastmail ─────────► the space's Worker
 ```
 
-- **One import, every host.** The CLI runs `email.import` over a local socket and SQLite; the
-  Data Worker runs **the same version** over `connect()` and its storage. The Python client
-  retires. A fix lands once, and a space pins which import logic its imports run.
+- **One import, every host.** The CLI runs `email.import` over a local socket and local
+  storage; the space's Worker runs **the same version** over `connect()` and its storage. A fix
+  lands once, and a space pins which import logic its imports run.
 - **Fixtures are transcripts.** A machine's fixture is a list of outcomes and the effects
   expected after each. `pigeon-kit-testing` replays them, so retries, UIDVALIDITY resets and
   Ctrl-C are tested without a network, the same way on every host.
@@ -286,7 +287,7 @@ replies, so each host owns only its socket:
 
 ## Declarations, the catalogue and spaces
 
-The platform keeps its catalogue by hand: `catalogue.rs` (910 lines) lists every capability's
+The old platform kept its catalogue by hand: `catalogue.rs` (910 lines) lists every capability's
 name, summary, components, dependencies and placements, and `console/options.rs` (1.4k) lists
 every setting. Both sit apart from the code they describe, so they drift, and a new capability
 means editing them. The space's record (`instances/record.rs`) then has to know each capability's
@@ -297,7 +298,7 @@ The catalogue does three jobs. Each goes to the part that knows the answer:
 | Job | Question | Owner |
 |---|---|---|
 | **Declaration** | What is `email.import`? Which settings, with which values, does it take? | the capability, in the shape `kit` defines |
-| **Offer** | What does this host carry, at which versions, and where may each run? | the host (the platform, the CLI) |
+| **Offer** | What does this host carry, at which versions, and where may each run? | the host (the runtime) |
 | **Selection** | What does *this* space turn on, pinned how, placed where, with which values? | the space |
 
 ### Declaration: in each capability, typed by `kit`
@@ -327,7 +328,7 @@ is not a code change.
 ### Offer: one macro call in each host
 
 ```rust
-// in the platform
+// in the runtime
 pub static OFFER: Offer = catalogue![
     site_v1 => Placement::Inline,
     site_v2 => Placement::Inline,          // a second major, carried only while a space pins site@1
@@ -338,9 +339,7 @@ pub static OFFER: Offer = catalogue![
 
 The host lists the crates it links and where each may run (home only, inline, its own Worker).
 It cannot list a capability it does not carry, or miss one it does. Two majors of `site` are two
-entries, so the offer replaces the `carried!` table. The CLI's offer is short: `email.import`
-and its providers. `xtask catalogue` writes `catalogue.json` for the whole repository, for docs.
-Platform settings become the platform's own declaration, checked by the same `options` engine.
+entries. `xtask catalogue` writes `catalogue.json` for the whole repository, for docs.
 A capability in another Worker sends its declarations in its manifest (`kit::wire`, see
 "Foundations in `kit`"); the offer adds them with `Placement::Remote`, and `resolve` treats them
 as it treats linked ones.
@@ -377,10 +376,8 @@ of `resolve`. There is no `catalogue/` domain.
 
 ### The cost
 
-- **Approvals are bound to the record's digest**, and the record's stored form "must not change"
-  without a migration. Reshaping `capabilities` is done as `layout.rs` did the last reshape: read
-  both forms, write the new one once, refuse a setting given in both. `spaces/core` moves at a new
-  major.
+- **Approvals are bound to the record's digest**, so a change to the record's shape voids the
+  approvals pending on it. `spaces/core` changes the record's shape only at a new major.
 - **`kit` is under every crate**, so a breaking change there is a major for all of them. It holds
   types and checks only, never entries, and changes rarely.
 
@@ -412,7 +409,7 @@ does not hold is a conflict, listed and never touched.
 
 ### Today
 
-The platform carries five templates in four crates: `blog` (two majors, a Zola theme and a
+The old platform carried five templates in four crates: `blog` (two majors, a Zola theme and a
 native one), `branding` and `fly` (two families in one crate), `landing` and `timeline`. Each
 reads its own repository layout and renders its own fixed page. They repeat the same parts:
 `site.toml`, Markdown, safe links, a footer, a header, digests. Fly's hero cannot go on a blog,
@@ -517,24 +514,17 @@ template.
 - **One version for the template, blocks inside it**: a site pins `site@1`; a block change is a
   release of `web.blocks` and then of `site`, with the changelog naming the block.
 
-### Leaving the old templates
+### The old templates
 
-The old templates promise the same bytes to the sites that pin them, so they are not changed or
-moved. They stay frozen in the platform's `pigeon-sites` until no space pins them:
-
-1. `site::convert` (pure) reads a `blog@1`, `blog@2`, `branding@1`, `fly@1`, `landing@1` or
-   `timeline@1` repository and writes the equivalent `site.toml` and `content/*.toml`.
-2. The platform's site migration stages the converted site beside the live one and shows both;
-   the person approves the switch with their passkey. Pages will not be byte-identical, so this
-   is a reviewed change, not a silent one.
-3. The blog's repository and fly's go first. When `capabilities_upgrade_plan` shows no space
-   pins an old template, it is removed from the platform.
+`site` does not read the old templates' repositories. A site is written for `site` directly
+(`.pigeon/site.toml`, `content/*.toml`). pigeon-fly's page was converted once from `fly@1`
+while this was built; the converters are gone.
 
 ## The console: each capability's schema, built by `site`
 
 ### Today
 
-The console (about 8.6k lines of Rust and 9k of JS, CSS and fixtures in the platform) knows every
+The old platform's console (about 8.6k lines of Rust and 9k of JS, CSS and fixtures) knows every
 capability from the outside: `ops.rs` hand-lists the tools the browser may read, `write.rs`'s
 `ACTIONS` (1.9k) hand-lists every write, `sections.rs` and `areas.rs` hand-list areas and views,
 `options.rs` holds every capability's settings form, and `web/views/*.js` (about 6k) draws each
@@ -611,7 +601,7 @@ what the capability's own read tools answer.
                      ── approve / deny (passkey)  ──► host ──► approvals ──► apply
 ```
 
-- **One build per platform release**, not per space: the bundle carries every panel the host
+- **One build per runtime release**, not per space: the bundle carries every panel the host
   offers. Which panels show for a person and a space comes at run time from
   `spaces.catalogue::resolve` (what the space runs, and what the caller reaches in peers).
 - **One script**, owned by the `site` template's `console` variant: it fetches reads, renders
@@ -663,8 +653,8 @@ change, ready to copy. The console never edits.
 - **Moves**: the settings engine to `kit/options` (shown read-only, as each capability's
   `settings` panel, generated from its declaration); `options_read`'s pure `drawer` and `list`
   to `spaces/catalogue`; session rules to `identity/core`; area ids to `kit::console`.
-- **Stays in the host**: `/app` routing, response headers and the CSP, the session cookie,
-  `gather` (the reads), the two write endpoints' I/O, and serving the bundle.
+- **The host does**: routing, response headers and the CSP, the session cookie, the reads,
+  the write endpoints' I/O, and serving the bundle.
 
 ### The cost
 
@@ -678,7 +668,7 @@ change, ready to copy. The console never edits.
 
 ### What makes unified approvals hard today
 
-The platform's rules are right: a passkey bound to a digest, used once, policy checked again when
+The old platform's rules are right: a passkey bound to a digest, used once, policy checked again when
 it runs. But they are kept by seven mechanisms, each with its own subject:
 
 | Mechanism | Approves | Digest over | Run after by |
@@ -926,7 +916,7 @@ flowchart TB
 
 ### Today
 
-The platform's `mcp-federation` capability (`federation.rs`, 412 lines; `docs/plans/mcp-federation.md`)
+The old platform's `mcp-federation` capability (`federation.rs`, 412 lines; `docs/plans/mcp-federation.md`)
 lets one OAuth MCP connection to the home space read a linked space. Its rules are right:
 
 - **bilateral**: each record grants the peer, the person, the app (or all the person's apps) and
@@ -1024,9 +1014,8 @@ Effect::Call { to: Address, args: Value }
 
 | Executor | When | What crosses |
 |---|---|---|
-| `local` | the same platform and Directory (today) | nothing; the platform dispatches in the destination's scope |
-| `binding` | another Worker of the same platform (`remote.rs`) | the bound Worker's own caller signature, as now |
-| `platform` (later) | a space on another Pigeon platform | a short-lived assertion signed by the source platform, exchanged at the destination for a scoped token (OAuth token exchange, RFC 8693); never the client's token |
+| `local` | the caller's own space, on its own host | nothing; the host runs the call in the destination's scope |
+| `platform` | a space on another Pigeon platform (each host is a platform of one space, plan.md, N7) | a short-lived assertion signed by the source platform, exchanged at the destination for a scoped token (OAuth token exchange, RFC 8693); never the client's token |
 
 The assertion's format and checks are pure and live in `identity/oauth`; only the HTTP is the
 host's.
@@ -1053,15 +1042,14 @@ flowchart LR
   end
   subgraph HOST["host executors"]
     LOCAL["local"]
-    BIND["binding"]
-    PLAT["platform (later)"]
+    PLAT["platform"]
   end
   PERSON --> ADDR --> FED
   DECL --> FED
   REC --> FED
   MEM --> FED
   FED --> RES
-  FED -->|allowed| LOCAL & BIND & PLAT
+  FED -->|allowed| LOCAL & PLAT
   FED --> AUD
 ```
 
@@ -1069,11 +1057,9 @@ flowchart LR
 
 - **Wider than today.** Any read tool may be marked shareable. The guards are the same as
   today's, applied generally: not shareable unless declared, both sides grant, re-read per call.
-- **The record changes shape again**: `share` and `accept` replace `federation`. It rides the
-  same one-time migration as generic `capabilities` (plan.md, P2).
-- **Across platforms is new work**: trust between platforms, their identities, revocation over a
-  network. The design leaves room for it; it comes last, after the same-platform path runs on the
-  pure decision.
+- **Across platforms is more work**: trust between platforms, their identities, revocation over
+  a network. It was built pure in P8 and turned on for a pair of hosts in Rollout 2 (plan.md,
+  N7).
 
 ## The console, per space
 
@@ -1106,29 +1092,25 @@ options = { mount = "path", path = "/console" }            # example.test/consol
 
 `spaces.plan` turns the record into steps in the space's own account:
 
-1. **Install the bundle**: `site`'s `console` variant at the pinned version, installed into the
-   space's account as `site_worker.js` is today. Upgrading it is a plan, approved.
+1. **Serve the bundle**: `site`'s `console` variant, carried by the runtime's Worker at the
+   space's pinned runtime. Upgrading it is a plan, approved.
 2. **Route it**: the custom domain or route on the space's one Worker, and DNS if needed.
-3. **Register it**: the console is an **OAuth client of the platform** for its origin
-   (`https://console.example.test/callback`), like the CLI and the iOS app.
-4. **Enrol a passkey** for its domain (below).
+3. **Enrol a passkey** for its domain (below).
 
 Turning it off is the reverse, under the ledger rule. **Requests stay same-origin**: the page
-talks only to its own host (`/api/*`); the space's Worker keeps the OAuth tokens in an HttpOnly
-cookie and forwards calls to the platform, so no token reaches script and the CSP keeps
-`connect-src 'self'`. The platform's `/app` becomes the home space's console, mounted on the
-platform's domain by the same means; old bookmarks redirect.
+talks only to its own host (`/api/*`); the space's Worker keeps the session in an HttpOnly
+cookie, so no token reaches script and the CSP keeps `connect-src 'self'`.
 
 ### Passkeys on the space's domain
 
-A passkey belongs to one RP ID, so the platform's passkeys do not work on `example.test`.
+A passkey belongs to one RP ID, so one domain's passkeys do not work on `example.test`.
 
 | Option | How | Limit |
 |---|---|---|
-| Related Origin Requests (WebAuthn L3) | the platform lists console origins in `/.well-known/webauthn` | about five distinct domains per list; not in older browsers |
+| Related Origin Requests (WebAuthn L3) | the host lists console origins in `/.well-known/webauthn` | about five distinct domains per list; not in older browsers |
 | **A passkey per console domain** (chosen) | turning a console on enrols a passkey for its domain, approved with one the person already has | one enrolment per domain |
 
-Approvals are bound to the person and the digest, not to a domain: the platform keeps each
+Approvals are bound to the person and the digest, not to a domain: the host keeps each
 person's credentials for every domain and accepts any. It verifies `clientDataJSON.origin`
 exactly against the origins it knows, so a page on a lent subdomain cannot use an assertion for
 its parent's RP ID. `site_passkeys` already keeps per-space passkeys for visitors; this extends
@@ -1142,9 +1124,8 @@ it to owners and members (`identity.passkeys`).
 | approvals | `pigeon approvals`; `pigeon approve <id>` |
 | secret input | `pigeon secret set buckets.backblaze application_key` (value on stdin) |
 
-`approve` and `secret set` take the passkey on a **small fixed ceremony page of the platform**:
-one card or one slot, then back to the terminal, as `pigeon space authorize` does. It is not the
-console. The iOS app approves as it does today.
+`approve` and `secret set` take the passkey on a **small fixed ceremony page of the host**:
+one card or one slot, then back to the terminal. It is not the console.
 
 ### Every space you reach, in one console
 
@@ -1158,7 +1139,7 @@ spaces shared with it        only the tools granted by share/accept
   spaces, `spaces.catalogue::resolve` each space's panels, and every read is an `Address` checked
   by `permitted` on each call, so a revoke hides a space at once.
 - **A headless space needs nothing**: its panels are in the declarations and the bundle carries
-  every panel the platform offers; another space's console shows them, limited by your role.
+  every panel the runtime offers; another space's console shows them, limited by your role.
 - **A space switcher** labels how you reach each space (`this console`, `member · Owner`,
   `member · Viewer`, `shared · 3 reads`).
 - **Approvals across spaces**: one list of every card you must answer, each naming its space;
@@ -1176,7 +1157,7 @@ The record already allows several zones (`zones: Vec<String>`), but what answers
 four places: `redirects` (a whole host to a URL, `site_redirect.js`), each site's `targets`
 (`Zone`, `Domain`, `PathMount` with one segment, `Subdomain`), each site's `auth` and `allow`
 (passkey sign-in for a whole site, `site_passkeys`, with the RP ID the site's host), and the
-console on the platform's host. A site is public or private as a whole; a private path inside a
+console on the old platform's host. A site is public or private as a whole; a private path inside a
 public site cannot be said.
 
 ### Zones
@@ -1292,7 +1273,7 @@ rough-pear.example.test     soft-car.example.test     blue-night.example.test
 
 ### What exists today
 
-The platform already serves **platform subdomains**: a hostname in the platform's own zone,
+The old platform served **platform subdomains**: a hostname in the platform's own zone,
 served by `pigeon-sites`, forwarded to the space Worker's protected `workers.dev` origin, which
 accepts only requests bearing its origin key (`site_origin.js`, `PIGEON_ORIGIN_KEY`); the plan
 keeps them (`SeenSubdomain`, `subdomain:{hostname}`), and `instance_subdomains` lists them. Their
@@ -1376,8 +1357,7 @@ name is not a share.
 `spaces/names` (pure): generation, word lists, reserved labels, the lease model and its checks,
 with fixtures fixing `Env`. `spaces/plan`: the lender's wildcard DNS, route and lease table; the
 borrower's origin and its mounts. `spaces/core`: `lend` and `borrow` in the record.
-`approvals`: the two-party lease. The platform's own subdomains become leases from the platform's
-zone, and new ones get generated names.
+`approvals`: the two-party lease. Every lent name is generated.
 
 ## Foundations in `kit`: wire, env, snapshots, problems
 
@@ -1385,55 +1365,33 @@ Four things every crate relies on, settled before the crates that use them move.
 
 ### `kit::wire`: the contract between Workers, as declarations
 
-**Today.** `pigeon-contract` (1.2k lines) is how the core Worker speaks to the capability Workers
-(`pigeon-sites`, the model and CI gateways, the proxy) over service bindings: `wire.rs` (380:
-`CONTRACT = 1`, peers one version behind accepted, `Manifest` → `CapabilityManifest { tools,
-sections, routes, footprint, secrets, wants, versions, options: Value }`, `CallRequest`, `OPS`
-and eleven `CORE_OPS`), `caller.rs` (310: the signed caller, HMAC, a minute, a nonce, bound to
-op and body; already pure), `keys.rs`, `ask.rs` and `serve.rs` (I/O). `CapabilityManifest` is a
-declaration written out by hand for the wire, so the platform has two catalogue models, linked
-and remote, and `remote.rs` translates between them every minute.
-
-**Design.** One type: a manifest is a list of declarations.
+One type: a manifest is a list of declarations, so a host has one catalogue model whether a
+capability is linked or served by another Worker.
 
 ```rust
-pub const CONTRACT: u32 = 2;                  // 2 = declarations; 1 still accepted
+pub const CONTRACT: u32 = 2;                  // 2 = declarations
 pub struct Manifest { pub contract: u32, pub worker: String, pub commit: String,
                       pub declarations: Vec<Declaration> }
-pub struct Call    { pub to: Address, pub args: Value, pub caller: Signed }    // was CallRequest
-pub struct Propose { pub subjects: Vec<Subject>, pub caller: Signed }         // was the `approval` op
+pub struct Call    { pub to: Address, pub args: Value, pub caller: Signed }
+pub struct Propose { pub subjects: Vec<Subject>, pub caller: Signed }
 pub struct Answer  { pub result: Result<Value, Problems> }                     // typed refusals
 ```
 
-| `CapabilityManifest` | Becomes |
-|---|---|
-| `tools` | `ToolSpec`s: access, shareable, schema from the types |
-| `sections` | the capability's `console.toml` panels |
-| `secrets` (`SlotSpec`) | `console.toml` secret slots, with their state tool |
-| `options: Value` | typed `OptionSpec`s; the core no longer re-checks untyped JSON |
-| `versions` | the declaration's version, serves and changelog |
-| `footprint` | the declaration's `architecture` part |
-| `wants` | declared `events` |
-| `routes` | `Placement::Remote { worker, routes }` |
-
-- `wire.rs`'s types and `caller.rs`'s `sign`/`verify` move to `kit::wire`. `ask.rs`, `serve.rs`
-  and `keys.rs` stay in the platform as a small adapter crate (`pigeon-wire-worker`).
-- The core's own ops (`credential*`, `ci_scope`, `sites_scope`, `verify`, `grant`,
-  `deploy_grant`, `service_user`) become tools of the platform's own declaration; `dispatch`
-  becomes `Call` with an `Address`; `approval` becomes `Propose`. `CORE_OPS` and
-  `CALLERLESS_OPS` go: "callerless" is a declared attribute.
-- **Versioning**: `kit::wire`'s major is the contract number. The rule it already states (fields
-  only added, unknown fields ignored, one version behind accepted) becomes checked: golden JSON
-  fixtures for every message both ways, every previous-major fixture parsed in CI, and
-  `cargo semver-checks` on the types.
-- **Rollout**, receiver first as `caller.rs`'s context was: the core accepts 1 and 2; each Worker
-  moves to 2 as its capability moves here; 1 goes when no manifest speaks it.
+- A manifest's parts are the declaration's: `ToolSpec`s (access, shareable, schema from the
+  types), the `console.toml` panels and secret slots, typed `OptionSpec`s, the version and
+  changelog, the `architecture` part, declared `events`, and `Placement::Remote { worker,
+  routes }`.
+- `sign` and `verify` give the signed caller: HMAC, a minute, a nonce, bound to the call and its
+  body. "Callerless" is a declared attribute.
+- **Versioning**: `kit::wire`'s major is the contract number. Fields are only added and unknown
+  fields ignored, checked by golden JSON fixtures for every message both ways and
+  `cargo semver-checks` on the types. Contract 2 is the only one spoken.
 
 ### `kit::env`: time and randomness are inputs
 
 **Today.** Mixed: `approval.rs` takes `now_ms` (33 times) and `caller::sign` takes `now_ms` and
 a nonce, but `s3.rs` reads `Date::now()` inside its signing, and `tokens.rs`, `identity.rs`,
-`notify.rs` and `artifacts.rs` read the clock themselves; `pigeon-core` depends on `getrandom`.
+`notify.rs` and `artifacts.rs` read the clock themselves; the old platform's core crate depends on `getrandom`.
 
 **Design.**
 
@@ -1465,8 +1423,9 @@ pub fn parse_duration(s: &str) -> Result<Duration, Problems>;   // "15m", "30d"
 
 ### `kit::machine::Snapshot`: resuming across versions
 
-**Today.** Each long job keeps its state its own way (the CLI's SQLite `state.rs`, the Data
-Worker's backfill checkpoints, the ingest engine's runs, `land/state.rs`, `retire.rs`'s journal),
+**Today.** In the old platform, each long job kept its state its own way (the CLI's SQLite
+`state.rs`, the Data Worker's backfill checkpoints, the ingest engine's runs, `land/state.rs`,
+`retire.rs`'s journal),
 and none records which version wrote it. An upgrade during a long import is assumed to work.
 
 **Design.**
@@ -1558,8 +1517,7 @@ pub struct Problems(Vec<Problem>);     // always a list, reported together
 ### When
 
 `env` and `problem` come at step 0: every crate's signatures use them. The snapshot rules come at
-step 0 too, before `email.import` becomes a machine (step 5). `wire` (contract 2) comes with the
-first capability hosted in another Worker (`site`, which `pigeon-sites` serves, step 7).
+step 0 too, before `email.import` becomes a machine (step 5).
 
 ## The runtime: hosts as data
 
@@ -1596,7 +1554,7 @@ changelog.
 | `runtime/worker` | The one Worker: serving (`web.routes`, `site`), mail (`email.receive`), lending and borrowing (`spaces.names`), the passkey gate and the console (`web.console`, `identity.passkeys`), the executor and its cron (`approvals`, `cloud.tokens`, `spaces.plan`), federation (`spaces.federation`, `identity.oauth`). |
 | `runtime/cli` | `pigeon`: build, plan, propose, bootstrap, apply, for any space's repository. |
 
-**One bundle per release, not per space.** As for the console ("one build per platform
+**One bundle per release, not per space.** As for the console ("one build per runtime
 release"), the Worker is built once per runtime version and released with its modules' SHA-256
 and the bundle's digest. Every space runs the same bytes; what differs reaches the Worker as
 data at upload:
@@ -1667,41 +1625,37 @@ Worker that reads both, then the change (the borrower's move to a `home` record 
 
 ## Pinning and consuming
 
-1. **Build pin: which versions a host carries.**
-   `pigeon-email-import = { git = "https://github.com/pigeon-fly/pigeon-capabilities", tag = "email.import-v1.0.0" }`.
-   `Cargo.lock` records the commit. Bumping is a one-line PR that shows the changelog in between.
-2. **Space pin: which carried version a space runs.** Set only with the person's passkey. Today
-   it is `Instance.pins` (`{"email.import": "^1", "site": "^1"}`); once `spaces/core` moves, each
-   capability the space turns on carries its own `pin` (see "Selection: in the space").
-3. **Carrying two majors**: two renamed dependencies on two tags, registered as two entries in the platform's
-   offer (`catalogue![…]`). `spaces.catalogue::resolve` picks the newest offered version the space's pin allows, so a
-   space can stay on `email.import` 1.x while another moves to 2.x. Carry at most two majors, and
-   the older one only while a space pins it (`capabilities_upgrade_plan` reports when it can go).
-4. **The CLI checks before it runs.** `pigeon data import` asks the space which `email.import`
+1. **Build pin: which versions the runtime carries.** `runtime/` depends on the crates here by
+   path, so a runtime release carries exactly the crate versions of its commit, and its
+   changelog names them.
+2. **Runtime pin: which release a space runs.** `.pigeon/host.toml` names `runtime =
+   "<version>"` and `bundle = "sha256:…"`. Bumping it is a one-line change, planned and approved
+   with the owner's passkey.
+3. **Space pin: which carried version a capability runs.** Each capability the space turns on
+   carries its own `pin` (see "Selection: in the space"), set only with the person's passkey.
+4. **Carrying two majors**: two renamed dependencies, registered as two entries in the runtime's
+   offer (`catalogue![…]`). `spaces.catalogue::resolve` picks the newest offered version the
+   space's pin allows, so a space can stay on `email.import` 1.x while another moves to 2.x.
+   Carry at most two majors, and the older one only while a space pins it.
+5. **The CLI checks before it runs.** `pigeon data import` asks the space which `email.import`
    version it pins and refuses to run a carried version outside that range. A Mac's import then
    behaves exactly as the Worker's would for that space.
 
-## Moving one in
+## Adding a capability
 
-Each move is code here first, built in the phases of [plan.md](plan.md) without a release; the
-host side follows at the stand-up. The checklist lives in `docs/moving.md`:
+1. **Here:** `cargo xtask new capabilities/<domain>/<role>` makes the folder, `Cargo.toml`,
+   `CHANGELOG.toml` and fixture skeleton. The crate is pure; its fixtures are its contract.
+2. **The runtime:** add it to the offer (`catalogue![]`) and its executors, if it asks for new
+   effects, and release the runtime.
+3. **A space:** bump its runtime pin and turn the capability on in its record, each a plan the
+   owner approves.
 
-1. **Here:** `cargo xtask new email/providers/protonmail` makes the folder, `Cargo.toml`,
-   `CHANGELOG.toml` and fixture skeleton. Bring the code in with its history (`git subtree split`
-   on its old directory) when it comes as a whole crate; copy it when it's part of a bigger one.
-   Strip anything impure back to the host. Turn its smoke tests into fixtures.
-2. **Host, at the stand-up:** release it at 1.0, then replace the old code with the tagged dependency, keep only the executors, add it
-   to the host's `catalogue![]` offer, and land as usual (through the Lander for the platform, a PR for the CLI).
-
-### Order
-
-The order of work is in [plan.md](plan.md): ten build phases, then one stand-up that wires the
-hosts, migrates and tests.
+The order of work is in [plan.md](plan.md).
 
 ## Ownership and CI
 
 - **`CODEOWNERS` by domain**: `capabilities/email/**`, `capabilities/web/**` and so on, so a
-  person can own a domain. The `kit` is owned by the platform's owner.
+  person can own a domain. The `kit` is owned by the repository's owner.
 - **`docs/domains/<domain>.md`**: what belongs in the domain, its crates and its layer map,
   generated by `xtask graph` and checked in CI.
 - **CI runs only what a change affects**: `xtask affected` maps changed paths to crates and their
@@ -1712,41 +1666,32 @@ hosts, migrates and tests.
 
 ## Open questions for the person
 
-1. **Licence**: GPL-3.0-or-later like the platform, or MPL-2.0 / Apache-2.0 so others can embed
-   the crates? **Decided: MIT**, so anyone can embed the crates.
+1. **Licence**: GPL-3.0-or-later like the old platform, or MPL-2.0 / Apache-2.0 so others can
+   embed the crates? **Decided: MIT**, so anyone can embed the crates. The code derived from the
+   old platform was relicensed MIT by its owners (2026-12-10).
 2. **Tags or a registry**: git tags now; a private sparse Cargo registry served from R2 later
    would allow `version = "^1"` requirements.
-3. **Which host leads `email.import`**: this plan switches the CLI first and the Data Worker
-   second. Or should the Worker lead, since it holds the running backfills and their checkpoints?
-   **Decided (P9): the Data Worker leads, the CLI follows.** The Worker holds the running
-   backfills, their checkpoints and their manifest parts, so it switches first and no live run
-   is left on the old code: its run record resumes as `email.import`'s schema 1
-   (`{"from": "platform", "job", "run"}`), migrated into per-mailbox cursors with its counts and
-   its next manifest part, its sealed password never read (the host passes the secret). The
-   CLI has only its `cursors` table, which migrates the same way whenever it switches
-   (`{"from": "cli", …}`), and then checks the space's pin before it runs ("Pinning and
-   consuming", 4). Both migrations are in the crate, so the order is a choice of risk, not a
-   constraint.
-4. **Space-pinned import logic**: should `email.import` and `buckets.import` be pinned per space
-   (as above), or follow whatever the platform carries, as most components do today?
+3. **Which host leads `email.import`**: the CLI or the Worker?
+   **Decided (P9): the Worker leads, the CLI follows.** **Since 2026-12-10** both are the
+   runtime's, released together, and no run is carried over from the old platform: every import
+   starts on `email.import`'s current schema.
+4. **Space-pinned import logic**: should `email.import` and `buckets.import` be pinned per space,
+   or follow whatever the host carries?
    **Decided (P9): pinned per space, both.** They are the machines whose runs outlive a
-   deploy, so the space's pin says which carried version a run may resume on:
-   `decide_resume` honours it (a platform run stays on `^0.1` beside a later major that no
-   longer reads its schema, rather than being stranded), and the CLI refuses a version
-   outside it, so a Mac's import and the Worker's behave the same for one space. A space
-   starts on the major the host carries at the stand-up; moving the pin takes the passkey, as
-   any pin.
-5. **Approval**: should a major build-pin bump in the platform wait for your passkey?
+   deploy, so the space's pin says which carried version a run may resume on: `decide_resume`
+   honours it, and the CLI refuses a version outside it, so a Mac's import and the Worker's
+   behave the same for one space. Moving the pin takes the passkey, as any pin.
+5. **Approval**: should a major runtime pin bump wait for your passkey?
+   **Since H4**: yes. The runtime pin is in `.pigeon/host.toml`, and changing it is a plan the
+   owner approves, as any other.
 6. **`buckets`** (decided): the earlier draft said `storage/` to keep connector names, but
    those are `data.read.*`, so no name fitted unchanged. `buckets/` says what it is.
 7. **`spaces`** (decided): the word throughout. DigitalOcean's Spaces stay under
    `buckets/providers/digitalocean` and are called that only there.
 8. **The record's migration**: making `capabilities` generic changes every record's digest once.
    Should that one-time migration wait for your passkey per space, or once for all?
-   **Decided (P2): once for all.** `spaces.migrate` proposes one bundle with a subject per
-   space (`<space>:spaces.migrate`), each bound to the digest of its record as stored; one
-   passkey approves it. A record that does not read is left as it is and listed; approvals
-   pending on an old digest go stale and are proposed again.
+   **Withdrawn (2026-12-10)**: no record is migrated. A space starts on the current record; the
+   old platform's records are not read.
 9. **Federation's direction**: keep "home to linked only" as the default policy rule, or allow
    linked spaces to share with each other once both sides grant?
    **Decided (P2): home to linked stays the default.** `spaces.federation::Rules { direction }`
@@ -1755,16 +1700,15 @@ hosts, migrates and tests.
    both are needed either way.
 10. **Federation across platforms**: wanted at all, and if so, which platforms are trusted, and
     who approves that trust (a passkey on each side)?
-    **Built in P8, pure and off; whether to turn it on stays open until the stand-up.** If
-    on: the home space's `[[trust]]` names each trusted platform (its home space, issuer and
-    ES256 keys); adding, changing or removing one is `spaces.trust`, a trust write (never
+    **Built in P8, pure and off by default; turned on for one pair of hosts in Rollout 2
+    (plan.md, N7).** When on: the home space's `[[trust]]` names each trusted platform (its
+    home space, issuer and ES256 keys); adding, changing or removing one is `spaces.trust`, a trust write (never
     delegable) approved by both platforms' owners (`owner:home-a`,
     `owner:home-b@platform-b.example.test`). Calls carry a five-minute assertion signed by the
     source platform, exchanged at the destination (RFC 8693, `identity.oauth::exchange`) for a
     five-minute token narrowed to the tools shared; `spaces.federation::Rules {
     across_platforms }` is false by default. Leases across platforms stay refused.
-11. **The template's name** (decided): `site`. Each `site.toml` names `site@1`; `convert`
-    moves blog, branding, fly, landing and timeline sites onto it.
+11. **The template's name** (decided): `site`. Each `site.toml` names `site@1`.
 12. **Who proposes changes** now the console cannot: the CLI and MCP (agents included) as
     here, or also the iOS app? Every proposal still ends as a card approved in the console.
     **Decided (P4): the CLI and MCP, agents included.** `web.console::cli` generates the
@@ -1854,7 +1798,8 @@ hosts, migrates and tests.
 - 2026-12-03: areas dropped at the person's ask: domains side by side, the same role folders in
   each (`core`, `providers`, jobs, `templates`), names derived from the path with no overrides.
 - 2026-12-03: the bucket domain is `buckets`, not `storage` (the connectors are `data.read.*`).
-  `timeline` and `fly` sit under `web/templates`. Added [mapping.md](mapping.md).
+  `timeline` and `fly` sit under `web/templates`. Added `mapping.md` (now
+  [lineage.md](lineage.md)).
 - 2026-12-03: the catalogue is no longer a domain. Its types and the settings engine go to `kit`
   (`declare`, `options`), each capability carries its own declaration, each host its offer
   (`catalogue![]`, replacing `carried!`), and the space its selection, resolved by
@@ -1874,7 +1819,7 @@ hosts, migrates and tests.
   versioned digest over meaning, policy by attributes, approver sets, one executor, general
   delegation, and `Effect::Approve` for machines.
 - 2026-12-04: foundations in `kit`: `wire` (the contract between Workers, as declarations;
-  `pigeon-contract` mapped), `env` (time and randomness as inputs), `machine::Snapshot` (resuming
+  the old contract mapped), `env` (time and randomness as inputs), `machine::Snapshot` (resuming
   across versions), `problem` (one shape for every refusal, with stable codes).
 - 2026-12-04: the console is a capability each space turns on, served by the space's Worker on
   its own zone (a subdomain or a path), an OAuth client of the platform with a passkey per
@@ -1893,3 +1838,7 @@ hosts, migrates and tests.
   `runtime/`, a workspace of its own above the pure crates; a space's repository keeps only its
   record, its host settings and its content. One Worker bundle per runtime release, the record
   and settings passed as data. Phases H0 to H7 in plan.md.
+- 2026-12-10: independence. pigeon-capabilities is a standalone replacement for the old
+  platform, not a library it adopts: the runtime is the host, and the spaces pin it. Contract 1,
+  the record migration, resuming old runs and the old-template converters are gone; `mapping.md`
+  became [lineage.md](lineage.md), a record of what each crate supersedes.

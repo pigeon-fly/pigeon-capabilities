@@ -1,8 +1,0 @@
-summary = "A template convert does not know is refused."
-tool = "convert"
-input.repo.files.".pigeon/site.toml" = '''
-template = "gallery@1"
-'''
-
-[expect]
-problems = ["site.convert"]

@@ -13,9 +13,6 @@
 //!   [`compile`] notes each zone with no route.
 //! - **A private path admits** the space's members, invited visitors and named groups (open
 //!   question 22, decided); people of a federated space are invited as visitors.
-//!
-//! Ported from the platform's `instances/redirects.rs` (the redirect map and its answer),
-//! `record.rs` (`redirect_target`, the redirect checks) and `site_mount.rs` (path mounts).
 #![forbid(unsafe_code)]
 
 pub mod codes;

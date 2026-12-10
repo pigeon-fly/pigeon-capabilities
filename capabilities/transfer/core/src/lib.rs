@@ -1,5 +1,5 @@
-//! `transfer`: moving bytes into a space (design.md, "Domains and roles"; mapping.md, "upload
-//! paths"). Hosts move the bytes; this crate says how to cut them and proves what arrived.
+//! `transfer`: moving bytes into a space (design.md, "Domains and roles"). Hosts move the bytes;
+//! this crate says how to cut them and proves what arrived.
 //!
 //! - [`parts`] cuts a size into numbered [`Part`]s ([`PART_BYTES`], at most [`MAX_PARTS`]);
 //!   [`frames`] cuts a small body into hashed 1 MiB [`Frame`]s.
@@ -8,9 +8,6 @@
 //!   proving the whole at its end.
 //! - [`check`] compares what was expected with what was observed (`transfer.size_mismatch`,
 //!   `transfer.digest_mismatch`).
-//!
-//! Ported from the platform's `ingest/backup_digest.rs` and the chunking of
-//! `ingest/immutable_multipart.rs` and `ingest/protocol.rs`.
 #![forbid(unsafe_code)]
 
 pub mod codes;

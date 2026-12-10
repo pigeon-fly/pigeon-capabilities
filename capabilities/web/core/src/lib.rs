@@ -3,9 +3,7 @@
 //! matter, dates, the document shell and theme tokens, and a built site as data ([`Output`]),
 //! with its digest; how a bucket holds it ([`publish`]) and serves it ([`serve`]).
 //!
-//! Ported from the platform's templates (`blog`: `markdown.rs`, `content.rs`, `site.rs`, the
-//! `Date`; `landing` and `timeline`: `safe_link`). One rule is new: raw HTML in Markdown is
-//! shown as text.
+//! Raw HTML in Markdown is shown as text.
 //!
 //! Pure: no I/O, no clock. Static files are seen by path only.
 #![forbid(unsafe_code)]

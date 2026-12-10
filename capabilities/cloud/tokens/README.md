@@ -6,10 +6,9 @@ name, and the decisions over the account's token list. Pure: the host holds the 
 (whose only permission is to create API tokens), lists the permission groups and tokens, mints,
 applies and revokes.
 
-Component `cloud.tokens`, layer 2 (Part). Ported from the platform's minting (`tokens.rs`:
-`mint_body`, the permission-group lookup by name and scope, the `minted` name parser, the sweep
-and the soft ceiling; `split.rs`'s `purpose_permissions`), with the per-purpose table replaced
-by a per-step one.
+Component `cloud.tokens`, layer 2 (Part): `mint_body`, the permission-group lookup by name and
+scope, the `minted` name parser, the sweep and the soft ceiling, and the permissions each step
+needs.
 
 - `needs(steps, account, zones) -> Needs`: per `spaces.plan` step (`step_groups`, an exhaustive
   match), the permission groups by API name at account scope and on the zones it touches, each
@@ -45,7 +44,7 @@ Tools (read): `needs`, `mint_body`, `parse_name`, `sweep`, `ceiling`.
 | `attach_domain` (zone id), `detach_domain` (by hostname) | Workers Scripts Write | Workers Routes Write, DNS Write |
 | `add_dns`, `remove_dns` | — | DNS Write |
 | `add_route` (zone id), `remove_route` (by pattern) | — | Workers Routes Write |
-| `register_client`, `remove_client`, `add_relying_party`, `remove_relying_party` | — (the platform's) | — |
+| `register_client`, `remove_client`, `add_relying_party`, `remove_relying_party` | — (the host's) | — |
 | `enable_email_routing` | — | Zone Settings Write, DNS Write |
 | `set_mail_rule`, `remove_mail_rule` | — | Email Routing Rules Write |
 | `add_destination`, `remove_destination` | Email Routing Addresses Write | — |

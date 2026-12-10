@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.5"
+summary = "`convert` is gone: the readers of the old templates (`blog@1`, `blog@2`, `branding@1`, `landing@1`, `timeline@1`, `fly@1`), the `convert` tool and example, and the codes `site.convert`, `site.dropped` and `site.static`. Every site is already `site@1`, and a site builds exactly the same files: what a space pins (`site@1` at `^0.2`) is unchanged, so this is not a breaking entry. The converted one-page site stays as a build fixture (`build-page.toml`)."
+
+[[entry]]
 version = "0.2.4"
 summary = "Builds the new look options (web 0.4, blocks 0.4.1): `[theme] article = \"centred\"` centres every entry's article; `[theme] site_name = \"link\"` draws the header's site name as a link on every page but the home page (the 404 too), where it is marked current; `[footer] layout = \"split\"` and `powered_text` draw the footer in two columns. With `backdrop_end`, `<div class=\"backdrop-end\">` now wraps the end block and every block after it, so the plain background reaches the bottom of a long page. A site without the new keys builds the same pages, but for that wrapper on a page with a `backdrop_end` block, and the stylesheet. A collection's `meta` row at the end of each entry (web 0.4, blocks 0.4.1): its tags linked to their tag pages, the place and the name the timeline gives for the entry's date. The timeline is the file of the first `timeline` block naming the collection (`collection = \"posts\"`); none, or a `meta_tracks` track it lacks or that is not of kind spans or groups, is refused (`site.source`), naming the collection. A redaction bar's width goes in the entry's page rules. A site without `meta` builds the same files but the stylesheet."
 

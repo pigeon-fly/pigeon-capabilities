@@ -1,7 +1,6 @@
-//! Users and the rules about them (mapping.md, `users`: user and link rules). A user is a
-//! person (`standard`), an agent or app (`service`), or a site visitor (`site:<host>`). Only a
-//! person signs in to the console, approves, and is an admin; a service user acts for the
-//! person it is linked to.
+//! Users and the rules about them. A user is a person (`standard`), an agent or app (`service`), or
+//! a site visitor (`site:<host>`). Only a person signs in to the console, approves, and is an
+//! admin; a service user acts for the person it is linked to.
 
 use std::fmt;
 

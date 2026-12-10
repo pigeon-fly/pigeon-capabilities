@@ -1,6 +1,6 @@
 //! The site as a whole: what tool fixtures cannot say, such as what no public file holds.
 
-use pigeon_site::{Options, build, convert};
+use pigeon_site::{Options, build};
 use pigeon_web::Repo;
 
 /// A tool fixture's input.
@@ -114,58 +114,6 @@ fn a_whole_private_site_has_no_public_pages() {
     assert_eq!(pages, ["404.html"]);
     assert!(!out.files.contains_key("blog/posts/feed.xml"));
     assert!(!out.files["sitemap.xml"].body.contains("<url>"));
-}
-
-#[test]
-fn every_old_template_converts_to_a_site_that_builds() {
-    let fixtures = [
-        (
-            "blog@1",
-            include_str!("../fixtures/tools/convert-blog1.toml"),
-        ),
-        (
-            "blog@2",
-            include_str!("../fixtures/tools/convert-blog2.toml"),
-        ),
-        (
-            "branding@1",
-            include_str!("../fixtures/tools/convert-branding1.toml"),
-        ),
-        ("fly@1", include_str!("../fixtures/tools/convert-fly1.toml")),
-        (
-            "fly@1",
-            include_str!("../fixtures/tools/convert-fly1-page.toml"),
-        ),
-        (
-            "landing@1",
-            include_str!("../fixtures/tools/convert-landing1.toml"),
-        ),
-        (
-            "timeline@1",
-            include_str!("../fixtures/tools/convert-timeline1.toml"),
-        ),
-    ];
-    for (name, text) in fixtures {
-        let i = input(text);
-        let repo: Repo = i["repo"].clone().try_into().expect("a repo");
-        let converted = convert(&repo).unwrap_or_else(|p| panic!("{name}: {p}"));
-        let next = Repo {
-            files: converted.files,
-            statics: repo.statics,
-        };
-        let built = build(
-            &next,
-            &Options {
-                canonical: Some("https://example.test".into()),
-                private: Vec::new(),
-                console: None,
-                commit: String::new(),
-            },
-        )
-        .unwrap_or_else(|p| panic!("{name}: the converted site does not build: {p}"));
-        assert_eq!(converted.from, name);
-        assert!(built.output.files.contains_key("index.html"), "{name}");
-    }
 }
 
 #[test]
@@ -348,26 +296,11 @@ fn fly_s_hero_without_scripts_has_no_script_and_no_inline_style() {
 }
 
 #[test]
-fn the_old_fly_page_converts_whole_and_builds_without_script_or_inline_style() {
-    let i = input(include_str!("../fixtures/tools/convert-fly1-page.toml"));
+fn a_whole_compact_page_builds_without_script_or_inline_style() {
+    let i = input(include_str!("../fixtures/tools/build-page.toml"));
     let repo: Repo = i["repo"].clone().try_into().expect("a repo");
-    let converted = convert(&repo).expect("it converts");
-    assert!(converted.notes.is_empty(), "{}", converted.notes);
-    let site = &converted.files[".pigeon/site.toml"];
-    for line in [
-        "scripts = false",
-        "header = false",
-        "density = \"compact\"",
-        "[icons]",
-    ] {
-        assert!(site.contains(line), "{line}: {site}");
-    }
-    let next = Repo {
-        files: converted.files,
-        statics: repo.statics,
-    };
     let built = build(
-        &next,
+        &repo,
         &Options {
             canonical: Some("https://example.test".into()),
             private: Vec::new(),
@@ -375,8 +308,7 @@ fn the_old_fly_page_converts_whole_and_builds_without_script_or_inline_style() {
             commit: "abc1234".into(),
         },
     )
-    .expect("the converted site builds");
-    assert!(!built.notes.has("site.dropped"), "{}", built.notes);
+    .expect("the site builds");
     for (path, file) in &built.output.files {
         for needle in ["<script", "style=", "<style", "javascript:", ".js\""] {
             assert!(!file.body.contains(needle), "{path} holds {needle}");
@@ -400,23 +332,6 @@ fn the_old_fly_page_converts_whole_and_builds_without_script_or_inline_style() {
         );
     }
     assert!(page.contains("src=\"/mark/head.webp\""));
-}
-
-#[test]
-fn converting_without_the_old_icons_notes_where_to_put_them() {
-    let i = input(include_str!("../fixtures/tools/convert-fly1-page.toml"));
-    let mut repo: Repo = i["repo"].clone().try_into().expect("a repo");
-    repo.statics.remove("favicon-32.png");
-    repo.statics.remove("mark/head.webp");
-    let converted = convert(&repo).expect("it converts");
-    assert!(converted.notes.has("site.static"), "{}", converted.notes);
-    assert!(!converted.notes.has_errors());
-    let text = converted.notes.to_string();
-    assert!(
-        text.contains("static/favicon-32.png, static/mark/head.webp"),
-        "{text}"
-    );
-    assert!(!text.contains("static/apple-touch-icon.png"), "{text}");
 }
 
 #[test]

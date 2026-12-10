@@ -1,8 +1,8 @@
 # pigeon-approvals-audit
 
 Approval audit records: one record per decision and per run, as data the host stores.
-Component `approvals.audit`, layer 2. From the platform's audit lines for approvals and
-policy calls, now over any `Approval`.
+Component `approvals.audit`, layer 2. Audit lines for approvals and policy calls, over any
+`Approval`.
 
 - `records(before: Option<&Approval>, after: &Approval, now_ms) -> Vec<Record>`: what happened
   between what the host kept and what it keeps now, in order. A new approval is `proposed`

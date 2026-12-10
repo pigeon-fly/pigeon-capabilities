@@ -1,5 +1,5 @@
 //! A run's history: each manifest line as a page entry, filtered and paged by a cursor. It
-//! never attests that bytes are stored. Ported from the platform's `ingest/browse_run.rs`.
+//! never attests that bytes are stored.
 
 use pigeon_content::{Kind, Reason, Verdict};
 use pigeon_content_archive::{Flag, NotOpened};

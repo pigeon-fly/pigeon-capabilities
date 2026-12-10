@@ -1,9 +1,7 @@
 //! Storing a received message as content: its raw bytes once by SHA-256, its HTML and files
 //! as blobs, its text and parsed message as derived objects, a manifest line for the message
 //! and one for each file, and the record the space's index keeps. Pure: it answers what to
-//! write; the host writes it. Ported from the Data Worker's `mail.rs` (`store_message`,
-//! `prepare_message`, `fingerprint`, `auth_of`, `forward_error`, the delivery row), with its
-//! D1 rows becoming `content.manifest` lines and one [`Record`].
+//! write; the host writes it: `content.manifest` lines and one [`Record`].
 
 use std::collections::BTreeMap;
 
@@ -88,8 +86,8 @@ pub struct Put {
     pub create_only: bool,
 }
 
-/// The record of a stored message the space's index keeps (the platform's `items`,
-/// `emails` and `sightings` rows, in one).
+/// The record of a stored message the space's index keeps: its item, its email and its
+/// sighting, in one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Record {
     /// The raw bytes' SHA-256: the message's id.
@@ -152,7 +150,7 @@ pub fn message_key(item_id: &str) -> String {
     format!("derived/{item_id}/message.json")
 }
 
-/// The kind of an item of media type `t` (the platform's `kind_of`).
+/// The kind of an item of media type `t`.
 pub fn kind_of(t: &str) -> Kind {
     let t = t.to_ascii_lowercase();
     match t.split('/').next().unwrap_or("") {
@@ -277,7 +275,7 @@ pub enum Outcome {
     Loop,
 }
 
-/// The record of a delivery (the platform's `email_deliveries` row).
+/// The record of a delivery.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Delivery {
     pub item_id: String,

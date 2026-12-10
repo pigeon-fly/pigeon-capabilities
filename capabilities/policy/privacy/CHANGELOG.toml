@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "pigeon's domain is `pigeon.fly`: names under it (`*.pigeon.fly`) are exempt terms, and those under `pigeon.dev` no longer are; the bots' addresses are `land@pigeon.fly`, `ai-agents@pigeon.fly` and `ci@pigeon.fly`, and the `pigeon.dev` ones are findings like any other address."
+
+[[entry]]
 version = "0.1.0"
 summary = "Made."

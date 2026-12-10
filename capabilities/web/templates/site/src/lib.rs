@@ -6,9 +6,6 @@
 //!   (`/blog/posts/:slug/`), Atom and RSS feeds, the sitemap, `robots.txt`, the 404 page and
 //!   `search.json`. Pages under a private path (from the space's `[[access]]`, through
 //!   `web.routes`) are written apart, `noindex`, and named in no public file.
-//! - [`convert`]: a repository of `blog@1`, `blog@2`, `branding@1`, `fly@1`, `landing@1` or
-//!   `timeline@1` as `site@1`'s, keeping its URLs.
-//!
 //! - [`console`]: the `console` variant (`variant = "console"`). The console page of every
 //!   capability the space runs, from each one's `console.toml` and declaration (given as
 //!   `options.console.catalogue`), with its one runtime script. What it may read and write,
@@ -20,11 +17,9 @@
 pub mod build;
 pub mod codes;
 pub mod console;
-pub mod convert;
 pub mod feeds;
 
 pub use build::{Built, Options, PageFile, build};
-pub use convert::{Converted, convert};
 
 use pigeon_kit::declare::code;
 use pigeon_kit::machine::{args, output, unknown_tool};
@@ -74,12 +69,6 @@ pub fn declaration() -> Declaration {
                 }
             })),
     )
-    .tool(
-        tool("convert")
-            .read()
-            .describe("Converts an old template's repository to site@1, noting what is left out.")
-            .input(json!({ "type": "object", "required": ["repo"], "properties": { "repo": repo } })),
-    )
     .placement(Placement::Inline);
     for (c, summary) in codes::ALL {
         d = d.problem(code(c.clone()).summary(*summary));
@@ -98,12 +87,6 @@ struct BuildArgs {
     options: Options,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ConvertArgs {
-    repo: Repo,
-}
-
 impl Pure for Site {
     fn declaration() -> Declaration {
         declaration()
@@ -114,10 +97,6 @@ impl Pure for Site {
             "build" => {
                 let a: BuildArgs = args(input)?;
                 output(&build(&a.repo, &a.options)?)
-            }
-            "convert" => {
-                let a: ConvertArgs = args(input)?;
-                output(&convert(&a.repo)?)
             }
             other => Err(unknown_tool(&declaration(), other)),
         }

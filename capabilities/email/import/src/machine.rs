@@ -2,16 +2,15 @@
 //! preset and the person's choice, then each mailbox in turn: examine it (a new UIDVALIDITY
 //! starts it again), search a window of UIDs, and for each message size it, stage it (the host
 //! fetches it in chunks and hashes it), decide, upload and record its manifest line. From a
-//! Proton export: read the labels, then page through the listing (or the platform's
-//! manifest), each message's metadata placing it in its mailbox. Manifest parts are cut with a
+//! Proton export: read the labels, then page through the listing (or the export's
+//! `manifest.jsonl`), each message's metadata placing it in its mailbox. Manifest parts are cut with a
 //! checkpoint between them, and the run ends with a report and each mailbox's summary.
 //!
 //! It stops itself, checkpointed, before its approved time ends, when its write budget runs
 //! out, or after its batch of messages. It retries the host's failures with a pause (two
 //! minutes when the server throttles), opens the connection again when it dropped (and
 //! examines the mailbox again, checking its UIDVALIDITY), and stops for the person when the
-//! password or the certificate is refused. Ported from the platform's `mail_backfill` (the
-//! Data Worker's run) and `pigeon-cli`'s `mail-sync`, one message at a time.
+//! password or the certificate is refused. One message at a time.
 //!
 //! Every write it asks for is create-only: a message's key is its SHA-256, a conflict goes
 //! aside under `quarantine/`, and a manifest part is written once under its run. The
@@ -31,7 +30,7 @@ use pigeon_email_imap::{Endpoint, Request, UID_WINDOW};
 use pigeon_email_protonmail::{
     File as Listed, Labels, Metadata, Pin, Shape, export::MAX_METADATA_BYTES, manifest_entries,
 };
-use pigeon_kit::machine::{Common, Machine, Progress, Reply, SchemaRange, Snapshot, Step};
+use pigeon_kit::machine::{Common, Machine, Progress, Reply, SchemaRange, Step};
 use pigeon_kit::problem::Next;
 use pigeon_kit::{Declaration, Env, Problem, Problems};
 use serde::{Deserialize, Serialize};
@@ -47,7 +46,7 @@ pub const ATTEMPTS: u32 = 3;
 pub const BACKOFF_MS: [u64; 2] = [2_000, 10_000];
 /// Files an export listing page asks for.
 pub const PAGE_FILES: u32 = 1000;
-/// Bytes of the platform's manifest read at a time.
+/// Bytes of an export's `manifest.jsonl` read at a time.
 pub const MANIFEST_CHUNK: u64 = 1 << 20;
 /// The largest labels file read.
 pub const MAX_LABELS_BYTES: u64 = 1 << 20;
@@ -248,7 +247,7 @@ pub struct Item {
     /// Its mailbox, when known before the metadata.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mailbox: Option<String>,
-    /// The SHA-256 the platform's manifest names.
+    /// The SHA-256 the export's manifest names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
     /// The manifest offset after its line.
@@ -350,7 +349,7 @@ pub struct Import {
     pub listed_after: Option<String>,
     pub more: bool,
     pub listing_started: bool,
-    /// The platform's manifest: the offset finished and its last file.
+    /// The export's manifest: the offset finished and its last file.
     pub offset: u64,
     pub previous: Option<String>,
     pub export_done: bool,
@@ -623,7 +622,7 @@ impl Import {
         self.next(env)
     }
 
-    /// A line for each mailbox newly left out (the platform's skipped-folder line).
+    /// A line for each mailbox newly left out.
     fn note_skips(&mut self, env: &Env) {
         let provider = self.job.provider().to_owned();
         let account = self.job.account.clone();
@@ -1542,7 +1541,7 @@ impl Machine for Import {
     type Outcome = Outcome;
     type Receipt = Receipt;
     const SNAPSHOT_SCHEMA: u32 = 2;
-    const RESUMES: SchemaRange = SchemaRange::new(1, 2);
+    const RESUMES: SchemaRange = SchemaRange::only(2);
 
     fn declaration() -> Declaration {
         crate::declaration()
@@ -1658,22 +1657,6 @@ impl Machine for Import {
                 codes::STATE,
                 format!("an import's state does not read: {e}"),
             ))
-        })
-    }
-
-    /// Schema 1 is today's state, from before this machine: the platform's run record
-    /// (`{"from": "platform", "job", "run"}`) or the CLI's cursors (`{"from": "cli", "job",
-    /// "cursors"}`). It becomes a run that resumes from those cursors ([`crate::migrate`]).
-    fn migrate(snapshot: Snapshot) -> Result<Snapshot, Problems> {
-        if snapshot.schema != 1 {
-            return Err(pigeon_kit::machine::no_migration(snapshot.schema));
-        }
-        let state = crate::migrate::from_one(snapshot.state.clone())?.save();
-        Ok(Snapshot {
-            schema: 2,
-            state,
-            pending: false,
-            ..snapshot
         })
     }
 }

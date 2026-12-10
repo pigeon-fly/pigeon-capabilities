@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.5.0"
+summary = "Runtime 0.5.0: `pigeon convert-host` is gone (every host has its `.pigeon/host.toml`; spaces 0.6.0 drops `host::convert`). Builds sites with site 0.2.5, which no longer converts the old templates."
+
+[[entry]]
 version = "0.4.3"
 summary = "Runtime 0.4.3: the console's column as wide as a site's (web.console 0.4.2)."
 

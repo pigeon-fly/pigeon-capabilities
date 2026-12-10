@@ -4,10 +4,10 @@
 //! proposer observed ([`Observed`]), checked again before it runs. A [`Bundle`] is subjects in
 //! order with one digest, approved in one ceremony.
 //!
-//! Digests are over meaning, not storage: [`canonical`] JSON (object keys sorted at every depth,
-//! no whitespace; ported from the platform's approval module), hashed with SHA-256 under a
-//! schema version and a kind. The text form is `v1:<64 hex>`; a change of encoding bumps
-//! [`DIGEST_SCHEMA`], and old approvals expire rather than migrate.
+//! Digests are over meaning, not storage: [`canonical`] JSON (object keys sorted at every depth, no
+//! whitespace), hashed with SHA-256 under a schema version and a kind. The text form is
+//! `v1:<64 hex>`; a change of encoding bumps [`DIGEST_SCHEMA`], and old approvals expire rather
+//! than migrate.
 //!
 //! ```
 //! use pigeon_kit_address::Address;

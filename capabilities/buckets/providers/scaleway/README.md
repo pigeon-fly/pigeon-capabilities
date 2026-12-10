@@ -2,8 +2,7 @@
 
 Scaleway Object Storage as a source: connections, regions and the run's source.
 
-Component `buckets.scaleway`, layer 2 (Provider), using `buckets` and `buckets.s3`. Ported from
-the platform's `capabilities/ingest/scaleway_source.rs` and `cloud/s3api.rs`.
+Component `buckets.scaleway`, layer 2 (Provider), using `buckets` and `buckets.s3`.
 
 - `Source { project, region, bucket, prefix }`: `validate` (a project UUID, `REGIONS` fr-par,
   nl-ams, pl-waw), `account(space)` (read-only, limited to the bucket), `bind(space, narrowed)`.

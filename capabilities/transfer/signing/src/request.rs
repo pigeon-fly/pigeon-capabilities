@@ -1,6 +1,6 @@
 //! A signed request between a space's Workers (a start or stop of a run, a destination's
 //! control call): HMAC-SHA256 over method, path, time and the body's SHA-256, one per line, in
-//! a `t=<unix ms>,v1=<hex>` header. Ported from the platform's `ingest/protocol.rs`.
+//! a `t=<unix ms>,v1=<hex>` header.
 
 use hmac::{Hmac, Mac};
 use pigeon_kit::{Env, Problem, Problems};

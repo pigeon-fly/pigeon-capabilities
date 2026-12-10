@@ -17,7 +17,13 @@ root and is left out of the wasm build (`--exclude xtask`).
   without a `Cargo.toml` beside it stops cargo itself, before xtask runs: cargo's error names
   it.) Banned crates are found in the resolved graph, where features are unified across the
   workspace, so one crate that enables a banned feature shows in every crate that shares the
-  dependency; the first problem names the crate that brought it in.
+  dependency; the first problem names the crate that brought it in. And the old platform stays
+  out (`xtask.independence`): no tracked text file names `pigeon_core`, `pigeon-core`,
+  `pigeon_ingest`, `pigeon-ingest`, `pigeon_contract`, `pigeon-contract`, `pigeon-security` or
+  the domain `pigeon.dev` (a whole name: `pigeon.devices` is not one); each hit is reported as
+  `path:line: <name>`. `docs/lineage.md` (the record of what came from where), every
+  `CHANGELOG.toml` (history is not rewritten), `runtime/releases/` (immutable), `target/`,
+  `.git/` and the rule's own files (`xtask/src/independence.rs`, this README) are exempt.
 - `graph [--dot]`: the crates, their layers and edges; fails on a layer breach or a cycle.
 - `new <path> [--summary "<one line>"]`: scaffolds a crate at `kit/<name>` or
   `capabilities/<domain>/<role>` (or `providers/<name>`, `templates/<name>`): `Cargo.toml` with

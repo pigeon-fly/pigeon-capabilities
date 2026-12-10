@@ -1,11 +1,11 @@
 summary = "A landing with one of its two slots filled: the approvers' slots, the capability as a tag."
 tool = "approval_card"
-input = { id = "ap-2", space = "home-a", title = "Land codex/fix-import", capability = "platform.lander", summary = ["Rebases codex/fix-import onto main and lands it."], approvers = [{ who = "the owner's delegate", done = true }, { who = "the owner" }], digest = "v1:0000000000000000000000000000000000000000000000000000000000000002" }
+input = { id = "ap-2", space = "home-a", title = "Land codex/fix-import", capability = "git.land", summary = ["Rebases codex/fix-import onto main and lands it."], approvers = [{ who = "the owner's delegate", done = true }, { who = "the owner" }], digest = "v1:0000000000000000000000000000000000000000000000000000000000000002" }
 
 [expect]
 output.html = '''
 <form class="block form approval-card" data-pigeon-form="approval" data-approval="ap-2" data-space="home-a" data-digest="v1:0000000000000000000000000000000000000000000000000000000000000002" data-state="waiting">
-<header class="card-head"><span class="card-space">home-a</span> <h3>Land codex/fix-import</h3> <span class="card-tag">platform.lander</span></header>
+<header class="card-head"><span class="card-space">home-a</span> <h3>Land codex/fix-import</h3> <span class="card-tag">git.land</span></header>
 <ul class="card-summary"><li>Rebases codex/fix-import onto main and lands it.</li></ul>
 <ul class="card-slots"><li class="done">the owner&#x27;s delegate<span class="sr">: approved</span></li><li class="open">the owner<span class="sr">: waiting</span></li></ul>
 <div class="card-foot when-waiting"><code class="digest" title="v1:0000000000000000000000000000000000000000000000000000000000000002">v1:0000…0002</code><p class="actions"><button type="submit" name="answer" value="refuse" class="button button-ghost">Refuse</button> <button type="submit" name="answer" value="approve" class="button button-primary">Approve with passkey</button></p></div>

@@ -3,10 +3,10 @@
 What model calls cost: prices, cost and estimates, cost per day and family, and a provider's
 billed usage reconciled with the gateway's.
 
-Component `models.billing`, layer 2 (Part). Ported from the platform's shared price table
-(`model_prices`, with the cache cost of the gateway's cache rows), the gateway's daily sums
-(`daily`: the window of days, families, the 7-day cost) and the Anthropic Admin API usage and
-cost reports with their reconciliation (`billing`).
+Component `models.billing`, layer 2 (Part): the shared price table (`model_prices`, with the cache
+cost of the gateway's cache rows), the gateway's daily sums (`daily`: the window of days, families,
+the 7-day cost) and the Anthropic Admin API usage and cost reports with their reconciliation
+(`billing`).
 
 Tools (all read): `cost`, `daily`, `report`, `reconcile`, `admin_key`.
 

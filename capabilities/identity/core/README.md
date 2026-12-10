@@ -1,8 +1,7 @@
 # pigeon-identity
 
-People and users (mapping.md, `users`: the user and link rules of `users.rs`; `console`: the
-session rules of `session.rs`). Identity is platform-level: one sign-in and one set of
-passkeys per person. The host keeps users, passkeys, links and sessions; this crate decides.
+People and users. Identity is platform-level: one sign-in and one set of passkeys per person. The
+host keeps users, passkeys, links and sessions; this crate decides.
 
 Component `identity`, layer 1 (Core). Depends on `kit` only; space roles are
 `identity.membership`'s.
@@ -30,7 +29,7 @@ Component `identity`, layer 1 (Core). Depends on `kit` only; space roles are
 
 ## Deferred
 
-- The Directory's storage (its schema and the statements that delete a user's rows), the
+- The host's storage of users (its schema and the statements that delete a user's rows), the
   passkey ceremonies (`identity.passkeys`) and the OAuth token exchange (`identity.oauth`) are
   not here.
 - The people list does not yet roll apps up by delegation grant (`approvals.grants`).

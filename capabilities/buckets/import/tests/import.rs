@@ -17,7 +17,6 @@ const RUN: &str = "20261204-backblaze-home-a-example-source-bucket-0a1b2c";
 const P: &str = "example/takeout-2025-12-29";
 const A: &str = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447";
 
-const PLATFORM: &str = include_str!("../fixtures/snapshots/0.0.0/platform-stopped.snap");
 const RECORDED: &str = include_str!("../fixtures/snapshots/0.1.0/staging-a.snap");
 
 fn read(text: &str) -> Snapshot {
@@ -38,48 +37,25 @@ fn this() -> Offered {
 }
 
 #[test]
-fn a_platform_run_resumes_on_this_version_with_a_migration() {
-    let s = read(PLATFORM);
-    let now = Env::test().now_ms;
-    assert_eq!(
-        decide_resume(
-            &s,
-            None,
-            &[this()],
-            now,
-            Some(pigeon_buckets_import::MAX_IDLE_MS)
-        ),
-        Resume::On {
-            version: Version::new(0, 1, 0),
-            migrate: true
-        }
-    );
-    let run = Run::<Import>::resume(s).expect("it migrates");
-    let state = run.snapshot();
-    assert_eq!(state.schema, 2);
-    assert_eq!(state.state["own"]["seq"], 3);
-}
-
-#[test]
 fn a_recorded_run_resumes_without_a_migration() {
     let s = read(RECORDED);
     let now = Env::test().now_ms;
     assert_eq!(
         decide_resume(&s, None, &[this()], now, None),
         Resume::On {
-            version: Version::new(0, 1, 0),
+            version: this().version,
             migrate: false
         }
     );
 }
 
 #[test]
-fn a_version_that_no_longer_reads_schema_one_strands_a_platform_run() {
-    let s = read(PLATFORM);
+fn a_version_that_no_longer_reads_schema_two_strands_a_recorded_run() {
+    let s = read(RECORDED);
     let later = Offered {
         version: Version::new(1, 0, 0),
         schema: 3,
-        resumes: SchemaRange::new(2, 3),
+        resumes: SchemaRange::only(3),
     };
     let now = Env::test().now_ms;
     assert!(matches!(
@@ -87,12 +63,12 @@ fn a_version_that_no_longer_reads_schema_one_strands_a_platform_run() {
         Resume::Stranded(_)
     ));
     // Beside it, with the space pinned to the version that reads it, it resumes there.
-    let pin = pigeon_kit::Requirement::parse("^0.1").expect("a requirement");
+    let pin = pigeon_kit::Requirement::parse("^0.2").expect("a requirement");
     assert_eq!(
         decide_resume(&s, Some(&pin), &[this(), later], now, None),
         Resume::On {
-            version: Version::new(0, 1, 0),
-            migrate: true
+            version: this().version,
+            migrate: false
         }
     );
 }
@@ -113,20 +89,6 @@ fn an_idle_or_altered_snapshot_is_not_resumed_on_its_own() {
         decide_resume(&altered, None, &[this()], late, None),
         Resume::Corrupt(_)
     ));
-}
-
-#[test]
-fn a_bad_schema_one_state_is_refused() {
-    let s = Snapshot::new(
-        "buckets.import",
-        Version::new(0, 0, 0),
-        1,
-        json!({"job": job()}),
-    );
-    let Err(problems) = Run::<Import>::resume(s) else {
-        panic!("a schema 1 state with no checkpoint resumed");
-    };
-    assert_eq!(problems.codes(), ["buckets.import.state"]);
 }
 
 /// The main path, with the run snapshotted and resumed before every answer: each resumed run

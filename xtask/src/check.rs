@@ -77,6 +77,7 @@ pub fn run(root: &Path) -> Result<Problems, Problems> {
     out.extend(banned(&ws, &bans));
     out.extend(runtime(root));
     out.extend(kit_codes());
+    out.extend(crate::independence::run(root));
     if !out.has_errors() {
         println!(
             "check: {} crates, {} components, no errors",

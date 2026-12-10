@@ -1,9 +1,8 @@
-//! The owner's two private lists, changed only with the owner's passkey (ported from the
-//! platform's `privacy_lists`): a change is a `kit::change::Subject` for the write
-//! `policy.privacy.exempt_set` or `policy.privacy.terms_set`. The term is the write's one
-//! `sensitive` field: cards, audit records and answers show only its list, its SHA-256 prefix
-//! and its length. Changes to the lists change policy, so the floor keeps them with the person:
-//! they declare nothing delegable.
+//! The owner's two private lists, changed only with the owner's passkey: a change is a
+//! `kit::change::Subject` for the write `policy.privacy.exempt_set` or `policy.privacy.terms_set`.
+//! The term is the write's one `sensitive` field: cards, audit records and answers show only its
+//! list, its SHA-256 prefix and its length. Changes to the lists change policy, so the floor keeps
+//! them with the person: they declare nothing delegable.
 
 use pigeon_kit::{Address, Observed, Problem, Problems, Subject};
 use serde::{Deserialize, Serialize};

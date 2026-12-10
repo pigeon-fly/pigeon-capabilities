@@ -11,9 +11,7 @@
 //!   ceremonies across platforms, an approval and a proposer key, never one for the other.
 //! - [`enrol`]: the one-time code a space's first passkey is enrolled with, kept by its hash.
 //!
-//! Ported from the platform's `pigeon_core::webauthn`, `passkeys.rs` (sign-in options and
-//! enrolment), `site_passkeys` (a relying party per host) and `console/write.rs` (the purpose
-//! binding and `redeem`). Storing credentials and challenges is the host's.
+//! Storing credentials and challenges is the host's.
 #![forbid(unsafe_code)]
 
 pub mod challenge;

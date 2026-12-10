@@ -1,9 +1,8 @@
 # pigeon-approvals-grants
 
 Delegation grants (design.md, "Delegation, generally"; "Delegation: agents deciding for you").
-Component `approvals.grants`, layer 2. Ported from the platform's
-`pigeon_core::approval_grant`, which allowed one hard-coded DigitalOcean shape; that grant is
-now a preset (`presets::digitalocean`).
+Component `approvals.grants`, layer 2. A DigitalOcean import grant is a preset
+(`presets::digitalocean`).
 
 - `Grant { id, person, space, delegate, allow: [Allow { address, limits, expose }],
   created_ms, expires_ms, uses_left, used, used_ms, revoked_ms, revoked_by, rules:

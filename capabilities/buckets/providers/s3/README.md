@@ -3,8 +3,8 @@
 S3-compatible requests: SigV4 signing, presigned links, request plans and XML answers.
 
 Component `buckets.s3`, layer 2 (Provider), depending on `buckets`. Sans I/O: it builds signed
-requests a host sends as they are and reads the answers. Path-style addressing only. Ported
-from the platform's `core/s3.rs` and `cloud/s3api.rs`; the signing time is `Env`'s.
+requests a host sends as they are and reads the answers. Path-style addressing only. The
+signing time is `Env`'s.
 
 - `sign` (AWS Signature Version 4; checked against AWS's documented example), `presign_get`
   (1 to 3600 s) and `presign_url`, `uri_encode`, `object_path`, `query_string`, `amz_date`.

@@ -1,8 +1,7 @@
-//! The dedupe index: the rows one manifest part adds. A blob row is proof that the space holds
-//! the blob; only a live run's `upload` and `duplicate` lines make one. Ported from the
-//! platform's `ingest/index.rs` (`apply_part`) as typed rows: the host's storage (SQLite, D1)
-//! writes them, each insert idempotent (`ON CONFLICT DO NOTHING`), after marking the part
-//! applied.
+//! The dedupe index: the rows one manifest part adds. A blob row is proof that the space holds the
+//! blob; only a live run's `upload` and `duplicate` lines make one. The rows are typed: the host's
+//! storage (SQLite, D1) writes them, each insert idempotent (`ON CONFLICT DO NOTHING`), after
+//! marking the part applied.
 
 use pigeon_content::{Verdict, blob_key};
 use pigeon_content_manifest::{ManifestLine, Strength};

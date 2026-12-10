@@ -1,7 +1,8 @@
 //! A small deterministic generator (SplitMix64) for what a page draws at random: the hero's
 //! typed words' order and its walks. Seeded from the page's seed (`Context::seed`), so the same
-//! content at the same commit renders the same bytes. The algorithm is `branding`'s, number for
-//! number, so the same seed draws the same order and the same paths as `fly@1` did.
+//! content at the same commit renders the same bytes. The algorithm is fixed, number for number
+//! (its tests hold recorded draws), so a seed draws the same order and the same paths in every
+//! version.
 
 /// SplitMix64.
 #[derive(Clone, Debug)]
@@ -41,8 +42,7 @@ impl Rng {
     }
 }
 
-/// `words` shuffled by `rng` (Fisher–Yates from the end), then `last` when set: `branding`'s
-/// `order`, draw for draw.
+/// `words` shuffled by `rng` (Fisher–Yates from the end), then `last` when set.
 pub fn order(words: &[String], last: Option<&str>, rng: &mut Rng) -> Vec<String> {
     let mut head: Vec<String> = words.to_vec();
     for k in (1..head.len()).rev() {
@@ -65,9 +65,9 @@ mod tests {
         assert_eq!(r.next_u64(), 0x6E78_9E6A_A1B9_65F4);
     }
 
-    /// `fly@1`'s order of its words for seed 7.
+    /// The recorded order of these words for seed 7.
     #[test]
-    fn the_same_seed_shuffles_as_fly_did() {
+    fn the_same_seed_shuffles_as_recorded() {
         let words: Vec<String> = [
             "emails.",
             "photos.",

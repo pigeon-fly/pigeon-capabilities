@@ -2,5 +2,11 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.0"
+breaking = true
+summary = "Schema 1 is gone: a run the old platform stopped (`{\"job\", \"checkpoint\"}`) no longer resumes. The migration, `Import::resuming` and `Import::own` are deleted, `RESUMES` is schema 2 only, and the 0.0.0 snapshot fixture goes with them."
+migration = "None for runs this machine started (schema 2, recorded by 0.1.0, still resumes). A stopped run continues through the job's `resume` as before."
+
+[[entry]]
 version = "0.1.0"
 summary = "The ingest engine as a machine: list, look up, stage, decide, upload and record; stops on time and budget; resumes platform runs (schema 1) and its own (schema 2)."

@@ -1,7 +1,7 @@
 # pigeon-identity-membership
 
 Who belongs to a space, and with which role: the roles `spaces.federation::permitted` and
-`reach` ask, ported from the platform's `membership.rs`.
+`reach` ask.
 
 Component `identity.membership`, layer 2 (Part).
 
@@ -13,7 +13,5 @@ Component `identity.membership`, layer 2 (Part).
 
 ## Deferred
 
-- The platform's rename alias (`membership::key`, the home space's old id) stays in the host:
-  it reads the alias before it builds an `Access`.
 - `write_need` and `tool_need` (which console write or tool needs which role) go with the
   console and the policy, from declarations' access.

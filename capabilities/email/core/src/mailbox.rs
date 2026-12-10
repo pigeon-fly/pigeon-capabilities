@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 /// The mailbox every IMAP server has, in its canonical spelling.
 pub const INBOX: &str = "INBOX";
 
-/// The longest mailbox name taken, raw or shown, in bytes (the platform's limit).
+/// The longest mailbox name taken, raw or shown, in bytes.
 pub const MAX_MAILBOX_BYTES: usize = 1024;
 
 /// RFC 6154 SPECIAL-USE attributes, in their canonical spelling.
@@ -48,7 +48,7 @@ pub enum Skip {
 }
 
 impl Skip {
-    /// Its wire word, as the platform's `skip_reason` has it.
+    /// Its wire word, as a manifest's `skip_reason` has it.
     pub fn word(self) -> &'static str {
         match self {
             Skip::Noselect => "noselect",

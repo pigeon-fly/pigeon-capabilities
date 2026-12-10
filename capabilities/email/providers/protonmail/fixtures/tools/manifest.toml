@@ -1,4 +1,4 @@
-summary = "The platform's manifest: whole lines only, the offset after the last."
+summary = "An upload manifest: whole lines only, the offset after the last."
 tool = "manifest"
 input = { text = """{"file":"a.eml","sha256":"0000000000000000000000000000000000000000000000000000000000000001"}
 {"file":"b.eml","sha256":"0000000000000000000000000000000000000000000000000000000000000002","mailbox":"Sent"}

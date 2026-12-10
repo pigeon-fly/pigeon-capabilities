@@ -2,5 +2,11 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.0"
+breaking = true
+summary = "Schema 1 is gone: a run the old platform's Data Worker or its CLI started (`{\"from\": \"platform\"}` or `{\"from\": \"cli\"}`) no longer resumes. `migrate` and its types are deleted, `RESUMES` is schema 2 only, and the 0.0.0 snapshot fixtures go with them."
+migration = "None for runs this machine started (schema 2, recorded by 0.1.0, still resumes). A run from before the machine is started again."
+
+[[entry]]
 version = "0.1.0"
 summary = "The mail import as a machine: IMAP by preset (Bridge pinned) or a Proton export, per-mailbox cursors with UIDVALIDITY resets, retries with reconnects, time, budget and batch stops, and schema 1 from the platform's run or the CLI's cursors."

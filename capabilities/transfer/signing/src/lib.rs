@@ -6,8 +6,7 @@
 //! - [`issue`] and [`verify_grant`] a run's [`Grant`] to write the space's managed
 //!   destination: its space, run, bounds and lifetime, signed by the space.
 //!
-//! Keys are arguments, never kept, logged or put in a problem. Ported from the platform's
-//! `ingest/protocol.rs` and the grant of `ingest/managed_destination.rs`.
+//! Keys are arguments, never kept, logged or put in a problem.
 #![forbid(unsafe_code)]
 
 pub mod codes;

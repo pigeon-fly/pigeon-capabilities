@@ -1,8 +1,7 @@
 //! The requests this client sends, as data, and their bytes. Every request is read-only or
 //! concerns the session itself: mailboxes are opened with `EXAMINE` and bodies read with
 //! `BODY.PEEK`, so no flag is ever set, and there is no request that stores, copies, moves,
-//! expunges or deletes. Merged from `pigeon-cli`'s `mail-sync::proto::Command` and the Data
-//! Worker's `mail_backfill_imap` commands.
+//! expunges or deletes.
 
 use pigeon_email::MAX_MAILBOX_BYTES;
 use pigeon_kit::Problems;
@@ -10,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::codes::{self, problem};
 
-/// Bytes fetched per range request (the Data Worker's staged upload takes ranges of this size).
+/// Bytes fetched per range request (a staged upload takes ranges of this size).
 pub const CHUNK_BYTES: u64 = 1024 * 1024;
 /// UIDs searched per window.
 pub const UID_WINDOW: u32 = 1024;
@@ -178,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn requests_render_as_the_platform_sends_them() {
+    fn requests_render_as_sent_on_the_wire() {
         assert_eq!(
             line(&Request::Login {
                 user: "user@example.test".into()

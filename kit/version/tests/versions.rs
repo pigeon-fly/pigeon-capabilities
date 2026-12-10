@@ -1,4 +1,4 @@
-//! The platform's `core_versions_semver_pins_and_upgrades` smoke test, kept as it moved here.
+//! Smoke test: versions, semver pins and upgrades.
 
 use pigeon_kit_problem::Location;
 use serde_json::json;

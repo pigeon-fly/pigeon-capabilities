@@ -6,8 +6,8 @@
 //! sent), and the space's **selection** (its record's `[capabilities.<name>]`: pin, placement,
 //! options). [`resolve`] puts them together for one space: the version each pin picks, the
 //! placement and the Worker it runs in, the checked settings with defaults filled, and the
-//! tools. The platform's `catalogue::problems` (no home-only capability off home, only offered
-//! placements, what each needs beside it) is part of it.
+//! tools. Its checks (no home-only capability off home, only offered placements, what each
+//! needs beside it) are part of it.
 //!
 //! [`view`] then gives one catalogue across every space a caller reaches
 //! (`spaces.federation::reach`), with tools already addressed: the console, the MCP tool list
@@ -110,7 +110,7 @@ pub fn inline(declarations: Vec<Declaration>, met: &[&str]) -> Offer {
 }
 
 /// The name of capability `name`'s own Worker in space `id`'s account: `<space>-<capability>`,
-/// with `/` and `.` as `-` (the platform's `own_worker_name`, for dotted names).
+/// with `/` and `.` as `-`.
 pub fn own_worker_name(id: &str, name: &str) -> String {
     format!("{id}-{name}").replace(['/', '.'], "-")
 }

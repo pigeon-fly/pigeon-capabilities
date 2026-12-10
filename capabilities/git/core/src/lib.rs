@@ -1,9 +1,8 @@
 //! git: objects, packs, bundles and tarballs, read and written without a git binary.
 //!
-//! Ported from the platform's `pigeon_core::{gitobj, pack, bundle, tarball}`. Everything here is
-//! untrusted input made safe: anything malformed is a `git.malformed` problem naming what,
-//! never a panic, and inflating is capped ([`pack::INFLATED_MAX`], [`tarball::MAX_INFLATED`]).
-//! The host fetches and stores bytes; this crate reads and writes them.
+//! Everything here is untrusted input made safe: anything malformed is a `git.malformed` problem
+//! naming what, never a panic, and inflating is capped ([`pack::INFLATED_MAX`],
+//! [`tarball::MAX_INFLATED`]). The host fetches and stores bytes; this crate reads and writes them.
 #![forbid(unsafe_code)]
 
 pub mod bundle;

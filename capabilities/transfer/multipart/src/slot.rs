@@ -1,7 +1,6 @@
 //! The destination's slot for one upload: one row per run and blob, changed only by
 //! compare-and-swap, so of two concurrent starts exactly one initiates. The host keeps the row
-//! and the bucket; these functions decide. Ported from the platform's
-//! `ingest/immutable_multipart.rs` (`Saved`, `Started`, `start`), its awaits pulled out.
+//! and the bucket; these functions decide.
 
 use serde::{Deserialize, Serialize};
 

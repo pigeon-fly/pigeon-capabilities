@@ -1,13 +1,12 @@
 //! Approvals: one subject, one executor (design.md, "Approvals: one subject, one executor").
 //!
-//! Ported from the platform's `pigeon_core::approval`, made general. Every change is a
-//! [`Subject`](pigeon_kit::Subject) (an addressed, typed change with the basis it was proposed
-//! on); a proposal is a bundle of them ([`Proposal`]), decided by the policy
+//! Every change is a [`Subject`](pigeon_kit::Subject) (an addressed, typed change with the basis it
+//! was proposed on); a proposal is a bundle of them ([`Proposal`]), decided by the policy
 //! ([`executor::plan`]) into an [`Approval`] with one digest and one approver set. Each party
 //! approves that digest ([`Approval::decide`]); once approved, the host's executor checks the
-//! policy and the basis again and claims it before anything runs ([`executor::claim`]), then
-//! runs each subject once under its key ([`executor::Order`]). [`Flow`] is the whole life as a
-//! machine, so it runs the same on any host and its transcripts are its fixtures.
+//! policy and the basis again and claims it before anything runs ([`executor::claim`]), then runs
+//! each subject once under its key ([`executor::Order`]). [`Flow`] is the whole life as a machine,
+//! so it runs the same on any host and its transcripts are its fixtures.
 //!
 //! Two rules do not change: every approval is used once, and nothing runs without the policy
 //! checked again when it runs.

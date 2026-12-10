@@ -2,10 +2,9 @@
 //! [`Request`], reads the server's answer to its tagged completion, and gives one [`Reply`] or
 //! `email.imap.*` problems. One command is outstanding at a time.
 //!
-//! Merged from `pigeon-cli`'s `mail-sync::session::Client` (the blocking driver) and the Data
-//! Worker's `mail_backfill_imap::Session` (the async one): the same bounds (a `LIST` answer of
-//! at most 4 MiB and 16,384 responses, any other of at most 16 MiB; a fetch's literal exactly
-//! the range asked), the same refusals, and the same classes of failure.
+//! A blocking driver and an async one share it: the same bounds (a `LIST` answer of at most
+//! 4 MiB and 16,384 responses, any other of at most 16 MiB; a fetch's literal exactly the range
+//! asked), the same refusals, and the same classes of failure.
 //!
 //! ```text
 //! host                                     Session
@@ -28,9 +27,9 @@ use crate::command::{CHUNK_BYTES, Request, UID_WINDOW, render};
 use crate::names::{mailbox, rejection};
 use crate::parse::{self, Response, ResponseReader, Status, Untagged};
 
-/// The most bytes a whole `LIST` answer may take (the platform's limit).
+/// The most bytes a whole `LIST` answer may take.
 pub const MAX_LIST_BYTES: usize = 4 * 1024 * 1024;
-/// The most untagged responses a whole answer may hold (the platform's `LIST` limit).
+/// The most untagged responses a whole `LIST` answer may hold.
 pub const MAX_RESPONSES: usize = 16_384;
 /// The most bytes the answer to any other command may take.
 pub const MAX_COMMAND_BYTES: usize = 16 * CHUNK_BYTES as usize;

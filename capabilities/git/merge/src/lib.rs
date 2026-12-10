@@ -1,9 +1,8 @@
 //! git.merge: line-level three-way merges of text, and a branch as one patch.
 //!
-//! Ported from the platform's `pigeon_core::{merge3, patch}`. A merge never guesses: anything
-//! ambiguous is a [`merge3::Conflict`], as a problem `git.merge.overlap`,
-//! `git.merge.duplicate` or `git.merge.too_large`. A patch never carries secrets, binaries,
-//! submodules or symlinks; it names what it left out.
+//! A merge never guesses: anything ambiguous is a [`merge3::Conflict`], as a problem
+//! `git.merge.overlap`, `git.merge.duplicate` or `git.merge.too_large`. A patch never carries
+//! secrets, binaries, submodules or symlinks; it names what it left out.
 #![forbid(unsafe_code)]
 
 pub mod merge3;

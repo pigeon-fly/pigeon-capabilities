@@ -12,8 +12,7 @@ Component `spaces.catalogue`, layer 2 (Part). Depends on `spaces` (the record's 
   it runs in, and its settings checked by `kit::options` with defaults filled. Every problem
   at once: `version.unknown` (not carried), `version.requirement` (pin),
   `spaces.catalogue.no_version`, `.placement`, `.home_only`, `.needs` (a dependency not on, or
-  at a version it does not accept), `options.*` at `capabilities.<name>.options.<key>`. This
-  is the platform's `catalogue::problems`, made generic.
+  at a version it does not accept), `options.*` at `capabilities.<name>.options.<key>`.
 - `offers(&[Resolved]) -> spaces.federation::Offers`: the tools each space runs, for `reach`.
 - `view(&[Resolved], &Reach) -> View`: one catalogue across the spaces a caller reaches, tools
   addressed as `space:capability.tool` (replaces `federated_instances` and the patched

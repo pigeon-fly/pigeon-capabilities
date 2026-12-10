@@ -8,9 +8,8 @@
 //!   console origin (`https://console.example.test/callback`).
 //! - [`urls`]: origins and form encoding.
 //!
-//! Ported from the platform's `pigeon_core::oauth` and its `oauth` capability, and from
-//! `pigeon-cli`'s `auth.rs` (its pure parts). Randomness (PKCE verifiers, states, tokens,
-//! ports) comes from the [`Env`]; storing clients, codes and tokens is the host's.
+//! Randomness (PKCE verifiers, states, tokens, ports) comes from the [`Env`]; storing clients,
+//! codes and tokens is the host's.
 //! - [`exchange`]: the token exchange between platforms (RFC 8693): the assertion a platform
 //!   signs, and every check the other makes before it issues a short, scoped token. Off until
 //!   a platform is trusted (open question 10: it stays off until the stand-up).

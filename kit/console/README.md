@@ -19,11 +19,10 @@ A capability's console schema: its `console.toml` (design.md, "The console"). La
 
 Fixtures: `fixtures/good.toml` (every block type) and `fixtures/bad.toml` (each refusal).
 
-## Deviations
+## Notes
 
 - Area ids are new (`email`, `buckets`, …: one per domain, plus `overview`, `approvals`,
-  `settings`, `timeline`), not the platform's console areas; they are listed here, stable once
-  shipped.
+  `settings`, `timeline`); they are listed here, stable once shipped.
 
 ## Deferred
 

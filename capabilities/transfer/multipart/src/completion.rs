@@ -1,5 +1,5 @@
 //! The provider's answers: a create-only completion, and whether an object at the key is this
-//! upload's own. Ported from the platform's `ingest/immutable_multipart.rs`.
+//! upload's own.
 
 use serde::{Deserialize, Serialize};
 

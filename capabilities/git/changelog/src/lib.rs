@@ -1,10 +1,9 @@
 //! git.changelog: the changelog of main, made after the fact from git history.
 //!
-//! Ported from the platform's `pigeon_core::changelog` and the pure parts of its `changelog`
-//! capability: one entry per commit on main's first-parent line, grouped by UTC date, newest
-//! first, with the landing id when a land note names the commit. The host fetches commits
-//! (with `tree:0`) and the notes, and stores the state and the Markdown; [`plan`] says what to
-//! fetch and [`advance`] makes the new state from what was fetched.
+//! One entry per commit on main's first-parent line, grouped by UTC date, newest first, with the
+//! landing id when a land note names the commit. The host fetches commits (with `tree:0`) and the
+//! notes, and stores the state and the Markdown; [`plan`] says what to fetch and [`advance`] makes
+//! the new state from what was fetched.
 #![forbid(unsafe_code)]
 
 pub mod changelog;

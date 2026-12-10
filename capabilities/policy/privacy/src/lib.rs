@@ -2,9 +2,6 @@
 //! what is about to enter a public repository, so it can be refused before it lands, and the
 //! owner's two private lists that tune it.
 //!
-//! Ported from the platform's `pigeon_core::privacy` and the pure parts of its `privacy` and
-//! `privacy_lists` capabilities.
-//!
 //! - **The deny-list is never written down.** The host derives it at runtime from the records it
 //!   holds ([`sources::sources_from`]), less the platform's own vocabulary and the owner's
 //!   exempt list, plus the owner's extra terms ([`Rules::derive`]); only its size is ever

@@ -1,6 +1,6 @@
-//! The `timeline` block: dated events, spans and groups of spans on one spine, in tracks
-//! (from the platform's `timeline` template: its file format `content/timeline.toml`, its
-//! checks, its date rules and its redactions, now a block any page can hold).
+//! The `timeline` block: dated events, spans and groups of spans on one spine, in tracks: its
+//! file format `content/timeline.toml`, its checks, its date rules and its redactions, a block
+//! any page can hold.
 //!
 //! Dates are strings, `"YYYY"`, `"YYYY-MM"` or `"YYYY-MM-DD"`, keeping the precision written. A
 //! span's `to` is when the next thing began (exclusive); a span with no `to` is ongoing.

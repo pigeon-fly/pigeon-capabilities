@@ -1,5 +1,4 @@
-//! Storage accounts a space declares: which provider, where, and what they may do. Ported from
-//! the platform's `capabilities/data_read.rs`.
+//! Storage accounts a space declares: which provider, where, and what they may do.
 
 use pigeon_kit::{Problem, Problems};
 use serde::{Deserialize, Serialize};

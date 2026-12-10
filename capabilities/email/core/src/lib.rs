@@ -1,9 +1,8 @@
-//! `email`: mail as pigeon keeps it (design.md, "Domains and roles"; mapping.md, `src/email`
-//! and `ingest/mail_digest.rs`).
+//! `email`: mail as pigeon keeps it (design.md, "Domains and roles").
 //!
 //! - [`message`]: [`Message`] (schema 1), [`Source`] (where a message came from: Email
 //!   Routing, IMAP, a Proton export, …), [`Address`], [`Header`], [`Attachment`], [`Taxonomy`]
-//!   and [`ContentRef`]. Ported whole from the platform's `pigeon-email`, wire names kept.
+//!   and [`ContentRef`].
 //! - [`mime::parse`]: raw MIME to a [`Parsed`] message, its blobs and its warnings
 //!   (mail-parser), deterministic; [`stream`]: the resumable range walk and transfer decoding
 //!   for a message too large to parse whole.

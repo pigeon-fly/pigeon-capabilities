@@ -1,5 +1,4 @@
-//! Sans-I/O IMAP4rev1 response reading and parsing, ported from `pigeon-cli`'s
-//! `mail-sync::proto` (the platform's line parser agrees with it on every transcript here).
+//! Sans-I/O IMAP4rev1 response reading and parsing.
 //!
 //! Nothing here touches a socket. [`ResponseReader`] takes whatever bytes arrive and hands back
 //! whole responses (a line plus any `{n}` literals it announces); [`parse`] turns one of those
@@ -21,9 +20,9 @@ type Result<T> = std::result::Result<T, Problems>;
 /// The longest response line (without its CRLF) accepted, and the most text of one response
 /// across the lines its literals split it into.
 pub const MAX_LINE: usize = 64 * 1024;
-/// The most bytes a whole `LIST` answer may take, matching the platform's limit.
+/// The most bytes a whole `LIST` answer may take.
 pub const MAX_LIST_BYTES: usize = 4 * 1024 * 1024;
-/// The most untagged responses a whole `LIST` answer may hold, matching the platform's limit.
+/// The most untagged responses a whole `LIST` answer may hold.
 pub const MAX_LIST_LINES: usize = 16_384;
 
 /// A piece of one response: the text of a line, or a literal it announced.

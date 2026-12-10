@@ -2,14 +2,13 @@
 
 What the platform's proxies let through.
 
-Component `policy.proxy`, layer 2 (Part). Ported from the platform's proxies (the pure parts
-of `cf_proxy.rs`, `git_proxy.rs` and `proxy.rs`):
+Component `policy.proxy`, layer 2 (Part): the pure parts of the proxies.
 
 - `cf`: the Cloudflare API proxy's allowlist for `wrangler deploy` (`ALLOWED`, `allowed`,
   `query` rules, `body_ok` for images and container applications, `unlisted` for a recorded
   deploy, `deploy_scope`, `namespaces_of`, the `/cf/grant` answer), and the artifact lanes'
   calls (`artifact_call`, `artifact_key`, `create_bucket_ok`, `manifest_ok`). Artifact lanes
-  now come from the workers map (`git.land`), not a fixed list.
+  come from the workers map (`git.land`).
 - `git`: the git proxy's `route`, `refname_ok`, `update`, `may_rewrite`, `check` (given the
   policy's answers, not asking it), `outside_why` and `job_fetch_allowed`.
 - `access`: `reaches`, `host_serves` and the audit line.

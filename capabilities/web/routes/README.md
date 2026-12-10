@@ -82,12 +82,6 @@ invited as visitors (question 22).
 | `[[lend]] name, to, for` (and optional `zone`, `until`) | `lends: Vec<Lend>` |
 | `[capabilities."web.console"] options = { mount, subdomain \| path }` | `console: Option<ConsoleMount>` (absent: headless) |
 
-From today's records (`spaces/core::migrate`): `redirects[] { host, to, status, keep_path }`
-become one redirect `Route` per host; each site's `targets` `Zone`/`Domain { hostname }`
-become `Route { hosts: [hostname], path: "/", site }`, `PathMount { hostname, segment }`
-becomes `Route { path: "/<segment>/" }`; a site's `auth = "passkey"` with `allow` becomes an
-`AccessRule` over its mount (`allow` user ids as `visitor:<id>`, `"site"` as `members`);
-`Subdomain { label }` of the platform's zone becomes a lease (`spaces/names`, P5).
 
 ## Deferred
 

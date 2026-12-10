@@ -1,4 +1,4 @@
-summary = "Columns put blocks side by side (fly's outcomes beside the timeline): a heading over both, each block rendered as itself."
+summary = "Columns put blocks side by side (outcomes beside the timeline): a heading over both, each block rendered as itself."
 tool = "render"
 input.block = { type = "columns", label = "What you get", title = "A clear account", layout = "wide-right", blocks = [{ type = "steps", style = "list", steps = [{ title = "In order", body = "One timeline." }] }, { type = "events", caption = "Your timeline", events = [{ date = "May 2023", text = "Locked out", flag = "9th time" }] }] }
 

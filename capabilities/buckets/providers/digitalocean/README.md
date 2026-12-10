@@ -2,8 +2,7 @@
 
 DigitalOcean Spaces as a source: connections, their read-only check, and the run's source.
 
-Component `buckets.digitalocean`, layer 2 (Provider), using `buckets` and `buckets.s3`. Ported
-from the platform's `cloud/digitalocean_spaces.rs`.
+Component `buckets.digitalocean`, layer 2 (Provider), using `buckets` and `buckets.s3`.
 
 - `Source { region, bucket, prefix }`: `validate` (`REGIONS`), `endpoint`, `bind`.
 - The connection check, in two calls the host makes: `key_lookup_url` (with the team's token)

@@ -1,7 +1,6 @@
 //! The space's mail settings, `capabilities."email.receive".options` on its record: which
 //! addresses exist, whether the catch-all stores the rest, and where mail is forwarded.
-//! Ported from the platform's `capabilities/email.rs` (`field_problems`, `valid_destination`)
-//! and `datastore::EmailConfig`, with the record's `data.email` flattened into plain options:
+//! They are plain options:
 //!
 //! ```toml
 //! [capabilities."email.receive".options]
@@ -144,8 +143,7 @@ pub fn valid_domain(name: &str) -> bool {
         })
 }
 
-/// Whether `address` looks like a mailbox Email Routing can verify as a destination (the
-/// platform's `valid_destination`).
+/// Whether `address` looks like a mailbox Email Routing can verify as a destination.
 pub fn valid_destination(address: &str) -> bool {
     let Some((local, domain)) = address.rsplit_once('@') else {
         return false;

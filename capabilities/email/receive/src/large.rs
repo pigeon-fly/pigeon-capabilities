@@ -1,11 +1,10 @@
-//! The large-message path, as a machine: a message too large to read whole in memory is
-//! streamed into the bucket's scratch in chunks and hashed as it comes, published once by its
-//! SHA-256 (in parts above one part's size), then parsed by bounded range reads (`email`'s
-//! [`MimeWalk`]); each HTML body or file is decoded from its range and published by the host
-//! ([`Ask::Extract`]). It ends by writing the derived text, the parsed message, the lines and
-//! the record, and cleaning the scratch. Ported from the Data Worker's `mail_large.rs`
-//! (`Staged`: stage, publish, cleanup) and `mail_large_mime.rs` (`Extraction`). Started on a
-//! message the space already holds (`held`), it is the reparse of a large message.
+//! The large-message path, as a machine: a message too large to read whole in memory is streamed
+//! into the bucket's scratch in chunks and hashed as it comes, published once by its SHA-256 (in
+//! parts above one part's size), then parsed by bounded range reads (`email`'s [`MimeWalk`]); each
+//! HTML body or file is decoded from its range and published by the host ([`Ask::Extract`]). It
+//! ends by writing the derived text, the parsed message, the lines and the record, and cleaning the
+//! scratch. Started on a message the space already holds (`held`), it is the reparse of a large
+//! message.
 
 use base64::Engine;
 use pigeon_content::Head;

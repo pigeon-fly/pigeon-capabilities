@@ -1,5 +1,4 @@
-//! Mail in a space's plan (design.md, "A space's life": DNS is reviewed before mail; ported
-//! from the platform's `capabilities/email.rs` and the instance plan's mail steps).
+//! Mail in a space's plan (design.md, "A space's life": DNS is reviewed before mail).
 //!
 //! The record turns mail on with the `email.receive` capability, whose options this crate reads
 //! as data (flat keys): `domain` (default: the space's primary zone), `addresses`, `catch_all`,

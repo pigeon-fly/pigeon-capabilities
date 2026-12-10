@@ -1,29 +1,27 @@
 # Plan: building pigeon-capabilities in phases
 
-Status: **P0 to P9 built** (2026-12-04); the stand-up is next. The design is [design.md](design.md); what moves from
-the platform is [mapping.md](mapping.md).
+Status: **P0 to P9 built** (2026-12-04); the spaces run on the runtime; **independent**
+(2026-12-10, below). The design is [design.md](design.md); which old component each crate
+supersedes is [lineage.md](lineage.md).
 
-## Approach: build first, stand up at the end
+## Approach: build first, then roll out
 
 The repository is built in ten phases, P0 to P9. Each phase is a series of commits here, with no
-deploys and no change to the platform, the CLI or the Data Worker along the way. Everything is
-wired into the hosts in one last phase, the stand-up, and tested there end to end.
+deploys along the way. The rollouts then stood the spaces up on these crates, and the cutover
+retires the old platform.
 
 - **One branch per phase** (`build/phase-N`), merged with `--no-ff` so its commits stay in the
   history, and tagged `phase-0` … `phase-9` at the merge (P7 was built as 7a, 7b and 7c).
 - **Every commit compiles and its fixtures pass.** Fixtures are the design's contract and cost
-  little to write as we go. Running anything for real waits for the stand-up.
+  little to write as we go. Running anything for real waited for the rollouts.
 - **No releases while building.** Crates stay at `0.x` with no per-crate tags; 1.0 releases and
-  tags come at the stand-up.
-- **The hosts do not change.** The platform, `pigeon-cli` and the Data Worker keep running
-  today's code. Moving them onto these crates, the record migration and the switch-over all wait
-  for the stand-up.
-- **Privacy**: fixtures are recorded with placeholders (`xtask record`), and every PR passes the
-  platform's privacy check before it merges.
+  tags come at the cutover.
+- **Privacy**: fixtures are recorded with placeholders (`xtask record`); examples use
+  `home-a`, `Person B` and `example.test`.
 
 ```mermaid
 flowchart LR
-  P0["P0 Foundations"] --> P1["P1 Approvals"] --> P2["P2 Spaces record"] --> P3["P3 Web"] --> P4["P4 Console"] --> P5["P5 Names"] --> P6["P6 Delegation"] --> P7["P7 Remaining domains"] --> P8["P8 Cross-platform"] --> P9["P9 Email import"] --> S["Stand-up: wire hosts · migrate · test · deploy"]
+  P0["P0 Foundations"] --> P1["P1 Approvals"] --> P2["P2 Spaces record"] --> P3["P3 Web"] --> P4["P4 Console"] --> P5["P5 Names"] --> P6["P6 Delegation"] --> P7["P7 Remaining domains"] --> P8["P8 Cross-platform"] --> P9["P9 Email import"] --> S["Cutover: release · spaces pin it · old platform retired"]
 ```
 
 ## Decided
@@ -31,10 +29,11 @@ flowchart LR
 - **`spaces`**, not `instances`, is the word throughout: domain, crates, components and docs.
 - **The repository's name** stays `pigeon-capabilities`.
 - **The licence** is MIT (open question 1), in the workspace's `Cargo.toml` and `LICENSE`.
-- **Where the source lives**: GitHub (`pigeon-fly/pigeon-capabilities`) is the source of truth
-  while we build and roll out. Once the stand-up is done, the source moves to the platform, like
-  `pigeon-security/pigeon`: changes land through the Lander, and GitHub becomes a read-only
-  mirror of `main` (rollout step R6).
+- **Where the source lives**: GitHub (`pigeon-fly/pigeon-capabilities`) is the source of truth,
+  and stays so. Nothing moves into the old platform's Lander, and there is no read-only mirror.
+- **Independence** (2026-12-10): this repository and the spaces on its runtime replace the old
+  platform. Nothing depends on it, nothing moves from it, and nothing stays compatible with it
+  (see "Independence (2026-12-10)").
 
 The other open questions in design.md wait for the phase that needs them; each phase below names
 the ones it settled.
@@ -43,12 +42,12 @@ the ones it settled.
 
 - The workspace, `deny.toml` and `clippy.toml` (no I/O, no clocks, no randomness), `#![forbid(unsafe_code)]`.
 - `xtask`: `check` (names, layers, declarations, problem codes, no string errors), `graph`,
-  `new`, `record` (fixtures with placeholders), `release` (used only at the stand-up).
+  `new`, `record` (fixtures with placeholders), `release` (used only at the cutover).
 - CI on ubuntu and macOS: fmt, clippy, both targets, fixtures, on the crates a change affects.
 - `CODEOWNERS` by domain; the stricter-review list: `kit`, `approvals`, `policy`, `identity`,
   `spaces/federation`.
 - `kit`, as small crates:
-  - `version`, from `pigeon_core::versions`
+  - `version`
   - `env`: `Env { now_ms, entropy }`, `rng(label)`, `day_utc`, durations
   - `problem`: `Problem`, `Code`, `Location`, `Next`, `Problems`
   - `address`: `Address`, `SpaceRef`
@@ -56,14 +55,13 @@ the ones it settled.
   - `declare`: `Declaration`, `ToolSpec`, writes, `Placement`, `catalogue![]`
   - `options`: `OptionSpec`, `validate`
   - `console`: the schema types and their checks
-  - `wire`: from `pigeon-contract`'s `wire.rs` and `caller.rs`
+  - `wire`: manifests as declarations, the signed caller
   - `machine`: `Machine`, `Step`, `Snapshot`, `migrate`, `RESUMES`
   - `fixtures`, `testing`
 
 ## P1: Approvals, one subject, one executor
 
-- `approvals/core`, from `pigeon_core::approval`: the state machine, `Subject`, bundles, approver
-  sets.
+- `approvals/core`: the state machine, `Subject`, bundles, approver sets.
 - `approvals/grants`, from `approval_grant`, made general (address patterns, declared limits) so
   P6 adds only the delegation rules.
 - `approvals/cards`: subjects in words, diffs, declared sensitive fields hidden.
@@ -77,8 +75,8 @@ the ones it settled.
 
 - `spaces/core`: the new record: generic `capabilities` (pin, placement, options), `share` and
   `accept`, `[[zone]]`, `[[route]]`, `[[access]]`, `[[lend]]` and `[[borrow]]`, its digest over
-  meaning; and `migrate`, which reads today's stored records and writes the new form, with
-  fixtures from today's layouts.
+  meaning; and `migrate`, which read the old stored records and wrote the new form (deleted
+  2026-12-10: no record is migrated).
 - `spaces/catalogue`: `resolve(declarations, offer, record, reach)`; the offer of linked and remote
   capabilities.
 - `spaces/federation`: `permitted`, `reach`; the federation canary as fixtures.
@@ -89,7 +87,7 @@ the ones it settled.
 
 - `web/core`; `web/blocks`, content blocks and the data blocks the console needs.
 - `web/templates/site`, the `public` variant: collections, permalinks, feeds, private pages kept
-  out, and `convert` from each old template.
+  out, and `convert` from each old template (deleted 2026-12-10).
 - `web/routes`: zones, redirects, mounts, `[[access]]`, reserved paths, clash problems.
 - Fixtures: two zones, one redirecting to the primary; a blog at `/blog/posts/:slug/` and
   `/blog/pages/:slug/`; a private `/abc/`; a private post in no public file.
@@ -102,10 +100,10 @@ the ones it settled.
 - `web/console`: the console as a capability: `mount` options, its writes, its plan inputs.
 - `console.toml` for the crates built so far (approvals, spaces, web).
 - `identity/passkeys`: credentials per domain, exact origin checks.
-- `identity/oauth`: from `pigeon_core::oauth` and `pigeon-cli`'s client side; a client per console
+- `identity/oauth`: PKCE, metadata, redirect rules, the client side; a client per console
   origin.
-- The CLI's read and proposal commands, generated from declarations, as data; the CLI changes at
-  the stand-up.
+- The CLI's read and proposal commands, generated from declarations, as data; the CLI changed
+  later.
 - Settles: open questions 12, 13, 17 and 18.
 
 ## P5: Names, lent subdomains
@@ -141,7 +139,7 @@ the ones it settled.
 - The token-exchange assertion and its checks in `identity/oauth`.
 - `SpaceRef { platform }` in `kit::address`.
 - Another platform's trust as a two-party approval.
-- Built pure only; whether to turn it on is decided at the stand-up (open question 10).
+- Built pure only; turned on for one pair of hosts in Rollout 2 (N7, open question 10).
 
 ## P9: Email import, one implementation
 
@@ -155,7 +153,7 @@ the ones it settled.
 
 ## Built: what each phase left for later
 
-Each crate's README lists its own gaps; these are the ones the stand-up or a later change needs.
+Each crate's README lists its own gaps; these are the ones a later change needs.
 
 - **Hosts do all I/O.** The console's live endpoints, the Worker's forwarding of lent names,
   the lease and name ledgers, the expiry sweeps, seen token ids, signing keys, certificate
@@ -163,7 +161,7 @@ Each crate's README lists its own gaps; these are the ones the stand-up or a lat
 - **Approvals across platforms** arrive as a signed approval (`identity.oauth::approval`,
   checked by `spaces.federation::approval_in`, decided by `Approval::decide_remote`); the
   hosts carry it, sign it with their trust key and keep its `jti`. Turning cross-platform
-  federation on is open question 10.
+  federation on is open question 10 (on for one pair of hosts, N7).
 - **web.routes** needs a zone of the space's own, so a space with only a borrowed name cannot be
   planned yet; a share change touching two peers at once names no peer and is refused.
 - **site**: tag pages, the web manifest and icons; a redirect for blog@1's old feed path needs
@@ -182,8 +180,8 @@ Each crate's README lists its own gaps; these are the ones the stand-up or a lat
 ## Rollout 1: pigeon-fly, the landing page and then email
 
 The first space to move onto these crates is pigeon-fly: its landing page first, then its mail.
-It is a slice of the stand-up below, done for one space so every step is checked on a small,
-public site before any other space moves. Every other space keeps today's code throughout.
+It was done for one space first, so every step is checked on a small, public site before any
+other space moves.
 
 pigeon-fly today, on the platform's old instance structure:
 - the landing page is live on its zone and `www`, built by the old `fly@1` template;
@@ -195,9 +193,7 @@ So nothing is lost in the move: the site is rebuilt from git and there is no mai
 **Changed (2026-12-04): pigeon-fly stands up on its own host, not on the platform.** The
 platform retired pigeon-fly's old instance (its Workers, buckets, databases and custom domains are
 gone; the zone and the account stay). pigeon-fly now runs on a small host of its own, in the same
-Cloudflare account, built from these crates and kept in pigeon-fly's own private repository. The
-platform does not change. When the platform adopts these crates later, this space's record and
-ledger move into it as they are.
+Cloudflare account, built from these crates and kept in pigeon-fly's own private repository.
 
 | Phase | Where | What | Approval | Done when |
 |---|---|---|---|---|
@@ -247,9 +243,10 @@ has no routed-mail variant); BLAKE3 left to the host.
 
 ### R1: release
 
-The platform pins a released version. Tags cannot be pushed from the build sessions yet, so until
-they can, the platform pins a commit of `main` (`git = …, rev = …`); tags follow, and the pin moves
-to them, with no change to the code.
+The host pins a released version. Tags cannot be pushed from the build sessions yet, so until
+they can, the host pins a commit of `main` (`git = …, rev = …`); tags follow, and the pin moves
+to them, with no change to the code. (Since H4 a space pins a runtime release instead, in
+`.pigeon/host.toml`.)
 
 ### S: `site` draws everything `fly@1` did
 
@@ -847,22 +844,34 @@ and its lender's mail handover included.
   where the `[[accept]]` row names it and the `[[share]]` row shares it; a peer that does not
   answer it leaves the other reads as they were.
 
-## Stand-up: wire the hosts, migrate, test, deploy
+## Cutover: release, the spaces pin it, the old platform is retired
 
-Only now does anything run for real.
+The spaces already run on the runtime (Rollout 1, Rollout 2, H). What is left is to stop
+depending on anything else. Nothing is migrated from the old platform: no record, no run, no
+site in an old template. Nothing runs side by side with it, and contract 1 is not spoken.
 
-1. **Release**: tags or a registry (open question 2); release every crate at 1.0 with its tag and
-   changelog.
-2. **The platform**, through the Lander: re-export `kit`; the offer `catalogue![]`; the one
-   executor; the record migration, approved with the owner's passkey; contract 2 beside 1; routes
-   in each space's Worker; the console as a capability; the ceremony page.
-3. **Side by side on the platform**: the new policy, approvals, federation and plan decisions run
-   beside the old ones, compared without acting; each switches once they agree.
-4. **`pigeon-cli`**, by PR: `kit::problem`; `email.import` as a machine; `approvals`, `approve`,
-   `secret set` and the generated commands.
-5. **The Data Worker**: the backfill on `email.import`; the Python client retires.
-6. **End to end**: two zones with the redirect, the blog paths, a private path; the console on a
+1. **Release**: tags or a registry (open question 2); the runtime is released with its bundle's
+   digest, and the crates with their tags and changelogs.
+2. **The spaces pin it**: each space (pigeon-fly, windy-glue, damp-jazz) moves its runtime pin
+   in `.pigeon/host.toml` to the release and applies, approved with the owner's passkey.
+3. **End to end**: two zones with the redirect, the blog paths, a private path; the console on a
    space's zone and a headless space through it; a lent name; a delegated import; an import from
    a Mac resumed across an upgrade.
-7. **Old code goes**: the old templates as their pins clear, `catalogue.rs`, `ACTIONS`,
-   `ops.rs`'s list, contract 1.
+4. **The old platform is retired**: once no space needs it, by its owner. Nothing here changes
+   for it.
+
+## Independence (2026-12-10)
+
+pigeon-capabilities became a standalone replacement for the old platform. This change:
+
+- **Docs reframed**: README, design.md and this plan describe the runtime as the host and the
+  spaces as pinning it; `mapping.md` became [lineage.md](lineage.md), a record of which old
+  component each crate supersedes. The code derived from the old platform was relicensed MIT by
+  its owners.
+- **Compatibility code deleted**: contract 1 (`kit::wire`'s v1), the record migration
+  (`spaces.core`'s `migrate`), resuming old runs (`email.import`, `buckets.import`), and the
+  old-template converters (`site::convert`, with the CLI's `convert`).
+- **Names**: the old platform's domain became `pigeon.fly` (`ci@`, `land@`, `ai-agents@pigeon.fly`).
+- **Kept that way**: an `xtask check` rule refuses references to the old platform's crates
+  outside `docs/lineage.md`.
+- **Released** as runtime 0.5.0.
