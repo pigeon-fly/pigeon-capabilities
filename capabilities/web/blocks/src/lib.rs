@@ -4,7 +4,7 @@
 //! - **Content blocks** ([`Block`]): `hero`, `prose`, `tiles`, `steps`, `posts`, `timeline`,
 //!   `links`, and the site-wide [`chrome::header`] and [`chrome::footer`]; [`content::article`]
 //!   renders one entry of a collection.
-//! - **Sections** from `fly` ([`sections`]): `quotes`, `checklist`, `story`, `closing`,
+//! - **Sections** of a landing page ([`sections`]): `quotes`, `checklist`, `story`, `closing`,
 //!   `events`, and `columns` to set blocks side by side.
 //! - **Data blocks**: `stat`, `table`, `list`, `status`, `keyvalue`, `diff`, `chart`. On a
 //!   public site their data is written in the page; in the console it is a read tool's answer
@@ -15,8 +15,6 @@
 //! Pure: blocks render to HTML strings, and the few rules a page needs of its own ([`css`]) to a
 //! string the site writes to a stylesheet; no inline script or style. Scripts are per block and
 //! off where the site says so.
-//! Ported from the platform's `branding` (hero, tiles, steps), `landing` (prose, links, the
-//! example table), `blog` (posts, article) and `timeline` (the timeline, its file and checks).
 #![forbid(unsafe_code)]
 
 pub mod assets;

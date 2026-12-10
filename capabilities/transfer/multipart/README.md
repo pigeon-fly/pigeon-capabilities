@@ -3,8 +3,7 @@
 Create-only multipart publishing that resumes: verified part chains, completion and
 reconciliation.
 
-Component `transfer.multipart`, layer 2 (Part). Ported from the platform's
-`ingest/immutable_multipart.rs`, with the destination's awaits pulled out.
+Component `transfer.multipart`, layer 2 (Part). The destination's I/O is the host's.
 
 - `Write::new(key, size, write_id)`: a blob over one part at its own digest's key;
   `Write::canary`, `canary_part`, `canary_sha256`, `is_canary_key`.

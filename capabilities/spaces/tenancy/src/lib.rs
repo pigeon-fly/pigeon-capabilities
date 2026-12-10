@@ -1,5 +1,4 @@
-//! Which account a space lives in (design.md, "A space's life: `plan`, `retire`, `tenancy`";
-//! mapping.md, `instances`: tenancy, account move, zone move, rename).
+//! Which account a space lives in (design.md, "A space's life: `plan`, `retire`, `tenancy`").
 //!
 //! - [`index`]: a shared account's reservation index (who holds which Worker, bucket, zone,
 //!   hostname and secret slot), with no overlaps; admitting a space, releasing it, and both

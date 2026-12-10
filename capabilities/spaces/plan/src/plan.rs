@@ -1,6 +1,6 @@
 //! From a space's record and its resolved catalogue to the steps that set it up and keep it in
 //! step, diffed against what its account holds (design.md, "A space's life", "The space serves
-//! it", "Zones", "How a lent name is served"; ported from the platform's `instances/plan.rs`).
+//! it", "Zones", "How a lent name is served").
 //!
 //! What the record wants:
 //!

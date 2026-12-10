@@ -1,7 +1,5 @@
 //! A zip's central directory, as the host's reader lists it, turned into what to do with each
-//! member: before a byte is inflated. Ported from the platform's `ingest/archive.rs`
-//! (`Zip::open`, `largest_member`) and the walk of `ingest/engine.rs` (`walk_entries`,
-//! `over_scratch`).
+//! member: before a byte is inflated.
 
 use serde::{Deserialize, Serialize};
 

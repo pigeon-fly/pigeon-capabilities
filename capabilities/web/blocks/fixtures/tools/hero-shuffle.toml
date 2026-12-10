@@ -1,4 +1,4 @@
-summary = "The typed words shuffled once per build from the page's seed, the last kept last: the order is fly@1's for the same seed, and the keyframes follow it."
+summary = "The typed words shuffled once per build from the page's seed, the last kept last: the order is the same for the same seed, and the keyframes follow it."
 tool = "render"
 input.seed = 7
 input.block = { type = "hero", headline = "Proof is in the", typed = ["emails.", "photos.", "videos.", "uncertainty."], shuffle = "keep_last" }

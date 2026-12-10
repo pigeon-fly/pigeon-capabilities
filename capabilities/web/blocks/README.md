@@ -8,38 +8,36 @@ Component `web.blocks`, layer 2 (Part).
   words), `prose`, `tiles`, `steps`, `posts`, `timeline`, `links`; `article` for one entry;
   `chrome::header`, `chrome::footer`. Every content block but the hero takes a `label`, a small
   line above its title.
-- `fly`'s sections (`sections`): `quotes` (quote cards three to a row, then a note with its
-  `note_lead` in bold), `checklist` (points `{ lead, text, link = { title, url } }` in a card
-  with a green edge), `story` (`paragraphs`, a `photo = { src, alt, paragraph }` floated at
-  128×160 in paragraph N counting from one, a `signature`), `closing` (a soft accent card:
-  `text`, a `contact = { label, email, subject }` button showing the address, and a `note` after
-  it past a `•`, on its own line when the card is narrow), `events` (a sample timeline card:
-  `caption`, `tag`, `events = [{ date, text, source, flag }]`), and `columns` (`layout =
-  "halves"` or `"wide-right"`, 5 to 6; `[[block.blocks]]` of any block but `hero` and
-  `columns`, two to four, stacked below 860px). A block in columns renders as itself, with
-  `Context.index` `(parent + 1) * 1000 + k`; its links, checks, sources, collection, script and
-  CSS are its columns' (`Block::parts`). `steps` takes `style = "list"`: `fly`'s outcomes, the
-  numbers in soft accent circles.
+- A landing page's sections (`sections`): `quotes` (quote cards three to a row, then a note with its
+  `note_lead` in bold), `checklist` (points `{ lead, text, link = { title, url } }` in a card with a
+  green edge), `story` (`paragraphs`, a `photo = { src, alt, paragraph }` floated at 128×160 in
+  paragraph N counting from one, a `signature`), `closing` (a soft accent card: `text`, a
+  `contact = { label, email, subject }` button showing the address, and a `note` after it past a
+  `•`, on its own line when the card is narrow), `events` (a sample timeline card: `caption`, `tag`,
+  `events = [{ date, text, source, flag }]`), and `columns` (`layout = "halves"` or `"wide-right"`,
+  5 to 6; `[[block.blocks]]` of any block but `hero` and `columns`, two to four, stacked below
+  860px). A block in columns renders as itself, with `Context.index` `(parent + 1) * 1000 + k`; its
+  links, checks, sources, collection, script and CSS are its columns' (`Block::parts`). `steps`
+  takes `style = "list"`: outcomes, the numbers in soft accent circles.
 - The hero's typed words are CSS alone (`typing`): per-letter spans and per-word keyframes, in
   a cycle, with a caret; the slot keeps the longest word's width; reduced motion and screen
   readers get the first word. Pages carry no inline style, so `css(&Block, &Context)` gives the
   rules a block needs on its page and the site writes them to the page's own stylesheet.
   `Context.index` (the block's place on its page) names them; `Context.seed` is the page's
   seed for what is drawn at random.
-- The hero (`hero`) is `fly@1`'s masthead: `style = "dots"` or `"walks"` draws the field of dots
-  (a 16px grid in `--dot`, masked at the top and bottom, anchored to the bottom centre);
-  `walks` adds `walks::svg`, `branding`'s walks ported draw for draw (SVG and SMIL, no script,
-  hidden under reduced motion), configured by `[block.walks]`: `kind` (`wandering`, `calm`,
-  `both`), `count` (rounds, 1 to 6, 3), `colour` (a theme token for the wandering walks; the
-  `doubt_1`/`doubt_2` tokens when unset), `start_ms`, `gap_ms`. The brand row frames `mark` as
-  an app icon beside `wordmark` and its `wordmark_accent` (in the accent). The headline is
-  `headline` or `lines` (the first kept whole, the typed words on their own line on narrow
-  screens); `shuffle` (`none`, `all`, `keep_last`) orders the typed words once per build. Under
-  it, `lede` (Markdown) or `intro` (paragraphs; a newline is a break wide screens keep), then a
-  row with `status` (a chip), a `•` and `contact` (`label`, `email`, `subject`: a button that
-  shows its address), then `actions`. What is random comes from `rng::Rng` (SplitMix64) on
-  `Context.seed`, the shuffle first, then the walks: the same seed draws what `fly@1` and
-  `branding@1` drew.
+- The hero (`hero`) is a page's masthead: `style = "dots"` or `"walks"` draws the field of dots (a
+  16px grid in `--dot`, masked at the top and bottom, anchored to the bottom centre); `walks` adds
+  `walks::svg` (SVG and SMIL, no script, hidden under reduced motion), configured by
+  `[block.walks]`: `kind` (`wandering`, `calm`, `both`), `count` (rounds, 1 to 6, 3), `colour` (a
+  theme token for the wandering walks; the `doubt_1`/`doubt_2` tokens when unset), `start_ms`,
+  `gap_ms`. The brand row frames `mark` as an app icon beside `wordmark` and its `wordmark_accent`
+  (in the accent). The headline is `headline` or `lines` (the first kept whole, the typed words on
+  their own line on narrow screens); `shuffle` (`none`, `all`, `keep_last`) orders the typed words
+  once per build. Under it, `lede` (Markdown) or `intro` (paragraphs; a newline is a break wide
+  screens keep), then a row with `status` (a chip), a `•` and `contact` (`label`, `email`,
+  `subject`: a button that shows its address), then `actions`. What is random comes from `rng::Rng`
+  (SplitMix64) on `Context.seed`, the shuffle first, then the walks: the same seed always draws the
+  same.
 
   ```toml
   [[block]]
@@ -55,7 +53,7 @@ Component `web.blocks`, layer 2 (Part).
   status = "In development"
   contact = { label = "Email", email = "user@example.test", subject = "Learn more" }
 
-  [block.walks]          # fly@1's; branding@1's is kind = "both" with no colour
+  [block.walks]          # or kind = "both" with no colour: calm and wandering in turn
   kind = "wandering"
   count = 3
   colour = "accent"
@@ -193,18 +191,15 @@ Component `web.blocks`, layer 2 (Part).
 - Tools, with fixtures: `render` (its answer: `html`, `css`, `script`; its input may give
   `tag_pages`, by collection, for `filter = "tags"`), `render_data`, `secret_form`, `approval_card`, `timeline`.
 
-Ported from the platform's `branding` and `fly` (hero, tiles, steps, the sections), `landing` (prose, links, its
-example panel as a `table`), `blog` (posts, article) and `timeline` (its file format, checks,
-dates and redactions).
+Lineage: `docs/lineage.md`.
 
 ## Deferred
 
 - A `<select>` beside the `posts` tag menu that navigates when `scripts` is on: the `<details>`
   menu works without script, so it is not drawn yet.
-- `timeline`'s list draws one spine, newest first; its chart is not the platform's year grid
-  with side columns (`layout.rs`). `inside`, `child_label` and `gap_label` are read and checked
-  but not drawn; `country`, `area` and `prominent` on a group's spans are read and checked but
-  not drawn. The redaction leak check over a whole page (`timeline/redact.rs`) is not ported: a
-  `redact` text is never written by the block itself (the list redacts each item's own text, the
-  chart every text with every `redact`).
+- `timeline`'s list draws one spine, newest first; its chart is not yet a year grid with side
+  columns. `inside`, `child_label` and `gap_label` are read and checked but not drawn; `country`,
+  `area` and `prominent` on a group's spans are read and checked but not drawn. There is no
+  redaction leak check over a whole page yet: a `redact` text is never written by the block itself
+  (the list redacts each item's own text, the chart every text with every `redact`).
 - Revoking a delegation (the console's third write) comes with delegation (P6).

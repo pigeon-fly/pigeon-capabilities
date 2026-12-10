@@ -1,11 +1,10 @@
 //! The audit record: one per decision and per run (design.md, "One executor", "Audit: one
 //! record per call").
 //!
-//! Records are data the host stores and the timeline reads. They are derived from an
-//! approval's changes ([`records`]: what happened between the record the host kept and the one
-//! it keeps now), and from the policy's decisions on calls that need no approval
-//! ([`call`], ported from `policy_file::audit_line`). They hold addresses, digests, parties
-//! and codes, never a change's values, so nothing sensitive reaches them.
+//! Records are data the host stores and the timeline reads. They are derived from an approval's
+//! changes ([`records`]: what happened between the record the host kept and the one it keeps now),
+//! and from the policy's decisions on calls that need no approval ([`call`]). They hold addresses,
+//! digests, parties and codes, never a change's values, so nothing sensitive reaches them.
 #![forbid(unsafe_code)]
 
 use pigeon_approvals::{Approval, RunStatus, State, Via};
@@ -356,7 +355,7 @@ pub fn records(before: Option<&Approval>, after: &Approval, now_ms: i64) -> Vec<
     out
 }
 
-/// The record of a call the policy decided (`policy_file::audit_line`, kept as data).
+/// The record of a call the policy decided, as data.
 pub fn call(request: &Request, decision: &Decision, at_ms: i64) -> Record {
     Record {
         kind: Kind::Call,

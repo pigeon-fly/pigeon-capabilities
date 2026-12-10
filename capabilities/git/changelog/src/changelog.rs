@@ -1,6 +1,5 @@
 //! The changelog of main, from git history: one entry per commit, grouped by UTC date, newest
-//! first, with the landing id when a land note names the commit. Pure: the I/O is the
-//! `changelog` capability's (docs/plans/changelog.md).
+//! first, with the landing id when a land note names the commit. Pure: the I/O is the host's.
 
 use std::collections::BTreeMap;
 

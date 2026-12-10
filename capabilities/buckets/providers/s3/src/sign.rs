@@ -1,5 +1,5 @@
-//! AWS Signature Version 4 for S3-compatible providers, path-style addressing only. Ported
-//! from the platform's `core/s3.rs`; the time comes from [`pigeon_kit::Env`].
+//! AWS Signature Version 4 for S3-compatible providers, path-style addressing only. The time
+//! comes from [`pigeon_kit::Env`].
 
 use hmac::{Hmac, Mac};
 use pigeon_buckets::Keys;

@@ -1,6 +1,6 @@
-//! Set a space up and keep it in step (design.md, "A space's life: `plan`, `retire`,
-//! `tenancy`"; mapping.md, `instances`: plan). The host observes the account, this crate decides
-//! the steps, the host applies them once approved.
+//! Set a space up and keep it in step (design.md, "A space's life: `plan`, `retire`, `tenancy`").
+//! The host observes the account, this crate decides the steps, the host applies them once
+//! approved.
 //!
 //! - [`plan::plan`]: from the record, its resolved catalogue and the account, the ordered steps
 //!   (its Worker with the route table, lease table and console bundle; buckets; custom domains;

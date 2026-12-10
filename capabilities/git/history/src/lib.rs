@@ -1,12 +1,10 @@
 //! git.history: a repository's whole history rewritten to take strings out of it, and the plan
 //! the owner approves before it is applied.
 //!
-//! Ported from the platform's `pigeon_core::history` and the pure parts of its
-//! `history_rewrite` capability (mapping.md: `mirror`'s plans). Every commit's text files, file
-//! names and message are rewritten with a replacement map; authors, committers, dates and the
-//! commit graph are kept. The plan is a `git.history.rewrite` subject naming commits, counts
-//! and digests only, never a string of the map. Applying it overwrites main (destructive), so
-//! only the person approves it.
+//! Every commit's text files, file names and message are rewritten with a replacement map; authors,
+//! committers, dates and the commit graph are kept. The plan is a `git.history.rewrite` subject
+//! naming commits, counts and digests only, never a string of the map. Applying it overwrites main
+//! (destructive), so only the person approves it.
 #![forbid(unsafe_code)]
 
 pub mod history;

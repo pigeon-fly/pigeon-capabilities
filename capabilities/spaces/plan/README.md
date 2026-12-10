@@ -2,7 +2,7 @@
 
 Set a space up and keep it in step: from its record and resolved catalogue, the steps in its
 account, diffed against what the account holds (design.md, "A space's life", "The space serves
-it", "Zones", "How a lent name is served"). Ported from the platform's `instances/plan.rs`.
+it", "Zones", "How a lent name is served").
 
 Component `spaces.plan`, layer 2 (Part). Depends on `spaces` (the record), `spaces.catalogue`
 (`Resolved`), `spaces.names` (`lender_plan`, `borrower_plan`, `check_change`, `check_borrower`),

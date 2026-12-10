@@ -1,6 +1,6 @@
 //! A run's records beside its manifest: the checkpoint it resumes from, its status while it
 //! runs and its report at the end, and the keys of all of them under `ingest/runs/{run}/`.
-//! Ported from the platform's `ingest/manifest.rs`; the wire names are kept.
+//! The wire names are stable.
 
 use pigeon_content_archive::Flag;
 use serde::{Deserialize, Serialize};

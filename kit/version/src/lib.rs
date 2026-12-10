@@ -1,5 +1,4 @@
-//! Versions of pigeon's parts, and spaces' pins on them. Ported from the platform's
-//! `pigeon_core::versions`, with [`Problems`] in place of string errors.
+//! Versions of pigeon's parts, and spaces' pins on them. Errors are [`Problems`].
 //!
 //! A [`Component`] is anything with a version: a capability, a connector, a template, or code
 //! pigeon installs into a space's account. Each declares its version and changelog beside it

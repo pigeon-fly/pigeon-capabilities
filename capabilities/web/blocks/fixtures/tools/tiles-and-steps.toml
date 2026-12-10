@@ -1,4 +1,4 @@
-summary = "branding's tiles."
+summary = "Tiles with pictures."
 tool = "render"
 input.block = { type = "tiles", label = "Features", title = "What it does", tiles = [{ title = "Import", body = "Mail and photos.", href = "/import/" }, { title = "Own it", body = "On your own account." }] }
 

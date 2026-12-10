@@ -1,5 +1,4 @@
 //! The evidence that an archive's stored copy is redundant, and the rules that decide from it.
-//! Ported from the platform's `ingest/archive_delete.rs` (docs/plans/data-delete-archives.md).
 //!
 //! An archive blob is eligible only when one finished, succeeded, live run that did not keep
 //! archives recorded it `not_kept` because it extracted it completely (its `extracted`
@@ -345,8 +344,7 @@ pub struct Evidence {
     pub nested: Vec<String>,
 }
 
-/// The SHA-256 of an evidence's JSON (its fields in declaration order), as the platform
-/// computes it, so a plan made there checks here.
+/// The SHA-256 of an evidence's JSON (its fields in declaration order).
 pub fn evidence_digest(e: &Evidence) -> String {
     hex::encode(Sha256::digest(
         serde_json::to_string(e).unwrap_or_default().as_bytes(),

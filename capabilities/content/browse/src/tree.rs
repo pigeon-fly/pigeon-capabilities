@@ -1,6 +1,5 @@
 //! The browse tree: accounts, buckets (or mailboxes), folders, archives and files, from live
-//! manifest lines that prove bytes are stored. Ported from the platform's `ingest/browse.rs`
-//! (`project`, `project_lines`) as typed rows; the host's storage writes them.
+//! manifest lines that prove bytes are stored, as typed rows; the host's storage writes them.
 //!
 //! Source identity and names come from the manifest; digest equality affects unique
 //! statistics only. An archive member's ancestors are its original key and chain prefix, so

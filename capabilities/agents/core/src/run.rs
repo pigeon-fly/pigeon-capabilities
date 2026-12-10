@@ -270,7 +270,7 @@ pub fn idempotent(name: &str) -> bool {
     )
 }
 
-/// How the platform's token sweep begins a failure for want of account token capacity: the run
+/// How a token sweep begins a failure for want of account token capacity: the run
 /// waits for capacity instead of using up its retries.
 pub const TOKEN_CAPACITY: &str = "Cloudflare token capacity unavailable";
 
@@ -417,7 +417,7 @@ pub enum Recovery {
 }
 
 /// Whether a job failed because the AI gateway refused its token (`answered 401` with the
-/// gateway's code 2009 or its `AiGatewayError`): the platform's environment, never the request.
+/// gateway's code 2009 or its `AiGatewayError`): the host's environment, never the request.
 pub fn gateway_unauthorized(error: &str) -> bool {
     let e = error.to_ascii_lowercase();
     e.contains("answered 401") && (e.contains("2009") || e.contains("aigatewayerror"))

@@ -1,6 +1,5 @@
-//! Retire a space (design.md, "A space's life: `plan`, `retire`, `tenancy`"; mapping.md,
-//! `instances`: retire). The host observes, this crate decides, the host applies each step in
-//! order and journals it.
+//! Retire a space (design.md, "A space's life: `plan`, `retire`, `tenancy`"). The host observes,
+//! this crate decides, the host applies each step in order and journals it.
 //!
 //! - [`plan::plan`]: the ordered teardown of what pigeon made, and nothing else: its leases
 //!   ended and their names put aside, federation with each peer revoked, each bucket's data

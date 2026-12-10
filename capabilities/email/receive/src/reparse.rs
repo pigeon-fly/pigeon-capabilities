@@ -1,8 +1,7 @@
 //! Reparsing kept messages whose parse failed, as a pure plan: a page of the index's failed
 //! messages (after a cursor) becomes, for each, a parse from the kept bytes or a reason it is
-//! passed by. Ported from the Data Worker's `mail_reparse.rs` (`select`, `source`, the run's
-//! counts) and `mail.rs` (`reparse_prepared`): a reparse writes the derived text and parsed
-//! message and updates the record; it adds no sighting and forwards nothing.
+//! passed by. A reparse writes the derived text and parsed message and updates the record; it adds
+//! no sighting and forwards nothing.
 
 use pigeon_content::Head;
 use pigeon_email::{ContentRef, Source};
@@ -107,7 +106,7 @@ fn cursor_problem(at: &str) -> Problems {
     )
 }
 
-/// The source a message was received or imported from, as the platform rebuilds it.
+/// The source a message was received or imported from, rebuilt from its sighting.
 pub fn source_of(s: &Sighting) -> Option<Source> {
     if s.source == "email_routing" {
         // Older receipts keep only the recipient, which is what the parser uses.

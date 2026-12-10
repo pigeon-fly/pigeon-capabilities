@@ -7,9 +7,8 @@
 //!   `labels.json` naming the account's labels. A message's mailbox comes from its labels
 //!   ([`crate::labels`]), as Bridge would show it.
 //! - **A tree of `.eml` files**: a message's mailbox is its directory (`INBOX` at the top).
-//! - **The platform's manifest** (`manifest.jsonl` under `mail-exports/<id>/`): one
-//!   `{file, sha256, mailbox}` line per message, files sorted, checked as the Data Worker's
-//!   `valid_export_entry` checks them.
+//! - **An upload manifest** (`manifest.jsonl` under `mail-exports/<id>/`): one
+//!   `{file, sha256, mailbox}` line per message, files sorted, each checked ([`Entry::valid`]).
 //!
 //! Every path is checked before it names anything: relative, at most 512 bytes, no control
 //! characters or backslashes, no empty, `.` or `..` parts.
@@ -24,7 +23,7 @@ use serde_json::Value;
 use crate::codes;
 use crate::labels::Labels;
 
-/// The longest path taken, in bytes (the platform's limit).
+/// The longest path taken, in bytes.
 pub const MAX_PATH_BYTES: usize = 512;
 /// The most entries one listing may hold.
 pub const MAX_ENTRIES: usize = 1_000_000;
@@ -32,7 +31,7 @@ pub const MAX_ENTRIES: usize = 1_000_000;
 pub const MAX_METADATA_BYTES: u64 = 1 << 20;
 /// The file naming the account's labels.
 pub const LABELS_FILE: &str = "labels.json";
-/// The platform's manifest of an uploaded export.
+/// The manifest of an uploaded export.
 pub const MANIFEST_FILE: &str = "manifest.jsonl";
 
 fn problem(message: impl Into<String>, at: &str) -> Problems {
@@ -50,7 +49,7 @@ pub fn safe_path(path: &str) -> bool {
 }
 
 /// The export id of an upload prefix, `mail-exports/<id>/`: 1 to 80 letters, digits, `-` or
-/// `_` (the platform's `export_id`).
+/// `_`.
 pub fn export_id(prefix: &str) -> Option<&str> {
     let id = prefix.strip_prefix("mail-exports/")?.strip_suffix('/')?;
     ((1..=80).contains(&id.len())
@@ -75,7 +74,7 @@ pub enum Shape {
     Proton,
     /// `.eml` files in directories.
     Tree,
-    /// The platform's `manifest.jsonl`.
+    /// An upload's `manifest.jsonl`.
     Manifest,
 }
 
@@ -109,7 +108,7 @@ pub struct Plan {
     /// The labels file, if there is one (Proton's shape).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub labels: Option<String>,
-    /// The manifest, if there is one (the platform's shape): the items come from it.
+    /// The manifest, if there is one (an upload's shape): the items come from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manifest: Option<String>,
     /// Files not read.
@@ -326,7 +325,7 @@ impl Metadata {
     }
 }
 
-/// One line of the platform's `manifest.jsonl`.
+/// One line of an upload's `manifest.jsonl`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     pub file: String,
@@ -341,8 +340,8 @@ impl Entry {
         self.mailbox.as_deref().unwrap_or(INBOX)
     }
 
-    /// Whether the entry is one the Data Worker takes after `previous`: a safe `.eml` path in
-    /// ascending order, a mailbox name, a lower-case hex SHA-256.
+    /// Whether the entry is one to take after `previous`: a safe `.eml` path in ascending order, a
+    /// mailbox name, a lower-case hex SHA-256.
     pub fn valid(&self, previous: Option<&str>) -> bool {
         safe_path(&self.file)
             && lower_ends(&self.file, ".eml")

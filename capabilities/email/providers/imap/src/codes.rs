@@ -52,7 +52,7 @@ pub const ALL: &[(Code, &str)] = &[
     ),
 ];
 
-/// How long to wait before trying again after a throttle (the Data Worker's base).
+/// How long to wait before trying again after a throttle.
 pub const THROTTLE_MS: u64 = 120_000;
 /// How long to wait before a new connection after a transient failure.
 pub const TRANSIENT_MS: u64 = 5_000;

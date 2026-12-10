@@ -1,5 +1,5 @@
 //! Limits and flags: what opening one archive may cost, and why a file or member was treated
-//! specially. Ported from the platform's `ingest/archive.rs` (decision 13.2).
+//! specially.
 
 use serde::{Deserialize, Serialize};
 

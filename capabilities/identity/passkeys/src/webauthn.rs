@@ -2,9 +2,8 @@
 //! browser hands over a new credential's public key with `getPublicKey()` and its
 //! authenticator data with `getAuthenticatorData()`, so no CBOR is read here.
 //!
-//! Ported from the platform's `pigeon_core::webauthn`, with two changes: errors are
-//! [`Problems`] with codes, and an assertion's origin is checked **exactly** against the
-//! origins the relying party lists (a page on a lent subdomain may not answer for its
+//! Errors are [`Problems`] with codes, and an assertion's origin is checked **exactly** against
+//! the origins the relying party lists (a page on a lent subdomain may not answer for its
 //! parent's RP ID).
 
 use base64::Engine;

@@ -41,7 +41,7 @@ pub struct Model {
     /// The commit it was built from (`PIGEON_COMMIT` at build time); empty for a local build.
     pub commit: String,
     /// Set only on one instance's own architecture (the host's instance model): the instance it
-    /// describes. Absent from the platform's, so `/architecture.json` is unchanged.
+    /// describes. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instance: Option<InstanceRef>,
     /// How each route checks its caller, as declared beside it. Not in the public view.
@@ -96,9 +96,9 @@ pub struct Part {
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct Worker {
-    /// Its script name, such as `pigeon-sites`.
+    /// Its script name, such as `example-site`.
     pub name: String,
-    /// Its name in ci/workers.toml, such as `sites`; none for a Worker the map does not list.
+    /// Its name in ci/workers.toml, such as `site`; none for a Worker the map does not list.
     pub lane: Option<String>,
     /// The CI job that deploys it.
     pub deploy_job: Option<String>,
@@ -222,8 +222,7 @@ pub struct Resources {
     pub permissions: Vec<String>,
     /// Bindings and queues wrangler.toml declares that no code names: drift to remove.
     pub unused: Vec<String>,
-    /// R2 buckets: set only on one instance's own architecture (its sites' bucket), so the
-    /// platform's model and `/architecture.json` are unchanged.
+    /// R2 buckets: set only on one instance's own architecture (its sites' bucket).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub buckets: Vec<String>,
 }

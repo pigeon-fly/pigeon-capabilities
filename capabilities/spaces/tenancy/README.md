@@ -2,8 +2,7 @@
 
 Which account a space lives in (design.md, "A space's life"): a shared account's reservation
 index, moving a space between accounts, the zone move that follows, and the home space's
-rename. Ported from the platform's `instances/tenancy.rs`, `tenancy/moving.rs`,
-`account_move.rs`, `zone_move.rs` and `rename.rs`.
+rename.
 
 Component `spaces.tenancy`, layer 2 (Part). Depends on `spaces` (the record) and `spaces.plan`
 (`Ledger`).
@@ -36,8 +35,7 @@ Component `spaces.tenancy`, layer 2 (Part). Depends on `spaces` (the record) and
 
 ## Deferred
 
-- Adopting an existing account from read-only evidence (the platform's incumbent review and
-  conversion) and the per-tenant secret, queue, database and Container claims wait for the
-  capabilities that make those resources.
+- Adopting an existing account from read-only evidence and the per-tenant secret, queue, database
+  and Container claims wait for the capabilities that make those resources.
 - The data store copy itself (reading and writing buckets and databases), the source cleanup
   after a move, and every provider call are the host's.

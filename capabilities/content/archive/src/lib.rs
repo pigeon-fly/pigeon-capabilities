@@ -1,6 +1,5 @@
-//! `content.archive`: archives opened safely (design.md, "Domains and roles"; mapping.md,
-//! "archive"). The host reads the zip; this crate says what to open, what to keep whole and
-//! why, before a byte is inflated.
+//! `content.archive`: archives opened safely (design.md, "Domains and roles"). The host reads the
+//! zip; this crate says what to open, what to keep whole and why, before a byte is inflated.
 //!
 //! - [`Limits`] and [`Budget`]: what one archive and the archives nested in it may cost
 //!   (entries, member size, ratio, total); [`Flag`]: why a file or member was treated
@@ -11,8 +10,6 @@
 //!   flags on the zip's own line.
 //! - [`fate`] and [`holds`]: whether a decided file is opened, kept whole or waits on its
 //!   members.
-//!
-//! Ported from the platform's `ingest/archive.rs` and the archive parts of `ingest/engine.rs`.
 #![forbid(unsafe_code)]
 
 pub mod codes;

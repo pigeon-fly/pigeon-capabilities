@@ -1,4 +1,4 @@
-summary = "fly@1's walks: wandering ones only (one round here; fly drew three), the first a second after load, a second apart, in the accent: the page's stylesheet colours them. SVG and SMIL, no script and no style attribute; ids and the class name the block's place."
+summary = "Wandering walks only (one round here; three by default), the first a second after load, a second apart, in the accent: the page's stylesheet colours them. SVG and SMIL, no script and no style attribute; ids and the class name the block's place."
 tool = "render"
 input.index = 1
 input.seed = 462

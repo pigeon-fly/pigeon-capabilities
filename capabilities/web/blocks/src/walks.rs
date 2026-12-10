@@ -1,6 +1,5 @@
-//! The hero's walks through its dots, as SVG with no script: ported from `branding`'s `dots`,
-//! draw for draw, so the same seed draws the same paths. Two kinds of walk, computed from the
-//! page's seed ([`crate::rng`]):
+//! The hero's walks through its dots, as SVG with no script; the same seed draws the same paths.
+//! Two kinds of walk, computed from the page's seed ([`crate::rng`]):
 //!
 //! - **calm** (three strands, the accent): enters at the right and steps left at a steady pace,
 //!   only ever straight on or a little down; turns down at a right angle and comes back to the
@@ -18,10 +17,10 @@
 //! anchors the SVG to the bottom of the hero and centres it, the same as the field's dots, so
 //! every lit dot sits on a grid dot, and hides it when motion is reduced.
 //!
-//! [`Walks`] says which kinds take turns, how many rounds, and the pauses: `fly@1` drew three
-//! wandering walks back to back (`kind = "wandering"`), `branding@1` calm and wandering walks
-//! taking turns (`kind = "both"`). Every round draws one walk of each kind from the seed and keeps
-//! the kinds asked for, so a walk is the same whichever kinds are shown.
+//! [`Walks`] says which kinds take turns, how many rounds, and the pauses: wandering walks back to
+//! back (`kind = "wandering"`, three by default), or calm and wandering walks taking turns
+//! (`kind = "both"`). Every round draws one walk of each kind from the seed and keeps the kinds
+//! asked for, so a walk is the same whichever kinds are shown.
 //!
 //! The markup names classes only: `calm`, `doubt` (the wandering walk's dots and head) and `side`
 //! (its side strands), coloured by `blocks.css` and, for [`Walks::colour`], the page's own
@@ -35,13 +34,12 @@ use crate::rng::Rng;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
-    /// The wandering walks only, back to back (`fly@1`).
+    /// The wandering walks only, back to back.
     #[default]
     Wandering,
     /// The calm walks only.
     Calm,
-    /// A calm walk, then a wandering one, in turn (`branding@1`); the cycle also rests
-    /// `gap_ms` after the last.
+    /// A calm walk, then a wandering one, in turn; the cycle also rests `gap_ms` after the last.
     Both,
 }
 
@@ -150,12 +148,12 @@ const TOP: i32 = 9;
 /// The lowest row a walk uses (the last three fade into the section below).
 const BOTTOM: i32 = 16;
 
-/// `both` (`branding`'s): the pause before the first walk, and between one walk's head leaving
+/// `both`: the pause before the first walk, and between one walk's head leaving
 /// and the next starting.
 pub const BOTH_FIRST_MS: u32 = 900;
 /// See [`BOTH_FIRST_MS`].
 pub const BOTH_GAP_MS: u32 = 1600;
-/// One kind alone (`fly`'s): the pause before the first walk, and between walks.
+/// One kind alone: the pause before the first walk, and between walks.
 pub const ONE_FIRST_MS: u32 = 1000;
 /// See [`ONE_FIRST_MS`].
 pub const ONE_GAP_MS: u32 = 1000;
@@ -570,30 +568,29 @@ mod tests {
         &svg[at..at + end]
     }
 
-    /// The same seed draws what `fly@1` and `branding@1` drew (their output for seed 42, taken
-    /// from `branding`'s `dots::svg`; the whole drawing matched, but for the ids and class).
+    /// The same seed draws the recorded walks (both kinds' output for seed 42).
     #[test]
-    fn the_same_seed_draws_what_fly_drew() {
-        let fly = svg(&mut Rng::new(42), &Walks::default(), 0);
+    fn the_same_seed_draws_the_recorded_walks() {
+        let wandering = svg(&mut Rng::new(42), &Walks::default(), 0);
         assert_eq!(
-            first_path(&fly),
+            first_path(&wandering),
             "M-16 232L0 232L0 216L0 232L64 232L64 216L224 216L224 232L128 232L192 232L192 264L144 264L160 264L160 232L224 232L224 248L496 248L496 216L720 216L720 200L608 200L608 184L800 184L800 200L880 200L880 216L880 200L944 200L944 216L944 200L1008 200L1008 184L1024 184L1024 200L1024 184L1056 184L1056 168L1328 168L1328 152L1408 152L1408 200L1424 200L1424 216L1456 216L1344 216L1344 200L1296 200L1296 184L1056 184L1056 200L1056 184L1040 184L1040 168L1008 168L1008 184L768 184L768 200L736 200L736 184L704 184L704 200L304 200L304 232L224 232L224 200L144 200L144 216L-32 216"
         );
-        assert_eq!(dur(&fly), "39179ms");
-        assert_eq!(fly.matches("<g class=\"walk doubt\">").count(), 3);
-        assert!(!fly.contains("calm"));
+        assert_eq!(dur(&wandering), "39179ms");
+        assert_eq!(wandering.matches("<g class=\"walk doubt\">").count(), 3);
+        assert!(!wandering.contains("calm"));
         let both = Walks {
             kind: Kind::Both,
             ..Walks::default()
         };
-        let branding = svg(&mut Rng::new(42), &both, 0);
+        let both = svg(&mut Rng::new(42), &both, 0);
         assert_eq!(
-            first_path(&branding),
+            first_path(&both),
             "M1936 168L1888 168L1888 184L1712 184L1712 200L544 200L544 248L1952 248"
         );
-        assert_eq!(dur(&branding), "61197ms");
-        assert_eq!(branding.matches("<g class=\"walk calm\">").count(), 3);
-        assert_eq!(branding.matches("<g class=\"walk doubt\">").count(), 3);
+        assert_eq!(dur(&both), "61197ms");
+        assert_eq!(both.matches("<g class=\"walk calm\">").count(), 3);
+        assert_eq!(both.matches("<g class=\"walk doubt\">").count(), 3);
     }
 
     #[test]

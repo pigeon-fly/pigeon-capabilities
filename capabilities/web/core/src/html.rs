@@ -1,5 +1,5 @@
 //! Escaping and safe links: the rules every page of every site follows (design.md, "Rules that
-//! carry over"). From the platform's templates (`blog`'s `esc`, `timeline`'s `safe_link`).
+//! carry over").
 
 use crate::config::MarkLink;
 

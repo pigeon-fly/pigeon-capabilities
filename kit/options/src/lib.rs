@@ -5,9 +5,8 @@
 //! has an `options.*` code and sits at the field's dotted path (`mailboxes`, `routes.2.host`),
 //! so a refusal lands on that field in the console and in an agent's answer.
 //!
-//! This is the engine of the platform's console options module, without its per-capability
-//! entries, its drawer answers or its record plumbing: those belong to each capability's
-//! declaration and to `spaces/catalogue`.
+//! This is only the engine: per-capability entries, drawer answers and record plumbing belong
+//! to each capability's declaration and to `spaces/catalogue`.
 //!
 //! ```
 //! use pigeon_kit_options::{OptionSpec, mib, validate};

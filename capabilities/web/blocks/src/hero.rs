@@ -1,12 +1,12 @@
-//! The hero: `fly@1`'s masthead. A field of dots, with walks through it ([`walks`]); the brand
+//! The hero: a page's masthead. A field of dots, with walks through it ([`walks`]); the brand
 //! row (the mark framed as an app icon, the wordmark and its accented ending); the headline,
 //! written as one `headline` or as `lines` (the first kept on one line, the typed words on a line
 //! of their own on narrow screens), its typed words in CSS alone ([`typing`]), in an order the
 //! page's seed may shuffle; a lede (Markdown) or intro paragraphs (a newline is a break wide
 //! screens keep); and a row with a status chip and an email button showing the address.
 //!
-//! What is drawn at random comes from one [`Rng`] on the page's seed, in `fly@1`'s order: the
-//! shuffle first, then the walks, so the same seed draws what `fly@1` drew.
+//! What is drawn at random comes from one [`Rng`] on the page's seed, in a fixed order: the
+//! shuffle first, then the walks, so the same seed always draws the same.
 
 use pigeon_kit::{Problem, Problems};
 use pigeon_web::html::{esc, href};
@@ -27,7 +27,7 @@ pub enum Shuffle {
     None,
     /// Shuffled once per build, from the page's seed.
     All,
-    /// All but the last shuffled; the last always comes last (`fly@1`'s `last_word`).
+    /// All but the last shuffled; the last always comes last.
     KeepLast,
 }
 

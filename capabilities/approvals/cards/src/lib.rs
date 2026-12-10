@@ -1,10 +1,9 @@
 //! Approval cards: subjects in words (design.md, "Approvals"; the console's approval panel).
 //!
-//! Ported from the platform's `cards.rs` pure rules (a card's title, steps, state and view),
-//! now over any [`Approval`]: each subject is shown by what its write declares, its summary
-//! with the change's fields filled in, what it does in words, its fields, and a diff of the
-//! declared fields against what is so now. Sensitive fields are hidden because the write
-//! declares them, not because of their names.
+//! A card's title, steps, state and view, over any [`Approval`]: each subject is shown by what its
+//! write declares, its summary with the change's fields filled in, what it does in words, its
+//! fields, and a diff of the declared fields against what is so now. Sensitive fields are hidden
+//! because the write declares them, not because of their names.
 #![forbid(unsafe_code)]
 
 use pigeon_approvals::executor::Current;

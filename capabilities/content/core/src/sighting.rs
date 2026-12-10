@@ -1,7 +1,5 @@
 //! Sightings: where a blob was seen, with a stable id, and the rule that skips a source object
 //! the space already holds unchanged.
-//!
-//! Ported from the platform's `manifest::line_id` and `ingest/unchanged.rs`.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

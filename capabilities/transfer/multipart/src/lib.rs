@@ -1,5 +1,4 @@
-//! `transfer.multipart`: create-only multipart publishing that resumes (mapping.md, "upload
-//! paths": `immutable_multipart.rs`).
+//! `transfer.multipart`: create-only multipart publishing that resumes.
 //!
 //! An object over one 16 MiB part is published by one multipart upload whose completion is
 //! create-only. The sender and the destination keep a [`Checkpoint`]: the parts verified so

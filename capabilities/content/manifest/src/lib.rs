@@ -1,7 +1,7 @@
-//! `content.manifest`: what a run that brings content into a space writes back (design.md,
-//! "Domains and roles"; mapping.md, "ingest"): one line per file or member, immutable parts of
-//! them, the checkpoint it resumes from, its status and its report, under
-//! `ingest/runs/{run}/`. `buckets.import` writes them; `email.import` will too.
+//! `content.manifest`: what a run that brings content into a space writes back (design.md, "Domains
+//! and roles"): one line per file or member, immutable parts of them, the checkpoint it resumes
+//! from, its status and its report, under `ingest/runs/{run}/`. `buckets.import` writes them;
+//! `email.import` will too.
 //!
 //! - [`ManifestLine`], [`Origin`] (with [`MailOrigin`]), [`Member`], [`line_id`],
 //!   [`bound_line`], and [`complete`], the proof that an archive was opened completely.
@@ -10,8 +10,7 @@
 //! - [`Tally`]: counting lines as they are recorded, and the report at the end.
 //! - [`cut`]: open lines as parts and the checkpoints between them.
 //!
-//! Ported from the platform's `ingest/manifest.rs` and the recording parts of
-//! `ingest/engine.rs`; wire names are kept, so an older run's records read.
+//! Wire names are stable, so an older run's records read.
 #![forbid(unsafe_code)]
 
 pub mod codes;

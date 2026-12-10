@@ -1,4 +1,4 @@
-summary = "Steps with style list: fly's outcomes, numbers in soft accent circles."
+summary = "Steps with style list: outcomes, numbers in soft accent circles."
 tool = "render"
 input.block = { type = "steps", style = "list", steps = [{ title = "In one place", body = "One timeline." }, { title = "Answers", body = "Linked to the source." }] }
 

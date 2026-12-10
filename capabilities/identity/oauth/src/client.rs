@@ -1,6 +1,6 @@
-//! A client's side: the CLI's (from `pigeon-cli`'s `auth.rs`: discovery, the loopback
-//! callback, registration) and the console's, which is an OAuth client of the platform **per
-//! console origin** (design.md, "The space serves it").
+//! A client's side: the CLI's (discovery, the loopback callback, registration) and the console's,
+//! which is an OAuth client of the platform **per console origin** (design.md, "The space serves
+//! it").
 
 use pigeon_kit::{Env, Problem, Problems};
 use serde::{Deserialize, Serialize};

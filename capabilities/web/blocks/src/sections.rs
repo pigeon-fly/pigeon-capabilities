@@ -1,9 +1,8 @@
-//! The landing page's sections, ported from `fly@1`'s page (the platform's `branding` crate):
-//! `quotes` (quotes a reader may recognise, and a note), `checklist` (points to read before
-//! starting), `story` (paragraphs with a photo floated in one, and a signature), `closing` (an
-//! invitation with an email button and a note), `events` (a sample timeline card), and
-//! `columns` (blocks side by side, in one of a few fixed layouts). Steps draw `fly@1`'s outcomes
-//! list with `style = "list"` ([`StepsStyle`]).
+//! A landing page's sections: `quotes` (quotes a reader may recognise, and a note), `checklist`
+//! (points to read before starting), `story` (paragraphs with a photo floated in one, and a
+//! signature), `closing` (an invitation with an email button and a note), `events` (a sample
+//! timeline card), and `columns` (blocks side by side, in one of a few fixed layouts). Steps draw
+//! an outcomes list with `style = "list"` ([`StepsStyle`]).
 //!
 //! No script and no inline style; every text is escaped and every link checked.
 

@@ -3,10 +3,8 @@
 IMAP, sans-I/O: read-only requests as bytes, responses as replies, mailbox names, and the
 gmail, fastmail, icloud and generic presets.
 
-Component `email.imap`, layer 2 (Provider, protocol), depending on `email`. One parser where
-there were three: `pigeon-cli`'s `mail-sync` (`proto.rs`, the driver of `session.rs`), the
-platform's `ingest/mail_backfill/imap.rs` and the Data Worker's `mail_backfill_imap.rs`. The
-host owns the socket and TLS; nothing here does I/O.
+Component `email.imap`, layer 2 (Provider, protocol), depending on `email`. One parser for every
+host. The host owns the socket and TLS; nothing here does I/O.
 
 - `Request` (`start_tls`, `capability`, `login`, `list`, `examine`, `search`, `size`,
   `fetch`, `logout`) and `render(request, tag, password)`: read-only by construction
@@ -24,9 +22,9 @@ host owns the socket and TLS; nothing here does I/O.
   `throttled` (`[LIMIT]`, `[UNAVAILABLE]`, "too many": retry in 2 minutes), `auth` and `tls`
   (the person), `not_selected` (examine again), `mailbox`, `disappeared` (that message only),
   `protocol` (stop), `request`, `preset`. `needs_reconnect`, `for_the_person`.
-- `names`: `decode_name` / `encode_name` (modified UTF-7), `mailbox(entry)` (the platform's
-  rules: printable ASCII within 1 KiB, `INBOX` canonical, `\Noselect` and `\NonExistent` kept
-  as the skip reason), `rejection(text, fallback)`.
+- `names`: `decode_name` / `encode_name` (modified UTF-7), `mailbox(entry)` (printable ASCII within
+  1 KiB, `INBOX` canonical, `\Noselect` and `\NonExistent` kept as the skip reason),
+  `rejection(text, fallback)`.
 - `presets/*.toml` and `Preset`: host, port, TLS (`implicit` or `starttls`), login and
   password hints (app passwords), the special-use names for servers that do not advertise
   them, `skip_special_use` (junk and trash), and `all_mail` (Gmail: `[Gmail]/All Mail` is

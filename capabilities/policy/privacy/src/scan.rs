@@ -1,5 +1,5 @@
-//! The public repo's boundary (AGENTS.md › Public repo): a scan that finds instance-identifying
-//! text in what is about to enter the repository, so it can be refused before it lands.
+//! The public repo's boundary: a scan that finds space-identifying text in what is about to
+//! enter the repository, so it can be refused before it lands.
 //!
 //! The scan is pure. It takes [`Rules`] (a deny-list of exact strings, which the platform
 //! derives at runtime from the records it holds and never commits, plus generic patterns) and
@@ -11,9 +11,10 @@
 //!   either side are not ASCII letters or digits (`-`, `_`, `.` and `/` are boundaries). A term
 //!   inside a `github.com/<owner>/<repo>` URL's owner or repo is exempt: there it names a GitHub
 //!   user or repository, which is public. Platform names and generic words never become terms
-//!   ([`exempt_term`]), nor do words made of the platform's own vocabulary ([`Vocabulary`],
-//!   derived at run time from the Workers map: `git.land` adds it) or on the owner's private exempt list; the
-//!   owner's private extra terms are denied like the records' own ([`Rules::derive`], [`Lists`]).
+//!   ([`exempt_term`]), nor do words made of the platform's own vocabulary ([`Vocabulary`], derived
+//!   at run time from the Workers map: `git.land` adds it) or on the owner's private exempt list;
+//!   the owner's private extra terms are denied like the records' own ([`Rules::derive`],
+//!   [`Lists`]).
 //! - **32-hex ids** (account ids and the like), unless a placeholder: mostly zeros, such as
 //!   `00000000000000000000000000000001`, or a short repeated run.
 //! - **Email addresses**, except placeholders (`*@example.test`, `*.test`, `*.example`, …), the
@@ -81,10 +82,7 @@ pub struct Finding {
 /// whatever record holds them.
 const EXEMPT_TERMS: &[&str] = &[
     "pigeon",
-    "pigeon.dev",
-    "proxy.pigeon.dev",
-    "platform.pigeon.dev",
-    "pigeon-security",
+    "pigeon.fly",
     "claude",
     "codex",
     "openai",
@@ -120,8 +118,9 @@ const EXEMPT_TERMS: &[&str] = &[
 pub const BOT_EMAILS: &[&str] = &[
     "noreply@anthropic.com",
     "codex@openai.com",
-    "land@pigeon.dev",
-    "ai-agents@pigeon.dev",
+    "land@pigeon.fly",
+    "ai-agents@pigeon.fly",
+    "ci@pigeon.fly",
     "noreply@github.com",
 ];
 
@@ -150,13 +149,13 @@ const GENERIC_HOMES: &[&str] = &[
 ];
 
 /// Whether `term` (lowercase) never goes on the deny-list: a platform name, a generic word,
-/// anything under `pigeon.dev`, a placeholder, or shorter than four characters.
+/// anything under `pigeon.fly`, a placeholder, or shorter than four characters.
 pub fn exempt_term(term: &str) -> bool {
     term.chars().count() < 4
         || EXEMPT_TERMS.contains(&term)
         || term.starts_with("pigeon-")
         || term.starts_with("pigeon.")
-        || term.ends_with(".pigeon.dev")
+        || term.ends_with(".pigeon.fly")
         || term.contains("example")
         || (term.len() < 6 && term.bytes().all(|b| b.is_ascii_digit()))
 }
@@ -429,7 +428,7 @@ fn platform_name(term: &str) -> bool {
     term == "pigeon"
         || term.starts_with("pigeon-")
         || term.starts_with("pigeon.")
-        || term.ends_with(".pigeon.dev")
+        || term.ends_with(".pigeon.fly")
 }
 
 /// Why `term` may not be added to `list`, if it may not, as problems at `term`. The exempt list

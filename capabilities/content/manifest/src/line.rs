@@ -1,6 +1,5 @@
 //! One manifest line per file or member: where it came from, what it is, and what was decided.
-//! Ported from the platform's `ingest/manifest.rs` (decision 13.3); the wire names are kept, so
-//! a line written by an older run reads.
+//! The wire names are stable, so a line written by an older run reads.
 
 use pigeon_content::{Kind, Reason, Source, Verdict, sighting_id};
 use pigeon_content_archive::{Flag, NotOpened};

@@ -1,6 +1,4 @@
-//! URLs, origins and form encoding, shared by the server and its clients. From the platform's
-//! `pigeon_core::oauth` (`form`, `encode`, `redirect_allowed`) and the CLI's `auth.rs`
-//! (`url_allowed`, `normalize_host`, `parse_query`, `authorize_url`).
+//! URLs, origins and form encoding, shared by the server and its clients.
 
 use pigeon_kit::{Problem, Problems};
 

@@ -1,6 +1,5 @@
-//! Mailbox names: modified UTF-7 (RFC 3501 5.1.3) both ways, and a `LIST` entry as a
-//! [`Mailbox`], by the platform's rules (`ingest/mail_backfill/imap.rs`): a raw name of
-//! printable ASCII within [`MAX_MAILBOX_BYTES`], `INBOX` in its canonical case, the
+//! Mailbox names: modified UTF-7 (RFC 3501 5.1.3) both ways, and a `LIST` entry as a [`Mailbox`]: a
+//! raw name of printable ASCII within [`MAX_MAILBOX_BYTES`], `INBOX` in its canonical case, the
 //! special-use attributes, and `\Noselect` / `\NonExistent` kept as the reason it is skipped.
 
 use base64::Engine;

@@ -1,5 +1,5 @@
-//! The parser from raw MIME to a [`Message`], on top of mail-parser. Ported from the
-//! platform's `pigeon-email` (`parse.rs`): the same bytes and source give the same message.
+//! The parser from raw MIME to a [`Message`], on top of mail-parser: the same bytes and source
+//! give the same message.
 
 use std::collections::{BTreeSet, HashSet};
 

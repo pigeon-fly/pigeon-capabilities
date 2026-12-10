@@ -3,11 +3,9 @@
 Receives the space's mail from Email Routing: listed addresses and the catch-all, forwarding,
 storing each message as content, large messages and reparsing.
 
-Component `email.receive`, layer 2 (Part), depending on `email`, `content`,
-`content.manifest` and `transfer`. Ported from the Data Worker's `mail.rs`, `mail_large.rs`,
-`mail_large_mime.rs` and `mail_reparse.rs`, and the platform's `capabilities/email.rs` and
-`datastore::EmailConfig`. Nothing here does I/O: the space's Worker (the catch-all rule's
-target) reads the envelope and bytes, and runs the writes and effects. Placement: inline.
+Component `email.receive`, layer 2 (Part), depending on `email`, `content`, `content.manifest` and
+`transfer`. Nothing here does I/O: the space's Worker (the catch-all rule's target) reads the
+envelope and bytes, and runs the writes and effects. Placement: inline.
 
 - Options (`capabilities."email.receive".options`), each a plain `OptionSpec`
   (`option_specs()`): `domain` (optional; the space's primary zone), `addresses` (local
@@ -59,16 +57,13 @@ target) reads the envelope and bytes, and runs the writes and effects. Placement
   sends mail outward), `reparse` (update). `console.toml`: the receiving panel and the
   addresses table.
 
-## Deviations
+## Notes
 
-- The record's nested `data.email.forward` (`to`, `scope`, per-address forwards) is flat
-  here: one destination, `forward_to` and `forward_scope`. Per-address destinations and
-  recipient mailboxes (`recipient_mailboxes`, `forward.skip`) are not carried.
-- With the catch-all off, mail to an address that is not listed is rejected; the platform
-  always stored it in `catch-all`.
-- The platform's D1 rows (`items`, `emails`, `sightings`, `email_deliveries`) are a
-  manifest line per message and file and one `Record`; the message's parsed form is a
-  derived object.
+- Forwarding is flat: one destination, `forward_to` and `forward_scope`. There are no
+  per-address destinations or recipient mailboxes.
+- With the catch-all off, mail to an address that is not listed is rejected.
+- A stored message is a manifest line per message and file and one `Record`; the message's
+  parsed form is a derived object.
 
 ## Deferred
 

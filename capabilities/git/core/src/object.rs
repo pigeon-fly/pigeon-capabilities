@@ -109,9 +109,8 @@ impl Object {
     }
 
     /// A commit of `tree` with `parents`, written by `author` and committed by `committer`
-    /// (each such as `pigeon <ci@pigeon.dev>`, see [`crate::attribution`]) at `unix_secs`, UTC;
-    /// the message gains a trailing newline when it has none. An empty identity, or one holding
-    /// a newline or NUL, is refused.
+    /// (each such as `pigeon <ci@pigeon.fly>`) at `unix_secs`, UTC; the message gains a trailing
+    /// newline when it has none. An empty identity, or one holding a newline or NUL, is refused.
     pub fn commit(
         tree: &str,
         parents: &[String],

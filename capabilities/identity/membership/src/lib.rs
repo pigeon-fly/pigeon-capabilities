@@ -1,5 +1,4 @@
-//! Who belongs to a space, and with which role (design.md, "Federation: every call names a
-//! space"; mapping.md, `users`: `membership.rs` roles).
+//! Who belongs to a space, and with which role (design.md, "Federation: every call names a space").
 //!
 //! Identity stays platform-level: one sign-in and one set of passkeys per person. What a person
 //! may do in a space is their [`Role`] there: `viewer`, `operator` or `owner`, kept by the host

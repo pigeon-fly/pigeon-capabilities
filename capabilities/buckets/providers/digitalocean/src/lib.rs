@@ -1,8 +1,7 @@
-//! `buckets.digitalocean`: DigitalOcean Spaces as a source (mapping.md,
-//! `cloud/digitalocean_spaces.rs`). A connection names a region, a bucket and a prefix. Its
-//! check proves, in two calls the host makes, that the Spaces key has only a read grant on that
-//! bucket (the key lookup, with the team's token) and that it reads the prefix (a one-key
-//! listing, signed here). No answer passed on holds a key id, payload or object name.
+//! `buckets.digitalocean`: DigitalOcean Spaces as a source. A connection names a region, a bucket
+//! and a prefix. Its check proves, in two calls the host makes, that the Spaces key has only a read
+//! grant on that bucket (the key lookup, with the team's token) and that it reads the prefix (a
+//! one-key listing, signed here). No answer passed on holds a key id, payload or object name.
 #![forbid(unsafe_code)]
 
 use pigeon_buckets::Keys;

@@ -1,7 +1,5 @@
 //! The decision for one file: left behind only when the space certainly holds the same bytes,
-//! otherwise copied (the platform's decision 13.1).
-//!
-//! Ported from the platform's `ingest/decide.rs`.
+//! otherwise copied.
 
 use serde::{Deserialize, Serialize};
 

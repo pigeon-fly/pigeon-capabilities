@@ -1,13 +1,12 @@
 //! The policy: rules over declared attributes that allow, deny or ask for approver sets
 //! (design.md, "Policy by declared attributes", "Approver sets").
 //!
-//! The tool-call gate, `ACTIONS`' policy field and the Lander's path rules become one rule set
-//! here. A [`Request`] describes a call or a subject by what its tool and write *declare*
-//! (access, effects, sensitive fields, approvers), its address, its actor and the paths it
-//! touches; [`Policy::decide`] answers [`Verdict::Allow`], [`Verdict::Deny`] or
-//! [`Verdict::Approve`] with the [`ApproverSet`] that must approve first. The executor asks
-//! again before it runs ([`Policy::check_again`]): nothing runs without the policy checked
-//! when it runs.
+//! Tool calls, writes and the Lander's path rules all go through one rule set here. A [`Request`]
+//! describes a call or a subject by what its tool and write *declare* (access, effects, sensitive
+//! fields, approvers), its address, its actor and the paths it touches; [`Policy::decide`] answers
+//! [`Verdict::Allow`], [`Verdict::Deny`] or [`Verdict::Approve`] with the [`ApproverSet`] that must
+//! approve first. The executor asks again before it runs ([`Policy::check_again`]): nothing runs
+//! without the policy checked when it runs.
 //!
 //! ```
 //! use pigeon_policy::{Policy, Request, Verdict};

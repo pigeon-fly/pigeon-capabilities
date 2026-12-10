@@ -1,4 +1,4 @@
-summary = "fly's closing card: the email button shows its address, then a separator only a screen sees and the muted note, in one row."
+summary = "A closing card: the email button shows its address, then a separator only a screen sees and the muted note, in one row."
 tool = "render"
 input.block = { type = "closing", title = "Does this resonate?", text = "Write to us.", contact = { label = "Email", email = "user@example.test", subject = "Learn more & more" }, note = "Not a crisis line." }
 

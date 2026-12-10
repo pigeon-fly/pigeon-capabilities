@@ -1,5 +1,5 @@
-//! Pictures on tiles and steps, ported from `branding`'s tiles and steps: small drawings in a
-//! 132px frame (`.fv`), each a `kind` and the text and numbers it draws, written by the site.
+//! Pictures on tiles and steps: small drawings in a 132px frame (`.fv`), each a `kind` and the text
+//! and numbers it draws, written by the site.
 //!
 //! A tile takes one of `merge`, `search`, `anomaly`, `layering`, `log`, `vault` and `excuses`;
 //! a step one of `setup`, `files`, `chat` and `report`. An unknown kind, or fields a kind does

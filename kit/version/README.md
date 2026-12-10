@@ -1,9 +1,9 @@
 # pigeon-kit-version
 
-Versions, requirements, components, changelogs and pins. Ported from the platform's
-`pigeon_core::versions` with its smoke test (`tests/versions.rs`); string errors became
-`Problems` (`version.invalid`, `version.requirement`, `version.changelog`, `version.unknown`,
-`declare.name`, `declare.serves`), each located at its field.
+Versions, requirements, components, changelogs and pins, with a smoke test
+(`tests/versions.rs`). Errors are `Problems` (`version.invalid`, `version.requirement`,
+`version.changelog`, `version.unknown`, `declare.name`, `declare.serves`), each located at its
+field.
 
 - `Version { major, minor, patch }`, `Version::parse`, `compatible`, `caret`; `version!()`
   gives the calling crate's version as a `const`.
@@ -16,10 +16,10 @@ Versions, requirements, components, changelogs and pins. Ported from the platfor
   and name their migration).
 - `pin_problems`, `pin_status` (`PinStatus`, `PinState`), `upgrade` (`UpgradeStep`).
 
-## Deviations
+## Notes
 
-- `Component::problems` and `pin_problems` answer `Problems`, not `Vec<String>`; `PinStatus.note`
-  stays text for people.
+- `Component::problems` and `pin_problems` answer `Problems`; `PinStatus.note` stays text for
+  people.
 
 ## Deferred
 

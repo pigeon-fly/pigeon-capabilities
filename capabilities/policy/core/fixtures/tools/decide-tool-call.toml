@@ -1,4 +1,4 @@
-summary = "The old tool-call gate: a break-glass tool, by its address, waits for the person's passkey."
+summary = "A tool call: a break-glass tool, by its address, waits for the person's passkey."
 tool = "decide"
 input.policy = """
 version = 2

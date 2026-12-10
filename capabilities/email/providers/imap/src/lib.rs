@@ -1,8 +1,6 @@
 //! `email.imap`: IMAP4rev1, sans-I/O (design.md, "Two shapes": "the IMAP protocol crate is
 //! itself sans-I/O: it turns `Request`s into bytes and parses bytes into replies, so each host
-//! owns only its socket"). The CLI's parser (`pigeon-cli`'s `mail-sync`) and the platform's
-//! (`ingest/mail_backfill/imap.rs` and the Data Worker's `mail_backfill_imap.rs`) merged into
-//! one.
+//! owns only its socket"). One parser, for every host.
 //!
 //! - [`Request`] and [`render`]: read-only requests (`EXAMINE`, `BODY.PEEK`, never a write) as
 //!   bytes; the login's password comes from the host's secret, never from a request.

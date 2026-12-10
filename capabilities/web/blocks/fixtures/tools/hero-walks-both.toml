@@ -1,4 +1,4 @@
-summary = "branding@1's walks: a calm walk, then a wandering one, in turn (one round here; branding drew three), 900 ms after load and 1600 ms apart, resting after the last; the wandering walk in the doubt tokens (blocks.css), the calm one in the accent."
+summary = "Walks of both kinds: a calm walk, then a wandering one, in turn (one round here; three by default), 900 ms after load and 1600 ms apart, resting after the last; the wandering walk in the doubt tokens (blocks.css), the calm one in the accent."
 tool = "render"
 input.seed = 462
 input.block = { type = "hero", style = "walks", headline = "It happened.", walks = { kind = "both", count = 1 } }

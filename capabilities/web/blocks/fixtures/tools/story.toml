@@ -1,4 +1,4 @@
-summary = "fly's story: the photo floats at 128 by 160 inside the paragraph it names, counting from one; then the signature."
+summary = "A story: the photo floats at 128 by 160 inside the paragraph it names, counting from one; then the signature."
 tool = "render"
 input.block = { type = "story", title = "I kept every record.", paragraphs = ["First.", "Second, with the photo.", "Third."], photo = { src = "/story/photo.webp", alt = "A person and a dog", paragraph = 2 }, signature = "Person B" }
 

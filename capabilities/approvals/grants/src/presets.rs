@@ -1,10 +1,9 @@
 //! Presets: grants of a known shape, built from a few answers.
 //!
-//! `digitalocean` is today's one hard-coded grant (`pigeon_core::approval_grant`), made a
-//! preset of the general grant: a DigitalOcean import into one space, through one connection,
-//! of an exact set of keys (in any order; never a prefix), live or a dry run, with or without
-//! keeping archives, within a live-byte cap, a cost bound and optionally a time limit, for at
-//! most a day and three uses. Its limits are the platform's.
+//! `digitalocean` is a preset of the general grant: a DigitalOcean import into one space, through
+//! one connection, of an exact set of keys (in any order; never a prefix), live or a dry run, with
+//! or without keeping archives, within a live-byte cap, a cost bound and optionally a time limit,
+//! for at most a day and three uses. Its limits are fixed ([`DigitalOcean::grant`]).
 
 use std::collections::BTreeMap;
 
@@ -84,7 +83,7 @@ fn one() -> u32 {
 }
 
 impl DigitalOcean {
-    /// The grant, checked against the platform's limits.
+    /// The grant, checked against the preset's limits.
     pub fn grant(&self, now_ms: i64) -> Result<Grant, Problems> {
         let mut out = Problems::new();
         let mut bad = |at: &str, m: String| {
