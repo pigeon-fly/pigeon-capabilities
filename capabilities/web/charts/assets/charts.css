@@ -64,5 +64,6 @@ figure.chart figcaption, .prose figure.chart figcaption { margin-top: .75rem; co
   .chart .ch-area { left: 36px; right: 14px; }
   .chart .wide-r .ch-area { right: 64px; }
   .chart .ch-sub { flex-basis: 100%; }
+  .chart .ch-refname { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .chart .ch-card { transition: none; } }

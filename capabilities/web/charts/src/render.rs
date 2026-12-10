@@ -244,14 +244,19 @@ pub fn render(chart: &Chart, index: usize) -> Rendered {
         rule(format!("{p}-m{j}"), format!("left:{}", pct(xs(*i))));
     }
     if let Some(Headline::Value { label, value }) = &spec.headline {
+        // The label's words drop on a narrow screen, where they would run into the points; the
+        // headline above still names it.
         let text = if label.is_empty() {
-            f.write(*value)
+            esc(&f.write(*value))
         } else {
-            format!("{label} {}", f.write(*value))
+            format!(
+                "<span class=\"ch-refname\">{} </span>{}",
+                esc(label),
+                esc(&f.write(*value))
+            )
         };
         html.push_str(&format!(
-            "<span class=\"ch-reflabel {p}-ref\" aria-hidden=\"true\">{}</span>",
-            esc(&text)
+            "<span class=\"ch-reflabel {p}-ref\" aria-hidden=\"true\">{text}</span>"
         ));
         rule(format!("{p}-ref"), format!("top:{}", pct(sc.y(*value))));
     }
