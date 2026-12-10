@@ -1065,8 +1065,8 @@ against its `[[trust]]` rows. Nothing new reaches the account any other way.
 |---|---|---|---|
 | F0: who approves a write | `pigeon_policy`, `approvals.core`, `runtime/worker` (`console/writes.rs`) | The approvers of a write come from the space's settings, as for a host plan: for a headless space, its `approvers` (`owner:windy-glue@windy-glue.pigeon.fly`), with a floor of one. The write path files such a proposal instead of refusing it; a space with a page keeps the owner alone. Its card lines are shared, as any proposal's are (`proposals_view`) | damp-jazz's tests (on the console's fakes) file a `buckets.import.start` proposal whose approver set names the remote owner; a space with a page files and approves as before |
 | F1: a write approved over federation | `runtime/worker` (`federation.rs`, console), `web.console` | `approve_in` takes a write proposal: the assertion checked as now, then `Approval::decide_remote` on the write's approval record (digest, party, not expired or stale), `Via::Remote`, and the executor's `claim` as for a local approval. The approver's console shows a remote write as its card (subject, job, budget) and binds the passkey with kind `write`. A refusal takes only a session, as now | a start proposed on damp-jazz is approved on windy-glue with the passkey and queued exactly once; a plan assertion replayed as a write, a stale digest, a seen `jti` or an expired approval runs nothing |
-| F2: secrets for a headless space | `web.console` (`host::secrets`), `runtime/worker`, `runtime/cli` | `SECRET_PROPOSE` and `SECRET_PUT` answer when headless (proposer key only). A new shared read, `web.console.secrets`, lists a space's slots (set or not, when, by whom) and the hashes waiting. The approver approves a waiting hash from their console with the passkey; their Worker signs an approval assertion (`approval` = the waiting id, `digest` = the hash's binding, which names the slot) and posts it to `/_pigeon/federation/secret`. `pigeon secret set --space damp-jazz buckets.import SOURCE_SECRET` (value on stdin) waits for the approval, then puts | the two source slots are set on damp-jazz; windy-glue's console and `pigeon status` show them set, and the value is in no request to windy-glue, no bucket, record or log line |
-| F3: runs across federation | `web.console` (`host::imports`), `runtime/worker`, `spaces.federation` | A shared read, `web.console.imports`: the runs list and one run's view, as B5 shows them locally. Two federated calls from an approver: `stop` and `abandon` (session; they only narrow), each checked against the space's `approvers` and recorded in `approvals.audit` with the remote person. A start form for a trusted space on the approver's console, which proposes the subject there as a federated call (the space files it as proposed by that approver) and then shows it for F1's approval | from windy-glue's console, the owner sees damp-jazz's runs with their counters and conflicts, stops one, and starts one again from its checkpoint |
+| F2: secrets for a headless space | `web.console` (`host::secrets`), `runtime/worker`, `runtime/cli` | `SECRET_PROPOSE` and `SECRET_PUT` answer when headless (proposer key only). A new shared read, `web.console.secrets`, lists a space's slots (set or not, when, by whom) and the hashes waiting. The approver approves a waiting hash from their console with the passkey; their Worker signs an approval assertion (`approval` = the waiting id, `digest` = the hash's binding, which names the slot) and posts it to `/_pigeon/federation/secret`. `pigeon secret set --space damp-jazz buckets.import SOURCE_SECRET` (value on stdin) waits for the approval, then puts. The approver may clear a slot with a session | the two source slots are set on damp-jazz; windy-glue's console and `pigeon status` show them set, and the value is in no request to windy-glue, no bucket, record or log line |
+| F3: runs across federation | `web.console` (`host::imports`), `runtime/worker`, `spaces.federation` | A shared read, `web.console.imports`: each run's state, counts and number of conflicts (no paths). Two federated calls from an approver: `stop` and `abandon` (session; they only narrow), each checked against the space's `approvers` and recorded in `approvals.audit` with the remote person. A start form for a trusted space on the approver's console, which proposes the subject there as a federated call (the space files it as proposed by that approver) and then shows it for F1's approval | from windy-glue's console, the owner sees damp-jazz's runs (state, counts, conflicts counted), stops one, and starts one again from its checkpoint |
 | F4: release and rollout | `runtime/`, the three spaces | Runtime 0.7.0 with F0–F3. `release.json`'s `inline` is 0.6.0's, so no stepping release should be needed, but this is checked first: before proposing, each live 0.6.0 Worker's dry plan of 0.7.0 must answer (0.6.0's lesson). Upgrade windy-glue first (the approving console must show remote writes and secrets before a space asks for them), then pigeon-fly and damp-jazz | the three answer 0.7.0 with routes as pinned; pigeon-fly's and damp-jazz's plans are unchanged except the Worker's version |
 | F5: damp-jazz selects it | damp-jazz's and windy-glue's `.pigeon/` | damp-jazz's record and settings: `[buckets] content`, `[capabilities."buckets.import"]` (`^0.4`, inline; options with `${SOURCE_KEY_ID}` and `${SOURCE_SECRET}`), and `[[share]]` rows for `web.console.imports` and `web.console.secrets` to the owner of windy-glue. windy-glue's `[[accept]]` names them. One proposal per space, approved on windy-glue as now | `pigeon check` passes on both; the plan adds the content bucket and nothing else; windy-glue's console lists damp-jazz's slots and an empty runs list |
 | F6: live, end to end | damp-jazz, windy-glue, the source | The source key set (F2); a dry run proposed, approved on windy-glue from a phone, watched and stopped (F3); then a real run, stopped and resumed from its checkpoint; then a second run over the same source | the report's counters match the source listing; the second run records every object `unchanged`; the audit shows each approval as the remote owner's, by passkey |
@@ -1080,20 +1080,27 @@ Needed from the person before F5 and F6: damp-jazz's source (endpoint, region, b
 prefix); a read-only key for it, entered only at `pigeon secret set`'s prompt; and a name for
 damp-jazz's content bucket (`damp-jazz-content` by default).
 
-Open, to settle in the phase named:
+Settled (2026-12-10, by the owner):
 
-- **F0:** whether a write may need more than one approver (two approvers, or the space's owner
-  and an approver) once a space has more than one; the policy has the floor, the settings don't
-  say yet.
-- **F1:** what the approval's lifetime is when the approver is on another platform: a write's
-  approval now expires with the proposal (`PROPOSAL_TTL_MS`); a remote approval is in flight
-  for at most the assertion's `MAX_LIFETIME_S` on top.
-- **F2:** whether the approver's console may also clear a slot (a narrowing, so a session would
-  do), and whether `/_pigeon/federation/secret` belongs in `spaces.federation`'s list of paths
-  or as a call.
-- **F3:** how much of a run's view crosses: the manifest's source keys are the source's paths,
-  and a shared read redacts only known addresses. Counters, state and conflicts' counts are
-  safe; listing conflicted paths to the approver may not be.
+- **F0: one approver.** A write needs one approval for now: the floor is one, from the space's
+  `approvers`. More than one is for when a space has more than one approver.
+- **F1: time in transit doesn't count.** An approval is judged at the moment the approver
+  approved, not when it arrives. The headless space checks that the proposal and its approval
+  record were open at the assertion's `iat` (within the skew `identity.oauth` already allows);
+  the assertion itself must still be in time as now (`MAX_LIFETIME_S`) and its `jti` unseen. A
+  proposal that expires while an approval for it is in flight is approved, and the executor's
+  `claim` then takes it as it takes one approved locally.
+- **F2: the approver may clear a slot.** Clearing only narrows, so a session on the approver's
+  console is enough, as for stop; it is audited as the remote person. The secret's approval has
+  a path of its own, `/_pigeon/federation/secret`, beside `/approve` and `/proposer`, so an
+  assertion for one is never taken at the other.
+- **F3: only the run's state, counts and number of conflicts cross.** `web.console.imports`
+  shares each run's state, timestamps, counters (objects, bytes, new, unchanged, conflicts,
+  failed, skipped), rate and ETA, and the number of conflicts and failures. No source path,
+  key, manifest line or conflict listing crosses; the full run view stays on the space's own
+  console (a headless space has none). The console is gated, so this is for simplicity more
+  than for privacy.
+
 - **Later:** grants across federation (a delegate on the approver's platform starting runs on
   the headless space under a grant its owner made there); `pigeon import` into a headless
   space's content bucket (needs B8's deferred minted keys, approved remotely).
