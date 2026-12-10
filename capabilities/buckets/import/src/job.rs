@@ -1,6 +1,5 @@
 //! An import's job: everything a run needs except its keys (`job.json`; never a secret), and
-//! the rules that pick which objects it takes. Ported from the job half of the platform's
-//! `ingest/manifest.rs` and `ingest/shard.rs`.
+//! the rules that pick which objects it takes.
 
 use pigeon_buckets_s3::{Source, valid_prefix};
 use pigeon_content::Known;
@@ -157,8 +156,8 @@ fn yes() -> bool {
     true
 }
 
-/// Everything a run needs except its keys. Written to `job.json`; never holds a secret. The
-/// wire names are the platform's (`instance` for the space).
+/// Everything a run needs except its keys. Written to `job.json`; never holds a secret. On
+/// the wire the space is `instance`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobSpec {
     pub run: String,
@@ -208,7 +207,7 @@ pub struct JobSpec {
     /// Read and hash every object even when the index says it is unchanged.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub revalidate: bool,
-    /// Transform links, as the platform wrote them: kept, not yet acted on.
+    /// Transform links: kept, not yet acted on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transform_links: Option<serde_json::Value>,
     /// Reopen listed ZIPs instead of recording them unchanged.
