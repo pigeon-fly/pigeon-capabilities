@@ -1,0 +1,33 @@
+/* chrome::EXTRA_CSS: what the original header and footer did not have, added to the site's
+   stylesheet only when the site uses it, so a site that does not is served the same bytes. */
+/* The split footer with its columns chosen ([footer] start / end): every item at one size. */
+.site-footer.split.rows { align-items: start; padding-top: 1.5rem; padding-bottom: 2.5rem; font-size: .875rem; line-height: 1.5; }
+.site-footer.rows .footer-start, .site-footer.rows .footer-end { gap: .35rem; }
+.site-footer.rows .footer-credit { margin: 0; font-size: inherit; }
+.site-footer.rows .footer-powered { margin: 0; }
+.site-footer.rows .footer-end .footer-feeds { justify-content: flex-end; }
+.site-footer.rows a { color: var(--fg-2); text-decoration-color: var(--line-strong); }
+.site-footer.rows a:hover { color: var(--accent); text-decoration-color: var(--accent); }
+@media (max-width: 640px) {
+  .site-footer.split.rows { gap: 1rem; }
+  .site-footer.rows .footer-end .footer-feeds { justify-content: flex-start; }
+}
+/* The pressable labels (the line's swap, the short credit): a dotted underline. The credit's
+   rest shows once its label is pressed. */
+.site-footer label.copy { cursor: pointer; text-decoration: underline dotted var(--line-strong); text-underline-offset: 3px; }
+.site-footer label.copy:hover { color: var(--fg-2); text-decoration-color: var(--muted); }
+.footer-credit .more { display: none; }
+.footer-credit .swap-box:checked ~ .more { display: inline; }
+.footer-credit .swap-box:checked + label.copy { text-decoration: none; }
+/* [footer] separator: each column one line, its items joined by the separator. */
+.site-footer.split.rows.inline { align-items: baseline; padding-top: 1.25rem; padding-bottom: 2rem; }
+.site-footer.inline .footer-start, .site-footer.inline .footer-end { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .55rem; }
+.site-footer.inline .footer-end { justify-content: flex-end; }
+.site-footer.inline .sep { color: var(--line-strong); }
+@media (max-width: 640px) { .site-footer.inline .footer-end { justify-content: flex-start; } }
+/* [theme] site_mark: the site's picture in a rounded tile before its name, with the ring a
+   mark link's tile has. */
+.site-name:has(> .site-mark) { display: inline-flex; align-items: center; gap: .55rem; }
+.site-mark { position: relative; flex: none; width: 30px; height: 30px; border-radius: 8px; overflow: hidden; background: var(--sunk); }
+.site-mark img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.site-mark::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent); }
