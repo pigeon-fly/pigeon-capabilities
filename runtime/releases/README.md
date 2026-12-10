@@ -27,6 +27,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   the 0.4.1 and 0.4.2 `pigeon` planned the same digest for the same three spaces.
 - 0.4.3 plans from 0.3.18 to 0.4.2: it changes only the console's column (web.console 0.4.2), and
   the 0.4.2 and 0.4.3 `pigeon` planned the same digest for the same three spaces.
+- 0.5.0 plans from 0.3.18 to 0.4.3: it removes the old platform's compatibility (spaces 0.6.0
+  drops the record migration and `host::convert`, site 0.2.5 drops `convert`) and changes no planning
+  crate's plan: spaces.plan, spaces.host, spaces.names, web, web.routes and cloud.cloudflare are
+  unchanged but for comments, and spaces' and site's changes are deletions of code no plan calls.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -58,3 +62,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.4.1 | `sha256:a725d1da9e56cd95f064a7863be4d41abf2a58942d64f49b90a420f52168a03b` |
 | 0.4.2 | `sha256:1157545e8e8a9d8b32d119ae90cd5fd22a735a8d473158745c782274e0a88038` |
 | 0.4.3 | `sha256:93684e54399782a6e205d72b4bedd6e52b97f172aaf5734e7ab1334aa569d164` |
+| 0.5.0 | `sha256:8e8cd6f3c6ccc8269e7a76470cde9e0d05cd3c7c8c461dd3d135481240ba0e5e` |
