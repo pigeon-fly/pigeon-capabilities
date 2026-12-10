@@ -429,15 +429,14 @@ fn names_row(t: &Timeline, tr: &Track, ax: Axis, hide: &Hide) -> Row {
         if at < g1 {
             gaps.push((at, g1));
         }
+        // A stretch with no span of the group's: its card says what the group is, as a span's
+        // card does, when the track names it (`group_label`).
+        let gap_card = match &tr.group_label {
+            Some(_) => vec![gname.clone(), of_group.clone()],
+            None => vec![gname.clone()],
+        };
         for (a, b) in gaps.into_iter().filter(|(a, b)| b > a) {
-            bands.push(band(
-                a,
-                b,
-                "gap",
-                gname.clone(),
-                gchars,
-                vec![gname.clone()],
-            ));
+            bands.push(band(a, b, "gap", gname.clone(), gchars, gap_card.clone()));
         }
     }
     bands.sort_by_key(|b| (b.m0, b.m1));
@@ -939,6 +938,47 @@ colour = "orange"
             html.matches("tabindex=\"0\"").count(),
             html.matches("role=\"tooltip\"").count()
         );
+    }
+
+    #[test]
+    fn a_gaps_card_names_its_group_as_a_spans_card_does() {
+        let bar = "<span class=\"tl-redact\" aria-hidden=\"true\"></span><span class=\"sr\">redacted</span>";
+        let bar5 = "<span class=\"tl-redact tl-rw-5\" aria-hidden=\"true\"></span><span class=\"sr\">redacted</span>";
+        let (html, _) = drawn_file(None);
+        // The redacted group's gaps, before and after its span: its name, then the group line,
+        // the hidden text a bar in both.
+        for k in [0, 2] {
+            let gap = band(&html, k);
+            assert!(gap.contains("tb gap"), "{gap}");
+            assert!(gap.ends_with(&format!(
+                "<span class=\"tline\">Person {bar} A</span><span class=\"tline\">Given name: Person {bar} A</span></span>"
+            )), "{gap}");
+        }
+        // A group with no span is one gap: a bar of its width alone, in both lines.
+        assert!(band(&html, 3).ends_with(&format!(
+            "<span class=\"tline\">{bar5} B</span><span class=\"tline\">Given name: {bar5} B</span></span>"
+        )));
+        assert!(!html.contains("Hidden"));
+
+        // Without `group_label`, a gap's card is its name alone, as before.
+        let t = timeline::parse(
+            "t.toml",
+            &FILE.replace("group_label = \"Given name\"\n", ""),
+        )
+        .expect("parses");
+        let words = Words {
+            label: None,
+            title: None,
+            years: "Years",
+            posts: "Posts",
+        };
+        let (html, _) = draw(&t, None, &words, 0, CONTENT_WIDTH);
+        assert!(band(&html, 0).ends_with(&format!(
+            "role=\"tooltip\"><span class=\"tline\">Person {bar} A</span></span>"
+        )));
+        assert!(band(&html, 1).contains(&format!(
+            "<span class=\"tline\">Person A</span><span class=\"tline\">Person {bar} A</span>"
+        )));
     }
 
     #[test]
