@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.6"
+summary = "Posts and prose blocks draw ```chart fences (web.charts 0.1.0; `source` a CSV under `content/`, which is no page) and ```gallery fences (web.blocks' gallery, photos under static/): on the page as figures whose own rules join the page's `page.<digest>.css`, in feeds as a table and caption or the photos, and in summaries and search.json as their text. Charts are numbered from 0 and galleries from 1 per page. A fence's problems are at the post's lines (a prose block's at its `source` file's, or at the page file with the Markdown's line as `line`), a CSV's at the CSV's. `[theme] site_mark` draws a picture before the site's name in the header (sized from the host's image facts; not a file under static/ is `site.source`), and the split footer takes `[footer] start`, `end`, `separator`, `credit_short` and `style = \"swap\"`. The charts', galleries' and chrome's extra styles join site.css only when some page uses them, so a site with none of them builds the same files byte for byte."
+
+[[entry]]
 version = "0.2.5"
 summary = "`convert` is gone: the readers of the old templates (`blog@1`, `blog@2`, `branding@1`, `landing@1`, `timeline@1`, `fly@1`), the `convert` tool and example, and the codes `site.convert`, `site.dropped` and `site.static`. Every site is already `site@1`, and a site builds exactly the same files: what a space pins (`site@1` at `^0.2`) is unchanged, so this is not a breaking entry. The converted one-page site stays as a build fixture (`build-page.toml`)."
 

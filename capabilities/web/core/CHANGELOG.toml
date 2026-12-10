@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.0"
+breaking = true
+summary = "Fenced blocks a template answers: `markdown::Fences` (with `NoFences`) is asked about each fenced block with a language as a `Fence` (`lang`, `info`, `body`, `index` among the answered, `line`, `target`: `Target::Page`, `Feed` or `Text`) and gives a `FenceOutput` (`html`, `css` rules, `text`, `problems`) or `None` to keep the code block. `render_with_fences` and `render_feed_with_fences` give a `Fenced` (`html`, the answered fences' rules each once, their problems at the lines of the text), `Fenced::problems_in(file, body_line)` puts those at a file's lines (a problem in a file the fence reads, such as a chart's CSV, keeps its own path and line), and `plain_with_fences` takes each fence's text. `render`, `render_with` and `plain` render byte for byte as before. The split footer's rows: `[footer] start` and `end` (items of `FOOTER_ITEMS`: `powered`, `line`, `feeds`, `links`, `credit`), `separator` (the items of a column on one line), `credit_short` (the credit's opening words, pressed to show the rest); `[theme] site_mark` (a picture under static/ before the site's name). Each is optional and checked (`web.parse`): an unknown or repeated item, an item the site does not set, a key outside the split layout, a short credit that is not the credit's opening, a mark that is not a site path. `image::facts` reads a picture's size and whether its EXIF holds a GPS block from its first `image::HEAD` bytes (JPEG, PNG, WebP; `image::is_picture` by extension), and `Repo::images` carries them by static path for the template, filled by the host."
+migration = "A site's files need no change: every new key is optional and unset writes nothing new. Rust callers build `Repo` with `images: BTreeMap::new()` (or `..Repo::default()`), `Theme` with `site_mark: None` and `Footer` with `start`, `end`, `separator` and `credit_short` set to `None` (or `..Footer::default()`)."
+
+[[entry]]
 version = "0.4.1"
 summary = "A publish that stops partway resumes by diff: `publish::put_order` writes every object that is not a page first, then the pages, the home page last, so a stopped run never serves a page naming an object not yet written; `publish::landed` is the manifest a host keeps while a publish is under way (what landed, the old site's objects where they still are, the keys still to delete), so the next plan puts only what did not land; `publish::Landed` (with `landed_key`) is its progress, `stopped after N of M uploads`, kept beside the manifest."
 

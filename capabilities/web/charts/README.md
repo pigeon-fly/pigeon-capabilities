@@ -75,5 +75,6 @@ fence's into the post.
 ## Deferred
 
 - `bars`, `step` and `area` kinds; more than one series.
-- Wiring: `site@1`'s fence hook, feeds and search, and `web.blocks`' `data::chart`, are their
-  crates' to do.
+- `web.blocks`' `data::chart` (a page's chart block and the console's panels) still draws its
+  own SVG: a console panel is drawn live with no page stylesheet to place the points by, and
+  there are no `bars` here yet. `site@1` draws posts' and prose blocks' fences (site 0.2.6).

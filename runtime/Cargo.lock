@@ -1431,12 +1431,13 @@ dependencies = [
 
 [[package]]
 name = "pigeon-site"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "base64 0.22.1",
  "pigeon-kit",
  "pigeon-web",
  "pigeon-web-blocks",
+ "pigeon-web-charts",
  "pigeon-web-console",
  "pigeon-web-routes",
  "serde",
@@ -1555,7 +1556,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "hex",
  "pigeon-kit",
@@ -1568,7 +1569,18 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-blocks"
-version = "0.4.1"
+version = "0.5.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-web",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "pigeon-web-charts"
+version = "0.1.0"
 dependencies = [
  "pigeon-kit",
  "pigeon-web",

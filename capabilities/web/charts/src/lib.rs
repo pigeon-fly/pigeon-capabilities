@@ -84,7 +84,7 @@ pub fn declaration() -> Declaration {
         "Charts drawn from rows at build time: a fenced spec checked and rendered to HTML, an SVG and the page's own rules.",
         pigeon_kit::version!(),
     )
-    .depends("web", "^0.4")
+    .depends("web", "^0.5")
     .tool(
         tool("render")
             .read()
