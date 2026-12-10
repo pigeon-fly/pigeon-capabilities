@@ -20,22 +20,26 @@ pub trait Content {
     async fn head(&self, key: &str) -> Result<Option<Head>, String>;
     async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String>;
     /// Writes `bytes` at `key` only if nothing is there: false when something is. With
-    /// `sha256`, the object carries it as metadata, and it must be the bytes'.
+    /// `sha256`, the object carries it as metadata, and it must be the bytes'; with `blake3`,
+    /// the object carries that too.
     async fn create(
         &self,
         key: &str,
         bytes: Vec<u8>,
         content_type: &str,
         sha256: Option<&str>,
+        blake3: Option<&str>,
     ) -> Result<bool, String>;
     /// Writes `bytes` at `key`, over what is there (a run's own files).
     async fn put(&self, key: &str, bytes: Vec<u8>, content_type: &str) -> Result<(), String>;
-    /// Starts a multipart upload to `key`; answers its id.
+    /// Starts a multipart upload to `key`, the object to carry `sha256` and `blake3` as
+    /// metadata; answers its id.
     async fn start_multipart(
         &self,
         key: &str,
         content_type: &str,
         sha256: Option<&str>,
+        blake3: Option<&str>,
     ) -> Result<String, String>;
     /// Uploads part `number` (from 1); answers its etag.
     async fn upload_part(

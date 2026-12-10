@@ -1342,6 +1342,7 @@ dependencies = [
  "pigeon-cloud-cloudflare",
  "pigeon-cloud-tokens",
  "pigeon-content",
+ "pigeon-content-archive",
  "pigeon-content-manifest",
  "pigeon-email-receive",
  "pigeon-identity-oauth",

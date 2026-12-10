@@ -14,7 +14,7 @@ use std::sync::atomic::AtomicBool;
 use anyhow::{Context as _, Result, anyhow, bail};
 use clap::Subcommand;
 use pigeon_buckets::Keys;
-use pigeon_buckets_import::{Budget, DestSpec, Import, JobSpec, SourceSpec};
+use pigeon_buckets_import::{Budget, DestSpec, Import, JobSpec, ReopenKeptArchives, SourceSpec};
 use pigeon_content_manifest::{Report, RunState};
 use pigeon_kit::{Requirement, Run, Snapshot};
 use pigeon_spaces::host::{HostSettings, PATH};
@@ -108,6 +108,13 @@ pub struct StartArgs {
     /// Read and hash every object, even one the index holds unchanged.
     #[arg(long)]
     pub revalidate: bool,
+    /// Take each text's SimHash as it is read (the job's `fingerprints`).
+    #[arg(long)]
+    pub fingerprints: bool,
+    /// Read again a zip the space holds whole without having opened it completely, and walk
+    /// its members (the job's `reopen_kept_archives`).
+    #[arg(long)]
+    pub reopen_kept_archives: bool,
     /// The content bucket's S3 endpoint (default:
     /// `https://<account>.r2.cloudflarestorage.com`, the account from `.pigeon/host.toml` or
     /// `CLOUDFLARE_ACCOUNT_ID`).
@@ -275,6 +282,12 @@ pub fn job_of(
         only_keys: (!only.is_empty()).then_some(only),
         keys: (!a.keys.is_empty()).then(|| a.keys.clone()),
         revalidate: a.revalidate,
+        fingerprints: a.fingerprints,
+        reopen_kept_archives: if a.reopen_kept_archives {
+            ReopenKeptArchives::Incomplete
+        } else {
+            ReopenKeptArchives::Off
+        },
         ..JobSpec::default()
     }
 }

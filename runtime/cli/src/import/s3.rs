@@ -6,7 +6,8 @@
 //!
 //! Create-only: a single `PUT` carries `If-None-Match: *` (412 when something is there) and its
 //! body's SHA-256 as the signed payload hash, which R2 checks; the blob's SHA-256 rides as
-//! `x-amz-meta-sha256`. A multipart upload's completion carries the same condition
+//! `x-amz-meta-sha256` and its BLAKE3 as `x-amz-meta-blake3` (on a multipart upload, both are
+//! given when it is created). A multipart upload's completion carries the same condition
 //! (`transfer.multipart`'s `completion_headers`); a bucket that does not take it there (501) is
 //! completed without it, create-only then only up to the `HEAD` the host made before, as the
 //! Worker's binding is.
@@ -195,6 +196,13 @@ fn h(k: &str, v: &str) -> (String, String) {
     (k.to_owned(), v.to_owned())
 }
 
+/// The metadata headers of a blob: its SHA-256 and its BLAKE3, those given.
+fn meta(sha256: Option<&str>, blake3: Option<&str>) -> Vec<(String, String)> {
+    let sha = sha256.map(|s| h(META_SHA256, s));
+    let b3 = blake3.map(|b| h(META_BLAKE3, b));
+    sha.into_iter().chain(b3).collect()
+}
+
 impl<H: Http, K: Clock> Content for R2<'_, H, K> {
     async fn head(&self, key: &str) -> Result<Option<Head>, String> {
         let a = self.send("HEAD", key, &[], &[], Vec::new()).await?;
@@ -230,6 +238,7 @@ impl<H: Http, K: Clock> Content for R2<'_, H, K> {
         bytes: Vec<u8>,
         content_type: &str,
         sha256: Option<&str>,
+        blake3: Option<&str>,
     ) -> Result<bool, String> {
         if let Some(s) = sha256
             && sha256_hex(&bytes) != s
@@ -237,9 +246,7 @@ impl<H: Http, K: Clock> Content for R2<'_, H, K> {
             return Err(format!("PUT {key}: the bytes are not the SHA-256 given"));
         }
         let mut headers = vec![h("content-type", content_type), h("if-none-match", "*")];
-        if let Some(s) = sha256 {
-            headers.push(h(META_SHA256, s));
-        }
+        headers.extend(meta(sha256, blake3));
         let a = self.send("PUT", key, &[], &headers, bytes).await?;
         match a.status {
             412 => Ok(false),
@@ -264,11 +271,10 @@ impl<H: Http, K: Clock> Content for R2<'_, H, K> {
         key: &str,
         content_type: &str,
         sha256: Option<&str>,
+        blake3: Option<&str>,
     ) -> Result<String, String> {
         let mut headers = vec![h("content-type", content_type)];
-        if let Some(s) = sha256 {
-            headers.push(h(META_SHA256, s));
-        }
+        headers.extend(meta(sha256, blake3));
         let q = [h("uploads", "")];
         let a = self.send("POST", key, &q, &headers, Vec::new()).await?;
         if !ok(&a) {

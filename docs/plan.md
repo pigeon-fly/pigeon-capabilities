@@ -1016,4 +1016,11 @@ member that does not read is retried as any effect before it is recorded `failed
 `transform_links` (no crate defines the job's value or how a transform output is found; the
 manifest's `Link`, `Strength` and counters are ready for it), nested zips and zips over 16 MiB,
 and the console's run view does not show `content.browse::run_view` yet (the Worker would
-read the run's manifest parts from `CONTENT` for a folder the page asks for).
+read the run's manifest parts from `CONTENT` for a folder the page asks for). `pigeon import`
+answers 0.4.0 the same way (a space pins `^0.4`; the check is the crate's version): it holds the
+zip in the process beside the member in hand and reads it again from the source after a resume,
+as the Worker does after a lost isolate; a folder's large file is hashed with BLAKE3 where it is.
+It differs only in what a person can ask for: `--fingerprints` and `--reopen-kept-archives`
+(not `all`), and archives are always kept (no flag sets `keep_archives` false). The duplicated
+handlers grew with it (`Hashes`, `Held`, `open`, `stage_member`): still to be one module in
+`runtime/transport`.

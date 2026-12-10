@@ -15,7 +15,7 @@ pigeon: build, plan, propose, bootstrap and apply any space's repository.
 | `pigeon status` | The Worker's version and the proposals' outcomes, from the console (headless or not). |
 | `pigeon proposer-key new [--label TEXT]` | Makes a proposer key for a federating space (headless, typically), prints it once and the request an approver pastes into their console under this space; only the key's hash is in it. |
 | `pigeon lend-key` | Makes a lender's key and keeps its public half. |
-| `pigeon import <FOLDER \| s3://BUCKET/PREFIX> [--dry-run] [--prefix P] [--key K]… [--only-key K]…` | Runs a `buckets.import` job here: a folder on this machine, or an S3-compatible bucket, into the space's content bucket (`[buckets] content`) over R2's S3 API, as the Worker's importer would. Ctrl-C (or `pigeon import stop RUN`) stops it after the object in hand. |
+| `pigeon import <FOLDER \| s3://BUCKET/PREFIX> [--dry-run] [--prefix P] [--key K]… [--only-key K]… [--fingerprints] [--reopen-kept-archives]` | Runs a `buckets.import` job here: a folder on this machine, or an S3-compatible bucket, into the space's content bucket (`[buckets] content`) over R2's S3 API, as the Worker's importer would. Ctrl-C (or `pigeon import stop RUN`) stops it after the object in hand. |
 | `pigeon import --resume RUN [--restart] [--drain]` | Continues a run kept here: one cut off from its last snapshot, within the space's pin of `buckets.import`; one stopped as a new run from its checkpoint. |
 | `pigeon import status [RUN]` | The runs kept on this machine for the space, with their counters. |
 
@@ -30,7 +30,8 @@ destination, never committed), `SITE_COMMIT`, `PIGEON_PROPOSE_KEY`.
 
 `pigeon import` reads the record's selection of `buckets.import` (its pin and, for a bucket, the
 source it names) and the settings' content bucket. It refuses a space that does not select it,
-a pin this pigeon's `buckets.import` does not meet, and a bucket other than the selection's.
+a pin this pigeon's `buckets.import` does not meet (it carries 0.4: a space pins `^0.4`), and
+a bucket other than the selection's.
 
 - **Keys**, only from the environment and held in memory, never written: `PIGEON_R2_KEY_ID` and
   `PIGEON_R2_SECRET`, an R2 access key for the content bucket (Object Read & Write on that bucket,
@@ -46,8 +47,17 @@ a pin this pigeon's `buckets.import` does not meet, and a bucket other than the 
 - **A folder** is listed as a bucket: the key is the path relative to the folder with `/`, the
   ETag `<mtime ns>-<size>` in hex (a file with the same time and size is unchanged;
   `--revalidate` reads every file), `--prefix` narrows it.
+- **Hashes**: every object is hashed with SHA-256 and BLAKE3 as it is read (in memory, from a
+  folder's file, or into a bucket object's stage on disk); with `--fingerprints`, a text held in
+  memory (under 16 MiB) gets its SimHash too.
+- **Zips** (`buckets.import` 0.4): a zip held whole (under 16 MiB) is opened in memory and its
+  members are walked one level deep, each a line and a blob of its own; the zip is kept beside
+  the member in hand, and read again from the source when a resumed run lost it.
+  `--reopen-kept-archives` walks a zip the space holds whole that was not opened completely.
 - **Writes**: blobs under `blobs/sha256/…` create-only (`If-None-Match: *`), with
-  `x-amz-meta-sha256`, objects of 16 MiB or more in parts; the run's files under
+  `x-amz-meta-sha256` and `x-amz-meta-blake3` (on a multipart upload, given when it is
+  created), each checked by a `HEAD` after (size, SHA-256 and BLAKE3: a blob there with
+  another BLAKE3 is a conflict); objects of 16 MiB or more in parts; the run's files under
   `ingest/runs/<run>/`, as the Worker writes them.
 
 The site is built with the commit that last changed `.pigeon/site.toml`, `content/` or

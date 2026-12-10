@@ -32,6 +32,7 @@ pigeon-buckets-s3.workspace = true
 pigeon-buckets-import.workspace = true
 pigeon-content.workspace = true
 pigeon-content-manifest.workspace = true
+pigeon-content-archive.workspace = true
 pigeon-transfer-multipart.workspace = true
 serde.workspace = true
 serde_json.workspace = true
