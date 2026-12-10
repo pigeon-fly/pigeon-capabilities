@@ -95,6 +95,7 @@ rand_core = { version = "0.9", default-features = false }
 # Capabilities that other capabilities use (phase 3: web).
 pigeon-web = { path = "capabilities/web/core" }
 pigeon-web-blocks = { path = "capabilities/web/blocks" }
+pigeon-web-charts = { path = "capabilities/web/charts" }
 pigeon-web-routes = { path = "capabilities/web/routes" }
 
 # Capabilities that other capabilities use (phase 4: the console and identity).

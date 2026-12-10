@@ -1317,6 +1317,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-web-charts"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-web",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "pigeon-web-console"
 version = "0.5.0"
 dependencies = [

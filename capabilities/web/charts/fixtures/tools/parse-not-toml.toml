@@ -1,0 +1,9 @@
+summary = "The body is not TOML."
+tool = "render"
+input.body = '''
+title = "Visits per month
+kind = line
+'''
+
+[expect]
+problems = ["web.charts.parse"]

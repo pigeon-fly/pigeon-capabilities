@@ -1,0 +1,12 @@
+summary = "A source that climbs out of content/."
+tool = "render"
+input.body = '''
+title = "Visits per month"
+kind = "line"
+x = "month"
+y = "visits"
+source = "../.pigeon/host.toml"
+'''
+
+[expect]
+problems = ["web.charts.source"]

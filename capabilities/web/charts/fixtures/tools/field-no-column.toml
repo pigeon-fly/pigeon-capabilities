@@ -1,0 +1,16 @@
+summary = "y names no column."
+tool = "render"
+input.body = '''
+title = "Visits per month"
+kind = "line"
+x = "month"
+y = "views"
+data = """
+month,visits
+Jan,3
+Feb,5
+"""
+'''
+
+[expect]
+problems = ["web.charts.field"]

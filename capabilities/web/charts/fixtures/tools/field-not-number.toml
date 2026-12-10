@@ -1,0 +1,17 @@
+summary = "A y cell that is not a number, in a source file."
+tool = "render"
+input.files = { "content/charts/visits.csv" = """
+month,visits
+Jan,3
+Feb,lots
+""" }
+input.body = '''
+title = "Visits per month"
+kind = "line"
+x = "month"
+y = "visits"
+source = "charts/visits.csv"
+'''
+
+[expect]
+problems = ["web.charts.field"]
