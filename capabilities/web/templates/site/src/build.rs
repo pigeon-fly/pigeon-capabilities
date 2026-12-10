@@ -8,6 +8,11 @@
 //! - Atom and RSS feeds per collection with `feed = true`, the sitemap, `robots.txt`, the 404
 //!   page, `search.json`, and a redirect page for each alias.
 //!
+//! An entry with `unlisted = true` is built at its path, public unless its path is private,
+//! `noindex` but with its canonical link. Nothing lists it: not its collection's list, posts
+//! blocks, tag pages, a timeline's posts, the feeds, the sitemap or the search index
+//! ([`Entry::listed`]). A tag only unlisted entries use has no page.
+//!
 //! Private paths come from the space's routes ([`pigeon_web_routes::private_paths`]). A page
 //! under one is written to [`Output::private`], `noindex`, without a canonical link, and is
 //! never named in a public file: public pages list only public entries, and the feeds, the
@@ -106,6 +111,9 @@ struct Page {
     image: Option<String>,
     private: bool,
     noindex: bool,
+    /// An unlisted entry's page: `noindex`, but with its canonical link, and in no sitemap or
+    /// search index.
+    unlisted: bool,
     /// Whether it is drawn on the theme's backdrop (`[theme] backdrop`).
     backdrop: bool,
     /// What wrote it, for clash problems.
@@ -372,6 +380,7 @@ fn read_collection(
             tags: f.tags,
             aliases,
             image: f.image,
+            unlisted: f.unlisted,
         });
     }
     newest_first(&mut entries);
@@ -441,24 +450,24 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
         private: &options.private,
     };
 
-    // Collections.
+    // Collections: every entry built, then those lists may name (`all`, for private pages), and
+    // of those the public ones.
     let used = Used::default();
-    let mut all: BTreeMap<String, Vec<Entry>> = BTreeMap::new();
+    let mut built: BTreeMap<String, Vec<Entry>> = BTreeMap::new();
     for (key, c) in &config.collections {
-        all.insert(
+        built.insert(
             key.clone(),
             read_collection(repo, key, c, &site, &used, &mut out),
         );
     }
-    let public: BTreeMap<String, Vec<Entry>> = all
-        .iter()
-        .map(|(k, es)| {
-            (
-                k.clone(),
-                es.iter().filter(|e| !e.private).cloned().collect(),
-            )
-        })
-        .collect();
+    let listed = |keep: fn(&Entry) -> bool| -> BTreeMap<String, Vec<Entry>> {
+        built
+            .iter()
+            .map(|(k, es)| (k.clone(), es.iter().filter(|e| keep(e)).cloned().collect()))
+            .collect()
+    };
+    let all = listed(Entry::listed);
+    let public = listed(|e| e.listed() && !e.private);
     let collection_folders: Vec<String> = config
         .collections
         .values()
@@ -599,7 +608,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
     }
     // Tag pages: each entry's tags must be slugs, the tag's part of its page's path.
     for (key, _) in config.collections.iter().filter(|(_, c)| c.tag_pages) {
-        for e in all.get(key).into_iter().flatten() {
+        for e in built.get(key).into_iter().flatten() {
             for t in e.tags.iter().filter(|t| !pigeon_web::config::is_slug(t)) {
                 out.push(
                     Problem::error(
@@ -701,11 +710,12 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             image: None,
             private,
             noindex: false,
+            unlisted: false,
             backdrop: backdrop_everywhere(&config) || end_at.is_some(),
             from: file.clone(),
         });
     }
-    for es in all.values() {
+    for es in built.values() {
         for e in es {
             // The entry's own links drawn as the site's are, and its fences in their page form;
             // its feeds keep the plain HTML and the fences' feed form.
@@ -745,6 +755,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 image: e.image.clone(),
                 private: e.private,
                 noindex: false,
+                unlisted: e.unlisted,
                 backdrop: backdrop_everywhere(&config),
                 from: e.file.clone(),
             });
@@ -792,6 +803,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             image: None,
             private,
             noindex: false,
+            unlisted: false,
             backdrop: backdrop_everywhere(&config) || held,
             from: format!("collection `{key}`"),
             path: prefix,
@@ -857,6 +869,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 image: None,
                 private,
                 noindex: false,
+                unlisted: false,
                 backdrop: backdrop_everywhere(&config) || held,
                 from: format!("collection `{key}`'s tag `{tag}`"),
                 path: path.clone(),
@@ -905,7 +918,8 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             }
         }
     }
-    for e in public.values().flatten() {
+    // An unlisted entry is public too: its links count, and links to it are fine.
+    for e in built.values().flatten().filter(|e| !e.private) {
         let body = repo
             .file(&e.file)
             .and_then(|t| front::split(&e.file, t).ok())
@@ -930,7 +944,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
     }
 
     // Aliases: a page that sends the visitor on.
-    for e in all.values().flatten() {
+    for e in built.values().flatten() {
         for a in &e.aliases {
             pages.push(Page {
                 path: a.clone(),
@@ -946,6 +960,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 image: None,
                 private: e.private || site.is_private(a),
                 noindex: true,
+                unlisted: false,
                 backdrop: backdrop_everywhere(&config),
                 from: format!("{} (alias)", e.file),
             });
@@ -1447,7 +1462,8 @@ fn write(
             description: p.description.clone(),
             language: config.language.clone(),
             canonical: (!p.private && !p.noindex).then(|| site.url(&p.path)),
-            noindex: p.private || p.noindex,
+            noindex: p.private || p.noindex || p.unlisted,
+            follow: p.unlisted && !p.private && !p.noindex,
             stylesheets: std::iter::once(CSS_PATH.to_owned())
                 .chain(page_css.clone())
                 .collect(),
@@ -1477,7 +1493,7 @@ fn write(
         };
         let html = mounted(&document(&head, &body), &site.mount);
         used_scripts.extend(p.scripts.iter().copied());
-        if !p.private && !p.noindex {
+        if !p.private && !p.noindex && !p.unlisted {
             let entry = all.values().flatten().find(|e| e.path == p.path);
             sitemap.push((
                 site.url(&p.path),

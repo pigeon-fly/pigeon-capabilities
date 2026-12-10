@@ -129,8 +129,16 @@ type and needs a `backdrop`.
   chart (`web.blocks`' README) with no script.
 - **Entries** are `content/<folder>/<slug>.md` or `YYYY-MM-DD-<slug>.md` (the prefix must be the
   `date`), with TOML front matter (`title`, `description`, `date`, `updated`, `tags`,
-  `aliases`, `image`, `draft`). Drafts are not built. A collection with a literal prefix
-  (`/blog/posts/`) gets a list there unless a page takes the path.
+  `aliases`, `image`, `draft`, `unlisted`). Drafts are not built. A collection with a literal
+  prefix (`/blog/posts/`) gets a list there unless a page takes the path.
+- **Unlisted entries** (`unlisted = true`, not with `draft`: `web.front_matter`) are built at
+  their permalink with `<meta name="robots" content="noindex">` and their canonical link, and
+  their page draws its meta row as usual. No list names them: not the collection's list, a
+  `posts` block or its year groups, tag pages (a tag only unlisted entries use has no page), a
+  timeline's posts, the feeds, the sitemap or `search.json` (`Entry::listed`). Unlisted is not
+  private: the page is public and anyone with its link can read it and pass it on, so other
+  pages may link to it with no warning. For a page only you may read, use a private path (below).
+  Taking the key off lists the entry everywhere at the same address.
 - **Charts and galleries**: an entry's Markdown, and a `prose` block's (a column's too, inline
   or read from its `source`), may hold ```` ```chart ```` and ```` ```gallery ```` fences, whose
   bodies are TOML. Any other fenced block is code.
