@@ -1024,3 +1024,46 @@ It differs only in what a person can ask for: `--fingerprints` and `--reopen-kep
 (not `all`), and archives are always kept (no flag sets `keep_archives` false). The duplicated
 handlers grew with it (`Hashes`, `Held`, `open`, `stage_member`): still to be one module in
 `runtime/transport`.
+
+## G: charts and galleries in posts
+
+Proposed 2026-12-10. A post on `site@1` can show only text, pictures and code: a chart of data
+or a few photos drawn together means a screenshot. This plan lets a post write a ```` ```chart ````
+fence (TOML, its rows CSV inline or in a file under `content/`) and a ```` ```gallery ````
+fence (TOML, photos under `static/`), drawn at build time with no script and no `style`
+attribute (windy-glue sets `scripts = false`, and the CSP allows no inline style): what one
+chart or gallery needs of its own goes into the page's own `page.<digest>.css`, colours only
+through the theme's tokens so dark mode and the accent apply. The look is the approved mock-up's,
+with the footer's rows and the header's mark it showed.
+
+| Phase | Where | What | Done when |
+|---|---|---|---|
+| G1: web.charts (**done**) | `web.charts` (new, layer 2) | A fence's spec parsed and checked against its rows; drawn as a figure (an SVG at a 680-wide viewBox, dots, labels, CSS-only hover cards placed by page rules, a screen-reader table, the caption), a feed form and search text; `Spec::new` and `Chart::new` for rows already read; `STYLESHEET`; the `render` tool with fixtures (0.1.0) | the fixtures snapshot every kind, format and note byte for byte; problems at the body's lines, a CSV's at the CSV's |
+| G2: the fence hook (**done**) | `web` | `markdown::Fences`: a template answers a fenced block by language for a page, a feed or text; `render_with_fences`, `render_feed_with_fences`, `plain_with_fences`, `Fenced::problems_in` | `render`, `render_with` and `plain` render as before, byte for byte; fences in lists and quotes are answered |
+| G3: chrome, gallery, image facts (**done**) | `web`, `web.blocks`, `site`, `runtime/cli` | `[footer] start`, `end`, `separator`, `credit_short`, the split footer's swap; `[theme] site_mark` and `chrome::header_marked`; `gallery::render` and `gallery::CSS`; `image::facts` and `Repo::images`, filled by `pigeon build` | a site without the new keys builds the same files; a located photo is refused |
+| G4: wiring into site@1 (**done**) | `site`, `web.blocks` | A `Fences` answering `chart` and `gallery` for entries and prose blocks (`web.blocks::render_with_fences`): page HTML with the fences' rules in the page's stylesheet, feeds with their feed form, summaries and `search.json` with their text; problems at the post's lines; the charts' and galleries' styles in `site.css` only when used. web 0.5.0, web.blocks 0.5.0, site 0.2.6 | pigeon-fly, windy-glue and damp-jazz build byte for byte as before; the real post builds and matches the mock-up at 1100px and 390px, light and dark; a private post's chart and gallery reach no public file |
+| G5: runtime 0.7.0 | `runtime/` | A release carrying site 0.2.6 inline and `pigeon` filling `Repo::images` (the CLI's changelog: "`pigeon build` reads each static picture's first 64 KiB for its size and GPS flag (`Repo::images`), so galleries size their photos and refuse located ones"); `compat.json` by the release rule | the release test passes; the three spaces plan as before |
+| G6: windy-glue, then the post | windy-glue | Upgrade to runtime 0.7.0; add the footer's rows and the site mark to its `site.toml`; publish the post with its charts and galleries | the published post matches the mock-up; `pigeon check` gives no problems |
+
+Found on the way:
+
+- The Worker builds no site from a `Repo` (sites are built by `pigeon build` and published), so
+  image facts come only from the CLI: a gallery built anywhere else has no `width` and `height`
+  and cannot see a GPS block, and refuses nothing for it.
+- `credit_short` must be the credit's opening words: the short credit is a label that shows the
+  rest, so anything else would read differently pressed and unpressed (`web.parse`).
+- `web.blocks::Context` is built by `runtime/worker` too, so a field for fences there would
+  change the runtime: `web.blocks::render_with_fences` takes the `Fences` beside the context
+  instead, and `render` is unchanged.
+- A chart's problems in its `source` CSV are at the CSV's path and line; G2's `Fenced` first
+  moved them into the post, and keeps them where they are since G4.
+- Charts and galleries number apart on a page (`ch0-…` from 0, `gf1-…`/`gal1` from 1), counted
+  across its prose blocks, so two blocks' fences never share an id.
+- `web.blocks::data::chart` (a page's chart block, the console's panels) still draws its own
+  SVG: the layer rule allows it to use `web.charts`, but a console panel is drawn live with no
+  page stylesheet to place points by, and `web.charts` has no bars. Left for a later step.
+- The runtime CLI's `this_release_says_what_it_carries` fails from G4 until G5: this build's
+  `release.json` carries site 0.2.6 inline, and the cut 0.6.0 folder says 0.2.5. As B6 found,
+  what a build carries inline goes with the release that cuts it.
+- `spaces.plan`'s declaration still says `web ^0.3`, as it did through web 0.4: a planning
+  crate, left for its own release.
