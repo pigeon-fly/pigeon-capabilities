@@ -762,6 +762,23 @@ fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -
             s(&w["word"])
         ));
     }
+    // Import runs (plan.md B5), newest first: stopped from the console, with the session.
+    for r in st["runs"].as_array().into_iter().flatten() {
+        let p = &r["progress"];
+        let progress = match (p["done"].as_u64(), p["total"].as_u64()) {
+            (Some(done), Some(total)) => format!(" {done}/{total} {}", s(&p["unit"])),
+            (Some(done), None) => format!(" {done} {}", s(&p["unit"])),
+            _ => String::new(),
+        };
+        out.push_str(&format!(
+            "import {} {}{progress}\n",
+            s(&r["run"]),
+            s(&r["status"])
+        ));
+        if let Some(e) = r["error"].as_str() {
+            out.push_str(&format!("  {e}\n"));
+        }
+    }
     let proposals = st["proposals"].as_array().cloned().unwrap_or_default();
     if proposals.is_empty() {
         out.push_str("no proposals\n");
@@ -1956,6 +1973,30 @@ mod tests {
         assert!(t.contains(
             "secret OTHER_SECRET of buckets.import from the command line (00ab): waiting\n"
         ));
+    }
+
+    /// `pigeon status` lists the import runs, newest first, with their progress and error.
+    #[test]
+    fn status_lists_the_import_runs() {
+        let st = serde_json::json!({
+            "space": "rough-pear", "worker": "0.3.12", "routes": "v1:aa", "proposals": [],
+            "runs": [
+                {"run": "run-a-2", "status": "running",
+                 "progress": {"unit": "objects", "done": 120, "total": 4000}},
+                {"run": "run-a", "status": "failed", "error": "the source refused the key"},
+                {"run": "run-b", "status": "queued"}
+            ]
+        });
+        let t = super::status_text(&st, "0.3.12", "v1:aa", 160_000);
+        assert!(
+            t.contains("import run-a-2 running 120/4000 objects\n"),
+            "{t}"
+        );
+        assert!(
+            t.contains("import run-a failed\n  the source refused the key\n"),
+            "{t}"
+        );
+        assert!(t.contains("import run-b queued\n"), "{t}");
     }
 
     /// `pigeon status` says whether the Worker that answers is the one pinned, and each

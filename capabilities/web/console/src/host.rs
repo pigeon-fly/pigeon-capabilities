@@ -8,6 +8,7 @@
 //! inline script or style ([`CSP`]), and every value on it is escaped ([`esc`]).
 
 pub mod federation;
+pub mod imports;
 pub mod secrets;
 
 use pigeon_identity_passkeys::Credential;
@@ -780,6 +781,7 @@ fn top_bar(v: &View<'_>) -> String {
          <span class=\"signed\"><button type=\"button\" class=\"signed-dot\" aria-label=\"Signed in with passkey\" \
          aria-describedby=\"signed-tip\"></button><span id=\"signed-tip\" role=\"tooltip\" class=\"tip\">Signed in with passkey</span></span>\
          <span class=\"views\"><a id=\"view-proposals\" href=\"#\" aria-current=\"page\">Proposals</a>\
+         <span class=\"sep\" aria-hidden=\"true\"></span><a id=\"view-imports\" href=\"#imports\" aria-current=\"false\">Imports</a>\
          <span class=\"sep\" aria-hidden=\"true\"></span><a id=\"view-settings\" href=\"#settings\" aria-current=\"false\">Settings</a></span></div>\n\
          <div class=\"right\">\n<details class=\"switcher\"><summary><span class=\"sw-dot\" aria-hidden=\"true\"></span>\
          <span class=\"sw-name\">All spaces</span><span class=\"sw-n\">{all}</span></summary>\n<ul>\
@@ -863,6 +865,12 @@ pub fn page(v: &View<'_>) -> Reply {
         ));
     }
     h.push_str("</main>\n");
+
+    // Imports: the runs, read when opened (`#imports`, one run at `#imports/<run>`).
+    h.push_str(
+        "<main id=\"imports\" hidden aria-label=\"Imports\">\n<div id=\"imports-body\" class=\"panel\">\
+         <section class=\"card\"><h2>Runs</h2><p class=\"meta\">Reading&hellip;</p></section></div>\n</main>\n",
+    );
 
     // Settings: every section on one page, in this order, each read when Settings is first
     // opened (a card naming it until then).
@@ -1262,13 +1270,17 @@ async function section(tab, query) {
 function route() {
   const h = location.hash;
   const open = h === "#settings" || h.startsWith("#settings/");
+  const imp = h === "#imports" || h.startsWith("#imports/");
   const approvals = $("#approvals");
   const settings = $("#settings");
   if (!approvals || !settings) { return; }
-  approvals.hidden = open;
+  approvals.hidden = open || imp;
   settings.hidden = !open;
-  const views = [["#view-proposals", !open], ["#view-settings", open]];
+  const imports = $("#imports");
+  if (imports) { imports.hidden = !imp; }
+  const views = [["#view-proposals", !open && !imp], ["#view-imports", imp], ["#view-settings", open]];
   views.forEach(([id, on]) => { const a = $(id); if (a) { a.setAttribute("aria-current", on ? "page" : "false"); } });
+  if (imp) { runs().catch(e => say(e.message)); return; }
   if (!open) { return; }
   $$("[data-panel]").forEach(p => {
     const tab = p.dataset.panel;
@@ -1361,6 +1373,63 @@ on("[data-secret-approve]", async el => {
   say("Approved: the command line sends the value now.");
   setTimeout(() => location.reload(), 1500);
 });
+let runsPage = 0;
+let checked = null;
+const shownRun = () => decodeURIComponent(location.hash.split("/")[1] || "");
+async function runs() {
+  const box = $("#imports-body");
+  if (!box) { return; }
+  const run = shownRun();
+  const j = await read(run ? "/_pigeon/console/view/run?run=" + encodeURIComponent(run) : "/_pigeon/console/view/runs?page=" + (runsPage + 1));
+  box.innerHTML = j.html;
+  checked = null;
+}
+function startForm() {
+  const f = $("#run-start");
+  const v = n => f.querySelector("[name=\"" + n + "\"]");
+  const num = n => { const x = v(n).value.trim(); return x === "" ? null : Number(x); };
+  return { account: v("account").value.trim(), endpoint: v("endpoint").value.trim(), region: v("region").value.trim(),
+    bucket: v("bucket").value.trim(), prefix: v("prefix").value, dry_run: v("dry_run").checked, max_minutes: num("max_minutes"),
+    skip_over_mib: num("skip_over_mib"), max_depth: num("max_depth"), max_entries: num("max_entries"), reason: v("reason").value.trim() };
+}
+document.addEventListener("input", ev => {
+  if (ev.target instanceof Element && ev.target.closest("#run-start")) { checked = null; const b = $("#run-propose"); if (b) { b.disabled = true; } }
+});
+on("[data-runs]", async el => { runsPage = Math.max(0, Number(el.dataset.runs)); await runs(); });
+on("#run-check", async () => {
+  const r = await post("/_pigeon/console/runs/check", startForm());
+  $("#run-checked").innerHTML = r.html;
+  checked = r.subject;
+  $("#run-propose").disabled = false;
+});
+on("#run-propose", async () => {
+  if (!checked) { throw new Error("Check it first."); }
+  const r = await post("/_pigeon/console/proposals/write", { subject: checked, reason: startForm().reason || "import a bucket" });
+  checked = null;
+  $("#run-propose").disabled = true;
+  const p = document.createElement("p");
+  const a = document.createElement("a");
+  a.href = "#";
+  a.textContent = "Proposal " + r.id;
+  p.append(a, " waits for your passkey.");
+  $("#run-checked").append(p);
+  say("Proposal " + r.id + " waits for your passkey under Proposals.");
+});
+on("[data-run-stop]", async el => {
+  const r = await post("/_pigeon/console/runs/stop", { run: el.dataset.runStop });
+  say("Run " + r.run + ": " + r.status);
+  await runs();
+});
+on("[data-run-abandon]", async el => {
+  const r = await post("/_pigeon/console/runs/abandon", { run: el.dataset.runAbandon });
+  say("Run " + r.run + ": " + r.status);
+  await runs();
+});
+on("[data-run-restart]", async el => {
+  const r = await post("/_pigeon/console/runs/restart", { run: el.dataset.runRestart });
+  say("Proposal " + r.id + " continues run " + el.dataset.runRestart + " as " + r.run + ": approve it with your passkey under Proposals.");
+  setTimeout(() => { location.hash = "#"; location.reload(); }, 1500);
+});
 on("#signout", async () => { await post("/_pigeon/console/signout"); location.assign("/_pigeon/gate/"); });
 window.addEventListener("hashchange", route);
 document.addEventListener("DOMContentLoaded", () => {
@@ -1441,6 +1510,10 @@ code{font-size:.92em;overflow-wrap:anywhere}
 input{min-height:32px;padding:0 10px;border-radius:var(--radius);border:1px solid var(--line-strong);background:var(--sunk)}
 .peer{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--line)}.peer p{margin:0}.error{color:var(--orange)}
 .peer-proposers{display:grid;gap:6px}.peer-proposers h4{margin:0;font-size:12px;font-weight:600}.peer-proposers ul{margin:0;padding-left:18px}.proposer-request{flex:1 1 320px;font-family:var(--font-mono)}
+.runs td{vertical-align:top}.counters{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px}.counters b{font-weight:600;color:var(--fg)}
+.tag.run-running,.tag.run-done{color:var(--green)}.tag.run-failed,.tag.run-stopping{color:var(--orange)}.run-error td{padding-top:0}
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}.field{display:grid;gap:4px;font-size:12px;color:var(--fg-2)}.field.check{display:flex;align-items:center;gap:8px;grid-column:1/-1}
+.checked{margin-top:4px}
 #msg{min-height:1.4em;margin:0;color:var(--fg-2)}
 @media (max-width:640px){.bar{padding:12px 16px}main{padding:24px 16px 40px}.brand{flex:1 1 100%;flex-wrap:wrap;row-gap:6px}.views{margin-left:-10px;flex-basis:100%}.panel table{display:block;overflow-x:auto;white-space:nowrap}.right{flex:1 1 100%}.switcher{min-width:0;flex:1 1 auto}.lines li{grid-template-columns:64px minmax(0,1fr);gap:8px}}
 "##

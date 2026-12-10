@@ -1632,6 +1632,7 @@ fn older_pages_and_settings_are_read_when_opened() {
     assert!(block(console.route(&Who::Proposer { id: "cli".into() }, &req, &env())).is_none());
 }
 
+mod runs;
 mod writes;
 
 // Secrets entered with the passkey (plan.md B2).

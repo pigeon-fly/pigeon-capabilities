@@ -138,6 +138,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             })
             .collect();
         let secrets = self.secrets_status(now_ms).await.map_err(internal)?;
+        let runs = self.runs_status().await.map_err(internal)?;
         Ok(Reply::json(
             200,
             json!({
@@ -148,6 +149,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 "read_at_ms": read_at_ms,
                 "proposals": proposals,
                 "secrets": secrets,
+                "runs": runs,
             }),
         ))
     }

@@ -15,6 +15,8 @@
 //! Beside host plans, a proposal may carry a capability write's subject ([`writes`], plan.md B3:
 //! `<space>:buckets.import.start`): filed with `approvals`, approved with the same passkey
 //! ceremony, checked again by the executor and handed to the capability once.
+//! The runs it starts are shown, stopped (the session is enough), abandoned and restarted
+//! from the page ([`runs`], plan.md B5).
 //!
 //! A headless console (`console = "headless"`, [`Config::page`] none) keeps the proposals and
 //! the executor and drops the rest: no page, no session, no owner's route, the gate's endpoints
@@ -34,6 +36,7 @@ pub mod index;
 pub mod page;
 pub mod proposals;
 pub mod run;
+pub mod runs;
 pub mod secrets;
 pub mod writes;
 
@@ -456,6 +459,22 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                                 .await
                                 .unwrap_or_else(|r| r),
                         )
+                    }
+                    // Imports (plan.md B5): stopping and abandoning only narrow, so the session
+                    // is enough; a restart is proposed, for the passkey.
+                    (runs::RUN_STOP, _, true) => {
+                        Some(self.run_stop(session, req, env).await.unwrap_or_else(|r| r))
+                    }
+                    (runs::RUN_ABANDON, _, true) => Some(
+                        self.run_abandon(session, req, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
+                    (runs::RUN_RESTART, _, true) => {
+                        Some(self.run_restart(req, env).await.unwrap_or_else(|r| r))
+                    }
+                    (runs::RUN_CHECK, _, true) => {
+                        Some(self.run_check(req, env).await.unwrap_or_else(|r| r))
                     }
                     ("/_pigeon/console/signout", _, true) => {
                         Some(self.sign_out(req).await.unwrap_or_else(|r| r))

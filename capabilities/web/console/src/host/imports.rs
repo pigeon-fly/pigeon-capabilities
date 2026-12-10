@@ -1,0 +1,908 @@
+//! Bucket imports in the console (plan.md B5): the space's runs of `buckets.import`, what each
+//! has done, and what the owner may do to one.
+//!
+//! A run is kept by the host at `_pigeon/console/runs/<run>.json` (its status, its progress, a
+//! stop asked); its own files are in the space's content bucket under `ingest/runs/<run>/`
+//! (`content.manifest`'s `status.json`, `checkpoint.json`, `report.json`). This module builds
+//! a run's row from those ([`row`]) and renders the views; the host reads them.
+//!
+//! Who may do what (design.md, open question 25):
+//!
+//! - **Stop** ([`RUN_STOP`], `{run}`): the owner's session is enough, since a stop only
+//!   narrows; only a run [`may_stop`] (queued or running).
+//! - **Abandon** ([`RUN_ABANDON`]): the session too; only a run [`may_continue`] (stopped, or
+//!   idle past `buckets.import`'s `MAX_IDLE_MS`, open question 16).
+//! - **Restart** ([`RUN_RESTART`]) and **Start** (the form, checked at [`RUN_CHECK`]): each is
+//!   proposed as a `buckets.import.start` write, which the owner approves with the passkey.
+
+use pigeon_content_manifest::{Checkpoint, Counters, Report, Status as RunFile};
+use pigeon_kit::machine::Progress;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::{Paged, Reply, esc, pager, time};
+
+pub use pigeon_content_manifest as manifest;
+
+/// The runs, newest first (`?page=N`): [`runs_view`].
+pub const RUNS_VIEW: &str = "/_pigeon/console/view/runs";
+/// One run (`?run=<id>`): [`run_view`].
+pub const RUN_VIEW: &str = "/_pigeon/console/view/run";
+/// `{run}`: ask a queued or running run to stop. The session is enough.
+pub const RUN_STOP: &str = "/_pigeon/console/runs/stop";
+/// `{run}`: give up a stopped or idle run. The session is enough.
+pub const RUN_ABANDON: &str = "/_pigeon/console/runs/abandon";
+/// `{run}`: propose a run continuing a stopped or idle one from its checkpoint.
+pub const RUN_RESTART: &str = "/_pigeon/console/runs/restart";
+/// [`StartForm`]: the job it makes, checked by `buckets.import`'s `check`, and its subject.
+pub const RUN_CHECK: &str = "/_pigeon/console/runs/check";
+
+/// How many runs a page shows, and how many are read at most (the most recently kept).
+pub const RUNS_PAGE: usize = 10;
+pub const RUNS_SHOWN: usize = 20;
+/// How many of a report's conflicts and failures a run's view lists, and of its duplicates.
+pub const REPORT_LISTED: usize = 20;
+pub const DUPLICATES_LISTED: usize = 10;
+
+/// Whether a run kept with `status` may be asked to stop: queued or running (the host's
+/// `imports::Status::stoppable`).
+pub fn may_stop(status: &str) -> bool {
+    matches!(status, "queued" | "running")
+}
+
+/// Whether a run kept with `status` may be restarted or abandoned: stopped, or idle.
+pub fn may_continue(status: &str) -> bool {
+    matches!(status, "stopped" | "idle")
+}
+
+/// Whether a run kept with `status` is moving: then its rate and time left are shown.
+pub fn moving(status: &str) -> bool {
+    matches!(status, "queued" | "running" | "stopping")
+}
+
+/// The id of a run continuing `run`: `<run>-2`, or `-3` after `<run>-2`, and so on, the
+/// first one not `taken`, within a run id's 96 characters. None past `-99`.
+pub fn next_run(run: &str, taken: &dyn Fn(&str) -> bool) -> Option<String> {
+    let (stem, from) = match run.rsplit_once('-') {
+        Some((stem, n))
+            if !stem.is_empty()
+                && (1..=2).contains(&n.len())
+                && n.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            (stem, n.parse::<u32>().ok()? + 1)
+        }
+        _ => (run, 2),
+    };
+    (from.max(2)..=99).find_map(|n| {
+        let suffix = format!("-{n}");
+        let keep = 96usize.saturating_sub(suffix.len()).min(stem.len());
+        let next = format!("{}{suffix}", stem[..keep].trim_end_matches('-'));
+        (pigeon_content_manifest::valid_run(&next) && !taken(&next)).then_some(next)
+    })
+}
+
+/// The run a view path names (`?run=<id>`), when it is a run id.
+pub fn run_query(path: &str) -> Option<&str> {
+    path.split_once('?')?
+        .1
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("run="))
+        .filter(|r| pigeon_content_manifest::valid_run(r))
+}
+
+/// What [`RUN_STOP`], [`RUN_ABANDON`] and [`RUN_RESTART`] are sent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunAsk {
+    pub run: String,
+}
+
+/// The start form, as [`RUN_CHECK`] is sent it: the source (the selection's options by
+/// default), the prefix, a dry run, the approved minutes and the limits.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StartForm {
+    /// The source's storage account, as `backblaze:home-a`.
+    pub account: String,
+    pub endpoint: String,
+    pub region: String,
+    pub bucket: String,
+    #[serde(default)]
+    pub prefix: String,
+    #[serde(default)]
+    pub dry_run: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_minutes: Option<u64>,
+    /// Objects over this many MiB are not read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip_over_mib: Option<u64>,
+    /// Archives nested deeper than this are kept whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_depth: Option<u32>,
+    /// The most members an archive is opened for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_entries: Option<u64>,
+    /// Why, for the proposal.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+}
+
+impl StartForm {
+    /// The form filled from a `buckets.import` selection's options (`source`, `endpoint`,
+    /// `region`, `bucket`, `prefix`), for 60 minutes.
+    pub fn from_options(options: &serde_json::Map<String, Value>) -> StartForm {
+        let s = |k: &str| {
+            options
+                .get(k)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned()
+        };
+        StartForm {
+            account: s("source"),
+            endpoint: s("endpoint"),
+            region: s("region"),
+            bucket: s("bucket"),
+            prefix: s("prefix"),
+            max_minutes: Some(60),
+            ..StartForm::default()
+        }
+    }
+}
+
+/// A run as the host keeps it, borrowed: what a row needs of it.
+#[derive(Clone, Debug)]
+pub struct RunHead<'a> {
+    pub run: &'a str,
+    /// As the host keeps it (`queued`, `running`, `stopping`, `stopped`, `done`, `failed`,
+    /// `idle`, `abandoned`).
+    pub status: &'a str,
+    pub account: &'a str,
+    pub bucket: &'a str,
+    pub prefix: &'a str,
+    pub dry_run: bool,
+    pub queued_ms: i64,
+    pub approved_by: &'a str,
+    pub updated_ms: Option<i64>,
+    pub stop_asked_ms: Option<i64>,
+    pub progress: Option<&'a Progress>,
+    pub error: Option<&'a str>,
+    /// The run it continues, if any.
+    pub continues: Option<&'a str>,
+}
+
+/// A run's row: the kept run and what its files in the content bucket say.
+#[derive(Clone, Debug)]
+pub struct RunRow<'a> {
+    pub head: RunHead<'a>,
+    /// When it started stepping (`status.json`).
+    pub started_ms: Option<i64>,
+    /// When it last moved: the later of the kept run's and `status.json`'s.
+    pub updated_ms: Option<i64>,
+    /// `status.json`'s, else `checkpoint.json`'s.
+    pub counters: Option<Counters>,
+    /// Bytes read a second, and seconds left, while it moves and where known.
+    pub read_rate: Option<f64>,
+    pub eta_s: Option<u64>,
+    /// The kept run's line, else `status.json`'s last error.
+    pub error: Option<String>,
+}
+
+/// The row of `head` with its `status.json` and `checkpoint.json`, either absent.
+pub fn row<'a>(
+    head: RunHead<'a>,
+    status: Option<&RunFile>,
+    checkpoint: Option<&Checkpoint>,
+) -> RunRow<'a> {
+    let moving = moving(head.status);
+    let updated_ms = match (head.updated_ms, status.map(|s| s.updated_ms)) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    };
+    RunRow {
+        started_ms: status.map(|s| s.started_ms),
+        updated_ms,
+        counters: status
+            .map(|s| s.counters.clone())
+            .or_else(|| checkpoint.map(|c| c.counters.clone())),
+        read_rate: status
+            .map(|s| s.read_rate)
+            .filter(|r| moving && r.is_finite() && *r > 0.0),
+        eta_s: status.and_then(|s| s.eta_s).filter(|_| moving),
+        error: head
+            .error
+            .map(str::to_owned)
+            .or_else(|| status.and_then(|s| s.last_error.clone())),
+        head,
+    }
+}
+
+/// `n` bytes in words: `512 B`, `1.5 KB`, `2.3 GB`.
+pub fn bytes(n: u64) -> String {
+    const UNITS: [&str; 5] = ["KB", "MB", "GB", "TB", "PB"];
+    if n < 1000 {
+        return format!("{n} B");
+    }
+    let mut v = n as f64;
+    let mut unit = "B";
+    for u in UNITS {
+        if v < 1000.0 {
+            break;
+        }
+        v /= 1000.0;
+        unit = u;
+    }
+    format!("{v:.1} {unit}")
+}
+
+/// `s` seconds in words: `45 s`, `12 min`, `3 h 5 min`.
+pub fn duration(s: u64) -> String {
+    match s {
+        0..60 => format!("{s} s"),
+        60..3600 => format!("{} min", s / 60),
+        _ => format!("{} h {} min", s / 3600, s % 3600 / 60),
+    }
+}
+
+/// A run's progress, `120/4000 objects` and its label, or `120 objects`.
+pub fn progress_text(p: &Progress) -> String {
+    let n = match p.total {
+        Some(t) => format!("{}/{t} {}", p.done, p.unit),
+        None => format!("{} {}", p.done, p.unit),
+    };
+    if p.label.is_empty() {
+        n
+    } else {
+        format!("{n} ({})", p.label)
+    }
+}
+
+/// The counters a row shows, in order.
+fn counter_items(c: &Counters, dry_run: bool) -> Vec<(&'static str, String)> {
+    let mut out = vec![(
+        "listed",
+        format!("{} ({})", c.listed, bytes(c.listed_bytes)),
+    )];
+    if dry_run {
+        out.push((
+            "would upload",
+            format!("{} ({})", c.would_upload, bytes(c.would_upload_bytes)),
+        ));
+    } else {
+        out.push((
+            "uploaded",
+            format!("{} ({})", c.uploaded, bytes(c.uploaded_bytes)),
+        ));
+    }
+    out.extend([
+        ("duplicates", c.duplicates.to_string()),
+        ("unchanged", c.unchanged.to_string()),
+        ("conflicts", c.conflicts.to_string()),
+        ("failed", c.failed.to_string()),
+    ]);
+    out
+}
+
+fn counters_inline(c: &Counters, dry_run: bool) -> String {
+    counter_items(c, dry_run)
+        .into_iter()
+        .map(|(k, v)| format!("<span>{} <b>{}</b></span>", esc(k), esc(&v)))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn source(h: &RunHead<'_>) -> String {
+    let prefix = if h.prefix.is_empty() {
+        String::new()
+    } else {
+        format!("/{}", h.prefix)
+    };
+    format!("{}:{}{prefix}", h.account, h.bucket)
+}
+
+/// What the owner may do to a run in its state: Stop; or Restart and Abandon.
+fn actions(h: &RunHead<'_>) -> String {
+    let run = esc(h.run);
+    if may_stop(h.status) {
+        format!("<button type=\"button\" class=\"btn\" data-run-stop=\"{run}\">Stop</button>")
+    } else if may_continue(h.status) {
+        format!(
+            "<button type=\"button\" class=\"btn btn-primary\" data-run-restart=\"{run}\">Restart</button> \
+             <button type=\"button\" class=\"btn btn-quiet\" data-run-abandon=\"{run}\">Abandon</button>"
+        )
+    } else {
+        String::new()
+    }
+}
+
+/// Its rate and time left, where known: `4.2 MB/s, 12 min left`.
+fn pace(r: &RunRow<'_>) -> String {
+    let mut parts = Vec::new();
+    if let Some(rate) = r.read_rate {
+        parts.push(format!("{}/s", bytes(rate as u64)));
+    }
+    if let Some(eta) = r.eta_s {
+        parts.push(format!("{} left", duration(eta)));
+    }
+    parts.join(", ")
+}
+
+fn when(r: &RunRow<'_>) -> String {
+    let started = r.started_ms.unwrap_or(r.head.queued_ms);
+    let mut s = esc(&time(started));
+    if let Some(u) = r.updated_ms.filter(|u| *u != started) {
+        s.push_str(&format!(
+            "<br><span class=\"meta\">updated {}</span>",
+            esc(&time(u))
+        ));
+    }
+    s
+}
+
+/// One run in the list: a table row, and its error on a row of its own.
+fn run_tr(r: &RunRow<'_>) -> String {
+    let h = &r.head;
+    let progress = h.progress.map(progress_text).unwrap_or_default();
+    let counters = r
+        .counters
+        .as_ref()
+        .map(|c| counters_inline(c, h.dry_run))
+        .unwrap_or_default();
+    let mut out = format!(
+        "<tr data-run=\"{run}\"><td><a href=\"#imports/{run}\"><code>{run}</code></a>{dry}</td>\
+         <td><span class=\"tag run-{status}\">{status}</span></td><td><code>{source}</code></td>\
+         <td>{when}</td><td>{progress}<div class=\"counters meta\">{counters}</div></td>\
+         <td>{pace}</td><td>{acts}</td></tr>",
+        run = esc(h.run),
+        dry = if h.dry_run {
+            " <span class=\"meta\">dry run</span>"
+        } else {
+            ""
+        },
+        status = esc(h.status),
+        source = esc(&source(h)),
+        when = when(r),
+        progress = esc(&progress),
+        pace = esc(&pace(r)),
+        acts = actions(h),
+    );
+    if let Some(e) = &r.error {
+        out.push_str(&format!(
+            "<tr class=\"run-error\"><td colspan=\"7\" class=\"error\">{}</td></tr>",
+            esc(e)
+        ));
+    }
+    out
+}
+
+/// The start form: the source (filled from the selection), prefix, dry run, minutes and
+/// limits; Check shows what `check` answers, then Propose files it for the passkey.
+pub fn start_form(f: &StartForm) -> String {
+    let field = |name: &str, label: &str, value: &str, kind: &str| {
+        format!(
+            "<label class=\"field\"><span>{label}</span><input name=\"{name}\" type=\"{kind}\" \
+             value=\"{v}\" autocomplete=\"off\" spellcheck=\"false\"></label>",
+            v = esc(value),
+        )
+    };
+    let num = |n: Option<u64>| n.map(|n| n.to_string()).unwrap_or_default();
+    format!(
+        "<section class=\"card\" id=\"run-start\"><p class=\"label\">Start</p><h2>Import a bucket</h2>\
+         <p class=\"meta\">The source's key is the Worker's secret, named by the settings: never \
+         entered here. A start is proposed, then approved with your passkey.</p>\
+         <div class=\"fields\">{account}{endpoint}{region}{bucket}{prefix}{minutes}{skip}{depth}{entries}{reason}\
+         <label class=\"field check\"><input name=\"dry_run\" type=\"checkbox\"{dry}> <span>Dry run: decide and \
+         record, write no blob</span></label></div>\
+         <p class=\"row\"><button type=\"button\" class=\"btn\" id=\"run-check\">Check</button> \
+         <button type=\"button\" class=\"btn btn-primary\" id=\"run-propose\" disabled>Propose</button></p>\
+         <div id=\"run-checked\" aria-live=\"polite\"></div></section>\n",
+        account = field("account", "Source account", &f.account, "text"),
+        endpoint = field("endpoint", "Endpoint", &f.endpoint, "text"),
+        region = field("region", "Region", &f.region, "text"),
+        bucket = field("bucket", "Bucket", &f.bucket, "text"),
+        prefix = field("prefix", "Prefix", &f.prefix, "text"),
+        minutes = field("max_minutes", "Minutes", &num(f.max_minutes), "number"),
+        skip = field(
+            "skip_over_mib",
+            "Skip objects over (MiB)",
+            &num(f.skip_over_mib),
+            "number"
+        ),
+        depth = field(
+            "max_depth",
+            "Archive depth",
+            &f.max_depth.map(|d| d.to_string()).unwrap_or_default(),
+            "number"
+        ),
+        entries = field(
+            "max_entries",
+            "Archive members",
+            &num(f.max_entries),
+            "number"
+        ),
+        reason = field("reason", "Why", &f.reason, "text"),
+        dry = if f.dry_run { " checked" } else { "" },
+    )
+}
+
+/// The runs (one page, newest first) and, when the space selects `buckets.import`, the start
+/// form. `content` says whether the content bucket is bound: without it no counters are read.
+pub fn runs_section(p: &Paged<RunRow<'_>>, form: Option<&StartForm>, content: bool) -> String {
+    let mut h = String::from(
+        "<section class=\"card\"><p class=\"label\">Imports</p><div class=\"title-row\"><h2>Runs</h2>",
+    );
+    h.push_str(&format!(
+        "<span class=\"meta range\">{}</span></div>",
+        esc(&p.range().map(|r| format!("{r} runs")).unwrap_or_default())
+    ));
+    if p.items.is_empty() {
+        h.push_str("<p class=\"empty\">No import has run here.</p>");
+    } else {
+        h.push_str(
+            "<div class=\"scroll\"><table class=\"runs\"><thead><tr><th>Run</th><th>Status</th><th>Source</th>\
+             <th>Started</th><th>Progress</th><th>Rate</th><th><span class=\"sr\">Actions</span></th></tr></thead><tbody>",
+        );
+        for r in &p.items {
+            h.push_str(&run_tr(r));
+        }
+        h.push_str("</tbody></table></div>");
+        h.push_str(&pager("Run pages", "data-runs", p.page, p.pages(), ""));
+    }
+    if !content {
+        h.push_str(
+            "<p class=\"meta\">The content bucket is not bound to this Worker: the runs' \
+             counters are not read.</p>",
+        );
+    }
+    h.push_str("</section>\n");
+    if let Some(f) = form {
+        h.push_str(&start_form(f));
+    }
+    h
+}
+
+/// The runs' view ([`RUNS_VIEW`]): [`runs_section`] and how many runs there are.
+pub fn runs_view(p: &Paged<RunRow<'_>>, form: Option<&StartForm>, content: bool) -> Reply {
+    Reply::json(
+        200,
+        json!({
+            "ok": true,
+            "html": runs_section(p, form, content),
+            "count": p.total,
+            "page": p.page,
+            "pages": p.pages(),
+        }),
+    )
+}
+
+fn word<T: Serialize>(v: &T) -> String {
+    match serde_json::to_value(v) {
+        Ok(Value::String(s)) => s,
+        Ok(v) => v.to_string(),
+        Err(_) => String::new(),
+    }
+}
+
+fn line_item(l: &manifest::line::ManifestLine) -> String {
+    let member = l
+        .member
+        .as_ref()
+        .map(|m| format!(" &rsaquo; <code>{}</code>", esc(&m.path)))
+        .unwrap_or_default();
+    format!(
+        "<li><code>{}</code>{member} <span class=\"meta\">{} &middot; {}{}</span></li>",
+        esc(&l.origin.key),
+        esc(&word(&l.reason)),
+        esc(&bytes(l.size)),
+        l.error
+            .as_ref()
+            .map(|e| format!(" &middot; {}", esc(e)))
+            .unwrap_or_default(),
+    )
+}
+
+fn line_list(title: &str, lines: &[manifest::line::ManifestLine], of: u64) -> String {
+    if lines.is_empty() {
+        return String::new();
+    }
+    let shown = lines.len().min(REPORT_LISTED);
+    let mut h = format!("<h3>{} <span class=\"n\">{of}</span></h3><ul>", esc(title));
+    for l in &lines[..shown] {
+        h.push_str(&line_item(l));
+    }
+    h.push_str("</ul>");
+    if (shown as u64) < of {
+        h.push_str(&format!(
+            "<p class=\"meta\">The first {shown} of {of}: the report lists at most {}, the manifest every one.</p>",
+            manifest::run::LIST_CAP
+        ));
+    }
+    h
+}
+
+/// A run's report: per-flag counts, its conflicts and failures, its top duplicates.
+pub fn report_section(r: &Report) -> String {
+    let mut h = format!(
+        "<section class=\"card\"><p class=\"label\">Report</p><h2>Ended {state}</h2>\
+         <p class=\"meta\">{} to {}{}{}</p>",
+        esc(&time(r.started_ms)),
+        esc(&time(r.finished_ms)),
+        if r.bytes_per_s > 0.0 {
+            format!(
+                " &middot; {}/s, {:.1} files/s",
+                esc(&bytes(r.bytes_per_s as u64)),
+                r.files_per_s
+            )
+        } else {
+            String::new()
+        },
+        if r.budget_spent {
+            " &middot; its write budget was spent"
+        } else {
+            ""
+        },
+        state = esc(&word(&r.state)),
+    );
+    if let Some(e) = &r.error {
+        h.push_str(&format!("<p class=\"error\">{}</p>", esc(e)));
+    }
+    if !r.flags.is_empty() {
+        h.push_str("<h3>Flags</h3><dl>");
+        for (f, n) in &r.flags {
+            h.push_str(&format!(
+                "<dt><code>{}</code></dt><dd>{n}</dd>",
+                esc(&word(f))
+            ));
+        }
+        h.push_str("</dl>");
+    }
+    h.push_str(&line_list("Conflicts", &r.conflicts, r.counters.conflicts));
+    h.push_str(&line_list("Failures", &r.failures, r.counters.failed));
+    if !r.top_duplicates.is_empty() {
+        h.push_str("<h3>Top duplicates</h3><div class=\"scroll\"><table><thead><tr><th>SHA-256</th><th>Copies</th><th>Size</th></tr></thead><tbody>");
+        for (sha, n, size) in r.top_duplicates.iter().take(DUPLICATES_LISTED) {
+            h.push_str(&format!(
+                "<tr><td><code>{}</code></td><td>{n}</td><td>{}</td></tr>",
+                esc(&short_sha(sha)),
+                esc(&bytes(*size))
+            ));
+        }
+        h.push_str("</tbody></table></div>");
+    }
+    h.push_str("</section>\n");
+    h
+}
+
+fn short_sha(s: &str) -> String {
+    if s.len() > 16 && s.is_ascii() {
+        format!("{}\u{2026}{}", &s[..10], &s[s.len() - 4..])
+    } else {
+        s.to_owned()
+    }
+}
+
+/// One run ([`RUN_VIEW`]): its state and counters in full, what it may do, and its report
+/// once it ended.
+pub fn run_section(r: &RunRow<'_>, report: Option<&Report>) -> String {
+    let h = &r.head;
+    let mut out = format!(
+        "<p><a href=\"#imports\">&larr; Runs</a></p><section class=\"card\"><p class=\"label\">Run</p>\
+         <div class=\"title-row\"><h2><code>{run}</code></h2><span class=\"tag run-{status}\">{status}</span></div><dl>\
+         <dt>Source</dt><dd><code>{source}</code>{dry}</dd>\
+         <dt>Approved by</dt><dd>{by}</dd><dt>Started</dt><dd>{when}</dd>",
+        run = esc(h.run),
+        status = esc(h.status),
+        source = esc(&source(h)),
+        dry = if h.dry_run { " &middot; dry run" } else { "" },
+        by = esc(h.approved_by),
+        when = when(r),
+    );
+    if let Some(c) = h.continues {
+        out.push_str(&format!(
+            "<dt>Continues</dt><dd><a href=\"#imports/{c}\"><code>{c}</code></a></dd>",
+            c = esc(c)
+        ));
+    }
+    if let Some(p) = h.progress {
+        out.push_str(&format!(
+            "<dt>Progress</dt><dd>{}</dd>",
+            esc(&progress_text(p))
+        ));
+    }
+    let pace = pace(r);
+    if !pace.is_empty() {
+        out.push_str(&format!("<dt>Rate</dt><dd>{}</dd>", esc(&pace)));
+    }
+    if let Some(at) = h.stop_asked_ms {
+        out.push_str(&format!("<dt>Stop asked</dt><dd>{}</dd>", esc(&time(at))));
+    }
+    if let Some(c) = &r.counters {
+        for (k, v) in counter_items(c, h.dry_run) {
+            out.push_str(&format!("<dt>{}</dt><dd>{}</dd>", esc(k), esc(&v)));
+        }
+    }
+    out.push_str("</dl>");
+    if let Some(e) = &r.error {
+        out.push_str(&format!("<p class=\"error\">{}</p>", esc(e)));
+    }
+    let acts = actions(h);
+    if !acts.is_empty() {
+        out.push_str(&format!("<p class=\"row\">{acts}</p>"));
+    }
+    out.push_str("</section>\n");
+    if let Some(rep) = report {
+        out.push_str(&report_section(rep));
+    }
+    out
+}
+
+/// A run's view ([`RUN_VIEW`]).
+pub fn run_view(r: &RunRow<'_>, report: Option<&Report>) -> Reply {
+    Reply::json(
+        200,
+        json!({"ok": true, "html": run_section(r, report), "run": r.head.run, "status": r.head.status}),
+    )
+}
+
+/// `check`'s answer for the job of run `run`, in words: what it picks up, where listing
+/// starts, when it stops.
+pub fn check_section(run: &str, answer: &Value, dry_run: bool) -> String {
+    let picks = if answer["picks_up"].as_bool() == Some(true) {
+        "only the keys the job names"
+    } else {
+        "every object under the prefix"
+    };
+    let starts = match answer["start_after"].as_str() {
+        Some(k) => format!(
+            "after <code>{}</code>, where the run it continues stopped",
+            esc(k)
+        ),
+        None => "from the start".to_owned(),
+    };
+    let stops = match answer["stop_at_ms"].as_i64() {
+        Some(at) => format!(
+            "by itself, checkpointed, at {} if it started now",
+            esc(&time(at))
+        ),
+        None => "only when it is done or stopped".to_owned(),
+    };
+    format!(
+        "<dl class=\"checked\"><dt>Run</dt><dd><code>{}</code>{}</dd><dt>Picks up</dt><dd>{picks}</dd>\
+         <dt>Lists</dt><dd>{starts}</dd><dt>Stops</dt><dd>{stops}</dd></dl>",
+        esc(run),
+        if dry_run { " &middot; dry run" } else { "" },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pigeon_content_manifest::RunState;
+
+    fn head<'a>(status: &'a str, progress: Option<&'a Progress>) -> RunHead<'a> {
+        RunHead {
+            run: "20261210-backblaze-home-a-photos-a-00ab12",
+            status,
+            account: "backblaze:home-a",
+            bucket: "photos-a",
+            prefix: "2024/",
+            dry_run: false,
+            queued_ms: 1_000,
+            approved_by: "owner",
+            updated_ms: Some(5_000),
+            stop_asked_ms: None,
+            progress,
+            error: None,
+            continues: None,
+        }
+    }
+
+    fn status_file(state: RunState) -> RunFile {
+        RunFile {
+            run: "r".into(),
+            state,
+            dry_run: false,
+            counters: Counters {
+                listed: 40,
+                listed_bytes: 4_000_000,
+                uploaded: 12,
+                uploaded_bytes: 1_500,
+                duplicates: 3,
+                unchanged: 20,
+                conflicts: 1,
+                failed: 2,
+                ..Counters::default()
+            },
+            started_ms: 2_000,
+            updated_ms: 9_000,
+            read_rate: 4_200_000.0,
+            eta_s: Some(720),
+            last_error: Some("one object did not read".into()),
+            timings: None,
+            activity: None,
+            log: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_stop_rule_and_what_follows_it() {
+        for s in ["queued", "running"] {
+            assert!(may_stop(s) && !may_continue(s), "{s}");
+        }
+        for s in ["stopped", "idle"] {
+            assert!(!may_stop(s) && may_continue(s), "{s}");
+        }
+        for s in ["stopping", "done", "failed", "abandoned", "anything"] {
+            assert!(!may_stop(s) && !may_continue(s), "{s}");
+        }
+    }
+
+    #[test]
+    fn a_continuing_run_takes_the_next_free_id() {
+        let none = |_: &str| false;
+        assert_eq!(next_run("run-a", &none).as_deref(), Some("run-a-2"));
+        assert_eq!(next_run("run-a-2", &none).as_deref(), Some("run-a-3"));
+        // A run id's six hex digits are not a count.
+        assert_eq!(
+            next_run("20261210-x-b-123456", &none).as_deref(),
+            Some("20261210-x-b-123456-2")
+        );
+        let taken = |r: &str| r == "run-a-2" || r == "run-a-3";
+        assert_eq!(next_run("run-a", &taken).as_deref(), Some("run-a-4"));
+        let long = "a".repeat(96);
+        let n = next_run(&long, &none).unwrap();
+        assert_eq!(n.len(), 96);
+        assert!(n.ends_with("-2"));
+        assert_eq!(next_run("run-a-99", &none), None);
+    }
+
+    #[test]
+    fn a_view_names_its_run() {
+        assert_eq!(
+            run_query("/_pigeon/console/view/run?run=abc-1"),
+            Some("abc-1")
+        );
+        assert_eq!(run_query("/_pigeon/console/view/run?run=../x"), None);
+        assert_eq!(run_query("/_pigeon/console/view/run"), None);
+    }
+
+    #[test]
+    fn a_row_takes_the_status_file_and_falls_back_to_the_checkpoint() {
+        let p = Progress {
+            unit: "objects".into(),
+            done: 120,
+            total: Some(4000),
+            label: "listing 2024/".into(),
+        };
+        let st = status_file(RunState::Running);
+        let r = row(head("running", Some(&p)), Some(&st), None);
+        assert_eq!(r.updated_ms, Some(9_000));
+        assert_eq!(r.started_ms, Some(2_000));
+        assert_eq!(r.counters.as_ref().map(|c| c.listed), Some(40));
+        assert_eq!(r.eta_s, Some(720));
+        assert_eq!(r.error.as_deref(), Some("one object did not read"));
+        let html = runs_section(
+            &Paged {
+                items: vec![r],
+                page: 0,
+                total: 1,
+                size: RUNS_PAGE,
+            },
+            None,
+            true,
+        );
+        assert!(html.contains("120/4000 objects (listing 2024/)"), "{html}");
+        assert!(html.contains("4.2 MB/s, 12 min left"), "{html}");
+        assert!(html.contains("uploaded <b>12 (1.5 KB)</b>"), "{html}");
+        assert!(html.contains("data-run-stop=\""), "{html}");
+        assert!(!html.contains("data-run-restart"), "{html}");
+        assert!(html.contains("backblaze:home-a:photos-a/2024/"), "{html}");
+        assert!(html.contains("one object did not read"));
+
+        // Stopped: no rate or time left; restart and abandon; the checkpoint's counters.
+        let cp = Checkpoint {
+            seq: 3,
+            after_key: Some("2024/b.jpg".into()),
+            counters: Counters {
+                listed: 7,
+                ..Counters::default()
+            },
+            inside: None,
+        };
+        let r = row(head("stopped", None), None, Some(&cp));
+        assert_eq!(r.counters.as_ref().map(|c| c.listed), Some(7));
+        assert_eq!((r.read_rate, r.eta_s), (None, None));
+        let html = run_section(&r, None);
+        assert!(html.contains("data-run-restart=\"") && html.contains("data-run-abandon=\""));
+        assert!(!html.contains("data-run-stop"));
+        let r = row(head("done", None), Some(&status_file(RunState::Done)), None);
+        assert_eq!((r.read_rate, r.eta_s), (None, None));
+        assert!(actions(&r.head).is_empty());
+    }
+
+    #[test]
+    fn values_are_escaped_and_the_form_is_filled_from_the_selection() {
+        let mut h = head("failed", None);
+        h.error = Some("<script>");
+        let html = run_section(&row(h, None, None), None);
+        assert!(html.contains("&lt;script&gt;") && !html.contains("<script>"));
+        let mut options = serde_json::Map::new();
+        options.insert("source".into(), json!("backblaze:home-a"));
+        options.insert("bucket".into(), json!("photos-a"));
+        options.insert("secret".into(), json!("${SOURCE_SECRET}"));
+        let f = StartForm::from_options(&options);
+        assert_eq!(
+            (f.account.as_str(), f.max_minutes),
+            ("backblaze:home-a", Some(60))
+        );
+        let html = start_form(&f);
+        assert!(html.contains("value=\"photos-a\"") && !html.contains("SOURCE_SECRET"));
+        let none = runs_section(
+            &Paged {
+                items: vec![],
+                page: 0,
+                total: 0,
+                size: RUNS_PAGE,
+            },
+            Some(&f),
+            false,
+        );
+        assert!(none.contains("No import has run here") && none.contains("id=\"run-start\""));
+        assert!(none.contains("not bound"));
+    }
+
+    #[test]
+    fn the_check_and_the_report_in_words() {
+        let a = json!({"ok": true, "picks_up": false, "start_after": "2024/b.jpg", "stop_at_ms": 3_300_000});
+        let h = check_section("run-a-2", &a, true);
+        assert!(h.contains("every object under the prefix"));
+        assert!(h.contains("after <code>2024/b.jpg</code>"));
+        assert!(
+            h.contains("1970-01-01T00:55:00Z") && h.contains("dry run"),
+            "{h}"
+        );
+        let h = check_section("run-a", &json!({"ok": true, "picks_up": true}), false);
+        assert!(h.contains("from the start") && h.contains("only when it is done"));
+
+        let r = Report {
+            run: "r".into(),
+            state: RunState::Done,
+            dry_run: false,
+            counters: Counters {
+                conflicts: 0,
+                ..Counters::default()
+            },
+            flags: vec![],
+            conflicts: vec![],
+            failures: vec![],
+            not_opened: vec![],
+            top_duplicates: vec![("ab".repeat(32), 4, 2_000)],
+            started_ms: 0,
+            finished_ms: 60_000,
+            files_per_s: 2.0,
+            bytes_per_s: 1_000.0,
+            continues: None,
+            too_large: vec![],
+            budget_spent: false,
+            timings: None,
+            error: None,
+        };
+        let h = report_section(&r);
+        assert!(h.contains("Ended done") && h.contains("Top duplicates"));
+        assert!(
+            h.contains("abababababa") || h.contains("ababababab\u{2026}"),
+            "{h}"
+        );
+        assert!(!h.contains("Conflicts"));
+    }
+
+    #[test]
+    fn sizes_and_times_in_words() {
+        assert_eq!(bytes(999), "999 B");
+        assert_eq!(bytes(1_500), "1.5 KB");
+        assert_eq!(bytes(2_300_000_000), "2.3 GB");
+        assert_eq!(duration(45), "45 s");
+        assert_eq!(duration(720), "12 min");
+        assert_eq!(duration(3 * 3600 + 300), "3 h 5 min");
+    }
+}

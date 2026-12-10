@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-web-console"
 description = "The console as a capability: its mount, its three passkey-bound writes, its plan inputs, every space it shows, and the CLI's commands from declarations."
-version = "0.4.3"
+version = "0.4.4"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -22,6 +22,7 @@ pigeon-spaces-federation.workspace = true
 pigeon-identity-membership.workspace = true
 pigeon-identity-passkeys.workspace = true
 pigeon-identity-oauth.workspace = true
+pigeon-content-manifest.workspace = true
 
 [dev-dependencies]
 pigeon-kit-testing.workspace = true
