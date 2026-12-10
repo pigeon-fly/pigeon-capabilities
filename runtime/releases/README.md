@@ -23,6 +23,8 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   cloud.cloudflare are in serving, refusing and the executor's order of puts, not in a plan; the
   same inputs planned with the 0.4.0 and the 0.4.1 `pigeon` against one snapshot gave the same
   digest for a lender, a borrower and a space with a site of its own.
+- 0.4.2 plans from 0.3.18 to 0.4.1: it changes only the console's page (web.console 0.4.1), and
+  the 0.4.1 and 0.4.2 `pigeon` planned the same digest for the same three spaces.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -52,3 +54,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.3.19 | `sha256:72084f1f500e8114dbeb677ce9af53953ed5d1935dc99406ab9af2f6abde196f` |
 | 0.4.0 | `sha256:32b3c9c0428338e82aac34181d9b422629a474d99e86b7b89c11e9e4015aed79` |
 | 0.4.1 | `sha256:a725d1da9e56cd95f064a7863be4d41abf2a58942d64f49b90a420f52168a03b` |
+| 0.4.2 | `sha256:1157545e8e8a9d8b32d119ae90cd5fd22a735a8d473158745c782274e0a88038` |
