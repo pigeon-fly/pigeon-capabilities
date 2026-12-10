@@ -30,7 +30,8 @@ Component `web`, layer 1 (Core).
   answered fences, opening `line`, `Target`: `Page`, `Feed` or `Text`) with a `FenceOutput`
   (`html`, `css`, `text`, `problems` at body lines) or `None` (code, as before);
   `render_with_fences`, `render_feed_with_fences` (a `Fenced`: `html`, `css`, `problems` at
-  lines of the text, `problems_in(file, body_line)` at the file's) and `plain_with_fences`.
+  lines of the text, `problems_in(file, body_line)` at the file's; a problem in a file the
+  fence reads, such as a chart's CSV, keeps its own path and line) and `plain_with_fences`.
   `NoFences` renders as `render_with`, `render` and `plain`, byte for byte.
 - `html`: `esc`, `esc_xml`, `href`, `safe_link`, `anchor`; `LinkStyle` (`external_arrow`,
   `marks`), `styled_anchor`, `mark_tile`, `LEAVES_SITE` (the `↗` and its screen-reader words).

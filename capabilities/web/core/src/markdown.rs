@@ -159,7 +159,8 @@ pub struct Fenced {
     pub css: Vec<String>,
     /// The answered fences' problems, each at [`Location::File`] with an empty path and its line,
     /// from 1, in the text rendered: a body line's own, or else its fence's opening line. A
-    /// problem that was at a [`Location::Path`] keeps that path as its `path` data.
+    /// problem that was at a [`Location::Path`] keeps that path as its `path` data; one at a
+    /// file line with a path (in a file the fence reads, such as a CSV) keeps its location.
     pub problems: Problems,
 }
 
@@ -173,6 +174,15 @@ impl Fenced {
         }
         for mut p in given.problems.0 {
             let (at, col) = match p.at.take() {
+                // A problem in another file (a CSV the fence reads) stays where it is.
+                Some(Location::File {
+                    path: other,
+                    line: l,
+                    col,
+                }) if !other.is_empty() => {
+                    self.problems.push(p.at_file(other, l, col));
+                    continue;
+                }
                 Some(Location::File { line: l, col, .. }) if l > 0 => (line.saturating_add(l), col),
                 Some(Location::Path(path)) => {
                     p = p.with("path", path);
@@ -187,11 +197,12 @@ impl Fenced {
 
     /// The problems at `file`, the text rendered having started at its line `first_line` (a
     /// page's `body_line` after its front matter): each line `l` becomes `first_line + l - 1`.
+    /// A problem in another file keeps its own path and line.
     pub fn problems_in(&self, file: &str, first_line: u32) -> Problems {
         let mut out = Problems::new();
         for p in &self.problems.0 {
             let p = match &p.at {
-                Some(Location::File { line, col, .. }) => p.clone().at_file(
+                Some(Location::File { path, line, col }) if path.is_empty() => p.clone().at_file(
                     file,
                     first_line.saturating_add(*line).saturating_sub(1),
                     *col,
@@ -790,6 +801,7 @@ mod tests {
                     "bad" => problems.push(p.at_file("", u32::try_from(n + 1).unwrap(), 2)),
                     "whole" => problems.push(p),
                     "path" => problems.push(p.at_path("series.0")),
+                    "csv" => problems.push(p.at_file("content/charts/a.csv", 4, 1)),
                     _ => {}
                 }
             }
@@ -931,6 +943,25 @@ mod tests {
             file.lines().nth(7),
             Some("bad"),
             "line 8 of the file is the fence's bad line"
+        );
+    }
+
+    #[test]
+    fn problems_in_a_file_the_fence_reads_stay_there() {
+        let file = "+++\ntitle = \"T\"\n+++\n```tally\ncsv\nbad\n```\n";
+        let parsed = crate::front::parse("content/posts/p.md", file).unwrap();
+        let f = render_with_fences(&parsed.body, "/", &LinkStyle::default(), &Tally);
+        let at: Vec<_> = f
+            .problems_in("content/posts/p.md", parsed.body_line)
+            .iter()
+            .map(|p| p.at.clone())
+            .collect();
+        assert_eq!(
+            at,
+            [
+                Some(Location::file("content/charts/a.csv", 4, 1)),
+                Some(Location::file("content/posts/p.md", 6, 2)),
+            ]
         );
     }
 }
