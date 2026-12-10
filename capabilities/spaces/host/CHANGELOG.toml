@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.1"
+summary = "`buckets.import`, hosted (plan.md, B1): `offer` carries it inline with the host's options (`import_options`: `source`, `endpoint`, `region`, `bucket`, `prefix`, and `key_id` and `secret` naming Worker secrets as `${NAME}`, `IMPORT_SECRETS`, `SECRET_PATTERN`), its `buckets` and `buckets.s3` met by the runtime (`LINKED_PARTS`). `Space::load` never fills a secret's name from the host's variables; `import_secrets` names them. `import_problems` (`spaces.host.import`): the selection needs `[buckets] content`, a console on runtime 0.2 or later, and two secret names of its own, none the Worker's (`RESERVED_SECRETS`). `Space::plan` gives spaces.plan 0.7.0's `Made::importer` (`IMPORTER_CLASS`, `Importer`) for a space that selects it; one that does not plans exactly as before."
+
+[[entry]]
 version = "0.4.0"
 breaking = true
 summary = "A headless console (spaces 0.5.0, `ConsoleMode`): `Space::load` refuses one whose approvers do not each share `web.console.proposals` with the space (`[[share]]`, person `owner`, app `console`; their platforms trusted, as for any approver), or whose record serves a site behind the gate (a gated face, an `[[access]]` row, the gated bucket), which a headless console signs nobody into (`headless_problems`, `PROPOSALS_TOOL`). `Space::settings` carries spaces 0.5.0's `HostSettings`."

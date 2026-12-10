@@ -45,6 +45,11 @@ Component `spaces`, layer 1 (Core).
   the executor and federation, no page; proposals approved only by the remote `approvers`).
   `runs_executor`, `serves_console_page`, `headless`. A headless console needs
   `federation = true` and an approver; a borrower on the runtime needs a console.
+- `[buckets]` (`Buckets`): the space's buckets by what may be read from them, each bound in the
+  Worker by its `Role`: `public` (`SITE`), `gated` (`GATED`), `data` (`DATA`), `audit`
+  (`AUDIT`), and optionally `content` (`CONTENT`, `<space>-content` by convention), where
+  `buckets.import` copies into, never served (`HostSettings::content_bucket`). Without
+  `content` the settings read and plan exactly as before.
 - Tools: `parse`, `validate`, `digest`, `diff` (reads); `set`, `share`, `lease`, `trust`
   (writes, answering the subjects to propose).
 

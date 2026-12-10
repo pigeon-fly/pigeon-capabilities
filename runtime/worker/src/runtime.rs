@@ -3,8 +3,9 @@
 //!
 //! Bindings (the upload's metadata): with `[buckets]`, each bucket by its role (`SITE` the
 //! public site and nothing else, `GATED` a site behind the gate, `DATA` mail under `mail/` and
-//! the host's objects under `_pigeon/`, `AUDIT` the audit records) and `EXECUTOR`, the
-//! executor's Durable Object; before it, `SITE` (the site bucket, the host's objects in it)
+//! the host's objects under `_pigeon/`, `AUDIT` the audit records, `CONTENT` what
+//! `buckets.import` copies in, when named) and `EXECUTOR`, the executor's Durable Object, and
+//! `IMPORTER`, the importer's, for a space importing buckets; before it, `SITE` (the site bucket, the host's objects in it)
 //! and `MAIL` (the mail bucket). `PIGEON_SPACE` (the record and settings) and `FORWARD_TO`
 //! (plain text; unset, mail is stored, not forwarded). Secrets, kept by every upload: a lender's `LEND_KEY` (signs what it
 //! forwards to a lent name); a borrower's `ENROL` (the enrolment code's hash) and `MINT_KEY`
@@ -130,12 +131,16 @@ fn mail_binding(env: &Env, s: &Served) -> Result<(worker::Bucket, &'static str)>
 }
 
 /// What the console works on, owned: its state, the mail, the other bound buckets by name,
-/// the audit bucket.
+/// the audit bucket; and the content bucket, which the console does not touch.
 struct Stores {
     state: R2,
     mail: R2,
     named: Vec<(String, R2)>,
     audit: Option<R2>,
+    /// `CONTENT`, when the settings name it and the Worker is bound to it: `buckets.import`'s
+    /// destination, for the `Importer` (plan.md, B4). Nothing reads it yet.
+    #[allow(dead_code)]
+    content: Option<R2>,
 }
 
 impl Stores {
@@ -143,6 +148,7 @@ impl Stores {
         let (mail, prefix) = mail_binding(env, s)?;
         let mut named = Vec::new();
         let mut audit = None;
+        let mut content = None;
         if let Some(b) = &s.space.settings.buckets {
             use pigeon_spaces::host::Role;
             for (role, name) in b.all() {
@@ -151,6 +157,10 @@ impl Stores {
                         named.push((name.to_owned(), R2::new(env.bucket(role.binding())?, "")))
                     }
                     Role::Audit => audit = Some(R2::new(env.bucket(role.binding())?, "")),
+                    // A Worker uploaded before the bucket was named has no binding: none.
+                    Role::Content => {
+                        content = env.bucket(role.binding()).ok().map(|b| R2::new(b, ""))
+                    }
                     Role::Data => {}
                 }
             }
@@ -160,6 +170,7 @@ impl Stores {
             mail: R2::new(mail, prefix),
             named,
             audit,
+            content,
         })
     }
 }
@@ -1368,6 +1379,33 @@ impl worker::DurableObject for Executor {
             self.arm(0).await?;
         }
         Response::ok("done")
+    }
+}
+
+/// The importer's object, one per space (by the space's id), bound as `IMPORTER` for a space
+/// that selects `buckets.import` (plan.md, B1). A stub until B4: the class is exported so the
+/// upload's migration (`v2`, `new_sqlite_classes = ["Importer"]`) has a class to make; it
+/// answers nothing and its alarm does nothing.
+#[worker::durable_object]
+pub struct Importer {
+    #[allow(dead_code)]
+    state: worker::State,
+    #[allow(dead_code)]
+    env: Env,
+}
+
+impl worker::DurableObject for Importer {
+    fn new(state: worker::State, env: Env) -> Self {
+        Importer { state, env }
+    }
+
+    // B4 steps `buckets.import`'s runs here.
+    async fn fetch(&self, _req: Request) -> Result<Response> {
+        Response::error("Not found", 404)
+    }
+
+    async fn alarm(&self) -> Result<Response> {
+        Response::ok("nothing to import")
     }
 }
 

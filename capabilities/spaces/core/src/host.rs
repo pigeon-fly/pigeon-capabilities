@@ -196,6 +196,11 @@ pub struct Buckets {
     pub data: String,
     /// `AUDIT`: `approvals.audit` records, under a bucket lock. Never served.
     pub audit: String,
+    /// `CONTENT`: what `buckets.import` copies into the space (`blobs/`, `quarantine/`,
+    /// `ingest/`), `<space>-content` by convention. Never served. Optional: without it the
+    /// settings read and plan as before; a space that selects `buckets.import` needs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
 }
 
 /// Where mail is kept in the data bucket.
@@ -213,6 +218,7 @@ pub enum Role {
     Gated,
     Data,
     Audit,
+    Content,
 }
 
 impl Role {
@@ -223,6 +229,7 @@ impl Role {
             Role::Gated => "gated",
             Role::Data => "data",
             Role::Audit => "audit",
+            Role::Content => "content",
         }
     }
 
@@ -233,19 +240,25 @@ impl Role {
             Role::Gated => "GATED",
             Role::Data => "DATA",
             Role::Audit => "AUDIT",
+            Role::Content => "CONTENT",
         }
     }
 }
 
 impl Buckets {
-    /// Each bucket with its role, in binding order.
-    pub fn all(&self) -> [(Role, &str); 4] {
-        [
+    /// Each bucket with its role, in binding order: the four every host keeps, then the
+    /// content bucket when it is named.
+    pub fn all(&self) -> Vec<(Role, &str)> {
+        let mut v = vec![
             (Role::Public, self.public.as_str()),
             (Role::Gated, self.gated.as_str()),
             (Role::Data, self.data.as_str()),
             (Role::Audit, self.audit.as_str()),
-        ]
+        ];
+        if let Some(c) = &self.content {
+            v.push((Role::Content, c.as_str()));
+        }
+        v
     }
 
     /// The role of bucket `name`, if it is one of these.
@@ -373,6 +386,11 @@ impl HostSettings {
                 .map(str::to_owned)
                 .collect(),
         }
+    }
+
+    /// The content bucket, when the host keeps one (`[buckets] content`).
+    pub fn content_bucket(&self) -> Option<&str> {
+        self.buckets.as_ref()?.content.as_deref()
     }
 
     /// The audit bucket and its retention, when the host keeps one.

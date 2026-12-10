@@ -118,6 +118,7 @@ impl World {
             buckets: vec!["example-mail".into()],
             lock: None,
             executor: None,
+            importer: None,
             site: Some(&site),
             bundle: Some(bundle.into()),
             lending,
@@ -489,6 +490,7 @@ fn a_site_with_no_build_is_refused() {
         buckets: vec!["example-mail".into()],
         lock: None,
         executor: None,
+        importer: None,
         site: None,
         bundle: None,
         lending: None,
@@ -729,6 +731,7 @@ fn a_copy_that_is_not_an_address_is_refused() {
         buckets: vec![],
         lock: None,
         executor: None,
+        importer: None,
         site: Some(&built()),
         bundle: Some("bundle-1".into()),
         lending: None,
@@ -743,4 +746,143 @@ fn a_copy_that_is_not_an_address_is_refused() {
         e.to_string().contains("not a forward destination address"),
         "{e}"
     );
+}
+
+/// The Worker's upload, with the account at `tag`, carrying the executor and, if `importer`,
+/// the importer.
+fn objects_at(tag: Option<&str>, importer: bool) -> Result<Step, Problems> {
+    let mut w = World::new();
+    w.ledger.workers.insert("example".into(), "made".into());
+    if let Some(t) = tag {
+        w.account.workers.push(SeenWorker {
+            name: "example".into(),
+            workers_dev: false,
+            migration_tag: Some(t.into()),
+        });
+    }
+    let r = record();
+    let p = make(&Made {
+        host: "host-a",
+        carries: Carries::Lender,
+        record: &r,
+        resolved: &resolved(&r),
+        peers: vec![],
+        account: &w.account,
+        ledger: &w.ledger,
+        uploads: &w.uploads,
+        published: None,
+        buckets: vec![],
+        lock: None,
+        executor: Some("Executor".into()),
+        importer: importer.then(|| "Importer".into()),
+        site: Some(&built()),
+        bundle: Some("bundle-1".into()),
+        lending: None,
+        trusting: None,
+        stage: None,
+        today: Day(20_791),
+        notes: vec![],
+        copies: vec![],
+    })?;
+    Ok(p.steps
+        .iter()
+        .find_map(|s| match s {
+            HostStep::Space(st @ Step::UploadWorker { .. }) => Some(st.clone()),
+            _ => None,
+        })
+        .expect("an upload"))
+}
+
+fn migrating(s: &Step) -> Vec<(String, String, bool)> {
+    let Step::UploadWorker {
+        executor, importer, ..
+    } = s
+    else {
+        unreachable!()
+    };
+    [executor.as_ref(), importer.as_deref()]
+        .into_iter()
+        .flatten()
+        .map(|x| (x.class.clone(), x.tag.clone(), x.migrate))
+        .collect()
+}
+
+#[test]
+fn the_importer_s_class_is_made_once_after_the_executor_s() {
+    let t = |c: &str, tag: &str, m: bool| (c.to_owned(), tag.to_owned(), m);
+    // From an empty account: both, in one upload.
+    let fresh = objects_at(None, true).expect("plan");
+    assert_eq!(
+        migrating(&fresh),
+        [t("Executor", "v1", true), t("Importer", "v2", true)]
+    );
+    assert!(
+        fresh
+            .line()
+            .contains("making its importer's Durable Object Importer (migration v2)")
+    );
+    // At v1 (the executor's): the importer's alone.
+    assert_eq!(
+        migrating(&objects_at(Some("v1"), true).expect("plan")),
+        [t("Executor", "v1", false), t("Importer", "v2", true)]
+    );
+    // At v2: neither again.
+    assert_eq!(
+        migrating(&objects_at(Some("v2"), true).expect("plan")),
+        [t("Executor", "v1", false), t("Importer", "v2", false)]
+    );
+    // Without the importer: the executor alone, as before; at v2 it is not made again.
+    assert_eq!(
+        migrating(&objects_at(None, false).expect("plan")),
+        [t("Executor", "v1", true)]
+    );
+    assert_eq!(
+        migrating(&objects_at(Some("v2"), false).expect("plan")),
+        [t("Executor", "v1", false)]
+    );
+    let Step::UploadWorker { importer, .. } = objects_at(Some("v1"), false).expect("plan") else {
+        unreachable!()
+    };
+    assert!(importer.is_none());
+}
+
+#[test]
+fn an_importer_without_an_executor_is_refused() {
+    let r = record();
+    let w = World::new();
+    let e = make(&Made {
+        host: "host-a",
+        carries: Carries::Lender,
+        record: &r,
+        resolved: &resolved(&r),
+        peers: vec![],
+        account: &w.account,
+        ledger: &w.ledger,
+        uploads: &w.uploads,
+        published: None,
+        buckets: vec![],
+        lock: None,
+        executor: None,
+        importer: Some("Importer".into()),
+        site: Some(&built()),
+        bundle: Some("bundle-1".into()),
+        lending: None,
+        trusting: None,
+        stage: None,
+        today: Day(20_791),
+        notes: vec![],
+        copies: vec![],
+    })
+    .expect_err("refused");
+    assert!(e.to_string().contains("needs a console"), "{e}");
+}
+
+#[test]
+fn migration_tags_hold_the_classes_made_before_them() {
+    assert!(!at_least(None, EXECUTOR_TAG));
+    assert!(at_least(Some("v1"), EXECUTOR_TAG));
+    assert!(!at_least(Some("v1"), IMPORTER_TAG));
+    assert!(at_least(Some("v2"), EXECUTOR_TAG));
+    assert!(at_least(Some("v2"), IMPORTER_TAG));
+    assert!(!at_least(Some("other"), EXECUTOR_TAG));
 }

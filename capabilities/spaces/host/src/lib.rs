@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 use pigeon_kit::declare::Offer;
+use pigeon_kit::options::OptionSpec;
 use pigeon_kit::{Day, Declaration, Problem, Problems};
 use pigeon_spaces::Record;
 use pigeon_spaces::host::{HostSettings, LenderPin};
@@ -31,6 +32,8 @@ pub use pigeon_spaces::host::{Location, OLD_PATH, PATH};
 pub const RECEIVE: &str = pigeon_email_receive::NAME;
 /// The site template's component.
 pub const SITE: &str = "site";
+/// The component that copies a bucket's objects into the space (plan.md, B1).
+pub const IMPORT: &str = "buckets.import";
 
 /// Components the runtime links into the Worker for every space, without a selection in the
 /// record: a capability's dependency on one of them is met by the runtime itself.
@@ -43,6 +46,8 @@ pub const LINKED_PARTS: &[&str] = &[
     "content.manifest",
     "email",
     "transfer",
+    "buckets",
+    "buckets.s3",
 ];
 
 /// `site` depends on `web.console` for its `console` variant. The runtime builds only the
@@ -67,6 +72,8 @@ pub mod codes {
     pub const BUCKET: Code = Code::new("spaces.host.bucket");
     /// The record's federation rows and the settings' `federation` do not agree.
     pub const FEDERATION: Code = Code::new("spaces.host.federation");
+    /// A selection of `buckets.import` lacks what its runs need of the host.
+    pub const IMPORT: Code = Code::new("spaces.host.import");
 
     pub const ALL: &[(Code, &str)] = &[
         (
@@ -89,6 +96,10 @@ pub mod codes {
             FEDERATION,
             "The record's federation rows and the settings' `federation` do not agree.",
         ),
+        (
+            IMPORT,
+            "A selection of `buckets.import` lacks what its runs need of the host.",
+        ),
     ];
 }
 
@@ -98,6 +109,91 @@ fn one(code: pigeon_kit::Code, message: impl Into<String>) -> Problems {
 
 /// The Durable Object class the runtime's executor runs in (`EXECUTOR`).
 pub const EXECUTOR_CLASS: &str = "Executor";
+
+/// The Durable Object class `buckets.import`'s runs step in (`IMPORTER`; plan.md, B1).
+pub const IMPORTER_CLASS: &str = "Importer";
+
+/// The options of a `buckets.import` selection that name a Worker secret, as `${NAME}`: the
+/// source's access key id and secret. They are never filled from the host's variables: the
+/// Worker reads the secret of that name when a run lists the source, and the value is in
+/// neither the record, the plan nor a job.
+pub const IMPORT_SECRETS: &[&str] = &["key_id", "secret"];
+
+/// Names a source key's secret may not take: the Worker's own secrets, variables and bindings.
+pub const RESERVED_SECRETS: &[&str] = &[
+    "ENROL",
+    "MINT_KEY",
+    "TRUST_KEY",
+    "LEND_KEY",
+    "FORWARD_TO",
+    "SITE",
+    "GATED",
+    "DATA",
+    "AUDIT",
+    "CONTENT",
+    "MAIL",
+    "EXECUTOR",
+    "IMPORTER",
+];
+
+/// A secret's name as an option holds it: `${NAME}`, `NAME` of `A-Z` and `_` (as `spaces.core`'s
+/// `placeholder` reads one).
+pub const SECRET_PATTERN: &str = r"\$\{[A-Z][A-Z_]{0,63}\}";
+
+/// The options a hosted `buckets.import` selection takes: which bucket it copies from
+/// (`source`, `endpoint`, `region`, `bucket`, `prefix`, as `buckets.s3`'s `Source`) and the
+/// names of the Worker secrets holding its access key ([`IMPORT_SECRETS`]). The destination is
+/// the settings' `[buckets] content`, not an option.
+pub fn import_options() -> Vec<OptionSpec> {
+    let secret = |name: &str, label: &str, what: &str, example: &str| {
+        OptionSpec::string(name)
+            .label(label)
+            .hint(format!(
+                "The name of the Worker secret holding the source's {what}, as ${{{example}}}: \
+                 never the value."
+            ))
+            .pattern(SECRET_PATTERN)
+            .max_len(67)
+            .mono()
+            .sensitive()
+    };
+    vec![
+        OptionSpec::string("source")
+            .label("Source")
+            .hint("The source's storage account, as its lines record it, such as backblaze:home-a.")
+            .pattern(r"[a-z][a-z0-9-]{0,31}:[A-Za-z0-9._-]{1,128}")
+            .mono(),
+        OptionSpec::string("endpoint")
+            .label("Endpoint")
+            .hint("The source's S3 endpoint, https:// and a host, such as https://s3.example.test.")
+            .pattern(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?")
+            .max_len(253)
+            .mono(),
+        OptionSpec::string("region")
+            .label("Region")
+            .hint("The region requests are signed for, such as us-west-004 or auto.")
+            .pattern(r"[a-z0-9-]{1,64}")
+            .mono(),
+        OptionSpec::string("bucket")
+            .label("Bucket")
+            .hint("The bucket copied from: 3 to 63 of a-z, 0-9, '.' and '-'.")
+            .pattern(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
+            .mono(),
+        OptionSpec::string("prefix")
+            .label("Prefix")
+            .hint("Only keys under this prefix; all of the bucket when unset.")
+            .max_len(1024)
+            .mono()
+            .optional(),
+        secret("key_id", "Access key id", "access key id", "SOURCE_KEY_ID"),
+        secret(
+            "secret",
+            "Secret access key",
+            "secret access key",
+            "SOURCE_SECRET",
+        ),
+    ]
+}
 
 /// What `spaces.host` is.
 pub fn declaration() -> Declaration {
@@ -115,8 +211,24 @@ pub fn declaration() -> Declaration {
 
 /// What the runtime carries, from the declarations of what it links inline (`site` and
 /// `email.receive`: the runtime gives them, a template being its own domain's alone).
+///
+/// `buckets.import`, when given, is carried with the host's options ([`import_options`]) where
+/// its declaration names none of its own of that name: what a hosted run copies from.
 pub fn offer(inline: Vec<Declaration>) -> Offer {
     let met: Vec<&str> = LINKED_PARTS.iter().chain(NOT_SERVED).copied().collect();
+    let inline = inline
+        .into_iter()
+        .map(|mut d| {
+            if d.name == IMPORT {
+                for spec in import_options() {
+                    if !d.options.iter().any(|o| o.name == spec.name) {
+                        d = d.option(spec);
+                    }
+                }
+            }
+            d
+        })
+        .collect();
     pigeon_spaces_catalogue::inline(inline, &met)
 }
 
@@ -204,7 +316,10 @@ impl Space {
     ) -> Result<Space, Problems> {
         let mut record = parse_record(record)?;
         let settings = HostSettings::parse(PATH, settings)?;
+        // A source key's secret is named, never filled: kept out of the substitution.
+        let secrets = take_secrets(&mut record);
         let unset = record.substitute(var);
+        put_secrets(&mut record, secrets);
         let mut notes: Vec<String> = unset
             .into_iter()
             .map(|u| format!("{u} is unset: left out (mail is stored, not forwarded)"))
@@ -412,6 +527,10 @@ impl Space {
                 .settings
                 .executor_object()
                 .then(|| EXECUTOR_CLASS.to_owned()),
+            importer: self
+                .record
+                .selection(IMPORT)
+                .map(|_| IMPORTER_CLASS.to_owned()),
             site,
             bundle,
             lending,
@@ -498,6 +617,83 @@ pub fn validate(record: &Record, settings: &HostSettings) -> Problems {
     out.extend(site_buckets(record, settings));
     out.extend(federation_problems(record, settings));
     out.extend(headless_problems(record, settings));
+    out.extend(import_problems(record, settings));
+    out
+}
+
+/// The options of `buckets.import`'s selection that name secrets, taken out of the record.
+fn take_secrets(record: &mut Record) -> Vec<(String, Value)> {
+    let Some(sel) = record.capabilities.get_mut(IMPORT) else {
+        return Vec::new();
+    };
+    IMPORT_SECRETS
+        .iter()
+        .filter_map(|k| sel.options.remove(*k).map(|v| ((*k).to_owned(), v)))
+        .collect()
+}
+
+fn put_secrets(record: &mut Record, secrets: Vec<(String, Value)>) {
+    if let Some(sel) = record.capabilities.get_mut(IMPORT) {
+        sel.options.extend(secrets);
+    }
+}
+
+/// The names of the Worker secrets a `buckets.import` selection reads its source's key from
+/// ([`IMPORT_SECRETS`]), by option, when the record selects it and names them as `${NAME}`.
+pub fn import_secrets(record: &Record) -> Vec<(&'static str, String)> {
+    let Some(sel) = record.selection(IMPORT) else {
+        return Vec::new();
+    };
+    IMPORT_SECRETS
+        .iter()
+        .filter_map(|k| {
+            let v = sel.options.get(*k)?;
+            pigeon_spaces::record::placeholder(v).map(|n| (*k, n.to_owned()))
+        })
+        .collect()
+}
+
+/// What a selection of `buckets.import` needs of its host (plan.md, B1): the content bucket it
+/// copies into (`[buckets] content`), a console whose executor runs approved starts (on runtime
+/// 0.2 or later: the importer's object rides beside the executor's), and source key secrets
+/// with names of their own: two, and none the Worker's own. The options themselves are checked
+/// against the offer by `spaces.catalogue::resolve`.
+pub fn import_problems(record: &Record, settings: &HostSettings) -> Problems {
+    let mut out = Problems::new();
+    if record.selection(IMPORT).is_none() {
+        return out;
+    }
+    let at = format!("capabilities.{IMPORT}");
+    let mut err = |m: String| out.push(Problem::error(codes::IMPORT, m).at_path(at.clone()));
+    if settings.content_bucket().is_none() {
+        err(format!(
+            "{IMPORT} copies into the space's content bucket: the settings need [buckets] \
+             content (`{}-content` by convention)",
+            record.id
+        ));
+    }
+    if !settings.executor_object() {
+        err(format!(
+            "{IMPORT} runs what the executor approves: the settings need a console (`console = \
+             true` or `\"headless\"`) on runtime 0.2 or later"
+        ));
+    }
+    let names = import_secrets(record);
+    if let [(_, a), (_, b)] = names.as_slice()
+        && a == b
+    {
+        err(format!(
+            "{IMPORT}'s key_id and secret both name ${{{a}}}: each is a secret of its own"
+        ));
+    }
+    for (option, name) in &names {
+        if RESERVED_SECRETS.contains(&name.as_str()) || name.starts_with("PIGEON_") {
+            err(format!(
+                "{IMPORT}'s {option} names ${{{name}}}, which the Worker holds for itself: name \
+                 another secret, such as ${{SOURCE_KEY_ID}}"
+            ));
+        }
+    }
     out
 }
 

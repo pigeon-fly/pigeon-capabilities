@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.7.0"
+breaking = true
+summary = "The importer's Durable Object (plan.md, B1): `Step::UploadWorker::importer` (boxed) and `Made::importer`, the class `buckets.import`'s runs step in, made with migration tag `IMPORTER_TAG` (`v2`) after the executor's `v1`. `at_least` orders the tags, so a Worker at `v2` makes neither class again and one at `v1` makes only the importer's. An importer without an executor is refused. A space without the importer plans exactly as before: the step's text and digest are unchanged."
+migration = "Rust callers building `Made` add `importer: None`; building `Step::UploadWorker`, `importer: None`."
+
+[[entry]]
 version = "0.6.1"
 summary = "A site's publish diffs with `publish::diff_to`: a site moved to another bucket, or whose kept manifest does not name its bucket, is published whole. Before, a move uploaded only what had changed, and the new bucket lacked the rest."
 

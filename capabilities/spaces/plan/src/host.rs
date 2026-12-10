@@ -372,6 +372,20 @@ pub struct BucketLock {
 /// The migration tag a Worker is at once its executor's class is made.
 pub const EXECUTOR_TAG: &str = "v1";
 
+/// The migration tag a Worker is at once its importer's class is made too (plan.md, B1): after
+/// [`EXECUTOR_TAG`], so a Worker at `v2` holds both classes.
+pub const IMPORTER_TAG: &str = "v2";
+
+/// Whether a Worker at migration tag `at` (`v<n>`; none: no migration yet) holds the classes
+/// made by `tag`: tags are made in order, each holding every class made before it.
+pub fn at_least(at: Option<&str>, tag: &str) -> bool {
+    let n = |t: &str| t.strip_prefix('v').and_then(|n| n.parse::<u32>().ok());
+    match (at.and_then(n), n(tag)) {
+        (Some(a), Some(t)) => a >= t,
+        _ => at == Some(tag),
+    }
+}
+
 /// What a host's plan is made from.
 pub struct Made<'a> {
     /// The host's name: what its plan's digest is taken as (`<host>.host.plan`).
@@ -395,6 +409,9 @@ pub struct Made<'a> {
     pub lock: Option<BucketLock>,
     /// The Durable Object class the Worker's executor runs in, when it runs one.
     pub executor: Option<String>,
+    /// The Durable Object class `buckets.import`'s runs step in, when the space selects it;
+    /// only beside an executor.
+    pub importer: Option<String>,
     /// The site's build, when the record has a site.
     pub site: Option<&'a Manifest>,
     /// The built Worker bundle's digest.
@@ -422,6 +439,12 @@ impl Made<'_> {
 /// Makes the plan.
 pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
     let r = m.record;
+    if m.importer.is_some() && m.executor.is_none() {
+        // Its migration tag comes after the executor's: made alone, the executor's would never be.
+        return Err(problem(
+            "the importer's Durable Object rides beside the executor's: the space needs a console",
+        ));
+    }
     // Every account read below is this one.
     let account = m.account.with_lent_mail(r);
     let worker = r
@@ -552,17 +575,29 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
         {
             continue;
         }
-        // The executor's Durable Object rides on the Worker's upload; its class is made once.
-        if let (Step::UploadWorker { name, executor, .. }, Some(class)) = (&mut s, &m.executor) {
+        // The executor's and the importer's Durable Objects ride on the Worker's upload; each
+        // class is made once, in tag order.
+        if let Step::UploadWorker {
+            name,
+            executor,
+            importer,
+            ..
+        } = &mut s
+        {
             let at = m
                 .account
                 .worker(name)
                 .and_then(|w| w.migration_tag.as_deref());
-            *executor = Some(crate::step::ExecutorObject {
+            let object = |class: &String, tag: &str| crate::step::ExecutorObject {
                 class: class.clone(),
-                tag: EXECUTOR_TAG.into(),
-                migrate: at != Some(EXECUTOR_TAG),
-            });
+                tag: tag.into(),
+                migrate: !at_least(at, tag),
+            };
+            *executor = m.executor.as_ref().map(|c| object(c, EXECUTOR_TAG));
+            *importer = m
+                .importer
+                .as_ref()
+                .map(|c| Box::new(object(c, IMPORTER_TAG)));
         }
         if !placed && is_worker(&s) {
             steps.append(&mut extra);

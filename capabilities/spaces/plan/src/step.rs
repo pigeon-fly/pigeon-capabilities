@@ -74,6 +74,10 @@ pub enum Step {
         /// The Durable Object its executor runs in, bound as `EXECUTOR` (the host's to set).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         executor: Option<ExecutorObject>,
+        /// The Durable Object `buckets.import`'s runs step in, bound as `IMPORTER`, for a space
+        /// that selects it (the host's to set; plan.md, B1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        importer: Option<Box<ExecutorObject>>,
     },
     /// Set an R2 bucket's lock rule: no object in it overwritten or deleted before
     /// `retention_days`, or, without it, ever. `replaces` when the bucket had another rule.
@@ -178,11 +182,12 @@ pub enum Step {
     RemoveDestination { email: String },
 }
 
-/// The Durable Object class a Worker's executor runs in, and the migration that makes it.
+/// A Durable Object class a Worker runs (its executor's, or its importer's), and the migration
+/// that makes it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExecutorObject {
-    /// The class, as the Worker exports it (`Executor`).
+    /// The class, as the Worker exports it (`Executor`, `Importer`).
     pub class: String,
     /// The migration tag the Worker is at once uploaded.
     pub tag: String,
@@ -430,6 +435,7 @@ impl Step {
                 name,
                 replaces,
                 executor,
+                importer,
                 ..
             } => {
                 let mut line = if *replaces {
@@ -437,15 +443,20 @@ impl Step {
                 } else {
                     format!("upload Worker {name}")
                 };
-                if let Some(x) = executor {
-                    line.push_str(&if x.migrate {
-                        format!(
-                            ", making its executor's Durable Object {} (migration {})",
-                            x.class, x.tag
-                        )
-                    } else {
-                        format!(", with its executor's Durable Object {}", x.class)
-                    });
+                for (whose, x) in [
+                    ("executor", executor.as_ref()),
+                    ("importer", importer.as_deref()),
+                ] {
+                    if let Some(x) = x {
+                        line.push_str(&if x.migrate {
+                            format!(
+                                ", making its {whose}'s Durable Object {} (migration {})",
+                                x.class, x.tag
+                            )
+                        } else {
+                            format!(", with its {whose}'s Durable Object {}", x.class)
+                        });
+                    }
                 }
                 line
             }

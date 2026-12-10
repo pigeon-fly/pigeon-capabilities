@@ -931,3 +931,13 @@ Open, to settle in the phase named:
   because it holds the only console.
 - **B7:** whether a grant's budget is per run or per day (`bytes_per_day`, design.md's example),
   and how the machine's `Budget` reads it.
+
+Found on the way (B1): a job is never a dependency (the layer rule), so `spaces.host` does not
+link `buckets.import`: the runtime passes its declaration to `offer`, as it does `site`'s and
+`email.receive`'s, and `spaces.host` reads it only in its tests. The declaration has no options
+of its own; the hosted selection's (`source`, `endpoint`, `region`, `bucket`, `prefix`, and
+`key_id` and `secret` naming Worker secrets as `${NAME}`) are `spaces.host::import_options`,
+added in `offer`. `Space::load` fills every `${NAME}` from the host's variables, so those two
+are kept out of it. The runtime's own `offer()` does not pass the declaration yet: adding it
+puts `buckets.import` in the next `release.json`'s `inline`, which is B6's to do once B4 runs
+it. A Worker made from nothing gets both classes in one migration to `v2`.

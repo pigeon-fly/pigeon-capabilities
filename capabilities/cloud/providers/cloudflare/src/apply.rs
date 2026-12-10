@@ -169,9 +169,13 @@ pub fn calls(
 /// The binding a Worker's executor object is bound as.
 pub const EXECUTOR_BINDING: &str = "EXECUTOR";
 
+/// The binding a Worker's importer object is bound as (`buckets.import`'s runs; plan.md, B1).
+pub const IMPORTER_BINDING: &str = "IMPORTER";
+
 /// What a space's Worker is uploaded with, by its settings: with `[buckets]`, each bucket under
-/// its role's binding (`SITE`, `GATED`, `DATA`, `AUDIT`); without, [`worker_bindings`]. Then the
-/// executor's Durable Object as `EXECUTOR` when the step carries one.
+/// its role's binding (`SITE`, `GATED`, `DATA`, `AUDIT`, and `CONTENT` when named); without,
+/// [`worker_bindings`]. Then the executor's Durable Object as `EXECUTOR` and the importer's as
+/// `IMPORTER` when the step carries them.
 pub fn bindings_for(
     settings: &pigeon_spaces::host::HostSettings,
     step: &Step,
@@ -198,34 +202,46 @@ pub fn bindings_for(
         }
     };
     if let Step::UploadWorker {
-        executor: Some(x), ..
+        executor, importer, ..
     } = step
     {
-        bindings.push(Binding::DurableObjectNamespace {
-            name: EXECUTOR_BINDING.into(),
-            class_name: x.class.clone(),
-        });
+        for (binding, x) in [
+            (EXECUTOR_BINDING, executor.as_ref()),
+            (IMPORTER_BINDING, importer.as_deref()),
+        ] {
+            if let Some(x) = x {
+                bindings.push(Binding::DurableObjectNamespace {
+                    name: binding.into(),
+                    class_name: x.class.clone(),
+                });
+            }
+        }
     }
     bindings
 }
 
-/// The migration a Worker's upload carries: the executor's class, made once.
+/// The migration a Worker's upload carries: the classes not made yet (the executor's, the
+/// importer's), each made once, in one migration to the last of their tags.
 pub fn migration_for(step: &Step, seen: &Seen) -> Option<crate::account::Migration> {
     let Step::UploadWorker {
         name,
-        executor: Some(x),
+        executor,
+        importer,
         ..
     } = step
     else {
         return None;
     };
-    if !x.migrate {
-        return None;
-    }
+    let made: Vec<_> = [executor.as_ref(), importer.as_deref()]
+        .into_iter()
+        .flatten()
+        .filter(|x| x.migrate)
+        .collect();
+    let last = made.last()?;
     Some(crate::account::Migration {
         old_tag: seen.worker(name).and_then(|w| w.migration_tag.clone()),
-        new_tag: x.tag.clone(),
-        new_sqlite_classes: vec![x.class.clone()],
+        new_tag: last.tag.clone(),
+        new_sqlite_classes: made.iter().map(|x| x.class.clone()).collect(),
     })
 }
 

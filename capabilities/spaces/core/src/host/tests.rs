@@ -238,3 +238,40 @@ fn a_borrower_on_the_runtime_runs_a_console() {
     // A lender needs none.
     HostSettings::parse(OLD_PATH, &format!("runtime = \"0.3.0\"\n{LENDER}")).expect("lender");
 }
+
+#[test]
+fn a_content_bucket_is_a_fifth_role_and_its_absence_changes_nothing() {
+    let without = HostSettings::parse(PATH, BY_ROLE).expect("settings");
+    assert_eq!(without.content_bucket(), None);
+    assert_eq!(without.buckets.as_ref().map(|b| b.all().len()), Some(4));
+    assert!(!without.to_toml().expect("toml").contains("content"));
+
+    let with = BY_ROLE.replace(
+        "audit = \"rough-pear-data-audit\"",
+        "audit = \"rough-pear-data-audit\"\ncontent = \"rough-pear-content\"",
+    );
+    let s = HostSettings::parse(PATH, &with).expect("settings");
+    assert_eq!(s.content_bucket(), Some("rough-pear-content"));
+    let b = s.buckets.as_ref().expect("buckets");
+    assert_eq!(b.all().last(), Some(&(Role::Content, "rough-pear-content")));
+    assert_eq!(
+        b.role("rough-pear-content").map(Role::binding),
+        Some("CONTENT")
+    );
+    // Made beside the others when no site holds it.
+    assert!(
+        s.host_buckets(["rough-pear-gated-site"])
+            .contains(&"rough-pear-content".to_owned())
+    );
+    // Everything else follows from `data`, as before.
+    assert_eq!(s.ledger, without.ledger);
+    assert_eq!(s.mail_bucket, without.mail_bucket);
+    let again = HostSettings::parse(PATH, &s.to_toml().expect("toml")).expect("round trip");
+    assert_eq!(again, s);
+
+    // One bucket, one role; a bucket's name.
+    let twice = with.replace("\"rough-pear-content\"", "\"rough-pear-data\"");
+    assert!(HostSettings::parse(PATH, &twice).is_err());
+    let bad = with.replace("\"rough-pear-content\"", "\"Rough_Content\"");
+    assert!(HostSettings::parse(PATH, &bad).is_err());
+}

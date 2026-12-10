@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.7.0"
+breaking = true
+summary = "A fifth bucket role (plan.md, B1): `[buckets] content`, optional, `<space>-content` by convention, bound as `CONTENT` (`Role::Content`): where `buckets.import` copies into, never served. `Buckets::all` answers a `Vec`, the content bucket last when named; `host_buckets` makes it beside the others; `HostSettings::content_bucket`. Without it the settings read, write and plan exactly as before."
+migration = "Rust callers building `Buckets` add `content: None`; a `match` on `Role` adds `Role::Content`; `Buckets::all()` is a `Vec` rather than an array of four."
+
+[[entry]]
 version = "0.6.0"
 breaking = true
 summary = "The one-time migration of the old platform's stored instance records is gone: the `migrate` module (`migrate`, `migrate_all`, `proposal`, `Context`, `Migration`, `legacy_digest`), the `migration` read, the `migrate` write and the `spaces.migrate.*` problem codes. `host::convert` (a host's `host/host.toml` as `.pigeon/host.toml`, once) goes too: every host has its `.pigeon/host.toml`."

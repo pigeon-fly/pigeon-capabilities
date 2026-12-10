@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.5"
+summary = "The content bucket and the importer's object (plan.md, B1): with `[buckets] content`, `apply::bindings_for` binds it as `CONTENT` after `AUDIT`, and an upload carrying spaces.plan 0.7.0's `importer` binds its class as `IMPORTER` (`IMPORTER_BINDING`) after `EXECUTOR`. `migration_for` makes every class not made yet in one migration to the last of their tags: from nothing `v2` with `Executor` and `Importer`, from `v1` `v2` with `Importer` alone, at `v2` none. An upload without them is unchanged."
+
+[[entry]]
 version = "0.3.4"
 summary = "A publish resumes instead of starting whole again (web 0.4.1): the run writes every object before the pages, the home page last (`publish::put_order`), then deletes; it keeps the manifest of what landed (`publish::landed`) and its progress (`publish::Landed`, beside the manifest) every `PUT_BATCH` objects, before the pages and before the deletes, and again when a write fails, so the next plan puts only what did not land; the progress is cleared once the publish ends. A publish that stops says so: `the publish stopped after N of M uploads`, first among the run's problems."
 

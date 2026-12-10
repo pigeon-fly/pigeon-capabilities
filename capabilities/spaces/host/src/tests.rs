@@ -962,3 +962,376 @@ fn a_headless_space_serves_no_site_behind_the_gate() {
         "{problems}"
     );
 }
+
+// buckets.import, hosted (plan.md, B1).
+
+const IMPORT_SPACE: &str = include_str!("../fixtures/import/space.toml");
+const IMPORT_HOST: &str = include_str!("../fixtures/import/host.toml");
+
+/// The runtime's offer with buckets.import inline, from its own declaration.
+fn offer_with_import() -> Offer {
+    offer(vec![
+        Declaration::new(
+            "site",
+            "The site template.",
+            pigeon_kit::Version::new(0, 2, 0),
+        ),
+        pigeon_email_receive::declaration(),
+        pigeon_buckets_import::declaration(),
+    ])
+}
+
+/// The fixture's record, buckets.import pinned at its declaration's own version.
+fn import_space() -> String {
+    let v = pigeon_buckets_import::declaration().version;
+    let mut out = String::new();
+    let mut in_import = false;
+    for line in IMPORT_SPACE.lines() {
+        if line.starts_with('[') {
+            in_import = line == "[capabilities.\"buckets.import\"]";
+        }
+        if in_import && line.starts_with("pin = ") {
+            out.push_str(&format!("pin = \"^{}.{}\"\n", v.major, v.minor));
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Every variable set, to a value no record may hold.
+fn leaky(_: &str) -> Option<String> {
+    Some("not-a-name".into())
+}
+
+/// An empty account holding the fixture's zone.
+fn import_read(account: &str) -> Read {
+    let mut r = read(account);
+    r.account.zones.push(pigeon_spaces_plan::account::SeenZone {
+        id: "zone-a".into(),
+        name: "example.test".into(),
+        active: true,
+    });
+    r
+}
+
+fn upload(p: &HostPlan) -> pigeon_spaces_plan::Step {
+    p.steps
+        .iter()
+        .find_map(|s| match s {
+            pigeon_spaces_plan::host::HostStep::Space(
+                st @ pigeon_spaces_plan::Step::UploadWorker { .. },
+            ) => Some(st.clone()),
+            _ => None,
+        })
+        .expect("an upload")
+}
+
+#[test]
+fn the_offer_carries_buckets_import_inline_with_the_host_s_options() {
+    let o = offer_with_import();
+    let d = pigeon_buckets_import::declaration();
+    let found = o.find(IMPORT);
+    let e = found.first().expect("carried");
+    assert_eq!(e.declaration.version, d.version);
+    assert!(
+        e.placements
+            .allowed
+            .contains(&pigeon_kit::declare::Placement::Inline)
+    );
+    // Its parts are the runtime's own.
+    assert!(
+        e.declaration.depends.is_empty(),
+        "{:?}",
+        e.declaration.depends
+    );
+    let names: Vec<&str> = e
+        .declaration
+        .options
+        .iter()
+        .map(|o| o.name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "source", "endpoint", "region", "bucket", "prefix", "key_id", "secret"
+        ]
+    );
+    // Without it, the offer is as before.
+    assert_eq!(
+        offer_(),
+        offer(vec![
+            Declaration::new(
+                "site",
+                "The site template.",
+                pigeon_kit::Version::new(0, 2, 0)
+            ),
+            pigeon_email_receive::declaration(),
+        ])
+    );
+}
+
+#[test]
+fn a_selection_of_buckets_import_checks_against_the_offer_and_keeps_its_secrets_named() {
+    let s = Space::load(&import_space(), IMPORT_HOST, &offer_with_import(), &leaky).expect("loads");
+    let options = &s.record.selection(IMPORT).expect("selected").options;
+    // Named, never filled from the host's variables.
+    assert_eq!(options["key_id"], "${SOURCE_KEY_ID}");
+    assert_eq!(options["secret"], "${SOURCE_SECRET}");
+    assert_eq!(
+        import_secrets(&s.record),
+        [
+            ("key_id", "SOURCE_KEY_ID".to_owned()),
+            ("secret", "SOURCE_SECRET".to_owned())
+        ]
+    );
+    let resolved = s.resolve().expect("resolves");
+    let e = resolved
+        .entries
+        .iter()
+        .find(|e| e.name == IMPORT)
+        .expect("an entry");
+    assert_eq!(e.version, pigeon_buckets_import::declaration().version);
+    assert_eq!(e.placement, pigeon_kit::declare::Placement::Inline);
+    assert_eq!(e.options["bucket"], "home-a-photos");
+    assert_eq!(e.options["prefix"], "2024/");
+
+    // Checked against the offer: a value in place of a secret's name, an option it lacks, one
+    // missing.
+    let load = |record: &str| {
+        Space::load(record, IMPORT_HOST, &offer_with_import(), &|_| None)
+            .expect("loads")
+            .resolve()
+    };
+    let raw = import_space().replace("\"${SOURCE_SECRET}\"", "\"abcd1234\"");
+    let e = load(&raw).expect_err("a value");
+    assert!(e.to_string().contains("secret"), "{e}");
+    assert!(!e.to_string().contains("abcd1234"), "never shown: {e}");
+    let unknown = import_space().replace("prefix = \"2024/\"", "colour = \"blue\"");
+    assert!(load(&unknown).is_err());
+    let missing = import_space().replace("bucket = \"home-a-photos\"\n", "");
+    assert!(load(&missing).is_err());
+    // A host that does not carry it.
+    let s = Space::load(&import_space(), IMPORT_HOST, &offer_(), &|_| None).expect("loads");
+    assert!(s.resolve().is_err());
+}
+
+#[test]
+fn a_selection_of_buckets_import_needs_the_content_bucket_a_console_and_its_own_secrets() {
+    let refused = |record: &str, host: &str, says: &str| {
+        let e = Space::load(record, host, &offer_with_import(), &|_| None).expect_err(says);
+        assert!(e.to_string().contains(says), "{says}: {e}");
+    };
+    let no_content = IMPORT_HOST.replace("content = \"home-a-content\"\n", "");
+    refused(
+        &import_space(),
+        &no_content,
+        "[buckets] content (`home-a-content`",
+    );
+    let no_console = IMPORT_HOST.replace("console = true\n", "");
+    refused(&import_space(), &no_console, "need a console");
+    let same = import_space().replace("${SOURCE_SECRET}", "${SOURCE_KEY_ID}");
+    refused(&same, IMPORT_HOST, "each is a secret of its own");
+    let theirs = import_space().replace("${SOURCE_SECRET}", "${TRUST_KEY}");
+    refused(&theirs, IMPORT_HOST, "which the Worker holds for itself");
+    // The content bucket alone is the host's to keep: no selection needed.
+    let without = import_space()
+        .split("[capabilities.\"buckets.import\"]")
+        .next()
+        .expect("head")
+        .to_owned()
+        + IMPORT_SPACE
+            .split_once("[[zone]]")
+            .map(|(_, z)| format!("[[zone]]{z}"))
+            .expect("zone")
+            .as_str();
+    Space::load(&without, IMPORT_HOST, &offer_with_import(), &|_| None).expect("loads");
+}
+
+#[test]
+fn a_space_that_imports_plans_the_content_bucket_and_the_importer_once() {
+    let s = Space::load(&import_space(), IMPORT_HOST, &offer_with_import(), &|_| {
+        None
+    })
+    .expect("loads");
+    let account = "00000000000000000000000000000001";
+    let p = s
+        .plan(
+            &import_read(account),
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    assert!(!p.stopped, "{:#?}", p.lines);
+    let lines = changes(&p);
+    assert!(
+        lines.contains(&"create bucket home-a-content".to_owned()),
+        "{lines:#?}"
+    );
+    let up = upload(&p);
+    assert!(
+        up.line().ends_with(
+            "making its executor's Durable Object Executor (migration v1), making its \
+             importer's Durable Object Importer (migration v2)"
+        ),
+        "{}",
+        up.line()
+    );
+    let pigeon_spaces_plan::Step::UploadWorker { inline, .. } = &up else {
+        unreachable!()
+    };
+    assert!(
+        inline.iter().any(|i| i.starts_with("buckets.import@")),
+        "{inline:?}"
+    );
+    assert!(
+        p.lines
+            .iter()
+            .position(|l| l == "create bucket home-a-content")
+            < p.lines.iter().position(|l| l.starts_with("upload Worker"))
+    );
+
+    // Applied: the buckets made, the lock read, the Worker at v2 with the same bundle.
+    let mut done = import_read(account);
+    for st in &p.steps {
+        if let pigeon_spaces_plan::host::HostStep::Space(st) = st {
+            done.ledger = done.ledger.after(st);
+            match st {
+                pigeon_spaces_plan::Step::CreateBucket { name, .. } => {
+                    done.account.buckets.push(name.clone())
+                }
+                pigeon_spaces_plan::Step::UploadWorker { name, .. } => {
+                    done.account
+                        .workers
+                        .push(pigeon_spaces_plan::account::SeenWorker {
+                            name: name.clone(),
+                            workers_dev: false,
+                            migration_tag: Some("v2".into()),
+                        });
+                    done.uploads.bundles.insert(name.clone(), "bundle-1".into());
+                }
+                _ => {}
+            }
+        }
+    }
+    done.account
+        .locks
+        .push(pigeon_spaces_plan::account::SeenLock {
+            bucket: "home-a-data-audit".into(),
+            locked: true,
+            retention_days: None,
+        });
+    done.manifest = Some(Manifest {
+        bucket: Some("home-a-public-site".into()),
+        ..manifest()
+    });
+    let again = s
+        .plan(
+            &done,
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    let left = changes(&again);
+    assert!(
+        left.iter()
+            .all(|l| !l.contains("bucket") && !l.contains("upload")),
+        "{left:#?}"
+    );
+    // Uploaded again (a new bundle): bound, neither class made again.
+    let next = s
+        .plan(
+            &done,
+            Some(&manifest()),
+            Some("bundle-2".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    let pigeon_spaces_plan::Step::UploadWorker {
+        executor, importer, ..
+    } = upload(&next)
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        (executor.map(|x| x.migrate), importer.map(|x| x.migrate)),
+        (Some(false), Some(false))
+    );
+    // A Worker at v1 from before: only the importer's class is made.
+    done.account.workers[0].migration_tag = Some("v1".into());
+    let from_v1 = s
+        .plan(
+            &done,
+            Some(&manifest()),
+            Some("bundle-2".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    assert!(
+        upload(&from_v1).line().ends_with(
+            "with its executor's Durable Object Executor, making its importer's Durable \
+             Object Importer (migration v2)"
+        ),
+        "{}",
+        upload(&from_v1).line()
+    );
+}
+
+fn digest_of(record: &str, host: &str, offer: &Offer, account: &str) -> String {
+    let s = Space::load(record, host, offer, &|v| {
+        (v == "FORWARD_TO").then(|| "owner@example.org".to_owned())
+    })
+    .expect("loads");
+    s.plan(
+        &read(account),
+        Some(&manifest()),
+        Some("bundle-1".into()),
+        Day(20_791),
+        vec![],
+    )
+    .expect("plan")
+    .digest
+}
+
+/// A space that does not select buckets.import plans byte for byte as before B1: the digests
+/// below are these fixtures' plans made on the commit before it, and the runtime's offer
+/// carrying buckets.import changes none of them.
+#[test]
+fn without_the_selection_a_lender_a_borrower_and_a_headless_space_plan_as_before() {
+    let (borrower, borrower_host) = by_role();
+    let (headless, headless_host) = headless();
+    for (what, record, host, account, before) in [
+        (
+            "lender",
+            LENDER,
+            LENDER_HOST,
+            "ffffffffffffffffffffffffffffffff",
+            "v1:5d5d0b6f87cdb4204fdb449f3f14af7f7ca7bb02668ff7ebdcfd3bb25ec0708c",
+        ),
+        (
+            "borrower",
+            borrower.as_str(),
+            borrower_host.as_str(),
+            "00000000000000000000000000000001",
+            "v1:29ef5d72787aa53c297904bc08a801956fa20384d99f4c9b8988e73c65a87784",
+        ),
+        (
+            "headless",
+            headless.as_str(),
+            headless_host.as_str(),
+            "00000000000000000000000000000001",
+            "v1:c64f7ed4f32dc0d9dc6451b70e5f461f9dd09ed5ab380a609c6d5a5533ed5486",
+        ),
+    ] {
+        for o in [offer_(), offer_with_import()] {
+            assert_eq!(digest_of(record, host, &o, account), before, "{what}");
+        }
+    }
+}
