@@ -22,8 +22,10 @@
 //!   (the index in SQLite), `stage` (read with ranged `GET`s of [`SINGLE_MAX`], hashed with
 //!   SHA-256 and BLAKE3: an object that fits one is kept in memory, and fingerprinted with
 //!   SimHash when the job asks and it is a text; a larger one is streamed into a multipart
-//!   upload at [`stage_key`] in `CONTENT` while it is hashed), `head` (`CONTENT`'s size and
-//!   `sha256` and `blake3` metadata), `put` (create-only, `x-amz-meta-sha256` and
+//!   upload at [`stage_key`] in `CONTENT` while it is hashed), `open` (a zip staged in
+//!   memory kept at [`zip_slot`] with its directory, `content.archive::zip`), a member's
+//!   `stage` (inflated from that zip and hashed), `head` (`CONTENT`'s size and `sha256` and
+//!   `blake3` metadata), `put` (create-only, `x-amz-meta-sha256` and
 //!   `x-amz-meta-blake3` set, the bytes checked against the SHA-256; from the stage in parts, hashed again on the way; verified by a `HEAD` after; the stage
 //!   deleted), `write` (a manifest part, create-only; its lines that hold bytes update the
 //!   index), `record` (a run file, replaced), `checkpoint`, `sleep` and `progress`. Retries
@@ -52,6 +54,7 @@ use pigeon_buckets_import::{
     Answer, Ask, Effect, Import, JobSpec, MAX_IDLE_MS, Outcome, SourceSpec,
 };
 use pigeon_content::{Blake3, Kind, Known, Metrics, Verdict, simhash, sniff, valid_sha256};
+use pigeon_content_archive::Directory;
 use pigeon_content_manifest::{Report, RunState};
 use pigeon_kit::machine::{Common, Offered, Progress, Reply, Resume, decide_resume};
 use pigeon_kit::problem::Code;
@@ -162,23 +165,72 @@ pub enum Staged {
         key: String,
         metrics: Metrics,
     },
+    /// A zip being walked ([`Ask::Open`]), in memory with its directory, at [`zip_slot`]
+    /// while its members are staged one at a time beside it.
+    Zip {
+        from: String,
+        bytes: Vec<u8>,
+        metrics: Metrics,
+        dir: Directory,
+    },
 }
 
 impl Staged {
     fn from(&self) -> &str {
         match self {
-            Staged::Memory { from, .. } | Staged::Parts { from, .. } => from,
+            Staged::Memory { from, .. } | Staged::Parts { from, .. } | Staged::Zip { from, .. } => {
+                from
+            }
         }
     }
 
     fn metrics(&self) -> &Metrics {
         match self {
-            Staged::Memory { metrics, .. } | Staged::Parts { metrics, .. } => metrics,
+            Staged::Memory { metrics, .. }
+            | Staged::Parts { metrics, .. }
+            | Staged::Zip { metrics, .. } => metrics,
         }
     }
 }
 
-/// What the object keeps in its isolate: the object each run holds, by run.
+/// Where a run holds the zip it walks, beside the object or member in hand (a run id has no
+/// `/`).
+pub fn zip_slot(run: &str) -> String {
+    format!("{run}/zip")
+}
+
+/// How a staged member is named among staged objects: its zip's key and its index, apart by
+/// a NUL no key holds.
+fn member_from(key: &str, index: u64) -> String {
+    format!("{key}\0{index}")
+}
+
+/// What a `put` writes: an object staged from its key, or a member of the zip at a key.
+#[derive(Clone, Copy, Debug)]
+enum Held<'a> {
+    Object(&'a str),
+    Member(&'a str, u64),
+}
+
+impl Held<'_> {
+    /// The source key it was read from.
+    fn key(&self) -> &str {
+        match self {
+            Held::Object(k) | Held::Member(k, _) => k,
+        }
+    }
+
+    /// Its name among staged objects ([`Staged::from`]).
+    fn name(&self) -> String {
+        match self {
+            Held::Object(k) => (*k).to_owned(),
+            Held::Member(k, i) => member_from(k, *i),
+        }
+    }
+}
+
+/// What the object keeps in its isolate: the object each run holds, by run, and the zip it
+/// walks ([`zip_slot`]).
 pub type Scratch = RefCell<BTreeMap<String, Staged>>;
 
 /// Each step a host executed, and the outcome given to it (for tests).
@@ -763,10 +815,33 @@ where
                 Ok(Some(Answer::Known { known }))
             }
             Ask::Stage {
-                key, fingerprint, ..
+                key,
+                fingerprint,
+                member: None,
+                ..
             } => {
                 let metrics = self.stage(job, key, *fingerprint).await?;
                 Ok(Some(Answer::Staged { metrics }))
+            }
+            Ask::Stage {
+                key,
+                size,
+                fingerprint,
+                member: Some(m),
+                ..
+            } => {
+                let metrics = self
+                    .stage_member(job, key, m.index, *size, *fingerprint)
+                    .await?;
+                Ok(Some(Answer::Staged { metrics }))
+            }
+            Ask::Open { from, sha256 } => {
+                let dir = self.open(job, from, sha256).await?;
+                Ok(Some(Answer::Directory {
+                    entries: dir.raws(),
+                    hides: dir.hides,
+                    mimetype: dir.mimetype,
+                }))
             }
             Ask::Head { key } => {
                 let head = self.content.head(key).await.map_err(problem)?;
@@ -778,6 +853,7 @@ where
                 size,
                 sha256,
                 blake3,
+                member,
                 ..
             } => {
                 let quarantine = format!("{}{run}/", pigeon_content::QUARANTINE);
@@ -786,6 +862,10 @@ where
                         "{key} is not a blob or this run's quarantine"
                     )));
                 }
+                let from = match member {
+                    Some(i) => Held::Member(from, *i),
+                    None => Held::Object(from),
+                };
                 self.put(job, from, key, *size, sha256, blake3.as_deref())
                     .await
                     .map(|_| None)
@@ -810,8 +890,16 @@ where
         }
     }
 
-    /// Lets go of what `run` holds: the object in memory, and a stage in `CONTENT`.
+    /// Lets go of what `run` holds: the object in memory, a stage in `CONTENT`, and the zip
+    /// it walks.
     async fn drop_stage(&self, run: &str) {
+        self.scratch.borrow_mut().remove(&zip_slot(run));
+        self.drop_held(run).await;
+    }
+
+    /// Lets go of the object or member `run` holds, and its stage in `CONTENT`; not of the
+    /// zip it walks.
+    async fn drop_held(&self, run: &str) {
         let held = self.scratch.borrow_mut().remove(run);
         if let Some(Staged::Parts { key, .. }) = held
             && let Err(e) = self.content.delete(&key).await
@@ -930,32 +1018,152 @@ where
         Ok((size, parts))
     }
 
-    /// The object run `job` holds for `from`, staged again from the source when the isolate
-    /// lost it; refused when the source's bytes are not the ones decided on.
-    async fn staged(&self, job: &JobSpec, from: &str, sha256: &str) -> Result<Staged, Problems> {
-        let held = self
-            .scratch
-            .borrow()
-            .get(&job.run)
-            .filter(|s| s.from() == from)
-            .cloned();
+    /// The object or member run `job` holds for `from`, staged again from the source when
+    /// the isolate lost it; refused when the source's bytes are not the ones decided on. A
+    /// zip being walked is held at its [`zip_slot`].
+    async fn staged(
+        &self,
+        job: &JobSpec,
+        from: Held<'_>,
+        sha256: &str,
+    ) -> Result<Staged, Problems> {
+        let run = &job.run;
+        let name = from.name();
+        let held = {
+            let scratch = self.scratch.borrow();
+            scratch
+                .get(run)
+                .filter(|s| s.from() == name)
+                .or_else(|| scratch.get(&zip_slot(run)).filter(|s| s.from() == name))
+                .cloned()
+        };
         let s = match held {
             Some(s) => s,
             None => {
-                self.stage(job, from, job.fingerprints).await?;
+                match from {
+                    Held::Object(key) => {
+                        self.stage(job, key, job.fingerprints).await?;
+                    }
+                    Held::Member(key, index) => {
+                        self.stage_member(job, key, index, u64::MAX, job.fingerprints)
+                            .await?;
+                    }
+                }
                 self.scratch
                     .borrow()
-                    .get(&job.run)
+                    .get(run)
                     .cloned()
                     .ok_or_else(|| problem("the object was not staged"))?
             }
         };
         if s.metrics().sha256 != sha256 {
             return Err(problem(format!(
-                "{from} changed at the source since it was read"
+                "{} changed at the source since it was read",
+                from.key()
             )));
         }
         Ok(s)
+    }
+
+    /// Holds the zip staged from `key` at its [`zip_slot`] with its directory: the one held
+    /// already, the object in hand, or read again from the source. Refused when its bytes
+    /// are not `sha256`'s or it is not held whole (larger than [`SINGLE_MAX`]).
+    async fn open(&self, job: &JobSpec, key: &str, sha256: &str) -> Result<Directory, Problems> {
+        let run = &job.run;
+        let slot = zip_slot(run);
+        let held = self.scratch.borrow().get(&slot).and_then(|s| match s {
+            Staged::Zip {
+                from, metrics, dir, ..
+            } if from == key && metrics.sha256 == sha256 => Some(dir.clone()),
+            _ => None,
+        });
+        if let Some(dir) = held {
+            return Ok(dir);
+        }
+        let in_hand = self
+            .scratch
+            .borrow()
+            .get(run)
+            .is_some_and(|s| s.from() == key);
+        if !in_hand {
+            self.stage(job, key, false).await?;
+        }
+        let Some(staged) = self.scratch.borrow_mut().remove(run) else {
+            return Err(problem("the zip was not staged"));
+        };
+        let Staged::Memory { bytes, metrics, .. } = staged else {
+            self.scratch.borrow_mut().insert(run.clone(), staged);
+            return Err(problem(format!("{key} is too large to open")));
+        };
+        if metrics.sha256 != sha256 {
+            return Err(problem(format!(
+                "{key} changed at the source since it was read"
+            )));
+        }
+        let dir = pigeon_content_archive::directory(&bytes)
+            .map_err(|f| problem(format!("{key}'s directory does not read ({f:?})")))?;
+        self.scratch.borrow_mut().insert(
+            slot,
+            Staged::Zip {
+                from: key.to_owned(),
+                bytes,
+                metrics,
+                dir: dir.clone(),
+            },
+        );
+        Ok(dir)
+    }
+
+    /// Inflates member `index` (at most `size` bytes) of the zip from `key` that run `job`
+    /// walks, and hashes it as [`Host::stage`] does an object, held as the run's object in
+    /// hand. The zip is read again from the source when the isolate lost it.
+    async fn stage_member(
+        &self,
+        job: &JobSpec,
+        key: &str,
+        index: u64,
+        size: u64,
+        print: bool,
+    ) -> Result<Metrics, Problems> {
+        let run = &job.run;
+        self.drop_held(run).await;
+        let walked = self
+            .scratch
+            .borrow()
+            .get(&zip_slot(run))
+            .is_some_and(|s| matches!(s, Staged::Zip { from, .. } if from == key));
+        if !walked {
+            let sha = self.stage(job, key, false).await?.sha256;
+            self.open(job, key, &sha).await?;
+        }
+        let bytes = {
+            let scratch = self.scratch.borrow();
+            let Some(Staged::Zip { bytes, dir, .. }) = scratch.get(&zip_slot(run)) else {
+                return Err(problem("the zip is not held"));
+            };
+            let entry = usize::try_from(index)
+                .ok()
+                .and_then(|i| dir.entries.get(i))
+                .ok_or_else(|| problem(format!("{key} has no member {index}")))?;
+            pigeon_content_archive::zip::member(bytes, entry, size.min(entry.raw.size))
+                .map_err(|f| problem(format!("member {index} of {key} does not read ({f:?})")))?
+        };
+        let mut hasher = Hashes::default();
+        hasher.update(&bytes);
+        let (mime, kind) = sniff(&bytes[..bytes.len().min(pigeon_content::SNIFF_BYTES)]);
+        let mut metrics = hasher.metrics(bytes.len() as u64, mime, kind);
+        if print {
+            metrics.simhash = fingerprint(kind, &bytes);
+        }
+        self.scratch.borrow_mut().insert(
+            run.clone(),
+            Staged::Memory {
+                from: member_from(key, index),
+                bytes,
+                metrics: metrics.clone(),
+            },
+        );
+        Ok(metrics)
     }
 
     /// What is at `key` already: the same bytes (and the same BLAKE3, when both carry one) is
@@ -981,13 +1189,14 @@ where
     async fn put(
         &self,
         job: &JobSpec,
-        from: &str,
+        held: Held<'_>,
         key: &str,
         size: u64,
         sha256: &str,
         blake3: Option<&str>,
     ) -> Result<(), Problems> {
-        let staged = self.staged(job, from, sha256).await?;
+        let from = held.key();
+        let staged = self.staged(job, held, sha256).await?;
         let b3 = staged.metrics().blake3.clone();
         if let (Some(asked), Some(held)) = (blake3, b3.as_deref())
             && asked != held
@@ -998,7 +1207,7 @@ where
         }
         let b3 = b3.as_deref().or(blake3);
         match staged {
-            Staged::Memory { bytes, metrics, .. } => {
+            Staged::Memory { bytes, metrics, .. } | Staged::Zip { bytes, metrics, .. } => {
                 if bytes.len() as u64 != size {
                     return Err(problem(format!(
                         "{from} is {} bytes, not {size}",
@@ -1034,7 +1243,11 @@ where
             }
         }
         self.already(key, size, sha256, b3).await?;
-        self.drop_stage(&job.run).await;
+        match held {
+            // A member written: the zip it is in is still walked.
+            Held::Member(..) => self.drop_held(&job.run).await,
+            Held::Object(_) => self.drop_stage(&job.run).await,
+        }
         Ok(())
     }
 

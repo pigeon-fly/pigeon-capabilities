@@ -18,12 +18,16 @@ this crate decides, before a byte is inflated, what to open, what to keep whole 
 - `plan(own, raws, capacity, &mut Budget, hides, keep_archives) -> Walk`: each member read or
   skipped, and the zip's own flags (`over_scratch`, `duplicate_names`, `too_many_entries`,
   `bomb_suspect`); `Walk::complete()`.
+- `zip::directory(bytes) -> Directory` (entries as `Raw` with each member's method, CRC-32
+  and offset; `hides`; the `mimetype` member's text) and `zip::member(bytes, &Located, max)`:
+  a zip held in memory read, stored or deflated members inflated under a bound and checked
+  (`crc_mismatch`, `member_too_large`, `encrypted`, `unreadable`); ZIP64 and split archives
+  are `unreadable`. `zip::stored` builds a zip for tests.
 - `fate`, `zip_fate`, `holds`: whether a decided file is opened, kept whole, or waits on its
   members.
 - Tools, with fixtures: `safe_path`, `classify`, `walk`, `fate`.
 
 ## Left to the host
 
-Reading the zip's central directory (names, sizes, the encrypted and symlink bits, whether a
-repeated name hides an entry) and inflating a member while counting bytes against the budget
-(`crc_mismatch` when it cannot).
+Holding the zip's bytes (the crate reads a zip in memory only) and streaming a zip too large
+to hold.

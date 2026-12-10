@@ -68,7 +68,7 @@ fn a_version_that_no_longer_reads_schema_two_strands_a_recorded_run() {
         Resume::Stranded(_)
     ));
     // Beside it, with the space pinned to the version that reads it, it resumes there.
-    let pin = pigeon_kit::Requirement::parse("^0.3").expect("a requirement");
+    let pin = pigeon_kit::Requirement::parse("^0.4").expect("a requirement");
     assert_eq!(
         decide_resume(&s, Some(&pin), &[this(), later], now, None),
         Resume::On {

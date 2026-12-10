@@ -21,8 +21,9 @@ pub use job::{
     shard_run, valid_shards,
 };
 pub use machine::{
-    ATTEMPTS, Answer, Ask, BACKOFF_MS, Budget, Current, Effect, End, File, Import, Outcome,
-    PAGE_KEYS, Phase, SEEN_MAX, SINGLE_MAX, Spent,
+    ARCHIVE_SCRATCH, ATTEMPTS, Answer, Ask, BACKOFF_MS, Budget, Current, Effect, End, File, Import,
+    InHand, MEMBERS_MAX, MemberRef, Outcome, PAGE_KEYS, Phase, SEEN_MAX, SINGLE_MAX, Spent,
+    Walking,
 };
 
 use pigeon_kit::address::Address;
@@ -78,6 +79,7 @@ pub fn declaration() -> Declaration {
             "list",
             "lookup",
             "stage",
+            "open",
             "head",
             "put",
             "write",

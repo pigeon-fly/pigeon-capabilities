@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.0"
+breaking = true
+summary = "Archive members walked (plan.md B9): a zip held whole is opened before it is written, with a new effect, `open` (the host reads its directory, answered `directory`), and members staged and written by `stage` and `put` with `member`; each member is a manifest line of its own, decided and deduplicated as any object, under the job's `limits`, `MEMBERS_MAX` and `ARCHIVE_SCRATCH`. A zip kept whole by an earlier run is reopened with `reopen_kept_archives`. Without `keep_archives`, a zip opened completely is `not_kept`. Zips are no longer all flagged `not_opened`: only those not opened, with why (`content.archive::fate`). Snapshot schema 3 still: the new state (`Current::walk`, `reopen`) defaults, so a run recorded by 0.3 resumes."
+migration = "Hosts answer `open` and a `stage` or `put` that names a `member` (the Worker's Importer does). A run recorded by 0.3 resumes unchanged; zips it recorded whole stay so until a run with `reopen_kept_archives` reads them again."
+
+[[entry]]
 version = "0.3.3"
 summary = "The snapshot's `seen` is bounded (`SEEN_MAX`, 4096 SHA-256 values, about 300 KB): past it the smallest are let go, and a later duplicate of one is answered by the blob's `HEAD` (`duplicate`, `in_r2`), or counted `would_upload` again in a dry run. The shape is unchanged (schema 3): a snapshot recorded with more is trimmed at the next object stored."
 

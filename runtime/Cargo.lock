@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "adler2"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
+
+[[package]]
 name = "anstream"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -891,6 +897,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "miniz_oxide"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
+dependencies = [
+ "adler2",
+]
+
+[[package]]
 name = "mio"
 version = "1.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1004,7 +1019,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-import"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "pigeon-buckets",
  "pigeon-buckets-s3",
@@ -1076,8 +1091,9 @@ dependencies = [
 
 [[package]]
 name = "pigeon-content-archive"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
+ "miniz_oxide",
  "pigeon-content",
  "pigeon-kit",
  "serde",
@@ -1380,6 +1396,7 @@ dependencies = [
  "pigeon-cloud-cloudflare",
  "pigeon-cloud-tokens",
  "pigeon-content",
+ "pigeon-content-archive",
  "pigeon-content-manifest",
  "pigeon-email",
  "pigeon-email-receive",

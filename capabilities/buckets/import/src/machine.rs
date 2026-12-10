@@ -19,10 +19,13 @@ use pigeon_content::{
     Decision, Head, Kind, Known, Lookup, Metrics, Reason, Verdict, blob_key, decide, normalise,
     quarantine_key, unchanged,
 };
-use pigeon_content_archive::Flag;
+use pigeon_content_archive::{
+    Entry, Facts, Flag, NotOpened, NotOpenedReason, Raw, classify, fate, holds, zip_fate,
+};
 use pigeon_content_manifest::{
-    Checkpoint, DUP_CAP, Ending, ManifestLine, Origin, PART_LINES, Report, RunState, Status, Tally,
-    checkpoint_key, cut, job_key, line_id, rate, report_key, status_key,
+    Checkpoint, DUP_CAP, Ending, Extracted, ManifestLine, Member, Origin, PART_LINES, Report,
+    RunState, Status, Tally, checkpoint_key, complete, cut, job_key, line_id, rate, report_key,
+    status_key,
 };
 use pigeon_kit::machine::{Common, Machine, Progress, Reply, SchemaRange, Step};
 use pigeon_kit::problem::Next;
@@ -46,6 +49,14 @@ pub const PAGE_KEYS: u32 = 1000;
 pub const SEEN_MAX: usize = 4096;
 /// Objects larger than this are uploaded in parts.
 pub const SINGLE_MAX: u64 = pigeon_transfer::PART_BYTES;
+/// What a host holds to walk a zip: the zip itself (at most [`SINGLE_MAX`]: a larger one is
+/// staged in parts, never held whole, and kept unopened, `over_spool`) and one member at once.
+/// A zip whose own size and largest member pass it is kept whole (`over_scratch`).
+pub const ARCHIVE_SCRATCH: u64 = 2 * SINGLE_MAX;
+/// Members walked in one zip at most, whatever the job's `limits.max_entries`: their lines
+/// wait in the snapshot until the zip's own line is written. Past it the walk stops,
+/// `too_many_entries`, and the zip is kept whole.
+pub const MEMBERS_MAX: u64 = 2000;
 
 /// Which run file a [`Ask::Record`] writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,7 +106,15 @@ pub enum Ask {
         etag: Option<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         fingerprint: bool,
+        /// A member of the zip at `key`, which the host holds whole ([`Ask::Open`]): inflated
+        /// (at most `size` bytes) and hashed as an object is. `size` is the member's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        member: Option<MemberRef>,
     },
+    /// Read the central directory of the zip staged from `from` (the object in hand, held
+    /// whole), whose SHA-256 is `sha256`, and keep it held while its members are staged.
+    /// Answered [`Answer::Directory`].
+    Open { from: String, sha256: String },
     /// `HEAD` a key at the destination. Answered [`Answer::Head`].
     Head { key: String },
     /// Write the staged bytes of `from` to `key`, create-only, single or in parts
@@ -112,6 +131,10 @@ pub enum Ask {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         blake3: Option<String>,
         multipart: bool,
+        /// The member of the zip `from` to write, by its index in the directory, rather than
+        /// the zip.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        member: Option<u64>,
     },
     /// Write a manifest part, create-only. Answered `done`.
     Write { key: String, body: String },
@@ -121,6 +144,13 @@ pub enum Ask {
         key: String,
         value: Value,
     },
+}
+
+/// A member of a zip, by its index in the directory and its safe path.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberRef {
+    pub index: u64,
+    pub path: String,
 }
 
 /// Every effect: the kit's common ones and the import's own.
@@ -152,6 +182,16 @@ pub enum Answer {
     Head {
         #[serde(default)]
         head: Option<Head>,
+    },
+    /// A zip's central directory, in order (`content.archive::zip::directory`): `hides` when
+    /// a name repeats; `mimetype`, the first member's text when it is named so.
+    Directory {
+        #[serde(default)]
+        entries: Vec<Raw>,
+        #[serde(default)]
+        hides: bool,
+        #[serde(default)]
+        mimetype: Option<String>,
     },
 }
 
@@ -191,6 +231,12 @@ pub enum Phase {
     Staging,
     Heading,
     Putting,
+    /// Reading a zip's directory.
+    Opening,
+    /// A zip's member: staged, its blob key asked, written.
+    MemberStaging,
+    MemberHeading,
+    MemberPutting,
     /// Pausing before asking again.
     Retrying,
     Flushing,
@@ -207,6 +253,46 @@ pub struct Current {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision: Option<Decision>,
     /// The key it is written to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// A zip the index holds that the job reopens (`reopen_kept_archives`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reopen: bool,
+    /// The walk of its members, once it is a zip being opened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub walk: Option<Walking>,
+}
+
+/// A zip's walk ([`pigeon_content_archive::plan`]) in progress: the members still to do, the
+/// lines of those done, and the member in hand. The zip's own line is written after them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Walking {
+    /// Flags for the zip's own line.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub flags: Vec<Flag>,
+    /// A document or package format, kept whole.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<NotOpened>,
+    #[serde(skip_serializing_if = "VecDeque::is_empty")]
+    pub todo: VecDeque<pigeon_content_archive::Member>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<ManifestLine>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub member: Option<InHand>,
+    /// The proof it was opened completely, when its own bytes are not kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extracted: Option<Extracted>,
+}
+
+/// The member in hand.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InHand {
+    pub entry: Entry,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metrics: Option<Metrics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<Decision>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
 }
@@ -559,16 +645,27 @@ impl Import {
         if read {
             c.bytes_read += line.size;
         }
+        self.recorded(line);
+        self.after = Some(o.key.clone());
+    }
+
+    /// Counts a line, remembers its SHA-256 as seen when the space holds it, and keeps it for
+    /// the next part.
+    fn recorded(&mut self, line: ManifestLine) {
         let not_opened = line.flags.contains(&Flag::NotOpened);
         self.tally.record(&line, not_opened, false);
+        self.remember(&line);
+        self.open.push(line);
+    }
+
+    /// Keeps the line's SHA-256 as seen in the run when the space holds its bytes now.
+    fn remember(&mut self, line: &ManifestLine) {
         if line.verdict.held() && !line.sha256.is_empty() && line.verdict != Verdict::Unchanged {
             self.seen.insert(line.sha256.clone());
             while self.seen.len() > SEEN_MAX {
                 self.seen.pop_first();
             }
         }
-        self.open.push(line);
-        self.after = Some(o.key.clone());
     }
 
     fn next(&mut self, env: &Env) -> Step<Effect, Report> {
@@ -602,10 +699,11 @@ impl Import {
                 continue;
             }
             let known = self.known.get(&o.key).cloned();
+            let reopen = known
+                .as_ref()
+                .is_some_and(|k| self.job.reopen_kept_archives.reopens(k));
             if let Some(k) = known.filter(|k| {
-                !self.job.revalidate
-                    && unchanged(k, Some(o.etag.as_str()), o.size)
-                    && !self.job.reopen_kept_archives.reopens(k)
+                !self.job.revalidate && unchanged(k, Some(o.etag.as_str()), o.size) && !reopen
             }) {
                 let m = Metrics {
                     size: k.size,
@@ -630,12 +728,15 @@ impl Import {
                 size: o.size,
                 etag: Some(o.etag.clone()).filter(|e| !e.is_empty()),
                 fingerprint: self.job.fingerprints,
+                member: None,
             };
             self.current = Some(Current {
                 object: o,
                 metrics: None,
                 decision: None,
                 key: None,
+                reopen,
+                walk: None,
             });
             return self.ask(Phase::Staging, vec![Effect::Ask(stage)]);
         }
@@ -661,6 +762,7 @@ impl Import {
         self.attempt = 0;
         let dry = self.job.dry_run;
         let run = self.job.run.clone();
+        let max_depth = self.job.limits.max_depth;
         let Some(c) = self.current.as_mut() else {
             return self.next(env);
         };
@@ -669,32 +771,42 @@ impl Import {
         };
         let d = decide(&m, lookup, dry);
         c.decision = Some(d);
-        let blob = blob_key(&m.sha256).ok();
-        let write = match (d.verdict, dry) {
-            (Verdict::Upload, false) => blob.clone(),
+        c.key = match (d.verdict, dry) {
             (Verdict::Conflict, false) => quarantine_key(&run, &m.sha256).ok(),
-            _ => None,
+            _ => blob_key(&m.sha256).ok(),
         };
-        let Some(key) = write else {
-            c.key = blob;
+        let zip = m.mime == "application/zip" && m.size <= SINGLE_MAX;
+        if zip && c.walk.is_none() && zip_fate(d.verdict, 0, max_depth, c.reopen).open {
+            c.walk = Some(Walking::default());
+            let open = Ask::Open {
+                from: c.object.key.clone(),
+                sha256: m.sha256.clone(),
+            };
+            return self.ask(Phase::Opening, vec![Effect::Ask(open)]);
+        }
+        self.write_or_settle(env)
+    }
+
+    /// Writes the object in hand when its decision says so (within the budget), then records
+    /// it.
+    fn write_or_settle(&mut self, env: &Env) -> Step<Effect, Report> {
+        let dry = self.job.dry_run;
+        let Some(c) = self.current.as_mut() else {
+            return self.next(env);
+        };
+        let (Some(m), Some(d)) = (c.metrics.clone(), c.decision) else {
+            return self.next(env);
+        };
+        let writes = !dry && matches!(d.verdict, Verdict::Upload | Verdict::Conflict);
+        let Some(key) = c.key.clone().filter(|_| writes) else {
             return self.settle(env);
         };
-        c.key = Some(key.clone());
-        let over_writes = self
-            .budget
-            .writes
-            .is_some_and(|w| self.spent.writes.saturating_add(1) > w);
-        let over_bytes = self
-            .budget
-            .bytes
-            .is_some_and(|b| self.spent.bytes.saturating_add(m.size) > b);
-        if over_writes || over_bytes {
-            // Not finished: put back, so the checkpoint stops before it.
-            if let Some(c) = self.current.take() {
-                self.page.push_front(c.object);
-            }
-            return self.end(env, RunState::Stopped, None, true);
+        if self.over_budget(m.size) {
+            return self.out_of_budget(env);
         }
+        let Some(c) = self.current.as_ref() else {
+            return self.next(env);
+        };
         let put = Ask::Put {
             from: c.object.key.clone(),
             key,
@@ -702,8 +814,326 @@ impl Import {
             sha256: m.sha256.clone(),
             blake3: m.blake3.clone(),
             multipart: m.size > SINGLE_MAX,
+            member: None,
         };
         self.ask(Phase::Putting, vec![Effect::Ask(put)])
+    }
+
+    /// Whether one more write of `size` bytes passes the budget.
+    fn over_budget(&self, size: u64) -> bool {
+        let over_writes = self
+            .budget
+            .writes
+            .is_some_and(|w| self.spent.writes.saturating_add(1) > w);
+        let over_bytes = self
+            .budget
+            .bytes
+            .is_some_and(|b| self.spent.bytes.saturating_add(size) > b);
+        over_writes || over_bytes
+    }
+
+    /// The budget is spent: the object in hand is not finished (a zip's members written so
+    /// far are let go: their blobs stay, and a later run finds them), so it is put back and
+    /// the checkpoint stops before it.
+    fn out_of_budget(&mut self, env: &Env) -> Step<Effect, Report> {
+        if let Some(c) = self.current.take() {
+            self.page.push_front(c.object);
+        }
+        self.end(env, RunState::Stopped, None, true)
+    }
+
+    /// The zip's directory: a document or package format is kept whole; any other is walked
+    /// by [`pigeon_content_archive::plan`] under the job's limits.
+    fn opened(
+        &mut self,
+        env: &Env,
+        entries: Vec<Raw>,
+        hides: bool,
+        mimetype: Option<String>,
+    ) -> Step<Effect, Report> {
+        self.attempt = 0;
+        let keep = self.job.keep_archives;
+        let mut limits = self.job.limits.clone();
+        limits.max_entries = limits.max_entries.min(MEMBERS_MAX);
+        let Some(c) = self.current.as_mut() else {
+            return self.next(env);
+        };
+        let size = c.metrics.as_ref().map_or(c.object.size, |m| m.size);
+        let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
+        let walk = c.walk.get_or_insert_with(Walking::default);
+        if let Some(found) = classify(&c.object.key, &names, mimetype.as_deref()) {
+            walk.flags = vec![Flag::NotOpened];
+            walk.note = Some(NotOpened {
+                reason: NotOpenedReason::DocumentContainer,
+                format: found.container,
+            });
+            return self.walked(env);
+        }
+        let mut budget =
+            pigeon_content_archive::Budget::new(limits.for_archive(size, ARCHIVE_SCRATCH));
+        let plan =
+            pigeon_content_archive::plan(size, &entries, ARCHIVE_SCRATCH, &mut budget, hides, keep);
+        walk.flags = plan.flags;
+        walk.todo = plan.members.into();
+        self.next_member(env)
+    }
+
+    /// The next member of the zip in hand: one skipped is recorded unread; one to read is
+    /// staged. With none left, the zip itself.
+    fn next_member(&mut self, env: &Env) -> Step<Effect, Report> {
+        loop {
+            let Some(c) = self.current.as_mut() else {
+                return self.next(env);
+            };
+            let Some(w) = c.walk.as_mut() else {
+                return self.write_or_settle(env);
+            };
+            let Some(member) = w.todo.pop_front() else {
+                return self.walked(env);
+            };
+            match member {
+                pigeon_content_archive::Member::Skip { entry, flag } => {
+                    let d = Decision {
+                        verdict: Verdict::Skipped,
+                        reason: Reason::Flagged,
+                    };
+                    let line = self.member_line(env, &entry, None, d, vec![flag], None, None);
+                    if let Some(w) = self.current.as_mut().and_then(|c| c.walk.as_mut()) {
+                        w.lines.push(line);
+                    }
+                }
+                pigeon_content_archive::Member::Read { entry } => {
+                    let stage = Ask::Stage {
+                        key: c.object.key.clone(),
+                        size: entry.declared_size,
+                        etag: Some(c.object.etag.clone()).filter(|e| !e.is_empty()),
+                        fingerprint: self.job.fingerprints,
+                        member: Some(MemberRef {
+                            index: entry.index,
+                            path: entry.path.clone(),
+                        }),
+                    };
+                    w.member = Some(InHand {
+                        entry,
+                        metrics: None,
+                        decision: None,
+                        key: None,
+                    });
+                    return self.ask(Phase::MemberStaging, vec![Effect::Ask(stage)]);
+                }
+            }
+        }
+    }
+
+    fn in_hand(&mut self) -> Option<&mut InHand> {
+        self.current
+            .as_mut()
+            .and_then(|c| c.walk.as_mut())
+            .and_then(|w| w.member.as_mut())
+    }
+
+    fn member_staged(&mut self, env: &Env, metrics: Metrics) -> Step<Effect, Report> {
+        self.attempt = 0;
+        let sha = metrics.sha256.clone();
+        let Some(h) = self.in_hand() else {
+            return self.next_member(env);
+        };
+        h.metrics = Some(metrics);
+        if self.seen.contains(&sha) {
+            return self.member_decided(env, &Lookup::SeenInRun);
+        }
+        match blob_key(&sha) {
+            Ok(key) => self.ask(Phase::MemberHeading, vec![Effect::Ask(Ask::Head { key })]),
+            Err(p) => self.member_failed(env, &p),
+        }
+    }
+
+    fn member_decided(&mut self, env: &Env, lookup: &Lookup) -> Step<Effect, Report> {
+        self.attempt = 0;
+        let dry = self.job.dry_run;
+        let run = self.job.run.clone();
+        let Some(from) = self.current.as_ref().map(|c| c.object.key.clone()) else {
+            return self.next(env);
+        };
+        let Some(h) = self.in_hand() else {
+            return self.next_member(env);
+        };
+        let Some(m) = h.metrics.clone() else {
+            return self.next_member(env);
+        };
+        let d = decide(&m, lookup, dry);
+        h.decision = Some(d);
+        let write = match (d.verdict, dry) {
+            (Verdict::Upload, false) => blob_key(&m.sha256).ok(),
+            (Verdict::Conflict, false) => quarantine_key(&run, &m.sha256).ok(),
+            _ => None,
+        };
+        let Some(key) = write else {
+            h.key = blob_key(&m.sha256).ok();
+            return self.member_settle(env);
+        };
+        h.key = Some(key.clone());
+        let index = h.entry.index;
+        if self.over_budget(m.size) {
+            return self.out_of_budget(env);
+        }
+        let put = Ask::Put {
+            from,
+            key,
+            size: m.size,
+            sha256: m.sha256.clone(),
+            blake3: m.blake3.clone(),
+            multipart: m.size > SINGLE_MAX,
+            member: Some(index),
+        };
+        self.ask(Phase::MemberPutting, vec![Effect::Ask(put)])
+    }
+
+    fn member_put_done(&mut self, env: &Env) -> Step<Effect, Report> {
+        self.attempt = 0;
+        if let Some(size) = self
+            .in_hand()
+            .and_then(|h| h.metrics.as_ref())
+            .map(|m| m.size)
+        {
+            self.spent.writes += 1;
+            self.spent.bytes += size;
+        }
+        self.member_settle(env)
+    }
+
+    /// Records the member in hand as decided: a nested archive is kept whole, flagged
+    /// `not_opened` (only one level is walked).
+    fn member_settle(&mut self, env: &Env) -> Step<Effect, Report> {
+        let Some(h) = self
+            .current
+            .as_mut()
+            .and_then(|c| c.walk.as_mut())
+            .and_then(|w| w.member.take())
+        else {
+            return self.next_member(env);
+        };
+        let (Some(m), Some(d)) = (h.metrics.as_ref(), h.decision) else {
+            return self.next_member(env);
+        };
+        let flags = if m.mime == "application/zip" || m.kind == Kind::Archive {
+            vec![Flag::NotOpened]
+        } else {
+            Vec::new()
+        };
+        let line = self.member_line(env, &h.entry, Some(m), d, flags, h.key.clone(), None);
+        self.remember(&line);
+        if let Some(w) = self.current.as_mut().and_then(|c| c.walk.as_mut()) {
+            w.lines.push(line);
+        }
+        self.next_member(env)
+    }
+
+    fn member_failed(&mut self, env: &Env, problems: &Problems) -> Step<Effect, Report> {
+        self.attempt = 0;
+        let Some(h) = self
+            .current
+            .as_mut()
+            .and_then(|c| c.walk.as_mut())
+            .and_then(|w| w.member.take())
+        else {
+            return self.next_member(env);
+        };
+        let d = Decision {
+            verdict: Verdict::Failed,
+            reason: Reason::Error,
+        };
+        let error = problems
+            .iter()
+            .next()
+            .map(|p| format!("{}: {}", p.code, p.message));
+        let line = self.member_line(
+            env,
+            &h.entry,
+            h.metrics.as_ref(),
+            d,
+            Vec::new(),
+            None,
+            error,
+        );
+        if let Some(w) = self.current.as_mut().and_then(|c| c.walk.as_mut()) {
+            w.lines.push(line);
+        }
+        self.next_member(env)
+    }
+
+    /// A member's line: the zip's origin, the member's place in it, and its decision.
+    #[allow(clippy::too_many_arguments)]
+    fn member_line(
+        &self,
+        env: &Env,
+        entry: &Entry,
+        m: Option<&Metrics>,
+        d: Decision,
+        flags: Vec<Flag>,
+        key: Option<String>,
+        error: Option<String>,
+    ) -> ManifestLine {
+        let Some(c) = self.current.as_ref() else {
+            unreachable!("a member line is of the object in hand")
+        };
+        let parent = c
+            .metrics
+            .as_ref()
+            .map(|m| m.sha256.clone())
+            .unwrap_or_default();
+        let mut line = self.line(env, &c.object, m, d, flags, key, error);
+        let chain = vec![entry.index];
+        line.id = line_id(&line.origin, &chain);
+        line.norm_name = normalise(&entry.path).0;
+        if m.is_none() {
+            line.size = entry.declared_size;
+            line.mime = "application/octet-stream".into();
+            line.kind = Kind::Other;
+        }
+        line.member = Some(Member {
+            parent_sha256: parent,
+            path: entry.path.clone(),
+            raw_name: entry.raw_name.clone(),
+            index: entry.index,
+            depth: 1,
+            chain,
+        });
+        line
+    }
+
+    /// Every member done: when the run does not keep archives and the zip was opened
+    /// completely with every member held, its own bytes are not written (`not_kept`, with the
+    /// proof); otherwise it is written as any object is.
+    fn walked(&mut self, env: &Env) -> Step<Effect, Report> {
+        let keep = self.job.keep_archives;
+        let max_depth = self.job.limits.max_depth;
+        let Some(c) = self.current.as_ref() else {
+            return self.next(env);
+        };
+        let (Some(m), Some(d), Some(w)) = (c.metrics.as_ref(), c.decision, c.walk.as_ref()) else {
+            return self.write_or_settle(env);
+        };
+        let facts = Facts::of(m.kind, true);
+        if w.note.is_none() && holds(keep, &facts, d.verdict, 0, max_depth, c.reopen) {
+            let own = self.line(env, &c.object, Some(m), d, w.flags.clone(), None, None);
+            let lines: Vec<ManifestLine> = std::iter::once(own)
+                .chain(w.lines.iter().cloned())
+                .collect();
+            if let Some(proof) = complete(&lines, 0, c.reopen) {
+                if let Some(c) = self.current.as_mut() {
+                    c.decision = Some(Decision {
+                        verdict: Verdict::NotKept,
+                        reason: Reason::Extracted,
+                    });
+                    if let Some(w) = c.walk.as_mut() {
+                        w.extracted = Some(proof);
+                    }
+                }
+                return self.settle(env);
+            }
+        }
+        self.write_or_settle(env)
     }
 
     fn put_done(&mut self, env: &Env) -> Step<Effect, Report> {
@@ -715,22 +1145,47 @@ impl Import {
         self.settle(env)
     }
 
-    /// Records the object in hand as decided, and goes on.
+    /// Records the object in hand as decided, then its members' lines, and goes on. A zip
+    /// not walked carries why (`content.archive::fate`): another archive type is
+    /// `not_opened`, one too large to hold whole `over_spool`; a duplicate is not opened again.
     fn settle(&mut self, env: &Env) -> Step<Effect, Report> {
-        let Some(c) = self.current.take() else {
+        let max_depth = self.job.limits.max_depth;
+        let Some(mut c) = self.current.take() else {
             return self.next(env);
         };
         let (Some(m), Some(d)) = (c.metrics.as_ref(), c.decision) else {
             return self.next(env);
         };
-        // Members are not walked here yet: a zip is kept whole, flagged for a later reopen.
-        let flags = if m.mime == "application/zip" {
-            vec![Flag::NotOpened]
-        } else {
-            Vec::new()
+        let walk = c.walk.take();
+        let (flags, note, extracted, members) = match walk {
+            Some(w) => (w.flags, w.note, w.extracted, w.lines),
+            None => {
+                let zip = m.mime == "application/zip";
+                let facts = Facts {
+                    zip,
+                    container: None,
+                    archive: m.kind == Kind::Archive,
+                    over_spool: zip && m.size > SINGLE_MAX,
+                };
+                let mut flags = fate(&facts, d.verdict, 0, max_depth, c.reopen).flags;
+                if facts.over_spool {
+                    flags.push(Flag::OverSpool);
+                }
+                (flags, None, None, Vec::new())
+            }
         };
-        let line = self.line(env, &c.object, Some(m), d, flags, c.key.clone(), None);
+        let key = if d.verdict == Verdict::NotKept {
+            None
+        } else {
+            c.key.clone()
+        };
+        let mut line = self.line(env, &c.object, Some(m), d, flags, key, None);
+        line.not_opened = note;
+        line.extracted = extracted;
         self.finish(&c.object, line, true);
+        for l in members {
+            self.recorded(l);
+        }
         self.next(env)
     }
 
@@ -757,6 +1212,10 @@ impl Import {
             error,
         );
         self.finish(&c.object, line, c.metrics.is_some());
+        // A zip whose own write failed after its members: their lines stand.
+        for l in c.walk.map(|w| w.lines).unwrap_or_default() {
+            self.recorded(l);
+        }
         self.next(env)
     }
 
@@ -890,6 +1349,16 @@ impl Import {
             .unwrap_or_default();
         match self.phase {
             Phase::Staging | Phase::Heading | Phase::Putting => self.failed_object(env, &problems),
+            // A directory that does not read: the zip is kept whole, flagged.
+            Phase::Opening => {
+                if let Some(w) = self.current.as_mut().and_then(|c| c.walk.as_mut()) {
+                    w.flags = vec![Flag::Unreadable];
+                }
+                self.walked(env)
+            }
+            Phase::MemberStaging | Phase::MemberHeading | Phase::MemberPutting => {
+                self.member_failed(env, &problems)
+            }
             Phase::LookingUp => self.next(env),
             // The job and status are for the person's eyes: the run goes on without them.
             Phase::Starting => self.started(env),
@@ -970,6 +1439,22 @@ impl Machine for Import {
                 self.decided(env, &lookup)
             }
             (Phase::Putting, Outcome::Reply(Reply::Done)) => self.put_done(env),
+            (
+                Phase::Opening,
+                Outcome::Answer(Answer::Directory {
+                    entries,
+                    hides,
+                    mimetype,
+                }),
+            ) => self.opened(env, entries, hides, mimetype),
+            (Phase::MemberStaging, Outcome::Answer(Answer::Staged { metrics })) => {
+                self.member_staged(env, metrics)
+            }
+            (Phase::MemberHeading, Outcome::Answer(Answer::Head { head })) => {
+                let lookup = head.map_or(Lookup::Absent, Lookup::Present);
+                self.member_decided(env, &lookup)
+            }
+            (Phase::MemberPutting, Outcome::Reply(Reply::Done)) => self.member_put_done(env),
             (Phase::Retrying, Outcome::Reply(Reply::Done)) => match self.retry.take() {
                 Some((phase, effects)) => self.ask(phase, effects),
                 None => self.next(env),

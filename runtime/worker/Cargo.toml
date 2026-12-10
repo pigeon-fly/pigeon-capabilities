@@ -29,6 +29,7 @@ pigeon-buckets-import.workspace = true
 pigeon-buckets.workspace = true
 pigeon-buckets-s3.workspace = true
 pigeon-content-manifest.workspace = true
+pigeon-content-archive.workspace = true
 pigeon-identity-passkeys.workspace = true
 pigeon-identity-oauth.workspace = true
 pigeon-spaces-federation.workspace = true

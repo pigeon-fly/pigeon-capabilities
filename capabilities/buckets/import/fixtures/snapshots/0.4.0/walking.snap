@@ -1,0 +1,220 @@
+{
+  "component": "buckets.import",
+  "version": "0.4.0",
+  "schema": 3,
+  "run": "20261204-backblaze-home-a-example-source-bucket-0a1b2c",
+  "step": 6,
+  "pending": true,
+  "at_ms": 1796378400000,
+  "state": {
+    "after": null,
+    "asked": [
+      {
+        "effect": "head",
+        "key": "blobs/sha256/a9/48/a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447"
+      }
+    ],
+    "attempt": 0,
+    "budget": {
+      "bytes": null,
+      "writes": null
+    },
+    "continues": null,
+    "current": {
+      "decision": {
+        "reason": "new",
+        "verdict": "upload"
+      },
+      "key": "blobs/sha256/32/c9/32c9d8e5a8ca6e7841c8677ec6e7a5ddde89c7aeee5ad6111bf0acc1df5ab588",
+      "metrics": {
+        "kind": "archive",
+        "mime": "application/zip",
+        "sha256": "32c9d8e5a8ca6e7841c8677ec6e7a5ddde89c7aeee5ad6111bf0acc1df5ab588",
+        "size": 492
+      },
+      "object": {
+        "etag": "",
+        "key": "example/takeout-2025-12-29/photos.zip",
+        "last_modified": "",
+        "size": 0
+      },
+      "walk": {
+        "member": {
+          "entry": {
+            "compressed_size": 12,
+            "declared_size": 12,
+            "index": 0,
+            "is_dir": false,
+            "path": "a.txt",
+            "raw_name": "a.txt"
+          },
+          "metrics": {
+            "kind": "text",
+            "mime": "text/plain",
+            "sha256": "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447",
+            "size": 12
+          }
+        },
+        "todo": [
+          {
+            "do": "read",
+            "entry": {
+              "compressed_size": 3,
+              "declared_size": 3,
+              "index": 1,
+              "is_dir": false,
+              "path": "b.txt",
+              "raw_name": "b.txt"
+            }
+          },
+          {
+            "do": "read",
+            "entry": {
+              "compressed_size": 3,
+              "declared_size": 3,
+              "index": 2,
+              "is_dir": false,
+              "path": "c/b.txt",
+              "raw_name": "c/b.txt"
+            }
+          },
+          {
+            "do": "skip",
+            "entry": {
+              "compressed_size": 20,
+              "declared_size": 20,
+              "index": 4,
+              "is_dir": false,
+              "path": "big.bin",
+              "raw_name": "big.bin"
+            },
+            "flag": "member_too_large"
+          }
+        ]
+      }
+    },
+    "ending": null,
+    "job": {
+      "commit": "",
+      "dest": {
+        "bucket": "example-backup-bucket",
+        "endpoint": "https://00000000000000000000000000000001.r2.cloudflarestorage.com"
+      },
+      "dry_run": false,
+      "fingerprints": false,
+      "keep_archives": true,
+      "keys": [
+        "example/takeout-2025-12-29/photos.zip"
+      ],
+      "limits": {
+        "max_depth": 3,
+        "max_entries": 100000,
+        "max_member_bytes": 16,
+        "max_ratio": 200,
+        "max_total_bytes": 34359738368,
+        "ratio_floor": 1048576
+      },
+      "run": "20261204-backblaze-home-a-example-source-bucket-0a1b2c",
+      "source": {
+        "account": "backblaze:home-a",
+        "bucket": "example-source-bucket",
+        "endpoint": "https://s3.us-west-004.backblazeb2.com",
+        "kind": "s3",
+        "prefix": "example/takeout-2025-12-29/",
+        "region": "us-west-004"
+      },
+      "space": "home-a",
+      "threads": 0
+    },
+    "known": {},
+    "listed_all": true,
+    "open": [],
+    "page": [],
+    "phase": "member_heading",
+    "report": null,
+    "retry": null,
+    "seen": [],
+    "settled": {
+      "after_key": null,
+      "counters": {
+        "archives_not_kept": 0,
+        "archives_not_kept_bytes": 0,
+        "archives_not_opened": 0,
+        "archives_opened": 0,
+        "bytes_read": 0,
+        "conflicts": 0,
+        "containers_kept": 0,
+        "duplicate_bytes": 0,
+        "duplicates": 0,
+        "failed": 0,
+        "files": 0,
+        "listed": 0,
+        "listed_bytes": 0,
+        "members": 0,
+        "skipped": 0,
+        "transform_ambiguous": 0,
+        "transform_exact": 0,
+        "transform_none": 0,
+        "transform_skipped": 0,
+        "transform_skipped_bytes": 0,
+        "unchanged": 0,
+        "unchanged_bytes": 0,
+        "uploaded": 0,
+        "uploaded_bytes": 0,
+        "would_upload": 0,
+        "would_upload_bytes": 0
+      },
+      "seq": 0
+    },
+    "spent": {
+      "bytes": 0,
+      "writes": 0
+    },
+    "started_ms": 1796378400000,
+    "stop_at_ms": null,
+    "tally": {
+      "base": [
+        0,
+        0,
+        0
+      ],
+      "conflicts": [],
+      "counters": {
+        "archives_not_kept": 0,
+        "archives_not_kept_bytes": 0,
+        "archives_not_opened": 0,
+        "archives_opened": 0,
+        "bytes_read": 0,
+        "conflicts": 0,
+        "containers_kept": 0,
+        "duplicate_bytes": 0,
+        "duplicates": 0,
+        "failed": 0,
+        "files": 0,
+        "listed": 0,
+        "listed_bytes": 0,
+        "members": 0,
+        "skipped": 0,
+        "transform_ambiguous": 0,
+        "transform_exact": 0,
+        "transform_none": 0,
+        "transform_skipped": 0,
+        "transform_skipped_bytes": 0,
+        "unchanged": 0,
+        "unchanged_bytes": 0,
+        "uploaded": 0,
+        "uploaded_bytes": 0,
+        "would_upload": 0,
+        "would_upload_bytes": 0
+      },
+      "dup_cap": 200000,
+      "dups": {},
+      "failures": [],
+      "flags": {},
+      "not_opened": [],
+      "too_large": []
+    },
+    "token": null
+  },
+  "digest": "v1:832bed915e028326c25daf1501ef0864319d4641e4eab3547cfc53bd011ba699"
+}

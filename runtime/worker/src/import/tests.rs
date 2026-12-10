@@ -483,7 +483,7 @@ impl World {
                 secret_access_key: SECRET.into(),
             },
             selected: Selected {
-                pin: Some(Requirement::parse("^0.3").unwrap()),
+                pin: Some(Requirement::parse("^0.4").unwrap()),
                 options,
             },
             trace: Trace::default(),
@@ -612,17 +612,41 @@ impl World {
 // The transcripts.
 
 /// The bytes the transcripts' digests are of.
-fn preimage(sha: &str) -> &'static [u8] {
+fn preimage(sha: &str) -> Vec<u8> {
     match sha {
-        A => b"hello world\n",
-        B => b"foo",
+        A => b"hello world\n".to_vec(),
+        B => b"foo".to_vec(),
+        Z1 => zip1(),
+        Z2 => zip2(),
         other => panic!("no bytes for {other}"),
     }
 }
 
+/// The zip of `zip-members.toml`: three files, one twice over, a folder, and one past the
+/// job's member limit.
+fn zip1() -> Vec<u8> {
+    pigeon_content_archive::zip::stored(&[
+        ("a.txt", b"hello world\n"),
+        ("b.txt", b"foo"),
+        ("c/b.txt", b"foo"),
+        ("d/", b""),
+        ("big.bin", &[b'x'; 20]),
+    ])
+}
+
+/// The zip of `zip-reopened.toml` and `zip-not-kept.toml`.
+fn zip2() -> Vec<u8> {
+    pigeon_content_archive::zip::stored(&[("a.txt", b"hello world\n"), ("b.txt", b"foo")])
+}
+
+const Z1: &str = "32c9d8e5a8ca6e7841c8677ec6e7a5ddde89c7aeee5ad6111bf0acc1df5ab588";
+const Z2: &str = "aa39eb6a268089330386c61ff6d3996f9f61946e972555add895282c1268c740";
+
 /// The import's own effects that are alone in their batch, so each call is one batch.
-const SINGLE: &[&str] = &["list", "lookup", "stage", "head", "put"];
-const ASKS: &[&str] = &["list", "lookup", "stage", "head", "put", "write", "record"];
+const SINGLE: &[&str] = &["list", "lookup", "stage", "open", "head", "put"];
+const ASKS: &[&str] = &[
+    "list", "lookup", "stage", "open", "head", "put", "write", "record",
+];
 
 /// Sets up `world` so the host's effects answer as `t` does, and answers the faults each call
 /// of an effect meets: time moved, and a failure.
@@ -687,8 +711,13 @@ fn script(
             }
             Some("staged") => {
                 let sha = outcome["metrics"]["sha256"].as_str().unwrap().to_owned();
-                let key = effect("stage").unwrap()["key"].as_str().unwrap();
-                world.s3.put(key, preimage(&sha));
+                let stage = effect("stage").unwrap();
+                // A member is read from its zip, staged before it.
+                if stage.get("member").is_none() {
+                    world
+                        .s3
+                        .put(stage["key"].as_str().unwrap(), &preimage(&sha));
+                }
                 last_sha = sha;
             }
             Some("head") => {
@@ -702,7 +731,7 @@ fn script(
                     let bytes = if sha.as_deref() == Some(last_sha.as_str())
                         && preimage(&last_sha).len() == size
                     {
-                        preimage(&last_sha).to_vec()
+                        preimage(&last_sha)
                     } else {
                         vec![0; size]
                     };
@@ -777,7 +806,8 @@ fn check_results(name: &str, world: &World, job: &JobSpec, receipt: &Value) {
     let SourceSpec::S3(src) = &job.source else {
         panic!()
     };
-    for l in world.lines(run) {
+    // A member's line is not indexed: its zip's key is.
+    for l in world.lines(run).into_iter().filter(|l| l.member.is_none()) {
         let holds = matches!(
             l.verdict,
             Verdict::Upload | Verdict::Duplicate | Verdict::Unchanged
@@ -1282,4 +1312,189 @@ fn a_blob_with_another_blake3_at_its_key_is_a_conflict() {
     let q = pigeon_content::quarantine_key("run-1", &sha).unwrap();
     let o = world.content.objects.borrow()[&q].clone();
     assert_eq!(o.blake3, Some(pigeon_content::blake3_hex(b"hello world\n")));
+}
+
+/// A source holding a zip of three files (one twice) beside a file.
+fn zipped(world: &World) {
+    world.s3.put(&format!("{PREFIX}a.txt"), b"hello world\n");
+    world.s3.put(&format!("{PREFIX}photos.zip"), &zip1());
+}
+
+#[test]
+fn a_zips_members_are_lines_and_blobs_of_their_own() {
+    let world = World::new(&source());
+    zipped(&world);
+    let mut j = job("run-1");
+    j.limits.max_member_bytes = 16;
+    world.queue(&j, &Budget::default());
+    let host = world.host();
+    block(host.start("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    assert_eq!(world.status("run-1"), Status::Done);
+    let lines = world.lines("run-1");
+    let members: Vec<_> = lines.iter().filter(|l| l.member.is_some()).collect();
+    let paths: Vec<&str> = members
+        .iter()
+        .map(|l| l.member.as_ref().unwrap().path.as_str())
+        .collect();
+    assert_eq!(paths, ["a.txt", "b.txt", "c/b.txt", "big.bin"]);
+    let verdicts: Vec<Verdict> = members.iter().map(|l| l.verdict).collect();
+    // a.txt is the file beside the zip, stored first; b.txt is new; c/b.txt is b.txt again.
+    assert_eq!(
+        verdicts,
+        [
+            Verdict::Duplicate,
+            Verdict::Upload,
+            Verdict::Duplicate,
+            Verdict::Skipped
+        ]
+    );
+    for m in &members {
+        let mm = m.member.as_ref().unwrap();
+        assert_eq!(mm.parent_sha256, Z1);
+        assert_eq!(m.origin.key, format!("{PREFIX}photos.zip"));
+    }
+    let objects = world.content.objects.borrow();
+    for (sha, bytes) in [(B, b"foo".to_vec()), (Z1, zip1())] {
+        let o = &objects[&blob_key(sha).unwrap()];
+        assert_eq!(o.bytes, bytes);
+        assert_eq!(o.blake3, Some(pigeon_content::blake3_hex(&bytes)));
+    }
+    drop(objects);
+    let zip = lines
+        .iter()
+        .find(|l| l.member.is_none() && l.origin.key.ends_with(".zip"))
+        .unwrap();
+    assert_eq!(zip.verdict, Verdict::Upload);
+    assert!(zip.flags.is_empty(), "opened completely: {:?}", zip.flags);
+    assert!(world.scratch.borrow().is_empty(), "nothing is held");
+    assert_eq!(report(&world, "run-1")["counters"]["members"], 4);
+}
+
+#[test]
+fn a_zip_held_whole_is_reopened_and_then_left_unchanged() {
+    let world = World::new(&source());
+    zipped(&world);
+    // As a run before members were walked left it: the zip's blob, flagged not opened.
+    let zip = zip1();
+    let sha = sha256_hex(&zip);
+    world.content.objects.borrow_mut().insert(
+        blob_key(&sha).unwrap(),
+        Obj {
+            bytes: zip.clone(),
+            sha256: Some(sha.clone()),
+            blake3: None,
+            content_type: "application/zip".into(),
+        },
+    );
+    let etag = world.s3.objects.borrow()[&format!("{PREFIX}photos.zip")]
+        .1
+        .clone();
+    world
+        .db
+        .index(
+            "backblaze:home-a",
+            "example-source-bucket",
+            &format!("{PREFIX}photos.zip"),
+            &Known {
+                etag: Some(etag),
+                size: zip.len() as u64,
+                sha256: sha.clone(),
+                blake3: None,
+                mime: "application/zip".into(),
+                kind: pigeon_content::Kind::Archive,
+                flags: vec!["not_opened".into()],
+            },
+        )
+        .unwrap();
+    let host = world.host();
+    // Without reopening, it is unchanged.
+    world.queue(&job("run-1"), &Budget::default());
+    block(host.start("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    assert!(world.lines("run-1").iter().all(|l| l.member.is_none()));
+    // Reopened, its members are walked; the zip is a duplicate, not written again.
+    let mut j = job("run-2");
+    j.reopen_kept_archives = pigeon_buckets_import::ReopenKeptArchives::Incomplete;
+    world.queue(&j, &Budget::default());
+    block(host.start("run-2")).unwrap();
+    world.drive(&host, "run-2");
+    let lines = world.lines("run-2");
+    let own = lines
+        .iter()
+        .find(|l| l.member.is_none() && l.origin.key.ends_with(".zip"))
+        .unwrap();
+    assert_eq!(own.verdict, Verdict::Duplicate);
+    assert!(own.flags.is_empty());
+    assert_eq!(lines.iter().filter(|l| l.member.is_some()).count(), 4);
+    assert!(
+        world
+            .content
+            .objects
+            .borrow()
+            .contains_key(&blob_key(B).unwrap())
+    );
+    // Opened completely now: a later reopening run leaves it unchanged.
+    world.queue(
+        &JobSpec {
+            run: "run-3".into(),
+            ..j.clone()
+        },
+        &Budget::default(),
+    );
+    block(host.start("run-3")).unwrap();
+    world.drive(&host, "run-3");
+    let third = world.lines("run-3");
+    assert!(
+        third.iter().all(|l| l.verdict == Verdict::Unchanged),
+        "{third:?}"
+    );
+}
+
+#[test]
+fn a_zip_walked_across_lost_isolates_ends_as_one_walked_at_once() {
+    let whole = World::new(&source());
+    zipped(&whole);
+    let mut j = job("run-1");
+    j.keep_archives = false;
+    whole.queue(&j, &Budget::default());
+    let host = whole.host();
+    block(host.start("run-1")).unwrap();
+    whole.drive(&host, "run-1");
+    assert_eq!(whole.status("run-1"), Status::Done);
+
+    let cut = World::new(&source());
+    zipped(&cut);
+    cut.queue(&j, &Budget::default());
+    block(cut.host().start("run-1")).unwrap();
+    let mut alarms = 0;
+    while cut.status("run-1") == Status::Running {
+        let scratch = Scratch::default();
+        let mut host = cut.host_with(&scratch);
+        host.slice_effects = 1;
+        let next = block(host.alarm()).unwrap();
+        cut.clock.0.set(cut.clock.0.get().max(next));
+        alarms += 1;
+        assert!(alarms < 200);
+    }
+    assert_eq!(cut.status("run-1"), Status::Done);
+    assert_eq!(
+        *cut.content.objects.borrow(),
+        *whole.content.objects.borrow()
+    );
+    // Not kept: every member is held, so the zip's own bytes are not written.
+    let lines = whole.lines("run-1");
+    let own = lines
+        .iter()
+        .find(|l| l.member.is_none() && l.origin.key.ends_with(".zip"))
+        .unwrap();
+    assert_eq!(own.verdict, Verdict::NotKept);
+    assert_eq!(own.extracted.as_ref().unwrap().members, 4);
+    assert!(
+        !whole
+            .content
+            .objects
+            .borrow()
+            .contains_key(&blob_key(Z1).unwrap())
+    );
 }

@@ -1,0 +1,28 @@
+summary = "Recorded by 0.4.0 while it walked a zip, the first member's head pending: resumed, it asks the head again and walks the rest of the zip, then writes the zip and its members' lines."
+
+[[step]]
+expect.do = [{ effect = "head", key = "blobs/sha256/a9/48/a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447" }]
+[[step]]
+outcome = { answer = "head" }
+expect.do = [{ effect = "put", from = "example/takeout-2025-12-29/photos.zip", key = "blobs/sha256/a9/48/a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", member = 0 }]
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/photos.zip", member = { index = 1, path = "b.txt" } }]
+[[step]]
+outcome = { answer = "staged", metrics = { size = 3, sha256 = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae", mime = "text/plain", kind = "text" } }
+expect.do = [{ effect = "head" }]
+[[step]]
+outcome = { answer = "head", head = { size = 3, sha256 = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae" } }
+expect.do = [{ effect = "stage", member = { index = 2 } }]
+[[step]]
+outcome = { answer = "staged", metrics = { size = 3, sha256 = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae", mime = "text/plain", kind = "text" } }
+expect.do = [{ effect = "put", key = "blobs/sha256/32/c9/32c9d8e5a8ca6e7841c8677ec6e7a5ddde89c7aeee5ad6111bf0acc1df5ab588" }]
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { counters = { listed = 1, files = 1, members = 4, uploaded = 2, duplicates = 2, skipped = 1 } } }, { effect = "checkpoint" }]
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "record", file = "status", value = { state = "done" } }, { effect = "record", file = "report", value = { state = "done" } }]
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "done", counters = { listed = 1, files = 1, members = 4, uploaded = 2, duplicates = 2, skipped = 1 } }
