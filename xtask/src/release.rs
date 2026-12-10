@@ -81,7 +81,7 @@ pub fn run(root: &Path, stand_up: bool) -> Result<Problems, Problems> {
 }
 
 /// git's output, or none when it fails.
-fn git(root: &Path, args: &[&str]) -> Option<String> {
+pub fn git(root: &Path, args: &[&str]) -> Option<String> {
     let o = Command::new("git")
         .arg("-C")
         .arg(root)

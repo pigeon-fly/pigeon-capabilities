@@ -1,5 +1,9 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.1"
+summary = "check: the old platform stays out (xtask.independence): no tracked text file names it."
+
+[[entry]]
 version = "0.1.0"
 summary = "check, graph, new, record and release."
