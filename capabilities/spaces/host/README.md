@@ -20,7 +20,7 @@ same code, told apart by data.
   the page's path when the settings serve it.
 - `offer`, `resolve`: what the runtime carries (`site` and `email.receive`, inline; and
   `buckets.import`, inline, once the runtime passes its declaration: `LINKED_PARTS` meets its
-  `buckets` and `buckets.s3`).
+  `buckets` and `buckets.s3`, as it meets site's `web`, `web.blocks` and `web.charts`).
 - **`buckets.import`, hosted** (plan.md, B1). The offer carries it with the host's options
   (`import_options`), added to its own declaration whatever its version:
 
