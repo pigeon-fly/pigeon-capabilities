@@ -2,8 +2,8 @@
 //! each object stage (read and hash), decide, upload (single or multipart) and record its
 //! manifest line; cut manifest parts with a checkpoint between pages, and end with a report.
 //! It stops itself, checkpointed, before its approved time ends or its write budget runs out,
-//! and retries the host's failures with a pause. Ported from the platform's `ingest/engine.rs`,
-//! one object at a time: the host may run effects of different runs side by side.
+//! and retries the host's failures with a pause. One object at a time: the host may run
+//! effects of different runs side by side.
 //!
 //! Every write it asks for is create-only: a blob's key is its SHA-256, a conflict goes aside
 //! under `quarantine/`, and a manifest part is written once under its run.
@@ -20,7 +20,7 @@ use pigeon_content_manifest::{
     Checkpoint, DUP_CAP, Ending, ManifestLine, Origin, PART_LINES, Report, RunState, Status, Tally,
     checkpoint_key, cut, line_id, rate, report_key, status_key,
 };
-use pigeon_kit::machine::{Common, Machine, Progress, Reply, SchemaRange, Snapshot, Step};
+use pigeon_kit::machine::{Common, Machine, Progress, Reply, SchemaRange, Step};
 use pigeon_kit::problem::Next;
 use pigeon_kit::{Declaration, Env, Problem, Problems};
 use serde::{Deserialize, Serialize};
@@ -211,8 +211,6 @@ pub struct Import {
     pub phase: Phase,
     pub started_ms: i64,
     pub stop_at_ms: Option<i64>,
-    /// This run's own checkpoint to resume from (a run recorded by the platform).
-    pub own: Option<Checkpoint>,
     /// The run this one continues.
     pub continues: Option<String>,
     /// The checkpoint at the end of the last part written.
@@ -265,7 +263,6 @@ impl Import {
             phase: Phase::Start,
             started_ms: 0,
             stop_at_ms: None,
-            own: None,
             continues: None,
             settled: Checkpoint::default(),
             after: None,
@@ -282,14 +279,6 @@ impl Import {
             asked: Vec::new(),
             ending: None,
             report: None,
-        }
-    }
-
-    /// A run the platform stopped, resumed from its own `checkpoint` (schema 1's state).
-    pub fn resuming(job: JobSpec, checkpoint: Checkpoint) -> Self {
-        Import {
-            own: Some(checkpoint),
-            ..Import::new(job, Budget::default())
         }
     }
 
@@ -357,23 +346,14 @@ impl Import {
             );
         }
         self.stop_at_ms = self.job.stop_at_ms(self.started_ms);
-        if let Some(own) = self.own.take() {
-            self.after = own.after_key.clone();
-            self.tally = Tally::resume(own.counters.clone(), DUP_CAP);
-            self.settled = Checkpoint {
-                inside: None,
-                ..own
-            };
-        } else {
-            self.after = self.job.start_after();
-            if let Some(r) = &self.job.resume {
-                self.continues = Some(r.run.clone());
-                if self.after.is_some() {
-                    self.tally = Tally::resume(r.checkpoint.counters.clone(), DUP_CAP);
-                }
+        self.after = self.job.start_after();
+        if let Some(r) = &self.job.resume {
+            self.continues = Some(r.run.clone());
+            if self.after.is_some() {
+                self.tally = Tally::resume(r.checkpoint.counters.clone(), DUP_CAP);
             }
-            self.settled = self.checkpoint_now();
         }
+        self.settled = self.checkpoint_now();
         if let Some(keys) = &self.job.keys {
             let after = self.after.clone();
             self.page = keys
@@ -886,7 +866,7 @@ impl Machine for Import {
     type Outcome = Outcome;
     type Receipt = Report;
     const SNAPSHOT_SCHEMA: u32 = 2;
-    const RESUMES: SchemaRange = SchemaRange::new(1, 2);
+    const RESUMES: SchemaRange = SchemaRange::only(2);
 
     fn declaration() -> Declaration {
         crate::declaration()
@@ -957,33 +937,6 @@ impl Machine for Import {
                 codes::STATE,
                 format!("an import's state does not read: {e}"),
             ))
-        })
-    }
-
-    /// Schema 1 is a run the platform stopped: `{"job": job.json, "checkpoint":
-    /// checkpoint.json}`. It becomes a run that resumes from that checkpoint, under the same
-    /// run id, its next part the checkpoint's.
-    fn migrate(snapshot: Snapshot) -> Result<Snapshot, Problems> {
-        #[derive(Deserialize)]
-        struct One {
-            job: JobSpec,
-            checkpoint: Checkpoint,
-        }
-        if snapshot.schema != 1 {
-            return Err(pigeon_kit::machine::no_migration(snapshot.schema));
-        }
-        let one: One = serde_json::from_value(snapshot.state.clone()).map_err(|e| {
-            Problems::one(Problem::error(
-                codes::STATE,
-                format!("a schema 1 import does not read: {e}"),
-            ))
-        })?;
-        let state = Import::resuming(one.job, one.checkpoint).save();
-        Ok(Snapshot {
-            schema: 2,
-            state,
-            pending: false,
-            ..snapshot
         })
     }
 }

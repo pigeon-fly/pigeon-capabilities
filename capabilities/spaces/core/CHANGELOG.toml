@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.6.0"
+breaking = true
+summary = "The one-time migration of the old platform's stored instance records is gone: the `migrate` module (`migrate`, `migrate_all`, `proposal`, `Context`, `Migration`, `legacy_digest`), the `migration` read, the `migrate` write and the `spaces.migrate.*` problem codes. `host::convert` (a host's `host/host.toml` as `.pigeon/host.toml`, once) goes too: every host has its `.pigeon/host.toml`."
+migration = "None: every space's record is already of the new form, written by hand or through `set`."
+
+[[entry]]
 version = "0.5.0"
 breaking = true
 summary = "A headless console: `HostSettings::console` is `ConsoleMode` (`false`, `true` or `\"headless\"`, anything else refused), and `runs_executor` (on or headless), `serves_console_page` (on only) and `headless` say what of it runs; `executor_object` follows `runs_executor`. A headless console needs `federation = true` and at least one of `approvers`, who alone approve; a borrower on the runtime (`runtime` set) with the console off serves nothing, and is refused."

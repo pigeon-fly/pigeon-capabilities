@@ -9,7 +9,6 @@
 //! - [`parse`] and [`to_toml`]: the record as a person writes it.
 //! - [`check`]: every problem with a record, alone and against the other spaces'.
 //! - [`meaning`]: its digest over meaning, and its diff.
-//! - [`migrate`]: today's stored instance records to this form, once, approved as one bundle.
 //!
 //! ```
 //! let record = pigeon_spaces::parse(r#"
@@ -29,7 +28,6 @@
 pub mod check;
 pub mod host;
 pub mod meaning;
-pub mod migrate;
 pub mod record;
 pub mod trust;
 
@@ -41,7 +39,6 @@ use serde_json::{Value, json};
 
 pub use check::{Rules, change_problems, console, validate};
 pub use meaning::{Change, diff, digest, federation_changed, leases_changed};
-pub use migrate::{Context, Migration, migrate, migrate_all, proposal};
 pub use record::{
     Accept, AccessRule, Account, Borrow, Face, Lend, Mount, Place, Record, Redirect, Repo, Route,
     Selection, Share, Site, Who, Zone, placeholder,
@@ -95,20 +92,6 @@ pub mod codes {
     pub const BORROW: Code = Code::new("spaces.borrow");
     /// A trust row is not well formed, or not the home space's.
     pub const TRUST: Code = Code::new("spaces.trust");
-    /// A setting is given in both of today's layouts.
-    pub const MIGRATE_BOTH: Code = Code::new("spaces.migrate.both");
-    /// A stored record holds a field neither of today's layouts knows.
-    pub const MIGRATE_UNKNOWN_FIELD: Code = Code::new("spaces.migrate.unknown_field");
-    /// A stored record does not read.
-    pub const MIGRATE_INVALID: Code = Code::new("spaces.migrate.invalid");
-    /// A federation grant names a tool that was never shared.
-    pub const MIGRATE_TOOL: Code = Code::new("spaces.migrate.tool");
-    /// A stored record holds a setting the platform removed.
-    pub const MIGRATE_OBSOLETE: Code = Code::new("spaces.migrate.obsolete");
-    /// A note: something that meant nothing was left out.
-    pub const MIGRATE_DROPPED: Code = Code::new("spaces.migrate.dropped");
-    /// Platform subdomains need the home space's record to lend them.
-    pub const MIGRATE_NO_HOME: Code = Code::new("spaces.migrate.no_home");
     /// The host settings (`.pigeon/host.toml`) do not read or do not hold.
     pub const HOST: Code = Code::new("spaces.host");
 
@@ -146,19 +129,6 @@ pub mod codes {
         (
             TRUST,
             "A trust row is not well formed, or not the home space's.",
-        ),
-        (MIGRATE_BOTH, "A setting is given in both layouts."),
-        (
-            MIGRATE_UNKNOWN_FIELD,
-            "A stored field neither layout knows.",
-        ),
-        (MIGRATE_INVALID, "A stored record does not read."),
-        (MIGRATE_TOOL, "A grant names a tool never shared."),
-        (MIGRATE_OBSOLETE, "A setting the platform removed."),
-        (MIGRATE_DROPPED, "Left out: it meant nothing."),
-        (
-            MIGRATE_NO_HOME,
-            "The home space's record is needed to lend its subdomains.",
         ),
     ];
 }
@@ -333,14 +303,6 @@ pub fn declaration() -> Declaration {
             .read()
             .describe("What changes between two records, value by value.")
             .input(json!({"type": "object", "required": ["to"], "properties": {"from": record, "to": record}})),
-    )
-    .tool(
-        tool("migration")
-            .read()
-            .describe("Today's stored instance records in the new form, and what could not move.")
-            .input(json!({"type": "object", "required": ["stored", "context"], "properties": {
-                "stored": {"type": "array"}, "context": {"type": "object"}
-            }})),
     );
     for (name, summary, effects, approvers) in [
         (
@@ -366,12 +328,6 @@ pub fn declaration() -> Declaration {
             "Trust another platform, change how, or stop",
             &[Effect::Update, Effect::Expose][..],
             Approvers::BothSpaces,
-        ),
-        (
-            "migrate",
-            "Write today's stored records in the new form, once",
-            &[Effect::Update][..],
-            Approvers::Person,
         ),
     ] {
         let mut w = write(name)
@@ -416,20 +372,6 @@ struct DiffArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Stored {
-    id: String,
-    text: String,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MigrationArgs {
-    stored: Vec<Stored>,
-    context: Context,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct SetArgs {
     #[serde(default)]
     current: Option<Record>,
@@ -449,12 +391,6 @@ fn checked(
     let mut out = validate(record, others, rules);
     out.extend(change_problems(current, record));
     out
-}
-
-fn migration(input: &Value) -> Result<Migration, Problems> {
-    let a: MigrationArgs = args(input)?;
-    let stored: Vec<(String, String)> = a.stored.into_iter().map(|s| (s.id, s.text)).collect();
-    Ok(migrate_all(&stored, &a.context))
 }
 
 impl Pure for Spaces {
@@ -485,38 +421,11 @@ impl Pure for Spaces {
                 let a: DiffArgs = args(input)?;
                 output(&json!({"changes": diff(a.from.as_ref(), &a.to)?}))
             }
-            "migration" => {
-                let m = migration(input)?;
-                let bundle = proposal(&m)?;
-                output(&json!({
-                    "done": m.done,
-                    "unchanged": m.unchanged,
-                    "failed": m.failed,
-                    "bundle": bundle.digest(),
-                }))
-            }
             "set" | "share" | "lease" | "trust" => {
                 let a: SetArgs = args(input)?;
                 checked(&a.next, a.current.as_ref(), &a.others, &a.rules).check()?;
                 let subjects = propose(a.current.as_ref(), &a.next)?;
                 output(&json!({"subjects": subjects}))
-            }
-            "migrate" => {
-                let m = migration(input)?;
-                if m.done.is_empty() && !m.failed.is_empty() {
-                    let mut p = Problems::new();
-                    for f in m.failed {
-                        p.extend(f.problems.under(&f.id));
-                    }
-                    return Err(p);
-                }
-                let bundle = proposal(&m)?;
-                output(&json!({
-                    "subjects": bundle.0,
-                    "bundle": bundle.digest(),
-                    "unchanged": m.unchanged,
-                    "failed": m.failed,
-                }))
             }
             other => Err(unknown_tool(&declaration(), other)),
         }

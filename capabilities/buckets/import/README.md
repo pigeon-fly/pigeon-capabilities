@@ -3,10 +3,9 @@
 Copies a bucket's objects into the space: list, look up, stage, decide, upload, verify and record, resumable across versions.
 
 Component `buckets.import`, layer 4 (Job), depending on `buckets`, `buckets.s3`, `content`,
-`content.archive`, `content.manifest` and `transfer`. Ported from the platform's
-`ingest/engine.rs`, the job half of `ingest/manifest.rs`, and `ingest/shard.rs`.
+`content.archive`, `content.manifest` and `transfer`.
 
-- **Job.** `JobSpec` (the platform's `job.json`, wire names kept): source (`s3` through
+- **Job.** `JobSpec` (`job.json`; the space is `instance` on the wire): source (`s3` through
   `buckets.s3::Source`, or a local folder), destination, dry run, limits, approved minutes,
   continuation, `skip_over`, shard, `only_over` / `only_keys` / `keys` pick-ups, `revalidate`
   and `reopen_kept_archives`. `takes`, `past_last_key`, `picks_up`, `stop_at_ms` (five
@@ -26,9 +25,7 @@ Component `buckets.import`, layer 4 (Job), depending on `buckets`, `buckets.s3`,
   `retry` hint); after three tries an object is recorded `failed` and the run goes on, a
   listing failure fails the run (`buckets.import.list`), and a lookup failure reads the page
   without the index.
-- **Snapshots.** Schema 2 is the machine's state. Schema 1 is a run the platform stopped:
-  `{"job": job.json, "checkpoint": checkpoint.json}`, migrated to a run that resumes from it
-  under the same run id. `RESUMES` is 1 to 2. A snapshot idle for 30 days (`MAX_IDLE_MS`)
+- **Snapshots.** Schema 2 is the machine's state; `RESUMES` is schema 2. A snapshot idle for 30 days (`MAX_IDLE_MS`)
   waits for the person to restart or abandon it.
 - **Write** `start` (effects `Create`, `Spend`): the job, addressed to the space.
 - Tools, with fixtures: `check`, `takes`, `shards`, `start`.

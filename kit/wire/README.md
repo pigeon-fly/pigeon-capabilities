@@ -2,10 +2,11 @@
 
 The contract between Workers (design.md, "`kit::wire`"). Layer 0.
 
-Contract 2 (`CONTRACT = 2`; `accepts(v)` is true for 1 and 2):
+Contract 2 (`CONTRACT = 2`; `accepts(v)` is true for 2 only):
 
 - `Manifest { contract, worker, commit, declarations: Vec<Declaration> }`: a Worker's offer;
-  the host adds it with `Offer::with_remote`.
+  the host adds it with `Offer::with_remote`. `Manifest::parse(&Value)` refuses any other
+  contract (`wire.contract`).
 - `Call { to: Address, args, caller: Signed }` and `Propose { subjects: Vec<Subject>, caller }`,
   both `Message`s (`OP` = `call`, `propose`).
 - `Signed { caller, iat, exp, nonce, context: Option<WorkerContext>, tag }` travels inside the
@@ -19,28 +20,15 @@ Contract 2 (`CONTRACT = 2`; `accepts(v)` is true for 1 and 2):
   `wire.wrong_recipient` (also: a context this receiver cannot check).
 - `Answer { result: Result<Value, Problems> }`: `{"ok": v}` or `{"problems": [...]}`; `ok`,
   `refused`, `decode::<T>()`.
-- `AnyManifest::{V1, V2}`: `parse(&Value)`, `worker()`.
-- `wants(pattern, event)`: event subscription matching, ported.
-
-Contract 1 (`v1`), ported from the platform's `caller.rs` and `wire.rs`:
-
-- `v1::sign`, `sign_with_context` (with `Env`), `sign_at` (the platform's exact output),
-  `verify`, `verify_for`: the `X-Pigeon-Caller` header, `wc1.` for a Worker context. Refusals
-  are the same `wire.*` problems with the old reason (`token_expired`, …) in `data.reason`.
-- `v1::Manifest`, `CapabilityManifest`, `ToolSpec`, `CallRequest`, `Answer`, `Failure`,
-  `FailureKind`; `v1::into_answer` reads a contract 1 answer as a contract 2 one.
+- `wants(pattern, event)`: event subscription matching.
 
 Fixtures: `fixtures/v2/*.json` (call, propose, manifest, both answers) are what this crate
-writes, byte for byte; their tags were checked independently. `fixtures/v1/headers.json` holds
-headers computed independently with the platform's algorithm; `sign_at` must reproduce them and
-`verify_for` accept them.
+writes, byte for byte; their tags were checked independently.
 
-## Deviations
+## Design
 
-- Contract 2 moves the signed caller from a header into the message and signs the whole
-  canonical message rather than a body hash, so a host need not keep raw bytes.
-- `WorkerContext.instance` is `space` in contract 2 (the v1 type keeps `instance`).
-- Contract 1 sections, secrets and wants in a manifest are read as data (`Value`), not typed.
+- The signed caller travels inside the message, and the tag covers the whole canonical message
+  rather than a body hash, so a host need not keep raw bytes.
 
 ## Deferred
 

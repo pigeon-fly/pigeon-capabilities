@@ -16,8 +16,6 @@ use serde_json::{Value, json};
 const RUN: &str = "email-home-a-0a1b2c";
 const A: &str = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447";
 
-const PLATFORM: &str = include_str!("../fixtures/snapshots/0.0.0/platform-run.snap");
-const CLI: &str = include_str!("../fixtures/snapshots/0.0.0/cli-cursors.snap");
 const RECORDED: &str = include_str!("../fixtures/snapshots/0.1.0/searching-inbox.snap");
 
 fn read(text: &str) -> Snapshot {
@@ -34,64 +32,37 @@ fn this() -> Offered {
 }
 
 #[test]
-fn todays_runs_resume_on_this_version_with_a_migration() {
-    let now = Env::test().now_ms;
-    for text in [PLATFORM, CLI] {
-        let s = read(text);
-        assert_eq!(
-            decide_resume(
-                &s,
-                None,
-                &[this()],
-                now,
-                Some(pigeon_email_import::MAX_IDLE_MS)
-            ),
-            Resume::On {
-                version: Version::new(0, 1, 0),
-                migrate: true
-            }
-        );
-        let run = Run::<Import>::resume(s).expect("it migrates");
-        assert_eq!(run.snapshot().schema, 2);
-    }
-    let run = Run::<Import>::resume(read(PLATFORM)).expect("it migrates");
-    let state = run.snapshot().state;
-    assert_eq!(state["settled"]["seq"], 3);
-    assert_eq!(state["folders"]["INBOX"]["last_uid"], 1);
-}
-
-#[test]
 fn a_recorded_run_resumes_without_a_migration() {
     let s = read(RECORDED);
     let now = Env::test().now_ms;
     assert_eq!(
         decide_resume(&s, None, &[this()], now, None),
         Resume::On {
-            version: Version::new(0, 1, 0),
+            version: this().version,
             migrate: false
         }
     );
 }
 
 #[test]
-fn a_version_that_no_longer_reads_schema_one_strands_todays_run() {
-    let s = read(PLATFORM);
+fn a_version_that_no_longer_reads_schema_two_strands_a_recorded_run() {
+    let s = read(RECORDED);
     let later = Offered {
         version: Version::new(1, 0, 0),
         schema: 3,
-        resumes: SchemaRange::new(2, 3),
+        resumes: SchemaRange::only(3),
     };
     let now = Env::test().now_ms;
     assert!(matches!(
         decide_resume(&s, None, &[later], now, None),
         Resume::Stranded(_)
     ));
-    let pin = pigeon_kit::Requirement::parse("^0.1").expect("a requirement");
+    let pin = pigeon_kit::Requirement::parse("^0.2").expect("a requirement");
     assert_eq!(
         decide_resume(&s, Some(&pin), &[this(), later], now, None),
         Resume::On {
-            version: Version::new(0, 1, 0),
-            migrate: true
+            version: this().version,
+            migrate: false
         }
     );
 }
@@ -114,26 +85,10 @@ fn an_idle_or_altered_snapshot_is_not_resumed_on_its_own() {
 }
 
 #[test]
-fn a_bad_schema_one_state_is_refused() {
-    let s = Snapshot::new(
-        "email.import",
-        Version::new(0, 0, 0),
-        1,
-        json!({"from": "platform", "job": job()}),
-    );
-    let Err(problems) = Run::<Import>::resume(s) else {
-        panic!("a schema 1 state with no run resumed");
-    };
-    assert_eq!(problems.codes(), ["email.import.state"]);
-}
-
-#[test]
 fn no_snapshot_holds_a_password() {
-    for text in [PLATFORM, CLI, RECORDED] {
-        let run = Run::<Import>::resume(read(text)).expect("resumes");
-        let state = run.snapshot().state.to_string();
-        assert!(!state.contains("password"), "{state}");
-    }
+    let run = Run::<Import>::resume(read(RECORDED)).expect("resumes");
+    let state = run.snapshot().state.to_string();
+    assert!(!state.contains("password"), "{state}");
 }
 
 /// A run with a dropped connection, snapshotted and resumed before every answer: each resumed

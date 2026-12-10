@@ -5,13 +5,9 @@
 //! [`Problems`]. Every request carries its signed caller ([`Signed`]) inside the message,
 //! HMAC-bound to the operation and the whole canonical message, good for a minute.
 //!
-//! Contract 1 (the platform's `pigeon-contract`) is still accepted while Workers move: [`v1`]
-//! holds its header signing (`X-Pigeon-Caller`), its answers and its manifests, read into the
-//! contract 2 shapes where they map.
-//!
-//! The rule: fields are only added, unknown fields are ignored, and this contract and the one
-//! before it are accepted ([`accepts`]). Golden JSON fixtures of every message, both
-//! contracts, are parsed in this crate's tests.
+//! The rule: fields are only added and unknown fields are ignored. A peer speaking another
+//! contract is refused ([`accepts`]). Golden JSON fixtures of every message are parsed in this
+//! crate's tests.
 //!
 //! ```
 //! use pigeon_kit_address::Address;
@@ -42,8 +38,6 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Value, json};
 use sha2::Sha256;
 
-pub mod v1;
-
 /// The contract version this build speaks. 2: manifests are declarations.
 pub const CONTRACT: u32 = 2;
 
@@ -56,9 +50,9 @@ pub const SKEW_MS: i64 = 5_000;
 /// The version of the signed Worker context.
 pub const WORKER_CONTEXT_VERSION: u32 = 1;
 
-/// Whether a peer speaking `version` is understood: this contract or the one before it.
+/// Whether a peer speaking `version` is understood: this contract only.
 pub fn accepts(version: u32) -> bool {
-    (CONTRACT.saturating_sub(1)..=CONTRACT).contains(&version)
+    version == CONTRACT
 }
 
 /// What a Worker offers: the contract it speaks, its build, and its capabilities'
@@ -88,6 +82,32 @@ impl Manifest {
             commit: commit.into(),
             declarations,
         }
+    }
+
+    /// Reads a peer's manifest, refusing a contract this build does not accept
+    /// (`wire.contract`).
+    pub fn parse(v: &Value) -> Result<Self, Problems> {
+        let contract = v
+            .get("contract")
+            .and_then(Value::as_u64)
+            .and_then(|c| u32::try_from(c).ok())
+            .ok_or_else(|| refused(codes::wire::BAD_REQUEST, "a manifest names its contract"))?;
+        if !accepts(contract) {
+            return Err(Problems::one(
+                Problem::error(
+                    codes::wire::CONTRACT,
+                    format!("contract {contract} is not accepted: this build speaks {CONTRACT}"),
+                )
+                .with("contract", contract)
+                .with("speaks", CONTRACT),
+            ));
+        }
+        serde_json::from_value(v.clone()).map_err(|e| {
+            refused(
+                codes::wire::BAD_REQUEST,
+                &format!("the manifest does not parse: {e}"),
+            )
+        })
     }
 }
 
@@ -170,7 +190,7 @@ fn space_mismatch() -> Problems {
     )
 }
 
-pub(crate) fn refused(code: pigeon_kit_problem::Code, message: &str) -> Problems {
+fn refused(code: pigeon_kit_problem::Code, message: &str) -> Problems {
     Problems::one(Problem::error(code, message))
 }
 
@@ -195,7 +215,7 @@ impl Call {
     }
 }
 
-/// A request to file subjects for approval (was contract 1's `approval` op).
+/// A request to file subjects for approval.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Propose {
     pub subjects: Vec<Subject>,
@@ -336,8 +356,8 @@ pub fn open<'m, M: Message>(
     Ok(signed)
 }
 
-/// The time rules both contracts share.
-pub(crate) fn check_window(iat: i64, exp: i64, now_ms: i64) -> Result<(), Problems> {
+/// The signature's time window.
+fn check_window(iat: i64, exp: i64, now_ms: i64) -> Result<(), Problems> {
     if now_ms < iat.saturating_sub(SKEW_MS) {
         return Err(refused(
             codes::wire::FROM_THE_FUTURE,
@@ -415,60 +435,6 @@ impl<'de> Deserialize<'de> for Answer {
     }
 }
 
-/// A manifest from a peer of either accepted contract.
-#[derive(Clone, Debug, PartialEq)]
-pub enum AnyManifest {
-    V1(v1::Manifest),
-    V2(Manifest),
-}
-
-impl AnyManifest {
-    /// Reads a manifest, refusing a contract this build does not accept (`wire.contract`).
-    pub fn parse(v: &Value) -> Result<Self, Problems> {
-        let contract = v
-            .get("contract")
-            .and_then(Value::as_u64)
-            .and_then(|c| u32::try_from(c).ok())
-            .ok_or_else(|| refused(codes::wire::BAD_REQUEST, "a manifest names its contract"))?;
-        if !accepts(contract) {
-            return Err(Problems::one(
-                Problem::error(
-                    codes::wire::CONTRACT,
-                    format!(
-                        "contract {contract} is not accepted: this build speaks {CONTRACT} and {}",
-                        CONTRACT - 1
-                    ),
-                )
-                .with("contract", contract)
-                .with("speaks", CONTRACT),
-            ));
-        }
-        let bad = |e: serde_json::Error| {
-            refused(
-                codes::wire::BAD_REQUEST,
-                &format!("the manifest does not parse: {e}"),
-            )
-        };
-        if contract == CONTRACT {
-            serde_json::from_value(v.clone())
-                .map(AnyManifest::V2)
-                .map_err(bad)
-        } else {
-            serde_json::from_value(v.clone())
-                .map(AnyManifest::V1)
-                .map_err(bad)
-        }
-    }
-
-    /// The Worker's name.
-    pub fn worker(&self) -> &str {
-        match self {
-            AnyManifest::V1(m) => &m.worker,
-            AnyManifest::V2(m) => &m.worker,
-        }
-    }
-}
-
 /// Whether `event` matches `pattern`: every key of the pattern object equals the event's. A
 /// pattern that is not an object matches nothing; an empty object matches everything.
 pub fn wants(pattern: &Value, event: &Value) -> bool {
@@ -502,8 +468,8 @@ mod tests {
 
     #[test]
     fn contracts() {
-        assert!(accepts(2) && accepts(1));
-        assert!(!accepts(0) && !accepts(3));
+        assert!(accepts(2));
+        assert!(!accepts(0) && !accepts(1) && !accepts(3));
     }
 
     #[test]
@@ -606,13 +572,13 @@ mod tests {
     fn manifests_and_wants() {
         let m = Manifest::new("example-sites", "0000000", vec![]);
         let v = serde_json::to_value(&m).unwrap();
-        assert!(matches!(
-            AnyManifest::parse(&v).unwrap(),
-            AnyManifest::V2(_)
-        ));
+        assert_eq!(Manifest::parse(&v).unwrap(), m);
         let old = json!({"contract": 1, "worker": "example-sites", "capabilities": []});
-        assert_eq!(AnyManifest::parse(&old).unwrap().worker(), "example-sites");
-        let p = AnyManifest::parse(&json!({"contract": 3, "worker": "x"})).unwrap_err();
+        assert_eq!(
+            Manifest::parse(&old).unwrap_err().codes(),
+            ["wire.contract"]
+        );
+        let p = Manifest::parse(&json!({"contract": 3, "worker": "x"})).unwrap_err();
         assert_eq!(p.codes(), ["wire.contract"]);
         assert!(wants(
             &json!({"kind": "mail"}),

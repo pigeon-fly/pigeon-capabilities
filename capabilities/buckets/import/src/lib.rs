@@ -1,13 +1,12 @@
 //! `buckets.import`: copies a bucket's objects into the space (design.md, "Domains and roles"
-//! and "Goal tree"; mapping.md, `ingest/engine.rs` and the job half of `ingest/manifest.rs`).
+//! and "Goal tree").
 //!
 //! - [`JobSpec`]: the run's job (`job.json`, never a secret), which objects it takes
 //!   ([`JobSpec::takes`], shards by [`shard_of`]), and when it stops itself
 //!   ([`JobSpec::stop_at_ms`]).
 //! - [`Import`]: the engine, a [`pigeon_kit::machine::Machine`]. Its host does the I/O the
 //!   effects ask for ([`Ask`]); the run snapshots between pages, resumes across versions
-//!   (schema 2, and schema 1: a run the platform stopped, from its `checkpoint.json`), and
-//!   ends with a [`pigeon_content_manifest::Report`].
+//!   (schema 2), and ends with a [`pigeon_content_manifest::Report`].
 //! - The write `start` (effects `create` and `spend`): the job a person approves.
 #![forbid(unsafe_code)]
 

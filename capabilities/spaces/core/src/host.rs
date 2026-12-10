@@ -4,8 +4,7 @@
 //! One type for every host: where the host keeps its own objects (the ledger, the site's last
 //! manifest, what it uploaded), the mail bucket, the Worker's compatibility date, a borrower's
 //! lender ([`LenderPin`]) or a lender's lease table, lending key and origins ([`LeaseHost`]),
-//! and the runtime's pin (`runtime`, `bundle`). The two hosts' own `host/host.toml` files read
-//! as they are; [`convert`] writes one as `.pigeon/host.toml` with the runtime pinned.
+//! and the runtime's pin (`runtime`, `bundle`).
 
 use std::collections::BTreeMap;
 
@@ -618,31 +617,6 @@ fn is_bucket_name(s: &str) -> bool {
 
 fn is_account(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-/// `host/host.toml` as `.pigeon/host.toml`: its comments kept, the runtime pinned at the top,
-/// and `console = true` for a host whose Worker ran the console. Refused when it does not read.
-pub fn convert(old: &str, runtime: &str, bundle: &str, console: bool) -> Result<String, Problems> {
-    HostSettings::parse(OLD_PATH, old)?;
-    let mut head = String::from(
-        "# The space's host settings: what the record does not name. The runtime\n\
-         # (pigeon-capabilities, runtime/) reads them; `runtime` and `bundle` pin its version.\n",
-    );
-    if !runtime.is_empty() {
-        head.push_str(&format!("runtime = \"{runtime}\"\n"));
-    }
-    if !bundle.is_empty() {
-        head.push_str(&format!("bundle = \"{bundle}\"\n"));
-    }
-    if console {
-        head.push_str(
-            "# The console and its executor run in the space's Worker.\nconsole = true\n",
-        );
-    }
-    head.push('\n');
-    let text = format!("{head}{old}");
-    HostSettings::parse(PATH, &text)?;
-    Ok(text)
 }
 
 #[cfg(test)]

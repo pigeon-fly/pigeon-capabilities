@@ -1,7 +1,6 @@
 # pigeon-spaces
 
-A space's record: what it runs, where, and whom it trusts. Ported from the platform's
-`instances/record.rs` and `layout.rs`, reshaped as design.md says.
+A space's record: what it runs, where, and whom it trusts, as design.md says.
 
 Component `spaces`, layer 1 (Core).
 
@@ -27,8 +26,7 @@ Component `spaces`, layer 1 (Core).
   named, so a secret such as a forward address never sits in the record.
 - **Face**: `[[zone]]` and `[[borrow]]` carry `face`, `gate` (the default: the passkey gate
   until a visitor signs in, and for a borrowed name the lender's answer for a name never
-  given) or `site` (public). `migrate` writes `face = "site"` for today's records, whose sites
-  are public.
+  given) or `site` (public).
 - `parse` / `to_toml`: the record as a person writes it.
 - `check::validate(record, others, rules)`: every problem, alone and against the other spaces'
   records (one home space; Workers, buckets, hosts and borrowed names claimed once; the
@@ -41,23 +39,19 @@ Component `spaces`, layer 1 (Core).
   `trust_peers`). `trust` is declared a trust write (never delegable); its subject's `peer` is the
   other platform's home space (`home-b@platform-b.example.test`), so both platforms' owners
   approve.
-- `migrate`: today's stored instance records, in the flat or the reshaped layout, to the new
-  form (`migrate`, `migrate_all`), and the one bundle that approves it all (`proposal`).
 - `host`: a space's host settings, `.pigeon/host.toml` (`HostSettings`). `console` is
   `ConsoleMode`: `false` (`Off`), `true` (`On`: the owner's page, local passkey approvals, the
   proposal queue, the executor, federation's endpoints) or `"headless"` (`Headless`: the queue,
   the executor and federation, no page; proposals approved only by the remote `approvers`).
   `runs_executor`, `serves_console_page`, `headless`. A headless console needs
   `federation = true` and an approver; a borrower on the runtime needs a console.
-- Tools: `parse`, `validate`, `digest`, `diff`, `migration` (reads); `set`, `share`, `lease`,
-  `trust`, `migrate` (writes, answering the subjects to propose).
+- Tools: `parse`, `validate`, `digest`, `diff` (reads); `set`, `share`, `lease`, `trust`
+  (writes, answering the subjects to propose).
 
 ## Deferred
 
 - The route table's own rules (overlaps, longest prefix, reserved paths) are `web.routes`'; a
   lent name's words are `spaces.names`'; capabilities' pins, placements and options are checked
   against declarations by `spaces.catalogue::resolve`.
-- Capability-specific record checks the platform made (mail claims between tenants, the data
-  store's name, CI ownership, publishing's repository rules) move with those capabilities.
-- Today's provider fields (`backblaze`, `team_id`, `spaces`, ...) migrate as each capability's
-  `options` unchanged; splitting them into `buckets.<provider>` waits for those crates.
+- Capability-specific record checks (mail claims between tenants, CI ownership, publishing's
+  repository rules) belong to those capabilities.
