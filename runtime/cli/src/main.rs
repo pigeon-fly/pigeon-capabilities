@@ -267,11 +267,13 @@ fn find_root(given: Option<PathBuf>) -> Result<PathBuf> {
     }
 }
 
-/// What the runtime carries: `site` and `email.receive`, inline in the space's Worker.
+/// What the runtime carries: `site` and `email.receive` inline in the space's Worker, and
+/// `buckets.import`, run by the space's `Importer` Durable Object (and by `pigeon import`).
 pub fn offer() -> Offer {
     pigeon_spaces_host::offer(vec![
         pigeon_site::declaration(),
         pigeon_email_receive::declaration(),
+        pigeon_buckets_import::declaration(),
     ])
 }
 

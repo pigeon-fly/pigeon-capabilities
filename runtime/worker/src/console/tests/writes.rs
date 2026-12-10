@@ -6,7 +6,6 @@ use base64::Engine as _;
 use pigeon_buckets_import::{DestSpec, JobSpec, SourceSpec};
 use pigeon_kit::address::Address;
 use pigeon_kit::change::{Observed, Subject};
-use pigeon_kit::declare::{Offered, Placement};
 use pigeon_runtime_transport::console::{WRITE_PATH, WriteSubmission};
 use sha2::Digest as _;
 
@@ -16,13 +15,25 @@ use crate::store::update;
 
 const ORIGIN: &str = "https://rough-pear.example.test";
 
-/// The console with `buckets.import` carried, as a runtime that carries it does.
+/// The console as runtime 0.6.0 makes it, carrying `buckets.import`.
 fn import_config() -> Config {
+    let cfg = config();
+    assert!(
+        cfg.offer
+            .entries
+            .iter()
+            .any(|e| e.declaration.name == pigeon_buckets_import::NAME),
+        "the runtime carries buckets.import (0.6.0)"
+    );
+    cfg
+}
+
+/// A console whose runtime does not carry `buckets.import`, as one before 0.6.0.
+fn without_import() -> Config {
     let mut cfg = config();
-    cfg.offer.entries.push(Offered::new(
-        pigeon_buckets_import::declaration(),
-        Placement::Inline,
-    ));
+    cfg.offer
+        .entries
+        .retain(|e| e.declaration.name != pigeon_buckets_import::NAME);
     cfg
 }
 
@@ -325,7 +336,7 @@ fn an_approved_start_is_handed_on_once_and_audited() {
 #[test]
 fn an_expired_stale_refused_or_uncarried_start_never_runs() {
     let cfg = import_config();
-    let plain = config();
+    let plain = without_import();
     let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
     let console = Console::new(&cfg, &site, &mail, &api);
     let owner = Owner::enrol(&site);
@@ -414,7 +425,7 @@ fn an_expired_stale_refused_or_uncarried_start_never_runs() {
 #[test]
 fn a_write_is_refused_when_proposed_unless_it_is_this_space_s_carried_and_checks() {
     let cfg = import_config();
-    let plain = config();
+    let plain = without_import();
     let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
     let console = Console::new(&cfg, &site, &mail, &api);
 

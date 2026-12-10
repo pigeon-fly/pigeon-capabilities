@@ -81,8 +81,8 @@ natively on fakes). An approved `buckets.import.start` is kept by the executor a
 `_pigeon/console/runs/<run>.json` (`queued`), and the console orders the object to `/start`
 it (or `/stop` it) once its request or alarm is done; the object's alarm also takes every run
 kept `queued` or `stopping`, and looks again hourly, so a lost order loses nothing.
-This build's offer does not carry `buckets.import` yet (it goes in with the next runtime
-version's `release.json`, plan.md B6), so until then no space that selects it loads.
+The offer carries `buckets.import` from runtime 0.6.0 (`release.json`'s `inline`): a space
+selects it with a pin such as `^0.4` and a `[buckets] content` bucket.
 
 - **Admission.** A job is run only if it writes to this space's `[buckets] content` bucket
   and reads the bucket the selection names (`source`, `endpoint`, `region`, `bucket`, within

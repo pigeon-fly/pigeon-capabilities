@@ -19,11 +19,13 @@ use crate::lend::Pinned;
 /// The space baked in at build time; empty when none was.
 pub const BAKED: &str = include_str!(concat!(env!("OUT_DIR"), "/baked.json"));
 
-/// What the runtime carries: `site` and `email.receive`, inline in the space's Worker.
+/// What the runtime carries: `site` and `email.receive` inline in the space's Worker, and
+/// `buckets.import`, run by the space's `Importer` Durable Object (and by `pigeon import`).
 pub fn offer() -> Offer {
     pigeon_spaces_host::offer(vec![
         pigeon_site::declaration(),
         pigeon_email_receive::declaration(),
+        pigeon_buckets_import::declaration(),
     ])
 }
 

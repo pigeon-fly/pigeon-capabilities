@@ -4,7 +4,6 @@
 //! it for a proposer key or a headless console.
 
 use pigeon_buckets_import::{DestSpec, JobSpec};
-use pigeon_kit::declare::{Offered, Placement};
 use pigeon_runtime_transport::console::{WRITE_PATH, WriteSubmission};
 use pigeon_web_console::host::imports as view;
 use pigeon_web_console::host::imports::manifest::{
@@ -19,10 +18,13 @@ use super::*;
 /// rough-pear carrying and selecting `buckets.import`, with a content bucket.
 fn import_config() -> Config {
     let mut cfg = config();
-    cfg.offer.entries.push(Offered::new(
-        pigeon_buckets_import::declaration(),
-        Placement::Inline,
-    ));
+    assert!(
+        cfg.offer
+            .entries
+            .iter()
+            .any(|e| e.declaration.name == pigeon_buckets_import::NAME),
+        "the runtime carries buckets.import (0.6.0)"
+    );
     cfg.record.capabilities.insert(
         "buckets.import".into(),
         serde_json::from_value(json!({

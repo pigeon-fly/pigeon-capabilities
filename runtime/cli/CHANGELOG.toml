@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.6.0"
+summary = "Runtime 0.6.0: bucket imports. Offers `buckets.import` 0.4.0 (a space pins `^0.4`, with a `[buckets] content` bucket); `pigeon import` runs one from a folder or bucket on this machine; `pigeon propose-write`, `pigeon secret set` and `pigeon approve-delegated`; `pigeon status` lists runs, secret slots, held approvals and grants. Plans with spaces.plan 0.7.0 (the `IMPORTER` Durable Object, migration tag v2), so it plans from itself only."
+
+[[entry]]
 version = "0.5.0"
 summary = "Runtime 0.5.0: `pigeon convert-host` is gone (every host has its `.pigeon/host.toml`; spaces 0.6.0 drops `host::convert`). Builds sites with site 0.2.5, which no longer converts the old templates."
 

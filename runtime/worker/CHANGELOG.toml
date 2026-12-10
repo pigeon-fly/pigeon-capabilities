@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.6.0"
+summary = "Runtime 0.6.0: bucket imports. Carries `buckets.import` 0.4.0, run by the `Importer` Durable Object (`IMPORTER`) into the `CONTENT` bucket; capability writes as proposals; Worker secrets set with the passkey; the Imports view (status, stop, restart, abandon, a start form); delegation grants and held approvals. Its plan adds the `IMPORTER` binding and migration (spaces.plan 0.7.0, cloud.cloudflare 0.4.0)."
+
+[[entry]]
 version = "0.5.0"
 summary = "Runtime 0.5.0: runs spaces 0.6.0 and site 0.2.5 inline, without the old platform's compatibility (the record migration and `spaces.migration`/`spaces.migrate`, the old templates' `site.convert`)."
 

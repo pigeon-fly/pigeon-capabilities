@@ -145,8 +145,8 @@ pub struct SpaceImports {
     pub settings: HostSettings,
 }
 
-/// Reads the record and settings as data: a record that selects `buckets.import` is read
-/// without the runtime's offer, which carries it only from its next release (plan.md B6).
+/// Reads the record and settings as data, the selection's options as `pigeon import` needs
+/// them (the runtime's offer carries `buckets.import` from 0.6.0).
 pub fn space_imports(root: &Path) -> Result<SpaceImports> {
     let record_text =
         std::fs::read_to_string(root.join(".pigeon/space.toml")).context(".pigeon/space.toml")?;
