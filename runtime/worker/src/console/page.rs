@@ -261,6 +261,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     Some(ps.iter().filter(|(_, p)| !p.revoked).count()),
                 )
             }
+            super::secrets::SETTINGS_SECRETS => self.secrets_view(now).await?,
             _ => Reply::error(404, "no such view"),
         };
         self.mark("view");

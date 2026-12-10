@@ -5,6 +5,7 @@
 //! the lender answers for a name it never gave: the one refusal (`gate::refused_page`, an empty
 //! 404) for every path but the sign-in page at `gate::PATH` (`/_pigeon/gate/`), a fresh
 //! challenge of the same shape, and `gate::refused()` for every failed verify or enrolment.
+//! Worker secrets a selection names are entered with the passkey ([`secrets`]).
 //! Signed in, the page goes to [`Config::page`] (`/console/`, or `/` on a lent name that serves
 //! no site).
 //! Only three things are let past without a session, each with its own secret: the gate's
@@ -32,6 +33,7 @@ pub mod index;
 pub mod page;
 pub mod proposals;
 pub mod run;
+pub mod secrets;
 pub mod writes;
 
 use pigeon_cloud_cloudflare::machine::executor::Executor;
@@ -420,6 +422,23 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     ("/_pigeon/console/proposers/revoke", _, true) => {
                         Some(self.proposer_revoke(req).await.unwrap_or_else(|r| r))
                     }
+                    (secrets::SECRET_BEGIN, _, true) => Some(
+                        self.secret_begin(session, req, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
+                    (secrets::SECRET_FINISH, _, true) => Some(
+                        self.secret_finish(session, req, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
+                    (secrets::SECRET_APPROVE_BEGIN | secrets::SECRET_APPROVE_FINISH, _, true) => {
+                        Some(
+                            self.secret_approve(session, req, env)
+                                .await
+                                .unwrap_or_else(|r| r),
+                        )
+                    }
                     ("/_pigeon/console/signout", _, true) => {
                         Some(self.sign_out(req).await.unwrap_or_else(|r| r))
                     }
@@ -437,7 +456,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let post = req.method == "POST";
         let r = match (path, get, post) {
             ("/_pigeon/console/account", true, _) => self.snapshot_reply().await,
-            (STATUS, true, _) => self.status_reply().await,
+            (STATUS, true, _) => self.status_reply(env.now_ms).await,
             ("/_pigeon/stage/missing", _, true) => self.stage_missing(req).await,
             (p, _, true)
                 if p.strip_prefix('/')
@@ -450,6 +469,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             (proposals::PLAN_PATH, _, true) => self.dry_plan(req, env).await,
             (pigeon_runtime_transport::console::READ_PATH, _, true) => {
                 self.ask_zones(req, env).await
+            }
+            // A headless console has no page to approve a secret on.
+            (secrets::SECRET_PROPOSE, _, true) if !self.cfg.headless() => {
+                self.secret_propose(id, req, env).await
+            }
+            (secrets::SECRET_PUT, _, true) if !self.cfg.headless() => {
+                self.secret_put(req, env).await
             }
             _ => return None,
         };

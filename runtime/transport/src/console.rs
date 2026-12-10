@@ -42,8 +42,6 @@ pub const FEATURE_READ_AT: &str = "read_at_ms";
 pub const FEATURE_PLAN: &str = "plan";
 /// ... and takes a capability write's subject as a proposal at [`WRITE_PATH`].
 pub const FEATURE_WRITES: &str = "writes";
-/// Every feature this build's console has, as its status lists them.
-pub const FEATURES: &[&str] = &[FEATURE_READ_AT, FEATURE_PLAN, FEATURE_WRITES];
 
 /// Where a proposer proposes a capability write's subject ([`WriteSubmission`]) in place of a
 /// host plan: `<space>:buckets.import.start` with its job. The console checks it against what
@@ -59,6 +57,17 @@ pub struct WriteSubmission {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,
 }
+
+/// Secrets entered with the passkey (plan.md B2): `web.console::host::secrets`'
+/// `SECRET_PROPOSE` and `SECRET_PUT`, and the status's `secrets`.
+pub const FEATURE_SECRET: &str = "secret";
+/// Every feature this build's console has, as its status lists them.
+pub const FEATURES: &[&str] = &[
+    FEATURE_READ_AT,
+    FEATURE_PLAN,
+    FEATURE_WRITES,
+    FEATURE_SECRET,
+];
 
 /// The file beside a release's bundle (`runtime/releases/<v>/compat.json`; never in the
 /// bundle, since `release.json` takes no other key) naming the Workers whose planning that

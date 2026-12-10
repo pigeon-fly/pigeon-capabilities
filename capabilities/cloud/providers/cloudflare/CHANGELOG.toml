@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.0"
+breaking = true
+summary = "Worker secrets entered with a passkey (plan.md B2): `machine::Effect::PutSecret` (set a Worker's secret to the value the runtime holds for the run by its SHA-256; the transcript names only the Worker and the secret) and `executor::PutSecret`, a job that mints a token for Workers Scripts Write alone, puts the secret and revokes the token. `executor::check_secret_name` refuses names a selection cannot give and the runtime's own (`RUNTIME_NAMES`: `MINT_KEY`, `ENROL`, `LEND_KEY`, `TRUST_KEY`, `FORWARD_TO`, the bindings, every `PIGEON_` name)."
+migration = "Runtimes answering `machine::Effect` add `PutSecret`: look the value up by its SHA-256 where the runtime holds it for this run (never a bucket), check it, and send `Account::put_secret` with the effect's key."
+
+[[entry]]
 version = "0.3.5"
 summary = "The content bucket and the importer's object (plan.md, B1): with `[buckets] content`, `apply::bindings_for` binds it as `CONTENT` after `AUDIT`, and an upload carrying spaces.plan 0.7.0's `importer` binds its class as `IMPORTER` (`IMPORTER_BINDING`) after `EXECUTOR`. `migration_for` makes every class not made yet in one migration to the last of their tags: from nothing `v2` with `Executor` and `Importer`, from `v1` `v2` with `Importer` alone, at `v2` none. An upload without them is unchanged."
 

@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.3"
+summary = "Worker secrets entered with the passkey (plan.md B2), `host::secrets`: a hosted Worker's secret slots are the `${NAME}`s its record's selections name (`writes::selected_slots`, `slot_selected`), bound as a secret write with the host's own slot check (`writes::bind_with`; `bind` is it with the declared slots). The paths: pasted on the page and confirmed in one ceremony (`SECRET_BEGIN`, `SECRET_FINISH`), or proposed by the command line as the value's hash (`SECRET_PROPOSE`), approved by the owner (`SECRET_APPROVE_BEGIN`, `SECRET_APPROVE_FINISH`) and then sent once (`SECRET_PUT`). What is kept: `SecretSet` (when, by whom; never the value or its hash) and `SecretWaiting` (the slot and the hash, 15 minutes). Settings has a Secrets section (`secrets_section`): each slot `set` or `not set`, a field and Set with passkey, and what the command line proposed with Approve with passkey; the script hashes the value before the passkey and sends it only at the finish."
+
+[[entry]]
 version = "0.4.2"
 summary = "The page's column is 1076px with a 20px gutter (1036px of content), a site's column, in px: at 0.4.1 it was 64rem of the console's 13px type, 832px."
 

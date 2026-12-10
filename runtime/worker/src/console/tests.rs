@@ -104,6 +104,8 @@ struct Api {
     metadata: RefCell<Value>,
     /// The buckets made, which a later read lists.
     buckets: RefCell<Vec<String>>,
+    /// The Worker secrets put: the request's body, whole.
+    secrets: RefCell<Vec<Value>>,
 }
 
 impl pigeon_runtime_transport::Http for Api {
@@ -142,6 +144,12 @@ impl pigeon_runtime_transport::Http for Api {
                 ok(json!({}))
             }
             w if w.starts_with("PUT /r2/buckets/") && w.ends_with("/lock") => ok(json!({})),
+            w if w.starts_with("PUT /workers/scripts/") && w.ends_with("/secrets") => {
+                if let Body::Json(b) = &r.body {
+                    self.secrets.borrow_mut().push(b.clone());
+                }
+                ok(json!({"name": "x", "type": "secret_text"}))
+            }
             w if w.starts_with("PUT /workers/scripts/") => {
                 if let Body::Multipart(parts) = &r.body {
                     *self.uploaded.borrow_mut() = parts.iter().map(|p| p.name.clone()).collect();
@@ -1298,7 +1306,7 @@ fn a_proposal_planned_otherwise_is_refused_with_the_plan_here() {
 }
 
 /// The status says what the console takes beyond 0.4.0's, so the command line sends a
-/// proposal's read and asks for a dry plan only where they are read.
+/// proposal's read, asks for a dry plan and sets a secret only where they are read.
 #[test]
 fn the_status_lists_the_features_the_command_line_may_use() {
     let cfg = config();
@@ -1310,7 +1318,10 @@ fn the_status_lists_the_features_the_command_line_may_use() {
     let Some(Reply::Json { body, .. }) = r else {
         panic!("{r:?}");
     };
-    assert_eq!(body["features"], json!(["read_at_ms", "plan", "writes"]));
+    assert_eq!(
+        body["features"],
+        json!(["read_at_ms", "plan", "writes", "secret"])
+    );
 }
 
 use pigeon_web_console::host;
@@ -1622,3 +1633,440 @@ fn older_pages_and_settings_are_read_when_opened() {
 }
 
 mod writes;
+
+// Secrets entered with the passkey (plan.md B2).
+
+/// A record whose `email.receive` selection names two secrets: one a capability may have, one
+/// the runtime's own.
+const SECRET_RECORD: &str = r#"
+id = "rough-pear"
+title = "rough-pear"
+account = { kind = "home" }
+worker = "space"
+
+[capabilities.site]
+pin = "^0.2"
+placement = "inline"
+
+[capabilities."email.receive"]
+pin = "^0.1"
+placement = "inline"
+
+[capabilities."email.receive".options]
+addresses = ["mail"]
+source_key = "${SOURCE_SECRET}"
+lend = "${LEND_KEY}"
+
+[[borrow]]
+name = "rough-pear.example.test"
+from = "tenant-a"
+
+[[site]]
+name = "main"
+bucket = "space-site"
+build = ".pigeon/site.toml"
+template = "site@1"
+
+[[route]]
+hosts = ["rough-pear.example.test"]
+path = "/"
+site = "main"
+"#;
+
+/// The value entered in these tests: it must turn up in the API's request alone.
+const VALUE: &str = "value-of-the-example-key";
+
+/// rough-pear's owner, signed in, with a passkey: what the browser would answer.
+struct Signer {
+    key: p256::ecdsa::SigningKey,
+    session: auth::SessionRecord,
+    count: std::cell::Cell<u32>,
+}
+
+impl Signer {
+    fn enrol(state: &Memory) -> Signer {
+        use base64::Engine as _;
+        let key = p256::ecdsa::SigningKey::from_slice(&[5; 32]).unwrap();
+        let point = key.verifying_key().to_encoded_point(false);
+        let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        let credential = pigeon_identity_passkeys::Credential {
+            id: "cred-a".into(),
+            person: "owner".into(),
+            rp_id: "rough-pear.example.test".into(),
+            point: b64.encode(point.as_bytes()),
+            sign_count: 0,
+            origin: "https://rough-pear.example.test".into(),
+        };
+        block(put_json(
+            state,
+            &at::passkey(&hash("cred-a")),
+            &pigeon_web_console::host::Stored {
+                credential,
+                added_ms: NOW,
+                how: "enrolment".into(),
+            },
+        ))
+        .unwrap();
+        Signer {
+            key,
+            session: owner_session(),
+            count: std::cell::Cell::new(0),
+        }
+    }
+
+    /// The browser's answer to `options`' challenge.
+    fn answer(&self, options: &Value) -> Value {
+        use base64::Engine as _;
+        use p256::ecdsa::signature::Signer as _;
+        use sha2::Digest as _;
+        let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        self.count.set(self.count.get() + 1);
+        let challenge = options["challenge"].as_str().expect("a challenge");
+        let client = serde_json::to_vec(&json!({
+            "type": "webauthn.get", "challenge": challenge,
+            "origin": "https://rough-pear.example.test",
+        }))
+        .unwrap();
+        let mut data = sha2::Sha256::digest(b"rough-pear.example.test").to_vec();
+        data.push(0x05);
+        data.extend_from_slice(&self.count.get().to_be_bytes());
+        let mut signed = data.clone();
+        signed.extend_from_slice(&sha2::Sha256::digest(&client));
+        let sig: p256::ecdsa::Signature = self.key.sign(&signed);
+        json!({
+            "id": "cred-a",
+            "clientDataJSON": b64.encode(&client),
+            "authenticatorData": b64.encode(&data),
+            "signature": b64.encode(sig.to_der().as_bytes()),
+        })
+    }
+}
+
+fn json_of(r: Option<Reply>) -> (u16, Value) {
+    match r {
+        Some(Reply::Json { status, body, .. }) => (status, body),
+        other => panic!("not JSON: {other:?}"),
+    }
+}
+
+/// Every object in `m`, as text.
+fn all_text(m: &Memory) -> String {
+    m.objects
+        .borrow()
+        .iter()
+        .map(|(k, (b, _, _))| format!("{k}: {}\n", String::from_utf8_lossy(b)))
+        .collect()
+}
+
+/// The owner pastes a value and confirms it with the passkey in one ceremony: it is set as the
+/// Worker's secret on a token minted for that alone, revoked after. The value is in the API's
+/// request and nowhere else: no object, audit record, token record, answer or status; the
+/// status and Settings say only `set`.
+#[test]
+fn a_secret_is_set_with_the_passkey_and_kept_nowhere() {
+    let cfg = config_of(SECRET_RECORD, SETTINGS);
+    let (site, mail, audit, api) = (
+        Memory::default(),
+        Memory::default(),
+        Memory::default(),
+        Api::default(),
+    );
+    *site.now_ms.borrow_mut() = NOW;
+    let owner = Signer::enrol(&site);
+    let mut console = Console::new(&cfg, &site, &mail, &api);
+    console.mint_key = Some("parent".into());
+    console.audit = Some(&audit);
+    let who = Who::Owner(owner.session.clone());
+    let mut answers = String::new();
+    let mut ask = |path: &'static str, body: Value| {
+        let bytes = body.to_string().into_bytes();
+        let r = json_of(block(console.route(
+            &who,
+            &post(&cfg, path, &bytes),
+            &env(),
+        )));
+        answers.push_str(&r.1.to_string());
+        r
+    };
+
+    // Not before the status says it is not set.
+    let slots = json!({"capability": "email.receive", "slot": "SOURCE_SECRET"});
+    let with = |extra: Value| {
+        let mut b = slots.clone();
+        b.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        b
+    };
+    let (status, options) = ask(
+        secrets::SECRET_BEGIN,
+        with(json!({"hash": pigeon_identity_passkeys::value_hash(VALUE)})),
+    );
+    assert_eq!(status, 200, "{options}");
+    // A value other than the one whose hash began finds no challenge.
+    let other = ask(
+        secrets::SECRET_FINISH,
+        with(json!({"value": "another-value", "assertion": owner.answer(&options)})),
+    );
+    assert_eq!(other.0, 403, "{}", other.1);
+    let (status, options) = ask(
+        secrets::SECRET_BEGIN,
+        with(json!({"hash": pigeon_identity_passkeys::value_hash(VALUE)})),
+    );
+    assert_eq!(status, 200);
+    let (status, set) = ask(
+        secrets::SECRET_FINISH,
+        with(json!({"value": VALUE, "assertion": owner.answer(&options)})),
+    );
+    assert_eq!(status, 200, "{set}");
+    assert_eq!(set["status"], "set");
+
+    // The API got it, on a token minted for it and revoked after.
+    let put = api.secrets.borrow();
+    assert_eq!(put.len(), 1);
+    assert_eq!(put[0]["name"], "SOURCE_SECRET");
+    assert_eq!(put[0]["text"], VALUE);
+    let calls = api.calls.borrow();
+    let secret_call = calls
+        .iter()
+        .find(|(w, _)| w.ends_with("/secrets"))
+        .expect("the secret was put");
+    assert_eq!(
+        secret_call,
+        &(
+            "PUT /workers/scripts/space/secrets".to_owned(),
+            "value-1".to_owned()
+        )
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|(w, t)| w == "DELETE /tokens/tok-1" && t == "parent")
+    );
+    drop((put, calls));
+
+    // What is kept, audited and answered says `set`, never the value or its hash.
+    let status = json_of(block(console.route(
+        &Who::Proposer { id: "cli".into() },
+        &Req {
+            method: "GET",
+            path: STATUS,
+            cookie: None,
+            authorization: None,
+            origin: None,
+            body: b"",
+        },
+        &env(),
+    )))
+    .1;
+    assert_eq!(
+        status["secrets"]["slots"].as_array().unwrap().len(),
+        1,
+        "{status}"
+    );
+    assert_eq!(status["secrets"]["slots"][0]["slot"], "SOURCE_SECRET");
+    assert_eq!(status["secrets"]["slots"][0]["set"], true);
+    let mut req = post(&cfg, secrets::SETTINGS_SECRETS, b"");
+    req.method = "GET";
+    let view = json_of(block(console.route(&who, &req, &env()))).1;
+    assert!(view["html"].as_str().unwrap().contains("<td>set <span"));
+    let hash = pigeon_identity_passkeys::value_hash(VALUE);
+    for text in [
+        all_text(&site),
+        all_text(&mail),
+        all_text(&audit),
+        answers.clone(),
+        status.to_string(),
+        view.to_string(),
+    ] {
+        assert!(!text.contains(VALUE), "the value is kept or shown: {text}");
+        assert!(
+            !text.contains(&hash),
+            "the value's hash is kept or shown: {text}"
+        );
+    }
+    assert!(all_text(&audit).contains("secret SOURCE_SECRET of email.receive set by owner"));
+    assert!(
+        !site
+            .keys(pigeon_web_console::host::secrets::at::SECRETS)
+            .is_empty()
+    );
+}
+
+/// Only a slot the record's selections name is taken, and never one of the runtime's own;
+/// nothing is asked of the API without the parent key or before a passkey.
+#[test]
+fn a_secret_goes_only_into_a_slot_a_selection_names() {
+    let cfg = config_of(SECRET_RECORD, SETTINGS);
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let owner = Signer::enrol(&site);
+    let mut console = Console::new(&cfg, &site, &mail, &api);
+    let who = Who::Owner(owner.session.clone());
+    let begin = |console: &Console<'_, Memory, Api>, slot: &str| {
+        let body = json!({"capability": "email.receive", "slot": slot,
+            "hash": pigeon_identity_passkeys::value_hash(VALUE)})
+        .to_string();
+        json_of(block(console.route(
+            &who,
+            &post(&cfg, secrets::SECRET_BEGIN, body.as_bytes()),
+            &env(),
+        )))
+    };
+    assert_eq!(begin(&console, "SOURCE_SECRET").0, 409, "no parent key yet");
+    console.mint_key = Some("parent".into());
+    assert_eq!(begin(&console, "SOURCE_SECRET").0, 200);
+    for slot in ["LEND_KEY", "OTHER_SECRET", "MINT_KEY"] {
+        let (status, body) = begin(&console, slot);
+        assert_eq!(status, 422, "{slot}: {body}");
+    }
+    assert_eq!(
+        console
+            .slots()
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect::<Vec<_>>(),
+        ["SOURCE_SECRET"],
+        "the runtime's own are not offered"
+    );
+    // A finish with no passkey's answer, or one for no challenge, sets nothing.
+    let body = json!({"capability": "email.receive", "slot": "SOURCE_SECRET", "value": VALUE,
+        "assertion": {"id": "cred-a", "clientDataJSON": "", "authenticatorData": "", "signature": ""}})
+    .to_string();
+    let (status, answer) = json_of(block(console.route(
+        &who,
+        &post(&cfg, secrets::SECRET_FINISH, body.as_bytes()),
+        &env(),
+    )));
+    assert_eq!(status, 403);
+    assert!(!answer.to_string().contains(VALUE));
+    // A body that does not read is refused without repeating it.
+    let (status, answer) = json_of(block(console.route(
+        &who,
+        &post(
+            &cfg,
+            secrets::SECRET_FINISH,
+            format!("{{\"value\": \"{VALUE}\"").as_bytes(),
+        ),
+        &env(),
+    )));
+    assert_eq!(status, 400);
+    assert!(!answer.to_string().contains(VALUE));
+    assert!(
+        api.calls.borrow().is_empty(),
+        "nothing was asked of the API"
+    );
+    assert!(!all_text(&site).contains(VALUE));
+}
+
+/// `pigeon secret set`: the command line proposes the slot and the value's hash; the owner
+/// approves it with the passkey; then the value, sent once, is set. It waits in the command
+/// line's memory alone: no object holds it.
+#[test]
+fn the_command_line_s_secret_is_approved_then_sent_once() {
+    let cfg = config_of(SECRET_RECORD, SETTINGS);
+    let (site, mail, audit, api) = (
+        Memory::default(),
+        Memory::default(),
+        Memory::default(),
+        Api::default(),
+    );
+    *site.now_ms.borrow_mut() = NOW;
+    let owner = Signer::enrol(&site);
+    let mut console = Console::new(&cfg, &site, &mail, &api);
+    console.mint_key = Some("parent".into());
+    console.audit = Some(&audit);
+    let cli = Who::Proposer {
+        id: "cli-key".into(),
+    };
+    let who = Who::Owner(owner.session.clone());
+    let mut answers = String::new();
+    let mut ask = |w: &Who, path: &'static str, body: Value| {
+        let bytes = body.to_string().into_bytes();
+        let req = match w {
+            Who::Owner(_) => post(&cfg, path, &bytes),
+            _ => proposer_post(path, &bytes),
+        };
+        let r = json_of(block(console.route(w, &req, &env())));
+        answers.push_str(&r.1.to_string());
+        r
+    };
+    let hash = pigeon_identity_passkeys::value_hash(VALUE);
+    let (status, proposed) = ask(
+        &cli,
+        secrets::SECRET_PROPOSE,
+        json!({"capability": "email.receive", "slot": "SOURCE_SECRET", "hash": hash}),
+    );
+    assert_eq!(status, 200, "{proposed}");
+    let id = proposed["id"].as_str().unwrap().to_owned();
+    // A runtime's name, or one no selection names, is refused at once.
+    for slot in ["LEND_KEY", "OTHER"] {
+        let r = ask(
+            &cli,
+            secrets::SECRET_PROPOSE,
+            json!({"capability": "email.receive", "slot": slot, "hash": hash}),
+        );
+        assert_eq!(r.0, 422, "{slot}");
+    }
+    // Not before the owner approves; a proposer cannot approve.
+    let early = ask(&cli, secrets::SECRET_PUT, json!({"id": id, "value": VALUE}));
+    assert_eq!(early.0, 409, "{}", early.1);
+    let body = json!({"id": id}).to_string();
+    let cannot = block(console.route(
+        &cli,
+        &proposer_post(secrets::SECRET_APPROVE_BEGIN, body.as_bytes()),
+        &env(),
+    ));
+    assert!(
+        cannot.is_none(),
+        "a proposer's request there is refused: {cannot:?}"
+    );
+    let mut req = post(&cfg, secrets::SETTINGS_SECRETS, b"");
+    req.method = "GET";
+    let view = json_of(block(console.route(&who, &req, &env()))).1;
+    assert!(
+        view["html"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("data-secret-approve=\"{id}\""))
+    );
+    let (status, options) = ask(&who, secrets::SECRET_APPROVE_BEGIN, json!({"id": id}));
+    assert_eq!(status, 200, "{options}");
+    let (status, approved) = ask(
+        &who,
+        secrets::SECRET_APPROVE_FINISH,
+        json!({"id": id, "assertion": owner.answer(&options)}),
+    );
+    assert_eq!(status, 200, "{approved}");
+    assert!(api.secrets.borrow().is_empty(), "approving sends nothing");
+    // Another value than the one approved is refused; the approved one is set, once.
+    let wrong = ask(
+        &cli,
+        secrets::SECRET_PUT,
+        json!({"id": id, "value": "another"}),
+    );
+    assert_eq!(wrong.0, 422);
+    let (status, set) = ask(&cli, secrets::SECRET_PUT, json!({"id": id, "value": VALUE}));
+    assert_eq!(status, 200, "{set}");
+    assert_eq!(api.secrets.borrow()[0]["text"], VALUE);
+    let again = ask(&cli, secrets::SECRET_PUT, json!({"id": id, "value": VALUE}));
+    assert_eq!(again.0, 409);
+    assert_eq!(api.secrets.borrow().len(), 1);
+    for text in [all_text(&site), all_text(&audit), answers.clone()] {
+        assert!(!text.contains(VALUE), "the value is kept or shown: {text}");
+    }
+    // Only the waiting record holds the hash, which the owner's passkey signed.
+    let waiting = all_text(&site);
+    assert_eq!(waiting.matches(&hash).count(), 1, "{waiting}");
+    assert!(all_text(&audit).contains("approved by owner"));
+}
+
+/// A reason an API answered with that repeats the value says `[secret]`.
+#[test]
+fn a_reason_never_repeats_the_value() {
+    let mut o = pigeon_cloud_tokens::Outcome::started(NOW);
+    o.reason = Some(format!("the API said: bad value {VALUE}"));
+    o.log = vec![format!("{VALUE}!")];
+    secrets::scrub(&mut o, VALUE);
+    let text = serde_json::to_string(&o).unwrap();
+    assert!(!text.contains(VALUE) && text.contains("[secret]"));
+}
