@@ -42,6 +42,7 @@ backdrop = "dots"                              # dots behind the page; default "
 backdrop_end = "posts"                         # only pages with a posts block, down to it
 article = "centred"                            # posts in the middle; default "left"
 site_name = "link"                             # the name a link off the home page; default "plain"
+site_mark = "/marks/site.png"                  # a picture before the name; a file under static/
 
 [theme.light]                                  # any of web's TOKENS, as #rgb or #rrggbb
 accent = "#b03a6a"
@@ -66,6 +67,11 @@ powered_by = { label = "Powered by Brand", href = "https://brand.example.test" }
 layout = "split"                               # two columns; default "stacked"
 powered_text = "Powered by"                    # before powered_by's link, in the split layout
 credit = "Icons by [Example](https://icons.example.test)"   # inline Markdown, links only
+credit_short = "Icons"                         # the credit's first words, pressed to show the rest
+start = ["line", "feeds"]                      # split: the left column's items, in order
+end = ["powered", "credit"]                    # split: the right column's (powered, line,
+                                               # feeds, links, credit)
+separator = "•"                                # split: each column one line, joined by it
 ```
 
 The theme's `bg` is also the browser's colour around the page (`theme-color`, light and
@@ -83,9 +89,24 @@ hero's mark, before the text of every link whose address is exactly its `href`. 
 powered_by` is a link after the footer's line (with its mark and arrow like any other);
 `credit` is a line of Markdown of which only links are kept, small and to the right. Both work
 with either footer style; the feeds' links are as they were. `[footer] layout = "split"` draws
-the footer in two columns: at the left the feeds and then the line (`text`, plain: no
-`alternate`, no swap); at the right `powered_text` and the `powered_by` link on one line, the
+the footer in two columns: at the left the feeds and then the line (`text`; its `alternate`
+only with `style = "swap"`); at the right `powered_text` and the `powered_by` link on one line, the
 links, then the credit. Under 640px it is one column, left-aligned.
+
+The split footer's columns can be chosen: `start` and `end` list what each holds, in order, of
+`powered`, `line`, `feeds`, `links` and `credit`; an unset one keeps its default above. An item
+goes in one column, once; a chosen column may not name what the site does not set (`credit`
+without a credit, `feeds` without a collection with `feed = true`); each is refused
+(`web.parse`), as are these keys outside the split layout. With `separator` (such as `•`) each
+column is one line, its items joined by it, all at one text size. The split footer takes
+`style = "swap"` too: its line's `alternate` swaps in when pressed. `credit_short` (either
+layout) draws the credit's first words as a label that shows the rest of the credit when
+pressed (`credit` must begin with them, plain). Both swaps are a hidden checkbox and its label,
+no script, each with its own id. `[theme] site_mark` draws a picture (a file under `static/`,
+else `site.source`) in a 30px rounded tile, cropped to fill and ringed as a mark link's tile,
+before the site's name in the header on every page; for the eye only (`alt=""`). These styles
+are added to `assets/site.css` only when a site uses them: a site that sets none of these keys
+builds as before, byte for byte.
 
 `[theme] article = "centred"` sets each entry's article (`<article class="block article
 centred">`) in the middle of the page, as wide as the text's measure; the header and footer
