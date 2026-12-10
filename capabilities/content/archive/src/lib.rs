@@ -8,6 +8,8 @@
 //! - [`classify`]: document and package formats ([`Container`]) kept whole, by content.
 //! - [`plan`]: a zip's directory turned into a [`Walk`]: each member read or skipped, and the
 //!   flags on the zip's own line.
+//! - [`directory`] and [`zip::member`]: a zip held in memory read, its directory as entries
+//!   and one member inflated under a bound, its CRC-32 checked.
 //! - [`fate`] and [`holds`]: whether a decided file is opened, kept whole or waits on its
 //!   members.
 #![forbid(unsafe_code)]
@@ -17,11 +19,13 @@ pub mod container;
 pub mod fate;
 pub mod limits;
 pub mod walk;
+pub mod zip;
 
 pub use container::{Classified, Container, NotOpened, NotOpenedReason, classify, extension};
 pub use fate::{Facts, Fate, fate, holds, zip_fate};
 pub use limits::{Budget, EXPANSION_FACTOR, Entry, Flag, Limits, escape_name, safe_path};
 pub use walk::{Member, Raw, Walk, entry, largest_member, over_scratch, plan};
+pub use zip::{Directory, Located, crc32, directory};
 
 use pigeon_content::Verdict;
 use pigeon_kit::declare::code;

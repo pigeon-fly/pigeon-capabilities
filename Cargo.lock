@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-import"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "pigeon-buckets",
  "pigeon-buckets-s3",
@@ -605,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-content"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "hex",
  "pigeon-kit",
@@ -618,8 +618,9 @@ dependencies = [
 
 [[package]]
 name = "pigeon-content-archive"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
+ "miniz_oxide",
  "pigeon-content",
  "pigeon-kit",
  "pigeon-kit-testing",
@@ -629,7 +630,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-content-browse"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "pigeon-content",

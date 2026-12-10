@@ -1876,11 +1876,10 @@ impl crate::import::ports::Db for SqlDb {
 /// a single put, create-only writes.
 struct ContentBucket(worker::Bucket);
 
-fn sha_meta(sha256: Option<&str>) -> HashMap<String, String> {
-    sha256
-        .map(|s| (crate::import::SHA256_META.to_owned(), s.to_owned()))
-        .into_iter()
-        .collect()
+fn sha_meta(sha256: Option<&str>, blake3: Option<&str>) -> HashMap<String, String> {
+    let sha = sha256.map(|s| (crate::import::SHA256_META.to_owned(), s.to_owned()));
+    let b3 = blake3.map(|s| (crate::import::BLAKE3_META.to_owned(), s.to_owned()));
+    sha.into_iter().chain(b3).collect()
 }
 
 impl crate::import::ports::Content for ContentBucket {
@@ -1931,6 +1930,7 @@ impl crate::import::ports::Content for ContentBucket {
         bytes: Vec<u8>,
         content_type: &str,
         sha256: Option<&str>,
+        blake3: Option<&str>,
     ) -> std::result::Result<bool, String> {
         if self.0.head(key).await.map_err(err)?.is_some() {
             return Ok(false);
@@ -1942,7 +1942,7 @@ impl crate::import::ports::Content for ContentBucket {
                 content_type: Some(content_type.to_owned()),
                 ..Default::default()
             })
-            .custom_metadata(sha_meta(sha256))
+            .custom_metadata(sha_meta(sha256, blake3))
             .only_if(Conditional {
                 etag_does_not_match: Some("*".into()),
                 ..Default::default()
@@ -1982,6 +1982,7 @@ impl crate::import::ports::Content for ContentBucket {
         key: &str,
         content_type: &str,
         sha256: Option<&str>,
+        blake3: Option<&str>,
     ) -> std::result::Result<String, String> {
         let up = self
             .0
@@ -1990,7 +1991,7 @@ impl crate::import::ports::Content for ContentBucket {
                 content_type: Some(content_type.to_owned()),
                 ..Default::default()
             })
-            .custom_metadata(sha_meta(sha256))
+            .custom_metadata(sha_meta(sha256, blake3))
             .execute()
             .await
             .map_err(err)?;

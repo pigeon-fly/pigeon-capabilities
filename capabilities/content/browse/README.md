@@ -15,7 +15,12 @@ Object storage in a Worker) holds them, each insert idempotent.
   lines past the limits or with a wrong id are counted in `omitted`.
 - `part_history`, `page`, `Query` (`valid`, `matches`), `entry`, `replay_frame`: a run's
   history, every line, as `stored`, `duplicate`, `failed` and the rest.
-- Tools, with fixtures: `index`, `tree`, `history`.
+- `run_view(lines, dir, dry_run) -> RunView`: a run by its source paths, one folder at a
+  time: sub-folders (lines, bytes and verdicts under each), then files with their verdict,
+  every line whatever its verdict; a member's path is its zip's key, `!/` and its path in the
+  zip, so a zip with member lines opens as a folder beside its own line (`members`). At most
+  `MAX_VIEW` (1000) folders and files, the rest counted in `omitted`.
+- Tools, with fixtures: `index`, `tree`, `history`, `run_view`.
 
 ## Left to the host
 

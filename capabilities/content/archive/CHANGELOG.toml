@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "`zip`: a zip held in memory read without the host's help: `directory` (entries, each member's method, CRC-32 and offset, `hides`, the `mimetype` member) and `member` (stored or deflated, inflated under a bound with `miniz_oxide`, its size and CRC-32 checked); `stored` builds a zip for tests."
+
+[[entry]]
 version = "0.1.0"
 summary = "Limits, flags, safe paths, document containers, walk plans and fates: ported from the platform's archive.rs and engine.rs."

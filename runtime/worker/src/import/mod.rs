@@ -19,11 +19,14 @@
 //!   one idle past `buckets.import::MAX_IDLE_MS` is kept `idle` until the owner starts it
 //!   again.
 //! - **Effects.** `list` (`buckets.s3`'s signed `ListObjectsV2`, sent by `fetch`), `lookup`
-//!   (the index in SQLite), `stage` (read with ranged `GET`s of [`SINGLE_MAX`]: an object
-//!   that fits one is kept in memory; a larger one is streamed into a multipart upload at
-//!   [`stage_key`] in `CONTENT` while it is hashed), `head` (`CONTENT`'s size and `sha256`
-//!   metadata), `put` (create-only, `x-amz-meta-sha256` set, the bytes checked against it;
-//!   from the stage in parts, hashed again on the way; verified by a `HEAD` after; the stage
+//!   (the index in SQLite), `stage` (read with ranged `GET`s of [`SINGLE_MAX`], hashed with
+//!   SHA-256 and BLAKE3: an object that fits one is kept in memory, and fingerprinted with
+//!   SimHash when the job asks and it is a text; a larger one is streamed into a multipart
+//!   upload at [`stage_key`] in `CONTENT` while it is hashed), `open` (a zip staged in
+//!   memory kept at [`zip_slot`] with its directory, `content.archive::zip`), a member's
+//!   `stage` (inflated from that zip and hashed), `head` (`CONTENT`'s size and `sha256` and
+//!   `blake3` metadata), `put` (create-only, `x-amz-meta-sha256` and
+//!   `x-amz-meta-blake3` set, the bytes checked against the SHA-256; from the stage in parts, hashed again on the way; verified by a `HEAD` after; the stage
 //!   deleted), `write` (a manifest part, create-only; its lines that hold bytes update the
 //!   index), `record` (a run file, replaced), `checkpoint`, `sleep` and `progress`. Retries
 //!   are the machine's: a failure is answered `failed` with its problems.
@@ -50,7 +53,8 @@ use pigeon_buckets::Keys;
 use pigeon_buckets_import::{
     Answer, Ask, Effect, Import, JobSpec, MAX_IDLE_MS, Outcome, SourceSpec,
 };
-use pigeon_content::{Known, Metrics, Verdict, sniff, valid_sha256};
+use pigeon_content::{Blake3, Kind, Known, Metrics, Verdict, simhash, sniff, valid_sha256};
+use pigeon_content_archive::Directory;
 use pigeon_content_manifest::{Report, RunState};
 use pigeon_kit::machine::{Common, Offered, Progress, Reply, Resume, decide_resume};
 use pigeon_kit::problem::Code;
@@ -97,6 +101,39 @@ fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
+/// SHA-256 and BLAKE3 at once, over the bytes as they are read.
+#[derive(Clone, Default)]
+struct Hashes {
+    sha256: Sha256,
+    blake3: Blake3,
+}
+
+impl Hashes {
+    fn update(&mut self, bytes: &[u8]) {
+        self.sha256.update(bytes);
+        self.blake3.update(bytes);
+    }
+
+    /// The metrics of `size` bytes so hashed, of `mime` and `kind`.
+    fn metrics(self, size: u64, mime: String, kind: Kind) -> Metrics {
+        Metrics {
+            size,
+            sha256: hex::encode(self.sha256.finalize()),
+            blake3: Some(self.blake3.hex()),
+            simhash: None,
+            mime,
+            kind,
+        }
+    }
+}
+
+/// The SimHash of a text held whole, as `content::simhash` takes it: invalid UTF-8 replaced.
+fn fingerprint(kind: Kind, bytes: &[u8]) -> Option<String> {
+    (kind == Kind::Text)
+        .then(|| simhash(&String::from_utf8_lossy(bytes)))
+        .flatten()
+}
+
 /// Where run `run` stages the source object `key` when it is larger than [`SINGLE_MAX`]: by
 /// the key's digest, so a key's bytes never name an object.
 pub fn stage_key(run: &str, key: &str) -> String {
@@ -128,23 +165,72 @@ pub enum Staged {
         key: String,
         metrics: Metrics,
     },
+    /// A zip being walked ([`Ask::Open`]), in memory with its directory, at [`zip_slot`]
+    /// while its members are staged one at a time beside it.
+    Zip {
+        from: String,
+        bytes: Vec<u8>,
+        metrics: Metrics,
+        dir: Directory,
+    },
 }
 
 impl Staged {
     fn from(&self) -> &str {
         match self {
-            Staged::Memory { from, .. } | Staged::Parts { from, .. } => from,
+            Staged::Memory { from, .. } | Staged::Parts { from, .. } | Staged::Zip { from, .. } => {
+                from
+            }
         }
     }
 
     fn metrics(&self) -> &Metrics {
         match self {
-            Staged::Memory { metrics, .. } | Staged::Parts { metrics, .. } => metrics,
+            Staged::Memory { metrics, .. }
+            | Staged::Parts { metrics, .. }
+            | Staged::Zip { metrics, .. } => metrics,
         }
     }
 }
 
-/// What the object keeps in its isolate: the object each run holds, by run.
+/// Where a run holds the zip it walks, beside the object or member in hand (a run id has no
+/// `/`).
+pub fn zip_slot(run: &str) -> String {
+    format!("{run}/zip")
+}
+
+/// How a staged member is named among staged objects: its zip's key and its index, apart by
+/// a NUL no key holds.
+fn member_from(key: &str, index: u64) -> String {
+    format!("{key}\0{index}")
+}
+
+/// What a `put` writes: an object staged from its key, or a member of the zip at a key.
+#[derive(Clone, Copy, Debug)]
+enum Held<'a> {
+    Object(&'a str),
+    Member(&'a str, u64),
+}
+
+impl Held<'_> {
+    /// The source key it was read from.
+    fn key(&self) -> &str {
+        match self {
+            Held::Object(k) | Held::Member(k, _) => k,
+        }
+    }
+
+    /// Its name among staged objects ([`Staged::from`]).
+    fn name(&self) -> String {
+        match self {
+            Held::Object(k) => (*k).to_owned(),
+            Held::Member(k, i) => member_from(k, *i),
+        }
+    }
+}
+
+/// What the object keeps in its isolate: the object each run holds, by run, and the zip it
+/// walks ([`zip_slot`]).
 pub type Scratch = RefCell<BTreeMap<String, Staged>>;
 
 /// Each step a host executed, and the outcome given to it (for tests).
@@ -728,9 +814,34 @@ where
                 }
                 Ok(Some(Answer::Known { known }))
             }
-            Ask::Stage { key, .. } => {
-                let metrics = self.stage(job, key).await?;
+            Ask::Stage {
+                key,
+                fingerprint,
+                member: None,
+                ..
+            } => {
+                let metrics = self.stage(job, key, *fingerprint).await?;
                 Ok(Some(Answer::Staged { metrics }))
+            }
+            Ask::Stage {
+                key,
+                size,
+                fingerprint,
+                member: Some(m),
+                ..
+            } => {
+                let metrics = self
+                    .stage_member(job, key, m.index, *size, *fingerprint)
+                    .await?;
+                Ok(Some(Answer::Staged { metrics }))
+            }
+            Ask::Open { from, sha256 } => {
+                let dir = self.open(job, from, sha256).await?;
+                Ok(Some(Answer::Directory {
+                    entries: dir.raws(),
+                    hides: dir.hides,
+                    mimetype: dir.mimetype,
+                }))
             }
             Ask::Head { key } => {
                 let head = self.content.head(key).await.map_err(problem)?;
@@ -741,6 +852,8 @@ where
                 key,
                 size,
                 sha256,
+                blake3,
+                member,
                 ..
             } => {
                 let quarantine = format!("{}{run}/", pigeon_content::QUARANTINE);
@@ -749,7 +862,13 @@ where
                         "{key} is not a blob or this run's quarantine"
                     )));
                 }
-                self.put(job, from, key, *size, sha256).await.map(|_| None)
+                let from = match member {
+                    Some(i) => Held::Member(from, *i),
+                    None => Held::Object(from),
+                };
+                self.put(job, from, key, *size, sha256, blake3.as_deref())
+                    .await
+                    .map(|_| None)
             }
             Ask::Write { key, body } => {
                 if !key.starts_with(&pigeon_content_manifest::run_prefix(run)) {
@@ -771,8 +890,16 @@ where
         }
     }
 
-    /// Lets go of what `run` holds: the object in memory, and a stage in `CONTENT`.
+    /// Lets go of what `run` holds: the object in memory, a stage in `CONTENT`, and the zip
+    /// it walks.
     async fn drop_stage(&self, run: &str) {
+        self.scratch.borrow_mut().remove(&zip_slot(run));
+        self.drop_held(run).await;
+    }
+
+    /// Lets go of the object or member `run` holds, and its stage in `CONTENT`; not of the
+    /// zip it walks.
+    async fn drop_held(&self, run: &str) {
         let held = self.scratch.borrow_mut().remove(run);
         if let Some(Staged::Parts { key, .. }) = held
             && let Err(e) = self.content.delete(&key).await
@@ -781,9 +908,10 @@ where
         }
     }
 
-    /// Reads `key` from the source and hashes it: in memory up to [`Host::chunk`], else into
-    /// parts at its [`stage_key`].
-    async fn stage(&self, job: &JobSpec, key: &str) -> Result<Metrics, Problems> {
+    /// Reads `key` from the source and hashes it (SHA-256 and BLAKE3): in memory up to
+    /// [`Host::chunk`], else into parts at its [`stage_key`]. With `print`, a text held in
+    /// memory gets its SimHash too (one staged in parts does not: it is never held whole).
+    async fn stage(&self, job: &JobSpec, key: &str, print: bool) -> Result<Metrics, Problems> {
         let run = &job.run;
         self.drop_stage(run).await;
         let src = self.source(job)?;
@@ -793,17 +921,14 @@ where
             .read(&env, src, key, 0, self.chunk)
             .await?
             .unwrap_or_default();
-        let mut hasher = Sha256::new();
+        let mut hasher = Hashes::default();
         hasher.update(&first);
         let (mime, kind) = sniff(&first[..first.len().min(pigeon_content::SNIFF_BYTES)]);
         if (first.len() as u64) < self.chunk {
-            let metrics = Metrics {
-                size: first.len() as u64,
-                sha256: hex::encode(hasher.finalize()),
-                blake3: None,
-                mime,
-                kind,
-            };
+            let mut metrics = hasher.metrics(first.len() as u64, mime, kind);
+            if print {
+                metrics.simhash = fingerprint(kind, &first);
+            }
             self.scratch.borrow_mut().insert(
                 run.clone(),
                 Staged::Memory {
@@ -817,7 +942,7 @@ where
         let stage = stage_key(run, key);
         let upload = self
             .content
-            .start_multipart(&stage, "application/octet-stream", None)
+            .start_multipart(&stage, "application/octet-stream", None, None)
             .await
             .map_err(problem)?;
         let parts = self
@@ -836,13 +961,7 @@ where
             .complete_multipart(&stage, &upload, parts)
             .await
             .map_err(problem)?;
-        let metrics = Metrics {
-            size,
-            sha256: hex::encode(hasher.finalize()),
-            blake3: None,
-            mime,
-            kind,
-        };
+        let metrics = hasher.metrics(size, mime, kind);
         self.scratch.borrow_mut().insert(
             run.clone(),
             Staged::Parts {
@@ -862,7 +981,7 @@ where
         stage: &str,
         upload: &str,
         first: Vec<u8>,
-        hasher: &mut Sha256,
+        hasher: &mut Hashes,
     ) -> Result<(u64, Vec<(u16, String)>), Problems> {
         let s3 = self.s3();
         let mut parts = Vec::new();
@@ -899,38 +1018,165 @@ where
         Ok((size, parts))
     }
 
-    /// The object run `job` holds for `from`, staged again from the source when the isolate
-    /// lost it; refused when the source's bytes are not the ones decided on.
-    async fn staged(&self, job: &JobSpec, from: &str, sha256: &str) -> Result<Staged, Problems> {
-        let held = self
-            .scratch
-            .borrow()
-            .get(&job.run)
-            .filter(|s| s.from() == from)
-            .cloned();
+    /// The object or member run `job` holds for `from`, staged again from the source when
+    /// the isolate lost it; refused when the source's bytes are not the ones decided on. A
+    /// zip being walked is held at its [`zip_slot`].
+    async fn staged(
+        &self,
+        job: &JobSpec,
+        from: Held<'_>,
+        sha256: &str,
+    ) -> Result<Staged, Problems> {
+        let run = &job.run;
+        let name = from.name();
+        let held = {
+            let scratch = self.scratch.borrow();
+            scratch
+                .get(run)
+                .filter(|s| s.from() == name)
+                .or_else(|| scratch.get(&zip_slot(run)).filter(|s| s.from() == name))
+                .cloned()
+        };
         let s = match held {
             Some(s) => s,
             None => {
-                self.stage(job, from).await?;
+                match from {
+                    Held::Object(key) => {
+                        self.stage(job, key, job.fingerprints).await?;
+                    }
+                    Held::Member(key, index) => {
+                        self.stage_member(job, key, index, u64::MAX, job.fingerprints)
+                            .await?;
+                    }
+                }
                 self.scratch
                     .borrow()
-                    .get(&job.run)
+                    .get(run)
                     .cloned()
                     .ok_or_else(|| problem("the object was not staged"))?
             }
         };
         if s.metrics().sha256 != sha256 {
             return Err(problem(format!(
-                "{from} changed at the source since it was read"
+                "{} changed at the source since it was read",
+                from.key()
             )));
         }
         Ok(s)
     }
 
-    /// What is at `key` already: the same bytes is done; anything else is a conflict.
-    async fn already(&self, key: &str, size: u64, sha256: &str) -> Result<(), Problems> {
+    /// Holds the zip staged from `key` at its [`zip_slot`] with its directory: the one held
+    /// already, the object in hand, or read again from the source. Refused when its bytes
+    /// are not `sha256`'s or it is not held whole (larger than [`SINGLE_MAX`]).
+    async fn open(&self, job: &JobSpec, key: &str, sha256: &str) -> Result<Directory, Problems> {
+        let run = &job.run;
+        let slot = zip_slot(run);
+        let held = self.scratch.borrow().get(&slot).and_then(|s| match s {
+            Staged::Zip {
+                from, metrics, dir, ..
+            } if from == key && metrics.sha256 == sha256 => Some(dir.clone()),
+            _ => None,
+        });
+        if let Some(dir) = held {
+            return Ok(dir);
+        }
+        let in_hand = self
+            .scratch
+            .borrow()
+            .get(run)
+            .is_some_and(|s| s.from() == key);
+        if !in_hand {
+            self.stage(job, key, false).await?;
+        }
+        let Some(staged) = self.scratch.borrow_mut().remove(run) else {
+            return Err(problem("the zip was not staged"));
+        };
+        let Staged::Memory { bytes, metrics, .. } = staged else {
+            self.scratch.borrow_mut().insert(run.clone(), staged);
+            return Err(problem(format!("{key} is too large to open")));
+        };
+        if metrics.sha256 != sha256 {
+            return Err(problem(format!(
+                "{key} changed at the source since it was read"
+            )));
+        }
+        let dir = pigeon_content_archive::directory(&bytes)
+            .map_err(|f| problem(format!("{key}'s directory does not read ({f:?})")))?;
+        self.scratch.borrow_mut().insert(
+            slot,
+            Staged::Zip {
+                from: key.to_owned(),
+                bytes,
+                metrics,
+                dir: dir.clone(),
+            },
+        );
+        Ok(dir)
+    }
+
+    /// Inflates member `index` (at most `size` bytes) of the zip from `key` that run `job`
+    /// walks, and hashes it as [`Host::stage`] does an object, held as the run's object in
+    /// hand. The zip is read again from the source when the isolate lost it.
+    async fn stage_member(
+        &self,
+        job: &JobSpec,
+        key: &str,
+        index: u64,
+        size: u64,
+        print: bool,
+    ) -> Result<Metrics, Problems> {
+        let run = &job.run;
+        self.drop_held(run).await;
+        let walked = self
+            .scratch
+            .borrow()
+            .get(&zip_slot(run))
+            .is_some_and(|s| matches!(s, Staged::Zip { from, .. } if from == key));
+        if !walked {
+            let sha = self.stage(job, key, false).await?.sha256;
+            self.open(job, key, &sha).await?;
+        }
+        let bytes = {
+            let scratch = self.scratch.borrow();
+            let Some(Staged::Zip { bytes, dir, .. }) = scratch.get(&zip_slot(run)) else {
+                return Err(problem("the zip is not held"));
+            };
+            let entry = usize::try_from(index)
+                .ok()
+                .and_then(|i| dir.entries.get(i))
+                .ok_or_else(|| problem(format!("{key} has no member {index}")))?;
+            pigeon_content_archive::zip::member(bytes, entry, size.min(entry.raw.size))
+                .map_err(|f| problem(format!("member {index} of {key} does not read ({f:?})")))?
+        };
+        let mut hasher = Hashes::default();
+        hasher.update(&bytes);
+        let (mime, kind) = sniff(&bytes[..bytes.len().min(pigeon_content::SNIFF_BYTES)]);
+        let mut metrics = hasher.metrics(bytes.len() as u64, mime, kind);
+        if print {
+            metrics.simhash = fingerprint(kind, &bytes);
+        }
+        self.scratch.borrow_mut().insert(
+            run.clone(),
+            Staged::Memory {
+                from: member_from(key, index),
+                bytes,
+                metrics: metrics.clone(),
+            },
+        );
+        Ok(metrics)
+    }
+
+    /// What is at `key` already: the same bytes (and the same BLAKE3, when both carry one) is
+    /// done; anything else is a conflict.
+    async fn already(
+        &self,
+        key: &str,
+        size: u64,
+        sha256: &str,
+        blake3: Option<&str>,
+    ) -> Result<(), Problems> {
         match self.content.head(key).await.map_err(problem)? {
-            Some(h) if h.matches_bytes(size, sha256, None) => Ok(()),
+            Some(h) if h.matches_bytes(size, sha256, blake3) => Ok(()),
             Some(_) => Err(problem(format!(
                 "{key} was written by another writer, with other bytes or none attested"
             ))),
@@ -938,18 +1184,30 @@ where
         }
     }
 
-    /// Writes the staged object to `key`, create-only, and checks it there.
+    /// Writes the staged object to `key`, create-only, carrying its SHA-256 and BLAKE3, and
+    /// checks it there. A `blake3` asked for must be the staged object's.
     async fn put(
         &self,
         job: &JobSpec,
-        from: &str,
+        held: Held<'_>,
         key: &str,
         size: u64,
         sha256: &str,
+        blake3: Option<&str>,
     ) -> Result<(), Problems> {
-        let staged = self.staged(job, from, sha256).await?;
+        let from = held.key();
+        let staged = self.staged(job, held, sha256).await?;
+        let b3 = staged.metrics().blake3.clone();
+        if let (Some(asked), Some(held)) = (blake3, b3.as_deref())
+            && asked != held
+        {
+            return Err(problem(format!(
+                "{from} changed at the source since it was read"
+            )));
+        }
+        let b3 = b3.as_deref().or(blake3);
         match staged {
-            Staged::Memory { bytes, metrics, .. } => {
+            Staged::Memory { bytes, metrics, .. } | Staged::Zip { bytes, metrics, .. } => {
                 if bytes.len() as u64 != size {
                     return Err(problem(format!(
                         "{from} is {} bytes, not {size}",
@@ -958,17 +1216,17 @@ where
                 }
                 let made = self
                     .content
-                    .create(key, bytes, &metrics.mime, Some(sha256))
+                    .create(key, bytes, &metrics.mime, Some(sha256), b3)
                     .await
                     .map_err(problem)?;
                 if !made {
                     // Something was there: the same bytes (a batch asked again) is done.
-                    return self.already(key, size, sha256).await;
+                    return self.already(key, size, sha256, b3).await;
                 }
             }
             Staged::Parts {
                 key: stage,
-                metrics,
+                ref metrics,
                 ..
             } => {
                 if metrics.size != size {
@@ -978,14 +1236,18 @@ where
                     )));
                 }
                 if self.content.head(key).await.map_err(problem)?.is_some() {
-                    return self.already(key, size, sha256).await;
+                    return self.already(key, size, sha256, b3).await;
                 }
-                self.copy_parts(&stage, key, size, sha256, &metrics.mime)
+                self.copy_parts(&stage, key, size, (sha256, b3), &metrics.mime)
                     .await?;
             }
         }
-        self.already(key, size, sha256).await?;
-        self.drop_stage(&job.run).await;
+        self.already(key, size, sha256, b3).await?;
+        match held {
+            // A member written: the zip it is in is still walked.
+            Held::Member(..) => self.drop_held(&job.run).await,
+            Held::Object(_) => self.drop_stage(&job.run).await,
+        }
         Ok(())
     }
 
@@ -996,12 +1258,12 @@ where
         stage: &str,
         key: &str,
         size: u64,
-        sha256: &str,
+        (sha256, blake3): (&str, Option<&str>),
         mime: &str,
     ) -> Result<(), Problems> {
         let upload = self
             .content
-            .start_multipart(key, mime, Some(sha256))
+            .start_multipart(key, mime, Some(sha256), blake3)
             .await
             .map_err(problem)?;
         let mut hasher = Sha256::new();
@@ -1053,7 +1315,7 @@ where
         let sha = sha256_hex(&bytes);
         let made = self
             .content
-            .create(key, bytes, "application/x-ndjson", Some(&sha))
+            .create(key, bytes, "application/x-ndjson", Some(&sha), None)
             .await
             .map_err(problem)?;
         if !made {

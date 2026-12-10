@@ -3,6 +3,8 @@
 //! - **Addresses**: one blob per SHA-256 at [`blob_key`]; conflicting bytes aside at
 //!   [`quarantine_key`].
 //! - **Kinds**: [`sniff`] by bytes, never by name; [`normalise`] a path for hints.
+//! - **Hashes**: [`Blake3`] (pure, incremental) beside SHA-256; [`simhash()`] of a text, a
+//!   hint and never decisive.
 //! - **Dedupe**: [`decide`] leaves a file behind only when the space certainly holds the same
 //!   bytes ([`Lookup`], [`Head`], [`Verdict`], [`Reason`]).
 //! - **Sightings**: [`sighting_id`] is stable across runs; [`unchanged`] skips a source object
@@ -13,16 +15,20 @@
 #![forbid(unsafe_code)]
 
 pub mod address;
+pub mod blake3;
 pub mod codes;
 pub mod decide;
 pub mod kind;
 pub mod sighting;
+pub mod simhash;
 pub mod tombstone;
 
 pub use address::{BLOBS, QUARANTINE, blob_key, blob_sha256, quarantine_key, valid_sha256};
+pub use blake3::{Blake3, blake3_hex};
 pub use decide::{Decision, Head, Lookup, Reason, Verdict, decide};
 pub use kind::{Kind, Metrics, SNIFF_BYTES, is_zip, normalise, sniff};
 pub use sighting::{Known, Source, sighting_id, unchanged};
+pub use simhash::{NEAR_BITS, SHINGLE, distance, near, simhash};
 pub use tombstone::{DEFAULT_GRACE_MS, State, Tombstone, visible};
 
 use pigeon_kit::declare::code;
@@ -89,6 +95,17 @@ pub fn declaration() -> Declaration {
                 }
             })),
     )
+    .tool(
+        tool("fingerprint")
+            .read()
+            .shareable()
+            .describe("A text's BLAKE3 and SimHash, as a host computes them for a file.")
+            .input(json!({
+                "type": "object",
+                "required": ["text"],
+                "properties": { "text": { "type": "string" } }
+            })),
+    )
     .placement(Placement::Inline);
     for (c, summary) in codes::ALL {
         d = d.problem(code(c.clone()).summary(*summary));
@@ -124,6 +141,12 @@ struct UnchangedArgs {
     #[serde(default)]
     etag: Option<String>,
     size: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FingerprintArgs {
+    text: String,
 }
 
 #[derive(Deserialize)]
@@ -173,6 +196,13 @@ impl Pure for Content {
                     "id": sighting_id(&a.source, &a.chain),
                     "norm_name": name,
                     "norm_path": path,
+                }))
+            }
+            "fingerprint" => {
+                let a: FingerprintArgs = args(input)?;
+                Ok(json!({
+                    "blake3": blake3_hex(a.text.as_bytes()),
+                    "simhash": simhash(&a.text),
                 }))
             }
             other => Err(unknown_tool(&declaration(), other)),

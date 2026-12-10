@@ -1,0 +1,6 @@
+summary = "A text's BLAKE3 (its well-known digest of \"abc\") and its SimHash: one word is one shingle, so the fingerprint is that hash's first 8 bytes, little-endian."
+tool = "fingerprint"
+input = { text = "abc" }
+
+[expect]
+output = { blake3 = "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85", simhash = "33514638acb33764" }

@@ -1,0 +1,44 @@
+summary = "A zip's members are lines of their own: the zip is staged, its directory read, and each member staged, decided and written as any object is (a member a second time in the zip is a duplicate seen in the run, one over the job's member limit is skipped, a folder has no line); then the zip itself, kept whole, is written."
+start = { job = { run = "20261204-backblaze-home-a-example-source-bucket-0a1b2c", space = "home-a", source = { kind = "s3", account = "backblaze:home-a", endpoint = "https://s3.us-west-004.backblazeb2.com", region = "us-west-004", bucket = "example-source-bucket", prefix = "example/takeout-2025-12-29/" }, dest = { endpoint = "https://00000000000000000000000000000001.r2.cloudflarestorage.com", bucket = "example-backup-bucket" }, keys = ["example/takeout-2025-12-29/photos.zip"], limits = { max_member_bytes = 16 } } }
+
+[[step]]
+expect.do = [{ effect = "record", file = "job" }, { effect = "record", file = "status" }]
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/photos.zip" }]
+[[step]]
+outcome = { answer = "staged", metrics = { size = 492, sha256 = "32c9d8e5a8ca6e7841c8677ec6e7a5ddde89c7aeee5ad6111bf0acc1df5ab588", mime = "application/zip", kind = "archive" } }
+expect.do = [{ effect = "head", key = "blobs/sha256/32/c9/32c9d8e5a8ca6e7841c8677ec6e7a5ddde89c7aeee5ad6111bf0acc1df5ab588" }]
+[[step]]
+outcome = { answer = "head" }
+expect.do = [{ effect = "open", from = "example/takeout-2025-12-29/photos.zip", sha256 = "32c9d8e5a8ca6e7841c8677ec6e7a5ddde89c7aeee5ad6111bf0acc1df5ab588" }]
+[[step]]
+outcome = { answer = "directory", entries = [{ name = "a.txt", size = 12, compressed = 12 }, { name = "b.txt", size = 3, compressed = 3 }, { name = "c/b.txt", size = 3, compressed = 3 }, { name = "d/", size = 0, compressed = 0, dir = true }, { name = "big.bin", size = 20, compressed = 20 }] }
+expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/photos.zip", member = { index = 0, path = "a.txt" } }]
+[[step]]
+outcome = { answer = "staged", metrics = { size = 12, sha256 = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", mime = "text/plain", kind = "text" } }
+expect.do = [{ effect = "head", key = "blobs/sha256/a9/48/a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447" }]
+[[step]]
+outcome = { answer = "head" }
+expect.do = [{ effect = "put", from = "example/takeout-2025-12-29/photos.zip", key = "blobs/sha256/a9/48/a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", size = 12, sha256 = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447", member = 0 }]
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/photos.zip", member = { index = 1, path = "b.txt" } }]
+[[step]]
+outcome = { answer = "staged", metrics = { size = 3, sha256 = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae", mime = "text/plain", kind = "text" } }
+expect.do = [{ effect = "head", key = "blobs/sha256/2c/26/2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae" }]
+[[step]]
+outcome = { answer = "head", head = { size = 3, sha256 = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae" } }
+expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/photos.zip", member = { index = 2, path = "c/b.txt" } }]
+[[step]]
+outcome = { answer = "staged", metrics = { size = 3, sha256 = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae", mime = "text/plain", kind = "text" } }
+expect.do = [{ effect = "put", from = "example/takeout-2025-12-29/photos.zip", key = "blobs/sha256/32/c9/32c9d8e5a8ca6e7841c8677ec6e7a5ddde89c7aeee5ad6111bf0acc1df5ab588", size = 492, sha256 = "32c9d8e5a8ca6e7841c8677ec6e7a5ddde89c7aeee5ad6111bf0acc1df5ab588" }]
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { counters = { listed = 1, files = 1, members = 4, uploaded = 2, duplicates = 2, skipped = 1 } } }, { effect = "checkpoint" }]
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "record", file = "status", value = { state = "done" } }, { effect = "record", file = "report", value = { state = "done" } }]
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "done", counters = { listed = 1, files = 1, members = 4, uploaded = 2, duplicates = 2, skipped = 1 } }

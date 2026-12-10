@@ -4,6 +4,8 @@
 //! - [`project_lines`]: the browse tree's nodes and entries (accounts, buckets or mailboxes,
 //!   folders, archives, files), only from lines that prove bytes are stored.
 //! - [`part_history`] and [`page`]: a run's history, every line, paged and filtered.
+//! - [`run_view`]: a run by its source paths, one folder at a time, a zip's members inside
+//!   it.
 //!
 //! The rows are typed; the host's storage (SQLite, D1) holds them, each insert idempotent.
 #![forbid(unsafe_code)]
@@ -12,6 +14,7 @@ pub mod codes;
 pub mod history;
 pub mod index;
 pub mod tree;
+pub mod view;
 
 pub use history::{
     Cursor, MAX_PAGE, PartHistory, Query, RunEntry, entry, page, part_history, replay_frame,
@@ -22,6 +25,7 @@ pub use tree::{
     BANDS, Entry, Node, NodeKind, Projected, Projection, ROOT, account_id, bucket_id, folder_id,
     occurrence, project, project_lines,
 };
+pub use view::{File, Folder, IN_ZIP, MAX_VIEW, RunView, path, run_view, valid_dir};
 
 use pigeon_content_manifest::{ManifestLine, valid_run};
 use pigeon_kit::declare::code;
@@ -75,6 +79,20 @@ pub fn declaration() -> Declaration {
                 }
             })),
     )
+    .tool(
+        tool("run_view")
+            .read()
+            .describe("One folder of a run by its source paths: sub-folders, then files.")
+            .input(json!({
+                "type": "object",
+                "required": ["lines"],
+                "properties": {
+                    "lines": { "type": "array", "items": { "type": "object" } },
+                    "dir": { "type": "string" },
+                    "dry_run": { "type": "boolean" }
+                }
+            })),
+    )
     .placement(Placement::Inline);
     for (c, summary) in codes::ALL {
         d = d.problem(code(c.clone()).summary(*summary));
@@ -90,6 +108,16 @@ pub struct Browse;
 struct LinesArgs {
     run: String,
     lines: Vec<ManifestLine>,
+    #[serde(default)]
+    dry_run: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ViewArgs {
+    lines: Vec<ManifestLine>,
+    #[serde(default)]
+    dir: String,
     #[serde(default)]
     dry_run: bool,
 }
@@ -146,6 +174,13 @@ impl Pure for Browse {
                     }
                     None => Ok(json!({ "too_large": true })),
                 }
+            }
+            "run_view" => {
+                let a: ViewArgs = args(input)?;
+                if !valid_dir(&a.dir) {
+                    return Err(query_problem("empty, or a folder ending in /", "dir"));
+                }
+                Ok(json!(run_view(&a.lines, &a.dir, a.dry_run)))
             }
             other => Err(unknown_tool(&declaration(), other)),
         }
