@@ -1,0 +1,42 @@
+# A space that copies a bucket's objects into its content bucket (plan.md, B1): buckets.import
+# inline, its source in the options and its access key named as two Worker secrets, never
+# their values. The tests pin buckets.import at its declaration's own version.
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+worker = "home-a"
+worker_override = true
+
+[capabilities.site]
+pin = "^0.2"
+placement = "inline"
+
+[capabilities."buckets.import"]
+pin = "^0.2"
+placement = "inline"
+
+[capabilities."buckets.import".options]
+source = "backblaze:home-a"
+endpoint = "https://s3.example.test"
+region = "us-west-004"
+bucket = "home-a-photos"
+prefix = "2024/"
+key_id = "${SOURCE_KEY_ID}"
+secret = "${SOURCE_SECRET}"
+
+[[zone]]
+name = "example.test"
+primary = true
+face = "site"
+
+[[site]]
+name = "main"
+bucket = "home-a-public-site"
+bucket_override = true
+build = ".pigeon/site.toml"
+template = "site@1"
+
+[[route]]
+hosts = ["example.test"]
+path = "/"
+site = "main"

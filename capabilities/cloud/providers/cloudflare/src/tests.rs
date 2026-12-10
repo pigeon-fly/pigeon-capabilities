@@ -747,6 +747,92 @@ audit = "a-data-audit"
     }
 
     #[test]
+    fn the_content_bucket_and_the_importer_object_are_bound_and_migrated_once() {
+        let settings = pigeon_spaces::host::HostSettings::parse(
+            pigeon_spaces::host::PATH,
+            r#"
+runtime = "0.2.0"
+console = true
+compatibility_date = "2026-11-01"
+
+[buckets]
+public = "a-public-site"
+gated = "a-gated-site"
+data = "a-data"
+audit = "a-data-audit"
+content = "a-content"
+"#,
+        )
+        .expect("settings");
+        let step = |migrate: (bool, bool)| -> Step {
+            serde_json::from_value(json!({
+                "step": "upload_worker", "name": "worker-a", "module": "v1:00", "routes": "v1:00",
+                "buckets": ["a-gated-site"], "replaces": false,
+                "executor": {"class": "Executor", "tag": "v1", "migrate": migrate.0},
+                "importer": {"class": "Importer", "tag": "v2", "migrate": migrate.1}
+            }))
+            .expect("a step")
+        };
+        let fresh = step((true, true));
+        let b = crate::apply::bindings_for(&settings, &fresh, None);
+        assert_eq!(
+            serde_json::to_value(&b).expect("json"),
+            json!([
+                {"type": "r2_bucket", "name": "SITE", "bucket_name": "a-public-site"},
+                {"type": "r2_bucket", "name": "GATED", "bucket_name": "a-gated-site"},
+                {"type": "r2_bucket", "name": "DATA", "bucket_name": "a-data"},
+                {"type": "r2_bucket", "name": "AUDIT", "bucket_name": "a-data-audit"},
+                {"type": "r2_bucket", "name": "CONTENT", "bucket_name": "a-content"},
+                {"type": "durable_object_namespace", "name": "EXECUTOR", "class_name": "Executor"},
+                {"type": "durable_object_namespace", "name": "IMPORTER", "class_name": "Importer"}
+            ])
+        );
+        // From nothing: both classes, in one migration to v2.
+        let m = crate::apply::migration_for(&fresh, &Seen::default()).expect("a migration");
+        assert_eq!(
+            (
+                m.old_tag.as_deref(),
+                m.new_tag.as_str(),
+                m.new_sqlite_classes.clone()
+            ),
+            (
+                None,
+                "v2",
+                vec!["Executor".to_owned(), "Importer".to_owned()]
+            )
+        );
+        // At v1: the importer's alone, from v1.
+        let mut seen = Seen::default();
+        seen.workers.push(pigeon_spaces_plan::account::SeenWorker {
+            name: "worker-a".into(),
+            workers_dev: false,
+            migration_tag: Some("v1".into()),
+        });
+        let m = crate::apply::migration_for(&step((false, true)), &seen).expect("a migration");
+        let c = Account::new(ACCOUNT)
+            .upload_worker_migrating(
+                "worker-a",
+                "index.js",
+                "2026-11-01",
+                &b,
+                KEEP_SECRETS,
+                Some(&m),
+                vec![],
+            )
+            .expect("an upload");
+        let Body::Multipart(parts) = &c.request.body else {
+            panic!("multipart");
+        };
+        let meta: serde_json::Value = serde_json::from_slice(&parts[0].bytes).expect("json");
+        assert_eq!(
+            meta["migrations"],
+            json!({"old_tag": "v1", "new_tag": "v2", "new_sqlite_classes": ["Importer"]})
+        );
+        // At v2: bound, not migrated again.
+        assert!(crate::apply::migration_for(&step((false, false)), &seen).is_none());
+    }
+
+    #[test]
     fn a_bucket_is_locked_by_one_rule_and_read_back() {
         let step: Step = serde_json::from_value(json!({
             "step": "lock_bucket", "name": "a-data-audit", "replaces": false

@@ -18,7 +18,36 @@ same code, told apart by data.
   `owner`, app `console`), and no site served behind the gate (a gated face, an `[[access]]`
   row, the gated bucket), since a headless console signs nobody in. `Space::console_page` is
   the page's path when the settings serve it.
-- `offer`, `resolve`: what the runtime carries (`site` and `email.receive`, inline).
+- `offer`, `resolve`: what the runtime carries (`site` and `email.receive`, inline; and
+  `buckets.import`, inline, once the runtime passes its declaration: `LINKED_PARTS` meets its
+  `buckets` and `buckets.s3`).
+- **`buckets.import`, hosted** (plan.md, B1). The offer carries it with the host's options
+  (`import_options`), added to its own declaration whatever its version:
+
+  ```toml
+  [capabilities."buckets.import"]
+  pin = "^0.3"
+  placement = "inline"
+
+  [capabilities."buckets.import".options]
+  source = "backblaze:home-a"          # the source's account, as its lines record it
+  endpoint = "https://s3.example.test" # its S3 endpoint: https:// and a host
+  region = "us-west-004"               # the region requests are signed for
+  bucket = "home-a-photos"             # the bucket copied from
+  prefix = "2024/"                     # optional: only keys under it
+  key_id = "${SOURCE_KEY_ID}"          # the Worker secret holding the access key id
+  secret = "${SOURCE_SECRET}"          # the Worker secret holding the secret access key
+  ```
+
+  `key_id` and `secret` (`IMPORT_SECRETS`) name Worker secrets as `${NAME}` (`SECRET_PATTERN`;
+  a value is refused, and never shown): `Space::load` never fills them from the host's
+  variables, and `import_secrets` gives the names. `import_problems` (`spaces.host.import`):
+  the selection needs `[buckets] content`, the bucket it copies into, and a console on runtime
+  0.2 or later (the executor runs approved starts; the `Importer` object, `IMPORTER_CLASS`,
+  rides beside its `Executor`), and two secret names of its own, none the Worker's
+  (`RESERVED_SECRETS`, `PIGEON_*`). Its plan makes the content bucket, binds it as `CONTENT`
+  and the object as `IMPORTER`, migration `v2` sent once. Without the selection a space plans
+  exactly as before (the digests of a lender, a borrower and a headless space are tested).
 - `Space::routes`, `Space::leases`, `Space::plan`; `Read`, what was read before a plan.
 
 ## Deferred

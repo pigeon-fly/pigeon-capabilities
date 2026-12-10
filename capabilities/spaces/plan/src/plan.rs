@@ -439,6 +439,7 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
                 buckets: bucket_names.clone(),
                 protected,
                 executor: None,
+                importer: None,
             };
             for step in worker_steps(a, ledger, &inputs.adopt, name, &module, upload) {
                 steps.push(guard_worker(step, name, owned.as_ref()));
