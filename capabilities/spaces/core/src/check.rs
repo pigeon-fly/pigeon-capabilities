@@ -1,5 +1,4 @@
-//! The record's own rules, ported from the platform's `instances/record.rs`: every problem with a
-//! record, as [`Problems`] with codes and the path of the field.
+//! The record's own rules: every problem with a record, as [`Problems`] with codes and the path of the field.
 //!
 //! What a record's parts mean is checked where they are used: the route table's overlaps and
 //! reserved paths by `web.routes`, capabilities' pins, placements and options by
@@ -23,7 +22,7 @@ use crate::record::{
 pub const MAX_ROUTES: usize = 64;
 /// The most `[[access]]` rows.
 pub const MAX_ACCESS: usize = 64;
-/// The most `[[share]]` or `[[accept]]` rows (the platform allowed 16 grants).
+/// The most `[[share]]` or `[[accept]]` rows.
 pub const MAX_GRANTS: usize = 16;
 /// The statuses a redirect may answer with.
 pub const REDIRECT_STATUSES: [u16; 4] = [301, 302, 307, 308];

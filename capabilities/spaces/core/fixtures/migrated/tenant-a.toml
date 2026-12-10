@@ -1,5 +1,4 @@
-# tenant-a, as spaces::migrate_all writes it from layouts/tenant-a.*.json (with every other layout
-# record beside it). tests/records.rs holds the migration to this.
+# tenant-a: a record of the new form, valid beside the other records here (tests/records.rs).
 
 id = "tenant-a"
 title = "Tenant A"

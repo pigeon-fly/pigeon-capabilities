@@ -1,5 +1,4 @@
-# incumbent-a, as spaces::migrate_all writes it from layouts/incumbent-a.*.json (with every other layout
-# record beside it). tests/records.rs holds the migration to this.
+# incumbent-a: a record of the new form, valid beside the other records here (tests/records.rs).
 
 id = "incumbent-a"
 title = "Incumbent A"

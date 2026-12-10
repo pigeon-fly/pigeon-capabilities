@@ -2,5 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0). Once released, this crate's major is the contract number.
 
 [[entry]]
+version = "0.2.0"
+summary = "Contract 1 is gone: `v1` (header signing, its manifests and answers) and its fixtures are deleted, and `accepts` is true for contract 2 only. `AnyManifest` becomes `Manifest::parse`, which refuses any other contract with `wire.contract`."
+migration = "Read a peer's manifest with `Manifest::parse(&value)` instead of `AnyManifest::parse(&value)`; a contract 1 peer is refused."
+
+[[entry]]
 version = "0.1.0"
 summary = "Contract 2: Manifest of declarations, Call, Propose, Answer, the in-message signed caller; contract 1's header signing and answers, read."

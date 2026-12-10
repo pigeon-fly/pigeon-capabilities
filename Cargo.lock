@@ -1016,7 +1016,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-kit-wire"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "hex",
@@ -1129,7 +1129,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64",
  "pigeon-kit",

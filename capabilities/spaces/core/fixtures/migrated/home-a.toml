@@ -1,5 +1,4 @@
-# home-a, as spaces::migrate_all writes it from layouts/home-a.*.json (with every other layout
-# record beside it). tests/records.rs holds the migration to this.
+# home-a: a record of the new form, valid beside the other records here (tests/records.rs).
 
 id = "home-a"
 title = "Home A"
