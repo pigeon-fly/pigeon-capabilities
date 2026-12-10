@@ -12,7 +12,7 @@ it. `cargo xtask check`, run from the root, holds both rules and the crates' nam
 | Crate | What |
 |---|---|
 | `transport` | Cloudflare's API over `fetch` (in the Worker) or reqwest (the command line); buckets through bindings or the API; the clock and randomness that become `Env`. |
-| `worker` | The Worker every space runs: serving, mail, the console, the executor and its cron, federation. It reads the space's record and settings as data, never compiled in. Built and released once per version. |
+| `worker` | The Worker every space runs: serving, mail, the console, the executor and its cron, federation, and the importer that runs approved bucket imports. It reads the space's record and settings as data, never compiled in. Built and released once per version. |
 | `cli` | `pigeon`: build, plan, propose, bootstrap, apply, for any space's repository. |
 
 See docs/design.md, "The runtime", and docs/plan.md, "H: hosts as data".

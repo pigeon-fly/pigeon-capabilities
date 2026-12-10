@@ -1,0 +1,1099 @@
+//! The `Importer`: `buckets.import`'s host in the Worker (plan.md B4), one Durable Object per
+//! space, bound as `IMPORTER`. `runtime` binds it to workers-rs; everything here is written
+//! against [`ports`] so it runs natively in tests.
+//!
+//! - **Orders.** `/start {run}` takes a run the console kept `queued`
+//!   (`console::writes::import_start::Queued`), checks its job against the space's selection
+//!   ([`Host::admit`]) and marks it `running`; `/stop {run}` marks it to stop after the object
+//!   in hand (`Import::stop_now`). The alarm also takes every kept run that is `queued` or
+//!   `stopping` ([`Host::pick_up`]): a lost order loses nothing.
+//! - **Slices.** The alarm steps each running run in turn for at most [`SLICE_MS`] or
+//!   [`SLICE_EFFECTS`] batches, whichever comes first, then saves its snapshot (and at every
+//!   `checkpoint` effect), keeps the run's record (`status`, `progress`, `updated_ms`,
+//!   `error`) and re-arms: at once while work remains, at a `sleep`'s end, or after
+//!   [`SWEEP_MS`] to look for runs again. A slice is never cut inside a batch: the batch's
+//!   outcome is given to the machine first, so a resumed slice asks for its next effects,
+//!   and asking again for a batch saved pending is safe because every write is idempotent
+//!   (create-only, or the same bytes).
+//! - **Resuming.** A run's snapshot is resumed by `decide_resume` within the selection's pin;
+//!   one idle past `buckets.import::MAX_IDLE_MS` is kept `idle` until the owner starts it
+//!   again.
+//! - **Effects.** `list` (`buckets.s3`'s signed `ListObjectsV2`, sent by `fetch`), `lookup`
+//!   (the index in SQLite), `stage` (read with ranged `GET`s of [`SINGLE_MAX`]: an object
+//!   that fits one is kept in memory; a larger one is streamed into a multipart upload at
+//!   [`stage_key`] in `CONTENT` while it is hashed), `head` (`CONTENT`'s size and `sha256`
+//!   metadata), `put` (create-only, `x-amz-meta-sha256` set, the bytes checked against it;
+//!   from the stage in parts, hashed again on the way; verified by a `HEAD` after; the stage
+//!   deleted), `write` (a manifest part, create-only; its lines that hold bytes update the
+//!   index), `record` (a run file, replaced), `checkpoint`, `sleep` and `progress`. Retries
+//!   are the machine's: a failure is answered `failed` with its problems.
+//!
+//! Limits that shape it (Cloudflare's, as of this writing; check them on a live Worker):
+//! a Worker isolate has 128 MB of memory, so at most one object of up to 16 MiB is held per
+//! run, plus one 16 MiB part in flight; a Durable Object alarm has 15 minutes of wall time
+//! and by default 30 s of CPU (`limits.cpu_ms` raises it to 5 minutes), which a slice of
+//! [`SLICE_MS`] stays well under, except that one `stage` or `put` is not cut: SHA-256 in
+//! WebAssembly is roughly 100 to 300 MB/s, so an object of more than a few GB can pass the
+//! CPU limit in one effect (deferred: a stage resumable across alarms); a SQLite value is at
+//! most 2 MB, so a snapshot is kept in chunks; a statement binds at most 100 parameters, so
+//! the index is read in batches of [`LOOKUP_BATCH`].
+
+pub mod ports;
+pub mod s3;
+#[cfg(test)]
+mod tests;
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+use pigeon_buckets::Keys;
+use pigeon_buckets_import::{
+    Answer, Ask, Effect, Import, JobSpec, MAX_IDLE_MS, Outcome, SourceSpec,
+};
+use pigeon_content::{Known, Metrics, Verdict, sniff, valid_sha256};
+use pigeon_content_manifest::{Report, RunState};
+use pigeon_kit::machine::{Common, Offered, Progress, Reply, Resume, decide_resume};
+use pigeon_kit::problem::Code;
+use pigeon_kit::{Problem, Problems, Requirement, Run, Snapshot, Step};
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+
+use crate::console::imports::Status;
+use crate::console::writes::import_start::Queued;
+use crate::console::writes::{RUNS, run_key};
+use crate::store::{Store, get_json, update};
+use ports::{Clock, Content, Db, Fetch, RunRow};
+use s3::S3;
+
+pub use pigeon_buckets_import::SINGLE_MAX;
+
+/// The longest an alarm steps runs, in wall time: well under the alarm's 15 minutes and,
+/// with I/O waiting most of it, under its default 30 s of CPU.
+pub const SLICE_MS: i64 = 20_000;
+/// The most effect batches one alarm runs, whatever the time.
+pub const SLICE_EFFECTS: usize = 2_000;
+/// How long the alarm waits, with no run to step, before it looks for kept runs again.
+pub const SWEEP_MS: i64 = 60 * 60 * 1000;
+/// Where large objects are staged in `CONTENT`, by run.
+pub const STAGE: &str = "ingest/stage/";
+/// The longest piece of a snapshot in one SQLite value (2 MB at most).
+pub const SNAPSHOT_CHUNK: usize = 1_000_000;
+/// Source keys looked up in one statement (100 bound parameters at most).
+pub const LOOKUP_BATCH: usize = 90;
+/// The object metadata key holding a blob's SHA-256 (`x-amz-meta-sha256`, as
+/// `content::Head` reads it).
+pub const SHA256_META: &str = "sha256";
+/// The object metadata key holding a blob's BLAKE3, when the host computed one.
+pub const BLAKE3_META: &str = "blake3";
+
+/// What the `Importer` refuses or fails with.
+pub const IMPORT: Code = Code::new("runtime.import");
+
+fn problem(message: impl Into<String>) -> Problems {
+    Problems::one(Problem::error(IMPORT, message))
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
+
+/// Where run `run` stages the source object `key` when it is larger than [`SINGLE_MAX`]: by
+/// the key's digest, so a key's bytes never name an object.
+pub fn stage_key(run: &str, key: &str) -> String {
+    let d = sha256_hex(key.as_bytes());
+    format!("{STAGE}{run}/{}", &d[..32])
+}
+
+/// The space's selection of `buckets.import`: its pin and its options (the source it reads;
+/// the secrets' names are not here, only their values, as [`Host::keys`]).
+#[derive(Clone, Debug, Default)]
+pub struct Selected {
+    pub pin: Option<Requirement>,
+    pub options: Map<String, Value>,
+}
+
+/// The object a run holds between `stage` and `put`. Kept in the isolate only: one lost with
+/// it is read from the source again when it is put.
+#[derive(Clone, Debug)]
+pub enum Staged {
+    /// Up to [`SINGLE_MAX`], in memory.
+    Memory {
+        from: String,
+        bytes: Vec<u8>,
+        metrics: Metrics,
+    },
+    /// Larger, at [`stage_key`] in `CONTENT`.
+    Parts {
+        from: String,
+        key: String,
+        metrics: Metrics,
+    },
+}
+
+impl Staged {
+    fn from(&self) -> &str {
+        match self {
+            Staged::Memory { from, .. } | Staged::Parts { from, .. } => from,
+        }
+    }
+
+    fn metrics(&self) -> &Metrics {
+        match self {
+            Staged::Memory { metrics, .. } | Staged::Parts { metrics, .. } => metrics,
+        }
+    }
+}
+
+/// What the object keeps in its isolate: the object each run holds, by run.
+pub type Scratch = RefCell<BTreeMap<String, Staged>>;
+
+/// Each step a host executed, and the outcome given to it (for tests).
+pub type Trace = RefCell<Vec<(Value, Option<Value>)>>;
+
+/// A fault asked for before an import effect runs (for tests): its failure is the effect's.
+pub type Fault<'a> = dyn Fn(&Ask) -> Option<Problems> + 'a;
+
+/// What a batch of effects came to.
+enum Did {
+    /// Step the machine with this now.
+    Answer(Outcome),
+    /// Step it with this at `wake_ms`, in a later alarm.
+    Sleep(Outcome, i64),
+}
+
+/// The `Importer` for one event: the space, its object's storage and the buckets.
+pub struct Host<'a, D, S, C, F, K> {
+    /// The space's id: a job writing elsewhere is refused.
+    pub space: &'a str,
+    /// The space's selection of `buckets.import`; none when it selects none.
+    pub selected: Option<&'a Selected>,
+    /// The name of the space's content bucket (`[buckets] content`), which jobs write to.
+    pub content_bucket: Option<&'a str>,
+    pub db: &'a D,
+    /// The console's state bucket, where approved runs are kept.
+    pub state: &'a S,
+    pub content: &'a C,
+    pub fetch: &'a F,
+    pub clock: &'a K,
+    /// The source's key, from the Worker secrets the selection names: held in memory, never
+    /// written.
+    pub keys: Option<&'a Keys>,
+    /// The secrets the selection names that are not set, for a failure's message.
+    pub missing: &'a str,
+    pub scratch: &'a Scratch,
+    /// Bytes read per request, and the parts staged and put: [`SINGLE_MAX`].
+    pub chunk: u64,
+    pub slice_ms: i64,
+    pub slice_effects: usize,
+    /// Each step executed and the outcome given to it, for tests.
+    pub trace: Option<&'a Trace>,
+    /// Asked before each of the import's own effects runs, for tests: a failure it answers
+    /// is the effect's.
+    pub fault: Option<&'a Fault<'a>>,
+}
+
+impl<'a, D, S, C, F, K> Host<'a, D, S, C, F, K>
+where
+    D: Db,
+    S: Store,
+    C: Content,
+    F: Fetch,
+    K: Clock,
+{
+    /// A host with the default slice and part sizes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        space: &'a str,
+        db: &'a D,
+        state: &'a S,
+        content: &'a C,
+        fetch: &'a F,
+        clock: &'a K,
+        scratch: &'a Scratch,
+    ) -> Self {
+        Host {
+            space,
+            selected: None,
+            content_bucket: None,
+            db,
+            state,
+            content,
+            fetch,
+            clock,
+            keys: None,
+            missing: "",
+            scratch,
+            chunk: SINGLE_MAX,
+            slice_ms: SLICE_MS,
+            slice_effects: SLICE_EFFECTS,
+            trace: None,
+            fault: None,
+        }
+    }
+
+    /// Whether the space may run `job` here: a run id that names its keys, this space's content
+    /// bucket written, and the bucket the selection names read, within its prefix.
+    pub fn admit(&self, job: &JobSpec) -> Result<(), String> {
+        // The rest of the job is the machine's to check: one that does not is recorded failed.
+        if !pigeon_content_manifest::valid_run(&job.run) {
+            return Err("a run id is 1 to 96 of a-z, 0-9 and -".into());
+        }
+        if job.space != self.space {
+            return Err(format!(
+                "the job writes to {}, not {}",
+                job.space, self.space
+            ));
+        }
+        let Some(sel) = self.selected else {
+            return Err(format!("{} does not select buckets.import", self.space));
+        };
+        let SourceSpec::S3(src) = &job.source else {
+            return Err("a hosted import reads an S3 bucket, not a local folder".into());
+        };
+        let opt = |name: &str| sel.options.get(name).and_then(Value::as_str);
+        for (name, have) in [
+            ("source", src.account.as_str()),
+            ("endpoint", src.endpoint.as_str()),
+            ("region", src.region.as_str()),
+            ("bucket", src.bucket.as_str()),
+        ] {
+            if let Some(want) = opt(name)
+                && want != have
+            {
+                return Err(format!(
+                    "the job's source {name} is {have}; the space's selection names {want}"
+                ));
+            }
+        }
+        if let Some(prefix) = opt("prefix")
+            && !src.prefix.starts_with(prefix)
+        {
+            return Err(format!(
+                "the job's prefix is not within the selection's ({prefix})"
+            ));
+        }
+        match self.content_bucket {
+            Some(b) if b == job.dest.bucket => Ok(()),
+            Some(b) => Err(format!(
+                "the job writes to {}, not the space's content bucket {b}",
+                job.dest.bucket
+            )),
+            None => Err("the space has no content bucket ([buckets] content)".into()),
+        }
+    }
+
+    /// `/start`: takes the kept run, or starts again one kept `idle`.
+    pub async fn start(&self, run: &str) -> Result<String, String> {
+        if let Some(mut row) = self.db.row(run)? {
+            if row.status == Status::Idle {
+                row.status = Status::Running;
+                row.restart = true;
+                row.error = None;
+                row.updated_ms = self.clock.now_ms();
+                self.db.put_row(&row)?;
+                self.keep(run, Status::Running, None, None).await;
+                return Ok(format!("run {run} started again"));
+            }
+            return Ok(format!("run {run} is {}", row.status.word()));
+        }
+        let Some((q, etag)) = get_json::<S, Queued>(self.state, &run_key(run)).await? else {
+            return Err(format!("no run {run} is kept"));
+        };
+        self.take(q, Some(etag), false).await
+    }
+
+    /// `/stop`: the run stops after the object in hand; one not yet taken is taken to stop,
+    /// so its files say so.
+    pub async fn stop(&self, run: &str) -> Result<String, String> {
+        match self.db.row(run)? {
+            Some(row) if row.status == Status::Running => {
+                self.db.ask_stop(run)?;
+                Ok(format!("run {run} stops after the object in hand"))
+            }
+            Some(row) => Ok(format!("run {run} is {}", row.status.word())),
+            None => {
+                let Some((q, etag)) = get_json::<S, Queued>(self.state, &run_key(run)).await?
+                else {
+                    return Err(format!("no run {run} is kept"));
+                };
+                self.take(q, Some(etag), true).await
+            }
+        }
+    }
+
+    /// Takes a kept run: refused (`failed`, with why) unless [`Host::admit`] passes; else
+    /// marked `running` for the alarm.
+    async fn take(&self, q: Queued, etag: Option<String>, stop: bool) -> Result<String, String> {
+        let run = q.run.clone();
+        let now = self.clock.now_ms();
+        if !matches!(q.status.as_str(), "queued" | "stopping") {
+            return Ok(format!("run {run} is {}", q.status));
+        }
+        let admitted = if q.job.run == run {
+            self.admit(&q.job)
+        } else {
+            Err(format!("the job is run {}, kept as {run}", q.job.run))
+        };
+        if self.db.row(&run)?.is_some() {
+            return Ok(format!("run {run} is taken"));
+        }
+        let mut row = RunRow::running(&run, now);
+        row.etag = etag;
+        if let Err(why) = admitted {
+            row.status = Status::Failed;
+            row.error = Some(why.clone());
+            self.db.put_row(&row)?;
+            self.keep(&run, Status::Failed, None, Some(why.clone()))
+                .await;
+            return Ok(format!("run {run} refused: {why}"));
+        }
+        self.db.put_row(&row)?;
+        if stop || q.status == "stopping" {
+            self.db.ask_stop(&run)?;
+        }
+        self.keep(&run, Status::Running, None, None).await;
+        Ok(format!("run {run} taken"))
+    }
+
+    /// Keeps the run's record: its status (a `stopping` one stays so while it runs), progress,
+    /// when, and why it failed. A failure to keep it is logged: the next slice keeps it again.
+    async fn keep(
+        &self,
+        run: &str,
+        status: Status,
+        progress: Option<Progress>,
+        error: Option<String>,
+    ) {
+        let now = self.clock.now_ms();
+        let r = update(self.state, &run_key(run), |q: &mut Queued| {
+            q.status = if status == Status::Running && q.status == Status::Stopping.word() {
+                Status::Stopping.word().to_owned()
+            } else {
+                status.word().to_owned()
+            };
+            if let Some(p) = &progress {
+                q.progress = Some(p.clone());
+            }
+            q.updated_ms = Some(now);
+            if error.is_some() {
+                q.error = error.clone();
+            }
+            Ok(true)
+        })
+        .await;
+        if let Err(e) = r {
+            crate::log(&format!("import {run}: its record was not kept: {e}"));
+        }
+    }
+
+    /// Takes every kept run that is `queued`, and marks to stop every running one kept
+    /// `stopping`. A record whose etag is the one last seen is not read again.
+    pub async fn pick_up(&self) -> Result<(), String> {
+        for l in self.state.list(RUNS).await? {
+            let Some(run) = l
+                .key
+                .strip_prefix(RUNS)
+                .and_then(|k| k.strip_suffix(".json"))
+            else {
+                continue;
+            };
+            let row = self.db.row(run)?;
+            if row
+                .as_ref()
+                .is_some_and(|r| r.etag.as_deref() == Some(l.etag.as_str()))
+            {
+                continue;
+            }
+            let (q, etag) = match get_json::<S, Queued>(self.state, &l.key).await {
+                Ok(Some(got)) => got,
+                Ok(None) => continue,
+                Err(e) => {
+                    crate::log(&format!("import {run}: {e}"));
+                    continue;
+                }
+            };
+            match row {
+                None => {
+                    let said = self.take(q, Some(etag), false).await?;
+                    crate::log(&format!("import: {said}"));
+                }
+                Some(mut r) => {
+                    if r.status == Status::Running && q.status == Status::Stopping.word() {
+                        self.db.ask_stop(&r.run)?;
+                    }
+                    r.etag = Some(etag);
+                    self.db.put_row(&r)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The alarm: picks up kept runs, steps each due run for a slice, and answers when to
+    /// run again (Unix ms; now when work remains).
+    pub async fn alarm(&self) -> Result<i64, String> {
+        if let Err(e) = self.pick_up().await {
+            crate::log(&format!("import: kept runs not read: {e}"));
+        }
+        let start = self.clock.now_ms();
+        let deadline = start + self.slice_ms;
+        let mut budget = self.slice_effects;
+        let mut due: Vec<RunRow> = self
+            .db
+            .rows()?
+            .into_iter()
+            .filter(|r| r.due(start))
+            .collect();
+        due.sort_by_key(|r| r.updated_ms);
+        for row in due {
+            if self.clock.now_ms() >= deadline || budget == 0 {
+                break;
+            }
+            let run = row.run.clone();
+            if let Err(e) = self.slice(row, deadline, &mut budget).await {
+                crate::log(&format!("import {run}: {e}"));
+            }
+        }
+        let now = self.clock.now_ms();
+        let next = self
+            .db
+            .rows()?
+            .iter()
+            .filter(|r| r.status == Status::Running)
+            .map(|r| r.wake_ms.unwrap_or(now).max(now))
+            .min();
+        Ok(next.unwrap_or(now + SWEEP_MS))
+    }
+
+    /// Fails a run with `why`.
+    async fn fail(&self, mut row: RunRow, why: String) -> Result<(), String> {
+        row.status = Status::Failed;
+        row.error = Some(why.clone());
+        row.updated_ms = self.clock.now_ms();
+        self.db.put_row(&row)?;
+        self.drop_stage(&row.run).await;
+        self.keep(&row.run, Status::Failed, None, Some(why)).await;
+        Ok(())
+    }
+
+    /// The run of `row`: new from its kept job, or resumed from its snapshot within the pin.
+    /// None when it does not run now (failed or idle, already kept so).
+    async fn load(&self, row: &mut RunRow) -> Result<Option<Run<Import>>, String> {
+        let env = self.clock.env();
+        let Some(text) = self.db.snapshot(&row.run)? else {
+            let Some((q, _)) = get_json::<S, Queued>(self.state, &run_key(&row.run)).await? else {
+                self.fail(row.clone(), "its kept record is gone".into())
+                    .await?;
+                return Ok(None);
+            };
+            let machine = Import::new(q.job, q.budget.machine());
+            return Ok(Some(Run::start(machine, &row.run, &env)));
+        };
+        let snapshot: Snapshot = match serde_json::from_str(&text) {
+            Ok(s) => s,
+            Err(e) => {
+                self.fail(row.clone(), format!("its snapshot does not read: {e}"))
+                    .await?;
+                return Ok(None);
+            }
+        };
+        let max_idle = (!row.restart).then_some(MAX_IDLE_MS);
+        row.restart = false;
+        let pin = self.selected.and_then(|s| s.pin.as_ref());
+        let ours = Offered::of::<Import>();
+        let resumed = match decide_resume(&snapshot, pin, &[ours], env.now_ms, max_idle) {
+            Resume::On { .. } => Run::<Import>::resume(snapshot),
+            Resume::Drain { version } if version == ours.version => Run::<Import>::resume(snapshot),
+            Resume::Idle(p) => {
+                row.status = Status::Idle;
+                row.error = Some(p.to_string());
+                row.updated_ms = env.now_ms;
+                self.db.put_row(row)?;
+                self.keep(&row.run, Status::Idle, None, Some(p.to_string()))
+                    .await;
+                return Ok(None);
+            }
+            Resume::Drain { version } => Err(problem(format!(
+                "it drains on buckets.import {version}, which this Worker does not carry"
+            ))),
+            Resume::Corrupt(p) | Resume::Stranded(p) => Err(p),
+        };
+        match resumed {
+            Ok(r) => Ok(Some(r)),
+            Err(p) => {
+                self.fail(row.clone(), format!("it does not resume: {p}"))
+                    .await?;
+                Ok(None)
+            }
+        }
+    }
+
+    fn save(&self, run: &Run<Import>) -> Result<(), String> {
+        let text = serde_json::to_string(&run.snapshot()).map_err(|e| e.to_string())?;
+        self.db.put_snapshot(&run.run, &text)
+    }
+
+    /// Steps one run until it ends, sleeps, or the slice is spent.
+    async fn slice(
+        &self,
+        mut row: RunRow,
+        deadline: i64,
+        budget: &mut usize,
+    ) -> Result<(), String> {
+        let Some(mut run) = self.load(&mut row).await? else {
+            return Ok(());
+        };
+        let mut outcome: Option<Outcome> = row
+            .answer
+            .take()
+            .and_then(|a| serde_json::from_str(&a).ok());
+        row.wake_ms = None;
+        let mut progress = None;
+        let mut stopped = false;
+        let mut first = true;
+        let ended = loop {
+            if !stopped && self.db.stop_asked(&row.run)? {
+                run.machine.stop_now();
+                stopped = true;
+            }
+            let given = outcome.take();
+            let traced = given.as_ref().map(|o| json!(o));
+            let step = run.step(&self.clock.env(), given);
+            if let Some(t) = self.trace
+                && let Some(last) = t.borrow_mut().last_mut()
+                && last.1.is_none()
+            {
+                last.1 = traced;
+            }
+            match step {
+                Step::Done(report) => {
+                    self.traced(json!({ "done": report }));
+                    break Some(report);
+                }
+                Step::Wait => break None,
+                Step::Do(keyed) => {
+                    if !first && (self.clock.now_ms() >= deadline || *budget == 0) {
+                        break None;
+                    }
+                    first = false;
+                    *budget = budget.saturating_sub(1);
+                    let effects: Vec<Effect> = keyed.into_iter().map(|k| k.effect).collect();
+                    self.traced(json!({ "do": effects }));
+                    match self.execute(&run, &effects, &mut progress).await {
+                        Did::Answer(o) => outcome = Some(o),
+                        Did::Sleep(o, wake) => {
+                            row.answer = serde_json::to_string(&o).ok();
+                            row.wake_ms = Some(wake);
+                            break None;
+                        }
+                    }
+                }
+            }
+        };
+        self.save(&run)?;
+        row.updated_ms = self.clock.now_ms();
+        match ended {
+            Some(report) => self.finish(row, &report, progress).await,
+            None => {
+                self.db.put_row(&row)?;
+                self.keep(&row.run, Status::Running, progress, None).await;
+                Ok(())
+            }
+        }
+    }
+
+    fn traced(&self, step: Value) {
+        if let Some(t) = self.trace {
+            t.borrow_mut().push((step, None));
+        }
+    }
+
+    /// A run that ended: its status from the report's state.
+    async fn finish(
+        &self,
+        mut row: RunRow,
+        report: &Report,
+        progress: Option<Progress>,
+    ) -> Result<(), String> {
+        let status = match report.state {
+            RunState::Done => Status::Done,
+            RunState::Stopped => Status::Stopped,
+            _ => Status::Failed,
+        };
+        row.status = status;
+        row.error = report.error.clone();
+        self.db.put_row(&row)?;
+        self.drop_stage(&row.run).await;
+        self.keep(&row.run, status, progress, report.error.clone())
+            .await;
+        Ok(())
+    }
+
+    /// Runs one batch: each effect in turn; the first failure answers for the batch.
+    async fn execute(
+        &self,
+        run: &Run<Import>,
+        effects: &[Effect],
+        progress: &mut Option<Progress>,
+    ) -> Did {
+        let job = &run.machine.job;
+        let mut answer = None;
+        let mut wake = None;
+        for e in effects {
+            let done: Result<Option<Answer>, Problems> = match e {
+                Effect::Common(Common::Checkpoint) => self.save(run).map(|_| None).map_err(problem),
+                Effect::Common(Common::Sleep { ms }) => {
+                    let ms = i64::try_from(*ms).unwrap_or(i64::MAX);
+                    wake = Some(self.clock.now_ms().saturating_add(ms));
+                    Ok(None)
+                }
+                Effect::Common(Common::Progress(p)) => {
+                    *progress = Some(p.clone());
+                    Ok(None)
+                }
+                Effect::Common(other) => Err(problem(format!(
+                    "the Importer does not do {}",
+                    other.kind()
+                ))),
+                Effect::Ask(ask) => match self.fault.and_then(|f| f(ask)) {
+                    Some(p) => Err(p),
+                    None => self.ask(job, ask).await,
+                },
+            };
+            match done {
+                Ok(Some(a)) => answer = Some(a),
+                Ok(None) => {}
+                Err(problems) => {
+                    return Did::Answer(Outcome::Reply(Reply::Failed { problems }));
+                }
+            }
+        }
+        let o = answer.map_or(Outcome::Reply(Reply::Done), Outcome::Answer);
+        match wake {
+            Some(w) => Did::Sleep(o, w),
+            None => Did::Answer(o),
+        }
+    }
+
+    fn source<'j>(&self, job: &'j JobSpec) -> Result<&'j pigeon_buckets_s3::Source, Problems> {
+        match &job.source {
+            SourceSpec::S3(s) => Ok(s),
+            SourceSpec::Local { .. } => Err(problem("a hosted import reads an S3 bucket")),
+        }
+    }
+
+    fn s3(&self) -> S3<'_, F> {
+        S3 {
+            fetch: self.fetch,
+            keys: self.keys,
+            missing: self.missing,
+        }
+    }
+
+    async fn ask(&self, job: &JobSpec, ask: &Ask) -> Result<Option<Answer>, Problems> {
+        let run = &job.run;
+        match ask {
+            Ask::List {
+                account,
+                bucket,
+                prefix,
+                after,
+                token,
+                max_keys,
+            } => {
+                let src = self.source(job)?;
+                if (account, bucket, prefix) != (&src.account, &src.bucket, &src.prefix) {
+                    return Err(problem("a listing of another source than the job's"));
+                }
+                let (objects, next) = self
+                    .s3()
+                    .list(
+                        &self.clock.env(),
+                        src,
+                        after.as_deref(),
+                        token.as_deref(),
+                        *max_keys,
+                    )
+                    .await?;
+                Ok(Some(Answer::Listed { objects, next }))
+            }
+            Ask::Lookup {
+                account,
+                bucket,
+                keys,
+            } => {
+                let mut known = BTreeMap::new();
+                for batch in keys.chunks(LOOKUP_BATCH) {
+                    known.extend(self.db.lookup(account, bucket, batch).map_err(problem)?);
+                }
+                Ok(Some(Answer::Known { known }))
+            }
+            Ask::Stage { key, .. } => {
+                let metrics = self.stage(job, key).await?;
+                Ok(Some(Answer::Staged { metrics }))
+            }
+            Ask::Head { key } => {
+                let head = self.content.head(key).await.map_err(problem)?;
+                Ok(Some(Answer::Head { head }))
+            }
+            Ask::Put {
+                from,
+                key,
+                size,
+                sha256,
+                ..
+            } => {
+                let quarantine = format!("{}{run}/", pigeon_content::QUARANTINE);
+                if !key.starts_with(pigeon_content::BLOBS) && !key.starts_with(&quarantine) {
+                    return Err(problem(format!(
+                        "{key} is not a blob or this run's quarantine"
+                    )));
+                }
+                self.put(job, from, key, *size, sha256).await.map(|_| None)
+            }
+            Ask::Write { key, body } => {
+                if !key.starts_with(&pigeon_content_manifest::run_prefix(run)) {
+                    return Err(problem(format!("{key} is not this run's")));
+                }
+                self.write(job, key, body).await.map(|_| None)
+            }
+            Ask::Record { key, value, .. } => {
+                if !key.starts_with(&pigeon_content_manifest::run_prefix(run)) {
+                    return Err(problem(format!("{key} is not this run's")));
+                }
+                let bytes = serde_json::to_vec(value).map_err(|e| problem(e.to_string()))?;
+                self.content
+                    .put(key, bytes, "application/json")
+                    .await
+                    .map_err(problem)?;
+                Ok(None)
+            }
+        }
+    }
+
+    /// Lets go of what `run` holds: the object in memory, and a stage in `CONTENT`.
+    async fn drop_stage(&self, run: &str) {
+        let held = self.scratch.borrow_mut().remove(run);
+        if let Some(Staged::Parts { key, .. }) = held
+            && let Err(e) = self.content.delete(&key).await
+        {
+            crate::log(&format!("import {run}: stage not deleted: {e}"));
+        }
+    }
+
+    /// Reads `key` from the source and hashes it: in memory up to [`Host::chunk`], else into
+    /// parts at its [`stage_key`].
+    async fn stage(&self, job: &JobSpec, key: &str) -> Result<Metrics, Problems> {
+        let run = &job.run;
+        self.drop_stage(run).await;
+        let src = self.source(job)?;
+        let s3 = self.s3();
+        let env = self.clock.env();
+        let first = s3
+            .read(&env, src, key, 0, self.chunk)
+            .await?
+            .unwrap_or_default();
+        let mut hasher = Sha256::new();
+        hasher.update(&first);
+        let (mime, kind) = sniff(&first[..first.len().min(pigeon_content::SNIFF_BYTES)]);
+        if (first.len() as u64) < self.chunk {
+            let metrics = Metrics {
+                size: first.len() as u64,
+                sha256: hex::encode(hasher.finalize()),
+                blake3: None,
+                mime,
+                kind,
+            };
+            self.scratch.borrow_mut().insert(
+                run.clone(),
+                Staged::Memory {
+                    from: key.to_owned(),
+                    bytes: first,
+                    metrics: metrics.clone(),
+                },
+            );
+            return Ok(metrics);
+        }
+        let stage = stage_key(run, key);
+        let upload = self
+            .content
+            .start_multipart(&stage, "application/octet-stream", None)
+            .await
+            .map_err(problem)?;
+        let parts = self
+            .stage_parts(src, key, &stage, &upload, first, &mut hasher)
+            .await;
+        let (size, parts) = match parts {
+            Ok(p) => p,
+            Err(e) => {
+                if let Err(x) = self.content.abort_multipart(&stage, &upload).await {
+                    crate::log(&format!("import {run}: stage not aborted: {x}"));
+                }
+                return Err(e);
+            }
+        };
+        self.content
+            .complete_multipart(&stage, &upload, parts)
+            .await
+            .map_err(problem)?;
+        let metrics = Metrics {
+            size,
+            sha256: hex::encode(hasher.finalize()),
+            blake3: None,
+            mime,
+            kind,
+        };
+        self.scratch.borrow_mut().insert(
+            run.clone(),
+            Staged::Parts {
+                from: key.to_owned(),
+                key: stage,
+                metrics: metrics.clone(),
+            },
+        );
+        Ok(metrics)
+    }
+
+    /// Streams the rest of `key` after `first` into upload `upload` at `stage`, hashing.
+    async fn stage_parts(
+        &self,
+        src: &pigeon_buckets_s3::Source,
+        key: &str,
+        stage: &str,
+        upload: &str,
+        first: Vec<u8>,
+        hasher: &mut Sha256,
+    ) -> Result<(u64, Vec<(u16, String)>), Problems> {
+        let s3 = self.s3();
+        let mut parts = Vec::new();
+        let mut size = 0u64;
+        let mut number = 1u16;
+        let mut chunk = first;
+        loop {
+            let n = chunk.len() as u64;
+            size += n;
+            let etag = self
+                .content
+                .upload_part(stage, upload, number, chunk)
+                .await
+                .map_err(problem)?;
+            parts.push((number, etag));
+            if n < self.chunk {
+                break;
+            }
+            match s3
+                .read(&self.clock.env(), src, key, size, self.chunk)
+                .await?
+            {
+                Some(b) if !b.is_empty() => {
+                    hasher.update(&b);
+                    chunk = b;
+                    number = number
+                        .checked_add(1)
+                        .filter(|n| *n <= 10_000)
+                        .ok_or_else(|| problem("more than 10000 parts"))?;
+                }
+                _ => break,
+            }
+        }
+        Ok((size, parts))
+    }
+
+    /// The object run `job` holds for `from`, staged again from the source when the isolate
+    /// lost it; refused when the source's bytes are not the ones decided on.
+    async fn staged(&self, job: &JobSpec, from: &str, sha256: &str) -> Result<Staged, Problems> {
+        let held = self
+            .scratch
+            .borrow()
+            .get(&job.run)
+            .filter(|s| s.from() == from)
+            .cloned();
+        let s = match held {
+            Some(s) => s,
+            None => {
+                self.stage(job, from).await?;
+                self.scratch
+                    .borrow()
+                    .get(&job.run)
+                    .cloned()
+                    .ok_or_else(|| problem("the object was not staged"))?
+            }
+        };
+        if s.metrics().sha256 != sha256 {
+            return Err(problem(format!(
+                "{from} changed at the source since it was read"
+            )));
+        }
+        Ok(s)
+    }
+
+    /// What is at `key` already: the same bytes is done; anything else is a conflict.
+    async fn already(&self, key: &str, size: u64, sha256: &str) -> Result<(), Problems> {
+        match self.content.head(key).await.map_err(problem)? {
+            Some(h) if h.matches_bytes(size, sha256, None) => Ok(()),
+            Some(_) => Err(problem(format!(
+                "{key} was written by another writer, with other bytes or none attested"
+            ))),
+            None => Err(problem(format!("{key} was not written"))),
+        }
+    }
+
+    /// Writes the staged object to `key`, create-only, and checks it there.
+    async fn put(
+        &self,
+        job: &JobSpec,
+        from: &str,
+        key: &str,
+        size: u64,
+        sha256: &str,
+    ) -> Result<(), Problems> {
+        let staged = self.staged(job, from, sha256).await?;
+        match staged {
+            Staged::Memory { bytes, metrics, .. } => {
+                if bytes.len() as u64 != size {
+                    return Err(problem(format!(
+                        "{from} is {} bytes, not {size}",
+                        bytes.len()
+                    )));
+                }
+                let made = self
+                    .content
+                    .create(key, bytes, &metrics.mime, Some(sha256))
+                    .await
+                    .map_err(problem)?;
+                if !made {
+                    // Something was there: the same bytes (a batch asked again) is done.
+                    return self.already(key, size, sha256).await;
+                }
+            }
+            Staged::Parts {
+                key: stage,
+                metrics,
+                ..
+            } => {
+                if metrics.size != size {
+                    return Err(problem(format!(
+                        "{from} is {} bytes, not {size}",
+                        metrics.size
+                    )));
+                }
+                if self.content.head(key).await.map_err(problem)?.is_some() {
+                    return self.already(key, size, sha256).await;
+                }
+                self.copy_parts(&stage, key, size, sha256, &metrics.mime)
+                    .await?;
+            }
+        }
+        self.already(key, size, sha256).await?;
+        self.drop_stage(&job.run).await;
+        Ok(())
+    }
+
+    /// Copies the stage at `stage` to `key` part by part, hashing on the way; completed only
+    /// when the bytes are `sha256`'s.
+    async fn copy_parts(
+        &self,
+        stage: &str,
+        key: &str,
+        size: u64,
+        sha256: &str,
+        mime: &str,
+    ) -> Result<(), Problems> {
+        let upload = self
+            .content
+            .start_multipart(key, mime, Some(sha256))
+            .await
+            .map_err(problem)?;
+        let mut hasher = Sha256::new();
+        let mut parts = Vec::new();
+        let mut offset = 0u64;
+        let mut number = 1u16;
+        let copied: Result<(), String> = async {
+            while offset < size {
+                let len = self.chunk.min(size - offset);
+                let bytes = self.content.read(stage, offset, len).await?;
+                if bytes.len() as u64 != len {
+                    return Err(format!("the stage of {key} is short"));
+                }
+                hasher.update(&bytes);
+                let etag = self
+                    .content
+                    .upload_part(key, &upload, number, bytes)
+                    .await?;
+                parts.push((number, etag));
+                offset += len;
+                number = number.saturating_add(1);
+            }
+            Ok(())
+        }
+        .await;
+        let whole = copied.and_then(|_| {
+            if hex::encode(hasher.finalize()) == sha256 {
+                Ok(())
+            } else {
+                Err(format!("the stage of {key} does not hash to its SHA-256"))
+            }
+        });
+        if let Err(e) = whole {
+            if let Err(x) = self.content.abort_multipart(key, &upload).await {
+                crate::log(&format!("import: upload to {key} not aborted: {x}"));
+            }
+            return Err(problem(e));
+        }
+        self.content
+            .complete_multipart(key, &upload, parts)
+            .await
+            .map_err(problem)
+    }
+
+    /// Writes a manifest part, create-only (the same bytes again is done), and indexes its
+    /// lines that hold bytes in the space. A dry run indexes nothing.
+    async fn write(&self, job: &JobSpec, key: &str, body: &str) -> Result<(), Problems> {
+        let bytes = body.as_bytes().to_vec();
+        let sha = sha256_hex(&bytes);
+        let made = self
+            .content
+            .create(key, bytes, "application/x-ndjson", Some(&sha))
+            .await
+            .map_err(problem)?;
+        if !made {
+            let there = self.content.get(key).await.map_err(problem)?;
+            if there.as_deref() != Some(body.as_bytes()) {
+                return Err(problem(format!("another part is at {key}")));
+            }
+        }
+        if job.dry_run {
+            return Ok(());
+        }
+        let lines = pigeon_content_manifest::parse(body)
+            .map_err(|(n, e)| problem(format!("line {n} of {key} does not read: {e}")))?;
+        for l in lines {
+            let holds = matches!(
+                l.verdict,
+                Verdict::Upload | Verdict::Duplicate | Verdict::Unchanged | Verdict::NotKept
+            );
+            if !holds || l.member.is_some() || !valid_sha256(&l.sha256) {
+                continue;
+            }
+            let flags = l
+                .flags
+                .iter()
+                .filter_map(|f| serde_json::to_value(f).ok())
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect();
+            let known = Known {
+                etag: l.origin.etag.clone(),
+                size: l.size,
+                sha256: l.sha256.clone(),
+                blake3: Some(l.blake3.clone()).filter(|b| !b.is_empty()),
+                mime: l.mime.clone(),
+                kind: l.kind,
+                flags,
+            };
+            self.db
+                .index(&l.origin.account, &l.origin.bucket, &l.origin.key, &known)
+                .map_err(problem)?;
+        }
+        Ok(())
+    }
+}

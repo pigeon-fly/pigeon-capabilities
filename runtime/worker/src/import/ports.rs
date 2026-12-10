@@ -1,0 +1,142 @@
+//! What the `Importer` works through, as traits, so it runs natively in tests: its own SQLite
+//! ([`Db`]: the runs, their snapshots and the content index), the `CONTENT` bucket
+//! ([`Content`]), the source's S3 API ([`Fetch`]) and the clock ([`Clock`]). `runtime` binds
+//! them to workers-rs; the tests to fakes in memory.
+
+use std::collections::BTreeMap;
+
+use pigeon_content::{Head, Known};
+use pigeon_kit::Env;
+use serde::{Deserialize, Serialize};
+
+use crate::console::imports::Status;
+
+/// One run as the `Importer` keeps it, beside its snapshot ([`Db::snapshot`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RunRow {
+    pub run: String,
+    pub status: Status,
+    /// When it was last stepped or changed.
+    pub updated_ms: i64,
+    /// An outcome to give the machine first on its next slice: a `sleep`'s `done`.
+    #[serde(default)]
+    pub answer: Option<String>,
+    /// Not stepped before this time (a `sleep`).
+    #[serde(default)]
+    pub wake_ms: Option<i64>,
+    /// The kept record's etag as last read here: a listing that shows it unchanged is not
+    /// read again.
+    #[serde(default)]
+    pub etag: Option<String>,
+    /// Why it failed or idles, in a line.
+    #[serde(default)]
+    pub error: Option<String>,
+    /// Resumed once without the idle check: the owner restarted it.
+    #[serde(default)]
+    pub restart: bool,
+}
+
+impl RunRow {
+    /// A run taken now, to be stepped.
+    pub fn running(run: &str, now_ms: i64) -> RunRow {
+        RunRow {
+            run: run.to_owned(),
+            status: Status::Running,
+            updated_ms: now_ms,
+            answer: None,
+            wake_ms: None,
+            etag: None,
+            error: None,
+            restart: false,
+        }
+    }
+
+    /// Whether it is stepped by the alarm at `now_ms`.
+    pub fn due(&self, now_ms: i64) -> bool {
+        self.status == Status::Running && self.wake_ms.is_none_or(|w| w <= now_ms)
+    }
+}
+
+/// The `Importer`'s SQLite storage. Synchronous, as a Durable Object's is. The stop flag is
+/// apart from the row ([`Db::ask_stop`]): an order may come while an alarm steps the run, and
+/// the alarm's [`Db::put_row`] must not undo it.
+pub trait Db {
+    /// The row of `run`, without its snapshot.
+    fn row(&self, run: &str) -> Result<Option<RunRow>, String>;
+    /// Every row, without snapshots.
+    fn rows(&self) -> Result<Vec<RunRow>, String>;
+    /// Writes the row (never its stop flag).
+    fn put_row(&self, row: &RunRow) -> Result<(), String>;
+    /// The run's snapshot (a `kit::machine::Snapshot` as JSON), when one was saved.
+    fn snapshot(&self, run: &str) -> Result<Option<String>, String>;
+    fn put_snapshot(&self, run: &str, snapshot: &str) -> Result<(), String>;
+    /// Marks `run` to stop after the object in hand.
+    fn ask_stop(&self, run: &str) -> Result<(), String>;
+    fn stop_asked(&self, run: &str) -> Result<bool, String>;
+    /// What the index holds of `keys` of a source bucket, by key.
+    fn lookup(
+        &self,
+        account: &str,
+        bucket: &str,
+        keys: &[String],
+    ) -> Result<BTreeMap<String, Known>, String>;
+    /// Records (or replaces) what the space holds of one source key.
+    fn index(&self, account: &str, bucket: &str, key: &str, known: &Known) -> Result<(), String>;
+}
+
+/// The `CONTENT` bucket. Errors are short texts, never content or a secret.
+#[allow(async_fn_in_trait)]
+pub trait Content {
+    /// The object's size and its `sha256` / `blake3` metadata, if anything is at `key`.
+    async fn head(&self, key: &str) -> Result<Option<Head>, String>;
+    async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String>;
+    /// `length` bytes of `key` from `offset`.
+    async fn read(&self, key: &str, offset: u64, length: u64) -> Result<Vec<u8>, String>;
+    /// Writes `bytes` at `key` only if nothing is there: false when something is. With
+    /// `sha256`, the object carries it as metadata and the bucket checks the bytes against it.
+    async fn create(
+        &self,
+        key: &str,
+        bytes: Vec<u8>,
+        content_type: &str,
+        sha256: Option<&str>,
+    ) -> Result<bool, String>;
+    /// Writes `bytes` at `key`, over what is there (a run's own files).
+    async fn put(&self, key: &str, bytes: Vec<u8>, content_type: &str) -> Result<(), String>;
+    async fn delete(&self, key: &str) -> Result<(), String>;
+    /// Starts a multipart upload to `key`; answers its id.
+    async fn start_multipart(
+        &self,
+        key: &str,
+        content_type: &str,
+        sha256: Option<&str>,
+    ) -> Result<String, String>;
+    /// Uploads part `number` (from 1); answers its etag.
+    async fn upload_part(
+        &self,
+        key: &str,
+        upload: &str,
+        number: u16,
+        bytes: Vec<u8>,
+    ) -> Result<String, String>;
+    async fn complete_multipart(
+        &self,
+        key: &str,
+        upload: &str,
+        parts: Vec<(u16, String)>,
+    ) -> Result<(), String>;
+    async fn abort_multipart(&self, key: &str, upload: &str) -> Result<(), String>;
+}
+
+/// The source's S3 API: a signed request sent as it is, answered with its status and body.
+#[allow(async_fn_in_trait)]
+pub trait Fetch {
+    async fn send(&self, req: &pigeon_buckets_s3::Request) -> Result<(u16, Vec<u8>), String>;
+}
+
+/// The time, and the randomness an [`Env`] carries.
+pub trait Clock {
+    fn now_ms(&self) -> i64;
+    /// An [`Env`] at now.
+    fn env(&self) -> Env;
+}

@@ -73,5 +73,56 @@ wakes when the hold ends to check the grant, its limits, the floor, the policy a
 again before it dispatches it once. `GET /_pigeon/console/grants` lists them; the status lists
 each proposal's `held` and the `grants`.
 
+## The Importer
+
+A space that selects `buckets.import` runs approved imports in its `Importer` Durable Object
+(`IMPORTER`, one per space by its id; `src/import/`, written against small traits and tested
+natively on fakes). An approved `buckets.import.start` is kept by the executor at
+`_pigeon/console/runs/<run>.json` (`queued`), and the console orders the object to `/start`
+it (or `/stop` it) once its request or alarm is done; the object's alarm also takes every run
+kept `queued` or `stopping`, and looks again hourly, so a lost order loses nothing.
+This build's offer does not carry `buckets.import` yet (it goes in with the next runtime
+version's `release.json`, plan.md B6), so until then no space that selects it loads.
+
+- **Admission.** A job is run only if it writes to this space's `[buckets] content` bucket
+  and reads the bucket the selection names (`source`, `endpoint`, `region`, `bucket`, within
+  `prefix`); otherwise the record says `failed` and why. The rest of the job is the machine's
+  to check: one that does not is recorded failed in its run files.
+- **Slices.** The alarm steps each running run for at most 20 s of wall time or 2000 effect
+  batches (`SLICE_MS`, `SLICE_EFFECTS`), never cutting a batch, saves the snapshot (and at
+  every `checkpoint` effect), keeps the record's `status`, `progress`, `updated_ms` and
+  `error`, and re-arms: at once while work remains, at a `sleep`'s end, or in an hour. A
+  snapshot is resumed by `decide_resume` within the selection's pin; one idle past 30 days is
+  `idle` until the owner starts it again. A run that ends is `done`, `stopped` or `failed`, as
+  its report says.
+- **SQLite.** `runs` (each run's row, its status and stop flag), `snapshots` (in pieces of
+  1 MB: a value holds at most 2 MB) and `sightings`, the content index: a source key's ETag,
+  size, SHA-256, BLAKE3, media type, kind and flags, from each manifest part's lines that hold
+  bytes (`upload`, `duplicate`, `unchanged`, `not_kept`; none in a dry run). `lookup` reads it
+  90 keys to a statement (100 bound parameters at most).
+- **The source.** `buckets.s3`'s signed `ListObjectsV2` and ranged `GET`s, sent by `fetch`,
+  signed with the Worker secrets the selection names (`${SOURCE_KEY_ID}`, `${SOURCE_SECRET}`):
+  read for each event, never written, logged or kept in a snapshot.
+- **Staging.** An object is read in 16 MiB ranges (`SINGLE_MAX`). One that fits in one is
+  held in memory until it is put; a larger one is streamed into a multipart upload at
+  `ingest/stage/<run>/<digest of its key>` in `CONTENT` while it is hashed, then copied part
+  by part to its blob key, hashed again, and completed only if it hashes to its SHA-256. The
+  stage is deleted after the put, at the next stage, or when the run ends. An object lost with
+  its isolate between `stage` and `put` is read again, and refused if it changed.
+- **Writes.** Blobs and quarantined copies are create-only (a `HEAD`, then a put with
+  `onlyIf: {etagDoesNotMatch: "*"}`), carry `sha256` metadata (`x-amz-meta-sha256`), and a
+  single put is checked by R2 against that SHA-256; each is verified by a `HEAD` after. An
+  object already at the key with the same size and SHA-256 is done (a batch asked again after a
+  resume); anything else there fails the effect, and the machine retries and records it
+  failed. Manifest parts are create-only the same way; run files are replaced.
+
+Limits (check them on a live Worker): an isolate has 128 MB of memory, and a run holds at most
+one 16 MiB object and one 16 MiB part in flight; an alarm has 15 minutes of wall time and by
+default 30 s of CPU (`limits.cpu_ms`, up to 5 minutes, raises it). A slice stays under both,
+but one `stage` or `put` is not cut: hashing runs at roughly 100 to 300 MB/s in WebAssembly, so
+an object of a few GB can pass the CPU limit (`skip_over` leaves such objects out until a stage
+resumable across alarms is written). A run's snapshot grows with the SHA-256 values it has
+seen; a run of millions of objects makes a snapshot of tens of MB, saved at every slice.
+
 Build with `worker-build --release`; the release's modules are `index.js` and `index_bg.wasm`,
 pinned by their digest in each host's `bundle`.
