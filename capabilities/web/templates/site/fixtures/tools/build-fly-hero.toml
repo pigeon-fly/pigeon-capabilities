@@ -1,4 +1,4 @@
-summary = "fly@1's hero on a site with scripts off: walks in the accent, the wordmark's ending, the headline in lines, the typed words shuffled from the page's seed with the last kept last, intro, status and contact. The walks are SVG and SMIL and the typing CSS; no page holds a script or an inline style."
+summary = "The walking hero on a site with scripts off: walks in the accent, the wordmark's ending, the headline in lines, the typed words shuffled from the page's seed with the last kept last, intro, status and contact. The walks are SVG and SMIL and the typing CSS; no page holds a script or an inline style."
 tool = "build"
 
 input.options.canonical = "https://example.test"

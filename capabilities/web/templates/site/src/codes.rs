@@ -15,13 +15,6 @@ pub const CLASH: Code = Code::new("site.clash");
 pub const PRIVATE_LINK: Code = Code::new("site.private_link");
 /// A note: something the build left out, and why.
 pub const SKIPPED: Code = Code::new("site.skipped");
-/// `convert` cannot read the old site, or names a template it does not know.
-pub const CONVERT: Code = Code::new("site.convert");
-/// A note from `convert`: part of the old site that has no place in the new one.
-pub const DROPPED: Code = Code::new("site.dropped");
-/// A note from `convert`: a file the old template served itself, which the site must now hold
-/// under `static/`.
-pub const STATIC: Code = Code::new("site.static");
 /// The console variant cannot be built: no catalogue was given.
 pub const CONSOLE: Code = Code::new("site.console");
 
@@ -36,12 +29,6 @@ pub const ALL: &[(Code, &str)] = &[
     (CLASH, "Two things write the same file."),
     (PRIVATE_LINK, "A public page links into a private path."),
     (SKIPPED, "Something the build left out, and why."),
-    (CONVERT, "The old site cannot be converted."),
-    (DROPPED, "Part of the old site has no place in the new one."),
-    (
-        STATIC,
-        "A file the old template served itself belongs under static/.",
-    ),
     (
         CONSOLE,
         "The console variant has no catalogue to build from.",

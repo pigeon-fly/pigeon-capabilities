@@ -1,0 +1,349 @@
+summary = "A whole one-page site in the compact look, scripts off: every block of the page builds with no script and no inline style (see tests/site.rs)."
+tool = "build"
+
+input.options.canonical = "https://example.test"
+input.options.commit = "abc1234"
+input.repo.statics = ["apple-touch-icon.png", "favicon-32.png", "mark/head.webp", "story/photo.webp"]
+
+input.repo.files.".pigeon/site.toml" = '''
+template = "site@1"
+variant = "public"
+title = "example"
+description = "It happened. Proof is in the emails, photos and bank statements. Take back what’s yours, starting with your timeline of what happened."
+language = "en"
+header = false
+scripts = false
+
+[theme]
+accent = "#B03A6A"
+font = "sans"
+font_family = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+mono_family = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+width = "1072px"
+text_size = "13px"
+line_height = "1.5"
+radius = "6px"
+radius_small = "3px"
+density = "compact"
+
+[theme.light]
+accent_ink = "#FFFFFF"
+accent_line = "#E9B7CC"
+accent_soft = "#FBEAF1"
+bg = "#FFFFFF"
+card = "#FFFFFF"
+dot = "#D5D1DB"
+doubt_1 = "#A57E62"
+doubt_2 = "#918274"
+doubt_3 = "#B39176"
+ex1 = "#A9521D"
+ex2 = "#8A6A00"
+ex3 = "#2F63A8"
+fg = "#1D1B21"
+fg_2 = "#47434F"
+green = "#2F7A4F"
+hover = "#F3F1F5"
+line = "#E4E2E8"
+line_strong = "#CFCCD6"
+muted = "#6E6A76"
+ok = "#2F7A4F"
+orange = "#A9521D"
+raised = "#FAF9FB"
+sunk = "#F6F5F7"
+
+[theme.dark]
+accent = "#E07FA8"
+accent_ink = "#1A0F14"
+accent_line = "#6A3550"
+accent_soft = "#2B1821"
+bg = "#141418"
+card = "#18181D"
+dot = "#34333D"
+doubt_1 = "#8F7562"
+doubt_2 = "#7C7068"
+doubt_3 = "#9F8670"
+ex1 = "#E28B4E"
+ex2 = "#D6B24A"
+ex3 = "#7FA8E6"
+fg = "#ECEAE6"
+fg_2 = "#C3C0C8"
+green = "#6CCB93"
+hover = "#212128"
+line = "#2A2A31"
+line_strong = "#3B3B44"
+muted = "#98949F"
+ok = "#6CCB93"
+orange = "#E28B4E"
+raised = "#1D1D23"
+sunk = "#101013"
+
+[footer]
+text = "© 2026 Example · A sole proprietorship of Person B"
+alternate = "© 2026 Example · A sole proprietorship of Person B (also known as Person C)"
+style = "swap"
+
+[[footer.links]]
+label = "example.test"
+href = "https://example.test"
+
+[icons]
+favicon = "/favicon-32.png"
+touch = "/apple-touch-icon.png"
+'''
+
+input.repo.files."content/index.toml" = '''
+[[block]]
+type = "hero"
+style = "walks"
+mark = "/mark/head.webp"
+wordmark = "example"
+wordmark_accent = ".test"
+lines = ["It happened.", "Proof is in the"]
+typed = ["emails.", "photos.", "videos.", "voice recordings.", "bank statements.", "screenshots.", "uncertainty."]
+shuffle = "keep_last"
+intro = ["""
+It probably felt normal at the time: numbers that never quite added up —
+questions you learned not to ask — answers that always changed.""", "Take back what’s yours, starting with your timeline of what happened."]
+status = "In development"
+
+[block.contact]
+label = "Email"
+email = "user@example.test"
+subject = "Learn more about Example"
+
+[block.walks]
+kind = "wandering"
+count = 3
+colour = "accent"
+
+[[block]]
+type = "quotes"
+label = "Does this sound familiar?"
+title = "When money stops making sense, there’s usually a reason"
+quotes = ["Something feels wrong, but I can’t prove it.", "My bank keeps locking me out, and no one can tell me why.", "My credit report shows accounts I never opened.", "I signed things I didn’t understand, because I trusted them.", "They can see all my accounts. I can’t find anything.", "Every time I ask where the money went, the story is different."]
+note_lead = "Trust your instinct."
+note = "It’s normal to feel overwhelmed. Banks and credit bureaus each see one piece, so no one is looking at the whole picture. example puts your statements, emails and messages together, so the pattern becomes easier to see."
+
+[[block]]
+type = "columns"
+label = "What you get"
+title = "A clear account of what happened, with the proof attached"
+layout = "wide-right"
+
+[[block.blocks]]
+type = "steps"
+style = "list"
+
+[[block.blocks.steps]]
+title = "Everything in one place, in order"
+body = "Years of statements, emails and texts become one timeline you can scroll, so you can see what happened, and when."
+
+[[block.blocks.steps]]
+title = "The things that don’t add up"
+body = "example points out the transfers, new accounts and gaps that break from your usual pattern, and shows you why."
+
+[[block.blocks.steps]]
+title = "Answers you can check"
+body = "Ask questions in plain words. Every answer links back to the original statement, email or message it came from."
+
+[[block.blocks.steps]]
+title = "A report you can hand over"
+body = "A dated, numbered summary with the evidence attached, ready to share with the people who can help: an accountant, a lawyer, your bank, a counsellor or the police."
+
+[[block.blocks]]
+type = "events"
+caption = "Your timeline"
+tag = "example"
+
+[[block.blocks.events]]
+date = "Feb 2022"
+text = "They’re given access to your online banking"
+source = "bank email"
+
+[[block.blocks.events]]
+date = "Jan 2023"
+text = "Loan agreement signed"
+source = "signed document"
+flag = "terms never explained"
+
+[[block.blocks.events]]
+date = "Feb 2023"
+text = "“My family needed it. You’ll get it back.”"
+source = "text message"
+
+[[block.blocks.events]]
+date = "May 2023"
+text = "Account locked for security, no reason given"
+source = "bank email"
+flag = "9th lockout this year"
+
+[[block.blocks.events]]
+date = "May 2023"
+text = "“No idea why the bank did that.”"
+source = "text message"
+
+[[block.blocks.events]]
+date = "Sep 2023"
+text = "Credit card opened in your name"
+source = "credit report"
+flag = "you didn’t apply"
+
+[[block.blocks.events]]
+date = "Oct 2023"
+text = "“I must have grabbed the wrong card.”"
+source = "text message"
+
+[[block]]
+type = "checklist"
+title = "Before you start"
+
+[[block.items]]
+lead = "Use your own device and chat account."
+text = "Chat apps keep a history."
+
+[[block.items]]
+lead = "Upload, don’t forward."
+text = "Forwards show in your sent folder."
+
+[[block.items]]
+lead = "Joint accounts can send alerts."
+text = "Logins may notify them."
+
+[[block.items]]
+lead = "Downloads and history can be seen."
+text = "Clear what you need to."
+
+[[block.items]]
+lead = "Need support?"
+
+[block.items.link]
+title = "Find support services near you"
+url = "https://example.test/support/"
+
+[[block]]
+type = "steps"
+label = "How example works"
+title = "Get started in three steps"
+style = "connected"
+
+[[block.steps]]
+title = "Set up your private space"
+body = "Ask Claude, ChatGPT or Grok to set example up. It walks you through each step, and nothing happens without your permission."
+number = "1"
+
+[[block.steps]]
+title = "Add your files"
+body = "Drag in statements, screenshots, emails and texts from any bank or app. Your originals are kept exactly as they were."
+number = "2"
+
+[[block.steps]]
+title = "Ask what happened"
+body = "Ask in plain words, in the AI chat you already use. Your timeline and report build as you go."
+number = "3"
+
+[[block]]
+type = "tiles"
+label = "What example does"
+title = "How example helps"
+
+[[block.tiles]]
+title = "Reads everything you have"
+body = "Statements, scans, photos, emails, texts and voice notes become searchable by what they say, from any bank or app."
+
+[block.tiles.visual]
+kind = "search"
+matches = "1,635 matches"
+query = "December 2023"
+
+[[block.tiles.visual.types]]
+count = "428"
+label = "PDF"
+
+[[block.tiles.visual.types]]
+count = "680"
+label = "IMG"
+
+[[block.tiles.visual.types]]
+count = "268"
+label = "EML"
+
+[[block.tiles.visual.types]]
+count = "97"
+label = "CSV"
+
+[[block.tiles.visual.types]]
+count = "42"
+label = "TXT"
+
+[[block.tiles.visual.types]]
+count = "120"
+label = "M4A"
+
+[[block.tiles]]
+title = "Spots the pattern"
+body = "Notices when money starts leaving after someone gets access, and puts each extra amount next to the explanation you were given."
+
+[block.tiles.visual]
+kind = "excuses"
+access = "they get access"
+after = [1450, 2700, 4100, 1800, 3050, 4450, 5700, 1600, 1950, 2300, 2850, 1450]
+before = [1100, 1250, 900, 1250, 1050]
+cap = 10000
+cap_label = "$10,000"
+label = "Monthly money out: grey before they get access, then pink climbing in waves. At each peak a larger extra amount is explained away: wrong card, then no idea, then my family needed it. The no idea amount goes over 10,000 dollars the same week as an account lockout; after it they back off, and the largest stays just under the line"
+
+[[block.tiles.visual.excuses]]
+amount = 3400
+month = 3
+text = "“wrong card”"
+
+[[block.tiles.visual.excuses]]
+amount = 5900
+month = 7
+note = "lockout, same week"
+text = "“no idea”"
+
+[[block.tiles.visual.excuses]]
+amount = 6800
+month = 11
+text = "“my family needed it”"
+
+[[block.tiles]]
+title = "Private to you"
+body = "Your files stay in a space that belongs to you. Nothing is shared or changed without your say-so, and every step is recorded."
+
+[block.tiles.visual]
+kind = "vault"
+chips = ["Passkey sign-in", "You approve changes", "Only you"]
+mark = "/mark/head.webp"
+title = "Your private space"
+
+[[block]]
+type = "columns"
+layout = "halves"
+
+[[block.blocks]]
+type = "story"
+title = "Why this exists, in a few lines."
+paragraphs = ["A first paragraph of the founder's story, long enough to wrap beside the photo floated into it.", "A second paragraph that carries on below the photo.", "A last paragraph on what is being built and for whom."]
+signature = "Person B"
+
+[block.blocks.photo]
+src = "/story/photo.webp"
+alt = "A photo of Person B"
+paragraph = 1
+
+[[block.blocks]]
+type = "closing"
+title = "Does this sound like you?"
+text = "A line inviting readers to get in touch, and saying what the conversation is for."
+note = "A short note after the button."
+
+[block.blocks.contact]
+label = "Email"
+email = "user@example.test"
+subject = "Learn more about Example"
+'''
+
+[expect]
+output.output.template = "site@1"
