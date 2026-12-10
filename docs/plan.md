@@ -941,3 +941,21 @@ added in `offer`. `Space::load` fills every `${NAME}` from the host's variables,
 are kept out of it. The runtime's own `offer()` does not pass the declaration yet: adding it
 puts `buckets.import` in the next `release.json`'s `inline`, which is B6's to do once B4 runs
 it. A Worker made from nothing gets both classes in one migration to `v2`.
+
+Found on the way (B4): the staging threshold holds (16 MiB in memory, one object per run), but
+the source is read in ranged `GET`s of 16 MiB rather than one stream, so a part is hashed and
+put while nothing else is held. The slice is 20 s of wall time or 2000 effect batches, and it
+never cuts a batch, so one `stage` or `put` of a multi-GB object can pass the alarm's default
+30 s of CPU on its own: a stage resumable across alarms (the SHA-256 state saved) is still to
+come, and `skip_over` leaves such objects out until then. The machine's snapshot keeps every
+SHA-256 seen in the run (`seen`), so it grows with the run and is saved at every slice; a
+SQLite value holds 2 MB, so the `Importer` keeps it in 1 MB pieces, but `buckets.import`
+should bound `seen` (the index and the `HEAD` already answer a later duplicate) before runs of
+millions of objects. R2's multipart completion takes no condition, so a large blob is
+create-only only up to the `HEAD` before it; a single put is conditional and checked against
+its SHA-256 by R2. A statement binds at most 100 parameters, so `lookup` reads 90 keys at a
+time. `buckets.s3::list_objects` has no `start-after`; the host adds it to the query. The
+runtime's `offer()` still leaves `buckets.import` out: passing its declaration changes this
+build's `release.json` (`inline`), which then differs from runtime 0.5.0's released one
+(`this_release_says_what_it_carries`), so it goes with B6's version, as B1 said. Until then a
+Worker does not load a space that selects it.

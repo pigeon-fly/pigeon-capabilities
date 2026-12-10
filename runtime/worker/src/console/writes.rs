@@ -14,7 +14,7 @@
 //!   again (`approvals.core::executor::claim`: not expired or stale, still carried, of the
 //!   shape approved, the policy satisfied) and hands each subject to its capability's entry in
 //!   [`Runs`], once by its order's key. `buckets.import.start` records the approved run under
-//!   [`RUNS`] for the `Importer` to take (B4).
+//!   [`RUNS`] for the `Importer` to take, and orders it to start ([`Console::order`]; B4).
 
 use pigeon_approvals::executor::{self, Current, Order};
 use pigeon_approvals::record::{Approver, Lifetime, Via};
@@ -463,6 +463,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                                     "queued for {}: run {run}",
                                     v["queued_for"].as_str().unwrap_or("its host")
                                 ));
+                                // Its host is told once the alarm is done ([`super::imports`]).
+                                self.order(super::imports::Order::Start {
+                                    run: run.to_owned(),
+                                });
                             }
                             executor::finish(&mut a, order.index, Ok(&v), now);
                         }
@@ -510,6 +514,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         for order in &orders {
             match Runs.kept(self.state, order).await {
                 Ok(Some(v)) => {
+                    // Its order may have been lost with the run: given again (taking a run
+                    // twice takes it once).
+                    if let Some(run) = v["run"].as_str() {
+                        self.order(super::imports::Order::Start {
+                            run: run.to_owned(),
+                        });
+                    }
                     executor::finish(&mut a, order.index, Ok(&v), now_ms);
                 }
                 _ => {

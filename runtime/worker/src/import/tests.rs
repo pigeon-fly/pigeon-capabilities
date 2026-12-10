@@ -1,0 +1,1195 @@
+//! The `Importer` on fakes: SQLite, the `CONTENT` bucket and the source's S3 API in memory.
+//! Every `buckets.import` transcript replays through the host; a run cut into slices of one
+//! batch (its staged object lost between them) ends as one run in one slice does; a stopped run
+//! is continued after its last key; a second run over the same source leaves every object
+//! unchanged; and the source's secret is never stored.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use pigeon_buckets::{Keys, Object};
+use pigeon_buckets_import::{Budget, JobSpec};
+use pigeon_content::{Head, Known, blob_key};
+use pigeon_content_manifest::{Checkpoint, ManifestLine, Resume as Continue};
+use pigeon_kit::fixtures::{Transcript, contains};
+use pigeon_kit::{Env, Problems};
+use serde_json::{Value, json};
+
+use super::ports::{Clock, Content, Db, Fetch, RunRow};
+use super::*;
+use crate::console::writes::RunBudget;
+use crate::store::memory::Memory;
+use crate::store::put_json;
+
+const SPACE: &str = "home-a";
+const CONTENT_BUCKET: &str = "example-backup-bucket";
+const NOW: i64 = 1_796_378_400_000;
+const KEY_ID: &str = "AKEXAMPLEKEYID000001";
+const SECRET: &str = "example-secret-access-key-never-stored";
+const A: &str = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447";
+const B: &str = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae";
+
+fn block<T>(f: impl std::future::Future<Output = T>) -> T {
+    pollster::block_on(f)
+}
+
+// The fakes.
+
+#[derive(Default)]
+struct MemDb {
+    rows: RefCell<BTreeMap<String, RunRow>>,
+    stops: RefCell<BTreeSet<String>>,
+    snaps: RefCell<BTreeMap<String, String>>,
+    index: RefCell<BTreeMap<(String, String, String), Known>>,
+}
+
+impl Db for MemDb {
+    fn row(&self, run: &str) -> Result<Option<RunRow>, String> {
+        Ok(self.rows.borrow().get(run).cloned())
+    }
+
+    fn rows(&self) -> Result<Vec<RunRow>, String> {
+        Ok(self.rows.borrow().values().cloned().collect())
+    }
+
+    fn put_row(&self, row: &RunRow) -> Result<(), String> {
+        self.rows.borrow_mut().insert(row.run.clone(), row.clone());
+        Ok(())
+    }
+
+    fn snapshot(&self, run: &str) -> Result<Option<String>, String> {
+        Ok(self.snaps.borrow().get(run).cloned())
+    }
+
+    fn put_snapshot(&self, run: &str, snapshot: &str) -> Result<(), String> {
+        self.snaps
+            .borrow_mut()
+            .insert(run.to_owned(), snapshot.to_owned());
+        Ok(())
+    }
+
+    fn ask_stop(&self, run: &str) -> Result<(), String> {
+        self.stops.borrow_mut().insert(run.to_owned());
+        Ok(())
+    }
+
+    fn stop_asked(&self, run: &str) -> Result<bool, String> {
+        Ok(self.stops.borrow().contains(run))
+    }
+
+    fn lookup(
+        &self,
+        account: &str,
+        bucket: &str,
+        keys: &[String],
+    ) -> Result<BTreeMap<String, Known>, String> {
+        assert!(keys.len() <= LOOKUP_BATCH);
+        let index = self.index.borrow();
+        Ok(keys
+            .iter()
+            .filter_map(|k| {
+                index
+                    .get(&(account.into(), bucket.into(), k.clone()))
+                    .map(|v| (k.clone(), v.clone()))
+            })
+            .collect())
+    }
+
+    fn index(&self, account: &str, bucket: &str, key: &str, known: &Known) -> Result<(), String> {
+        self.index
+            .borrow_mut()
+            .insert((account.into(), bucket.into(), key.into()), known.clone());
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Obj {
+    bytes: Vec<u8>,
+    sha256: Option<String>,
+    content_type: String,
+}
+
+type Upload = (String, Option<String>, String, BTreeMap<u16, Vec<u8>>);
+
+#[derive(Default)]
+struct MemContent {
+    objects: RefCell<BTreeMap<String, Obj>>,
+    uploads: RefCell<BTreeMap<String, Upload>>,
+    serial: Cell<u32>,
+}
+
+impl MemContent {
+    fn keys(&self, prefix: &str) -> Vec<String> {
+        self.objects
+            .borrow()
+            .keys()
+            .filter(|k| k.starts_with(prefix))
+            .cloned()
+            .collect()
+    }
+
+    fn json(&self, key: &str) -> Value {
+        let o = self.objects.borrow();
+        let obj = o.get(key).unwrap_or_else(|| panic!("{key} is not there"));
+        serde_json::from_slice(&obj.bytes).unwrap()
+    }
+}
+
+impl Content for MemContent {
+    async fn head(&self, key: &str) -> Result<Option<Head>, String> {
+        Ok(self.objects.borrow().get(key).map(|o| Head {
+            size: o.bytes.len() as u64,
+            sha256: o.sha256.clone(),
+            blake3: None,
+        }))
+    }
+
+    async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
+        Ok(self.objects.borrow().get(key).map(|o| o.bytes.clone()))
+    }
+
+    async fn read(&self, key: &str, offset: u64, length: u64) -> Result<Vec<u8>, String> {
+        let o = self.objects.borrow();
+        let b = &o.get(key).ok_or("missing object")?.bytes;
+        let from = (offset as usize).min(b.len());
+        let to = (offset + length).min(b.len() as u64) as usize;
+        Ok(b[from..to].to_vec())
+    }
+
+    async fn create(
+        &self,
+        key: &str,
+        bytes: Vec<u8>,
+        content_type: &str,
+        sha256: Option<&str>,
+    ) -> Result<bool, String> {
+        if self.objects.borrow().contains_key(key) {
+            return Ok(false);
+        }
+        if let Some(sha) = sha256
+            && sha256_hex(&bytes) != sha
+        {
+            return Err("the bytes are not the SHA-256 given".into());
+        }
+        self.objects.borrow_mut().insert(
+            key.into(),
+            Obj {
+                bytes,
+                sha256: sha256.map(str::to_owned),
+                content_type: content_type.into(),
+            },
+        );
+        Ok(true)
+    }
+
+    async fn put(&self, key: &str, bytes: Vec<u8>, content_type: &str) -> Result<(), String> {
+        self.objects.borrow_mut().insert(
+            key.into(),
+            Obj {
+                bytes,
+                sha256: None,
+                content_type: content_type.into(),
+            },
+        );
+        Ok(())
+    }
+
+    async fn delete(&self, key: &str) -> Result<(), String> {
+        self.objects.borrow_mut().remove(key);
+        Ok(())
+    }
+
+    async fn start_multipart(
+        &self,
+        key: &str,
+        content_type: &str,
+        sha256: Option<&str>,
+    ) -> Result<String, String> {
+        self.serial.set(self.serial.get() + 1);
+        let id = format!("upload-{}", self.serial.get());
+        self.uploads.borrow_mut().insert(
+            id.clone(),
+            (
+                key.into(),
+                sha256.map(str::to_owned),
+                content_type.into(),
+                BTreeMap::new(),
+            ),
+        );
+        Ok(id)
+    }
+
+    async fn upload_part(
+        &self,
+        key: &str,
+        upload: &str,
+        number: u16,
+        bytes: Vec<u8>,
+    ) -> Result<String, String> {
+        let mut ups = self.uploads.borrow_mut();
+        let u = ups.get_mut(upload).ok_or("no such upload")?;
+        assert_eq!(u.0, key);
+        u.3.insert(number, bytes);
+        Ok(format!("etag-{number}"))
+    }
+
+    async fn complete_multipart(
+        &self,
+        key: &str,
+        upload: &str,
+        parts: Vec<(u16, String)>,
+    ) -> Result<(), String> {
+        let (k, sha, ct, got) = self
+            .uploads
+            .borrow_mut()
+            .remove(upload)
+            .ok_or("no such upload")?;
+        assert_eq!(k, key);
+        assert_eq!(parts.len(), got.len());
+        let bytes: Vec<u8> = got.into_values().flatten().collect();
+        self.objects.borrow_mut().insert(
+            key.into(),
+            Obj {
+                bytes,
+                sha256: sha,
+                content_type: ct,
+            },
+        );
+        Ok(())
+    }
+
+    async fn abort_multipart(&self, _key: &str, upload: &str) -> Result<(), String> {
+        self.uploads.borrow_mut().remove(upload);
+        Ok(())
+    }
+}
+
+/// A listing page, scripted: the token it answers, its objects, and the next token.
+type Page = (Option<String>, Vec<Object>, Option<String>);
+
+/// An S3-compatible source over HTTP, in memory: path-style `ListObjectsV2` and ranged `GET`.
+#[derive(Default)]
+struct FakeS3 {
+    /// Key to bytes and ETag.
+    objects: RefCell<BTreeMap<String, (Vec<u8>, String)>>,
+    /// Pages a transcript lists, in place of the objects' own listing.
+    pages: RefCell<Vec<Page>>,
+    /// Keys a page of the objects' own listing holds at most.
+    page_keys: Cell<usize>,
+    sent: RefCell<Vec<pigeon_buckets_s3::Request>>,
+    gets: Cell<usize>,
+}
+
+fn decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let h = u8::from_str_radix(&s[i + 1..i + 3], 16).unwrap();
+            out.push(h);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).unwrap()
+}
+
+fn list_xml(objects: &[Object], next: Option<&str>) -> String {
+    let contents: String = objects
+        .iter()
+        .map(|o| {
+            format!(
+                "<Contents><Key>{}</Key><LastModified>{}</LastModified><ETag>\"{}\"</ETag><Size>{}</Size></Contents>",
+                o.key, o.last_modified, o.etag, o.size
+            )
+        })
+        .collect();
+    let token = next
+        .map(|t| format!("<NextContinuationToken>{t}</NextContinuationToken>"))
+        .unwrap_or_default();
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListBucketResult><Name>b</Name><IsTruncated>{}</IsTruncated>{contents}{token}</ListBucketResult>",
+        next.is_some()
+    )
+}
+
+impl FakeS3 {
+    fn put(&self, key: &str, bytes: &[u8]) {
+        let etag = format!("etag-{}", &sha256_hex(bytes)[..8]);
+        self.objects
+            .borrow_mut()
+            .insert(key.into(), (bytes.to_vec(), etag));
+    }
+
+    fn list(&self, query: &BTreeMap<String, String>) -> (u16, Vec<u8>) {
+        let token = query.get("continuation-token").cloned();
+        let pages = self.pages.borrow();
+        if !pages.is_empty() {
+            let Some((_, objects, next)) = pages.iter().find(|p| p.0 == token) else {
+                return (400, b"<Error><Code>InvalidToken</Code></Error>".to_vec());
+            };
+            return (200, list_xml(objects, next.as_deref()).into_bytes());
+        }
+        let prefix = query.get("prefix").cloned().unwrap_or_default();
+        let after = token
+            .as_deref()
+            .map(|t| t.trim_start_matches("after:").to_owned())
+            .or_else(|| query.get("start-after").cloned());
+        let max: usize = query["max-keys"].parse().unwrap();
+        let max = max.min(self.page_keys.get().max(1));
+        let all: Vec<Object> = self
+            .objects
+            .borrow()
+            .iter()
+            .filter(|(k, _)| k.starts_with(&prefix))
+            .filter(|(k, _)| after.as_deref().is_none_or(|a| k.as_str() > a))
+            .map(|(k, (b, e))| Object {
+                key: k.clone(),
+                size: b.len() as u64,
+                etag: e.clone(),
+                last_modified: "2025-12-29T10:00:00Z".into(),
+            })
+            .collect();
+        let page: Vec<Object> = all.iter().take(max).cloned().collect();
+        let next = (all.len() > max).then(|| format!("after:{}", page.last().unwrap().key));
+        (200, list_xml(&page, next.as_deref()).into_bytes())
+    }
+
+    fn get(&self, key: &str, range: Option<&str>) -> (u16, Vec<u8>) {
+        self.gets.set(self.gets.get() + 1);
+        let objects = self.objects.borrow();
+        let Some((bytes, _)) = objects.get(key) else {
+            return (404, b"<Error><Code>NoSuchKey</Code></Error>".to_vec());
+        };
+        let Some(r) = range else {
+            return (200, bytes.clone());
+        };
+        let (a, b) = r.trim_start_matches("bytes=").split_once('-').unwrap();
+        let (a, b): (usize, usize) = (a.parse().unwrap(), b.parse().unwrap());
+        if a >= bytes.len() {
+            return (416, Vec::new());
+        }
+        (206, bytes[a..=b.min(bytes.len() - 1)].to_vec())
+    }
+}
+
+impl Fetch for FakeS3 {
+    async fn send(&self, req: &pigeon_buckets_s3::Request) -> Result<(u16, Vec<u8>), String> {
+        self.sent.borrow_mut().push(req.clone());
+        let auth = req
+            .headers
+            .iter()
+            .find(|(k, _)| k == "authorization")
+            .map(|(_, v)| v.clone())
+            .ok_or("unsigned")?;
+        assert!(auth.contains(&format!("Credential={KEY_ID}/")), "{auth}");
+        let rest = req.url.split_once("://").unwrap().1;
+        let path_q = &rest[rest.find('/').unwrap()..];
+        let (path, query) = path_q.split_once('?').unwrap_or((path_q, ""));
+        let query: BTreeMap<String, String> = query
+            .split('&')
+            .filter(|p| !p.is_empty())
+            .map(|p| {
+                let (k, v) = p.split_once('=').unwrap_or((p, ""));
+                (decode(k), decode(v))
+            })
+            .collect();
+        let path = path.trim_start_matches('/');
+        let (_bucket, key) = path.split_once('/').unwrap_or((path, ""));
+        if key.is_empty() {
+            return Ok(self.list(&query));
+        }
+        let range = req
+            .headers
+            .iter()
+            .find(|(k, _)| k == "range")
+            .map(|(_, v)| v.as_str());
+        Ok(self.get(&decode(key), range))
+    }
+}
+
+struct TestClock(Cell<i64>);
+
+impl TestClock {
+    fn advance(&self, ms: i64) {
+        self.0.set(self.0.get() + ms);
+    }
+}
+
+impl Clock for TestClock {
+    fn now_ms(&self) -> i64 {
+        self.0.get()
+    }
+
+    fn env(&self) -> Env {
+        Env::new(self.0.get(), [7; 32])
+    }
+}
+
+/// Everything a space's `Importer` touches.
+struct World {
+    db: MemDb,
+    state: Memory,
+    content: MemContent,
+    s3: FakeS3,
+    clock: TestClock,
+    scratch: Scratch,
+    keys: Keys,
+    selected: Selected,
+    trace: Trace,
+}
+
+impl World {
+    fn new(source: &pigeon_buckets_s3::Source) -> World {
+        let mut options = Map::new();
+        for (k, v) in [
+            ("source", &source.account),
+            ("endpoint", &source.endpoint),
+            ("region", &source.region),
+            ("bucket", &source.bucket),
+        ] {
+            options.insert(k.into(), json!(v));
+        }
+        options.insert("key_id".into(), json!("${SOURCE_KEY_ID}"));
+        options.insert("secret".into(), json!("${SOURCE_SECRET}"));
+        let s3 = FakeS3::default();
+        s3.page_keys.set(1000);
+        World {
+            db: MemDb::default(),
+            state: Memory::default(),
+            content: MemContent::default(),
+            s3,
+            clock: TestClock(Cell::new(NOW)),
+            scratch: Scratch::default(),
+            keys: Keys {
+                access_key_id: KEY_ID.into(),
+                secret_access_key: SECRET.into(),
+            },
+            selected: Selected {
+                pin: Some(Requirement::parse("^0.3").unwrap()),
+                options,
+            },
+            trace: Trace::default(),
+        }
+    }
+
+    fn host_with<'a>(
+        &'a self,
+        scratch: &'a Scratch,
+    ) -> Host<'a, MemDb, Memory, MemContent, FakeS3, TestClock> {
+        let mut h = Host::new(
+            SPACE,
+            &self.db,
+            &self.state,
+            &self.content,
+            &self.s3,
+            &self.clock,
+            scratch,
+        );
+        h.selected = Some(&self.selected);
+        h.content_bucket = Some(CONTENT_BUCKET);
+        h.keys = Some(&self.keys);
+        h.trace = Some(&self.trace);
+        h
+    }
+
+    fn host(&self) -> Host<'_, MemDb, Memory, MemContent, FakeS3, TestClock> {
+        self.host_with(&self.scratch)
+    }
+
+    /// Keeps `job` approved, as B3's dispatch does.
+    fn queue(&self, job: &JobSpec, budget: &Budget) {
+        let q = Queued {
+            run: job.run.clone(),
+            proposal: "p-1".into(),
+            approval: "a-1".into(),
+            key: "a-1/v1:d/0".into(),
+            subject: "v1:d".into(),
+            job: job.clone(),
+            budget: RunBudget {
+                writes: budget.writes,
+                bytes: budget.bytes,
+                minutes: job.max_minutes,
+            },
+            approved_by: "owner".into(),
+            approved_ms: NOW,
+            queued_ms: NOW,
+            status: "queued".into(),
+            progress: None,
+            updated_ms: None,
+            stop_asked_ms: None,
+            error: None,
+        };
+        block(put_json(&self.state, &run_key(&job.run), &q)).unwrap();
+    }
+
+    fn queued(&self, run: &str) -> Queued {
+        block(get_json::<_, Queued>(&self.state, &run_key(run)))
+            .unwrap()
+            .unwrap()
+            .0
+    }
+
+    fn status(&self, run: &str) -> Status {
+        self.db.row(run).unwrap().unwrap().status
+    }
+
+    /// Runs the alarm until `run` ends, at each time it asks for.
+    fn drive(&self, host: &Host<'_, MemDb, Memory, MemContent, FakeS3, TestClock>, run: &str) {
+        for _ in 0..1000 {
+            let next = block(host.alarm()).unwrap();
+            if !matches!(self.status(run), Status::Running) {
+                return;
+            }
+            self.clock.0.set(self.clock.0.get().max(next));
+        }
+        panic!("run {run} did not end");
+    }
+
+    /// Every byte the space stores: no secret may be among them.
+    fn assert_no_secret(&self) {
+        let mut stored: Vec<String> = Vec::new();
+        for (k, o) in self.content.objects.borrow().iter() {
+            stored.push(format!("{k} {}", String::from_utf8_lossy(&o.bytes)));
+        }
+        for (k, (b, ..)) in self.state.objects.borrow().iter() {
+            stored.push(format!("{k} {}", String::from_utf8_lossy(b)));
+        }
+        stored.extend(self.db.snaps.borrow().values().cloned());
+        stored.extend(
+            self.db
+                .rows
+                .borrow()
+                .values()
+                .map(|r| serde_json::to_string(r).unwrap()),
+        );
+        stored.extend(
+            self.db
+                .index
+                .borrow()
+                .values()
+                .map(|k| serde_json::to_string(k).unwrap()),
+        );
+        for s in &stored {
+            assert!(!s.contains(SECRET), "a secret is stored: {s}");
+            assert!(!s.contains(KEY_ID), "a key id is stored: {s}");
+        }
+        for r in self.s3.sent.borrow().iter() {
+            assert!(!format!("{r:?}").contains(SECRET), "a secret was sent");
+        }
+    }
+
+    fn lines(&self, run: &str) -> Vec<ManifestLine> {
+        let prefix = format!("{}manifest/", pigeon_content_manifest::run_prefix(run));
+        self.content
+            .keys(&prefix)
+            .iter()
+            .flat_map(|k| {
+                let o = self.content.objects.borrow();
+                pigeon_content_manifest::parse(std::str::from_utf8(&o[k].bytes).unwrap()).unwrap()
+            })
+            .collect()
+    }
+}
+
+// The transcripts.
+
+/// The bytes the transcripts' digests are of.
+fn preimage(sha: &str) -> &'static [u8] {
+    match sha {
+        A => b"hello world\n",
+        B => b"foo",
+        other => panic!("no bytes for {other}"),
+    }
+}
+
+/// The import's own effects that are alone in their batch, so each call is one batch.
+const SINGLE: &[&str] = &["list", "lookup", "stage", "head", "put"];
+const ASKS: &[&str] = &["list", "lookup", "stage", "head", "put", "write", "record"];
+
+/// Sets up `world` so the host's effects answer as `t` does, and answers the faults each call
+/// of an effect meets: time moved, and a failure.
+fn script(
+    name: &str,
+    t: &Transcript,
+    job: &JobSpec,
+    world: &World,
+) -> BTreeMap<String, VecDeque<(i64, Option<Problems>)>> {
+    let SourceSpec::S3(src) = &job.source else {
+        panic!("{name}: an S3 job")
+    };
+    let mut faults: BTreeMap<String, VecDeque<(i64, Option<Problems>)>> = BTreeMap::new();
+    let mut token: Option<String> = None;
+    let mut last_sha = String::new();
+    for (i, s) in t.steps.iter().enumerate() {
+        let (Some(batch), Some(next)) = (&s.expect.effects, t.steps.get(i + 1)) else {
+            continue;
+        };
+        let kinds: Vec<&str> = batch.iter().filter_map(|e| e["effect"].as_str()).collect();
+        let ask = kinds.iter().copied().find(|k| ASKS.contains(k));
+        let sleeping = kinds.contains(&"sleep");
+        let outcome = next.outcome.clone().unwrap_or(Value::Null);
+        let failed = (outcome["reply"] == "failed")
+            .then(|| serde_json::from_value::<Problems>(outcome["problems"].clone()).unwrap());
+        let advance = match &next.at {
+            Some(at) if !sleeping => pigeon_kit::env::parse_at(at, 0).unwrap(),
+            _ => 0,
+        };
+        match ask {
+            Some(k) if SINGLE.contains(&k) => {
+                faults
+                    .entry(k.to_owned())
+                    .or_default()
+                    .push_back((advance, failed));
+            }
+            _ => assert!(
+                advance == 0 && failed.is_none(),
+                "{name} step {i}: only a single effect's batch fails or moves time here"
+            ),
+        }
+        let effect = |kind: &str| batch.iter().find(|e| e["effect"] == kind);
+        match outcome["answer"].as_str() {
+            Some("listed") => {
+                let objects: Vec<Object> =
+                    serde_json::from_value(outcome["objects"].clone()).unwrap();
+                let next = outcome["next"].as_str().map(str::to_owned);
+                world
+                    .s3
+                    .pages
+                    .borrow_mut()
+                    .push((token.clone(), objects, next.clone()));
+                token = next;
+            }
+            Some("known") => {
+                if let Some(known) = outcome["known"].as_object() {
+                    for (k, v) in known {
+                        let v: Known = serde_json::from_value(v.clone()).unwrap();
+                        world.db.index(&src.account, &src.bucket, k, &v).unwrap();
+                    }
+                }
+            }
+            Some("staged") => {
+                let sha = outcome["metrics"]["sha256"].as_str().unwrap().to_owned();
+                let key = effect("stage").unwrap()["key"].as_str().unwrap();
+                world.s3.put(key, preimage(&sha));
+                last_sha = sha;
+            }
+            Some("head") => {
+                let h = &outcome["head"];
+                if h.is_object() {
+                    let key = effect("head")
+                        .and_then(|e| e["key"].as_str())
+                        .map_or_else(|| blob_key(&last_sha).unwrap(), str::to_owned);
+                    let size = h["size"].as_u64().unwrap() as usize;
+                    let sha = h["sha256"].as_str().map(str::to_owned);
+                    let bytes = if sha.as_deref() == Some(last_sha.as_str())
+                        && preimage(&last_sha).len() == size
+                    {
+                        preimage(&last_sha).to_vec()
+                    } else {
+                        vec![0; size]
+                    };
+                    world.content.objects.borrow_mut().insert(
+                        key,
+                        Obj {
+                            bytes,
+                            sha256: sha,
+                            content_type: "application/octet-stream".into(),
+                        },
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    faults
+}
+
+/// What a finished run leaves: its record, its files, its blobs, its lines in the index.
+fn check_results(name: &str, world: &World, job: &JobSpec, receipt: &Value) {
+    let run = &job.run;
+    let q = world.queued(run);
+    assert_eq!(
+        json!(q.status),
+        receipt["state"],
+        "{name}: the record's status"
+    );
+    assert_eq!(
+        json!(q.error),
+        receipt.get("error").cloned().unwrap_or(Value::Null),
+        "{name}: the record's error"
+    );
+    assert!(q.updated_ms.is_some(), "{name}");
+    let prefix = pigeon_content_manifest::run_prefix(run);
+    assert_eq!(
+        world.content.json(&format!("{prefix}report.json")),
+        *receipt,
+        "{name}: report.json is the receipt"
+    );
+    assert_eq!(
+        world.content.json(&format!("{prefix}status.json"))["state"],
+        receipt["state"],
+        "{name}: status.json"
+    );
+    assert_eq!(world.content.json(&format!("{prefix}job.json")), json!(job));
+    for (step, outcome) in world.trace.borrow().iter() {
+        let Some(effects) = step["do"].as_array() else {
+            continue;
+        };
+        let done = outcome
+            .as_ref()
+            .is_some_and(|o| o["reply"] == "done" || o.get("answer").is_some());
+        for e in effects.iter().filter(|_| done) {
+            let key = e["key"].as_str().unwrap_or_default();
+            match e["effect"].as_str() {
+                Some("put") => {
+                    let o = world.content.objects.borrow()[key].clone();
+                    let sha = e["sha256"].as_str().unwrap();
+                    assert_eq!(o.sha256.as_deref(), Some(sha), "{name}: {key}'s metadata");
+                    assert_eq!(sha256_hex(&o.bytes), sha, "{name}: {key}'s bytes");
+                }
+                Some("write") => {
+                    let o = world.content.objects.borrow()[key].clone();
+                    assert_eq!(o.bytes, e["body"].as_str().unwrap().as_bytes(), "{name}");
+                }
+                _ => {}
+            }
+        }
+    }
+    let SourceSpec::S3(src) = &job.source else {
+        panic!()
+    };
+    for l in world.lines(run) {
+        let holds = matches!(
+            l.verdict,
+            Verdict::Upload | Verdict::Duplicate | Verdict::Unchanged
+        );
+        let indexed = world
+            .db
+            .lookup(
+                &src.account,
+                &src.bucket,
+                std::slice::from_ref(&l.origin.key),
+            )
+            .unwrap();
+        if holds && !job.dry_run {
+            assert_eq!(
+                indexed.get(&l.origin.key).map(|k| k.sha256.as_str()),
+                Some(l.sha256.as_str()),
+                "{name}: {} indexed",
+                l.origin.key
+            );
+            if l.verdict == Verdict::Upload {
+                assert!(
+                    world
+                        .content
+                        .objects
+                        .borrow()
+                        .contains_key(&blob_key(&l.sha256).unwrap()),
+                    "{name}: the blob of {}",
+                    l.origin.key
+                );
+            }
+        }
+    }
+    if job.dry_run {
+        let puts = world.trace.borrow().iter().any(|(s, _)| {
+            s["do"]
+                .as_array()
+                .is_some_and(|es| es.iter().any(|e| e["effect"] == "put"))
+        });
+        assert!(!puts, "{name}: a dry run puts nothing");
+        assert!(
+            world.content.keys(pigeon_content::QUARANTINE).is_empty(),
+            "{name}"
+        );
+    }
+    assert!(
+        world.content.keys(STAGE).is_empty(),
+        "{name}: a stage is left"
+    );
+    assert!(
+        world.scratch.borrow().is_empty(),
+        "{name}: an object is held"
+    );
+    world.assert_no_secret();
+}
+
+fn replay(name: &str, text: &str) {
+    let t: Transcript = pigeon_kit::fixtures::parse(name, text).unwrap();
+    let job: JobSpec = serde_json::from_value(t.start["job"].clone()).unwrap();
+    let budget: Budget = t
+        .start
+        .get("budget")
+        .map(|b| serde_json::from_value(b.clone()).unwrap())
+        .unwrap_or_default();
+    let SourceSpec::S3(src) = &job.source else {
+        panic!("{name}: an S3 job")
+    };
+    let world = World::new(src);
+    let faults = RefCell::new(script(name, &t, &job, &world));
+    let clock = &world.clock;
+    let fault = |ask: &Ask| -> Option<Problems> {
+        let kind = json!(ask)["effect"].as_str().unwrap().to_owned();
+        let mut f = faults.borrow_mut();
+        let (advance, failed) = f.get_mut(&kind)?.pop_front()?;
+        clock.advance(advance);
+        failed
+    };
+    let mut host = world.host();
+    host.fault = Some(&fault);
+    world.queue(&job, &budget);
+    block(host.start(&job.run)).unwrap();
+    assert_eq!(world.queued(&job.run).status, "running", "{name}");
+    world.drive(&host, &job.run);
+
+    let trace = world.trace.borrow();
+    assert_eq!(trace.len(), t.steps.len(), "{name}: steps\n{trace:#?}");
+    for (i, s) in t.steps.iter().enumerate() {
+        let expected = match (&s.expect.effects, &s.expect.done) {
+            (Some(es), None) => json!({ "do": es }),
+            (None, Some(d)) => json!({ "done": d }),
+            _ => panic!("{name}: step {i} expects effects or a receipt"),
+        };
+        let at = format!("{name} step.{i}");
+        let p = contains(&expected, &trace[i].0, &at);
+        assert!(p.is_empty(), "{p}\nthe host's: {}", trace[i].0);
+        if let Some(o) = t.steps.get(i + 1).and_then(|n| n.outcome.as_ref()) {
+            let given = trace[i].1.clone().unwrap_or(Value::Null);
+            let p = contains(o, &given, &format!("{at}.outcome"));
+            assert!(p.is_empty(), "{p}\nthe host answered: {given}");
+        }
+    }
+    let receipt = trace.last().unwrap().0["done"].clone();
+    drop(trace);
+    check_results(name, &world, &job, &receipt);
+}
+
+#[test]
+fn every_transcript_replays_through_the_host() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../capabilities/buckets/import/fixtures/runs"
+    );
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "toml"))
+        .collect();
+    files.sort();
+    assert!(files.len() >= 9, "{files:?}");
+    for f in files {
+        let name = f.file_name().unwrap().to_string_lossy().into_owned();
+        replay(&name, &std::fs::read_to_string(&f).unwrap());
+    }
+}
+
+// Runs over a source of the fakes' own.
+
+const PREFIX: &str = "example/takeout-2025-12-29/";
+
+fn source() -> pigeon_buckets_s3::Source {
+    pigeon_buckets_s3::Source {
+        account: "backblaze:home-a".into(),
+        endpoint: "https://s3.us-west-004.example.test".into(),
+        region: "us-west-004".into(),
+        bucket: "example-source-bucket".into(),
+        prefix: PREFIX.into(),
+    }
+}
+
+fn job(run: &str) -> JobSpec {
+    JobSpec {
+        run: run.into(),
+        space: SPACE.into(),
+        source: SourceSpec::S3(source()),
+        dest: pigeon_buckets_import::DestSpec {
+            endpoint: "https://00000000000000000000000000000001.r2.cloudflarestorage.com".into(),
+            bucket: CONTENT_BUCKET.into(),
+        },
+        ..JobSpec::default()
+    }
+}
+
+/// A source of eight objects: two the same, one empty, two larger than a part (one exactly
+/// three parts), and one outside the prefix.
+fn filled(world: &World) {
+    let s3 = &world.s3;
+    s3.put(&format!("{PREFIX}a.txt"), b"hello world\n");
+    s3.put(&format!("{PREFIX}b.txt"), b"hello world\n");
+    s3.put(&format!("{PREFIX}c.txt"), b"foo");
+    s3.put(&format!("{PREFIX}d/empty"), b"");
+    s3.put(&format!("{PREFIX}e.bin"), &large(2500, 1));
+    s3.put(&format!("{PREFIX}f.bin"), &large(3 * 1024, 2));
+    s3.put(&format!("{PREFIX}g.txt"), b"bar\n");
+    s3.put("other/h.txt", b"not taken");
+    s3.page_keys.set(3);
+}
+
+fn large(n: usize, seed: u8) -> Vec<u8> {
+    (0..n)
+        .map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed))
+        .collect()
+}
+
+/// The host with parts of 1 KiB, so the large objects are staged and put in parts.
+fn small_parts<'a>(
+    world: &'a World,
+    scratch: &'a Scratch,
+) -> Host<'a, MemDb, Memory, MemContent, FakeS3, TestClock> {
+    let mut h = world.host_with(scratch);
+    h.chunk = 1024;
+    h
+}
+
+fn report(world: &World, run: &str) -> Value {
+    world.content.json(&format!(
+        "{}report.json",
+        pigeon_content_manifest::run_prefix(run)
+    ))
+}
+
+#[test]
+fn a_run_in_slices_of_one_batch_ends_as_a_run_in_one_slice() {
+    let whole = World::new(&source());
+    filled(&whole);
+    whole.queue(&job("run-1"), &Budget::default());
+    let host = small_parts(&whole, &whole.scratch);
+    block(host.start("run-1")).unwrap();
+    whole.drive(&host, "run-1");
+    assert_eq!(whole.status("run-1"), Status::Done);
+
+    let cut = World::new(&source());
+    filled(&cut);
+    cut.queue(&job("run-1"), &Budget::default());
+    block(small_parts(&cut, &cut.scratch).start("run-1")).unwrap();
+    let mut alarms = 0;
+    while cut.status("run-1") == Status::Running {
+        // A new isolate for every alarm: the object staged is lost between slices.
+        let scratch = Scratch::default();
+        let mut host = small_parts(&cut, &scratch);
+        host.slice_effects = 1;
+        let next = block(host.alarm()).unwrap();
+        cut.clock.0.set(cut.clock.0.get().max(next));
+        alarms += 1;
+        assert!(alarms < 500);
+    }
+    assert!(alarms > 20, "{alarms} alarms");
+    assert_eq!(cut.status("run-1"), Status::Done);
+    assert_eq!(
+        *cut.content.objects.borrow(),
+        *whole.content.objects.borrow(),
+        "the same objects, byte for byte"
+    );
+    assert_eq!(*cut.db.index.borrow(), *whole.db.index.borrow());
+    assert!(
+        cut.s3.gets.get() > whole.s3.gets.get(),
+        "objects lost between slices are read again"
+    );
+
+    let r = report(&whole, "run-1");
+    assert_eq!(r["state"], "done");
+    let c = &r["counters"];
+    assert_eq!(c["listed"], 7, "{r}");
+    assert_eq!(c["uploaded"], 6, "{r}");
+    assert_eq!(c["duplicates"], 1, "{r}");
+    // Each blob is whole, attested, and nothing is staged.
+    for bytes in [large(2500, 1), large(3 * 1024, 2)] {
+        let sha = sha256_hex(&bytes);
+        let o = whole.content.objects.borrow()[&blob_key(&sha).unwrap()].clone();
+        assert_eq!(o.bytes, bytes);
+        assert_eq!(o.sha256.as_deref(), Some(sha.as_str()));
+    }
+    assert!(whole.content.keys(STAGE).is_empty());
+    let q = whole.queued("run-1");
+    assert_eq!(q.status, "done");
+    assert!(q.progress.is_some());
+    whole.assert_no_secret();
+    cut.assert_no_secret();
+}
+
+#[test]
+fn a_stopped_run_is_continued_after_its_last_key() {
+    let world = World::new(&source());
+    filled(&world);
+    world.queue(&job("run-1"), &Budget::default());
+    let scratch = Scratch::default();
+    let mut host = small_parts(&world, &scratch);
+    host.slice_effects = 1;
+    block(host.start("run-1")).unwrap();
+    for _ in 0..8 {
+        block(host.alarm()).unwrap();
+    }
+    // The console keeps it stopping, then orders the stop.
+    block(crate::store::update::<_, Queued, _>(
+        &world.state,
+        &run_key("run-1"),
+        |q| {
+            q.status = "stopping".into();
+            q.stop_asked_ms = Some(NOW);
+            Ok(true)
+        },
+    ))
+    .unwrap();
+    block(host.alarm()).unwrap();
+    assert_eq!(world.queued("run-1").status, "stopping", "while it runs");
+    block(host.stop("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    assert_eq!(world.status("run-1"), Status::Stopped);
+    let q = world.queued("run-1");
+    assert_eq!(q.status, "stopped");
+    let first = world.lines("run-1");
+    assert!(!first.is_empty() && first.len() < 7, "{}", first.len());
+    let checkpoint: Checkpoint = serde_json::from_value(world.content.json(&format!(
+        "{}checkpoint.json",
+        pigeon_content_manifest::run_prefix("run-1")
+    )))
+    .unwrap();
+    let after = checkpoint.after_key.clone().unwrap();
+    assert_eq!(after, first.last().unwrap().origin.key);
+
+    // A new start continues it.
+    let mut next = job("run-2");
+    next.resume = Some(Continue {
+        run: "run-1".into(),
+        checkpoint,
+    });
+    world.queue(&next, &Budget::default());
+    let host = small_parts(&world, &scratch);
+    block(host.start("run-2")).unwrap();
+    world.drive(&host, "run-2");
+    assert_eq!(world.status("run-2"), Status::Done);
+    let second = world.lines("run-2");
+    assert!(second.iter().all(|l| l.origin.key > after));
+    let mut keys: Vec<String> = first
+        .iter()
+        .chain(&second)
+        .map(|l| l.origin.key.clone())
+        .collect();
+    let n = keys.len();
+    keys.dedup();
+    assert_eq!(keys.len(), n, "no object twice");
+    assert_eq!(n, 7, "{keys:?}");
+    let r = report(&world, "run-2");
+    assert_eq!(r["continues"], "run-1");
+    assert_eq!(r["counters"]["listed"], 7, "the counts go on: {r}");
+    world.assert_no_secret();
+}
+
+#[test]
+fn a_second_run_over_the_same_source_leaves_every_object_unchanged() {
+    let world = World::new(&source());
+    filled(&world);
+    let scratch = Scratch::default();
+    let host = small_parts(&world, &scratch);
+    world.queue(&job("run-1"), &Budget::default());
+    block(host.start("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    let gets = world.s3.gets.get();
+
+    world.queue(&job("run-2"), &Budget::default());
+    block(host.start("run-2")).unwrap();
+    world.drive(&host, "run-2");
+    assert_eq!(world.status("run-2"), Status::Done);
+    assert_eq!(world.s3.gets.get(), gets, "nothing is read again");
+    let r = report(&world, "run-2");
+    assert_eq!(r["counters"]["listed"], 7, "{r}");
+    assert_eq!(r["counters"]["unchanged"], 7, "{r}");
+    assert!(
+        world
+            .lines("run-2")
+            .iter()
+            .all(|l| l.verdict == Verdict::Unchanged)
+    );
+    world.assert_no_secret();
+}
+
+#[test]
+fn a_job_the_selection_does_not_allow_is_refused_and_writes_nothing() {
+    let world = World::new(&source());
+    filled(&world);
+    let host = world.host();
+    let mut other = job("run-1");
+    if let SourceSpec::S3(s) = &mut other.source {
+        s.bucket = "another-bucket".into();
+    }
+    world.queue(&other, &Budget::default());
+    let said = block(host.start("run-1")).unwrap();
+    assert!(said.contains("refused"), "{said}");
+    let q = world.queued("run-1");
+    assert_eq!(q.status, "failed");
+    assert!(q.error.unwrap().contains("selection names"));
+    block(host.alarm()).unwrap();
+    assert!(world.content.objects.borrow().is_empty());
+    assert!(world.s3.sent.borrow().is_empty());
+
+    let mut elsewhere = job("run-2");
+    elsewhere.dest.bucket = "space-site".into();
+    world.queue(&elsewhere, &Budget::default());
+    block(host.alarm()).unwrap();
+    let q = world.queued("run-2");
+    assert_eq!(q.status, "failed", "taken by the alarm, refused");
+    assert!(q.error.unwrap().contains("content bucket"));
+}
+
+#[test]
+fn a_lost_order_loses_nothing_and_a_missing_key_fails_the_listing() {
+    let world = World::new(&source());
+    filled(&world);
+    world.queue(&job("run-1"), &Budget::default());
+    let mut host = world.host();
+    host.keys = None;
+    host.missing = "${SOURCE_KEY_ID}, ${SOURCE_SECRET}";
+    // No order: the alarm takes it.
+    world.drive(&host, "run-1");
+    let q = world.queued("run-1");
+    assert_eq!(q.status, "failed");
+    let error = q.error.unwrap();
+    assert!(error.contains("the source's key is not set"), "{error}");
+    assert!(world.s3.sent.borrow().is_empty());
+}
+
+#[test]
+fn an_idle_run_waits_until_it_is_started_again() {
+    let world = World::new(&source());
+    filled(&world);
+    world.queue(&job("run-1"), &Budget::default());
+    let mut host = world.host();
+    host.slice_effects = 1;
+    block(host.start("run-1")).unwrap();
+    for _ in 0..3 {
+        block(host.alarm()).unwrap();
+    }
+    world
+        .clock
+        .advance(i64::try_from(pigeon_buckets_import::MAX_IDLE_MS).unwrap() + 1);
+    block(host.alarm()).unwrap();
+    assert_eq!(world.status("run-1"), Status::Idle);
+    assert_eq!(world.queued("run-1").status, "idle");
+    // The alarm leaves it; a start resumes it.
+    block(host.alarm()).unwrap();
+    assert_eq!(world.status("run-1"), Status::Idle);
+    block(host.start("run-1")).unwrap();
+    host.slice_effects = SLICE_EFFECTS;
+    world.drive(&host, "run-1");
+    assert_eq!(world.status("run-1"), Status::Done);
+    assert_eq!(world.queued("run-1").status, "done");
+    assert_eq!(report(&world, "run-1")["counters"]["listed"], 7);
+}
+
+#[test]
+fn a_snapshot_is_kept_in_rows_a_sqlite_value_takes() {
+    assert_eq!(
+        stage_key("run-1", "a/b.txt").len(),
+        "ingest/stage/run-1/".len() + 32
+    );
+    assert!(!stage_key("run-1", "secret-name.txt").contains("secret-name"));
+    const { assert!(SNAPSHOT_CHUNK < 2_000_000) };
+    const { assert!(LOOKUP_BATCH + 2 <= 100) };
+}

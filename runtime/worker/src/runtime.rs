@@ -131,15 +131,14 @@ fn mail_binding(env: &Env, s: &Served) -> Result<(worker::Bucket, &'static str)>
 }
 
 /// What the console works on, owned: its state, the mail, the other bound buckets by name,
-/// the audit bucket; and the content bucket, which the console does not touch.
+/// the audit bucket; and the content bucket, where the console reads the imports' run files.
 struct Stores {
     state: R2,
     mail: R2,
     named: Vec<(String, R2)>,
     audit: Option<R2>,
     /// `CONTENT`, when the settings name it and the Worker is bound to it: `buckets.import`'s
-    /// destination, for the `Importer` (plan.md, B4). Nothing reads it yet.
-    #[allow(dead_code)]
+    /// destination (plan.md, B4).
     content: Option<R2>,
 }
 
@@ -888,6 +887,7 @@ fn console_of<'a>(
     Console {
         buckets: stores.named.iter().map(|(n, b)| (n.clone(), b)).collect(),
         audit: stores.audit.as_ref(),
+        content: stores.content.as_ref(),
         mint_key: secret(env, crate::keys::MINT_SECRET),
         enrol: secret(env, crate::keys::ENROL_SECRET),
         trust_key: secret(env, pigeon_spaces::trust::SECRET),
@@ -935,6 +935,58 @@ fn arm_later(ctx: &Context, env: &Env, s: &Served) {
         };
         if let Err(e) = sent {
             worker::console_log!("the executor was not told to arm: {e}");
+        }
+    });
+}
+
+/// The importer's object for this space, when the Worker is bound to one.
+fn importer_stub(env: &Env, s: &Served) -> Option<worker::Stub> {
+    let ns = env.durable_object(IMPORTER).ok()?;
+    let id = ns.id_from_name(s.id()).ok()?;
+    id.get_stub().ok()
+}
+
+/// Gives the importer's object `order` (`/start` or `/stop` with `{"run": …}`); a failure is
+/// logged: its alarm takes every run kept `queued` or `stopping` anyway.
+async fn tell_importer(stub: &worker::Stub, order: &console::imports::Order) {
+    let body = serde_json::json!({ "run": order.run() }).to_string();
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post).with_body(Some(body.into()));
+    let sent = match Request::new_with_init(&format!("https://importer{}", order.path()), &init) {
+        Ok(r) => stub.fetch_with_request(r).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = sent {
+        worker::console_log!("the importer was not told {}: {e}", order.path());
+    }
+}
+
+/// Sends the console's orders for the importer now (the executor's alarm, the cron).
+async fn send_orders(env: &Env, s: &Served, orders: Vec<console::imports::Order>) {
+    if orders.is_empty() {
+        return;
+    }
+    let Some(stub) = importer_stub(env, s) else {
+        worker::console_log!("no importer to tell: the Worker has no {IMPORTER} binding");
+        return;
+    };
+    for o in &orders {
+        tell_importer(&stub, o).await;
+    }
+}
+
+/// Sends the console's orders for the importer after the answer has gone (`wait_until`).
+fn orders_later(ctx: &Context, env: &Env, s: &Served, orders: Vec<console::imports::Order>) {
+    if orders.is_empty() {
+        return;
+    }
+    let Some(stub) = importer_stub(env, s) else {
+        worker::console_log!("no importer to tell: the Worker has no {IMPORTER} binding");
+        return;
+    };
+    ctx.wait_until(async move {
+        for o in &orders {
+            tell_importer(&stub, o).await;
         }
     });
 }
@@ -1019,6 +1071,7 @@ async fn console_answer(
             for id in console.take_queued() {
                 tell_executor(env, s, "enqueue", Some(&id)).await;
             }
+            orders_later(ctx, env, s, console.take_orders());
             // A headless console has no owner's page to arm the executor's alarm.
             if cfg.headless() && (200..300).contains(&r.status()) {
                 arm_later(ctx, env, s);
@@ -1053,6 +1106,8 @@ async fn console_answer(
         if console.take_read_now() {
             tell_executor(env, s, "read", None).await;
         }
+        // A run stopped (or started): the importer's object is told after the answer.
+        orders_later(ctx, env, s, console.take_orders());
         if on_page || (cfg.headless() && (200..300).contains(&r.status())) {
             arm_later(ctx, env, s);
         }
@@ -1225,6 +1280,7 @@ async fn scheduled(_event: worker::ScheduledEvent, env: Env, _ctx: worker::Sched
     for line in console.scheduled(&kit).await {
         worker::console_log!("cron: {line}");
     }
+    send_orders(&env, &s, console.take_orders()).await;
 }
 
 /// The binding the executor's object is reached by.
@@ -1356,6 +1412,8 @@ impl worker::DurableObject for Executor {
         for line in console.alarm(&kit, &queue).await {
             worker::console_log!("executor: {line}");
         }
+        // An approved import is the importer's to run: told now, its own alarm takes it.
+        send_orders(&self.env, &s, console.take_orders()).await;
         for id in &queue {
             self.sql()
                 .exec("DELETE FROM queue WHERE id = ?", vec![id.as_str().into()])?;
@@ -1366,6 +1424,7 @@ impl worker::DurableObject for Executor {
             for line in console.tend(&kit).await {
                 worker::console_log!("executor: {line}");
             }
+            send_orders(&self.env, &s, console.take_orders()).await;
             last = now;
             self.sql().exec(
                 "INSERT INTO tended (one, at_ms) VALUES (1, ?) ON CONFLICT (one) DO UPDATE SET at_ms = excluded.at_ms",
@@ -1382,30 +1441,633 @@ impl worker::DurableObject for Executor {
     }
 }
 
+/// The binding the importer's object is reached by.
+const IMPORTER: &str = pigeon_cloud_cloudflare::apply::IMPORTER_BINDING;
+
 /// The importer's object, one per space (by the space's id), bound as `IMPORTER` for a space
-/// that selects `buckets.import` (plan.md, B1). A stub until B4: the class is exported so the
-/// upload's migration (`v2`, `new_sqlite_classes = ["Importer"]`) has a class to make; it
-/// answers nothing and its alarm does nothing.
+/// that selects `buckets.import` (plan.md, B1, B4): `/start` and `/stop` orders, and an alarm
+/// that steps the runs in slices ([`crate::import`]). Its SQLite holds the runs, their
+/// snapshots and the content index.
 #[worker::durable_object]
 pub struct Importer {
-    #[allow(dead_code)]
     state: worker::State,
-    #[allow(dead_code)]
     env: Env,
+    /// The object each run holds between `stage` and `put`, while this isolate lives.
+    scratch: crate::import::Scratch,
+}
+
+/// What the importer works with for one event, owned.
+struct ImportParts {
+    space: Rc<Served>,
+    state: R2,
+    content: ContentBucket,
+    keys: Option<pigeon_buckets::Keys>,
+    missing: String,
+    selected: Option<crate::import::Selected>,
+}
+
+#[derive(serde::Deserialize)]
+struct Order {
+    run: String,
+}
+
+impl Importer {
+    fn db(&self) -> SqlDb {
+        SqlDb(self.state.storage().sql())
+    }
+
+    /// The space, its buckets and the source's key, from the Worker's bindings and secrets.
+    fn parts(&self) -> std::result::Result<ImportParts, String> {
+        let s = space(&self.env).ok_or("the space does not read")?;
+        let state = state_store(&self.env, &s).map_err(err)?;
+        let content = self
+            .env
+            .bucket(pigeon_spaces::host::Role::Content.binding())
+            .map(ContentBucket)
+            .map_err(|_| "the Worker has no CONTENT binding")?;
+        let record = &s.space.record;
+        let mut key_id = None;
+        let mut secret_key = None;
+        let mut missing = Vec::new();
+        for (option, name) in pigeon_spaces_host::import_secrets(record) {
+            let value = secret(&self.env, &name);
+            if value.is_none() {
+                missing.push(format!("${{{name}}}"));
+            }
+            match option {
+                "key_id" => key_id = value,
+                _ => secret_key = value,
+            }
+        }
+        if missing.is_empty() && (key_id.is_none() || secret_key.is_none()) {
+            missing.push("the key_id and secret options".into());
+        }
+        let keys = key_id
+            .zip(secret_key)
+            .map(|(access_key_id, secret_access_key)| pigeon_buckets::Keys {
+                access_key_id,
+                secret_access_key,
+            });
+        let selected =
+            record
+                .selection(pigeon_spaces_host::IMPORT)
+                .map(|sel| crate::import::Selected {
+                    pin: sel
+                        .pin
+                        .as_deref()
+                        .and_then(|p| pigeon_kit::Requirement::parse(p).ok()),
+                    options: sel.options.clone(),
+                });
+        Ok(ImportParts {
+            space: s,
+            state,
+            content,
+            keys,
+            missing: missing.join(", "),
+            selected,
+        })
+    }
+
+    /// Sets the alarm for `at_ms` (Unix ms) unless one is due sooner.
+    async fn arm_at(&self, at_ms: i64) -> Result<()> {
+        let storage = self.state.storage();
+        match storage.get_alarm().await? {
+            Some(t) if t <= at_ms => Ok(()),
+            _ => storage.set_alarm((at_ms - now_ms()).max(0)).await,
+        }
+    }
+}
+
+/// The importer's host over `parts`, with this Worker's clock and `fetch`.
+macro_rules! import_host {
+    ($self:ident, $db:ident, $p:ident) => {{
+        let mut h = crate::import::Host::new(
+            $p.space.id(),
+            &$db,
+            &$p.state,
+            &$p.content,
+            &SourceFetch,
+            &WorkerClock,
+            &$self.scratch,
+        );
+        h.selected = $p.selected.as_ref();
+        h.content_bucket = $p.space.space.settings.content_bucket();
+        h.keys = $p.keys.as_ref();
+        h.missing = &$p.missing;
+        h
+    }};
 }
 
 impl worker::DurableObject for Importer {
     fn new(state: worker::State, env: Env) -> Self {
-        Importer { state, env }
+        Importer {
+            state,
+            env,
+            scratch: Default::default(),
+        }
     }
 
-    // B4 steps `buckets.import`'s runs here.
-    async fn fetch(&self, _req: Request) -> Result<Response> {
-        Response::error("Not found", 404)
+    async fn fetch(&self, mut req: Request) -> Result<Response> {
+        let db = self.db();
+        db.tables()?;
+        let path = req.path();
+        let Ok(order) = req.json::<Order>().await else {
+            return Response::error("Bad request", 400);
+        };
+        let p = match self.parts() {
+            Ok(p) => p,
+            Err(e) => return Response::error(e, 503),
+        };
+        let host = import_host!(self, db, p);
+        let said = match path.as_str() {
+            "/start" => host.start(&order.run).await,
+            "/stop" => host.stop(&order.run).await,
+            _ => return Response::error("Not found", 404),
+        };
+        match said {
+            Ok(said) => {
+                worker::console_log!("importer: {said}");
+                self.arm_at(now_ms()).await?;
+                Response::ok(said)
+            }
+            Err(e) => Response::error(e, 404),
+        }
     }
 
     async fn alarm(&self) -> Result<Response> {
-        Response::ok("nothing to import")
+        let db = self.db();
+        db.tables()?;
+        let p = match self.parts() {
+            Ok(p) => p,
+            Err(e) => {
+                worker::console_log!("importer: {e}");
+                return Response::ok("nothing to import");
+            }
+        };
+        let host = import_host!(self, db, p);
+        let next = match host.alarm().await {
+            Ok(at) => at,
+            Err(e) => {
+                worker::console_log!("importer: {e}");
+                now_ms() + 60_000
+            }
+        };
+        self.state
+            .storage()
+            .set_alarm((next - now_ms()).max(0))
+            .await?;
+        Response::ok("stepped")
+    }
+}
+
+/// The importer's SQLite: `runs` (a row as JSON beside its status, when it changed and its
+/// stop flag), `snapshots` (each run's in pieces of at most `SNAPSHOT_CHUNK`: a SQLite value
+/// holds at most 2 MB) and `sightings` (the content index: a source object's ETag, size and
+/// what the space holds of it).
+struct SqlDb(worker::SqlStorage);
+
+#[derive(serde::Deserialize)]
+struct RowText {
+    row: String,
+}
+
+#[derive(serde::Deserialize)]
+struct StopFlag {
+    stop: i64,
+}
+
+#[derive(serde::Deserialize)]
+struct Piece {
+    part: String,
+}
+
+#[derive(serde::Deserialize)]
+struct Sighting {
+    key: String,
+    etag: Option<String>,
+    size: i64,
+    sha256: String,
+    blake3: Option<String>,
+    mime: String,
+    kind: String,
+    flags: String,
+}
+
+fn sql_err(e: worker::Error) -> String {
+    format!("sqlite: {e}")
+}
+
+impl SqlDb {
+    fn tables(&self) -> Result<()> {
+        self.0.exec(
+            "CREATE TABLE IF NOT EXISTS runs (run TEXT PRIMARY KEY, status TEXT NOT NULL, \
+             updated_ms INTEGER NOT NULL, row TEXT NOT NULL, stop INTEGER NOT NULL DEFAULT 0)",
+            None,
+        )?;
+        self.0.exec(
+            "CREATE TABLE IF NOT EXISTS snapshots (run TEXT NOT NULL, seq INTEGER NOT NULL, \
+             part TEXT NOT NULL, PRIMARY KEY (run, seq))",
+            None,
+        )?;
+        self.0.exec(
+            "CREATE TABLE IF NOT EXISTS sightings (account TEXT NOT NULL, bucket TEXT NOT NULL, \
+             key TEXT NOT NULL, etag TEXT, size INTEGER NOT NULL, sha256 TEXT NOT NULL, \
+             blake3 TEXT, mime TEXT NOT NULL, kind TEXT NOT NULL, flags TEXT NOT NULL, \
+             PRIMARY KEY (account, bucket, key)) WITHOUT ROWID",
+            None,
+        )?;
+        Ok(())
+    }
+
+    fn rows_of(
+        &self,
+        sql: &str,
+        args: Vec<worker::SqlStorageValue>,
+    ) -> std::result::Result<Vec<RunRow>, String> {
+        let rows: Vec<RowText> = self
+            .0
+            .exec(sql, args)
+            .and_then(|c| c.to_array())
+            .map_err(sql_err)?;
+        rows.iter()
+            .map(|r| serde_json::from_str(&r.row).map_err(|e| e.to_string()))
+            .collect()
+    }
+}
+
+use crate::import::ports::RunRow;
+
+impl crate::import::ports::Db for SqlDb {
+    fn row(&self, run: &str) -> std::result::Result<Option<RunRow>, String> {
+        Ok(self
+            .rows_of("SELECT row FROM runs WHERE run = ?", vec![run.into()])?
+            .into_iter()
+            .next())
+    }
+
+    fn rows(&self) -> std::result::Result<Vec<RunRow>, String> {
+        self.rows_of("SELECT row FROM runs ORDER BY updated_ms, run", Vec::new())
+    }
+
+    fn put_row(&self, row: &RunRow) -> std::result::Result<(), String> {
+        let text = serde_json::to_string(row).map_err(|e| e.to_string())?;
+        self.0
+            .exec(
+                "INSERT INTO runs (run, status, updated_ms, row) VALUES (?, ?, ?, ?) \
+                 ON CONFLICT (run) DO UPDATE SET status = excluded.status, \
+                 updated_ms = excluded.updated_ms, row = excluded.row",
+                vec![
+                    row.run.as_str().into(),
+                    row.status.word().into(),
+                    row.updated_ms.into(),
+                    text.into(),
+                ],
+            )
+            .map_err(sql_err)?;
+        Ok(())
+    }
+
+    fn snapshot(&self, run: &str) -> std::result::Result<Option<String>, String> {
+        let pieces: Vec<Piece> = self
+            .0
+            .exec(
+                "SELECT part FROM snapshots WHERE run = ? ORDER BY seq",
+                vec![run.into()],
+            )
+            .and_then(|c| c.to_array())
+            .map_err(sql_err)?;
+        if pieces.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(pieces.into_iter().map(|p| p.part).collect()))
+    }
+
+    fn put_snapshot(&self, run: &str, snapshot: &str) -> std::result::Result<(), String> {
+        self.0
+            .exec("DELETE FROM snapshots WHERE run = ?", vec![run.into()])
+            .map_err(sql_err)?;
+        let mut rest = snapshot;
+        let mut seq = 0i64;
+        while !rest.is_empty() {
+            let mut at = rest.len().min(crate::import::SNAPSHOT_CHUNK);
+            while !rest.is_char_boundary(at) {
+                at -= 1;
+            }
+            let (piece, after) = rest.split_at(at);
+            self.0
+                .exec(
+                    "INSERT INTO snapshots (run, seq, part) VALUES (?, ?, ?)",
+                    vec![run.into(), seq.into(), piece.into()],
+                )
+                .map_err(sql_err)?;
+            rest = after;
+            seq += 1;
+        }
+        Ok(())
+    }
+
+    fn ask_stop(&self, run: &str) -> std::result::Result<(), String> {
+        self.0
+            .exec("UPDATE runs SET stop = 1 WHERE run = ?", vec![run.into()])
+            .map_err(sql_err)?;
+        Ok(())
+    }
+
+    fn stop_asked(&self, run: &str) -> std::result::Result<bool, String> {
+        let flags: Vec<StopFlag> = self
+            .0
+            .exec("SELECT stop FROM runs WHERE run = ?", vec![run.into()])
+            .and_then(|c| c.to_array())
+            .map_err(sql_err)?;
+        Ok(flags.first().is_some_and(|f| f.stop != 0))
+    }
+
+    fn lookup(
+        &self,
+        account: &str,
+        bucket: &str,
+        keys: &[String],
+    ) -> std::result::Result<std::collections::BTreeMap<String, pigeon_content::Known>, String>
+    {
+        let mut out = std::collections::BTreeMap::new();
+        for batch in keys.chunks(crate::import::LOOKUP_BATCH) {
+            let marks = vec!["?"; batch.len()].join(", ");
+            let mut args: Vec<worker::SqlStorageValue> = vec![account.into(), bucket.into()];
+            args.extend(batch.iter().map(|k| k.as_str().into()));
+            let rows: Vec<Sighting> = self
+                .0
+                .exec(
+                    &format!(
+                        "SELECT key, etag, size, sha256, blake3, mime, kind, flags FROM sightings \
+                         WHERE account = ? AND bucket = ? AND key IN ({marks})"
+                    ),
+                    args,
+                )
+                .and_then(|c| c.to_array())
+                .map_err(sql_err)?;
+            for r in rows {
+                let kind = serde_json::from_value(serde_json::Value::String(r.kind))
+                    .unwrap_or(pigeon_content::Kind::Other);
+                out.insert(
+                    r.key,
+                    pigeon_content::Known {
+                        etag: r.etag,
+                        size: u64::try_from(r.size).unwrap_or(0),
+                        sha256: r.sha256,
+                        blake3: r.blake3,
+                        mime: r.mime,
+                        kind,
+                        flags: r
+                            .flags
+                            .split(',')
+                            .filter(|f| !f.is_empty())
+                            .map(str::to_owned)
+                            .collect(),
+                    },
+                );
+            }
+        }
+        Ok(out)
+    }
+
+    fn index(
+        &self,
+        account: &str,
+        bucket: &str,
+        key: &str,
+        known: &pigeon_content::Known,
+    ) -> std::result::Result<(), String> {
+        let kind = serde_json::to_value(known.kind)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_else(|| "other".into());
+        let null = || worker::SqlStorageValue::Null;
+        self.0
+            .exec(
+                "INSERT INTO sightings (account, bucket, key, etag, size, sha256, blake3, mime, \
+                 kind, flags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+                 ON CONFLICT (account, bucket, key) DO UPDATE SET etag = excluded.etag, \
+                 size = excluded.size, sha256 = excluded.sha256, blake3 = excluded.blake3, \
+                 mime = excluded.mime, kind = excluded.kind, flags = excluded.flags",
+                vec![
+                    account.into(),
+                    bucket.into(),
+                    key.into(),
+                    known.etag.as_deref().map_or_else(null, Into::into),
+                    i64::try_from(known.size).unwrap_or(i64::MAX).into(),
+                    known.sha256.as_str().into(),
+                    known.blake3.as_deref().map_or_else(null, Into::into),
+                    known.mime.as_str().into(),
+                    kind.into(),
+                    known.flags.join(",").into(),
+                ],
+            )
+            .map_err(sql_err)?;
+        Ok(())
+    }
+}
+
+/// The `CONTENT` bucket through workers-rs, for the importer: `sha256` (and `blake3`) as
+/// custom metadata (`x-amz-meta-sha256` through the S3 API), the bytes checked against it on
+/// a single put, create-only writes.
+struct ContentBucket(worker::Bucket);
+
+fn sha_meta(sha256: Option<&str>) -> HashMap<String, String> {
+    sha256
+        .map(|s| (crate::import::SHA256_META.to_owned(), s.to_owned()))
+        .into_iter()
+        .collect()
+}
+
+impl crate::import::ports::Content for ContentBucket {
+    async fn head(&self, key: &str) -> std::result::Result<Option<Head>, String> {
+        let Some(o) = self.0.head(key).await.map_err(err)? else {
+            return Ok(None);
+        };
+        let meta = o.custom_metadata().map_err(err)?;
+        Ok(Some(Head {
+            size: o.size(),
+            sha256: meta.get(crate::import::SHA256_META).cloned(),
+            blake3: meta.get(crate::import::BLAKE3_META).cloned(),
+        }))
+    }
+
+    async fn get(&self, key: &str) -> std::result::Result<Option<Vec<u8>>, String> {
+        let Some(o) = self.0.get(key).execute().await.map_err(err)? else {
+            return Ok(None);
+        };
+        match o.body() {
+            Some(b) => b.bytes().await.map(Some).map_err(err),
+            None => Ok(Some(Vec::new())),
+        }
+    }
+
+    async fn read(
+        &self,
+        key: &str,
+        offset: u64,
+        length: u64,
+    ) -> std::result::Result<Vec<u8>, String> {
+        let o = self
+            .0
+            .get(key)
+            .range(Range::OffsetWithLength { offset, length })
+            .execute()
+            .await
+            .map_err(err)?
+            .ok_or("missing object")?;
+        o.body().ok_or("no body")?.bytes().await.map_err(err)
+    }
+
+    /// Create-only twice over: nothing there at a `HEAD`, then a put conditional on no object
+    /// (`onlyIf` `etagDoesNotMatch: "*"`), answered none when one is there.
+    async fn create(
+        &self,
+        key: &str,
+        bytes: Vec<u8>,
+        content_type: &str,
+        sha256: Option<&str>,
+    ) -> std::result::Result<bool, String> {
+        if self.0.head(key).await.map_err(err)?.is_some() {
+            return Ok(false);
+        }
+        let mut put = self
+            .0
+            .put(key, bytes)
+            .http_metadata(HttpMetadata {
+                content_type: Some(content_type.to_owned()),
+                ..Default::default()
+            })
+            .custom_metadata(sha_meta(sha256))
+            .only_if(Conditional {
+                etag_does_not_match: Some("*".into()),
+                ..Default::default()
+            });
+        if let Some(digest) = sha256.and_then(|s| hex::decode(s).ok()) {
+            // R2 refuses the put when the bytes do not hash to it.
+            put = put.sha256(digest);
+        }
+        Ok(put.execute().await.map_err(err)?.is_some())
+    }
+
+    async fn put(
+        &self,
+        key: &str,
+        bytes: Vec<u8>,
+        content_type: &str,
+    ) -> std::result::Result<(), String> {
+        self.0
+            .put(key, bytes)
+            .http_metadata(HttpMetadata {
+                content_type: Some(content_type.to_owned()),
+                cache_control: Some("no-store".into()),
+                ..Default::default()
+            })
+            .execute()
+            .await
+            .map_err(err)?;
+        Ok(())
+    }
+
+    async fn delete(&self, key: &str) -> std::result::Result<(), String> {
+        self.0.delete(key).await.map_err(err)
+    }
+
+    async fn start_multipart(
+        &self,
+        key: &str,
+        content_type: &str,
+        sha256: Option<&str>,
+    ) -> std::result::Result<String, String> {
+        let up = self
+            .0
+            .create_multipart_upload(key)
+            .http_metadata(HttpMetadata {
+                content_type: Some(content_type.to_owned()),
+                ..Default::default()
+            })
+            .custom_metadata(sha_meta(sha256))
+            .execute()
+            .await
+            .map_err(err)?;
+        Ok(up.upload_id().await)
+    }
+
+    async fn upload_part(
+        &self,
+        key: &str,
+        upload: &str,
+        number: u16,
+        bytes: Vec<u8>,
+    ) -> std::result::Result<String, String> {
+        let up = self.0.resume_multipart_upload(key, upload).map_err(err)?;
+        let part = up.upload_part(number, bytes).await.map_err(err)?;
+        Ok(part.etag())
+    }
+
+    async fn complete_multipart(
+        &self,
+        key: &str,
+        upload: &str,
+        parts: Vec<(u16, String)>,
+    ) -> std::result::Result<(), String> {
+        let up = self.0.resume_multipart_upload(key, upload).map_err(err)?;
+        up.complete(parts.into_iter().map(|(n, e)| UploadedPart::new(n, e)))
+            .await
+            .map_err(err)?;
+        Ok(())
+    }
+
+    async fn abort_multipart(&self, key: &str, upload: &str) -> std::result::Result<(), String> {
+        let up = self.0.resume_multipart_upload(key, upload).map_err(err)?;
+        up.abort().await.map_err(err)
+    }
+}
+
+/// The source's S3 API through the runtime's `fetch`: the signed request as it is, but for
+/// `host`, which `fetch` sets from the URL.
+struct SourceFetch;
+
+impl crate::import::ports::Fetch for SourceFetch {
+    async fn send(
+        &self,
+        req: &pigeon_buckets_s3::Request,
+    ) -> std::result::Result<(u16, Vec<u8>), String> {
+        // The URL names the source; never the headers, which carry the signature.
+        let what = req.url.split('?').next().unwrap_or_default().to_owned();
+        let e = |e: worker::Error| format!("{what}: {e}");
+        let h = Headers::new();
+        for (k, v) in req.headers.iter().filter(|(k, _)| k != "host") {
+            h.set(k, v).map_err(e)?;
+        }
+        let mut init = RequestInit::new();
+        init.with_method(match req.method.as_str() {
+            "HEAD" => Method::Head,
+            _ => Method::Get,
+        })
+        .with_headers(h)
+        .with_redirect(RequestRedirect::Error);
+        let r = Request::new_with_init(&req.url, &init).map_err(e)?;
+        let mut resp = Fetch::Request(r).send().await.map_err(e)?;
+        let status = resp.status_code();
+        let body = resp.bytes().await.map_err(e)?;
+        Ok((status, body))
+    }
+}
+
+/// The Worker's clock, and its randomness, for the importer's machines.
+struct WorkerClock;
+
+impl crate::import::ports::Clock for WorkerClock {
+    fn now_ms(&self) -> i64 {
+        now_ms()
+    }
+
+    fn env(&self) -> KitEnv {
+        kit_env().unwrap_or(KitEnv {
+            now_ms: now_ms(),
+            entropy: [0; 32],
+        })
     }
 }
 

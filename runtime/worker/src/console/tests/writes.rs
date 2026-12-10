@@ -265,6 +265,13 @@ fn an_approved_start_is_handed_on_once_and_audited() {
         "{said:?}"
     );
     assert_eq!(runs(&site), vec![run_key("run-1")]);
+    // The `Importer` is ordered to start it once the alarm is done.
+    assert_eq!(
+        console.take_orders(),
+        vec![super::super::imports::Order::Start {
+            run: "run-1".into()
+        }]
+    );
     let (q, _) = block(get_json::<_, Queued>(&site, &run_key("run-1")))
         .unwrap()
         .unwrap();
@@ -296,6 +303,7 @@ fn an_approved_start_is_handed_on_once_and_audited() {
     block(put_json(&site, keys::LOCK, &Lock::default())).unwrap();
     block(console.scheduled(&at_min(3)));
     assert_eq!(runs(&site), vec![run_key("run-1")]);
+    assert!(console.take_orders().is_empty(), "ordered once");
     let (again, _) = block(get_json::<_, Queued>(&site, &run_key("run-1")))
         .unwrap()
         .unwrap();

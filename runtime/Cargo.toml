@@ -32,6 +32,9 @@ pigeon-approvals = { path = "../capabilities/approvals/core" }
 pigeon-approvals-cards = { path = "../capabilities/approvals/cards" }
 pigeon-policy = { path = "../capabilities/policy/core" }
 pigeon-buckets-import = { path = "../capabilities/buckets/import" }
+pigeon-buckets = { path = "../capabilities/buckets/core" }
+pigeon-buckets-s3 = { path = "../capabilities/buckets/providers/s3" }
+pigeon-content-manifest = { path = "../capabilities/content/manifest" }
 pigeon-web = { path = "../capabilities/web/core" }
 pigeon-web-routes = { path = "../capabilities/web/routes" }
 pigeon-web-console = { path = "../capabilities/web/console" }

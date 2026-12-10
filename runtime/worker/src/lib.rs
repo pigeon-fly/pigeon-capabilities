@@ -19,13 +19,18 @@
 //!
 //! A space with `federation = true` also keeps the assertion ids it has seen ([`federation`]).
 //!
-//! [`lend`], [`gate`], [`serve`], [`mail`], [`store`] and [`console`] are written against
-//! small traits so they run natively in tests; `runtime` (wasm32 only) binds them to
+//! A space that selects `buckets.import` runs approved imports in its `Importer` object
+//! ([`import`]): stepped in slices by its alarm, snapshots and the content index in its SQLite,
+//! the bytes copied into the `CONTENT` bucket.
+//!
+//! [`lend`], [`gate`], [`serve`], [`mail`], [`store`], [`console`] and [`import`] are written
+//! against small traits so they run natively in tests; `runtime` (wasm32 only) binds them to
 //! workers-rs.
 
 pub mod console;
 pub mod federation;
 pub mod gate;
+pub mod import;
 pub mod keys;
 pub mod lend;
 pub mod mail;
