@@ -875,3 +875,59 @@ pigeon-capabilities became a standalone replacement for the old platform. This c
 - **Kept that way**: an `xtask check` rule refuses references to the old platform's crates
   outside `docs/lineage.md`.
 - **Released** as runtime 0.5.0.
+
+## B: bucket imports, hosted
+
+Proposed 2026-12-10. `buckets.import` 0.2.0 is pure and tested, but nothing runs it. Runtime
+0.5.0 runs only `email.receive` and `site` inline, no space selects it, and the console can't
+start, show or stop a run. This plan takes it from a crate to a run that the owner approves,
+watches and stops. The Worker leads and the CLI follows, as for `email.import` (design.md,
+open question 3).
+
+**Where a run lives.**
+
+- **Stepping:** a second SQLite Durable Object class, `Importer`, one per space
+  (`idFromName(<space>)`), bound as `IMPORTER`. Its alarm steps `Run<Import>` for a bounded
+  slice, saves the snapshot at each `checkpoint` effect and re-arms. The executor stays free
+  for proposals, and one object with alarms that never overlap is the lock, as for `Executor`.
+- **The content index:** the `Importer` object's own SQLite holds it: one row per source key
+  (ETag, size, SHA-256, BLAKE3, kind, flags) plus the runs and their snapshots. D1 is not a
+  resource `cloud.cloudflare` plans, and the index serves one space.
+- **The destination:** a fifth bucket role, `CONTENT` (`<space>-content`, `[buckets] content`).
+  It holds `blobs/`, `quarantine/` and `ingest/runs/`, and nothing serves it. `DATA` keeps the
+  console's records.
+- **Staging:** an object up to 16 MiB (`SINGLE_MAX`) is staged in memory. A larger one is
+  streamed from the source through SHA-256 into `ingest/stage/<run>/` in parts
+  (`transfer.multipart`), then copied part by part to its blob key and deleted. The source is
+  read once; the extra writes stay inside R2. This must be measured against the Worker's
+  memory and the alarm's CPU limits in B4.
+- **Source keys:** the source's access key is a Worker secret named by the selection's options
+  (`${…}`, `spaces.core` record), entered with the passkey (B2). It is never in `job.json`, a
+  snapshot or a line.
+
+| Phase | Where | What | Done when |
+|---|---|---|---|
+| B0: the crate, ready to host | `buckets.import`, `email.import`, `content` | The job's space is `space` on the wire, not `instance`, in both imports (breaking: 0.3.0 and email.import's next minor; no run exists to migrate). A `stop` write (effect none: it only narrows) and `Import::stop_now`, which ends the run `stopped` after the object in hand, as `stop_at_ms` does. `status.json` recorded at each flush, not only at the start and end. Rule 4 of `content::decide` settled: a stored object with no `x-amz-meta-sha256` is a `conflict` (`unattested`), written to `quarantine/`, never over the blob. The machine records `job.json` first | the crates' tests and transcripts pass with the new effects; `cargo xtask check` passes |
+| B1: settings and the plan | `spaces.core`, `spaces.host`, `spaces.plan`, `cloud.cloudflare` | `[buckets] content`; the `Importer` class on the upload (migration tag `v2`, `new_sqlite_classes = ["Importer"]`, sent once); the offer carries `buckets.import` inline; a selection `[capabilities."buckets.import"]` (pin, `inline`, options with `${SECRET}` names) checked against the offer | a space that selects it plans the bucket, the binding and the migration from an empty account and again once applied; the three spaces plan unchanged without it |
+| B2: secrets with the passkey | `web.console`, `runtime/worker`, `runtime/cli` | The console's secret write: a value entered on the ceremony page with the passkey, put as the Worker's secret for the slot a selection names, never shown or stored elsewhere; `pigeon secret set <capability> <slot>` (value on stdin) | the owner sets a source key; `pigeon status` and the console show the slot set, never the value |
+| B3: capability writes as proposals | `approvals.core`, `approvals.cards`, `runtime/worker` | A proposal that carries a subject (`<space>:buckets.import.start`, the job typed) beside the host plans: a card from `approvals.cards`, the passkey bound to the subject's digest, the policy deciding the approvers. When approved, the executor checks it again (`approvals.core::executor::check`) and enqueues the run with `Importer`. The budget (writes, bytes, approved minutes) comes from the approval | approving a start enqueues one run, exactly once; a stale, expired or refused subject never runs; tested natively on the console's fakes |
+| B4: the Importer host | `runtime/worker`, `runtime/transport` | `Importer`: steps the run in slices, keeps snapshots and the index in SQLite, and resumes with `decide_resume` within the space's pin. Effect handlers: `list` (`buckets.s3` requests sent by `fetch`, signed with the secret), `lookup` (SQLite), `stage` (memory or the parts above), `head`/`put` (the `CONTENT` binding: create-only, multipart, size and SHA-256 checked, `x-amz-meta-sha256` set), `write`/`record`, `checkpoint`, `sleep` (an alarm), `progress` | each `fixtures/runs` transcript replays against the host's fakes; a dry run and a real run of an example bucket give the lines and blobs the transcripts promise; a stopped Worker resumes after the last finished key |
+| B5: status and stop in the console | `web.console`, `runtime/worker` | The space's runs: state, counters, rate and ETA from `checkpoint.json` and the progress effects, the report at the end, conflicts and failures listed. **Stop** (a signed-in session is enough: it only narrows) calls `stop_now`. **Restart** or **abandon** a run idle past 30 days. A start form that proposes B3's subject, with `check`'s answer (what it picks up, when it stops) before proposing | the owner starts, watches and stops a run from a phone; the stopped run continues from its checkpoint when started again |
+| B6: release and rollout | `runtime/`, the spaces | Runtime 0.6.0 with `buckets.import` in `release.json`'s `inline`, and `compat.json` listing only itself (B1 changes the plan). windy-glue selects it with a `content` bucket and a read-only key to an example source bucket; first a dry run, then a real run; stop it, then resume it | the report's counters match the source listing; a second run over the same source records every object `unchanged`; pigeon-fly and damp-jazz plan unchanged |
+| B7: delegated starts | `approvals.grants`, `runtime/worker` | Grants hosted: made, renewed and widened with the passkey; a delegate's approval held (15 minutes by default) and stoppable from the console; revoking with a session; the DigitalOcean preset (1 day, 3 uses, 1000 keys); `approvals.audit` records "decided for you by … under grant …" | a planner proposes and an executor delegate approves a start under a grant; the person stops one in its hold; a revoked grant runs nothing |
+| B8: the CLI host | `runtime/cli` | `pigeon import`: a local folder or a bucket from a Mac, the same machine and snapshots, the same pin, writing to the space's `CONTENT` through the console's minted keys | an import from a Mac stops, the runtime is upgraded within the pin, and it resumes |
+| B9: what the crate left | `buckets.import`, `content.archive`, `content.browse` | Archive members walked (`content.archive::plan`); `transform_links` acted on; BLAKE3 and SimHash computed by the hosts; a browse view of a run by its source paths | a zip's members are lines of their own, and a zip held whole is reopened |
+
+Order: B0 can go first on its own. B1 and B2 come before B3, B3 before B4, and B4 before B5. B6
+releases B0 to B5 together. B7, B8 and B9 each follow B6 and are independent of each other.
+
+Open, to settle in the phase named:
+
+- **B4:** the alarm's slice size and the staging threshold, measured against the Worker's
+  memory and the Durable Object's CPU limits on a real bucket.
+- **B4:** how big a space's index may grow in one object's SQLite before it needs to be split
+  (about 10 GB per object).
+- **B6:** which space imports first, and from which source. windy-glue is written above
+  because it holds the only console.
+- **B7:** whether a grant's budget is per run or per day (`bytes_per_day`, design.md's example),
+  and how the machine's `Budget` reads it.
