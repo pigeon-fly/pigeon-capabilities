@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.4.3"
+summary = "The console's column as wide as a site's (web.console 0.4.2)."
+
+[[entry]]
 version = "0.4.2"
 summary = "The console's page in web.console 0.4.1's layout: centred, Proposals and Settings in the top bar, Settings on one page."
 

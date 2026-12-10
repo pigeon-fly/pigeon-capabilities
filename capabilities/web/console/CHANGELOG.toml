@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.2"
+summary = "The page's column is 1076px with a 20px gutter (1036px of content), a site's column, in px: at 0.4.1 it was 64rem of the console's 13px type, 832px."
+
+[[entry]]
 version = "0.4.1"
 summary = "The page centred at the site's width (64rem) like a space's site; the top bar names the views beside the wordmark (Proposals, Settings) and keeps the switcher and Sign out on the right. Settings is one page of sections in order (This space, Passkeys, Proposer keys, Minted tokens, Trusted spaces), all read when Settings is first opened, each count beside its heading; `#settings/<section>` scrolls to it. On a phone, tables scroll sideways."
 

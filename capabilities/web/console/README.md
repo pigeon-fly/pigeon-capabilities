@@ -42,7 +42,7 @@ options = { mount = "path", path = "/console/" }            # example.test/conso
   `_pigeon/console/`), the records it keeps (`SessionRecord`, `Stored`, `Proposer`, `State`),
   `Who` a request is from, its `Reply` with its headers (never cached, never framed), and its
   `page(&View)`, `js()` and `css()`: one script and one style sheet, nothing inline, every
-  value escaped. The page is centred at a space's site width, its top bar the wordmark with the
+  value escaped. The page is centred in a site's column (1076px, 1036px of content), its top bar the wordmark with the
   two views (Proposals, Settings), the switcher and Sign out. Its first load is Waiting for you and
   the first page of Decided (`DECIDED_PAGE`); Settings is one page of sections (This space,
   Passkeys, Proposer keys, Minted tokens, Trusted spaces), all read when it is first opened. The

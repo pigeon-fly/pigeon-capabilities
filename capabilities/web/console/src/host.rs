@@ -1348,7 +1348,7 @@ document.addEventListener("DOMContentLoaded", () => {
 /// The console's one style sheet: the platform's look (`web::look`), then the page's own rules.
 pub const STYLE: &str = concat!(
     pigeon_web::look_css!(),
-    r##":root{--page:64rem}
+    r##":root{--page:1076px}
 .top{border-bottom:1px solid var(--line);background:var(--raised)}
 .bar{max-width:var(--page);margin-inline:auto;padding:12px 20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
 .wm{white-space:nowrap}

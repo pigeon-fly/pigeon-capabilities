@@ -137,6 +137,8 @@ fn the_page_escapes_every_value_and_offers_only_what_waits() {
     assert!(!body.contains("Read when you open them") && !body.contains("data-tab="));
     assert_eq!(js().headers()[0].1, "text/javascript; charset=utf-8");
     assert!(css().body().starts_with(pigeon_web::look::LOOK_CSS));
+    // The column is a site's, in px (the console's type is 13px, so not in rem).
+    assert!(css().body().contains(":root{--page:1076px}"));
 
     // Settings' sections, each escaped.
     let proposers = vec![(
