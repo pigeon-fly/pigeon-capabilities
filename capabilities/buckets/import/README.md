@@ -31,7 +31,9 @@ Component `buckets.import`, layer 4 (Job), depending on `buckets`, `buckets.s3`,
   listing failure fails the run (`buckets.import.list`), and a lookup failure reads the page
   without the index.
 - **Snapshots.** Schema 3 is the machine's state; `RESUMES` is schemas 2 and 3, a schema 2
-  snapshot migrated by moving its job's `instance` to `space`. A snapshot idle for 30 days
+  snapshot migrated by moving its job's `instance` to `space`. The SHA-256 values seen in the
+  run are at most `SEEN_MAX` (4096): past it the smallest are let go, and a later duplicate of
+  one is answered by the blob's `HEAD` (a dry run counts it `would_upload` again). A snapshot idle for 30 days
   (`MAX_IDLE_MS`) waits for the person to restart or abandon it.
 - **Writes** `start` (effects `Create`, `Spend`): the job, addressed to the space; `stop`
   (effect `Update`: it only narrows): `{space, run}`, addressed to the space.

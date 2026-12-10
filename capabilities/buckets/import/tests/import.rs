@@ -215,3 +215,32 @@ fn a_run_stopped_mid_page_ends_after_the_object_in_hand() {
     assert!(report.get("budget_spent").is_none_or(|b| b == false));
     assert_eq!(report["counters"]["uploaded"], 1);
 }
+
+/// A run's `seen` stays at most `SEEN_MAX`, a snapshot that holds more (recorded before the
+/// bound) included: the next object stored lets the smallest go.
+#[test]
+fn the_seen_set_is_bounded() {
+    let env = Env::test();
+    let max = pigeon_buckets_import::SEEN_MAX;
+    let seen: Vec<String> = (0..max + 10).map(|i| format!("{i:064x}")).collect();
+    let mut j = job();
+    j["keys"] = json!([format!("{P}/a.txt")]);
+    let start = Import::load(json!({ "job": j })).expect("a start");
+    let mut run = Run::start(start, RUN, &env);
+    let _ = run.step(&env, None);
+    run.machine.seen = seen.into_iter().collect();
+    let metrics = json!({"size": 12, "sha256": A, "mime": "text/plain", "kind": "text"});
+    for o in [
+        json!({"reply": "done"}),
+        json!({"answer": "staged", "metrics": metrics}),
+        json!({"answer": "head"}),
+        json!({"reply": "done"}),
+    ] {
+        let o = serde_json::from_value(o).expect("an outcome");
+        let _ = run.step(&env, Some(o));
+    }
+    assert_eq!(run.machine.seen.len(), max);
+    assert!(run.machine.seen.contains(A), "the newest is kept");
+    let saved = run.snapshot().state["seen"].as_array().expect("seen").len();
+    assert_eq!(saved, max);
+}

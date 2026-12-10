@@ -39,6 +39,11 @@ pub const ATTEMPTS: u32 = 3;
 pub const BACKOFF_MS: [u64; 2] = [2_000, 10_000];
 /// Keys a page asks for.
 pub const PAGE_KEYS: u32 = 1000;
+/// SHA-256 values a run keeps as seen ([`Import::seen`]): about 300 KB of snapshot. Past it,
+/// the smallest are let go: a live run's later duplicate of one is answered by the blob's
+/// `HEAD` instead (still `duplicate`, reason `in_r2`, not `seen_in_run`); a dry run's is
+/// counted `would_upload` again.
+pub const SEEN_MAX: usize = 4096;
 /// Objects larger than this are uploaded in parts.
 pub const SINGLE_MAX: u64 = pigeon_transfer::PART_BYTES;
 
@@ -241,7 +246,8 @@ pub struct Import {
     pub listed_all: bool,
     pub known: BTreeMap<String, Known>,
     pub current: Option<Current>,
-    /// SHA-256 values stored or confirmed in this run.
+    /// SHA-256 values stored or confirmed in this run: at most [`SEEN_MAX`], so the snapshot
+    /// stays small whatever the run's length.
     pub seen: BTreeSet<String>,
     pub attempt: u32,
     /// The phase and effects a retry asks again.
@@ -557,6 +563,9 @@ impl Import {
         self.tally.record(&line, not_opened, false);
         if line.verdict.held() && !line.sha256.is_empty() && line.verdict != Verdict::Unchanged {
             self.seen.insert(line.sha256.clone());
+            while self.seen.len() > SEEN_MAX {
+                self.seen.pop_first();
+            }
         }
         self.open.push(line);
         self.after = Some(o.key.clone());

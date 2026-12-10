@@ -22,7 +22,7 @@ pub use job::{
 };
 pub use machine::{
     ATTEMPTS, Answer, Ask, BACKOFF_MS, Budget, Current, Effect, End, File, Import, Outcome,
-    PAGE_KEYS, Phase, SINGLE_MAX, Spent,
+    PAGE_KEYS, Phase, SEEN_MAX, SINGLE_MAX, Spent,
 };
 
 use pigeon_kit::address::Address;

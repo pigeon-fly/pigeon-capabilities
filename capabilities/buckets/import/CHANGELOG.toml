@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.3"
+summary = "The snapshot's `seen` is bounded (`SEEN_MAX`, 4096 SHA-256 values, about 300 KB): past it the smallest are let go, and a later duplicate of one is answered by the blob's `HEAD` (`duplicate`, `in_r2`), or counted `would_upload` again in a dry run. The shape is unchanged (schema 3): a snapshot recorded with more is trimmed at the next object stored."
+
+[[entry]]
 version = "0.3.2"
 summary = "BLAKE3 and SimHash from the host: `stage` asks for a text's SimHash when the job `fingerprints` (`fingerprint`, left out when false), the line records the `blake3` and `simhash` the host staged, and `put` carries the `blake3` (left out when none) for the blob's metadata, so a later `head` compares both hashes. Additive: a host that answers neither reads and records as before."
 
