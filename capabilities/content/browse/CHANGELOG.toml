@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "`run_view`: a run by its source paths, one folder at a time (sub-folders with their lines, bytes and verdicts, then files), a zip's members viewed as a folder inside it (`photos.zip!/`); the tool `run_view`."
+
+[[entry]]
 version = "0.1.0"
 summary = "Index rows, the browse tree and run history as typed rows: ported from the platform's index.rs, browse.rs and browse_run.rs."

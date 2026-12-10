@@ -1,0 +1,6 @@
+summary = "A folder that does not end in / is refused."
+tool = "run_view"
+input = { dir = "example", lines = [] }
+
+[expect]
+problems = ["content.browse.query"]
