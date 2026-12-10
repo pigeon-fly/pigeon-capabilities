@@ -1,4 +1,4 @@
-summary = "Recorded by 0.1.0 while the first object was being staged: it asks again under the same step, then runs the page and the last, empty, page to the end."
+summary = "Recorded by 0.1.0 (schema 2, the space as `instance`) while the first object was being staged: migrated, it asks again under the same step, then runs the page, writes the part, checkpoint and status, and the last, empty, page to the end."
 
 [[step]]
 expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/a.txt", size = 12, etag = "e1" }]
@@ -25,7 +25,7 @@ expect.do = [{ effect = "put" }]
 
 [[step]]
 outcome = { reply = "done" }
-expect.do = [{ effect = "write", key = "ingest/runs/20261204-backblaze-home-a-example-source-bucket-0a1b2c/manifest/00000000.jsonl" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/b.txt" } }, { effect = "checkpoint" }]
+expect.do = [{ effect = "write", key = "ingest/runs/20261204-backblaze-home-a-example-source-bucket-0a1b2c/manifest/00000000.jsonl" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/b.txt" } }, { effect = "record", file = "status", value = { state = "running", counters = { listed = 2, uploaded = 2 } } }, { effect = "checkpoint" }]
 
 [[step]]
 outcome = { reply = "done" }

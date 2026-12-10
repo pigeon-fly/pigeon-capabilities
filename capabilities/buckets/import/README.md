@@ -5,7 +5,7 @@ Copies a bucket's objects into the space: list, look up, stage, decide, upload, 
 Component `buckets.import`, layer 4 (Job), depending on `buckets`, `buckets.s3`, `content`,
 `content.archive`, `content.manifest` and `transfer`.
 
-- **Job.** `JobSpec` (`job.json`; the space is `instance` on the wire): source (`s3` through
+- **Job.** `JobSpec` (`job.json`): the space (`space`), source (`s3` through
   `buckets.s3::Source`, or a local folder), destination, dry run, limits, approved minutes,
   continuation, `skip_over`, shard, `only_over` / `only_keys` / `keys` pick-ups, `revalidate`
   and `reopen_kept_archives`. `takes`, `past_last_key`, `picks_up`, `stop_at_ms` (five
@@ -13,22 +13,27 @@ Component `buckets.import`, layer 4 (Job), depending on `buckets`, `buckets.s3`,
 - **Machine.** `Import` asks its host (`Ask`): `list` a page, `lookup` its keys in the index,
   `stage` (read and hash) an object, `head` its blob key, `put` it create-only (single, or in
   parts past 16 MiB, with `transfer.multipart`'s plan), `write` a manifest part and `record`
-  the status, checkpoint and report; and the kit's `checkpoint`, `sleep` and `progress`. One
-  object at a time: an unchanged object (same key, ETag and size as a stored sighting) is
+  the job, status, checkpoint and report; and the kit's `checkpoint`, `sleep` and
+  `progress`. One object at a time: an unchanged object (same key, ETag and size as a stored sighting) is
   not read, a SHA-256 seen in the run is a duplicate without a `head`, and `content::decide`
-  settles the rest. Parts and `checkpoint.json` are written between pages; the snapshot is
-  saved with them.
-- **Stops.** At `stop_at_ms` the run stops after the object in hand; when the next write
-  would pass its grant's budget it stops before that object (`budget_spent`). Either way the
-  report says `stopped` and the checkpoint resumes after the last finished key.
+  settles the rest: an object at the blob's key with no SHA-256 to compare is a conflict
+  (`unattested`), copied aside under `quarantine/` like a mismatch, never over it. `job.json`
+  is recorded first, then `status.json`; parts, `checkpoint.json` and a running
+  `status.json` are written between pages, and the snapshot is saved with them.
+- **Stops.** At `stop_at_ms`, or once the person stops it (`Import::stop_now`, the write
+  `stop`), the run stops after the object in hand; when the next write would pass its grant's
+  budget it stops before that object (`budget_spent`). Either way the report says `stopped`
+  and the checkpoint resumes after the last finished key.
 - **Retries.** A failed effect is asked again after 2 s, then 10 s (or the problem's own
   `retry` hint); after three tries an object is recorded `failed` and the run goes on, a
   listing failure fails the run (`buckets.import.list`), and a lookup failure reads the page
   without the index.
-- **Snapshots.** Schema 2 is the machine's state; `RESUMES` is schema 2. A snapshot idle for 30 days (`MAX_IDLE_MS`)
-  waits for the person to restart or abandon it.
-- **Write** `start` (effects `Create`, `Spend`): the job, addressed to the space.
-- Tools, with fixtures: `check`, `takes`, `shards`, `start`.
+- **Snapshots.** Schema 3 is the machine's state; `RESUMES` is schemas 2 and 3, a schema 2
+  snapshot migrated by moving its job's `instance` to `space`. A snapshot idle for 30 days
+  (`MAX_IDLE_MS`) waits for the person to restart or abandon it.
+- **Writes** `start` (effects `Create`, `Spend`): the job, addressed to the space; `stop`
+  (effect `Update`: it only narrows): `{space, run}`, addressed to the space.
+- Tools, with fixtures: `check`, `takes`, `shards`, `start`, `stop`.
 
 ## Deferred
 

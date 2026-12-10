@@ -32,7 +32,7 @@ use pigeon_email_protonmail::{
 };
 use pigeon_kit::machine::{Common, Machine, Progress, Reply, SchemaRange, Step};
 use pigeon_kit::problem::Next;
-use pigeon_kit::{Declaration, Env, Problem, Problems};
+use pigeon_kit::{Declaration, Env, Problem, Problems, Snapshot};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -310,7 +310,7 @@ pub struct Receipt {
     pub left: u64,
 }
 
-/// An import run's state (snapshot schema 2). Only `job` is needed to start one.
+/// An import run's state (snapshot schema 3). Only `job` is needed to start one.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Import {
@@ -1540,8 +1540,8 @@ impl Machine for Import {
     type Effect = Effect;
     type Outcome = Outcome;
     type Receipt = Receipt;
-    const SNAPSHOT_SCHEMA: u32 = 2;
-    const RESUMES: SchemaRange = SchemaRange::only(2);
+    const SNAPSHOT_SCHEMA: u32 = 3;
+    const RESUMES: SchemaRange = SchemaRange::new(2, 3);
 
     fn declaration() -> Declaration {
         crate::declaration()
@@ -1658,5 +1658,20 @@ impl Machine for Import {
                 format!("an import's state does not read: {e}"),
             ))
         })
+    }
+
+    /// Schema 2 to 3: the job's space was `instance`; it is `space`.
+    fn migrate(old: Snapshot) -> Result<Snapshot, Problems> {
+        if old.schema != 2 {
+            return Err(pigeon_kit::machine::no_migration(old.schema));
+        }
+        let mut s = old;
+        if let Some(job) = s.state.get_mut("job").and_then(Value::as_object_mut)
+            && let Some(space) = job.remove("instance")
+        {
+            job.insert("space".into(), space);
+        }
+        s.schema = 3;
+        Ok(s)
     }
 }

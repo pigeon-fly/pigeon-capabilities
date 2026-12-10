@@ -24,7 +24,7 @@ fn read(text: &str) -> Snapshot {
 }
 
 fn job() -> Value {
-    json!({"run": RUN, "instance": "home-a",
+    json!({"run": RUN, "space": "home-a",
       "source": {"kind": "s3", "account": "backblaze:home-a",
         "endpoint": "https://s3.us-west-004.backblazeb2.com", "region": "us-west-004",
         "bucket": "example-source-bucket", "prefix": format!("{P}/")},
@@ -37,16 +37,21 @@ fn this() -> Offered {
 }
 
 #[test]
-fn a_recorded_run_resumes_without_a_migration() {
+fn a_recorded_run_resumes_with_its_space_moved() {
     let s = read(RECORDED);
+    assert_eq!(s.state["job"]["instance"], json!("home-a"));
     let now = Env::test().now_ms;
     assert_eq!(
         decide_resume(&s, None, &[this()], now, None),
         Resume::On {
             version: this().version,
-            migrate: false
+            migrate: true
         }
     );
+    let run = Run::<Import>::resume(s).expect("resumes");
+    let job = &run.snapshot().state["job"];
+    assert_eq!(job["space"], json!("home-a"));
+    assert!(job.get("instance").is_none());
 }
 
 #[test]
@@ -54,8 +59,8 @@ fn a_version_that_no_longer_reads_schema_two_strands_a_recorded_run() {
     let s = read(RECORDED);
     let later = Offered {
         version: Version::new(1, 0, 0),
-        schema: 3,
-        resumes: SchemaRange::only(3),
+        schema: 4,
+        resumes: SchemaRange::only(4),
     };
     let now = Env::test().now_ms;
     assert!(matches!(
@@ -63,12 +68,12 @@ fn a_version_that_no_longer_reads_schema_two_strands_a_recorded_run() {
         Resume::Stranded(_)
     ));
     // Beside it, with the space pinned to the version that reads it, it resumes there.
-    let pin = pigeon_kit::Requirement::parse("^0.2").expect("a requirement");
+    let pin = pigeon_kit::Requirement::parse("^0.3").expect("a requirement");
     assert_eq!(
         decide_resume(&s, Some(&pin), &[this(), later], now, None),
         Resume::On {
             version: this().version,
-            migrate: false
+            migrate: true
         }
     );
 }
@@ -142,4 +147,71 @@ fn shards_split_keys_exactly_once() {
     assert_eq!(counts.iter().sum::<u32>(), 200);
     assert!(counts.iter().all(|c| *c > 40), "{counts:?}");
     assert_eq!(pigeon_buckets_import::shard_of("anything", 1), 0);
+}
+
+/// The person stops a run while an object's put is in flight: the put finishes, the part and
+/// checkpoint are written after it, and the run ends `stopped`, not for its budget, before
+/// the next object or page.
+#[test]
+fn a_run_stopped_mid_page_ends_after_the_object_in_hand() {
+    let env = Env::test();
+    let object = |k: &str, size: u64| json!({"key": format!("{P}/{k}"), "size": size, "etag": k, "last_modified": "2025-12-29T10:00:00Z"});
+    let metrics = json!({"size": 12, "sha256": A, "mime": "text/plain", "kind": "text"});
+    let outcomes = [
+        json!({"reply": "done"}),
+        json!({"answer": "listed", "objects": [object("a.txt", 12), object("b.txt", 12)], "next": "token-2"}),
+        json!({"answer": "known"}),
+        json!({"answer": "staged", "metrics": metrics}),
+        json!({"answer": "head"}),
+    ];
+    let start = Import::load(json!({ "job": job() })).expect("a start");
+    let mut run = Run::start(start, RUN, &env);
+    let mut asked = run.step(&env, None);
+    for o in outcomes {
+        let o = serde_json::from_value(o).expect("an outcome");
+        asked = run.step(&env, Some(o));
+    }
+    let Step::Do(put) = &asked else {
+        panic!("the run asks nothing");
+    };
+    assert_eq!(
+        serde_json::to_value(&put[0].effect).expect("json")["effect"],
+        "put"
+    );
+    run.machine.stop_now();
+    // Stopping survives a snapshot: the resumed run asks the put again, then stops.
+    let mut run = Run::<Import>::resume(run.snapshot()).expect("resumes");
+    let Step::Do(again) = run.step(&env, None) else {
+        panic!("the resumed run asks nothing");
+    };
+    assert_eq!(&again, put);
+    let done = serde_json::from_value(json!({"reply": "done"})).expect("an outcome");
+    let Step::Do(flush) = run.step(&env, Some(done)) else {
+        panic!("the run did not flush");
+    };
+    let flush: Vec<Value> = flush
+        .iter()
+        .map(|k| serde_json::to_value(&k.effect).expect("json"))
+        .collect();
+    assert_eq!(flush.len(), 3, "{flush:?}");
+    assert_eq!(flush[0]["effect"], "write");
+    assert_eq!(flush[1]["file"], "checkpoint");
+    assert_eq!(flush[1]["value"]["after_key"], format!("{P}/a.txt"));
+    let done = serde_json::from_value(json!({"reply": "done"})).expect("an outcome");
+    let Step::Do(end) = run.step(&env, Some(done)) else {
+        panic!("the run did not report");
+    };
+    let end: Vec<Value> = end
+        .iter()
+        .map(|k| serde_json::to_value(&k.effect).expect("json"))
+        .collect();
+    assert_eq!(end[0]["value"]["state"], "stopped");
+    let done = serde_json::from_value(json!({"reply": "done"})).expect("an outcome");
+    let Step::Done(report) = run.step(&env, Some(done)) else {
+        panic!("the run did not end");
+    };
+    let report = serde_json::to_value(&report).expect("json");
+    assert_eq!(report["state"], "stopped");
+    assert!(report.get("budget_spent").is_none_or(|b| b == false));
+    assert_eq!(report["counters"]["uploaded"], 1);
 }

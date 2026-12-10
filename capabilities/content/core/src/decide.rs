@@ -57,7 +57,8 @@ pub enum Verdict {
     WouldUpload,
     /// Left behind: the space certainly holds the same bytes.
     Duplicate,
-    /// The space holds something else at the key: copied aside to `quarantine/`, reported.
+    /// The space holds something else at the key, or something it cannot compare: copied
+    /// aside to `quarantine/`, never over the blob, and reported.
     Conflict,
     /// Reading or hashing failed after retries.
     Failed,
@@ -123,7 +124,8 @@ pub struct Decision {
 /// 2. `Present` with equal size, equal SHA-256 metadata and, when both sides have a BLAKE3,
 ///    equal BLAKE3 is `Duplicate` (`InR2`).
 /// 3. `Present` with any other difference is `Conflict` (`Mismatch`).
-/// 4. `Present` with no SHA-256 metadata is `Upload` (`Unattested`).
+/// 4. `Present` with no SHA-256 metadata is `Conflict` (`Unattested`): the bytes at the key
+///    cannot be shown to be these, so they are neither trusted nor written over.
 /// 5. `Absent` is `Upload` (`New`).
 ///
 /// Nothing else ever produces `Duplicate`. In a dry run every `Upload` is `WouldUpload` (the
@@ -133,7 +135,7 @@ pub fn decide(metrics: &Metrics, lookup: &Lookup, dry_run: bool) -> Decision {
         Lookup::SeenInRun => (Verdict::Duplicate, Reason::SeenInRun),
         Lookup::Absent => (Verdict::Upload, Reason::New),
         Lookup::Present(head) => match &head.sha256 {
-            None => (Verdict::Upload, Reason::Unattested),
+            None => (Verdict::Conflict, Reason::Unattested),
             Some(_) => {
                 if head.matches_bytes(metrics.size, &metrics.sha256, metrics.blake3.as_deref()) {
                     (Verdict::Duplicate, Reason::InR2)
@@ -149,4 +151,38 @@ pub fn decide(metrics: &Metrics, lookup: &Lookup, dry_run: bool) -> Decision {
         verdict
     };
     Decision { verdict, reason }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kind::Kind;
+
+    fn metrics() -> Metrics {
+        Metrics {
+            size: 10,
+            sha256: "a1".repeat(32),
+            blake3: None,
+            mime: "text/plain".into(),
+            kind: Kind::Text,
+        }
+    }
+
+    #[test]
+    fn an_unattested_object_is_a_conflict_even_in_a_dry_run() {
+        let head = Head {
+            size: 10,
+            sha256: None,
+            blake3: None,
+        };
+        for dry_run in [false, true] {
+            assert_eq!(
+                decide(&metrics(), &Lookup::Present(head.clone()), dry_run),
+                Decision {
+                    verdict: Verdict::Conflict,
+                    reason: Reason::Unattested
+                }
+            );
+        }
+    }
 }

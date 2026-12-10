@@ -7,8 +7,8 @@
 //! - [`Import`]: the importer, a [`pigeon_kit::machine::Machine`]. Its host does the I/O the
 //!   effects ask for ([`Ask`]: connect, an IMAP request, an export page or file, stage, head,
 //!   put, write, record); each mailbox has a cursor ([`Folder`]) that a UIDVALIDITY change
-//!   starts again. It resumes across versions (schema 2). It ends with a [`Receipt`]: the content report and each
-//!   mailbox's summary.
+//!   starts again. It resumes across versions (schema 3, and 2 migrated). It ends with a
+//!   [`Receipt`]: the content report and each mailbox's summary.
 //! - The write `start` (effects `create` and `spend`): the job a person approves.
 //! - Read tools for the console (`console.toml`): `runs` and `status`.
 #![forbid(unsafe_code)]

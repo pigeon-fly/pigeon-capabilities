@@ -1,5 +1,5 @@
 summary = "A Proton export, dry: the labels, then a page of files; each message's metadata places it (a custom folder, Sent); nothing is written but the manifest."
-start = { job = { run = "email-dry-home-a-0a1b2c", instance = "home-a", account = "user@example.test", dry_run = true, source = { kind = "export", export_id = "export-a", root = "/exports/export-a", shape = "proton" } } }
+start = { job = { run = "email-dry-home-a-0a1b2c", space = "home-a", account = "user@example.test", dry_run = true, source = { kind = "export", export_id = "export-a", root = "/exports/export-a", shape = "proton" } } }
 
 [[step]]
 expect.do = [{ effect = "record", file = "status", value = { dry_run = true } }]

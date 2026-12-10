@@ -1,5 +1,5 @@
 summary = "iCloud, the inbox alone: the connection drops mid-mailbox; examined again, its UIDVALIDITY has changed, so it is read again from its start, with a notice, and the message already stored is kept once."
-start = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "imap", preset = "icloud", selection = { mailboxes = "inbox" } } } }
+start = { job = { run = "email-home-a-0a1b2c", space = "home-a", account = "user@example.test", source = { kind = "imap", preset = "icloud", selection = { mailboxes = "inbox" } } } }
 
 [[step]]
 expect.do = [{ effect = "record", file = "status" }]

@@ -9,8 +9,8 @@ Component `content`, layer 1 (Core).
   at `blobs/sha256/<2>/<2>/<64>`.
 - `sniff(head) -> (mime, Kind)` by bytes, `normalise(path)`; `Metrics { size, sha256, blake3?,
   mime, kind }`.
-- `decide(&Metrics, &Lookup, dry_run) -> Decision { verdict, reason }`: five rules;
-  `Verdict::held()`.
+- `decide(&Metrics, &Lookup, dry_run) -> Decision { verdict, reason }`: five rules (an object
+  at the key with no SHA-256 is a `conflict`, `unattested`); `Verdict::held()`.
 - `sighting_id(&Source, chain)`; `unchanged(&Known, etag, size)` (the ETag rule).
 - `Tombstone { sha256, reason, approval, evidence, at_ms, purge_after_ms, state }`: a delete
   hides a blob and keeps its bytes (`restore` undoes it); `purgeable(now)` and `purged(now)`

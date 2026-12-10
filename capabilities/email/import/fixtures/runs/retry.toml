@@ -1,5 +1,5 @@
 summary = "A generic server throttles a search: after two minutes the session is opened again and the mailbox examined again; a message whose staging fails three times is recorded failed, and the run goes on."
-start = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "imap", preset = "generic", host = "imap.example.test" } } }
+start = { job = { run = "email-home-a-0a1b2c", space = "home-a", account = "user@example.test", source = { kind = "imap", preset = "generic", host = "imap.example.test" } } }
 
 [[step]]
 expect.do = [{ effect = "record", file = "status" }]

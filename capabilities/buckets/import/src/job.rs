@@ -156,13 +156,11 @@ fn yes() -> bool {
     true
 }
 
-/// Everything a run needs except its keys. Written to `job.json`; never holds a secret. On
-/// the wire the space is `instance`.
+/// Everything a run needs except its keys. Written to `job.json`; never holds a secret.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobSpec {
     pub run: String,
     /// The space written to.
-    #[serde(rename = "instance")]
     pub space: String,
     pub source: SourceSpec,
     pub dest: DestSpec,
@@ -303,7 +301,7 @@ impl JobSpec {
             bad("run", "a run id is 1 to 96 of a-z, 0-9 and -");
         }
         if self.space.is_empty() {
-            bad("instance", "the space is named");
+            bad("space", "the space is named");
         }
         match &self.source {
             SourceSpec::S3(s) => {

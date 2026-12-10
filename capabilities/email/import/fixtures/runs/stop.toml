@@ -1,5 +1,5 @@
 summary = "An approved hour: the run stops itself, checkpointed, before its end, between two messages; the next run continues from the cursor."
-start = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "imap", preset = "fastmail", selection = { mailboxes = "inbox" } }, max_minutes = 60 } }
+start = { job = { run = "email-home-a-0a1b2c", space = "home-a", account = "user@example.test", source = { kind = "imap", preset = "fastmail", selection = { mailboxes = "inbox" } }, max_minutes = 60 } }
 
 [[step]]
 expect.do = [{ effect = "record", file = "status" }]

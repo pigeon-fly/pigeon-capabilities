@@ -2,11 +2,15 @@
 //! each object stage (read and hash), decide, upload (single or multipart) and record its
 //! manifest line; cut manifest parts with a checkpoint between pages, and end with a report.
 //! It stops itself, checkpointed, before its approved time ends or its write budget runs out,
-//! and retries the host's failures with a pause. One object at a time: the host may run
-//! effects of different runs side by side.
+//! or when the person stops it ([`Import::stop_now`]), and retries the host's failures with a
+//! pause. One object at a time: the host may run effects of different runs side by side.
 //!
-//! Every write it asks for is create-only: a blob's key is its SHA-256, a conflict goes aside
-//! under `quarantine/`, and a manifest part is written once under its run.
+//! Every write it asks for is create-only: a blob's key is its SHA-256, a conflict (other
+//! bytes at the key, or an object there with no SHA-256 to compare) goes aside under
+//! `quarantine/`, and a manifest part is written once under its run.
+//!
+//! The run's files: `job.json` first; `status.json` at the start, with each flush between
+//! pages and at the end; `checkpoint.json` with each flush; `report.json` at the end.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -18,11 +22,11 @@ use pigeon_content::{
 use pigeon_content_archive::Flag;
 use pigeon_content_manifest::{
     Checkpoint, DUP_CAP, Ending, ManifestLine, Origin, PART_LINES, Report, RunState, Status, Tally,
-    checkpoint_key, cut, line_id, rate, report_key, status_key,
+    checkpoint_key, cut, job_key, line_id, rate, report_key, status_key,
 };
 use pigeon_kit::machine::{Common, Machine, Progress, Reply, SchemaRange, Step};
 use pigeon_kit::problem::Next;
-use pigeon_kit::{Declaration, Env, Problem, Problems};
+use pigeon_kit::{Declaration, Env, Problem, Problems, Snapshot};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -42,6 +46,8 @@ pub const SINGLE_MAX: u64 = pigeon_transfer::PART_BYTES;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum File {
+    /// `job.json`: the job, recorded first.
+    Job,
     /// `status.json`.
     Status,
     /// `checkpoint.json`.
@@ -200,7 +206,7 @@ pub struct End {
     pub budget_spent: bool,
 }
 
-/// An import run's state (snapshot schema 2). Only `job` is needed to start one: the rest
+/// An import run's state (snapshot schema 3). Only `job` is needed to start one: the rest
 /// defaults.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -234,12 +240,15 @@ pub struct Import {
     pub asked: Vec<Effect>,
     pub ending: Option<End>,
     pub report: Option<Report>,
+    /// The person asked it to stop ([`Import::stop_now`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stopping: bool,
 }
 
 impl Default for JobSpec {
     fn default() -> Self {
         serde_json::from_value(json!({
-            "run": "", "instance": "",
+            "run": "", "space": "",
             "source": {"kind": "local", "account": "", "root": ""},
             "dest": {"endpoint": "", "bucket": ""}
         }))
@@ -279,7 +288,23 @@ impl Import {
             asked: Vec::new(),
             ending: None,
             report: None,
+            stopping: false,
         }
+    }
+
+    /// Stops the run after the object in hand, as reaching `stop_at_ms` does: the part and
+    /// checkpoint are written, then the status and report say `stopped`, and a later run
+    /// continues after the last finished key. Nothing is undone and nothing more is written
+    /// than the object in hand. A run already ending is left as it is.
+    pub fn stop_now(&mut self) {
+        if self.ending.is_none() && self.phase != Phase::Done {
+            self.stopping = true;
+        }
+    }
+
+    /// Whether it stops before the next object: asked to, or its time is up.
+    fn stops(&self, env: &Env) -> bool {
+        self.stopping || self.stop_at_ms.is_some_and(|s| env.now_ms >= s)
     }
 
     fn ask(&mut self, phase: Phase, effects: Vec<Effect>) -> Step<Effect, Report> {
@@ -326,6 +351,7 @@ impl Import {
     fn record(&self, file: File, value: Value) -> Effect {
         let run = &self.job.run;
         let key = match file {
+            File::Job => job_key(run),
             File::Status => status_key(run),
             File::Checkpoint => checkpoint_key(run),
             File::Report => report_key(run),
@@ -369,12 +395,18 @@ impl Import {
             self.listed_all = true;
         }
         let status = self.status(env, RunState::Running);
-        let effects = vec![self.record(File::Status, json!(status))];
+        let effects = vec![
+            self.record(File::Job, json!(self.job)),
+            self.record(File::Status, json!(status)),
+        ];
         self.ask(Phase::Starting, effects)
     }
 
     fn started(&mut self, env: &Env) -> Step<Effect, Report> {
         self.attempt = 0;
+        if self.stopping {
+            return self.end(env, RunState::Stopped, None, false);
+        }
         if self.listed_all {
             self.next(env)
         } else {
@@ -523,9 +555,9 @@ impl Import {
     fn next(&mut self, env: &Env) -> Step<Effect, Report> {
         loop {
             if self.open.len() >= PART_LINES {
-                return self.flush();
+                return self.flush(env);
             }
-            if self.stop_at_ms.is_some_and(|s| env.now_ms >= s) {
+            if self.stops(env) {
                 return self.end(env, RunState::Stopped, None, false);
             }
             let Some(o) = self.page.pop_front() else {
@@ -533,7 +565,7 @@ impl Import {
                     return self.end(env, RunState::Done, None, false);
                 }
                 if !self.open.is_empty() {
-                    return self.flush();
+                    return self.flush(env);
                 }
                 return self.list(env);
             };
@@ -706,7 +738,9 @@ impl Import {
         self.next(env)
     }
 
-    fn flush(&mut self) -> Step<Effect, Report> {
+    /// Writes the open lines as parts, then the checkpoint, and (unless the run is ending,
+    /// when the report's status follows) the status.
+    fn flush(&mut self, env: &Env) -> Step<Effect, Report> {
         let now = self.checkpoint_now();
         let parts = cut(&self.job.run, &self.open, self.open.len(), &now, Some(&now));
         let next = parts.last().map_or(now, |p| p.checkpoint.clone());
@@ -720,6 +754,10 @@ impl Import {
             })
             .collect();
         effects.push(self.record(File::Checkpoint, json!(next)));
+        if self.ending.is_none() {
+            let status = self.status(env, RunState::Running);
+            effects.push(self.record(File::Status, json!(status)));
+        }
         effects.push(Effect::Common(Common::Checkpoint));
         self.ask(Phase::Flushing, effects)
     }
@@ -751,7 +789,7 @@ impl Import {
             budget_spent,
         });
         if !self.open.is_empty() {
-            return self.flush();
+            return self.flush(env);
         }
         self.report(env)
     }
@@ -774,10 +812,14 @@ impl Import {
         });
         let status = self.status(env, end.state);
         self.report = Some(report.clone());
-        let effects = vec![
+        let mut effects = vec![
             self.record(File::Status, json!(status)),
             self.record(File::Report, json!(report)),
         ];
+        if self.phase == Phase::Start {
+            // Refused at its start: the job is still recorded first.
+            effects.insert(0, self.record(File::Job, json!(self.job)));
+        }
         self.ask(Phase::Reporting, effects)
     }
 
@@ -827,7 +869,7 @@ impl Import {
         match self.phase {
             Phase::Staging | Phase::Heading | Phase::Putting => self.failed_object(env, &problems),
             Phase::LookingUp => self.next(env),
-            // The status is for the person's eyes: the run goes on without it.
+            // The job and status are for the person's eyes: the run goes on without them.
             Phase::Starting => self.started(env),
             Phase::Listing => self.end(
                 env,
@@ -865,8 +907,8 @@ impl Machine for Import {
     type Effect = Effect;
     type Outcome = Outcome;
     type Receipt = Report;
-    const SNAPSHOT_SCHEMA: u32 = 2;
-    const RESUMES: SchemaRange = SchemaRange::only(2);
+    const SNAPSHOT_SCHEMA: u32 = 3;
+    const RESUMES: SchemaRange = SchemaRange::new(2, 3);
 
     fn declaration() -> Declaration {
         crate::declaration()
@@ -938,5 +980,20 @@ impl Machine for Import {
                 format!("an import's state does not read: {e}"),
             ))
         })
+    }
+
+    /// Schema 2 to 3: the job's space was `instance`; it is `space`.
+    fn migrate(old: Snapshot) -> Result<Snapshot, Problems> {
+        if old.schema != 2 {
+            return Err(pigeon_kit::machine::no_migration(old.schema));
+        }
+        let mut s = old;
+        if let Some(job) = s.state.get_mut("job").and_then(Value::as_object_mut)
+            && let Some(space) = job.remove("instance")
+        {
+            job.insert("space".into(), space);
+        }
+        s.schema = 3;
+        Ok(s)
     }
 }

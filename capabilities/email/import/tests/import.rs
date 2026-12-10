@@ -23,7 +23,7 @@ fn read(text: &str) -> Snapshot {
 }
 
 fn job() -> Value {
-    json!({"run": RUN, "instance": "home-a", "account": "user@example.test",
+    json!({"run": RUN, "space": "home-a", "account": "user@example.test",
            "source": {"kind": "imap", "preset": "fastmail", "selection": {"mailboxes": "inbox"}}})
 }
 
@@ -32,16 +32,21 @@ fn this() -> Offered {
 }
 
 #[test]
-fn a_recorded_run_resumes_without_a_migration() {
+fn a_recorded_run_resumes_with_its_space_moved() {
     let s = read(RECORDED);
+    assert_eq!(s.state["job"]["instance"], json!("home-a"));
     let now = Env::test().now_ms;
     assert_eq!(
         decide_resume(&s, None, &[this()], now, None),
         Resume::On {
             version: this().version,
-            migrate: false
+            migrate: true
         }
     );
+    let run = Run::<Import>::resume(s).expect("resumes");
+    let job = &run.snapshot().state["job"];
+    assert_eq!(job["space"], json!("home-a"));
+    assert!(job.get("instance").is_none());
 }
 
 #[test]
@@ -49,20 +54,20 @@ fn a_version_that_no_longer_reads_schema_two_strands_a_recorded_run() {
     let s = read(RECORDED);
     let later = Offered {
         version: Version::new(1, 0, 0),
-        schema: 3,
-        resumes: SchemaRange::only(3),
+        schema: 4,
+        resumes: SchemaRange::only(4),
     };
     let now = Env::test().now_ms;
     assert!(matches!(
         decide_resume(&s, None, &[later], now, None),
         Resume::Stranded(_)
     ));
-    let pin = pigeon_kit::Requirement::parse("^0.2").expect("a requirement");
+    let pin = pigeon_kit::Requirement::parse("^0.3").expect("a requirement");
     assert_eq!(
         decide_resume(&s, Some(&pin), &[this(), later], now, None),
         Resume::On {
             version: this().version,
-            migrate: false
+            migrate: true
         }
     );
 }

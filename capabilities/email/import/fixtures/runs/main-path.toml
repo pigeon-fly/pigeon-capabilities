@@ -1,5 +1,5 @@
 summary = "Fastmail, every mailbox: lists, leaves junk and trash out with a line each, reads Archive and INBOX a window at a time, uploads a new message, keeps one copy of a message in two mailboxes, skips one too large, writes the part and the checkpoint, and reports each mailbox."
-start = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "imap", preset = "fastmail" } } }
+start = { job = { run = "email-home-a-0a1b2c", space = "home-a", account = "user@example.test", source = { kind = "imap", preset = "fastmail" } } }
 
 [[step]]
 expect.do = [{ effect = "record", file = "status", value = { state = "running" } }]

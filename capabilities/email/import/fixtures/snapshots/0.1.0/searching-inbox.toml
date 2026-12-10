@@ -1,4 +1,4 @@
-summary = "A run recorded by this version, waiting on INBOX's search: resumed, it asks the search again, under the same key, and goes on."
+summary = "A run recorded by 0.1.0 (schema 2, the space as `instance`), waiting on INBOX's search: migrated and resumed, it asks the search again, under the same key, and goes on."
 
 [[step]]
 expect.do = [{ effect = "mail", request = { op = "search", first = 1, last = 2 } }]

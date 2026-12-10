@@ -7,13 +7,13 @@ Component `email.import`, layer 4 (Job), depending on `email`, `email.imap`,
 `email.protonmail`, `content`, `content.archive`, `content.manifest` and `transfer`. Nothing
 here does I/O; the host runs the effects.
 
-- `JobSpec` (`job.json`, never a secret): `run`, `instance` (the space), `account`, `source`
+- `JobSpec` (`job.json`, never a secret): `run`, `space`, `account`, `source`
   (`imap`: a preset, an optional host and port, the `selection` of mailboxes, and for Bridge
   the certificate's `pin`; or `export`: `export_id`, `root`, `shape`), `dry_run`,
   `max_message` (50 MiB unless set, at most 150 MiB), `max_minutes` and `max_messages`.
   `check`, `provider` (the place's word: the preset, `proton`, or `imap` for generic),
   `endpoint`, `stop_at_ms`.
-- `Import`, a `kit::machine::Machine` (snapshot schema 2; resumes 2; may idle 30 days).
+- `Import`, a `kit::machine::Machine` (snapshot schema 3; resumes 2 and 3, moving a 2's `instance` to `space`; may idle 30 days).
   Effects: `connect` (the host logs in with the secret `password`, accepting only the pinned
   certificate for Bridge), `mail` (an `email.imap` request: `list`, `examine`, `search`,
   `size`), `files` and `read` (an export's listing pages and text files), `stage` (the host

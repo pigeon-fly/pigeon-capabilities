@@ -1,8 +1,8 @@
 summary = "A read that fails is tried again after a pause; an upload that fails three times records the file failed, and the run goes on."
-start = { job = { run = "20261204-backblaze-home-a-example-source-bucket-0a1b2c", instance = "home-a", source = { kind = "s3", account = "backblaze:home-a", endpoint = "https://s3.us-west-004.backblazeb2.com", region = "us-west-004", bucket = "example-source-bucket", prefix = "example/takeout-2025-12-29/" }, dest = { endpoint = "https://00000000000000000000000000000001.r2.cloudflarestorage.com", bucket = "example-backup-bucket" }, keys = ["example/takeout-2025-12-29/a.txt"] } }
+start = { job = { run = "20261204-backblaze-home-a-example-source-bucket-0a1b2c", space = "home-a", source = { kind = "s3", account = "backblaze:home-a", endpoint = "https://s3.us-west-004.backblazeb2.com", region = "us-west-004", bucket = "example-source-bucket", prefix = "example/takeout-2025-12-29/" }, dest = { endpoint = "https://00000000000000000000000000000001.r2.cloudflarestorage.com", bucket = "example-backup-bucket" }, keys = ["example/takeout-2025-12-29/a.txt"] } }
 
 [[step]]
-expect.do = [{ effect = "record", file = "status" }]
+expect.do = [{ effect = "record", file = "job" }, { effect = "record", file = "status" }]
 
 [[step]]
 outcome = { reply = "done" }

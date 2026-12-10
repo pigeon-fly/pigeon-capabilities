@@ -1,6 +1,6 @@
 summary = "A Proton export page: each message with its metadata, one without passed over."
 tool = "plan"
-input = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "export", export_id = "export-a", root = "/exports/export-a", shape = "proton" } }, files = [
+input = { job = { run = "email-home-a-0a1b2c", space = "home-a", account = "user@example.test", source = { kind = "export", export_id = "export-a", root = "/exports/export-a", shape = "proton" } }, files = [
   { path = "labels.json", size = 120 },
   { path = "m1.eml", size = 200 },
   { path = "m1.metadata.json", size = 90 },

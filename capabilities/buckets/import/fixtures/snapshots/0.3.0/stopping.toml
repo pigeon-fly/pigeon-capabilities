@@ -1,0 +1,16 @@
+summary = "Recorded by 0.3.0 after the person stopped the run while the first object's put was in flight: resumed, it asks the put again, writes the part and the checkpoint after that object, and reports stopped without listing the next page."
+
+[[step]]
+expect.do = [{ effect = "put", key = "blobs/sha256/a9/48/a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "write", key = "ingest/runs/20261204-backblaze-home-a-example-source-bucket-0a1b2c/manifest/00000000.jsonl" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/a.txt", counters = { listed = 1, uploaded = 1 } } }, { effect = "checkpoint" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "record", file = "status", value = { state = "stopped" } }, { effect = "record", file = "report", value = { state = "stopped" } }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "stopped", counters = { listed = 1, uploaded = 1 } }

@@ -1,6 +1,6 @@
 summary = "Gmail, every mailbox: All Mail is read once, the labels it covers and junk and trash are left out."
 tool = "plan"
-input = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "imap", preset = "gmail" } }, mailboxes = [
+input = { job = { run = "email-home-a-0a1b2c", space = "home-a", account = "user@example.test", source = { kind = "imap", preset = "gmail" } }, mailboxes = [
   { raw = "INBOX", name = "INBOX" },
   { raw = "[Gmail]/All Mail", name = "[Gmail]/All Mail", special_use = ["\\All"] },
   { raw = "[Gmail]/Spam", name = "[Gmail]/Spam", special_use = ["\\Junk"] },

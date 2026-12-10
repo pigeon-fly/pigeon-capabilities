@@ -1,5 +1,5 @@
 summary = "A grant of one write: the second new message would spend past it, so the run stops before it, its cursor on the first; a batch of messages stops the same way."
-start = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "imap", preset = "fastmail", selection = { mailboxes = "inbox" } }, max_messages = 5 }, budget = { writes = 1 } }
+start = { job = { run = "email-home-a-0a1b2c", space = "home-a", account = "user@example.test", source = { kind = "imap", preset = "fastmail", selection = { mailboxes = "inbox" } }, max_messages = 5 }, budget = { writes = 1 } }
 
 [[step]]
 expect.do = [{ effect = "record", file = "status" }]

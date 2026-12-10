@@ -1,6 +1,6 @@
 summary = "Bridge is never trusted unpinned, and is reached on this machine only."
 tool = "check"
-input = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "imap", preset = "protonmail", host = "imap.example.test" } } }
+input = { job = { run = "email-home-a-0a1b2c", space = "home-a", account = "user@example.test", source = { kind = "imap", preset = "protonmail", host = "imap.example.test" } } }
 
 [expect]
 problems = ["email.import.job", "email.protonmail.host"]

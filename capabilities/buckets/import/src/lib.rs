@@ -6,8 +6,10 @@
 //!   ([`JobSpec::stop_at_ms`]).
 //! - [`Import`]: the engine, a [`pigeon_kit::machine::Machine`]. Its host does the I/O the
 //!   effects ask for ([`Ask`]); the run snapshots between pages, resumes across versions
-//!   (schema 2), and ends with a [`pigeon_content_manifest::Report`].
+//!   (schema 3; schema 2 migrated), and ends with a [`pigeon_content_manifest::Report`].
 //! - The write `start` (effects `create` and `spend`): the job a person approves.
+//! - The write `stop` (effect `update`; it only narrows): a run ends `stopped` after the object
+//!   in hand ([`Import::stop_now`]).
 #![forbid(unsafe_code)]
 
 pub mod codes;
@@ -27,8 +29,8 @@ use pigeon_kit::address::Address;
 use pigeon_kit::change::Subject;
 use pigeon_kit::declare::{Effect as Does, MachineSpec, code, write};
 use pigeon_kit::machine::{args, output, unknown_tool};
-use pigeon_kit::{Declaration, Env, Problems, Pure, tool};
-use serde::Deserialize;
+use pigeon_kit::{Declaration, Env, Problem, Problems, Pure, tool};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// The component's name.
@@ -93,10 +95,21 @@ pub fn declaration() -> Declaration {
             .describe("Start an import of a bucket into the space.")
             .input(obj(&["job"])),
     )
+    .tool(
+        tool("stop")
+            .write()
+            .describe("Stop a run after the object in hand, checkpointed to continue.")
+            .input(obj(&["space", "run"])),
+    )
     .write(
         write("start")
             .summary("Copy a bucket's objects into the space, within the approved time")
             .effects(&[Does::Create, Does::Spend]),
+    )
+    .write(
+        write("stop")
+            .summary("Stop a run after the object in hand")
+            .effects(&[Does::Update]),
     );
     for (c, summary) in codes::ALL {
         d = d.problem(code(c.clone()).summary(*summary));
@@ -113,6 +126,31 @@ struct JobArgs {
     job: JobSpec,
     #[serde(default)]
     started_ms: Option<i64>,
+}
+
+/// Which run to stop: the subject of the write `stop`. On the wire: `{"space", "run"}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StopSpec {
+    /// The space the run writes to.
+    pub space: String,
+    pub run: String,
+}
+
+impl StopSpec {
+    /// What is wrong with it (`buckets.import.job`).
+    pub fn check(&self) -> Problems {
+        let mut out = Problems::new();
+        if self.space.is_empty() {
+            out.push(Problem::error(codes::JOB, "the space is named").at_path("space"));
+        }
+        if !pigeon_content_manifest::valid_run(&self.run) {
+            out.push(
+                Problem::error(codes::JOB, "a run id is 1 to 96 of a-z, 0-9 and -").at_path("run"),
+            );
+        }
+        out
+    }
 }
 
 #[derive(Deserialize)]
@@ -175,6 +213,12 @@ impl Pure for Tools {
                 let subject = Subject::typed(Address::new(&a.job.space, NAME, "start"), &a.job)?;
                 output(&json!({ "subjects": [subject] }))
             }
+            "stop" => {
+                let a: StopSpec = args(input)?;
+                a.check().into_result(())?;
+                let subject = Subject::typed(Address::new(&a.space, NAME, "stop"), &a)?;
+                output(&json!({ "subjects": [subject] }))
+            }
             _ => Err(unknown_tool(&declaration(), name)),
         }
     }
@@ -193,5 +237,13 @@ mod tests {
         let d = super::declaration();
         let start = d.writes.iter().find(|w| w.name == "start").expect("start");
         assert!(start.effects.iter().all(|e| !e.is_destructive()));
+    }
+
+    #[test]
+    fn stop_only_narrows() {
+        let d = super::declaration();
+        let stop = d.writes.iter().find(|w| w.name == "stop").expect("stop");
+        assert_eq!(stop.effects, [pigeon_kit::declare::Effect::Update]);
+        assert!(!stop.destructive());
     }
 }

@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.0"
+breaking = true
+summary = "The job's space is `space` on the wire, not `instance`. Snapshot schema 3; a schema 2 snapshot is migrated, its `instance` moved to `space`."
+migration = "None for runs: no host has run one, and a schema 2 snapshot still resumes. A job written with `instance` is refused: rename the key to `space`."
+
+[[entry]]
 version = "0.2.0"
 breaking = true
 summary = "Schema 1 is gone: a run the old platform's Data Worker or its CLI started (`{\"from\": \"platform\"}` or `{\"from\": \"cli\"}`) no longer resumes. `migrate` and its types are deleted, `RESUMES` is schema 2 only, and the 0.0.0 snapshot fixtures go with them."

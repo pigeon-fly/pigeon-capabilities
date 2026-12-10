@@ -1,5 +1,5 @@
 summary = "The server refuses the password: the run stops at once for the person, writing nothing."
-start = { job = { run = "email-home-a-0a1b2c", instance = "home-a", account = "user@example.test", source = { kind = "imap", preset = "gmail" } } }
+start = { job = { run = "email-home-a-0a1b2c", space = "home-a", account = "user@example.test", source = { kind = "imap", preset = "gmail" } } }
 
 [[step]]
 expect.do = [{ effect = "record", file = "status" }]

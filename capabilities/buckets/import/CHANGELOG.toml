@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.0"
+breaking = true
+summary = "The job's space is `space` on the wire, not `instance`. A `stop` write (effect `update`: it only narrows) and `Import::stop_now`: the run ends `stopped` after the object in hand, as at `stop_at_ms`. The machine records `job.json` first, and `status.json` at each flush as well as at the start and end. A stored object with no SHA-256 is a conflict (`content` 0.1.1), written to `quarantine/`. Snapshot schema 3; a schema 2 snapshot is migrated, its `instance` moved to `space`."
+migration = "None for runs: no host has run one, and a schema 2 snapshot still resumes. A job written with `instance` is refused: rename the key to `space`."
+
+[[entry]]
 version = "0.2.0"
 breaking = true
 summary = "Schema 1 is gone: a run the old platform stopped (`{\"job\", \"checkpoint\"}`) no longer resumes. The migration, `Import::resuming` and `Import::own` are deleted, `RESUMES` is schema 2 only, and the 0.0.0 snapshot fixture goes with them."

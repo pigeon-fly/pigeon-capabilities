@@ -50,12 +50,11 @@ pub enum SourceSpec {
     },
 }
 
-/// Everything a run needs but the password. On the wire the space is `instance`.
+/// Everything a run needs but the password.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobSpec {
     pub run: String,
     /// The space written to.
-    #[serde(rename = "instance")]
     pub space: String,
     /// The account at the provider: the login, or the export's owner.
     pub account: String,
@@ -147,7 +146,7 @@ impl JobSpec {
             bad("run", "a run id is 1 to 96 of a-z, 0-9 and -");
         }
         if self.space.is_empty() {
-            bad("instance", "the space is named");
+            bad("space", "the space is named");
         }
         if !valid_account(&self.account) {
             bad(
@@ -219,7 +218,7 @@ mod tests {
 
     fn job(source: serde_json::Value) -> JobSpec {
         serde_json::from_value(json!({
-            "run": "email-import-a", "instance": "home-a", "account": "user@example.test",
+            "run": "email-import-a", "space": "home-a", "account": "user@example.test",
             "source": source
         }))
         .expect("a job")
