@@ -1529,9 +1529,10 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "hex",
+ "pigeon-content-manifest",
  "pigeon-identity-membership",
  "pigeon-identity-oauth",
  "pigeon-identity-passkeys",

@@ -1,0 +1,592 @@
+//! The space's import runs in the console (plan.md B5), on the console's fakes: listed and
+//! shown from kept runs and their files in the content bucket; stopped and abandoned with the
+//! owner's session, once, audited; restarted and started as proposals for the passkey; none of
+//! it for a proposer key or a headless console.
+
+use pigeon_buckets_import::{DestSpec, JobSpec};
+use pigeon_kit::declare::{Offered, Placement};
+use pigeon_runtime_transport::console::{WRITE_PATH, WriteSubmission};
+use pigeon_web_console::host::imports as view;
+use pigeon_web_console::host::imports::manifest::{
+    Checkpoint, Counters, Report, RunState, Status as RunFile,
+};
+
+use super::super::imports::{Order, Status as RunStatus};
+use super::super::runs::{RUN_ABANDON, RUN_CHECK, RUN_RESTART, RUN_STOP, RUN_VIEW, RUNS_VIEW};
+use super::super::writes::{BUCKETS_IMPORT_START, RunBudget, import_start::Queued, run_key};
+use super::*;
+
+/// rough-pear carrying and selecting `buckets.import`, with a content bucket.
+fn import_config() -> Config {
+    let mut cfg = config();
+    cfg.offer.entries.push(Offered::new(
+        pigeon_buckets_import::declaration(),
+        Placement::Inline,
+    ));
+    cfg.record.capabilities.insert(
+        "buckets.import".into(),
+        serde_json::from_value(json!({
+            "placement": "inline",
+            "options": {
+                "source": "backblaze:home-a",
+                "endpoint": "https://s3.example.test",
+                "region": "us-west-004",
+                "bucket": "photos-a",
+                "prefix": "2024/",
+            },
+        }))
+        .unwrap(),
+    );
+    cfg.settings.buckets = Some(pigeon_spaces::host::Buckets {
+        public: "space-site".into(),
+        gated: "space-gated".into(),
+        data: "space-data".into(),
+        audit: "space-audit".into(),
+        content: Some("rough-pear-content".into()),
+    });
+    cfg
+}
+
+fn job(run: &str) -> JobSpec {
+    JobSpec {
+        run: run.into(),
+        space: "rough-pear".into(),
+        source: serde_json::from_value(json!({
+            "kind": "s3", "account": "backblaze:home-a", "endpoint": "https://s3.example.test",
+            "region": "us-west-004", "bucket": "photos-a", "prefix": "2024/",
+        }))
+        .unwrap(),
+        dest: DestSpec {
+            endpoint: format!("https://{ACCOUNT}.r2.cloudflarestorage.com"),
+            bucket: "rough-pear-content".into(),
+        },
+        max_minutes: Some(60),
+        ..JobSpec::default()
+    }
+}
+
+/// A run kept as approved at `queued_ms`, now `status`.
+fn queued(run: &str, status: &str, queued_ms: i64) -> Queued {
+    Queued {
+        run: run.into(),
+        proposal: "00aa".into(),
+        approval: format!("appr-{run}"),
+        key: format!("appr-{run}/v1:dd/0"),
+        subject: "v1:dd".into(),
+        job: job(run),
+        budget: RunBudget::default(),
+        approved_by: "owner".into(),
+        approved_ms: queued_ms,
+        queued_ms,
+        status: status.into(),
+        progress: None,
+        updated_ms: None,
+        stop_asked_ms: None,
+        error: None,
+    }
+}
+
+fn keep(site: &Memory, q: &Queued) {
+    block(put_json(site, &run_key(&q.run), q)).unwrap();
+}
+
+fn kept_run(site: &Memory, run: &str) -> Queued {
+    block(get_json::<_, Queued>(site, &run_key(run)))
+        .unwrap()
+        .unwrap()
+        .0
+}
+
+fn counters(listed: u64) -> Counters {
+    Counters {
+        listed,
+        listed_bytes: listed * 1000,
+        uploaded: listed / 2,
+        uploaded_bytes: listed * 500,
+        duplicates: 2,
+        unchanged: 3,
+        conflicts: 1,
+        failed: 1,
+        ..Counters::default()
+    }
+}
+
+fn checkpoint(listed: u64) -> Checkpoint {
+    Checkpoint {
+        seq: 4,
+        after_key: Some("2024/m.jpg".into()),
+        counters: counters(listed),
+        inside: None,
+    }
+}
+
+/// Three runs: one running (its status file), one stopped (its checkpoint), one done (its
+/// report); the content bucket holds their files.
+fn fixtures(site: &Memory, content: &Memory) {
+    let mut running = queued("run-run", "running", NOW - 1_000);
+    running.progress = Some(pigeon_kit::machine::Progress {
+        unit: "objects".into(),
+        done: 120,
+        total: Some(4000),
+        label: "copying".into(),
+    });
+    running.updated_ms = Some(NOW - 10);
+    keep(site, &running);
+    let mut stopped = queued("run-stopped", "stopped", NOW - 2_000);
+    stopped.error = Some("stopped at its approved time".into());
+    keep(site, &stopped);
+    keep(site, &queued("run-done", "done", NOW - 3_000));
+    let st = RunFile {
+        run: "run-run".into(),
+        state: RunState::Running,
+        dry_run: false,
+        counters: counters(40),
+        started_ms: NOW - 900,
+        updated_ms: NOW - 5,
+        read_rate: 4_200_000.0,
+        eta_s: Some(720),
+        last_error: None,
+        timings: None,
+        activity: None,
+        log: Vec::new(),
+    };
+    block(put_json(
+        content,
+        &view::manifest::status_key("run-run"),
+        &st,
+    ))
+    .unwrap();
+    block(put_json(
+        content,
+        &view::manifest::checkpoint_key("run-stopped"),
+        &checkpoint(7),
+    ))
+    .unwrap();
+    let report = Report {
+        run: "run-done".into(),
+        state: RunState::Done,
+        dry_run: false,
+        counters: counters(50),
+        flags: vec![],
+        conflicts: vec![],
+        failures: vec![],
+        not_opened: vec![],
+        top_duplicates: vec![("ab".repeat(32), 4, 2_000)],
+        started_ms: NOW - 3_000,
+        finished_ms: NOW - 2_500,
+        files_per_s: 100.0,
+        bytes_per_s: 100_000.0,
+        continues: None,
+        too_large: vec![],
+        budget_spent: false,
+        timings: None,
+        error: None,
+    };
+    block(put_json(
+        content,
+        &view::manifest::report_key("run-done"),
+        &report,
+    ))
+    .unwrap();
+}
+
+/// rough-pear's three buckets: state, content, audit.
+struct Buckets {
+    site: Memory,
+    mail: Memory,
+    content: Memory,
+    audit: Memory,
+    api: Api,
+}
+
+impl Buckets {
+    fn new() -> Buckets {
+        Buckets {
+            site: Memory::default(),
+            mail: Memory::default(),
+            content: Memory::default(),
+            audit: Memory::default(),
+            api: Api::default(),
+        }
+    }
+
+    fn console<'a>(&'a self, cfg: &'a Config) -> Console<'a, Memory, Api> {
+        Console {
+            content: Some(&self.content),
+            audit: Some(&self.audit),
+            ..Console::new(cfg, &self.site, &self.mail, &self.api)
+        }
+    }
+}
+
+fn owner() -> Who {
+    Who::Owner(owner_session())
+}
+
+fn ask(console: &Console<'_, Memory, Api>, path: &str, run: &str) -> (u16, Value) {
+    let body = serde_json::to_vec(&json!({ "run": run })).unwrap();
+    json_of(block(console.route(
+        &owner(),
+        &post(console.cfg, path, &body),
+        &env(),
+    )))
+}
+
+fn view_of(console: &Console<'_, Memory, Api>, path: &str) -> (u16, Value) {
+    json_of(block(console.route(
+        &owner(),
+        &owner_get(console.cfg, path, ""),
+        &env(),
+    )))
+}
+
+fn audit_lines(audit: &Memory) -> Vec<Value> {
+    audit
+        .objects
+        .borrow()
+        .values()
+        .map(|(b, _, _)| serde_json::from_slice(b).unwrap())
+        .collect()
+}
+
+#[test]
+fn the_runs_are_listed_newest_first_with_their_files_and_shown_one_by_one() {
+    let cfg = import_config();
+    let b = Buckets::new();
+    fixtures(&b.site, &b.content);
+    let console = b.console(&cfg);
+    let (status, j) = view_of(&console, RUNS_VIEW);
+    assert_eq!(status, 200, "{j}");
+    let html = j["html"].as_str().unwrap();
+    assert_eq!(j["count"], 3);
+    let at = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} in {html}"));
+    assert!(at("#imports/run-run") < at("#imports/run-stopped"));
+    assert!(at("#imports/run-stopped") < at("#imports/run-done"));
+    assert!(html.contains("120/4000 objects (copying)"), "{html}");
+    assert!(html.contains("4.2 MB/s, 12 min left"), "{html}");
+    assert!(html.contains("listed <b>40 (40.0 KB)</b>"), "{html}");
+    assert!(html.contains("data-run-stop=\"run-run\""));
+    assert!(html.contains("data-run-restart=\"run-stopped\""));
+    assert!(html.contains("data-run-abandon=\"run-stopped\""));
+    assert!(html.contains("stopped at its approved time"));
+    assert!(html.contains("backblaze:home-a:photos-a/2024/"));
+    // The start form, filled from the selection.
+    assert!(html.contains("id=\"run-start\"") && html.contains("value=\"photos-a\""));
+    // One status file a run shown; the content bucket is never listed.
+    assert_eq!(b.content.asked("list"), 0);
+    assert_eq!(b.content.asked("get"), 3);
+    assert_eq!(b.site.asked("list"), 1);
+
+    // A run's view: its checkpoint's counters; the report once it ended.
+    let (_, j) = view_of(&console, &format!("{RUN_VIEW}?run=run-stopped"));
+    let html = j["html"].as_str().unwrap();
+    assert!(
+        html.contains("<dt>listed</dt><dd>7 (7.0 KB)</dd>"),
+        "{html}"
+    );
+    assert!(html.contains("data-run-restart") && !html.contains("Report"));
+    let (_, j) = view_of(&console, &format!("{RUN_VIEW}?run=run-done"));
+    let html = j["html"].as_str().unwrap();
+    assert!(
+        html.contains("Ended done") && html.contains("Top duplicates"),
+        "{html}"
+    );
+    let (status, _) = view_of(&console, &format!("{RUN_VIEW}?run=run-none"));
+    assert_eq!(status, 404);
+
+    // Without the content bucket: the kept runs, no counters.
+    let bare = Console::new(&cfg, &b.site, &b.mail, &b.api);
+    let (_, j) = view_of(&bare, RUNS_VIEW);
+    let html = j["html"].as_str().unwrap();
+    assert!(html.contains("120/4000 objects") && !html.contains("listed <b>"));
+    assert!(html.contains("not bound"));
+}
+
+#[test]
+fn a_stop_takes_the_session_only_for_a_run_that_moves_and_orders_it_once() {
+    let cfg = import_config();
+    let b = Buckets::new();
+    fixtures(&b.site, &b.content);
+    let console = b.console(&cfg);
+    let (status, j) = ask(&console, RUN_STOP, "run-run");
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["status"], "stopping");
+    let q = kept_run(&b.site, "run-run");
+    assert_eq!(
+        (q.status.as_str(), q.stop_asked_ms),
+        ("stopping", Some(NOW))
+    );
+    assert_eq!(
+        console.take_orders(),
+        [Order::Stop {
+            run: "run-run".into()
+        }]
+    );
+    let records = audit_lines(&b.audit);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["kind"], "stopped");
+    assert_eq!(records[0]["via"], "session");
+    assert_eq!(records[0]["line"], "run run-run stopped by owner");
+    assert_eq!(records[0]["subjects"][0], "rough-pear:buckets.import.stop");
+
+    // Again: answered as before, nothing more ordered or audited.
+    let (status, j) = ask(&console, RUN_STOP, "run-run");
+    assert_eq!((status, j["status"].as_str()), (200, Some("stopping")));
+    assert!(console.take_orders().is_empty());
+    assert_eq!(audit_lines(&b.audit).len(), 1);
+
+    // A run that does not move, or is not kept, is not stopped.
+    let (status, j) = ask(&console, RUN_STOP, "run-done");
+    assert_eq!(status, 409, "{j}");
+    assert_eq!(kept_run(&b.site, "run-done").status, "done");
+    assert_eq!(ask(&console, RUN_STOP, "run-none").0, 404);
+    assert_eq!(ask(&console, RUN_STOP, "../x").0, 422);
+    assert!(console.take_orders().is_empty());
+
+    // A queued run stops too.
+    keep(&b.site, &queued("run-q", "queued", NOW));
+    assert_eq!(ask(&console, RUN_STOP, "run-q").0, 200);
+    assert_eq!(console.take_orders().len(), 1);
+
+    // The stop rule is the contract's.
+    for s in [
+        RunStatus::Queued,
+        RunStatus::Running,
+        RunStatus::Stopping,
+        RunStatus::Stopped,
+        RunStatus::Done,
+        RunStatus::Failed,
+        RunStatus::Idle,
+        RunStatus::Abandoned,
+    ] {
+        assert_eq!(view::may_stop(s.word()), s.stoppable(), "{s:?}");
+    }
+}
+
+#[test]
+fn a_proposer_key_a_stranger_and_another_origin_cannot_stop() {
+    let cfg = import_config();
+    let b = Buckets::new();
+    fixtures(&b.site, &b.content);
+    let console = b.console(&cfg);
+    let body = serde_json::to_vec(&json!({"run": "run-run"})).unwrap();
+    for path in [RUN_STOP, RUN_ABANDON, RUN_RESTART, RUN_CHECK] {
+        for who in [Who::Proposer { id: "cli".into() }, Who::Nobody] {
+            assert!(
+                block(console.route(&who, &proposer_post(path, &body), &env())).is_none(),
+                "{path}"
+            );
+        }
+    }
+    let mut elsewhere = post(&cfg, RUN_STOP, &body);
+    elsewhere.origin = Some("https://example.test");
+    let (status, _) = json_of(block(console.route(&owner(), &elsewhere, &env())));
+    assert_eq!(status, 403);
+    assert_eq!(kept_run(&b.site, "run-run").status, "running");
+    assert!(console.take_orders().is_empty());
+    assert!(audit_lines(&b.audit).is_empty());
+}
+
+#[test]
+fn a_stopped_run_is_abandoned_with_the_session_once() {
+    let cfg = import_config();
+    let b = Buckets::new();
+    fixtures(&b.site, &b.content);
+    keep(&b.site, &queued("run-idle", "idle", NOW));
+    let console = b.console(&cfg);
+    let (status, j) = ask(&console, RUN_ABANDON, "run-stopped");
+    assert_eq!(
+        (status, j["status"].as_str()),
+        (200, Some("abandoned")),
+        "{j}"
+    );
+    assert_eq!(kept_run(&b.site, "run-stopped").status, "abandoned");
+    assert_eq!(ask(&console, RUN_ABANDON, "run-stopped").0, 200);
+    assert_eq!(ask(&console, RUN_ABANDON, "run-idle").0, 200);
+    assert_eq!(ask(&console, RUN_ABANDON, "run-run").0, 409);
+    assert_eq!(kept_run(&b.site, "run-run").status, "running");
+    assert!(
+        console.take_orders().is_empty(),
+        "abandoning orders nothing"
+    );
+    let records = audit_lines(&b.audit);
+    assert_eq!(records.len(), 2, "{records:?}");
+    assert!(
+        records
+            .iter()
+            .all(|r| r["kind"] == "ended" && r["via"] == "session")
+    );
+    assert!(
+        records
+            .iter()
+            .any(|r| r["line"] == "run run-stopped abandoned by owner")
+    );
+    // An abandoned run is not restarted.
+    assert_eq!(ask(&console, RUN_RESTART, "run-stopped").0, 409);
+}
+
+#[test]
+fn a_restart_proposes_a_run_continuing_from_the_checkpoint() {
+    let cfg = import_config();
+    let b = Buckets::new();
+    fixtures(&b.site, &b.content);
+    keep(&b.site, &queued("run-stopped-2", "done", NOW - 100));
+    let console = b.console(&cfg);
+    let (status, j) = ask(&console, RUN_RESTART, "run-stopped");
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["run"], "run-stopped-3", "the next id not kept");
+    assert_eq!(j["write"], BUCKETS_IMPORT_START);
+    let id = j["id"].as_str().unwrap();
+    let p: Proposal = block(get_json(&b.site, &at::proposal(id)))
+        .unwrap()
+        .unwrap()
+        .0;
+    assert!(p.open(NOW) && p.by == OWNER);
+    let a = p.write.expect("a write's proposal");
+    let continued: JobSpec = a.bundle.0[0].change_as().unwrap();
+    assert_eq!(continued.run, "run-stopped-3");
+    let resume = continued.resume.clone().expect("it resumes");
+    assert_eq!(resume.run, "run-stopped");
+    assert_eq!(resume.checkpoint, checkpoint(7));
+    assert_eq!(continued.start_after().as_deref(), Some("2024/m.jpg"));
+    // Proposed, not started: the stopped run is as it was, nothing ordered.
+    assert_eq!(kept_run(&b.site, "run-stopped").status, "stopped");
+    assert!(console.take_orders().is_empty());
+
+    // Only a stopped or idle run with a checkpoint.
+    assert_eq!(ask(&console, RUN_RESTART, "run-run").0, 409);
+    keep(&b.site, &queued("run-bare", "stopped", NOW));
+    let (status, j) = ask(&console, RUN_RESTART, "run-bare");
+    assert_eq!(status, 409);
+    assert!(
+        j["error"].as_str().unwrap().contains("no checkpoint"),
+        "{j}"
+    );
+}
+
+#[test]
+fn the_start_form_is_checked_then_proposed_for_the_passkey() {
+    let cfg = import_config();
+    let b = Buckets::new();
+    let console = b.console(&cfg);
+    let form = view::StartForm {
+        dry_run: true,
+        max_minutes: Some(30),
+        skip_over_mib: Some(64),
+        ..view::StartForm::from_options(&cfg.record.selection("buckets.import").unwrap().options)
+    };
+    let body = serde_json::to_vec(&form).unwrap();
+    let (status, j) = json_of(block(console.route(
+        &owner(),
+        &post(&cfg, RUN_CHECK, &body),
+        &env(),
+    )));
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["check"]["stop_at_ms"], NOW + 27 * 60_000);
+    let html = j["html"].as_str().unwrap();
+    assert!(html.contains("every object under the prefix") && html.contains("dry run"));
+    let subject: pigeon_kit::change::Subject =
+        serde_json::from_value(j["subject"].clone()).unwrap();
+    let started: JobSpec = subject.change_as().unwrap();
+    assert!(started.dry_run && started.skip_over == Some(64 << 20));
+    assert_eq!(started.dest.bucket, "rough-pear-content");
+    assert_eq!(started.run, j["run"].as_str().unwrap());
+    assert!(
+        started.run.contains("backblaze-home-a-photos-a"),
+        "{}",
+        started.run
+    );
+    // Checking keeps nothing.
+    assert!(b.site.keys("").is_empty());
+
+    // Proposed on the B3 path with the session, it waits for the passkey.
+    let body = serde_json::to_vec(&WriteSubmission {
+        subject,
+        reason: "copy the photos".into(),
+    })
+    .unwrap();
+    let (status, j) = json_of(block(console.route(
+        &owner(),
+        &post(&cfg, WRITE_PATH, &body),
+        &env(),
+    )));
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["write"], BUCKETS_IMPORT_START);
+
+    // A form that does not check is refused in words.
+    let bad = view::StartForm {
+        bucket: "x".into(),
+        ..form.clone()
+    };
+    let body = serde_json::to_vec(&bad).unwrap();
+    let (status, _) = json_of(block(console.route(
+        &owner(),
+        &post(&cfg, RUN_CHECK, &body),
+        &env(),
+    )));
+    assert_eq!(status, 422);
+    // Without a content bucket in the settings there is nothing to import into.
+    let mut none = import_config();
+    none.settings.buckets = None;
+    let console = b.console(&none);
+    let body = serde_json::to_vec(&form).unwrap();
+    let (status, j) = json_of(block(console.route(
+        &owner(),
+        &post(&none, RUN_CHECK, &body),
+        &env(),
+    )));
+    assert_eq!(status, 422);
+    assert!(
+        j["error"].as_str().unwrap().contains("content bucket"),
+        "{j}"
+    );
+}
+
+#[test]
+fn a_headless_console_shows_and_does_nothing_of_imports() {
+    let mut cfg = import_config();
+    cfg.page = None;
+    let b = Buckets::new();
+    fixtures(&b.site, &b.content);
+    let console = b.console(&cfg);
+    for path in [RUNS_VIEW, RUN_VIEW] {
+        let r = owner_get(&cfg, path, "");
+        assert!(
+            block(console.route(&owner(), &r, &env())).is_none(),
+            "{path}"
+        );
+    }
+    let body = serde_json::to_vec(&json!({"run": "run-run"})).unwrap();
+    for path in [RUN_STOP, RUN_ABANDON, RUN_RESTART, RUN_CHECK] {
+        let r = post(&cfg, path, &body);
+        assert!(
+            block(console.route(&owner(), &r, &env())).is_none(),
+            "{path}"
+        );
+    }
+    assert_eq!(kept_run(&b.site, "run-run").status, "running");
+    assert!(console.take_orders().is_empty());
+}
+
+#[test]
+fn the_status_lists_the_runs_newest_first() {
+    let cfg = import_config();
+    let b = Buckets::new();
+    fixtures(&b.site, &b.content);
+    let console = b.console(&cfg);
+    let (status, j) = json_of(block(console.route(
+        &Who::Proposer { id: "cli".into() },
+        &owner_get(&cfg, STATUS, ""),
+        &env(),
+    )));
+    assert_eq!(status, 200, "{j}");
+    let runs: Vec<&str> = j["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["run"].as_str().unwrap())
+        .collect();
+    assert_eq!(runs, ["run-run", "run-stopped", "run-done"]);
+    assert_eq!(j["runs"][0]["progress"]["done"], 120);
+    assert_eq!(j["runs"][1]["error"], "stopped at its approved time");
+}

@@ -312,7 +312,17 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         req: &Req<'_>,
         env: &Env,
     ) -> Result<Reply, Reply> {
-        let sub: WriteSubmission = parse(req.body)?;
+        self.file_write(by, parse(req.body)?, env).await
+    }
+
+    /// A capability write's subject proposed by `by`, from [`WRITE_PATH`] or the console's own
+    /// forms (a run restarted, plan.md B5): checked, filed, its card made, kept.
+    pub(super) async fn file_write(
+        &self,
+        by: &str,
+        sub: WriteSubmission,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
         let subject = sub.subject;
         let refused = |e: String| Reply::error(422, e);
         if !subject.to.is_in(&SpaceRef::local(&self.cfg.space)) {
