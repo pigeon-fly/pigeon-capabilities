@@ -1042,7 +1042,7 @@ with the footer's rows and the header's mark it showed.
 | G2: the fence hook (**done**) | `web` | `markdown::Fences`: a template answers a fenced block by language for a page, a feed or text; `render_with_fences`, `render_feed_with_fences`, `plain_with_fences`, `Fenced::problems_in` | `render`, `render_with` and `plain` render as before, byte for byte; fences in lists and quotes are answered |
 | G3: chrome, gallery, image facts (**done**) | `web`, `web.blocks`, `site`, `runtime/cli` | `[footer] start`, `end`, `separator`, `credit_short`, the split footer's swap; `[theme] site_mark` and `chrome::header_marked`; `gallery::render` and `gallery::CSS`; `image::facts` and `Repo::images`, filled by `pigeon build` | a site without the new keys builds the same files; a located photo is refused |
 | G4: wiring into site@1 (**done**) | `site`, `web.blocks`, `spaces.host` | A `Fences` answering `chart` and `gallery` for entries and prose blocks (`web.blocks::render_with_fences`): page HTML with the fences' rules in the page's stylesheet, feeds with their feed form, summaries and `search.json` with their text; problems at the post's lines; the charts' and galleries' styles in `site.css` only when used. web 0.5.0, web.blocks 0.5.0, site 0.2.6 | pigeon-fly, windy-glue and damp-jazz build byte for byte as before; the real post builds and matches the mock-up at 1100px and 390px, light and dark; a private post's chart and gallery reach no public file |
-| G5: runtime 0.7.0 | `runtime/` | A release carrying site 0.2.6 inline and `pigeon` filling `Repo::images` (the CLI's changelog: "`pigeon build` reads each static picture's first 64 KiB for its size and GPS flag (`Repo::images`), so galleries size their photos and refuse located ones"); `compat.json` by the release rule | the release test passes; the three spaces plan as before |
+| G5: runtime 0.7.0 (**done**) | `runtime/` | A release carrying site 0.2.6 inline and `pigeon` filling `Repo::images` (the CLI's changelog: "`pigeon build` reads each static picture's first 64 KiB for its size and GPS flag (`Repo::images`), so galleries size their photos and refuse located ones"); `compat.json` by the release rule | the release test passes; the three spaces plan as before |
 | G6: windy-glue, then the post | windy-glue | Upgrade to runtime 0.7.0; add the footer's rows and the site mark to its `site.toml`; publish the post with its charts and galleries | the published post matches the mock-up; `pigeon check` gives no problems |
 
 Found on the way:
@@ -1072,3 +1072,12 @@ Found on the way:
   what a build carries inline goes with the release that cuts it.
 - `spaces.plan`'s declaration still says `web ^0.3`, as it did through web 0.4: a planning
   crate, left for its own release.
+- Runtime 0.7.0 plans from 0.6.0 (`compat.json`). A site's manifest names the version of site
+  that built it, so the 0.6.0 and 0.7.0 `pigeon` plan different digests for a space with a site
+  even though the files are the same bytes: the comparison gives both the same manifest (the
+  0.6.0 `pigeon` built with site's version set to 0.2.6), as a Worker plans the manifest a
+  proposal brings, and then they agree.
+- A release is reproducible only at `/workspace/pigeon-capabilities`: the Worker's wasm holds
+  the absolute paths of the capabilities (outside the runtime's workspace) and Cargo's crate
+  hashes follow them, so a build at another path differs (`--remap-path-prefix` does not mend
+  the hashes). Rebuilt there at 3a2264b, 0.6.0 is byte for byte the release.

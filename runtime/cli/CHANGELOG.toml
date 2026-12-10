@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.7.0"
+summary = "Runtime 0.7.0: charts and galleries in posts. Carries site 0.2.6 inline (```chart and ```gallery fences in posts and prose blocks, drawn with web.charts 0.1.0 and web.blocks 0.5.0's gallery; the footer's rows; `[theme] site_mark`), with web 0.5.0 and spaces.host 0.4.3 (`LINKED_PARTS` names `web.charts`). `pigeon build` reads each static picture's first 64 KiB for its size and GPS flag (`Repo::images`), so galleries size their photos and refuse located ones."
+
+[[entry]]
 version = "0.6.0"
 summary = "Runtime 0.6.0: bucket imports. Offers `buckets.import` 0.4.0 (a space pins `^0.4`, with a `[buckets] content` bucket); `pigeon import` runs one from a folder or bucket on this machine; `pigeon propose-write`, `pigeon secret set` and `pigeon approve-delegated`; `pigeon status` lists runs, secret slots, held approvals and grants. Plans with spaces.plan 0.7.0 (the `IMPORTER` Durable Object, migration tag v2), so it plans from itself only."
 

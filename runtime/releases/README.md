@@ -44,6 +44,16 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   digest as before (spaces.host's test pins a lender's, a borrower's and a headless space's), but
   the rule lists a version only when no planning crate changed a plan, so 0.6.0 lists none
   before it: `propose` with the 0.6.0 `pigeon` plans through a 0.5.0 Worker's dry plan.
+- 0.7.0 plans from 0.6.0: it carries site 0.2.6 (charts and galleries in posts) and changes no
+  planning crate's plan: web 0.5.0's changes are in Markdown, config and image facts, not in
+  `publish`, and spaces.host 0.4.3 only adds `web.charts` to `LINKED_PARTS`; spaces, spaces.plan,
+  spaces.names, web.routes and cloud.cloudflare are unchanged. The 0.6.0 (0ac1167) and 0.7.0
+  `pigeon` planned the same digest against one snapshot for windy-glue (at its last commit before
+  the new site keys), pigeon-fly and damp-jazz, with their pinned bundles and with 0.7.0's. A
+  site's manifest names the version of site that built it, so the two `pigeon`s' own builds
+  differ in that one field (the files are the same bytes) and so do their plans; with site's
+  version set to 0.2.6 in the 0.6.0 `pigeon` for the comparison both planned the same manifest,
+  as a 0.6.0 Worker plans the manifest a proposal brings, and the same digest.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -78,3 +88,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.5.0 | `sha256:8e8cd6f3c6ccc8269e7a76470cde9e0d05cd3c7c8c461dd3d135481240ba0e5e` |
 | 0.5.1 | `sha256:4ae01fa1547de3315c1db7bd8a2a8cabfb845d5ab11eb890657a4b39ec202a36` |
 | 0.6.0 | `sha256:ae21e77378edf68546dc3b6d463029814a795e45d5d501f08e7e0ea0a2ea6df4` |
+| 0.7.0 | `sha256:0b2391bf7eaa2b3be808f9334808cd39cec741c0c0f23867b57d0c59e056580f` |
