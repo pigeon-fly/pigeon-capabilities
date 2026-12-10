@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.1"
+summary = "The page centred at the site's width (64rem) like a space's site; the top bar names the views beside the wordmark (Proposals, Settings) and keeps the switcher and Sign out on the right. Settings is one page of sections in order (This space, Passkeys, Proposer keys, Minted tokens, Trusted spaces), all read when Settings is first opened, each count beside its heading; `#settings/<section>` scrolls to it. On a phone, tables scroll sideways."
+
+[[entry]]
 version = "0.4.0"
 breaking = true
 summary = "The page loads in one glance: `host::page` renders the top bar (the space switcher, Settings, Sign out), Waiting for you and the first page of Decided (`Paged`, `DECIDED_PAGE` = 5, Newer and Older, `Page N of M`), and leaves the rest to views the script reads when they are opened (`VIEW`): `decided_view` (`DECIDED`, `?page=N`, skeleton rows while a page loads), `peers_view` (`PEERS`: the trusted spaces' waiting cards and the switcher's entries, added after the page, and Settings' Trusted spaces with the reads each shares and Issue proposer key), and Settings (`#settings/<tab>`): `space_section` (`SpaceView`: executor key, account read, stored mail counted not listed, what runs), `passkeys_section` (Remove on all but the session's own and never the last, `PASSKEY_REMOVE_BEGIN` and `PASSKEY_REMOVE_FINISH`), `tokens_section` (the newest `TOKENS_SHOWN`, `TOKENS_PAGE` to a page) and `proposers_section`. The script acts by delegation, so cards that arrive later approve, reject and revoke as before. `at::PROPOSALS_INDEX`, `at::TOKENS_INDEX` and `at::READ_AT`; `PeerRead::tools`; `page_number`. The CSP is unchanged: the views are same-origin `fetch`es (`connect-src 'self'`). Signing out goes to the sign-in page, `/_pigeon/gate/`, since a page without a session is refused."

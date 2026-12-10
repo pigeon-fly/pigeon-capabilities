@@ -770,27 +770,24 @@ fn peer_proposers(p: &federation::PeerRead) -> String {
     h
 }
 
-/// The gear drawn on Settings (hidden from screen readers).
-const GEAR: &str = "<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" \
-stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"3\"/>\
-<path d=\"M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1\"/></svg>";
-
 /// The top bar: the wordmark, the signed-in dot, the space switcher (this space; the script
 /// adds the trusted spaces once read), Settings and Sign out.
 fn top_bar(v: &View<'_>) -> String {
     let all = v.waiting.len();
     format!(
-        "<nav class=\"top\" aria-label=\"Console\">\n<div class=\"brand\"><span class=\"wm\">{wm}</span>\
+        "<nav class=\"top\" aria-label=\"Console\">\n<div class=\"bar\">\n<div class=\"brand\"><span class=\"wm\">{wm}</span>\
          <span class=\"signed\"><button type=\"button\" class=\"signed-dot\" aria-label=\"Signed in with passkey\" \
-         aria-describedby=\"signed-tip\"></button><span id=\"signed-tip\" role=\"tooltip\" class=\"tip\">Signed in with passkey</span></span></div>\n\
+         aria-describedby=\"signed-tip\"></button><span id=\"signed-tip\" role=\"tooltip\" class=\"tip\">Signed in with passkey</span></span>\
+         <span class=\"views\"><a id=\"view-proposals\" href=\"#\" aria-current=\"page\">Proposals</a>\
+         <span class=\"sep\" aria-hidden=\"true\"></span><a id=\"view-settings\" href=\"#settings\" aria-current=\"false\">Settings</a></span></div>\n\
          <div class=\"right\">\n<details class=\"switcher\"><summary><span class=\"sw-dot\" aria-hidden=\"true\"></span>\
          <span class=\"sw-name\">All spaces</span><span class=\"sw-n\">{all}</span></summary>\n<ul>\
          <li><button type=\"button\" data-space=\"\" aria-pressed=\"true\"><span class=\"sw-dot\" aria-hidden=\"true\"></span>\
          <span class=\"sw-name\">All spaces</span><span class=\"sw-n\">{all}</span></button></li>\
          <li><button type=\"button\" data-space=\"{space}\" aria-pressed=\"false\"><span class=\"sw-dot ok\" aria-hidden=\"true\"></span>\
          <span class=\"sw-name\">{space}</span><span class=\"sw-n\">this console</span></button></li>\
-         </ul></details>\n<a id=\"settings-link\" class=\"btn\" href=\"#settings\">{GEAR}Settings</a>\n\
-         <button id=\"signout\" class=\"btn btn-quiet\" type=\"button\">Sign out</button>\n</div>\n</nav>\n",
+         </ul></details>\n\
+         <button id=\"signout\" class=\"btn btn-quiet\" type=\"button\">Sign out</button>\n</div>\n</div>\n</nav>\n",
         wm = wordmark(v.name),
         space = esc(v.space),
     )
@@ -866,33 +863,25 @@ pub fn page(v: &View<'_>) -> Reply {
     }
     h.push_str("</main>\n");
 
-    h.push_str(
-        "<main id=\"settings\" hidden aria-labelledby=\"settings-title\">\n<div class=\"settings-head\">\
-         <a class=\"back\" href=\"#\">&larr; Approvals</a><h1 id=\"settings-title\">Settings</h1>\
-         <span class=\"meta\">Read when you open them, not with the approvals page.</span></div>\n\
-         <div class=\"settings-grid\"><nav class=\"tabs\" aria-label=\"Settings sections\">",
-    );
-    let mut tabs = vec![("space", "This space")];
-    if v.peers {
-        tabs.push(("peers", "Trusted spaces"));
-    }
-    tabs.extend([
+    // Settings: every section on one page, in this order, each read when Settings is first
+    // opened (a card naming it until then).
+    h.push_str("<main id=\"settings\" hidden aria-label=\"Settings\">\n");
+    let mut sections = vec![
+        ("space", "This space"),
         ("passkeys", "Passkeys"),
-        ("tokens", "Minted tokens"),
         ("proposers", "Proposer keys"),
-    ]);
-    for (tab, label) in &tabs {
+        ("tokens", "Minted tokens"),
+    ];
+    if v.peers {
+        sections.push(("peers", "Trusted spaces"));
+    }
+    for (id, label) in &sections {
         h.push_str(&format!(
-            "<a href=\"#settings/{tab}\" data-tab=\"{tab}\"><span>{label}</span><span class=\"n\"></span></a>"
+            "<div class=\"panel\" id=\"{id}\" data-panel=\"{id}\"><section class=\"card\"><h2>{label}</h2>\
+             <p class=\"meta\">Reading&hellip;</p></section></div>\n"
         ));
     }
-    h.push_str("</nav>\n<div class=\"panels\">");
-    for (tab, _) in &tabs {
-        h.push_str(&format!(
-            "<div class=\"panel\" data-panel=\"{tab}\" hidden><p class=\"meta\">Reading&hellip;</p></div>"
-        ));
-    }
-    h.push_str("</div></div>\n</main>\n");
+    h.push_str("</main>\n");
     h.push_str("<p id=\"msg\" role=\"status\"></p>\n</body>\n</html>\n");
     Reply::Html {
         body: h,
@@ -1253,15 +1242,20 @@ async function decidedPage(n) {
   older.disabled = p.page + 1 >= p.pages;
   filter();
 }
-const loaded = new Set();
+const started = new Set();
 async function section(tab, query) {
   const panel = $("[data-panel=\"" + tab + "\"]");
   if (!panel) { return; }
   const j = tab === "peers" ? await readPeers() : await read("/_pigeon/console/view/" + tab + (query || ""));
   panel.innerHTML = j.html;
-  const n = $("[data-tab=\"" + tab + "\"] .n");
-  if (n && j.count !== null && j.count !== undefined) { n.textContent = String(j.count); }
-  loaded.add(tab);
+  const h2 = panel.querySelector("h2");
+  if (h2 && j.count !== null && j.count !== undefined) {
+    const n = document.createElement("span");
+    n.className = "n";
+    n.textContent = String(j.count);
+    h2.append(" ", n);
+  }
+  if (location.hash === "#settings/" + tab) { panel.scrollIntoView(); }
 }
 function route() {
   const h = location.hash;
@@ -1271,16 +1265,17 @@ function route() {
   if (!approvals || !settings) { return; }
   approvals.hidden = open;
   settings.hidden = !open;
-  const link = $("#settings-link");
-  if (link) { link.setAttribute("aria-current", open ? "page" : "false"); }
+  const views = [["#view-proposals", !open], ["#view-settings", open]];
+  views.forEach(([id, on]) => { const a = $(id); if (a) { a.setAttribute("aria-current", on ? "page" : "false"); } });
   if (!open) { return; }
-  let tab = h.split("/")[1] || "space";
-  if (!$("[data-panel=\"" + tab + "\"]")) { tab = "space"; }
-  $$("[data-tab]").forEach(a => a.setAttribute("aria-current", a.dataset.tab === tab ? "page" : "false"));
-  $$("[data-panel]").forEach(p => { p.hidden = p.dataset.panel !== tab; });
-  if (!loaded.has(tab)) {
-    section(tab).catch(e => { const p = $("[data-panel=\"" + tab + "\"]"); if (p) { p.textContent = e.message; } });
-  }
+  $$("[data-panel]").forEach(p => {
+    const tab = p.dataset.panel;
+    if (started.has(tab)) { return; }
+    started.add(tab);
+    section(tab).catch(e => { started.delete(tab); const c = p.querySelector(".meta"); if (c) { c.textContent = e.message; } });
+  });
+  const want = $("[data-panel=\"" + (h.split("/")[1] || "") + "\"]");
+  if (want) { want.scrollIntoView(); }
 }
 on("[data-approve]", el => inPlace(el, async () => {
   const id = el.dataset.approve;
@@ -1353,7 +1348,12 @@ document.addEventListener("DOMContentLoaded", () => {
 /// The console's one style sheet: the platform's look (`web::look`), then the page's own rules.
 pub const STYLE: &str = concat!(
     pigeon_web::look_css!(),
-    r##".top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 40px;border-bottom:1px solid var(--line);background:var(--raised)}
+    r##":root{--page:64rem}
+.top{border-bottom:1px solid var(--line);background:var(--raised)}
+.bar{max-width:var(--page);margin-inline:auto;padding:12px 20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.wm{white-space:nowrap}
+.views{display:flex;align-items:center;gap:4px;margin-left:12px}.views a{display:inline-flex;align-items:center;min-height:36px;padding:0 10px;border-radius:var(--radius);color:var(--fg-2);font-weight:500;text-decoration:none}
+.views a:hover{background:var(--hover);color:var(--fg)}.views a[aria-current="page"]{background:var(--accent-soft);color:var(--accent);font-weight:600}.views .sep{width:1px;height:16px;background:var(--line-strong)}
 .brand,.right{display:flex;align-items:center;gap:12px}
 .wm{font:600 18px/1 var(--font);letter-spacing:-.02em}.wm em{font-style:normal;color:var(--accent)}
 .signed{position:relative;display:inline-flex;align-items:center}
@@ -1370,7 +1370,9 @@ pub const STYLE: &str = concat!(
 .switcher li button[aria-pressed="true"]{background:var(--accent-soft);font-weight:600}
 .sw-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--fg-2)}.sw-dot.ok{background:var(--green)}.sw-dot.accent{background:var(--accent)}
 .sw-n{margin-left:auto;font-weight:400;font-size:11px;color:var(--muted)}
-main{max-width:1120px;padding:32px 40px 48px;display:grid;gap:48px}
+main{max-width:var(--page);margin-inline:auto;padding:32px 20px 48px;display:grid;gap:48px}
+#settings{gap:24px}
+.panel{scroll-margin-top:16px}.panel h2 .n{font-size:12px;font-weight:400;color:var(--muted)}
 section{display:grid;gap:14px}
 h1,h2{margin:0;font:600 24px/1.2 var(--font);letter-spacing:-.015em}h1{font-size:28px}
 .card h2{font-size:14px}.card h3,.proposal h3{margin:0;font-size:13px;font-weight:600}
@@ -1397,15 +1399,10 @@ main>*,.stack>*,.frame>*{min-width:0}
 .result{font-size:12px;color:var(--fg-2)}
 .empty{margin:0;color:var(--muted)}
 .right>.btn{display:inline-flex;align-items:center;gap:8px;min-height:40px;text-decoration:none}.btn-quiet{border-color:transparent;background:transparent;color:var(--muted)}
-#settings-link[aria-current="page"]{background:var(--accent-soft);border-color:var(--accent-line)}
 .title-row{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px}.title-row .btn{align-self:center}
 .pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}.pager .btn:disabled{opacity:.45;cursor:default}
 [hidden]{display:none!important}.frame:empty{display:none}
 .skeleton{display:grid;gap:10px;padding:16px 20px;background:var(--raised)}.skeleton span{display:block;height:12px;width:40%;border-radius:3px;background:var(--hover)}.skeleton span+span{width:70%;height:10px}
-.settings-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px}.settings-head h1{flex:1 1 auto}.back{font-size:13px;flex-basis:100%}
-.settings-grid{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px;align-items:start}
-.tabs{display:grid;gap:2px}.tabs a{display:flex;justify-content:space-between;gap:8px;min-height:36px;align-items:center;padding:0 10px;border-radius:var(--radius);color:var(--fg);text-decoration:none}
-.tabs a:hover{background:var(--hover)}.tabs a[aria-current="page"]{background:var(--accent-soft);color:var(--accent);font-weight:600}.tabs .n{font-size:11px;color:var(--muted);font-weight:400}
 .panel>.card{display:grid;gap:10px}.panel .card p,.panel .card h2{margin:0}
 .panel ul{margin:0;padding-left:18px}
 .panel ul:empty,.panel p:has(> output:empty){display:none}
@@ -1421,7 +1418,7 @@ input{min-height:32px;padding:0 10px;border-radius:var(--radius);border:1px soli
 .peer{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--line)}.peer p{margin:0}.error{color:var(--orange)}
 .peer-proposers{display:grid;gap:6px}.peer-proposers h4{margin:0;font-size:12px;font-weight:600}.peer-proposers ul{margin:0;padding-left:18px}.proposer-request{flex:1 1 320px;font-family:var(--font-mono)}
 #msg{min-height:1.4em;margin:0;color:var(--fg-2)}
-@media (max-width:640px){.top{padding:12px 16px}main{padding:24px 16px 40px}.switcher{min-width:0;flex:1 1 auto}.settings-grid{grid-template-columns:minmax(0,1fr)}.tabs{grid-auto-flow:column;overflow-x:auto}.lines li{grid-template-columns:64px minmax(0,1fr);gap:8px}}
+@media (max-width:640px){.bar{padding:12px 16px}main{padding:24px 16px 40px}.brand{flex:1 1 100%;flex-wrap:wrap;row-gap:6px}.views{margin-left:-10px;flex-basis:100%}.panel table{display:block;overflow-x:auto;white-space:nowrap}.right{flex:1 1 100%}.switcher{min-width:0;flex:1 1 auto}.lines li{grid-template-columns:64px minmax(0,1fr);gap:8px}}
 "##
 );
 

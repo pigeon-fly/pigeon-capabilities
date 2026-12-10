@@ -50,8 +50,8 @@ The owner's page reads a fixed number of objects on its first load, whatever the
 session, one listing of the proposals and their index (each entry's key, etag, order and
 status, checked against the listing's etags and mended where they differ, so no writer keeps it;
 a console from before builds it on its first load), the proposals that wait and the first five
-decided. Older pages of Decided, the trusted spaces and each section of Settings are read when
-opened (`GET /_pigeon/console/view/{decided,peers,space,passkeys,tokens,proposers}`). Reads run
+decided. Older pages of Decided and the trusted spaces are read when opened, and Settings' sections
+(one page) when Settings is first opened (`GET /_pigeon/console/view/{decided,peers,space,passkeys,tokens,proposers}`). Reads run
 six at a time; peers two at a time, each one's reads at once, its exchanged token kept in the
 isolate until 30 seconds before its end and exchanged again when every read with it is
 refused. Stored mail is counted to one page of a listing (`1000+`), and when the account was

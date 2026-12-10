@@ -117,10 +117,24 @@ fn the_page_escapes_every_value_and_offers_only_what_waits() {
     assert!(body.contains("add the &lt;bucket&gt; space-mail"));
     assert!(body.contains("Run 1970-01-01T00:00:00Z: Applied &mdash; a &lt;reason&gt;"));
     assert!(!body.contains("<script>") && !body.contains("style="));
-    // Settings are not on the first load: only their tabs, each read when opened.
-    assert!(!body.contains("MINT_KEY") && !body.contains("Proposer keys</h2>"));
-    assert!(body.contains("<a href=\"#settings/proposers\" data-tab=\"proposers\">"));
-    assert!(!body.contains("data-tab=\"peers\"") && !body.contains("peers-status"));
+    // Settings are not on the first load: one page of sections in their order, each a card
+    // naming it until Settings is opened and it is read.
+    assert!(!body.contains("MINT_KEY") && !body.contains("<dl>"));
+    let order: Vec<usize> = ["space", "passkeys", "proposers", "tokens"]
+        .iter()
+        .map(|id| {
+            body.find(&format!(
+                "<div class=\"panel\" id=\"{id}\" data-panel=\"{id}\">"
+            ))
+            .expect(id)
+        })
+        .collect();
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+    assert!(body.contains(
+        "<section class=\"card\"><h2>Proposer keys</h2><p class=\"meta\">Reading&hellip;</p>"
+    ));
+    assert!(!body.contains("data-panel=\"peers\"") && !body.contains("peers-status"));
+    assert!(!body.contains("Read when you open them") && !body.contains("data-tab="));
     assert_eq!(js().headers()[0].1, "text/javascript; charset=utf-8");
     assert!(css().body().starts_with(pigeon_web::look::LOOK_CSS));
 
@@ -343,7 +357,12 @@ fn a_trusted_space_s_proposals_are_read_after_the_page() {
     first.peers = true;
     let body = page(&first).body();
     assert!(body.contains("<body data-peers=\"true\">") && body.contains("id=\"peers-status\""));
-    assert!(body.contains("data-tab=\"peers\""));
+    // Trusted spaces come last in Settings.
+    let tokens = body.find("data-panel=\"tokens\"").unwrap();
+    assert!(
+        body.find("data-panel=\"peers\"")
+            .is_some_and(|p| p > tokens)
+    );
     assert!(!body.contains("home-b"));
 
     let (html, j) = body_of(&peers_view(&peers));
@@ -406,14 +425,28 @@ fn the_page_wears_the_platforms_look_and_approves_in_place() {
     };
     let body = page(&view(vec![open], vec![], 0)).body();
     // The top bar: the wordmark accented from its first dot, the signed-in dot, the switcher
-    // on All spaces with this space in it, Settings and Sign out.
+    // on All spaces with this space in it, Sign out; Proposals and Settings beside the wordmark.
     assert!(body.contains("<span class=\"wm\">home-a<em>.example.test</em></span>"));
     assert!(body.contains("aria-label=\"Signed in with passkey\""));
     assert!(
         body.contains("<span class=\"sw-name\">All spaces</span><span class=\"sw-n\">1</span>")
     );
     assert!(body.contains("data-space=\"home-a\" aria-pressed=\"false\""));
-    assert!(body.contains("id=\"settings-link\" class=\"btn\" href=\"#settings\""));
+    assert!(
+        body.contains("<a id=\"view-proposals\" href=\"#\" aria-current=\"page\">Proposals</a>")
+    );
+    assert!(body.contains(
+        "<a id=\"view-settings\" href=\"#settings\" aria-current=\"false\">Settings</a>"
+    ));
+    let brand = body.find("<div class=\"brand\">").unwrap();
+    let right = body.find("<div class=\"right\">").unwrap();
+    let views = body.find("class=\"views\"").unwrap();
+    assert!(
+        brand < views && views < right,
+        "Proposals and Settings sit with the wordmark"
+    );
+    assert!(body.find("<details class=\"switcher\">").unwrap() > right);
+    assert!(!body.contains("settings-link"));
     assert!(body.contains("id=\"signout\""));
     // One card waiting, its three last rows: the answers, the passkey's ask, and what came of it.
     assert!(body.contains("<h1 id=\"waiting\">Waiting for you</h1>"));
