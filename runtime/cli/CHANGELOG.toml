@@ -1,12 +1,12 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
-version = "0.5.1"
-summary = "Runtime 0.5.1, the step from 0.5.0 to 0.6.0: carries site and email.receive inline as 0.5.0 does, so a 0.5.0 Worker plans it, and passes over a capability a release names that it does not carry (spaces.host 0.4.2), so it plans 0.6.0, which adds buckets.import. Built from 0.6.0's code with buckets.import left out of the offer."
-
-[[entry]]
 version = "0.6.0"
 summary = "Runtime 0.6.0: bucket imports. Offers `buckets.import` 0.4.0 (a space pins `^0.4`, with a `[buckets] content` bucket); `pigeon import` runs one from a folder or bucket on this machine; `pigeon propose-write`, `pigeon secret set` and `pigeon approve-delegated`; `pigeon status` lists runs, secret slots, held approvals and grants. Plans with spaces.plan 0.7.0 (the `IMPORTER` Durable Object, migration tag v2), so it plans from itself only."
+
+[[entry]]
+version = "0.5.1"
+summary = "Runtime 0.5.1, the step from 0.5.0 to 0.6.0: carries site and email.receive inline as 0.5.0 does, so a 0.5.0 Worker plans it, and passes over a capability a release names that it does not carry (spaces.host 0.4.2), so it plans 0.6.0, which adds buckets.import. Built from 0.6.0's code with buckets.import left out of the offer."
 
 [[entry]]
 version = "0.5.0"
