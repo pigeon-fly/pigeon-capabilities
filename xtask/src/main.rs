@@ -10,6 +10,7 @@
 
 mod check;
 mod graph;
+mod independence;
 mod new;
 mod record;
 mod release;
@@ -23,7 +24,8 @@ use pigeon_kit_problem::Problems;
 const USAGE: &str = "\
 usage: cargo xtask <task>
 
-  check                          names, files, string errors, banned crates, layers, folders
+  check                          names, files, string errors, banned crates, layers, folders,
+                                 the old platform's names
   graph [--dot]                  crates, layers and edges; fails on a breach or a cycle
   new <path> [--summary <text>]  scaffold a crate at kit/<name> or capabilities/<domain>/...
   record [--check] [--account-ids] <file>...
