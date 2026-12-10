@@ -1004,7 +1004,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-import"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "pigeon-buckets",
  "pigeon-buckets-s3",
@@ -1064,7 +1064,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-content"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "hex",
  "pigeon-kit",

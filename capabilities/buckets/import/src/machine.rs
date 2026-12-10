@@ -80,22 +80,32 @@ pub enum Ask {
         keys: Vec<String>,
     },
     /// Read one object into the host's scratch and hash it. Answered [`Answer::Staged`].
+    ///
+    /// The host computes SHA-256 and BLAKE3 as it reads, and, with `fingerprint` (the job's
+    /// `fingerprints`), the SimHash of a text it holds whole.
     Stage {
         key: String,
         size: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         etag: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fingerprint: bool,
     },
     /// `HEAD` a key at the destination. Answered [`Answer::Head`].
     Head { key: String },
     /// Write the staged bytes of `from` to `key`, create-only, single or in parts
     /// (`transfer.multipart`'s plan), and verify size and SHA-256 at the destination.
     /// Answered `done`.
+    ///
+    /// With `blake3`, the object carries it too (`x-amz-meta-blake3`), so a later `head`
+    /// compares both hashes.
     Put {
         from: String,
         key: String,
         size: u64,
         sha256: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        blake3: Option<String>,
         multipart: bool,
     },
     /// Write a manifest part, create-only. Answered `done`.
@@ -521,7 +531,7 @@ impl Import {
             mime: m.map_or_else(|| "application/octet-stream".to_owned(), |m| m.mime.clone()),
             kind: m.map_or(Kind::Other, |m| m.kind),
             norm_name: normalise(&o.key).0,
-            simhash: None,
+            simhash: m.and_then(|m| m.simhash.clone()),
             verdict: d.verdict,
             reason: d.reason,
             flags,
@@ -592,6 +602,7 @@ impl Import {
                     size: k.size,
                     sha256: k.sha256.clone(),
                     blake3: k.blake3.clone(),
+                    simhash: None,
                     mime: k.mime.clone(),
                     kind: k.kind,
                 };
@@ -609,6 +620,7 @@ impl Import {
                 key: o.key.clone(),
                 size: o.size,
                 etag: Some(o.etag.clone()).filter(|e| !e.is_empty()),
+                fingerprint: self.job.fingerprints,
             };
             self.current = Some(Current {
                 object: o,
@@ -679,6 +691,7 @@ impl Import {
             key,
             size: m.size,
             sha256: m.sha256.clone(),
+            blake3: m.blake3.clone(),
             multipart: m.size > SINGLE_MAX,
         };
         self.ask(Phase::Putting, vec![Effect::Ask(put)])

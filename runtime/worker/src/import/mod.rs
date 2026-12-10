@@ -19,11 +19,12 @@
 //!   one idle past `buckets.import::MAX_IDLE_MS` is kept `idle` until the owner starts it
 //!   again.
 //! - **Effects.** `list` (`buckets.s3`'s signed `ListObjectsV2`, sent by `fetch`), `lookup`
-//!   (the index in SQLite), `stage` (read with ranged `GET`s of [`SINGLE_MAX`]: an object
-//!   that fits one is kept in memory; a larger one is streamed into a multipart upload at
-//!   [`stage_key`] in `CONTENT` while it is hashed), `head` (`CONTENT`'s size and `sha256`
-//!   metadata), `put` (create-only, `x-amz-meta-sha256` set, the bytes checked against it;
-//!   from the stage in parts, hashed again on the way; verified by a `HEAD` after; the stage
+//!   (the index in SQLite), `stage` (read with ranged `GET`s of [`SINGLE_MAX`], hashed with
+//!   SHA-256 and BLAKE3: an object that fits one is kept in memory, and fingerprinted with
+//!   SimHash when the job asks and it is a text; a larger one is streamed into a multipart
+//!   upload at [`stage_key`] in `CONTENT` while it is hashed), `head` (`CONTENT`'s size and
+//!   `sha256` and `blake3` metadata), `put` (create-only, `x-amz-meta-sha256` and
+//!   `x-amz-meta-blake3` set, the bytes checked against the SHA-256; from the stage in parts, hashed again on the way; verified by a `HEAD` after; the stage
 //!   deleted), `write` (a manifest part, create-only; its lines that hold bytes update the
 //!   index), `record` (a run file, replaced), `checkpoint`, `sleep` and `progress`. Retries
 //!   are the machine's: a failure is answered `failed` with its problems.
@@ -50,7 +51,7 @@ use pigeon_buckets::Keys;
 use pigeon_buckets_import::{
     Answer, Ask, Effect, Import, JobSpec, MAX_IDLE_MS, Outcome, SourceSpec,
 };
-use pigeon_content::{Known, Metrics, Verdict, sniff, valid_sha256};
+use pigeon_content::{Blake3, Kind, Known, Metrics, Verdict, simhash, sniff, valid_sha256};
 use pigeon_content_manifest::{Report, RunState};
 use pigeon_kit::machine::{Common, Offered, Progress, Reply, Resume, decide_resume};
 use pigeon_kit::problem::Code;
@@ -95,6 +96,39 @@ fn problem(message: impl Into<String>) -> Problems {
 
 fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
+}
+
+/// SHA-256 and BLAKE3 at once, over the bytes as they are read.
+#[derive(Clone, Default)]
+struct Hashes {
+    sha256: Sha256,
+    blake3: Blake3,
+}
+
+impl Hashes {
+    fn update(&mut self, bytes: &[u8]) {
+        self.sha256.update(bytes);
+        self.blake3.update(bytes);
+    }
+
+    /// The metrics of `size` bytes so hashed, of `mime` and `kind`.
+    fn metrics(self, size: u64, mime: String, kind: Kind) -> Metrics {
+        Metrics {
+            size,
+            sha256: hex::encode(self.sha256.finalize()),
+            blake3: Some(self.blake3.hex()),
+            simhash: None,
+            mime,
+            kind,
+        }
+    }
+}
+
+/// The SimHash of a text held whole, as `content::simhash` takes it: invalid UTF-8 replaced.
+fn fingerprint(kind: Kind, bytes: &[u8]) -> Option<String> {
+    (kind == Kind::Text)
+        .then(|| simhash(&String::from_utf8_lossy(bytes)))
+        .flatten()
 }
 
 /// Where run `run` stages the source object `key` when it is larger than [`SINGLE_MAX`]: by
@@ -728,8 +762,10 @@ where
                 }
                 Ok(Some(Answer::Known { known }))
             }
-            Ask::Stage { key, .. } => {
-                let metrics = self.stage(job, key).await?;
+            Ask::Stage {
+                key, fingerprint, ..
+            } => {
+                let metrics = self.stage(job, key, *fingerprint).await?;
                 Ok(Some(Answer::Staged { metrics }))
             }
             Ask::Head { key } => {
@@ -741,6 +777,7 @@ where
                 key,
                 size,
                 sha256,
+                blake3,
                 ..
             } => {
                 let quarantine = format!("{}{run}/", pigeon_content::QUARANTINE);
@@ -749,7 +786,9 @@ where
                         "{key} is not a blob or this run's quarantine"
                     )));
                 }
-                self.put(job, from, key, *size, sha256).await.map(|_| None)
+                self.put(job, from, key, *size, sha256, blake3.as_deref())
+                    .await
+                    .map(|_| None)
             }
             Ask::Write { key, body } => {
                 if !key.starts_with(&pigeon_content_manifest::run_prefix(run)) {
@@ -781,9 +820,10 @@ where
         }
     }
 
-    /// Reads `key` from the source and hashes it: in memory up to [`Host::chunk`], else into
-    /// parts at its [`stage_key`].
-    async fn stage(&self, job: &JobSpec, key: &str) -> Result<Metrics, Problems> {
+    /// Reads `key` from the source and hashes it (SHA-256 and BLAKE3): in memory up to
+    /// [`Host::chunk`], else into parts at its [`stage_key`]. With `print`, a text held in
+    /// memory gets its SimHash too (one staged in parts does not: it is never held whole).
+    async fn stage(&self, job: &JobSpec, key: &str, print: bool) -> Result<Metrics, Problems> {
         let run = &job.run;
         self.drop_stage(run).await;
         let src = self.source(job)?;
@@ -793,17 +833,14 @@ where
             .read(&env, src, key, 0, self.chunk)
             .await?
             .unwrap_or_default();
-        let mut hasher = Sha256::new();
+        let mut hasher = Hashes::default();
         hasher.update(&first);
         let (mime, kind) = sniff(&first[..first.len().min(pigeon_content::SNIFF_BYTES)]);
         if (first.len() as u64) < self.chunk {
-            let metrics = Metrics {
-                size: first.len() as u64,
-                sha256: hex::encode(hasher.finalize()),
-                blake3: None,
-                mime,
-                kind,
-            };
+            let mut metrics = hasher.metrics(first.len() as u64, mime, kind);
+            if print {
+                metrics.simhash = fingerprint(kind, &first);
+            }
             self.scratch.borrow_mut().insert(
                 run.clone(),
                 Staged::Memory {
@@ -817,7 +854,7 @@ where
         let stage = stage_key(run, key);
         let upload = self
             .content
-            .start_multipart(&stage, "application/octet-stream", None)
+            .start_multipart(&stage, "application/octet-stream", None, None)
             .await
             .map_err(problem)?;
         let parts = self
@@ -836,13 +873,7 @@ where
             .complete_multipart(&stage, &upload, parts)
             .await
             .map_err(problem)?;
-        let metrics = Metrics {
-            size,
-            sha256: hex::encode(hasher.finalize()),
-            blake3: None,
-            mime,
-            kind,
-        };
+        let metrics = hasher.metrics(size, mime, kind);
         self.scratch.borrow_mut().insert(
             run.clone(),
             Staged::Parts {
@@ -862,7 +893,7 @@ where
         stage: &str,
         upload: &str,
         first: Vec<u8>,
-        hasher: &mut Sha256,
+        hasher: &mut Hashes,
     ) -> Result<(u64, Vec<(u16, String)>), Problems> {
         let s3 = self.s3();
         let mut parts = Vec::new();
@@ -911,7 +942,7 @@ where
         let s = match held {
             Some(s) => s,
             None => {
-                self.stage(job, from).await?;
+                self.stage(job, from, job.fingerprints).await?;
                 self.scratch
                     .borrow()
                     .get(&job.run)
@@ -927,10 +958,17 @@ where
         Ok(s)
     }
 
-    /// What is at `key` already: the same bytes is done; anything else is a conflict.
-    async fn already(&self, key: &str, size: u64, sha256: &str) -> Result<(), Problems> {
+    /// What is at `key` already: the same bytes (and the same BLAKE3, when both carry one) is
+    /// done; anything else is a conflict.
+    async fn already(
+        &self,
+        key: &str,
+        size: u64,
+        sha256: &str,
+        blake3: Option<&str>,
+    ) -> Result<(), Problems> {
         match self.content.head(key).await.map_err(problem)? {
-            Some(h) if h.matches_bytes(size, sha256, None) => Ok(()),
+            Some(h) if h.matches_bytes(size, sha256, blake3) => Ok(()),
             Some(_) => Err(problem(format!(
                 "{key} was written by another writer, with other bytes or none attested"
             ))),
@@ -938,7 +976,8 @@ where
         }
     }
 
-    /// Writes the staged object to `key`, create-only, and checks it there.
+    /// Writes the staged object to `key`, create-only, carrying its SHA-256 and BLAKE3, and
+    /// checks it there. A `blake3` asked for must be the staged object's.
     async fn put(
         &self,
         job: &JobSpec,
@@ -946,8 +985,18 @@ where
         key: &str,
         size: u64,
         sha256: &str,
+        blake3: Option<&str>,
     ) -> Result<(), Problems> {
         let staged = self.staged(job, from, sha256).await?;
+        let b3 = staged.metrics().blake3.clone();
+        if let (Some(asked), Some(held)) = (blake3, b3.as_deref())
+            && asked != held
+        {
+            return Err(problem(format!(
+                "{from} changed at the source since it was read"
+            )));
+        }
+        let b3 = b3.as_deref().or(blake3);
         match staged {
             Staged::Memory { bytes, metrics, .. } => {
                 if bytes.len() as u64 != size {
@@ -958,17 +1007,17 @@ where
                 }
                 let made = self
                     .content
-                    .create(key, bytes, &metrics.mime, Some(sha256))
+                    .create(key, bytes, &metrics.mime, Some(sha256), b3)
                     .await
                     .map_err(problem)?;
                 if !made {
                     // Something was there: the same bytes (a batch asked again) is done.
-                    return self.already(key, size, sha256).await;
+                    return self.already(key, size, sha256, b3).await;
                 }
             }
             Staged::Parts {
                 key: stage,
-                metrics,
+                ref metrics,
                 ..
             } => {
                 if metrics.size != size {
@@ -978,13 +1027,13 @@ where
                     )));
                 }
                 if self.content.head(key).await.map_err(problem)?.is_some() {
-                    return self.already(key, size, sha256).await;
+                    return self.already(key, size, sha256, b3).await;
                 }
-                self.copy_parts(&stage, key, size, sha256, &metrics.mime)
+                self.copy_parts(&stage, key, size, (sha256, b3), &metrics.mime)
                     .await?;
             }
         }
-        self.already(key, size, sha256).await?;
+        self.already(key, size, sha256, b3).await?;
         self.drop_stage(&job.run).await;
         Ok(())
     }
@@ -996,12 +1045,12 @@ where
         stage: &str,
         key: &str,
         size: u64,
-        sha256: &str,
+        (sha256, blake3): (&str, Option<&str>),
         mime: &str,
     ) -> Result<(), Problems> {
         let upload = self
             .content
-            .start_multipart(key, mime, Some(sha256))
+            .start_multipart(key, mime, Some(sha256), blake3)
             .await
             .map_err(problem)?;
         let mut hasher = Sha256::new();
@@ -1053,7 +1102,7 @@ where
         let sha = sha256_hex(&bytes);
         let made = self
             .content
-            .create(key, bytes, "application/x-ndjson", Some(&sha))
+            .create(key, bytes, "application/x-ndjson", Some(&sha), None)
             .await
             .map_err(problem)?;
         if !made {

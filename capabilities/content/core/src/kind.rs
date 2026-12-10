@@ -29,6 +29,10 @@ pub struct Metrics {
     /// 64 lowercase hex, when the host computed one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blake3: Option<String>,
+    /// The SimHash of a text ([`crate::simhash()`]), 16 lowercase hex, when the host computed
+    /// one: a hint, never decisive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub simhash: Option<String>,
     /// The sniffed media type; `application/octet-stream` when unknown.
     #[serde(default = "octet")]
     pub mime: String,

@@ -308,6 +308,7 @@ fn metrics(c: &ContentRef, mime: &str) -> Metrics {
         size: c.size,
         sha256: c.sha256.clone(),
         blake3: None,
+        simhash: None,
         mime: mime.to_owned(),
         kind: kind_of(mime),
     }

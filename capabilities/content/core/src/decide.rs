@@ -163,6 +163,7 @@ mod tests {
             size: 10,
             sha256: "a1".repeat(32),
             blake3: None,
+            simhash: None,
             mime: "text/plain".into(),
             kind: Kind::Text,
         }

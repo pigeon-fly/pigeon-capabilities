@@ -4,6 +4,7 @@ Fixtures for this crate: see kit/fixtures for the formats.
   that still says `instance`, refused.
 - `runs/`: transcripts from a job: the main path, two pages, a refused job, retries, a dry
   run, an unattested object at the blob's key, the approved time running out, the write
-  budget running out, and a source that cannot be listed.
+  budget running out, a source that cannot be listed, and a run that fingerprints (BLAKE3
+  deciding a duplicate and a conflict).
 - `snapshots/0.1.0/`: a run recorded mid-page (schema 2, migrated on resume).
 - `snapshots/0.3.0/`: a run the person stopped while a put was in flight (schema 3).

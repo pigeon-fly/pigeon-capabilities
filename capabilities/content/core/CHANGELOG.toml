@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "BLAKE3 (`Blake3`, `blake3_hex`: hash mode, pure and incremental, checked against the official test vectors) and SimHash (`simhash`, `distance`, `near`: shingles of three words hashed with BLAKE3), for hosts to compute beside SHA-256. `Metrics` carries an optional `simhash`. The tool `fingerprint`."
+
+[[entry]]
 version = "0.1.1"
 summary = "Rule 4 of `decide` settled: an object at the key with no SHA-256 metadata is `conflict` (`unattested`), copied aside to `quarantine/`, never over it; it was `upload`. A create-only put over it failed anyway, so no caller wrote over a blob, and none was hosted yet: a patch, so `email.receive` and the runtime keep their `^0.1`."
 

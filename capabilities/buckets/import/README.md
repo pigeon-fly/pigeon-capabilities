@@ -11,8 +11,10 @@ Component `buckets.import`, layer 4 (Job), depending on `buckets`, `buckets.s3`,
   and `reopen_kept_archives`. `takes`, `past_last_key`, `picks_up`, `stop_at_ms` (five
   minutes or a tenth before the approved end), `start_after`, `shards`, `check`.
 - **Machine.** `Import` asks its host (`Ask`): `list` a page, `lookup` its keys in the index,
-  `stage` (read and hash) an object, `head` its blob key, `put` it create-only (single, or in
-  parts past 16 MiB, with `transfer.multipart`'s plan), `write` a manifest part and `record`
+  `stage` (read and hash: SHA-256 and BLAKE3, and with the job's `fingerprints` a text's
+  SimHash, `content::simhash`) an object, `head` its blob key, `put` it create-only (single, or in
+  parts past 16 MiB, with `transfer.multipart`'s plan; carrying its BLAKE3, so a later `head`
+  compares both hashes in `content::decide`), `write` a manifest part and `record`
   the job, status, checkpoint and report; and the kit's `checkpoint`, `sleep` and
   `progress`. One object at a time: an unchanged object (same key, ETag and size as a stored sighting) is
   not read, a SHA-256 seen in the run is a duplicate without a `head`, and `content::decide`
@@ -41,4 +43,3 @@ Component `buckets.import`, layer 4 (Job), depending on `buckets`, `buckets.s3`,
   `reopen_kept_archives` reads it again. Walking members through `content.archive::plan` is
   the next slice.
 - Transform links (`transform_links`) are kept on the job and not acted on.
-- SimHash and BLAKE3 are the host's to compute; the machine records what it is given.

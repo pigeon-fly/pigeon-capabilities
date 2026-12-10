@@ -109,10 +109,16 @@ impl Db for MemDb {
 struct Obj {
     bytes: Vec<u8>,
     sha256: Option<String>,
+    blake3: Option<String>,
     content_type: String,
 }
 
-type Upload = (String, Option<String>, String, BTreeMap<u16, Vec<u8>>);
+type Upload = (
+    String,
+    (Option<String>, Option<String>),
+    String,
+    BTreeMap<u16, Vec<u8>>,
+);
 
 #[derive(Default)]
 struct MemContent {
@@ -143,7 +149,7 @@ impl Content for MemContent {
         Ok(self.objects.borrow().get(key).map(|o| Head {
             size: o.bytes.len() as u64,
             sha256: o.sha256.clone(),
-            blake3: None,
+            blake3: o.blake3.clone(),
         }))
     }
 
@@ -165,6 +171,7 @@ impl Content for MemContent {
         bytes: Vec<u8>,
         content_type: &str,
         sha256: Option<&str>,
+        blake3: Option<&str>,
     ) -> Result<bool, String> {
         if self.objects.borrow().contains_key(key) {
             return Ok(false);
@@ -179,6 +186,7 @@ impl Content for MemContent {
             Obj {
                 bytes,
                 sha256: sha256.map(str::to_owned),
+                blake3: blake3.map(str::to_owned),
                 content_type: content_type.into(),
             },
         );
@@ -191,6 +199,7 @@ impl Content for MemContent {
             Obj {
                 bytes,
                 sha256: None,
+                blake3: None,
                 content_type: content_type.into(),
             },
         );
@@ -207,6 +216,7 @@ impl Content for MemContent {
         key: &str,
         content_type: &str,
         sha256: Option<&str>,
+        blake3: Option<&str>,
     ) -> Result<String, String> {
         self.serial.set(self.serial.get() + 1);
         let id = format!("upload-{}", self.serial.get());
@@ -214,7 +224,7 @@ impl Content for MemContent {
             id.clone(),
             (
                 key.into(),
-                sha256.map(str::to_owned),
+                (sha256.map(str::to_owned), blake3.map(str::to_owned)),
                 content_type.into(),
                 BTreeMap::new(),
             ),
@@ -242,7 +252,7 @@ impl Content for MemContent {
         upload: &str,
         parts: Vec<(u16, String)>,
     ) -> Result<(), String> {
-        let (k, sha, ct, got) = self
+        let (k, (sha, b3), ct, got) = self
             .uploads
             .borrow_mut()
             .remove(upload)
@@ -255,6 +265,7 @@ impl Content for MemContent {
             Obj {
                 bytes,
                 sha256: sha,
+                blake3: b3,
                 content_type: ct,
             },
         );
@@ -700,6 +711,7 @@ fn script(
                         Obj {
                             bytes,
                             sha256: sha,
+                            blake3: h["blake3"].as_str().map(str::to_owned),
                             content_type: "application/octet-stream".into(),
                         },
                     );
@@ -1192,4 +1204,82 @@ fn a_snapshot_is_kept_in_rows_a_sqlite_value_takes() {
     assert!(!stage_key("run-1", "secret-name.txt").contains("secret-name"));
     const { assert!(SNAPSHOT_CHUNK < 2_000_000) };
     const { assert!(LOOKUP_BATCH + 2 <= 100) };
+}
+
+#[test]
+fn blobs_carry_their_blake3_and_texts_their_simhash() {
+    let world = World::new(&source());
+    filled(&world);
+    let scratch = Scratch::default();
+    let host = small_parts(&world, &scratch);
+    let mut j = job("run-1");
+    j.fingerprints = true;
+    world.queue(&j, &Budget::default());
+    block(host.start("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    assert_eq!(world.status("run-1"), Status::Done);
+    // In memory and in parts alike, the blob carries the BLAKE3 the line records.
+    for bytes in [b"hello world\n".to_vec(), large(3 * 1024, 2)] {
+        let sha = sha256_hex(&bytes);
+        let b3 = pigeon_content::blake3_hex(&bytes);
+        let o = world.content.objects.borrow()[&blob_key(&sha).unwrap()].clone();
+        assert_eq!(o.blake3.as_deref(), Some(b3.as_str()));
+        let line = world
+            .lines("run-1")
+            .into_iter()
+            .find(|l| l.sha256 == sha && l.verdict == Verdict::Upload)
+            .unwrap();
+        assert_eq!(line.blake3, b3);
+        let indexed = world
+            .db
+            .lookup(
+                "backblaze:home-a",
+                "example-source-bucket",
+                std::slice::from_ref(&line.origin.key),
+            )
+            .unwrap();
+        assert_eq!(
+            indexed[&line.origin.key].blake3.as_deref(),
+            Some(b3.as_str())
+        );
+    }
+    let lines = world.lines("run-1");
+    let text = lines
+        .iter()
+        .find(|l| l.origin.key.ends_with("a.txt"))
+        .unwrap();
+    assert_eq!(text.simhash, pigeon_content::simhash("hello world\n"));
+    assert!(text.simhash.is_some());
+    // Bytes that are not text, and a text staged in parts, have none.
+    assert!(
+        lines
+            .iter()
+            .filter(|l| l.origin.key.ends_with(".bin"))
+            .all(|l| l.simhash.is_none())
+    );
+}
+
+#[test]
+fn a_blob_with_another_blake3_at_its_key_is_a_conflict() {
+    let world = World::new(&source());
+    world.s3.put(&format!("{PREFIX}a.txt"), b"hello world\n");
+    let sha = sha256_hex(b"hello world\n");
+    world.content.objects.borrow_mut().insert(
+        blob_key(&sha).unwrap(),
+        Obj {
+            bytes: b"hello world\n".to_vec(),
+            sha256: Some(sha.clone()),
+            blake3: Some("00".repeat(32)),
+            content_type: "text/plain".into(),
+        },
+    );
+    world.queue(&job("run-1"), &Budget::default());
+    let host = world.host();
+    block(host.start("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    let lines = world.lines("run-1");
+    assert_eq!(lines[0].verdict, Verdict::Conflict);
+    let q = pigeon_content::quarantine_key("run-1", &sha).unwrap();
+    let o = world.content.objects.borrow()[&q].clone();
+    assert_eq!(o.blake3, Some(pigeon_content::blake3_hex(b"hello world\n")));
 }
