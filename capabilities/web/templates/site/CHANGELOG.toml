@@ -2,10 +2,8 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
-version = "0.3.0"
-breaking = true
-summary = "`convert` is gone: the readers of the old templates (`blog@1`, `blog@2`, `branding@1`, `landing@1`, `timeline@1`, `fly@1`), the `convert` tool and example, and the codes `site.convert`, `site.dropped` and `site.static`. Every site is already `site@1`. The converted one-page site stays as a build fixture (`build-page.toml`)."
-migration = "None: no repository of an old template is left to convert."
+version = "0.2.5"
+summary = "`convert` is gone: the readers of the old templates (`blog@1`, `blog@2`, `branding@1`, `landing@1`, `timeline@1`, `fly@1`), the `convert` tool and example, and the codes `site.convert`, `site.dropped` and `site.static`. Every site is already `site@1`, and a site builds exactly the same files: what a space pins (`site@1` at `^0.2`) is unchanged, so this is not a breaking entry. The converted one-page site stays as a build fixture (`build-page.toml`)."
 
 [[entry]]
 version = "0.2.4"

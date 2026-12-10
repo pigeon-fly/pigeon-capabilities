@@ -1335,7 +1335,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-site"
-version = "0.3.0"
+version = "0.2.5"
 dependencies = [
  "base64 0.22.1",
  "pigeon-kit",

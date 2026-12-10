@@ -2,7 +2,7 @@
 
 [[entry]]
 version = "0.5.0"
-summary = "Runtime 0.5.0: `pigeon convert-host` is gone (every host has its `.pigeon/host.toml`; spaces 0.6.0 drops `host::convert`). Builds sites with site 0.3.0, which no longer converts the old templates."
+summary = "Runtime 0.5.0: `pigeon convert-host` is gone (every host has its `.pigeon/host.toml`; spaces 0.6.0 drops `host::convert`). Builds sites with site 0.2.5, which no longer converts the old templates."
 
 [[entry]]
 version = "0.4.3"
