@@ -38,6 +38,11 @@ pub struct Front {
     /// A draft is not built at all.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub draft: bool,
+    /// An unlisted entry is built and public at its permalink, `noindex`, but no list, feed,
+    /// tag page, sitemap or search index names it. It is not private: anyone with the link can
+    /// read it. Not with `draft`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unlisted: bool,
 }
 
 /// A parsed file: its front matter, its body, and the line the body starts on.
@@ -86,6 +91,21 @@ pub fn parse(file: &str, text: &str) -> Result<Parsed, Problems> {
             .at_file(file, line, 0),
         )
     })?;
+    if parsed.draft && parsed.unlisted {
+        let line = front
+            .lines()
+            .position(|l| l.trim_start().starts_with("unlisted"))
+            .map_or(0, |i| u32::try_from(i).unwrap_or(0) + 2);
+        return Err(Problems::one(
+            Problem::error(
+                codes::FRONT_MATTER,
+                format!(
+                    "{file}: front matter: `unlisted` and `draft` are both set: a draft is not built at all, so remove one"
+                ),
+            )
+            .at_file(file, line, 0),
+        ));
+    }
     Ok(Parsed {
         front: parsed,
         body,
@@ -150,5 +170,34 @@ mod tests {
                 .codes(),
             ["web.date"]
         );
+    }
+
+    #[test]
+    fn unlisted() {
+        let p = parse("f.md", "+++\ntitle = \"Hi\"\nunlisted = true\n+++\n").expect("parses");
+        assert!(p.front.unlisted && !p.front.draft);
+        assert!(
+            !parse("f.md", "+++\ntitle = \"Hi\"\n+++\n")
+                .expect("parses")
+                .front
+                .unlisted
+        );
+        for bad in ["unlisted = \"yes\"", "unlisted = 1"] {
+            let text = format!("+++\ntitle = \"Hi\"\n{bad}\n+++\n");
+            assert_eq!(
+                parse("f.md", &text).expect_err(bad).codes(),
+                ["web.front_matter"]
+            );
+        }
+        let both = parse(
+            "f.md",
+            "+++\ntitle = \"Hi\"\ndraft = true\nunlisted = true\n+++\n",
+        )
+        .expect_err("both");
+        assert_eq!(both.codes(), ["web.front_matter"]);
+        assert!(matches!(
+            both.iter().next().and_then(|p| p.at.clone()),
+            Some(pigeon_kit::problem::Location::File { line: 4, .. })
+        ));
     }
 }
