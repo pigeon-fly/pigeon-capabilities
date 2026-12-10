@@ -964,3 +964,17 @@ runtime's `offer()` still leaves `buckets.import` out: passing its declaration c
 build's `release.json` (`inline`), which then differs from runtime 0.5.0's released one
 (`this_release_says_what_it_carries`), so it goes with B6's version, as B1 said. Until then a
 Worker does not load a space that selects it.
+
+Found on the way (B9): BLAKE3 is a pure port in `content` (no `blake3` crate is vendored),
+checked against the official vectors; SimHash hashes shingles of three words with it. The
+Importer hashes both while it stages (SimHash only for a text held whole, and only when the
+job `fingerprints`) and sets `x-amz-meta-blake3`, so `decide`'s rule 2 compares both. `seen`
+is bounded at 4096 values without a schema change: the `HEAD` answers a later duplicate.
+Members are walked one level deep, from zips of at most 16 MiB held in the isolate beside one
+member (32 MiB in all), at most 2000 members a zip, their lines held in the snapshot until the
+zip's own line; this is `buckets.import` 0.4.0, breaking because a host must answer `open`. A
+member that does not read is retried as any effect before it is recorded `failed`. Left:
+`transform_links` (no crate defines the job's value or how a transform output is found; the
+manifest's `Link`, `Strength` and counters are ready for it), nested zips and zips over 16 MiB,
+and the console's run view does not show `content.browse::run_view` yet (the Worker would
+read the run's manifest parts from `CONTENT` for a folder the page asks for).
