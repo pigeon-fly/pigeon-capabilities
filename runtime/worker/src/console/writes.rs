@@ -182,8 +182,21 @@ pub mod import_start {
         pub approved_by: String,
         pub approved_ms: i64,
         pub queued_ms: i64,
-        /// `queued`, until the `Importer` takes it.
+        /// `queued`, until the `Importer` takes it; then as [`crate::console::imports::Status`]
+        /// says.
         pub status: String,
+        /// The run's progress as the `Importer` last kept it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub progress: Option<pigeon_kit::machine::Progress>,
+        /// When the `Importer` last kept this record.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub updated_ms: Option<i64>,
+        /// When the owner asked it to stop.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub stop_asked_ms: Option<i64>,
+        /// Why it failed, in a line: never a secret.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub error: Option<String>,
     }
 
     /// The job, refused unless it checks and writes to `space`.
@@ -237,6 +250,10 @@ pub mod import_start {
             approved_ms,
             queued_ms: d.now_ms,
             status: "queued".into(),
+            progress: None,
+            updated_ms: None,
+            stop_asked_ms: None,
+            error: None,
         };
         put_json(state, &key, &q).await.map_err(refuse)?;
         Ok(answer(&q))

@@ -29,6 +29,7 @@
 //! by the bootstrap and only replaced conditionally).
 
 pub mod auth;
+pub mod imports;
 pub mod index;
 pub mod page;
 pub mod proposals;
@@ -176,6 +177,11 @@ pub struct Console<'a, S, H> {
     pub queued: std::cell::RefCell<Vec<String>>,
     /// Whether this request asked the executor to read the account now.
     pub read_now: std::cell::Cell<bool>,
+    /// Orders for the `Importer` made by this request or alarm, for its maker to send
+    /// ([`imports`]).
+    pub imports: std::cell::RefCell<Vec<imports::Order>>,
+    /// The `CONTENT` bucket, when bound: the imports' blobs and run files.
+    pub content: Option<&'a S>,
     /// The executor's API calls.
     pub http: &'a H,
     /// `MINT_KEY`, once the owner has put it there.
@@ -207,6 +213,8 @@ impl<'a, S, H> Console<'a, S, H> {
             audit: None,
             queued: Default::default(),
             read_now: Default::default(),
+            imports: Default::default(),
+            content: None,
             http,
             mint_key: None,
             enrol: None,
@@ -245,6 +253,16 @@ impl<'a, S, H> Console<'a, S, H> {
     /// Whether this request asked for a read now, taken.
     pub fn take_read_now(&self) -> bool {
         self.read_now.replace(false)
+    }
+
+    /// Asks the `Importer` for `order` once this request or alarm is done.
+    pub fn order(&self, order: imports::Order) {
+        self.imports.borrow_mut().push(order);
+    }
+
+    /// The orders for the `Importer`, taken.
+    pub fn take_orders(&self) -> Vec<imports::Order> {
+        std::mem::take(&mut *self.imports.borrow_mut())
     }
 
     /// The ids approved by this request, taken.
