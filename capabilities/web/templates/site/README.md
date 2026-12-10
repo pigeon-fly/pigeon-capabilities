@@ -126,7 +126,9 @@ type and needs a `backdrop`.
   `content/abc/index.toml` are `/abc/`. A file a block reads as its `source` (a prose block's
   Markdown, a timeline file) is not a page. A timeline file's `[flags]` must each name a file
   under `static/` (`site.source`); a timeline block with `style = "chart"` draws the file as a
-  chart (`web.blocks`' README) with no script.
+  chart (`web.blocks`' README) with no script. A span or group may set `slug` (its value's
+  slug; without one, its label's, as a tag's; a redacted one has none), checked as
+  `web.blocks`' README says (`web.blocks.timeline`).
 - **Entries** are `content/<folder>/<slug>.md` or `YYYY-MM-DD-<slug>.md` (the prefix must be the
   `date`), with TOML front matter (`title`, `description`, `date`, `updated`, `tags`,
   `aliases`, `image`, `draft`). Drafts are not built. A collection with a literal prefix

@@ -166,12 +166,37 @@ Component `web.blocks`, layer 2 (Part).
     "/flags/aa.png"`); `site` refuses one that is not a file under `static/`;
   - a `groups` track takes `lane = "merged"` (only a groups track): each group's spans are
     drawn over it, the group's label shows in the gaps between them, and a child's card reads
-    its label, then `{group_label}: {group}`;
+    its label, then `{group_label}: {group}`; with `group_label` set, a gap's card reads the
+    group's label, then `{group_label}: {group}` too (redactions drawn as bars, as everywhere);
   - a span or group takes `redacted_width` (a whole number of characters, 1 to 40): the width
     of its redaction bar; set without `redact`, a bar of that width, a space, then the
     `label`. So a file need not hold the hidden text at all: `label = "Name B"` and
     `redacted_width = 6` draw a six-character bar before `Name B`, in the list and the chart.
     The list writes `.tl-rw-N` widths to the page's stylesheet.
+
+  A span or group (in any track) may take `slug`: lowercase letters and digits with single
+  hyphens between them (`web.blocks.timeline` refuses another). Without it, its slug is its
+  label made a slug as a tag's is (`web::markdown::slugify`: `Example City` is
+  `example-city`); a redacted item (`redact`, or `redacted_width`, or a label that holds
+  another item's `redact` text) gets none, so a slug never carries hidden text unless the file
+  sets it. Items of a track with one label share a slug (one value, however many stints);
+  two with different labels that would share one are refused: give one its own `slug`. A
+  label with no ASCII letter or digit makes no slug.
+
+  ```toml
+  [[track.group]]
+  label = "Name B"
+  redacted_width = 6
+  slug = "person-name-b"
+  to = "2012"
+  ```
+
+  `timeline::value_on(&Timeline, track, When)` gives the value a track shows on a date (an
+  entry's meta row reads it): the span that holds the date's month, in a `groups` track a
+  group's span before the group; with its display (`Covered`: HTML label with bars, flag,
+  bar widths), a plain-text label (`(redacted)` for each hidden text), its country, its slug
+  and whether it is redacted. `timeline::values(&Timeline, track)` gives every value of a
+  track that has a slug, by slug (the first in the file names it).
 
   The chart's rows, top to bottom: each `groups` track, each `spans` track (places: back-to-back
   spans of one area merged, the flag centred), the years (a year with no posts muted), and a
