@@ -1510,3 +1510,113 @@ blob with the same bytes and is harmless. `stage_large` (objects of 16 MiB or mo
 apart from `stage`, so the next dry run separates the source's round trips from its throughput.
 For damp-jazz, 4 shards: its large objects are held two at a time anyway, and 8 spends the
 subrequest cap faster for little more.
+
+## V: imports at terabyte scale
+
+Proposed 2026-12-11. damp-jazz's real run (`…-e0d195`, runtime 0.10.0, 4 shards) is the test
+run for a dataset of about 1.5 TB. After about 3 hours it had 32,791 of 108,641 objects and
+12.7 GB of 222.8 GB. The run is healthy: no errors, shards within 3% of each other. But it shows
+two regimes, and neither is near what 1.5 TB needs: at least 17.4 MB/s sustained to finish in a
+day, and about 35 MB/s to finish in 12 hours.
+
+**What the test run taught (from its record and `real.log`).**
+
+- **Small objects (about 25 KB) are round trips.** A shard holds one object at a time: the
+  source's `GET` (about 0.5 s), then R2's create-only put (about 0.3 s). So the rate is about
+  1 object/s per shard, 4.1/s for 4. It grows with shards and with nothing else.
+- **Large objects are memory, then R2 three times.** All shards of a space step in one Durable
+  Object, whose 64 MiB budget counts 32 MiB per object of 16 MiB or more (two parts, T3). So at
+  most two large objects move at once, whatever the shard count. Each crosses R2 three times:
+  written to the stage, read back, written as the blob. In the hour that met them (461 objects,
+  about 27 MB each, 99% of the bytes read), the run moved about 3.4 MB/s and objects fell to
+  0.7/s. A single read stream from the source measured about 7.2 MB/s in `…-00c44b`.
+- **Small objects stall behind large ones.** A shard waiting for memory for a large object reads
+  nothing else, so the small-object rate collapses while large objects are in flight.
+- **A quarter of shard time is idle.** The effects' times sum to about 8 h 50 min, out of about
+  12 shard-hours of wall time (3 hours × 4 shards). The rest is the alarm's own work, records,
+  snapshots and the gaps between alarms.
+- **Estimates by object count are wrong.** The dry runs read the listing's first few thousand
+  keys, nearly all small. The large objects come later in key order. An estimate needs the
+  whole bucket's size distribution, which listing alone gives.
+- **What held.** Sharding by key hash balances by count; one index across shards (no duplicate
+  blobs); create-only writes; no retries in 3 hours; unpacking archives (`keep_archives`) costs
+  under a minute so far.
+
+**Hard limits for 1.5 TB (Cloudflare's, as of this writing; V0 checks them on the live Worker).**
+An isolate has 128 MB. An alarm has 15 minutes of wall time and 30 s of CPU by default (the
+Worker sets no `limits.cpu_ms`). An alarm makes at most about 1,000 subrequests
+(`SLICE_SUBREQUESTS` is 800). One `stage` or `put` is never cut across alarms. So an object
+over about 6 GB cannot be imported at all today: its 16 MiB parts alone pass the subrequest
+cap. `skip_over` (2 GiB in `…-e0d195`) leaves such objects out and counts them `too_large`.
+
+**What stays as it is.** One approval per start, restart and stop, by the owner's passkey. The
+job's limits (`max_minutes`, `max_bytes`, `max_writes`, `skip_over`). Every write create-only;
+a blob's bytes checked against its SHA-256 before it is kept; one index per space, so
+`unchanged` and `duplicate` hold across shards. No change to a space's record or to the planner
+unless a phase says so.
+
+| Phase | Where | What | Done when |
+|---|---|---|---|
+| V0: measure, and scan the bucket | `buckets.import` (start job: `scan`), `runtime/worker` (`import`), `web.console`, `runtime/cli` | **Timings:** `put_large` apart from `put` (as T4 did for `stage_large`). Per-run `idle_ms`: wall time minus effect time. Peak bytes held per alarm. Subrequests per alarm. **Scan:** a start job with `scan = true` lists the source and nothing else: no lookup, stage, head or put. It is approved like any start, because it reads the source with the space's secret. Its record holds the object count, the total bytes, a size histogram (under 1 MiB, 1–16 MiB, 16–256 MiB, 256 MiB–2 GiB, 2–6 GiB, over 6 GiB, each with count and bytes) and the bytes under each top-level prefix. About 1,600 `ListObjectsV2` calls for 1.6 million keys: minutes. **ETA:** the run's view estimates time left from the scan: small objects remaining at the run's objects/s, plus large bytes remaining at its large-object MB/s | a scan of `pigeon-fly-damp-jazz-data` gives 108,641 objects and 222.8 GB with its histogram; a running run shows time left, and `put_large` and `idle_ms` in its record |
+| V1: a window of objects per shard, with a lane for large ones | `buckets.import` (`machine`: `current` becomes a window), `runtime/worker` (`import::execute`) | The machine holds up to `WINDOW` objects in hand (8; set by the host, 1 keeps today's behaviour), each in its own phase, and asks for their effects in one batch. The host runs a batch's effects concurrently (`join_all`), each admitted against the memory budget and the subrequest count as now. Small objects keep flowing while a large one waits for memory: a waiting object holds its slot but not the window. **Order and checkpoints:** manifest lines are written in listing order, buffered until the objects before them are decided. The checkpoint's `after_key` is the last key with everything before it decided, so a resume re-asks at most a window's worth (all writes are idempotent). **Snapshot:** a snapshot of 0.4.2 (one `current`) resumes as a window of one; the new field defaults empty, so the change is additive | on the fake S3, a page of small objects with `WINDOW = 8` takes under a fifth of the wall time of `WINDOW = 1`, with identical manifest lines and verdicts; a large object waiting for memory does not stop the small ones behind it |
+| V2: smaller parts, sized per object | `runtime/worker` (`import::stage_parts`, `copy_parts`, `together`) | The part size is `max(8 MiB, ceil(size / 10,000))`, rounded up to a MiB: 8 MiB for objects up to about 80 GB, larger only where R2's 10,000-part limit needs it. R2's minimum is 5 MiB, except for the last part. A large object then holds 16 MiB, not 32 MiB, so the 64 MiB budget moves four at once. Raise `MEMORY_BUDGET` only after V0's peak-memory figure shows the room | four large objects are in flight at once in one alarm; the blobs equal 0.10.0's |
+| V3: shards on Durable Objects of their own | `runtime/worker` (`import`, `runtime.rs`), `buckets.import` (`MAX_SHARDS`) | Each shard steps in its own instance of the same `Importer` class, by name `<space>/<run>-s<i>`. So each has its own 128 MB, its own subrequests per alarm and its own CPU. **No new class:** the same binding (`IMPORTER`), so no migration and no change to the planner or the space's record. The space's instance (by the space's id, as now) stays the coordinator: it takes and admits starts (`admit_shard` unchanged), keeps run records and the shards' sums, fans out stop, and keeps **the index**. Shards ask it for `lookup` in batches (`LOOKUP_BATCH`, one RPC each), and send it each manifest part's index lines at `write`. A shard's own snapshot is in its own SQLite. Two shards may still both decide `upload` for the same bytes; the second put finds the blob, as now. `MAX_SHARDS` goes from 8 to 32 (a wider range accepted, so additive) | 8 shards on their own objects move at least 4 times the large-object bytes per hour of 4 shards in one object, on the same source; stop on the parent stops every shard object |
+| V4: large objects without the read-back | `buckets.s3` (sign `PUT`/`POST`), `runtime/worker` (`import::put`), settings; the owner's R2 token | T3's open item. With an R2 API token (Object Read & Write on the content bucket only) as two Worker secrets named in the space's settings, the put of a staged object is one server-side `CopyObject` (up to 5 GB) or `UploadPartCopy` per part (above), with the metadata replaced, then a `HEAD` as now. The bytes cross R2 once, not three times. Without the secrets, `put` stays as now. **Trust:** the SHA-256 is the stage's, checked as it was read from the source; the stage is create-only under the run's prefix. To confirm on a live bucket: that a copy works on an object written through the binding, and whether R2 checks a full-object SHA-256 on complete. **The stage cannot be the blob** (T3): its key is the SHA-256, known only after the whole read | with the token set, a 100 MiB object's put sends no part bytes through the Worker; `put_large` falls by the share V0 measures; blob and metadata equal 0.10.0's |
+| V5: less idle time | `runtime/worker` (`import`), planner (`limits.cpu_ms`) | Re-arm at once whenever a run has work. Write the run's record every few slices, or when its status changes, instead of every slice. With V3, each shard object's alarm only steps its own run. `SLICE_MS` goes from 20 s to 60 s once V0 shows CPU per alarm. Ask for `limits.cpu_ms` (up to 300,000) in the Worker's upload, since hashing at hundreds of MB per alarm nears 30 s of CPU. This is a planner change (see Versions) | `idle_ms` under 10% of shard wall time in a 1-hour run |
+| V6: objects over 2 GiB | `runtime/worker` (`import::stage_parts`, `copy_parts`), `buckets.import` (snapshot) | A stage and a put resumable across alarms. Kept in the run's snapshot: the multipart upload id, the parts done with their ETags, and the hash states. **SHA-256:** the midstate (eight words and the length), advanced with `sha2::compress256`; parts are multiples of 64 bytes, so there is no tail but the last. **BLAKE3:** each part's subtree chaining value (`blake3::hazmat`: parts are a power of two of 1 KiB chunks, aligned), merged at the end. Then `skip_over` may rise to R2's object limit (5 TiB); only V0's scan says whether the dataset needs it | on the fake S3, a 20 GiB object is staged across several alarms (one isolate restart forced between them) and its blob's SHA-256 and BLAKE3 equal a one-pass hash |
+| V7: balance by bytes | `runtime/worker` (`import`, the coordinator) | Only if V0's scan or V3's run shows a shard left alone with the biggest objects. Instead of the fixed split by key hash, the coordinator lists the source and leases batches of keys still to do (after its index lookup, so `unchanged` keys never leave it) to the shard objects as they finish the last. A resume is the lease table. It replaces T4's split inside V3's objects; the start job and approval are unchanged | in a 1-hour run, no shard object idles while another has more than one batch left |
+| V8: the procedure for 1.5 TB | docs, `web.console` (the form) | A scan (V0); a dry run limited to the largest prefix for 30 minutes; then one real start sized from the scan: `max_minutes` for the estimate times 2, `max_bytes` at the scan's total, `skip_over` from the histogram, and shards from V3's measurement. The form shows the scan beside the proposal | the 1.5 TB import is approved once and runs to the end |
+
+**Expected gains (targets, measured by V0 after each release).** V1 takes small objects from
+about 1/s to about 6–8/s per shard. V2 doubles the large objects in flight per object. V3
+multiplies both by the shard count, bounded by the source. V4 removes two of a large object's
+three R2 crossings. Together, the target is at least 40 MB/s on large objects and at least
+50 objects/s on small ones. That would put 1.5 TB of mostly large objects at about 10 to
+12 hours, against about five days at the test run's 3.4 MB/s.
+
+**Order and releases.**
+
+1. **Release A** (runtime 0.11.0): V0, V1, V2 and V5 without `cpu_ms`. All are in the
+   Importer and `buckets.import`'s machine, independent of each other except that V1 uses
+   V0's timings.
+2. **The owner's step for V4**, in parallel with release A: an R2 token for the content bucket,
+   its two secrets through an approval, and the settings naming them.
+3. **Release B** (runtime 0.12.0): V3, V4 and V6, then V7 if A's or B's measurements call
+   for it.
+4. **V8** on the 1.5 TB bucket.
+
+**The test run.** `…-e0d195` runs on as it is. When release B is live on damp-jazz:
+
+- **If `…-e0d195` is still running:** the owner stops it in the console. Then one new start
+  is proposed with the new settings (for example, 16 shards). It is a new run, not a resume,
+  because its shard count differs: it lists the bucket again, and the index answers
+  `unchanged` for every object already copied (same key, ETag and size) without reading it.
+  That costs about 110 listings and the lookups: minutes. Its timings over the remaining
+  large objects are the measurement for V8.
+- **If it has finished** (at its current pace, about 11:30 UTC on 2026-12-12): the
+  measurement moves to the 1.5 TB bucket itself, by V8's scan and 30-minute dry run.
+  T2's dry run stages nothing, so it measures the source's reads alone.
+
+**Versions.** `buckets.import` stays at `^0.4`, so damp-jazz's pin is unchanged: `scan`,
+`WINDOW` (a window of one is today's run), a wider `MAX_SHARDS` and the resumable stage's
+snapshot fields are additive, with defaults that read today's snapshots. If a phase cannot
+keep a 0.4.2 snapshot resumable, it is breaking (0.5.0 with a migration), and every space
+pinning `^0.4` needs a record change. That should be avoided. `buckets.s3` (V4) gains `PUT`
+and `POST` signing: additive. `web.console` and the runtime move with them. **V5's
+`limits.cpu_ms`** changes what the planner uploads for a Worker. It is a planning change, so
+the release README's "plans from" row moves for that release. It is kept out of release A, so
+that A plans from 0.6.0 onward like 0.9.0 and 0.10.0.
+
+Open, to settle in the phase named:
+
+- **V0:** which bucket the 1.5 TB is in, and which space imports it (damp-jazz's
+  `damp-jazz-data`, or another), so that the scan is proposed against the right selection.
+- **V0:** whether Cloudflare's per-invocation subrequest limit is still about 1,000 on the
+  spaces' plan. If it has been raised, `SLICE_SUBREQUESTS` and the 6 GB ceiling rise with it.
+- **V3:** how many shards for the 1.5 TB run (16 to start), and whether B2 throttles above
+  some number of parallel ranged `GET`s on one bucket.
+- **V4:** the token's scope and lifetime (the owner's), and where its two secret names live in
+  the settings.
+- **Cost:** R2 storage for 1.5 TB (about 22 USD a month at R2's list price), and B2's
+  per-`GET` charge for roughly 200,000 range reads (cents). Data from B2 to Cloudflare carries
+  no egress charge. To be confirmed against both providers' current prices before V8.
