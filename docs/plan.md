@@ -2120,7 +2120,7 @@ are in force. Not built: `pigeon names new` (the registry shares no read of its 
 yet). Untested against Cloudflare: the fetch, the handover and Email Routing paths, the
 alarm's cadence.
 
-**L5: released as runtime 0.13.0** (2026-12-11). It carries L1 to L4b. Planning crates changed
+**L5: released as runtime 0.13.0** (2026-12-11; bundle `sha256:61e0eff4a043ea0350b3187460b8aa6e520082ae9a56683b02d3aac57db6d5c6`). It carries L1 to L4b. Planning crates changed
 (spaces 0.9.0, spaces.host 0.5.1, spaces.names 0.4.0, spaces.plan 0.8.1, cloud.cloudflare
 0.4.2), so its `compat.json` lists only itself: each space upgrades in a proposal of its own
 before any record change (rollout step 1). V's release B takes the next version. Untested on

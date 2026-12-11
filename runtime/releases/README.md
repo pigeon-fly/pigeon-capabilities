@@ -114,6 +114,12 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 - 0.12.2 plans from 0.11.0 to 0.12.1: the Importer admits a large object for two chunks (32 MiB)
   again, as 0.10.0 did, so two move at once; 0.12.1 admitted four and the isolate ran out of
   memory live. The Worker only; no planning crate changed.
+- 0.13.0 plans from 0.13.0 only: lent names on a space's own zone, with pigeon.fly as the
+  registry (plan.md L). A space that owns a zone lends from it while it borrows, its own lease
+  served in-process; a zone lender serves only what the registry's signed delegations cover; a
+  borrower takes several lenders; the console answers on every console name; a passkey on another
+  console name; a name off mail has its Email Routing turned off. spaces 0.9.0, spaces.host
+  0.5.1, spaces.names 0.4.0, spaces.plan 0.8.1 and cloud.cloudflare 0.4.2 changed a plan.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -159,3 +165,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.12.0 | `sha256:5898a4c41aca1f394f88a388aa6ab487f47ec198382690589d48caf8451d0f47` |
 | 0.12.1 | `sha256:1e97db465cfb6ed9c183da885ed714a81bb23b3b027a5f819027173cc7331c6a` |
 | 0.12.2 | `sha256:097a28b825bc6ba8d806507687a758894b847ab3530edee222640df61895d981` |
+| 0.13.0 | `sha256:61e0eff4a043ea0350b3187460b8aa6e520082ae9a56683b02d3aac57db6d5c6` |
