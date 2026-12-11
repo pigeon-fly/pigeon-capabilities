@@ -5,7 +5,9 @@
 //! keep), and are held in memory: the destination's R2 access key (`PIGEON_R2_KEY_ID`,
 //! `PIGEON_R2_SECRET`) and a bucket source's (`PIGEON_SOURCE_KEY_ID`, `PIGEON_SOURCE_SECRET`).
 //! The console does not mint R2 keys yet (plan.md B8): the person makes one scoped to the
-//! space's content bucket (Object Read & Write) in Cloudflare's dashboard.
+//! space's content bucket (Object Read & Write) in Cloudflare's dashboard. Since B10 that is the
+//! space's data bucket unless the settings still name `[buckets] content`, and an R2 key can't
+//! be narrowed to a prefix: the key also writes the space's mail and the console's records.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -451,7 +453,7 @@ async fn start(root: &Path, a: StartArgs) -> Result<i32> {
     let r2 = keys(
         a.r2_key_id.clone(),
         R2_SECRET,
-        "the content bucket's R2 key",
+        "the content bucket's (the data bucket's) R2 key",
         R2_KEY_ID,
     )?;
     let source_keys = keys(
@@ -520,7 +522,7 @@ async fn start(root: &Path, a: StartArgs) -> Result<i32> {
             };
             let bucket = content_bucket
                 .clone()
-                .ok_or_else(|| anyhow!("{PATH} names no content bucket: [buckets] content"))?;
+                .ok_or_else(|| anyhow!("{PATH} names no data bucket to import into: [buckets]"))?;
             let dest = DestSpec {
                 endpoint: dest_endpoint(&a, &sp.settings)?,
                 bucket,

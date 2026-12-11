@@ -204,7 +204,8 @@ enum Command {
     /// bucket (`buckets.import`, run here): `pigeon import <folder | s3://bucket/prefix>`,
     /// `--resume <run>`, `status [<run>]`, `stop <run>`. Ctrl-C stops it after the object in
     /// hand. Keys only from the environment: PIGEON_R2_KEY_ID and PIGEON_R2_SECRET for the
-    /// content bucket, PIGEON_SOURCE_KEY_ID and PIGEON_SOURCE_SECRET for a bucket source.
+    /// content bucket (the data bucket, unless [buckets] content names one),
+    /// PIGEON_SOURCE_KEY_ID and PIGEON_SOURCE_SECRET for a bucket source.
     Import(Box<import::command::ImportArgs>),
 }
 
