@@ -21,6 +21,9 @@ tag_pages = true                               # a page per tag its entries use,
 tag_permalink = "/blog/tags/:tag/"             # literal segments and :tag once
 meta = ["tags", "place", "name"]               # a row at the end of each entry, in this order
 meta_tracks = { place = "places", name = "names" }   # the timeline tracks place and name read
+meta_layout = "stacked"                        # label then value, one row each; default "row"
+meta_labels = { place = "Published from", name = "Published as" }   # default Category, Place, Name
+meta_pages = { place = "/places/:slug/", name = "/names/:slug/" }   # a page per place and name
 
 [collections.pages]
 path = "content/blog/pages"
@@ -210,6 +213,17 @@ type and needs a `backdrop`.
   before. An unknown item, or `place` or `name` without its track id, is refused
   (`web.parse`); no such timeline block, or a track it lacks or that is not of kind `spans` or
   `groups`, too (`site.source`); each names the collection.
+  - `meta_layout`: `row` (the default: one line, the items separated by `·`, one a line on a
+    phone) or `stacked` (two columns, label then value, one row per item; under 520px each
+    label above its value). Its styles join `site.css` only when a collection uses them.
+  - `meta_labels`: each item's label (`tags`, `place`, `name`), for items `meta` lists; the
+    others keep `Category`, `Place` and `Name`. A label for an item `meta` doesn't list, or an
+    empty one, is refused (`web.parse`).
+  - `meta_pages`: the page pattern of each `place` and `name` value, literal segments and
+    `:slug` once, such as `/places/:slug/`; the value then links to its page, its flag and its
+    redaction bar inside the link. Not for `tags` (that is `tag_permalink`), nor for an item
+    `meta` doesn't list (`web.parse`); a pattern without `:slug` or not a site path is refused
+    (`web.permalink`).
 - **The list's look**: the generated list page and the tag pages draw their `posts` block like
   the first `posts` block for that collection on the page at the list's path (when a page takes
   it), else on the home page, when that block sets `group`, `date_format` or `filter` (its

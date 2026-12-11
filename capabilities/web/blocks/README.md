@@ -128,12 +128,17 @@ Component `web.blocks`, layer 2 (Part).
   A tag's name is `tag_name`: its words split at `-`, each capitalised, but `and` after the
   first kept lowercase (`press-and-interviews` is `Press and Interviews`).
 
-- **`article`**'s meta row (`article_with(entry, &[Meta])`; `article(entry)` draws none): after
-  the text, `<dl class="post-meta">` holding, in the order given, `<div><dt>Category</dt><dd>`
-  the entry's tags (each named by `tag_name`, linked to its page in `TagPages` when it has one),
-  `Place` (the span with its flag, `<img class="tflag" alt="">`) and `Name`. An item with
+- **`article`**'s meta row (`article_with(entry, &[Meta], layout, &labels)`; `article(entry)`
+  draws none): after the text, `<dl class="post-meta">` (`<dl class="post-meta stacked">` with
+  `MetaLayout::Stacked`) holding, in the order given, `<div><dt>Category</dt><dd>` the entry's
+  tags (each named by `tag_name`, linked to its page in `TagPages` when it has one), `Place`
+  (the span with its flag, `<img class="tflag" alt="">`) and `Name`, each `<dt>` the item's
+  label in `MetaLabels`. A place or name is a `MetaValue`: its `Covered` and an optional
+  `href`; with one, the value is an `<a>` holding its flag and its redaction bars. An item with
   nothing is left out, and with none there is no row; with `Meta::Tags` the row takes the place
-  of the plain `<ul class="tags">`. `timeline::covering(timeline, track, date)` gives a track's
+  of the plain `<ul class="tags">`. The stacked layout's rules and a linked bar's colour are
+  `META_CSS`, which `meta_css(collections)` gives only when a collection is stacked or has
+  `meta_pages`. `timeline::covering(timeline, track, date)` gives a track's
   span on a date by the chart's rules (months: from the month of `from`, or the start, up to
   the month of `to`, the month the next began, or now; in a `groups` track a group's span
   before the group) as `Covered`: its label with every redaction drawn as the timeline's bar

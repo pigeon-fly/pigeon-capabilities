@@ -29,7 +29,8 @@ use pigeon_web::{
     TagPermalink, Variant, front,
 };
 use pigeon_web_blocks::content::{
-    Context, DateFormat, Meta, PostsFilter, PostsGroup, TagPages, article, article_with, tag_name,
+    Context, DateFormat, Meta, MetaValue, PostsFilter, PostsGroup, TagPages, article, article_with,
+    meta_css, tag_name,
 };
 use pigeon_web_blocks::timeline::{self, Timeline};
 use pigeon_web_blocks::{Block, assets, chrome};
@@ -1141,7 +1142,12 @@ fn entry_body(
         .and_then(|d| timeline::When::parse(&d.ymd()));
     let on = |item: &str| {
         let (t, date, id) = (t?, date?, c.meta_tracks.of(item)?);
-        timeline::value_on(t, id, date).map(|v| v.display)
+        let covered = timeline::value_on(t, id, date)?.display;
+        // The value's page, when `meta_pages` gives `item` one: `c.meta_pages.path(item,
+        // slug)`, with the value's slug from the timeline. The place and name pages fill this
+        // in; until then the value stays plain text.
+        let href: Option<String> = None;
+        Some(MetaValue { covered, href })
     };
     let meta: Vec<Meta> = c
         .meta
@@ -1154,11 +1160,11 @@ fn entry_body(
         })
         .collect();
     let widths = meta.iter().flat_map(|m| match m {
-        Meta::Place(Some(c)) | Meta::Name(Some(c)) => c.widths.clone(),
+        Meta::Place(Some(v)) | Meta::Name(Some(v)) => v.covered.widths.clone(),
         _ => Vec::new(),
     });
     let css = timeline::bar_css(".post-meta", widths).unwrap_or_default();
-    (article_with(e, &meta), css)
+    (article_with(e, &meta, c.meta_layout, &c.meta_labels), css)
 }
 
 /// Each collection with `tag_pages`' tags and their pages: every one (for private pages), and
@@ -1556,10 +1562,11 @@ fn write(
             CSS_PATH.trim_start_matches('/').into(),
             File::public(
                 format!(
-                    "{BASE_CSS}{}{}{}{}{}",
+                    "{BASE_CSS}{}{}{}{}{}{}",
                     theme_css(&config.theme),
                     assets::CSS,
                     chrome::extra_css(config.footer.as_ref(), config.theme.site_mark.is_some()),
+                    meta_css(config.collections.values()),
                     if used.charts.get() {
                         pigeon_web_charts::STYLESHEET
                     } else {

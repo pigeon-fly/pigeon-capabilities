@@ -21,7 +21,12 @@ Component `web`, layer 1 (Core).
   (the credit's first words, pressed to show the rest)), `mark_links` (`[[mark_links]]` of `href`
   and `image`, a site path), `scripts`, `[collections.*]` (with `tag_pages` and
   `tag_permalink`, and `meta`, of `tags`, `place` and `name`, with `meta_tracks`
-  (`MetaTracks`: `place` and `name`, each a timeline track's id)), `parse_site`, `Permalink` (`/blog/posts/:slug/`), `TagPermalink`.
+  (`MetaTracks`: `place` and `name`, each a timeline track's id), `meta_layout` (`MetaLayout`:
+  `row`, the default, or `stacked`), `meta_labels` (`MetaLabels`: `tags`, `place`, `name`;
+  `of(item)` the label, `Category`, `Place` or `Name` when unset) and `meta_pages`
+  (`MetaPages`: `place` and `name`, each a `SlugPermalink`; `path(item, slug)` a value's page,
+  such as `/places/example-city/`)), `parse_site`, `Permalink` (`/blog/posts/:slug/`),
+  `TagPermalink` (`/blog/tags/:tag/`), `SlugPermalink` (`/places/:slug/`).
 - `markdown`: `render(text, path)` (raw HTML shown as text, unsafe links dropped),
   `render_with(text, path, &LinkStyle)` (the same, a mark link's tile before a link's text and
   `↗` after one that leaves the site), `render_links` (one line, only links kept: a footer's

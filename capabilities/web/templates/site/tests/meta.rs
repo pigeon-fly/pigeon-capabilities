@@ -158,6 +158,33 @@ fn each_post_ends_in_its_row() {
 }
 
 #[test]
+fn a_stacked_block_with_its_labels_and_its_styles() {
+    let plain = build(&repo(), &options()).expect("it builds");
+    let css = &plain.output.files["assets/site.css"].body;
+    assert!(!css.contains(".post-meta.stacked"), "only when used");
+
+    let mut r = repo();
+    r.files.insert(
+        ".pigeon/site.toml".into(),
+        format!(
+            "{SITE}meta_layout = \"stacked\"\nmeta_labels = {{ place = \"Published from\", name = \"Published as\" }}\n"
+        ),
+    );
+    let built = build(&r, &options()).expect("it builds");
+    let files = &built.output.files;
+    let early = &files["blog/posts/early/index.html"].body;
+    assert!(early.contains(
+        "<dl class=\"post-meta stacked\"><div><dt>Category</dt><dd><a href=\"/blog/tags/field-notes/\">Field Notes</a></dd></div><div><dt>Published from</dt><dd>Example Town</dd></div><div><dt>Published as</dt><dd><span class=\"tl-redact tl-rw-7\" aria-hidden=\"true\"></span><span class=\"sr\">redacted</span> Name B</dd></div></dl>"
+    ), "{early}");
+    // The stylesheet is the plain one with the meta block's own rules after it.
+    let stacked = &files["assets/site.css"].body;
+    assert_eq!(
+        stacked,
+        &format!("{css}{}", pigeon_web_blocks::content::META_CSS)
+    );
+}
+
+#[test]
 fn without_meta_the_tags_stay_a_plain_list() {
     let mut r = repo();
     let site = SITE

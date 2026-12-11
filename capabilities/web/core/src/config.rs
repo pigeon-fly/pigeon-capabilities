@@ -16,7 +16,7 @@
 
 use std::collections::BTreeMap;
 
-use pigeon_kit::{Problem, Problems};
+use pigeon_kit::{Code, Problem, Problems};
 use serde::{Deserialize, Serialize};
 
 use crate::codes;
@@ -451,6 +451,17 @@ pub struct Collection {
     /// The timeline tracks `place` and `name` in `meta` read, by track `id`.
     #[serde(default, skip_serializing_if = "MetaTracks::is_empty")]
     pub meta_tracks: MetaTracks,
+    /// How the meta block lays out its items: `row` (the default), or `stacked`.
+    #[serde(default, skip_serializing_if = "MetaLayout::is_row")]
+    pub meta_layout: MetaLayout,
+    /// Each item's label in the meta block, for items `meta` lists. Unset: `Category`, `Place`,
+    /// `Name`.
+    #[serde(default, skip_serializing_if = "MetaLabels::is_empty")]
+    pub meta_labels: MetaLabels,
+    /// Where the page of each `place` and `name` value goes, such as `/places/:slug/`, for
+    /// items `meta` lists. Unset: the value is plain text.
+    #[serde(default, skip_serializing_if = "MetaPages::is_empty")]
+    pub meta_pages: MetaPages,
 }
 
 /// The items a collection's `meta` may list.
@@ -478,6 +489,101 @@ impl MetaTracks {
             "name" => self.name.as_deref(),
             _ => None,
         }
+    }
+}
+
+/// How a collection's meta block lays out its items (`meta_layout`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MetaLayout {
+    /// One line, the items separated by `·`; one item a line on a phone.
+    #[default]
+    Row,
+    /// Two columns, label then value, one row per item; the label above its value on a phone.
+    Stacked,
+}
+
+impl MetaLayout {
+    fn is_row(&self) -> bool {
+        *self == MetaLayout::Row
+    }
+}
+
+/// A collection's `meta_labels`: each item's label in the meta block, when set.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MetaLabels {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tags: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl MetaLabels {
+    fn is_empty(&self) -> bool {
+        self.set().next().is_none()
+    }
+
+    /// The items whose label is set, with it, in [`META_ITEMS`] order.
+    pub fn set(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        [
+            ("tags", &self.tags),
+            ("place", &self.place),
+            ("name", &self.name),
+        ]
+        .into_iter()
+        .filter_map(|(item, l)| Some((item, l.as_deref()?)))
+    }
+
+    /// The label of `item` (`tags`, `place` or `name`): the one set, else `Category`, `Place`
+    /// or `Name`. Empty for anything else.
+    pub fn of(&self, item: &str) -> &str {
+        match item {
+            "tags" => self.tags.as_deref().unwrap_or("Category"),
+            "place" => self.place.as_deref().unwrap_or("Place"),
+            "name" => self.name.as_deref().unwrap_or("Name"),
+            _ => "",
+        }
+    }
+}
+
+/// A collection's `meta_pages`: the pattern of the page each `place` and `name` value gets,
+/// such as `/places/:slug/` ([`SlugPermalink`]). A tag's page is `tag_permalink`'s, so `tags`
+/// is refused here.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MetaPages {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Read only to refuse it, naming `tag_permalink`.
+    #[serde(default, skip_serializing)]
+    tags: Option<String>,
+}
+
+impl MetaPages {
+    /// Whether neither `place` nor `name` has a page.
+    pub fn is_empty(&self) -> bool {
+        self.place.is_none() && self.name.is_none()
+    }
+
+    /// The pattern `item` (`place` or `name`) has, if set.
+    pub fn of(&self, item: &str) -> Option<&str> {
+        match item {
+            "place" => self.place.as_deref(),
+            "name" => self.name.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// The site path of `item`'s value whose slug is `slug`, such as `/places/example-city/`;
+    /// `None` when `item` has no page, its pattern does not parse, or `slug` is not a slug
+    /// ([`is_slug`]).
+    pub fn path(&self, item: &str, slug: &str) -> Option<String> {
+        SlugPermalink::parse_why(self.of(item)?).ok()?.expand(slug)
     }
 }
 
@@ -938,6 +1044,9 @@ pub fn parse_site(
                 );
             }
         }
+        for (code, why, needle) in meta_problems(key, c) {
+            out.push(Problem::error(code, why).at_file(FILE, line(needle), 0));
+        }
     }
     let mut folders: BTreeMap<&str, &str> = BTreeMap::new();
     for (key, c) in &config.collections {
@@ -952,6 +1061,56 @@ pub fn parse_site(
         }
     }
     out.into_result(config)
+}
+
+/// What is wrong with collection `key`'s `meta_labels` and `meta_pages`: each with its code
+/// and the text whose line it is on.
+fn meta_problems<'c>(key: &str, c: &'c Collection) -> Vec<(Code, String, &'c str)> {
+    let mut out = Vec::new();
+    let listed = |item: &str| c.meta.iter().any(|m| m == item);
+    for (item, label) in c.meta_labels.set() {
+        if !listed(item) {
+            out.push((
+                codes::PARSE,
+                format!("collection `{key}`: meta_labels names `{item}`, which meta does not list"),
+                "meta_labels",
+            ));
+        } else if label.trim().is_empty() {
+            out.push((
+                codes::PARSE,
+                format!("collection `{key}`: meta_labels `{item}` is empty"),
+                "meta_labels",
+            ));
+        }
+    }
+    if c.meta_pages.tags.is_some() {
+        out.push((
+            codes::PARSE,
+            format!(
+                "collection `{key}`: meta_pages names `tags`: a tag's page is set by tag_pages and tag_permalink"
+            ),
+            "meta_pages",
+        ));
+    }
+    for item in ["place", "name"] {
+        let Some(pattern) = c.meta_pages.of(item) else {
+            continue;
+        };
+        if !listed(item) {
+            out.push((
+                codes::PARSE,
+                format!("collection `{key}`: meta_pages names `{item}`, which meta does not list"),
+                "meta_pages",
+            ));
+        } else if let Err(why) = SlugPermalink::parse_why(pattern) {
+            out.push((
+                codes::PERMALINK,
+                format!("collection `{key}`: meta_pages `{item}` `{pattern}` {why}"),
+                pattern,
+            ));
+        }
+    }
+    out
 }
 
 /// What is wrong with the footer's columns, separator and credit label, each with the key whose
@@ -1153,45 +1312,85 @@ impl TagPermalink {
     }
 
     fn parse_why(s: &str) -> Result<TagPermalink, String> {
-        let Some(inner) = s.strip_prefix('/').and_then(|r| r.strip_suffix('/')) else {
-            return Err("must start and end with /".into());
-        };
-        let segments: Vec<String> = inner.split('/').map(str::to_owned).collect();
-        let mut tags = 0;
-        for seg in &segments {
-            match seg.as_str() {
-                ":tag" => tags += 1,
-                t if t.starts_with(':') => return Err(format!("has `{t}`: use :tag")),
-                lit if lit.is_empty()
-                    || !lit.bytes().all(|b| {
-                        b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_.".contains(&b)
-                    }) =>
-                {
-                    return Err(format!(
-                        "has the segment `{lit}`: use lowercase letters, digits, - _ and ."
-                    ));
-                }
-                _ => {}
-            }
-        }
-        if tags != 1 {
-            return Err("must have :tag exactly once".into());
-        }
-        Ok(TagPermalink { segments })
+        one_token_segments(s, ":tag").map(|segments| TagPermalink { segments })
     }
 
     /// The site path of `tag`'s page; `None` when `tag` is not a slug ([`is_slug`]).
     pub fn expand(&self, tag: &str) -> Option<String> {
-        if !is_slug(tag) {
-            return None;
-        }
-        let mut out = String::from("/");
-        for seg in &self.segments {
-            out.push_str(if seg == ":tag" { tag } else { seg });
-            out.push('/');
-        }
-        Some(out)
+        expand_token(&self.segments, ":tag", tag)
     }
+}
+
+/// A meta value's page pattern (`meta_pages`): `/places/:slug/`. Segments are literal
+/// (lowercase letters, digits, `-`, `_`, `.`) or `:slug`, which appears once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SlugPermalink {
+    segments: Vec<String>,
+}
+
+impl SlugPermalink {
+    /// Parses a pattern, or `web.permalink` saying what is wrong with it.
+    pub fn parse(s: &str) -> Result<SlugPermalink, Problems> {
+        Self::parse_why(s).map_err(|why| {
+            Problems::one(
+                Problem::error(codes::PERMALINK, format!("meta_pages `{s}` {why}"))
+                    .with("permalink", s),
+            )
+        })
+    }
+
+    fn parse_why(s: &str) -> Result<SlugPermalink, String> {
+        one_token_segments(s, ":slug").map(|segments| SlugPermalink { segments })
+    }
+
+    /// The site path of the value whose slug is `slug`; `None` when `slug` is not a slug
+    /// ([`is_slug`]).
+    pub fn expand(&self, slug: &str) -> Option<String> {
+        expand_token(&self.segments, ":slug", slug)
+    }
+}
+
+/// The segments of a pattern of literal segments (lowercase letters, digits, `-`, `_`, `.`)
+/// and `token` once, between a leading and a trailing `/`; or what is wrong with it.
+fn one_token_segments(s: &str, token: &str) -> Result<Vec<String>, String> {
+    let Some(inner) = s.strip_prefix('/').and_then(|r| r.strip_suffix('/')) else {
+        return Err("must start and end with /".into());
+    };
+    let segments: Vec<String> = inner.split('/').map(str::to_owned).collect();
+    let mut found = 0;
+    for seg in &segments {
+        match seg.as_str() {
+            t if t == token => found += 1,
+            t if t.starts_with(':') => return Err(format!("has `{t}`: use {token}")),
+            lit if lit.is_empty()
+                || !lit.bytes().all(|b| {
+                    b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_.".contains(&b)
+                }) =>
+            {
+                return Err(format!(
+                    "has the segment `{lit}`: use lowercase letters, digits, - _ and ."
+                ));
+            }
+            _ => {}
+        }
+    }
+    if found != 1 {
+        return Err(format!("must have {token} exactly once"));
+    }
+    Ok(segments)
+}
+
+/// `segments` with `token` as `value`, as a site path; `None` when `value` is not a slug.
+fn expand_token(segments: &[String], token: &str, value: &str) -> Option<String> {
+    if !is_slug(value) {
+        return None;
+    }
+    let mut out = String::from("/");
+    for seg in segments {
+        out.push_str(if seg == token { value } else { seg });
+        out.push('/');
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -1562,5 +1761,172 @@ mod tests {
         )
         .expect_err("refused");
         assert_eq!(p.codes(), ["web.parse"]);
+    }
+
+    #[test]
+    fn meta_layout_labels_and_pages() {
+        let head = "template = \"site@1\"\ntitle = \"x\"\n\n[collections.posts]\npath = \"content/posts\"\npermalink = \"/blog/posts/:slug/\"\nmeta = [\"tags\", \"place\", \"name\"]\nmeta_tracks = { place = \"places\", name = \"names\" }\n";
+        let plain = parse_site(head, CARRIED, &[Variant::Public]).expect("a site");
+        let c = &plain.collections["posts"];
+        assert_eq!(c.meta_layout, MetaLayout::Row);
+        assert_eq!(
+            META_ITEMS.map(|m| c.meta_labels.of(m)),
+            ["Category", "Place", "Name"]
+        );
+        assert_eq!(c.meta_pages.path("place", "example-city"), None);
+        let written = toml::to_string(&plain).expect("TOML");
+        assert!(!written.contains("meta_layout") && !written.contains("meta_labels"));
+        assert!(!written.contains("meta_pages"), "{written}");
+
+        let ok = parse_site(
+            &format!(
+                "{head}meta_layout = \"stacked\"\nmeta_labels = {{ tags = \"Topics\", place = \"Published from\", name = \"Published as\" }}\nmeta_pages = {{ place = \"/places/:slug/\", name = \"/names/:slug/\" }}\n"
+            ),
+            CARRIED,
+            &[Variant::Public],
+        )
+        .expect("a site");
+        let c = &ok.collections["posts"];
+        assert_eq!(c.meta_layout, MetaLayout::Stacked);
+        assert_eq!(
+            META_ITEMS.map(|m| c.meta_labels.of(m)),
+            ["Topics", "Published from", "Published as"]
+        );
+        assert_eq!(
+            c.meta_pages.path("place", "example-city").as_deref(),
+            Some("/places/example-city/")
+        );
+        assert_eq!(
+            c.meta_pages.path("name", "person-a").as_deref(),
+            Some("/names/person-a/")
+        );
+        assert_eq!(c.meta_pages.path("name", "Person A"), None);
+        assert_eq!(c.meta_pages.path("tags", "x"), None);
+        let again: SiteConfig = toml::from_str(&toml::to_string(&ok).expect("TOML")).expect("back");
+        assert_eq!(again, ok);
+        // One label alone keeps the others' defaults.
+        let one = parse_site(
+            &format!("{head}meta_labels = {{ place = \"From\" }}\n"),
+            CARRIED,
+            &[Variant::Public],
+        )
+        .expect("a site");
+        assert_eq!(
+            META_ITEMS.map(|m| one.collections["posts"].meta_labels.of(m)),
+            ["Category", "From", "Name"]
+        );
+
+        let only_tags = "template = \"site@1\"\ntitle = \"x\"\n\n[collections.posts]\npath = \"content/posts\"\npermalink = \"/blog/posts/:slug/\"\nmeta = [\"tags\"]\n";
+        for (base, bad, code, why, at) in [
+            (
+                head,
+                "meta_layout = \"grid\"\n",
+                "web.parse",
+                "unknown variant `grid`",
+                9,
+            ),
+            (
+                head,
+                "meta_labels = { weather = \"W\" }\n",
+                "web.parse",
+                "unknown field `weather`",
+                9,
+            ),
+            (
+                only_tags,
+                "meta_labels = { place = \"From\" }\n",
+                "web.parse",
+                "meta_labels names `place`, which meta does not list",
+                8,
+            ),
+            (
+                head,
+                "meta_labels = { name = \" \" }\n",
+                "web.parse",
+                "meta_labels `name` is empty",
+                9,
+            ),
+            (
+                head,
+                "meta_pages = { tags = \"/t/:slug/\" }\n",
+                "web.parse",
+                "meta_pages names `tags`: a tag's page is set by tag_pages and tag_permalink",
+                9,
+            ),
+            (
+                only_tags,
+                "meta_pages = { name = \"/names/:slug/\" }\n",
+                "web.parse",
+                "meta_pages names `name`, which meta does not list",
+                8,
+            ),
+            (
+                head,
+                "meta_pages = { weather = \"/w/:slug/\" }\n",
+                "web.parse",
+                "unknown field `weather`",
+                9,
+            ),
+            (
+                head,
+                "meta_pages = { place = \"/places/\" }\n",
+                "web.permalink",
+                "meta_pages `place` `/places/` must have :slug exactly once",
+                9,
+            ),
+            (
+                head,
+                "meta_pages = { place = \"/places/:tag/\" }\n",
+                "web.permalink",
+                "has `:tag`: use :slug",
+                9,
+            ),
+            (
+                head,
+                "meta_pages = { name = \"names/:slug\" }\n",
+                "web.permalink",
+                "must start and end with /",
+                9,
+            ),
+            (
+                head,
+                "meta_pages = { name = \"/Names/:slug/\" }\n",
+                "web.permalink",
+                "has the segment `Names`",
+                9,
+            ),
+            (
+                head,
+                "meta_pages = { name = \"https://example.test/:slug/\" }\n",
+                "web.permalink",
+                "must start and end with /",
+                9,
+            ),
+        ] {
+            let p = parse_site(&format!("{base}{bad}"), CARRIED, &[Variant::Public])
+                .expect_err("refused");
+            assert_eq!(p.codes(), [code], "{bad}");
+            let problem = p.iter().next().expect("one");
+            assert!(problem.message.contains(why), "{}", problem.message);
+            assert_eq!(
+                problem.at.as_ref().map(ToString::to_string),
+                Some(format!("{FILE}:{at}")),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn slug_permalinks() {
+        let s = SlugPermalink::parse("/places/:slug/").expect("ok");
+        assert_eq!(
+            s.expand("example-city").as_deref(),
+            Some("/places/example-city/")
+        );
+        assert_eq!(s.expand("Example City"), None);
+        assert!(SlugPermalink::parse("/places/").is_err());
+        assert!(SlugPermalink::parse("/:slug/:slug/").is_err());
+        assert!(SlugPermalink::parse("/:tag/").is_err());
+        assert!(SlugPermalink::parse("//:slug/").is_err());
     }
 }
