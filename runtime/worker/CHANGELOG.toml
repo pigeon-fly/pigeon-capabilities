@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.11.1"
+summary = "Runtime 0.11.1: mail to any of the space's own zones is its own mail. The email event sent every recipient not at the primary zone to the lease table as a lent name's, so mail to a second mail zone was refused (5.1.1 address not found) before it was decided; `Served::lent_recipient` now takes a recipient at any own zone's apex as the space's own, and only other names under the primary zone as lent. No planning crate changed: plans as 0.11.0."
+
+[[entry]]
 version = "0.11.0"
 summary = "Runtime 0.11.0: a space's mail on several zones (plan.md M). The email event decides each message by its recipient's domain against `email.receive`'s `domains`, each zone with its own addresses, catch-all and forward; an own zone `domains` does not name is refused, and a lent name's mail is still only the lender's handover. Plans with spaces.plan 0.8.0 (Email Routing, rules and review per mail zone, destinations shared) and spaces 0.8.1. Carries site 0.2.7, email.receive 0.1.1 and buckets.import 0.4.2 inline."
 

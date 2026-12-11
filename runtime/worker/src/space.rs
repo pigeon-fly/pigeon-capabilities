@@ -126,6 +126,25 @@ impl Served {
         }
     }
 
+    /// Whether a message to `to` is for a name lent under one of the space's own zones (a
+    /// lender's lease, handed over by [`crate::mail`]) rather than the space's own mail: a
+    /// recipient at any own zone's apex is the space's own (plan.md M), as the primary's always
+    /// was; anything else under the primary zone is a lent name's, as before.
+    pub fn lent_recipient(&self, to: &str) -> bool {
+        let at_own_zone = to
+            .trim()
+            .trim_matches(['<', '>'])
+            .rsplit_once('@')
+            .is_some_and(|(_, d)| {
+                let d = d.trim_end_matches('.');
+                self.routes
+                    .zones
+                    .iter()
+                    .any(|z| !z.borrowed() && z.name.eq_ignore_ascii_case(d))
+            });
+        !at_own_zone && crate::mail::lent_recipient(to, self.primary())
+    }
+
     /// The space's id.
     pub fn id(&self) -> &str {
         &self.space.record.id
@@ -472,7 +491,7 @@ key = ""
         assert!(!s.takes_mail_to("mail@rough-pear.example.test"));
         let to = "hello@example-b.test";
         assert!(s.takes_mail_to(to));
-        assert!(!crate::mail::lent_recipient(to, s.primary()));
+        assert!(!s.lent_recipient(to));
         // As the email event builds it.
         let cx = Context {
             space: s.id().to_owned(),
@@ -569,6 +588,15 @@ key = ""
             assert_eq!(d, domain);
             assert_eq!(f.to, dest);
             assert_eq!(f.header.value, "rough-pear");
+        }
+        // Each mail zone is the space's own mail, never a lent name's (the email event's first
+        // branch): the 0.11.0 Worker sent every zone but the primary to the lease table.
+        for to in [
+            "hello@example-b.test",
+            "anyone@example-c.test",
+            "x@example-d.test",
+        ] {
+            assert!(!s.lent_recipient(to), "{to}");
         }
         // An own zone that `domains` does not name: the Worker takes it, the decision refuses it.
         assert!(s.takes_mail_to("x@example-d.test"));

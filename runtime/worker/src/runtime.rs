@@ -745,7 +745,7 @@ async fn email(message: ForwardableEmailMessage, env: Env, _ctx: Context) -> Res
         message.set_reject("5.1.1 address not found");
         return Ok(());
     }
-    if mail::lent_recipient(&message.to(), s.primary()) {
+    if s.lent_recipient(&message.to()) {
         return lent_mail(message, &env, &s).await;
     }
     let settings = mail::settings(s.mail.as_ref());
