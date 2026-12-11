@@ -1428,3 +1428,12 @@ Open, to settle in the phase named:
   budget allow), and whether Cloudflare's per-invocation subrequest limit is met in one 20 s
   slice with several runs stepped together. Check on the live Worker.
 - **T5:** how many minutes to ask for, after T0 and T4.
+
+**Found on the way (T2).** `stage_parts` now takes `into: Option<(stage, upload)>`: with
+`None` (a dry run) it reads and hashes each range and uploads nothing; T3's overlap of reads
+and part uploads goes in the `Some` arm only. A dry run holds a large object as
+`Staged::Read` (metrics only, no bytes, no stage); `put` and `open` refuse it with a clear
+problem. The machine never asks either in a dry run (`write_or_settle` and `member_decided`
+write only when not dry; `decided` opens a zip only up to `SINGLE_MAX`), so the refusal is a
+guard, not a path. A zip between the host's `chunk` and `SINGLE_MAX` (tests only, where
+`chunk` is small) is refused at `open` as before, with the reason named.
