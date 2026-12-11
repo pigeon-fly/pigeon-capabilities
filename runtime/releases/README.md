@@ -111,6 +111,9 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   a second, then five (buckets.import 0.4.4, carried inline), and a run keeps the latest message
   of each problem code for the space's own view (content.manifest 0.1.4, web.console 0.10.1). No
   planning crate changed.
+- 0.12.2 plans from 0.11.0 to 0.12.1: the Importer admits a large object for two chunks (32 MiB)
+  again, as 0.10.0 did, so two move at once; 0.12.1 admitted four and the isolate ran out of
+  memory live. The Worker only; no planning crate changed.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -155,3 +158,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.11.1 | `sha256:8637dadf60ac66e837d188fa30584b621f29ed28a1f8beb55f4d75ee64ddeed0` |
 | 0.12.0 | `sha256:5898a4c41aca1f394f88a388aa6ab487f47ec198382690589d48caf8451d0f47` |
 | 0.12.1 | `sha256:1e97db465cfb6ed9c183da885ed714a81bb23b3b027a5f819027173cc7331c6a` |
+| 0.12.2 | `sha256:097a28b825bc6ba8d806507687a758894b847ab3530edee222640df61895d981` |
