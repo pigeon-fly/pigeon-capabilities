@@ -94,6 +94,7 @@ fn queued(run: &str, status: &str, at: i64) -> Queued {
         queued_ms: at,
         status: status.into(),
         progress: None,
+        timings: None,
         updated_ms: Some(at + 10),
         stop_asked_ms: None,
         error: Some(format!("{KEY} did not read")),

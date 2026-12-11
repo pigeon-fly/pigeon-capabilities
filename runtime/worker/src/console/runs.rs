@@ -64,6 +64,7 @@ pub fn head(q: &Queued) -> RunHead<'_> {
         updated_ms: q.updated_ms,
         stop_asked_ms: q.stop_asked_ms,
         progress: q.progress.as_ref(),
+        timings: q.timings.as_ref(),
         error: q.error.as_deref(),
         continues: q.job.resume.as_ref().map(|r| r.run.as_str()),
     }
@@ -494,8 +495,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         ))
     }
 
-    /// The status's `runs`: the newest [`STATUS_RUNS`], each with its status, progress and
-    /// error line.
+    /// The status's `runs`: the newest [`STATUS_RUNS`], each with its status, progress,
+    /// timings (plan.md T0) and error line.
     pub(super) async fn runs_status(&self) -> Result<Value, String> {
         let (runs, _) = self.runs().await?;
         Ok(Value::Array(
@@ -506,6 +507,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                         "run": q.run,
                         "status": q.status,
                         "progress": q.progress,
+                        "timings": q.timings,
                         "queued_ms": q.queued_ms,
                         "updated_ms": q.updated_ms,
                         "error": q.error,
