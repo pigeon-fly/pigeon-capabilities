@@ -67,6 +67,15 @@ options = { mount = "path", path = "/console/" }            # example.test/conso
   A shared proposal that is a capability write names it (`SharedProposal::write`); the
   owner approves it as one (`RemoteTarget::kind`, `RemoteKind::Write`, which their passkey
   binds), so a ceremony for a plan is never taken for a write (plan.md F1).
+- `host::domains` (plan.md L4): a passkey on another of the space's console names, in two
+  steps on two origins. Signed in on one name, the owner's passkey there approves a passkey on
+  another (`DOMAIN_BEGIN`, `DOMAIN_FINISH` with a `DomainBody`; `begin` and `finish`, the
+  names allowed given by the caller): the answer is a one-time grant, bound to the owner and
+  the other name, kept in `State::domain_grants` by its hash for five minutes. On the other
+  name, the gate's enrolment form takes the grant as it takes the first passkey's code
+  (`grant_open`, `grant_options`, `grant_enrol`): the passkey is kept `approved by` the one
+  that approved the grant, the grant is spent, and `added_record` is its audit record.
+  `passkeys_section_on` lists each passkey's name and offers the other names.
 - `host::imports::shared` (plan.md F3): the shareable read `imports` (`SharedRuns`: a space's
   latest runs by id, state, timestamps, counters, rate and time left, and how many conflicts
   and failures; never a source, a key or an error's text), read only where an `[[accept]]`

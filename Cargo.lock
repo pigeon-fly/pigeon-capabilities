@@ -855,7 +855,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-identity-passkeys"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "base64",
  "hex",
@@ -1331,10 +1331,13 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
+ "base64",
  "hex",
+ "p256",
  "pigeon-approvals",
+ "pigeon-approvals-audit",
  "pigeon-content-manifest",
  "pigeon-identity-membership",
  "pigeon-identity-oauth",

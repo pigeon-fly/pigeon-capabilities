@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-identity-passkeys"
 description = "Passkeys per domain: credentials by RP ID, exact origin checks and WebAuthn verification (ES256)."
-version = "0.1.2"
+version = "0.1.3"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

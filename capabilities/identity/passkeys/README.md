@@ -26,6 +26,12 @@ Component `identity.passkeys`, layer 2 (Part).
 - `enrol`: a space's first passkey is enrolled with a one-time code (`enrol_code(random, now)`:
   160 bits in base32, shown in groups of four; only `<sha256>:<expiry>` is kept, read back by
   `enrol_secret`; `code_hash` of what is typed; `ENROL_TTL_MS`, 30 minutes).
+- `domain`: a passkey on another console name (plan.md L4). `domain_purpose(person, space,
+  rp_id)` binds the approval on the name signed in on; `approve` checks it (the name one of
+  those allowed and not this one, the assertion by one of the person's passkeys); `grant`
+  turns it into a one-time code bound to the person and the name, kept by its hash for
+  `DOMAIN_GRANT_TTL_MS` (5 minutes); `open_grant`, `grant_purpose`, `enrol_with` and `spend`
+  enrol the new passkey on that name, once.
 - Tools, with fixtures: `relying_party`, `challenge`, `redeem`, `register`, `verify`, `bind`.
 
 ## Rules
