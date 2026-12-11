@@ -21,12 +21,26 @@ Component `buckets.import`, layer 4 (Job), depending on `buckets`, `buckets.s3`,
   parts past 16 MiB, with `transfer.multipart`'s plan; carrying its BLAKE3, so a later `head`
   compares both hashes in `content::decide`), `write` a manifest part and `record`
   the job, status, checkpoint and report; and the kit's `checkpoint`, `sleep` and
-  `progress`. One object at a time: an unchanged object (same key, ETag and size as a stored sighting) is
+  `progress`. An unchanged object (same key, ETag and size as a stored sighting) is
   not read, a SHA-256 seen in the run is a duplicate without a `head`, and `content::decide`
   settles the rest: an object at the blob's key with no SHA-256 to compare is a conflict
   (`unattested`), copied aside under `quarantine/` like a mismatch, never over it. `job.json`
   is recorded first, then `status.json`; parts, `checkpoint.json` and a running
   `status.json` are written between pages, and the snapshot is saved with them.
+- **The window** (plan.md V1). The run holds up to `width` objects undecided at once
+  (`Import::set_width`, set by the host; 1, the default, is one object at a time, effect for
+  effect as before), each in its own phase (`Slot`), and asks for every ready object's next
+  effect in one batch (phase `window`, `Import::in_window`). The host answers effects as they
+  end (`Answer::Each`, each with the effect it answers): an object that waits holds its slot,
+  not the window. Lines are kept in listing order: an object's lines wait in its slot until
+  every object before it is decided, then are counted, so the checkpoint's `after_key` is the
+  last key with everything before it decided. Listing, lookups, flushes, pauses and the end
+  are asked with nothing under way. A failed effect pauses its own object (the run sleeps only
+  when nothing else is under way). Of two objects with the same bytes, the one staged second
+  waits for the first's decision and finds it `seen`. A write budget counts the writes under
+  way; once spent, the objects after the first that could not write are let go and asked
+  again by a later run. A snapshot recorded with one object in hand (`current`, 0.4.2 and
+  before) resumes with it alone, then fills its window.
 - **Archives.** A zip held whole (at most 16 MiB) that `content.archive::zip_fate` opens
   (new, a conflict, or one kept whole that the job reopens) is opened before it is written:
   the host reads its directory (`open`, answered `directory`), `content.archive::classify`
@@ -41,14 +55,15 @@ Component `buckets.import`, layer 4 (Job), depending on `buckets`, `buckets.s3`,
   whole, `not_opened`. A zip too large to hold is `over_spool`, another archive type
   `not_opened`; a duplicate is not opened again.
 - **Stops.** At `stop_at_ms`, or once the person stops it (`Import::stop_now`, the write
-  `stop`), the run stops after the object in hand; when the next write would pass its grant's
+  `stop`), the run stops after the objects in hand; when the next write would pass its grant's
   budget it stops before that object (`budget_spent`). Either way the report says `stopped`
   and the checkpoint resumes after the last finished key.
 - **Retries.** A failed effect is asked again after 2 s, then 10 s (or the problem's own
   `retry` hint); after three tries an object is recorded `failed` and the run goes on, a
   listing failure fails the run (`buckets.import.list`), and a lookup failure reads the page
   without the index.
-- **Snapshots.** Schema 3 is the machine's state; `RESUMES` is schemas 2 and 3, a schema 2
+- **Snapshots.** Schema 3 is the machine's state (the window's `window`, `width` and
+  `spent_out` are left out while empty, so a run of one object at a time records as before); `RESUMES` is schemas 2 and 3, a schema 2
   snapshot migrated by moving its job's `instance` to `space`. The SHA-256 values seen in the
   run are at most `SEEN_MAX` (4096): past it the smallest are let go, and a later duplicate of
   one is answered by the blob's `HEAD` (a dry run counts it `would_upload` again). A snapshot idle for 30 days

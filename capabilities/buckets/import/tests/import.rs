@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 const RUN: &str = "20261204-backblaze-home-a-example-source-bucket-0a1b2c";
 const P: &str = "example/takeout-2025-12-29";
 const A: &str = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447";
+const B: &str = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae";
 
 const RECORDED: &str = include_str!("../fixtures/snapshots/0.1.0/staging-a.snap");
 
@@ -493,4 +494,487 @@ fn rates_in_the_state_read_back_the_same() {
         }
     }
     assert!(off > 0, "the parser is exact now: steady may go");
+}
+
+// The window (plan.md V1).
+
+use pigeon_buckets_import::{Answer, Answered, Ask, Effect, Outcome};
+use pigeon_kit::machine::{Common, Reply};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A source and a content bucket as plain maps, answering a run as a host would: `objects`
+/// (key, size, bytes' digest), the keys the index knows unchanged, and the blobs there.
+struct Fake {
+    objects: Vec<(String, u64, String)>,
+    known: BTreeMap<String, Value>,
+    blobs: BTreeSet<String>,
+    listed: bool,
+    parts: Vec<String>,
+    checkpoints: Vec<Value>,
+}
+
+impl Fake {
+    fn new(objects: Vec<(String, u64, String)>) -> Fake {
+        Fake {
+            objects,
+            known: BTreeMap::new(),
+            blobs: BTreeSet::new(),
+            listed: false,
+            parts: Vec::new(),
+            checkpoints: Vec::new(),
+        }
+    }
+
+    fn answer(&mut self, ask: &Ask) -> Outcome {
+        let done = Outcome::Reply(Reply::Done);
+        let a = |v: Value| Outcome::Answer(serde_json::from_value(v).expect("an answer"));
+        match ask {
+            Ask::List { .. } => {
+                self.listed = true;
+                let objects: Vec<Value> = self
+                    .objects
+                    .iter()
+                    .map(|(k, size, _)| json!({"key": k, "size": size, "etag": format!("e-{k}"), "last_modified": "2025-12-29T10:00:00Z"}))
+                    .collect();
+                a(json!({"answer": "listed", "objects": objects}))
+            }
+            Ask::Lookup { keys, .. } => {
+                let known: BTreeMap<&String, &Value> = keys
+                    .iter()
+                    .filter_map(|k| self.known.get(k).map(|v| (k, v)))
+                    .collect();
+                a(json!({"answer": "known", "known": known}))
+            }
+            Ask::Stage { key, .. } => {
+                let (_, size, sha) = self.objects.iter().find(|o| &o.0 == key).expect("listed");
+                a(
+                    json!({"answer": "staged", "metrics": {"size": size, "sha256": sha, "mime": "text/plain", "kind": "text"}}),
+                )
+            }
+            Ask::Head { key } => match self.blobs.contains(key) {
+                true => {
+                    let sha = key.rsplit('/').next().expect("a digest");
+                    let size = self.objects.iter().find(|o| o.2 == sha).map_or(0, |o| o.1);
+                    a(json!({"answer": "head", "head": {"size": size, "sha256": sha}}))
+                }
+                false => a(json!({"answer": "head"})),
+            },
+            Ask::Put { key, .. } => {
+                self.blobs.insert(key.clone());
+                done
+            }
+            Ask::Write { body, .. } => {
+                self.parts.push(body.clone());
+                done
+            }
+            Ask::Record { file, value, .. } => {
+                if *file == pigeon_buckets_import::File::Checkpoint {
+                    self.checkpoints.push(value.clone());
+                }
+                done
+            }
+            Ask::Open { .. } => panic!("no zips here"),
+        }
+    }
+
+    /// One batch as one object at a time's host answers it: the last answer, or done.
+    fn batch(&mut self, effects: &[Effect]) -> Outcome {
+        let mut last = Outcome::Reply(Reply::Done);
+        for e in effects {
+            if let Effect::Ask(ask) = e {
+                let o = self.answer(ask);
+                if matches!(o, Outcome::Answer(_)) {
+                    last = o;
+                }
+            }
+        }
+        last
+    }
+}
+
+fn digest(n: u32) -> String {
+    format!("{n:064x}")
+}
+
+/// A page of `n` small objects; every fifth has the bytes of the one before it, and the
+/// index knows `p/007.txt` unchanged.
+fn page(n: u32) -> Fake {
+    let objects = (0..n)
+        .map(|i| {
+            let bytes = if i % 5 == 4 { i - 1 } else { i };
+            (
+                format!("{P}/{i:03}.txt"),
+                10 + u64::from(bytes),
+                digest(bytes + 1),
+            )
+        })
+        .collect();
+    let mut f = Fake::new(objects);
+    let k = format!("{P}/007.txt");
+    f.known.insert(k.clone(), json!({"etag": format!("e-{k}"), "size": 17, "sha256": digest(8), "mime": "text/plain", "kind": "text"}));
+    f
+}
+
+/// Runs `job` of `width` over `fake` to its end. The window's effects are answered `order`ed:
+/// as many as `at_once` at a time, from the front (or the back). Answers the receipt and the
+/// rounds (batches the host waited on).
+fn drive(
+    fake: &mut Fake,
+    job: Value,
+    width: u32,
+    at_once: usize,
+    from_back: bool,
+) -> (pigeon_content_manifest::Report, u32) {
+    let env = Env::test();
+    let start = match job.get("job") {
+        Some(_) => job,
+        None => json!({ "job": job }),
+    };
+    let mut m = Import::load(start).expect("a start");
+    m.set_width(width);
+    let mut run = Run::start(m, RUN, &env);
+    let mut outcome = None;
+    let mut pending: Vec<Ask> = Vec::new();
+    let mut rounds = 0u32;
+    for _ in 0..100_000 {
+        let step = run.step(&env, outcome.take());
+        match step {
+            Step::Done(r) => {
+                assert!(pending.is_empty());
+                return (r, rounds);
+            }
+            Step::Wait => panic!("the run waits"),
+            Step::Do(keyed) => {
+                let effects: Vec<Effect> = keyed.into_iter().map(|k| k.effect).collect();
+                if run.machine.in_window() {
+                    pending.extend(effects.into_iter().map(|e| match e {
+                        Effect::Ask(a) => a,
+                        Effect::Common(c) => panic!("the window asks {c:?}"),
+                    }));
+                    assert!(
+                        pending.len() <= width as usize,
+                        "{} in flight",
+                        pending.len()
+                    );
+                    let n = at_once.min(pending.len());
+                    let now: Vec<Ask> = if from_back {
+                        pending.split_off(pending.len() - n)
+                    } else {
+                        pending.drain(..n).collect()
+                    };
+                    rounds += 1;
+                    let each = now
+                        .into_iter()
+                        .map(|ask| Answered {
+                            outcome: fake.answer(&ask),
+                            ask,
+                        })
+                        .collect();
+                    outcome = Some(Outcome::Answer(Answer::Each { each }));
+                } else {
+                    assert!(pending.is_empty(), "a batch beside the window's");
+                    if effects.iter().any(|e| {
+                        matches!(e, Effect::Ask(a) if matches!(a, Ask::Stage { .. } | Ask::Head { .. } | Ask::Put { .. }))
+                    }) {
+                        rounds += 1;
+                    }
+                    assert!(
+                        effects
+                            .iter()
+                            .all(|e| !matches!(e, Effect::Common(Common::Sleep { .. })))
+                    );
+                    outcome = Some(fake.batch(&effects));
+                }
+            }
+        }
+    }
+    panic!("the run did not end");
+}
+
+fn lines(fake: &Fake) -> Vec<Value> {
+    fake.parts
+        .iter()
+        .flat_map(|b| {
+            b.lines()
+                .map(|l| serde_json::from_str::<Value>(l).expect("a line"))
+        })
+        .collect()
+}
+
+#[test]
+fn a_window_of_eight_records_what_one_at_a_time_does_in_a_fifth_of_the_rounds() {
+    let mut one = page(40);
+    let (r1, rounds1) = drive(&mut one, job(), 1, 1, false);
+    let mut eight = page(40);
+    let (r8, rounds8) = drive(&mut eight, job(), 8, 8, false);
+    assert_eq!(
+        lines(&one),
+        lines(&eight),
+        "the same lines, in the same order"
+    );
+    assert_eq!(one.checkpoints, eight.checkpoints);
+    assert_eq!(json!(r1), json!(r8));
+    assert_eq!(r1.counters.listed, 40);
+    assert_eq!(r1.counters.unchanged, 1);
+    assert!(r1.counters.duplicates >= 7, "{:?}", r1.counters);
+    assert!(rounds8 * 5 < rounds1, "{rounds8} rounds against {rounds1}");
+}
+
+#[test]
+fn objects_answered_out_of_order_are_recorded_in_listing_order() {
+    // Distinct bytes, so the order of decisions cannot change a verdict.
+    let objects: Vec<(String, u64, String)> = (0..30)
+        .map(|i| (format!("{P}/{i:03}.txt"), 10, digest(i + 1)))
+        .collect();
+    let mut one = Fake::new(objects.clone());
+    drive(&mut one, job(), 1, 1, false);
+    for at_once in [1, 3] {
+        let mut eight = Fake::new(objects.clone());
+        drive(&mut eight, job(), 8, at_once, true);
+        assert_eq!(
+            lines(&one),
+            lines(&eight),
+            "answered {at_once} at a time, last first"
+        );
+        // Each checkpoint follows only objects decided with everything before them.
+        let keys: Vec<String> = lines(&eight)
+            .iter()
+            .map(|l| l["origin"]["key"].as_str().unwrap().to_owned())
+            .collect();
+        let mut sorted = keys.clone();
+        sorted.sort();
+        assert_eq!(keys, sorted);
+    }
+}
+
+#[test]
+fn a_shard_s_window_holds_only_its_own_keys_and_its_checkpoint_passes_the_others() {
+    let mut fake = page(60);
+    let mut j = job();
+    j["shard"] = json!({"index": 1, "count": 3, "parent": "20261204-backblaze-home-a-example-source-bucket"});
+    let (one, _) = drive(&mut page(60), j.clone(), 1, 1, false);
+    let (r, _) = drive(&mut fake, j, 8, 2, true);
+    assert_eq!(json!(one.counters), json!(r.counters));
+    let last = fake.checkpoints.last().expect("a checkpoint");
+    assert_eq!(last["after_key"], json!(format!("{P}/059.txt")));
+}
+
+#[test]
+fn a_window_spends_its_write_budget_as_one_at_a_time_does() {
+    let start = json!({"job": job(), "budget": {"writes": 3}});
+    let mut one = page(40);
+    let (r1, _) = drive(&mut one, start.clone(), 1, 1, false);
+    let mut eight = page(40);
+    let (r8, _) = drive(&mut eight, start.clone(), 8, 3, false);
+    assert!(r1.budget_spent && r8.budget_spent);
+    assert_eq!(r8.counters.uploaded, 3);
+    assert_eq!(json!(r1.counters), json!(r8.counters));
+    assert_eq!(lines(&one), lines(&eight));
+    assert_eq!(one.checkpoints.last(), eight.checkpoints.last());
+    assert_eq!(eight.blobs.len(), 3, "no write past the budget");
+    // Answered last first, the writes go to later objects first: never past the budget, and
+    // only objects with every one before them decided are recorded (a later run finds the
+    // others' blobs).
+    let mut back = page(40);
+    let (r, _) = drive(&mut back, start, 8, 3, true);
+    assert!(r.budget_spent && back.blobs.len() <= 3 && r.counters.uploaded <= 3);
+    let recorded = lines(&back);
+    let last = back
+        .checkpoints
+        .last()
+        .map_or(Value::Null, |c| c["after_key"].clone());
+    assert_eq!(
+        recorded
+            .last()
+            .map_or(Value::Null, |l| l["origin"]["key"].clone()),
+        last
+    );
+}
+
+#[test]
+fn a_run_recorded_with_one_object_in_hand_resumes_as_a_window_of_one_then_widens() {
+    let s = read(include_str!("../fixtures/snapshots/0.4.2/heading.snap"));
+    assert_eq!(s.version, Version::new(0, 4, 2));
+    assert!(s.state.get("window").is_none() && s.state["current"].is_object());
+    let env = Env::test();
+    let mut run = Run::<Import>::resume(s).expect("resumes");
+    run.machine.set_width(8);
+    let Step::Do(again) = run.step(&env, None) else {
+        panic!("asks nothing");
+    };
+    assert_eq!(json!(again[0].effect)["effect"], json!("head"));
+    assert!(!run.machine.in_window(), "the object in hand goes on alone");
+    let head = serde_json::from_value(json!({"answer": "head"})).unwrap();
+    let Step::Do(put) = run.step(&env, Some(head)) else {
+        panic!()
+    };
+    assert_eq!(json!(put[0].effect)["effect"], json!("put"));
+    let Step::Do(stages) = run.step(&env, Some(Outcome::Reply(Reply::Done))) else {
+        panic!()
+    };
+    // Then the rest of the page at once.
+    assert!(run.machine.in_window());
+    let keys: Vec<Value> = stages
+        .iter()
+        .map(|k| json!(k.effect)["key"].clone())
+        .collect();
+    assert_eq!(
+        keys,
+        ["b.txt", "c.txt", "d.txt"]
+            .map(|k| json!(format!("{P}/{k}")))
+            .to_vec()
+    );
+    // A resumed window asks again for every effect under way.
+    let saved = run.snapshot();
+    assert!(saved.state["window"].is_array() && saved.state["current"].is_null());
+    let mut resumed = Run::<Import>::resume(saved).expect("resumes");
+    let Step::Do(asked) = resumed.step(&env, None) else {
+        panic!()
+    };
+    assert_eq!(asked, stages);
+    // c.txt and d.txt hold a.txt's and b.txt's bytes: c is seen (a is decided), d waits
+    // for b, then is seen too.
+    let staged = |k: &str, size: u64, sha: &str| Answered {
+        ask: match &stages
+            .iter()
+            .find(|s| json!(s.effect)["key"] == json!(format!("{P}/{k}")))
+            .unwrap()
+            .effect
+        {
+            Effect::Ask(a) => a.clone(),
+            _ => unreachable!(),
+        },
+        outcome: Outcome::Answer(Answer::Staged {
+            metrics: serde_json::from_value(
+                json!({"size": size, "sha256": sha, "mime": "text/plain", "kind": "text"}),
+            )
+            .unwrap(),
+        }),
+    };
+    let each = vec![
+        staged("d.txt", 3, B),
+        staged("c.txt", 12, A),
+        staged("b.txt", 3, B),
+    ];
+    let Step::Do(next) = run.step(&env, Some(Outcome::Answer(Answer::Each { each }))) else {
+        panic!()
+    };
+    assert_eq!(next.len(), 1, "only d.txt's twin is asked: {next:?}");
+    let Effect::Ask(head @ Ask::Head { .. }) = next[0].effect.clone() else {
+        panic!()
+    };
+    let each = vec![Answered {
+        ask: head,
+        outcome: serde_json::from_value(json!({"answer": "head"})).unwrap(),
+    }];
+    let Step::Do(next) = run.step(&env, Some(Outcome::Answer(Answer::Each { each }))) else {
+        panic!()
+    };
+    let Effect::Ask(put @ Ask::Put { .. }) = next[0].effect.clone() else {
+        panic!("{next:?}")
+    };
+    let each = vec![Answered {
+        ask: put,
+        outcome: Outcome::Reply(Reply::Done),
+    }];
+    let Step::Do(flush) = run.step(&env, Some(Outcome::Answer(Answer::Each { each }))) else {
+        panic!()
+    };
+    let Effect::Ask(Ask::Write { body, .. }) = &flush[0].effect else {
+        panic!("{flush:?}")
+    };
+    let verdicts: Vec<(String, String)> = body
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .map(|l| {
+            (
+                l["origin"]["key"].as_str().unwrap().to_owned(),
+                l["verdict"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        verdicts,
+        [
+            ("a.txt", "upload"),
+            ("b.txt", "upload"),
+            ("c.txt", "duplicate"),
+            ("d.txt", "duplicate")
+        ]
+        .map(|(k, v)| (format!("{P}/{k}"), v.to_owned()))
+        .to_vec()
+    );
+}
+
+#[test]
+fn a_failed_effect_in_the_window_pauses_its_object_only() {
+    let env = Env::test();
+    let mut fake = page(6);
+    let mut m = Import::load(json!({ "job": job() })).expect("a start");
+    m.set_width(4);
+    let mut run = Run::start(m, RUN, &env);
+    let mut outcome = None;
+    let mut failed = false;
+    let mut slept = 0;
+    let mut env = env;
+    for _ in 0..1000 {
+        match run.step(&env, outcome.take()) {
+            Step::Done(r) => {
+                assert_eq!(r.counters.listed, 6);
+                assert_eq!(r.counters.failed, 0);
+                assert_eq!(slept, 0, "the others kept it busy");
+                return;
+            }
+            Step::Wait => panic!(),
+            Step::Do(keyed) => {
+                let effects: Vec<Effect> = keyed.into_iter().map(|k| k.effect).collect();
+                if !run.machine.in_window() {
+                    if let [Effect::Common(Common::Sleep { ms })] = effects.as_slice() {
+                        slept += 1;
+                        env = env.with_now(env.now_ms + i64::try_from(*ms).unwrap());
+                    }
+                    outcome = Some(fake.batch(&effects));
+                    continue;
+                }
+                let each = effects
+                    .into_iter()
+                    .map(|e| {
+                        let Effect::Ask(ask) = e else { panic!() };
+                        let outcome = if !failed && matches!(ask, Ask::Stage { .. }) {
+                            failed = true;
+                            Outcome::Reply(Reply::Failed {
+                                problems: pigeon_kit::Problems::one(pigeon_kit::Problem::error(
+                                    pigeon_kit::problem::Code::new("example.fail"),
+                                    "once",
+                                )),
+                            })
+                        } else {
+                            fake.answer(&ask)
+                        };
+                        Answered { ask, outcome }
+                    })
+                    .collect();
+                // Time moves on while the others go on: the pause ends.
+                env = env.with_now(env.now_ms + 1_000);
+                outcome = Some(Outcome::Answer(Answer::Each { each }));
+            }
+        }
+    }
+    panic!("the run did not end");
+}
+
+#[test]
+fn objects_of_the_same_bytes_in_one_window_are_decided_one_after_the_other() {
+    let objects: Vec<(String, u64, String)> = (0..12)
+        .map(|i| (format!("{P}/same-{i:02}.txt"), 15, digest(1)))
+        .collect();
+    let mut one = Fake::new(objects.clone());
+    let (r1, _) = drive(&mut one, job(), 1, 1, false);
+    for (at_once, back) in [(8, false), (3, true), (1, true)] {
+        let mut eight = Fake::new(objects.clone());
+        let (r8, _) = drive(&mut eight, job(), 8, at_once, back);
+        assert_eq!(lines(&eight).len(), 12, "{at_once} {back}");
+        assert_eq!(json!(r8.counters), json!(r1.counters), "{at_once} {back}");
+    }
+    assert_eq!(r1.counters.uploaded, 1);
 }

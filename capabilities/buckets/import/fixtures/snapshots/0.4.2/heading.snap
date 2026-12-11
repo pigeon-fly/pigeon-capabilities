@@ -1,0 +1,177 @@
+{
+  "component": "buckets.import",
+  "version": "0.4.2",
+  "schema": 3,
+  "run": "20261204-backblaze-home-a-example-source-bucket-0a1b2c",
+  "step": 5,
+  "pending": true,
+  "at_ms": 1796378400000,
+  "state": {
+    "after": null,
+    "asked": [
+      {
+        "effect": "head",
+        "key": "blobs/sha256/a9/48/a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447"
+      }
+    ],
+    "attempt": 0,
+    "budget": {
+      "bytes": null,
+      "writes": null
+    },
+    "continues": null,
+    "current": {
+      "metrics": {
+        "kind": "text",
+        "mime": "text/plain",
+        "sha256": "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447",
+        "size": 12
+      },
+      "object": {
+        "etag": "e-a.txt",
+        "key": "example/takeout-2025-12-29/a.txt",
+        "last_modified": "2025-12-29T10:00:00Z",
+        "size": 12
+      }
+    },
+    "ending": null,
+    "job": {
+      "commit": "",
+      "dest": {
+        "bucket": "example-backup-bucket",
+        "endpoint": "https://00000000000000000000000000000001.r2.cloudflarestorage.com"
+      },
+      "dry_run": false,
+      "fingerprints": false,
+      "keep_archives": true,
+      "limits": {
+        "max_depth": 3,
+        "max_entries": 100000,
+        "max_member_bytes": 8589934592,
+        "max_ratio": 200,
+        "max_total_bytes": 34359738368,
+        "ratio_floor": 1048576
+      },
+      "run": "20261204-backblaze-home-a-example-source-bucket-0a1b2c",
+      "source": {
+        "account": "backblaze:home-a",
+        "bucket": "example-source-bucket",
+        "endpoint": "https://s3.us-west-004.backblazeb2.com",
+        "kind": "s3",
+        "prefix": "example/takeout-2025-12-29/",
+        "region": "us-west-004"
+      },
+      "space": "home-a",
+      "threads": 0
+    },
+    "known": {},
+    "listed_all": true,
+    "open": [],
+    "page": [
+      {
+        "etag": "e-b.txt",
+        "key": "example/takeout-2025-12-29/b.txt",
+        "last_modified": "2025-12-29T10:00:00Z",
+        "size": 3
+      },
+      {
+        "etag": "e-c.txt",
+        "key": "example/takeout-2025-12-29/c.txt",
+        "last_modified": "2025-12-29T10:00:00Z",
+        "size": 4
+      },
+      {
+        "etag": "e-d.txt",
+        "key": "example/takeout-2025-12-29/d.txt",
+        "last_modified": "2025-12-29T10:00:00Z",
+        "size": 3
+      }
+    ],
+    "phase": "heading",
+    "report": null,
+    "retry": null,
+    "seen": [],
+    "settled": {
+      "after_key": null,
+      "counters": {
+        "archives_not_kept": 0,
+        "archives_not_kept_bytes": 0,
+        "archives_not_opened": 0,
+        "archives_opened": 0,
+        "bytes_read": 0,
+        "conflicts": 0,
+        "containers_kept": 0,
+        "duplicate_bytes": 0,
+        "duplicates": 0,
+        "failed": 0,
+        "files": 0,
+        "listed": 0,
+        "listed_bytes": 0,
+        "members": 0,
+        "skipped": 0,
+        "transform_ambiguous": 0,
+        "transform_exact": 0,
+        "transform_none": 0,
+        "transform_skipped": 0,
+        "transform_skipped_bytes": 0,
+        "unchanged": 0,
+        "unchanged_bytes": 0,
+        "uploaded": 0,
+        "uploaded_bytes": 0,
+        "would_upload": 0,
+        "would_upload_bytes": 0
+      },
+      "seq": 0
+    },
+    "spent": {
+      "bytes": 0,
+      "writes": 0
+    },
+    "started_ms": 1796378400000,
+    "stop_at_ms": null,
+    "tally": {
+      "base": [
+        0,
+        0,
+        0
+      ],
+      "conflicts": [],
+      "counters": {
+        "archives_not_kept": 0,
+        "archives_not_kept_bytes": 0,
+        "archives_not_opened": 0,
+        "archives_opened": 0,
+        "bytes_read": 0,
+        "conflicts": 0,
+        "containers_kept": 0,
+        "duplicate_bytes": 0,
+        "duplicates": 0,
+        "failed": 0,
+        "files": 0,
+        "listed": 0,
+        "listed_bytes": 0,
+        "members": 0,
+        "skipped": 0,
+        "transform_ambiguous": 0,
+        "transform_exact": 0,
+        "transform_none": 0,
+        "transform_skipped": 0,
+        "transform_skipped_bytes": 0,
+        "unchanged": 0,
+        "unchanged_bytes": 0,
+        "uploaded": 0,
+        "uploaded_bytes": 0,
+        "would_upload": 0,
+        "would_upload_bytes": 0
+      },
+      "dup_cap": 200000,
+      "dups": {},
+      "failures": [],
+      "flags": {},
+      "not_opened": [],
+      "too_large": []
+    },
+    "token": null
+  },
+  "digest": "v1:63db5425c0a853a5050f09862da6d8d1c742334377e8e6a0f311f2a5e46e0399"
+}

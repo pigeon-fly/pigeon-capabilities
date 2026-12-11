@@ -10,3 +10,6 @@ Fixtures for this crate: see kit/fixtures for the formats.
 - `snapshots/0.1.0/`: a run recorded mid-page (schema 2, migrated on resume).
 - `snapshots/0.3.0/`: a run the person stopped while a put was in flight (schema 3).
 - `snapshots/0.4.0/`: a run recorded while it walked a zip, a member's head pending (schema 3).
+- `snapshots/0.4.2/`: a run recorded with one object in hand (`current`), its head pending,
+  three more objects in the page (schema 3): resumed one at a time here, and with a window of
+  eight in `tests/import.rs` and the Worker's tests.

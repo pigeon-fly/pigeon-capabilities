@@ -3,7 +3,21 @@
 //! manifest line; cut manifest parts with a checkpoint between pages, and end with a report.
 //! It stops itself, checkpointed, before its approved time ends or its write budget runs out,
 //! or when the person stops it ([`Import::stop_now`]), and retries the host's failures with a
-//! pause. One object at a time: the host may run effects of different runs side by side.
+//! pause.
+//!
+//! **The window** (plan.md V1). The run holds up to [`Import::width`] objects in hand (set by
+//! the host; 1, the default, is one object at a time, effect for effect as before 0.4.3), each
+//! in its own phase ([`Slot`]), and asks for the next effect of every object that is ready in
+//! one batch (phase [`Phase::Window`]). The host answers the effects as they end
+//! ([`Answer::Each`], each with the effect it answers), so an object that waits (for memory,
+//! or on a slow source) holds its slot and not the others. Lines are kept in listing order: an
+//! object's lines wait in its slot until every object before it is decided, and only then are
+//! counted and given to the next part, so the checkpoint's `after_key` is the last key with
+//! everything before it decided, and a run continued from it asks again at most a window of
+//! objects (every write is idempotent). Listing, lookups, flushes, pauses and the end are asked
+//! only with no object's effect outstanding. A zip's members are walked one at a time in its
+//! slot. Of two objects with the same bytes in the window, the one staged second waits until
+//! the first is decided, then finds it `seen`, as one object at a time would.
 //!
 //! Every write it asks for is create-only: a blob's key is its SHA-256, a conflict (other
 //! bytes at the key, or an object there with no SHA-256 to compare) goes aside under
@@ -229,6 +243,19 @@ pub enum Answer {
         #[serde(default)]
         mimetype: Option<String>,
     },
+    /// Effects of objects in the window ([`Phase::Window`]) that have ended, each with the
+    /// effect it answers; those not here are still under way.
+    Each {
+        #[serde(default)]
+        each: Vec<Answered>,
+    },
+}
+
+/// One effect of an object in the window, and its outcome ([`Answer::Each`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Answered {
+    pub ask: Ask,
+    pub outcome: Outcome,
 }
 
 /// Every outcome: a common reply (`done`, `failed`) or an [`Answer`].
@@ -278,6 +305,8 @@ pub enum Phase {
     Flushing,
     Reporting,
     Done,
+    /// The objects in the window ([`Import::window`]) are asked for, each in its own phase.
+    Window,
 }
 
 /// The object in hand.
@@ -297,6 +326,132 @@ pub struct Current {
     /// The walk of its members, once it is a zip being opened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub walk: Option<Walking>,
+}
+
+impl Current {
+    /// An object taken, nothing known of it yet.
+    fn of(object: Object) -> Current {
+        Current {
+            object,
+            metrics: None,
+            decision: None,
+            key: None,
+            reopen: false,
+            walk: None,
+        }
+    }
+}
+
+/// An object in the window (plan.md V1): its own phase, the effect it waits on, and, once it
+/// is decided, its lines, kept until every object before it is decided.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Slot {
+    /// The object; none only while it is stepped (as [`Import::current`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<Current>,
+    #[serde(default)]
+    pub phase: Phase,
+    /// The effect it asked and waits on (or asks again after its pause).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asked: Vec<Effect>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub attempt: u32,
+    /// Paused after a failure: asked again at this time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_at_ms: Option<i64>,
+    /// Its lines, once decided.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided: Option<Decided>,
+    /// The last key listed after it and not taken by this run (another shard's, or outside
+    /// the job): the checkpoint moves past it with this object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub then_after: Option<String>,
+    /// Let go undecided (the write budget is spent): neither it nor any object after it is
+    /// recorded, and a later run asks for them again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dropped: bool,
+}
+
+/// What an object in the window came to: its own line (none for an object let go of without
+/// one) and its members' lines.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Decided {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<ManifestLine>,
+    /// Its bytes were read (counted in `bytes_read`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub read: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<ManifestLine>,
+}
+
+impl Slot {
+    fn new(current: Current) -> Slot {
+        Slot {
+            current: Some(current),
+            phase: Phase::Staging,
+            asked: Vec::new(),
+            attempt: 0,
+            retry_at_ms: None,
+            decided: None,
+            then_after: None,
+            dropped: false,
+        }
+    }
+
+    /// Still to be decided: in hand.
+    fn open(&self) -> bool {
+        self.decided.is_none() && !self.dropped
+    }
+
+    /// Its effect is with the host.
+    fn in_flight(&self) -> bool {
+        self.open() && !self.asked.is_empty() && self.retry_at_ms.is_none()
+    }
+
+    /// Staged, and waiting for an object of the same bytes to be decided first.
+    fn twin_waits(&self) -> bool {
+        self.open()
+            && self.asked.is_empty()
+            && self.retry_at_ms.is_none()
+            && self.phase == Phase::Staging
+            && self.current.as_ref().is_some_and(|c| c.metrics.is_some())
+    }
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+fn is_one(n: &u32) -> bool {
+    *n == 1
+}
+
+/// What an object's step comes to: the one-object run and the window each go on from it.
+enum Then {
+    /// Ask these for the object in hand, in this phase.
+    Ask(Phase, Vec<Effect>),
+    /// Ask these again after a pause of `ms` (the window's retry).
+    Pause(u64, Phase, Vec<Effect>),
+    /// The object is decided.
+    Decided(Object, Box<Decided>),
+    /// Wait until an object of the same bytes in the window is decided.
+    Twin,
+    /// No object in hand.
+    Nothing,
+    /// The write budget is spent before its write.
+    Spent,
+}
+
+/// An object listed, as the run takes it.
+enum Take {
+    /// Not this run's (another shard's, or past the job's keys).
+    No(Object),
+    /// Decided without reading it (unchanged, or too large).
+    Decided(Object, ManifestLine),
+    /// To be staged.
+    Stage(Current, Ask),
 }
 
 /// A zip's walk ([`pigeon_content_archive::plan`]) in progress: the members still to do, the
@@ -367,7 +522,20 @@ pub struct Import {
     pub token: Option<String>,
     pub listed_all: bool,
     pub known: BTreeMap<String, Known>,
+    /// The object in hand, one at a time (a [`Import::width`] of 1, and a run recorded
+    /// before 0.4.3: a resumed run finishes it so, then goes on with its window).
     pub current: Option<Current>,
+    /// The objects in hand, in listing order, with a width over 1 (plan.md V1): left out
+    /// while empty, so a run of one object at a time records as before.
+    #[serde(skip_serializing_if = "VecDeque::is_empty")]
+    pub window: VecDeque<Slot>,
+    /// How many objects it holds undecided at once: set by the host ([`Import::set_width`]);
+    /// 1 when none is set.
+    #[serde(skip_serializing_if = "is_one")]
+    pub width: u32,
+    /// The write budget ran out in the window: the run ends once nothing is under way.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub spent_out: bool,
     /// SHA-256 values stored or confirmed in this run: at most [`SEEN_MAX`], so the snapshot
     /// stays small whatever the run's length.
     pub seen: BTreeSet<String>,
@@ -425,6 +593,9 @@ impl Import {
             listed_all: false,
             known: BTreeMap::new(),
             current: None,
+            window: VecDeque::new(),
+            width: 1,
+            spent_out: false,
             seen: BTreeSet::new(),
             attempt: 0,
             retry: None,
@@ -476,6 +647,34 @@ impl Import {
     fn timings_value(&self, env: &Env) -> Option<Value> {
         let t = self.timings_now(env);
         (!t.is_empty()).then(|| json!(t))
+    }
+
+    /// Sets how many objects the run holds undecided at once (plan.md V1; 0 is 1). Set by the
+    /// host each time it steps the run; a run with objects in hand finishes them, then fills
+    /// its window to the new width.
+    pub fn set_width(&mut self, width: u32) {
+        self.width = width.max(1);
+    }
+
+    /// Whether the effects it asks now are its window's ([`Phase::Window`]): the host answers
+    /// each as it ends, by [`Answer::Each`], and may start the next ones before the others end.
+    pub fn in_window(&self) -> bool {
+        self.phase == Phase::Window
+    }
+
+    /// The source keys of the objects in hand: what the host may hold for the run (its
+    /// staged bytes, a zip it walks), and nothing else.
+    pub fn holding(&self) -> BTreeSet<String> {
+        self.current
+            .iter()
+            .chain(
+                self.window
+                    .iter()
+                    .filter(|s| s.open())
+                    .filter_map(|s| s.current.as_ref()),
+            )
+            .map(|c| c.object.key.clone())
+            .collect()
     }
 
     /// Stops the run after the object in hand, as reaching `stop_at_ms` does: the part and
@@ -764,7 +963,61 @@ impl Import {
         }
     }
 
+    /// How an object listed is taken: not this run's, decided unread, or to be staged.
+    fn take(&self, env: &Env, o: Object) -> Take {
+        if !self.job.takes(&o.key, o.size) {
+            return Take::No(o);
+        }
+        if self.job.skip_over.is_some_and(|max| o.size > max) {
+            let d = Decision {
+                verdict: Verdict::Skipped,
+                reason: Reason::Flagged,
+            };
+            let line = self.line(env, &o, None, d, vec![Flag::TooLarge], None, None);
+            return Take::Decided(o, line);
+        }
+        let known = self.known.get(&o.key).cloned();
+        let reopen = known
+            .as_ref()
+            .is_some_and(|k| self.job.reopen_kept_archives.reopens(k));
+        if let Some(k) = known.filter(|k| {
+            !self.job.revalidate && unchanged(k, Some(o.etag.as_str()), o.size) && !reopen
+        }) {
+            let m = Metrics {
+                size: k.size,
+                sha256: k.sha256.clone(),
+                blake3: k.blake3.clone(),
+                simhash: None,
+                mime: k.mime.clone(),
+                kind: k.kind,
+            };
+            let d = Decision {
+                verdict: Verdict::Unchanged,
+                reason: Reason::SameSource,
+            };
+            let key = blob_key(&k.sha256).ok();
+            let flags = pigeon_content_archive::Flag::parse_list(&k.flags.join(","));
+            let line = self.line(env, &o, Some(&m), d, flags, key, None);
+            return Take::Decided(o, line);
+        }
+        let stage = Ask::Stage {
+            key: o.key.clone(),
+            size: o.size,
+            etag: Some(o.etag.clone()).filter(|e| !e.is_empty()),
+            fingerprint: self.job.fingerprints,
+            member: None,
+        };
+        let mut c = Current::of(o);
+        c.reopen = reopen;
+        Take::Stage(c, stage)
+    }
+
+    /// The next object, one at a time; with a width over 1 (or objects in the window), the
+    /// window's ([`Import::fill`]).
     fn next(&mut self, env: &Env) -> Step<Effect, Report> {
+        if self.width > 1 || !self.window.is_empty() {
+            return self.fill(env, Vec::new());
+        }
         loop {
             if self.open.len() >= PART_LINES {
                 return self.flush(env);
@@ -781,89 +1034,89 @@ impl Import {
                 }
                 return self.list(env);
             };
-            if !self.job.takes(&o.key, o.size) {
-                self.after = Some(o.key.clone());
-                continue;
+            match self.take(env, o) {
+                Take::No(o) => self.after = Some(o.key),
+                Take::Decided(o, line) => self.finish(&o, line, false),
+                Take::Stage(c, stage) => {
+                    self.current = Some(c);
+                    return self.ask(Phase::Staging, vec![Effect::Ask(stage)]);
+                }
             }
-            if self.job.skip_over.is_some_and(|max| o.size > max) {
-                let d = Decision {
-                    verdict: Verdict::Skipped,
-                    reason: Reason::Flagged,
-                };
-                let line = self.line(env, &o, None, d, vec![Flag::TooLarge], None, None);
-                self.finish(&o, line, false);
-                continue;
-            }
-            let known = self.known.get(&o.key).cloned();
-            let reopen = known
-                .as_ref()
-                .is_some_and(|k| self.job.reopen_kept_archives.reopens(k));
-            if let Some(k) = known.filter(|k| {
-                !self.job.revalidate && unchanged(k, Some(o.etag.as_str()), o.size) && !reopen
-            }) {
-                let m = Metrics {
-                    size: k.size,
-                    sha256: k.sha256.clone(),
-                    blake3: k.blake3.clone(),
-                    simhash: None,
-                    mime: k.mime.clone(),
-                    kind: k.kind,
-                };
-                let d = Decision {
-                    verdict: Verdict::Unchanged,
-                    reason: Reason::SameSource,
-                };
-                let key = blob_key(&k.sha256).ok();
-                let flags = pigeon_content_archive::Flag::parse_list(&k.flags.join(","));
-                let line = self.line(env, &o, Some(&m), d, flags, key, None);
-                self.finish(&o, line, false);
-                continue;
-            }
-            let stage = Ask::Stage {
-                key: o.key.clone(),
-                size: o.size,
-                etag: Some(o.etag.clone()).filter(|e| !e.is_empty()),
-                fingerprint: self.job.fingerprints,
-                member: None,
-            };
-            self.current = Some(Current {
-                object: o,
-                metrics: None,
-                decision: None,
-                key: None,
-                reopen,
-                walk: None,
-            });
-            return self.ask(Phase::Staging, vec![Effect::Ask(stage)]);
         }
     }
 
-    fn staged(&mut self, env: &Env, metrics: Metrics) -> Step<Effect, Report> {
+    /// One object at a time: what its step comes to.
+    fn drive(&mut self, env: &Env, then: Then) -> Step<Effect, Report> {
+        match then {
+            Then::Ask(phase, effects) => self.ask(phase, effects),
+            // Only the window pauses an object or makes it wait for a twin: here neither
+            // comes, and the object is asked again.
+            Then::Pause(_, phase, effects) => self.ask(phase, effects),
+            Then::Twin => self.next(env),
+            Then::Decided(o, d) => {
+                self.current = None;
+                self.commit(&o, *d);
+                self.next(env)
+            }
+            Then::Nothing => self.next(env),
+            Then::Spent => self.out_of_budget(env),
+        }
+    }
+
+    /// Counts an object decided and gives its lines to the next part: its own, then its
+    /// members'.
+    fn commit(&mut self, o: &Object, d: Decided) {
+        match d.line {
+            Some(line) => self.finish(o, line, d.read),
+            None => self.after = Some(o.key.clone()),
+        }
+        for l in d.members {
+            self.recorded(l);
+        }
+    }
+
+    fn staged(&mut self, env: &Env, metrics: Metrics) -> Then {
         self.attempt = 0;
         let sha = metrics.sha256.clone();
         let Some(c) = self.current.as_mut() else {
-            return self.next(env);
+            return Then::Nothing;
         };
         c.metrics = Some(metrics);
+        if self.twin_in_hand(&sha) {
+            return Then::Twin;
+        }
         if self.seen.contains(&sha) {
             return self.decided(env, &Lookup::SeenInRun);
         }
         match blob_key(&sha) {
-            Ok(key) => self.ask(Phase::Heading, vec![Effect::Ask(Ask::Head { key })]),
+            Ok(key) => Then::Ask(Phase::Heading, vec![Effect::Ask(Ask::Head { key })]),
             Err(p) => self.failed_object(env, &p),
         }
     }
 
-    fn decided(&mut self, env: &Env, lookup: &Lookup) -> Step<Effect, Report> {
+    /// Whether another object in the window has the bytes `sha256` and is on its way to a
+    /// decision (not itself waiting for a twin).
+    fn twin_in_hand(&self, sha256: &str) -> bool {
+        self.window.iter().any(|s| {
+            s.open()
+                && !s.twin_waits()
+                && s.current
+                    .as_ref()
+                    .and_then(|c| c.metrics.as_ref())
+                    .is_some_and(|m| m.sha256 == sha256)
+        })
+    }
+
+    fn decided(&mut self, env: &Env, lookup: &Lookup) -> Then {
         self.attempt = 0;
         let dry = self.job.dry_run;
         let run = self.job.run.clone();
         let max_depth = self.job.limits.max_depth;
         let Some(c) = self.current.as_mut() else {
-            return self.next(env);
+            return Then::Nothing;
         };
         let Some(m) = c.metrics.clone() else {
-            return self.next(env);
+            return Then::Nothing;
         };
         let d = decide(&m, lookup, dry);
         c.decision = Some(d);
@@ -878,30 +1131,30 @@ impl Import {
                 from: c.object.key.clone(),
                 sha256: m.sha256.clone(),
             };
-            return self.ask(Phase::Opening, vec![Effect::Ask(open)]);
+            return Then::Ask(Phase::Opening, vec![Effect::Ask(open)]);
         }
         self.write_or_settle(env)
     }
 
     /// Writes the object in hand when its decision says so (within the budget), then records
     /// it.
-    fn write_or_settle(&mut self, env: &Env) -> Step<Effect, Report> {
+    fn write_or_settle(&mut self, env: &Env) -> Then {
         let dry = self.job.dry_run;
         let Some(c) = self.current.as_mut() else {
-            return self.next(env);
+            return Then::Nothing;
         };
         let (Some(m), Some(d)) = (c.metrics.clone(), c.decision) else {
-            return self.next(env);
+            return Then::Nothing;
         };
         let writes = !dry && matches!(d.verdict, Verdict::Upload | Verdict::Conflict);
         let Some(key) = c.key.clone().filter(|_| writes) else {
             return self.settle(env);
         };
         if self.over_budget(m.size) {
-            return self.out_of_budget(env);
+            return Then::Spent;
         }
         let Some(c) = self.current.as_ref() else {
-            return self.next(env);
+            return Then::Nothing;
         };
         let put = Ask::Put {
             from: c.object.key.clone(),
@@ -912,19 +1165,32 @@ impl Import {
             multipart: m.size > SINGLE_MAX,
             member: None,
         };
-        self.ask(Phase::Putting, vec![Effect::Ask(put)])
+        Then::Ask(Phase::Putting, vec![Effect::Ask(put)])
     }
 
-    /// Whether one more write of `size` bytes passes the budget.
+    /// Whether one more write of `size` bytes passes the budget, with the writes the window
+    /// has under way.
     fn over_budget(&self, size: u64) -> bool {
+        let (puts, put_bytes) = self
+            .window
+            .iter()
+            .filter(|s| s.open())
+            .flat_map(|s| s.asked.iter())
+            .fold((0u64, 0u64), |(n, b), e| match e {
+                Effect::Ask(Ask::Put { size, .. }) => (n + 1, b.saturating_add(*size)),
+                _ => (n, b),
+            });
         let over_writes = self
             .budget
             .writes
-            .is_some_and(|w| self.spent.writes.saturating_add(1) > w);
-        let over_bytes = self
-            .budget
-            .bytes
-            .is_some_and(|b| self.spent.bytes.saturating_add(size) > b);
+            .is_some_and(|w| self.spent.writes.saturating_add(puts).saturating_add(1) > w);
+        let over_bytes = self.budget.bytes.is_some_and(|b| {
+            self.spent
+                .bytes
+                .saturating_add(put_bytes)
+                .saturating_add(size)
+                > b
+        });
         over_writes || over_bytes
     }
 
@@ -946,13 +1212,13 @@ impl Import {
         entries: Vec<Raw>,
         hides: bool,
         mimetype: Option<String>,
-    ) -> Step<Effect, Report> {
+    ) -> Then {
         self.attempt = 0;
         let keep = self.job.keep_archives;
         let mut limits = self.job.limits.clone();
         limits.max_entries = limits.max_entries.min(MEMBERS_MAX);
         let Some(c) = self.current.as_mut() else {
-            return self.next(env);
+            return Then::Nothing;
         };
         let size = c.metrics.as_ref().map_or(c.object.size, |m| m.size);
         let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
@@ -976,10 +1242,10 @@ impl Import {
 
     /// The next member of the zip in hand: one skipped is recorded unread; one to read is
     /// staged. With none left, the zip itself.
-    fn next_member(&mut self, env: &Env) -> Step<Effect, Report> {
+    fn next_member(&mut self, env: &Env) -> Then {
         loop {
             let Some(c) = self.current.as_mut() else {
-                return self.next(env);
+                return Then::Nothing;
             };
             let Some(w) = c.walk.as_mut() else {
                 return self.write_or_settle(env);
@@ -1015,7 +1281,7 @@ impl Import {
                         decision: None,
                         key: None,
                     });
-                    return self.ask(Phase::MemberStaging, vec![Effect::Ask(stage)]);
+                    return Then::Ask(Phase::MemberStaging, vec![Effect::Ask(stage)]);
                 }
             }
         }
@@ -1028,7 +1294,7 @@ impl Import {
             .and_then(|w| w.member.as_mut())
     }
 
-    fn member_staged(&mut self, env: &Env, metrics: Metrics) -> Step<Effect, Report> {
+    fn member_staged(&mut self, env: &Env, metrics: Metrics) -> Then {
         self.attempt = 0;
         let sha = metrics.sha256.clone();
         let Some(h) = self.in_hand() else {
@@ -1039,17 +1305,17 @@ impl Import {
             return self.member_decided(env, &Lookup::SeenInRun);
         }
         match blob_key(&sha) {
-            Ok(key) => self.ask(Phase::MemberHeading, vec![Effect::Ask(Ask::Head { key })]),
+            Ok(key) => Then::Ask(Phase::MemberHeading, vec![Effect::Ask(Ask::Head { key })]),
             Err(p) => self.member_failed(env, &p),
         }
     }
 
-    fn member_decided(&mut self, env: &Env, lookup: &Lookup) -> Step<Effect, Report> {
+    fn member_decided(&mut self, env: &Env, lookup: &Lookup) -> Then {
         self.attempt = 0;
         let dry = self.job.dry_run;
         let run = self.job.run.clone();
         let Some(from) = self.current.as_ref().map(|c| c.object.key.clone()) else {
-            return self.next(env);
+            return Then::Nothing;
         };
         let Some(h) = self.in_hand() else {
             return self.next_member(env);
@@ -1071,7 +1337,7 @@ impl Import {
         h.key = Some(key.clone());
         let index = h.entry.index;
         if self.over_budget(m.size) {
-            return self.out_of_budget(env);
+            return Then::Spent;
         }
         let put = Ask::Put {
             from,
@@ -1082,10 +1348,10 @@ impl Import {
             multipart: m.size > SINGLE_MAX,
             member: Some(index),
         };
-        self.ask(Phase::MemberPutting, vec![Effect::Ask(put)])
+        Then::Ask(Phase::MemberPutting, vec![Effect::Ask(put)])
     }
 
-    fn member_put_done(&mut self, env: &Env) -> Step<Effect, Report> {
+    fn member_put_done(&mut self, env: &Env) -> Then {
         self.attempt = 0;
         if let Some(size) = self
             .in_hand()
@@ -1100,7 +1366,7 @@ impl Import {
 
     /// Records the member in hand as decided: a nested archive is kept whole, flagged
     /// `not_opened` (only one level is walked).
-    fn member_settle(&mut self, env: &Env) -> Step<Effect, Report> {
+    fn member_settle(&mut self, env: &Env) -> Then {
         let Some(h) = self
             .current
             .as_mut()
@@ -1125,7 +1391,7 @@ impl Import {
         self.next_member(env)
     }
 
-    fn member_failed(&mut self, env: &Env, problems: &Problems) -> Step<Effect, Report> {
+    fn member_failed(&mut self, env: &Env, problems: &Problems) -> Then {
         self.attempt = 0;
         let Some(h) = self
             .current
@@ -1201,11 +1467,11 @@ impl Import {
     /// Every member done: when the run does not keep archives and the zip was opened
     /// completely with every member held, its own bytes are not written (`not_kept`, with the
     /// proof); otherwise it is written as any object is.
-    fn walked(&mut self, env: &Env) -> Step<Effect, Report> {
+    fn walked(&mut self, env: &Env) -> Then {
         let keep = self.job.keep_archives;
         let max_depth = self.job.limits.max_depth;
         let Some(c) = self.current.as_ref() else {
-            return self.next(env);
+            return Then::Nothing;
         };
         let (Some(m), Some(d), Some(w)) = (c.metrics.as_ref(), c.decision, c.walk.as_ref()) else {
             return self.write_or_settle(env);
@@ -1232,7 +1498,7 @@ impl Import {
         self.write_or_settle(env)
     }
 
-    fn put_done(&mut self, env: &Env) -> Step<Effect, Report> {
+    fn put_done(&mut self, env: &Env) -> Then {
         self.attempt = 0;
         if let Some(m) = self.current.as_ref().and_then(|c| c.metrics.as_ref()) {
             self.spent.writes += 1;
@@ -1241,16 +1507,16 @@ impl Import {
         self.settle(env)
     }
 
-    /// Records the object in hand as decided, then its members' lines, and goes on. A zip
-    /// not walked carries why (`content.archive::fate`): another archive type is
-    /// `not_opened`, one too large to hold whole `over_spool`; a duplicate is not opened again.
-    fn settle(&mut self, env: &Env) -> Step<Effect, Report> {
+    /// The object in hand decided: its line, then its members'. A zip not walked carries why
+    /// (`content.archive::fate`): another archive type is `not_opened`, one too large to hold
+    /// whole `over_spool`; a duplicate is not opened again.
+    fn settle(&mut self, env: &Env) -> Then {
         let max_depth = self.job.limits.max_depth;
         let Some(mut c) = self.current.take() else {
-            return self.next(env);
+            return Then::Nothing;
         };
         let (Some(m), Some(d)) = (c.metrics.as_ref(), c.decision) else {
-            return self.next(env);
+            return Then::Nothing;
         };
         let walk = c.walk.take();
         let (flags, note, extracted, members) = match walk {
@@ -1278,17 +1544,20 @@ impl Import {
         let mut line = self.line(env, &c.object, Some(m), d, flags, key, None);
         line.not_opened = note;
         line.extracted = extracted;
-        self.finish(&c.object, line, true);
-        for l in members {
-            self.recorded(l);
-        }
-        self.next(env)
+        Then::Decided(
+            c.object,
+            Box::new(Decided {
+                line: Some(line),
+                read: true,
+                members,
+            }),
+        )
     }
 
-    fn failed_object(&mut self, env: &Env, problems: &Problems) -> Step<Effect, Report> {
+    fn failed_object(&mut self, env: &Env, problems: &Problems) -> Then {
         self.attempt = 0;
         let Some(c) = self.current.take() else {
-            return self.next(env);
+            return Then::Nothing;
         };
         let d = Decision {
             verdict: Verdict::Failed,
@@ -1307,12 +1576,336 @@ impl Import {
             None,
             error,
         );
-        self.finish(&c.object, line, c.metrics.is_some());
         // A zip whose own write failed after its members: their lines stand.
-        for l in c.walk.map(|w| w.lines).unwrap_or_default() {
-            self.recorded(l);
+        let members = c.walk.map(|w| w.lines).unwrap_or_default();
+        Then::Decided(
+            c.object,
+            Box::new(Decided {
+                line: Some(line),
+                read: c.metrics.is_some(),
+                members,
+            }),
+        )
+    }
+
+    /// The object in hand's answer in its phase; none for an answer the phase does not
+    /// expect.
+    fn answered(&mut self, env: &Env, outcome: Outcome) -> Option<Then> {
+        Some(match (self.phase, outcome) {
+            (Phase::Staging, Outcome::Answer(Answer::Staged { metrics })) => {
+                self.staged(env, metrics)
+            }
+            (Phase::Heading, Outcome::Answer(Answer::Head { head })) => {
+                let lookup = head.map_or(Lookup::Absent, Lookup::Present);
+                self.decided(env, &lookup)
+            }
+            (Phase::Putting, Outcome::Reply(Reply::Done)) => self.put_done(env),
+            (
+                Phase::Opening,
+                Outcome::Answer(Answer::Directory {
+                    entries,
+                    hides,
+                    mimetype,
+                }),
+            ) => self.opened(env, entries, hides, mimetype),
+            (Phase::MemberStaging, Outcome::Answer(Answer::Staged { metrics })) => {
+                self.member_staged(env, metrics)
+            }
+            (Phase::MemberHeading, Outcome::Answer(Answer::Head { head })) => {
+                let lookup = head.map_or(Lookup::Absent, Lookup::Present);
+                self.member_decided(env, &lookup)
+            }
+            (Phase::MemberPutting, Outcome::Reply(Reply::Done)) => self.member_put_done(env),
+            _ => return None,
+        })
+    }
+
+    /// The object in hand's effect failed for good: what its phase does with it.
+    fn object_failed(&mut self, env: &Env, problems: &Problems) -> Then {
+        match self.phase {
+            // A directory that does not read: the zip is kept whole, flagged.
+            Phase::Opening => {
+                if let Some(w) = self.current.as_mut().and_then(|c| c.walk.as_mut()) {
+                    w.flags = vec![Flag::Unreadable];
+                }
+                self.walked(env)
+            }
+            Phase::MemberStaging | Phase::MemberHeading | Phase::MemberPutting => {
+                self.member_failed(env, problems)
+            }
+            _ => self.failed_object(env, problems),
         }
-        self.next(env)
+    }
+
+    /// The pause before asking again after a failure: the problems' own, or the backoff of
+    /// this attempt.
+    fn backoff(&self, problems: &Problems) -> u64 {
+        let i = usize::try_from(self.attempt.saturating_sub(1)).unwrap_or(0);
+        problems
+            .iter()
+            .filter_map(|p| match p.next {
+                Some(Next::Retry { after_ms }) => Some(after_ms),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(BACKOFF_MS[i.min(BACKOFF_MS.len() - 1)])
+    }
+
+    // The window (plan.md V1).
+
+    /// Whether an object of the window other than slot `i` has slot `i`'s bytes and is on its
+    /// way to a decision (not itself waiting for a twin).
+    fn twin_in_hand_besides(&self, i: usize) -> bool {
+        let sha = |s: &Slot| {
+            s.current
+                .as_ref()
+                .and_then(|c| c.metrics.as_ref())
+                .map(|m| m.sha256.clone())
+        };
+        let Some(mine) = self.window.get(i).and_then(sha) else {
+            return false;
+        };
+        self.window
+            .iter()
+            .enumerate()
+            .any(|(j, s)| j != i && s.open() && !s.twin_waits() && sha(s).as_ref() == Some(&mine))
+    }
+
+    /// Steps the object of slot `i` with `outcome` (none: its twin is decided, so it goes on
+    /// from its stage): its state is the run's object in hand while it is stepped. Answers the
+    /// effects it asks now.
+    fn step_slot(&mut self, env: &Env, i: usize, outcome: Option<Outcome>) -> Vec<Effect> {
+        let Some(s) = self.window.get_mut(i) else {
+            return Vec::new();
+        };
+        self.current = s.current.take();
+        self.phase = s.phase;
+        self.attempt = s.attempt;
+        let asked = std::mem::take(&mut s.asked);
+        let then = match outcome {
+            // A twin decided: staged again, as answered.
+            None => match self.current.as_ref().and_then(|c| c.metrics.clone()) {
+                Some(m) => self.staged(env, m),
+                None => Then::Nothing,
+            },
+            Some(Outcome::Reply(Reply::Failed { problems })) => {
+                self.attempt += 1;
+                if self.attempt < ATTEMPTS {
+                    Then::Pause(self.backoff(&problems), self.phase, asked)
+                } else {
+                    self.attempt = 0;
+                    self.object_failed(env, &problems)
+                }
+            }
+            Some(o) => self
+                .answered(env, o)
+                .unwrap_or(Then::Ask(self.phase, asked)),
+        };
+        let current = self.current.take();
+        let attempt = std::mem::take(&mut self.attempt);
+        self.phase = Phase::Window;
+        // With the budget spent, the objects after the first let go are let go too; those
+        // before it go on (to a decision that writes nothing, or to the same end).
+        let spent_out = self.spent_out
+            && self
+                .window
+                .iter()
+                .position(|s| s.dropped)
+                .is_some_and(|first| first < i);
+        let Some(s) = self.window.get_mut(i) else {
+            return Vec::new();
+        };
+        s.current = current;
+        s.attempt = attempt;
+        match then {
+            Then::Ask(..) | Then::Pause(..) | Then::Twin if spent_out => s.dropped = true,
+            Then::Ask(phase, effects) => {
+                s.phase = phase;
+                s.asked = effects.clone();
+                return effects;
+            }
+            Then::Pause(ms, phase, effects) => {
+                s.phase = phase;
+                s.asked = effects;
+                let ms = i64::try_from(ms).unwrap_or(i64::MAX);
+                s.retry_at_ms = Some(env.now_ms.saturating_add(ms));
+            }
+            Then::Twin => {}
+            Then::Decided(o, d) => {
+                s.current = Some(Current::of(o));
+                s.decided = Some(*d);
+                if let Some(line) = s.decided.as_ref().and_then(|d| d.line.clone()) {
+                    // Seen at once, so a twin waiting on it finds it.
+                    self.remember(&line);
+                }
+            }
+            Then::Nothing => s.decided = Some(Decided::default()),
+            Then::Spent => {
+                s.dropped = true;
+                self.spent_out = true;
+            }
+        }
+        Vec::new()
+    }
+
+    /// The effects the window waits on, in listing order.
+    fn outstanding(&self) -> Vec<Effect> {
+        self.window
+            .iter()
+            .filter(|s| s.in_flight())
+            .flat_map(|s| s.asked.iter().cloned())
+            .collect()
+    }
+
+    /// Effects of the window answered: each given to the object that asked it, in listing
+    /// order (so of two objects of the same bytes staged together, the first is decided first).
+    fn windowed(&mut self, env: &Env, each: Vec<Answered>) -> Step<Effect, Report> {
+        let mut found: Vec<(usize, Outcome)> = Vec::new();
+        for a in each {
+            let asked = Effect::Ask(a.ask);
+            let Some(i) = self.window.iter().enumerate().position(|(i, s)| {
+                s.in_flight() && s.asked.first() == Some(&asked) && !found.iter().any(|f| f.0 == i)
+            }) else {
+                continue;
+            };
+            found.push((i, a.outcome));
+        }
+        found.sort_by_key(|f| f.0);
+        let mut fresh = Vec::new();
+        for (i, outcome) in found {
+            fresh.extend(self.step_slot(env, i, Some(outcome)));
+        }
+        self.fill(env, fresh)
+    }
+
+    /// Fills the window: records the objects decided at its front, asks again those whose
+    /// pause is over and those a twin waited on, and takes objects from the page while fewer
+    /// than [`Import::width`] are undecided. With nothing under way: a pause, or what one
+    /// object at a time does between objects (a flush, a listing, the end).
+    fn fill(&mut self, env: &Env, mut fresh: Vec<Effect>) -> Step<Effect, Report> {
+        loop {
+            while self.window.front().is_some_and(|s| s.decided.is_some()) {
+                if let Some(s) = self.window.pop_front() {
+                    if let (Some(c), Some(d)) = (s.current, s.decided) {
+                        self.commit(&c.object, d);
+                    }
+                    if let Some(k) = s.then_after {
+                        self.after = Some(k);
+                    }
+                }
+            }
+            for i in 0..self.window.len() {
+                let s = &mut self.window[i];
+                if s.open() && s.retry_at_ms.is_some_and(|at| at <= env.now_ms) {
+                    s.retry_at_ms = None;
+                    fresh.extend(s.asked.iter().cloned());
+                    continue;
+                }
+                let waits = s.twin_waits();
+                if waits && !self.twin_in_hand_besides(i) {
+                    fresh.extend(self.step_slot(env, i, None));
+                }
+            }
+            if self.window.front().is_some_and(|s| s.decided.is_some()) {
+                continue;
+            }
+            while !self.spent_out
+                && !self.stops(env)
+                && self.open.len() < PART_LINES
+                && self.window.iter().filter(|s| s.open()).count()
+                    < usize::try_from(self.width.max(1)).unwrap_or(usize::MAX)
+            {
+                // A key listed twice (a job's `keys`) waits for the first to be decided.
+                let Some(o) = self
+                    .page
+                    .front()
+                    .filter(|o| {
+                        !self.window.iter().any(|s| {
+                            s.open() && s.current.as_ref().is_some_and(|c| c.object.key == o.key)
+                        })
+                    })
+                    .cloned()
+                else {
+                    break;
+                };
+                self.page.pop_front();
+                match self.take(env, o) {
+                    Take::No(o) => match self.window.back_mut() {
+                        Some(last) => last.then_after = Some(o.key),
+                        None => self.after = Some(o.key),
+                    },
+                    Take::Decided(o, line) => {
+                        if self.window.is_empty() {
+                            self.finish(&o, line, false);
+                        } else {
+                            let mut s = Slot::new(Current::of(o));
+                            s.decided = Some(Decided {
+                                line: Some(line),
+                                read: false,
+                                members: Vec::new(),
+                            });
+                            self.window.push_back(s);
+                        }
+                    }
+                    Take::Stage(c, stage) => {
+                        let mut s = Slot::new(c);
+                        s.asked = vec![Effect::Ask(stage.clone())];
+                        self.window.push_back(s);
+                        fresh.push(Effect::Ask(stage));
+                    }
+                }
+            }
+            if !fresh.is_empty() || self.window.iter().any(Slot::in_flight) {
+                self.phase = Phase::Window;
+                self.asked = Vec::new();
+                return Step::Do(fresh);
+            }
+            if let Some(at) = self
+                .window
+                .iter()
+                .filter(|s| s.open())
+                .filter_map(|s| s.retry_at_ms)
+                .min()
+                .filter(|_| !self.spent_out)
+            {
+                let ms = u64::try_from(at.saturating_sub(env.now_ms)).unwrap_or(0);
+                self.retry = None;
+                return self.ask(Phase::Retrying, vec![Effect::Common(Common::Sleep { ms })]);
+            }
+            if !self.spent_out && self.window.iter().any(Slot::open) {
+                // Never so: every object in hand is under way, paused or waiting for a twin
+                // under way. Ended, rather than recorded past objects not decided.
+                self.window.clear();
+                return self.end(
+                    env,
+                    RunState::Failed,
+                    Some("objects were in hand with nothing asked for them".into()),
+                    false,
+                );
+            }
+            // Nothing under way and nothing to wait for: the objects still in hand are let go
+            // (the budget is spent). Those decided after the first of them are asked again by
+            // a later run.
+            self.window.clear();
+            if std::mem::take(&mut self.spent_out) {
+                return self.end(env, RunState::Stopped, None, true);
+            }
+            if self.open.len() >= PART_LINES {
+                return self.flush(env);
+            }
+            if self.stops(env) {
+                return self.end(env, RunState::Stopped, None, false);
+            }
+            if self.page.is_empty() {
+                if self.listed_all {
+                    return self.end(env, RunState::Done, None, false);
+                }
+                if !self.open.is_empty() {
+                    return self.flush(env);
+                }
+                return self.list(env);
+            }
+        }
     }
 
     /// Writes the open lines as parts, then the checkpoint, and (unless the run is ending,
@@ -1431,15 +2024,7 @@ impl Import {
     ) -> Step<Effect, Report> {
         self.attempt += 1;
         if self.attempt < ATTEMPTS {
-            let i = usize::try_from(self.attempt - 1).unwrap_or(0);
-            let ms = problems
-                .iter()
-                .filter_map(|p| match p.next {
-                    Some(Next::Retry { after_ms }) => Some(after_ms),
-                    _ => None,
-                })
-                .max()
-                .unwrap_or(BACKOFF_MS[i.min(BACKOFF_MS.len() - 1)]);
+            let ms = self.backoff(&problems);
             self.retry = Some((self.phase, asked));
             return self.ask(Phase::Retrying, vec![Effect::Common(Common::Sleep { ms })]);
         }
@@ -1450,16 +2035,15 @@ impl Import {
             .map(|p| format!("{}: {}", p.code, p.message))
             .unwrap_or_default();
         match self.phase {
-            Phase::Staging | Phase::Heading | Phase::Putting => self.failed_object(env, &problems),
-            // A directory that does not read: the zip is kept whole, flagged.
-            Phase::Opening => {
-                if let Some(w) = self.current.as_mut().and_then(|c| c.walk.as_mut()) {
-                    w.flags = vec![Flag::Unreadable];
-                }
-                self.walked(env)
-            }
-            Phase::MemberStaging | Phase::MemberHeading | Phase::MemberPutting => {
-                self.member_failed(env, &problems)
+            Phase::Staging
+            | Phase::Heading
+            | Phase::Putting
+            | Phase::Opening
+            | Phase::MemberStaging
+            | Phase::MemberHeading
+            | Phase::MemberPutting => {
+                let then = self.object_failed(env, &problems);
+                self.drive(env, then)
             }
             Phase::LookingUp => self.next(env),
             // The job and status are for the person's eyes: the run goes on without them.
@@ -1509,6 +2093,14 @@ impl Machine for Import {
 
     fn step(&mut self, env: &Env, outcome: Option<Outcome>) -> Step<Effect, Report> {
         let Some(outcome) = outcome else {
+            if self.phase == Phase::Window {
+                // Resumed: every effect the window waits on is asked again.
+                let again = self.outstanding();
+                if !again.is_empty() {
+                    return Step::Do(again);
+                }
+                return self.fill(env, Vec::new());
+            }
             if !self.asked.is_empty() {
                 return Step::Do(self.asked.clone());
             }
@@ -1518,6 +2110,20 @@ impl Machine for Import {
                 _ => Step::Wait,
             };
         };
+        if self.phase == Phase::Window {
+            let each = match outcome {
+                Outcome::Answer(Answer::Each { each }) => each,
+                // One answer alone answers the one effect under way.
+                other => match self.outstanding().as_slice() {
+                    [Effect::Ask(ask)] => vec![Answered {
+                        ask: ask.clone(),
+                        outcome: other,
+                    }],
+                    _ => Vec::new(),
+                },
+            };
+            return self.windowed(env, each);
+        }
         let asked = std::mem::take(&mut self.asked);
         match (self.phase, outcome) {
             (Phase::Done, _) => Step::Done(self.receipt()),
@@ -1533,30 +2139,6 @@ impl Machine for Import {
                 self.known = known;
                 self.next(env)
             }
-            (Phase::Staging, Outcome::Answer(Answer::Staged { metrics })) => {
-                self.staged(env, metrics)
-            }
-            (Phase::Heading, Outcome::Answer(Answer::Head { head })) => {
-                let lookup = head.map_or(Lookup::Absent, Lookup::Present);
-                self.decided(env, &lookup)
-            }
-            (Phase::Putting, Outcome::Reply(Reply::Done)) => self.put_done(env),
-            (
-                Phase::Opening,
-                Outcome::Answer(Answer::Directory {
-                    entries,
-                    hides,
-                    mimetype,
-                }),
-            ) => self.opened(env, entries, hides, mimetype),
-            (Phase::MemberStaging, Outcome::Answer(Answer::Staged { metrics })) => {
-                self.member_staged(env, metrics)
-            }
-            (Phase::MemberHeading, Outcome::Answer(Answer::Head { head })) => {
-                let lookup = head.map_or(Lookup::Absent, Lookup::Present);
-                self.member_decided(env, &lookup)
-            }
-            (Phase::MemberPutting, Outcome::Reply(Reply::Done)) => self.member_put_done(env),
             (Phase::Retrying, Outcome::Reply(Reply::Done)) => match self.retry.take() {
                 Some((phase, effects)) => self.ask(phase, effects),
                 None => self.next(env),
@@ -1566,15 +2148,18 @@ impl Machine for Import {
                 self.phase = Phase::Done;
                 Step::Done(self.receipt())
             }
-            (_, _) => {
-                // An answer this point does not expect: ask again for what it waits on.
-                if asked.is_empty() {
-                    Step::Wait
-                } else {
-                    self.asked = asked.clone();
-                    Step::Do(asked)
+            (_, outcome) => match self.answered(env, outcome) {
+                Some(then) => self.drive(env, then),
+                None => {
+                    // An answer this point does not expect: ask again for what it waits on.
+                    if asked.is_empty() {
+                        Step::Wait
+                    } else {
+                        self.asked = asked.clone();
+                        Step::Do(asked)
+                    }
                 }
-            }
+            },
         }
     }
 

@@ -28,9 +28,9 @@ pub use job::{
     shard_run, split, valid_shards,
 };
 pub use machine::{
-    ARCHIVE_SCRATCH, ATTEMPTS, Answer, Ask, BACKOFF_MS, Budget, Current, Effect, End, File, Import,
-    InHand, MEMBERS_MAX, MemberRef, Outcome, PAGE_KEYS, Phase, SEEN_MAX, SINGLE_MAX, Spent,
-    Walking, steady,
+    ARCHIVE_SCRATCH, ATTEMPTS, Answer, Answered, Ask, BACKOFF_MS, Budget, Current, Decided, Effect,
+    End, File, Import, InHand, MEMBERS_MAX, MemberRef, Outcome, PAGE_KEYS, Phase, SEEN_MAX,
+    SINGLE_MAX, Slot, Spent, Walking, steady,
 };
 
 use pigeon_kit::address::Address;
