@@ -204,6 +204,13 @@ pub fn declaration() -> Declaration {
             .input(json!({"type": "object", "properties": {}})),
     )
     .tool(
+        tool(host::federation::IMPORTS)
+            .read()
+            .shareable()
+            .describe("The space's most recent import runs: each one's id, state, when it was queued, started, updated and ended, its counters (objects, bytes, new, unchanged, duplicates, conflicts, failed, skipped), rate and time left, and how many conflicts and failures; never its source, a key, a manifest line or an error's text.")
+            .input(json!({"type": "object", "properties": {}})),
+    )
+    .tool(
         tool("answer")
             .approve()
             .describe("Approve or refuse an approval card, bound to its digest, with a passkey.")

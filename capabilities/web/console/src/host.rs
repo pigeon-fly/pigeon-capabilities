@@ -739,6 +739,7 @@ fn peers_section(peers: &[federation::PeerRead]) -> String {
         }
         h.push_str(&peer_proposers(p));
         h.push_str(&secrets::peer_secrets(p));
+        h.push_str(&imports::shared::peer_imports(p));
         h.push_str("</article>");
     }
     h.push_str("</section>\n");
@@ -1462,6 +1463,51 @@ on("[data-run-restart]", async el => {
   say("Proposal " + r.id + " continues run " + el.dataset.runRestart + " as " + r.run + ": approve it with your passkey under Proposals.");
   setTimeout(() => { location.hash = "#"; location.reload(); }, 1500);
 });
+const remoteRun = el => ({ platform: el.dataset.platform, space: el.dataset.space, run: el.dataset.run });
+on("[data-remote-run-stop]", async el => {
+  const r = await post("/_pigeon/console/remote/run/stop", remoteRun(el));
+  say("Run " + el.dataset.run + " on " + el.dataset.space + ": " + (r.status || "stopping"));
+  setTimeout(() => location.reload(), 1500);
+});
+on("[data-remote-run-abandon]", async el => {
+  const r = await post("/_pigeon/console/remote/run/abandon", remoteRun(el));
+  say("Run " + el.dataset.run + " on " + el.dataset.space + ": " + (r.status || "abandoned"));
+  setTimeout(() => location.reload(), 1500);
+});
+on("[data-remote-run-restart]", async el => {
+  const r = await post("/_pigeon/console/remote/run/restart", remoteRun(el));
+  say("Proposal " + r.id + " on " + el.dataset.space + " continues run " + el.dataset.run + " as " + r.run + ": approve it with your passkey under Waiting for you.");
+  setTimeout(() => location.reload(), 2500);
+});
+function remoteStart(el) {
+  const box = el.closest("[data-space]");
+  const v = n => box.querySelector("[name=\"" + n + "\"]");
+  const num = n => { const x = v(n).value.trim(); return x === "" ? null : Number(x); };
+  const form = { account: v("account").value.trim(), endpoint: v("endpoint").value.trim(), region: v("region").value.trim(),
+    bucket: v("bucket").value.trim(), prefix: v("prefix").value, dry_run: v("dry_run").checked, max_minutes: num("max_minutes"),
+    skip_over_mib: num("skip_over_mib"), max_depth: num("max_depth"), max_entries: num("max_entries"), reason: v("reason").value.trim() };
+  return { box, body: { platform: box.dataset.platform, space: box.dataset.space, form } };
+}
+document.addEventListener("input", ev => {
+  const box = ev.target instanceof Element ? ev.target.closest(".peer-run-start") : null;
+  if (box) { const b = box.querySelector("[data-remote-run-start]"); if (b) { b.disabled = true; } }
+});
+on("[data-remote-run-check]", async el => {
+  const { box, body } = remoteStart(el);
+  const r = await post("/_pigeon/console/remote/run/check", body);
+  box.querySelector("[data-remote-run-checked]").innerHTML = r.html;
+  box.querySelector("[data-remote-run-start]").disabled = false;
+});
+on("[data-remote-run-start]", async el => {
+  const { box, body } = remoteStart(el);
+  const r = await post("/_pigeon/console/remote/run/start", body);
+  el.disabled = true;
+  const p = document.createElement("p");
+  p.textContent = "Proposal " + r.id + " on " + body.space + " waits for your passkey under Waiting for you.";
+  box.querySelector("[data-remote-run-checked]").append(p);
+  say(p.textContent);
+  setTimeout(() => location.reload(), 2500);
+});
 on("[data-stop]", async el => { await post("/_pigeon/console/proposals/stop", { id: el.dataset.stop, reason: "stopped from the console" }); location.reload(); });
 on("[data-grant-revoke]", async el => { await post("/_pigeon/console/grants/revoke", { id: el.dataset.grantRevoke }); location.reload(); });
 let grantAsked = null;
@@ -1561,7 +1607,7 @@ code{font-size:.92em;overflow-wrap:anywhere}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 input{min-height:32px;padding:0 10px;border-radius:var(--radius);border:1px solid var(--line-strong);background:var(--sunk)}
 .peer{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--line)}.peer p{margin:0}.error{color:var(--orange)}
-.peer-proposers,.peer-secrets{display:grid;gap:6px}.peer-proposers h4,.peer-secrets h4{margin:0;font-size:12px;font-weight:600}.peer-proposers ul,.peer-secrets ul{margin:0;padding-left:18px}.proposer-request{flex:1 1 320px;font-family:var(--font-mono)}
+.peer-proposers,.peer-secrets,.peer-imports{display:grid;gap:6px}.peer-proposers h4,.peer-secrets h4,.peer-imports h4{margin:0;font-size:12px;font-weight:600}.peer-proposers ul,.peer-secrets ul,.peer-imports ul{margin:0;padding-left:18px}.peer-run-start{display:grid;gap:8px}.proposer-request{flex:1 1 320px;font-family:var(--font-mono)}
 .runs td{vertical-align:top}.counters{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px}.counters b{font-weight:600;color:var(--fg)}
 .tag.run-running,.tag.run-done{color:var(--green)}.tag.run-failed,.tag.run-stopping{color:var(--orange)}.run-error td{padding-top:0}
 .fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}.field{display:grid;gap:4px;font-size:12px;color:var(--fg-2)}.field.check{display:flex;align-items:center;gap:8px;grid-column:1/-1}
