@@ -2704,11 +2704,11 @@ fn shards_together_hold_no_more_than_the_memory_budget() {
     assert!(measure.get().0 > 500 && !measure.get().1);
 }
 
-/// V2: a large object is admitted for two of its own parts, so a budget of four objects with
-/// parts of half the first read (64 MiB for 8 MiB parts) moves four at once, where parts of a
-/// whole read (0.10.0's 16 MiB) moved two.
+/// V2, as 0.12.2 counts it: a large object is admitted for two chunks or two of its own parts,
+/// whichever is more (its first read is a whole chunk), so a budget of two chunks per object
+/// moves two at once whether its parts are half a read (8 MiB) or a whole one (16 MiB).
 #[test]
-fn a_budget_of_four_large_objects_moves_four_at_once() {
+fn a_budget_of_four_large_objects_moves_two_at_once_whatever_their_parts() {
     let at_once = |part: u64| {
         let world = World::new(&source());
         for i in 0..16u8 {
@@ -2737,9 +2737,9 @@ fn a_budget_of_four_large_objects_moves_four_at_once() {
         assert!(lines.values().all(|(v, _)| v == "upload"), "{lines:?}");
         let (peak, forced) = measure.get();
         assert!(!forced && peak <= host.memory, "held {peak}");
-        peak / (2 * part)
+        peak / (2 * 1024)
     };
-    assert_eq!(at_once(512), 4, "four large objects in flight at once");
+    assert_eq!(at_once(512), 2, "two large objects in flight at once, not four");
     assert_eq!(at_once(1024), 2);
 }
 

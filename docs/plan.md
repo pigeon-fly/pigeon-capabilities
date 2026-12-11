@@ -2027,3 +2027,13 @@ to any other space is refused.
 - **pigeon-fly's own space is exempt.** Its site at pigeon.fly, `hello@` and its catch-all stay
   as they are. Only its lent names stop being served, and its own `forward_to` moves off the
   old address it names (step 7).
+
+**Found live (runtime 0.12.1).** With failed first reads paused a quarter of a second, the run
+copied 146 objects in its first 50 s with 12 retries, then reached a stretch of large objects and
+stopped deciding any: for 18 minutes no large object finished (`stage_large` stayed at 21) and
+the shards moved a few dozen objects between them, while their records were still kept. V2's
+admission counted a large object as two 8 MiB parts, so 64 MiB admitted four at once, but its
+first read is still a whole 16 MiB, and the isolate copies each body between JavaScript and
+WebAssembly. The likely end is an isolate over its 128 MB, restarted with the large objects lost
+in flight. 0.12.2 counts a large object as 0.10.0 did (two chunks, two at once). Raising it again
+waits for a measure of the isolate's real memory, not the admitted bytes.

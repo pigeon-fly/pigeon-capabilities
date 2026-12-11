@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.12.2"
+summary = "Runtime 0.12.2: the Importer admits a large object (16 MiB or more) for two chunks (32 MiB) or two of its parts, whichever is more, as 0.10.0 did, so at most two move at once under the 64 MiB budget. 0.12.1 counted two 8 MiB parts and admitted four, though each still reads a whole 16 MiB first, and the isolate ran out of memory live: no large object finished. Parts stay sized per object (8 MiB). No planning crate changed: plans as 0.11.0. Carries site 0.2.7, email.receive 0.1.1 and buckets.import 0.4.4 inline, as 0.12.1."
+
+[[entry]]
 version = "0.12.1"
 summary = "Runtime 0.12.1: a failed import effect is asked again after a quarter of a second, then five (buckets.import 0.4.4); the run's timings keep the latest message of each problem code, URL queries left out, shown in the run view and status and never shared (content.manifest 0.1.4, web.console 0.10.1). No planning crate changed: plans as 0.11.0. Carries site 0.2.7, email.receive 0.1.1 and buckets.import 0.4.4 inline."
 

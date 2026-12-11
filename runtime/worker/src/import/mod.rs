@@ -1639,8 +1639,12 @@ where
     }
 
     /// The bytes a batch will hold beside what its object holds (plan.md T4, V2): an object's
-    /// listed size, or two of its parts ([`Host::part_of`]) for one of [`Host::chunk`] or
-    /// more (read in ranges, one range read while the one before is uploaded); a member's
+    /// listed size, or for one of [`Host::chunk`] or more two chunks or two of its parts
+    /// ([`Host::part_of`]), whichever is more: its first read is a whole chunk, cut into parts
+    /// while the next range is read, and the isolate copies each body between JavaScript and
+    /// WebAssembly besides (0.12.1 counted two 8 MiB parts, held four such objects at once
+    /// under 64 MiB, and the isolate ran out of memory live: 0.12.2 counts as 0.10.0 did,
+    /// two at once, which ran for hours); a member's
     /// size, at most two chunks; a zip not held, a chunk; a `put` of an object of a chunk or
     /// more, two of its parts. What the run held of objects no longer in hand is let go of
     /// before ([`Host::release`]), so it never waits on itself. Answers the bytes and the
@@ -1648,7 +1652,7 @@ where
     fn memory_of<'e>(&self, job: &JobSpec, effects: &'e [Effect]) -> (u64, &'e str) {
         let run = &job.run;
         let two = self.chunk.saturating_mul(2);
-        let parts = |size: u64| (self.part_of)(size).saturating_mul(2);
+        let parts = |size: u64| (self.part_of)(size).saturating_mul(2).max(two);
         for e in effects {
             let Effect::Ask(ask) = e else {
                 continue;
