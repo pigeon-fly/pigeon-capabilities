@@ -274,20 +274,21 @@ pub struct StandIn {
 
 impl StandIn {
     /// The stand-in for the owner of `space` (on this platform) among `approvers`: exactly
-    /// one, the owner of a space on another platform. Why not, otherwise.
-    pub fn new(space: &SpaceRef, approvers: &[Party]) -> Result<StandIn, String> {
+    /// one, the owner of a space on another platform. `policy.invalid`, saying why, otherwise.
+    pub fn new(space: &SpaceRef, approvers: &[Party]) -> Result<StandIn, Problems> {
+        let invalid = |why: String| Problems::one(Problem::error(codes::policy::INVALID, why));
         if !space.is_local() {
-            return Err(format!("{space} is not a space on this platform"));
+            return Err(invalid(format!("{space} is not a space on this platform")));
         }
         let set = ApproverSet::of(approvers.iter().cloned());
         let by = match set.parties() {
-            [] => return Err(format!("{space} names no approvers")),
+            [] => return Err(invalid(format!("{space} names no approvers"))),
             [one] => one.clone(),
             many => {
-                return Err(format!(
+                return Err(invalid(format!(
                     "{space} names {} approvers: a change here is approved by one, so name one",
                     many.len()
-                ));
+                )));
             }
         };
         match &by {
@@ -295,24 +296,27 @@ impl StandIn {
                 space: space.clone(),
                 by,
             }),
-            other => Err(format!(
+            other => Err(invalid(format!(
                 "{other} is not the owner of a space on another platform"
-            )),
+            ))),
         }
     }
 
     /// The set the stand-in fills for a subject whose policy asks for `set`: the approver
-    /// alone, when the set is the person alone; refused when it asks for anyone else.
-    pub fn set(&self, set: &ApproverSet) -> Result<ApproverSet, String> {
+    /// alone, when the set is the person alone; `policy.denied` when it asks for anyone else.
+    pub fn set(&self, set: &ApproverSet) -> Result<ApproverSet, Problems> {
         if *set == ApproverSet::person(&self.space) {
             return Ok(ApproverSet::of([self.by.clone()]));
         }
-        Err(format!(
-            "it needs {}: on {}, which has no page, {} approves for the person alone",
-            set.words(),
-            self.space,
-            self.by
-        ))
+        Err(Problems::one(Problem::error(
+            codes::policy::DENIED,
+            format!(
+                "it needs {}: on {}, which has no page, {} approves for the person alone",
+                set.words(),
+                self.space,
+                self.by
+            ),
+        )))
     }
 
     /// The slots `filled` fills as the policy reads them: the approver's as the person's.
@@ -369,6 +373,7 @@ mod tests {
         assert!(
             StandIn::new(&home, &two)
                 .unwrap_err()
+                .to_string()
                 .contains("2 approvers")
         );
         assert!(

@@ -352,7 +352,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 Party::Owner(SpaceRef::remote(platform.to_ascii_lowercase(), space))
             })
             .collect();
-        StandIn::new(&SpaceRef::local(&self.cfg.space), &parties).map(Some)
+        StandIn::new(&SpaceRef::local(&self.cfg.space), &parties)
+            .map(Some)
+            .map_err(|p| p.to_string())
     }
 
     /// The owner of this space, as an approver.

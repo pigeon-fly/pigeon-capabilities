@@ -200,9 +200,8 @@ pub fn plan_through(
         match s.set(&decision.approvers) {
             Ok(set) => decision.approvers = set,
             Err(why) => {
-                decision.verdict = Verdict::Deny;
-                decision.approvers = pigeon_policy::ApproverSet::none();
-                decision.reason = why;
+                let at = proposal.subjects[0].to.location();
+                return Err(why.into_iter().map(|p| p.at(at.clone())).collect());
             }
         }
     }
