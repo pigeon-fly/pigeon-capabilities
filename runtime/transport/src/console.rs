@@ -68,6 +68,10 @@ pub const FEATURE_DELEGATED: &str = "delegated";
 /// Secrets for a headless console (plan.md F2): `SECRET_PROPOSE` and `SECRET_PUT` answered
 /// there, the hash approved from an approver's console through federation.
 pub const FEATURE_SECRET_REMOTE: &str = "secret_remote";
+/// A proposer proposes a stopped or idle run's continuation from its checkpoint (plan.md I2):
+/// `web.console::host::imports`' `RUN_RESTART` answered for a proposer key, as the console's
+/// Restart is for the owner (`pigeon import restart`).
+pub const FEATURE_RESTART: &str = "restart";
 /// Every feature this build's console has, as its status lists them.
 pub const FEATURES: &[&str] = &[
     FEATURE_READ_AT,
@@ -76,6 +80,7 @@ pub const FEATURES: &[&str] = &[
     FEATURE_SECRET,
     FEATURE_DELEGATED,
     FEATURE_SECRET_REMOTE,
+    FEATURE_RESTART,
 ];
 
 /// The file beside a release's bundle (`runtime/releases/<v>/compat.json`; never in the

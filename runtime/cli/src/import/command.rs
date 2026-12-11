@@ -20,6 +20,7 @@ use pigeon_buckets_import::{Budget, DestSpec, Import, JobSpec, ReopenKeptArchive
 use pigeon_content_manifest::{Report, RunState};
 use pigeon_kit::{Requirement, Run, Snapshot};
 use pigeon_spaces::host::{HostSettings, PATH};
+use pigeon_web_console::host::imports::StartForm;
 use serde_json::{Map, Value};
 
 use super::folder::Folder;
@@ -48,6 +49,21 @@ pub struct ImportArgs {
 
 #[derive(Subcommand)]
 pub enum ImportSub {
+    /// Propose a hosted run (plan.md I2): the space's Worker runs it once its approver approves
+    /// it with the passkey; nothing runs on this machine and no key is needed here but the
+    /// proposer key. The job is the console's start form's: the selection's source, the data
+    /// bucket and the account's R2. It is checked here and printed, then proposed.
+    Start(HostedStartArgs),
+    /// Propose a hosted run's continuation from its checkpoint, as the console's Restart
+    /// does: a stopped or idle run's job again, under the next run id, listing after the last
+    /// key it finished.
+    Restart {
+        /// The hosted run (as `pigeon status` lists it).
+        run: String,
+        /// Where the console answers (default: https://<the lent name>).
+        #[arg(long)]
+        origin: Option<String>,
+    },
     /// The imports kept on this machine for the space, or one of them.
     Status {
         run: Option<String>,
@@ -60,6 +76,110 @@ pub enum ImportSub {
         #[arg(long, env = "PIGEON_STATE_DIR")]
         state_dir: Option<PathBuf>,
     },
+}
+
+/// `pigeon import start`'s fields: the console's start form's, beside the selection's source.
+#[derive(clap::Args, Clone, Debug, Default)]
+pub struct HostedStartArgs {
+    /// Decide and record only: no blob is written.
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Only keys under this prefix (default: the selection's `prefix`).
+    #[arg(long)]
+    pub prefix: Option<String>,
+    /// The approved minutes: the run stops itself, checkpointed, shortly before (default 60).
+    #[arg(long)]
+    pub minutes: Option<u64>,
+    /// Objects over this many MiB are not read (skipped `too_large`).
+    #[arg(long)]
+    pub skip_over_mib: Option<u64>,
+    /// Archives nested deeper than this are kept whole.
+    #[arg(long)]
+    pub max_depth: Option<u32>,
+    /// The most members an archive is opened for.
+    #[arg(long)]
+    pub max_entries: Option<u64>,
+    /// Why, as the card shows it.
+    #[arg(long, default_value = "")]
+    pub reason: String,
+    /// Propose without asking (it is only proposed: the approver still approves it). Without
+    /// a terminal to ask at, it is proposed without asking.
+    #[arg(long)]
+    pub yes: bool,
+    /// Where the console answers (default: https://<the lent name>).
+    #[arg(long)]
+    pub origin: Option<String>,
+}
+
+/// The console's start form for `pigeon import start`: filled from the selection's `options`
+/// as the console fills it (`StartForm::from_options`), then `a`'s fields over it. The
+/// source's account, endpoint, region and bucket are the selection's only: a start is
+/// admitted only for the source the selection names.
+pub fn hosted_form(options: &Map<String, Value>, a: &HostedStartArgs) -> StartForm {
+    let mut f = StartForm::from_options(options);
+    f.dry_run = a.dry_run;
+    if let Some(p) = &a.prefix {
+        f.prefix = p.clone();
+    }
+    if a.minutes.is_some() {
+        f.max_minutes = a.minutes;
+    }
+    f.skip_over_mib = a.skip_over_mib;
+    f.max_depth = a.max_depth;
+    f.max_entries = a.max_entries;
+    f.reason = a.reason.clone();
+    f
+}
+
+/// What `pigeon import start` prints of its job before proposing it: the run, where it reads
+/// and writes, and `buckets.import`'s `check` (what it picks up, where it lists from, when it
+/// stops if it started now).
+pub fn hosted_check_text(job: &JobSpec, answer: &Value) -> String {
+    let source = serde_json::to_value(&job.source).unwrap_or(Value::Null);
+    let s = |k: &str| source[k].as_str().unwrap_or("").to_owned();
+    let mut lines = vec![
+        format!(
+            "run {}{}",
+            job.run,
+            if job.dry_run { " (dry run)" } else { "" }
+        ),
+        format!(
+            "  from bucket {} of {} at {} ({}), {}",
+            s("bucket"),
+            s("account"),
+            s("endpoint"),
+            s("region"),
+            if s("prefix").is_empty() {
+                "every key".to_owned()
+            } else {
+                format!("keys under {}", s("prefix"))
+            }
+        ),
+        format!("  into bucket {} at {}", job.dest.bucket, job.dest.endpoint),
+        format!(
+            "  picks up {}",
+            if answer["picks_up"].as_bool() == Some(true) {
+                "only the keys the job names"
+            } else {
+                "every object under the prefix"
+            }
+        ),
+        match answer["start_after"].as_str() {
+            Some(k) => format!("  lists after {k}, where the run it continues stopped"),
+            None => "  lists from the start".to_owned(),
+        },
+        match answer["stop_at_ms"].as_i64() {
+            Some(at) => format!(
+                "  stops by itself, checkpointed, at {} if it started now",
+                pigeon_kit::env::format_time(at - at % 1000)
+            ),
+            None => "  stops only when it is done or stopped".to_owned(),
+        },
+    ];
+    if let Some(over) = job.skip_over {
+        lines.push(format!("  skips objects over {} MiB", over >> 20));
+    }
+    lines.join("\n") + "\n"
 }
 
 #[derive(clap::Args, Clone, Default)]
@@ -357,6 +477,9 @@ pub async fn import(root: &Path, args: ImportArgs) -> Result<i32> {
             d.ask_stop().map_err(|e| anyhow!(e))?;
             println!("run {run} stops after the object in hand");
             Ok(0)
+        }
+        Some(ImportSub::Start(_) | ImportSub::Restart { .. }) => {
+            bail!("a hosted run is proposed to the space's console, not run here")
         }
         None => {
             if let Some(code) = state::supervise().map_err(|e| anyhow!(e))? {

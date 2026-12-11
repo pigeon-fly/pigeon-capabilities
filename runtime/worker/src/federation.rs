@@ -119,17 +119,26 @@ fn redact(line: &str, known: &[String]) -> String {
         .fold(line.to_owned(), |l, a| l.replace(a.as_str(), ADDRESS))
 }
 
-/// The proposals as another platform's console reads them, newest first: what each would do
-/// and where it is, never its inputs, who sent it or how it was approved. Any address in
-/// `known` (the forward destinations) is replaced.
+/// The proposals as another platform's console reads them, newest first: what each would do,
+/// where it is and, for one a proposer key filed, which key (its label in `labels` and its id,
+/// plan.md I3: an agent's told apart); never its inputs, how it was approved, or any other
+/// proposer's name. Any address in `known` (the forward destinations) is replaced.
 pub fn proposals_view(
     proposals: &[Proposal],
     known: &[String],
+    labels: &std::collections::BTreeMap<String, String>,
     approver: bool,
     now_ms: i64,
 ) -> Value {
     let one = |p: &Proposal| fed::SharedProposal {
         id: p.id.clone(),
+        by: pigeon_web_console::host::is_proposer_id(&p.by).then(|| {
+            let label = labels.get(&p.by).map(String::as_str);
+            redact(
+                &pigeon_web_console::host::proposer_words(&p.by, label),
+                known,
+            )
+        }),
         status: p.word(now_ms).to_owned(),
         created_ms: p.created_ms,
         expires_ms: p.expires_ms,
@@ -399,9 +408,16 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         if !moved {
             return Err(conflict("the proposal changed while it was decided"));
         }
+        let proposer = self.by_words(std::slice::from_ref(&p)).await.concat();
         self.audit(
             &p.id,
-            &crate::console::proposals::decision_record(&p, &person, remote.approve, env.now_ms),
+            &crate::console::proposals::decision_record(
+                &p,
+                &proposer,
+                &person,
+                remote.approve,
+                env.now_ms,
+            ),
         )
         .await;
         crate::log(&format!(
@@ -535,7 +551,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 let known = self.known_addresses(snapshot.as_ref()).await;
                 let proposals = self.proposals().await.map_err(refused)?;
                 let approver = self.cfg.settings.approves(&kept.space, &kept.platform);
-                proposals_view(&proposals, &known, approver, env.now_ms)
+                let labels = self
+                    .proposer_labels(proposals.iter().map(|p| p.by.as_str()))
+                    .await;
+                proposals_view(&proposals, &known, &labels, approver, env.now_ms)
             }
             fed::PROPOSERS => json!(fed::proposers_view(
                 &self.proposers_kept().await.map_err(refused)?

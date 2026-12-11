@@ -670,11 +670,23 @@ fn a_decision_is_audited_without_values() {
         outcome: None,
         write: None,
     };
-    let r = super::proposals::decision_record(&p, "owner", false, NOW);
+    let r = super::proposals::decision_record(&p, "wbp-1", "owner", false, NOW);
     let v = serde_json::to_value(&r).unwrap();
     assert_eq!(v["kind"], "decision");
     assert_eq!(v["approve"], false);
     assert_eq!(v["actor"], "wbp-1");
+    assert_eq!(v["line"], format!("proposal {} rejected by owner", p.id));
+    // A proposer key's label is in the line; the actor stays the id filed (plan.md I3).
+    let labelled = super::proposals::decision_record(&p, "claude (wbp-1)", "owner", true, NOW);
+    let v = serde_json::to_value(&labelled).unwrap();
+    assert_eq!(v["actor"], "wbp-1");
+    assert_eq!(
+        v["line"],
+        format!(
+            "proposal {} approved by owner, proposed by claude (wbp-1)",
+            p.id
+        )
+    );
     assert_eq!(v["subjects"], json!(["create bucket x"]));
     assert!(!v.to_string().contains("rough-pear"), "no record text: {v}");
 }
@@ -908,6 +920,98 @@ fn a_proposer_reads_the_status_of_its_proposals_and_the_worker() {
     );
     // Without a key: not the console's (refused).
     assert!(block(console.route(&Who::Nobody, &req, &env())).is_none());
+}
+
+/// An agent's proposals are told apart by its key's label (plan.md I3): the status lists it
+/// beside the id filed, and so does the shared read of the proposals; a proposal filed by the
+/// owner, or by a key with no label, is as before.
+#[test]
+fn a_proposer_key_s_label_is_shown_beside_its_proposals() {
+    let cfg = config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let console = Console::new(&cfg, &site, &mail, &api);
+    let inputs = inputs(&site);
+    let id = "dea7f4ebe1e6";
+    for (h, label) in [
+        (format!("{id}{}", "0".repeat(52)), "claude"),
+        (format!("0123456789ab{}", "0".repeat(52)), ""),
+    ] {
+        let p = pigeon_web_console::host::Proposer {
+            label: label.into(),
+            created_ms: NOW - 1_000,
+            expires_ms: NOW + 1_000,
+            revoked: false,
+        };
+        block(put_json(&site, &at::proposer(&h), &p)).unwrap();
+    }
+    for (pid, by) in [("00aa", OWNER), ("00bb", id), ("00cc", "0123456789ab")] {
+        let p = Proposal {
+            id: pid.into(),
+            created_ms: NOW,
+            expires_ms: NOW + 60_000,
+            status: Status::Pending,
+            by: by.into(),
+            inputs: inputs.clone(),
+            digest: format!("v1:{pid}"),
+            lines: vec!["upload a new version of Worker space".into()],
+            kinds: vec!["change".into()],
+            approval_bundle: String::new(),
+            notes: vec![],
+            approval: None,
+            outcome: None,
+            write: None,
+        };
+        block(put_json(&site, &at::proposal(pid), &p)).unwrap();
+    }
+    let req = Req {
+        method: "GET",
+        path: super::STATUS,
+        cookie: None,
+        authorization: None,
+        origin: None,
+        body: &[],
+    };
+    let r = block(console.route(&Who::Proposer { id: id.into() }, &req, &env()));
+    let Some(Reply::Json {
+        status: 200, body, ..
+    }) = r
+    else {
+        panic!("{r:?}");
+    };
+    let by: std::collections::BTreeMap<&str, (&str, Value)> = body["proposals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p["id"].as_str().unwrap(),
+                (p["by"].as_str().unwrap(), p["by_label"].clone()),
+            )
+        })
+        .collect();
+    assert_eq!(by["00bb"], (id, json!("claude")));
+    assert_eq!(by["00aa"], (OWNER, Value::Null));
+    assert_eq!(by["00cc"], ("0123456789ab", Value::Null));
+    // Shared with an approver's console: who proposed each, in words.
+    let proposals = block(console.proposals()).unwrap();
+    let labels = block(console.proposer_labels(proposals.iter().map(|p| p.by.as_str())));
+    let shared = crate::federation::proposals_view(&proposals, &[], &labels, true, NOW);
+    let words: std::collections::BTreeMap<&str, Value> = shared["proposals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["id"].as_str().unwrap(), p["by"].clone()))
+        .collect();
+    assert_eq!(words["00bb"], json!("claude (dea7f4ebe1e6)"));
+    assert_eq!(words["00cc"], json!("0123456789ab"));
+    // Only a proposer key is named across: not the owner (nor a delegate's name).
+    assert_eq!(words["00aa"], Value::Null);
+    // The page's card says it too.
+    let words = block(console.by_words(&proposals));
+    assert!(
+        words.contains(&"claude (dea7f4ebe1e6)".to_owned()),
+        "{words:?}"
+    );
 }
 
 /// The command line asks for a zone the record does not name yet: kept a day, newest first,
@@ -1327,7 +1431,8 @@ fn the_status_lists_the_features_the_command_line_may_use() {
             "writes",
             "secret",
             "delegated",
-            "secret_remote"
+            "secret_remote",
+            "restart"
         ])
     );
 }

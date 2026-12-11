@@ -345,7 +345,7 @@ pub fn page_answer(page: &str, path: &str, get: bool) -> Option<PageAnswer> {
 /// Whether `path` (bare) is one of a proposer's routes ([`Console::route`] for a proposer):
 /// the account, the status, the stage, proposals (host plans and capability writes), the read
 /// asked for, the dry plan, the grants and a delegate's approval under one, and a secret's
-/// hash proposed and its value put.
+/// hash proposed and its value put, and a stopped run's continuation proposed.
 pub fn proposer_path(path: &str) -> bool {
     matches!(
         path,
@@ -359,6 +359,7 @@ pub fn proposer_path(path: &str) -> bool {
             | grants::GRANTS
             | secrets::SECRET_PROPOSE
             | secrets::SECRET_PUT
+            | runs::RUN_RESTART
     ) || grants::approve_delegated_id(path).is_some()
         || path
             .strip_prefix('/')
@@ -511,9 +512,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                             .await
                             .unwrap_or_else(|r| r),
                     ),
-                    (runs::RUN_RESTART, _, true) => {
-                        Some(self.run_restart(req, env).await.unwrap_or_else(|r| r))
-                    }
+                    (runs::RUN_RESTART, _, true) => Some(
+                        self.run_restart(OWNER, req, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
                     (runs::RUN_CHECK, _, true) => {
                         Some(self.run_check(req, env).await.unwrap_or_else(|r| r))
                     }
@@ -527,7 +530,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 
     /// What a proposer (and the owner) may do: read the snapshot and the status, stage,
-    /// propose a host plan or a capability write.
+    /// propose a host plan or a capability write (a run's continuation among them).
     async fn proposer_route(&self, id: &str, req: &Req<'_>, env: &Env) -> Option<Reply> {
         let path = req.bare();
         let get = req.method == "GET";
@@ -557,6 +560,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             // consoles (`federation::secrets`).
             (secrets::SECRET_PROPOSE, _, true) => self.secret_propose(id, req, env).await,
             (secrets::SECRET_PUT, _, true) => self.secret_put(req, env).await,
+            // A stopped run's continuation, proposed (plan.md I2): it reads the run's job and
+            // checkpoint here, which a proposer can't, and files it as any proposer's write.
+            (runs::RUN_RESTART, _, true) => self.run_restart(id, req, env).await,
             _ => return None,
         };
         Some(r.unwrap_or_else(|r| r))

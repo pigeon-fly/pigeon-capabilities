@@ -1367,10 +1367,11 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-transport"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "base64 0.22.1",
  "hex",
+ "pigeon-buckets-import",
  "pigeon-cloud-cloudflare",
  "pigeon-identity-oauth",
  "pigeon-kit",
@@ -1378,6 +1379,7 @@ dependencies = [
  "pigeon-spaces-host",
  "pigeon-spaces-names",
  "pigeon-spaces-plan",
+ "pigeon-web-console",
  "pollster",
  "serde",
  "serde_json",

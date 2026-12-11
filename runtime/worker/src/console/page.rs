@@ -41,8 +41,8 @@ pub struct ReadAt {
     pub read_at_ms: i64,
 }
 
-/// A proposal as the page shows it.
-fn proposal_view(p: &Proposal, now_ms: i64) -> host::ProposalView<'_> {
+/// A proposal as the page shows it, `by` who proposed it in words ([`Console::by_words`]).
+fn proposal_view<'a>(p: &'a Proposal, by: &'a str, now_ms: i64) -> host::ProposalView<'a> {
     let held = held_view(p, now_ms);
     host::ProposalView {
         id: &p.id,
@@ -52,7 +52,7 @@ fn proposal_view(p: &Proposal, now_ms: i64) -> host::ProposalView<'_> {
             p.word(now_ms)
         },
         created_ms: p.created_ms,
-        by: &p.by,
+        by,
         expires_ms: p.expires_ms,
         digest: &p.digest,
         lines: &p.lines,
@@ -145,6 +145,14 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .collect())
     }
 
+    /// Who proposed each of `ps`, in words: a proposer key by its label and id (plan.md I3).
+    pub async fn by_words(&self, ps: &[Proposal]) -> Vec<String> {
+        let labels = self.proposer_labels(ps.iter().map(|p| p.by.as_str())).await;
+        ps.iter()
+            .map(|p| host::proposer_words(&p.by, labels.get(&p.by).map(String::as_str)))
+            .collect()
+    }
+
     /// The console's page: what waits here and the first page of Decided.
     pub(super) async fn page(&self, env: &Env) -> Result<Reply, Reply> {
         let now = env.now_ms;
@@ -155,13 +163,22 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let first = page_of(&decided, 0, host::DECIDED_PAGE);
         let (w, d) = join(self.proposals_at(&waiting), self.proposals_at(&first)).await;
         let (w, d) = (w.map_err(internal)?, d.map_err(internal)?);
+        let (wb, db) = (self.by_words(&w).await, self.by_words(&d).await);
         self.mark("proposals");
         let page = host::page(&host::View {
             space: &self.cfg.space,
             name: &self.cfg.rp.id,
-            waiting: w.iter().map(|p| proposal_view(p, now)).collect(),
+            waiting: w
+                .iter()
+                .zip(&wb)
+                .map(|(p, b)| proposal_view(p, b, now))
+                .collect(),
             decided: Paged {
-                items: d.iter().map(|p| proposal_view(p, now)).collect(),
+                items: d
+                    .iter()
+                    .zip(&db)
+                    .map(|(p, b)| proposal_view(p, b, now))
+                    .collect(),
                 page: 0,
                 total: decided.len(),
                 size: host::DECIDED_PAGE,
@@ -207,10 +224,15 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     .proposals_at(&page_of(&decided, n, host::DECIDED_PAGE))
                     .await
                     .map_err(internal)?;
+                let by = self.by_words(&ps).await;
                 host::decided_view(
                     &self.cfg.space,
                     &Paged {
-                        items: ps.iter().map(|p| proposal_view(p, now)).collect(),
+                        items: ps
+                            .iter()
+                            .zip(&by)
+                            .map(|(p, b)| proposal_view(p, b, now))
+                            .collect(),
                         page: n,
                         total: decided.len(),
                         size: host::DECIDED_PAGE,

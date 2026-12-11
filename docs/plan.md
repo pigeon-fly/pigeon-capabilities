@@ -1343,3 +1343,28 @@ Found on the way (I0, I1):
   `imports`), read once per page as before (`PEERS_AT_ONCE` unchanged): a peer tab shows what
   that read answered, and Stop, Restart, Abandon, Check and Propose reload the page to show
   what changed.
+
+Found on the way (I2, I3):
+
+- **One job, two callers.** The start form's job, `check` and subject are
+  `runtime.transport::imports` (`start_job`, `check_job`, `start_subject`, `check_start`), which
+  the Worker's Check and Propose and `pigeon import start` both call with the same `StartForm`
+  (`hosted_form`: the selection's options as the console fills them, then the flags). The
+  command line checks locally: `check` is pure, a proposer key has no check route, and
+  `/_pigeon/federation/run/check` is an approver's call; the Worker checks the job again when
+  it is proposed. The run id is minted where the job is made, so it differs from the one a
+  Check on the console showed (as F3's form). `import start` is a subcommand, so a folder named
+  `start` is given as `./start`.
+- **A proposer proposes a restart.** The command line can't read a run's job or checkpoint,
+  so `RUN_RESTART` now answers a proposer key too (`FEATURE_RESTART`), filed as by that key.
+  Before, only the owner's session could; it is only a proposal, which `WRITE_PATH` already
+  let a key make with any job.
+- **The label was already kept** with each key (`web.console::host::Proposer::label`, issued
+  locally or through federation), so I3 is display only: the status's `by_label`, the page's
+  cards, `SharedProposal::by` (the proposer key that filed it, in words; still no other proposer's name: the shared read named nobody before)
+  and a decision's audit line (`…, proposed by claude (dea7f4ebe1e6)`). What a policy and the
+  audit's `actor` match stays the id filed. A write's approval records (`approvals.audit`, from
+  the approval) carry the id alone; the key's issue record (`proposer_key`) names its label.
+- **Unscoped, as settled:** an agent's key proposes host plans and can propose a secret's hash
+  as any proposer key can; runtime/cli's README ("Agents") says an agent leaves secrets to the
+  person.

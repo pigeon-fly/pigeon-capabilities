@@ -225,11 +225,17 @@ pub fn peers(record: &Record) -> Vec<Peer> {
     out
 }
 
-/// A proposal as another platform's console reads it (`proposals`): what it would do and
-/// where it is, never its inputs, who sent it or how it was approved.
+/// A proposal as another platform's console reads it (`proposals`): what it would do, where
+/// it is and, when a proposer key filed it, which key ([`super::proposer_words`]); never its
+/// inputs, how it was approved or any other proposer's name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SharedProposal {
     pub id: String,
+    /// The proposer key that filed it, in words: its label and id (`claude (dea7f4ebe1e6)`,
+    /// plan.md I3), or its id when it has no label. None for a proposal filed otherwise (the
+    /// owner, a delegate's name, an approver's own start) and from a space before 0.8.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
     pub status: String,
     pub created_ms: i64,
     pub expires_ms: i64,

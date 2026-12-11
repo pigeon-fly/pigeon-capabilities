@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.8"
+summary = "`imports`: a hosted import's start made one way for the console's start form and `pigeon import start` (plan.md I2): `start_job` (the form's job: its S3 source into the settings' content bucket on the account's R2, under a new run id), `check_job` (`buckets.import`'s `check`), `start_subject` and `check_start`, and `r2_endpoint`. `console::FEATURE_RESTART` (`restart`) in the status's `FEATURES`: a proposer key proposes a stopped run's continuation at `RUN_RESTART`. Depends on `buckets.import` and `web.console` (no new third-party crate)."
+
+[[entry]]
 version = "0.1.7"
 summary = "`console::FEATURE_SECRET_REMOTE` (`secret_remote`) in the status's `FEATURES`: a headless console answers `SECRET_PROPOSE` and `SECRET_PUT`, the hash approved from an approver's console through federation (plan.md F2)."
 
