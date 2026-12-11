@@ -534,8 +534,9 @@ pub fn timings_text(t: &Timings) -> String {
 }
 
 /// A run's failed tries in words (plan.md V0), the most first: `retries: stage 1234, put 2
-/// (buckets.s3.answer 1200, host.unavailable 36); failed: put 1; paused 41 min in retries`.
-/// Effect names and problem codes only. None when nothing failed.
+/// (buckets.s3.answer 1200, host.unavailable 36); failed: put 1; paused 41 min in retries`,
+/// then the latest message of each code when the timings carry them (the space's own run, never
+/// a shared one). None when nothing failed.
 pub fn retries_text(t: &Timings) -> Option<String> {
     let by = |pick: fn(&pigeon_content_manifest::Timing) -> u64| {
         let mut v: Vec<(&String, u64)> = t
@@ -574,6 +575,11 @@ pub fn retries_text(t: &Timings) -> Option<String> {
     }
     if t.retry_sleep_ms > 0 {
         parts.push(format!("paused {} in retries", millis(t.retry_sleep_ms)));
+    }
+    // The latest message of each code: the space's own figures only (a shared run's
+    // timings carry none).
+    for (code, m) in &t.messages {
+        parts.push(format!("last {code}: {m}"));
     }
     Some(parts.join("; "))
 }

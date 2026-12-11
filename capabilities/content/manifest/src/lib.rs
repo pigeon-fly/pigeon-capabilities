@@ -29,10 +29,10 @@ pub use line::{
 };
 pub use parts::{Part, cut, parse};
 pub use run::{
-    Activity, Checkpoint, Counters, FENCE, LIST_CAP, OTHER_PROBLEM, PART_BYTES, PART_LINES,
-    PROBLEMS_MAX, Report, Resume, RunState, Status, TIMED, TOP_DUPLICATES, Timing, Timings,
-    checkpoint_key, fenced, is_fenced, is_problem_code, job_key, manifest_part, part_key, rate,
-    report_key, run_id, run_prefix, status_key, valid_run,
+    Activity, Checkpoint, Counters, FENCE, LIST_CAP, MESSAGE_MAX, OTHER_PROBLEM, PART_BYTES,
+    PART_LINES, PROBLEMS_MAX, Report, Resume, RunState, Status, TIMED, TOP_DUPLICATES, Timing,
+    Timings, checkpoint_key, fenced, is_fenced, is_problem_code, job_key, kept_message,
+    manifest_part, part_key, rate, report_key, run_id, run_prefix, status_key, valid_run,
 };
 pub use scan::{Count, SCAN_PREFIXES, SCAN_SIZES, Scan, top_prefix};
 pub use tally::{DUP_CAP, Ending, Tally};

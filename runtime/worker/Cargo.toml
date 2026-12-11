@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-runtime-worker"
 description = "The Worker every space runs: serving, mail, the console and its executor, lending, reading the space's record and settings as data; released once per version."
-version = "0.12.0"
+version = "0.12.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

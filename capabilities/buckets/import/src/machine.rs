@@ -55,8 +55,10 @@ use crate::job::JobSpec;
 
 /// Tries of one effect before it counts as failed.
 pub const ATTEMPTS: u32 = 3;
-/// The pause before each retry, by retry.
-pub const BACKOFF_MS: [u64; 2] = [2_000, 10_000];
+/// The pause before each retry, by retry: a quarter of a second, then five. A source that
+/// fails each object's first read once (seen live, plan.md V0) costs a quarter of a second an
+/// object, not two; one that keeps failing still waits before its last try.
+pub const BACKOFF_MS: [u64; 2] = [250, 5_000];
 /// Keys a page asks for.
 pub const PAGE_KEYS: u32 = 1000;
 /// SHA-256 values a run keeps as seen ([`Import::seen`]): about 300 KB of snapshot. Past it,
@@ -1741,6 +1743,9 @@ impl Import {
             retried,
             if retried { ms } else { 0 },
         );
+        for p in problems.iter() {
+            self.timings.note(p.code.as_str(), &p.message);
+        }
     }
 
     // The window (plan.md V1).

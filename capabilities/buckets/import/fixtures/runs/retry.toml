@@ -10,7 +10,7 @@ expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/a.txt", size 
 
 [[step]]
 outcome = { reply = "failed", problems = [{ code = "host.unavailable", message = "the source did not answer" }] }
-expect.do = [{ effect = "sleep", ms = 2000 }]
+expect.do = [{ effect = "sleep", ms = 250 }]
 
 [[step]]
 at = "+2s"
@@ -35,7 +35,7 @@ expect.do = [{ effect = "put" }]
 
 [[step]]
 outcome = { reply = "failed", problems = [{ code = "host.unavailable", message = "the space did not answer" }] }
-expect.do = [{ effect = "sleep", ms = 10000 }]
+expect.do = [{ effect = "sleep", ms = 5000 }]
 
 [[step]]
 outcome = { reply = "done" }
@@ -47,7 +47,7 @@ expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", val
 
 [[step]]
 outcome = { reply = "done" }
-expect.do = [{ effect = "record", file = "status" }, { effect = "record", file = "report", value = { timings = { retry_sleep_ms = 42000, problems = { "host.unavailable" = 4 }, effects = { stage = { retries = 1 }, put = { retries = 2, failed = 1 } } } } }]
+expect.do = [{ effect = "record", file = "status" }, { effect = "record", file = "report", value = { timings = { retry_sleep_ms = 35250, problems = { "host.unavailable" = 4 }, effects = { stage = { retries = 1 }, put = { retries = 2, failed = 1 } } } } }]
 
 [[step]]
 outcome = { reply = "done" }

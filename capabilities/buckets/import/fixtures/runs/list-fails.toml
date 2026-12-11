@@ -10,7 +10,7 @@ expect.do = [{ effect = "list" }, { effect = "progress" }]
 
 [[step]]
 outcome = { reply = "failed", problems = [{ code = "buckets.s3.answer", message = "AccessDenied" }] }
-expect.do = [{ effect = "sleep", ms = 2000 }]
+expect.do = [{ effect = "sleep", ms = 250 }]
 
 [[step]]
 outcome = { reply = "done" }
@@ -18,7 +18,7 @@ expect.do = [{ effect = "list" }, { effect = "progress" }]
 
 [[step]]
 outcome = { reply = "failed", problems = [{ code = "buckets.s3.answer", message = "AccessDenied" }] }
-expect.do = [{ effect = "sleep", ms = 10000 }]
+expect.do = [{ effect = "sleep", ms = 5000 }]
 
 [[step]]
 outcome = { reply = "done" }

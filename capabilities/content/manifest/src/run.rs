@@ -290,6 +290,35 @@ pub struct Timings {
     /// The milliseconds the run paused before asking a failed effect again.
     #[serde(skip_serializing_if = "is_zero")]
     pub retry_sleep_ms: u64,
+    /// The latest message answered with each problem code of [`Timings::problems`], with any
+    /// URL's query left out and cut to [`MESSAGE_MAX`] characters: what the space's owner
+    /// reads to tell one failure from another. A message may name an object or the source, so
+    /// it stays on the space: [`Timings::shared`] leaves it out.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub messages: std::collections::BTreeMap<String, String>,
+}
+
+/// The most characters of a problem's message [`Timings::messages`] keeps.
+pub const MESSAGE_MAX: usize = 300;
+
+/// `message` as [`Timings::messages`] keeps it: each URL's query (a signed request's
+/// signature and credential) left out, cut to [`MESSAGE_MAX`] characters.
+pub fn kept_message(message: &str) -> String {
+    let words: Vec<String> = message
+        .split(' ')
+        .map(|w| match (w.contains("://"), w.find('?')) {
+            (true, Some(q)) => format!("{}?…", &w[..q]),
+            _ => w.to_owned(),
+        })
+        .collect();
+    let joined = words.join(" ");
+    if joined.chars().count() <= MESSAGE_MAX {
+        joined
+    } else {
+        let mut cut: String = joined.chars().take(MESSAGE_MAX).collect();
+        cut.push('…');
+        cut
+    }
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -328,6 +357,7 @@ impl Timings {
     pub fn shared(&self) -> Timings {
         let mut t = self.clone();
         t.effects.retain(|k, _| TIMED.contains(&k.as_str()));
+        t.messages.clear();
         t
     }
 
@@ -346,6 +376,11 @@ impl Timings {
             self.problem(code, *n);
         }
         self.retry_sleep_ms = self.retry_sleep_ms.saturating_add(earlier.retry_sleep_ms);
+        for (code, m) in &earlier.messages {
+            self.messages
+                .entry(code.clone())
+                .or_insert_with(|| m.clone());
+        }
         self.large_objects = self.large_objects.saturating_add(earlier.large_objects);
         self.large_bytes = self.large_bytes.saturating_add(earlier.large_bytes);
         // A record before wall time was kept counts its effects' time as its wall time: no
@@ -382,6 +417,16 @@ impl Timings {
         }
         for c in codes {
             self.problem(c, 1);
+        }
+    }
+
+    /// The latest message answered with problem `code` ([`Timings::messages`]): kept under the
+    /// name [`Timings::problems`] counts it by, as [`kept_message`] keeps it.
+    pub fn note(&mut self, code: &str, message: &str) {
+        let known = is_problem_code(code) && self.problems.contains_key(code);
+        let key = if known { code } else { OTHER_PROBLEM };
+        if self.problems.contains_key(key) {
+            self.messages.insert(key.to_owned(), kept_message(message));
         }
     }
 
@@ -806,5 +851,51 @@ mod tests {
             !text.contains("retries") && !text.contains("problems"),
             "{text}"
         );
+    }
+
+    /// The latest message of each code is kept with a URL's query left out and cut to
+    /// `MESSAGE_MAX`, carried to a run that continues it (its own kept first), and never
+    /// shared (plan.md V0, 0.12.1).
+    #[test]
+    fn the_latest_message_of_each_code_stays_on_the_space() {
+        let mut t = Timings::default();
+        t.failure("stage", ["buckets.s3.answer"], true, 250);
+        t.note(
+            "buckets.s3.answer",
+            "first: https://s3.example.test/b/k?X-Amz-Signature=abc answered 500",
+        );
+        t.failure("stage", ["buckets.s3.answer"], true, 250);
+        t.note(
+            "buckets.s3.answer",
+            "the source answered 503 at https://s3.example.test/b/k?X-Amz-Credential=key",
+        );
+        assert_eq!(
+            t.messages["buckets.s3.answer"],
+            "the source answered 503 at https://s3.example.test/b/k?…"
+        );
+        // A code never counted keeps no message.
+        t.note("host.unavailable", "unseen");
+        assert!(!t.messages.contains_key("host.unavailable"));
+        let long = "x".repeat(MESSAGE_MAX + 10);
+        t.note("buckets.s3.answer", &long);
+        assert_eq!(
+            t.messages["buckets.s3.answer"].chars().count(),
+            MESSAGE_MAX + 1
+        );
+        let shared = t.shared();
+        assert!(shared.messages.is_empty());
+        assert!(!serde_json::to_string(&shared).unwrap().contains("messages"));
+        let mut later = Timings::default();
+        later.failure("put", ["host.unavailable"], true, 250);
+        later.note("host.unavailable", "the space did not answer");
+        later.carry(&t);
+        assert_eq!(later.messages.len(), 2);
+        assert_eq!(
+            later.messages["host.unavailable"],
+            "the space did not answer"
+        );
+        // A record before 0.12.1 reads without them.
+        let old: Timings = serde_json::from_str(r#"{"retry_sleep_ms": 2000}"#).unwrap();
+        assert!(old.messages.is_empty());
     }
 }

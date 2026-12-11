@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.12.1"
+summary = "Runtime 0.12.1: `pigeon status` prints the latest message of each problem code of a run's retries. Plans as 0.11.0."
+
+[[entry]]
 version = "0.12.0"
 summary = "Runtime 0.12.0: `pigeon import start --scan`; `pigeon status` prints a scan's figures and its 10 largest top-level prefixes, a run's time left, idle time, an alarm's peaks, and retries by effect and problem code (plan.md V0). Plans as 0.11.0."
 

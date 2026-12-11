@@ -1804,3 +1804,14 @@ failure is counted as the object in hand's (`retries` or `failed` by its effect,
 and the pause, though a slot pauses without asking `sleep`). A scan only lists at any width.
 On the fake S3 with 100 ms per request, 42 small objects took 1.9 s at width 8 against
 12.5 s at width 1, same lines.
+
+**Found live (runtime 0.12.0, 2026-12-11).** damp-jazz's run `…-b2e15e` (8 shards on 0.12.0,
+continuing `…-e0d195`) showed what had slowed the test run since about 18:40 UTC: nearly every
+object's first `stage` failed once with `buckets.s3.answer` and its retry succeeded (1,311
+retries for 1,247 objects in its first minutes), and the 2 s pause before each retry took 43
+of its first 50 minutes of effect time. It began at a point in the bucket's key order, so it
+looks like the objects', not load. The code covers any answer from the source outside 2xx and
+any `fetch` that failed, and only the code was kept. Runtime 0.12.1 keeps the latest message of
+each code in the run's own timings (`Timings::messages`, URL queries left out, never shared) and
+pauses a quarter of a second before a first retry (`BACKOFF_MS` 250 ms, then 5 s). The
+message decides the fix proper.
