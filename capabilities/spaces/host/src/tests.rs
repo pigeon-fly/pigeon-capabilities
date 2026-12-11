@@ -1462,3 +1462,169 @@ fn a_release_naming_a_capability_this_build_lacks_is_planned_without_it() {
     let s = Space::load(&import_space(), IMPORT_HOST, &carrying, &|_| None).expect("loads");
     assert!(s.resolve().is_ok(), "a build that carries it resolves it");
 }
+
+/// plan.md L1: a borrower with a zone of its own that lends names of it under a registry,
+/// one of them its own id.
+fn zone_lender() -> (String, String) {
+    let (record, host) = with_zone();
+    let record = format!(
+        "{record}\n[[lend]]\nname = \"soft-plum\"\nzone = \"example-b.test\"\nto = \"soft-plum\"\n\
+         for = [\"site\", \"mail\"]\nregistry = \"tenant-a\"\n\n\
+         [[lend]]\nname = \"rough-pear\"\nzone = \"example-b.test\"\nto = \"rough-pear\"\n\
+         for = [\"site\", \"mail\"]\nregistry = \"tenant-a\"\n"
+    );
+    let host = format!(
+        "{host}\n[leases]\nbucket = \"rough-pear-data\"\nkey = \"_pigeon/leases.json\"\n\n\
+         [lend_key]\nbucket = \"rough-pear-data\"\nkey = \"_pigeon/lend-key.pub\"\n\n\
+         [registry]\nspace = \"tenant-a\"\nkey = \"\"\n\n\
+         [lend.\"soft-plum.example-b.test\"]\norigin = \"https://soft-plum.example-sub.workers.dev\"\n"
+    );
+    (record, host)
+}
+
+#[test]
+fn a_borrower_with_a_zone_lends_under_a_registry() {
+    let (record, host) = zone_lender();
+    let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
+    assert_eq!(s.carries(), Carries::BorrowerWithZone);
+    assert!(s.peers.iter().any(|p| p.id == "tenant-a"));
+    assert!(s.peers.iter().any(|p| p.id == "soft-plum"));
+    assert!(!s.peers.iter().any(|p| p.id == "rough-pear"));
+    // The console stays on the lent name, and also answers on its own lease's.
+    assert_eq!(s.console_name().as_deref(), Some("rough-pear.example.test"));
+    assert_eq!(
+        s.console_names(),
+        ["rough-pear.example.test", "rough-pear.example-b.test"]
+    );
+}
+
+#[test]
+fn a_borrower_without_a_zone_lends_nothing() {
+    let (record, host) = zone_lender();
+    let record = record.replace(
+        "[[zone]]\nname = \"example-b.test\"\nprimary = true\nface = \"site\"\n",
+        "",
+    );
+    let e = validate(
+        &parse_record(&record).unwrap(),
+        &HostSettings::parse(PATH, &host).unwrap(),
+    );
+    assert!(e.to_string().contains("lends nothing"), "{e}");
+    // Settings that lend beside a record that does not are refused alike.
+    let (record, host) = by_role();
+    let host =
+        format!("{host}\n[leases]\nbucket = \"rough-pear-data\"\nkey = \"_pigeon/leases.json\"\n");
+    let e = Space::load(&record, &host, &offer_(), &|_| None).expect_err("refused");
+    assert!(e.to_string().contains("lends nothing"), "{e}");
+}
+
+#[test]
+fn a_registry_is_pinned_and_named_alike() {
+    let (record, host) = zone_lender();
+    let load = |r: &str, h: &str| Space::load(r, h, &offer_(), &|_| None);
+    // A row naming a registry the settings do not pin.
+    let unpinned = host.replace("[registry]\nspace = \"tenant-a\"\nkey = \"\"\n", "");
+    let e = load(&record, &unpinned).expect_err("refused");
+    assert!(e.to_string().contains("pin none"), "{e}");
+    // A row naming another registry than the one pinned.
+    let other = host.replace(
+        "[registry]\nspace = \"tenant-a\"",
+        "[registry]\nspace = \"tenant-c\"",
+    );
+    assert!(load(&record, &other).is_err());
+    // A zone lender's row without `registry` under `[registry]`: the own lease is refused,
+    // and a registry no row names is refused.
+    let bare = record.replace("registry = \"tenant-a\"\n", "");
+    assert!(load(&bare, &host).is_err());
+    let one_bare = record.replacen("registry = \"tenant-a\"\n", "", 1);
+    let e = load(&one_bare, &host).expect_err("refused");
+    assert!(
+        e.to_string().contains("every [[lend]] row is delegated"),
+        "{e}"
+    );
+    let (lender_record, lender_host) = (LENDER, LENDER_HOST);
+    let pinned = format!("{lender_host}\n[registry]\nspace = \"home-a\"\n");
+    let e = load(lender_record, &pinned).expect_err("refused");
+    assert!(e.to_string().contains("no [[lend]] row names it"), "{e}");
+}
+
+#[test]
+fn the_console_name_is_one_of_the_space_s_names() {
+    let (record, host) = zone_lender();
+    let load = |h: String| Space::load(&record, &h, &offer_(), &|_| None);
+    let named = |n: &str| format!("console_name = \"{n}\"\n{host}");
+    let s = load(named("rough-pear.example-b.test")).expect("own lease");
+    assert_eq!(
+        s.console_name().as_deref(),
+        Some("rough-pear.example-b.test")
+    );
+    assert_eq!(
+        s.console_names(),
+        ["rough-pear.example-b.test", "rough-pear.example.test"]
+    );
+    assert!(load(named("rough-pear.example.test")).is_ok());
+    // Not a name of the space: the zone's apex, a name it lends to another, a stranger.
+    for n in [
+        "example-b.test",
+        "soft-plum.example-b.test",
+        "blue-fig.example.test",
+    ] {
+        let e = load(named(n)).expect_err(n);
+        assert!(
+            e.to_string().contains("not one of the space's names"),
+            "{e}"
+        );
+    }
+    // Without a console it names nothing.
+    let off = named("rough-pear.example.test").replace("console = true\n", "");
+    assert!(load(off).is_err());
+}
+
+#[test]
+fn a_borrower_pins_a_lender_per_borrowed_name() {
+    let (record, host) = by_role();
+    let record = format!(
+        "{record}\n[[borrow]]\nname = \"rough-pear.example-b.test\"\nfrom = \"tenant-b\"\n"
+    );
+    // Each `[[borrow]]` needs its entry.
+    let e = Space::load(&record, &host, &offer_(), &|_| None).expect_err("refused");
+    assert!(e.to_string().contains("pin no [lender]"), "{e}");
+    let two = host.replace("[lender]", "[[lender]]")
+        + "\n[[lender]]\nspace = \"tenant-b\"\nname = \"rough-pear.example-b.test\"\n\
+           for = [\"site\", \"mail\"]\nkey = \"\"\n";
+    let s = Space::load(&record, &two, &offer_(), &|_| None).expect("two lenders");
+    assert_eq!(s.settings.lenders().len(), 2);
+    assert_eq!(s.peers.len(), 2);
+    assert_eq!(s.carries(), Carries::Borrower);
+    assert_eq!(s.console_name().as_deref(), Some("rough-pear.example.test"));
+    assert_eq!(
+        s.console_names(),
+        ["rough-pear.example.test", "rough-pear.example-b.test"]
+    );
+    // An entry whose name is not labelled with the record's id.
+    let stray = two.replace(
+        "name = \"rough-pear.example-b.test\"",
+        "name = \"blue-fig.example-b.test\"",
+    );
+    let e = Space::load(&record, &stray, &offer_(), &|_| None).expect_err("refused");
+    assert!(
+        e.to_string().contains("the label of the name it borrows"),
+        "{e}"
+    );
+}
+
+#[test]
+fn one_lender_table_loads_as_before() {
+    let (record, host) = by_role();
+    let one = Space::load(&record, &host, &offer_(), &|_| None).expect("table");
+    let list = host.replace("[lender]", "[[lender]]");
+    let many = Space::load(&record, &list, &offer_(), &|_| None).expect("list of one");
+    assert_eq!(one, many);
+    assert_eq!(
+        one.console_name().as_deref(),
+        Some("rough-pear.example.test")
+    );
+    let lender = Space::load(LENDER, LENDER_HOST, &offer_(), &|_| None).expect("lender");
+    assert_eq!(lender.console_name().as_deref(), Some("example.test"));
+    assert_eq!(lender.console_names(), ["example.test"]);
+}

@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.0"
+breaking = true
+summary = "A host may lend while it borrows, and borrow more than one name (plan.md L1, spaces 0.9.0). With `[[lender]]` entries, `[leases]`, `[lend_key]`, `[lend]` and `[[lend]]` rows are allowed when the record owns a zone (refused as before without one), checked as a lender's (`lend_problems`; the space's own lease needs no origin). Each `[lender]` entry's name is a `[[borrow]]` of the record from that space, labelled with its id, and each `[[borrow]]` has its entry. `registry_problems` (`spaces.host.registry`): `[registry]` needs `[[lend]]` rows, each naming it as its `registry`; a row's `registry` needs `[registry]`. `console_name_problems` (`spaces.host.console_name`): `console_name` needs a console and is a name the space borrows or its own lease's host. `Space::console_name` (the setting, else today's choice: the first lent name, else the primary zone's apex) and `Space::console_names` (it first, then the other borrowed names and the own lease's host). `[lend]` entries are read by full host first, then label. One `[lender]` table loads and plans exactly as before."
+migration = "`space.settings.lender` is a list: read it through `lenders()`, `lender_for(host)` or `is_borrower()`; a console's name through `Space::console_name()`."
+
+[[entry]]
 version = "0.4.4"
 summary = "A selection of `buckets.import` no longer needs `[buckets] content` (plan.md, B10): it copies into the data bucket (spaces 0.8.0's `content_bucket`), so `import_problems` refuses it only before `[buckets]`. Its plan adds no bucket and no binding beyond the `Importer`'s object; a legacy `content` bucket is made and bound as before."
 
