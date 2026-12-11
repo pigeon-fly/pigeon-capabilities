@@ -1269,3 +1269,42 @@ Found on the way:
   built; every other step is the same, and pigeon-fly and damp-jazz plan the same digest (the
   0.7.0 `pigeon` built with site's version set to 0.2.7). Its modules built twice from clean
   at `/workspace/pigeon-capabilities` are byte for byte the same.
+
+## I: imports in one place, and proposals from an agent
+
+Proposed 2026-12-11. Since 0.8.0, a headless space's imports are run from its approver's
+console (F), but they sit in Settings › Trusted spaces, inside the space's card, and the start
+form there is empty: the approver types the source's account, endpoint, region and bucket,
+because F3 shares none of them. This plan moves imports, for this space and every space it
+approves for, to the console's top bar view, `#imports`, with the form filled from the
+selection. It also makes an agent (Claude) a named proposer: it proposes starts, and the
+owner approves them, as now, with the passkey.
+
+**What stays as it is.** The approval: only the owner, with the passkey, on the console that
+approves for the space; an agent proposes and never approves. The selection: it stays in the
+space's record (`.pigeon/space.toml`), changed only by a proposal of the record, never by a
+form; a start is admitted only for the source the selection names. Keys: set only by
+`pigeon secret set` (the value never crosses to the approver's console or to an agent).
+
+| Phase | Where | What | Done when |
+|---|---|---|---|
+| I0: the selection, shared | `web.console` (`host::imports::shared`), `runtime/worker` | `web.console.imports` also answers the space's selection, without its keys: the pin, the source account, endpoint, region, bucket and prefix, and the bucket it imports into. Not the `${…}` names' values (never held), and still no run's paths or error text. **Needs the owner's OK: it widens what F3 settled.** | the approver's console reads damp-jazz's selection; a key's value or a run's path is in no shared answer (tested as F3's) |
+| I1: one Imports view | `web.console` (`host::imports`, the page and its script), `runtime/worker` | `#imports` lists **This space** and each trusted space that shares its imports, each a tab: `#imports` (this space), `#imports/@<space>` (a trusted one), and a run at `#imports/@<space>/<run>`. A trusted space's tab shows its runs (state, counts, conflicts counted), Stop, Restart and Abandon (F3's calls), its keys (set or not, by whom; a waiting hash with Approve, F2's ceremony), and the start form filled from I0 (source fields read-only; prefix, dry run, minutes, skip over, archive limits and why editable), with Check and Propose. Settings › Trusted spaces keeps proposals and proposer keys, and links to the tab. A space that has nothing to import (no selection) has no tab | from `#imports` on a phone, the owner sees damp-jazz's tab, checks and proposes a dry run without typing the source, approves its card, watches it and stops it |
+| I2: a start from the command line, without JSON | `runtime/cli` | `pigeon import start [--dry-run] [--prefix P] [--minutes N] [--skip-over-mib N] [--reason R]` in a space's repository: builds the job from the selection and the settings as the console's form does (`job_of`: a new run id, the data bucket, the account's R2 endpoint), runs `check` through the space (`/run/check` or the local route) and prints it, then proposes `buckets.import.start` with the proposer key. `pigeon import restart <run>` proposes its continuation. Both print the proposal's card and who must approve | a start or restart proposed from a repository is the same subject the form proposes for the same fields (tested), and `pigeon status` shows it waiting |
+| I3: an agent's own proposer key | `runtime/cli`, the spaces' consoles, docs | An agent proposes with a proposer key of its own, never the owner's: `pigeon proposer-key new --label claude` where the agent runs, issued from the approving console with the passkey (HL), revocable on its own. The card and `pigeon status` show the key's label (`by claude`), so a proposal from an agent is told apart from the owner's. Its scope is a proposer's: it proposes plans and writes and reads status; it never approves, sets a key or stops a delegated hold. Where the agent's environment holds the key (as a credential its proxy injects for the space's host), it is never written to a repository or a log | Claude proposes a dry run for damp-jazz with its own key; the card on windy-glue says "proposed by claude"; revoking the key on the console refuses its next proposal |
+| I4: release and rollout | `runtime/`, the three spaces | Runtime 0.9.0 with I0–I2 (I3 is keys and docs, no code unless the label is not yet shown). Before proposing, each live Worker's dry plan of 0.9.0, as for 0.8.0. windy-glue first | all three on 0.9.0, routes as pinned; I1's done-when checked live |
+
+Order: I0 first (I1's form needs it). I1 and I2 are independent after I0. I3 can be done now:
+it needs only a key issued on windy-glue's console and the label shown. I4 releases I0–I2.
+
+Open, to settle in the phase named:
+
+- **I0:** whether the selection crosses at all (the owner settled F3 as state, counts and
+  conflicts only, for simplicity). Without it, I1's form stays empty for a trusted space, as now.
+- **I1:** whether the console offers to change the selection (another source, bucket or
+  prefix). The selection is in the space's record, which a proposal of the record changes; the
+  console proposes no record changes today, so a form there could only hand the change to a
+  proposer (I2/I3: an agent edits the record and proposes it). Until then the view shows the
+  selection read-only and says where it is changed.
+- **I3:** whether an agent's proposer key should be limited to writes (`buckets.import.start`)
+  and kept from proposing host plans. Proposer keys have no scopes today.
