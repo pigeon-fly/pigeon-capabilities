@@ -26,8 +26,15 @@
 //! shards' summed ([`sum_status`]; `RunHead::shards`), and its view lists the shards beneath it
 //! ([`shards_section`], `RunRow::shards`). Stop, Restart and Abandon are the sharded run's and
 //! apply to every shard; a shard's own view (`RunHead::parent`) has none.
+//!
+//! **Scans** (plan.md V0): a start with `scan` lists the source and nothing else; its view
+//! shows what it found ([`scan_section`]: count, bytes, sizes and top-level prefixes, from the
+//! run's record). A running run of the same source shows the time it has left from the most
+//! recent scan's figures and its own pace ([`with_eta`], `content.manifest::Scan::eta_s`).
 
-use pigeon_content_manifest::{Checkpoint, Counters, Report, Status as RunFile, Timings};
+use pigeon_content_manifest::{
+    Checkpoint, Counters, Report, SCAN_PREFIXES, SCAN_SIZES, Scan, Status as RunFile, Timings,
+};
 use pigeon_kit::machine::Progress;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -143,6 +150,10 @@ pub struct StartForm {
     /// Part of the job, so the passkey approves the count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shards: Option<u32>,
+    /// A scan (plan.md V0): list the source and nothing else. Part of the job, so the passkey
+    /// approves it; left out when false, so a form without it keeps its digest.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scan: bool,
 }
 
 impl StartForm {
@@ -194,6 +205,10 @@ pub struct RunHead<'a> {
     pub shards: u32,
     /// The sharded run this one is a shard of: shown under it, with no actions of its own.
     pub parent: Option<&'a str>,
+    /// Whether its job is a scan (plan.md V0), and what the scan has found, as the host last
+    /// kept it.
+    pub scanning: bool,
+    pub scan: Option<&'a Scan>,
 }
 
 /// A run's row: the kept run and what its files in the content bucket say.
@@ -300,6 +315,122 @@ pub fn sum_status(run: &str, shards: &[Option<RunFile>]) -> Option<RunFile> {
     })
 }
 
+/// Whether a scan kept as `head` is one of the same source as `of` (account, bucket and prefix):
+/// what [`with_eta`] estimates from.
+pub fn same_source(head: &RunHead<'_>, of: &RunHead<'_>) -> bool {
+    (head.account, head.bucket, head.prefix) == (of.account, of.bucket, of.prefix)
+}
+
+/// The scan a run of `of`'s source is estimated from: of the runs `kept`, the most recently
+/// queued scan of the same source that ended `done` with its figures (plan.md V0).
+pub fn scan_for<'k>(of: &RunHead<'_>, kept: &[RunHead<'k>]) -> Option<&'k Scan> {
+    kept.iter()
+        .filter(|h| h.scanning && h.status == "done" && h.scan.is_some() && same_source(h, of))
+        .max_by_key(|h| h.queued_ms)
+        .and_then(|h| h.scan)
+}
+
+/// `r` with the time it has left (plan.md V0), while it moves and is not itself a scan: from
+/// the latest scan of its source among the runs `kept` ([`scan_for`]) and its timings
+/// ([`Scan::eta_s`]). Without such a scan, or a pace for what is left, the time left is the
+/// status file's, as before (none for `buckets.import`): never a guess.
+pub fn with_eta(r: &mut RunRow<'_>, kept: &[RunHead<'_>]) {
+    if r.head.scanning || !moving(r.head.status) {
+        return;
+    }
+    let eta = scan_for(&r.head, kept).and_then(|s| r.timings.as_ref().and_then(|t| s.eta_s(t)));
+    if eta.is_some() {
+        r.eta_s = eta;
+    }
+}
+
+/// What a scan found (plan.md V0), as a card's part: its count and bytes, the objects over one
+/// part, a table by size, and with `prefixes` (the space's own view: they are paths) a table
+/// by top-level prefix, largest first.
+pub fn scan_section(s: &Scan, prefixes: bool) -> String {
+    let mut h = format!(
+        "<h3>Scan</h3><p class=\"meta\">{} objects, {}; {} over 16 MiB ({}, {}% of bytes)</p>",
+        s.objects,
+        esc(&bytes(s.bytes)),
+        s.large.objects,
+        esc(&bytes(s.large.bytes)),
+        percent(s.large.bytes, s.bytes),
+    );
+    h.push_str(
+        "<div class=\"scroll\"><table class=\"scan-sizes\"><thead><tr><th>Size</th><th>Objects</th>\
+         <th>Bytes</th><th>Share of bytes</th></tr></thead><tbody>",
+    );
+    for (i, (label, _)) in SCAN_SIZES.iter().enumerate() {
+        let c = s.sizes.get(i).copied().unwrap_or_default();
+        h.push_str(&format!(
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}%</td></tr>",
+            esc(label),
+            c.objects,
+            esc(&bytes(c.bytes)),
+            percent(c.bytes, s.bytes)
+        ));
+    }
+    h.push_str("</tbody></table></div>");
+    if prefixes && (!s.prefixes.is_empty() || s.other.objects > 0) {
+        let mut by: Vec<_> = s.prefixes.iter().collect();
+        by.sort_by(|a, b| b.1.bytes.cmp(&a.1.bytes).then(a.0.cmp(b.0)));
+        h.push_str(&format!(
+            "<h3>By top-level prefix <span class=\"n\">{}</span></h3><div class=\"scroll\">\
+             <table class=\"scan-prefixes\"><thead><tr><th>Prefix</th><th>Objects</th><th>Bytes</th>\
+             </tr></thead><tbody>",
+            s.prefixes.len()
+        ));
+        for (p, c) in by {
+            let name = if p.is_empty() {
+                "(directly under the prefix)".to_owned()
+            } else {
+                format!("<code>{}</code>", esc(p))
+            };
+            h.push_str(&format!(
+                "<tr><td>{name}</td><td>{}</td><td>{}</td></tr>",
+                c.objects,
+                esc(&bytes(c.bytes))
+            ));
+        }
+        if s.other.objects > 0 {
+            h.push_str(&format!(
+                "<tr><td>other prefixes</td><td>{}</td><td>{}</td></tr>",
+                s.other.objects,
+                esc(&bytes(s.other.bytes))
+            ));
+        }
+        h.push_str(&format!(
+            "</tbody></table></div><p class=\"meta\">The first {SCAN_PREFIXES} top-level prefixes in \
+             key order are kept by name; the rest are counted as other prefixes.</p>"
+        ));
+    }
+    h
+}
+
+/// What a scan found, in one line, for `pigeon status`: `108641 objects, 222.8 GB; 461 over
+/// 16 MiB (…); under 1 MiB 108000 (2.7 GB), …`.
+pub fn scan_text(s: &Scan) -> String {
+    let sizes: Vec<String> = SCAN_SIZES
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (label, _))| {
+            let c = s.sizes.get(i).copied().unwrap_or_default();
+            (c.objects > 0).then(|| format!("{label} {} ({})", c.objects, bytes(c.bytes)))
+        })
+        .collect();
+    let mut out = format!(
+        "{} objects, {}; {} over 16 MiB ({})",
+        s.objects,
+        bytes(s.bytes),
+        s.large.objects,
+        bytes(s.large.bytes)
+    );
+    if !sizes.is_empty() {
+        out.push_str(&format!("; {}", sizes.join(", ")));
+    }
+    out
+}
+
 /// `n` bytes in words: `512 B`, `1.5 KB`, `2.3 GB`.
 pub fn bytes(n: u64) -> String {
     const UNITS: [&str; 5] = ["KB", "MB", "GB", "TB", "PB"];
@@ -388,11 +519,63 @@ pub fn timings_text(t: &Timings) -> String {
             )
         })
         .collect();
-    if effects.is_empty() {
+    let mut out = if effects.is_empty() {
         pace_text(t)
     } else {
         format!("{}; {}", pace_text(t), effects.join(", "))
+    };
+    if let Some(a) = alarm_text(t) {
+        out.push_str(&format!("; {a}"));
     }
+    if let Some(r) = retries_text(t) {
+        out.push_str(&format!("; {r}"));
+    }
+    out
+}
+
+/// A run's failed tries in words (plan.md V0), the most first: `retries: stage 1234, put 2
+/// (buckets.s3.answer 1200, host.unavailable 36); failed: put 1; paused 41 min in retries`.
+/// Effect names and problem codes only. None when nothing failed.
+pub fn retries_text(t: &Timings) -> Option<String> {
+    let by = |pick: fn(&pigeon_content_manifest::Timing) -> u64| {
+        let mut v: Vec<(&String, u64)> = t
+            .effects
+            .iter()
+            .map(|(k, e)| (k, pick(e)))
+            .filter(|(_, n)| *n > 0)
+            .collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        v.into_iter()
+            .map(|(k, n)| format!("{k} {n}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let retries = by(|e| e.retries);
+    let failed = by(|e| e.failed);
+    if retries.is_empty() && failed.is_empty() && t.problems.is_empty() {
+        return None;
+    }
+    let mut codes: Vec<(&String, &u64)> = t.problems.iter().collect();
+    codes.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    let codes = codes
+        .into_iter()
+        .map(|(c, n)| format!("{c} {n}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut parts = vec![format!(
+        "retries: {}",
+        if retries.is_empty() { "none" } else { &retries }
+    )];
+    if !codes.is_empty() {
+        parts[0].push_str(&format!(" ({codes})"));
+    }
+    if !failed.is_empty() {
+        parts.push(format!("failed: {failed}"));
+    }
+    if t.retry_sleep_ms > 0 {
+        parts.push(format!("paused {} in retries", millis(t.retry_sleep_ms)));
+    }
+    Some(parts.join("; "))
 }
 
 /// A run's timings as a card's part (plan.md T0): its pace, then a table of its effects,
@@ -404,6 +587,12 @@ pub fn timings_section(t: &Timings) -> String {
         "<h3>Where the time goes</h3><p class=\"meta\">{}</p>",
         esc(&pace_text(t))
     );
+    if let Some(a) = alarm_text(t) {
+        h.push_str(&format!("<p class=\"meta\">{}.</p>", esc(&a)));
+    }
+    if let Some(r) = retries_text(t) {
+        h.push_str(&format!("<p class=\"meta\">{}.</p>", esc(&r)));
+    }
     if t.effects.is_empty() {
         return h;
     }
@@ -427,6 +616,29 @@ pub fn timings_section(t: &Timings) -> String {
         esc(&millis(total))
     ));
     h
+}
+
+/// A run's wall and idle time and the most an alarm held and asked (plan.md V0), in words:
+/// `idle 2 h 10 min of 12 h (18%); an alarm held 64.0 MB and made 790 subrequests at most`.
+/// None for a run measured before they were kept.
+pub fn alarm_text(t: &Timings) -> Option<String> {
+    let mut parts = Vec::new();
+    if t.wall_ms > 0 {
+        parts.push(format!(
+            "idle {} of {} ({}%)",
+            millis(t.idle_ms),
+            millis(t.wall_ms),
+            percent(t.idle_ms, t.wall_ms)
+        ));
+    }
+    if t.peak_bytes > 0 || t.subrequests > 0 {
+        parts.push(format!(
+            "an alarm held {} and made {} subrequests at most",
+            bytes(t.peak_bytes),
+            t.subrequests
+        ));
+    }
+    (!parts.is_empty()).then(|| parts.join("; "))
 }
 
 /// A run's progress, `120/4000 objects` and its label, or `120 objects`.
@@ -531,18 +743,25 @@ fn when(r: &RunRow<'_>) -> String {
 fn run_tr(r: &RunRow<'_>) -> String {
     let h = &r.head;
     let progress = h.progress.map(progress_text).unwrap_or_default();
-    let counters = r
-        .counters
-        .as_ref()
-        .map(|c| counters_inline(c, h.dry_run))
-        .unwrap_or_default();
+    // A scan decides no object: what it found so far, in place of the counters.
+    let counters = match (h.scanning, h.scan) {
+        (true, Some(sc)) => esc(&scan_text(sc)),
+        (true, None) => String::new(),
+        _ => r
+            .counters
+            .as_ref()
+            .map(|c| counters_inline(c, h.dry_run))
+            .unwrap_or_default(),
+    };
     let mut out = format!(
         "<tr data-run=\"{run}\"><td><a href=\"#imports/{run}\"><code>{run}</code></a>{dry}{shards}</td>\
          <td><span class=\"tag run-{status}\">{status}</span></td><td><code>{source}</code></td>\
          <td>{when}</td><td>{progress}<div class=\"counters meta\">{counters}</div></td>\
          <td>{pace}</td><td>{acts}</td></tr>",
         run = esc(h.run),
-        dry = if h.dry_run {
+        dry = if h.scanning {
+            " <span class=\"meta\">scan</span>"
+        } else if h.dry_run {
             " <span class=\"meta\">dry run</span>"
         } else {
             ""
@@ -640,7 +859,9 @@ fn fields(f: &StartForm, source_fixed: bool) -> String {
     format!(
         "{account}{endpoint}{region}{bucket}{prefix}{minutes}{skip}{depth}{entries}{shards}{reason}\
          <label class=\"field check\"><input name=\"dry_run\" type=\"checkbox\"{dry}> <span>Dry run: decide and \
-         record, write no blob</span></label>",
+         record, write no blob</span></label>\
+         <label class=\"field check\"><input name=\"scan\" type=\"checkbox\"{scan}> <span>Scan: list the source \
+         and count it by size and prefix, read and write nothing (not a dry run, one shard)</span></label>",
         account = field("account", "Source account", &f.account, "text", src),
         endpoint = field("endpoint", "Endpoint", &f.endpoint, "text", src),
         region = field("region", "Region", &f.region, "text", src),
@@ -683,6 +904,7 @@ fn fields(f: &StartForm, source_fixed: bool) -> String {
         ),
         reason = field("reason", "Why", &f.reason, "text", false),
         dry = if f.dry_run { " checked" } else { "" },
+        scan = if f.scan { " checked" } else { "" },
     )
 }
 
@@ -869,7 +1091,13 @@ pub fn run_section(r: &RunRow<'_>, report: Option<&Report>) -> String {
         run = esc(h.run),
         status = esc(h.status),
         source = esc(&source(h)),
-        dry = if h.dry_run { " &middot; dry run" } else { "" },
+        dry = if h.scanning {
+            " &middot; scan"
+        } else if h.dry_run {
+            " &middot; dry run"
+        } else {
+            ""
+        },
         by = esc(h.approved_by),
         when = when(r),
     );
@@ -914,6 +1142,9 @@ pub fn run_section(r: &RunRow<'_>, report: Option<&Report>) -> String {
     if let Some(e) = &r.error {
         out.push_str(&format!("<p class=\"error\">{}</p>", esc(e)));
     }
+    if let Some(s) = h.scan {
+        out.push_str(&scan_section(s, true));
+    }
     if let Some(t) = &r.timings {
         out.push_str(&timings_section(t));
     }
@@ -940,7 +1171,9 @@ pub fn run_view(r: &RunRow<'_>, report: Option<&Report>) -> Reply {
 /// `check`'s answer for the job of run `run`, in words: what it picks up, where listing
 /// starts, when it stops.
 pub fn check_section(run: &str, answer: &Value, dry_run: bool) -> String {
-    let picks = if answer["picks_up"].as_bool() == Some(true) {
+    let picks = if answer["scan"].as_bool() == Some(true) {
+        "none: a scan lists every object under the prefix, counts it and reads none"
+    } else if answer["picks_up"].as_bool() == Some(true) {
         "only the keys the job names"
     } else {
         "every object under the prefix"
@@ -990,6 +1223,8 @@ mod tests {
             continues: None,
             shards: 1,
             parent: None,
+            scanning: false,
+            scan: None,
         }
     }
 
@@ -1181,6 +1416,7 @@ mod tests {
             too_large: vec![],
             budget_spent: false,
             timings: None,
+            scan: None,
             error: None,
         };
         let h = report_section(&r);
@@ -1307,6 +1543,83 @@ mod tests {
                 .get("shards"),
             None
         );
+    }
+
+    /// A scan's figures in its view (with its prefixes) and in a line; a running run of the
+    /// same source gets its time left from the latest done scan, one of another source none;
+    /// idle time and an alarm's peaks are said with the timings (plan.md V0).
+    #[test]
+    fn a_scan_is_shown_and_gives_a_run_of_its_source_its_time_left() {
+        let mut sc = Scan::default();
+        for _ in 0..100 {
+            sc.add("2024/a.jpg", "", 1_000, false);
+        }
+        sc.add("2025/big.mov", "", 100_000_000, true);
+        let mut scan_head = head("done", None);
+        scan_head.scanning = true;
+        scan_head.scan = Some(&sc);
+        let h = run_section(&row(scan_head.clone(), None, None), None);
+        assert!(
+            h.contains("Scan") && h.contains("<code>2024/</code>"),
+            "{h}"
+        );
+        assert!(h.contains("&middot; scan"));
+        assert!(scan_text(&sc).starts_with("101 objects, 100.1 MB; 1 over 16 MiB"));
+        let older = RunHead {
+            queued_ms: 0,
+            scan: None,
+            ..scan_head.clone()
+        };
+        let other = RunHead {
+            bucket: "photos-z",
+            queued_ms: 9_999_999,
+            ..scan_head.clone()
+        };
+        let kept = [older, scan_head.clone(), other];
+        let mut t = Timings {
+            objects: 50,
+            objects_per_s: 5.0,
+            ..Timings::default()
+        };
+        t.add("stage_large", 10_000, 50_000_000);
+        let mut running = head("running", None);
+        running.timings = Some(&t);
+        let mut r = row(running.clone(), None, None);
+        assert_eq!(r.eta_s, None);
+        assert_eq!(scan_for(&running, &kept).map(|s| s.objects), Some(101));
+        with_eta(&mut r, &kept);
+        // 50 small at 5/s, 100 MB at 5 MB/s.
+        assert_eq!(r.eta_s, Some(10 + 20));
+        assert!(pace(&r).contains("30 s left"));
+        let mut lone = row(running.clone(), None, None);
+        with_eta(&mut lone, &kept[2..]);
+        assert_eq!(lone.eta_s, None, "no scan of its source, no guess");
+        let t = Timings {
+            wall_ms: 3_600_000,
+            idle_ms: 900_000,
+            peak_bytes: 64 << 20,
+            subrequests: 790,
+            ..Timings::default()
+        };
+        let line = timings_text(&t);
+        assert!(line.contains("idle 15 min of 1 h 0 min (25%)"), "{line}");
+        assert!(line.contains("67.1 MB and made 790 subrequests"), "{line}");
+        assert!(timings_section(&t).contains("idle 15 min"));
+        // Failed tries, by effect and problem code (plan.md V0).
+        let mut t = Timings::default();
+        t.add("stage", 10, 10);
+        assert_eq!(retries_text(&t), None);
+        t.failure("stage", ["buckets.s3.answer"], true, 2_000);
+        t.failure("stage", ["buckets.s3.answer"], true, 2_000);
+        t.failure("put", ["host.unavailable"], false, 0);
+        let r = retries_text(&t).expect("said");
+        assert_eq!(
+            r,
+            "retries: stage 2 (buckets.s3.answer 2, host.unavailable 1); failed: put 1; \
+             paused 4.0 s in retries"
+        );
+        assert!(timings_text(&t).ends_with(&r));
+        assert!(timings_section(&t).contains("retries: stage 2"));
     }
 
     #[test]
