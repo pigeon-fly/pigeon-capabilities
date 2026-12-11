@@ -1368,3 +1368,63 @@ Found on the way (I2, I3):
 - **Unscoped, as settled:** an agent's key proposes host plans and can propose a secret's hash
   as any proposer key can; runtime/cli's README ("Agents") says an agent leaves secrets to the
   person.
+
+## T: faster imports
+
+Proposed 2026-12-11. damp-jazz's second dry run (`…-c904b4`, runtime 0.8.1) read its first
+listing page of 1,000 objects, about 2 GB, in 13 minutes: 0.78 s an object, about 2.5 MB/s.
+At that pace the bucket (108,641 objects, 222.8 GB) takes about a day of run time, read once
+for a dry run and again for the real one. The owner stopped the run after that page.
+
+**Why, from the code.** The time goes on round trips, not on hashing: SHA-256 and BLAKE3 in
+WebAssembly are 100 to 300 MB/s, so 222.8 GB is about 15 to 40 minutes of CPU in all.
+
+- One object at a time, per run. `buckets.import`'s machine has one object in hand
+  (`Current`): stage it, `HEAD` its blob, put it or not, then the next. Each step waits for
+  the last.
+- One run at a time, per space. The `Importer` alarm steps the due runs in turn, sharing one
+  slice (`SLICE_MS`, 20 s).
+- An object up to `SINGLE_MAX` (16 MiB) is read with one ranged `GET` and kept in memory. A
+  larger one is read in 16 MiB ranges, and each range is uploaded as a part of a stage in the
+  content bucket (`stage_parts`) before the next is read. A dry run stages it too and then
+  drops it. A real run's `put` reads the stage back and writes the blob, so a large object
+  crosses the network four times.
+- A dry run records the same reads as a real run and indexes nothing (`job.dry_run`), so a
+  real run after it reads everything again.
+
+What is not known yet: how the 0.78 s splits between B2's `GET`, R2's `HEAD`, the stage and
+the manifest writes, and how many of the bucket's bytes are in objects over 16 MiB. T0
+measures both, and the gain of T2 and T3 depends on the second. (Correction to what was said
+in chat: skipping the stage in a dry run helps only objects over 16 MiB, not every object.)
+
+**What stays as it is.** The approval: a start, a restart, a stop each by the owner's passkey,
+as now. The job's limits (`max_minutes`, `max_bytes`, `max_writes`, `skip_over`): the run
+stops itself within them. Every write create-only, and a blob's bytes checked against its
+SHA-256 before it is kept.
+
+| Phase | Where | What | Done when |
+|---|---|---|---|
+| T0: measure | `runtime/worker` (`import`), `buckets.import` | The run's record says where its time goes: for each effect (`list`, `lookup`, `stage`, `head`, `put`, `open`, `write`), its count, total milliseconds and bytes. Kept in the run's record beside `progress`, and in the report. Progress is reported at every manifest flush (`PART_LINES`), not only at each listing page, with bytes read and bytes per second. Bytes and timings cross to the approver as counts (F3's rule: state, counts, conflicts; no paths or error text) | a dry run of one page of damp-jazz shows its time split by effect and its share of bytes in objects over 16 MiB |
+| T1: no full dry run | procedure, docs | The `…-c904b4` sample (its first 1,000 objects and the part of the next page it read before the stop) stands as the dry run: the owner reads its counts and conflicts in the run's view. If those are as expected, the next proposal is the real run. A dry run indexes nothing, so the real run reads from the start; there is nothing to clean up | the owner has read the sample's counts and approved, or asked for another sample with a prefix |
+| T2: a dry run that stages nothing | `runtime/worker` (`import::stage`) | In a dry run, an object over 16 MiB is read in ranges and hashed as it is read, without a multipart stage in the content bucket. It answers the same metrics, so the machine is unchanged. The real run's stage is as now | a dry run writes nothing under `ingest/stage/`, and its manifest lines equal those of a dry run that staged (tested on the fake S3) |
+| T3: overlap a large object's reads and writes | `runtime/worker` (`import::stage_parts`, `put`) | While part *n* is uploaded to the stage, range *n+1* is read from the source; at most two 16 MiB buffers per object. Then the blob is written from the stage without reading it back, by copying the stage's parts (`UploadPartCopy` on R2's S3 API) if R2 takes it there; otherwise, as now. To check on a live bucket before building the copy. A large object then crosses the network twice, not four times | a 100 MiB object's stage and put take less wall time than now (measured by T0); the blob and its metadata equal what 0.8.1 writes |
+| T4: shards, stepped together | `buckets.import` (`start`), `runtime/worker` (`import`), `web.console`, `runtime/cli` | The start job takes `shards` (1 to `MAX_SHARDS`, 8; default 1). The job's `shard` and `shards()` already split a run's keys by the SHA-256 of each key; nothing uses them yet. An approved start with `shards = n` becomes *n* runs, `<run>-s0` … `<run>-s<n-1>`, each admitted by the parent's approval and listing the whole source, taking only its own keys. The approved budget is split between them (`max_bytes`, `max_writes`; each has the full `max_minutes`). Stop, Restart and Abandon on the parent apply to every shard. The run's view and the shared read show the parent, counts summed, its shards beneath. The alarm steps its due runs together (each its own slice, awaited together) instead of in turn, within one memory budget for the Durable Object: a run waits to stage while the objects in hand would pass 64 MiB, so eight shards at 16 MiB each never hold more than four large objects at once. One index (one Durable Object) for all shards, so `unchanged` and `duplicate` still hold across them. The form and `pigeon import start` take `--shards` | a run of 4 shards over one page reads the same objects as one run of 1, with the same verdicts, in less than half the wall time; stopping the parent stops all four |
+| T5: one approval for the whole bucket | `web.console` (the form), docs | No change is needed to approve a long run: `max_minutes` has no upper bound, and the run stops itself checkpointed before it. The proposal for damp-jazz's real run is one start with enough minutes for the whole bucket at T0's measured pace (and `max_bytes` at the bucket's size as a second bound), so the owner approves once. The run's view shows time left and an estimate of when it ends, from T0's rate. A restart after a stop, a deploy or an error continues from the checkpoint (I2's `pigeon import restart`), as now | damp-jazz's real run is approved once, and goes to the end without another approval unless it fails |
+
+Order: T0 first: it decides how much T2 and T3 are worth, and gives T4 and T5 their numbers.
+T1 is a decision for the owner, now. T2 and T3 are independent of each other. T4 after T0;
+T5's proposal after T4 is live (or after T0 alone, if T4 waits).
+
+Versions: `buckets.import` 0.4.1 (additive: `shards` on the start job, timings and bytes in
+the record and report; a host that sets neither runs as now), so damp-jazz's pin, `^0.4`, is
+unchanged. `web.console` and the runtime move with them.
+
+Open, to settle in the phase named:
+
+- **Release grouping.** I0–I3 are merged and not released (I4). Either release runtime 0.9.0
+  with I0–I3 now and T in 0.10.0, or wait and release them together. Recommended: 0.9.0 now
+  with I0–I3, T0 and T2 (small and contained); T3 and T4 in 0.10.0.
+- **T4:** how many shards by default for damp-jazz (4, until T0 says what B2 and the memory
+  budget allow), and whether Cloudflare's per-invocation subrequest limit is met in one 20 s
+  slice with several runs stepped together. Check on the live Worker.
+- **T5:** how many minutes to ask for, after T0 and T4.
