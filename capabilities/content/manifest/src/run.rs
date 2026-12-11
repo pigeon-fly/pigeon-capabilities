@@ -181,6 +181,117 @@ pub struct Activity {
     pub progress_ms: i64,
 }
 
+/// The effects a host of an import times ([`Timings::effects`]), by name: listing the source,
+/// looking keys up in the index, reading and hashing an object (or a zip's member), reading a
+/// zip's directory, `HEAD` at the destination, writing a blob (or a member's), a manifest part
+/// and a run file. A name not here is not shared beyond the space.
+pub const TIMED: [&str; 10] = [
+    "list",
+    "lookup",
+    "stage",
+    "stage_member",
+    "open",
+    "head",
+    "put",
+    "put_member",
+    "write",
+    "record",
+];
+
+/// One effect's measure: how many times it ran, its milliseconds in all by the host's clock,
+/// and its bytes (read from the source for `list` and `stage`; written for `put`, `write` and
+/// `record`; none for the rest).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Timing {
+    pub count: u64,
+    pub ms: u64,
+    pub bytes: u64,
+}
+
+impl Timing {
+    /// One more run of the effect, of `ms` and `bytes`.
+    pub fn add(&mut self, ms: u64, bytes: u64) {
+        self.count = self.count.saturating_add(1);
+        self.ms = self.ms.saturating_add(ms);
+        self.bytes = self.bytes.saturating_add(bytes);
+    }
+}
+
+/// Where a run's time goes (`status.json`'s and `report.json`'s `timings`, plan.md T0): each
+/// effect's [`Timing`], and the run's pace. Only counts and effect names, so it may be
+/// shared as a run's counters are. A field left out reads as 0.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Timings {
+    /// By effect name ([`TIMED`]).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub effects: std::collections::BTreeMap<String, Timing>,
+    /// Objects decided so far (each listed object once its line is recorded) and the bytes
+    /// read from the source for them.
+    pub objects: u64,
+    pub bytes_read: u64,
+    /// The bytes of the objects decided, as listed (`Counters::listed_bytes`).
+    pub bytes: u64,
+    /// Of those, the objects larger than one part (16 MiB, read in ranges and staged in
+    /// parts), and their bytes.
+    pub large_objects: u64,
+    pub large_bytes: u64,
+    /// Objects decided and bytes read a second, over the run's time since it started (this
+    /// session's objects and bytes, as `Status::read_rate`).
+    pub objects_per_s: f64,
+    pub bytes_per_s: f64,
+}
+
+impl Timings {
+    /// The timings a run file holds (`Status::timings`, `Report::timings`), when they read
+    /// as these.
+    pub fn of(v: Option<&Value>) -> Option<Timings> {
+        v.and_then(|v| serde_json::from_value(v.clone()).ok())
+    }
+
+    /// One run of effect `name`, of `ms` and `bytes`.
+    pub fn add(&mut self, name: &str, ms: u64, bytes: u64) {
+        self.effects
+            .entry(name.to_owned())
+            .or_default()
+            .add(ms, bytes);
+    }
+
+    /// Whether nothing is measured.
+    pub fn is_empty(&self) -> bool {
+        *self == Timings::default()
+    }
+
+    /// The milliseconds of every effect.
+    pub fn total_ms(&self) -> u64 {
+        self.effects
+            .values()
+            .fold(0u64, |a, t| a.saturating_add(t.ms))
+    }
+
+    /// These timings with only the effects [`TIMED`] names: what may cross to another
+    /// platform.
+    pub fn shared(&self) -> Timings {
+        let mut t = self.clone();
+        t.effects.retain(|k, _| TIMED.contains(&k.as_str()));
+        t
+    }
+
+    /// The effects of `earlier` (a run this one continues) and their objects over one part
+    /// added to these: the measure of the runs together. Its pace is this run's.
+    pub fn carry(&mut self, earlier: &Timings) {
+        for (k, t) in &earlier.effects {
+            let mine = self.effects.entry(k.clone()).or_default();
+            mine.count = mine.count.saturating_add(t.count);
+            mine.ms = mine.ms.saturating_add(t.ms);
+            mine.bytes = mine.bytes.saturating_add(t.bytes);
+        }
+        self.large_objects = self.large_objects.saturating_add(earlier.large_objects);
+        self.large_bytes = self.large_bytes.saturating_add(earlier.large_bytes);
+    }
+}
+
 /// `status.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Status {
@@ -195,7 +306,8 @@ pub struct Status {
     /// Seconds left, when the listing is complete.
     pub eta_s: Option<u64>,
     pub last_error: Option<String>,
-    /// Where the host's time went: its own shape, kept as it is.
+    /// Where the host's time went: its own shape, kept as it is ([`Timings`] for
+    /// `buckets.import`'s, read with [`Timings::of`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timings: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -399,4 +511,47 @@ pub fn run_id(day: &str, account: &str, bucket: &str, nonce: u32) -> String {
         s.push_str(&format!("-{:06x}", nonce & 0xff_ffff));
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn timings_add_up_read_back_and_share_only_the_named_effects() {
+        let mut t = Timings::default();
+        assert!(t.is_empty());
+        t.add("stage", 700, 2_000);
+        t.add("stage", 300, 1_000);
+        t.add("head", 50, 0);
+        t.add("a/private/key", 1, 1);
+        assert_eq!(
+            t.effects["stage"],
+            Timing {
+                count: 2,
+                ms: 1_000,
+                bytes: 3_000
+            }
+        );
+        assert_eq!(t.total_ms(), 1_051);
+        let shared = t.shared();
+        assert!(!shared.effects.contains_key("a/private/key"));
+        assert_eq!(shared.effects.len(), 2);
+        let v = json!(t);
+        assert_eq!(Timings::of(Some(&v)), Some(t.clone()));
+        assert_eq!(Timings::of(Some(&json!("other"))), None);
+        // Left out reads as 0; an older file without timings reads as none.
+        let old: Timings = serde_json::from_value(json!({"objects": 3})).unwrap();
+        assert_eq!((old.objects, old.bytes_read), (3, 0));
+        let mut later = Timings {
+            large_objects: 1,
+            large_bytes: 20_000_000,
+            ..Timings::default()
+        };
+        later.add("stage", 10, 20_000_000);
+        later.carry(&t);
+        assert_eq!(later.effects["stage"].count, 3);
+        assert_eq!(later.large_objects, 1);
+    }
 }

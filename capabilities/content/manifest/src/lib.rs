@@ -6,7 +6,7 @@
 //! - [`ManifestLine`], [`Origin`] (with [`MailOrigin`]), [`Member`], [`line_id`],
 //!   [`bound_line`], and [`complete`], the proof that an archive was opened completely.
 //! - [`Counters`], [`Checkpoint`], [`Resume`], [`Status`], [`Report`], the keys and
-//!   [`run_id`].
+//!   [`run_id`]; [`Timings`], where a run's time goes, by effect ([`TIMED`]).
 //! - [`Tally`]: counting lines as they are recorded, and the report at the end.
 //! - [`cut`]: open lines as parts and the checkpoints between them.
 //!
@@ -26,8 +26,8 @@ pub use line::{
 pub use parts::{Part, cut, parse};
 pub use run::{
     Activity, Checkpoint, Counters, FENCE, LIST_CAP, PART_BYTES, PART_LINES, Report, Resume,
-    RunState, Status, TOP_DUPLICATES, checkpoint_key, fenced, is_fenced, job_key, manifest_part,
-    part_key, rate, report_key, run_id, run_prefix, status_key, valid_run,
+    RunState, Status, TIMED, TOP_DUPLICATES, Timing, Timings, checkpoint_key, fenced, is_fenced,
+    job_key, manifest_part, part_key, rate, report_key, run_id, run_prefix, status_key, valid_run,
 };
 pub use tally::{DUP_CAP, Ending, Tally};
 

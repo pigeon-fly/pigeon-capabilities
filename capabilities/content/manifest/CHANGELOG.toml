@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "Where a run's time goes (plan.md T0): `Timings` (each effect's `Timing`, its count, milliseconds and bytes, by name, `TIMED`; the objects decided, the bytes read and listed, the objects over one part and their bytes, and objects and bytes a second), the shape of `buckets.import`'s `status.json` and `report.json` `timings`, read with `Timings::of`. `Timings::shared` keeps only the effects `TIMED` names, so it may cross to another platform as counts; `Timings::carry` adds the measure of a run continued. Additive: `Status::timings` and `Report::timings` stay a JSON value."
+
+[[entry]]
 version = "0.1.0"
 summary = "Lines, ids, completeness proofs, parts, checkpoints, tallies and reports: ported from the platform's manifest.rs and engine.rs."
