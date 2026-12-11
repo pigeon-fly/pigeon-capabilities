@@ -4,16 +4,22 @@
 //! - **Proposing** ([`WRITE_PATH`], a proposer key or the owner's session): the subject is for
 //!   this space, its write is one the runtime carries (the offer's declarations) and runs
 //!   ([`CapabilityRuns`]), its change passes the capability's own check, and the policy
-//!   (`pigeon_policy::DEFAULT`) decides who approves: for now only a write the owner of this
-//!   space approves alone is taken. It is filed with `approvals` (`executor::file`: its digest,
+//!   (`pigeon_policy::DEFAULT`) decides who approves: for now only a write one person approves
+//!   alone is taken. On a space with a page that is its owner; on a headless space, which has
+//!   no passkeys, it is its one approver (`approvers`, the owner of a space on another
+//!   platform), standing in for the owner ([`Console::stand_in`], `pigeon_policy::StandIn`,
+//!   plan.md F0). It is filed with `approvals` (`executor::file_through`: its digest,
 //!   approvers and floor), shown by its card (`approvals.cards`) as the proposal's lines, and
-//!   kept as an ordinary proposal whose [`Proposal::write`] holds the approval.
+//!   kept as an ordinary proposal whose [`Proposal::write`] holds the approval. Its lines are
+//!   shared with the approver's console as any proposal's are (`proposals_view`).
 //! - **Approving**: the owner's passkey is bound to the approval's id and digest
 //!   ([`Console::binding`]), and the approval is decided by them (`Approval::decide`); or a
-//!   delegate's key approves it under a grant, held first ([`super::grants`], plan.md B7).
+//!   delegate's key approves it under a grant, held first ([`super::grants`], plan.md B7); or,
+//!   on a headless space, the approver decides it from their console over federation
+//!   (`Approval::decide_remote`, `crate::federation`'s `approve_in`, plan.md F1).
 //! - **Running**: the executor takes it once (approved → running, conditionally), checks it
-//!   again (`approvals.core::executor::claim`: not expired or stale, still carried, of the
-//!   shape approved, the policy satisfied) and hands each subject to its capability's entry in
+//!   again (`approvals.core::executor::claim_through`: not expired or stale, still carried, of
+//!   the shape approved, the policy satisfied, through the stand-in the settings name now) and hands each subject to its capability's entry in
 //!   [`Runs`], once by its order's key. `buckets.import.start` records the approved run under
 //!   [`RUNS`] for the `Importer` to take, and orders it to start ([`Console::order`]; B4).
 
@@ -26,7 +32,7 @@ use pigeon_kit::Env;
 use pigeon_kit::address::SpaceRef;
 use pigeon_kit::change::Subject;
 use pigeon_kit::problem::{Code, Problem, Problems};
-use pigeon_policy::Party;
+use pigeon_policy::{Party, StandIn};
 use pigeon_runtime_transport::Http;
 use pigeon_runtime_transport::console::WriteSubmission;
 use pigeon_spaces_plan::host::proposal::Inputs;
@@ -328,6 +334,29 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Current::carrying(pigeon_policy::DEFAULT, self.cfg.offer.declarations())
     }
 
+    /// Who approves in place of the owner of this space, as its settings say now: none when
+    /// it has a page (the owner approves with their passkey here); for a headless space, its
+    /// one approver (plan.md F0). Why there is none that may, when its approvers are not one
+    /// owner of a space on another platform.
+    pub fn stand_in(&self) -> Result<Option<StandIn>, String> {
+        if !self.cfg.headless() {
+            return Ok(None);
+        }
+        let parties: Vec<Party> = self
+            .cfg
+            .settings
+            .approvers
+            .iter()
+            .filter_map(|a| pigeon_spaces::host::remote_owner(a))
+            .map(|(space, platform)| {
+                Party::Owner(SpaceRef::remote(platform.to_ascii_lowercase(), space))
+            })
+            .collect();
+        StandIn::new(&SpaceRef::local(&self.cfg.space), &parties)
+            .map(Some)
+            .map_err(|p| p.to_string())
+    }
+
     /// The owner of this space, as an approver.
     fn owner(&self, person: &str, via: Via) -> Approver {
         let mut a = Approver::owner(person, &SpaceRef::local(&self.cfg.space));
@@ -394,14 +423,18 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             lifetime: Lifetime::Draft,
             after: None,
         };
-        let mut a = executor::file(env, &filed, &current).map_err(|p| refused(p.to_string()))?;
-        let owner = Party::Owner(SpaceRef::local(&self.cfg.space));
-        if a.approvers.parties() != [owner] {
+        let stand_in = self.stand_in().map_err(refused)?;
+        let mut a = executor::file_through(env, &filed, &current, stand_in.as_ref())
+            .map_err(|p| refused(p.to_string()))?;
+        let one = match &stand_in {
+            Some(s) => s.by.clone(),
+            None => Party::Owner(SpaceRef::local(&self.cfg.space)),
+        };
+        if a.approvers.parties() != [one.clone()] {
             return Err(refused(format!(
-                "{tool} asks for {}: only a write the owner of {} approves alone is proposed \
-                 here",
+                "{tool} asks for {}: only a write {} approves alone is proposed here",
                 a.approvers.words(),
-                self.cfg.space
+                one.words()
             )));
         }
         a.expires_ms = a.expires_ms.min(env.now_ms + PROPOSAL_TTL_MS);
@@ -487,8 +520,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         } else {
             Ok(())
         };
+        // The stand-in as the settings name it now: none that may, and the approver's slot
+        // fills nothing.
+        let stand_in = self.stand_in().ok().flatten();
         let claimed = match checked {
-            Ok(()) => executor::claim(&mut a, &current, now),
+            Ok(()) => executor::claim_through(&mut a, &current, stand_in.as_ref(), now),
             Err(problems) => {
                 if let Some(f) = problems.iter().next() {
                     a.end(

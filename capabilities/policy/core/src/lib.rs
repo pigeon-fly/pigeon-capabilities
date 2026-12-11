@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use file::{Exclusion, NO_MATCH, Rule, RuleDecision, VERSION, When};
-pub use party::{ApproverSet, Need, Party};
+pub use party::{ApproverSet, Need, Party, StandIn};
 pub use pattern::{AddressPattern, NamePattern, PathPattern, glob};
 pub use request::Request;
 

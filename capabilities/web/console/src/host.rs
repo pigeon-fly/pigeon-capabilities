@@ -628,16 +628,24 @@ fn proposal_card(space: &str, p: &ProposalView<'_>) -> String {
 /// A trusted space's proposal this space approves, waiting: a card answered here, sent there.
 fn peer_card(p: &federation::PeerRead, q: &federation::SharedProposal) -> String {
     let data = format!(
-        "data-platform=\"{}\" data-space=\"{}\" data-id=\"{}\" data-digest=\"{}\"",
+        "data-platform=\"{}\" data-space=\"{}\" data-id=\"{}\" data-digest=\"{}\" \
+         data-kind=\"{}\"",
         esc(&p.platform),
         esc(&p.space),
         esc(&q.id),
-        esc(&q.digest)
+        esc(&q.digest),
+        q.kind().word()
     );
+    // A capability write's card says which write it is: its lines are its subject, job and
+    // budget, as its own space's card shows them.
+    let what = match &q.write {
+        Some(w) => format!(" <span class=\"tag\">write <code>{}</code></span>", esc(w)),
+        None => String::new(),
+    };
     let mut h = format!(
         "<article class=\"card proposal waiting\" data-space=\"{}\" data-state=\"waiting\">\n\
          <div class=\"head\"><span class=\"chip accent\">{}</span><h3>Proposal <code>{}</code></h3>\
-         <span class=\"tag\">on {}</span></div>\n\
+         <span class=\"tag\">on {}</span>{what}</div>\n\
          <p class=\"meta\">Proposed {}; waits until {}.</p>\n",
         esc(&p.space),
         esc(&p.space),
@@ -1307,7 +1315,7 @@ on("[data-approve]", el => inPlace(el, async () => {
   const r = await post("/_pigeon/console/approve/finish", { id, assertion: assertion(c) });
   done(el, "Proposal " + id + ": " + ((r.run && r.run.status) || "approved") + (r.run && r.run.reason ? " - " + r.run.reason : ""));
 }));
-const remote = el => ({ platform: el.dataset.platform, space: el.dataset.space, id: el.dataset.id, digest: el.dataset.digest });
+const remote = el => ({ platform: el.dataset.platform, space: el.dataset.space, id: el.dataset.id, digest: el.dataset.digest, kind: el.dataset.kind });
 on("[data-remote-approve]", el => inPlace(el, async () => {
   const t = remote(el);
   const o = await post("/_pigeon/console/remote/begin", t);

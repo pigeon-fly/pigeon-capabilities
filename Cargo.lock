@@ -358,7 +358,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-approvals"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "pigeon-kit",
  "pigeon-kit-testing",
@@ -1078,7 +1078,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-policy"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pigeon-kit",
  "pigeon-kit-testing",
