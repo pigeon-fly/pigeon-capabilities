@@ -913,6 +913,9 @@ fn minutes_left(until_ms: i64, now_ms: i64) -> i64 {
     (until_ms - now_ms + 59_999).max(0) / 60_000
 }
 
+/// How many of a scan's top-level prefixes `pigeon status` lists, largest first.
+const SCAN_PREFIXES_SHOWN: usize = 10;
+
 /// The console's status in words: the Worker against what the repository pins, then one
 /// line per proposal, newest first, with how its run ended.
 fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -> String {
@@ -983,6 +986,48 @@ fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -
             out.push_str(&format!(
                 "  {}\n",
                 pigeon_web_console::host::imports::timings_text(&t)
+            ));
+        }
+        // A scan's figures, and a moving run's time left from the latest scan of its source
+        // (plan.md V0).
+        if let Some(sc) = r
+            .get("scan")
+            .and_then(|v| serde_json::from_value::<pigeon_content_manifest::Scan>(v.clone()).ok())
+        {
+            out.push_str(&format!(
+                "  scan: {}\n",
+                pigeon_web_console::host::imports::scan_text(&sc)
+            ));
+            let mut by: Vec<_> = sc.prefixes.iter().collect();
+            by.sort_by(|a, b| b.1.bytes.cmp(&a.1.bytes).then(a.0.cmp(b.0)));
+            for (p, c) in by.iter().take(SCAN_PREFIXES_SHOWN) {
+                let name = if p.is_empty() {
+                    "(directly under the prefix)"
+                } else {
+                    p.as_str()
+                };
+                out.push_str(&format!(
+                    "    {name}: {} objects, {}\n",
+                    c.objects,
+                    pigeon_web_console::host::imports::bytes(c.bytes)
+                ));
+            }
+            let rest = by.len().saturating_sub(SCAN_PREFIXES_SHOWN);
+            if rest > 0 || sc.other.objects > 0 {
+                out.push_str(&format!(
+                    "    and {rest} more prefix(es){}; the console's run view lists them\n",
+                    if sc.other.objects > 0 {
+                        format!(", and {} objects past the prefixes kept", sc.other.objects)
+                    } else {
+                        String::new()
+                    }
+                ));
+            }
+        }
+        if let Some(eta) = r["eta_s"].as_u64() {
+            out.push_str(&format!(
+                "  about {} left, from the latest scan of its source\n",
+                pigeon_web_console::host::imports::duration(eta)
             ));
         }
         if let Some(e) = r["error"].as_str() {
@@ -2396,6 +2441,32 @@ mod tests {
         assert!(t.contains("import run-b queued\n"), "{t}");
     }
 
+    /// `pigeon status` prints a scan's figures and its largest top-level prefixes, and a moving
+    /// run's time left from the latest scan of its source (plan.md V0).
+    #[test]
+    fn status_prints_a_scan_and_a_run_s_time_left() {
+        let mut sc = pigeon_content_manifest::Scan::default();
+        sc.add("2024/a.jpg", "", 25_000, false);
+        sc.add("2025/b.mov", "", 40 << 20, true);
+        let st = serde_json::json!({
+            "space": "rough-pear", "worker": "0.3.12", "routes": "v1:aa", "proposals": [],
+            "runs": [
+                {"run": "run-b", "status": "running", "eta_s": 7_500},
+                {"run": "scan-a", "status": "done", "scan": sc}
+            ]
+        });
+        let t = super::status_text(&st, "0.3.12", "v1:aa", 160_000);
+        assert!(
+            t.contains("import run-b running\n  about 2 h 5 min left"),
+            "{t}"
+        );
+        assert!(
+            t.contains("import scan-a done\n  scan: 2 objects, 42.0 MB; 1 over 16 MiB"),
+            "{t}"
+        );
+        assert!(t.contains("    2025/: 1 objects, 41.9 MB\n"), "{t}");
+    }
+
     /// `pigeon status` lists an approval held under a grant with its time left, and the grants;
     /// `approve-delegated` says when it runs.
     #[test]
@@ -2627,6 +2698,40 @@ mod tests {
         assert_eq!(subject.change["shards"], 4);
         let text = super::import::command::hosted_check_text(&job, &answer);
         assert!(text.contains("  in 4 shards stepped together"), "{text}");
+
+        // `--scan` (plan.md V0): in the form, the job and its subject, and said; refused as a
+        // dry run.
+        let scan = super::import::command::HostedStartArgs {
+            scan: true,
+            dry_run: false,
+            ..a.clone()
+        };
+        let form = super::import::command::hosted_form(&selection(), &scan);
+        assert!(form.scan);
+        let (job, answer, subject) = pigeon_runtime_transport::imports::check_start(
+            &form, "home-b", account, &settings, &env,
+        )
+        .unwrap();
+        assert!(job.scan);
+        assert_eq!(subject.change["scan"], true);
+        let text = super::import::command::hosted_check_text(&job, &answer);
+        assert!(
+            text.contains(" (scan)\n") && text.contains("reads none"),
+            "{text}"
+        );
+        let dry = super::import::command::hosted_form(
+            &selection(),
+            &super::import::command::HostedStartArgs {
+                dry_run: true,
+                ..scan.clone()
+            },
+        );
+        assert!(
+            pigeon_runtime_transport::imports::check_start(
+                &dry, "home-b", account, &settings, &env
+            )
+            .is_err()
+        );
     }
 
     /// `start` and `restart` propose a hosted run; anything else after `import` is still a
@@ -2654,6 +2759,8 @@ mod tests {
         assert!(s.dry_run && s.yes && s.minutes == Some(30));
         let a = parse(&["pigeon", "import", "start", "--shards", "4"]);
         assert!(matches!(a.sub, Some(ImportSub::Start(s)) if s.shards == Some(4)));
+        let a = parse(&["pigeon", "import", "start", "--scan"]);
+        assert!(matches!(a.sub, Some(ImportSub::Start(s)) if s.scan));
         let a = parse(&["pigeon", "import", "restart", "20261211-run"]);
         assert!(matches!(a.sub, Some(ImportSub::Restart { run, .. }) if run == "20261211-run"));
         let a = parse(&["pigeon", "import", "./start", "--dry-run"]);

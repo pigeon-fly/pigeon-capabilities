@@ -64,7 +64,14 @@
 //!   add up across slices, and in `status.json` and its report; the run's record keeps them
 //!   beside `progress` at each slice ([`Host::keep`]), so a running run's figures are at most
 //!   a slice old. A run continuing another (`job.resume`) starts from that run's timings,
-//!   read from its record, so a restart from a checkpoint adds up too.
+//!   read from its record, so a restart from a checkpoint adds up too. An object of a part or
+//!   more is timed `stage_large` and `put_large`, apart from the small ones' round trips.
+//!   At the end of each slice the run keeps the most bytes the alarm's runs held at once and
+//!   the subrequests the alarm had made (`Import::alarm`, maxima), and its figures carry its
+//!   wall and idle time (plan.md V0: what no effect took of its time since it started).
+//! - **Scans** (plan.md V0). A job with `scan` is admitted as any start; the machine only asks
+//!   `list` (and `record`), and the run's record keeps what it has found beside `progress`
+//!   (`Queued::scan`, with its top-level prefixes: the shared read takes its counts alone).
 //!
 //! Limits that shape it (Cloudflare's, as of this writing; check them on a live Worker):
 //! a Worker isolate has 128 MB of memory, so at most one object of up to 16 MiB is held per
@@ -93,7 +100,7 @@ use pigeon_buckets_import::{
 };
 use pigeon_content::{Blake3, Kind, Known, Metrics, Verdict, simhash, sniff, valid_sha256};
 use pigeon_content_archive::Directory;
-use pigeon_content_manifest::{Report, RunState, Timings};
+use pigeon_content_manifest::{Report, RunState, Scan, Timings};
 use pigeon_kit::machine::{Common, Offered, Progress, Reply, Resume, decide_resume};
 use pigeon_kit::problem::Code;
 use pigeon_kit::{Problem, Problems, Requirement, Run, Snapshot, Step};
@@ -582,7 +589,7 @@ where
         &self,
         run: &str,
         status: Status,
-        progress: Option<(Progress, Timings)>,
+        progress: Option<(Progress, Timings, Option<Scan>)>,
         error: Option<String>,
     ) {
         let now = self.clock.now_ms();
@@ -592,9 +599,14 @@ where
             } else {
                 status.word().to_owned()
             };
-            if let Some((p, t)) = &progress {
+            if let Some((p, t, scan)) = &progress {
                 q.progress = Some(p.clone());
                 q.timings = Some(t.clone()).filter(|t| !t.is_empty());
+                // A scan's figures so far (plan.md V0): the record is the space's own, so its
+                // top-level prefixes are kept here; the shared read takes its counts alone.
+                if scan.is_some() {
+                    q.scan = scan.clone();
+                }
             }
             q.updated_ms = Some(now);
             if error.is_some() {
@@ -910,11 +922,17 @@ where
                 }
             }
         };
+        // What this alarm held and asked so far (plan.md V0): the run keeps the most of each.
+        run.machine.alarm(t.peak.get(), u64::from(t.sent.get()));
         self.save(&run)?;
         row.updated_ms = self.clock.now_ms();
         // The run's figures as they are now, not as at its last page (plan.md T0).
         let env = self.clock.env();
-        let progress = Some((run.machine.progress(&env), run.machine.timings_now(&env)));
+        let progress = Some((
+            run.machine.progress(&env),
+            run.machine.timings_now(&env),
+            run.machine.scan.clone(),
+        ));
         match ended {
             Some(report) => self.finish(row, &report, progress).await,
             None => {
@@ -938,7 +956,7 @@ where
         &self,
         mut row: RunRow,
         report: &Report,
-        progress: Option<(Progress, Timings)>,
+        progress: Option<(Progress, Timings, Option<Scan>)>,
     ) -> Result<(), String> {
         let status = match report.state {
             RunState::Done => Status::Done,
@@ -985,6 +1003,8 @@ where
                     // small ones' round trips (plan.md T4).
                     let name = match ask.name() {
                         "stage" if bytes >= self.chunk => "stage_large",
+                        // And its put, written in parts from the stage (plan.md V0).
+                        "put" if bytes >= self.chunk => "put_large",
                         name => name,
                     };
                     run.machine.timed(name, ms, bytes);
