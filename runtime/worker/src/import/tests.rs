@@ -2739,7 +2739,11 @@ fn a_budget_of_four_large_objects_moves_two_at_once_whatever_their_parts() {
         assert!(!forced && peak <= host.memory, "held {peak}");
         peak / (2 * 1024)
     };
-    assert_eq!(at_once(512), 2, "two large objects in flight at once, not four");
+    assert_eq!(
+        at_once(512),
+        2,
+        "two large objects in flight at once, not four"
+    );
     assert_eq!(at_once(1024), 2);
 }
 
