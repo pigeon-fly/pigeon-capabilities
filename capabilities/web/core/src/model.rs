@@ -69,9 +69,19 @@ pub struct Entry {
     /// Under a private path: kept out of every public file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub private: bool,
+    /// `unlisted = true` in its front matter: built at its path, but in no list.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unlisted: bool,
 }
 
 impl Entry {
+    /// Whether lists may name it: the collection's list, posts blocks, year groups, tag pages,
+    /// a timeline's posts, feeds, the sitemap and the search index. An unlisted entry is not;
+    /// its own page is still built and public.
+    pub fn listed(&self) -> bool {
+        !self.unlisted
+    }
+
     /// When it was last changed: `updated`, else `date`.
     pub fn changed(&self) -> Option<&Date> {
         self.updated.as_ref().or(self.date.as_ref())

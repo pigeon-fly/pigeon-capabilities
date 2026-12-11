@@ -25,10 +25,11 @@
 use std::collections::BTreeMap;
 
 use pigeon_kit::{Problem, Problems};
+use pigeon_web::config::is_slug;
 use pigeon_web::html::{esc, href, safe_link};
-use pigeon_web::markdown::line_of;
+use pigeon_web::markdown::{line_of, slugify};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+
 use toml::Spanned;
 
 use crate::codes;
@@ -165,6 +166,10 @@ pub struct Item {
     /// Whether the chart names the span's band beside its flag (when both fit).
     #[serde(default, skip_serializing_if = "is_false")]
     pub prominent: bool,
+    /// A span's or group's slug, as the file set it; without one, [`slug`] makes it from the
+    /// label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slug: Option<String>,
 }
 
 /// A track, for the key.
@@ -265,6 +270,8 @@ struct RawSpan {
     area: Option<String>,
     #[serde(default)]
     prominent: bool,
+    #[serde(default)]
+    slug: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -286,12 +293,19 @@ struct RawGroup {
     #[serde(default)]
     redacted_width: Option<toml::Value>,
     #[serde(default)]
+    slug: Option<String>,
+    #[serde(default)]
     span: Vec<Spanned<RawSpan>>,
 }
 
 /// Parses a timeline file (`timeline@1`'s format) and checks it: the timeline, or every problem,
 /// each at `file` and its line (`web.blocks.timeline`).
 pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
+    parse_at(file, text).map(|(t, _)| t)
+}
+
+/// [`parse`], with where each item is in `text` (a byte offset), in [`all_items`]' order.
+fn parse_at(file: &str, text: &str) -> Result<(Timeline, Vec<usize>), Problems> {
     let raw: RawFile = toml::from_str(text).map_err(|e| {
         Problems::one(
             Problem::error(
@@ -306,6 +320,8 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
         out.push(Problem::error(codes::TIMELINE, message).at_file(file, line_of(text, at), 0));
     };
     let mut timeline = Timeline::default();
+    // Where each item is in the file, in [`all_items`]' order.
+    let mut ats: Vec<usize> = Vec::new();
     let mut ids = std::collections::BTreeSet::new();
     if let Some(flags) = &raw.flags {
         let at = flags.span().start;
@@ -452,9 +468,23 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
                 }
             }
         };
+        let slug = |at: usize, s: &Option<String>, push: &mut dyn FnMut(usize, String)| {
+            if let Some(s) = s
+                && !is_slug(s)
+            {
+                push(
+                    at,
+                    format!(
+                        "track `{}`: slug `{s}` is not a slug: write lowercase letters and digits, with single hyphens between them",
+                        t.id
+                    ),
+                );
+            }
+        };
         let span_of = |raw: &Spanned<RawSpan>, push: &mut dyn FnMut(usize, String)| {
             let at = raw.span().start;
             let r = raw.get_ref();
+            slug(at, &r.slug, push);
             if let Some(c) = &r.country {
                 if !is_country(c) {
                     push(
@@ -504,6 +534,7 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
                 country: r.country.clone(),
                 area: r.area.clone(),
                 prominent: r.prominent,
+                slug: r.slug.clone(),
             }
         };
         for e in &t.event {
@@ -511,6 +542,7 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
             let r = e.get_ref();
             link(at, &r.href, &mut push);
             if let Some(d) = date(at, "date", &Some(r.date.clone()), &mut push) {
+                ats.push(at);
                 timeline.items.push(Item {
                     track: t.id.clone(),
                     colour: t.colour.clone(),
@@ -527,6 +559,7 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
             }
         }
         let spans: Vec<Item> = t.span.iter().map(|s| span_of(s, &mut push)).collect();
+        ats.extend(t.span.iter().map(|s| s.span().start));
         timeline.items.extend(spans);
         for g in &t.group {
             let at = g.span().start;
@@ -535,7 +568,10 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
             let to = date(at, "to", &r.to, &mut push);
             let _ = &r.gap_label;
             let redacted_width = width(at, &r.redacted_width, &mut push);
+            slug(at, &r.slug, &mut push);
             let children: Vec<Item> = r.span.iter().map(|s| span_of(s, &mut push)).collect();
+            ats.push(at);
+            ats.extend(r.span.iter().map(|s| s.span().start));
             timeline.items.push(Item {
                 track: t.id.clone(),
                 colour: t.colour.clone(),
@@ -549,11 +585,40 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
                 redact: r.redact.clone(),
                 children,
                 redacted_width,
+                slug: r.slug.clone(),
                 ..Item::default()
             });
         }
     }
-    out.into_result(timeline)
+    // One slug, one value: two spans or groups of a track with different labels may not share
+    // a slug, as they would share a page.
+    let hide = hidden(&timeline);
+    let mut slugs: BTreeMap<(&str, String), (&Item, usize)> = BTreeMap::new();
+    for (i, &at) in all_items(&timeline).zip(&ats).filter(|(i, _)| i.span) {
+        let Some(s) = slug_with(i, &hide).filter(|s| is_slug(s)) else {
+            continue;
+        };
+        match slugs.get(&(i.track.as_str(), s.clone())) {
+            None => {
+                slugs.insert((i.track.as_str(), s), (i, at));
+            }
+            Some((first, first_at)) => {
+                let same = first.label == i.label
+                    && shown(&timeline, first, &hide).label == shown(&timeline, i, &hide).label;
+                if !same {
+                    push(
+                        at,
+                        format!(
+                            "track `{}`: slug `{s}` is also the slug of the item on line {}, which has another label: give one its own `slug`",
+                            i.track,
+                            line_of(text, *first_at)
+                        ),
+                    );
+                }
+            }
+        }
+    }
+    out.into_result((timeline, ats))
 }
 
 /// Two capital letters: an ISO 3166-1 alpha-2 code's shape.
@@ -762,7 +827,7 @@ pub fn render(t: &Timeline, label: Option<&str>, title: Option<&str>, scripts: b
 }
 
 /// A console's live timeline: the answer's items (each an [`Item`]), with no switches.
-pub fn render_items(items: &Value, scripts: bool) -> String {
+pub fn render_items(items: &serde_json::Value, scripts: bool) -> String {
     let items: Vec<Item> = serde_json::from_value(items.clone()).unwrap_or_default();
     let mut tracks: Vec<Track> = Vec::new();
     for i in &items {
@@ -850,33 +915,150 @@ fn covers(i: &Item, d: When) -> bool {
     i.from.is_none_or(|f| month_of(f) <= m) && i.to.is_none_or(|t| m < month_of(t))
 }
 
-/// The span of `track` in `t` that covers `date`, as [`Covered`]; none when no span does (or
-/// the track is not in `t`). In a `groups` track a group's span that covers the date comes
-/// before the group itself. Two spans that both cover it: the first in the file.
+/// The span of `track` in `t` that covers `date`, as [`Covered`]: [`value_on`]'s `display`.
 pub fn covering(t: &Timeline, track: &str, date: When) -> Option<Covered> {
-    let hide = hidden(t);
+    value_on(t, track, date).map(|v| v.display)
+}
+
+/// One value of a track: a span, or a group, as an entry's meta row shows it and as its page
+/// names it ([`value_on`], [`values`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Value {
+    /// Its label as HTML with every hidden text drawn as a bar, its flag, its bars' widths.
+    pub display: Covered,
+    /// Its label as plain text, each hidden text written `(redacted)`: for a `<title>` or a
+    /// sitemap entry. The hidden text itself is never in it.
+    pub plain: String,
+    /// Its country (`country`), when it has one.
+    pub country: Option<String>,
+    /// Its slug ([`slug`]): none for a redacted item with no `slug`, or a label with no letter
+    /// or digit to make one from.
+    pub slug: Option<String>,
+    /// Whether any of its label is hidden: it has `redact` or `redacted_width`, or its label
+    /// holds another item's `redact` text.
+    pub redacted: bool,
+}
+
+/// The value `track` in `t` shows on `date`, by the chart's rules (a span holds the months from
+/// that of its `from` up to, not including, that of its `to`; no `from`: since the start; no
+/// `to`: ongoing): the span that holds the date's month; in a `groups` track a group's span that
+/// holds it before the group itself (the most specific). Two that both hold it: the first in
+/// the file. None when none does, or the track is not in `t`.
+pub fn value_on(t: &Timeline, track: &str, date: When) -> Option<Value> {
+    item_on(t, track, date).map(|i| value(t, i, &hidden(t)))
+}
+
+/// The item [`value_on`] answers.
+fn item_on<'t>(t: &'t Timeline, track: &str, date: When) -> Option<&'t Item> {
     let mut group = None;
     for i in t.items.iter().filter(|i| i.track == track && i.span) {
         if let Some(c) = i.children.iter().find(|c| covers(c, date)) {
-            return Some(shown(t, c, &hide));
+            return Some(c);
         }
         if group.is_none() && covers(i, date) {
             group = Some(i);
         }
     }
-    group.map(|i| shown(t, i, &hide))
+    group
 }
 
-/// An item as [`covering`] answers it: its label as the timeline draws it, and its flag.
-fn shown(t: &Timeline, i: &Item, hidden: &[(String, Option<u8>)]) -> Covered {
-    let hide: Vec<(&str, Option<u8>)> = i
-        .redact
+/// The line (from 1) in `text`, the timeline file `file`, of the item [`value_on`] answers for
+/// `track` and `date`: for a problem about that value. None when `text` does not parse, or no
+/// item holds the date.
+pub fn line_on(file: &str, text: &str, track: &str, date: When) -> Option<u32> {
+    let (t, ats) = parse_at(file, text).ok()?;
+    let found = item_on(&t, track, date)?;
+    let at = all_items(&t)
+        .zip(&ats)
+        .find(|(i, _)| std::ptr::eq(*i, found))
+        .map(|(_, at)| *at)?;
+    Some(line_of(text, at))
+}
+
+/// Every distinct value of `track` in `t` that has a slug, by slug: one per slug, not per
+/// stint (items that share a label share a slug); the first in the file ([`all_items`]' order,
+/// a group before its spans) names it. Empty when the track is not in `t`.
+pub fn values(t: &Timeline, track: &str) -> BTreeMap<String, Value> {
+    let hide = hidden(t);
+    let mut out = BTreeMap::new();
+    for i in all_items(t).filter(|i| i.track == track && i.span) {
+        let v = value(t, i, &hide);
+        if let Some(s) = &v.slug {
+            out.entry(s.clone()).or_insert(v);
+        }
+    }
+    out
+}
+
+/// A span's or group's slug in `t`: its `slug`; else, unless it is redacted ([`Value`]'s
+/// `redacted`), its label made a slug as a tag's is ([`slugify`]), when that leaves something.
+pub fn slug(t: &Timeline, i: &Item) -> Option<String> {
+    slug_with(i, &hidden(t))
+}
+
+fn slug_with(i: &Item, hidden: &[(String, Option<u8>)]) -> Option<String> {
+    if let Some(s) = &i.slug {
+        return Some(s.clone());
+    }
+    if is_redacted(i, hidden) {
+        return None;
+    }
+    Some(slugify(&i.label)).filter(|s| !s.is_empty())
+}
+
+fn is_redacted(i: &Item, hidden: &[(String, Option<u8>)]) -> bool {
+    i.redacted_width.is_some()
+        || i.redact.as_deref().is_some_and(|r| !r.is_empty())
+        || hidden.iter().any(|(h, _)| i.label.contains(h.as_str()))
+}
+
+/// An item as [`value_on`] and [`values`] answer it.
+fn value(t: &Timeline, i: &Item, hidden: &[(String, Option<u8>)]) -> Value {
+    let hide: Vec<(&str, Option<u8>)> = own_first(i, hidden);
+    let plain = match (i.redacted_width, &i.redact) {
+        (Some(_), None) => format!("(redacted) {}", plain_text(i.label.trim_start(), &hide)),
+        _ => plain_text(&i.label, &hide),
+    };
+    Value {
+        display: shown(t, i, hidden),
+        plain,
+        country: i.country.clone(),
+        slug: slug_with(i, hidden),
+        redacted: is_redacted(i, hidden),
+    }
+}
+
+/// `s` with every `hide` text (the longest first) written `(redacted)`.
+fn plain_text(s: &str, hide: &[(&str, Option<u8>)]) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    while at < s.len() {
+        if let Some((h, _)) = longest(&s[at..], hide) {
+            out.push_str("(redacted)");
+            at += h.len();
+        } else {
+            let n = s[at..].chars().next().map_or(1, char::len_utf8);
+            out.push_str(&s[at..at + n]);
+            at += n;
+        }
+    }
+    out
+}
+
+/// The texts to hide in `i`'s label: its own `redact` first, then every other.
+fn own_first<'a>(i: &'a Item, hidden: &'a [(String, Option<u8>)]) -> Vec<(&'a str, Option<u8>)> {
+    i.redact
         .as_deref()
         .filter(|r| !r.is_empty())
         .map(|r| (r, i.redacted_width))
         .into_iter()
         .chain(hidden.iter().map(|(h, w)| (h.as_str(), *w)))
-        .collect();
+        .collect()
+}
+
+/// An item's [`Covered`]: its label as the timeline draws it, and its flag.
+fn shown(t: &Timeline, i: &Item, hidden: &[(String, Option<u8>)]) -> Covered {
+    let hide = own_first(i, hidden);
     let mut widths = Vec::new();
     let label = match (i.redacted_width, &i.redact) {
         (Some(w), None) => {
@@ -1245,6 +1427,286 @@ colour = "accent"
         assert_eq!(
             bar_css(".post-meta", c.widths.iter().copied().chain([7])),
             Some(".post-meta .tl-redact.tl-rw-7 { width: 7ch; }\n".into())
+        );
+    }
+
+    const STINTS: &str = r#"
+[flags]
+AA = "/flags/aa.png"
+
+[[track]]
+id = "places"
+label = "Places"
+kind = "spans"
+colour = "grey"
+
+  [[track.span]]
+  label = "Example City"
+  country = "AA"
+  from = "2010-01"
+  to = "2012-05"
+
+  [[track.span]]
+  label = "Example Town"
+  from = "2012-05"
+  to = "2014-01"
+
+  [[track.span]]
+  label = "Example City"
+  country = "AA"
+  from = "2014-01"
+  to = "2015"
+
+  [[track.span]]
+  label = "Example Town"
+  sublabel = "the other one"
+  slug = "example-town-2"
+  from = "2015"
+
+[[track]]
+id = "names"
+label = "Names"
+kind = "groups"
+colour = "accent"
+group_label = "Legal name"
+
+  [[track.group]]
+  label = "Name A"
+  redacted_width = 7
+  slug = "person-name-a"
+  to = "2012-05"
+
+    [[track.group.span]]
+    label = "Nick A"
+    from = "2011-03"
+    to = "2011-09"
+
+  [[track.group]]
+  label = "Person Secret B"
+  redact = "Secret"
+  from = "2012-05"
+  to = "2016"
+
+    [[track.group.span]]
+    label = "Nick A"
+    from = "2013"
+    to = "2014"
+
+  [[track.group]]
+  label = "Name C"
+  redacted_width = 4
+  from = "2016"
+"#;
+
+    fn value(t: &Timeline, track: &str, d: &str) -> Option<Value> {
+        value_on(t, track, When::parse(d).expect("a date"))
+    }
+
+    #[test]
+    fn the_line_of_the_value_on_a_date() {
+        let line = |track: &str, d: &str| {
+            line_on("t.toml", STINTS, track, When::parse(d).expect("a date"))
+        };
+        let of = |needle: &str| {
+            let at = STINTS.find(needle).expect("in the file");
+            u32::try_from(STINTS[..at].matches('\n').count()).expect("a line")
+        };
+        // A span's line is that of its table's header, the line before its label.
+        assert_eq!(
+            line("places", "2014-06"),
+            Some(of(
+                "label = \"Example City\"\n  country = \"AA\"\n  from = \"2014-01\""
+            ))
+        );
+        assert_eq!(
+            line("names", "2011-05"),
+            Some(of("label = \"Nick A\"\n    from = \"2011-03\""))
+        );
+        assert_eq!(line("names", "2010-05"), Some(of("label = \"Name A\"")));
+        assert_eq!(line("names", "2009-05"), Some(of("label = \"Name A\"")));
+        assert_eq!(line("nothing", "2011-05"), None);
+        assert_eq!(
+            line_on(
+                "t.toml",
+                "not toml [",
+                "names",
+                When::parse("2011").expect("a date")
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_slug_must_be_a_slug() {
+        for bad in ["Example-City", "example city", "-x", "x-", "a--b", "", "é"] {
+            let p = problems(&format!(
+                "{PLACES}\n  [[track.span]]\n  label = \"C\"\n  slug = \"{bad}\"\n"
+            ));
+            assert_eq!(p.len(), 1, "{bad}: {p:?}");
+            assert!(p[0].contains("is not a slug"), "{p:?}");
+        }
+        let p = problems(
+            "[[track]]\nid = \"n\"\nlabel = \"Name\"\nkind = \"groups\"\ncolour = \"accent\"\n\n  [[track.group]]\n  label = \"G\"\n  slug = \"G\"\n",
+        );
+        assert!(p[0].contains("slug `G` is not a slug"), "{p:?}");
+        let p = problems(
+            "[[track]]\nid = \"e\"\nlabel = \"E\"\nkind = \"events\"\ncolour = \"grey\"\n\n  [[track.event]]\n  title = \"x\"\n  date = \"2010\"\n  slug = \"x\"\n",
+        );
+        assert!(
+            p[0].contains("does not parse"),
+            "an event has no slug: {p:?}"
+        );
+        let t = parse("t.toml", STINTS).expect("parses");
+        assert_eq!(t.items[3].slug.as_deref(), Some("example-town-2"));
+    }
+
+    #[test]
+    fn two_labels_may_not_share_a_slug() {
+        let p = parse(
+            "t.toml",
+            &format!(
+                "{PLACES}\n  [[track.span]]\n  label = \"Example City\"\n  from = \"2010\"\n  to = \"2011\"\n\n  [[track.span]]\n  label = \"Example-City!\"\n  from = \"2011\"\n"
+            ),
+        )
+        .expect_err("a clash");
+        assert_eq!(p.len(), 1, "{p}");
+        let only = p.iter().next().expect("one");
+        assert_eq!(only.code, "web.blocks.timeline");
+        assert_eq!(
+            only.message,
+            "track `p`: slug `example-city` is also the slug of the item on line 7, which has another label: give one its own `slug`"
+        );
+        // A set slug clashes too, with a group's span or a group.
+        let p = problems(&STINTS.replace("slug = \"example-town-2\"", "slug = \"example-city\""));
+        assert_eq!(p.len(), 1, "{p:?}");
+        // The group first in the file holds the slug: each "Nick A" clashes with it.
+        let p = problems(&STINTS.replace("slug = \"person-name-a\"", "slug = \"nick-a\""));
+        assert_eq!(p.len(), 2, "{p:?}");
+        // One slug in two tracks is two values: no clash.
+        parse(
+            "t.toml",
+            &format!(
+                "{PLACES}\n  [[track.span]]\n  label = \"Example\"\n\n[[track]]\nid = \"q\"\nlabel = \"Q\"\nkind = \"spans\"\ncolour = \"grey\"\n\n  [[track.span]]\n  label = \"Example!\"\n"
+            ),
+        )
+        .expect("per track");
+    }
+
+    #[test]
+    fn one_label_is_one_value_however_many_stints() {
+        let t = parse("t.toml", STINTS).expect("parses");
+        let places = values(&t, "places");
+        assert_eq!(
+            places.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["example-city", "example-town", "example-town-2"]
+        );
+        let city = &places["example-city"];
+        assert_eq!(city.display.label, "Example City");
+        assert_eq!(city.display.flag.as_deref(), Some("/flags/aa.png"));
+        assert_eq!(city.country.as_deref(), Some("AA"));
+        assert!(!city.redacted);
+        // Both stints of the city give its one slug.
+        for d in ["2010-01-01", "2014-06-30"] {
+            assert_eq!(
+                value(&t, "places", d).and_then(|v| v.slug).as_deref(),
+                Some("example-city")
+            );
+        }
+        // "Nick A" under two groups is one name; the redacted group with no slug has none.
+        let names = values(&t, "names");
+        assert_eq!(
+            names.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["nick-a", "person-name-a"]
+        );
+        assert_eq!(slug(&t, &t.items[4]), Some("person-name-a".into()));
+        assert_eq!(slug(&t, &t.items[5]), None);
+        assert_eq!(slug(&t, &t.items[6]), None);
+    }
+
+    #[test]
+    fn a_redacted_item_has_no_slug_unless_set() {
+        let t = parse("t.toml", STINTS).expect("parses");
+        // `redact`: no slug, redacted, and the hidden text nowhere.
+        let b = value(&t, "names", "2012-06-01").expect("covered");
+        assert_eq!(b.slug, None);
+        assert!(b.redacted);
+        assert_eq!(b.plain, "Person (redacted) B");
+        assert_eq!(b.display.label, format!("Person {} B", bar(None)));
+        // `redacted_width` alone: no slug of its own.
+        let c = value(&t, "names", "2020-01-01").expect("covered");
+        assert_eq!((c.slug, c.redacted), (None, true));
+        assert_eq!(c.plain, "(redacted) Name C");
+        assert_eq!(c.display.widths, [4]);
+        // A set slug is kept, redacted or not.
+        let a = value(&t, "names", "2010-01-01").expect("covered");
+        assert_eq!(a.slug.as_deref(), Some("person-name-a"));
+        assert!(a.redacted);
+        // A label holding another item's `redact` text is redacted too: no slug from it.
+        let t = parse(
+            "t.toml",
+            &format!("{STINTS}\n[[track]]\nid = \"q\"\nlabel = \"Q\"\nkind = \"spans\"\ncolour = \"grey\"\n\n  [[track.span]]\n  label = \"Secret Lake\"\n"),
+        )
+        .expect("parses");
+        let q = value(&t, "q", "2010").expect("covered");
+        assert_eq!((q.slug, q.redacted), (None, true));
+        assert_eq!(q.plain, "(redacted) Lake");
+        assert!(values(&t, "q").is_empty());
+    }
+
+    #[test]
+    fn the_value_on_a_date_by_the_charts_rules() {
+        let t = parse("t.toml", STINTS).expect("parses");
+        let slug_on = |track, d| value(&t, track, d).and_then(|v| v.slug);
+        // The month one span ends (`to`) is the next one's, from its first day.
+        assert_eq!(
+            slug_on("places", "2012-04-30").as_deref(),
+            Some("example-city")
+        );
+        assert_eq!(
+            slug_on("places", "2012-05-01").as_deref(),
+            Some("example-town")
+        );
+        // A year `to` ends with the year before; an ongoing span runs on.
+        assert_eq!(
+            slug_on("places", "2014-12-31").as_deref(),
+            Some("example-city")
+        );
+        assert_eq!(
+            slug_on("places", "2015-01-01").as_deref(),
+            Some("example-town-2")
+        );
+        assert_eq!(
+            slug_on("places", "2040-01-01").as_deref(),
+            Some("example-town-2")
+        );
+        // Before the first span: nothing. An unknown track: nothing.
+        assert_eq!(value(&t, "places", "2009-12-31"), None);
+        assert_eq!(value(&t, "nowhere", "2012-01-01"), None);
+        // A group's span before the group, from its first month up to its `to`.
+        assert_eq!(
+            slug_on("names", "2011-02-28").as_deref(),
+            Some("person-name-a")
+        );
+        assert_eq!(slug_on("names", "2011-03-01").as_deref(), Some("nick-a"));
+        assert_eq!(slug_on("names", "2011-08-31").as_deref(), Some("nick-a"));
+        assert_eq!(
+            slug_on("names", "2011-09-01").as_deref(),
+            Some("person-name-a")
+        );
+        // The group with no `from` runs from the start.
+        assert_eq!(
+            slug_on("names", "1990-01-01").as_deref(),
+            Some("person-name-a")
+        );
+        // Inside the second group: its span, then the group (no slug) again.
+        assert_eq!(slug_on("names", "2013-01-01").as_deref(), Some("nick-a"));
+        let g = value(&t, "names", "2014-01-01").expect("covered");
+        assert_eq!((g.slug, g.redacted), (None, true));
+        // The meta row's `covering` is the value's display.
+        let d = When::parse("2011-05").expect("a date");
+        assert_eq!(
+            covering(&t, "names", d),
+            value_on(&t, "names", d).map(|v| v.display)
         );
     }
 

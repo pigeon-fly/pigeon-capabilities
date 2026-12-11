@@ -128,12 +128,21 @@ Component `web.blocks`, layer 2 (Part).
   A tag's name is `tag_name`: its words split at `-`, each capitalised, but `and` after the
   first kept lowercase (`press-and-interviews` is `Press and Interviews`).
 
-- **`article`**'s meta row (`article_with(entry, &[Meta])`; `article(entry)` draws none): after
-  the text, `<dl class="post-meta">` holding, in the order given, `<div><dt>Category</dt><dd>`
-  the entry's tags (each named by `tag_name`, linked to its page in `TagPages` when it has one),
-  `Place` (the span with its flag, `<img class="tflag" alt="">`) and `Name`. An item with
+- **`article`**'s meta row (`article_with(entry, &[Meta], layout, &labels)`; `article(entry)`
+  draws none): after the text, `<dl class="post-meta">` (`<dl class="post-meta stacked">` with
+  `MetaLayout::Stacked`) holding, in the order given, `<div><dt>Category</dt><dd>` the entry's
+  tags (each named by `tag_name`, linked to its page in `TagPages` when it has one), `Place`
+  (the span with its flag, `<img class="tflag" alt="">`) and `Name`, each `<dt>` the item's
+  label in `MetaLabels`. A place or name is a `MetaValue`: its `Covered` and an optional
+  `href`; with one, the value is an `<a>` holding its flag and its redaction bars. An item with
   nothing is left out, and with none there is no row; with `Meta::Tags` the row takes the place
-  of the plain `<ul class="tags">`. `timeline::covering(timeline, track, date)` gives a track's
+  of the plain `<ul class="tags">`. The stacked layout's rules and a linked bar's colour are
+  `META_CSS`, which `meta_css(collections)` gives only when a collection is stacked or has
+  `meta_pages`. A place's or a name's page (`meta_pages`) is a `posts` block drawn by
+  `posts_headed(block, ctx, heading)` under `meta_title(label, &Covered)`:
+  `<h2 class="meta-title">`, the label, then the value with its flag and its bars (their
+  rules in `META_CSS`, their widths by `bar_css` with the scope `.meta-title`).
+  `timeline::covering(timeline, track, date)` gives a track's
   span on a date by the chart's rules (months: from the month of `from`, or the start, up to
   the month of `to`, the month the next began, or now; in a `groups` track a group's span
   before the group) as `Covered`: its label with every redaction drawn as the timeline's bar
@@ -166,12 +175,38 @@ Component `web.blocks`, layer 2 (Part).
     "/flags/aa.png"`); `site` refuses one that is not a file under `static/`;
   - a `groups` track takes `lane = "merged"` (only a groups track): each group's spans are
     drawn over it, the group's label shows in the gaps between them, and a child's card reads
-    its label, then `{group_label}: {group}`;
+    its label, then `{group_label}: {group}`; with `group_label` set, a gap's card reads the
+    group's label, then `{group_label}: {group}` too (redactions drawn as bars, as everywhere);
   - a span or group takes `redacted_width` (a whole number of characters, 1 to 40): the width
     of its redaction bar; set without `redact`, a bar of that width, a space, then the
     `label`. So a file need not hold the hidden text at all: `label = "Name B"` and
     `redacted_width = 6` draw a six-character bar before `Name B`, in the list and the chart.
     The list writes `.tl-rw-N` widths to the page's stylesheet.
+
+  A span or group (in any track) may take `slug`: lowercase letters and digits with single
+  hyphens between them (`web.blocks.timeline` refuses another). Without it, its slug is its
+  label made a slug as a tag's is (`web::markdown::slugify`: `Example City` is
+  `example-city`); a redacted item (`redact`, or `redacted_width`, or a label that holds
+  another item's `redact` text) gets none, so a slug never carries hidden text unless the file
+  sets it. Items of a track with one label share a slug (one value, however many stints);
+  two with different labels that would share one are refused: give one its own `slug`. A
+  label with no ASCII letter or digit makes no slug.
+
+  ```toml
+  [[track.group]]
+  label = "Name B"
+  redacted_width = 6
+  slug = "person-name-b"
+  to = "2012"
+  ```
+
+  `timeline::value_on(&Timeline, track, When)` gives the value a track shows on a date (an
+  entry's meta row reads it): the span that holds the date's month, in a `groups` track a
+  group's span before the group; with its display (`Covered`: HTML label with bars, flag,
+  bar widths), a plain-text label (`(redacted)` for each hidden text), its country, its slug
+  and whether it is redacted. `timeline::values(&Timeline, track)` gives every value of a
+  track that has a slug, by slug (the first in the file names it). `timeline::line_on(file,
+  text, track, When)` gives the line of the item `value_on` answers, for a problem about it.
 
   The chart's rows, top to bottom: each `groups` track, each `spans` track (places: back-to-back
   spans of one area merged, the flag centred), the years (a year with no posts muted), and a

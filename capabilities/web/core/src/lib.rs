@@ -23,7 +23,8 @@ pub mod shell;
 
 pub use config::{
     ArticleAlign, Backdrop, Collection, Density, Font, Footer, FooterLayout, FooterStyle, Link,
-    MarkLink, Permalink, SiteConfig, SiteName, TagPermalink, TemplateRef, Theme, Variant,
+    MarkLink, MetaLabels, MetaLayout, MetaPages, Permalink, SiteConfig, SiteName, SlugPermalink,
+    TagPermalink, TemplateRef, Theme, Variant,
 };
 pub use date::Date;
 pub use image::ImageFacts;

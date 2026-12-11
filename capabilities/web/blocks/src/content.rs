@@ -19,9 +19,9 @@ use std::collections::BTreeMap;
 
 use pigeon_kit::console::{ChartKind, Column, Format};
 use pigeon_kit::{Problem, Problems};
-use pigeon_web::Entry;
 use pigeon_web::html::{LinkStyle, anchor, esc, external, href, safe_link};
 use pigeon_web::markdown::{self, Fenced, Fences};
+use pigeon_web::{Collection, Entry, MetaLabels, MetaLayout};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -822,29 +822,49 @@ pub fn dateline(e: &Entry) -> String {
     }
 }
 
-/// One item of an article's meta row ([`article_with`]), in the order the collection's `meta`
-/// lists them.
+/// One item of an article's meta block ([`article_with`]), in the order the collection's
+/// `meta` lists them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Meta<'a> {
     /// The entry's tags, `Category`: each named as the tag menu names it ([`tag_name`]) and
     /// linked to its page when `pages` has one.
     Tags(Option<&'a TagPages>),
     /// `Place`: the place timeline's span covering the entry's date, with its flag.
-    Place(Option<timeline::Covered>),
+    Place(Option<MetaValue>),
     /// `Name`: the name timeline's span covering the entry's date.
-    Name(Option<timeline::Covered>),
+    Name(Option<MetaValue>),
 }
 
-/// `article`: one entry, whole, with no meta row.
+/// A place or a name in the meta block: the span covering the entry's date, and the page it
+/// links to, if it has one (`meta_pages`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MetaValue {
+    pub covered: timeline::Covered,
+    /// The site path of the value's page; `None`: plain text.
+    pub href: Option<String>,
+}
+
+impl From<timeline::Covered> for MetaValue {
+    /// The value with no page.
+    fn from(covered: timeline::Covered) -> MetaValue {
+        MetaValue {
+            covered,
+            href: None,
+        }
+    }
+}
+
+/// `article`: one entry, whole, with no meta block.
 pub fn article(e: &Entry) -> String {
-    article_with(e, &[])
+    article_with(e, &[], MetaLayout::Row, &MetaLabels::default())
 }
 
-/// `article` with a meta row after the text: `<dl class="post-meta">`, one `<div>` of a `<dt>`
-/// and a `<dd>` per item of `meta` that has something (no tags, or no span covering the date:
-/// left out; nothing at all: no row). With [`Meta::Tags`] the row holds the tags in place of
-/// the plain list of them.
-pub fn article_with(e: &Entry, meta: &[Meta]) -> String {
+/// `article` with a meta block after the text: `<dl class="post-meta">` (with the class
+/// `stacked` when `layout` is [`MetaLayout::Stacked`]), one `<div>` of a `<dt>` and a `<dd>`
+/// per item of `meta` that has something (no tags, or no span covering the date: left out;
+/// nothing at all: no block). Each `<dt>` is the item's label in `labels`. With
+/// [`Meta::Tags`] the block holds the tags in place of the plain list of them.
+pub fn article_with(e: &Entry, meta: &[Meta], layout: MetaLayout, labels: &MetaLabels) -> String {
     let mut o = String::from("<article class=\"block article\">\n<header>");
     o.push_str(&format!("<h1>{}</h1>", esc(&e.title)));
     let date = dateline(e);
@@ -862,20 +882,29 @@ pub fn article_with(e: &Entry, meta: &[Meta]) -> String {
         }
         o.push_str("</ul>\n");
     }
-    o.push_str(&meta_row(e, meta));
+    o.push_str(&meta_block(e, meta, layout, labels));
     o.push_str("</article>");
     o
 }
 
-/// An article's meta row, or nothing when no item has anything.
-fn meta_row(e: &Entry, meta: &[Meta]) -> String {
-    let covered = |c: &timeline::Covered| match &c.flag {
-        Some(f) => format!("{}{}", timeline_chart::flag_img(f), c.label),
-        None => c.label.clone(),
+/// An article's meta block, or nothing when no item has anything.
+fn meta_block(e: &Entry, meta: &[Meta], layout: MetaLayout, labels: &MetaLabels) -> String {
+    // The flag and the label (its redaction bars and "redacted" for screen readers included),
+    // inside the link when there is one.
+    let value = |v: &MetaValue| {
+        let c = &v.covered;
+        let shown = match &c.flag {
+            Some(f) => format!("{}{}", timeline_chart::flag_img(f), c.label),
+            None => c.label.clone(),
+        };
+        match &v.href {
+            Some(path) => format!("<a href=\"{}\">{shown}</a>", href(path)),
+            None => shown,
+        }
     };
     let mut items = String::new();
     for m in meta {
-        let (term, value) = match m {
+        let (item, shown) = match m {
             Meta::Tags(_) if e.tags.is_empty() => continue,
             Meta::Tags(pages) => {
                 let tags: Vec<String> = e
@@ -889,18 +918,43 @@ fn meta_row(e: &Entry, meta: &[Meta]) -> String {
                         }
                     })
                     .collect();
-                ("Category", tags.join(", "))
+                ("tags", tags.join(", "))
             }
-            Meta::Place(Some(c)) => ("Place", covered(c)),
-            Meta::Name(Some(c)) => ("Name", covered(c)),
+            Meta::Place(Some(v)) => ("place", value(v)),
+            Meta::Name(Some(v)) => ("name", value(v)),
             Meta::Place(None) | Meta::Name(None) => continue,
         };
-        items.push_str(&format!("<div><dt>{term}</dt><dd>{value}</dd></div>"));
+        items.push_str(&format!(
+            "<div><dt>{}</dt><dd>{shown}</dd></div>",
+            esc(labels.of(item))
+        ));
     }
     if items.is_empty() {
         return items;
     }
-    format!("<dl class=\"post-meta\">{items}</dl>\n")
+    let class = match layout {
+        MetaLayout::Row => "post-meta",
+        MetaLayout::Stacked => "post-meta stacked",
+    };
+    format!("<dl class=\"{class}\">{items}</dl>\n")
+}
+
+/// The meta block's styles beyond the row's: the stacked layout (`meta_layout = "stacked"`),
+/// two columns, label then value, one row per item, the label above its value on a phone; and
+/// a linked value's redaction bar (`meta_pages`), in the link's colour.
+pub const META_CSS: &str = include_str!("../assets/meta.css");
+
+/// [`META_CSS`] when any of `collections` has a stacked meta block or `meta_pages`, else
+/// nothing, so a site with neither is served the same bytes.
+pub fn meta_css<'c>(collections: impl IntoIterator<Item = &'c Collection>) -> &'static str {
+    if collections
+        .into_iter()
+        .any(|c| c.meta_layout == MetaLayout::Stacked || !c.meta_pages.is_empty())
+    {
+        META_CSS
+    } else {
+        ""
+    }
 }
 
 /// One entry's row of a `posts` block.
@@ -974,6 +1028,34 @@ fn tag_menu(
 
 /// `posts`: a collection's entries, newest first.
 fn posts(block: &Block, ctx: &Context) -> Result<String, Problems> {
+    posts_with(block, ctx, None)
+}
+
+/// A `posts` block (with no `filter`) whose heading is `heading`, HTML as given, in place of
+/// its `label` and `title`: a place's or a name's page ([`meta_title`]). Anything but a
+/// `posts` block: nothing.
+pub fn posts_headed(block: &Block, ctx: &Context, heading: &str) -> Result<String, Problems> {
+    posts_with(block, ctx, Some(heading))
+}
+
+/// The heading of the page of a place or a name (`meta_pages`): `label`, then the value as the
+/// meta block draws it (a place's flag; a hidden text as its bar, with "redacted" for screen
+/// readers), as `<h2 class="meta-title">`. Its bars' widths are `value.widths`
+/// ([`timeline::bar_css`] with the scope `.meta-title`).
+pub fn meta_title(label: &str, value: &timeline::Covered) -> String {
+    let flag = value
+        .flag
+        .as_deref()
+        .map(timeline_chart::flag_img)
+        .unwrap_or_default();
+    format!(
+        "<h2 class=\"meta-title\">{} {flag}{}</h2>",
+        esc(label),
+        value.label
+    )
+}
+
+fn posts_with(block: &Block, ctx: &Context, headed: Option<&str>) -> Result<String, Problems> {
     let Block::Posts {
         collection,
         label,
@@ -1009,7 +1091,10 @@ fn posts(block: &Block, ctx: &Context) -> Result<String, Problems> {
             heading(label, &None),
             tag_menu(collection, title, tag.as_deref(), ctx)?
         ),
-        None => format!("<section class=\"block posts\">{}\n", heading(label, title)),
+        None => format!(
+            "<section class=\"block posts\">{}\n",
+            headed.map_or_else(|| heading(label, title), str::to_owned)
+        ),
     };
     if shown.is_empty() {
         o.push_str(&format!(
@@ -1359,12 +1444,12 @@ mod tests {
             flag: None,
             widths: vec![6],
         };
-        let html = article_with(
+        let html = row(
             &e,
             &[
                 Meta::Tags(Some(&pages)),
-                Meta::Place(Some(place)),
-                Meta::Name(Some(name)),
+                Meta::Place(Some(place.into())),
+                Meta::Name(Some(name.into())),
             ],
         );
         assert!(html.contains(
@@ -1381,24 +1466,24 @@ mod tests {
     fn an_article_without_meta_is_as_it_was() {
         let e = dated("a", "2015-06-10", &["personal-essays"]);
         let html = article(&e);
-        assert_eq!(html, article_with(&e, &[]));
+        assert_eq!(html, row(&e, &[]));
         assert!(html.ends_with(
             "<div class=\"prose\">\n<p>Text.</p>\n</div>\n<ul class=\"tags\"><li>personal-essays</li></ul>\n</article>"
         ), "{html}");
         assert!(!html.contains("post-meta"));
         // Items with nothing to show: no row, and the plain tags stay without `tags` in it.
-        let html = article_with(&e, &[Meta::Place(None), Meta::Name(None)]);
+        let html = row(&e, &[Meta::Place(None), Meta::Name(None)]);
         assert!(!html.contains("post-meta"));
         assert!(html.contains("<ul class=\"tags\">"));
         // `tags` listed but the entry has none: no row.
-        let html = article_with(&dated("b", "2015-06-10", &[]), &[Meta::Tags(None)]);
+        let html = row(&dated("b", "2015-06-10", &[]), &[Meta::Tags(None)]);
         assert!(!html.contains("post-meta") && !html.contains("class=\"tags\""));
     }
 
     #[test]
     fn an_article_with_tags_only() {
         let e = dated("a", "2015-06-10", &["field-notes"]);
-        let html = article_with(&e, &[Meta::Tags(None)]);
+        let html = row(&e, &[Meta::Tags(None)]);
         assert!(
             html.contains(
                 "<dl class=\"post-meta\"><div><dt>Category</dt><dd>Field Notes</dd></div></dl>\n"
@@ -1406,6 +1491,110 @@ mod tests {
             "{html}"
         );
         assert!(!html.contains("<ul class=\"tags\">"));
+    }
+
+    /// `article_with` in the row layout with the default labels: what a site without the
+    /// new keys draws.
+    fn row(e: &Entry, meta: &[Meta]) -> String {
+        article_with(e, meta, MetaLayout::Row, &MetaLabels::default())
+    }
+
+    fn example_city() -> timeline::Covered {
+        timeline::Covered {
+            label: "Example City".into(),
+            flag: Some("/flags/aa.png".into()),
+            widths: vec![],
+        }
+    }
+
+    fn redacted_name() -> timeline::Covered {
+        timeline::Covered {
+            label: timeline::redacted("Hidden Person", &[("Hidden", Some(7))]),
+            flag: None,
+            widths: vec![7],
+        }
+    }
+
+    #[test]
+    fn a_stacked_meta_block_with_labels() {
+        let e = dated("a", "2015-06-10", &["field-notes"]);
+        let labels = MetaLabels {
+            tags: Some("Category".into()),
+            place: Some("Published from".into()),
+            name: Some("Published as & <then>".into()),
+        };
+        let meta = [
+            Meta::Tags(None),
+            Meta::Place(Some(example_city().into())),
+            Meta::Name(Some(redacted_name().into())),
+        ];
+        let html = article_with(&e, &meta, MetaLayout::Stacked, &labels);
+        assert!(html.contains(
+            "<dl class=\"post-meta stacked\"><div><dt>Category</dt><dd>Field Notes</dd></div><div><dt>Published from</dt><dd><img class=\"tflag\" src=\"/flags/aa.png\" alt=\"\" width=\"18\" height=\"12\">Example City</dd></div><div><dt>Published as &amp; &lt;then&gt;</dt><dd><span class=\"tl-redact tl-rw-7\" aria-hidden=\"true\"></span><span class=\"sr\">redacted</span> Person</dd></div></dl>\n"
+        ), "{html}");
+        // The same labels in a row: only the class differs.
+        let in_row = article_with(&e, &meta, MetaLayout::Row, &labels);
+        assert_eq!(
+            in_row,
+            html.replace("post-meta stacked", "post-meta"),
+            "{in_row}"
+        );
+        assert!(!html.contains("Hidden"));
+    }
+
+    #[test]
+    fn a_linked_place_keeps_its_flag_in_the_link() {
+        let e = dated("a", "2015-06-10", &[]);
+        let place = MetaValue {
+            covered: example_city(),
+            href: Some("/places/example-city/".into()),
+        };
+        let html = row(&e, &[Meta::Place(Some(place))]);
+        assert!(html.contains(
+            "<dl class=\"post-meta\"><div><dt>Place</dt><dd><a href=\"/places/example-city/\"><img class=\"tflag\" src=\"/flags/aa.png\" alt=\"\" width=\"18\" height=\"12\">Example City</a></dd></div></dl>\n"
+        ), "{html}");
+    }
+
+    #[test]
+    fn a_linked_redacted_name_keeps_its_bar_in_the_link() {
+        let e = dated("a", "2015-06-10", &[]);
+        let name = MetaValue {
+            covered: redacted_name(),
+            href: Some("/names/person-a/".into()),
+        };
+        let html = article_with(
+            &e,
+            &[Meta::Name(Some(name))],
+            MetaLayout::Stacked,
+            &MetaLabels::default(),
+        );
+        assert!(html.contains(
+            "<dl class=\"post-meta stacked\"><div><dt>Name</dt><dd><a href=\"/names/person-a/\"><span class=\"tl-redact tl-rw-7\" aria-hidden=\"true\"></span><span class=\"sr\">redacted</span> Person</a></dd></div></dl>\n"
+        ), "{html}");
+        assert!(!html.contains("Hidden"), "no hidden text: {html}");
+    }
+
+    #[test]
+    fn the_meta_styles_only_when_used() {
+        let site = |extra: &str| {
+            pigeon_web::config::parse_site(
+                &format!(
+                    "template = \"site@1\"\ntitle = \"x\"\n\n[collections.posts]\npath = \"content/posts\"\npermalink = \"/blog/posts/:slug/\"\nmeta = [\"tags\", \"place\", \"name\"]\nmeta_tracks = {{ place = \"places\", name = \"names\" }}\n{extra}\n[collections.notes]\npath = \"content/notes\"\npermalink = \"/notes/:slug/\"\n"
+                ),
+                ("site", &[1]),
+                &[pigeon_web::Variant::Public],
+            )
+            .expect("a site")
+        };
+        let plain = site("meta_labels = { place = \"From\" }\n");
+        assert_eq!(meta_css(plain.collections.values()), "");
+        let stacked = site("meta_layout = \"stacked\"\n");
+        assert_eq!(meta_css(stacked.collections.values()), META_CSS);
+        let linked = site("meta_pages = { name = \"/names/:slug/\" }\n");
+        assert_eq!(meta_css(linked.collections.values()), META_CSS);
+        assert!(META_CSS.contains(".post-meta.stacked") && META_CSS.contains("max-width: 520px"));
+        // Colours come from the site's tokens alone, so dark mode needs nothing of its own.
+        assert!(!META_CSS.contains('#'));
     }
 
     #[test]

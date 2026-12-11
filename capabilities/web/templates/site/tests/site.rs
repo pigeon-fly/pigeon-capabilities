@@ -531,3 +531,157 @@ fn every_absolute_link_is_on_the_canonical_base() {
         "feeds, the sitemap and canonical links use the base"
     );
 }
+
+/// A site with every list an entry can be in: the collection's list, its tag pages, a posts
+/// block grouped by year, a timeline chart and a timeline list of the posts, the feeds, the
+/// sitemap and the search index. `unlisted`: the third post's front matter line, if any.
+fn listing_site(unlisted: Option<&str>) -> Repo {
+    let mut r = Repo::default();
+    r.files.insert(
+        ".pigeon/site.toml".into(),
+        "template = \"site@1\"\ntitle = \"Example\"\nscripts = false\n\n[collections.posts]\npath = \"content/posts\"\npermalink = \"/blog/posts/:slug/\"\nfeed = true\ntitle = \"Posts\"\ntag_pages = true\ntag_permalink = \"/blog/tags/:tag/\"\nmeta = [\"tags\"]\n".into(),
+    );
+    r.files.insert(
+        "content/index.toml".into(),
+        "[[block]]\ntype = \"posts\"\ncollection = \"posts\"\ntitle = \"Posts\"\ngroup = \"year\"\n\n[[block]]\ntype = \"timeline\"\nstyle = \"chart\"\ntitle = \"Chart\"\nsource = \"content/timeline.toml\"\ncollection = \"posts\"\n\n[[block]]\ntype = \"timeline\"\ntitle = \"List\"\nsource = \"content/timeline.toml\"\ncollection = \"posts\"\n".into(),
+    );
+    r.files.insert(
+        "content/timeline.toml".into(),
+        "[[track]]\nid = \"places\"\nlabel = \"Places\"\nkind = \"spans\"\ncolour = \"grey\"\n\n  [[track.span]]\n  label = \"Example City\"\n  from = \"2020-01\"\n".into(),
+    );
+    r.files.insert(
+        "content/posts/2025-02-01-second.md".into(),
+        "+++\ntitle = \"Second note\"\ndate = 2025-02-01\ntags = [\"field-notes\"]\n+++\nSee [the corner](/blog/posts/quiet-corner/).\n".into(),
+    );
+    r.files.insert(
+        "content/posts/2025-01-02-first.md".into(),
+        "+++\ntitle = \"First note\"\ndate = 2025-01-02\ntags = [\"field-notes\"]\n+++\nA line.\n"
+            .into(),
+    );
+    if let Some(line) = unlisted {
+        r.files.insert(
+            "content/posts/2023-07-15-quiet-corner.md".into(),
+            format!(
+                "+++\ntitle = \"Corner Wren\"\ndate = 2023-07-15\ntags = [\"field-notes\", \"hush-tag\"]\n{line}+++\nShared by link only.\n"
+            ),
+        );
+    }
+    r
+}
+
+#[test]
+fn an_unlisted_post_is_built_but_listed_nowhere() {
+    let options = Options {
+        canonical: Some("https://example.test".into()),
+        ..Options::default()
+    };
+    let built = build(&listing_site(Some("unlisted = true\n")), &options).expect("it builds");
+    let out = &built.output;
+    assert!(
+        built
+            .notes
+            .iter()
+            .all(|p| !p.is_error() && p.code.as_str() != "site.private_link"),
+        "{:?}",
+        built.notes
+    );
+
+    // Built and public at its permalink, noindex, with its canonical link and its meta row.
+    let own = "blog/posts/quiet-corner/index.html";
+    let page = &out.files[own].body;
+    assert!(
+        page.contains("<meta name=\"robots\" content=\"noindex\">\n"),
+        "{page}"
+    );
+    assert!(page.contains(
+        "<link rel=\"canonical\" href=\"https://example.test/blog/posts/quiet-corner/\">"
+    ));
+    assert!(page.contains("Shared by link only."));
+    assert!(page.contains("<dl class=\"post-meta\">"), "{page}");
+    // A tag a listed post uses links to its page; the tag only it uses has none.
+    assert!(
+        page.contains("<a href=\"/blog/tags/field-notes/\">Field Notes</a>"),
+        "{page}"
+    );
+    assert!(!page.contains("/blog/tags/hush-tag/"), "{page}");
+    assert!(page.contains("Hush Tag"));
+    assert!(!out.files.contains_key("blog/tags/hush-tag/index.html"));
+    assert!(out.private.is_empty());
+
+    // Its title, slug and text are in its own page's files only.
+    for (path, file) in &out.files {
+        let own_file = path.starts_with("blog/posts/quiet-corner/");
+        for needle in [
+            "Corner Wren",
+            "Shared by link only",
+            "hush-tag",
+            "Hush Tag",
+            "2023-07",
+        ] {
+            assert!(
+                own_file || !file.body.contains(needle),
+                "{path} holds `{needle}`"
+            );
+        }
+        // Only the listed post that links to it names its slug.
+        if file.body.contains("quiet-corner") {
+            assert!(
+                own_file || path == "blog/posts/second/index.html" || path.ends_with("feed.xml"),
+                "{path} names its slug"
+            );
+        }
+    }
+    for f in ["blog/posts/rss.xml", "sitemap.xml", "search.json"] {
+        assert!(!out.files[f].body.contains("quiet-corner"), "{f}");
+    }
+    let atom = &out.files["blog/posts/feed.xml"].body;
+    assert!(!atom.contains("<id>https://example.test/blog/posts/quiet-corner/</id>"));
+
+    // Every other file is as if it were not there at all.
+    let without = build(&listing_site(None), &options)
+        .expect("it builds")
+        .output;
+    let rest: std::collections::BTreeMap<_, _> = out
+        .files
+        .iter()
+        .filter(|(p, _)| !p.starts_with("blog/posts/quiet-corner/"))
+        .map(|(p, f)| (p.clone(), f.clone()))
+        .collect();
+    assert_eq!(rest, without.files);
+
+    // Taking the key off lists it at the same address.
+    let listed = build(&listing_site(Some("")), &options)
+        .expect("it builds")
+        .output;
+    let page = &listed.files[own].body;
+    assert!(!page.contains("noindex"));
+    assert!(listed.files.contains_key("blog/tags/hush-tag/index.html"));
+    for f in [
+        "index.html",
+        "blog/posts/index.html",
+        "blog/tags/field-notes/index.html",
+        "blog/posts/feed.xml",
+        "blog/posts/rss.xml",
+        "sitemap.xml",
+        "search.json",
+    ] {
+        assert!(
+            listed.files[f].body.contains("/blog/posts/quiet-corner/"),
+            "{f}"
+        );
+    }
+    assert!(listed.files["index.html"].body.contains("2023-07-15"));
+}
+
+#[test]
+fn an_unlisted_draft_is_refused() {
+    let options = Options::default();
+    let e = build(
+        &listing_site(Some("unlisted = true\ndraft = true\n")),
+        &options,
+    )
+    .expect_err("refused");
+    assert!(e.has("web.front_matter"), "{e:?}");
+    let e = build(&listing_site(Some("unlisted = \"yes\"\n")), &options).expect_err("refused");
+    assert!(e.has("web.front_matter"), "{e:?}");
+}

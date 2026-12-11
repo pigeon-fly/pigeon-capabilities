@@ -21,7 +21,12 @@ Component `web`, layer 1 (Core).
   (the credit's first words, pressed to show the rest)), `mark_links` (`[[mark_links]]` of `href`
   and `image`, a site path), `scripts`, `[collections.*]` (with `tag_pages` and
   `tag_permalink`, and `meta`, of `tags`, `place` and `name`, with `meta_tracks`
-  (`MetaTracks`: `place` and `name`, each a timeline track's id)), `parse_site`, `Permalink` (`/blog/posts/:slug/`), `TagPermalink`.
+  (`MetaTracks`: `place` and `name`, each a timeline track's id), `meta_layout` (`MetaLayout`:
+  `row`, the default, or `stacked`), `meta_labels` (`MetaLabels`: `tags`, `place`, `name`;
+  `of(item)` the label, `Category`, `Place` or `Name` when unset) and `meta_pages`
+  (`MetaPages`: `place` and `name`, each a `SlugPermalink`; `path(item, slug)` a value's page,
+  such as `/places/example-city/`)), `parse_site`, `Permalink` (`/blog/posts/:slug/`),
+  `TagPermalink` (`/blog/tags/:tag/`), `SlugPermalink` (`/places/:slug/`).
 - `markdown`: `render(text, path)` (raw HTML shown as text, unsafe links dropped),
   `render_with(text, path, &LinkStyle)` (the same, a mark link's tile before a link's text and
   `↗` after one that leaves the site), `render_links` (one line, only links kept: a footer's
@@ -35,13 +40,17 @@ Component `web`, layer 1 (Core).
   `NoFences` renders as `render_with`, `render` and `plain`, byte for byte.
 - `html`: `esc`, `esc_xml`, `href`, `safe_link`, `anchor`; `LinkStyle` (`external_arrow`,
   `marks`), `styled_anchor`, `mark_tile`, `LEAVES_SITE` (the `↗` and its screen-reader words).
-- `front`: `+++` TOML front matter; `date`: `Date` (`long()`: `2 January 2025`, `short()`:
+- `front`: `+++` TOML front matter (`draft`: not built; `unlisted`: built and public, but in no
+  list; either set to anything but `true` or `false`, or both set, is `web.front_matter`);
+  `date`: `Date` (`long()`: `2 January 2025`, `short()`:
   `2025 Jan 2`).
 - `model`: `Repo` in (with `images`: what the host read from the pictures under `static/`),
-  `Entry`, `File`, `Output` out (public and private files apart; `PRIVATE_PREFIX`).
+  `Entry` (`listed()`: false for an `unlisted` entry, the one test every list applies),
+  `File`, `Output` out (public and private files apart; `PRIVATE_PREFIX`).
 - `image`: `facts(bytes) -> Option<ImageFacts>` (`width`, `height`, `gps`) from the first
   bytes (`HEAD`, 64 KiB) of a JPEG, PNG or WebP; `is_picture(path)`.
-- `shell`: `document(head, body)` (icons and theme colours in the head), `theme_css`,
+- `shell`: `document(head, body)` (icons and theme colours in the head; `noindex` is
+  `noindex, nofollow`, or `noindex` alone with `follow`), `theme_css`,
   `theme_colours`, `BASE_CSS`.
 - `publish`: a built site as a bucket holds it: `lay_out(output, statics, static_cache)`
   (the `Manifest` of every object by key and SHA-256, and their bytes), `Manifest::check`

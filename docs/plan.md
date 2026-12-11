@@ -1219,3 +1219,53 @@ Found on the way:
   the absolute paths of the capabilities (outside the runtime's workspace) and Cargo's crate
   hashes follow them, so a build at another path differs (`--remap-path-prefix` does not mend
   the hashes). Rebuilt there at 3a2264b, 0.6.0 is byte for byte the release.
+
+## U: unlisted posts, and place and name pages
+
+Proposed 2026-12-11. A built public post on `site@1` is in every list, and its meta row's place
+and name are plain text. This plan adds an `unlisted` front-matter key (built and public at its
+permalink, `noindex`, in no list, feed, sitemap or search), redraws the meta row as an optional
+stacked block with the collection's own labels, and makes each place and name a link to a page
+listing every post from that place or under that name, a redacted name included (its page
+shows the bar, never the text; its address is the `slug` the timeline sets). Every key is
+opt-in: a site without them builds byte for byte as before. The timeline's merged name lane
+also gets the group's line on the card of a stretch with no common name in use.
+
+| Phase | Where | What | Done when |
+|---|---|---|---|
+| U1: unlisted (**done**) | `web`, `site` | `unlisted` front matter beside `draft` (`web.front_matter`), `Entry::listed`, `Head::follow`; site's `built` (every entry), `all` (listed) and `public` (listed, not private) | an unlisted post builds at its address and is in no list, feed, sitemap, search, tag page or timeline |
+| U2: slugs and name cards (**done**) | `web.blocks` | `slug` on a timeline span or group (`web.blocks.timeline`: a slug, one per label); `timeline::value_on`, `values`, `slug`, `Value` (display, plain text, country, slug, redacted); `covering` reads `value_on`; a merged name lane's gap card names its group | the timeline tests cover slugs and the card; every other timeline fixture renders unchanged |
+| U3: the meta block (**done**) | `web`, `web.blocks`, `site` | `meta_layout`, `meta_labels`, `meta_pages` on a collection (`MetaPages::path`, `SlugPermalink`); `content::article_with(e, meta, layout, labels)`, `MetaValue`, `META_CSS`/`meta_css` | the stacked block renders with its labels; the row layout's fixtures are unchanged |
+| U4: pages and wiring (**done**) | `site`, `web.blocks` | a page per place and name value a public, listed post shows (one per slug), listing its posts as a tag page does, with tag pages' rules for privacy, the sitemap, search and clashes; the meta value linked only to a page built for the entry's audience; a redacted value with no slug refused at its timeline line (`site.source`); `meta_title`, `posts_headed`, `timeline::line_on`. web 0.5.1, web.blocks 0.5.1, site 0.2.7 | a fixture site's every value has exactly its page with exactly its posts; no file holds hidden text; pigeon-fly and windy-glue build byte for byte as before |
+| U5: runtime 0.7.1 (**done**) | `runtime/` | cli and worker 0.7.1 carrying site 0.2.7; `compat.json` planning from 0.6.0 and 0.7.0 | the release test passes; the three spaces plan as before |
+| U6: windy-glue | windy-glue | `meta_layout = "stacked"`, the labels, `meta_pages`; a `slug` on the redacted group; runtime 0.7.1; then a new post, unlisted | every place and name a public post shows has its page listing exactly its posts; the home timeline's gap cards name the legal name |
+
+Found on the way:
+
+- A label that holds another item's `redact` text is redacted too, so it gets no slug from its
+  label: it needs its own `slug` once a public post shows it, like any redacted item.
+- A value is the most specific one the meta block shows (a group's span before the group), so a
+  post is on exactly one name page; a whole legal name's page (its spans' posts too) would be a
+  separate option.
+- A private post's value makes only a private page, as tag pages already did, and a private
+  post's link to a value's page is drawn only when that page is built (tag pages still link a
+  private post to a tag page that only private posts use at a public path, which is not built).
+- The three part branches were gated with one `CARGO_TARGET_DIR` shared across worktrees: Cargo
+  keyed the path crates' artifacts alike in each, so one worktree's build reused another's, and
+  their gates proved nothing about their own sources. U4 cleaned the web crates
+  (`cargo clean -p`) and gated from scratch.
+- blocks.css gives a link's `aria-hidden` span before a `.sr` a left margin (meant for the
+  external-link arrow), which a linked redaction bar matched: `META_CSS` takes it off inside
+  the meta block.
+- Built with the 0.7.0 `pigeon` and this branch's, pigeon-fly differs only in its manifest's
+  site version, and windy-glue only in that and its home page's name cards (the U2 change).
+  With windy-glue's own settings for U6 and the slug, every one of its 14 place and name pages
+  lists exactly the public posts the timeline puts there (a place's several stints and a name's two
+  periods are one page each), and no built file holds a hidden name but in the redacted
+  group's own page path.
+- Runtime 0.7.1 plans from 0.6.0 and 0.7.0 (`compat.json`). windy-glue at its main (604b636)
+  builds one different file with 0.7.1, the home page (the gap card's group line), so the
+  0.7.1 `pigeon` plans uploading `index.html` where the 0.7.0 one finds the site published as
+  built; every other step is the same, and pigeon-fly and damp-jazz plan the same digest (the
+  0.7.0 `pigeon` built with site's version set to 0.2.7). Its modules built twice from clean
+  at `/workspace/pigeon-capabilities` are byte for byte the same.

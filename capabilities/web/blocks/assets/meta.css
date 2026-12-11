@@ -1,0 +1,20 @@
+/* content::META_CSS: a collection's meta_layout = "stacked" and its meta_pages' links, added to
+   the site's stylesheet only when a collection uses them, so a site that does not is served the
+   same bytes. */
+/* A linked place or name: its redaction bar in the link's colour. */
+.post-meta a .tl-redact { background: currentColor; }
+/* Not an external link's arrow: no gap before the bar. */
+.post-meta a > .tl-redact[aria-hidden] { margin-left: 0; }
+/* Stacked: two columns, label then value, one row per item; the labels keep the row's small
+   capitals. */
+.post-meta.stacked { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .45rem 1rem; align-items: baseline; }
+.post-meta.stacked > div { display: contents; }
+.post-meta.stacked > div + div::before { content: none; }
+/* On a phone, each label above its value. */
+@media (max-width: 520px) {
+  .post-meta.stacked { grid-template-columns: minmax(0, 1fr); row-gap: .1rem; }
+  .post-meta.stacked > div + div > dt { margin-top: .6rem; }
+}
+/* A place's or a name's page (meta_pages): its heading's flag and redaction bar. */
+.meta-title .tflag { display: inline-block; width: 1.2em; height: .8em; margin-right: .3em; border-radius: 2px; object-fit: cover; vertical-align: -.02em; }
+.meta-title .tl-redact { width: 6ch; height: .75em; border-radius: 3px; vertical-align: -.02em; }

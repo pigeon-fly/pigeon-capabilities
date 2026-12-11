@@ -21,6 +21,9 @@ tag_pages = true                               # a page per tag its entries use,
 tag_permalink = "/blog/tags/:tag/"             # literal segments and :tag once
 meta = ["tags", "place", "name"]               # a row at the end of each entry, in this order
 meta_tracks = { place = "places", name = "names" }   # the timeline tracks place and name read
+meta_layout = "stacked"                        # label then value, one row each; default "row"
+meta_labels = { place = "Published from", name = "Published as" }   # default Category, Place, Name
+meta_pages = { place = "/places/:slug/", name = "/names/:slug/" }   # a page per place and name
 
 [collections.pages]
 path = "content/blog/pages"
@@ -126,11 +129,21 @@ type and needs a `backdrop`.
   `content/abc/index.toml` are `/abc/`. A file a block reads as its `source` (a prose block's
   Markdown, a timeline file) is not a page. A timeline file's `[flags]` must each name a file
   under `static/` (`site.source`); a timeline block with `style = "chart"` draws the file as a
-  chart (`web.blocks`' README) with no script.
+  chart (`web.blocks`' README) with no script. A span or group may set `slug` (its value's
+  slug; without one, its label's, as a tag's; a redacted one has none), checked as
+  `web.blocks`' README says (`web.blocks.timeline`).
 - **Entries** are `content/<folder>/<slug>.md` or `YYYY-MM-DD-<slug>.md` (the prefix must be the
   `date`), with TOML front matter (`title`, `description`, `date`, `updated`, `tags`,
-  `aliases`, `image`, `draft`). Drafts are not built. A collection with a literal prefix
-  (`/blog/posts/`) gets a list there unless a page takes the path.
+  `aliases`, `image`, `draft`, `unlisted`). Drafts are not built. A collection with a literal
+  prefix (`/blog/posts/`) gets a list there unless a page takes the path.
+- **Unlisted entries** (`unlisted = true`, not with `draft`: `web.front_matter`) are built at
+  their permalink with `<meta name="robots" content="noindex">` and their canonical link, and
+  their page draws its meta row as usual. No list names them: not the collection's list, a
+  `posts` block or its year groups, tag pages (a tag only unlisted entries use has no page), a
+  timeline's posts, the feeds, the sitemap or `search.json` (`Entry::listed`). Unlisted is not
+  private: the page is public and anyone with its link can read it and pass it on, so other
+  pages may link to it with no warning. For a page only you may read, use a private path (below).
+  Taking the key off lists the entry everywhere at the same address.
 - **Charts and galleries**: an entry's Markdown, and a `prose` block's (a column's too, inline
   or read from its `source`), may hold ```` ```chart ```` and ```` ```gallery ```` fences, whose
   bodies are TOML. Any other fenced block is code.
@@ -200,6 +213,35 @@ type and needs a `backdrop`.
   before. An unknown item, or `place` or `name` without its track id, is refused
   (`web.parse`); no such timeline block, or a track it lacks or that is not of kind `spans` or
   `groups`, too (`site.source`); each names the collection.
+  - `meta_layout`: `row` (the default: one line, the items separated by `·`, one a line on a
+    phone) or `stacked` (two columns, label then value, one row per item; under 520px each
+    label above its value). Its styles join `site.css` only when a collection uses them.
+  - `meta_labels`: each item's label (`tags`, `place`, `name`), for items `meta` lists; the
+    others keep `Category`, `Place` and `Name`. A label for an item `meta` doesn't list, or an
+    empty one, is refused (`web.parse`).
+  - `meta_pages`: the page pattern of each `place` and `name` value, literal segments and
+    `:slug` once, such as `/places/:slug/`; the value then links to its page, its flag and its
+    redaction bar inside the link. Not for `tags` (that is `tag_permalink`), nor for an item
+    `meta` doesn't list (`web.parse`); a pattern without `:slug` or not a site path is refused
+    (`web.permalink`).
+- **Place and name pages**: with `meta_pages`, each value with a slug that a listed entry
+  shows (`timeline::value_on`, as the meta block shows it: in a `groups` track the most
+  specific, so an entry sits on exactly one name page) gets one page at the pattern, one per
+  slug, not per stint: spans that share a label share a page. It lists those entries newest
+  first, as a tag page does (the list's look, without the tag menu), under the heading
+  "`{label} {value}`" from `meta_labels` (Place Example City, Published from Example City), a
+  place with its flag, a redacted value as its bar with "redacted" for screen readers. Its
+  `<title>` and `search.json` entry read the value in plain words, each hidden text
+  `(redacted)`, never the text. Like a tag page it is in the sitemap and `search.json`, has no
+  feed and clashes like any page (`site.clash`); it is private when its path is (then listing
+  private entries too). A private entry's value makes only a private page: a page only private
+  entries show is not built at a public path (a `site.skipped` note). Unlisted entries are on
+  no page, but their meta block links as usual. A value links to its page only when the page
+  is built for that entry's audience: a public entry only to a public page. A redacted value
+  needs a `slug` once a public, listed entry shows it, as its visible label is not its name;
+  without one it is refused (`site.source`, at its line in the timeline file, never naming its
+  hidden text). Any other value with no slug (a label with no letter or digit) has no page and
+  no link (a `site.skipped` note).
 - **The list's look**: the generated list page and the tag pages draw their `posts` block like
   the first `posts` block for that collection on the page at the list's path (when a page takes
   it), else on the home page, when that block sets `group`, `date_format` or `filter` (its

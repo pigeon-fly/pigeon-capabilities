@@ -8,6 +8,11 @@
 //! - Atom and RSS feeds per collection with `feed = true`, the sitemap, `robots.txt`, the 404
 //!   page, `search.json`, and a redirect page for each alias.
 //!
+//! An entry with `unlisted = true` is built at its path, public unless its path is private,
+//! `noindex` but with its canonical link. Nothing lists it: not its collection's list, posts
+//! blocks, tag pages, a timeline's posts, the feeds, the sitemap or the search index
+//! ([`Entry::listed`]). A tag only unlisted entries use has no page.
+//!
 //! Private paths come from the space's routes ([`pigeon_web_routes::private_paths`]). A page
 //! under one is written to [`Output::private`], `noindex`, without a canonical link, and is
 //! never named in a public file: public pages list only public entries, and the feeds, the
@@ -24,7 +29,8 @@ use pigeon_web::{
     TagPermalink, Variant, front,
 };
 use pigeon_web_blocks::content::{
-    Context, DateFormat, Meta, PostsFilter, PostsGroup, TagPages, article, article_with, tag_name,
+    Context, DateFormat, Meta, MetaValue, PostsFilter, PostsGroup, TagPages, article, article_with,
+    meta_css, meta_title, posts_headed, tag_name,
 };
 use pigeon_web_blocks::timeline::{self, Timeline};
 use pigeon_web_blocks::{Block, assets, chrome};
@@ -106,6 +112,9 @@ struct Page {
     image: Option<String>,
     private: bool,
     noindex: bool,
+    /// An unlisted entry's page: `noindex`, but with its canonical link, and in no sitemap or
+    /// search index.
+    unlisted: bool,
     /// Whether it is drawn on the theme's backdrop (`[theme] backdrop`).
     backdrop: bool,
     /// What wrote it, for clash problems.
@@ -372,6 +381,7 @@ fn read_collection(
             tags: f.tags,
             aliases,
             image: f.image,
+            unlisted: f.unlisted,
         });
     }
     newest_first(&mut entries);
@@ -441,24 +451,24 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
         private: &options.private,
     };
 
-    // Collections.
+    // Collections: every entry built, then those lists may name (`all`, for private pages), and
+    // of those the public ones.
     let used = Used::default();
-    let mut all: BTreeMap<String, Vec<Entry>> = BTreeMap::new();
+    let mut built: BTreeMap<String, Vec<Entry>> = BTreeMap::new();
     for (key, c) in &config.collections {
-        all.insert(
+        built.insert(
             key.clone(),
             read_collection(repo, key, c, &site, &used, &mut out),
         );
     }
-    let public: BTreeMap<String, Vec<Entry>> = all
-        .iter()
-        .map(|(k, es)| {
-            (
-                k.clone(),
-                es.iter().filter(|e| !e.private).cloned().collect(),
-            )
-        })
-        .collect();
+    let listed = |keep: fn(&Entry) -> bool| -> BTreeMap<String, Vec<Entry>> {
+        built
+            .iter()
+            .map(|(k, es)| (k.clone(), es.iter().filter(|e| keep(e)).cloned().collect()))
+            .collect()
+    };
+    let all = listed(Entry::listed);
+    let public = listed(|e| e.listed() && !e.private);
     let collection_folders: Vec<String> = config
         .collections
         .values()
@@ -599,7 +609,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
     }
     // Tag pages: each entry's tags must be slugs, the tag's part of its page's path.
     for (key, _) in config.collections.iter().filter(|(_, c)| c.tag_pages) {
-        for e in all.get(key).into_iter().flatten() {
+        for e in built.get(key).into_iter().flatten() {
             for t in e.tags.iter().filter(|t| !pigeon_web::config::is_slug(t)) {
                 out.push(
                     Problem::error(
@@ -615,6 +625,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
         }
     }
     let meta_timelines = meta_timelines(&config, &page_files, &timelines, &mut out);
+    let meta_pages = meta_indexes(&config, &all, &meta_timelines, repo, &site, &mut out);
     if out.has_errors() {
         return Err(out);
     }
@@ -701,11 +712,12 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             image: None,
             private,
             noindex: false,
+            unlisted: false,
             backdrop: backdrop_everywhere(&config) || end_at.is_some(),
             from: file.clone(),
         });
     }
-    for es in all.values() {
+    for es in built.values() {
         for e in es {
             // The entry's own links drawn as the site's are, and its fences in their page form;
             // its feeds keep the plain HTML and the fences' feed form.
@@ -728,8 +740,9 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             let (body, mut css) = entry_body(
                 e,
                 config.collections.get(&e.collection),
-                meta_timelines.get(&e.collection).copied(),
+                meta_timelines.get(&e.collection).map(|(_, t)| *t),
                 if e.private { &tags_all } else { &tags_public },
+                meta_pages.get(&e.collection),
             );
             for rule in &fenced.css {
                 css.push_str(rule);
@@ -745,6 +758,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 image: e.image.clone(),
                 private: e.private,
                 noindex: false,
+                unlisted: e.unlisted,
                 backdrop: backdrop_everywhere(&config),
                 from: e.file.clone(),
             });
@@ -792,6 +806,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             image: None,
             private,
             noindex: false,
+            unlisted: false,
             backdrop: backdrop_everywhere(&config) || held,
             from: format!("collection `{key}`"),
             path: prefix,
@@ -857,8 +872,91 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 image: None,
                 private,
                 noindex: false,
+                unlisted: false,
                 backdrop: backdrop_everywhere(&config) || held,
                 from: format!("collection `{key}`'s tag `{tag}`"),
+                path: path.clone(),
+            });
+        }
+    }
+    // A page per place and name of each collection with `meta_pages`, listing the entries that
+    // show it, as a tag page lists its entries.
+    for (key, index) in &meta_pages {
+        let Some(c) = config.collections.get(key) else {
+            continue;
+        };
+        let look = ListLook {
+            filter: None,
+            ..list_look(key, c, &page_files)
+        };
+        for ((item, _), page) in &index.pages {
+            let MetaPage {
+                path,
+                value,
+                files,
+                public: shown,
+                private,
+            } = page;
+            let label = c.meta_labels.of(item);
+            if !private && !shown {
+                out.push(Problem::note(
+                    codes::SKIPPED,
+                    format!(
+                        "collection `{key}`: {item} `{}` has no page: only private entries show it, and {path} is public",
+                        value.plain
+                    ),
+                ));
+                continue;
+            }
+            let from = if *private { &all } else { &public };
+            let entries: BTreeMap<String, Vec<Entry>> = BTreeMap::from([(
+                key.clone(),
+                from.get(key)
+                    .into_iter()
+                    .flatten()
+                    .filter(|e| files.contains(&e.file))
+                    .cloned()
+                    .collect(),
+            )]);
+            let block = look.block(key, None, None);
+            let ctx = Context {
+                page_path: path,
+                scripts: config.scripts,
+                collections: Some(&entries),
+                timelines: None,
+                now_ms: None,
+                seed: 0,
+                index: 0,
+                tags: Some(if *private { &tags_all } else { &tags_public }),
+                links,
+            };
+            let held = backdrop_end.is_some_and(|t| block.holds(t));
+            let mut body = if held {
+                BACKDROP_END.to_owned()
+            } else {
+                String::new()
+            };
+            body.push_str(&posts_headed(
+                &block,
+                &ctx,
+                &meta_title(label, &value.display),
+            )?);
+            if held {
+                body.push_str(BACKDROP_END_CLOSE);
+            }
+            pages.push(Page {
+                title: format!("{label} {}", value.plain),
+                description: config.description.clone(),
+                body,
+                css: timeline::bar_css(".meta-title", value.display.widths.iter().copied())
+                    .unwrap_or_default(),
+                scripts: BTreeSet::new(),
+                image: None,
+                private: *private,
+                noindex: false,
+                unlisted: false,
+                backdrop: backdrop_everywhere(&config) || held,
+                from: format!("collection `{key}`'s {item} `{}`", value.plain),
                 path: path.clone(),
             });
         }
@@ -905,7 +1003,8 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             }
         }
     }
-    for e in public.values().flatten() {
+    // An unlisted entry is public too: its links count, and links to it are fine.
+    for e in built.values().flatten().filter(|e| !e.private) {
         let body = repo
             .file(&e.file)
             .and_then(|t| front::split(&e.file, t).ok())
@@ -930,7 +1029,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
     }
 
     // Aliases: a page that sends the visitor on.
-    for e in all.values().flatten() {
+    for e in built.values().flatten() {
         for a in &e.aliases {
             pages.push(Page {
                 path: a.clone(),
@@ -946,6 +1045,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 image: None,
                 private: e.private || site.is_private(a),
                 noindex: true,
+                unlisted: false,
                 backdrop: backdrop_everywhere(&config),
                 from: format!("{} (alias)", e.file),
             });
@@ -1036,13 +1136,13 @@ fn list_look(key: &str, c: &Collection, page_files: &[(String, String, PageFile)
 /// The timeline each collection whose `meta` lists `place` or `name` reads: the file of the
 /// first `timeline` block (pages in file order) that names the collection
 /// (`collection = "posts"`). None, or a track `meta_tracks` names that it lacks, is refused,
-/// naming the collection.
+/// naming the collection. Each with the file it is.
 fn meta_timelines<'t>(
     config: &SiteConfig,
     page_files: &[(String, String, PageFile)],
     timelines: &'t BTreeMap<String, Timeline>,
     out: &mut Problems,
-) -> BTreeMap<String, &'t Timeline> {
+) -> BTreeMap<String, (&'t str, &'t Timeline)> {
     let mut found = BTreeMap::new();
     for (key, c) in &config.collections {
         let reads: Vec<&str> = c
@@ -1081,7 +1181,7 @@ fn meta_timelines<'t>(
             continue;
         };
         // A file that does not parse (or is missing) is refused already.
-        let Some(t) = timelines.get(source) else {
+        let Some((source, t)) = timelines.get_key_value(source) else {
             continue;
         };
         for item in reads {
@@ -1104,18 +1204,20 @@ fn meta_timelines<'t>(
                 .at_file(pigeon_web::config::FILE, 0, 0),
             );
         }
-        found.insert(key.clone(), t);
+        found.insert(key.clone(), (source.as_str(), t));
     }
     found
 }
 
-/// An entry's page body, with its collection's meta row, and its page rules (the row's
+/// An entry's page body, with its collection's meta row (a place or a name linked to its page,
+/// `pages`, when that is built for the entry's audience), and its page rules (the row's
 /// redaction bars' widths).
 fn entry_body(
     e: &Entry,
     c: Option<&Collection>,
     t: Option<&Timeline>,
     tags: &BTreeMap<String, TagPages>,
+    pages: Option<&MetaPages>,
 ) -> (String, String) {
     let Some(c) = c.filter(|c| !c.meta.is_empty()) else {
         return (article(e), String::new());
@@ -1126,7 +1228,16 @@ fn entry_body(
         .and_then(|d| timeline::When::parse(&d.ymd()));
     let on = |item: &str| {
         let (t, date, id) = (t?, date?, c.meta_tracks.of(item)?);
-        timeline::covering(t, id, date)
+        let value = timeline::value_on(t, id, date)?;
+        // A link only to a page built for this entry's audience.
+        let href = value
+            .slug
+            .as_deref()
+            .and_then(|slug| pages?.href(item, slug, e.private));
+        Some(MetaValue {
+            covered: value.display,
+            href,
+        })
     };
     let meta: Vec<Meta> = c
         .meta
@@ -1139,11 +1250,147 @@ fn entry_body(
         })
         .collect();
     let widths = meta.iter().flat_map(|m| match m {
-        Meta::Place(Some(c)) | Meta::Name(Some(c)) => c.widths.clone(),
+        Meta::Place(Some(v)) | Meta::Name(Some(v)) => v.covered.widths.clone(),
         _ => Vec::new(),
     });
     let css = timeline::bar_css(".post-meta", widths).unwrap_or_default();
-    (article_with(e, &meta), css)
+    (article_with(e, &meta, c.meta_layout, &c.meta_labels), css)
+}
+
+/// A place's or a name's page (`meta_pages`).
+struct MetaPage {
+    /// Its site path.
+    path: String,
+    /// The value, as the timeline names it ([`timeline::values`]).
+    value: timeline::Value,
+    /// The files of the listed entries (`all`) that show it.
+    files: BTreeSet<String>,
+    /// Whether it is built as a public page: a public entry shows it, and its path is public.
+    public: bool,
+    /// Whether its path is private (it is then built, private, listing every entry).
+    private: bool,
+}
+
+/// A collection's place and name pages, by item (`place`, `name`) and slug.
+#[derive(Default)]
+struct MetaPages {
+    pages: BTreeMap<(&'static str, String), MetaPage>,
+}
+
+impl MetaPages {
+    /// The path of `item`'s page for the value `slug`, when it is built for an entry that is
+    /// `private` or not: a public entry links only to a public page.
+    fn href(&self, item: &str, slug: &str, private: bool) -> Option<String> {
+        let page = self.pages.get(&(meta_item(item)?, slug.to_owned()))?;
+        let built = if private {
+            page.public || page.private
+        } else {
+            page.public
+        };
+        built.then(|| page.path.clone())
+    }
+}
+
+/// `item` as one of the meta items with pages.
+fn meta_item(item: &str) -> Option<&'static str> {
+    ["place", "name"].into_iter().find(|i| *i == item)
+}
+
+/// Each collection with `meta_pages`' place and name pages: one per value with a slug that a
+/// listed entry (`all`) shows, by the timeline `meta_timelines` found. A private entry's value
+/// makes only a private page. A redacted value with no slug that a public entry shows is
+/// refused (`site.source`, at its line in the timeline, never naming its hidden text); any other
+/// value with no slug has no page, with a note.
+fn meta_indexes(
+    config: &SiteConfig,
+    all: &BTreeMap<String, Vec<Entry>>,
+    timelines: &BTreeMap<String, (&str, &Timeline)>,
+    repo: &Repo,
+    site: &Site,
+    out: &mut Problems,
+) -> BTreeMap<String, MetaPages> {
+    let mut indexes = BTreeMap::new();
+    for (key, c) in config
+        .collections
+        .iter()
+        .filter(|(_, c)| !c.meta_pages.is_empty())
+    {
+        let Some(&(source, t)) = timelines.get(key) else {
+            continue;
+        };
+        let mut index = MetaPages::default();
+        let mut told: BTreeSet<(&str, String)> = BTreeSet::new();
+        for item in ["place", "name"] {
+            let (Some(track), true) = (
+                c.meta_tracks.of(item),
+                c.meta_pages.of(item).is_some() && c.meta.iter().any(|m| m == item),
+            ) else {
+                continue;
+            };
+            let named = timeline::values(t, track);
+            for e in all.get(key).into_iter().flatten() {
+                let Some(date) = e
+                    .date
+                    .as_ref()
+                    .and_then(|d| timeline::When::parse(&d.ymd()))
+                else {
+                    continue;
+                };
+                let Some(value) = timeline::value_on(t, track, date) else {
+                    continue;
+                };
+                let Some(slug) = value.slug.clone() else {
+                    if !told.insert((item, value.plain.clone())) {
+                        continue;
+                    }
+                    if value.redacted && !e.private {
+                        let line = repo
+                            .file(source)
+                            .and_then(|text| timeline::line_on(source, text, track, date))
+                            .unwrap_or(0);
+                        out.push(
+                            Problem::error(
+                                codes::SOURCE,
+                                format!(
+                                    "{source}: the {item} `{}`, which {} shows, is redacted and has no `slug`, so its page has no address: give it a `slug`",
+                                    value.plain, e.file
+                                ),
+                            )
+                            .at_file(source, line, 0),
+                        );
+                    } else {
+                        out.push(Problem::note(
+                            codes::SKIPPED,
+                            format!(
+                                "collection `{key}`: {item} `{}` has no page: it has no slug",
+                                value.plain
+                            ),
+                        ));
+                    }
+                    continue;
+                };
+                let Some(path) = c.meta_pages.path(item, &slug) else {
+                    continue;
+                };
+                let page = index
+                    .pages
+                    .entry((item, slug.clone()))
+                    .or_insert_with(|| MetaPage {
+                        private: site.is_private(&path),
+                        value: named.get(&slug).cloned().unwrap_or(value),
+                        files: BTreeSet::new(),
+                        public: false,
+                        path,
+                    });
+                page.files.insert(e.file.clone());
+                if !e.private && !page.private {
+                    page.public = true;
+                }
+            }
+        }
+        indexes.insert(key.clone(), index);
+    }
+    indexes
 }
 
 /// Each collection with `tag_pages`' tags and their pages: every one (for private pages), and
@@ -1447,7 +1694,8 @@ fn write(
             description: p.description.clone(),
             language: config.language.clone(),
             canonical: (!p.private && !p.noindex).then(|| site.url(&p.path)),
-            noindex: p.private || p.noindex,
+            noindex: p.private || p.noindex || p.unlisted,
+            follow: p.unlisted && !p.private && !p.noindex,
             stylesheets: std::iter::once(CSS_PATH.to_owned())
                 .chain(page_css.clone())
                 .collect(),
@@ -1477,7 +1725,7 @@ fn write(
         };
         let html = mounted(&document(&head, &body), &site.mount);
         used_scripts.extend(p.scripts.iter().copied());
-        if !p.private && !p.noindex {
+        if !p.private && !p.noindex && !p.unlisted {
             let entry = all.values().flatten().find(|e| e.path == p.path);
             sitemap.push((
                 site.url(&p.path),
@@ -1540,10 +1788,11 @@ fn write(
             CSS_PATH.trim_start_matches('/').into(),
             File::public(
                 format!(
-                    "{BASE_CSS}{}{}{}{}{}",
+                    "{BASE_CSS}{}{}{}{}{}{}",
                     theme_css(&config.theme),
                     assets::CSS,
                     chrome::extra_css(config.footer.as_ref(), config.theme.site_mark.is_some()),
+                    meta_css(config.collections.values()),
                     if used.charts.get() {
                         pigeon_web_charts::STYLESHEET
                     } else {
