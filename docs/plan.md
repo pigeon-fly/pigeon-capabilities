@@ -1677,3 +1677,24 @@ Open, to settle in the phase named:
 - **Cost:** R2 storage for 1.5 TB (about 22 USD a month at R2's list price), and B2's
   per-`GET` charge for roughly 200,000 range reads (cents). Data from B2 to Cloudflare carries
   no egress charge. To be confirmed against both providers' current prices before V8.
+
+**Found on the way (V2).** Built in `runtime/worker`'s `import`: `part_size(size)` is
+`max(PART_MIN, ceil(size / PARTS_MAX))` rounded up to a MiB (8 MiB up to 10,000 × 8 MiB, about
+83.9 GB, so 9 MiB from one byte more; 525 MiB at 5 TiB), and `Host::part_of` holds it (tests
+set their own). It is derived from the object's listed size each time (`Ask::Stage`'s and
+`Ask::Put`'s `size`), never stored: no snapshot or record field changed, and a stage written
+by 0.10.0 in 16 MiB parts is put in 8 MiB ones, since `copy_parts` reads the stage by offset
+(the two need not agree). The small/large line is still the first read of `SINGLE_MAX`
+(16 MiB): a full first read is cut into two 8 MiB parts, and a part larger than it (objects
+over about 168 GB) is filled by a further read before it goes up, so every part but the last
+has the same size (R2 asks that) and no more than two parts' bytes are in hand. Admission is
+`2 × part_size` for a stage or put of a large object, so 64 MiB holds four. **Subrequests per
+large object double** (one read and one upload per 8 MiB, not per 16 MiB): an estimate of
+about 2 per 8 MiB for a stage and 3 for a put (4 when the isolate lost the stage and the put
+stages it again). So, until V6 cuts a stage or put across alarms, the largest object one alarm
+can stage and put falls from about 5 GB to about 2 to 3.9 GB: a 2 GiB object's put that must
+stage again first makes about 1,030 subrequests, past the about 1,000 that V0 is to confirm.
+`skip_over` at 2 GiB stays safe for a put with its stage in hand (about 520); V0's subrequests
+per alarm will show whether a lower `skip_over` or V6 is needed first. An object of exactly
+16 MiB is staged in parts by the host though the machine's `multipart` is `size > SINGLE_MAX`
+(as before V2; its blob is the same).
