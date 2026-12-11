@@ -1308,3 +1308,13 @@ Open, to settle in the phase named:
   selection read-only and says where it is changed.
 - **I3:** whether an agent's proposer key should be limited to writes (`buckets.import.start`)
   and kept from proposing host plans. Proposer keys have no scopes today.
+
+Settled (2026-12-11, by the owner): I0 goes ahead (the selection's options, never a key's value,
+cross to the approver). I1 shows the selection read-only. I3's keys stay unscoped for now; the
+label tells an agent's proposals apart.
+
+Found on the way (live, damp-jazz's first dry run): every hosted run failed at its first
+listing. The Worker built its source requests with `redirect: "error"`, which Workers refuse
+when the request is built ("invalid URL or options for Request"); the tests' fake S3 never
+builds one. Runtime 0.8.1 asks `manual`, and a 3xx is refused as any status the importer does
+not take.
