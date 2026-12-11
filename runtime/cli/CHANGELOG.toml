@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.9.0"
+summary = "Runtime 0.9.0: `pigeon import start [--dry-run] [--prefix] [--minutes] [--skip-over-mib] [--max-depth] [--max-entries] [--reason] [--yes] [--origin]` proposes a hosted run from the space's selection without JSON, its form and subject the console's (`runtime.transport::imports`), checked here; `pigeon import restart RUN` proposes a run's continuation (plan.md I2). `pigeon status` shows a proposer key's label (`by claude (dea7f4ebe1e6)`) (I3) and each import run's timings in one line: bytes read, rate, objects/s, and each effect's count, time and share (T0). Help and the README separate the hosted proposal (`start`, `restart`) from a run on this machine (`import <folder|s3://…>`, as before; a folder named `start` or `restart` is given as `./start`); the README has a section \"Agents\"."
+
+[[entry]]
 version = "0.8.1"
 summary = "Runtime 0.8.1: the Worker's source requests fixed (see the worker); the command line is unchanged."
 
