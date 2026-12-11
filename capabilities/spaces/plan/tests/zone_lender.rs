@@ -237,7 +237,7 @@ impl World {
         if self.record.lend.is_empty() && self.leases.is_none() {
             return None;
         }
-        let made = pigeon_spaces_names::lend::leases(&self.record, &self.peers, TODAY, &|_| {
+        let made = pigeon_spaces_names::lend::leases(&self.record, &self.peers, TODAY, &|_, _| {
             Some(pigeon_spaces_names::lend::Origin {
                 origin: "https://origin.example.test".into(),
                 forward_to: None,
