@@ -1095,6 +1095,11 @@ async fn console_answer(
     {
         return Ok(Answered::Yes(reply(&r, false)?));
     }
+    if !cfg.headless()
+        && let Some(r) = console.remote_secret(&who, &creq, &FetchWeb, &kit).await
+    {
+        return Ok(Answered::Yes(reply(&r, false)?));
+    }
     if let Some(r) = console.route(&who, &creq, &kit).await {
         // An approval is handed to the executor's object, which runs it now; the owner's
         // page arms its alarm, so the hourly sweep runs once there is an owner. A headless

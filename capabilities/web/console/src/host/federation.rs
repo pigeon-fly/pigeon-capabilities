@@ -42,10 +42,13 @@ pub const PROPOSALS: &str = "proposals";
 pub const ACCOUNT: &str = "account";
 /// The read of the space's proposer keys: each one's id, label and dates, never its hash.
 pub const PROPOSERS: &str = "proposers";
+/// The read of the space's secret slots and the hashes waiting for an approver
+/// (`host::secrets::SharedSecrets`): never a value.
+pub const SECRETS: &str = "secrets";
 /// Every shared read.
-pub const SHARED: &[&str] = &[PROPOSALS, ACCOUNT, PROPOSERS];
-/// The shared reads an `[[accept]]` row that lists none reads. `proposers` is read only where
-/// the row names it: a peer on an older runtime does not answer it.
+pub const SHARED: &[&str] = &[PROPOSALS, ACCOUNT, PROPOSERS, SECRETS];
+/// The shared reads an `[[accept]]` row that lists none reads. `proposers` and `secrets` are
+/// read only where the row names them: a peer on an older runtime does not answer them.
 pub const DEFAULT_READS: &[&str] = &[PROPOSALS, ACCOUNT];
 
 /// Where another platform exchanges its assertion for a token (RFC 8693, as JSON).
@@ -284,6 +287,9 @@ pub struct PeerRead {
     /// answer.
     #[serde(default)]
     pub proposers: Option<Vec<SharedProposer>>,
+    /// The `secrets` read's answer; none when it is not shared or did not answer.
+    #[serde(default)]
+    pub secrets: Option<super::secrets::SharedSecrets>,
     /// Whether this space approves its proposals.
     #[serde(default)]
     pub approver: bool,
@@ -302,6 +308,7 @@ impl PeerRead {
             proposals: None,
             account: None,
             proposers: None,
+            secrets: None,
             approver: false,
             errors: Vec::new(),
             tools: peer.tools.clone(),

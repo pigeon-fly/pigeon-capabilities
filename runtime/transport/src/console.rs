@@ -65,6 +65,9 @@ pub const FEATURE_SECRET: &str = "secret";
 /// delegate's approval under a grant (`approve_delegated_path`), and the status's `grants` and
 /// each proposal's `held`.
 pub const FEATURE_DELEGATED: &str = "delegated";
+/// Secrets for a headless console (plan.md F2): `SECRET_PROPOSE` and `SECRET_PUT` answered
+/// there, the hash approved from an approver's console through federation.
+pub const FEATURE_SECRET_REMOTE: &str = "secret_remote";
 /// Every feature this build's console has, as its status lists them.
 pub const FEATURES: &[&str] = &[
     FEATURE_READ_AT,
@@ -72,6 +75,7 @@ pub const FEATURES: &[&str] = &[
     FEATURE_WRITES,
     FEATURE_SECRET,
     FEATURE_DELEGATED,
+    FEATURE_SECRET_REMOTE,
 ];
 
 /// The file beside a release's bundle (`runtime/releases/<v>/compat.json`; never in the

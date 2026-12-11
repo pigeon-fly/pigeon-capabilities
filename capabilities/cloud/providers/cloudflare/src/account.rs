@@ -223,6 +223,19 @@ impl Account {
         ))
     }
 
+    /// Deletes a Worker secret; one already gone (404) is deleted.
+    pub fn delete_secret(&self, script: &str, name: &str) -> Call<()> {
+        done_or_gone(req(
+            Method::Delete,
+            self.acct(&format!(
+                "/workers/scripts/{}/secrets/{}",
+                seg(script),
+                seg(name)
+            )),
+            Body::None,
+        ))
+    }
+
     /// Sets a Worker's cron triggers to exactly `crons`.
     pub fn set_schedules(&self, script: &str, crons: &[&str]) -> Call<()> {
         let body: Vec<Value> = crons.iter().map(|c| json!({"cron": c})).collect();

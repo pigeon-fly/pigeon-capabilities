@@ -24,6 +24,8 @@
 //! the executor and drops the rest: no page, no session, no owner's route, the gate's endpoints
 //! answered as the decoy's. Its proposals are approved from other platforms (federation's
 //! `approve_in`), and a console with a page does not approve one that would make it headless.
+//! The command line's secrets are proposed and put there as on a console with a page, and
+//! approved, or their slots cleared, from an approver's console (`federation::secrets`).
 //!
 //! State is JSON under `_pigeon/console/` in the data bucket (before `[buckets]`, the site
 //! bucket; [`crate::store`]): challenges
@@ -339,7 +341,8 @@ pub fn page_answer(page: &str, path: &str, get: bool) -> Option<PageAnswer> {
 
 /// Whether `path` (bare) is one of a proposer's routes ([`Console::route`] for a proposer):
 /// the account, the status, the stage, proposals (host plans and capability writes), the read
-/// asked for, the dry plan, the grants and a delegate's approval under one.
+/// asked for, the dry plan, the grants and a delegate's approval under one, and a secret's
+/// hash proposed and its value put.
 pub fn proposer_path(path: &str) -> bool {
     matches!(
         path,
@@ -351,6 +354,8 @@ pub fn proposer_path(path: &str) -> bool {
             | proposals::PLAN_PATH
             | writes::WRITE_PATH
             | grants::GRANTS
+            | secrets::SECRET_PROPOSE
+            | secrets::SECRET_PUT
     ) || grants::approve_delegated_id(path).is_some()
         || path
             .strip_prefix('/')
@@ -480,6 +485,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                             .await
                             .unwrap_or_else(|r| r),
                     ),
+                    // Clearing a slot only narrows: signed in is enough.
+                    (secrets::SECRET_CLEAR, _, true) => Some(
+                        self.secret_clear(session, req, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
                     (secrets::SECRET_APPROVE_BEGIN | secrets::SECRET_APPROVE_FINISH, _, true) => {
                         Some(
                             self.secret_approve(session, req, env)
@@ -539,13 +550,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             (pigeon_runtime_transport::console::READ_PATH, _, true) => {
                 self.ask_zones(req, env).await
             }
-            // A headless console has no page to approve a secret on.
-            (secrets::SECRET_PROPOSE, _, true) if !self.cfg.headless() => {
-                self.secret_propose(id, req, env).await
-            }
-            (secrets::SECRET_PUT, _, true) if !self.cfg.headless() => {
-                self.secret_put(req, env).await
-            }
+            // A headless console's secrets are approved by its approvers, from their own
+            // consoles (`federation::secrets`).
+            (secrets::SECRET_PROPOSE, _, true) => self.secret_propose(id, req, env).await,
+            (secrets::SECRET_PUT, _, true) => self.secret_put(req, env).await,
             _ => return None,
         };
         Some(r.unwrap_or_else(|r| r))

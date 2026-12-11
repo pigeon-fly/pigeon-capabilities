@@ -60,6 +60,14 @@ pub fn now() -> i64 {
 pub fn log(line: &str) {
     #[cfg(target_arch = "wasm32")]
     worker::console_log!("{line}");
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    LOGGED.with(|l| l.borrow_mut().push(line.to_owned()));
+    #[cfg(not(any(test, target_arch = "wasm32")))]
     let _ = line;
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+thread_local! {
+    /// The lines logged on this thread, for tests to look in.
+    pub static LOGGED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }

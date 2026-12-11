@@ -197,6 +197,13 @@ pub fn declaration() -> Declaration {
             .input(json!({"type": "object", "properties": {}})),
     )
     .tool(
+        tool(host::federation::SECRETS)
+            .read()
+            .shareable()
+            .describe("The space's secret slots (set or not, when, by whom) and the values' hashes waiting for an approver (id, capability, slot, hash, proposer key, when proposed and until): never a value.")
+            .input(json!({"type": "object", "properties": {}})),
+    )
+    .tool(
         tool("answer")
             .approve()
             .describe("Approve or refuse an approval card, bound to its digest, with a passkey.")
