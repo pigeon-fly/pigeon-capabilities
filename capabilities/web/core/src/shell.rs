@@ -17,6 +17,9 @@ pub struct Head {
     pub canonical: Option<String>,
     /// `noindex`: every private page, and the 404 page.
     pub noindex: bool,
+    /// With `noindex`, robots may still follow the page's links: `noindex` alone, not
+    /// `noindex, nofollow`. An unlisted entry's page, which keeps its canonical link.
+    pub follow: bool,
     /// Stylesheets, as site paths.
     pub stylesheets: Vec<String>,
     /// Scripts, as site paths (deferred).
@@ -61,7 +64,9 @@ pub fn document(head: &Head, body: &str) -> String {
             esc(dark)
         ));
     }
-    if head.noindex {
+    if head.noindex && head.follow {
+        o.push_str("<meta name=\"robots\" content=\"noindex\">\n");
+    } else if head.noindex {
         o.push_str("<meta name=\"robots\" content=\"noindex, nofollow\">\n");
     }
     if let Some(c) = &head.canonical {
@@ -251,6 +256,20 @@ mod tests {
         assert!(html.contains("noindex"));
         assert!(!html.contains("canonical"));
         assert!(!html.contains("<style"));
+    }
+
+    #[test]
+    fn an_unlisted_page_is_noindex_and_keeps_its_canonical() {
+        let head = Head {
+            title: "A".into(),
+            canonical: Some("https://example.test/a/".into()),
+            noindex: true,
+            follow: true,
+            ..Head::default()
+        };
+        let html = document(&head, "<main></main>");
+        assert!(html.contains("<meta name=\"robots\" content=\"noindex\">\n"));
+        assert!(html.contains("<link rel=\"canonical\" href=\"https://example.test/a/\">"));
     }
 
     #[test]
