@@ -1,0 +1,14 @@
+summary = "A zone lender under a registry generates against the registry's labels too: the seed's first name, taken there, is passed over."
+env = { seed = "01" }
+tool = "generate"
+input.registry = ["lone-quill"]
+
+[input.lender]
+id = "home-b"
+title = "Home B"
+account = { kind = "linked" }
+zone = [{ name = "example-b.test", primary = true }]
+
+[expect]
+exact = true
+output = { name = "cool-fog", host = "cool-fog.example-b.test" }

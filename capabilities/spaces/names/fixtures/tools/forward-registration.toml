@@ -1,0 +1,15 @@
+summary = "A registration that serves nothing (for = []) answers as a name never given."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "forward"
+input.host = "rough-pear.example.test"
+input.method = "GET"
+input.path = "/"
+input.cookie = "__Host-pigeon-gate=sssssssssssssssssssssssssssssssssssssssssss"
+
+[input.table.rows."rough-pear.example.test"]
+to = "rough-pear"
+for = []
+
+[expect]
+exact = true
+output = { answer = "refused" }

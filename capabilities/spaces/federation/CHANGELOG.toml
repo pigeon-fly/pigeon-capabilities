@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.4"
+summary = "Aliases (plan.md L2, spaces 0.9.0): `platform::trusted` gives one trusted issuer per `[[trust]]` row's `issuer` and each of its `aliases`, with the row's platform and keys, and `exchange` finds the row by `Trust::issues_as`. So an exchange, an approval or a proposer key whose `iss` is an alias is checked against the same keys and answered as the same platform; an `iss` no row names is refused as before. `DELEGATIONS` (`spaces.names.delegations`), `SHARED_READS` and `shared_read`: the registry's delegations, a shared read outside the console's."
+
+[[entry]]
 version = "0.1.3"
 summary = "`proposer_out` and `proposer_in`: a proposer key across platforms, while calls across platforms are on. Out, the trusted platform's issuer the key is signed for; in, the assertion checked against the home space's trust (`identity.oauth::proposer::check`). Whether its owner may issue keys stays the host's (its approvers), as for approvals."
 

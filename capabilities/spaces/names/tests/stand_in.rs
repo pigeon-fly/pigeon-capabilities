@@ -49,14 +49,14 @@ from = "tenant-a"
 #[test]
 fn a_lenders_stand_ins_hold_the_leases_it_says_are_held() {
     let l = lender();
-    let held = stand_in::borrowers(&l, &|name| name == "lent-a").unwrap();
+    let held = stand_in::borrowers(&l, &|name, _| name == "lent-a").unwrap();
     assert_eq!(held.len(), 1);
     assert_eq!(held[0].id, "lent-a");
     assert_eq!(held[0].borrow[0].name, "lent-a.example.test");
     let plan = lender_plan(&l, &held, &[], Day(20_000)).unwrap();
     assert!(plan.table.rows.contains_key("lent-a.example.test"));
     assert!(!plan.table.rows.contains_key("lent-b.example.test"));
-    assert!(stand_in::borrowers(&l, &|_| false).unwrap().is_empty());
+    assert!(stand_in::borrowers(&l, &|_, _| false).unwrap().is_empty());
 }
 
 #[test]
@@ -88,8 +88,8 @@ fn a_borrowers_stand_in_lends_it_the_one_name() {
 fn the_lease_table_holds_the_leases_held_with_their_origins() {
     use pigeon_spaces_names::lend::{Leases, Origin, leases};
     let l = lender();
-    let held = stand_in::borrowers(&l, &|name| name == "lent-a").unwrap();
-    let origin = |name: &str| {
+    let held = stand_in::borrowers(&l, &|name, _| name == "lent-a").unwrap();
+    let origin = |name: &str, _zone: &str| {
         (name == "lent-a" || name == "lent-b").then(|| Origin {
             origin: format!("https://{name}.example-sub.workers.dev/"),
             forward_to: None,

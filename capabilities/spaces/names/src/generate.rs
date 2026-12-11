@@ -41,6 +41,9 @@ pub enum Why {
     Leased,
     /// Given back, kept aside until `free_from`.
     Aside { free_from: Day },
+    /// Taken in the registry: a zone lender under a registry lends only labels free there
+    /// too, so one label names one space across the federation.
+    Registered,
 }
 
 /// What is taken in one lending zone, on one day.
@@ -52,6 +55,8 @@ pub struct Taken {
     used: BTreeSet<String>,
     leased: BTreeSet<String>,
     ledger: Ledger,
+    /// The registry's taken labels, for a zone lender under one.
+    registry: BTreeSet<String>,
 }
 
 /// The first-level label of `host` under `zone`: `b` for `a.b.example.test`.
@@ -75,7 +80,18 @@ impl Taken {
             used: BTreeSet::new(),
             leased: BTreeSet::new(),
             ledger: Ledger::default(),
+            registry: BTreeSet::new(),
         }
+    }
+
+    /// The same, with the labels the registry says are taken (its reserved, used, lent and
+    /// kept-aside labels, as its own [`Taken`] reads them): a zone lender under a registry
+    /// generates and checks against both, so a label free in its zone but taken in the
+    /// registry is refused.
+    pub fn with_registry<S: AsRef<str>>(mut self, labels: impl IntoIterator<Item = S>) -> Self {
+        self.registry
+            .extend(labels.into_iter().map(|l| l.as_ref().to_ascii_lowercase()));
+        self
     }
 
     /// What is taken in `zone` of the lending space `lender`: the reserved labels and
@@ -124,10 +140,15 @@ impl Taken {
             Some(Why::Used)
         } else if self.leased.contains(label) {
             Some(Why::Leased)
+        } else if let Some(free_from) = self
+            .ledger
+            .kept(&format!("{label}.{}", self.zone), self.today)
+        {
+            Some(Why::Aside { free_from })
+        } else if self.registry.contains(label) {
+            Some(Why::Registered)
         } else {
-            self.ledger
-                .kept(&format!("{label}.{}", self.zone), self.today)
-                .map(|free_from| Why::Aside { free_from })
+            None
         }
     }
 
@@ -181,6 +202,10 @@ pub fn check(label: &str, taken: &Taken) -> Result<(), Problems> {
         Some(Why::Aside { free_from }) => (
             codes::ASIDE,
             format!("{host} was given back and is kept aside until {free_from}"),
+        ),
+        Some(Why::Registered) => (
+            codes::REGISTERED,
+            format!("{label} is taken in the registry: a label names one space everywhere"),
         ),
     };
     Err(Problems::one(

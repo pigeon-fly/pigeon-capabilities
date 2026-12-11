@@ -1,0 +1,21 @@
+summary = "The lender's own lease is served by its own Worker in process: never forwarded."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "forward"
+input.host = "home-b.example-b.test"
+input.method = "POST"
+input.path = "/_pigeon/console/proposals/write"
+
+[input.table.rows."home-b.example-b.test"]
+to = "home-b"
+for = ["mail", "site"]
+own = true
+registry = "home-a"
+
+[input.table.rows."rough-pear.example-b.test"]
+to = "rough-pear"
+for = ["site"]
+registry = "home-a"
+
+[expect]
+exact = true
+output = { answer = "own" }

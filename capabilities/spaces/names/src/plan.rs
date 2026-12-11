@@ -25,7 +25,7 @@ use pigeon_web_routes::{Face, Use, Zone, gate};
 use serde::{Deserialize, Serialize};
 
 use crate::codes;
-use crate::lease::{Lease, leases_of};
+use crate::lease::{Lease, leases_of, rows_of};
 use pigeon_spaces::record::LENT_MAIL_LOCAL;
 
 /// The address a wildcard record points at: proxied, so only the Worker route answers.
@@ -125,6 +125,14 @@ pub struct Row {
     /// The day it ends at the start of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<pigeon_kit::Day>,
+    /// The lender's own lease (its own id on its own zone): served by its own Worker in
+    /// process, never forwarded ([`Forwarding::Own`], [`MailForwarding::Own`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
+    /// A zone lender's row: the registry whose delegation must cover it
+    /// ([`LeaseTable::delegated`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry: Option<String>,
 }
 
 impl Row {
@@ -142,6 +150,14 @@ pub enum MailForwarding {
     /// for `address` (`mail@<name>.<zone>`, its `+tag` dropped) at `domain` (the lent name).
     Forward {
         to: String,
+        domain: String,
+        address: String,
+        recipient: String,
+    },
+    /// The lender's own lease (`mail@<own id>.<zone>`): the lender's Worker keeps the message
+    /// itself, as mail at its own apex, and forwards it with the space's own `email.receive`
+    /// forward. No handover, no signature.
+    Own {
         domain: String,
         address: String,
         recipient: String,
@@ -221,6 +237,9 @@ pub enum Forwarding {
     /// The one refusal, `web.routes::gate::refused_page()`: a name never given, unknown or
     /// expired; a `gate` lease without a session; a method a lease does not carry.
     Refused,
+    /// The lender's own lease: its Worker serves the name in process, as it serves a name it
+    /// borrows (console, gate and site); nothing is forwarded or signed.
+    Own,
 }
 
 impl LeaseTable {
@@ -251,6 +270,9 @@ impl LeaseTable {
             .rows
             .get(&host)
             .filter(|r| r.web() && r.until.is_none_or(|u| now_ms < u.start_ms()));
+        if row.is_some_and(|r| r.own) {
+            return Forwarding::Own;
+        }
         let Some(row) = row else {
             return match endpoint {
                 Some(e) => Forwarding::GateDecoy {
@@ -313,6 +335,11 @@ impl LeaseTable {
             return MailForwarding::NotFound;
         }
         match base_local(local) {
+            Some(base) if base == LENT_MAIL_LOCAL && row.own => MailForwarding::Own {
+                domain: domain.to_owned(),
+                address: format!("{base}@{domain}"),
+                recipient: format!("{local}@{domain}"),
+            },
             Some(base) if base == LENT_MAIL_LOCAL => MailForwarding::Forward {
                 to: row.to.clone(),
                 domain: domain.to_owned(),
@@ -320,6 +347,48 @@ impl LeaseTable {
                 recipient: format!("{local}@{domain}"),
             },
             _ => MailForwarding::NotFound,
+        }
+    }
+}
+
+impl LeaseTable {
+    /// Whether `host` is the lender's own lease, unexpired at `now_ms`: its Worker serves it
+    /// in process.
+    pub fn is_own(&self, host: &str, now_ms: i64) -> bool {
+        self.rows
+            .get(&normal_host(host))
+            .is_some_and(|r| r.own && r.until.is_none_or(|u| now_ms < u.start_ms()))
+    }
+
+    /// The table as `lender` may serve it under its registry's `statements`: every row that
+    /// names a registry kept only while a statement covers it
+    /// ([`check_covered`](crate::delegation::check_covered): its label, `to`, this lender, its
+    /// zone and its uses within). A row whose statement is gone or narrower is dropped, so it
+    /// answers and refuses mail exactly as a name never given. Rows without a registry are
+    /// kept as they are.
+    pub fn delegated(&self, lender: &str, statements: &[crate::delegation::Delegation]) -> Self {
+        let rows = self
+            .rows
+            .iter()
+            .filter(|(host, row)| {
+                row.registry.is_none() || {
+                    let (label, zone) = host.split_once('.').unwrap_or((host.as_str(), ""));
+                    let uses: Vec<String> = row
+                        .uses
+                        .iter()
+                        .map(|u| crate::lease::use_word(*u).to_owned())
+                        .collect();
+                    crate::delegation::check_covered(
+                        label, zone, &row.to, &uses, lender, statements,
+                    )
+                    .is_ok()
+                }
+            })
+            .map(|(h, r)| (h.clone(), r.clone()))
+            .collect();
+        LeaseTable {
+            rows,
+            lender_cookies: self.lender_cookies.clone(),
         }
     }
 }
@@ -428,8 +497,12 @@ pub fn lender_plan(
     let mut zones = Vec::new();
     let mut mail = Vec::new();
     let mut mail_zones: Vec<String> = Vec::new();
-    for (lease, whole) in leases_of(lender, borrowers) {
+    for (lease, whole, row) in rows_of(lender, borrowers) {
         let host = lease.host();
+        // A registration that serves nothing (`for = []`): no row, no note, nothing planned.
+        if lease.uses.is_empty() {
+            continue;
+        }
         if !whole {
             notes.push(
                 Problem::note(
@@ -481,6 +554,8 @@ pub fn lender_plan(
                 uses: lease.uses.clone(),
                 face: lease.face,
                 until: lease.until,
+                own: row.own_lease(&lender.id),
+                registry: row.registry.clone(),
             },
         );
     }

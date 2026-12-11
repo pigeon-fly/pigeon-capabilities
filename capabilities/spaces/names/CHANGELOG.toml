@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.0"
+breaking = true
+summary = "The registry (plan.md L2). `delegation`: a registry's `Delegation` of a label to a zone lender (`label`, `to`, `lender`, `zone`, `for`, `iat_ms`), its signed bytes (`canonical`: `pigeon-delegation:v1` and the statement as JSON with sorted keys), `sign` / `sign_with` with the lending key and `verify` against the registry's pinned key (Ed25519, as the lend signature), `Statements` (what the shared read serves; `sign`, `verify` all or nothing, `only_for` a lender), `statements_for(record, iat_ms)` (one per registration's `delegate` row; a lender no longer named gets none), `newest` (per label, lender and zone the newest wins, so a narrower one narrows and one for nothing withdraws), `check_covered`, `check_delegated(row, lender, statements)` and `check_record` (codes `spaces.names.delegation.missing`, `.to`, `.for`, `.signature`). The shared read `delegations` (read, shareable). `Taken::with_registry(labels)` and `Why::Registered` (`spaces.names.registered`): a label taken in the registry is refused though free in the zone; `generate` and `check` take `registry` labels. `register_pair` and `Pair`: a new name's registration (`for = []`, `delegate` to the zone lender) and the zone lender's row (`registry`). The own lease (`Lend::own_lease`) is whole by itself: its table row is `own` and answers `Forwarding::Own` and `MailForwarding::Own` (served in process; `lend::answer` refuses it and `lend::mail` hands nothing over), `LeaseTable::is_own`. A row names its `registry`, and `LeaseTable::delegated(lender, statements)` keeps only rows a statement in force covers, so a withdrawn or narrowed one answers as a name never given. A `for = []` row plans and forwards nothing, and is no half. `lend::leases` and `stand_in::borrowers` give the row's label and zone (two zones may lend one label). Today's tables serialize and answer as before."
+migration = "Match `Forwarding::Own`, `MailForwarding::Own` and `Why::Registered`; build `Row` with `own` and `registry` (or deserialize it); give `lend::leases` an origin closure of `(label, zone)` and `stand_in::borrowers` a `held` closure of `(label, zone)`."
+
+[[entry]]
 version = "0.3.1"
 summary = "Builds against spaces 0.9.0: `Lease::lend_row` leaves the new `registry` and `delegate` unset. Nothing else changes."
 

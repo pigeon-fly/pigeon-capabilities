@@ -1,0 +1,21 @@
+summary = "What a registry's record promises a zone lender: one statement per delegate row naming it, signed at now by the registry's Worker."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "delegations"
+input.lender = "home-b"
+
+[input.registry]
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+zone = [{ name = "example.test", primary = true }]
+lend = [
+  { name = "rough-pear", to = "rough-pear", for = [], delegate = [
+    { lender = "home-b", zone = "example-b.test", for = ["site", "mail"] },
+    { lender = "home-c", zone = "example-c.test", for = ["site"] },
+  ] },
+  { name = "soft-car", to = "tenant-c", for = ["site"] },
+]
+
+[expect]
+exact = true
+output = { delegations = [{ label = "rough-pear", to = "rough-pear", lender = "home-b", zone = "example-b.test", for = ["mail", "site"], iat_ms = 1801476000000 }] }

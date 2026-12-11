@@ -48,6 +48,21 @@ use serde_json::{Value, json};
 /// The component's name.
 pub const NAME: &str = "spaces.federation";
 
+/// The registry's delegations (`spaces.names`' `delegations`, declared `read` and
+/// `shareable`): a registry's `[[share]]` names it for each zone lender, and the zone lender's
+/// `[[accept]]` reads it (plan.md L).
+pub const DELEGATIONS: &str = "spaces.names.delegations";
+
+/// The shared reads federation knows outside the console's own (`web.console`'s
+/// `proposals`, `account` and the rest, which its host lists): a host answers a call for one
+/// of these with the capability that declares it.
+pub const SHARED_READS: &[&str] = &[DELEGATIONS];
+
+/// The shared read `full_name` (`capability.tool`) names among [`SHARED_READS`], if it is one.
+pub fn shared_read(full_name: &str) -> Option<&'static str> {
+    SHARED_READS.iter().copied().find(|t| *t == full_name)
+}
+
 /// Who is calling: the person, and the app (OAuth client) they call through.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -126,21 +126,29 @@ impl Leases {
 }
 
 /// The lease table `lender` writes on `today`: [`lender_plan`](crate::lender_plan)'s with
-/// `borrowers`, and the origin `origin` gives each `[[lend]]` row (by its label) that the table
-/// holds. A record that lends nothing writes an empty table.
+/// `borrowers`, and the origin `origin` gives each `[[lend]]` row (by its label and zone) that
+/// the table holds. The lender's own lease has none: its Worker serves it. A record that lends
+/// nothing writes an empty table.
 pub fn leases(
     lender: &Record,
     borrowers: &[Record],
     today: Day,
-    origin: &dyn Fn(&str) -> Option<Origin>,
+    origin: &dyn Fn(&str, &str) -> Option<Origin>,
 ) -> Result<Leases, Problems> {
     if lender.lend.is_empty() {
         return Ok(Leases::default());
     }
     let plan = crate::lender_plan(lender, borrowers, &[], today)?;
     let mut origins = BTreeMap::new();
+    let primary = lender.primary_zone();
     for l in &lender.lend {
-        if let (Some(o), Some(name)) = (origin(&l.name), lender.lent_host(l))
+        let Some(zone) = l.zone.as_deref().or(primary) else {
+            continue;
+        };
+        if l.own_lease(&lender.id) {
+            continue;
+        }
+        if let (Some(o), Some(name)) = (origin(&l.name, zone), lender.lent_host(l))
             && plan.table.rows.contains_key(&name)
         {
             origins.insert(
@@ -270,6 +278,11 @@ impl Lender {
         B64.encode(self.0.to_bytes())
     }
 
+    /// The key itself, for the registry's delegations ([`crate::delegation::sign_with`]).
+    pub(crate) fn signing_key(&self) -> &SigningKey {
+        &self.0
+    }
+
     /// The public key, base64url without padding: what the borrower pins.
     pub fn public(&self) -> String {
         B64.encode(self.0.verifying_key().to_bytes())
@@ -295,7 +308,7 @@ impl Lender {
     }
 }
 
-fn public_key(key: &str) -> Option<VerifyingKey> {
+pub(crate) fn public_key(key: &str) -> Option<VerifyingKey> {
     B64.decode(key.trim())
         .ok()
         .and_then(|b| <[u8; 32]>::try_from(b).ok())
@@ -561,7 +574,9 @@ pub fn answer_for(
                     _ => Answer::NotSignedIn,
                 };
             }
-            Forwarding::Refused => return Answer::Refused,
+            // The own lease is the Worker's to serve in process ([`LeaseTable::is_own`]); one
+            // that asks here anyway gets the one refusal, never a forward.
+            Forwarding::Refused | Forwarding::Own => return Answer::Refused,
             Forwarding::Forward {
                 path, drop_cookies, ..
             } => {
@@ -636,7 +651,8 @@ pub fn mail(leases: &Leases, recipient: &str, now_ms: i64) -> Option<Handover> {
                 forward_to: o.forward_to.clone(),
             })
         }
-        MailForwarding::NotFound => None,
+        // The own lease's mail is the Worker's own (`LeaseTable::forward_mail` says so).
+        MailForwarding::Own { .. } | MailForwarding::NotFound => None,
     }
 }
 

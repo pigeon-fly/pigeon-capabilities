@@ -1,0 +1,23 @@
+summary = "A zone lender under a registry: its own lease is whole by itself, served in process (own), and a registration that serves nothing plans nothing and is no half."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "lender_plan"
+input.borrowers = []
+
+[input.lender]
+id = "home-b"
+title = "Home B"
+account = { kind = "linked" }
+worker = "example-b"
+zone = [{ name = "example-b.test", primary = true }]
+lend = [
+  { name = "home-b", to = "home-b", for = ["site"], registry = "home-a" },
+  { name = "soft-car", to = "tenant-c", for = [] },
+]
+
+[expect]
+exact = true
+
+[expect.output]
+space = "home-b"
+wildcards = [{ zone = "example-b.test", dns = { name = "*.example-b.test", type = "AAAA", content = "100::", proxied = true }, route = { pattern = "*.example-b.test/*", worker = "example-b" } }]
+table = { rows = { "home-b.example-b.test" = { to = "home-b", for = ["site"], own = true, registry = "home-a" } } }

@@ -17,12 +17,19 @@ fn peer(message: String) -> Problems {
 }
 
 /// Stand-ins for the borrowers of `lender`'s leases: each lease `held` says its borrower holds
-/// (by its label) is taken as a `[[borrow]]` of the lent host with the lease's face, one
-/// record per borrowing space.
-pub fn borrowers(lender: &Record, held: &dyn Fn(&str) -> bool) -> Result<Vec<Record>, Problems> {
+/// (by its label and zone) is taken as a `[[borrow]]` of the lent host with the lease's face,
+/// one record per borrowing space.
+pub fn borrowers(
+    lender: &Record,
+    held: &dyn Fn(&str, &str) -> bool,
+) -> Result<Vec<Record>, Problems> {
+    let primary = lender.primary_zone();
     let mut by: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     for l in &lender.lend {
-        let Some(name) = lender.lent_host(l).filter(|_| held(&l.name)) else {
+        let Some(zone) = l.zone.as_deref().or(primary) else {
+            continue;
+        };
+        let Some(name) = lender.lent_host(l).filter(|_| held(&l.name, zone)) else {
             continue;
         };
         by.entry(l.to.clone()).or_default().push(json!({
