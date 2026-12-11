@@ -224,6 +224,24 @@ type and needs a `backdrop`.
     redaction bar inside the link. Not for `tags` (that is `tag_permalink`), nor for an item
     `meta` doesn't list (`web.parse`); a pattern without `:slug` or not a site path is refused
     (`web.permalink`).
+- **Place and name pages**: with `meta_pages`, each value with a slug that a listed entry
+  shows (`timeline::value_on`, as the meta block shows it: in a `groups` track the most
+  specific, so an entry sits on exactly one name page) gets one page at the pattern, one per
+  slug, not per stint: spans that share a label share a page. It lists those entries newest
+  first, as a tag page does (the list's look, without the tag menu), under the heading
+  "`{label} {value}`" from `meta_labels` (Place Example City, Published from Example City), a
+  place with its flag, a redacted value as its bar with "redacted" for screen readers. Its
+  `<title>` and `search.json` entry read the value in plain words, each hidden text
+  `(redacted)`, never the text. Like a tag page it is in the sitemap and `search.json`, has no
+  feed and clashes like any page (`site.clash`); it is private when its path is (then listing
+  private entries too). A private entry's value makes only a private page: a page only private
+  entries show is not built at a public path (a `site.skipped` note). Unlisted entries are on
+  no page, but their meta block links as usual. A value links to its page only when the page
+  is built for that entry's audience: a public entry only to a public page. A redacted value
+  needs a `slug` once a public, listed entry shows it, as its visible label is not its name;
+  without one it is refused (`site.source`, at its line in the timeline file, never naming its
+  hidden text). Any other value with no slug (a label with no letter or digit) has no page and
+  no link (a `site.skipped` note).
 - **The list's look**: the generated list page and the tag pages draw their `posts` block like
   the first `posts` block for that collection on the page at the list's path (when a page takes
   it), else on the home page, when that block sets `group`, `date_format` or `filter` (its
