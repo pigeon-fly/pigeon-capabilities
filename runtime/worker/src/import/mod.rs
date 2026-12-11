@@ -30,7 +30,8 @@
 //!   (the index in SQLite), `stage` (read with ranged `GET`s of [`SINGLE_MAX`], hashed with
 //!   SHA-256 and BLAKE3: an object that fits one is kept in memory, and fingerprinted with
 //!   SimHash when the job asks and it is a text; a larger one is streamed into a multipart
-//!   upload at [`stage_key`] in the content bucket while it is hashed), `open` (a zip staged in
+//!   upload at [`stage_key`] in the content bucket while it is hashed; in a dry run, which
+//!   never puts nor opens it, only read and hashed), `open` (a zip staged in
 //!   memory kept at [`zip_slot`] with its directory, `content.archive::zip`), a member's
 //!   `stage` (inflated from that zip and hashed), `head` (the content bucket's size and `sha256` and
 //!   `blake3` metadata), `put` (create-only, `x-amz-meta-sha256` and
@@ -173,6 +174,10 @@ pub enum Staged {
         key: String,
         metrics: Metrics,
     },
+    /// Larger, in a dry run: read in ranges and hashed, held nowhere. A dry run never puts
+    /// it nor opens it (a zip over [`SINGLE_MAX`] is not opened), so its bytes are not kept;
+    /// a `put` or `open` of it is refused.
+    Read { from: String, metrics: Metrics },
     /// A zip being walked ([`Ask::Open`]), in memory with its directory, at [`zip_slot`]
     /// while its members are staged one at a time beside it.
     Zip {
@@ -186,9 +191,10 @@ pub enum Staged {
 impl Staged {
     fn from(&self) -> &str {
         match self {
-            Staged::Memory { from, .. } | Staged::Parts { from, .. } | Staged::Zip { from, .. } => {
-                from
-            }
+            Staged::Memory { from, .. }
+            | Staged::Parts { from, .. }
+            | Staged::Read { from, .. }
+            | Staged::Zip { from, .. } => from,
         }
     }
 
@@ -196,6 +202,7 @@ impl Staged {
         match self {
             Staged::Memory { metrics, .. }
             | Staged::Parts { metrics, .. }
+            | Staged::Read { metrics, .. }
             | Staged::Zip { metrics, .. } => metrics,
         }
     }
@@ -920,6 +927,10 @@ where
     /// Reads `key` from the source and hashes it (SHA-256 and BLAKE3): in memory up to
     /// [`Host::chunk`], else into parts at its [`stage_key`]. With `print`, a text held in
     /// memory gets its SimHash too (one staged in parts does not: it is never held whole).
+    ///
+    /// A dry run reads a larger object in ranges and hashes it without staging it
+    /// ([`Staged::Read`]): it never puts or opens one, and the metrics are the same, so the
+    /// machine answers as it would have, and nothing is written under [`STAGE`].
     async fn stage(&self, job: &JobSpec, key: &str, print: bool) -> Result<Metrics, Problems> {
         let run = &job.run;
         self.drop_stage(run).await;
@@ -948,6 +959,18 @@ where
             );
             return Ok(metrics);
         }
+        if job.dry_run {
+            let (size, _) = self.stage_parts(src, key, None, first, &mut hasher).await?;
+            let metrics = hasher.metrics(size, mime, kind);
+            self.scratch.borrow_mut().insert(
+                run.clone(),
+                Staged::Read {
+                    from: key.to_owned(),
+                    metrics: metrics.clone(),
+                },
+            );
+            return Ok(metrics);
+        }
         let stage = stage_key(run, key);
         let upload = self
             .content
@@ -955,7 +978,7 @@ where
             .await
             .map_err(problem)?;
         let parts = self
-            .stage_parts(src, key, &stage, &upload, first, &mut hasher)
+            .stage_parts(src, key, Some((&stage, &upload)), first, &mut hasher)
             .await;
         let (size, parts) = match parts {
             Ok(p) => p,
@@ -982,13 +1005,14 @@ where
         Ok(metrics)
     }
 
-    /// Streams the rest of `key` after `first` into upload `upload` at `stage`, hashing.
+    /// Reads the rest of `key` after `first` (already hashed), hashing each range: with
+    /// `into`, a stage and its upload, each range is uploaded as a part of it before the next
+    /// is read; without (a dry run), it is dropped. Answers the size and the parts uploaded.
     async fn stage_parts(
         &self,
         src: &pigeon_buckets_s3::Source,
         key: &str,
-        stage: &str,
-        upload: &str,
+        into: Option<(&str, &str)>,
         first: Vec<u8>,
         hasher: &mut Hashes,
     ) -> Result<(u64, Vec<(u16, String)>), Problems> {
@@ -1000,12 +1024,14 @@ where
         loop {
             let n = chunk.len() as u64;
             size += n;
-            let etag = self
-                .content
-                .upload_part(stage, upload, number, chunk)
-                .await
-                .map_err(problem)?;
-            parts.push((number, etag));
+            if let Some((stage, upload)) = into {
+                let etag = self
+                    .content
+                    .upload_part(stage, upload, number, chunk)
+                    .await
+                    .map_err(problem)?;
+                parts.push((number, etag));
+            }
             if n < self.chunk {
                 break;
             }
@@ -1101,8 +1127,13 @@ where
             return Err(problem("the zip was not staged"));
         };
         let Staged::Memory { bytes, metrics, .. } = staged else {
+            let read = matches!(staged, Staged::Read { .. });
             self.scratch.borrow_mut().insert(run.clone(), staged);
-            return Err(problem(format!("{key} is too large to open")));
+            return Err(problem(if read {
+                format!("{key} is too large to open, and a dry run does not stage it")
+            } else {
+                format!("{key} is too large to open")
+            }));
         };
         if metrics.sha256 != sha256 {
             return Err(problem(format!(
@@ -1216,6 +1247,11 @@ where
         }
         let b3 = b3.as_deref().or(blake3);
         match staged {
+            Staged::Read { .. } => {
+                return Err(problem(format!(
+                    "{from} was read for a dry run and not staged: a dry run puts nothing"
+                )));
+            }
             Staged::Memory { bytes, metrics, .. } | Staged::Zip { bytes, metrics, .. } => {
                 if bytes.len() as u64 != size {
                     return Err(problem(format!(

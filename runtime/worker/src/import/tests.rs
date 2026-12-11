@@ -1597,3 +1597,139 @@ fn a_zip_walked_across_lost_isolates_ends_as_one_walked_at_once() {
             .contains_key(&blob_key(Z1).unwrap())
     );
 }
+
+/// The lines of `run`, by key, without when they were made.
+fn read_lines(world: &World, run: &str) -> Vec<ManifestLine> {
+    let mut lines = world.lines(run);
+    for l in &mut lines {
+        l.at_ms = 0;
+    }
+    lines.sort_by(|a, b| a.origin.key.cmp(&b.origin.key));
+    lines
+}
+
+/// T2: a dry run reads an object larger than a part in ranges and hashes it, and stages
+/// nothing: no multipart upload, nothing under `ingest/stage/`. Its lines are those of a
+/// dry run that held every object in memory, and their bytes' metrics those a real run
+/// staged and put.
+#[test]
+fn a_dry_run_reads_a_large_object_in_ranges_and_stages_nothing() {
+    let mut dry = job("run-1");
+    dry.dry_run = true;
+
+    let ranged = World::new(&source());
+    filled(&ranged);
+    ranged.queue(&dry, &Budget::default());
+    let host = small_parts(&ranged, &ranged.scratch);
+    block(host.start("run-1")).unwrap();
+    ranged.drive(&host, "run-1");
+    assert_eq!(ranged.status("run-1"), Status::Done);
+    assert_eq!(
+        ranged.content.serial.get(),
+        0,
+        "no multipart upload started"
+    );
+    assert!(ranged.content.uploads.borrow().is_empty());
+    assert!(ranged.content.keys(STAGE).is_empty());
+    assert!(ranged.content.keys(pigeon_content::BLOBS).is_empty());
+    assert!(
+        ranged.s3.gets.get() > 7,
+        "the large objects are read in ranges"
+    );
+
+    // The same dry run with every object held whole in memory.
+    let whole = World::new(&source());
+    filled(&whole);
+    whole.queue(&dry, &Budget::default());
+    let host = whole.host();
+    block(host.start("run-1")).unwrap();
+    whole.drive(&host, "run-1");
+    let lines = read_lines(&ranged, "run-1");
+    assert_eq!(lines.len(), 7);
+    assert_eq!(lines, read_lines(&whole, "run-1"));
+    assert_eq!(
+        report(&ranged, "run-1")["counters"],
+        report(&whole, "run-1")["counters"]
+    );
+
+    // A real run still stages the large objects and puts them from their stage.
+    let real = World::new(&source());
+    filled(&real);
+    real.queue(&job("run-1"), &Budget::default());
+    let host = small_parts(&real, &real.scratch);
+    block(host.start("run-1")).unwrap();
+    real.drive(&host, "run-1");
+    assert_eq!(real.status("run-1"), Status::Done);
+    assert_eq!(
+        real.content.serial.get(),
+        4,
+        "two stages and two blobs in parts"
+    );
+    assert!(real.content.keys(STAGE).is_empty(), "the stages deleted");
+    let staged = read_lines(&real, "run-1");
+    // A dry run would upload what a real run uploads.
+    for (d, r) in lines.iter().zip(&staged) {
+        let would = match r.verdict {
+            Verdict::Upload => Verdict::WouldUpload,
+            v => v,
+        };
+        assert_eq!(d.verdict, would, "{}", d.origin.key);
+    }
+    let metrics = |l: &ManifestLine| {
+        (
+            l.origin.key.clone(),
+            l.size,
+            l.sha256.clone(),
+            l.blake3.clone(),
+            l.mime.clone(),
+            l.kind,
+            l.simhash.clone(),
+        )
+    };
+    assert_eq!(
+        lines.iter().map(metrics).collect::<Vec<_>>(),
+        staged.iter().map(metrics).collect::<Vec<_>>()
+    );
+    for bytes in [large(2500, 1), large(3 * 1024, 2)] {
+        let sha = sha256_hex(&bytes);
+        let o = real.content.objects.borrow()[&blob_key(&sha).unwrap()].clone();
+        assert_eq!(o.bytes, bytes);
+    }
+    ranged.assert_no_secret();
+}
+
+/// T2: what a dry run read without staging is never put nor opened: either is refused,
+/// clearly, and reads no stage.
+#[test]
+fn a_dry_run_refuses_to_put_or_open_an_object_it_did_not_stage() {
+    let world = World::new(&source());
+    filled(&world);
+    world.s3.put(&format!("{PREFIX}big.zip"), &{
+        let filler = large(3000, 3);
+        pigeon_content_archive::zip::stored(&[("a.bin", filler.as_slice())])
+    });
+    let mut dry = job("run-1");
+    dry.dry_run = true;
+    let host = small_parts(&world, &world.scratch);
+
+    let key = format!("{PREFIX}e.bin");
+    let m = block(host.stage(&dry, &key, false)).unwrap();
+    assert_eq!(m.size, 2500);
+    assert_eq!(m.sha256, sha256_hex(&large(2500, 1)));
+    assert_eq!(m.blake3, Some(pigeon_content::blake3_hex(&large(2500, 1))));
+    let blob = blob_key(&m.sha256).unwrap();
+    let e = block(host.put(&dry, Held::Object(&key), &blob, m.size, &m.sha256, None)).unwrap_err();
+    assert!(format!("{e:?}").contains("a dry run puts nothing"), "{e:?}");
+
+    let zip = format!("{PREFIX}big.zip");
+    let z = block(host.stage(&dry, &zip, false)).unwrap();
+    assert_eq!(z.mime, "application/zip");
+    let e = block(host.open(&dry, &zip, &z.sha256)).unwrap_err();
+    assert!(
+        format!("{e:?}").contains("a dry run does not stage it"),
+        "{e:?}"
+    );
+
+    assert_eq!(world.content.serial.get(), 0);
+    assert!(world.content.objects.borrow().is_empty(), "nothing written");
+}
