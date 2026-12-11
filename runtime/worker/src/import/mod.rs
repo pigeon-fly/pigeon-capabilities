@@ -30,13 +30,15 @@
 //!   (the index in SQLite), `stage` (read with ranged `GET`s of [`SINGLE_MAX`], hashed with
 //!   SHA-256 and BLAKE3: an object that fits one is kept in memory, and fingerprinted with
 //!   SimHash when the job asks and it is a text; a larger one is streamed into a multipart
-//!   upload at [`stage_key`] in the content bucket while it is hashed; in a dry run, which
-//!   never puts nor opens it, only read and hashed), `open` (a zip staged in
+//!   upload at [`stage_key`] in the content bucket while it is hashed, each range read while
+//!   the one before it goes up as a part; in a dry run, which never puts nor opens it, only
+//!   read and hashed), `open` (a zip staged in
 //!   memory kept at [`zip_slot`] with its directory, `content.archive::zip`), a member's
 //!   `stage` (inflated from that zip and hashed), `head` (the content bucket's size and `sha256` and
 //!   `blake3` metadata), `put` (create-only, `x-amz-meta-sha256` and
-//!   `x-amz-meta-blake3` set, the bytes checked against the SHA-256; from the stage in parts, hashed again on the way; verified by a `HEAD` after; the stage
-//!   deleted), `write` (a manifest part, create-only; its lines that hold bytes update the
+//!   `x-amz-meta-blake3` set, the bytes checked against the SHA-256; from the stage in
+//!   parts, each read while the one before it goes up, hashed again on the way, completed
+//!   only when they hash to it; verified by a `HEAD` after; the stage deleted), `write` (a manifest part, create-only; its lines that hold bytes update the
 //!   index), `record` (a run file, replaced), `checkpoint`, `sleep` and `progress`. Retries
 //!   are the machine's: a failure is answered `failed` with its problems.
 //! - **Timings** (plan.md T0). Each of the import's own effects is measured by the host's
@@ -52,7 +54,8 @@
 //!
 //! Limits that shape it (Cloudflare's, as of this writing; check them on a live Worker):
 //! a Worker isolate has 128 MB of memory, so at most one object of up to 16 MiB is held per
-//! run, plus one 16 MiB part in flight; a Durable Object alarm has 15 minutes of wall time
+//! run, or, for a larger one being staged or put, two 16 MiB parts (one going up while the
+//! next is read: plan.md T3); a Durable Object alarm has 15 minutes of wall time
 //! and by default 30 s of CPU (`limits.cpu_ms` raises it to 5 minutes), which a slice of
 //! [`SLICE_MS`] stays well under, except that one `stage` or `put` is not cut: SHA-256 in
 //! WebAssembly is roughly 100 to 300 MB/s, so an object of more than a few GB can pass the
@@ -68,6 +71,7 @@ mod tests;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+use futures_util::future::join;
 use pigeon_buckets::Keys;
 use pigeon_buckets_import::{
     Answer, Ask, Effect, Import, JobSpec, MAX_IDLE_MS, Outcome, SourceSpec,
@@ -1047,9 +1051,12 @@ where
         Ok(metrics)
     }
 
-    /// Reads the rest of `key` after `first` (already hashed), hashing each range: with
-    /// `into`, a stage and its upload, each range is uploaded as a part of it before the next
-    /// is read; without (a dry run), it is dropped. Answers the size and the parts uploaded.
+    /// Reads the rest of `key` after `first` (already hashed), hashing each range in order:
+    /// with `into`, a stage and its upload, each range is uploaded as a part of it while the
+    /// next is read (plan.md T3: two ranges in hand at most, the one going up and the one
+    /// coming down); without (a dry run), it is dropped once hashed. Both futures are awaited
+    /// to the end before a failure is answered, so the caller's abort comes after the last
+    /// part. Answers the size and the parts uploaded.
     async fn stage_parts(
         &self,
         src: &pigeon_buckets_s3::Source,
@@ -1066,22 +1073,25 @@ where
         loop {
             let n = chunk.len() as u64;
             size += n;
-            if let Some((stage, upload)) = into {
-                let etag = self
-                    .content
-                    .upload_part(stage, upload, number, chunk)
-                    .await
-                    .map_err(problem)?;
-                parts.push((number, etag));
-            }
-            if n < self.chunk {
-                break;
-            }
-            match s3
-                .read(&self.clock.env(), src, key, size, self.chunk)
-                .await?
-            {
+            let at = size;
+            let next = async {
+                if n < self.chunk {
+                    return Ok(None);
+                }
+                s3.read(&self.clock.env(), src, key, at, self.chunk).await
+            };
+            let next = match into {
+                Some((stage, upload)) => {
+                    let (sent, next) =
+                        join(self.content.upload_part(stage, upload, number, chunk), next).await;
+                    parts.push((number, sent.map_err(problem)?));
+                    next?
+                }
+                None => next.await?,
+            };
+            match next {
                 Some(b) if !b.is_empty() => {
+                    // Hashed after the part before it, so in order.
                     hasher.update(&b);
                     chunk = b;
                     number = number
@@ -1339,7 +1349,10 @@ where
     }
 
     /// Copies the stage at `stage` to `key` part by part, hashing on the way; completed only
-    /// when the bytes are `sha256`'s.
+    /// when the bytes are `sha256`'s. Part *n* goes up while part *n+1* of the stage is read
+    /// (plan.md T3: two parts in hand at most). The content bucket is bound to the Worker as
+    /// R2, which has no copy: the bytes cross the network again (see plan.md, "Found on the
+    /// way (T3)").
     async fn copy_parts(
         &self,
         stage: &str,
@@ -1355,22 +1368,33 @@ where
             .map_err(problem)?;
         let mut hasher = Sha256::new();
         let mut parts = Vec::new();
-        let mut offset = 0u64;
-        let mut number = 1u16;
+        let read = |offset: u64| async move {
+            let len = self.chunk.min(size - offset);
+            let bytes = self.content.read(stage, offset, len).await?;
+            if bytes.len() as u64 != len {
+                return Err(format!("the stage of {key} is short"));
+            }
+            Ok(bytes)
+        };
         let copied: Result<(), String> = async {
-            while offset < size {
-                let len = self.chunk.min(size - offset);
-                let bytes = self.content.read(stage, offset, len).await?;
-                if bytes.len() as u64 != len {
-                    return Err(format!("the stage of {key} is short"));
-                }
+            let mut held = if size > 0 { Some(read(0).await?) } else { None };
+            let mut offset = 0u64;
+            let mut number = 1u16;
+            while let Some(bytes) = held.take() {
                 hasher.update(&bytes);
-                let etag = self
-                    .content
-                    .upload_part(key, &upload, number, bytes)
-                    .await?;
-                parts.push((number, etag));
-                offset += len;
+                let end = offset + bytes.len() as u64;
+                let next = async {
+                    if end < size {
+                        read(end).await.map(Some)
+                    } else {
+                        Ok(None)
+                    }
+                };
+                let (sent, next) =
+                    join(self.content.upload_part(key, &upload, number, bytes), next).await;
+                parts.push((number, sent?));
+                held = next?;
+                offset = end;
                 number = number.saturating_add(1);
             }
             Ok(())

@@ -37,6 +37,42 @@ fn block<T>(f: impl std::future::Future<Output = T>) -> T {
 
 // The fakes.
 
+/// Reads and part uploads of large objects under way at once, across the content bucket and
+/// the source: each yields once while it is under way, so two awaited together overlap.
+#[derive(Default)]
+struct Flight {
+    now: Cell<usize>,
+    peak: Cell<usize>,
+}
+
+impl Flight {
+    async fn through(&self) {
+        self.now.set(self.now.get() + 1);
+        self.peak.set(self.peak.get().max(self.now.get()));
+        YieldOnce(false).await;
+        self.now.set(self.now.get() - 1);
+    }
+}
+
+/// Pending once, then ready: lets a `join` poll its other future in between.
+struct YieldOnce(bool);
+
+impl std::future::Future for YieldOnce {
+    type Output = ();
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<()> {
+        if self.0 {
+            return std::task::Poll::Ready(());
+        }
+        self.0 = true;
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
+    }
+}
+
 #[derive(Default)]
 struct MemDb {
     rows: RefCell<BTreeMap<String, RunRow>>,
@@ -125,6 +161,11 @@ struct MemContent {
     objects: RefCell<BTreeMap<String, Obj>>,
     uploads: RefCell<BTreeMap<String, Upload>>,
     serial: Cell<u32>,
+    /// Each multipart upload completed: its key and its parts' sizes, in order.
+    completed: RefCell<Vec<(String, Vec<usize>)>>,
+    /// A part number whose upload under [`STAGE`] fails.
+    fail_stage_part: Cell<Option<u16>>,
+    flight: std::rc::Rc<Flight>,
 }
 
 impl MemContent {
@@ -158,6 +199,7 @@ impl Content for MemContent {
     }
 
     async fn read(&self, key: &str, offset: u64, length: u64) -> Result<Vec<u8>, String> {
+        self.flight.through().await;
         let o = self.objects.borrow();
         let b = &o.get(key).ok_or("missing object")?.bytes;
         let from = (offset as usize).min(b.len());
@@ -239,6 +281,10 @@ impl Content for MemContent {
         number: u16,
         bytes: Vec<u8>,
     ) -> Result<String, String> {
+        self.flight.through().await;
+        if key.starts_with(STAGE) && self.fail_stage_part.get() == Some(number) {
+            return Err("the part did not go up".into());
+        }
         let mut ups = self.uploads.borrow_mut();
         let u = ups.get_mut(upload).ok_or("no such upload")?;
         assert_eq!(u.0, key);
@@ -259,6 +305,11 @@ impl Content for MemContent {
             .ok_or("no such upload")?;
         assert_eq!(k, key);
         assert_eq!(parts.len(), got.len());
+        let numbers: Vec<u16> = parts.iter().map(|p| p.0).collect();
+        assert_eq!(numbers, (1..=got.len() as u16).collect::<Vec<_>>());
+        self.completed
+            .borrow_mut()
+            .push((key.into(), got.values().map(Vec::len).collect()));
         let bytes: Vec<u8> = got.into_values().flatten().collect();
         self.objects.borrow_mut().insert(
             key.into(),
@@ -292,6 +343,9 @@ struct FakeS3 {
     page_keys: Cell<usize>,
     sent: RefCell<Vec<pigeon_buckets_s3::Request>>,
     gets: Cell<usize>,
+    /// A range from this offset answers `500`.
+    fail_from: Cell<Option<usize>>,
+    flight: std::rc::Rc<Flight>,
 }
 
 fn decode(s: &str) -> String {
@@ -383,6 +437,9 @@ impl FakeS3 {
         };
         let (a, b) = r.trim_start_matches("bytes=").split_once('-').unwrap();
         let (a, b): (usize, usize) = (a.parse().unwrap(), b.parse().unwrap());
+        if self.fail_from.get().is_some_and(|f| a >= f) {
+            return (500, b"<Error><Code>InternalError</Code></Error>".to_vec());
+        }
         if a >= bytes.len() {
             return (416, Vec::new());
         }
@@ -421,6 +478,7 @@ impl Fetch for FakeS3 {
             .iter()
             .find(|(k, _)| k == "range")
             .map(|(_, v)| v.as_str());
+        self.flight.through().await;
         Ok(self.get(&decode(key), range))
     }
 }
@@ -473,12 +531,16 @@ impl World {
         }
         options.insert("key_id".into(), json!("${SOURCE_KEY_ID}"));
         options.insert("secret".into(), json!("${SOURCE_SECRET}"));
-        let s3 = FakeS3::default();
+        let content = MemContent::default();
+        let s3 = FakeS3 {
+            flight: content.flight.clone(),
+            ..FakeS3::default()
+        };
         s3.page_keys.set(1000);
         World {
             db: MemDb::default(),
             state: Memory::default(),
-            content: MemContent::default(),
+            content,
             s3,
             clock: TestClock(Cell::new(NOW), Cell::new(0)),
             scratch: Scratch::default(),
@@ -1888,4 +1950,182 @@ fn a_dry_run_refuses_to_put_or_open_an_object_it_did_not_stage() {
 
     assert_eq!(world.content.serial.get(), 0);
     assert!(world.content.objects.borrow().is_empty(), "nothing written");
+}
+
+/// A real run over [`filled`]'s source, staged in parts of 1 KiB or held whole.
+fn real_run(parts: bool) -> World {
+    let world = World::new(&source());
+    filled(&world);
+    world.queue(&job("run-1"), &Budget::default());
+    let host = if parts {
+        small_parts(&world, &world.scratch)
+    } else {
+        world.host()
+    };
+    block(host.start("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    assert_eq!(
+        world.status("run-1"),
+        Status::Done,
+        "{:?}",
+        world.queued("run-1").error
+    );
+    world
+}
+
+/// T3: a large object's next range is read from the source while its part goes up to the
+/// stage, and the stage's next part is read while the blob's goes up; two at most at once.
+/// The parts, the blobs with their metadata, the lines and the timings' bytes are those of a
+/// run that held every object whole.
+#[test]
+fn a_large_object_is_staged_and_put_with_its_reads_and_writes_overlapped() {
+    let parts = real_run(true);
+    let whole = real_run(false);
+
+    assert_eq!(
+        parts.content.flight.peak.get(),
+        2,
+        "a read and a part upload under way together, and never more"
+    );
+    assert_eq!(parts.content.flight.now.get(), 0);
+    // Each large object: one stage and one blob, in the same parts, numbered from 1.
+    let e = large(2500, 1);
+    let f = large(3 * 1024, 2);
+    let mut completed = parts.content.completed.borrow().clone();
+    completed.sort();
+    let blob = |b: &[u8]| blob_key(&sha256_hex(b)).unwrap();
+    let mut want = vec![
+        (blob(&e), vec![1024, 1024, 452]),
+        (blob(&f), vec![1024, 1024, 1024]),
+        (
+            stage_key("run-1", &format!("{PREFIX}e.bin")),
+            vec![1024, 1024, 452],
+        ),
+        (
+            stage_key("run-1", &format!("{PREFIX}f.bin")),
+            vec![1024, 1024, 1024],
+        ),
+    ];
+    want.sort();
+    assert_eq!(completed, want);
+    assert!(parts.content.uploads.borrow().is_empty());
+    assert!(parts.content.keys(STAGE).is_empty(), "the stages deleted");
+
+    // The same blobs, byte for byte and metadata for metadata, as objects held whole.
+    let blobs = |w: &World| -> BTreeMap<String, Obj> {
+        w.content
+            .objects
+            .borrow()
+            .iter()
+            .filter(|(k, _)| k.starts_with(pigeon_content::BLOBS))
+            .map(|(k, o)| (k.clone(), o.clone()))
+            .collect()
+    };
+    let got = blobs(&parts);
+    assert_eq!(got, blobs(&whole));
+    for b in [&e, &f] {
+        let o = &got[&blob(b)];
+        assert_eq!(o.bytes, *b);
+        assert_eq!(o.sha256.as_deref(), Some(sha256_hex(b).as_str()));
+        assert_eq!(o.blake3, Some(pigeon_content::blake3_hex(b)));
+    }
+    assert_eq!(read_lines(&parts, "run-1"), read_lines(&whole, "run-1"));
+    assert_eq!(*parts.db.index.borrow(), *whole.db.index.borrow());
+    assert_eq!(
+        report(&parts, "run-1")["counters"],
+        report(&whole, "run-1")["counters"]
+    );
+    // `stage` counts the bytes read from the source, `put` the bytes written.
+    let t = parts.queued("run-1").timings.unwrap();
+    let u = whole.queued("run-1").timings.unwrap();
+    assert_eq!(t.effects["stage"].bytes, SOURCE_BYTES);
+    for e in ["stage", "put"] {
+        assert_eq!(
+            (t.effects[e].count, t.effects[e].bytes),
+            (u.effects[e].count, u.effects[e].bytes),
+            "{e}"
+        );
+    }
+    parts.assert_no_secret();
+}
+
+/// T3: a part that fails to go up, or a range that fails to read while a part goes up,
+/// aborts the stage's multipart upload: nothing is left staged or held.
+#[test]
+fn a_failure_while_staging_in_overlap_aborts_the_stage() {
+    let key = format!("{PREFIX}f.bin");
+    for fault in ["upload", "read"] {
+        let world = World::new(&source());
+        filled(&world);
+        match fault {
+            "upload" => world.content.fail_stage_part.set(Some(2)),
+            _ => world.s3.fail_from.set(Some(2048)),
+        }
+        let host = small_parts(&world, &world.scratch);
+        let e = block(host.stage(&job("run-1"), &key, false)).unwrap_err();
+        let text = format!("{e:?}");
+        match fault {
+            "upload" => assert!(text.contains("the part did not go up"), "{text}"),
+            _ => assert!(text.contains("InternalError"), "{text}"),
+        }
+        assert_eq!(world.content.serial.get(), 1, "{fault}: one stage started");
+        assert!(
+            world.content.uploads.borrow().is_empty(),
+            "{fault}: aborted"
+        );
+        assert!(world.content.keys(STAGE).is_empty(), "{fault}: no stage");
+        assert!(world.content.completed.borrow().is_empty());
+        assert!(
+            world.scratch.borrow().get("run-1").is_none(),
+            "nothing held"
+        );
+        assert_eq!(world.content.flight.now.get(), 0, "{fault}: all settled");
+    }
+}
+
+/// T3: the blob is written from the stage only when the stage hashes to the SHA-256 the
+/// object was staged with: a stage changed after it was written is refused, its upload
+/// aborted, and no blob is kept.
+#[test]
+fn a_stage_that_does_not_hash_to_its_sha256_is_not_put() {
+    let world = World::new(&source());
+    filled(&world);
+    let run = job("run-1");
+    let host = small_parts(&world, &world.scratch);
+    let key = format!("{PREFIX}e.bin");
+    let m = block(host.stage(&run, &key, false)).unwrap();
+    assert_eq!(m.sha256, sha256_hex(&large(2500, 1)));
+    let stage = stage_key("run-1", &key);
+    world
+        .content
+        .objects
+        .borrow_mut()
+        .get_mut(&stage)
+        .unwrap()
+        .bytes[1500] ^= 1;
+    let blob = blob_key(&m.sha256).unwrap();
+    let e = block(host.put(&run, Held::Object(&key), &blob, m.size, &m.sha256, None)).unwrap_err();
+    assert!(
+        format!("{e:?}").contains("does not hash to its SHA-256"),
+        "{e:?}"
+    );
+    assert!(world.content.objects.borrow().get(&blob).is_none());
+    assert!(world.content.uploads.borrow().is_empty(), "aborted");
+    assert_eq!(world.content.serial.get(), 2, "a stage and a blob started");
+    assert!(world.content.flight.peak.get() <= 2);
+
+    // The stage as written: put, and the stage deleted.
+    world
+        .content
+        .objects
+        .borrow_mut()
+        .get_mut(&stage)
+        .unwrap()
+        .bytes[1500] ^= 1;
+    block(host.put(&run, Held::Object(&key), &blob, m.size, &m.sha256, None)).unwrap();
+    let o = world.content.objects.borrow()[&blob].clone();
+    assert_eq!(o.bytes, large(2500, 1));
+    assert_eq!(o.sha256.as_deref(), Some(m.sha256.as_str()));
+    assert_eq!(o.blake3, m.blake3);
+    assert!(world.content.keys(STAGE).is_empty());
 }

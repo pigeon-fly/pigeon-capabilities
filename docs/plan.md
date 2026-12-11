@@ -1468,3 +1468,32 @@ throughput for the large ones; neither is R2 or the index. T4 (shards stepped to
 next, then T3 (a large object's reads and writes overlapped, and its put without reading the
 stage back). T0 does not split `stage`'s time by size; T4 should report `stage` for objects
 over and under 16 MiB apart, so the next dry run separates round trips from throughput.
+
+**Found on the way (T3).** Built: in a real run, `stage_parts` uploads part *n* to the stage
+while it reads range *n+1* from the source (`join`ed, both awaited to the end before a failure
+is answered, so the abort of the stage's multipart comes after the last part); `copy_parts`
+(the put of a large object) uploads blob part *n* while it reads stage part *n+1*. Hashing stays
+in order (each range is hashed once read, before the next is asked for), the 10,000-part limit
+and the aborts are as before, and the blob is completed only when the stage hashes to the
+SHA-256 it was staged with, then checked by a `HEAD` as before. Timings are unchanged in
+meaning: `stage` counts the bytes read from the source (its time now includes the uploads it
+overlaps), `put` the bytes written. **No copy, for now:** the Importer reaches the content
+bucket only through the Worker's R2 binding (`worker::Bucket`), which has no copy, and it holds
+no R2 S3 keys (its only secrets are the source's, named by the selection's `key_id` and
+`secret`). So a large object still crosses the network four times, but in two overlapped pairs:
+about the time of the slower side per part, not the sum. A copy (`UploadPartCopy` of the
+stage's ranges into a multipart upload at the blob's key, or one `CopyObject` up to 5 GB with
+the metadata replaced) would need: an R2 API token with Object Read & Write on the content
+bucket only, its access key id and secret as two Worker secrets named in the space's settings
+(the owner's step: a record/settings change and a token, each through an approval), the account's
+R2 endpoint (`dest.endpoint` has it), `buckets.s3` to sign `PUT`/`POST` (create, part copy with
+`x-amz-copy-source-range`, complete, abort; today it signs `GET`, `HEAD` and listings only) and the
+runtime's fetch to send them. The Importer would then not see the blob's bytes: the SHA-256 is
+the stage's, checked as it was read from the source, so the stage must be trusted between stage
+and put (R2's own part checks; to be confirmed on a live bucket that a part copy of an object
+written through the binding works, and whether R2 can check a full-object SHA-256 on complete).
+**The stage cannot be the blob:** the blob's key is its SHA-256, known only once the object is
+read whole, and a multipart upload's key is fixed at its start; R2 has no rename, and a copy is
+the second write anyway. **For T4's memory budget:** a large object being staged or put now holds
+two 16 MiB parts at once (32 MiB), not one: count 32 MiB per large object in the 64 MiB budget
+(two at once), or raise the budget knowing the isolate's 128 MB.
