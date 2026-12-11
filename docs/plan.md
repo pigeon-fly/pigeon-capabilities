@@ -1458,3 +1458,13 @@ pending `status.json`'s `read_rate`, the report's rates) could read back one bit
 resumed with its status or report pending failed as `snapshot.corrupt`; `buckets.import` 0.4.1
 keeps those rates to a thousandth (`steady`). Any machine keeping a float in its state has the
 same risk (T4's shard sums, if they keep rates).
+
+**Measured (2026-12-11, runtime 0.9.0, damp-jazz, dry run `…-869fbb`, 10 minutes).** 768 objects,
+686.6 MB in about 9 minutes: 1.4 objects/s, 1.3 MB/s. `stage` (the source's read and hash) is
+92% of the effects' time (8 min 9 s for 768), `head` 7% (38 s, 50 ms each), everything else
+under 1%. 766 objects are small (about 25 KB each, 19 MB in all); two over 16 MiB hold 97% of
+the bytes (667.6 MB). So the time is the source's round trips for the small objects and its
+throughput for the large ones; neither is R2 or the index. T4 (shards stepped together) is
+next, then T3 (a large object's reads and writes overlapped, and its put without reading the
+stage back). T0 does not split `stage`'s time by size; T4 should report `stage` for objects
+over and under 16 MiB apart, so the next dry run separates round trips from throughput.
