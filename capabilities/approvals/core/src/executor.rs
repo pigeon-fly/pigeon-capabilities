@@ -11,7 +11,7 @@ use pigeon_kit::change::{Digest, Observed, Subject};
 use pigeon_kit::declare::{Declaration, WriteSpec};
 use pigeon_kit::env::Env;
 use pigeon_kit::problem::{Problem, Problems, codes};
-use pigeon_policy::{Decision, Policy, Request, Verdict};
+use pigeon_policy::{Decision, Policy, Request, StandIn, Verdict};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -171,6 +171,17 @@ pub fn sealed(proposal: &Proposal, writes: &[&WriteSpec]) -> Proposal {
 /// policy answers. A deny is `policy.denied`; otherwise the decision and each write's schema
 /// digest, for [`Approval::new`].
 pub fn plan(proposal: &Proposal, current: &Current) -> Result<(Decision, Vec<Digest>), Problems> {
+    plan_through(proposal, current, None)
+}
+
+/// [`plan`], for a space whose owner is stood in for by its approver (a headless space,
+/// plan.md F0): the set the policy asks for becomes the approver's
+/// ([`StandIn::set`]); a set it cannot fill is `policy.denied`.
+pub fn plan_through(
+    proposal: &Proposal,
+    current: &Current,
+    stand_in: Option<&StandIn>,
+) -> Result<(Decision, Vec<Digest>), Problems> {
     let policy = current.parsed_policy().map_err(|p| p.under("policy"))?;
     let writes = current.writes_for(&proposal.subjects)?;
     let mut shown = Problems::new();
@@ -182,7 +193,19 @@ pub fn plan(proposal: &Proposal, current: &Current) -> Result<(Decision, Vec<Dig
     shown.check()?;
     stale(&proposal.subjects, &current.observed).check()?;
     let reqs = requests(&proposal.proposer, &proposal.subjects, &writes);
-    let decision = policy.decide_all(&reqs);
+    let mut decision = policy.decide_all(&reqs);
+    if let Some(s) = stand_in
+        && decision.verdict == Verdict::Approve
+    {
+        match s.set(&decision.approvers) {
+            Ok(set) => decision.approvers = set,
+            Err(why) => {
+                decision.verdict = Verdict::Deny;
+                decision.approvers = pigeon_policy::ApproverSet::none();
+                decision.reason = why;
+            }
+        }
+    }
     if decision.verdict == Verdict::Deny {
         let at = proposal.subjects[0].to.location();
         return Err(decision.problems(at));
@@ -194,7 +217,18 @@ pub fn plan(proposal: &Proposal, current: &Current) -> Result<(Decision, Vec<Dig
 /// A proposal filed: decided by the policy ([`plan`]), each change sealed, and the floor
 /// worked out (the fixed one and the policy's `[[floor]]`), so a delegate may be asked.
 pub fn file(env: &Env, proposal: &Proposal, current: &Current) -> Result<Approval, Problems> {
-    let (decision, schemas) = plan(proposal, current)?;
+    file_through(env, proposal, current, None)
+}
+
+/// [`file`], for a space whose owner is stood in for by its approver ([`plan_through`]): the
+/// approval's set names the approver.
+pub fn file_through(
+    env: &Env,
+    proposal: &Proposal,
+    current: &Current,
+    stand_in: Option<&StandIn>,
+) -> Result<Approval, Problems> {
+    let (decision, schemas) = plan_through(proposal, current, stand_in)?;
     let writes = current.writes_for(&proposal.subjects)?;
     let bars = floor_of(
         &proposal.proposer,
@@ -243,10 +277,34 @@ pub fn check(a: &Approval, current: &Current, now_ms: i64) -> Result<(), Problem
     claim(&mut probe, current, now_ms).map(|_| ())
 }
 
+/// [`check`], for a space whose owner is stood in for ([`claim_through`]).
+pub fn check_through(
+    a: &Approval,
+    current: &Current,
+    stand_in: Option<&StandIn>,
+    now_ms: i64,
+) -> Result<(), Problems> {
+    let mut probe = a.clone();
+    claim_through(&mut probe, current, stand_in, now_ms).map(|_| ())
+}
+
 /// Checks `a` again and claims it to run, once, at `now_ms` (see [`check`]). A refusal that
 /// ends it marks it: expired, stale, or denied by the policy. On success it is executed, with
 /// its run started, before anything runs; the answer is each subject to run, in order.
 pub fn claim(a: &mut Approval, current: &Current, now_ms: i64) -> Result<Vec<Order>, Problems> {
+    claim_through(a, current, None, now_ms)
+}
+
+/// [`claim`], for a space whose owner is stood in for by its approver, as the host's settings
+/// say *now* (plan.md F0): the approver's slot is read as the person's when the policy is
+/// checked again ([`StandIn::filled`]). An approval its approver filled, claimed with no
+/// stand-in or another, is denied: the person's slot is not filled.
+pub fn claim_through(
+    a: &mut Approval,
+    current: &Current,
+    stand_in: Option<&StandIn>,
+    now_ms: i64,
+) -> Result<Vec<Order>, Problems> {
     if a.state == State::Proposed {
         a.expire(now_ms);
     }
@@ -347,7 +405,11 @@ pub fn claim(a: &mut Approval, current: &Current, now_ms: i64) -> Result<Vec<Ord
             return Err(p);
         }
     }
-    if let Err(p) = policy.check_again(&reqs, &a.filled()) {
+    let filled = match stand_in {
+        Some(s) => s.filled(&a.filled()),
+        None => a.filled(),
+    };
+    if let Err(p) = policy.check_again(&reqs, &filled) {
         let first = p
             .iter()
             .next()

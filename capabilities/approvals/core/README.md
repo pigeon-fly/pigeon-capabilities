@@ -21,7 +21,9 @@ space drafts, linked plans, cards and landings are one record over a bundle of
   again: "the space changed since you approved"; then executed, with its run started, before
   anything runs) answering an `Order` per subject with its idempotency key
   `<id>/<digest hex 16>/<index>`, `check` (the same, read only), `finish` (each answer, in
-  order; a failure stops the bundle).
+  order; a failure stops the bundle). For a space with no page (headless, plan.md F0),
+  `plan_through`, `file_through`, `claim_through` and `check_through` take the host's
+  `pigeon_policy::StandIn`: the set names its approver; claimed, their slot is the person's.
 - `floor`: the fixed floor, as code: `Bar { index, why: destructive | sensitive | trust |
   parties | expose | policy, effect, rule, message }`; `subject_bars`, `bars` (with the
   policy's `[[floor]]`), `refuse(id, bars, waives)` (`approval.floor` for each bar a grant

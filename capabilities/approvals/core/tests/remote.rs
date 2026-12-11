@@ -153,3 +153,56 @@ fn a_local_owner_does_not_fill_the_remote_slot() {
         ["approval.approver"]
     );
 }
+
+/// A write on a space with no page (a headless space, plan.md F0): filed for its one
+/// approver, approved over federation, and claimed only while the host's settings still name
+/// them as the person's stand-in.
+#[test]
+fn a_headless_space_s_write_is_filed_for_its_approver_and_claimed_through_them() {
+    use pigeon_approvals::{Current, Declared, executor};
+    use pigeon_kit::declare::Effect;
+    use pigeon_policy::StandIn;
+
+    let env = Env::test();
+    let current = Current {
+        policy: pigeon_policy::DEFAULT.into(),
+        writes: vec![Declared::new(
+            "buckets.import",
+            pigeon_kit::write("start").effects(&[Effect::Create, Effect::Spend]),
+        )],
+        observed: vec![],
+        grants: vec![],
+    };
+    let filed = Proposal {
+        subjects: vec![Subject::new(
+            Address::new("tenant-a", "buckets.import", "start"),
+            json!({"run": "r1"}),
+        )],
+        proposer: "person:proposer".into(),
+        reason: String::new(),
+        lifetime: Default::default(),
+        after: None,
+    };
+    let here = SpaceRef::local("tenant-a");
+    let stand_in = StandIn::new(&here, &[owner_there()]).unwrap();
+    let mut a = executor::file_through(&env, &filed, &current, Some(&stand_in)).unwrap();
+    assert_eq!(a.approvers, ApproverSet::of([owner_there()]));
+    // Without a stand-in, it is the person's, as before.
+    let local = executor::file(&env, &filed, &current).unwrap();
+    assert_eq!(local.approvers, ApproverSet::person(&here));
+
+    let r = remote(&a);
+    a.decide_remote(&r, "", env.now_ms).expect("approved");
+    assert_eq!(a.state, State::Approved);
+    // Claimed with no stand-in (the space has a page again), or another: the person's slot
+    // is not filled, and it is denied.
+    let other = StandIn::new(&here, &[Party::Owner(SpaceRef::remote(THERE, "home-c"))]).unwrap();
+    for wrong in [None, Some(&other)] {
+        let e = executor::check_through(&a, &current, wrong, env.now_ms).unwrap_err();
+        assert_eq!(codes(e), ["policy.needs_approval"]);
+    }
+    let orders = executor::claim_through(&mut a, &current, Some(&stand_in), env.now_ms)
+        .expect("claimed once");
+    assert_eq!((orders.len(), a.state), (1, State::Executed));
+    assert!(executor::claim_through(&mut a, &current, Some(&stand_in), env.now_ms).is_err());
+}

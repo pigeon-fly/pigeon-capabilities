@@ -255,6 +255,81 @@ impl Need {
     }
 }
 
+/// Who approves in place of the owner of a space that has no page of its own: a headless
+/// space, whose `approvers` (owners of spaces on other platforms) approve its changes from
+/// their own consoles (plan.md F0). Its passkey is never asked for here; theirs is, there.
+///
+/// For now one approval is enough, so there is one stand-in: [`StandIn::new`] refuses none
+/// and more than one. A set the person alone asks for becomes that approver's
+/// ([`StandIn::set`]); anything more (a delegate, both spaces) is refused, since a headless
+/// space has no delegate of its own and no passkey to add. When it runs, the approver's slot
+/// counts as the person's again ([`StandIn::filled`]), so the policy as written decides.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StandIn {
+    /// The space whose owner they stand in for: a space on this platform.
+    pub space: SpaceRef,
+    /// The approver: the owner of a space on another platform.
+    pub by: Party,
+}
+
+impl StandIn {
+    /// The stand-in for the owner of `space` (on this platform) among `approvers`: exactly
+    /// one, the owner of a space on another platform. Why not, otherwise.
+    pub fn new(space: &SpaceRef, approvers: &[Party]) -> Result<StandIn, String> {
+        if !space.is_local() {
+            return Err(format!("{space} is not a space on this platform"));
+        }
+        let set = ApproverSet::of(approvers.iter().cloned());
+        let by = match set.parties() {
+            [] => return Err(format!("{space} names no approvers")),
+            [one] => one.clone(),
+            many => {
+                return Err(format!(
+                    "{space} names {} approvers: a change here is approved by one, so name one",
+                    many.len()
+                ));
+            }
+        };
+        match &by {
+            Party::Owner(s) if !s.is_local() => Ok(StandIn {
+                space: space.clone(),
+                by,
+            }),
+            other => Err(format!(
+                "{other} is not the owner of a space on another platform"
+            )),
+        }
+    }
+
+    /// The set the stand-in fills for a subject whose policy asks for `set`: the approver
+    /// alone, when the set is the person alone; refused when it asks for anyone else.
+    pub fn set(&self, set: &ApproverSet) -> Result<ApproverSet, String> {
+        if *set == ApproverSet::person(&self.space) {
+            return Ok(ApproverSet::of([self.by.clone()]));
+        }
+        Err(format!(
+            "it needs {}: on {}, which has no page, {} approves for the person alone",
+            set.words(),
+            self.space,
+            self.by
+        ))
+    }
+
+    /// The slots `filled` fills as the policy reads them: the approver's as the person's.
+    pub fn filled(&self, filled: &[Party]) -> Vec<Party> {
+        filled
+            .iter()
+            .map(|p| {
+                if *p == self.by {
+                    Party::Owner(self.space.clone())
+                } else {
+                    p.clone()
+                }
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,6 +348,42 @@ mod tests {
         for bad in ["owner", "admin:home-a", "owner:Home"] {
             assert!(Party::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_headless_space_s_owner_is_stood_in_for_by_its_one_approver() {
+        let home = SpaceRef::local("home-b");
+        let by = p("owner:home-a@platform-a.example.test");
+        let s = StandIn::new(&home, std::slice::from_ref(&by)).unwrap();
+        let person = ApproverSet::person(&home);
+        assert_eq!(s.set(&person).unwrap(), ApproverSet::of([by.clone()]));
+        // When it runs, the approver's slot is the person's.
+        assert!(person.met_by(&s.filled(std::slice::from_ref(&by))));
+        assert!(!person.met_by(&s.filled(&[p("owner:home-c@platform-a.example.test")])));
+        // More than the person: refused, never widened.
+        let both = Need::PersonAndDelegate.resolve(&home, None).unwrap();
+        assert!(s.set(&both).is_err());
+        // One approver, the owner of a space elsewhere.
+        assert!(StandIn::new(&home, &[]).is_err());
+        let two = [by.clone(), p("owner:home-c@platform-a.example.test")];
+        assert!(
+            StandIn::new(&home, &two)
+                .unwrap_err()
+                .contains("2 approvers")
+        );
+        assert!(
+            StandIn::new(&home, &[by.clone(), by.clone()]).is_ok(),
+            "the same one twice"
+        );
+        assert!(StandIn::new(&home, &[p("owner:home-c")]).is_err());
+        assert!(StandIn::new(&home, &[p("delegate:home-a@platform-a.example.test")]).is_err());
+        assert!(
+            StandIn::new(
+                &SpaceRef::remote("platform-a.example.test", "home-b"),
+                &[by]
+            )
+            .is_err()
+        );
     }
 
     #[test]
