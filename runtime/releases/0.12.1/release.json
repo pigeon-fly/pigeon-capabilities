@@ -1,0 +1,8 @@
+{
+  "version": "0.12.1",
+  "inline": {
+    "buckets.import": "0.4.4",
+    "email.receive": "0.1.1",
+    "site": "0.2.7"
+  }
+}

@@ -107,6 +107,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   (carried inline), content.manifest 0.1.3, web.console 0.10.0 and runtime.transport 0.1.10, none
   of them a planning crate: spaces, spaces.plan, spaces.host, spaces.names, web, web.routes and
   cloud.cloudflare are as in 0.11.1.
+- 0.12.1 plans from 0.11.0 to 0.12.0: a failed import effect is asked again after a quarter of
+  a second, then five (buckets.import 0.4.4, carried inline), and a run keeps the latest message
+  of each problem code for the space's own view (content.manifest 0.1.4, web.console 0.10.1). No
+  planning crate changed.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -150,3 +154,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.11.0 | `sha256:bd1d63890a81ff215c46b8f8fbeb78c21b8fb8a2412cb0c6f310843cb28658a9` |
 | 0.11.1 | `sha256:8637dadf60ac66e837d188fa30584b621f29ed28a1f8beb55f4d75ee64ddeed0` |
 | 0.12.0 | `sha256:5898a4c41aca1f394f88a388aa6ab487f47ec198382690589d48caf8451d0f47` |
+| 0.12.1 | `sha256:1e97db465cfb6ed9c183da885ed714a81bb23b3b027a5f819027173cc7331c6a` |
