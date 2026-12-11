@@ -1,0 +1,6 @@
+summary = "A change to a domain the space does not receive mail on is refused."
+tool = "addresses_set"
+input = { space = "home-a", options = { addresses = ["mail"], domains = { "example-b.test" = {} } }, domain = "example-c.test", add = ["orders"] }
+
+[expect]
+problems = ["email.receive.change"]

@@ -1,0 +1,6 @@
+summary = "Each address of each mail domain as a row, with its domain."
+tool = "addresses"
+input = { primary_zone = "example.test", options = { addresses = ["mail"], forward_to = "a@example.org", domains = { "example-b.test" = {}, "example-c.test" = { catch_all = false } } } }
+
+[expect]
+output = { domain = "example-b.test", addresses = [{ address = "mail@example-b.test", domain = "example-b.test", mailbox = "mail", forwarded = true, forward_to = "a@example.org" }, { address = "*@example-b.test", domain = "example-b.test", mailbox = "catch-all", forwarded = false }, { address = "mail@example-c.test", domain = "example-c.test", mailbox = "mail", forwarded = true }], domains = [{ domain = "example-b.test" }, { domain = "example-c.test", catch_all = false }] }

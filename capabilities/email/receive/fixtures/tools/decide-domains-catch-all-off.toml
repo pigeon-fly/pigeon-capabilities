@@ -1,0 +1,9 @@
+summary = "A row with the catch-all off rejects a local part it does not list, on that domain only."
+tool = "decide"
+input.options = { addresses = ["mail"], domains = { "example-b.test" = {}, "example-c.test" = { catch_all = false } } }
+input.context = { space = "home-a", primary_zone = "example.test", verified = true }
+input.envelope = { from = "sender@example.org", to = "orders@example-c.test", size = 100 }
+
+[expect]
+exact = true
+output = { verdict = "reject", code = "email.receive.unknown_address", reason = "no such address here" }

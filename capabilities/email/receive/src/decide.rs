@@ -172,13 +172,21 @@ pub fn listed_local(settings: &Settings, domain: &str, to: &str) -> Option<Strin
 
 /// Decides for one message from its envelope; `settings` is `None` when the space does not
 /// receive mail.
+///
+/// With one mail domain (no `domains`), that domain is the receiving one whatever the
+/// recipient's: mail to another domain is the catch-all's. With `domains`, the recipient's
+/// domain is the receiving one and its settings are [`Settings::for_domain`]'s; a recipient on
+/// a domain that is not a mail domain is an unknown address. A destination on any mail domain
+/// is a self-forward.
 pub fn decide(settings: Option<&Settings>, cx: &Context, envelope: &Envelope) -> Decision {
-    let Some(settings) = settings else {
+    let Some(all) = settings else {
         return Decision::reject(codes::NOT_SET_UP, NOT_SET_UP);
     };
-    let Some(domain) = settings.domain_or(cx.primary_zone.as_deref()) else {
+    let primary = cx.primary_zone.as_deref();
+    let mail_domains = all.mail_domains(primary);
+    if mail_domains.is_empty() {
         return Decision::reject(codes::NOT_SET_UP, NOT_SET_UP);
-    };
+    }
     if envelope.size == 0 {
         return Decision::reject(codes::EMPTY, EMPTY);
     }
@@ -186,6 +194,17 @@ pub fn decide(settings: Option<&Settings>, cx: &Context, envelope: &Envelope) ->
         return Decision::reject(codes::TOO_LARGE, TOO_LARGE);
     }
     let to = normal_address(&envelope.to);
+    let own;
+    let (settings, domain) = if all.domains.is_empty() {
+        (all, mail_domains[0].clone())
+    } else {
+        let recipient = domain_of(&to).unwrap_or_default();
+        let Some(s) = all.for_domain(&recipient, primary) else {
+            return Decision::reject(codes::UNKNOWN_ADDRESS, UNKNOWN_ADDRESS);
+        };
+        own = s;
+        (&own, recipient)
+    };
     let mut why = Vec::new();
     let mailbox = match listed_local(settings, &domain, &to) {
         Some(local) => {
@@ -208,7 +227,10 @@ pub fn decide(settings: Option<&Settings>, cx: &Context, envelope: &Envelope) ->
             why.push(Why::Loop);
             None
         }
-        Some(dest) if *dest == to || domain_of(dest).as_deref() == Some(domain.as_str()) => {
+        Some(dest)
+            if *dest == to
+                || domain_of(dest).is_some_and(|d| d == domain || mail_domains.contains(&d)) =>
+        {
             why.push(Why::SelfForward);
             None
         }
@@ -309,6 +331,7 @@ pub fn handover(settings: Option<&Settings>, cx: &Context, h: &Handover, raw: &[
     let mut s = settings.clone();
     s.domain = Some(domain);
     s.addresses = vec![LENT_LOCAL.to_owned()];
+    s.domains.clear();
     let envelope = Envelope {
         from: h.from.clone(),
         to,

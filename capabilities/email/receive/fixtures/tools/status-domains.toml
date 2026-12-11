@@ -1,0 +1,7 @@
+summary = "A space receiving on two zones: each listed with its effective settings; the first is the domain."
+tool = "status"
+input = { space = "home-a", primary_zone = "example.test", options = { addresses = ["mail"], forward_to = "a@example.org", forward_scope = "all", domains = { "Example-B.test." = {}, "example-c.test" = { addresses = ["mail", "orders"], catch_all = false, forward_to = "b@example.org", forward_scope = "listed" } } }, destinations = [{ email = "a@example.org", verified = true }] }
+
+[expect]
+exact = true
+output = { space = "home-a", enabled = true, domain = "example-b.test", addresses = ["mail"], catch_all = true, forward_to = "a@example.org", forward_scope = "all", verified = true, mailboxes = ["mail", "orders", "catch-all"], domains = [{ domain = "example-b.test", addresses = ["mail"], catch_all = true, forward_to = "a@example.org", forward_scope = "all" }, { domain = "example-c.test", addresses = ["mail", "orders"], catch_all = false, forward_to = "b@example.org", forward_scope = "listed" }], problems = [] }

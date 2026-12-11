@@ -1,0 +1,6 @@
+summary = "Without domains, naming the one mail domain sets the top level, as with no domain."
+tool = "forward_set"
+input = { space = "home-a", primary_zone = "example.test", options = { addresses = ["hello"] }, domain = "example.test", to = "user@example-b.test" }
+
+[expect]
+output = { subjects = [{ to = { space = { id = "home-a" }, capability = "email.receive", tool = "forward_set" }, change = { options = { addresses = ["hello"], catch_all = true, forward_to = "user@example-b.test", forward_scope = "listed" } } }] }

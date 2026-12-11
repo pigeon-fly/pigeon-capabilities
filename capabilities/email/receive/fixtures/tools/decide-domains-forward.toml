@@ -1,0 +1,9 @@
+summary = "Mail on two zones, each forwarded to its own destination: example-b.test's to the top-level one, example-c.test's to its row's."
+tool = "decide"
+input.options = { addresses = ["mail"], forward_to = "a@example.org", forward_scope = "all", domains = { "example-b.test" = {}, "example-c.test" = { forward_to = "b@example.org" } } }
+input.context = { space = "home-a", primary_zone = "example.test", verified = true }
+input.envelope = { from = "sender@example.org", to = "Mail@Example-C.test", size = 100 }
+
+[expect]
+exact = true
+output = { verdict = "accept", domain = "example-c.test", mailbox = "mail", to = "mail@example-c.test", path = "buffered", forward = { to = "b@example.org", header = { name = "X-Pigeon-Data", value = "home-a" } }, why = ["listed", "forward_all"] }

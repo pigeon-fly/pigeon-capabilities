@@ -1373,7 +1373,8 @@ fn digest_of(record: &str, host: &str, offer: &Offer, account: &str) -> String {
 
 /// A space that does not select buckets.import plans byte for byte as before B1: the digests
 /// below are these fixtures' plans made on the commit before it, and the runtime's offer
-/// carrying buckets.import changes none of them.
+/// carrying buckets.import changes none of them. (Re-pinned with email.receive 0.1.1, whose
+/// declaration the offer carries.)
 #[test]
 fn without_the_selection_a_lender_a_borrower_and_a_headless_space_plan_as_before() {
     let (borrower, borrower_host) = by_role();
@@ -1384,21 +1385,21 @@ fn without_the_selection_a_lender_a_borrower_and_a_headless_space_plan_as_before
             LENDER,
             LENDER_HOST,
             "ffffffffffffffffffffffffffffffff",
-            "v1:5d5d0b6f87cdb4204fdb449f3f14af7f7ca7bb02668ff7ebdcfd3bb25ec0708c",
+            "v1:38b1e30a13ead1af1a862bd16399931215cc91c9b22658bed366f60851a72f7d",
         ),
         (
             "borrower",
             borrower.as_str(),
             borrower_host.as_str(),
             "00000000000000000000000000000001",
-            "v1:29ef5d72787aa53c297904bc08a801956fa20384d99f4c9b8988e73c65a87784",
+            "v1:280db527a3485101f8f33c7dddfcf6f9e08af887f35981a59616a7e34b23ea2a",
         ),
         (
             "headless",
             headless.as_str(),
             headless_host.as_str(),
             "00000000000000000000000000000001",
-            "v1:c64f7ed4f32dc0d9dc6451b70e5f461f9dd09ed5ab380a609c6d5a5533ed5486",
+            "v1:fb84d36c085e493f568da0cea759b126764883a0fe2cce846c2532e8fa9ecd53",
         ),
     ] {
         for o in [offer_(), offer_with_import()] {
