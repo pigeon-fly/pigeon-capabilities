@@ -22,7 +22,7 @@ use super::ports::{Clock, Content, Db, Fetch, RunRow};
 use super::*;
 use crate::console::writes::RunBudget;
 use crate::store::memory::Memory;
-use crate::store::put_json;
+use crate::store::{Store, put_json};
 
 const SPACE: &str = "home-a";
 const CONTENT_BUCKET: &str = "example-backup-bucket";
@@ -1264,7 +1264,7 @@ const SOURCE_BYTES: u64 = 12 + 12 + 3 + 2500 + 3 * 1024 + 4;
 
 /// Where the time goes (plan.md T0): each effect counted, timed by the host's clock and its
 /// bytes kept, the same whether the run is stepped in one slice or many; progress at every
-/// flush and the record's figures at every slice; the report carries them; the shared read
+/// flush and the record's figures at every keep; the report carries them; the shared read
 /// carries them as counts, never a path or an error's text; the run's view shows them.
 #[test]
 fn each_effect_is_timed_and_its_figures_reach_the_record_the_report_and_the_shared_read() {
@@ -1276,6 +1276,9 @@ fn each_effect_is_timed_and_its_figures_reach_the_record_the_report_and_the_shar
         let scratch = Scratch::default();
         let mut host = small_parts(&world, &scratch);
         host.slice_effects = slice_effects;
+        // The record kept at every slice, to see it move within a page (plan.md V5 keeps it
+        // every few).
+        host.keep_slices = 1;
         block(host.start("run-1")).unwrap();
         let mut seen = BTreeSet::new();
         for _ in 0..500 {
@@ -1350,7 +1353,7 @@ fn each_effect_is_timed_and_its_figures_reach_the_record_the_report_and_the_shar
     all.effects.remove("record");
     assert_eq!(shape(&in_report), shape(&all));
     // Progress at every flush, with the objects decided so far; and the record's at each
-    // slice, so it moves within a page of three.
+    // keep (every slice here), so it moves within a page of three.
     let trace = cut.trace.borrow();
     let flushes: Vec<&Value> = trace
         .iter()
@@ -2650,4 +2653,231 @@ fn a_forged_shard_is_refused() {
             .keys(&pigeon_content_manifest::run_prefix(&forged.run))
             .is_empty()
     );
+}
+
+// Idle time (plan.md V5).
+
+/// The state bucket with each operation taking `ms` of the test clock (none with no latency).
+struct SlowState<'a>(&'a Memory, Option<Latency>);
+
+impl SlowState<'_> {
+    async fn wait(&self) {
+        if let Some(l) = &self.1 {
+            l.wait().await;
+        }
+    }
+}
+
+impl Store for SlowState<'_> {
+    async fn get(&self, key: &str) -> Result<Option<crate::store::Got>, String> {
+        self.wait().await;
+        self.0.get(key).await
+    }
+    async fn has(&self, key: &str) -> Result<bool, String> {
+        self.wait().await;
+        self.0.has(key).await
+    }
+    async fn put(
+        &self,
+        key: &str,
+        bytes: Vec<u8>,
+        content_type: &str,
+        cache_control: Option<&str>,
+    ) -> Result<(), String> {
+        self.wait().await;
+        self.0.put(key, bytes, content_type, cache_control).await
+    }
+    async fn put_if(&self, key: &str, bytes: Vec<u8>, etag: &str) -> Result<bool, String> {
+        self.wait().await;
+        self.0.put_if(key, bytes, etag).await
+    }
+    async fn delete(&self, key: &str) -> Result<(), String> {
+        self.wait().await;
+        self.0.delete(key).await
+    }
+    async fn list(&self, prefix: &str) -> Result<Vec<crate::store::Listed>, String> {
+        self.wait().await;
+        self.0.list(prefix).await
+    }
+}
+
+/// A four-shard run of `n` small objects, the source at 100 ms a request and the state bucket
+/// at `state_ms` an operation, in slices of `slice_ms`: its wall time, the shards' effect time
+/// summed, the alarms, and the state bucket's operations.
+fn idle_of(n: usize, state_ms: i64, slice_ms: i64, keep_slices: u32) -> (i64, u64, usize, usize) {
+    let world = World::new(&source());
+    many(&world, n, 100);
+    slow(&world, 100);
+    let lat = Latency {
+        clock: world.clock.0.clone(),
+        ms: state_ms,
+        due: world.s3.latency.borrow().as_ref().unwrap().due.clone(),
+    };
+    let state = SlowState(&world.state, Some(lat));
+    let mut j = job(SHARDED);
+    j.shards = Some(4);
+    world.queue(&j, &Budget::default());
+    let mut host = Host::new(
+        SPACE,
+        &world.db,
+        &state,
+        &world.content,
+        &world.s3,
+        &world.clock,
+        &world.scratch,
+    );
+    host.selected = Some(&world.selected);
+    host.content_bucket = Some(CONTENT_BUCKET);
+    host.keys = Some(&world.keys);
+    host.slice_ms = slice_ms;
+    host.keep_slices = keep_slices;
+    block(host.start(SHARDED)).unwrap();
+    let ops = world.state.asked.borrow().len();
+    let start = world.clock.0.get();
+    let mut alarms = 0;
+    for _ in 0..10_000 {
+        let next = block(host.alarm()).unwrap();
+        alarms += 1;
+        if world.status(SHARDED) != Status::Running {
+            break;
+        }
+        world.clock.0.set(world.clock.0.get().max(next));
+    }
+    assert_eq!(world.status(SHARDED), Status::Done);
+    let wall = world.clock.0.get() - start;
+    let t = world.queued(SHARDED).timings.unwrap();
+    let effects: u64 = t.effects.values().map(|e| e.ms).sum();
+    let ops = world.state.asked.borrow().len() - ops;
+    (wall, effects, alarms, ops)
+}
+
+/// Runs `run` an alarm at a time, `gap` ms apart, until it ends: per alarm, whether its record
+/// was kept (its `updated_ms` moved) and whether its snapshot was saved anew.
+fn keeps(
+    world: &World,
+    host: &Host<'_, MemDb, Memory, MemContent, FakeS3, TestClock>,
+    run: &str,
+    gap: i64,
+) -> Vec<(bool, bool)> {
+    let mut out = Vec::new();
+    for _ in 0..500 {
+        let (was, snap) = (
+            world.queued(run).updated_ms,
+            world.db.snapshot(run).unwrap(),
+        );
+        let next = block(host.alarm()).unwrap();
+        out.push((
+            world.queued(run).updated_ms != was,
+            world.db.snapshot(run).unwrap() != snap,
+        ));
+        if world.status(run) != Status::Running {
+            return out;
+        }
+        world.clock.0.set(world.clock.0.get().max(next) + gap);
+    }
+    panic!("run {run} did not end");
+}
+
+/// A running run's record is kept with its figures at its first slice, then every
+/// `keep_slices` slices or [`KEEP_MS`], whichever is first, and at once when it ends; its
+/// snapshot is saved at every slice (plan.md V5).
+#[test]
+fn a_running_run_s_record_is_kept_every_few_slices_and_its_end_at_once() {
+    let world = World::new(&source());
+    filled(&world);
+    world.clock.1.set(3);
+    world.queue(&job("run-1"), &Budget::default());
+    let scratch = Scratch::default();
+    let mut host = small_parts(&world, &scratch);
+    host.slice_effects = 1;
+    assert_eq!(host.keep_slices, KEEP_SLICES);
+    block(host.start("run-1")).unwrap();
+    let got = keeps(&world, &host, "run-1", 0);
+    let last = got.len() - 1;
+    assert!(last > 3 * KEEP_SLICES as usize, "{} alarms", got.len());
+    for (i, (kept, saved)) in got.iter().enumerate() {
+        assert!(saved, "the snapshot is saved at slice {i}");
+        let want = i == last || i % KEEP_SLICES as usize == 0;
+        assert_eq!(*kept, want, "slice {i} of {}", got.len());
+    }
+    let q = world.queued("run-1");
+    assert_eq!(q.status, "done");
+    assert_eq!(q.progress.unwrap().done, 7, "its end's figures");
+    // A minute between slices: kept at each, however many slices it waits for.
+    let world = World::new(&source());
+    filled(&world);
+    world.clock.1.set(3);
+    world.queue(&job("run-1"), &Budget::default());
+    let mut host = small_parts(&world, &scratch);
+    host.slice_effects = 1;
+    host.keep_slices = u32::MAX;
+    block(host.start("run-1")).unwrap();
+    let got = keeps(&world, &host, "run-1", KEEP_MS);
+    assert!(got.iter().all(|(kept, _)| *kept), "{got:?}");
+    assert_eq!(world.status("run-1"), Status::Done);
+}
+
+/// A row an earlier Worker kept (runtime 0.10.0, without `kept_ms` or `unkept`) reads, and the
+/// run it holds is resumed from its snapshot and its record kept at its next slice.
+#[test]
+fn a_row_kept_before_the_cadence_resumes_and_keeps_its_record() {
+    let world = World::new(&source());
+    filled(&world);
+    world.clock.1.set(3);
+    world.queue(&job("run-1"), &Budget::default());
+    let scratch = Scratch::default();
+    let mut host = small_parts(&world, &scratch);
+    host.slice_effects = 1;
+    block(host.start("run-1")).unwrap();
+    for _ in 0..2 {
+        block(host.alarm()).unwrap();
+    }
+    // As 0.10.0 wrote it: the fields it had, none of V5's.
+    let mut row = serde_json::to_value(world.db.row("run-1").unwrap().unwrap()).unwrap();
+    let m = row.as_object_mut().unwrap();
+    m.remove("kept_ms");
+    m.remove("unkept");
+    let old: RunRow = serde_json::from_value(json!({
+        "run": "run-1",
+        "status": "running",
+        "updated_ms": m["updated_ms"],
+        "answer": null,
+        "wake_ms": null,
+        "etag": m.get("etag").cloned().unwrap_or(Value::Null),
+        "error": null,
+        "restart": false,
+    }))
+    .unwrap();
+    assert_eq!((old.kept_ms, old.unkept), (None, 0));
+    world.db.put_row(&old).unwrap();
+    let was = world.queued("run-1").updated_ms;
+    block(host.alarm()).unwrap();
+    assert_ne!(
+        world.queued("run-1").updated_ms,
+        was,
+        "kept at its next slice"
+    );
+    world.drive(&host, "run-1");
+    assert_eq!(world.status("run-1"), Status::Done);
+    assert_eq!(world.queued("run-1").progress.unwrap().done, 7);
+}
+
+/// Four shards over 800 small objects, the state bucket 50 ms an operation: keeping the
+/// records every few slices (and summing the parent's only then, from the records just
+/// kept) cuts the state bucket's operations by more than a third, and the shards' idle time
+/// and the run's wall time with them (plan.md V5).
+#[test]
+fn keeping_records_every_few_slices_cuts_the_state_bucket_s_share_of_the_wall_time() {
+    let (wall_1, effects_1, alarms_1, ops_1) = idle_of(800, 50, 2_000, 1);
+    let (wall_3, effects_3, alarms_3, ops_3) = idle_of(800, 50, 2_000, KEEP_SLICES);
+    let idle = |wall: i64, effects: u64| 4 * wall as u64 - effects;
+    eprintln!(
+        "every slice: {wall_1} ms, idle {} ms, {ops_1} state ops in {alarms_1} alarms; \
+         every {KEEP_SLICES}: {wall_3} ms, idle {} ms, {ops_3} state ops in {alarms_3} alarms",
+        idle(wall_1, effects_1),
+        idle(wall_3, effects_3),
+    );
+    assert!(ops_3 * 3 < ops_1 * 2, "{ops_3} against {ops_1}");
+    assert!(wall_3 < wall_1, "{wall_3} ms against {wall_1} ms");
+    assert!(idle(wall_3, effects_3) < idle(wall_1, effects_1));
 }

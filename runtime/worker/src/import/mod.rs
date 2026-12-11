@@ -22,7 +22,8 @@
 //!   approval, and the job and budget its `shards()` gives for that index, never a shard field
 //!   taken on trust), each its part of the approved bytes and writes and the full minutes. A
 //!   stop of the parent stops every shard; its record is the shards' together (status,
-//!   progress, timings, first error: [`Host::refresh`]) after each alarm that stepped them.
+//!   progress, timings, first error: [`Host::refresh`]) after each alarm that kept a shard's
+//!   record, summed from the records that alarm wrote (the others read at once).
 //!   One index (this object's SQLite) serves every shard, so `unchanged` and `duplicate` hold
 //!   across them; two shards staging the same bytes at once may both decide `upload`: the
 //!   second put finds the blob there (create-only, or a `HEAD` before a multipart one) with
@@ -31,12 +32,16 @@
 //! - **Slices.** The alarm steps its due runs together, at most [`together::AT_ONCE`], each
 //!   for at most [`SLICE_MS`], the [`SLICE_EFFECTS`] batches shared between them, within one
 //!   memory budget and one count of subrequests ([`together`]), then saves its snapshot (and at every
-//!   `checkpoint` effect), keeps the run's record (`status`, `progress`, `updated_ms`,
-//!   `error`) and re-arms: at once while work remains, at a `sleep`'s end, or after
-//!   [`SWEEP_MS`] to look for runs again. A slice is never cut inside a batch: the batch's
-//!   outcome is given to the machine first, so a resumed slice asks for its next effects,
-//!   and asking again for a batch saved pending is safe because every write is idempotent
-//!   (create-only, or the same bytes).
+//!   `checkpoint` effect), and re-arms: at once while work remains, at a `sleep`'s end, or
+//!   after [`SWEEP_MS`] to look for runs again. The run's record (`status`, `progress`,
+//!   `timings`, `updated_ms`, `error`) is kept at once when its status changes (taken, ended,
+//!   failed, idle) or it goes to sleep, and while it runs at its first slice and then every
+//!   [`KEEP_SLICES`] slices or [`KEEP_MS`], whichever comes first (plan.md V5): two writes to
+//!   the state bucket a run a slice, and a sharded run's sums, were a measured share of the
+//!   time between effects. The snapshot, which a resume reads, is still saved every slice.
+//!   A slice is never cut inside a batch: the batch's outcome is given to the machine first,
+//!   so a resumed slice asks for its next effects, and asking again for a batch saved
+//!   pending is safe because every write is idempotent (create-only, or the same bytes).
 //! - **Resuming.** A run's snapshot is resumed by `decide_resume` within the selection's pin;
 //!   one idle past `buckets.import::MAX_IDLE_MS` is kept `idle` until the owner starts it
 //!   again.
@@ -62,9 +67,11 @@
 //!   the rest. Time spent inside an effect (a `put` reading its object again from the source
 //!   after the isolate lost it) is that effect's. The run keeps them in its snapshot, so they
 //!   add up across slices, and in `status.json` and its report; the run's record keeps them
-//!   beside `progress` at each slice ([`Host::keep`]), so a running run's figures are at most
-//!   a slice old. A run continuing another (`job.resume`) starts from that run's timings,
-//!   read from its record, so a restart from a checkpoint adds up too.
+//!   beside `progress` when it is kept ([`Host::keep`]), so a running run's figures are at
+//!   most [`KEEP_SLICES`] slices or [`KEEP_MS`] old (about a minute at a slice of
+//!   [`SLICE_MS`]), and an ended run's are its last. A run continuing another
+//!   (`job.resume`) starts from that run's timings, read from its record, so a restart from a
+//!   checkpoint adds up too.
 //!
 //! Limits that shape it (Cloudflare's, as of this writing; check them on a live Worker):
 //! a Worker isolate has 128 MB of memory, so at most one object of up to 16 MiB is held per
@@ -113,6 +120,12 @@ pub use pigeon_buckets_import::SINGLE_MAX;
 /// The longest an alarm steps runs, in wall time: well under the alarm's 15 minutes and,
 /// with I/O waiting most of it, under its default 30 s of CPU.
 pub const SLICE_MS: i64 = 20_000;
+/// A running run's record is kept with its figures every this many slices
+/// ([`Host::keep_slices`]), or after [`KEEP_MS`], whichever comes first; at once when its status
+/// changes (plan.md V5).
+pub const KEEP_SLICES: u32 = 3;
+/// The longest a running run's record goes without its figures being kept.
+pub const KEEP_MS: i64 = 60_000;
 /// The most effect batches one alarm runs, whatever the time.
 pub const SLICE_EFFECTS: usize = 2_000;
 /// How long the alarm waits, with no run to step, before it looks for kept runs again.
@@ -315,8 +328,11 @@ pub struct Host<'a, D, S, C, F, K> {
     pub scratch: &'a Scratch,
     /// Bytes read per request, and the parts staged and put: [`SINGLE_MAX`].
     pub chunk: u64,
+    /// How long the alarm steps runs: [`SLICE_MS`].
     pub slice_ms: i64,
     pub slice_effects: usize,
+    /// Slices between keeps of a running run's record: [`KEEP_SLICES`].
+    pub keep_slices: u32,
     /// Each step executed and the outcome given to it, for tests.
     pub trace: Option<&'a Trace>,
     /// Asked before each of the import's own effects runs, for tests: a failure it answers
@@ -331,6 +347,9 @@ pub struct Host<'a, D, S, C, F, K> {
     /// For tests: the most bytes the runs of an alarm held at once, and whether any was
     /// admitted past the budget because every run waited.
     pub measure: Option<&'a std::cell::Cell<(u64, bool)>>,
+    /// The records kept in this alarm, as written: summed by [`Host::refresh`] without
+    /// reading them again. None outside an alarm.
+    kept: RefCell<Option<BTreeMap<String, Queued>>>,
 }
 
 impl<'a, D, S, C, F, K> Host<'a, D, S, C, F, K>
@@ -367,12 +386,14 @@ where
             chunk: SINGLE_MAX,
             slice_ms: SLICE_MS,
             slice_effects: SLICE_EFFECTS,
+            keep_slices: KEEP_SLICES,
             trace: None,
             fault: None,
             memory: together::MEMORY_BUDGET,
             subrequests: together::SLICE_SUBREQUESTS,
             at_once: together::AT_ONCE,
             measure: None,
+            kept: RefCell::new(None),
         }
     }
 
@@ -398,12 +419,14 @@ where
             chunk: self.chunk,
             slice_ms: self.slice_ms,
             slice_effects: self.slice_effects,
+            keep_slices: self.keep_slices,
             trace: self.trace,
             fault: self.fault,
             memory: self.memory,
             subrequests: self.subrequests,
             at_once: self.at_once,
             measure: self.measure,
+            kept: RefCell::new(None),
         }
     }
 
@@ -576,15 +599,15 @@ where
     }
 
     /// Keeps the run's record: its status (a `stopping` one stays so while it runs), progress
-    /// and timings, when, and why it failed. A failure to keep it is logged: the next slice
-    /// keeps it again.
+    /// and timings, when, and why it failed. Whether it was kept: a failure is logged, and a
+    /// running run's next slice keeps it again.
     async fn keep(
         &self,
         run: &str,
         status: Status,
         progress: Option<(Progress, Timings)>,
         error: Option<String>,
-    ) {
+    ) -> bool {
         let now = self.clock.now_ms();
         let r = update(self.state, &self.kept_key(run), |q: &mut Queued| {
             q.status = if status == Status::Running && q.status == Status::Stopping.word() {
@@ -603,25 +626,31 @@ where
             Ok(true)
         })
         .await;
-        if let Err(e) = r {
-            crate::log(&format!("import {run}: its record was not kept: {e}"));
+        match r {
+            Ok(written) => {
+                if let (Some(q), Some(kept)) = (written, self.kept.borrow_mut().as_mut()) {
+                    kept.insert(run.to_owned(), q);
+                }
+                true
+            }
+            Err(e) => {
+                crate::log(&format!("import {run}: its record was not kept: {e}"));
+                false
+            }
         }
     }
 
     /// Takes every kept run that is `queued`, and marks to stop every running one kept
-    /// `stopping`. A record whose etag is the one last seen is not read again.
+    /// `stopping`. A record whose etag is the one last seen is not read again; the others are
+    /// read all at once, then taken in turn.
     pub async fn pick_up(&self) -> Result<(), String> {
-        let mut listed = Vec::new();
-        for prefix in [RUNS, SHARDS] {
-            listed.extend(
-                self.state
-                    .list(prefix)
-                    .await?
-                    .into_iter()
-                    .map(|l| (prefix, l)),
-            );
-        }
-        for (prefix, l) in listed {
+        // Both prefixes listed at once (plan.md V5).
+        let (runs, shards) = join(self.state.list(RUNS), self.state.list(SHARDS)).await;
+        let listed: Vec<(&str, crate::store::Listed)> = (runs?.into_iter().map(|l| (RUNS, l)))
+            .chain(shards?.into_iter().map(|l| (SHARDS, l)))
+            .collect();
+        let mut changed = Vec::new();
+        for (prefix, l) in &listed {
             let Some(run) = l
                 .key
                 .strip_prefix(prefix)
@@ -637,7 +666,16 @@ where
             {
                 continue;
             }
-            let (q, etag) = match get_json::<S, Queued>(self.state, &l.key).await {
+            changed.push((run, &l.key));
+        }
+        let read = futures_util::future::join_all(
+            changed
+                .iter()
+                .map(|(_, key)| get_json::<S, Queued>(self.state, key)),
+        )
+        .await;
+        for ((run, _), got) in changed.into_iter().zip(read) {
+            let (q, etag) = match got {
                 Ok(Some(got)) => got,
                 Ok(None) => continue,
                 Err(e) => {
@@ -645,6 +683,8 @@ where
                     continue;
                 }
             };
+            // Read again here: taking an earlier run may have changed it.
+            let row = self.db.row(run)?;
             match row {
                 None => {
                     let said = self.take(q, Some(etag), false).await?;
@@ -710,18 +750,31 @@ where
         due.truncate(self.at_once.max(1));
         t.active.set(due.len());
         t.effects.set(self.slice_effects);
-        let parents: BTreeSet<String> = due.iter().filter_map(|r| r.parent.clone()).collect();
-        futures_util::future::join_all(due.into_iter().map(|row| async move {
-            let run = row.run.clone();
-            if let Err(e) = self.slice(row, deadline, t).await {
-                crate::log(&format!("import {run}: {e}"));
-            }
-            t.leave();
-        }))
-        .await;
+        *self.kept.borrow_mut() = Some(BTreeMap::new());
+        // The sharded runs whose shards' records changed: summed again (plan.md V5). One whose
+        // shard's slice failed is summed too, as before.
+        let parents: BTreeSet<String> =
+            futures_util::future::join_all(due.into_iter().map(|row| async move {
+                let run = row.run.clone();
+                let parent = row.parent.clone();
+                let kept = match self.slice(row, deadline, t).await {
+                    Ok(kept) => kept,
+                    Err(e) => {
+                        crate::log(&format!("import {run}: {e}"));
+                        true
+                    }
+                };
+                t.leave();
+                parent.filter(|_| kept)
+            }))
+            .await
+            .into_iter()
+            .flatten()
+            .collect();
         for p in &parents {
             self.refresh(p).await;
         }
+        *self.kept.borrow_mut() = None;
         let now = self.clock.now_ms();
         let next = self
             .db
@@ -824,10 +877,13 @@ where
         self.db.put_snapshot(&run.run, &text)
     }
 
-    /// Steps one run until it ends, sleeps, or the slice is spent.
-    async fn slice(&self, mut row: RunRow, deadline: i64, t: &Together) -> Result<(), String> {
+    /// Steps one run until it ends, sleeps, or the slice is spent. Whether its record was
+    /// kept: when its status changed, and for a running run every [`Host::keep_slices`] slices
+    /// or [`KEEP_MS`], or when it goes to sleep; its snapshot is saved every slice.
+    async fn slice(&self, mut row: RunRow, deadline: i64, t: &Together) -> Result<bool, String> {
         let Some(mut run) = self.load(&mut row).await? else {
-            return Ok(());
+            // Failed or idle: kept so.
+            return Ok(true);
         };
         let mut outcome: Option<Outcome> = row
             .answer
@@ -916,11 +972,20 @@ where
         let env = self.clock.env();
         let progress = Some((run.machine.progress(&env), run.machine.timings_now(&env)));
         match ended {
-            Some(report) => self.finish(row, &report, progress).await,
+            Some(report) => self.finish(row, &report, progress).await.map(|_| true),
             None => {
+                let now = row.updated_ms;
+                row.unkept = row.unkept.saturating_add(1);
+                let due = row.wake_ms.is_some()
+                    || row.unkept >= self.keep_slices
+                    || row.kept_ms.is_none_or(|k| now.saturating_sub(k) >= KEEP_MS);
+                let kept = due && self.keep(&row.run, Status::Running, progress, None).await;
+                if kept {
+                    row.kept_ms = Some(now);
+                    row.unkept = 0;
+                }
                 self.db.put_row(&row)?;
-                self.keep(&row.run, Status::Running, progress, None).await;
-                Ok(())
+                Ok(kept)
             }
         }
     }
@@ -967,7 +1032,7 @@ where
                     wake = Some(self.clock.now_ms().saturating_add(ms));
                     Ok(None)
                 }
-                // The record keeps the run's progress as it is at the slice's end.
+                // The record keeps the run's progress as it is when it is next kept.
                 Effect::Common(Common::Progress(_)) => Ok(None),
                 Effect::Common(other) => Err(problem(format!(
                     "the Importer does not do {}",
@@ -1181,7 +1246,8 @@ where
     /// running while any shard is queued, running or stopping; else idle, stopped, failed or
     /// done, the first of those any shard is in (abandoned only when every shard is); the
     /// objects decided and the timings summed, and the first shard's error. A parent the
-    /// owner abandoned stays so. Logged when it is not kept: the next alarm keeps it again.
+    /// owner abandoned stays so. Logged when it is not kept: the next alarm that keeps a
+    /// shard's record sums them again.
     pub async fn refresh(&self, parent: &str) {
         if let Err(e) = self.refresh_or(parent).await {
             crate::log(&format!("import {parent}: its shards were not summed: {e}"));
@@ -1200,10 +1266,24 @@ where
         let mut done = 0u64;
         let mut timings: Option<Timings> = None;
         let mut error = None;
-        for shard in shard_ids(parent, row.shards) {
-            let kept = get_json::<S, Queued>(self.state, &shard_key(&shard))
-                .await?
-                .map(|(q, _)| q);
+        // Each shard's record as this alarm kept it, else read: all at once (plan.md V5).
+        let ids = shard_ids(parent, row.shards);
+        let records = futures_util::future::join_all(ids.iter().map(|shard| async move {
+            let cached = self
+                .kept
+                .borrow()
+                .as_ref()
+                .and_then(|k| k.get(shard).cloned());
+            match cached {
+                Some(q) => Ok(Some(q)),
+                None => get_json::<S, Queued>(self.state, &shard_key(shard))
+                    .await
+                    .map(|got| got.map(|(q, _)| q)),
+            }
+        }))
+        .await;
+        for (shard, kept) in ids.into_iter().zip(records) {
+            let kept = kept?;
             let in_db = self.db.row(&shard)?.map(|r| r.status);
             let status = match &kept {
                 Some(q) if q.status == Status::Abandoned.word() => Status::Abandoned,
