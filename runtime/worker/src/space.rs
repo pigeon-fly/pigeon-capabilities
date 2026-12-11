@@ -546,8 +546,16 @@ key = ""
             )
         };
         for (to, domain, dest) in [
-            ("hello@example-b.test", "example-b.test", "owner@example.org"),
-            ("anyone@example-c.test", "example-c.test", "mail@rough-pear.example.test"),
+            (
+                "hello@example-b.test",
+                "example-b.test",
+                "owner@example.org",
+            ),
+            (
+                "anyone@example-c.test",
+                "example-c.test",
+                "mail@rough-pear.example.test",
+            ),
         ] {
             assert!(s.takes_mail_to(to), "{to}");
             let Decision::Accept {
