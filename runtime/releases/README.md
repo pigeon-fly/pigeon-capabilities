@@ -97,6 +97,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   included), but the rule lists a version only when no planning crate changed a plan, so 0.11.0
   lists none before it: `propose` with the 0.11.0 `pigeon` plans through an older Worker's dry
   plan. Carries email.receive 0.1.1 inline (`domains`, decided by the recipient's domain).
+- 0.11.1 plans from 0.11.0: mail at every own zone is the space's own. The 0.11.0 Worker's
+  email event took every recipient not at the primary zone as a lent name's and refused mail to
+  a second mail zone before deciding it; the fix is in the Worker only (`Served::lent_recipient`),
+  and no planning crate changed since 0.11.0.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -138,3 +142,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.9.0 | `sha256:cf5eb73bf34fcf173446d3513de0a2fb5cc23fad1ab9684b1b09e8e244ad2ba3` |
 | 0.10.0 | `sha256:47a57cc83dac29bfd27af4cfb09f5553e7c1c6f7adb867b776980ebc810b61c4` |
 | 0.11.0 | `sha256:bd1d63890a81ff215c46b8f8fbeb78c21b8fb8a2412cb0c6f310843cb28658a9` |
+| 0.11.1 | `sha256:8637dadf60ac66e837d188fa30584b621f29ed28a1f8beb55f4d75ee64ddeed0` |
