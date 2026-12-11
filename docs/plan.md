@@ -2049,6 +2049,19 @@ holds `console_name` to the space's names (`Space::console_name`, `console_names
 and the CLI read the console's name through `Space::console_name`; a single lender behaves as
 before.
 
+**L2 built** (spaces.names 0.4.0, spaces.federation 0.1.4, spaces.host 0.5.1): `delegation`, the
+registry's signed statement (`Delegation`, `pigeon-delegation:v1` and sorted JSON, signed with
+the lending key; `Statements` served by the shared read `spaces.names.delegations`, verified all
+or nothing against `[registry] key`; the newest per label, lender and zone wins, so a narrower
+one narrows and a registration that drops a `delegate` withdraws it). `check_delegated` holds a
+zone lender's row to it (label, `to`, lender, zone, `for` within), and
+`LeaseTable::delegated` drops a row it no longer covers, so the name answers as never given.
+`Taken::with_registry` refuses a label the registry holds; `register_pair` writes a new name's
+registration (`for = []`, `delegate`) and the zone lender's row. The own lease is whole by
+itself and answers `Forwarding::Own` / `MailForwarding::Own` (served in process); a `for = []`
+row plans and forwards nothing. spaces.federation takes a `[[trust]]` row's aliases as its
+issuer. spaces.host reads each lease's origin by its own label and zone.
+
 **L4a built** (the runtime's first half: the console on several names, the federation identity;
 no runtime version moved, nothing released). The console's `Config` holds a relying party per
 `Space::console_names()` name (`parties`, the console name's first and still `rp`); the issuer is

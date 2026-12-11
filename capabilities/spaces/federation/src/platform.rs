@@ -74,15 +74,26 @@ pub fn rules_for(home: &Record, federates: bool) -> Rules {
     }
 }
 
-/// The trusted platforms as the exchange takes them, from the home space's `[[trust]]` rows.
+/// The trusted platforms as the exchange takes them, from the home space's `[[trust]]` rows:
+/// one per issuer a row names, its `issuer` and then each of its `aliases`
+/// (`Trust::issues_as`), each with the row's platform label and keys. So an assertion whose
+/// `iss` is an alias verifies against the same keys and is answered as the same platform; an
+/// `iss` no row names is refused as before.
 pub fn trusted(home: &Record) -> Vec<Trusted> {
-    home.trust.iter().map(trusted_one).collect()
+    home.trust
+        .iter()
+        .flat_map(|t| {
+            std::iter::once(t.issuer.as_str())
+                .chain(t.aliases.iter().map(String::as_str))
+                .map(move |iss| trusted_one(t, iss))
+        })
+        .collect()
 }
 
-fn trusted_one(t: &Trust) -> Trusted {
+fn trusted_one(t: &Trust, issuer: &str) -> Trusted {
     Trusted {
         platform: t.platform.to_ascii_lowercase(),
-        issuer: t.issuer.clone(),
+        issuer: issuer.to_owned(),
         keys: t
             .keys
             .iter()
@@ -311,11 +322,11 @@ pub fn exchange(
     };
     // Who asks, read before it is checked: only to find the grant it would use.
     let claims = exchange::read(&request.subject_token)?.claims;
-    let platform = expect
-        .trusted
+    let platform = home
+        .trust
         .iter()
-        .find(|t| t.issuer == claims.iss)
-        .map(|t| t.platform.clone());
+        .find(|t| t.issues_as(&claims.iss))
+        .map(|t| t.platform.to_ascii_lowercase());
     let mut granted = Vec::new();
     if let Some(p) = &platform {
         let peer = SpaceRef::remote(p.clone(), claims.space.clone()).to_string();

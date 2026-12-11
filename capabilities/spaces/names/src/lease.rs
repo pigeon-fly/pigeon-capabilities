@@ -205,8 +205,20 @@ fn unknown(host: &str) -> Problems {
 
 /// Every lease the lender's record makes, each with whether the borrower's record holds its
 /// half (`[[borrow]]` naming the host and the lender). `borrowers` are the other spaces'
-/// records; a lease whose borrower is not among them is a half.
+/// records; a lease whose borrower is not among them is a half. The lender's own lease
+/// ([`Lend::own_lease`]) has no other half: it is whole by itself.
 pub fn leases_of(lender: &Record, borrowers: &[Record]) -> Vec<(Lease, bool)> {
+    rows_of(lender, borrowers)
+        .into_iter()
+        .map(|(l, whole, _)| (l, whole))
+        .collect()
+}
+
+/// [`leases_of`], each with the `[[lend]]` row it is read from.
+pub(crate) fn rows_of<'a>(
+    lender: &'a Record,
+    borrowers: &[Record],
+) -> Vec<(Lease, bool, &'a Lend)> {
     let primary = lender.primary_zone();
     lender
         .lend
@@ -235,8 +247,8 @@ pub fn leases_of(lender: &Record, borrowers: &[Record]) -> Vec<(Lease, bool)> {
                 .flat_map(|b| b.borrow.iter())
                 .find(|x| x.name.eq_ignore_ascii_case(&host) && x.from == lender.id);
             // The lease carries the face; a borrower's row that says another is not its half.
-            let whole = half.is_some_and(|x| x.face == l.face);
-            Some((lease, whole))
+            let whole = l.own_lease(&lender.id) || half.is_some_and(|x| x.face == l.face);
+            Some((lease, whole, l))
         })
         .collect()
 }
@@ -547,6 +559,107 @@ fn lease_of(name: String, zone: String, lender: &str, borrower: &str, offer: &Of
     }
 }
 
+/// The two rows of a new name lent by a zone lender under a registry (plan.md L, "A new
+/// name"): the registry's registration, which holds the label and serves nothing itself
+/// (`for = []`) and delegates it to the zone lender under `zone` for `uses`; and the zone
+/// lender's own `[[lend]]`, which names the registry. Each goes in its own space's proposal;
+/// the registry's applies first and checks the label against its [`Taken`] again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pair {
+    /// The registry's row (its primary zone).
+    pub registration: Lend,
+    /// The zone lender's row.
+    pub lend: Lend,
+}
+
+/// The [`Pair`] for `label`, lent by `lender` under `zone` to `to` for `uses`, registered by
+/// `registry`. The label is one the caller generated or checked against the zone lender's
+/// [`Taken`] [`with_registry`](Taken::with_registry). `to` is another space, or the
+/// lender's own id when the label is that id (its own lease); any other lend to itself is
+/// refused.
+pub fn register_pair(
+    lender: &Record,
+    registry: &str,
+    label: &str,
+    zone: &str,
+    to: &str,
+    uses: &[Use],
+    face: Face,
+) -> Result<Pair, Problems> {
+    let mut out = Problems::new();
+    let label = label.to_ascii_lowercase();
+    let zone = zone.trim_end_matches('.').to_ascii_lowercase();
+    if !crate::generate::well_formed(&label) {
+        out.push(err(
+            codes::LABEL,
+            "name",
+            format!("`{label}` is not one lowercase DNS label"),
+        ));
+    }
+    if registry.eq_ignore_ascii_case(&lender.id) || !valid_space_id(registry) {
+        out.push(err(
+            codes::PEER,
+            "registry",
+            format!("`{registry}` is not another space of this platform"),
+        ));
+    }
+    if to.eq_ignore_ascii_case(&lender.id) {
+        if !label.eq_ignore_ascii_case(&lender.id) {
+            out.push(err(
+                codes::PEER,
+                "to",
+                "a space lends itself only its own id, under a registry",
+            ));
+        }
+    } else if !valid_space_id(to) {
+        out.push(err(
+            codes::PEER,
+            "to",
+            format!("`{to}` is not a space of this platform"),
+        ));
+    }
+    let offer = Offer {
+        zone: Some(zone.clone()),
+        uses: uses.to_vec(),
+        until: None,
+        replaces: None,
+    };
+    check_terms(lender, &offer, Day::from_ymd(1970, 1, 1), &mut out);
+    out.check()?;
+    let mut uses = uses.to_vec();
+    uses.sort();
+    let words: Vec<String> = uses.iter().map(|u| use_word(*u).to_owned()).collect();
+    let lend_face = match face {
+        Face::Gate => pigeon_spaces::Face::Gate,
+        Face::Site => pigeon_spaces::Face::Site,
+    };
+    let registration = Lend {
+        name: label.clone(),
+        zone: None,
+        to: to.to_owned(),
+        uses: Vec::new(),
+        until: None,
+        face: pigeon_spaces::Face::Gate,
+        registry: None,
+        delegate: vec![pigeon_spaces::record::Delegate {
+            lender: lender.id.clone(),
+            zone: zone.clone(),
+            uses: words.clone(),
+        }],
+    };
+    let lend = Lend {
+        name: label,
+        zone: (lender.primary_zone() != Some(zone.as_str())).then_some(zone),
+        to: to.to_owned(),
+        uses: words,
+        until: None,
+        face: lend_face,
+        registry: Some(registry.to_owned()),
+        delegate: Vec::new(),
+    };
+    Ok(Pair { registration, lend })
+}
+
 /// What a new space named by a lent name holds besides its id and the name: its title and
 /// account (linked: a space of its own account, never the home space).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -661,6 +774,13 @@ pub fn grant(
     today: Day,
 ) -> Result<(Record, Record, Ledger), Problems> {
     let lease = &change.lease;
+    if lender.id == borrower.id {
+        return Err(Problems::one(err(
+            codes::PEER,
+            "lease",
+            "a space does not lend a name to itself: its own name is a registry's to delegate",
+        )));
+    }
     if lease.lender != lender.id || lease.borrower != borrower.id || change.peer != borrower.id {
         return Err(Problems::one(err(
             codes::PEER,

@@ -1,0 +1,14 @@
+summary = "Mail at the lender's own lease is kept by its own Worker, with no handover."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "forward_mail"
+input.recipient = "mail+news@home-b.example-b.test"
+
+[input.table.rows."home-b.example-b.test"]
+to = "home-b"
+for = ["mail", "site"]
+own = true
+registry = "home-a"
+
+[expect]
+exact = true
+output = { answer = "own", domain = "home-b.example-b.test", address = "mail@home-b.example-b.test", recipient = "mail+news@home-b.example-b.test" }

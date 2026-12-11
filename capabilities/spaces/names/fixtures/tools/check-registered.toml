@@ -1,0 +1,13 @@
+summary = "A zone lender under a registry: a label free in its zone but taken in the registry is refused."
+tool = "check"
+input.name = "lone-quill"
+input.registry = ["lone-quill", "rough-pear"]
+
+[input.lender]
+id = "home-b"
+title = "Home B"
+account = { kind = "linked" }
+zone = [{ name = "example-b.test", primary = true }]
+
+[expect]
+problems = ["spaces.names.registered"]

@@ -17,8 +17,12 @@
 //! - [`lend`]: the lending protocol, v1: the lease table the lender's Worker reads, its answers,
 //!   requests signed for the borrower's origin and the borrower's check of them, mail handed
 //!   over.
+//! - [`delegation`]: a registry's delegation of a label to a zone lender, signed with its
+//!   lending key and served through the shared read `spaces.names.delegations`; a zone
+//!   lender's row is served only while one covers it.
 #![forbid(unsafe_code)]
 
+pub mod delegation;
 pub mod generate;
 pub mod lease;
 pub mod ledger;
@@ -35,10 +39,12 @@ use pigeon_spaces::Record;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+pub use delegation::{Delegation, Statements, check_delegated, statements_for};
 pub use generate::{Taken, Why, check, generate};
 pub use lease::{
-    CreateChange, Created, Ending, Lease, LeaseChange, NewSpace, Offer, Proposed, check_change,
-    create, expired, finish, grant, leases_for, lookup, propose, propose_end,
+    CreateChange, Created, Ending, Lease, LeaseChange, NewSpace, Offer, Pair, Proposed,
+    check_change, create, expired, finish, grant, leases_for, lookup, propose, propose_end,
+    register_pair,
 };
 pub use ledger::{Aside, Ledger, REUSE_DAYS};
 pub use plan::{
@@ -91,6 +97,17 @@ pub mod codes {
     /// Mail on a lent name: a zone with no room for another mail domain (30, its apex
     /// included).
     pub const MAIL: Code = Code::new("spaces.names.mail");
+    /// A label taken in the registry, though free in the zone.
+    pub const REGISTERED: Code = Code::new("spaces.names.registered");
+    /// A zone lender's row with no delegation in force: none signed, withdrawn, or for
+    /// another lender or zone.
+    pub const DELEGATION_MISSING: Code = Code::new("spaces.names.delegation.missing");
+    /// A zone lender's row lent to another space than the registry registers the label to.
+    pub const DELEGATION_TO: Code = Code::new("spaces.names.delegation.to");
+    /// A zone lender's row lent for more than its delegation.
+    pub const DELEGATION_FOR: Code = Code::new("spaces.names.delegation.for");
+    /// A delegation not signed by the registry's key, or a key that does not read.
+    pub const DELEGATION_SIGNATURE: Code = Code::new("spaces.names.delegation.signature");
 
     /// Every code, with what it means.
     pub const ALL: &[(Code, &str)] = &[
@@ -115,6 +132,17 @@ pub mod codes {
             MAIL,
             "A zone holds at most 30 mail domains, its apex included.",
         ),
+        (REGISTERED, "A label taken in the registry."),
+        (
+            DELEGATION_MISSING,
+            "No delegation from the registry covers the row.",
+        ),
+        (
+            DELEGATION_TO,
+            "The registry registers the label to another space.",
+        ),
+        (DELEGATION_FOR, "Lent for more than the registry delegates."),
+        (DELEGATION_SIGNATURE, "Not signed by the registry's key."),
     ];
 }
 
@@ -136,7 +164,8 @@ pub fn declaration() -> Declaration {
             .describe("A new name in one of the lender's zones, free on today's date.")
             .input(json!({"type": "object", "required": ["lender"], "properties": {
                 "lender": object(), "zone": {"type": "string"}, "ledger": object(),
-                "reserved": {"type": "array", "items": {"type": "string"}}
+                "reserved": {"type": "array", "items": {"type": "string"}},
+                "registry": {"type": "array", "items": {"type": "string"}}
             }})),
     )
     .tool(
@@ -145,7 +174,8 @@ pub fn declaration() -> Declaration {
             .describe("Whether a label may be lent in one of the lender's zones, and if not why.")
             .input(json!({"type": "object", "required": ["name", "lender"], "properties": {
                 "name": {"type": "string"}, "lender": object(), "zone": {"type": "string"},
-                "ledger": object(), "reserved": {"type": "array", "items": {"type": "string"}}
+                "ledger": object(), "reserved": {"type": "array", "items": {"type": "string"}},
+                "registry": {"type": "array", "items": {"type": "string"}}
             }})),
     )
     .tool(
@@ -196,6 +226,15 @@ pub fn declaration() -> Declaration {
             .describe("What the lender's Worker does with mail for an address of a lent name.")
             .input(json!({"type": "object", "required": ["table", "recipient"], "properties": {
                 "table": object(), "recipient": {"type": "string"}
+            }})),
+    )
+    .tool(
+        tool("delegations")
+            .read()
+            .shareable()
+            .describe("The delegations a registry's record promises: per registration's `delegate` row, the label, the space it is registered to, the zone lender, its zone and what for. The registry's Worker signs them with its lending key; a zone lender reads only its own.")
+            .input(json!({"type": "object", "required": ["registry"], "properties": {
+                "registry": object(), "lender": {"type": "string"}
             }})),
     )
     .tool(
@@ -261,6 +300,9 @@ struct ZoneArgs {
     ledger: Ledger,
     #[serde(default)]
     reserved: Vec<String>,
+    /// The registry's taken labels, for a zone lender under one.
+    #[serde(default)]
+    registry: Vec<String>,
 }
 
 impl ZoneArgs {
@@ -285,7 +327,8 @@ impl ZoneArgs {
             &self.ledger,
             &self.reserved,
             env.day_utc(),
-        ))
+        )
+        .with_registry(&self.registry))
     }
 }
 
@@ -351,6 +394,14 @@ struct CreateArgs {
     uses: Vec<pigeon_web_routes::Use>,
     #[serde(default)]
     until: Option<pigeon_kit::Day>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DelegationsArgs {
+    registry: Record,
+    #[serde(default)]
+    lender: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -461,6 +512,19 @@ impl Pure for Names {
                     &Words::builtin(),
                 )?)
             }
+            "delegations" => {
+                let a: DelegationsArgs = args(input)?;
+                let iat = u64::try_from(env.now_ms).unwrap_or(0);
+                let delegations: Vec<Delegation> = statements_for(&a.registry, iat)
+                    .into_iter()
+                    .filter(|d| {
+                        a.lender
+                            .as_deref()
+                            .is_none_or(|l| d.lender.eq_ignore_ascii_case(l))
+                    })
+                    .collect();
+                output(&json!({"delegations": delegations}))
+            }
             "check_change" => {
                 let a: ChangeArgs = args(input)?;
                 check_change(a.current.as_ref(), &a.next).into_result(json!({"ok": true}))
@@ -505,5 +569,12 @@ mod tests {
     fn its_declaration_checks() {
         let problems = pigeon_kit::declare::check(&super::declaration());
         assert!(problems.is_empty(), "{problems}");
+    }
+
+    #[test]
+    fn the_delegations_are_a_shared_read() {
+        let d = super::declaration();
+        let t = d.find_tool("delegations").expect("declared");
+        assert!(t.shareable && t.access == pigeon_kit::declare::Access::Read);
     }
 }

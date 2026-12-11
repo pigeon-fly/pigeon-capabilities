@@ -431,12 +431,13 @@ impl Space {
         if self.settings.leases.is_none() {
             return Ok(None);
         }
-        let (r, s) = (&self.record, &self.settings);
-        pigeon_spaces_names::lend::leases(&self.record, &self.peers, today, &|name| {
-            lease_host_of(r, s, name).map(|h| pigeon_spaces_names::lend::Origin {
-                origin: h.origin.clone(),
-                forward_to: h.forward_to.clone(),
-            })
+        let s = &self.settings;
+        pigeon_spaces_names::lend::leases(&self.record, &self.peers, today, &|label, zone| {
+            s.lease_host(label, zone)
+                .map(|h| pigeon_spaces_names::lend::Origin {
+                    origin: h.origin.clone(),
+                    forward_to: h.forward_to.clone(),
+                })
         })
         .map(Some)
     }
@@ -599,10 +600,13 @@ pub fn carries(record: &Record, settings: &HostSettings) -> Carries {
 pub fn peers(record: &Record, settings: &HostSettings) -> Result<Vec<Record>, Problems> {
     let mut out = lenders(record, settings)?;
     if !settings.is_borrower() || (owns_zone(record) && !record.lend.is_empty()) {
-        out.extend(pigeon_spaces_names::stand_in::borrowers(record, &|name| {
-            !name.eq_ignore_ascii_case(&record.id)
-                && lease_host_of(record, settings, name).is_some()
-        })?);
+        out.extend(pigeon_spaces_names::stand_in::borrowers(
+            record,
+            &|label, zone| {
+                !label.eq_ignore_ascii_case(&record.id)
+                    && settings.lease_host(label, zone).is_some()
+            },
+        )?);
     }
     Ok(out)
 }
@@ -619,24 +623,6 @@ fn lenders(record: &Record, settings: &HostSettings) -> Result<Vec<Record>, Prob
 /// Whether the record names a zone of its own (a `[[zone]]`; a borrowed name is never one).
 fn owns_zone(record: &Record) -> bool {
     !record.zones.is_empty()
-}
-
-/// Where the lease of `label` is forwarded: the settings' entry for the first `[[lend]]` row
-/// of that label, by its full host, then by the label.
-fn lease_host_of<'a>(
-    record: &Record,
-    settings: &'a HostSettings,
-    label: &str,
-) -> Option<&'a pigeon_spaces::host::LeaseHost> {
-    let zone = record
-        .lend
-        .iter()
-        .find(|l| l.name == label)
-        .and_then(|l| l.zone.as_deref().or(record.primary_zone()));
-    match zone {
-        Some(z) => settings.lease_host(label, z),
-        None => settings.lend.get(label),
-    }
 }
 
 /// The names a space answers on besides its zones: each name it borrows, and its own lease's
