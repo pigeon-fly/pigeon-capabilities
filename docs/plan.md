@@ -1510,3 +1510,51 @@ blob with the same bytes and is harmless. `stage_large` (objects of 16 MiB or mo
 apart from `stage`, so the next dry run separates the source's round trips from its throughput.
 For damp-jazz, 4 shards: its large objects are held two at a time anyway, and 8 spends the
 subrequest cap faster for little more.
+
+## M: a space's mail on several zones
+
+Decided 2026-12-11 with the owner. A space already holds any number of zones: the record's
+`[[zone]]` is a list with exactly one primary, the route table compiles each, `spaces.plan`
+plans each zone's custom domains and DNS, the account read and the ledger keep Email Routing
+per zone, a minted key is scoped to the zones its step touches, and the Worker's
+`takes_mail_to` accepts a recipient at any own zone. Mail is the one layer that assumes one
+domain: `email.receive`'s options name one `domain` and one forward, `decide` takes the
+settings' domain rather than the recipient's, and `spaces.plan`'s `mail::wanted` makes one
+`Mail`. So a second zone serves a site but never gets Email Routing, and if its mail reached
+the Worker it would be filed under the first zone.
+
+**The options.** `email.receive`'s top-level options become the defaults, and a new `domains`
+map names the zones that receive mail, each row overriding `addresses`, `catch_all`,
+`forward_to` or `forward_scope`:
+
+```toml
+[capabilities."email.receive".options]
+addresses = ["mail"]
+catch_all = true
+forward_to = "owner@example.org"
+forward_scope = "all"
+
+[capabilities."email.receive".options.domains."example-b.test"]
+
+[capabilities."email.receive".options.domains."example-c.test"]
+forward_to = "mail@home-a.example.test"
+```
+
+- Without `domains`, nothing changes: one domain, `domain` or the primary zone, read as before.
+- With it, exactly the zones listed receive mail (a zone added for a site never gets MX), each
+  one of the record's own zones (a borrowed name's mail stays the lender's handover); `domain`
+  with `domains` is refused.
+- The checks run per domain; a destination on any of the space's mail domains is a
+  self-forward. A destination that is the space's own borrowed name is allowed with a warning:
+  it comes back by the lender's handover, so the message is stored twice.
+- No count limit. One proposal reads at most `MAX_ALSO_ZONES` (4) zones the record does not
+  name yet, so more are added four at a time.
+- Found on the way: `spaces.plan` read an absent `catch_all` as off and `email.receive` as on;
+  both read it as on now.
+
+| Phase | What | Done when |
+|---|---|---|
+| M1 | `email.receive` 0.1.1: `domains`, `for_domain`, `mail_domains`; `decide` by the recipient's domain; `addresses_set`/`forward_set` per domain; `status` per domain; the console table | fixtures: two domains forward each to their own; a third is refused; flat options unchanged |
+| M2 | `spaces.plan` 0.8.0: `wanted` gives a `Mail` per domain; Email Routing, rules and review per zone; destinations shared across them | fixtures: three zones plan three routings and catch-alls and two destinations; a dropped zone loses only its rule |
+| M3 | the runtime Worker and CLI: forward by the recipient's domain; `pigeon status` and `forward_set --domain` per domain | native tests: zone A's mail forwards to A's destination, zone B's to B's; the lent name only by handover |
+| M4 | runtime release; a space opts in (windy-glue: willowgraysen.com beside noisypigeon.com) | its proposal plans the new zone's mail only; the existing zone's steps read ok |
