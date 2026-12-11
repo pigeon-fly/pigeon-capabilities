@@ -1,0 +1,42 @@
+summary = "Flat options with no `catch_all` on a space whose only mail domain is the name lent to it: unchanged by `catch_all` now defaulting to on, as a lent name receives at mail@ alone and the space makes no Email Routing step and no rule; only its forward destination is added."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "plan"
+
+[input.record]
+id = "rough-pear"
+title = "Tenant B"
+account = { kind = "linked", account_id = "00000000000000000000000000000002" }
+worker = "rough-pear"
+borrow = [{ name = "rough-pear.example.test", from = "tenant-a" }]
+site = [{ name = "main", bucket = "rough-pear-site" }]
+route = [{ hosts = ["rough-pear.example.test"], site = "main" }]
+
+[input.record.capabilities."email.receive"]
+options = { addresses = ["mail"], forward_to = "user@example.org" }
+
+[[input.peers]]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+zone = [{ name = "example.test", primary = true }]
+lend = [{ name = "rough-pear", to = "rough-pear", for = ["site", "mail"] }]
+
+[input.resolved]
+space = "rough-pear"
+home = false
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000002"
+workers_dev = "example-sub"
+
+[expect.output]
+stopped = false
+changes = 4
+lines = [
+  "create bucket rough-pear-site",
+  "upload Worker rough-pear",
+  "turn on rough-pear's workers.dev address",
+  "add forward destination user@example.org: the provider emails it a link to verify",
+  "waits: forward destination user@example.org: the provider emails it a link once it is added; forwarding waits until it is verified",
+]
