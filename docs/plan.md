@@ -1815,3 +1815,215 @@ any `fetch` that failed, and only the code was kept. Runtime 0.12.1 keeps the la
 each code in the run's own timings (`Timings::messages`, URL queries left out, never shared) and
 pauses a quarter of a second before a first retry (`BACKOFF_MS` 250 ms, then 5 s). The
 message decides the fix proper.
+
+## L: lent names on a space's own zone, pigeon.fly as the registry
+
+Proposed 2026-12-11 with the owner. windy-glue's zone, willowgraysen.com, lends first-level
+names to the owner's spaces as pigeon.fly does today:
+
+- `windy-glue.willowgraysen.com` is windy-glue's, beside `windy-glue.pigeon.fly`: its console,
+  its federation identity, and `mail@windy-glue.willowgraysen.com`.
+- `damp-jazz.willowgraysen.com` is damp-jazz's, beside `damp-jazz.pigeon.fly`: its headless
+  federation endpoints, and `mail@damp-jazz.willowgraysen.com`.
+
+Then the services that know the `mail@…pigeon.fly` addresses move to the new ones, and
+pigeon.fly stops serving lent names. **pigeon.fly is not retired: it becomes the registry.**
+Every lent label stays registered there, and a registration can hand any of its capabilities to
+another zone. pigeon.fly then serves nothing for a name whose capabilities are all handed over,
+but keeps the name, so it can never go to anyone else.
+
+**Decided with the owner.**
+
+- **One label, one space, across the federation.** A lent label is its space's id. Every lender
+  in the federation may lend a label only to the space pigeon.fly registered it to. So
+  `damp-jazz` may be lent by pigeon.fly and by willowgraysen.com, both to damp-jazz, and by no
+  lender to anyone else. A label stays registered while its capabilities are handed elsewhere,
+  and the 180-day reuse delay starts only when the registration itself ends.
+- **pigeon.fly's registration is the anchor; a zone lends by delegation.** pigeon-fly's
+  `[[lend]]` row for a label gains a `delegate`: which space may lend the label, under which of
+  its zones, for which capabilities. A zone lender's `[[lend]]` row is valid only with a
+  matching delegation, signed by pigeon-fly's lending key.
+- **Independent control on each side.** Each capability (`site`, `mail`) of each name is turned
+  on and off separately: on pigeon.fly by its `[[lend]] for`, on the zone by the zone lender's
+  `[[lend]] for` (within the delegation), and the delegation itself by pigeon-fly. Each change is
+  one proposal of one space. Each space keeps its own runtime pin.
+
+**What blocks it today** (read from the code, runtime 0.12.0):
+
+1. **A borrower lends nothing.** `spaces.core`'s host check refuses `[leases]`, `[lend_key]` or
+   `[lend]` beside a `[lender]` (`host.rs`: "a borrower ([lender]) lends nothing"). windy-glue
+   borrows `windy-glue.pigeon.fly`, so it cannot lend. In the Worker, a borrower never consults a
+   lease table (`runtime.rs`: `!s.borrower() && serve::lent(..)`).
+2. **A space never lends to itself.** Refused by `check_peer` ("a space does not grant
+   itself"), by the offer check in `spaces.names` and by "a borrowed name is not in the space's
+   own zones". At runtime the lender would forward to its own `workers.dev` address, which it
+   serves as its own preview, and the borrower side would check the signature against
+   pigeon-fly's pin.
+3. **One lender per borrower.** `[lender]` is one table: one name, one key. The Worker refuses a
+   forwarded request whose `x-pigeon-lent` is not that one name. damp-jazz cannot take both names
+   at once.
+4. **The console's name is fixed.** It is `[lender].name` for a borrower, else the primary zone's
+   apex (`worker/src/space.rs`, the CLI's `console_name`). That name is also the federation
+   identity (the issuer, `https://<name>`, and the `aud` checked on every call) and the passkeys'
+   RP ID. There is no alias: a peer's `[[trust]]` row pins one issuer.
+5. **No passkey enrolment on a second domain.** `identity.passkeys`' `enrolled(person, rp_id)`
+   documents "enrolling one on a new console domain is approved with a passkey they already
+   have", but nothing calls it: there is no such ceremony.
+6. **No registry.** `Taken` is one lender's view of one zone: its reserved labels, routes and
+   leases. Nothing checks a label against another lender's.
+
+### The model
+
+```toml
+# pigeon-fly's record: the registration. `for` is what pigeon.fly still serves itself;
+# `delegate` is what windy-glue may serve for the label under willowgraysen.com.
+[[lend]]
+name = "damp-jazz"
+to = "damp-jazz"
+for = ["site", "mail"]
+delegate = [{ lender = "windy-glue", zone = "willowgraysen.com", for = ["site", "mail"] }]
+
+# windy-glue's record: the zone lender. Each row needs pigeon-fly's delegation.
+[[lend]]
+name = "damp-jazz"
+zone = "willowgraysen.com"
+to = "damp-jazz"
+for = ["site", "mail"]
+registry = "pigeon-fly"
+
+# windy-glue's own name on its own zone: a lease to itself (L3), only for its own id.
+[[lend]]
+name = "windy-glue"
+zone = "willowgraysen.com"
+to = "windy-glue"
+for = ["site", "mail"]
+registry = "pigeon-fly"
+
+# damp-jazz's record: two borrowed names, both labelled with its id.
+[[borrow]]
+name = "damp-jazz.pigeon.fly"
+from = "pigeon-fly"
+
+[[borrow]]
+name = "damp-jazz.willowgraysen.com"
+from = "windy-glue"
+```
+
+- **A registration with `for = []`** holds its label and serves nothing on pigeon.fly: no
+  route through its lease table, no mail onboarding, no rule. When no row serves anything, the
+  lender's plan drops the wildcard record and route, and the wildcard MX and SPF.
+- **The delegation statement.** Applying a `delegate` makes pigeon-fly's Worker sign, with
+  `LEND_KEY`, `{label, to, lender, zone, for, iat}` for each row. Withdrawing a delegation, or
+  narrowing its `for`, signs a new statement that replaces it. windy-glue reads the statements
+  through federation (a new shared read, `spaces.names.delegations`, in pigeon-fly's `[[share]]`
+  and windy-glue's `[[accept]]`) on the executor's schedule (every ten minutes) and on every
+  plan. A label whose statement is gone or narrower is answered as never given, and its mail is
+  refused at once, before any plan runs: pigeon-fly alone can stop willowgraysen.com from serving
+  a name. The plan then shows windy-glue's row as over its delegation, and the owner removes it.
+- **The registry's key** is pinned in the zone lender's host settings, as a borrower pins its
+  lender's key today: `[registry] space = "pigeon-fly"`, `key = "<lending key's public half>"`.
+- **Uniqueness.** A zone lender with `[registry]` lends only labels the registry delegates to it.
+  pigeon.fly's `Taken` stays the one namespace.
+- **A new name** is generated by the zone lender and registered in both spaces. windy-glue's
+  `create` and `propose` read the registry's `Taken` through the same share (pigeon.fly confirms
+  the label is free), generate a label, and write both rows: pigeon-fly's registration
+  (`for = []`, with `delegate` to windy-glue) and windy-glue's `[[lend]]`. The two proposals are
+  made together and approved together on windy-glue's console. pigeon-fly's applies first and
+  checks the label against `Taken` again, so of two racing names the registry refuses the
+  second; windy-glue's row is refused until its delegation statement exists. pigeon.fly serves
+  nothing for a name registered this way.
+- **A host may lend and borrow.** `[lender]` becomes a list (`[[lender]]`; one table is still
+  read as a list of one), one entry per borrowed name, each with its own key and `for`. A space
+  that owns a zone may hold `[leases]`, `[lend_key]` and `[lend]` beside its `[[lender]]`
+  entries. The Worker checks a forwarded request against the entry whose name is in its
+  `x-pigeon-lent`.
+- **The console's name** becomes a setting, `console_name`, in host settings: one of the
+  space's borrowed names or its own lent names, defaulting to today's choice. The console
+  answers on every name the space has (each with its own RP ID). The federation identity is
+  `https://<console_name>`, and every other console name is an alias the Worker also accepts as
+  `aud`.
+- **Peers accept aliases.** A `[[trust]]` row gains `aliases = ["https://…"]`: issuers that
+  verify against the same keys under the same platform label. A platform is relabelled in two
+  proposals: the alias first, then the label.
+
+### Phases
+
+| Phase | Where | What | Done when |
+|---|---|---|---|
+| L0: the owner's checks | windy-glue's account; the session's environment | No `*.willowgraysen.com` DNS record or Worker route, no subdomain Email Routing on willowgraysen.com that pigeon did not set (the plan stops on them). Confirm that a Worker may fetch another Worker's `workers.dev` address in the same account (the handover to damp-jazz); if not, L4 uses a service binding. Add `windy-glue.willowgraysen.com` and `damp-jazz.willowgraysen.com` to the session's authenticated hosts, as the `pigeon.fly` names are today | the account read shows a clean zone; a session reaches both new hosts |
+| L1: the record and settings | `spaces.core`, `spaces.host` | `[[lend]] delegate` and `registry`; `for = []` on a registration; `[[lender]]` as a list, `x-pigeon-lent` matched per entry; a host owning a zone may lend while it borrows; `[registry]`; `console_name`; `[[trust]] aliases`; `[lend."<host>"]` keyed by the full host as well as by label (two zones may lend one label). All additive: today's records and settings read and plan unchanged | fixtures: windy-glue's and damp-jazz's L records check; today's three records check unchanged; a zone lender's row without `registry` under `[registry]` is refused |
+| L2: the registry | `spaces.names`, `spaces.federation` | The delegation statement (sign, verify, replace); `check` of a zone lender's row against it (label, `to`, zone, `for` within); `Taken` from the registry's labels; the share `spaces.names.delegations`; the self-lease allowed only where `to` is the lender's own id and `registry` delegates it (every other self-grant still refused) | fixtures: a delegated row checks; a row past its delegation, a label delegated to another space, and a self-lease of another label are refused; a narrowed statement narrows |
+| L3: the plan | `spaces.plan` | A borrower with a zone carries a lender's steps: the wildcard AAAA and route on `*.willowgraysen.com`, a mail lease's subdomain onboarding, explicit AAAA, `mail@<host>` rule, and the zone's wildcard MX and SPF beside the apex's catch-all. The self-lease plans its mail and DNS like any lease, and no origin or forward destination of its own. A registration with `for = []` plans nothing; the last one serving removes the wildcard and route | fixtures: windy-glue's L record plans two mail subdomains and the wildcard beside its custom domains and catch-all, which read ok; pigeon-fly with every row `for = []` plans the wildcard's removal |
+| L4: the Worker and the command line | `runtime/worker`, `runtime/cli`, `identity.passkeys` | Per host: own zone, own lease (served in-process: console, gate and mail as on a borrowed name, no forward or signature; its mail stored, then forwarded with the space's own `email.receive` forward, as the apex's is), lease to another space (forward and handover, as pigeon-fly does), borrowed name (checked against its `[[lender]]` entry). A delegation fetched on schedule and checked on every lent request and message. The console on each name; `console_name` as issuer; aliases taken as `aud`. **A passkey on a new console domain**: signed in on one name, the owner begins enrolment on another; the new credential is kept only after an assertion from an existing passkey, bound to the new RP ID (`enrolled` used, an audit record). The CLI's `console_name` from settings; `pigeon status` shows, per lease, the last message received | native tests: each kind of host answers as its own; a withdrawn delegation answers as never given within one fetch; the second-domain enrolment refuses without the old passkey |
+| L5: release | `runtime/releases/` | One runtime release carrying L1 to L4. Planning crates change, so its `compat.json` lists only itself. Each space upgrades in a proposal of its own before any record change | the three spaces on it; their plans read unchanged |
+
+### Rollout
+
+Each step is one proposal, approved from windy-glue's console (pigeon-fly and damp-jazz are
+headless). A step is done only when `/_pigeon/console/status` shows it applied and its check
+passes. Until step 7 every old name keeps working, so each step can be undone by the reverse
+proposal.
+
+1. **Upgrade** pigeon-fly, damp-jazz, then windy-glue to L5's release, one proposal each.
+2. **pigeon-fly delegates.** `delegate` on the `windy-glue` and `damp-jazz` registrations, to
+   windy-glue under willowgraysen.com, for `site` and `mail`. The share
+   `spaces.names.delegations` to windy-glue. Check: windy-glue's console reads both statements.
+3. **windy-glue lends.** `[registry]`, `[leases]`, `[lend_key]`; the two `[[lend]]` rows;
+   `[lend."damp-jazz"] origin`, and `forward_to` the owner's address (the one windy-glue's own
+   mail forwards to; kept in windy-glue's private settings, never here);
+   `[[accept]]` of `spaces.names.delegations`. Check: `windy-glue.willowgraysen.com` shows the
+   gate, an unknown `*.willowgraysen.com` answers alike, and a test message to each new
+   `mail@` is stored in the right space and reaches the owner's mailbox.
+4. **damp-jazz borrows the second name.** `[[borrow]] damp-jazz.willowgraysen.com`, and a
+   second `[[lender]]` entry with windy-glue's lending key. Check: `pigeon status` from damp-jazz's
+   repository with `--origin https://damp-jazz.willowgraysen.com`.
+5. **windy-glue's console on the new name.** The owner enrols a passkey on
+   `windy-glue.willowgraysen.com`, approved with the existing one. Check: sign in there and
+   approve a no-op proposal.
+6. **Federation moves.** In order, so that no step locks the owner out:
+   1. pigeon-fly and damp-jazz add `aliases = ["https://windy-glue.willowgraysen.com"]` to
+      their `[[trust]]` row for windy-glue. windy-glue adds the damp-jazz alias to its row.
+      Approved from the old console.
+   2. windy-glue sets `console_name = "windy-glue.willowgraysen.com"`, and damp-jazz sets
+      `console_name = "damp-jazz.willowgraysen.com"`. Check: a remote approval from the new
+      console reaches each of pigeon-fly and damp-jazz.
+   3. Relabel: each `[[trust]]` platform, `[[share]]`/`[[accept]]` peer and `approvers` entry
+      moves to the new name. Each headless space's `approvers` lists both names in one proposal
+      and drops the old name in the next, so it always has an approver that works.
+   4. Issue new proposer keys for damp-jazz and pigeon-fly under the new platform names, and
+      revoke the old ones.
+7. **The addresses move (the owner).** Every service that knows `mail@windy-glue.pigeon.fly` or
+   `mail@damp-jazz.pigeon.fly` changes to the willowgraysen.com address. The records follow:
+   the `forward_to` copies that name the old addresses, and pigeon-fly's own `forward_to`, which
+   names `mail@windy-glue.pigeon.fly` and so must move before step 8 (the one change to
+   pigeon-fly's own mail; otherwise its site and mail are exempt). The
+   owner watches `pigeon status`'s last message per lease until the old names are quiet for as
+   long as they choose.
+8. **pigeon.fly stops mail.** pigeon-fly's registrations drop `mail` from `for`. Its plan removes
+   each name's subdomain Email Routing, rule and AAAA, and the wildcard MX and SPF. The
+   borrowers' pigeon-fly `[[lender]]` entries drop `mail`. Check: a message to an old address
+   is refused, and the new ones still arrive.
+9. **pigeon.fly stops serving.** The registrations go to `for = []`. pigeon-fly's plan removes
+   the wildcard and route. The borrowers drop their `*.pigeon.fly` `[[borrow]]` row and its
+   `[[lender]]` entry. The old names answer as names never given: no redirect, nothing linking
+   them to the new names; `damp-jazz.pigeon.fly` stays only as the registry's record. Check:
+   an old name answers byte for byte as an unknown `*.pigeon.fly` name; windy-glue's
+   `[[lend]]` rows still verify against their registrations, and the status of all three
+   spaces reads applied.
+
+**Done when** pigeon.fly serves no lent name and plans no wildcard; both spaces answer only on
+willowgraysen.com; both registrations and their delegations remain; and a lease of either label
+to any other space is refused.
+
+**Settled with the owner (2026-12-11):**
+
+- **Old names after step 9** answer as names never given, with no redirect. They are no longer
+  an external surface; each label stays only as the registry's record of whose it is.
+- **New spaces' names** are generated by the zone lender (windy-glue) once pigeon.fly confirms
+  the label is free, and registered in both spaces (above, "A new name").
+- **Mail at both new names is forwarded** to the owner's address, as the apex's mail is:
+  `mail@windy-glue.willowgraysen.com` by windy-glue's own lease, `mail@damp-jazz.willowgraysen.com`
+  by its lease's `forward_to`.
+- **pigeon-fly's own space is exempt.** Its site at pigeon.fly, `hello@` and its catch-all stay
+  as they are. Only its lent names stop being served, and its own `forward_to` moves off the
+  old address it names (step 7).
