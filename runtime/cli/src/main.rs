@@ -18,7 +18,8 @@
 //!   capability write's subject (`<space>:buckets.import.start`, its change the job) proposed
 //!   in place of a host plan; the console checks it against what its Worker carries and the
 //!   capability's own check, shows its card, and once the owner approves it with a passkey the
-//!   executor checks it again and hands it to the capability (a bucket import is queued).
+//!   executor checks it again and hands it to the capability (a bucket import is queued). A
+//!   headless space's write waits for its approver, who approves it on their own console.
 //! - `approve-delegated <proposal> --grant <id> --reason <text>`: a delegate's proposer key
 //!   approves a capability write's proposal for the owner under a delegation grant the owner
 //!   made with the passkey (plan.md B7); the console checks it against the grant and holds it
@@ -730,11 +731,12 @@ fn write_submission(
     })
 }
 
-/// What `propose-write` prints of the console's answer: the proposal, then its card's lines.
-fn write_proposed_text(answer: &Value, page: &str) -> String {
+/// What `propose-write` prints of the console's answer: the proposal, what it waits for (the
+/// owner's passkey at their page, or a headless space's approver's), then its card's lines.
+fn write_proposed_text(answer: &Value, waits_for: &str) -> String {
     let s = |v: &Value| v.as_str().unwrap_or("?").to_owned();
     let mut out = format!(
-        "proposal {} ({}, {}) waits for the owner's passkey at {page} until {} ms\n",
+        "proposal {} ({}, {}) waits for {waits_for} until {} ms\n",
         s(&answer["id"]),
         s(&answer["write"]),
         s(&answer["digest"]),
@@ -1433,8 +1435,21 @@ async fn main() -> Result<()> {
                     answer["error"].as_str().unwrap_or("no reason given")
                 );
             }
-            let page = format!("{}{}", c.origin(), r.space.console_page());
-            print!("{}", write_proposed_text(&answer, &page));
+            // A headless space's write waits for its approver, on their own console (F1).
+            let s = settings(&r);
+            let waits_for = if s.headless() {
+                format!(
+                    "the passkey of {} on their own console",
+                    s.approvers.join(" or ")
+                )
+            } else {
+                format!(
+                    "the owner's passkey at {}{}",
+                    c.origin(),
+                    r.space.console_page()
+                )
+            };
+            print!("{}", write_proposed_text(&answer, &waits_for));
         }
         Command::ApproveDelegated {
             proposal,
@@ -2072,10 +2087,23 @@ mod tests {
             "expires_ms": 5, "lines": ["Copy a bucket's objects", "it creates, spends"],
         });
         assert_eq!(
-            super::write_proposed_text(&answer, "https://home-a.example.test/console/"),
+            super::write_proposed_text(
+                &answer,
+                "the owner's passkey at https://home-a.example.test/console/"
+            ),
             "proposal 00cc (buckets.import.start, v1:aa) waits for the owner's passkey at \
              https://home-a.example.test/console/ until 5 ms\n  Copy a bucket's objects\n  \
              it creates, spends\n"
+        );
+        assert!(
+            super::write_proposed_text(
+                &answer,
+                "the passkey of owner:home-a@platform-a.example.test on their own console"
+            )
+            .starts_with(
+                "proposal 00cc (buckets.import.start, v1:aa) waits for the passkey of \
+                 owner:home-a@platform-a.example.test on their own console until 5 ms\n"
+            )
         );
     }
 

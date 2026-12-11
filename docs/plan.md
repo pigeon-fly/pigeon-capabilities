@@ -1108,3 +1108,19 @@ Settled (2026-12-10, by the owner):
 - **Later:** grants across federation (a delegate on the approver's platform starting runs on
   the headless space under a grant its owner made there); `pigeon import` into a headless
   space's content bucket (needs B8's deferred minted keys, approved remotely).
+
+Found on the way (F0, F1):
+
+- **The stand-in.** A headless space's write is filed for its one approver through
+  `pigeon_policy::StandIn` (`approvals`' `file_through`); when it runs, `claim_through` reads
+  the approver's slot as the person's while the settings still name them. A headless space
+  naming more than one approver files no write (refused, 422): "one approval" is settled, but
+  not which of several fills it.
+- **Remote decisions name their kind.** `RemoteTarget::kind` (`plan` or `write`) is required
+  in the console's remote begin/finish/reject bodies; a page older than web.console 0.6.0
+  sends none and is refused. `SharedProposal::write` names a write, so F3's start form can
+  show what it proposed.
+- **Time in transit.** `approve_in` judges every remote decision (plans too) at its `iat`,
+  clamped to the last `MAX_LIFETIME_S` and to now; the cron keeps a proposal of a federating
+  space pending `IN_FLIGHT_MS` (6 minutes) past its expiry so an approval in flight is not
+  lost. F2's `/_pigeon/federation/secret` can reuse `decided_at` in `federation.rs`.
