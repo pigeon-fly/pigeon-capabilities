@@ -40,8 +40,8 @@ use serde_json::{Value, json};
 pub use check::{Rules, change_problems, console, validate};
 pub use meaning::{Change, diff, digest, federation_changed, leases_changed};
 pub use record::{
-    Accept, AccessRule, Account, Borrow, Face, Lend, Mount, Place, Record, Redirect, Repo, Route,
-    Selection, Share, Site, Who, Zone, placeholder,
+    Accept, AccessRule, Account, Borrow, Delegate, Face, Lend, Mount, Place, Record, Redirect,
+    Repo, Route, Selection, Share, Site, Who, Zone, placeholder,
 };
 pub use trust::{Trust, TrustKey, trust_changed, trust_peers};
 

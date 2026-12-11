@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.9.0"
+breaking = true
+summary = "Lent names on a space's own zone, under a registry (plan.md L1). `[[lend]]` gains `registry` (a zone lender's row: the space whose registration delegates it) and `delegate` (`Delegate`: on a registration, who else may lend the label, under which zone, for what); `for = []` is a registration that serves nothing. A space leases itself only its own id under a registry (`Lend::own_lease`); every other self-grant is still refused. `[[trust]]` gains `aliases`, other HTTPS origins verified with the same keys (`Trust::issues_as`). Host settings: `[lender]` is one table or a list (`[[lender]]`), `HostSettings::lender` a `Vec<LenderPin>` (`lenders`, `lender_for`, `is_borrower`), one entry written back as the table it was; `[registry]` (`RegistryPin`); `console_name`; `[lend.\"<label>.<zone>\"]` beside `[lend.\"<label>\"]` (`lease_host`). The settings-only rule that a borrower lends nothing moves to spaces.host, which allows it with a zone of its own. Today's records and settings read, check and write as before."
+migration = "`settings.lender` as an `Option` is `settings.lenders().first()` (or `lender_for(host)`); `settings.lender.is_some()` is `is_borrower()`. Rust callers building `Lend` add `registry: None, delegate: Vec::new()`, and building `Trust` add `aliases: Vec::new()`."
+
+[[entry]]
 version = "0.8.1"
 summary = "`Record::mail_at_apex` reads `email.receive`'s `domains` (plan.md M): with them, the space receives mail at each zone they name, so `mail_domains` counts the apex of every such zone against its 30 mail domains."
 

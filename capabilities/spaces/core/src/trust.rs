@@ -7,6 +7,7 @@
 //! owner    = "home-b"                            # its home space there: its owner approves too
 //! issuer   = "https://platform-b.example.test"   # the `iss` its assertions carry
 //! keys     = [{ kid = "k1", public = "B…" }]     # ES256 keys it signs assertions with
+//! aliases  = ["https://platform-c.example.test"] # optional: other `iss` it may sign as
 //! ```
 //!
 //! A row is what lets a space on that platform call in (through `[[share]]` rows naming
@@ -52,6 +53,8 @@ pub fn key_id(public: &str) -> String {
 pub const MAX_TRUST: usize = 16;
 /// The most keys one platform is trusted with at once (a key and its successor, and spares).
 pub const MAX_KEYS: usize = 4;
+/// The most aliases one platform is trusted under at once.
+pub const MAX_ALIASES: usize = 4;
 
 /// Another platform, trusted.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,9 +68,19 @@ pub struct Trust {
     pub issuer: String,
     /// The ES256 keys its assertions are signed with.
     pub keys: Vec<TrustKey>,
+    /// Other HTTPS origins its assertions may name as `iss`, verified with the same keys under
+    /// the same platform: how a platform moves to a new name (the alias first, then the label).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
 }
 
 impl Trust {
+    /// Whether an assertion's `iss` is this platform's: its issuer or one of its aliases,
+    /// exactly.
+    pub fn issues_as(&self, iss: &str) -> bool {
+        self.issuer == iss || self.aliases.iter().any(|a| a == iss)
+    }
+
     /// The other platform's home space, the subject's `peer` for the `trust` write.
     pub fn peer(&self) -> SpaceRef {
         SpaceRef::remote(self.platform.clone(), self.owner.clone())
@@ -156,6 +169,30 @@ pub fn check(r: &Record, out: &mut Problems) {
                 ),
             ));
         }
+        if t.aliases.len() > MAX_ALIASES {
+            out.push(problem(
+                format!("{at}.aliases"),
+                format!("at most {MAX_ALIASES} aliases"),
+            ));
+        }
+        for (j, a) in t.aliases.iter().enumerate() {
+            let aat = format!("{at}.aliases.{j}");
+            if !https_origin(a) {
+                out.push(problem(
+                    aat,
+                    format!(
+                        "`{a}` must be an HTTPS origin, such as https://platform-b.example.test"
+                    ),
+                ));
+            } else if *a == t.issuer {
+                out.push(problem(
+                    aat,
+                    format!("`{a}` is the issuer: an alias is another origin"),
+                ));
+            } else if t.aliases[..j].contains(a) {
+                out.push(problem(aat, format!("`{a}` is listed twice")));
+            }
+        }
         if t.keys.is_empty() || t.keys.len() > MAX_KEYS {
             out.push(problem(
                 format!("{at}.keys"),
@@ -210,5 +247,6 @@ fn norm(t: &Trust) -> Trust {
     let mut t = t.clone();
     t.platform = t.platform.to_ascii_lowercase();
     t.keys.sort_by(|a, b| a.kid.cmp(&b.kid));
+    t.aliases.sort();
     t
 }
