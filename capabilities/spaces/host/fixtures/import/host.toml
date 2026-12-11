@@ -1,5 +1,5 @@
-# The host settings of fixtures/import/space.toml: the five buckets by role, the content
-# bucket among them, and a console, whose executor runs approved imports.
+# The host settings of fixtures/import/space.toml: the four buckets by role, the imports going
+# into the data bucket (plan.md, B10), and a console, whose executor runs approved imports.
 runtime = "0.5.0"
 compatibility_date = "2026-11-01"
 console = true
@@ -9,6 +9,5 @@ public = "home-a-public-site"
 gated = "home-a-gated-site"
 data = "home-a-data"
 audit = "home-a-data-audit"
-content = "home-a-content"
 
 [audit]

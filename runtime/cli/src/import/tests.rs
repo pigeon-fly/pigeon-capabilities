@@ -1,5 +1,6 @@
-//! The local importer on fakes: an S3 server in memory (the source bucket and R2's `CONTENT`
-//! both, signed requests checked), temporary folders, and a clock that moves only when told.
+//! The local importer on fakes: an S3 server in memory (the source bucket and R2's content
+//! bucket both, signed requests checked), temporary folders, and a clock that moves only when
+//! told.
 //! Every `buckets.import` transcript replays through the host; a folder is imported end to end;
 //! a run cut dead after any number of batches resumes with no object recorded or written
 //! twice; Ctrl-C (and a stop file) stops it cleanly and `--resume` continues it; a pigeon
@@ -1548,6 +1549,21 @@ fn a_job_is_admitted_only_into_this_space_s_content_bucket() {
     let mut bad = job.clone();
     bad.run = "Not A Run".into();
     assert!(admit(SPACE, Some(&sel), Some(CONTENT_BUCKET), &bad).is_err());
+
+    // plan.md B10: without `[buckets] content` the content bucket is the data bucket.
+    let settings = pigeon_spaces::host::HostSettings::parse(
+        pigeon_spaces::host::PATH,
+        &format!(
+            "runtime = \"0.6.0\"\nconsole = true\ncompatibility_date = \"2026-11-01\"\n\n\
+             [buckets]\npublic = \"home-a-public-site\"\ngated = \"home-a-gated-site\"\n\
+             data = \"{CONTENT_BUCKET}\"\naudit = \"home-a-data-audit\"\n"
+        ),
+    )
+    .unwrap();
+    assert_eq!(settings.content_bucket(), Some(CONTENT_BUCKET));
+    assert!(admit(SPACE, Some(&sel), settings.content_bucket(), &job).is_ok());
+    let e = admit(SPACE, Some(&sel), None, &job).unwrap_err();
+    assert!(e.contains("no data bucket"), "{e}");
 }
 
 #[test]

@@ -63,6 +63,8 @@ fn both_old_host_files_read_as_settings() {
     );
     assert_eq!(b.host_name("rough-pear"), "rough-pear");
     assert!(b.console.is_off());
+    // Before `[buckets]` there is no data bucket, so no content bucket either.
+    assert_eq!((b.content_bucket(), b.content_role()), (None, None));
     let l = HostSettings::parse(OLD_PATH, LENDER).expect("lender");
     assert_eq!(l.static_cache, "public, max-age=3600");
     assert_eq!(l.lend.len(), 1);
@@ -240,9 +242,11 @@ fn a_borrower_on_the_runtime_runs_a_console() {
 }
 
 #[test]
-fn a_content_bucket_is_a_fifth_role_and_its_absence_changes_nothing() {
+fn a_content_bucket_is_optional_and_without_it_the_data_bucket_is_the_content_bucket() {
     let without = HostSettings::parse(PATH, BY_ROLE).expect("settings");
-    assert_eq!(without.content_bucket(), None);
+    // B10: the imports go into the data bucket, bound as `DATA`.
+    assert_eq!(without.content_bucket(), Some("rough-pear-data"));
+    assert_eq!(without.content_role(), Some(Role::Data));
     assert_eq!(without.buckets.as_ref().map(|b| b.all().len()), Some(4));
     assert!(!without.to_toml().expect("toml").contains("content"));
 
@@ -252,6 +256,7 @@ fn a_content_bucket_is_a_fifth_role_and_its_absence_changes_nothing() {
     );
     let s = HostSettings::parse(PATH, &with).expect("settings");
     assert_eq!(s.content_bucket(), Some("rough-pear-content"));
+    assert_eq!(s.content_role(), Some(Role::Content));
     let b = s.buckets.as_ref().expect("buckets");
     assert_eq!(b.all().last(), Some(&(Role::Content, "rough-pear-content")));
     assert_eq!(
@@ -271,7 +276,11 @@ fn a_content_bucket_is_a_fifth_role_and_its_absence_changes_nothing() {
 
     // One bucket, one role; a bucket's name.
     let twice = with.replace("\"rough-pear-content\"", "\"rough-pear-data\"");
-    assert!(HostSettings::parse(PATH, &twice).is_err());
+    let e = HostSettings::parse(PATH, &twice).expect_err("the data bucket twice");
+    assert!(e.to_string().contains("Leave `content` out"), "{e}");
+    let gated = with.replace("\"rough-pear-content\"", "\"rough-pear-gated-site\"");
+    let e = HostSettings::parse(PATH, &gated).expect_err("the gated bucket twice");
+    assert!(e.to_string().contains("twice: one bucket, one role"), "{e}");
     let bad = with.replace("\"rough-pear-content\"", "\"Rough_Content\"");
     assert!(HostSettings::parse(PATH, &bad).is_err());
 }

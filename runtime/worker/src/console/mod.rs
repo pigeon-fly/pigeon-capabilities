@@ -186,7 +186,8 @@ pub struct Console<'a, S, H> {
     /// Orders for the `Importer` made by this request or alarm, for its maker to send
     /// ([`imports`]).
     pub imports: std::cell::RefCell<Vec<imports::Order>>,
-    /// The `CONTENT` bucket, when bound: the imports' blobs and run files.
+    /// The content bucket, when bound: the imports' blobs and run files. `DATA`, or `CONTENT`
+    /// when the settings name one (plan.md B10).
     pub content: Option<&'a S>,
     /// The executor's API calls.
     pub http: &'a H,

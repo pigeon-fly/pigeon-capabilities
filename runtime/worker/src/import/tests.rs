@@ -1,5 +1,5 @@
-//! The `Importer` on fakes: SQLite, the `CONTENT` bucket and the source's S3 API in memory.
-//! Every `buckets.import` transcript replays through the host; a run cut into slices of one
+//! The `Importer` on fakes: SQLite, the content bucket (the data bucket since B10) and the
+//! source's S3 API in memory. Every `buckets.import` transcript replays through the host; a run cut into slices of one
 //! batch (its staged object lost between them) ends as one run in one slice does; a stopped run
 //! is continued after its last key; a second run over the same source leaves every object
 //! unchanged; and the source's secret is never stored.
@@ -1312,6 +1312,105 @@ fn a_blob_with_another_blake3_at_its_key_is_a_conflict() {
     let q = pigeon_content::quarantine_key("run-1", &sha).unwrap();
     let o = world.content.objects.borrow()[&q].clone();
     assert_eq!(o.blake3, Some(pigeon_content::blake3_hex(b"hello world\n")));
+}
+
+/// A blob as mail keeps one (`mail.rs`, `pigeon_email::ContentRef::key`): `sha256` in its
+/// metadata (`x-amz-meta-sha256`), no `blake3`, at `prefix` + `blobs/sha256/…`.
+fn mail_blob(world: &World, prefix: &str, bytes: &[u8]) -> String {
+    let at = pigeon_email::ContentRef::of(bytes);
+    let key = format!("{prefix}{}", at.key());
+    world.content.objects.borrow_mut().insert(
+        key.clone(),
+        Obj {
+            bytes: bytes.to_vec(),
+            sha256: Some(at.sha256),
+            blake3: None,
+            content_type: "image/jpeg".into(),
+        },
+    );
+    key
+}
+
+/// plan.md B10: the imports go into the data bucket, where mail keeps its blobs. A blob at the
+/// import's own key with mail's metadata (a SHA-256, no BLAKE3) and the same bytes is the same
+/// blob: `content::decide`'s rule 2 compares SHA-256 and size when the stored side has no
+/// BLAKE3, so the copy is recorded a `duplicate` (`in_r2`), never a conflict, and the blob is
+/// left as it is; a later run finds the sighting in the index and records it `unchanged`.
+#[test]
+fn a_blob_kept_as_mail_keeps_one_is_a_duplicate_not_a_conflict() {
+    let world = World::new(&source());
+    let bytes = b"\xff\xd8 a photo, already a mail part\n";
+    world.s3.put(&format!("{PREFIX}a.jpg"), bytes);
+    let sha = sha256_hex(bytes);
+    let key = mail_blob(&world, "", bytes);
+    assert_eq!(key, blob_key(&sha).unwrap(), "the same address");
+    let before = world.content.objects.borrow()[&key].clone();
+    world.queue(&job("run-1"), &Budget::default());
+    let host = world.host();
+    block(host.start("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    assert_eq!(world.status("run-1"), Status::Done);
+    let lines = world.lines("run-1");
+    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        (lines[0].verdict, lines[0].reason),
+        (Verdict::Duplicate, pigeon_content::Reason::InR2),
+        "{:?}",
+        lines[0]
+    );
+    let r = report(&world, "run-1");
+    assert_eq!(r["counters"]["duplicates"], 1, "{r}");
+    assert_eq!(r["counters"]["uploaded"], 0, "{r}");
+    assert_eq!(r["counters"]["conflicts"], 0, "{r}");
+    assert_eq!(
+        world.content.objects.borrow()[&key],
+        before,
+        "left as it is"
+    );
+    assert!(world.content.keys("quarantine/").is_empty());
+
+    world.queue(&job("run-2"), &Budget::default());
+    block(host.start("run-2")).unwrap();
+    world.drive(&host, "run-2");
+    assert_eq!(world.lines("run-2")[0].verdict, Verdict::Unchanged);
+    assert_eq!(world.content.objects.borrow()[&key], before);
+}
+
+/// In a space with `[buckets]` the Worker's mail bucket is the data bucket under `mail/`, so
+/// a mail part's blob is at `mail/blobs/sha256/…`, apart from the import's `blobs/`: an import
+/// of the same bytes writes a blob of its own and leaves mail's untouched.
+#[test]
+fn a_mail_part_under_mail_is_apart_from_the_import_s_blobs() {
+    let world = World::new(&source());
+    let bytes = b"an attachment\n";
+    world.s3.put(&format!("{PREFIX}a.txt"), bytes);
+    let mail = mail_blob(&world, pigeon_spaces::host::MAIL_PREFIX, bytes);
+    let before = world.content.objects.borrow()[&mail].clone();
+    world.queue(&job("run-1"), &Budget::default());
+    let host = world.host();
+    block(host.start("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    let lines = world.lines("run-1");
+    assert_eq!(lines[0].verdict, Verdict::Upload, "{:?}", lines[0]);
+    let sha = sha256_hex(bytes);
+    assert!(
+        world
+            .content
+            .objects
+            .borrow()
+            .contains_key(&blob_key(&sha).unwrap())
+    );
+    assert_eq!(world.content.objects.borrow()[&mail], before);
+    // Nothing the run wrote is under mail's or the host's prefixes.
+    for k in world.content.keys("") {
+        assert!(
+            k == mail
+                || ["blobs/", "quarantine/", "ingest/"]
+                    .iter()
+                    .any(|p| k.starts_with(p)),
+            "{k}"
+        );
+    }
 }
 
 /// A source holding a zip of three files (one twice) beside a file.

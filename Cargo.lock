@@ -551,7 +551,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-cloudflare"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64",
  "hex",
@@ -1131,7 +1131,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "base64",
  "pigeon-kit",
@@ -1173,7 +1173,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-host"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "pigeon-buckets-import",
  "pigeon-email-receive",

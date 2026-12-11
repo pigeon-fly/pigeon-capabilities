@@ -833,6 +833,45 @@ content = "a-content"
     }
 
     #[test]
+    fn without_a_content_bucket_the_importer_is_bound_and_no_fifth_bucket() {
+        // plan.md, B10: the imports go into `DATA`; nothing is bound as `CONTENT`.
+        let settings = pigeon_spaces::host::HostSettings::parse(
+            pigeon_spaces::host::PATH,
+            r#"
+runtime = "0.2.0"
+console = true
+compatibility_date = "2026-11-01"
+
+[buckets]
+public = "a-public-site"
+gated = "a-gated-site"
+data = "a-data"
+audit = "a-data-audit"
+"#,
+        )
+        .expect("settings");
+        let step: Step = serde_json::from_value(json!({
+            "step": "upload_worker", "name": "worker-a", "module": "v1:00", "routes": "v1:00",
+            "buckets": ["a-gated-site"], "replaces": false,
+            "executor": {"class": "Executor", "tag": "v1", "migrate": true},
+            "importer": {"class": "Importer", "tag": "v2", "migrate": true}
+        }))
+        .expect("a step");
+        let b = crate::apply::bindings_for(&settings, &step, None);
+        assert_eq!(
+            serde_json::to_value(&b).expect("json"),
+            json!([
+                {"type": "r2_bucket", "name": "SITE", "bucket_name": "a-public-site"},
+                {"type": "r2_bucket", "name": "GATED", "bucket_name": "a-gated-site"},
+                {"type": "r2_bucket", "name": "DATA", "bucket_name": "a-data"},
+                {"type": "r2_bucket", "name": "AUDIT", "bucket_name": "a-data-audit"},
+                {"type": "durable_object_namespace", "name": "EXECUTOR", "class_name": "Executor"},
+                {"type": "durable_object_namespace", "name": "IMPORTER", "class_name": "Importer"}
+            ])
+        );
+    }
+
+    #[test]
     fn a_bucket_is_locked_by_one_rule_and_read_back() {
         let step: Step = serde_json::from_value(json!({
             "step": "lock_bucket", "name": "a-data-audit", "replaces": false

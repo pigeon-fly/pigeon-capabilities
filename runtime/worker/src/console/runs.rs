@@ -373,7 +373,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .cfg
             .settings
             .content_bucket()
-            .ok_or("the settings name no content bucket ([buckets] content) to import into")?;
+            .ok_or("the settings name no data bucket ([buckets]) to import into")?;
         let source: SourceSpec = serde_json::from_value(json!({
             "kind": "s3",
             "account": f.account,

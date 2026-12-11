@@ -15,7 +15,7 @@ pigeon: build, plan, propose, bootstrap and apply any space's repository.
 | `pigeon status` | The Worker's version and the proposals' outcomes, from the console (headless or not). |
 | `pigeon proposer-key new [--label TEXT]` | Makes a proposer key for a federating space (headless, typically), prints it once and the request an approver pastes into their console under this space; only the key's hash is in it. |
 | `pigeon lend-key` | Makes a lender's key and keeps its public half. |
-| `pigeon import <FOLDER \| s3://BUCKET/PREFIX> [--dry-run] [--prefix P] [--key K]… [--only-key K]… [--fingerprints] [--reopen-kept-archives]` | Runs a `buckets.import` job here: a folder on this machine, or an S3-compatible bucket, into the space's content bucket (`[buckets] content`) over R2's S3 API, as the Worker's importer would. Ctrl-C (or `pigeon import stop RUN`) stops it after the object in hand. |
+| `pigeon import <FOLDER \| s3://BUCKET/PREFIX> [--dry-run] [--prefix P] [--key K]… [--only-key K]… [--fingerprints] [--reopen-kept-archives]` | Runs a `buckets.import` job here: a folder on this machine, or an S3-compatible bucket, into the space's data bucket (or `[buckets] content`, when the settings still name one) over R2's S3 API, as the Worker's importer would. Ctrl-C (or `pigeon import stop RUN`) stops it after the object in hand. |
 | `pigeon import --resume RUN [--restart] [--drain]` | Continues a run kept here: one cut off from its last snapshot, within the space's pin of `buckets.import`; one stopped as a new run from its checkpoint. |
 | `pigeon import status [RUN]` | The runs kept on this machine for the space, with their counters. |
 
@@ -29,13 +29,16 @@ destination, never committed), `SITE_COMMIT`, `PIGEON_PROPOSE_KEY`.
 ### Importing from this machine
 
 `pigeon import` reads the record's selection of `buckets.import` (its pin and, for a bucket, the
-source it names) and the settings' content bucket. It refuses a space that does not select it,
+source it names) and the settings' content bucket: the data bucket (`<space>-data`), or
+`[buckets] content` when the settings still name one (plan.md B10). It refuses a space that does not select it,
 a pin this pigeon's `buckets.import` does not meet (it carries 0.4: a space pins `^0.4`), and
 a bucket other than the selection's.
 
 - **Keys**, only from the environment and held in memory, never written: `PIGEON_R2_KEY_ID` and
   `PIGEON_R2_SECRET`, an R2 access key for the content bucket (Object Read & Write on that bucket,
-  made in Cloudflare's dashboard: the console does not mint one yet); `PIGEON_SOURCE_KEY_ID` and
+  made in Cloudflare's dashboard: the console does not mint one yet). An R2 key is scoped to a
+  bucket, not a prefix, so a key for the data bucket also writes the space's mail and the
+  console's records: make it for the run and delete it after; `PIGEON_SOURCE_KEY_ID` and
   `PIGEON_SOURCE_SECRET` for a bucket source. The endpoint is
   `https://<account>.r2.cloudflarestorage.com` (the settings' `account` or
   `CLOUDFLARE_ACCOUNT_ID`), or `--dest-endpoint`.

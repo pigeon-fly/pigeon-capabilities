@@ -3,8 +3,9 @@
 //!
 //! Bindings (the upload's metadata): with `[buckets]`, each bucket by its role (`SITE` the
 //! public site and nothing else, `GATED` a site behind the gate, `DATA` mail under `mail/` and
-//! the host's objects under `_pigeon/`, `AUDIT` the audit records, `CONTENT` what
-//! `buckets.import` copies in, when named) and `EXECUTOR`, the executor's Durable Object, and
+//! the host's objects under `_pigeon/`, `AUDIT` the audit records, and `CONTENT` what
+//! `buckets.import` copies in, only when `[buckets] content` names one: without it the
+//! imports go into `DATA`, plan.md B10) and `EXECUTOR`, the executor's Durable Object, and
 //! `IMPORTER`, the importer's, for a space importing buckets; before it, `SITE` (the site bucket, the host's objects in it)
 //! and `MAIL` (the mail bucket). `PIGEON_SPACE` (the record and settings) and `FORWARD_TO`
 //! (plain text; unset, mail is stored, not forwarded). Secrets, kept by every upload: a lender's `LEND_KEY` (signs what it
@@ -137,8 +138,8 @@ struct Stores {
     mail: R2,
     named: Vec<(String, R2)>,
     audit: Option<R2>,
-    /// `CONTENT`, when the settings name it and the Worker is bound to it: `buckets.import`'s
-    /// destination (plan.md, B4).
+    /// `buckets.import`'s destination (plan.md, B4, B10): `DATA`, or `CONTENT` when the
+    /// settings still name a content bucket and the Worker is bound to it.
     content: Option<R2>,
 }
 
@@ -156,12 +157,13 @@ impl Stores {
                         named.push((name.to_owned(), R2::new(env.bucket(role.binding())?, "")))
                     }
                     Role::Audit => audit = Some(R2::new(env.bucket(role.binding())?, "")),
-                    // A Worker uploaded before the bucket was named has no binding: none.
-                    Role::Content => {
-                        content = env.bucket(role.binding()).ok().map(|b| R2::new(b, ""))
-                    }
-                    Role::Data => {}
+                    Role::Content | Role::Data => {}
                 }
+            }
+            // The imports' bucket (B10): `DATA` unless `[buckets] content` names one. A Worker
+            // uploaded before a named one was bound has no `CONTENT`: none.
+            if let Some(role) = s.space.settings.content_role() {
+                content = env.bucket(role.binding()).ok().map(|b| R2::new(b, ""));
             }
         }
         Ok(Stores {
@@ -1484,11 +1486,17 @@ impl Importer {
     fn parts(&self) -> std::result::Result<ImportParts, String> {
         let s = space(&self.env).ok_or("the space does not read")?;
         let state = state_store(&self.env, &s).map_err(err)?;
+        // `DATA`, unless the settings still name a content bucket of its own (B10).
+        let role = s
+            .space
+            .settings
+            .content_role()
+            .ok_or("the space has no buckets by role to import into")?;
         let content = self
             .env
-            .bucket(pigeon_spaces::host::Role::Content.binding())
+            .bucket(role.binding())
             .map(ContentBucket)
-            .map_err(|_| "the Worker has no CONTENT binding")?;
+            .map_err(|_| format!("the Worker has no {} binding", role.binding()))?;
         let record = &s.space.record;
         let mut key_id = None;
         let mut secret_key = None;
@@ -1871,7 +1879,8 @@ impl crate::import::ports::Db for SqlDb {
     }
 }
 
-/// The `CONTENT` bucket through workers-rs, for the importer: `sha256` (and `blake3`) as
+/// The content bucket (`DATA`, or `CONTENT` when the settings name one: plan.md B10) through
+/// workers-rs, for the importer: `sha256` (and `blake3`) as
 /// custom metadata (`x-amz-meta-sha256` through the S3 API), the bytes checked against it on
 /// a single put, create-only writes.
 struct ContentBucket(worker::Bucket);

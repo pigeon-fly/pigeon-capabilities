@@ -1,7 +1,8 @@
 //! What the `Importer` works through, as traits, so it runs natively in tests: its own SQLite
-//! ([`Db`]: the runs, their snapshots and the content index), the `CONTENT` bucket
-//! ([`Content`]), the source's S3 API ([`Fetch`]) and the clock ([`Clock`]). `runtime` binds
-//! them to workers-rs; the tests to fakes in memory.
+//! ([`Db`]: the runs, their snapshots and the content index), the content bucket
+//! ([`Content`]: `DATA`, or `CONTENT` when the settings name one), the source's S3 API
+//! ([`Fetch`]) and the clock ([`Clock`]). `runtime` binds them to workers-rs; the tests to
+//! fakes in memory.
 
 use std::collections::BTreeMap;
 
@@ -84,7 +85,9 @@ pub trait Db {
     fn index(&self, account: &str, bucket: &str, key: &str, known: &Known) -> Result<(), String>;
 }
 
-/// The `CONTENT` bucket. Errors are short texts, never content or a secret.
+/// The content bucket: `DATA`, or `CONTENT` when the settings name one (plan.md B10). It holds
+/// `blobs/`, `quarantine/` and `ingest/` beside mail's `mail/` and the host's `_pigeon/`.
+/// Errors are short texts, never content or a secret.
 #[allow(async_fn_in_trait)]
 pub trait Content {
     /// The object's size and its `sha256` / `blake3` metadata, if anything is at `key`.

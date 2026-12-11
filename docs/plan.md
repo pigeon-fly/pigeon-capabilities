@@ -988,6 +988,23 @@ parent, the pipe closes and the run calls `stop_now` (unix; elsewhere Ctrl-C kil
 takes up the snapshot). A stopped run is continued as a new run from its checkpoint, as the
 console's restart does.
 
+Found on the way (B10): mail is not at `blobs/sha256/…` in `DATA` but at
+`mail/blobs/sha256/…`: the Worker's mail bucket is `DATA` under `mail/` (`mail_prefix`), and
+`ContentRef::key` is relative to it. So an imported copy of a mail part is a blob of its own at
+`blobs/sha256/…`, not mail's blob (the row above says otherwise); nothing conflicts, the bytes
+are kept twice. Deduplicating against mail would mean moving mail's blobs out of `mail/` (or
+the importer looking there too), which is left for a later phase. Where a blob with mail's
+metadata (`x-amz-meta-sha256`, no BLAKE3) is at the import's own key, rule 2 already compares
+SHA-256 and size alone, and the copy is recorded `duplicate` (`in_r2`); `unchanged` is the
+index's verdict, given by the next run. `spaces` 0.8.0: `HostSettings::content_bucket` answers
+the data bucket without `content`, and `content_role` the binding (`DATA` or `CONTENT`) that
+the Worker's `Importer` and console use. Checked that nothing that lists or deletes in `DATA`
+reaches `blobs/`, `quarantine/` or `ingest/`: the console's and federation's sweeps list only
+under `_pigeon/` (`console/…`, `stage/`, `federation/…`), mail lists and deletes only under
+`mail/`, the executor writes and deletes in `DATA` only its own `_pigeon/` keys (a site's
+publish deletes only in that site's bucket), no lifecycle rule is planned, and `pigeon import`
+lists only its source.
+
 **Deferred: keys minted through the console.** (Since B10 the content bucket is the data bucket, and an R2 token can't be narrowed to a prefix: a minted key would write mail and the console's records too. Settle before building it: a separate bucket for local imports, or a Worker route that takes the bytes instead of a key.) The console mints only Cloudflare API tokens for
 its executor (`MINT_KEY`); nothing gives a proposer an R2 key. Until it does, the person supplies
 an R2 access key for the content bucket in the environment (`PIGEON_R2_KEY_ID`,

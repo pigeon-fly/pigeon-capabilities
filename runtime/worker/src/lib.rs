@@ -21,7 +21,8 @@
 //!
 //! A space that selects `buckets.import` runs approved imports in its `Importer` object
 //! ([`import`]): stepped in slices by its alarm, snapshots and the content index in its SQLite,
-//! the bytes copied into the `CONTENT` bucket.
+//! the bytes copied into the space's data bucket (`DATA`; `CONTENT` when the settings still
+//! name a content bucket: plan.md B10).
 //!
 //! [`lend`], [`gate`], [`serve`], [`mail`], [`store`], [`console`] and [`import`] are written
 //! against small traits so they run natively in tests; `runtime` (wasm32 only) binds them to
