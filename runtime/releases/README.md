@@ -72,8 +72,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   (plan.md F) and imports into the data bucket (B10). It carries what 0.7.1 carries inline. B10
   changes spaces 0.8.0, spaces.host 0.4.4 and cloud.cloudflare 0.4.1, but only for a space that
   selects `buckets.import` without `[buckets] content`, which none of the three does; F changes
-  the console's routes and federation, not a plan. Checked against the live Workers' dry plans
-  (0.6.0 for pigeon-fly and damp-jazz, 0.7.1 for windy-glue) when each upgrade was proposed.
+  the console's routes and federation, not a plan. The 0.8.0 `pigeon` planned each of the three
+  against its live Worker's account read (0.6.0 for pigeon-fly and damp-jazz, 0.7.1 for
+  windy-glue): routes as pinned, every step unchanged but the Worker's new version, and
+  pigeon-fly's site published as built (its manifest names site 0.2.7; the files are the same).
 
 | Version | Bundle digest (modules only) |
 |---|---|
