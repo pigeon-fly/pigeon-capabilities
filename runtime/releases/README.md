@@ -76,6 +76,9 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   against its live Worker's account read (0.6.0 for pigeon-fly and damp-jazz, 0.7.1 for
   windy-glue): routes as pinned, every step unchanged but the Worker's new version, and
   pigeon-fly's site published as built (its manifest names site 0.2.7; the files are the same).
+- 0.8.1 plans from 0.6.0 to 0.8.0: it changes only how the Worker's bucket import sends its
+  source's requests (`redirect: "manual"`, where `"error"` made every request fail to build), a
+  Worker change and no planning crate's.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -113,3 +116,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.7.0 | `sha256:0b2391bf7eaa2b3be808f9334808cd39cec741c0c0f23867b57d0c59e056580f` |
 | 0.7.1 | `sha256:3e686dafc1adfaa77fa5a5a2adc1acc28eb962d0e25a2510e602f12e1dcd8b4b` |
 | 0.8.0 | `sha256:ca4da2c0ca8e4d9229d458fabc8ebd46ef54d4c042f463a8f44ffc292ffe118e` |
+| 0.8.1 | `sha256:277cf702aff4a8d9d856f9c1a8ac3f7e44ccb5cbbbf2bd0c17b8a367cb1454df` |
