@@ -1141,7 +1141,7 @@ fn entry_body(
         .and_then(|d| timeline::When::parse(&d.ymd()));
     let on = |item: &str| {
         let (t, date, id) = (t?, date?, c.meta_tracks.of(item)?);
-        timeline::covering(t, id, date)
+        timeline::value_on(t, id, date).map(|v| v.display)
     };
     let meta: Vec<Meta> = c
         .meta
