@@ -13,7 +13,7 @@ use super::*;
 use crate::console::writes::{RUNS, import_start::Queued, run_key};
 
 /// A start of run `run` into home-b, with a budget.
-fn job(run: &str) -> JobSpec {
+pub(super) fn job(run: &str) -> JobSpec {
     JobSpec {
         run: run.into(),
         space: "home-b".into(),
@@ -64,7 +64,7 @@ async fn propose(b: &Console<'_, Memory, NoApi>, job: &JobSpec, seed: u8) -> (St
     )
 }
 
-async fn kept(state: &Memory, id: &str) -> Proposal {
+pub(super) async fn kept(state: &Memory, id: &str) -> Proposal {
     get_json::<_, Proposal>(state, &at::proposal(id))
         .await
         .unwrap()
@@ -72,7 +72,7 @@ async fn kept(state: &Memory, id: &str) -> Proposal {
         .0
 }
 
-fn runs(state: &Memory) -> Vec<String> {
+pub(super) fn runs(state: &Memory) -> Vec<String> {
     state
         .objects
         .borrow()
@@ -83,7 +83,7 @@ fn runs(state: &Memory) -> Vec<String> {
 }
 
 /// home-a's owner's remote ceremony for `target` on home-a: begin, passkey, finish.
-async fn approve(
+pub(super) async fn approve(
     a: &Console<'_, Memory, NoApi>,
     owner: &Owner,
     web: &To<'_>,
@@ -118,7 +118,7 @@ async fn approve(
     json_of(&done)
 }
 
-fn target(id: &str, digest: &str, kind: &str) -> Value {
+pub(super) fn target(id: &str, digest: &str, kind: &str) -> Value {
     json!({"platform": "home-b.example.test", "space": "home-b", "id": id, "digest": digest, "kind": kind})
 }
 

@@ -13,6 +13,12 @@
 //! The console only reads a kept run, except to ask a stop (`stopping`, `stop_asked_ms`, and
 //! [`Order::Stop`]) or to mark a stopped or idle run `abandoned`: the `Importer` owns the
 //! rest ([`super::imports`]).
+//!
+//! **Across federation** (plan.md F3; `crate::federation`'s `runs`): an approver on another
+//! platform reads the latest runs by state and counts alone ([`Console::runs_shared`]), and
+//! stops, abandons, restarts or proposes them from their console; each of those does here
+//! exactly what the owner's does ([`Console::stop_run`], [`Console::abandon_run`],
+//! [`Console::restart_run`], [`Console::propose_form`]), for them, audited as them.
 
 use futures_util::stream::{self, StreamExt as _};
 use pigeon_approvals::record::Via;
@@ -61,10 +67,17 @@ pub fn head(q: &Queued) -> RunHead<'_> {
     }
 }
 
-/// The audit record of the owner's `person` stopping (`Kind::Stopped`) or abandoning
-/// (`Kind::Ended`) run `q` with their session: its approval, digest and key, and the write's
-/// address.
-pub fn run_record(space: &str, q: &Queued, kind: Kind, person: &str, at_ms: i64) -> Record {
+/// The audit record of `person` stopping (`Kind::Stopped`) or abandoning (`Kind::Ended`) run
+/// `q`, signed in `via` (the owner's session here, or an approver's on their console,
+/// `Via::Remote` without a passkey): its approval, digest and key, and the write's address.
+pub fn run_record(
+    space: &str,
+    q: &Queued,
+    kind: Kind,
+    person: &str,
+    via: Via,
+    at_ms: i64,
+) -> Record {
     let (write, did) = match kind {
         Kind::Stopped => ("stop", "stopped"),
         _ => ("start", "abandoned"),
@@ -75,7 +88,7 @@ pub fn run_record(space: &str, q: &Queued, kind: Kind, person: &str, at_ms: i64)
     r.digest = Some(q.subject.clone());
     r.subjects = vec![Address::new(space, pigeon_buckets_import::NAME, write).to_string()];
     r.by = Some(person.to_owned());
-    r.via = Some(Via::Session);
+    r.via = Some(via);
     r.key = Some(q.key.clone());
     r
 }
@@ -200,6 +213,18 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         env: &Env,
     ) -> Result<Reply, Reply> {
         let ask: RunAsk = parse(req.body)?;
+        self.stop_run(&ask, &s.person, Via::Session, env).await
+    }
+
+    /// Asks run `ask.run` to stop for `person`, signed in `via` (here, or on an approver's
+    /// console: plan.md F3): `stopping`, [`Order::Stop`] to the `Importer`, audited once.
+    pub async fn stop_run(
+        &self,
+        ask: &RunAsk,
+        person: &str,
+        via: Via,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
         bad_run(&ask.run)?;
         let stopping = Status::Stopping.word();
         let (mut asked, mut refused) = (false, None);
@@ -235,7 +260,14 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             });
             self.audit(
                 &format!("run-{}-stop", kept.run),
-                &run_record(&self.cfg.space, &kept, Kind::Stopped, &s.person, env.now_ms),
+                &run_record(
+                    &self.cfg.space,
+                    &kept,
+                    Kind::Stopped,
+                    person,
+                    via,
+                    env.now_ms,
+                ),
             )
             .await;
         }
@@ -259,6 +291,18 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         env: &Env,
     ) -> Result<Reply, Reply> {
         let ask: RunAsk = parse(req.body)?;
+        self.abandon_run(&ask, &s.person, Via::Session, env).await
+    }
+
+    /// Gives up run `ask.run`, stopped or idle, for `person`, signed in `via`: `abandoned`,
+    /// nothing ordered, audited once.
+    pub async fn abandon_run(
+        &self,
+        ask: &RunAsk,
+        person: &str,
+        via: Via,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
         bad_run(&ask.run)?;
         let abandoned = Status::Abandoned.word();
         let (mut done, mut refused) = (false, None);
@@ -290,7 +334,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         if done {
             self.audit(
                 &format!("run-{}-abandon", kept.run),
-                &run_record(&self.cfg.space, &kept, Kind::Ended, &s.person, env.now_ms),
+                &run_record(&self.cfg.space, &kept, Kind::Ended, person, via, env.now_ms),
             )
             .await;
         }
@@ -304,6 +348,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// its job again under a new run id, resuming it. The proposal takes the passkey.
     pub(super) async fn run_restart(&self, req: &Req<'_>, env: &Env) -> Result<Reply, Reply> {
         let ask: RunAsk = parse(req.body)?;
+        self.restart_run(&ask, OWNER, env).await
+    }
+
+    /// Proposes, as `by`, a run continuing run `ask.run` from its checkpoint (the owner here;
+    /// an approver from their console, plan.md F3): filed as any write is, for the approvers
+    /// the settings name. Answers the proposal and the run it would start.
+    pub async fn restart_run(&self, ask: &RunAsk, by: &str, env: &Env) -> Result<Reply, Reply> {
         let q = self.run(&ask.run).await?;
         if !view::may_continue(&q.status) {
             return Err(Reply::error(
@@ -341,7 +392,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let subject = start_subject(&job).map_err(|e| Reply::error(422, e))?;
         let reason = format!("continue run {} from its checkpoint", q.run);
         let r = self
-            .file_write(OWNER, WriteSubmission { subject, reason }, env)
+            .file_write(by, WriteSubmission { subject, reason }, env)
             .await?;
         Ok(with_run(r, &next))
     }
@@ -350,10 +401,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// the page proposes ([`super::writes::WRITE_PATH`]) once the owner has read it.
     pub(super) async fn run_check(&self, req: &Req<'_>, env: &Env) -> Result<Reply, Reply> {
         let form: StartForm = parse(req.body)?;
-        let job = self.job_of(&form, env).map_err(|e| Reply::error(422, e))?;
-        let answer = pigeon_buckets_import::Tools::call(env, "check", &json!({"job": job}))
-            .map_err(|p| Reply::error(422, p.to_string()))?;
-        let subject = start_subject(&job).map_err(|e| Reply::error(422, e))?;
+        let (job, answer, subject) = self.check_form(&form, env)?;
         Ok(Reply::json(
             200,
             json!({
@@ -364,6 +412,59 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 "subject": subject,
             }),
         ))
+    }
+
+    /// The start form's job, what `buckets.import`'s `check` answers for it, and its subject.
+    pub fn check_form(
+        &self,
+        form: &StartForm,
+        env: &Env,
+    ) -> Result<(JobSpec, Value, Subject), Reply> {
+        let job = self.job_of(form, env).map_err(|e| Reply::error(422, e))?;
+        let answer = pigeon_buckets_import::Tools::call(env, "check", &json!({"job": job}))
+            .map_err(|p| Reply::error(422, p.to_string()))?;
+        let subject = start_subject(&job).map_err(|e| Reply::error(422, e))?;
+        Ok((job, answer, subject))
+    }
+
+    /// Proposes, as `by`, the start form's job (an approver from their console, plan.md F3):
+    /// checked, then filed as any write is, for the approvers the settings name. Answers the
+    /// proposal and the run it would start.
+    pub async fn propose_form(
+        &self,
+        form: &StartForm,
+        by: &str,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
+        let (job, _, subject) = self.check_form(form, env)?;
+        let reason = if form.reason.trim().is_empty() {
+            "import a bucket".to_owned()
+        } else {
+            form.reason.clone()
+        };
+        let r = self
+            .file_write(by, WriteSubmission { subject, reason }, env)
+            .await?;
+        Ok(with_run(r, &job.run))
+    }
+
+    /// The `imports` read another platform's console calls (plan.md F3): the
+    /// [`view::shared::SHARED_RUNS`] most recently kept runs, each with its `status.json`,
+    /// shared by state and counts alone (`view::shared::shared_run`).
+    pub async fn runs_shared(&self) -> Result<view::shared::SharedRuns, String> {
+        let (runs, _) = self.runs().await?;
+        let shown: Vec<&Queued> = runs.iter().take(view::shared::SHARED_RUNS).collect();
+        let files: Vec<Option<manifest::Status>> = stream::iter(&shown)
+            .map(|q| self.run_file::<manifest::Status>(manifest::status_key(&q.run)))
+            .buffered(index::PARALLEL)
+            .collect()
+            .await;
+        let rows: Vec<RunRow<'_>> = shown
+            .iter()
+            .zip(&files)
+            .map(|(q, st)| view::row(head(q), st.as_ref(), None))
+            .collect();
+        Ok(view::shared::shared_runs(&rows, runs.len()))
     }
 
     /// The job the start form describes: from its source to this space's content bucket,
