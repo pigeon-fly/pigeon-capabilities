@@ -42,6 +42,12 @@
 //!   names: its hash proposed with the proposer key, approved with the owner's passkey in the
 //!   console (a headless space's: one of its approvers', on their console, through
 //!   federation), then the value sent once. `status` lists each slot as set or not.
+//! - `import start [--dry-run] [--prefix P] [--minutes N] [--skip-over-mib N] [--reason R]`
+//!   and `import restart <run>`: a hosted run proposed with the proposer key (plan.md I2): the
+//!   console's start form's job (`runtime.transport::imports`, from the selection and the
+//!   settings), checked here and printed, then `buckets.import.start` proposed; or a stopped
+//!   run's continuation from its checkpoint, as the console's Restart. The space's Worker runs
+//!   it once approved.
 //! - `import <folder | s3://bucket/prefix>`, `import --resume <run>`, `import status [<run>]`,
 //!   `import stop <run>`: a `buckets.import` job run on this machine into the space's content
 //!   bucket over R2's S3 API, with the keys the person gives in the environment, its snapshots
@@ -76,9 +82,9 @@ use pigeon_cloud_cloudflare::machine::run::RunPlan;
 use pigeon_kit::declare::Offer;
 use pigeon_kit::{Day, Env};
 use pigeon_runtime_transport::console::{
-    COMPAT_FILE, Compat, FEATURE_DELEGATED, FEATURE_PLAN, FEATURE_READ_AT, FEATURE_SECRET,
-    FEATURE_SECRET_REMOTE, FEATURE_WRITES, PLAN_PATH, PlanAsked, PlanView, Snapshot, StepView,
-    Submission, WRITE_PATH, WriteSubmission, bundle_digest, space_texts,
+    COMPAT_FILE, Compat, FEATURE_DELEGATED, FEATURE_PLAN, FEATURE_READ_AT, FEATURE_RESTART,
+    FEATURE_SECRET, FEATURE_SECRET_REMOTE, FEATURE_WRITES, PLAN_PATH, PlanAsked, PlanView,
+    Snapshot, StepView, Submission, WRITE_PATH, WriteSubmission, bundle_digest, space_texts,
 };
 use pigeon_runtime_transport::{ApiObjects, Keys, Memory, Runner};
 use pigeon_spaces::host::{HostSettings, PATH};
@@ -202,12 +208,16 @@ enum Command {
     /// Print this build's release.json: the runtime's version and the capabilities its Worker
     /// runs inline, at their versions (plan.md D1). Written into each release folder.
     ReleaseJson,
-    /// Import a folder on this machine, or an S3-compatible bucket, into the space's content
-    /// bucket (`buckets.import`, run here): `pigeon import <folder | s3://bucket/prefix>`,
-    /// `--resume <run>`, `status [<run>]`, `stop <run>`. Ctrl-C stops it after the object in
-    /// hand. Keys only from the environment: PIGEON_R2_KEY_ID and PIGEON_R2_SECRET for the
-    /// content bucket (the data bucket, unless [buckets] content names one),
-    /// PIGEON_SOURCE_KEY_ID and PIGEON_SOURCE_SECRET for a bucket source.
+    /// Imports into the space's content bucket (`buckets.import`). Two kinds, kept apart:
+    /// `pigeon import start` and `restart <run>` PROPOSE a hosted run, which the space's
+    /// Worker runs once its approver approves it with the passkey (nothing runs here; only the
+    /// proposer key is needed). `pigeon import <folder | s3://bucket/prefix>`, `--resume
+    /// <run>`, `status [<run>]` and `stop <run>` RUN an import on this machine (a folder
+    /// named `start`, `restart`, `status` or `stop` is given as `./start`); Ctrl-C stops it
+    /// after the object in hand. Keys for a run here only from the environment:
+    /// PIGEON_R2_KEY_ID and PIGEON_R2_SECRET for the content bucket (the data bucket, unless
+    /// [buckets] content names one), PIGEON_SOURCE_KEY_ID and PIGEON_SOURCE_SECRET for a
+    /// bucket source.
     Import(Box<import::command::ImportArgs>),
 }
 
@@ -658,8 +668,13 @@ async fn plan_direct(
 }
 
 fn console(r: &Repo, args: &Args) -> Result<Console> {
-    let origin = match (&args.origin, console_name(r)) {
-        (Some(o), _) => o.clone(),
+    console_at(r, args.origin.as_deref())
+}
+
+/// `r`'s console at `origin`, or on the space's name.
+fn console_at(r: &Repo, origin: Option<&str>) -> Result<Console> {
+    let origin = match (origin, console_name(r)) {
+        (Some(o), _) => o.to_owned(),
         (None, Some(name)) => format!("https://{name}"),
         (None, None) => bail!("the space has no name to reach its console on: pass --origin"),
     };
@@ -712,6 +727,134 @@ fn proposer_text(key: &str, r: &ProposerRequest) -> String {
         platform = r.platform,
         days = host::PROPOSER_TTL_MS / 86_400_000,
     )
+}
+
+/// Who a write proposed to `r`'s console waits for: the owner's passkey at their page, or a
+/// headless space's approvers' on their own consoles (F1).
+fn waits_for(r: &Repo, c: &Console) -> String {
+    let s = settings(r);
+    if s.headless() {
+        format!(
+            "the passkey of {} on their own console",
+            s.approvers.join(" or ")
+        )
+    } else {
+        format!(
+            "the owner's passkey at {}{}",
+            c.origin(),
+            r.space.console_page()
+        )
+    }
+}
+
+/// Asks at the terminal whether to propose (`question`); `yes`, or no terminal to ask at (an
+/// agent's run), proposes without asking: it is only a proposal, which the approver decides.
+fn confirm_proposal(yes: bool, question: &str) -> Result<()> {
+    use std::io::IsTerminal as _;
+    if !yes && !std::io::stdin().is_terminal() {
+        println!("{question} yes (no terminal to ask at)");
+        return Ok(());
+    }
+    confirm(yes, question)
+}
+
+/// The Worker answering `c`, refused unless its console takes `feature`.
+async fn worker_with(c: &Console, feature: &str, what: &str) -> Result<Live> {
+    let live = live_worker(c).await?;
+    if !live.has(feature) {
+        bail!(
+            "Worker {} does not take {what}: propose runtime {PIGEON} or later first",
+            live.version
+        );
+    }
+    Ok(live)
+}
+
+/// `import start` (plan.md I2): the console's start form from the selection and `a`, its job
+/// made and checked here as the console makes and checks it, printed, then proposed with the
+/// proposer key as `buckets.import.start`; the card and who approves it printed.
+async fn hosted_start(root: &Path, a: &import::command::HostedStartArgs) -> Result<()> {
+    let r = load(root)?;
+    if !settings(&r).runs_executor() {
+        bail!("{PATH} names no console: a hosted run is proposed to a space's console");
+    }
+    let selection = r
+        .space
+        .record
+        .selection(pigeon_buckets_import::NAME)
+        .ok_or_else(|| {
+            anyhow!(
+                "the record selects no buckets.import: its source is named in \
+                 [capabilities.\"buckets.import\"] options, changed by proposing the record"
+            )
+        })?;
+    let form = import::command::hosted_form(&selection.options, a);
+    let account = r
+        .space
+        .account_id(env_var("CLOUDFLARE_ACCOUNT_ID").as_deref())
+        .map_err(|p| anyhow!("the account to write in: {p}"))?;
+    let env = Env::new(now_ms(), os_seed().map_err(|e| anyhow!(e))?);
+    let (job, answer, subject) = pigeon_runtime_transport::imports::check_start(
+        &form,
+        &r.space.record.id,
+        &account,
+        settings(&r),
+        &env,
+    )
+    .map_err(|e| anyhow!("the start does not hold: {e}"))?;
+    print!("{}", import::command::hosted_check_text(&job, &answer));
+    let c = console_at(&r, a.origin.as_deref())?;
+    worker_with(&c, FEATURE_WRITES, "a capability write as a proposal").await?;
+    confirm_proposal(a.yes, &format!("propose run {} for its approval?", job.run))?;
+    let reason = if form.reason.trim().is_empty() {
+        "import a bucket".to_owned()
+    } else {
+        form.reason.clone()
+    };
+    let (status, answer) = c
+        .post_any(WRITE_PATH, &WriteSubmission { subject, reason })
+        .await?;
+    if !(200..300).contains(&status) {
+        bail!(
+            "the console refused it (HTTP {status}): {}",
+            answer["error"].as_str().unwrap_or("no reason given")
+        );
+    }
+    print!("{}", write_proposed_text(&answer, &waits_for(&r, &c)));
+    Ok(())
+}
+
+/// `import restart <run>` (plan.md I2): the run's continuation from its checkpoint proposed
+/// with the proposer key, as the console's Restart proposes it (the Worker reads the run's job
+/// and checkpoint, which only it holds); the card and who approves it printed.
+async fn hosted_restart(root: &Path, run: &str, origin: Option<&str>) -> Result<()> {
+    use pigeon_web_console::host::imports::{RUN_RESTART, RunAsk};
+    let r = load(root)?;
+    if !settings(&r).runs_executor() {
+        bail!("{PATH} names no console: a hosted run is proposed to a space's console");
+    }
+    let c = console_at(&r, origin)?;
+    worker_with(&c, FEATURE_RESTART, "a proposer's restart").await?;
+    let (status, answer) = c
+        .post_any(
+            RUN_RESTART,
+            &RunAsk {
+                run: run.to_owned(),
+            },
+        )
+        .await?;
+    if !(200..300).contains(&status) {
+        bail!(
+            "the console refused it (HTTP {status}): {}",
+            answer["error"].as_str().unwrap_or("no reason given")
+        );
+    }
+    println!(
+        "run {run} continues as run {} from its checkpoint",
+        answer["run"].as_str().unwrap_or("?")
+    );
+    print!("{}", write_proposed_text(&answer, &waits_for(&r, &c)));
+    Ok(())
 }
 
 /// The proposal of `capability`'s write `write` in `space`, its change the JSON `change`.
@@ -865,7 +1008,7 @@ fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -
             "proposal {} ({} min ago, by {}): {}",
             s(&p["id"]),
             ago,
-            s(&p["by"]),
+            host::proposer_words(&s(&p["by"]), p["by_label"].as_str()),
             s(&p["word"])
         ));
         if let Some(reason) = p["outcome"]["reason"].as_str() {
@@ -1475,20 +1618,7 @@ async fn main() -> Result<()> {
                 );
             }
             // A headless space's write waits for its approver, on their own console (F1).
-            let s = settings(&r);
-            let waits_for = if s.headless() {
-                format!(
-                    "the passkey of {} on their own console",
-                    s.approvers.join(" or ")
-                )
-            } else {
-                format!(
-                    "the owner's passkey at {}{}",
-                    c.origin(),
-                    r.space.console_page()
-                )
-            };
-            print!("{}", write_proposed_text(&answer, &waits_for));
+            print!("{}", write_proposed_text(&answer, &waits_for(&r, &c)));
         }
         Command::ApproveDelegated {
             proposal,
@@ -1642,9 +1772,20 @@ async fn main() -> Result<()> {
             );
         }
         Command::Import(args) => {
-            let code = import::command::import(&root, *args).await?;
-            if code != 0 {
-                std::process::exit(code);
+            let import::command::ImportArgs { sub, start } = *args;
+            match sub {
+                Some(import::command::ImportSub::Start(a)) => hosted_start(&root, &a).await?,
+                Some(import::command::ImportSub::Restart { run, origin }) => {
+                    hosted_restart(&root, &run, origin.as_deref()).await?
+                }
+                sub => {
+                    let code =
+                        import::command::import(&root, import::command::ImportArgs { sub, start })
+                            .await?;
+                    if code != 0 {
+                        std::process::exit(code);
+                    }
+                }
             }
         }
         Command::ReleaseJson => {
@@ -2308,5 +2449,169 @@ mod tests {
             ),
             "{t}"
         );
+    }
+
+    /// `pigeon status` names a proposer key by its label before its id (plan.md I3), so an
+    /// agent's proposals are told apart from the owner's; a Worker before the label, or a key
+    /// with none, shows the id as before.
+    #[test]
+    fn status_names_a_proposer_key_by_its_label() {
+        let st = serde_json::json!({
+            "space": "home-b", "worker": "0.8.1", "routes": "v1:aa",
+            "proposals": [
+                {"id": "00aa", "created_ms": 0, "by": "dea7f4ebe1e6", "by_label": "claude",
+                 "word": "waiting", "write": "buckets.import.start"},
+                {"id": "00bb", "created_ms": 0, "by": "0123456789ab", "word": "applied"},
+                {"id": "00cc", "created_ms": 0, "by": "owner", "by_label": null,
+                 "word": "applied"}
+            ]
+        });
+        let t = super::status_text(&st, "0.8.1", "v1:aa", 0);
+        assert!(
+            t.contains("proposal 00aa (0 min ago, by claude (dea7f4ebe1e6)): waiting\n"),
+            "{t}"
+        );
+        assert!(t.contains("proposal 00bb (0 min ago, by 0123456789ab): applied\n"));
+        assert!(t.contains("proposal 00cc (0 min ago, by owner): applied\n"));
+    }
+
+    fn selection() -> serde_json::Map<String, serde_json::Value> {
+        serde_json::json!({
+            "source": "backblaze:home-a", "endpoint": "https://s3.example.test",
+            "region": "us-west-004", "bucket": "photos-a", "prefix": "2024/",
+            "key_id": "${SOURCE_KEY_ID}", "secret": "${SOURCE_SECRET}",
+        })
+        .as_object()
+        .unwrap()
+        .clone()
+    }
+
+    /// `pigeon import start`'s arguments make the console's start form for the same fields
+    /// (plan.md I2): the selection's source, then the flags; and so the same job and subject
+    /// as the console's Check and Propose (`runtime.transport::imports`, which both call).
+    #[test]
+    fn import_start_makes_the_console_s_form_and_job() {
+        use pigeon_buckets_import::{DestSpec, JobSpec};
+        use pigeon_web_console::host::imports::StartForm;
+        let a = super::import::command::HostedStartArgs {
+            dry_run: true,
+            prefix: Some("2024/06/".into()),
+            minutes: Some(45),
+            skip_over_mib: Some(64),
+            max_depth: Some(1),
+            max_entries: Some(100),
+            reason: "a dry run first".into(),
+            ..Default::default()
+        };
+        let form = super::import::command::hosted_form(&selection(), &a);
+        // As the console's page sends it for the same fields.
+        let console = StartForm {
+            dry_run: true,
+            prefix: "2024/06/".into(),
+            max_minutes: Some(45),
+            skip_over_mib: Some(64),
+            max_depth: Some(1),
+            max_entries: Some(100),
+            reason: "a dry run first".into(),
+            ..StartForm::from_options(&selection())
+        };
+        assert_eq!(form, console);
+        // Without flags: the selection's prefix and 60 minutes, as the console's form opens.
+        let plain = super::import::command::hosted_form(&selection(), &Default::default());
+        assert_eq!(plain, StartForm::from_options(&selection()));
+        assert_eq!(plain.max_minutes, Some(60));
+
+        let account = "00000000000000000000000000000001";
+        let settings = pigeon_spaces::host::HostSettings::parse(
+            pigeon_spaces::host::PATH,
+            "runtime = \"0.8.1\"\nconsole = true\ncompatibility_date = \"2026-11-01\"\n\n\
+             [buckets]\npublic = \"home-b-site\"\ngated = \"home-b-gated\"\n\
+             data = \"home-b-data\"\naudit = \"home-b-audit\"\n",
+        )
+        .unwrap();
+        let env = pigeon_kit::Env::test();
+        let (job, answer, subject) = pigeon_runtime_transport::imports::check_start(
+            &form, "home-b", account, &settings, &env,
+        )
+        .unwrap();
+        let mut want = JobSpec {
+            run: job.run.clone(),
+            space: "home-b".into(),
+            source: serde_json::from_value(serde_json::json!({
+                "kind": "s3", "account": "backblaze:home-a", "endpoint": "https://s3.example.test",
+                "region": "us-west-004", "bucket": "photos-a", "prefix": "2024/06/",
+            }))
+            .unwrap(),
+            dest: DestSpec {
+                endpoint: format!("https://{account}.r2.cloudflarestorage.com"),
+                bucket: "home-b-data".into(),
+            },
+            dry_run: true,
+            max_minutes: Some(45),
+            skip_over: Some(64 << 20),
+            ..JobSpec::default()
+        };
+        want.limits.max_depth = 1;
+        want.limits.max_entries = 100;
+        assert_eq!(job, want);
+        assert!(
+            job.run.contains("-backblaze-home-a-photos-a-"),
+            "{}",
+            job.run
+        );
+        assert_eq!(subject.to.to_string(), "home-b:buckets.import.start");
+        let text = super::import::command::hosted_check_text(&job, &answer);
+        assert!(
+            text.starts_with(&format!("run {} (dry run)\n", job.run)),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "  from bucket photos-a of backblaze:home-a at https://s3.example.test \
+                 (us-west-004), keys under 2024/06/\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("  into bucket home-b-data at https://"),
+            "{text}"
+        );
+        assert!(
+            text.contains("  lists from the start\n  stops by itself"),
+            "{text}"
+        );
+        assert!(text.contains("  skips objects over 64 MiB\n"), "{text}");
+        assert!(!text.contains("SOURCE_SECRET"), "{text}");
+    }
+
+    /// `start` and `restart` propose a hosted run; anything else after `import` is still a
+    /// run here, from a folder or a bucket.
+    #[test]
+    fn import_start_proposes_and_a_folder_still_runs_here() {
+        use super::import::command::ImportSub;
+        use clap::Parser as _;
+        let parse = |args: &[&str]| match super::Cli::try_parse_from(args).unwrap().command {
+            super::Command::Import(a) => *a,
+            _ => panic!("not import"),
+        };
+        let a = parse(&[
+            "pigeon",
+            "import",
+            "start",
+            "--dry-run",
+            "--minutes",
+            "30",
+            "--yes",
+        ]);
+        let Some(ImportSub::Start(s)) = a.sub else {
+            panic!("not a hosted start");
+        };
+        assert!(s.dry_run && s.yes && s.minutes == Some(30));
+        let a = parse(&["pigeon", "import", "restart", "20261211-run"]);
+        assert!(matches!(a.sub, Some(ImportSub::Restart { run, .. }) if run == "20261211-run"));
+        let a = parse(&["pigeon", "import", "./start", "--dry-run"]);
+        assert!(a.sub.is_none() && a.start.from.as_deref() == Some("./start"));
+        let a = parse(&["pigeon", "import", "s3://photos-a/2024/"]);
+        assert!(a.sub.is_none() && a.start.from.as_deref() == Some("s3://photos-a/2024/"));
     }
 }

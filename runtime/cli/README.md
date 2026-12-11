@@ -15,6 +15,8 @@ pigeon: build, plan, propose, bootstrap and apply any space's repository.
 | `pigeon status` | The Worker's version and the proposals' outcomes, from the console (headless or not). |
 | `pigeon proposer-key new [--label TEXT]` | Makes a proposer key for a federating space (headless, typically), prints it once and the request an approver pastes into their console under this space; only the key's hash is in it. |
 | `pigeon lend-key` | Makes a lender's key and keeps its public half. |
+| `pigeon import start [--dry-run] [--prefix P] [--minutes N] [--skip-over-mib N] [--max-depth N] [--max-entries N] [--reason R] [--yes]` | Proposes a hosted run (`buckets.import.start`) with the proposer key: the job the console's start form makes from the selection's source, the data bucket and the account's R2, checked here and printed; asked to confirm at a terminal (not with `--yes`, nor without a terminal). The space's Worker runs it once its approver approves it with the passkey. Prints the card and who approves it. |
+| `pigeon import restart RUN` | Proposes a hosted run's continuation from its checkpoint, as the console's Restart (a stopped or idle run). |
 | `pigeon import <FOLDER \| s3://BUCKET/PREFIX> [--dry-run] [--prefix P] [--key K]… [--only-key K]… [--fingerprints] [--reopen-kept-archives]` | Runs a `buckets.import` job here: a folder on this machine, or an S3-compatible bucket, into the space's data bucket (or `[buckets] content`, when the settings still name one) over R2's S3 API, as the Worker's importer would. Ctrl-C (or `pigeon import stop RUN`) stops it after the object in hand. |
 | `pigeon import --resume RUN [--restart] [--drain]` | Continues a run kept here: one cut off from its last snapshot, within the space's pin of `buckets.import`; one stopped as a new run from its checkpoint. |
 | `pigeon import status [RUN]` | The runs kept on this machine for the space, with their counters. |
@@ -25,6 +27,9 @@ one that does not match.
 
 Environment: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `FORWARD_TO` (the lender's forward
 destination, never committed), `SITE_COMMIT`, `PIGEON_PROPOSE_KEY`.
+
+`import start` and `import restart` propose a run the space's Worker makes; every other
+`import` form runs one on this machine (a folder named `start` is given as `./start`).
 
 ### Importing from this machine
 
@@ -62,6 +67,32 @@ a bucket other than the selection's.
   created), each checked by a `HEAD` after (size, SHA-256 and BLAKE3: a blob there with
   another BLAKE3 is a conflict); objects of 16 MiB or more in parts; the run's files under
   `ingest/runs/<run>/`, as the Worker writes them.
+
+## Agents
+
+An agent (Claude, a script) proposes as a proposer of its own, never with the owner's key, so
+its proposals are told apart and it can be cut off alone.
+
+- **Its own key, made where it runs.** In the space's repository, on the agent's machine:
+  `pigeon proposer-key new --label claude`. The key is printed once, with a request that holds
+  only its hash. The key stays in the agent's environment: `PIGEON_PROPOSE_KEY`, or a credential
+  the agent's network proxy puts on requests to the console's host (`Authorization: Bearer`).
+  It is never written to the repository, committed, logged or pasted into a conversation.
+- **Issued and revoked on the approving console**, with the owner's passkey: for a headless
+  space, the owner pastes the request into their own console under that space (Settings ›
+  Trusted spaces › Issue proposer key); for a space with a page, the owner makes a labelled key
+  in Settings › Proposer keys and hands it over the same way. It lasts 90 days; Revoke
+  on the same console refuses its next request.
+- **What it can do.** Read `pigeon status`, `plan`, propose host plans (`propose`) and capability
+  writes (`propose-write`, `import start`, `import restart`). Each proposal waits for the
+  owner's passkey, and its card, `pigeon status`, the approver's Trusted spaces and the audit
+  line say who proposed it: `by claude (dea7f4ebe1e6)`, the key's label and id.
+- **What it can't.** Approve anything (only the owner, with a passkey); stop, abandon or clear
+  anything (a signed-in session); change the selection or the settings except by proposing the
+  record; reach the Cloudflare account. Proposer keys have no scopes yet (plan.md I3, settled
+  for now): an agent's key can propose what any proposer key can, so the owner reads each card;
+  the label is what tells its proposals apart. Source keys are set by the person at `pigeon
+  secret set`'s prompt, never by an agent, whose environment never holds their values.
 
 The site is built with the commit that last changed `.pigeon/site.toml`, `content/` or
 `static/` (`SITE_COMMIT` when set): it seeds what the pages draw, so the same site builds the
