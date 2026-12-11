@@ -192,8 +192,10 @@ enum Command {
     Enrol,
     /// Print the lending key's public half, for a borrower to pin as `[lender] key`.
     LendKey,
-    /// Print the `[[trust]]` row another platform pins for this space's trust key.
-    TrustKey(Args),
+    /// Print the `[[trust]]` row another platform pins for this space's trust key: the issuer
+    /// is the console name's origin. With `--aliases`, the row also lists the space's other
+    /// console names as `aliases`, which a peer pins before the console name moves to one.
+    TrustKey(TrustKeyArgs),
     /// Print what the space's console answers now: the runtime version and route table of the
     /// Worker that answers (against .pigeon/host.toml and the record), and the newest
     /// proposals with their outcomes. Read with the proposer key.
@@ -245,6 +247,15 @@ enum SecretCommand {
         #[command(flatten)]
         args: Args,
     },
+}
+
+#[derive(clap::Args, Clone)]
+struct TrustKeyArgs {
+    #[command(flatten)]
+    args: Args,
+    /// List the space's other console names in the row, as `aliases` (plan.md L4).
+    #[arg(long)]
+    aliases: bool,
 }
 
 #[derive(clap::Args, Clone)]
@@ -688,13 +699,25 @@ fn console_name(r: &Repo) -> Option<String> {
 }
 
 /// The `[[trust]]` row another platform's home record holds for this space: the platform is
-/// its name, the issuer that name's origin, and the key's id follows from the key.
-fn trust_row(platform: &str, owner: &str, public: &str) -> String {
+/// its console name, the issuer that name's origin, each of `aliases` (other console names)
+/// an alias's origin, and the key's id follows from the key.
+fn trust_row(platform: &str, owner: &str, public: &str, aliases: &[String]) -> String {
     let kid = pigeon_spaces::trust::key_id(public);
+    let aliases = if aliases.is_empty() {
+        String::new()
+    } else {
+        let list: Vec<String> = aliases.iter().map(|a| format!("\"https://{a}\"")).collect();
+        format!("aliases = [{}]\n", list.join(", "))
+    };
     format!(
         "[[trust]]\nplatform = \"{platform}\"\nowner = \"{owner}\"\nissuer = \
-         \"https://{platform}\"\nkeys = [{{ kid = \"{kid}\", public = \"{public}\" }}]\n"
+         \"https://{platform}\"\n{aliases}keys = [{{ kid = \"{kid}\", public = \"{public}\" }}]\n"
     )
+}
+
+/// The space's console names other than the console name: what a peer pins as `aliases`.
+fn other_console_names(r: &Repo) -> Vec<String> {
+    r.space.console_names().into_iter().skip(1).collect()
 }
 
 /// A new proposer key from `seed`, as the console makes one (`PROPOSER_PREFIXES`' first and
@@ -915,6 +938,18 @@ const SCAN_PREFIXES_SHOWN: usize = 10;
 
 /// The console's status in words: the Worker against what the repository pins, then one
 /// line per proposal, newest first, with how its run ended.
+/// The status's first line: the console reached, and the console name when it was reached
+/// on another (`--origin`).
+fn console_line(origin: &str, name: Option<&str>) -> String {
+    let origin = origin.trim_end_matches('/');
+    match name {
+        Some(n) if origin != format!("https://{n}") => {
+            format!("console at {origin} (the console name is {n})\n")
+        }
+        _ => format!("console at {origin}\n"),
+    }
+}
+
 fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -> String {
     let s = |v: &Value| v.as_str().unwrap_or("?").to_owned();
     let mark = |live: &str, want: &str| {
@@ -1884,9 +1919,11 @@ async fn main() -> Result<()> {
             if !settings(&r).runs_executor() {
                 bail!("{PATH} has no console: `console = true` gives it one");
             }
-            let st: Value = console(&r, &args)?
+            let c = console(&r, &args)?;
+            let st: Value = c
                 .get(pigeon_runtime_transport::console::STATUS_PATH)
                 .await?;
+            print!("{}", console_line(c.origin(), console_name(&r).as_deref()));
             let want_runtime = settings(&r).runtime.clone();
             let want_routes = r
                 .space
@@ -1934,7 +1971,7 @@ async fn main() -> Result<()> {
             let value = secret_from_stdin()?;
             set_secret(&c, &r, &capability, &slot, value).await?;
         }
-        Command::TrustKey(args) => {
+        Command::TrustKey(TrustKeyArgs { args, aliases }) => {
             let r = load(&root)?;
             let s = settings(&r);
             let loc = s.trust_key().ok_or_else(|| {
@@ -1962,12 +1999,23 @@ async fn main() -> Result<()> {
                     loc.key
                 )
             })?;
-            let platform = match (s.lenders().first(), r.space.record.primary_zone()) {
-                (Some(l), _) => l.name.clone(),
-                (None, Some(z)) => z.to_owned(),
-                (None, None) => bail!("the space has no name: it borrows none and owns no zone"),
-            };
-            print!("{}", trust_row(&platform, &r.space.record.id, &public));
+            // The issuer is the console name (`console_name`, else the first lent name, else
+            // the primary zone's apex), as the Worker signs with.
+            let platform = console_name(&r).ok_or_else(|| {
+                anyhow!("the space has no name: it borrows none and owns no zone")
+            })?;
+            let others = other_console_names(&r);
+            let listed: &[String] = if aliases { &others } else { &[] };
+            print!(
+                "{}",
+                trust_row(&platform, &r.space.record.id, &public, listed)
+            );
+            if !aliases && !others.is_empty() {
+                eprintln!(
+                    "the console also answers on {}: `--aliases` lists them in the row",
+                    others.join(", ")
+                );
+            }
         }
         Command::ProposerKey(ProposerKeyCommand::New { label }) => {
             let r = load(&root)?;
@@ -2245,7 +2293,7 @@ mod tests {
     #[test]
     fn the_trust_row_printed_is_one_a_home_record_holds() {
         let public = pigeon_identity_oauth::exchange::public_key(&[7; 32]).unwrap();
-        let row = super::trust_row("blue-fig.example.test", "blue-fig", &public);
+        let row = super::trust_row("blue-fig.example.test", "blue-fig", &public, &[]);
         let text = format!(
             "id = \"home-a\"\ntitle = \"Home A\"\naccount = {{ kind = \"home\" }}\n\n{row}"
         );
@@ -2258,6 +2306,52 @@ mod tests {
         assert_eq!(t.issuer, "https://blue-fig.example.test");
         assert_eq!(t.keys[0].kid, pigeon_spaces::trust::key_id(&public));
         assert_eq!(t.keys[0].public, public);
+    }
+
+    /// With `--aliases`, the row lists the other console names, and a home record holds it:
+    /// the alias verifies with the same keys (plan.md L4).
+    #[test]
+    fn the_trust_row_with_aliases_is_one_a_home_record_holds() {
+        let public = pigeon_identity_oauth::exchange::public_key(&[7; 32]).unwrap();
+        let row = super::trust_row(
+            "blue-fig.example.test",
+            "blue-fig",
+            &public,
+            &["blue-fig.example-b.test".to_owned()],
+        );
+        assert!(
+            row.contains("aliases = [\"https://blue-fig.example-b.test\"]\n"),
+            "{row}"
+        );
+        let text = format!(
+            "id = \"home-a\"\ntitle = \"Home A\"\naccount = {{ kind = \"home\" }}\n\n{row}"
+        );
+        let record = pigeon_spaces::parse(&text).expect("parses");
+        let mut problems = pigeon_kit::Problems::new();
+        pigeon_spaces::trust::check(&record, &mut problems);
+        assert!(problems.is_empty(), "{problems}");
+        let t = record.trusts("blue-fig.example.test").expect("a row");
+        assert!(t.issues_as("https://blue-fig.example-b.test"));
+        assert!(t.issues_as("https://blue-fig.example.test"));
+    }
+
+    /// `status` names the console it reached, and the console name when that is another.
+    #[test]
+    fn status_names_the_console() {
+        assert_eq!(
+            super::console_line(
+                "https://rough-pear.example.test",
+                Some("rough-pear.example.test")
+            ),
+            "console at https://rough-pear.example.test\n"
+        );
+        assert_eq!(
+            super::console_line(
+                "https://rough-pear.example-b.test/",
+                Some("rough-pear.example.test")
+            ),
+            "console at https://rough-pear.example-b.test (the console name is rough-pear.example.test)\n"
+        );
     }
 
     /// The request `proposer-key new` prints reads back as the console reads it, with the

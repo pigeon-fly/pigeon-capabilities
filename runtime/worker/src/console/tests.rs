@@ -1746,6 +1746,7 @@ fn older_pages_and_settings_are_read_when_opened() {
 }
 
 mod clear_slot;
+mod names;
 mod runs;
 mod writes;
 

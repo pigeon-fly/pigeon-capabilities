@@ -2038,3 +2038,20 @@ zone lend; checks each `[lender]` entry against a `[[borrow]]` labelled with the
 holds `console_name` to the space's names (`Space::console_name`, `console_names`). The Worker
 and the CLI read the console's name through `Space::console_name`; a single lender behaves as
 before.
+
+**L4a built** (the runtime's first half: the console on several names, the federation identity;
+no runtime version moved, nothing released). The console's `Config` holds a relying party per
+`Space::console_names()` name (`parties`, the console name's first and still `rp`); the issuer is
+the console name's origin. Each request is answered with its host's relying party
+(`Console::on(host)`, decided in `console_answer` for a borrower's signed host and a lender's
+own names), so each name has its own passkeys, sign-in, challenges and origin check; sessions stay
+host-only cookies. Every console name's origin is taken as an incoming assertion's `aud`
+(`Config::answers_to`). A passkey on another name: `DOMAIN_BEGIN` and `DOMAIN_FINISH` on the name
+signed in on, the grant kept in the console's state; on the other name the gate's enrolment form
+takes the grant where it takes the first passkey's code, keeps the passkey `approved by` the old
+one, audits it and signs in there; a spent grant is the one refusal. Settings › Passkeys offers
+the other names. `pigeon trust-key` issues as the console name and, with `--aliases`, lists the
+other console names as `aliases`; `pigeon status` names the console it reached. A space with one
+name answers as before. Left for the second half: a lent request verified against the
+`[[lender]]` entry its `x-pigeon-lent` names (the Worker still pins the first), the own lease
+served in-process, the delegation fetch and the zone lender's mail.

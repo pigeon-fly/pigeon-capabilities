@@ -77,7 +77,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let jti = jti_of(&body.assertion).ok_or_else(|| refused("not an assertion"))?;
         let record = &self.cfg.record;
         let incoming = Incoming {
-            audience: self.cfg.origin().to_owned(),
+            audience: self.audience(&body.assertion),
             seen: seen(self.state, &jti).await.map_err(refused)?,
         };
         let rules = rules_for(record, self.cfg.settings.federation);

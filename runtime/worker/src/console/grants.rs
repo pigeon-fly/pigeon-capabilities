@@ -442,7 +442,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 "ok": true,
                 "lines": grants::lines(&g),
                 "binding": binding,
-                "options": request_options(&c, &self.cfg.rp.id, &mine),
+                "options": request_options(&c, &self.rp.id, &mine),
                 "grant": g,
                 "keys": b.keys,
             }),
