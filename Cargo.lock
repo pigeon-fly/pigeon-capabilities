@@ -1114,7 +1114,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-site"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "base64",
  "pigeon-kit",
@@ -1293,7 +1293,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "hex",
  "pigeon-kit",
@@ -1307,7 +1307,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-blocks"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "pigeon-kit",
  "pigeon-kit-testing",
