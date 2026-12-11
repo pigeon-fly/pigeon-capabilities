@@ -44,7 +44,7 @@ use pigeon_kit::Digest;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use pigeon_content_manifest::Timings;
+use pigeon_content_manifest::{Scan, Timings};
 use pigeon_spaces::record::Selection;
 
 use super::super::federation::{IMPORTS, PeerRead};
@@ -219,6 +219,11 @@ pub struct SharedRun {
     /// web.console 0.9.0 still reads a space that has no sharded run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shards: Vec<SharedRun>,
+    /// A scan's figures (plan.md V0): its count, bytes and sizes, never its top-level prefixes
+    /// (they are paths: `content.manifest::Scan::shared`). Left out for a run that is not a
+    /// scan, so a console before web.console 0.9.1 still reads a space that has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan: Option<Scan>,
 }
 
 /// The `imports` read's answer: [`SHARED_RUNS`] of the most recent runs and how many are kept
@@ -336,6 +341,7 @@ pub fn shared_run(r: &RunRow<'_>) -> SharedRun {
         error: r.error.is_some(),
         timings: r.timings.as_ref().map(Timings::shared),
         shards: r.shards.iter().map(shared_run).collect(),
+        scan: h.scan.map(Scan::shared),
     }
 }
 
@@ -673,6 +679,9 @@ pub fn peer_run(p: &PeerRead, run: &str) -> Option<String> {
     if r.error {
         h.push_str("<p class=\"meta\">It has an error line, read on that space only.</p>");
     }
+    if let Some(s) = &r.scan {
+        h.push_str(&super::scan_section(s, false));
+    }
     if let Some(t) = &r.timings {
         h.push_str(&super::timings_section(t));
     }
@@ -731,6 +740,8 @@ mod tests {
             continues: None,
             shards: 1,
             parent: None,
+            scanning: false,
+            scan: None,
         }
     }
 
@@ -759,6 +770,38 @@ mod tests {
             activity: None,
             log: vec!["listing private/2024/".into()],
         }
+    }
+
+    /// A scan's figures cross as counts (plan.md V0): its sizes, never its top-level prefixes,
+    /// which are paths; a run that is not a scan sends none.
+    #[test]
+    fn a_shared_scan_is_counts_without_its_prefixes() {
+        let mut sc = Scan::default();
+        sc.add("private/2024/a.jpg", "", 25_000, false);
+        sc.add("private/2025/b.mov", "", 40 << 20, true);
+        let mut h = head("done");
+        h.scanning = true;
+        h.scan = Some(&sc);
+        let r = shared_run(&row(h, None, None));
+        let shared = r.scan.as_ref().expect("the scan is shared");
+        assert_eq!((shared.objects, shared.large.objects), (2, 1));
+        assert!(shared.prefixes.is_empty());
+        let text = serde_json::to_string(&r).unwrap();
+        assert!(!text.contains("private"), "{text}");
+        let mut p = peer();
+        p.imports = Some(SharedRuns {
+            runs: vec![r],
+            total: 1,
+            selection: None,
+        });
+        let html = peer_run(&p, "r1").expect("shown");
+        assert!(
+            html.contains("Scan") && html.contains("16–256 MiB"),
+            "{html}"
+        );
+        assert!(!html.contains("private"));
+        let plain = shared_run(&row(head("done"), None, None));
+        assert!(!serde_json::to_string(&plain).unwrap().contains("scan"));
     }
 
     /// Where a run's time goes crosses as counts and effect names alone (plan.md T0): a name

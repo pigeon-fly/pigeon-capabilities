@@ -94,8 +94,12 @@ settings still name `[buckets] content` uses that bucket, bound as `CONTENT`, in
   to check: one that does not is recorded failed in its run files.
 - **Slices.** The alarm steps each running run for at most 20 s of wall time or 2000 effect
   batches (`SLICE_MS`, `SLICE_EFFECTS`), never cutting a batch, saves the snapshot (and at
-  every `checkpoint` effect), keeps the record's `status`, `progress`, `updated_ms` and
-  `error`, and re-arms: at once while work remains, at a `sleep`'s end, or in an hour. A
+  every `checkpoint` effect), and re-arms: at once while work remains, at a `sleep`'s end, or
+  in an hour. The record's `status`, `progress`, `timings`, `updated_ms` and `error` are kept
+  at once when the status changes or the run sleeps, and while it runs every 3 slices or
+  every minute, whichever is first (`KEEP_SLICES`, `KEEP_MS`): a running run's figures are
+  at most about a minute old. A sharded run's sums are made after each alarm that kept a
+  shard's record. A
   snapshot is resumed by `decide_resume` within the selection's pin; one idle past 30 days is
   `idle` until the owner starts it again. A run that ends is `done`, `stopped` or `failed`, as
   its report says.

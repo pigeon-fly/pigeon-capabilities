@@ -99,6 +99,7 @@ fn queued(run: &str, status: &str, at: i64) -> Queued {
         stop_asked_ms: None,
         error: Some(format!("{KEY} did not read")),
         parent: None,
+        scan: None,
     }
 }
 

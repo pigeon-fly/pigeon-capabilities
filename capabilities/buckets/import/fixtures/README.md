@@ -1,12 +1,14 @@
 Fixtures for this crate: see kit/fixtures for the formats.
 
-- `tools/`: the job checks, pick-ups, shards, the `start` and `stop` subjects, and a job
+- `tools/`: the job checks (a scan's, and a scan refused as a dry run, in shards and for
+  chosen sizes), pick-ups, shards, the `start` and `stop` subjects, and a job
   that still says `instance`, refused.
 - `runs/`: transcripts from a job: the main path, two pages, a refused job, retries, a dry
   run, an unattested object at the blob's key, the approved time running out, the write
   budget running out, a source that cannot be listed, a run that fingerprints (BLAKE3
   deciding a duplicate and a conflict), a zip's members walked, a zip held whole reopened,
-  and a zip not kept once every member is held.
+  a zip not kept once every member is held, and a scan (plan.md V0) that lists two pages and
+  reads nothing.
 - `snapshots/0.1.0/`: a run recorded mid-page (schema 2, migrated on resume).
 - `snapshots/0.3.0/`: a run the person stopped while a put was in flight (schema 3).
 - `snapshots/0.4.0/`: a run recorded while it walked a zip, a member's head pending (schema 3).

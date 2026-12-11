@@ -185,9 +185,9 @@ pub struct Activity {
 /// looking keys up in the index, reading and hashing an object (`stage`; `stage_large` for one
 /// of a part or more, 16 MiB, read in ranges, so a source's round trips and its throughput are
 /// apart: plan.md T4) or a zip's member, reading a zip's directory, `HEAD` at the destination,
-/// writing a blob (or a member's), a manifest part and a run file. A name not here is not
-/// shared beyond the space.
-pub const TIMED: [&str; 11] = [
+/// writing a blob (`put`; `put_large` for one of a part or more, plan.md V0) or a member's, a
+/// manifest part and a run file. A name not here is not shared beyond the space.
+pub const TIMED: [&str; 12] = [
     "list",
     "lookup",
     "stage",
@@ -196,6 +196,7 @@ pub const TIMED: [&str; 11] = [
     "open",
     "head",
     "put",
+    "put_large",
     "put_member",
     "write",
     "record",
@@ -210,6 +211,27 @@ pub struct Timing {
     pub count: u64,
     pub ms: u64,
     pub bytes: u64,
+    /// Of its runs, those that failed and were asked again after a pause (plan.md V0), and
+    /// those that failed for good (its last try). Left out while 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub retries: u64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub failed: u64,
+}
+
+/// Problem codes a run's timings count by name ([`Timings::problems`]); past them, under
+/// [`OTHER_PROBLEM`].
+pub const PROBLEMS_MAX: usize = 32;
+/// Where a problem code past [`PROBLEMS_MAX`], or not of a code's shape, is counted.
+pub const OTHER_PROBLEM: &str = "other";
+
+/// Whether `code` reads as a problem code (`buckets.s3.answer`): 1 to 64 of a-z, 0-9, `.`,
+/// `_` and `-`. Anything else (a message, a path, a URL) is never kept by name.
+pub fn is_problem_code(code: &str) -> bool {
+    (1..=64).contains(&code.len())
+        && code
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
 }
 
 impl Timing {
@@ -244,6 +266,34 @@ pub struct Timings {
     /// session's objects and bytes, as `Status::read_rate`).
     pub objects_per_s: f64,
     pub bytes_per_s: f64,
+    /// Wall time (plan.md V0): the run's milliseconds since it started, with those of the runs
+    /// it continues; summed over a sharded run's shards (shard time).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub wall_ms: u64,
+    /// Of the wall time, what no effect was under way for: the alarm's own work, the run's
+    /// records and snapshots, and the waits between alarms (`wall_ms` less the time with any
+    /// effect under way: effects that overlap, as a window's (plan.md V1), count once).
+    /// In a run's kept timings (before [`Timings::at`]), the idle time of the runs it continues.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub idle_ms: u64,
+    /// The most bytes the runs of one alarm held at once, of the alarms that stepped it.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub peak_bytes: u64,
+    /// The most subrequests one alarm that stepped it had made by the end of its slice.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub subrequests: u64,
+    /// How many times each problem code was answered for an effect that failed, retried or
+    /// not (plan.md V0): codes only, at most [`PROBLEMS_MAX`] by name, so it may cross as
+    /// counts.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub problems: std::collections::BTreeMap<String, u64>,
+    /// The milliseconds the run paused before asking a failed effect again.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub retry_sleep_ms: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 impl Timings {
@@ -289,9 +339,88 @@ impl Timings {
             mine.count = mine.count.saturating_add(t.count);
             mine.ms = mine.ms.saturating_add(t.ms);
             mine.bytes = mine.bytes.saturating_add(t.bytes);
+            mine.retries = mine.retries.saturating_add(t.retries);
+            mine.failed = mine.failed.saturating_add(t.failed);
         }
+        for (code, n) in &earlier.problems {
+            self.problem(code, *n);
+        }
+        self.retry_sleep_ms = self.retry_sleep_ms.saturating_add(earlier.retry_sleep_ms);
         self.large_objects = self.large_objects.saturating_add(earlier.large_objects);
         self.large_bytes = self.large_bytes.saturating_add(earlier.large_bytes);
+        // A record before wall time was kept counts its effects' time as its wall time: no
+        // idle time is made up for it.
+        let wall = if earlier.wall_ms > 0 {
+            earlier.wall_ms
+        } else {
+            earlier.total_ms()
+        };
+        self.wall_ms = self.wall_ms.saturating_add(wall);
+        if earlier.wall_ms > 0 {
+            self.idle_ms = self.idle_ms.saturating_add(earlier.idle_ms);
+        }
+        self.peak_bytes = self.peak_bytes.max(earlier.peak_bytes);
+        self.subrequests = self.subrequests.max(earlier.subrequests);
+    }
+
+    /// A try of effect `name` failed with problem `codes`: asked again after `sleep_ms` when
+    /// `retried`, else failed for good (plan.md V0). Codes are counted by name (one not of a
+    /// code's shape, or past [`PROBLEMS_MAX`], as [`OTHER_PROBLEM`]).
+    pub fn failure<'c>(
+        &mut self,
+        name: &str,
+        codes: impl IntoIterator<Item = &'c str>,
+        retried: bool,
+        sleep_ms: u64,
+    ) {
+        let e = self.effects.entry(name.to_owned()).or_default();
+        if retried {
+            e.retries = e.retries.saturating_add(1);
+            self.retry_sleep_ms = self.retry_sleep_ms.saturating_add(sleep_ms);
+        } else {
+            e.failed = e.failed.saturating_add(1);
+        }
+        for c in codes {
+            self.problem(c, 1);
+        }
+    }
+
+    fn problem(&mut self, code: &str, n: u64) {
+        let known = is_problem_code(code)
+            && (self.problems.contains_key(code) || self.problems.len() < PROBLEMS_MAX);
+        let key = if known { code } else { OTHER_PROBLEM };
+        let c = self.problems.entry(key.to_owned()).or_default();
+        *c = c.saturating_add(n);
+    }
+
+    /// The alarm that stepped the run held `peak_bytes` at most and had made `subrequests`:
+    /// kept when more than any before.
+    pub fn alarm(&mut self, peak_bytes: u64, subrequests: u64) {
+        self.peak_bytes = self.peak_bytes.max(peak_bytes);
+        self.subrequests = self.subrequests.max(subrequests);
+    }
+
+    /// These timings `elapsed_ms` into the session that keeps them, which had an effect under
+    /// way for `busy_ms` of it: its wall time is that added to the runs' it continues, and its
+    /// idle time what no effect was under way for, added to theirs. With no `busy_ms` (a host
+    /// that measures none), the session's effects are taken to have run one at a time: its
+    /// busy time is their `ms` (every effect's, less those of the runs it continues).
+    pub fn at(&self, elapsed_ms: u64, busy_ms: Option<u64>) -> Timings {
+        let busy = busy_ms.unwrap_or_else(|| self.session_ms());
+        Timings {
+            wall_ms: self.wall_ms.saturating_add(elapsed_ms),
+            idle_ms: self.idle_ms.saturating_add(elapsed_ms.saturating_sub(busy)),
+            ..self.clone()
+        }
+    }
+
+    /// Of kept timings (before [`Timings::at`]), the `ms` of this session's effects: every
+    /// effect's, less the busy time of the runs it continues (their wall less their idle
+    /// time). Exact when those ran their effects one at a time, as every run before plan.md
+    /// V1 did; a host that runs effects at once measures a run's busy time from its start.
+    pub fn session_ms(&self) -> u64 {
+        self.total_ms()
+            .saturating_sub(self.wall_ms.saturating_sub(self.idle_ms))
     }
 
     /// `shard`'s timings added to these: the measure of a run's shards stepped together
@@ -391,6 +520,10 @@ pub struct Report {
     pub budget_spent: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timings: Option<Value>,
+    /// What a scan found (plan.md V0): a run whose job `scan`s lists the source and nothing
+    /// else. Its prefixes are paths: the report stays on the space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan: Option<crate::scan::Scan>,
     /// Why a `failed` run ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -428,6 +561,7 @@ impl Report {
             too_large: Vec::new(),
             budget_spent: false,
             timings: status.timings.clone(),
+            scan: None,
             error: Some(error.to_string()),
         }
     }
@@ -546,7 +680,8 @@ mod tests {
             Timing {
                 count: 2,
                 ms: 1_000,
-                bytes: 3_000
+                bytes: 3_000,
+                ..Timing::default()
             }
         );
         assert_eq!(t.total_ms(), 1_051);
@@ -586,5 +721,90 @@ mod tests {
         assert_eq!((together.objects, together.bytes_read), (5, 15));
         assert!((together.objects_per_s - 2.0).abs() < 1e-9);
         assert!(together.shared().effects.contains_key("stage_large"));
+    }
+
+    #[test]
+    fn wall_and_idle_time_and_an_alarm_s_peaks_add_up_and_older_records_read() {
+        let mut t = Timings::default();
+        t.add("stage", 600, 10);
+        t.add("put_large", 200, 30_000_000);
+        let now = t.at(1_000, None);
+        assert_eq!((now.wall_ms, now.idle_ms), (1_000, 200));
+        assert!(now.shared().effects.contains_key("put_large"));
+        // Continued: the earlier run's wall time, and its effects', add up.
+        let mut later = Timings::default();
+        later.carry(&now);
+        later.add("stage", 100, 1);
+        let then = later.at(500, None);
+        assert_eq!((then.wall_ms, then.idle_ms), (1_500, 600));
+        // A record from before wall time: its effects are its wall time, no idle made up.
+        let old: Timings = serde_json::from_value(json!({
+            "effects": {"stage": {"count": 1, "ms": 900, "bytes": 1}}, "objects": 1
+        }))
+        .unwrap();
+        assert_eq!((old.wall_ms, old.idle_ms, old.peak_bytes), (0, 0, 0));
+        let mut cont = Timings::default();
+        cont.carry(&old);
+        assert_eq!(cont.at(0, None).idle_ms, 0);
+        // An alarm's peaks are maxima, kept across a continuation and over shards.
+        let mut a = Timings::default();
+        a.alarm(40 << 20, 300);
+        a.alarm(20 << 20, 500);
+        assert_eq!((a.peak_bytes, a.subrequests), (40 << 20, 500));
+        let mut parent = Timings::default();
+        parent.sum(&a.at(100, None));
+        parent.sum(&now);
+        assert_eq!((parent.peak_bytes, parent.subrequests), (40 << 20, 500));
+        assert_eq!(parent.idle_ms, 100 + 200);
+        assert_eq!(parent.wall_ms, 1_100);
+        // Effects that overlap (plan.md V1): 800 ms of effects under way for 500 ms of the
+        // 1,000 count once, as the host measured them; and a continuation adds that idle time.
+        let window = t.at(1_000, Some(500));
+        assert_eq!((window.wall_ms, window.idle_ms), (1_000, 500));
+        let mut on = Timings::default();
+        on.carry(&window);
+        assert_eq!(on.at(1_000, Some(200)).idle_ms, 500 + 800);
+        // Unmeasured, effects are taken one at a time: exact over runs that ran so.
+        let mut one = Timings::default();
+        one.carry(&now);
+        one.add("stage", 300, 1);
+        assert_eq!(one.session_ms(), 300);
+        assert_eq!(one.at(1_000, None).idle_ms, 200 + 700);
+        // Shards' idle time adds up once.
+        let mut two = Timings::default();
+        two.sum(&window);
+        two.sum(&window);
+        assert_eq!((two.wall_ms, two.idle_ms), (2_000, 1_000));
+        // Retries and failures by effect, problem codes by name only, the pauses summed.
+        let mut r = Timings::default();
+        r.failure("stage", ["buckets.s3.answer"], true, 2_000);
+        r.failure("stage", ["buckets.s3.answer"], false, 0);
+        r.failure("put", ["https://example.test/a key"], true, 10_000);
+        assert_eq!(
+            (r.effects["stage"].retries, r.effects["stage"].failed),
+            (1, 1)
+        );
+        assert_eq!(r.problems["buckets.s3.answer"], 2);
+        assert_eq!(r.problems[OTHER_PROBLEM], 1);
+        assert_eq!(r.retry_sleep_ms, 12_000);
+        let mut c = Timings::default();
+        c.carry(&r);
+        assert_eq!(
+            (c.effects["stage"].retries, c.problems["buckets.s3.answer"]),
+            (1, 2)
+        );
+        for i in 0..PROBLEMS_MAX + 2 {
+            c.failure("list", [format!("code.{i}").as_str()], true, 0);
+        }
+        assert!(c.problems.len() <= PROBLEMS_MAX + 1 && c.problems[OTHER_PROBLEM] > 1);
+        // Left out while 0, so a record without them reads and writes as before.
+        assert!(!json!(Timings::default()).to_string().contains("idle_ms"));
+        let mut plain = Timings::default();
+        plain.add("stage", 1, 1);
+        let text = json!(plain).to_string();
+        assert!(
+            !text.contains("retries") && !text.contains("problems"),
+            "{text}"
+        );
     }
 }

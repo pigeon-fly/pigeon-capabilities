@@ -30,7 +30,8 @@ pub fn r2_endpoint(account: &str) -> String {
 /// content bucket (the data bucket unless `[buckets] content` names one) in Cloudflare
 /// account `account`, under a new run id. Objects over `skip_over_mib` MiB are not read; the
 /// archive limits the form leaves empty keep the job's defaults; `shards` (plan.md T4) runs
-/// it as that many shards stepped together, the count part of the job the passkey approves.
+/// it as that many shards stepped together, the count part of the job the passkey approves;
+/// `scan` (plan.md V0) makes it a scan, which its check refuses as a dry run or in shards.
 pub fn start_job(
     f: &StartForm,
     space: &str,
@@ -63,6 +64,8 @@ pub fn start_job(
         skip_over: f.skip_over_mib.map(|m| m.saturating_mul(1 << 20)),
         // One shard is no shards: the job stays as it was before shards (plan.md T4).
         shards: f.shards.filter(|n| *n != 1),
+        // A scan (plan.md V0): the source listed and counted, nothing read or written.
+        scan: f.scan,
         ..JobSpec::default()
     };
     if let Some(d) = f.max_depth {
@@ -149,6 +152,7 @@ mod tests {
             max_entries: Some(50),
             reason: "why".into(),
             shards: None,
+            scan: false,
         }
     }
 
@@ -250,5 +254,42 @@ mod tests {
         assert_eq!(plain.digest(), at(None).unwrap().2.digest());
         assert_ne!(plain.digest(), subject.digest());
         assert!(at(Some(9)).is_err());
+    }
+
+    /// A scan is part of the job, so of its subject (plan.md V0); a form without it keeps its
+    /// subject's digest; a scan as a dry run or in shards is refused by the job's check.
+    #[test]
+    fn a_scan_is_in_the_subject_and_not_a_dry_run() {
+        let env = Env::test();
+        let at = |f: StartForm| check_start(&f, "home-a", ACCOUNT, &settings(None), &env);
+        let live = StartForm {
+            dry_run: false,
+            ..form()
+        };
+        let (job, answer, subject) = at(StartForm {
+            scan: true,
+            ..live.clone()
+        })
+        .unwrap();
+        assert!(job.scan);
+        assert_eq!(subject.change["scan"], true);
+        assert_eq!(answer["scan"], true);
+        let (_, _, plain) = at(live.clone()).unwrap();
+        assert!(plain.change.get("scan").is_none());
+        assert!(
+            at(StartForm {
+                scan: true,
+                ..form()
+            })
+            .is_err()
+        );
+        assert!(
+            at(StartForm {
+                scan: true,
+                shards: Some(4),
+                ..live
+            })
+            .is_err()
+        );
     }
 }

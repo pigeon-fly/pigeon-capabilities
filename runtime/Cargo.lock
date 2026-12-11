@@ -1102,7 +1102,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-content-manifest"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "pigeon-content",
  "pigeon-content-archive",
@@ -1367,7 +1367,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-transport"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -1593,7 +1593,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "hex",
  "pigeon-content-manifest",

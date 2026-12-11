@@ -103,6 +103,10 @@ pub struct HostedStartArgs {
     /// source and takes its own keys, with its part of the budget. The count is approved.
     #[arg(long)]
     pub shards: Option<u32>,
+    /// A scan (plan.md V0): list the source and count it by size and top-level prefix, read
+    /// and write nothing. Approved as any start; not with `--dry-run` or more than one shard.
+    #[arg(long)]
+    pub scan: bool,
     /// Why, as the card shows it.
     #[arg(long, default_value = "")]
     pub reason: String,
@@ -132,6 +136,7 @@ pub fn hosted_form(options: &Map<String, Value>, a: &HostedStartArgs) -> StartFo
     f.max_depth = a.max_depth;
     f.max_entries = a.max_entries;
     f.shards = a.shards;
+    f.scan = a.scan;
     f.reason = a.reason.clone();
     f
 }
@@ -146,7 +151,13 @@ pub fn hosted_check_text(job: &JobSpec, answer: &Value) -> String {
         format!(
             "run {}{}",
             job.run,
-            if job.dry_run { " (dry run)" } else { "" }
+            if job.scan {
+                " (scan)"
+            } else if job.dry_run {
+                " (dry run)"
+            } else {
+                ""
+            }
         ),
         format!(
             "  from bucket {} of {} at {} ({}), {}",
@@ -163,7 +174,9 @@ pub fn hosted_check_text(job: &JobSpec, answer: &Value) -> String {
         format!("  into bucket {} at {}", job.dest.bucket, job.dest.endpoint),
         format!(
             "  picks up {}",
-            if answer["picks_up"].as_bool() == Some(true) {
+            if answer["scan"].as_bool() == Some(true) {
+                "none: a scan lists every object under the prefix, counts it and reads none"
+            } else if answer["picks_up"].as_bool() == Some(true) {
                 "only the keys the job names"
             } else {
                 "every object under the prefix"

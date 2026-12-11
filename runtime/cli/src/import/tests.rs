@@ -1045,7 +1045,7 @@ fn every_transcript_replays_through_the_host() {
         .filter(|p| p.extension().is_some_and(|e| e == "toml"))
         .collect();
     files.sort();
-    assert_eq!(files.len(), 13, "{files:?}");
+    assert_eq!(files.len(), 14, "{files:?}");
     for f in files {
         let name = f.file_name().unwrap().to_string_lossy().into_owned();
         replay(&name, &std::fs::read_to_string(&f).unwrap());

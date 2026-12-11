@@ -208,6 +208,7 @@ impl Tally {
             too_large: self.too_large.clone(),
             budget_spent: end.budget_spent,
             timings: None,
+            scan: None,
             error: if end.state == RunState::Failed {
                 end.error.clone()
             } else {

@@ -2,18 +2,19 @@
 //!
 //! - **Memory.** A Worker isolate has 128 MB. The runs of an alarm hold their objects in the
 //!   isolate's scratch (by run), so before a `stage` (of an object or a member), an `open` of
-//!   a zip not held, or a `put` of an object of a part or more, a run asks [`Together::admit`]
-//!   for the bytes it will hold: an object under a part its listed size, one of a part or more
-//!   two parts (`2 × Host::chunk`: a range read while the one before it is uploaded, plan.md
-//!   T3). It waits while what the isolate holds (every run's objects and zips, and the bytes
-//!   admitted to effects in flight) and its own would pass [`MEMORY_BUDGET`], unless nothing
-//!   else is held (a lone object over the budget goes on alone), or every run of the alarm
-//!   waits (then one goes on: runs never wait on each other forever). What a run held of
-//!   objects no longer in hand is let go of after each step, before it asks, so a run never
-//!   waits on itself. Each object of a run's window (plan.md V1) is admitted on its own: an
-//!   effect under way counts as one that may go on ([`Together::aboard`]), and a run waiting
-//!   only on its window's effects as one that waits ([`Together::park`]), so "every run
-//!   waits" is every run and every effect.
+//!   a zip not held, or a `put` of an object of [`SINGLE_MAX`](super::SINGLE_MAX) or more, a
+//!   run asks [`Together::admit`] for the bytes it will hold: a smaller object its listed
+//!   size, a larger one two of its parts (`2 ×` [`part_size`](super::part_size) its size,
+//!   16 MiB for the 8 MiB parts of objects up to about 84 GB: a part read while the one
+//!   before it is uploaded, plan.md T3 and V2). It waits while what the isolate holds
+//!   (every run's objects and zips, and the bytes admitted to effects in flight) and its own
+//!   would pass [`MEMORY_BUDGET`], unless nothing else is held (a lone object over the
+//!   budget goes on alone), or every run of the alarm waits (then one goes on: runs never
+//!   wait on each other forever). What a run held of objects no longer in hand is let go of
+//!   after each step, before it asks, so a run never waits on itself. Each object of a run's
+//!   window (plan.md V1) is admitted on its own: an effect under way counts as one that may
+//!   go on ([`Together::aboard`]), and a run waiting only on its window's effects as one that
+//!   waits ([`Together::park`]), so "every run waits" is every run and every effect.
 //! - **Subrequests.** Cloudflare allows a Worker invocation (an alarm) about 1000
 //!   subrequests: every `fetch` to the source and every call to an R2 binding counts. The
 //!   alarm counts them as they are made ([`Counted`] around the state bucket, the content
@@ -39,8 +40,9 @@ use pigeon_content::Head;
 use super::ports::{Content, Fetch};
 use crate::store::{Got, Listed, Store};
 
-/// The most bytes the runs of an alarm hold in the isolate at once: 64 MiB, so eight shards
-/// hold at most two objects of a part or more (two parts each) at a time.
+/// The most bytes the runs of an alarm hold in the isolate at once: 64 MiB, so the shards of
+/// an alarm hold at most four large objects with 8 MiB parts (two parts each, 16 MiB) at a
+/// time (plan.md V2).
 pub const MEMORY_BUDGET: u64 = 64 << 20;
 /// The subrequests past which no run of an alarm starts another batch: under Cloudflare's
 /// 1000 an invocation, with room for each run's record and the sharded runs' sums.

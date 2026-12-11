@@ -46,6 +46,13 @@ pub struct RunRow {
     /// alone in the next alarm.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deferred: bool,
+    /// When its record was last kept with its figures (plan.md V5): none before the first
+    /// slice, and for a row an earlier Worker wrote, so its next slice keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_ms: Option<i64>,
+    /// Slices stepped since its record was last kept.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unkept: u32,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -67,6 +74,8 @@ impl RunRow {
             shards: 0,
             parent: None,
             deferred: false,
+            kept_ms: None,
+            unkept: 0,
         }
     }
 

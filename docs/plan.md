@@ -1678,6 +1678,91 @@ Open, to settle in the phase named:
   per-`GET` charge for roughly 200,000 range reads (cents). Data from B2 to Cloudflare carries
   no egress charge. To be confirmed against both providers' current prices before V8.
 
+**Found on the way (V5).** Built without `limits.cpu_ms` (kept out of release A). Re-arming
+was already at once: the alarm answers now whenever a running run has no `sleep` pending, and
+the Importer sets its alarm 0 ms ahead; only an alarm that fails waits a minute. `SLICE_MS`
+(20 s) is read only through `Host::slice_ms`. What went between effects, measured on the
+fakes (four shards of 500 small objects, the source at 100 ms a request, the state bucket at
+50 ms an operation, 5 s slices): about 21 state-bucket operations an alarm, most in turn
+(two listings and five record reads in `pick_up`, a `GET` and `PUT` per run's record, and the
+parent's sums: four shard reads, then its own `GET` and `PUT`), 16.6% of shard wall time
+idle; 2.6% with a free state bucket (the rest is each slice's tail and the shards' uneven
+ends). Reading at once (both listings, the changed records, the shards' records) and summing
+from the records the alarm just wrote: 17 operations, 9.1%. Keeping a running run's record
+every `KEEP_SLICES` (3) slices or `KEEP_MS` (60 s), whichever is first, and summing a sharded
+run only after an alarm that kept a shard's: 9 operations, 6.1%. A status change (taken,
+ended, failed, idle) or a `sleep` is kept at once; the snapshot is still saved every slice.
+So a running run's figures in its record, its view and `pigeon status` are now at most about
+a minute old, not a slice (T0's note). `RunRow` gains `kept_ms` and `unkept`, both defaulted:
+a row 0.10.0 wrote keeps its record at its next slice. At 20 s slices these costs are a
+quarter of the fakes' share, so they do not explain the test run's quarter idle alone. What
+remains, for V0's `idle_ms` to split: memory waits behind large objects (V1, V2), and the
+alarm's tail: every run of an alarm waits for the slowest's last batch past the deadline, so
+one shard's large `put` idles the others; V3's shard objects end that. V0's `idle_ms` should
+be measured per run as its slice's wall time from the alarm's start to its end, so it counts
+that tail.
+
+**Found on the way (V2).** Built in `runtime/worker`'s `import`: `part_size(size)` is
+`max(PART_MIN, ceil(size / PARTS_MAX))` rounded up to a MiB (8 MiB up to 10,000 × 8 MiB, about
+83.9 GB, so 9 MiB from one byte more; 525 MiB at 5 TiB), and `Host::part_of` holds it (tests
+set their own). It is derived from the object's listed size each time (`Ask::Stage`'s and
+`Ask::Put`'s `size`), never stored: no snapshot or record field changed, and a stage written
+by 0.10.0 in 16 MiB parts is put in 8 MiB ones, since `copy_parts` reads the stage by offset
+(the two need not agree). The small/large line is still the first read of `SINGLE_MAX`
+(16 MiB): a full first read is cut into two 8 MiB parts, and a part larger than it (objects
+over about 168 GB) is filled by a further read before it goes up, so every part but the last
+has the same size (R2 asks that) and no more than two parts' bytes are in hand. Admission is
+`2 × part_size` for a stage or put of a large object, so 64 MiB holds four. **Subrequests per
+large object double** (one read and one upload per 8 MiB, not per 16 MiB): an estimate of
+about 2 per 8 MiB for a stage and 3 for a put (4 when the isolate lost the stage and the put
+stages it again). So, until V6 cuts a stage or put across alarms, the largest object one alarm
+can stage and put falls from about 5 GB to about 2 to 3.9 GB: a 2 GiB object's put that must
+stage again first makes about 1,030 subrequests, past the about 1,000 that V0 is to confirm.
+`skip_over` at 2 GiB stays safe for a put with its stage in hand (about 520); V0's subrequests
+per alarm will show whether a lower `skip_over` or V6 is needed first. An object of exactly
+16 MiB is staged in parts by the host though the machine's `multipart` is `size > SINGLE_MAX`
+(as before V2; its blob is the same).
+
+**Found on the way (V0).** Built: `put_large` (a put of `Host::chunk` bytes or more) is timed
+apart from `put`, as `stage_large` is, and shared as a `TIMED` effect. `Timings` gains
+`wall_ms` (the run's time since it started, with the runs it continues; summed over shards, so
+shard time), `idle_ms` (`wall_ms` less every effect's `ms`, computed when the figures are shown:
+`Timings::at`), `peak_bytes` and `subrequests` (maxima over the alarms that stepped the run:
+`Import::alarm`, set at the end of each run's slice from `Together::peak` and `Together::sent`,
+so a run that ends early in an alarm sees the alarm's count so far, not its total). All four are
+left out while 0, so a 0.10.0 snapshot and record read and resume unchanged; a continued run
+whose record predates them counts its effects' time as wall time (no idle time made up). A
+`subrequests` near 800 means the alarm stopped for the cap, not for its time; with `idle_ms`
+that is what V5 needs. **The scan:** `scan = true` on the start job; the machine's listing phase
+counts each page into `Import::scan` (`content.manifest::Scan`) and asks the next page, nothing
+else. It is checked restrictively: refused as a dry run (a scan writes nothing either way, so
+one spelling), with more than one shard (one listing is enough; a sharded scan would list the
+bucket n times), with `keys`, `only_keys`, `only_over`, `resume`/`resumes`, `revalidate` or
+`reopen_kept_archives`. So a stopped scan is not restarted from its checkpoint: it is started
+again (minutes, at about 1,600 listings for 1.6 million keys). Its figures are in the run's
+record (`Queued::scan`, kept at each slice) and its report (`Report::scan`). **Prefixes are
+paths:** the top-level prefixes (the first segment below the listed prefix, 200 by name in key
+order, the rest `other`) stay in the space's own record, report, run view and `pigeon status`;
+the federated `imports` read shares `Scan::shared` (count, bytes, sizes, large objects) and never
+a prefix. **Time left:** a moving run that is not a scan gets `eta_s` from the most recently
+queued scan of the same account, bucket and prefix that ended `done`, among the runs the console
+reads (the 20 most recently kept, `RUNS_SHOWN`): small objects left at the run's `objects_per_s`,
+plus large bytes left at `stage_large` bytes over `stage_large` + `put_large` ms. Summed over
+shards, that large rate is one object in flight's, so the estimate errs long while several large
+objects move at once (V2 and V3 make that the common case: the rate should then be divided by
+the objects in flight, which V2's accounting can give). Without such a scan, no time left is
+shown. A scan older than the 20 runs read is not found: start a new one. Open for the live
+check: the 108,641 objects and 222.8 GB of `pigeon-fly-damp-jazz-data`, and whether one alarm's
+`subrequests` reaches the cap with 4 shards. **Failed tries** (added after the live run, from about 18:40 UTC on
+2026-12-11, asked `stage` about twice per object at 0.8 objects/s, which fits a first try failing
+and a 2 s `BACKOFF_MS` pause): each effect's timing counts `retries` and `failed`, the timings
+count problem codes (`problems`, codes only, 32 by name, the rest `other`) and the time paused
+(`retry_sleep_ms`). Counted in the machine's `failed()` by the batch's first effect, so a
+batch of several asks (a flush) is counted as its first. An effect's `count` still includes its
+failed tries (the host times every try), so `count - retries - failed` is the tries that
+answered. `pigeon status` and the run views say them (`retries: stage 2 (buckets.s3.answer 2)`).
+They cross to an approver as counts and codes.
+
 **Found on the way (V1).** Built as `buckets.import` 0.4.3 (additive). The machine keeps
 `window` (slots, each with its own phase, the effect it waits on, its pause after a failure,
 and its lines once decided) beside `current`; `width` is the host's (`Import::set_width`, set
@@ -1704,7 +1789,18 @@ as one of `SLICE_EFFECTS`, and is estimated and admitted alone against `SLICE_SU
 at 6 subrequests a small object (stage 1, head 1, put 4), an alarm's 800 move about 130 small
 objects whatever the window, so with the window the subrequest cap, not the slice's 20 s, ends
 most alarms: V5's prompt re-arm matters more. Effect times are each effect's own and now
-overlap: `timings.effects` sums can pass the wall time, so V0's `idle_ms` (wall minus effect
-time) must be read per run as "wall minus the union", or reported as busy time measured by
-the slice (time with any effect under way), not as a sum. On the fake S3 with 100 ms per
-request, 42 small objects took 1.9 s at width 8 against 12.5 s at width 1, same lines.
+overlap: `timings.effects` sums can pass the wall time. **Idle time, merged with V0:**
+`idle_ms` (same name and shape) is now the wall time less the time any of the run's effects
+was under way, which the slice measures (`Busy`: an interval per run, opened by its first
+effect under way and closed by its last) and gives the run before every step
+(`Import::busy`, kept in the snapshot as `busy_ms`), so a flush and the report hold it.
+`Timings::at(elapsed, busy)` adds it to the idle time carried from continued runs (`carry`
+now carries `idle_ms`; `sum` adds each shard's once). A host that measures none, or a run
+recorded before it, is taken to have run its effects one at a time (V0's rule, exact for
+those runs); the Worker starts a new run's measure at 0. In V5's test of four shards with a
+slow state bucket, the shards' effects sum to 117 s over 28 s of shard time: V0's rule would
+say no idle time, the measure says 6.8 s. **Failed tries, merged with V0:** a window slot's
+failure is counted as the object in hand's (`retries` or `failed` by its effect, its codes,
+and the pause, though a slot pauses without asking `sleep`). A scan only lists at any width.
+On the fake S3 with 100 ms per request, 42 small objects took 1.9 s at width 8 against
+12.5 s at width 1, same lines.

@@ -1,4 +1,4 @@
-summary = "A read that fails is tried again after a pause; an upload that fails three times records the file failed, and the run goes on."
+summary = "A read that fails is tried again after a pause; an upload that fails three times records the file failed, and the run goes on. The report's timings count the retries and failures by effect, the problem codes and the time paused (plan.md V0)."
 start = { job = { run = "20261204-backblaze-home-a-example-source-bucket-0a1b2c", space = "home-a", source = { kind = "s3", account = "backblaze:home-a", endpoint = "https://s3.us-west-004.backblazeb2.com", region = "us-west-004", bucket = "example-source-bucket", prefix = "example/takeout-2025-12-29/" }, dest = { endpoint = "https://00000000000000000000000000000001.r2.cloudflarestorage.com", bucket = "example-backup-bucket" }, keys = ["example/takeout-2025-12-29/a.txt"] } }
 
 [[step]]
@@ -47,7 +47,7 @@ expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", val
 
 [[step]]
 outcome = { reply = "done" }
-expect.do = [{ effect = "record", file = "status" }, { effect = "record", file = "report" }]
+expect.do = [{ effect = "record", file = "status" }, { effect = "record", file = "report", value = { timings = { retry_sleep_ms = 42000, problems = { "host.unavailable" = 4 }, effects = { stage = { retries = 1 }, put = { retries = 2, failed = 1 } } } } }]
 
 [[step]]
 outcome = { reply = "done" }

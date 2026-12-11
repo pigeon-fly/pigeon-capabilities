@@ -242,6 +242,11 @@ pub mod import_start {
         /// run it is of, whose approval admits it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub parent: Option<String>,
+        /// For a scan (`job.scan`, plan.md V0): what it has found, as the `Importer` last kept
+        /// it beside `progress`. Its top-level prefixes are paths: they stay in this record and
+        /// the run's report, and the shared read takes its counts alone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub scan: Option<pigeon_content_manifest::Scan>,
     }
 
     impl Queued {
@@ -333,6 +338,7 @@ pub mod import_start {
             stop_asked_ms: None,
             error: None,
             parent: None,
+            scan: None,
         };
         put_json(state, &key, &q).await.map_err(refuse)?;
         Ok(answer(&q))

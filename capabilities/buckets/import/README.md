@@ -15,6 +15,13 @@ Component `buckets.import`, layer 4 (Job), depending on `buckets`, `buckets.s3`,
   its own keys (`shard_of`), with its part of the approved bytes and writes (`split`, adding up
   to the approved exactly) and the full minutes. A restart of a sharded run carries each
   shard's checkpoint in `resumes`. The machine never runs a sharded job whole.
+- **Scan** (plan.md V0). A start with `scan = true` lists the whole source under its prefix
+  and nothing else: no lookup, stage, head, put or manifest line. Its report (and the
+  snapshot's `scan`) holds `content.manifest::Scan`: the count, the bytes, a histogram by size,
+  the objects over one part and the bytes under each top-level prefix (200 by name, the rest
+  as `other`). Approved as any start; refused as a dry run, in shards, for chosen keys or
+  continuing a run. The host keeps the most bytes and subrequests of an alarm in the timings
+  (`Import::alarm`), beside the run's wall and idle time.
 - **Machine.** `Import` asks its host (`Ask`): `list` a page, `lookup` its keys in the index,
   `stage` (read and hash: SHA-256 and BLAKE3, and with the job's `fingerprints` a text's
   SimHash, `content::simhash`) an object, `open` a zip it holds whole, `head` its blob key, `put` it create-only (single, or in

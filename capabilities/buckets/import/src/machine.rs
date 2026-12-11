@@ -23,6 +23,9 @@
 //! bytes at the key, or an object there with no SHA-256 to compare) goes aside under
 //! `quarantine/`, and a manifest part is written once under its run.
 //!
+//! A scan (`job.scan`, plan.md V0) only lists: each page is counted into [`Import::scan`] and
+//! the next asked, and the report holds what it found; it writes no manifest line.
+//!
 //! The run's files: `job.json` first; `status.json` at the start, with each flush between
 //! pages and at the end; `checkpoint.json` with each flush; `report.json` at the end.
 
@@ -38,7 +41,7 @@ use pigeon_content_archive::{
 };
 use pigeon_content_manifest::{
     Checkpoint, DUP_CAP, Ending, Extracted, ManifestLine, Member, Origin, PART_LINES, Report,
-    RunState, Status, Tally, Timings, checkpoint_key, complete, cut, job_key, line_id, rate,
+    RunState, Scan, Status, Tally, Timings, checkpoint_key, complete, cut, job_key, line_id, rate,
     report_key, status_key,
 };
 use pigeon_kit::machine::{Common, Machine, Progress, Reply, SchemaRange, Step};
@@ -174,6 +177,20 @@ pub enum Ask {
 }
 
 impl Ask {
+    /// Its name as a failure of it is counted (plan.md V0): [`Ask::name`], with `stage` and
+    /// `put` of a part or more (`SINGLE_MAX`, as listed: as the host times them) as `stage_large` and `put_large`.
+    pub fn timed_name(&self) -> &'static str {
+        match self {
+            Ask::Stage {
+                member: None, size, ..
+            } if *size >= SINGLE_MAX => "stage_large",
+            Ask::Put {
+                member: None, size, ..
+            } if *size >= SINGLE_MAX => "put_large",
+            other => other.name(),
+        }
+    }
+
     /// Its name as the run's timings count it (`content.manifest::TIMED`): its effect's, or
     /// `stage_member` and `put_member` for a zip's member.
     pub fn name(&self) -> &'static str {
@@ -536,6 +553,11 @@ pub struct Import {
     /// The write budget ran out in the window: the run ends once nothing is under way.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub spent_out: bool,
+    /// The milliseconds of its time since it started that any of its effects was under way,
+    /// as the host measured them ([`Import::busy`]); none while the host measures none (its
+    /// effects are then taken to have run one at a time).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub busy_ms: Option<u64>,
     /// SHA-256 values stored or confirmed in this run: at most [`SEEN_MAX`], so the snapshot
     /// stays small whatever the run's length.
     pub seen: BTreeSet<String>,
@@ -554,6 +576,9 @@ pub struct Import {
     /// ([`Import::timings_now`]). Empty, and left out, until something is measured.
     #[serde(skip_serializing_if = "Timings::is_empty")]
     pub timings: Timings,
+    /// What a scan (`job.scan`, plan.md V0) has listed so far; none for a run that is not one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scan: Option<Scan>,
 }
 
 impl Default for JobSpec {
@@ -596,6 +621,7 @@ impl Import {
             window: VecDeque::new(),
             width: 1,
             spent_out: false,
+            busy_ms: None,
             seen: BTreeSet::new(),
             attempt: 0,
             retry: None,
@@ -604,6 +630,7 @@ impl Import {
             report: None,
             stopping: false,
             timings: Timings::default(),
+            scan: None,
         }
     }
 
@@ -616,28 +643,51 @@ impl Import {
         self.timings.add(effect, ms, bytes);
     }
 
+    /// The host's measure of an alarm that stepped this run (plan.md V0): the most bytes its
+    /// runs held at once and the subrequests it had made. The run keeps the most of each.
+    pub fn alarm(&mut self, peak_bytes: u64, subrequests: u64) {
+        self.timings.alarm(peak_bytes, subrequests);
+    }
+
+    /// The host had any of the run's effects under way for `ms` more (plan.md V1: effects that
+    /// overlap count once), so its idle time is its wall time less that. A host that measures
+    /// sets [`Import::busy_ms`] to `Some(0)` for a run it starts, and calls this with 0 as it
+    /// takes a run in hand, before any effect of it is timed: for a run recorded by a host
+    /// that measured none, the measure then starts from the effect time so far (one at a time).
+    pub fn busy(&mut self, ms: u64) {
+        let so_far = self.busy_ms.unwrap_or_else(|| self.timings.session_ms());
+        self.busy_ms = Some(so_far.saturating_add(ms));
+    }
+
     /// The run's timings now, with its pace: objects decided and bytes read, and a second
-    /// since it started (this session's, as `status.json`'s `read_rate`).
+    /// since it started (this session's, as `status.json`'s `read_rate`), and its wall and
+    /// idle time (plan.md V0: with the runs it continues; idle as [`Import::busy`] says).
     pub fn timings_now(&self, env: &Env) -> Timings {
         let c = &self.tally.counters;
         let (listed, _, read) = self.tally.base;
         let elapsed = env.now_ms.saturating_sub(self.started_ms);
+        let at = self
+            .timings
+            .at(u64::try_from(elapsed).unwrap_or(0), self.busy_ms);
         Timings {
             objects: c.listed,
             bytes_read: c.bytes_read,
             bytes: c.listed_bytes,
             objects_per_s: steady(rate(c.listed.saturating_sub(listed), elapsed)),
             bytes_per_s: steady(rate(c.bytes_read.saturating_sub(read), elapsed)),
-            ..self.timings.clone()
+            ..at
         }
     }
 
     /// The run's progress now: the objects decided so far (each listed object once its line
-    /// is recorded), labelled with the time.
+    /// is recorded; for a scan, each listed), labelled with the time.
     pub fn progress(&self, env: &Env) -> Progress {
         Progress {
             unit: "objects".into(),
-            done: self.tally.counters.listed,
+            done: self
+                .scan
+                .as_ref()
+                .map_or(self.tally.counters.listed, |s| s.objects),
             total: None,
             label: pigeon_kit::env::format_time(env.now_ms),
         }
@@ -848,12 +898,35 @@ impl Import {
             .collect();
         page.sort_by(|a, b| a.key.cmp(&b.key));
         page.dedup_by(|a, b| a.key == b.key);
+        if self.job.scan {
+            return self.scanned(env, page);
+        }
         if let Some(i) = page.iter().position(|o| self.job.past_last_key(&o.key)) {
             page.truncate(i + 1);
             self.listed_all = true;
         }
         self.page = page.into();
         self.lookup_or_next(env)
+    }
+
+    /// A scan's page (plan.md V0): each object counted, nothing looked up or read; then the
+    /// next page, or the end.
+    fn scanned(&mut self, env: &Env, page: Vec<Object>) -> Step<Effect, Report> {
+        let prefix = self.job.source.prefix().to_owned();
+        let scan = self.scan.get_or_insert_with(Scan::default);
+        for o in &page {
+            scan.add(&o.key, &prefix, o.size, o.size > SINGLE_MAX);
+        }
+        if let Some(last) = page.last() {
+            self.after = Some(last.key.clone());
+        }
+        if self.listed_all {
+            return self.end(env, RunState::Done, None, false);
+        }
+        if self.stops(env) {
+            return self.end(env, RunState::Stopped, None, false);
+        }
+        self.list(env)
     }
 
     fn lookup_or_next(&mut self, env: &Env) -> Step<Effect, Report> {
@@ -1651,6 +1724,25 @@ impl Import {
             .unwrap_or(BACKOFF_MS[i.min(BACKOFF_MS.len() - 1)])
     }
 
+    /// Counts a failed try (plan.md V0) by the first effect asked, with its problems' codes:
+    /// `retries` and the pause before it if it is asked again, `failed` if not. The same for
+    /// the object in hand and a window's slot.
+    fn count_failure(&mut self, asked: &[Effect], problems: &Problems, retried: bool, ms: u64) {
+        let Some(name) = asked.iter().find_map(|e| match e {
+            Effect::Ask(a) => Some(a.timed_name()),
+            Effect::Common(_) => None,
+        }) else {
+            return;
+        };
+        let codes: Vec<String> = problems.iter().map(|p| p.code.to_string()).collect();
+        self.timings.failure(
+            name,
+            codes.iter().map(String::as_str),
+            retried,
+            if retried { ms } else { 0 },
+        );
+    }
+
     // The window (plan.md V1).
 
     /// Whether an object of the window other than slot `i` has slot `i`'s bytes and is on its
@@ -1690,8 +1782,11 @@ impl Import {
             },
             Some(Outcome::Reply(Reply::Failed { problems })) => {
                 self.attempt += 1;
-                if self.attempt < ATTEMPTS {
-                    Then::Pause(self.backoff(&problems), self.phase, asked)
+                let retried = self.attempt < ATTEMPTS;
+                let ms = self.backoff(&problems);
+                self.count_failure(&asked, &problems, retried, ms);
+                if retried {
+                    Then::Pause(ms, self.phase, asked)
                 } else {
                     self.attempt = 0;
                     self.object_failed(env, &problems)
@@ -1986,6 +2081,7 @@ impl Import {
         report.files_per_s = steady(report.files_per_s);
         report.bytes_per_s = steady(report.bytes_per_s);
         report.timings = self.timings_value(env);
+        report.scan = self.scan.clone();
         let status = self.status(env, end.state);
         self.report = Some(report.clone());
         let mut effects = vec![
@@ -2023,8 +2119,10 @@ impl Import {
         problems: Problems,
     ) -> Step<Effect, Report> {
         self.attempt += 1;
-        if self.attempt < ATTEMPTS {
-            let ms = self.backoff(&problems);
+        let retried = self.attempt < ATTEMPTS;
+        let ms = self.backoff(&problems);
+        self.count_failure(&asked, &problems, retried, ms);
+        if retried {
             self.retry = Some((self.phase, asked));
             return self.ask(Phase::Retrying, vec![Effect::Common(Common::Sleep { ms })]);
         }

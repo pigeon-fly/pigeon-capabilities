@@ -22,7 +22,7 @@ use super::ports::{Clock, Content, Db, Fetch, RunRow};
 use super::*;
 use crate::console::writes::RunBudget;
 use crate::store::memory::Memory;
-use crate::store::put_json;
+use crate::store::{Store, put_json};
 
 const SPACE: &str = "home-a";
 const CONTENT_BUCKET: &str = "example-backup-bucket";
@@ -656,6 +656,7 @@ impl World {
             stop_asked_ms: None,
             error: None,
             parent: None,
+            scan: None,
         };
         block(put_json(&self.state, &run_key(&job.run), &q)).unwrap();
     }
@@ -1103,14 +1104,40 @@ fn large(n: usize, seed: u8) -> Vec<u8> {
         .collect()
 }
 
-/// The host with parts of 1 KiB, so the large objects are staged and put in parts.
+/// The host holding objects under 1 KiB whole, and staging and putting larger ones in parts
+/// of 512 bytes (half the first read, as 8 MiB parts are of 16 MiB: plan.md V2).
 fn small_parts<'a>(
     world: &'a World,
     scratch: &'a Scratch,
 ) -> Host<'a, MemDb, Memory, MemContent, FakeS3, TestClock> {
     let mut h = world.host_with(scratch);
     h.chunk = 1024;
+    h.part_of = |_| 512;
     h
+}
+
+/// The content bucket's objects, with what an alarm held and asked (plan.md V0) left out of
+/// the run files' timings, and so the bytes of the run files recorded (which hold them):
+/// those depend on how the run was sliced, the rest does not.
+fn objects_but_alarms(world: &World) -> BTreeMap<String, Obj> {
+    let mut objects = world.content.objects.borrow().clone();
+    for (k, o) in objects.iter_mut() {
+        if !(k.ends_with("/status.json") || k.ends_with("/report.json")) {
+            continue;
+        }
+        let Ok(mut v) = serde_json::from_slice::<Value>(&o.bytes) else {
+            continue;
+        };
+        if let Some(t) = v.get_mut("timings").and_then(Value::as_object_mut) {
+            t.remove("peak_bytes");
+            t.remove("subrequests");
+            if let Some(r) = t.get_mut("effects").and_then(|e| e.get_mut("record")) {
+                r["bytes"] = json!(0);
+            }
+        }
+        o.bytes = serde_json::to_vec(&v).unwrap();
+    }
+    objects
 }
 
 fn report(world: &World, run: &str) -> Value {
@@ -1148,8 +1175,8 @@ fn a_run_in_slices_of_one_batch_ends_as_a_run_in_one_slice() {
     assert!(alarms > 20, "{alarms} alarms");
     assert_eq!(cut.status("run-1"), Status::Done);
     assert_eq!(
-        *cut.content.objects.borrow(),
-        *whole.content.objects.borrow(),
+        objects_but_alarms(&cut),
+        objects_but_alarms(&whole),
         "the same objects, byte for byte"
     );
     assert_eq!(*cut.db.index.borrow(), *whole.db.index.borrow());
@@ -1267,7 +1294,7 @@ const SOURCE_BYTES: u64 = 12 + 12 + 3 + 2500 + 3 * 1024 + 4;
 
 /// Where the time goes (plan.md T0): each effect counted, timed by the host's clock and its
 /// bytes kept, the same whether the run is stepped in one slice or many; progress at every
-/// flush and the record's figures at every slice; the report carries them; the shared read
+/// flush and the record's figures at every keep; the report carries them; the shared read
 /// carries them as counts, never a path or an error's text; the run's view shows them.
 #[test]
 fn each_effect_is_timed_and_its_figures_reach_the_record_the_report_and_the_shared_read() {
@@ -1279,6 +1306,9 @@ fn each_effect_is_timed_and_its_figures_reach_the_record_the_report_and_the_shar
         let scratch = Scratch::default();
         let mut host = small_parts(&world, &scratch);
         host.slice_effects = slice_effects;
+        // The record kept at every slice, to see it move within a page (plan.md V5 keeps it
+        // every few).
+        host.keep_slices = 1;
         block(host.start("run-1")).unwrap();
         let mut seen = BTreeSet::new();
         for _ in 0..500 {
@@ -1313,7 +1343,7 @@ fn each_effect_is_timed_and_its_figures_reach_the_record_the_report_and_the_shar
             count("lookup"),
             count("stage") + count("stage_large"),
             count("head"),
-            count("put")
+            count("put") + count("put_large")
         ),
         (3, 3, 7, 6, 6),
         "{t:?}"
@@ -1328,7 +1358,18 @@ fn each_effect_is_timed_and_its_figures_reach_the_record_the_report_and_the_shar
         SOURCE_BYTES
     );
     assert_eq!(c["bytes_read"].as_u64(), Some(SOURCE_BYTES));
-    assert_eq!(Some(t.effects["put"].bytes), c["uploaded_bytes"].as_u64());
+    // And its put is `put_large` (plan.md V0).
+    assert_eq!(count("put_large"), 2, "{t:?}");
+    assert_eq!(
+        Some(t.effects["put"].bytes + t.effects["put_large"].bytes),
+        c["uploaded_bytes"].as_u64()
+    );
+    // Its wall time, of which what no effect was under way for is idle (a window's effects
+    // overlap, so the time any was under way is at most their sum); the most an alarm held
+    // and asked.
+    assert!(t.wall_ms > 0 && t.idle_ms < t.wall_ms, "{t:?}");
+    assert!(t.wall_ms - t.idle_ms <= t.total_ms(), "{t:?}");
+    assert!(t.subrequests > 0 && t.peak_bytes > 0, "{t:?}");
     assert!(t.effects["list"].bytes > 0 && t.effects["write"].bytes > 0);
     assert!(t.effects["head"].bytes == 0 && t.effects["lookup"].bytes == 0);
     assert_eq!((t.objects, t.bytes_read), (7, SOURCE_BYTES));
@@ -1353,7 +1394,7 @@ fn each_effect_is_timed_and_its_figures_reach_the_record_the_report_and_the_shar
     all.effects.remove("record");
     assert_eq!(shape(&in_report), shape(&all));
     // Progress at every flush, with the objects decided so far; and the record's at each
-    // slice, so it moves within a page of three.
+    // keep (every slice here), so it moves within a page of three.
     let trace = cut.trace.borrow();
     let flushes: Vec<&Value> = trace
         .iter()
@@ -1869,10 +1910,7 @@ fn a_zip_walked_across_lost_isolates_ends_as_one_walked_at_once() {
         assert!(alarms < 200);
     }
     assert_eq!(cut.status("run-1"), Status::Done);
-    assert_eq!(
-        *cut.content.objects.borrow(),
-        *whole.content.objects.borrow()
-    );
+    assert_eq!(objects_but_alarms(&cut), objects_but_alarms(&whole));
     // Not kept: every member is held, so the zip's own bytes are not written.
     let lines = whole.lines("run-1");
     let own = lines
@@ -2005,7 +2043,7 @@ fn a_dry_run_refuses_to_put_or_open_an_object_it_did_not_stage() {
     let host = small_parts(&world, &world.scratch);
 
     let key = format!("{PREFIX}e.bin");
-    let m = block(host.stage(&dry, &key, false)).unwrap();
+    let m = block(host.stage(&dry, &key, 2500, false)).unwrap();
     assert_eq!(m.size, 2500);
     assert_eq!(m.sha256, sha256_hex(&large(2500, 1)));
     assert_eq!(m.blake3, Some(pigeon_content::blake3_hex(&large(2500, 1))));
@@ -2014,7 +2052,7 @@ fn a_dry_run_refuses_to_put_or_open_an_object_it_did_not_stage() {
     assert!(format!("{e:?}").contains("a dry run puts nothing"), "{e:?}");
 
     let zip = format!("{PREFIX}big.zip");
-    let z = block(host.stage(&dry, &zip, false)).unwrap();
+    let z = block(host.stage(&dry, &zip, 0, false)).unwrap();
     assert_eq!(z.mime, "application/zip");
     let e = block(host.open(&dry, &zip, &z.sha256)).unwrap_err();
     assert!(
@@ -2064,23 +2102,20 @@ fn a_large_object_is_staged_and_put_with_its_reads_and_writes_overlapped() {
         "a read and a part upload under way together, and never more"
     );
     assert_eq!(parts.content.flight.now.get(), 0);
-    // Each large object: one stage and one blob, in the same parts, numbered from 1.
+    // Each large object: one stage and one blob, in the same parts of the host's part size
+    // (512, half the first read: plan.md V2), all the same but the last, numbered from 1.
     let e = large(2500, 1);
     let f = large(3 * 1024, 2);
     let mut completed = parts.content.completed.borrow().clone();
     completed.sort();
     let blob = |b: &[u8]| blob_key(&sha256_hex(b)).unwrap();
+    let e_parts = vec![512, 512, 512, 512, 452];
+    let f_parts = vec![512; 6];
     let mut want = vec![
-        (blob(&e), vec![1024, 1024, 452]),
-        (blob(&f), vec![1024, 1024, 1024]),
-        (
-            stage_key("run-1", &format!("{PREFIX}e.bin")),
-            vec![1024, 1024, 452],
-        ),
-        (
-            stage_key("run-1", &format!("{PREFIX}f.bin")),
-            vec![1024, 1024, 1024],
-        ),
+        (blob(&e), e_parts.clone()),
+        (blob(&f), f_parts.clone()),
+        (stage_key("run-1", &format!("{PREFIX}e.bin")), e_parts),
+        (stage_key("run-1", &format!("{PREFIX}f.bin")), f_parts),
     ];
     want.sort();
     assert_eq!(completed, want);
@@ -2112,7 +2147,7 @@ fn a_large_object_is_staged_and_put_with_its_reads_and_writes_overlapped() {
         report(&whole, "run-1")["counters"]
     );
     // `stage` and `stage_large` (T4: objects of a chunk or more) count the bytes read from
-    // the source between them, `put` the bytes written.
+    // the source between them.
     let t = parts.queued("run-1").timings.unwrap();
     let u = whole.queued("run-1").timings.unwrap();
     let staged = |t: &pigeon_content_manifest::Timings| {
@@ -2123,11 +2158,141 @@ fn a_large_object_is_staged_and_put_with_its_reads_and_writes_overlapped() {
     };
     assert_eq!(staged(&t).1, SOURCE_BYTES);
     assert_eq!(staged(&t), staged(&u));
-    assert_eq!(
-        (t.effects["put"].count, t.effects["put"].bytes),
-        (u.effects["put"].count, u.effects["put"].bytes),
-    );
+    // `put` and `put_large` (plan.md V0) the bytes written between them, the same whether the
+    // host's part is small (here, so both large objects are `put_large`) or not.
+    let put = |t: &pigeon_content_manifest::Timings| {
+        ["put", "put_large"]
+            .iter()
+            .filter_map(|e| t.effects.get(*e))
+            .fold((0, 0), |(c, b), x| (c + x.count, b + x.bytes))
+    };
+    assert_eq!(put(&t), put(&u));
+    assert_eq!(t.effects["put_large"].count, 2);
     parts.assert_no_secret();
+}
+
+/// V2: a large object's part size is 8 MiB up to 10,000 of them, then just enough for
+/// 10,000, in whole MiB; never under R2's 5 MiB, never more than 10,000 parts.
+#[test]
+fn a_part_is_8_mib_until_10000_parts_need_more() {
+    const MIB: u64 = 1 << 20;
+    for (size, want) in [
+        (SINGLE_MAX + 1, 8 * MIB),
+        (80_000_000_000, 8 * MIB),
+        (80_000_000_001, 8 * MIB),
+        // The last size in 10,000 parts of 8 MiB (about 84 GB), and one byte more.
+        (PARTS_MAX * 8 * MIB, 8 * MIB),
+        (PARTS_MAX * 8 * MIB + 1, 9 * MIB),
+        // R2's largest object: 5 TiB in 10,000 parts of 525 MiB.
+        (5 << 40, 525 * MIB),
+    ] {
+        let part = part_size(size);
+        assert_eq!(part, want, "{size}");
+        assert_eq!(part % MIB, 0);
+        assert!(part >= 5 * MIB);
+        assert!(size.div_ceil(part) <= PARTS_MAX, "{size}");
+    }
+    assert_eq!(part_size(0), PART_MIN);
+    assert_eq!(part_size(u64::MAX) % MIB, 0);
+    // The host's own: by the object's size.
+    let world = World::new(&source());
+    let scratch = Scratch::default();
+    let host = world.host_with(&scratch);
+    for size in [SINGLE_MAX, PARTS_MAX * 8 * MIB + 1, 5 << 40] {
+        assert_eq!((host.part_of)(size), part_size(size));
+    }
+}
+
+/// V2: parts sized per object, larger or smaller than the first read, are cut alike in the
+/// stage and the put, all the same size but the last, and the blobs are those of a run that
+/// held every object whole.
+#[test]
+fn parts_sized_per_object_make_the_blobs_of_objects_held_whole() {
+    let whole = real_run(false);
+    let blobs = |w: &World| -> BTreeMap<String, Obj> {
+        w.content
+            .objects
+            .borrow()
+            .iter()
+            .filter(|(k, _)| k.starts_with(pigeon_content::BLOBS))
+            .map(|(k, o)| (k.clone(), o.clone()))
+            .collect()
+    };
+    // A part size by object size, and the parts it cuts `e.bin` and `f.bin` in.
+    type Cut = (fn(u64) -> u64, [usize; 2]);
+    let cuts: [Cut; 3] = [
+        (|_| 400, [400, 400]),
+        // Larger than the first read (1 KiB): filled before it goes up.
+        (|size| size.div_ceil(2), [1250, 1536]),
+        (|_| 1536, [1536, 1536]),
+    ];
+    for (part_of, [e, f]) in cuts {
+        let world = World::new(&source());
+        filled(&world);
+        world.queue(&job("run-1"), &Budget::default());
+        let mut host = small_parts(&world, &world.scratch);
+        host.part_of = part_of;
+        // One object at a time, so the parts in flight are one object's (a window of V1 puts
+        // its large objects at once: two parts each).
+        host.window = 1;
+        block(host.start("run-1")).unwrap();
+        world.drive(&host, "run-1");
+        assert_eq!(world.status("run-1"), Status::Done);
+        assert!(world.content.flight.peak.get() <= 2);
+        let cut = |size: usize, part: usize| {
+            let mut v = vec![part; size / part];
+            if !size.is_multiple_of(part) {
+                v.push(size % part);
+            }
+            v
+        };
+        let mut completed = world.content.completed.borrow().clone();
+        completed.sort();
+        let blob = |b: &[u8]| blob_key(&sha256_hex(b)).unwrap();
+        let mut want = vec![
+            (blob(&large(2500, 1)), cut(2500, e)),
+            (blob(&large(3 * 1024, 2)), cut(3 * 1024, f)),
+            (stage_key("run-1", &format!("{PREFIX}e.bin")), cut(2500, e)),
+            (
+                stage_key("run-1", &format!("{PREFIX}f.bin")),
+                cut(3 * 1024, f),
+            ),
+        ];
+        want.sort();
+        assert_eq!(completed, want);
+        assert_eq!(blobs(&world), blobs(&whole));
+        assert_eq!(read_lines(&world, "run-1"), read_lines(&whole, "run-1"));
+    }
+}
+
+/// V2: an object staged in 0.10.0's parts (a whole first read each) before an upgrade is put
+/// in the new parts: the put reads the stage by offset, so the parts of the two need not
+/// agree, and the blob is the object's.
+#[test]
+fn a_stage_in_the_old_parts_is_put_in_the_new() {
+    let world = World::new(&source());
+    filled(&world);
+    let run = job("run-1");
+    let key = format!("{PREFIX}f.bin");
+    let mut old = small_parts(&world, &world.scratch);
+    old.part_of = |_| 1024;
+    let m = block(old.stage(&run, &key, 3 * 1024, false)).unwrap();
+    let host = small_parts(&world, &world.scratch);
+    let blob = blob_key(&m.sha256).unwrap();
+    block(host.put(&run, Held::Object(&key), &blob, m.size, &m.sha256, None)).unwrap();
+    let completed = world.content.completed.borrow().clone();
+    assert_eq!(
+        completed,
+        vec![
+            (stage_key("run-1", &key), vec![1024; 3]),
+            (blob.clone(), vec![512; 6])
+        ]
+    );
+    assert_eq!(
+        world.content.objects.borrow()[&blob].bytes,
+        large(3 * 1024, 2)
+    );
+    assert!(world.content.keys(STAGE).is_empty());
 }
 
 /// T3: a part that fails to go up, or a range that fails to read while a part goes up,
@@ -2143,7 +2308,7 @@ fn a_failure_while_staging_in_overlap_aborts_the_stage() {
             _ => world.s3.fail_from.set(Some(2048)),
         }
         let host = small_parts(&world, &world.scratch);
-        let e = block(host.stage(&job("run-1"), &key, false)).unwrap_err();
+        let e = block(host.stage(&job("run-1"), &key, 3 * 1024, false)).unwrap_err();
         let text = format!("{e:?}");
         match fault {
             "upload" => assert!(text.contains("the part did not go up"), "{text}"),
@@ -2174,7 +2339,7 @@ fn a_stage_that_does_not_hash_to_its_sha256_is_not_put() {
     let run = job("run-1");
     let host = small_parts(&world, &world.scratch);
     let key = format!("{PREFIX}e.bin");
-    let m = block(host.stage(&run, &key, false)).unwrap();
+    let m = block(host.stage(&run, &key, 2500, false)).unwrap();
     assert_eq!(m.sha256, sha256_hex(&large(2500, 1)));
     let stage = stage_key("run-1", &key);
     world
@@ -2539,6 +2704,45 @@ fn shards_together_hold_no_more_than_the_memory_budget() {
     assert!(measure.get().0 > 500 && !measure.get().1);
 }
 
+/// V2: a large object is admitted for two of its own parts, so a budget of four objects with
+/// parts of half the first read (64 MiB for 8 MiB parts) moves four at once, where parts of a
+/// whole read (0.10.0's 16 MiB) moved two.
+#[test]
+fn a_budget_of_four_large_objects_moves_four_at_once() {
+    let at_once = |part: u64| {
+        let world = World::new(&source());
+        for i in 0..16u8 {
+            world
+                .s3
+                .put(&format!("{PREFIX}big-{i:02}.bin"), &large(3_000, i));
+        }
+        world.s3.page_keys.set(1000);
+        slow(&world, 10);
+        let mut j = job(SHARDED);
+        j.shards = Some(4);
+        world.queue(&j, &Budget::default());
+        let measure = Cell::new((0, false));
+        let mut host = small_parts(&world, &world.scratch);
+        host.part_of = match part {
+            512 => |_| 512,
+            _ => |_| 1024,
+        };
+        host.memory = 4 * 2 * 512;
+        host.measure = Some(&measure);
+        block(host.start(SHARDED)).unwrap();
+        alarms_until_done(&world, &host, SHARDED);
+        assert_eq!(world.status(SHARDED), Status::Done);
+        let lines = verdicts(&world, &shard_ids(4));
+        assert_eq!(lines.len(), 16);
+        assert!(lines.values().all(|(v, _)| v == "upload"), "{lines:?}");
+        let (peak, forced) = measure.get();
+        assert!(!forced && peak <= host.memory, "held {peak}");
+        peak / (2 * part)
+    };
+    assert_eq!(at_once(512), 4, "four large objects in flight at once");
+    assert_eq!(at_once(1024), 2);
+}
+
 /// Two shards staging the same bytes at once: both may decide `upload`, and the second put
 /// finds the blob there with the same bytes and is done. One blob, no failure, and the index
 /// holds every key.
@@ -2737,6 +2941,17 @@ fn a_window_of_eight_writes_the_lines_of_one_at_a_time_in_under_a_fifth_of_the_t
         "a window of eight took {eight_wall} ms, one at a time {one_wall} ms"
     );
     assert!(eight.scratch.borrow().is_empty(), "nothing is held");
+    // Idle time is the wall time with no effect under way (plan.md V0, V1): one at a time,
+    // the wall time less the effects' sum; with a window the effects overlap, so their sum
+    // passes the time any was under way, and the idle time is still what none was.
+    let t1 = one.queued("run-1").timings.expect("timings");
+    let t8 = eight.queued("run-1").timings.expect("timings");
+    assert_eq!(t1.wall_ms - t1.idle_ms, t1.total_ms(), "{t1:?}");
+    // Here the clock moves only while an effect is under way: no idle time, though the
+    // effects' sum is several times the wall time.
+    assert_eq!(t8.idle_ms, 0, "{t8:?}");
+    assert!(t8.total_ms() > 3 * t8.wall_ms, "overlapping: {t8:?}");
+    assert!(t8.wall_ms <= u64::try_from(eight_wall).unwrap(), "{t8:?}");
     eight.assert_no_secret();
 }
 
@@ -2896,4 +3111,311 @@ fn a_run_recorded_with_one_object_in_hand_resumes_and_widens() {
         .to_vec()
     );
     assert!(world.scratch.borrow().is_empty());
+}
+
+// Idle time (plan.md V5).
+
+/// The state bucket with each operation taking `ms` of the test clock (none with no latency).
+struct SlowState<'a>(&'a Memory, Option<Latency>);
+
+impl SlowState<'_> {
+    async fn wait(&self) {
+        if let Some(l) = &self.1 {
+            l.wait().await;
+        }
+    }
+}
+
+impl Store for SlowState<'_> {
+    async fn get(&self, key: &str) -> Result<Option<crate::store::Got>, String> {
+        self.wait().await;
+        self.0.get(key).await
+    }
+    async fn has(&self, key: &str) -> Result<bool, String> {
+        self.wait().await;
+        self.0.has(key).await
+    }
+    async fn put(
+        &self,
+        key: &str,
+        bytes: Vec<u8>,
+        content_type: &str,
+        cache_control: Option<&str>,
+    ) -> Result<(), String> {
+        self.wait().await;
+        self.0.put(key, bytes, content_type, cache_control).await
+    }
+    async fn put_if(&self, key: &str, bytes: Vec<u8>, etag: &str) -> Result<bool, String> {
+        self.wait().await;
+        self.0.put_if(key, bytes, etag).await
+    }
+    async fn delete(&self, key: &str) -> Result<(), String> {
+        self.wait().await;
+        self.0.delete(key).await
+    }
+    async fn list(&self, prefix: &str) -> Result<Vec<crate::store::Listed>, String> {
+        self.wait().await;
+        self.0.list(prefix).await
+    }
+}
+
+/// A four-shard run of `n` small objects, the source at 100 ms a request and the state bucket
+/// at `state_ms` an operation, in slices of `slice_ms`: its wall time, the shards' idle time
+/// summed (shard time with no effect under way: V1's windows overlap their effects), the
+/// alarms, and the state bucket's operations.
+fn idle_of(n: usize, state_ms: i64, slice_ms: i64, keep_slices: u32) -> (i64, u64, usize, usize) {
+    let world = World::new(&source());
+    many(&world, n, 100);
+    slow(&world, 100);
+    let lat = Latency {
+        clock: world.clock.0.clone(),
+        ms: state_ms,
+        due: world.s3.latency.borrow().as_ref().unwrap().due.clone(),
+    };
+    let state = SlowState(&world.state, Some(lat));
+    let mut j = job(SHARDED);
+    j.shards = Some(4);
+    world.queue(&j, &Budget::default());
+    let mut host = Host::new(
+        SPACE,
+        &world.db,
+        &state,
+        &world.content,
+        &world.s3,
+        &world.clock,
+        &world.scratch,
+    );
+    host.selected = Some(&world.selected);
+    host.content_bucket = Some(CONTENT_BUCKET);
+    host.keys = Some(&world.keys);
+    host.slice_ms = slice_ms;
+    host.keep_slices = keep_slices;
+    block(host.start(SHARDED)).unwrap();
+    let ops = world.state.asked.borrow().len();
+    let start = world.clock.0.get();
+    let mut alarms = 0;
+    for _ in 0..10_000 {
+        let next = block(host.alarm()).unwrap();
+        alarms += 1;
+        if world.status(SHARDED) != Status::Running {
+            break;
+        }
+        world.clock.0.set(world.clock.0.get().max(next));
+    }
+    assert_eq!(world.status(SHARDED), Status::Done);
+    let wall = world.clock.0.get() - start;
+    let t = world.queued(SHARDED).timings.unwrap();
+    // The shards' effects overlap (their windows), so their sum passes the shard time, and
+    // wall less that sum would say no idle time; the time no effect was under way is some.
+    assert!(t.total_ms() > t.wall_ms, "{t:?}");
+    assert!(t.idle_ms > 0 && t.idle_ms < t.wall_ms, "{t:?}");
+    let ops = world.state.asked.borrow().len() - ops;
+    (wall, t.idle_ms, alarms, ops)
+}
+
+/// Runs `run` an alarm at a time, `gap` ms apart, until it ends: per alarm, whether its record
+/// was kept (its `updated_ms` moved) and whether its snapshot was saved anew.
+fn keeps(
+    world: &World,
+    host: &Host<'_, MemDb, Memory, MemContent, FakeS3, TestClock>,
+    run: &str,
+    gap: i64,
+) -> Vec<(bool, bool)> {
+    let mut out = Vec::new();
+    for _ in 0..500 {
+        let (was, snap) = (
+            world.queued(run).updated_ms,
+            world.db.snapshot(run).unwrap(),
+        );
+        let next = block(host.alarm()).unwrap();
+        out.push((
+            world.queued(run).updated_ms != was,
+            world.db.snapshot(run).unwrap() != snap,
+        ));
+        if world.status(run) != Status::Running {
+            return out;
+        }
+        world.clock.0.set(world.clock.0.get().max(next) + gap);
+    }
+    panic!("run {run} did not end");
+}
+
+/// A running run's record is kept with its figures at its first slice, then every
+/// `keep_slices` slices or [`KEEP_MS`], whichever is first, and at once when it ends; its
+/// snapshot is saved at every slice (plan.md V5).
+#[test]
+fn a_running_run_s_record_is_kept_every_few_slices_and_its_end_at_once() {
+    let world = World::new(&source());
+    filled(&world);
+    world.clock.1.set(3);
+    world.queue(&job("run-1"), &Budget::default());
+    let scratch = Scratch::default();
+    let mut host = small_parts(&world, &scratch);
+    host.slice_effects = 1;
+    assert_eq!(host.keep_slices, KEEP_SLICES);
+    block(host.start("run-1")).unwrap();
+    let got = keeps(&world, &host, "run-1", 0);
+    let last = got.len() - 1;
+    assert!(last > 3 * KEEP_SLICES as usize, "{} alarms", got.len());
+    for (i, (kept, saved)) in got.iter().enumerate() {
+        assert!(saved, "the snapshot is saved at slice {i}");
+        let want = i == last || i % KEEP_SLICES as usize == 0;
+        assert_eq!(*kept, want, "slice {i} of {}", got.len());
+    }
+    let q = world.queued("run-1");
+    assert_eq!(q.status, "done");
+    assert_eq!(q.progress.unwrap().done, 7, "its end's figures");
+    // A minute between slices: kept at each, however many slices it waits for.
+    let world = World::new(&source());
+    filled(&world);
+    world.clock.1.set(3);
+    world.queue(&job("run-1"), &Budget::default());
+    let mut host = small_parts(&world, &scratch);
+    host.slice_effects = 1;
+    host.keep_slices = u32::MAX;
+    block(host.start("run-1")).unwrap();
+    let got = keeps(&world, &host, "run-1", KEEP_MS);
+    assert!(got.iter().all(|(kept, _)| *kept), "{got:?}");
+    assert_eq!(world.status("run-1"), Status::Done);
+}
+
+/// A row an earlier Worker kept (runtime 0.10.0, without `kept_ms` or `unkept`) reads, and the
+/// run it holds is resumed from its snapshot and its record kept at its next slice.
+#[test]
+fn a_row_kept_before_the_cadence_resumes_and_keeps_its_record() {
+    let world = World::new(&source());
+    filled(&world);
+    world.clock.1.set(3);
+    world.queue(&job("run-1"), &Budget::default());
+    let scratch = Scratch::default();
+    let mut host = small_parts(&world, &scratch);
+    host.slice_effects = 1;
+    block(host.start("run-1")).unwrap();
+    for _ in 0..2 {
+        block(host.alarm()).unwrap();
+    }
+    // As 0.10.0 wrote it: the fields it had, none of V5's.
+    let mut row = serde_json::to_value(world.db.row("run-1").unwrap().unwrap()).unwrap();
+    let m = row.as_object_mut().unwrap();
+    m.remove("kept_ms");
+    m.remove("unkept");
+    let old: RunRow = serde_json::from_value(json!({
+        "run": "run-1",
+        "status": "running",
+        "updated_ms": m["updated_ms"],
+        "answer": null,
+        "wake_ms": null,
+        "etag": m.get("etag").cloned().unwrap_or(Value::Null),
+        "error": null,
+        "restart": false,
+    }))
+    .unwrap();
+    assert_eq!((old.kept_ms, old.unkept), (None, 0));
+    world.db.put_row(&old).unwrap();
+    let was = world.queued("run-1").updated_ms;
+    block(host.alarm()).unwrap();
+    assert_ne!(
+        world.queued("run-1").updated_ms,
+        was,
+        "kept at its next slice"
+    );
+    world.drive(&host, "run-1");
+    assert_eq!(world.status("run-1"), Status::Done);
+    assert_eq!(world.queued("run-1").progress.unwrap().done, 7);
+}
+
+/// Four shards over 800 small objects, the state bucket 50 ms an operation: keeping the
+/// records every few slices (and summing the parent's only then, from the records just
+/// kept) cuts the state bucket's operations by more than a third, and the shards' idle time
+/// and the run's wall time with them (plan.md V5).
+#[test]
+fn keeping_records_every_few_slices_cuts_the_state_bucket_s_share_of_the_wall_time() {
+    let (wall_1, idle_1, alarms_1, ops_1) = idle_of(800, 50, 2_000, 1);
+    let (wall_3, idle_3, alarms_3, ops_3) = idle_of(800, 50, 2_000, KEEP_SLICES);
+    eprintln!(
+        "every slice: {wall_1} ms, idle {idle_1} ms, {ops_1} state ops in {alarms_1} alarms; \
+         every {KEEP_SLICES}: {wall_3} ms, idle {idle_3} ms, {ops_3} state ops in {alarms_3} alarms",
+    );
+    assert!(ops_3 * 3 < ops_1 * 2, "{ops_3} against {ops_1}");
+    assert!(wall_3 < wall_1, "{wall_3} ms against {wall_1} ms");
+    assert!(idle_3 < idle_1, "{idle_3} ms against {idle_1} ms");
+}
+
+/// A scan (plan.md V0) lists the source under its prefix and nothing else: no object read,
+/// looked up, staged or written, no manifest line; its record and report hold the count, the
+/// bytes, the sizes and the top-level prefixes, the shared read its counts alone, and a run of
+/// the same source then shows its time left.
+#[test]
+fn a_scan_lists_the_source_reads_nothing_and_gives_a_run_of_it_its_time_left() {
+    use pigeon_web_console::host::imports as view;
+    let world = World::new(&source());
+    filled(&world);
+    let mut j = job("scan-1");
+    j.scan = true;
+    world.queue(&j, &Budget::default());
+    let host = world.host();
+    block(host.start("scan-1")).unwrap();
+    world.drive(&host, "scan-1");
+    assert_eq!(
+        world.status("scan-1"),
+        Status::Done,
+        "{:?}",
+        world.queued("scan-1").error
+    );
+    assert_eq!(world.s3.gets.get(), 0, "no object read");
+    assert!(world.db.index.borrow().is_empty(), "nothing indexed");
+    let keys: Vec<String> = world.content.objects.borrow().keys().cloned().collect();
+    assert!(
+        keys.iter()
+            .all(|k| k.starts_with("ingest/runs/scan-1/") && !k.contains("/manifest/")),
+        "{keys:?}"
+    );
+    let q = world.queued("scan-1");
+    let scan = q.scan.clone().expect("the record keeps the scan");
+    assert_eq!((scan.objects, scan.bytes), (7, SOURCE_BYTES));
+    assert_eq!(scan.sizes[0].objects, 7);
+    assert_eq!(scan.prefixes[""].objects, 6);
+    assert_eq!(scan.prefixes["d/"].objects, 1);
+    let r = report(&world, "scan-1");
+    assert_eq!(r["scan"]["objects"], 7, "{r}");
+    let t = q.timings.clone().expect("timed");
+    assert!(
+        t.effects.keys().all(|k| k == "list" || k == "record"),
+        "{t:?}"
+    );
+    // Shared: counts, never a prefix's name.
+    let shared = view::shared::shared_run(&view::row(crate::console::runs::head(&q), None, None));
+    assert!(shared.scan.as_ref().is_some_and(|s| s.prefixes.is_empty()));
+    assert!(!serde_json::to_string(&shared).unwrap().contains("d/"));
+    // A run of the same source, moving: its time left from the scan and its pace.
+    let mut running = world.queued("scan-1");
+    running.run = "run-2".into();
+    running.job.scan = false;
+    running.job.run = "run-2".into();
+    running.status = "running".into();
+    running.scan = None;
+    running.queued_ms += 1;
+    let mut pace = Timings {
+        objects: 3,
+        objects_per_s: 1.0,
+        ..Timings::default()
+    };
+    pace.add("stage", 3_000, 30);
+    running.timings = Some(pace);
+    let kept = [
+        crate::console::runs::head(&q),
+        crate::console::runs::head(&running),
+    ];
+    let mut row = view::row(crate::console::runs::head(&running), None, None);
+    view::with_eta(&mut row, &kept);
+    assert_eq!(
+        row.eta_s,
+        Some(4),
+        "four small objects left at one a second"
+    );
+    // A scan is refused with shards, so it is never split.
+    let mut sharded = job("scan-2");
+    sharded.scan = true;
+    sharded.shards = Some(2);
+    assert!(!sharded.check().is_empty());
 }
