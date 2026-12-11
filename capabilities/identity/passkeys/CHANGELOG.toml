@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.3"
+summary = "A passkey on another console name (plan.md L4), `domain`, in two steps because a browser asserts for an RP ID and creates for one only on its own origin. On the name signed in on, a passkey the person has approves a passkey on another name (`domain_purpose`: the person, the space and the name, action `passkey-domain`; `approve`: the name one of those the caller allows and not the one asserted on, the person with a passkey, the assertion by one of theirs, `check_target`). The approval becomes a grant (`grant`, `DomainGrant`): a one-time code like the enrolment code (160 bits, base32), bound to the person and the name, kept only by its hash for `DOMAIN_GRANT_TTL_MS` (5 minutes). On the other name the grant opens (`open_grant`: refused when spent, expired or for another name), its creation challenge names it (`grant_purpose`), the passkey is registered for the grant's person on that name alone (`enrol_with`), and the grant is spent (`spend`). One approval adds one passkey on one name: the grant is single-use, so the approval is bound to the new passkey through it rather than to its creation challenge, which only exists on the other origin."
+
+[[entry]]
 version = "0.1.2"
 summary = "The owner's ceremonies across platforms: `approve_remote_purpose` (an approval, as the console has bound it) and `ProposerBinding` with `proposer_digest` and `proposer_purpose` (a proposer key: the person, platform, space, key hash, label, expiry and revoke), whose actions (`APPROVE_REMOTE`, `PROPOSER_REMOTE`) differ, so neither challenge answers the other."
 

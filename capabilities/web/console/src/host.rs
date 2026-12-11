@@ -7,6 +7,7 @@
 //! Before sign-in nothing here answers: the gate does (`web.routes::gate`). The page has no
 //! inline script or style ([`CSP`]), and every value on it is escaped ([`esc`]).
 
+pub mod domains;
 pub mod federation;
 pub mod grants;
 pub mod imports;
@@ -201,6 +202,10 @@ pub struct State {
     /// Hashes of enrolment codes already used.
     #[serde(default)]
     pub enrol_used: Vec<String>,
+    /// Grants of a passkey on another console name, live for five minutes, each by its code's
+    /// hash ([`domains`]); spent when used.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub domain_grants: Vec<pigeon_identity_passkeys::DomainGrant>,
 }
 
 /// Who a request comes from.
@@ -1074,11 +1079,37 @@ pub fn space_section(v: &SpaceView<'_>) -> String {
 /// Settings' Passkeys: each with when and how it was added, Remove on every one but the
 /// passkey this session signed in with (and none when there is only one), and Add.
 pub fn passkeys_section(passkeys: &[Stored], signed_in_with: &str) -> String {
+    passkeys_section_on(passkeys, signed_in_with, &[])
+}
+
+/// Settings' Passkeys on a console with other names (`others`: the space's console names but
+/// the one signed in on, [`domains`]): as [`passkeys_section`], with each passkey's name, and
+/// "Add a passkey on <name>" for each other name, whose grant is shown once in
+/// `#passkey-domain-code`. Without other names, exactly [`passkeys_section`].
+pub fn passkeys_section_on(passkeys: &[Stored], signed_in_with: &str, others: &[String]) -> String {
+    let named = !others.is_empty();
     let mut h = String::from(
         "<section class=\"card\"><p class=\"label\">Sign-in</p><div class=\"title-row\"><h2>Passkeys</h2>\
-         <button id=\"add-passkey\" class=\"btn\" type=\"button\">Add a passkey</button></div>\
-         <div class=\"scroll\"><table><thead><tr><th>Id</th><th>Added</th><th>How</th><th><span class=\"sr\">Actions</span></th></tr></thead><tbody>",
+         <button id=\"add-passkey\" class=\"btn\" type=\"button\">Add a passkey</button></div>",
     );
+    if named {
+        h.push_str("<p class=\"meta\">The console also answers on ");
+        for (i, n) in others.iter().enumerate() {
+            if i > 0 {
+                h.push(' ');
+            }
+            h.push_str(&format!(
+                "<button type=\"button\" class=\"btn\" data-passkey-domain=\"{n}\">{KEY}Add a passkey on {n}</button>",
+                n = esc(n)
+            ));
+        }
+        h.push_str("</p><p id=\"passkey-domain-code\" class=\"meta\" hidden></p>");
+    }
+    h.push_str(if named {
+        "<div class=\"scroll\"><table><thead><tr><th>Id</th><th>Name</th><th>Added</th><th>How</th><th><span class=\"sr\">Actions</span></th></tr></thead><tbody>"
+    } else {
+        "<div class=\"scroll\"><table><thead><tr><th>Id</th><th>Added</th><th>How</th><th><span class=\"sr\">Actions</span></th></tr></thead><tbody>"
+    });
     for k in passkeys {
         let act = if k.credential.id == signed_in_with {
             "<span class=\"meta\">this session</span>".to_owned()
@@ -1090,8 +1121,13 @@ pub fn passkeys_section(passkeys: &[Stored], signed_in_with: &str) -> String {
         } else {
             String::new()
         };
+        let name = if named {
+            format!("<td>{}</td>", esc(&k.credential.rp_id))
+        } else {
+            String::new()
+        };
         h.push_str(&format!(
-            "<tr><td><code>{}</code></td><td>{}</td><td>{}</td><td>{act}</td></tr>",
+            "<tr><td><code>{}</code></td>{name}<td>{}</td><td>{}</td><td>{act}</td></tr>",
             esc(&short(&k.credential.id)),
             esc(&time(k.added_ms)),
             esc(&k.how),
@@ -1421,6 +1457,16 @@ on("#add-passkey", async () => {
   const c = await navigator.credentials.create(createOptions(o.create));
   await post("/_pigeon/console/passkeys/finish", { assertion: assertion(a), registration: registration(c) });
   location.reload();
+});
+on("[data-passkey-domain]", async el => {
+  const rp_id = el.dataset.passkeyDomain;
+  const o = await post("/_pigeon/console/passkeys/domain/begin", { rp_id });
+  say("Approve a passkey on " + rp_id + " with one you have here.");
+  const a = await navigator.credentials.get(getOptions(o));
+  const r = await post("/_pigeon/console/passkeys/domain/finish", { rp_id, assertion: assertion(a) });
+  const p = $("#passkey-domain-code");
+  p.textContent = "Within 5 minutes, open " + r.url + ", choose Have an enrolment code? and enter " + r.code + ". It is shown once.";
+  p.hidden = false;
 });
 on("[data-passkey-remove]", async el => {
   const id = el.dataset.passkeyRemove;
