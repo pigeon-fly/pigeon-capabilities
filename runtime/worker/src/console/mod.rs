@@ -37,6 +37,7 @@
 //! by the bootstrap and only replaced conditionally).
 
 pub mod auth;
+pub mod domains;
 pub mod grants;
 pub mod imports;
 pub mod index;
@@ -83,8 +84,13 @@ pub struct Config {
     pub forward_to: Option<String>,
     /// What the runtime carries, to plan with.
     pub offer: Offer,
-    /// The lent name's relying party: RP ID the name, its one origin `https://<name>`.
+    /// The console name's relying party: RP ID the name, its one origin `https://<name>`, the
+    /// federation identity (the issuer of every assertion this space signs).
     pub rp: RelyingParty,
+    /// Every name the console answers on, each its own relying party (`Space::console_names`,
+    /// plan.md L4): [`Config::rp`] first. A request is answered with its host's
+    /// ([`Config::party`]); a session, a passkey and a challenge belong to one.
+    pub parties: Vec<RelyingParty>,
     /// The path of the console's page: `/console/`, or `/` on a lent name that serves no
     /// site (spaces.host's `console_page`, plan.md E3). None for a headless console: no page,
     /// no sign-in, no owner's routes; proposals approved only from other platforms.
@@ -104,6 +110,19 @@ impl Config {
     ) -> Result<Config, String> {
         let rp = RelyingParty::for_console(name, &format!("https://{name}"))
             .map_err(|p| p.to_string())?;
+        // The console name first, then every other name the space has (each once).
+        let mut names = vec![name.to_ascii_lowercase()];
+        for n in space.console_names() {
+            let n = n.to_ascii_lowercase();
+            if !names.contains(&n) {
+                names.push(n);
+            }
+        }
+        let mut parties = vec![rp.clone()];
+        parties.extend(
+            pigeon_web_console::host::domains::console_parties(&names[1..])
+                .map_err(|p| p.to_string())?,
+        );
         Ok(Config {
             space: space.record.id.clone(),
             record: space.record.clone(),
@@ -115,6 +134,7 @@ impl Config {
             forward_to,
             offer: space.offer.clone(),
             rp,
+            parties,
             page: space
                 .settings
                 .serves_console_page()
@@ -131,8 +151,30 @@ impl Config {
         self.page.is_none()
     }
 
+    /// The console name's origin, `https://<console_name>`: the federation issuer.
     pub fn origin(&self) -> &str {
         self.rp.origins.first().map(String::as_str).unwrap_or("")
+    }
+
+    /// The relying party of the console name `host` (any letter case), if it is one.
+    pub fn party(&self, host: &str) -> Option<&RelyingParty> {
+        let host = host.trim_end_matches('.');
+        self.parties
+            .iter()
+            .find(|p| p.id.eq_ignore_ascii_case(host))
+    }
+
+    /// Every console name, the console name first.
+    pub fn names(&self) -> Vec<String> {
+        self.parties.iter().map(|p| p.id.clone()).collect()
+    }
+
+    /// Whether `origin` is one of the console names' origins: an audience this space answers
+    /// to (the issuer, or an alias a peer's `[[trust]]` row lists).
+    pub fn answers_to(&self, origin: &str) -> bool {
+        self.parties
+            .iter()
+            .any(|p| p.origins.iter().any(|o| o == origin))
     }
 
     /// The space a proposal's inputs make, refused unless it is this one, in this account.
@@ -173,6 +215,9 @@ impl Config {
 /// The console over its buckets, with the Worker's secrets.
 pub struct Console<'a, S, H> {
     pub cfg: &'a Config,
+    /// The relying party of the name this request is for: [`Config::rp`] unless
+    /// [`Console::on`] chose another of the console's names.
+    pub rp: &'a RelyingParty,
     /// Where the console keeps its objects (`_pigeon/`): the data bucket, or before
     /// `[buckets]` the site bucket.
     pub state: &'a S,
@@ -218,6 +263,7 @@ impl<'a, S, H> Console<'a, S, H> {
     pub fn new(cfg: &'a Config, state: &'a S, mail: &'a S, http: &'a H) -> Self {
         Console {
             cfg,
+            rp: &cfg.rp,
             state,
             mail,
             buckets: Vec::new(),
@@ -236,6 +282,25 @@ impl<'a, S, H> Console<'a, S, H> {
             counted: Default::default(),
             since: Default::default(),
         }
+    }
+
+    /// The console as it answers a request for `host`: that console name's relying party, for
+    /// its passkeys, challenges, sign-in and origin. A host that is not one of the console's
+    /// names keeps the console name's (a borrower's lent name before plan L).
+    pub fn on(mut self, host: &str) -> Self {
+        if let Some(p) = self.cfg.party(host) {
+            self.rp = p;
+        }
+        self
+    }
+
+    /// The other console names than this request's: where Settings offers a passkey.
+    pub fn other_names(&self) -> Vec<String> {
+        self.cfg
+            .names()
+            .into_iter()
+            .filter(|n| *n != self.rp.id)
+            .collect()
     }
 
     /// Starts the clock: the first phase is timed from now.
@@ -446,6 +511,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                             .await
                             .unwrap_or_else(|r| r),
                     ),
+                    (domains::DOMAIN_BEGIN | domains::DOMAIN_FINISH, _, true) => Some(
+                        self.passkey_domain(session, req, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
                     (PASSKEY_REMOVE_BEGIN | PASSKEY_REMOVE_FINISH, _, true) => Some(
                         self.passkey_remove(session, req, env)
                             .await
@@ -569,7 +639,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 
     pub(crate) fn same_origin(&self, req: &Req<'_>) -> bool {
-        req.origin == Some(self.cfg.origin())
+        req.origin
+            .is_some_and(|o| self.rp.origins.iter().any(|r| r == o))
     }
 }
 

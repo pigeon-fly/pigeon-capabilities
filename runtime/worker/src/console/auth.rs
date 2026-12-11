@@ -110,7 +110,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Ok(out)
     }
 
-    async fn add_passkey(
+    pub(super) async fn add_passkey(
         &self,
         credential: Credential,
         how: String,
@@ -149,7 +149,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .await?
             .ok_or("not a passkey of this space")?;
         let known = Known {
-            parties: vec![self.cfg.rp.clone()],
+            parties: vec![self.rp.clone()],
             credentials: vec![stored.credential.clone()],
         };
         let (credential, rp) = known
@@ -370,7 +370,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .into_iter()
             .map(|p| p.credential.id)
             .collect();
-        Ok(creation_options(&c, &self.cfg.rp, OWNER, "owner", &exclude))
+        Ok(creation_options(&c, self.rp, OWNER, "owner", &exclude))
     }
 
     /// The first passkey: the registration checked against its challenge, the code spent
@@ -385,7 +385,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let client = client_data(&registration.client_data)?;
         self.take_challenge(&client.challenge, &enrol_purpose(hash), env.now_ms)
             .await?;
-        let credential = passkeys::register(registration, &client.challenge, &self.cfg.rp, OWNER)
+        let credential = passkeys::register(registration, &client.challenge, self.rp, OWNER)
             .map_err(|p| p.to_string())?;
         let mut spent = false;
         update(self.state, keys::STATE, |s: &mut State| {
@@ -441,8 +441,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Ok(Reply::json(
             200,
             json!({
-                "get": request_options(&approve, &self.cfg.rp.id, &mine),
-                "create": creation_options(&create, &self.cfg.rp, &s.person, &s.person, &mine),
+                "get": request_options(&approve, &self.rp.id, &mine),
+                "create": creation_options(&create, self.rp, &s.person, &s.person, &mine),
             }),
         ))
     }
@@ -469,9 +469,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         self.take_challenge(&create.challenge, CREATE, env.now_ms)
             .await
             .map_err(|e| Reply::error(403, e))?;
-        let credential =
-            passkeys::register(&b.registration, &create.challenge, &self.cfg.rp, &s.person)
-                .map_err(|p| Reply::error(403, p.to_string()))?;
+        let credential = passkeys::register(&b.registration, &create.challenge, self.rp, &s.person)
+            .map_err(|p| Reply::error(403, p.to_string()))?;
         self.add_passkey(
             credential,
             format!("approved by {}", v.credential),
@@ -538,10 +537,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 expires_ms: env.now_ms + CHALLENGE_TTL_MS,
             };
             self.keep_challenge(&c).await.map_err(internal)?;
-            return Ok(Reply::json(
-                200,
-                request_options(&c, &self.cfg.rp.id, &mine),
-            ));
+            return Ok(Reply::json(200, request_options(&c, &self.rp.id, &mine)));
         }
         let a = b
             .assertion
@@ -606,14 +602,23 @@ impl<S: Store, H: Http> Passkeys for Console<'_, S, H> {
         options
     }
 
-    /// A live, unused code: the first passkey's creation options. Anything else: none, so the
-    /// one refusal.
+    /// A live, unused code: the first passkey's creation options; a live grant for this name:
+    /// its passkey's. Anything else: none, so the one refusal.
     async fn enrol_options(&self, env: &Env, body: &[u8]) -> Option<Value> {
         if self.cfg.headless() {
             return NoPasskeys.enrol_options(env, body).await;
         }
         let b: CodeBody = serde_json::from_slice(body).ok()?;
-        let hash = self.enrol_open(&b.code, env.now_ms).await?;
+        let Some(hash) = self.enrol_open(&b.code, env.now_ms).await else {
+            // Not the enrolment code: a grant for a passkey on this name (plan.md L4).
+            return match self.grant_options(&b.code, env).await {
+                Ok(options) => Some(options),
+                Err(e) => {
+                    crate::log(&format!("enrolment options: {e}"));
+                    None
+                }
+            };
+        };
         match self.enrol_begin(&hash, env).await {
             Ok(o) => Some(o),
             Err(e) => {
@@ -623,7 +628,8 @@ impl<S: Store, H: Http> Passkeys for Console<'_, S, H> {
         }
     }
 
-    /// The first passkey with a live, unused code; every failure is the one refusal.
+    /// The first passkey with a live, unused code, or one on this name with a live grant;
+    /// every failure is the one refusal.
     async fn enrol(&self, env: &Env, body: &[u8]) -> Verdict {
         if self.cfg.headless() {
             return NoPasskeys.enrol(env, body).await;
@@ -632,7 +638,14 @@ impl<S: Store, H: Http> Passkeys for Console<'_, S, H> {
             return Verdict::Refused;
         };
         let Some(hash) = self.enrol_open(&b.code, env.now_ms).await else {
-            return Verdict::Refused;
+            // Not the enrolment code: a grant for a passkey on this name (plan.md L4).
+            return match self.grant_passkey(&b.code, &b.registration, env).await {
+                Ok(set_cookie) => Verdict::SignedIn { set_cookie },
+                Err(e) => {
+                    crate::log(&format!("enrolment refused: {e}"));
+                    Verdict::Refused
+                }
+            };
         };
         match self.enrol_finish(&hash, &b.registration, env).await {
             Ok(set_cookie) => Verdict::SignedIn { set_cookie },

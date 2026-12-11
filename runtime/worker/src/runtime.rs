@@ -469,12 +469,12 @@ async fn lender(
     if !s.borrower() && serve::lent(&s.routes, &host) {
         return lent(req, env, s, &host, &path, arrived).await;
     }
-    // The lender's own console, on its own name.
+    // The lender's own console, on each of its names (plan.md L4).
     if let Some(cfg) = &s.console
-        && host.eq_ignore_ascii_case(&cfg.rp.id)
+        && cfg.party(&host).is_some()
         && serve::lender_console_path(&path)
     {
-        return lender_console(req, env, s, cfg, &path, ctx, arrived).await;
+        return lender_console(req, env, s, cfg, &host, &path, ctx, arrived).await;
     }
     let method = req.method().to_string();
     let d = serve::decide(&s.routes, s.primary(), &method, &host, &path);
@@ -1007,7 +1007,11 @@ enum Answered {
 /// The console on `host` (its relying party's name), for a borrower's signed request or a
 /// request to a lender's own name: the gate's endpoints, another platform's federation calls,
 /// the owner's and the command line's routes. Shared by both, so a lender's console is a
-/// borrower's.
+/// borrower's. This is where a request's console name is decided (plan.md L4): the console
+/// answers with `host`'s relying party ([`Console::on`]) when `host` is one of
+/// `Space::console_names()`, so each name has its own passkeys, sign-in and sessions; any
+/// path that reaches a console name (a lent name verified against its lender, the own lease
+/// served in-process) calls this with that name.
 #[allow(clippy::too_many_arguments)]
 async fn console_answer(
     env: &Env,
@@ -1021,7 +1025,7 @@ async fn console_answer(
     ctx: &Context,
 ) -> Result<Answered> {
     let stores = Stores::of(env, s)?;
-    let mut console = console_of(cfg, env, &stores);
+    let mut console = console_of(cfg, env, &stores).on(host);
     console.clock = Some(clock_ms);
     console.start(clock_ms);
     let cookie = header("cookie");
@@ -1138,11 +1142,14 @@ async fn console_answer(
 /// on every name; then what [`console_answer`] answers; everything else refused, after the
 /// floor. A headless console answers only federation's and a proposer's paths; the rest,
 /// `/console/` among them, is refused before the console is asked (`serve::own_name`).
+/// `host` is the console name the request is for: its relying party answers.
+#[allow(clippy::too_many_arguments)]
 async fn lender_console(
     mut req: Request,
     env: &Env,
     s: &Served,
     cfg: &console::Config,
+    host: &str,
     path: &str,
     ctx: &Context,
     arrived: i64,
@@ -1159,7 +1166,7 @@ async fn lender_console(
         OwnName::Refused => return refuse(arrived).await,
         OwnName::Console => {}
     }
-    let name = cfg.rp.id.clone();
+    let name = cfg.party(host).map_or(&cfg.rp, |p| p).id.clone();
     match console_answer(env, s, cfg, &name, &method, path, &body, &header, ctx).await? {
         Answered::Yes(r) => Ok(r),
         Answered::No { .. } | Answered::Refused => refuse(arrived).await,

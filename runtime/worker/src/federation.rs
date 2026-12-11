@@ -236,6 +236,16 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         })
     }
 
+    /// The audience an incoming assertion must name: the one it names, when that is one of the
+    /// console names' origins (the issuer, or an alias peers pin, plan.md L4); else the issuer,
+    /// which it then fails to match.
+    pub(crate) fn audience(&self, jwt: &str) -> String {
+        match aud_of(jwt) {
+            Some(a) if self.cfg.answers_to(&a) => a,
+            _ => self.cfg.origin().to_owned(),
+        }
+    }
+
     /// The addresses never shared: the Worker's forward destination and the ones the
     /// executor last saw.
     async fn known_addresses(&self, snapshot: Option<&Snapshot>) -> Vec<String> {
@@ -263,7 +273,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .jti;
         let record = &self.cfg.record;
         let incoming = Incoming {
-            audience: self.cfg.origin().to_owned(),
+            audience: self.audience(&request.subject_token),
             seen: seen(self.state, &jti).await.map_err(refused)?,
         };
         let rules = rules_for(record, self.cfg.settings.federation);
@@ -306,7 +316,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let jti = jti_of(&body.assertion).ok_or_else(|| refused("not an assertion"))?;
         let record = &self.cfg.record;
         let incoming = Incoming {
-            audience: self.cfg.origin().to_owned(),
+            audience: self.audience(&body.assertion),
             seen: seen(self.state, &jti).await.map_err(refused)?,
         };
         let rules = rules_for(record, self.cfg.settings.federation);
@@ -453,7 +463,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let jti = jti_of(&body.assertion).ok_or_else(|| refused("not an assertion"))?;
         let record = &self.cfg.record;
         let incoming = Incoming {
-            audience: self.cfg.origin().to_owned(),
+            audience: self.audience(&body.assertion),
             seen: seen(self.state, &jti).await.map_err(refused)?,
         };
         let rules = rules_for(record, self.cfg.settings.federation);
@@ -890,6 +900,11 @@ fn claim_of(jwt: &str, name: &str) -> Option<Value> {
     Some(v.get_mut(name)?.take())
 }
 
+/// The `aud` of a JWT, read before it is checked: which of the console's names it was sent to.
+fn aud_of(jwt: &str) -> Option<String> {
+    Some(claim_of(jwt, "aud")?.as_str()?.to_owned())
+}
+
 /// The `jti` of a JWT, read before it is checked: what the seen ids are asked for.
 fn jti_of(jwt: &str) -> Option<String> {
     Some(claim_of(jwt, "jti")?.as_str()?.to_owned())
@@ -999,7 +1014,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 .filter(|k| k.credential.person == session.person)
                 .map(|k| k.credential.id)
                 .collect();
-            return Ok(Some(json!(request_options(&c, &self.cfg.rp.id, &mine))));
+            return Ok(Some(json!(request_options(&c, &self.rp.id, &mine))));
         };
         let a: Assertion = serde_json::from_value(a)
             .map_err(|e| Reply::error(400, format!("the assertion: {e}")))?;

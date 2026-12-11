@@ -165,10 +165,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .filter(|k| k.credential.person == person)
             .map(|k| k.credential.id)
             .collect();
-        Ok(Reply::json(
-            200,
-            request_options(&c, &self.cfg.rp.id, &mine),
-        ))
+        Ok(Reply::json(200, request_options(&c, &self.rp.id, &mine)))
     }
 
     /// Checks `a` against `bound` for the signed-in `person`.

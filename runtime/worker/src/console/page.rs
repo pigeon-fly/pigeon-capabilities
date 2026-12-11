@@ -167,7 +167,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         self.mark("proposals");
         let page = host::page(&host::View {
             space: &self.cfg.space,
-            name: &self.cfg.rp.id,
+            name: &self.rp.id,
             waiting: w
                 .iter()
                 .zip(&wb)
@@ -269,7 +269,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             host::SETTINGS_PASSKEYS => {
                 let keys = self.passkeys().await.map_err(internal)?;
                 host::section(
-                    host::passkeys_section(&keys, &session.credential),
+                    host::passkeys_section_on(&keys, &session.credential, &self.other_names()),
                     Some(keys.len()),
                 )
             }
