@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.8.0"
+summary = "Runtime 0.8.0 (plan.md F, B10): `pigeon import` copies into the data bucket unless `[buckets] content` names one (an R2 key for it also writes the space's mail and the console's records); `pigeon secret set <capability> <SLOT>` against a headless space names its approvers and the hash's first characters, waits for the remote approval, then puts the value (stdin only); `propose-write` and `status` work against a headless space (its runs included)."
+
+[[entry]]
 version = "0.7.1"
 summary = "Runtime 0.7.1: unlisted posts, the stacked meta block, and place and name pages. Carries site 0.2.7 inline (`unlisted = true`: built and public at its permalink, `noindex`, on no list, feed, sitemap or search; a collection's `meta_layout = \"stacked\"` and `meta_labels`; `meta_pages`: a page per place and name value a listed post shows, listing its posts as a tag page does, a redacted name's page under its timeline `slug`; the timeline's merged name lane names its group on a gap's card), with web 0.5.1 and web.blocks 0.5.1. Every key is opt-in: a site without them builds and plans as before."
 

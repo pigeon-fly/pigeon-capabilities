@@ -68,6 +68,12 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   0.7.1 `pigeon` plans one upload, `index.html`, and every other step, line and approval subject
   of the two plans is the same. 0.6.0 stays listed: 0.7.0 plans from it, and nothing that plans
   changed since.
+- 0.8.0 plans from 0.6.0, 0.7.0 and 0.7.1: imports for a headless space through federation
+  (plan.md F) and imports into the data bucket (B10). It carries what 0.7.1 carries inline. B10
+  changes spaces 0.8.0, spaces.host 0.4.4 and cloud.cloudflare 0.4.1, but only for a space that
+  selects `buckets.import` without `[buckets] content`, which none of the three does; F changes
+  the console's routes and federation, not a plan. Checked against the live Workers' dry plans
+  (0.6.0 for pigeon-fly and damp-jazz, 0.7.1 for windy-glue) when each upgrade was proposed.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -104,3 +110,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.6.0 | `sha256:ae21e77378edf68546dc3b6d463029814a795e45d5d501f08e7e0ea0a2ea6df4` |
 | 0.7.0 | `sha256:0b2391bf7eaa2b3be808f9334808cd39cec741c0c0f23867b57d0c59e056580f` |
 | 0.7.1 | `sha256:3e686dafc1adfaa77fa5a5a2adc1acc28eb962d0e25a2510e602f12e1dcd8b4b` |
+| 0.8.0 | `sha256:ca4da2c0ca8e4d9229d458fabc8ebd46ef54d4c042f463a8f44ffc292ffe118e` |
