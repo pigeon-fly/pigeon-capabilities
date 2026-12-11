@@ -101,6 +101,12 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   email event took every recipient not at the primary zone as a lent name's and refused mail to
   a second mail zone before deciding it; the fix is in the Worker only (`Served::lent_recipient`),
   and no planning crate changed since 0.11.0.
+- 0.12.0 plans from 0.11.0 and 0.11.1: imports at terabyte scale, release A (plan.md V0, V1, V2,
+  V5): a window of objects per shard, parts sized per object, a scan, idle time and retries in a
+  run's figures, and a run's record kept every few slices. It changes buckets.import 0.4.3
+  (carried inline), content.manifest 0.1.3, web.console 0.10.0 and runtime.transport 0.1.10, none
+  of them a planning crate: spaces, spaces.plan, spaces.host, spaces.names, web, web.routes and
+  cloud.cloudflare are as in 0.11.1.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -143,3 +149,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.10.0 | `sha256:47a57cc83dac29bfd27af4cfb09f5553e7c1c6f7adb867b776980ebc810b61c4` |
 | 0.11.0 | `sha256:bd1d63890a81ff215c46b8f8fbeb78c21b8fb8a2412cb0c6f310843cb28658a9` |
 | 0.11.1 | `sha256:8637dadf60ac66e837d188fa30584b621f29ed28a1f8beb55f4d75ee64ddeed0` |
+| 0.12.0 | `sha256:5898a4c41aca1f394f88a388aa6ab487f47ec198382690589d48caf8451d0f47` |
