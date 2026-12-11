@@ -9,7 +9,7 @@
 //! `IMPORTER`, the importer's, for a space importing buckets; before it, `SITE` (the site bucket, the host's objects in it)
 //! and `MAIL` (the mail bucket). `PIGEON_SPACE` (the record and settings) and `FORWARD_TO`
 //! (plain text; unset, mail is stored, not forwarded). Secrets, kept by every upload: a lender's `LEND_KEY` (signs what it
-//! forwards to a lent name); a borrower's `ENROL` (the enrolment code's hash) and `MINT_KEY`
+//! forwards to a lent name, and a registry's delegations); a borrower's `ENROL` (the enrolment code's hash) and `MINT_KEY`
 //! (the executor's parent key, put there by the owner alone); a federating space's `TRUST_KEY`
 //! (the ES256 key it signs assertions to other platforms with, made by an apply).
 
@@ -22,6 +22,8 @@ use pigeon_cloud_cloudflare as cf;
 use pigeon_content::Head;
 use pigeon_email_receive::Context as MailContext;
 use pigeon_kit::Env as KitEnv;
+use pigeon_spaces_names::MailForwarding;
+use pigeon_spaces_names::delegation::Delegation;
 use pigeon_spaces_names::lend::{self as names, Answer, Back, Leases, Lender, Signed};
 use pigeon_web_routes::gate::{self as routes_gate, Page};
 use worker::{
@@ -445,6 +447,64 @@ async fn leases(env: &Env, s: &Served) -> Rc<Leases> {
     fresh
 }
 
+thread_local! {
+    static DELEGATED: RefCell<Option<(i64, Rc<Vec<Delegation>>)>> = const { RefCell::new(None) };
+}
+
+/// The registry's delegations in force (plan.md L4), read from the data bucket at most every
+/// [`LEASES_TTL_MS`] and verified against `[registry] key`; none for a space without
+/// `[registry]` and before the first fetch (nothing a registry names is served then). Kept
+/// statements that do not read keep the ones before.
+async fn delegations(env: &Env, s: &Served) -> Rc<Vec<Delegation>> {
+    let Some(registry) = &s.space.settings.registry else {
+        return Rc::default();
+    };
+    let now = now_ms();
+    let cached = DELEGATED.with(|c| c.borrow().clone());
+    if let Some((at, d)) = &cached
+        && now - at < LEASES_TTL_MS
+    {
+        return d.clone();
+    }
+    let read = async {
+        let store = state_store(env, s).map_err(|e| e.to_string())?;
+        crate::delegations::read(&store).await
+    };
+    let fresh = match read.await {
+        Ok(k) => Rc::new(k.delegations(&registry.key)),
+        Err(e) => {
+            worker::console_log!("delegations: do not read ({e}); keeping the last");
+            cached.map(|(_, d)| d).unwrap_or_default()
+        }
+    };
+    DELEGATED.with(|c| *c.borrow_mut() = Some((now, fresh.clone())));
+    fresh
+}
+
+/// The lease table as the space may answer from it now: under `[registry]`, only the rows the
+/// registry's delegations cover (`crate::delegations::serving`), so a withdrawn or narrowed
+/// delegation answers as a name never given at once.
+async fn serving(env: &Env, s: &Served) -> Rc<Leases> {
+    let table = leases(env, s).await;
+    if s.space.settings.registry.is_none() {
+        return table;
+    }
+    let d = delegations(env, s).await;
+    Rc::new(crate::delegations::serving(&table, s.id(), true, &d))
+}
+
+/// Marks a message received for the lease `host` (`pigeon status` shows it); a failure is
+/// logged.
+async fn lease_mail_seen(env: &Env, s: &Served, host: &str) {
+    let marked = match state_store(env, s) {
+        Ok(store) => crate::delegations::mail_seen(&store, host, now_ms()).await,
+        Err(e) => Err(e.to_string()),
+    };
+    if let Err(e) = marked {
+        worker::console_log!("mail: the lease's last message was not marked: {e}");
+    }
+}
+
 fn lend_key(env: &Env) -> Option<Lender> {
     env.secret(names::SECRET)
         .ok()
@@ -464,10 +524,17 @@ async fn lender(
         Some(q) => format!("{}?{q}", url.path()),
         None => url.path().to_owned(),
     };
-    // A borrower with a zone lends nothing: a name under its zone that no route serves is the
-    // site's 404, not the lease table's.
-    if !s.borrower() && serve::lent(&s.routes, &host) {
-        return lent(req, env, s, &host, &path, arrived).await;
+    // A name under an own zone that no route serves, for a space that lends (plan.md L4):
+    // its own lease, served here; another space's lease, forwarded; or a name never given. A
+    // borrower with a zone that lends nothing answers it with the site's 404.
+    if s.lent_host(&host) {
+        let table = serving(env, s).await;
+        if let Some(cfg) = &s.console
+            && table.table.is_own(&host, now_ms())
+        {
+            return own_lease(req, env, s, cfg, &host, &path, ctx, arrived).await;
+        }
+        return lent(req, env, &table, &host, &path, arrived).await;
     }
     // The lender's own console, on each of its names (plan.md L4).
     if let Some(cfg) = &s.console
@@ -488,12 +555,11 @@ async fn lender(
 async fn lent(
     mut req: Request,
     env: &Env,
-    s: &Served,
+    table: &Leases,
     host: &str,
     path: &str,
     arrived: i64,
 ) -> Result<Response> {
-    let table = leases(env, s).await;
     let cookie = req.headers().get("cookie")?.unwrap_or_default();
     let authorization = req.headers().get("authorization")?.unwrap_or_default();
     let method = req.method();
@@ -506,7 +572,7 @@ async fn lent(
     };
     let now = now_ms();
     let p = match names::answer_for(
-        &table,
+        table,
         host,
         method.as_ref(),
         path,
@@ -625,8 +691,16 @@ async fn lent(
 async fn lent_mail(message: ForwardableEmailMessage, env: &Env, s: &Served) -> Result<()> {
     let to = message.to();
     let from = message.from();
-    let table = leases(env, s).await;
+    // A borrower with a zone that lends nothing has no lent name to take mail for.
+    if !s.lends() {
+        message.set_reject("5.1.1 address not found");
+        return Ok(());
+    }
+    let table = serving(env, s).await;
     let now = now_ms();
+    if let MailForwarding::Own { domain, .. } = table.table.forward_mail(&to, now) {
+        return own_mail(message, env, s, &domain).await;
+    }
     let Some(h) = names::mail(&table, &to, now) else {
         message.set_reject("5.1.1 address not found");
         return Ok(());
@@ -641,6 +715,7 @@ async fn lent_mail(message: ForwardableEmailMessage, env: &Env, s: &Served) -> R
         )));
     }
     worker::console_log!("lent mail: handed over ({} bytes)", raw.len());
+    lease_mail_seen(env, s, &h.host).await;
     let v = |name: &str| var(env, name);
     let first = mail::copy_to(h.forward_to.as_deref(), &v);
     let copies = names::copies(&table, first, std::slice::from_ref(&h.host), &v, now);
@@ -786,60 +861,147 @@ async fn email(message: ForwardableEmailMessage, env: Env, _ctx: Context) -> Res
             record,
             ..
         } => {
-            let mut refused = None;
-            if let Some(f) = &forward {
-                let h = Headers::new();
-                h.set(&f.header.name, &f.header.value)?;
-                // A copy to one of this lender's lent names is handed over, so the message is
-                // read back from the bucket; anything else is forwarded.
-                let table = if s.borrower() {
-                    Rc::new(Leases::default())
-                } else {
-                    leases(&env, &s).await
-                };
-                let v = |name: &str| var(&env, name);
-                let copies = names::copies(&table, Some(f.to.clone()), &[], &v, now_ms());
-                let handing = copies
-                    .iter()
-                    .any(|c| matches!(c, names::Copy::HandOver { .. }));
-                let raw = match (&record.message_key, handing) {
-                    (Some(k), true) => mail::Bucket::read(&bucket, k, 0, record.size).await.ok(),
-                    _ => None,
-                };
-                refused = if handing && raw.is_none() {
-                    Some("the message could not be read back to hand its copy over".to_owned())
-                } else {
-                    send_copies(
-                        &message,
-                        lend_key(&env).as_ref(),
-                        &copies,
-                        raw.as_deref().unwrap_or_default(),
-                        &arrived.from,
-                        Some(&h),
-                        now_ms(),
-                    )
-                    .await
-                };
-            }
-            let to = forward.as_ref().map(|f| f.to.as_str());
-            let outcome = match (&forward, &refused) {
-                (Some(_), None) => "forwarded",
-                (Some(_), Some(_)) => "forward_failed",
-                (None, _) => "stored",
-            };
+            deliver(
+                &message,
+                &env,
+                &s,
+                &bucket,
+                &item_id,
+                forward.as_ref(),
+                looped,
+                &record,
+                &arrived.from,
+            )
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+/// A stored message's forward, then its delivery record: a copy to one of this lender's lent
+/// names is handed over (the message read back from the bucket), anything else forwarded.
+#[allow(clippy::too_many_arguments)]
+async fn deliver(
+    message: &ForwardableEmailMessage,
+    env: &Env,
+    s: &Served,
+    bucket: &MailBucket,
+    item_id: &str,
+    forward: Option<&pigeon_email_receive::Forward>,
+    looped: bool,
+    record: &pigeon_email_receive::store::Record,
+    from: &str,
+) -> Result<()> {
+    let mut refused = None;
+    if let Some(f) = forward {
+        let h = Headers::new();
+        h.set(&f.header.name, &f.header.value)?;
+        // A copy to one of this lender's lent names is handed over, so the message is
+        // read back from the bucket; anything else is forwarded.
+        let table = if s.lends() {
+            serving(env, s).await
+        } else {
+            Rc::new(Leases::default())
+        };
+        let v = |name: &str| var(env, name);
+        let copies = names::copies(&table, Some(f.to.clone()), &[], &v, now_ms());
+        let handing = copies
+            .iter()
+            .any(|c| matches!(c, names::Copy::HandOver { .. }));
+        let raw = match (&record.message_key, handing) {
+            (Some(k), true) => mail::Bucket::read(bucket, k, 0, record.size).await.ok(),
+            _ => None,
+        };
+        refused = if handing && raw.is_none() {
+            Some("the message could not be read back to hand its copy over".to_owned())
+        } else {
+            send_copies(
+                message,
+                lend_key(env).as_ref(),
+                &copies,
+                raw.as_deref().unwrap_or_default(),
+                from,
+                Some(&h),
+                now_ms(),
+            )
+            .await
+        };
+    }
+    let to = forward.map(|f| f.to.as_str());
+    let outcome = match (forward, &refused) {
+        (Some(_), None) => "forwarded",
+        (Some(_), Some(_)) => "forward_failed",
+        (None, _) => "stored",
+    };
+    worker::console_log!(
+        "{}",
+        pigeon_email_receive::store::log_line(item_id, record.size, &record.mailbox, outcome)
+    );
+    if let Err(e) = mail::delivered(bucket, record, to, looped, refused.as_deref()).await {
+        worker::console_log!("email {item_id} delivery not recorded: {e}");
+    }
+    Ok(())
+}
+
+/// Mail for the space's own lease (`mail@<id>.<zone>`, plan.md L4): kept in its own store as a
+/// lender's handover is, then forwarded with the apex's forward, the loop header naming the
+/// space ([`mail::own_lease`]). Refused with the crate's reason; a message not stored throws,
+/// so Email Routing answers a temporary failure.
+async fn own_mail(
+    message: ForwardableEmailMessage,
+    env: &Env,
+    s: &Served,
+    domain: &str,
+) -> Result<()> {
+    let settings = mail::settings(s.mail.as_ref());
+    let cx = MailContext {
+        space: s.id().to_owned(),
+        primary_zone: Some(s.primary().to_owned()),
+        verified: None,
+    };
+    let arrived = Arrived {
+        from: message.from(),
+        to: message.to(),
+        domain: domain.to_owned(),
+        at_ms: now_ms(),
+    };
+    let raw = message.raw_bytes().await?;
+    let size = raw.len() as u64;
+    let (b, prefix) = mail_binding(env, s)?;
+    let bucket = MailBucket(b, prefix);
+    match mail::own_lease(&bucket, settings.as_ref(), &cx, &arrived, raw).await {
+        Done::Rejected { code, reason } => {
             worker::console_log!(
                 "{}",
-                pigeon_email_receive::store::log_line(
-                    &item_id,
-                    record.size,
-                    &record.mailbox,
-                    outcome
-                )
+                pigeon_email_receive::store::log_line("-", size, "-", &code)
             );
-            if let Err(e) = mail::delivered(&bucket, &record, to, looped, refused.as_deref()).await
-            {
-                worker::console_log!("email {item_id} delivery not recorded: {e}");
+            if code == pigeon_email_receive::codes::NOT_STORED.as_str() {
+                return Err(worker::Error::RustError(format!(
+                    "own lease mail: {reason}"
+                )));
             }
+            message.set_reject(&reason);
+        }
+        Done::Stored {
+            item_id,
+            forward,
+            looped,
+            record,
+            ..
+        } => {
+            lease_mail_seen(env, s, domain).await;
+            deliver(
+                &message,
+                env,
+                s,
+                &bucket,
+                &item_id,
+                forward.as_ref(),
+                looped,
+                &record,
+                &arrived.from,
+            )
+            .await?;
         }
     }
     Ok(())
@@ -893,6 +1055,7 @@ fn console_of<'a>(
         mint_key: secret(env, crate::keys::MINT_SECRET),
         enrol: secret(env, crate::keys::ENROL_SECRET),
         trust_key: secret(env, pigeon_spaces::trust::SECRET),
+        lend_key: secret(env, names::SECRET),
         ..Console::new(cfg, &stores.state, &stores.mail, &FetchHttp)
     }
 }
@@ -1018,6 +1181,7 @@ async fn console_answer(
     s: &Served,
     cfg: &console::Config,
     host: &str,
+    console_page: Option<&'static str>,
     method: &str,
     path: &str,
     body: &[u8],
@@ -1026,6 +1190,7 @@ async fn console_answer(
 ) -> Result<Answered> {
     let stores = Stores::of(env, s)?;
     let mut console = console_of(cfg, env, &stores).on(host);
+    console.page = console_page;
     console.clock = Some(clock_ms);
     console.start(clock_ms);
     let cookie = header("cookie");
@@ -1042,7 +1207,7 @@ async fn console_answer(
     };
     // A headless console's passkeys are the decoy's: a fresh challenge, every verify and
     // enrolment refused (`Passkeys for Console`). Signed in, the page goes to the console's.
-    let next = cfg.page.unwrap_or("/");
+    let next = console_page.unwrap_or("/");
     match routes_gate::endpoint(method, path) {
         Some("challenge") => {
             let options = console.challenge(&kit, host).await;
@@ -1089,6 +1254,20 @@ async fn console_answer(
     }
     let who = console.who(&creq, kit.now_ms).await;
     console.mark("session");
+    // A plan is made with the registry's delegations as they are now (plan.md L4): fetched
+    // first when the last try is more than a minute old.
+    if cfg.settings.registry.is_some()
+        && !matches!(who, console::Who::Nobody)
+        && crate::delegations::plans(method, creq.bare())
+        && crate::delegations::read(&stores.state)
+            .await
+            .unwrap_or_default()
+            .due_for_plan(kit.now_ms)
+    {
+        for line in console.fetch_delegations(&FetchWeb, &kit).await {
+            worker::console_log!("{line}");
+        }
+    }
     let owner = matches!(who, console::Who::Owner(_));
     let on_page = owner && Some(creq.bare()) == cfg.page;
     // The trusted spaces are read for their view only, after the page.
@@ -1167,22 +1346,72 @@ async fn lender_console(
         OwnName::Console => {}
     }
     let name = cfg.party(host).map_or(&cfg.rp, |p| p).id.clone();
-    match console_answer(env, s, cfg, &name, &method, path, &body, &header, ctx).await? {
+    match console_answer(
+        env, s, cfg, &name, cfg.page, &method, path, &body, &header, ctx,
+    )
+    .await?
+    {
         Answered::Yes(r) => Ok(r),
         Answered::No { .. } | Answered::Refused => refuse(arrived).await,
     }
 }
 
-async fn borrower(mut req: Request, env: &Env, s: &Served, ctx: &Context) -> Result<Response> {
-    let (Some(pin), Some(cfg)) = (&s.pinned, &s.console) else {
-        return refuse_now();
-    };
-    if !pin.ready() {
-        return refuse_now();
-    }
+/// The space's own lease (plan.md L4): a name under its own zone lent to itself, served here
+/// as a borrowed name is once its lender's signature holds, with no forward and no signature:
+/// the console and the gate on `host` (its own relying party), the console's page at `/`
+/// since no route serves a site there. Everything else is the one refusal, after the floor,
+/// as for a name never given.
+#[allow(clippy::too_many_arguments)]
+async fn own_lease(
+    mut req: Request,
+    env: &Env,
+    s: &Served,
+    cfg: &console::Config,
+    host: &str,
+    path: &str,
+    ctx: &Context,
+    arrived: i64,
+) -> Result<Response> {
     let headers = req.headers().clone();
     let header = |name: &str| headers.get(name).ok().flatten();
-    if !lend::has_headers(&header) {
+    let method = req.method().to_string().to_ascii_uppercase();
+    let body = match method.as_str() {
+        "GET" | "HEAD" => Vec::new(),
+        _ => req.bytes().await.unwrap_or_default(),
+    };
+    let name = cfg.party(host).map_or(&cfg.rp, |p| p).id.clone();
+    let page_path = serve::own_lease_page(cfg.page);
+    let session = match console_answer(
+        env, s, cfg, &name, page_path, &method, path, &body, &header, ctx,
+    )
+    .await?
+    {
+        Answered::Yes(r) => return Ok(r),
+        Answered::Refused => return refuse(arrived).await,
+        Answered::No { owner } => owner,
+    };
+    let d = serve::decide_lent(&s.routes, &name, &method, path, session);
+    match serve::borrower_page(&d, &method, path) {
+        Some(p) if p == serve::refused() => refuse(arrived).await,
+        Some(p) => page(&p, method == "HEAD"),
+        // No site is served on the own lease's name.
+        None => refuse(arrived).await,
+    }
+}
+
+async fn borrower(mut req: Request, env: &Env, s: &Served, ctx: &Context) -> Result<Response> {
+    let Some(cfg) = &s.console else {
+        return refuse_now();
+    };
+    let headers = req.headers().clone();
+    let header = |name: &str| headers.get(name).ok().flatten();
+    // Each lent name is checked against its own lender's entry (plan.md L4): the one its
+    // `x-pigeon-lent` names. A name no entry pins, or one whose key is not pinned yet, is
+    // refused as a request signed wrong is.
+    let Some(pin) = header(lend::H_LENT).and_then(|n| s.pin_for(&n)) else {
+        return refuse_now();
+    };
+    if !pin.ready() || !lend::has_headers(&header) {
         return refuse_now();
     }
     let url = req.url()?;
@@ -1200,12 +1429,15 @@ async fn borrower(mut req: Request, env: &Env, s: &Served, ctx: &Context) -> Res
     if serve::decide_lent(&s.routes, &host, &method, &path, false) == Decision::Mail {
         return handover(env, s, &signed, body).await;
     }
-    let session =
-        match console_answer(env, s, cfg, &host, &method, &path, &body, &header, ctx).await? {
-            Answered::Yes(r) => return Ok(r),
-            Answered::Refused => return refuse_now(),
-            Answered::No { owner } => owner,
-        };
+    let session = match console_answer(
+        env, s, cfg, &host, cfg.page, &method, &path, &body, &header, ctx,
+    )
+    .await?
+    {
+        Answered::Yes(r) => return Ok(r),
+        Answered::Refused => return refuse_now(),
+        Answered::No { owner } => owner,
+    };
     // Without a session: the sign-in page at its one path, everything else the one refusal.
     let d = serve::decide_lent(&s.routes, &host, &method, &path, session);
     match serve::borrower_page(&d, &method, &path) {
@@ -1297,6 +1529,9 @@ async fn scheduled(_event: worker::ScheduledEvent, env: Env, _ctx: worker::Sched
         return;
     };
     for line in console.scheduled(&kit).await {
+        worker::console_log!("cron: {line}");
+    }
+    for line in console.fetch_delegations(&FetchWeb, &kit).await {
         worker::console_log!("cron: {line}");
     }
     send_orders(&env, &s, console.take_orders()).await;
@@ -1450,9 +1685,23 @@ impl worker::DurableObject for Executor {
                 vec![now.into()],
             )?;
         }
+        // A zone lender's delegations (plan.md L4): fetched every ten minutes, so the alarm
+        // wakes at least that often for a space with `[registry]`.
+        let mut next = last + TEND_EVERY_MS;
+        if s.space.settings.registry.is_some() {
+            let kept = crate::delegations::read(&stores.state)
+                .await
+                .unwrap_or_default();
+            if kept.due(now_ms()) {
+                for line in console.fetch_delegations(&FetchWeb, &kit).await {
+                    worker::console_log!("executor: {line}");
+                }
+            }
+            next = next.min(now_ms() + crate::delegations::EVERY_MS);
+        }
         // Approved while this alarm ran: at once; else the next tending.
         if self.queued()?.is_empty() {
-            self.arm((last + TEND_EVERY_MS - now_ms()).max(0)).await?;
+            self.arm((next - now_ms()).max(0)).await?;
         } else {
             self.arm(0).await?;
         }

@@ -323,6 +323,34 @@ pub async fn handover<B: Bucket>(
     }
 }
 
+/// The settings the own lease's mail is received with (plan.md L4): its zone's, as the
+/// apex's mail is (`Settings::for_domain`); the settings' own when they name no row for the
+/// zone. Its forward is the apex's forward.
+pub fn own_lease_settings(settings: Option<&Settings>, domain: &str) -> Option<Settings> {
+    let s = settings?;
+    let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    let zone = domain.split_once('.').map_or(domain.as_str(), |(_, z)| z);
+    Some(s.for_domain(zone, Some(zone)).unwrap_or_else(|| Settings {
+        domains: Default::default(),
+        ..s.clone()
+    }))
+}
+
+/// Receives one message for the space's own lease (`mail@<id>.<zone>` and `mail+tag@`,
+/// `MailForwarding::Own`): kept in the space's own store, in the `mail` mailbox, as a
+/// lender's handover is, and forwarded with the apex's forward ([`own_lease_settings`]), its
+/// loop header naming the space. Anything else at the name is refused as unknown.
+pub async fn own_lease<B: Bucket>(
+    bucket: &B,
+    settings: Option<&Settings>,
+    cx: &Context,
+    a: &Arrived,
+    raw: Vec<u8>,
+) -> Done {
+    let own = own_lease_settings(settings, &a.domain);
+    handover(bucket, own.as_ref(), cx, a, raw).await
+}
+
 async fn read_all<S: Source>(source: &mut S, max: u64) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     while let Some(chunk) = source.next().await? {
@@ -774,6 +802,106 @@ mod tests {
             domain: NAME.into(),
             at_ms: 1_796_464_800_000,
         }
+    }
+
+    /// plan.md L4: `mail@` the space's own lease is kept in its own store and forwarded with
+    /// the apex's forward, the loop header naming the space; another address there is refused
+    /// as unknown, and a loop is kept, not forwarded again.
+    #[test]
+    fn mail_to_the_own_lease_is_stored_and_forwarded_as_the_apex_s() {
+        let b = Mem::default();
+        let own = "rough-pear.example-b.test";
+        let cx = Context {
+            space: "rough-pear".into(),
+            primary_zone: Some("example-b.test".into()),
+            verified: None,
+        };
+        let at = |to: &str| Arrived {
+            domain: own.into(),
+            ..arrived(to)
+        };
+        for options in [
+            serde_json::json!({"catch_all": true, "forward_to": "owner@example.org",
+                               "forward_scope": "all"}),
+            // Mail on several zones: the apex's row gives the forward.
+            serde_json::json!({"catch_all": true, "forward_scope": "all",
+                               "forward_to": "other@example.org",
+                               "domains": {"example-b.test": {"forward_to": "owner@example.org"},
+                                           "example-c.test": {}}}),
+        ] {
+            let settings = super::settings(options.as_object()).expect("settings hold");
+            let done = pollster::block_on(own_lease(
+                &b,
+                Some(&settings),
+                &cx,
+                &at("mail+news@rough-pear.example-b.test"),
+                message("To the own lease."),
+            ));
+            let Done::Stored {
+                forward: Some(f),
+                record,
+                looped: false,
+                ..
+            } = done
+            else {
+                panic!("stored and forwarded: {done:?}");
+            };
+            assert_eq!(record.mailbox, "mail");
+            assert_eq!(f.to, "owner@example.org");
+            assert_eq!(f.header.name, pigeon_email_receive::LOOP_HEADER);
+            assert_eq!(f.header.value, "rough-pear");
+            assert!(
+                b.objects
+                    .borrow()
+                    .keys()
+                    .any(|k| k == &record_key(&record.item_id))
+            );
+
+            let other = pollster::block_on(own_lease(
+                &b,
+                Some(&settings),
+                &cx,
+                &at("hello@rough-pear.example-b.test"),
+                message("Not the lease's address."),
+            ));
+            assert!(matches!(other, Done::Rejected { ref code, .. }
+                if code == pigeon_email_receive::codes::UNKNOWN_ADDRESS.as_str()));
+        }
+        // Back from the forward (the loop header names the space): kept, not sent again.
+        let settings = super::settings(
+            serde_json::json!({"catch_all": true, "forward_to": "owner@example.org",
+                               "forward_scope": "all"})
+            .as_object(),
+        )
+        .unwrap();
+        let looped = format!(
+            "{}: rough-pear\r\n{}",
+            pigeon_email_receive::LOOP_HEADER,
+            String::from_utf8(message("Once more.")).unwrap()
+        );
+        let done = pollster::block_on(own_lease(
+            &b,
+            Some(&settings),
+            &cx,
+            &at("mail@rough-pear.example-b.test"),
+            looped.into_bytes(),
+        ));
+        assert!(matches!(
+            done,
+            Done::Stored {
+                forward: None,
+                looped: true,
+                ..
+            }
+        ));
+        let unset = pollster::block_on(own_lease(
+            &b,
+            None,
+            &cx,
+            &at("mail@rough-pear.example-b.test"),
+            message("x"),
+        ));
+        assert!(matches!(unset, Done::Rejected { .. }), "{unset:?}");
     }
 
     #[test]

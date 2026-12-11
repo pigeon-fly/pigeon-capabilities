@@ -195,6 +195,12 @@ pub fn lender_console_path(path: &str) -> bool {
     bare == "/console" || bare.starts_with("/console/") || bare.starts_with("/_pigeon/")
 }
 
+/// The console's page on the space's own lease (plan.md L4): `/`, since no route serves a
+/// site on that name (as on a borrower's lent name, plan.md E3); none for a headless console.
+pub fn own_lease_page(page: Option<&'static str>) -> Option<&'static str> {
+    page.map(|_| pigeon_spaces_host::ROOT_PAGE)
+}
+
 /// The content type of a key, when the object carries none.
 pub use pigeon_web::serve::content_type;
 

@@ -160,20 +160,55 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .iter()
             .map(|k| super::grants::summary(k, now_ms))
             .collect();
-        Ok(Reply::json(
-            200,
-            json!({
-                "space": self.cfg.space,
-                "worker": env!("CARGO_PKG_VERSION"),
-                "features": FEATURES,
-                "routes": self.cfg.routes,
-                "read_at_ms": read_at_ms,
-                "proposals": proposals,
-                "secrets": secrets,
-                "runs": runs,
-                "grants": grants,
-            }),
-        ))
+        let mut status = json!({
+            "space": self.cfg.space,
+            "worker": env!("CARGO_PKG_VERSION"),
+            "features": FEATURES,
+            "routes": self.cfg.routes,
+            "read_at_ms": read_at_ms,
+            "proposals": proposals,
+            "secrets": secrets,
+            "runs": runs,
+            "grants": grants,
+        });
+        // A space that lends (plan.md L4): each lease's last message, and under `[registry]`
+        // when the delegations were fetched and how many are in force.
+        let leases = self.leases_status().await.map_err(internal)?;
+        if !leases.is_empty() {
+            status["leases"] = json!(leases);
+        }
+        if let Some(r) = &self.cfg.settings.registry {
+            let kept = crate::delegations::read(self.state)
+                .await
+                .map_err(internal)?;
+            status["delegations"] = crate::delegations::status(&kept, &r.key, &self.cfg.space);
+        }
+        Ok(Reply::json(200, status))
+    }
+
+    /// Each name the record lends: its host, to whom, for what, and when it last received a
+    /// message (handed over, or kept for the own lease).
+    async fn leases_status(&self) -> Result<Vec<serde_json::Value>, String> {
+        let record = &self.cfg.record;
+        let mut out = Vec::new();
+        for l in &record.lend {
+            let Some(host) = record.lent_host(l) else {
+                continue;
+            };
+            let last = get_json::<S, crate::delegations::LeaseMail>(
+                self.state,
+                &crate::delegations::lease_mail_key(&host),
+            )
+            .await?
+            .map(|(m, _)| m.last_ms);
+            out.push(json!({
+                "host": host,
+                "to": l.to,
+                "for": l.uses,
+                "last_mail_ms": last,
+            }));
+        }
+        Ok(out)
     }
 
     /// The command line asks the executor to read the account again, looking for zones a

@@ -246,6 +246,11 @@ pub struct Console<'a, S, H> {
     pub enrol: Option<String>,
     /// `TRUST_KEY`, for a federating space: what it signs assertions to other platforms with.
     pub trust_key: Option<String>,
+    /// `LEND_KEY`, for a registry: what it signs its delegations with (plan.md L4).
+    pub lend_key: Option<String>,
+    /// The path of the console's page on the name this request is for: [`Config::page`], or
+    /// `/` on the own lease's name, which serves no site (plan.md L4, as E3 on a lent name).
+    pub page: Option<&'static str>,
     /// What the owner's page shows from the trusted spaces of other platforms, read before it
     /// is rendered ([`Console::peer_reads`]).
     pub peers: Vec<pigeon_web_console::host::federation::PeerRead>,
@@ -276,6 +281,8 @@ impl<'a, S, H> Console<'a, S, H> {
             mint_key: None,
             enrol: None,
             trust_key: None,
+            lend_key: None,
+            page: cfg.page,
             peers: Vec::new(),
             clock: None,
             timing: Default::default(),
@@ -469,7 +476,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             Who::Nobody => None,
             Who::Proposer { id } => self.proposer_route(id, req, env).await,
             Who::Owner(session) => {
-                let page = self.cfg.page?;
+                let page = self.page?;
                 if post && !self.same_origin(req) {
                     return Some(Reply::error(403, "not from the console's origin"));
                 }
