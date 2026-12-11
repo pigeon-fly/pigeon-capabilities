@@ -79,6 +79,11 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 - 0.8.1 plans from 0.6.0 to 0.8.0: it changes only how the Worker's bucket import sends its
   source's requests (`redirect: "manual"`, where `"error"` made every request fail to build), a
   Worker change and no planning crate's.
+- 0.9.0 plans from 0.6.0 to 0.8.1: imports in one place, proposals from an agent and an import's
+  timings (plan.md I0 to I3, T0, T2). It changes web.console 0.8.0, buckets.import 0.4.1 (carried
+  inline), content.manifest 0.1.1 and runtime.transport 0.1.8, none of them a planning crate:
+  spaces, spaces.plan, spaces.host, spaces.names, web, web.routes and cloud.cloudflare are
+  unchanged since 0.8.1.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -117,3 +122,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.7.1 | `sha256:3e686dafc1adfaa77fa5a5a2adc1acc28eb962d0e25a2510e602f12e1dcd8b4b` |
 | 0.8.0 | `sha256:ca4da2c0ca8e4d9229d458fabc8ebd46ef54d4c042f463a8f44ffc292ffe118e` |
 | 0.8.1 | `sha256:277cf702aff4a8d9d856f9c1a8ac3f7e44ccb5cbbbf2bd0c17b8a367cb1454df` |
+| 0.9.0 | `sha256:cf5eb73bf34fcf173446d3513de0a2fb5cc23fad1ab9684b1b09e8e244ad2ba3` |
