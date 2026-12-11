@@ -84,6 +84,11 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   inline), content.manifest 0.1.1 and runtime.transport 0.1.8, none of them a planning crate:
   spaces, spaces.plan, spaces.host, spaces.names, web, web.routes and cloud.cloudflare are
   unchanged since 0.8.1.
+- 0.10.0 plans from 0.6.0 to 0.9.0: faster imports (plan.md T3, T4: shards stepped together, a
+  large object's reads and writes overlapped). It changes buckets.import 0.4.2 (carried inline),
+  web.console 0.9.0, content.manifest 0.1.2 and runtime.transport 0.1.9, none of them a planning
+  crate: spaces, spaces.plan, spaces.host, spaces.names, web, web.routes and cloud.cloudflare are
+  unchanged since 0.9.0.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -123,3 +128,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.8.0 | `sha256:ca4da2c0ca8e4d9229d458fabc8ebd46ef54d4c042f463a8f44ffc292ffe118e` |
 | 0.8.1 | `sha256:277cf702aff4a8d9d856f9c1a8ac3f7e44ccb5cbbbf2bd0c17b8a367cb1454df` |
 | 0.9.0 | `sha256:cf5eb73bf34fcf173446d3513de0a2fb5cc23fad1ab9684b1b09e8e244ad2ba3` |
+| 0.10.0 | `sha256:47a57cc83dac29bfd27af4cfb09f5553e7c1c6f7adb867b776980ebc810b61c4` |
