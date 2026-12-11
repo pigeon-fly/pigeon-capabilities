@@ -1558,3 +1558,13 @@ forward_to = "mail@home-a.example.test"
 | M2 | `spaces.plan` 0.8.0: `wanted` gives a `Mail` per domain; Email Routing, rules and review per zone; destinations shared across them | fixtures: three zones plan three routings and catch-alls and two destinations; a dropped zone loses only its rule |
 | M3 | the runtime Worker and CLI: forward by the recipient's domain; `pigeon status` and `forward_set --domain` per domain | native tests: zone A's mail forwards to A's destination, zone B's to B's; the lent name only by handover |
 | M4 | runtime release; a space opts in (windy-glue: willowgraysen.com beside noisypigeon.com) | its proposal plans the new zone's mail only; the existing zone's steps read ok |
+
+**M built** (2026-12-11): email.receive 0.1.1 (M1), spaces.plan 0.8.0 and spaces 0.8.1 (M2),
+runtime 0.11.0 (M3). **Found on the way, fixed in 0.11.1:** the Worker's email event asked
+`lent_recipient(to, primary)` before deciding, which takes every domain but the primary as a
+lent name's, so mail to a second mail zone went to the lease table and was refused (5.1.1
+address not found). `Served::lent_recipient` now takes a recipient at any own zone's apex as
+the space's own. M3's test had called `decide` directly and missed that branch; it now goes
+through it. **M4 done:** windy-glue receives mail at willowgraysen.com beside noisypigeon.com
+(the old platform's catch-all turned off first, as a rule pigeon did not set stops the plan),
+each stored once and forwarded to the owner's address.
