@@ -2078,3 +2078,29 @@ other console names as `aliases`; `pigeon status` names the console it reached. 
 name answers as before. Left for the second half: a lent request verified against the
 `[[lender]]` entry its `x-pigeon-lent` names (the Worker still pins the first), the own lease
 served in-process, the delegation fetch and the zone lender's mail.
+
+**L4b built** (the runtime's second half: lending beside borrowing; no runtime version moved,
+nothing released). A space that owns a zone and lends (a lender, or a borrower with `[leases]`
+or `[[lend]]` rows) answers a name under its zone that no route serves from its lease table, as
+the space may serve it now: its own lease is served in process (the console and the gate on
+that name with its own relying party, the page at `/`, everything else the one refusal after
+the floor); another space's lease is forwarded and its mail handed over, signed with
+`LEND_KEY`, its `forward_to` copy sent; anything else answers as a name never given. A borrower
+with a zone that lends nothing, a plain lender and a plain borrower answer as before. Mail to
+`mail@` (and `mail+tag@`) the own lease is kept in the space's own store and forwarded with the
+apex's forward, its loop header naming the space. A forwarded request and a handover are
+checked against the `[[lender]]` entry their `x-pigeon-lent` names. The registry answers
+`spaces.names.delegations` (where its `[[share]]` row shares it with the caller) with its
+record's statements signed now with `LEND_KEY`, only the caller's. A space with `[registry]`
+fetches them with its trust key every ten minutes on the executor's alarm (which then wakes at
+least that often), on the cron, and before a plan when the last try is a minute old; verifies
+them all or nothing against `[registry] key`; keeps the last good set at
+`_pigeon/delegations.json` (a fetch that fails or does not verify keeps it and says why); and
+answers every lent request and message from `LeaseTable::delegated`, so a withdrawn or narrowed
+delegation answers as never given within one fetch (and within the isolate's 30 seconds);
+before the first fetch nothing a registry names is served. Each handover and own-lease message
+marks `_pigeon/lease-mail/<host>.json`; the status read and `pigeon status` show, per `[[lend]]`
+row, its last message, and under `[registry]` when the delegations were fetched and how many
+are in force. Not built: `pigeon names new` (the registry shares no read of its taken labels
+yet). Untested against Cloudflare: the fetch, the handover and Email Routing paths, the
+alarm's cadence.
