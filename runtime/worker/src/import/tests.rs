@@ -1100,13 +1100,15 @@ fn large(n: usize, seed: u8) -> Vec<u8> {
         .collect()
 }
 
-/// The host with parts of 1 KiB, so the large objects are staged and put in parts.
+/// The host holding objects under 1 KiB whole, and staging and putting larger ones in parts
+/// of 512 bytes (half the first read, as 8 MiB parts are of 16 MiB: plan.md V2).
 fn small_parts<'a>(
     world: &'a World,
     scratch: &'a Scratch,
 ) -> Host<'a, MemDb, Memory, MemContent, FakeS3, TestClock> {
     let mut h = world.host_with(scratch);
     h.chunk = 1024;
+    h.part_of = |_| 512;
     h
 }
 
@@ -2005,7 +2007,7 @@ fn a_dry_run_refuses_to_put_or_open_an_object_it_did_not_stage() {
     let host = small_parts(&world, &world.scratch);
 
     let key = format!("{PREFIX}e.bin");
-    let m = block(host.stage(&dry, &key, false)).unwrap();
+    let m = block(host.stage(&dry, &key, 2500, false)).unwrap();
     assert_eq!(m.size, 2500);
     assert_eq!(m.sha256, sha256_hex(&large(2500, 1)));
     assert_eq!(m.blake3, Some(pigeon_content::blake3_hex(&large(2500, 1))));
@@ -2014,7 +2016,7 @@ fn a_dry_run_refuses_to_put_or_open_an_object_it_did_not_stage() {
     assert!(format!("{e:?}").contains("a dry run puts nothing"), "{e:?}");
 
     let zip = format!("{PREFIX}big.zip");
-    let z = block(host.stage(&dry, &zip, false)).unwrap();
+    let z = block(host.stage(&dry, &zip, 0, false)).unwrap();
     assert_eq!(z.mime, "application/zip");
     let e = block(host.open(&dry, &zip, &z.sha256)).unwrap_err();
     assert!(
@@ -2062,23 +2064,20 @@ fn a_large_object_is_staged_and_put_with_its_reads_and_writes_overlapped() {
         "a read and a part upload under way together, and never more"
     );
     assert_eq!(parts.content.flight.now.get(), 0);
-    // Each large object: one stage and one blob, in the same parts, numbered from 1.
+    // Each large object: one stage and one blob, in the same parts of the host's part size
+    // (512, half the first read: plan.md V2), all the same but the last, numbered from 1.
     let e = large(2500, 1);
     let f = large(3 * 1024, 2);
     let mut completed = parts.content.completed.borrow().clone();
     completed.sort();
     let blob = |b: &[u8]| blob_key(&sha256_hex(b)).unwrap();
+    let e_parts = vec![512, 512, 512, 512, 452];
+    let f_parts = vec![512; 6];
     let mut want = vec![
-        (blob(&e), vec![1024, 1024, 452]),
-        (blob(&f), vec![1024, 1024, 1024]),
-        (
-            stage_key("run-1", &format!("{PREFIX}e.bin")),
-            vec![1024, 1024, 452],
-        ),
-        (
-            stage_key("run-1", &format!("{PREFIX}f.bin")),
-            vec![1024, 1024, 1024],
-        ),
+        (blob(&e), e_parts.clone()),
+        (blob(&f), f_parts.clone()),
+        (stage_key("run-1", &format!("{PREFIX}e.bin")), e_parts),
+        (stage_key("run-1", &format!("{PREFIX}f.bin")), f_parts),
     ];
     want.sort();
     assert_eq!(completed, want);
@@ -2128,6 +2127,127 @@ fn a_large_object_is_staged_and_put_with_its_reads_and_writes_overlapped() {
     parts.assert_no_secret();
 }
 
+/// V2: a large object's part size is 8 MiB up to 10,000 of them, then just enough for
+/// 10,000, in whole MiB; never under R2's 5 MiB, never more than 10,000 parts.
+#[test]
+fn a_part_is_8_mib_until_10000_parts_need_more() {
+    const MIB: u64 = 1 << 20;
+    for (size, want) in [
+        (SINGLE_MAX + 1, 8 * MIB),
+        (80_000_000_000, 8 * MIB),
+        (80_000_000_001, 8 * MIB),
+        // The last size in 10,000 parts of 8 MiB (about 84 GB), and one byte more.
+        (PARTS_MAX * 8 * MIB, 8 * MIB),
+        (PARTS_MAX * 8 * MIB + 1, 9 * MIB),
+        // R2's largest object: 5 TiB in 10,000 parts of 525 MiB.
+        (5 << 40, 525 * MIB),
+    ] {
+        let part = part_size(size);
+        assert_eq!(part, want, "{size}");
+        assert_eq!(part % MIB, 0);
+        assert!(part >= 5 * MIB);
+        assert!(size.div_ceil(part) <= PARTS_MAX, "{size}");
+    }
+    assert_eq!(part_size(0), PART_MIN);
+    assert_eq!(part_size(u64::MAX) % MIB, 0);
+    // The host's own: by the object's size.
+    let world = World::new(&source());
+    let scratch = Scratch::default();
+    let host = world.host_with(&scratch);
+    for size in [SINGLE_MAX, PARTS_MAX * 8 * MIB + 1, 5 << 40] {
+        assert_eq!((host.part_of)(size), part_size(size));
+    }
+}
+
+/// V2: parts sized per object, larger or smaller than the first read, are cut alike in the
+/// stage and the put, all the same size but the last, and the blobs are those of a run that
+/// held every object whole.
+#[test]
+fn parts_sized_per_object_make_the_blobs_of_objects_held_whole() {
+    let whole = real_run(false);
+    let blobs = |w: &World| -> BTreeMap<String, Obj> {
+        w.content
+            .objects
+            .borrow()
+            .iter()
+            .filter(|(k, _)| k.starts_with(pigeon_content::BLOBS))
+            .map(|(k, o)| (k.clone(), o.clone()))
+            .collect()
+    };
+    // A part size by object size, and the parts it cuts `e.bin` and `f.bin` in.
+    type Cut = (fn(u64) -> u64, [usize; 2]);
+    let cuts: [Cut; 3] = [
+        (|_| 400, [400, 400]),
+        // Larger than the first read (1 KiB): filled before it goes up.
+        (|size| size.div_ceil(2), [1250, 1536]),
+        (|_| 1536, [1536, 1536]),
+    ];
+    for (part_of, [e, f]) in cuts {
+        let world = World::new(&source());
+        filled(&world);
+        world.queue(&job("run-1"), &Budget::default());
+        let mut host = small_parts(&world, &world.scratch);
+        host.part_of = part_of;
+        block(host.start("run-1")).unwrap();
+        world.drive(&host, "run-1");
+        assert_eq!(world.status("run-1"), Status::Done);
+        assert!(world.content.flight.peak.get() <= 2);
+        let cut = |size: usize, part: usize| {
+            let mut v = vec![part; size / part];
+            if !size.is_multiple_of(part) {
+                v.push(size % part);
+            }
+            v
+        };
+        let mut completed = world.content.completed.borrow().clone();
+        completed.sort();
+        let blob = |b: &[u8]| blob_key(&sha256_hex(b)).unwrap();
+        let mut want = vec![
+            (blob(&large(2500, 1)), cut(2500, e)),
+            (blob(&large(3 * 1024, 2)), cut(3 * 1024, f)),
+            (stage_key("run-1", &format!("{PREFIX}e.bin")), cut(2500, e)),
+            (
+                stage_key("run-1", &format!("{PREFIX}f.bin")),
+                cut(3 * 1024, f),
+            ),
+        ];
+        want.sort();
+        assert_eq!(completed, want);
+        assert_eq!(blobs(&world), blobs(&whole));
+        assert_eq!(read_lines(&world, "run-1"), read_lines(&whole, "run-1"));
+    }
+}
+
+/// V2: an object staged in 0.10.0's parts (a whole first read each) before an upgrade is put
+/// in the new parts: the put reads the stage by offset, so the parts of the two need not
+/// agree, and the blob is the object's.
+#[test]
+fn a_stage_in_the_old_parts_is_put_in_the_new() {
+    let world = World::new(&source());
+    filled(&world);
+    let run = job("run-1");
+    let key = format!("{PREFIX}f.bin");
+    let mut old = small_parts(&world, &world.scratch);
+    old.part_of = |_| 1024;
+    let m = block(old.stage(&run, &key, 3 * 1024, false)).unwrap();
+    let host = small_parts(&world, &world.scratch);
+    let blob = blob_key(&m.sha256).unwrap();
+    block(host.put(&run, Held::Object(&key), &blob, m.size, &m.sha256, None)).unwrap();
+    let completed = world.content.completed.borrow().clone();
+    assert_eq!(
+        completed,
+        vec![
+            (stage_key("run-1", &key), vec![1024; 3]),
+            (blob.clone(), vec![512; 6])
+        ]
+    );
+    assert_eq!(
+        world.content.objects.borrow()[&blob].bytes,
+        large(3 * 1024, 2)
+    );
+    assert!(world.content.keys(STAGE).is_empty());
+}
+
 /// T3: a part that fails to go up, or a range that fails to read while a part goes up,
 /// aborts the stage's multipart upload: nothing is left staged or held.
 #[test]
@@ -2141,7 +2261,7 @@ fn a_failure_while_staging_in_overlap_aborts_the_stage() {
             _ => world.s3.fail_from.set(Some(2048)),
         }
         let host = small_parts(&world, &world.scratch);
-        let e = block(host.stage(&job("run-1"), &key, false)).unwrap_err();
+        let e = block(host.stage(&job("run-1"), &key, 3 * 1024, false)).unwrap_err();
         let text = format!("{e:?}");
         match fault {
             "upload" => assert!(text.contains("the part did not go up"), "{text}"),
@@ -2172,7 +2292,7 @@ fn a_stage_that_does_not_hash_to_its_sha256_is_not_put() {
     let run = job("run-1");
     let host = small_parts(&world, &world.scratch);
     let key = format!("{PREFIX}e.bin");
-    let m = block(host.stage(&run, &key, false)).unwrap();
+    let m = block(host.stage(&run, &key, 2500, false)).unwrap();
     assert_eq!(m.sha256, sha256_hex(&large(2500, 1)));
     let stage = stage_key("run-1", &key);
     world
@@ -2533,6 +2653,45 @@ fn shards_together_hold_no_more_than_the_memory_budget() {
     alarms_until_done(&lone, &host, "run-1");
     assert_eq!(lone.status("run-1"), Status::Done);
     assert!(measure.get().0 > 500 && !measure.get().1);
+}
+
+/// V2: a large object is admitted for two of its own parts, so a budget of four objects with
+/// parts of half the first read (64 MiB for 8 MiB parts) moves four at once, where parts of a
+/// whole read (0.10.0's 16 MiB) moved two.
+#[test]
+fn a_budget_of_four_large_objects_moves_four_at_once() {
+    let at_once = |part: u64| {
+        let world = World::new(&source());
+        for i in 0..16u8 {
+            world
+                .s3
+                .put(&format!("{PREFIX}big-{i:02}.bin"), &large(3_000, i));
+        }
+        world.s3.page_keys.set(1000);
+        slow(&world, 10);
+        let mut j = job(SHARDED);
+        j.shards = Some(4);
+        world.queue(&j, &Budget::default());
+        let measure = Cell::new((0, false));
+        let mut host = small_parts(&world, &world.scratch);
+        host.part_of = match part {
+            512 => |_| 512,
+            _ => |_| 1024,
+        };
+        host.memory = 4 * 2 * 512;
+        host.measure = Some(&measure);
+        block(host.start(SHARDED)).unwrap();
+        alarms_until_done(&world, &host, SHARDED);
+        assert_eq!(world.status(SHARDED), Status::Done);
+        let lines = verdicts(&world, &shard_ids(4));
+        assert_eq!(lines.len(), 16);
+        assert!(lines.values().all(|(v, _)| v == "upload"), "{lines:?}");
+        let (peak, forced) = measure.get();
+        assert!(!forced && peak <= host.memory, "held {peak}");
+        peak / (2 * part)
+    };
+    assert_eq!(at_once(512), 4, "four large objects in flight at once");
+    assert_eq!(at_once(1024), 2);
 }
 
 /// Two shards staging the same bytes at once: both may decide `upload`, and the second put

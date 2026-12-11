@@ -46,12 +46,13 @@
 //!   one idle past `buckets.import::MAX_IDLE_MS` is kept `idle` until the owner starts it
 //!   again.
 //! - **Effects.** `list` (`buckets.s3`'s signed `ListObjectsV2`, sent by `fetch`), `lookup`
-//!   (the index in SQLite), `stage` (read with ranged `GET`s of [`SINGLE_MAX`], hashed with
-//!   SHA-256 and BLAKE3: an object that fits one is kept in memory, and fingerprinted with
-//!   SimHash when the job asks and it is a text; a larger one is streamed into a multipart
-//!   upload at [`stage_key`] in the content bucket while it is hashed, each range read while
-//!   the one before it goes up as a part; in a dry run, which never puts nor opens it, only
-//!   read and hashed), `open` (a zip staged in
+//!   (the index in SQLite), `stage` (read with ranged `GET`s, hashed with SHA-256 and BLAKE3:
+//!   an object that fits the first, of [`SINGLE_MAX`], is kept in memory, and fingerprinted
+//!   with SimHash when the job asks and it is a text; a larger one is streamed into a
+//!   multipart upload at [`stage_key`] in the content bucket while it is hashed, in parts of
+//!   [`part_size`] its size (8 MiB up to about 84 GB: plan.md V2), each part read while the
+//!   one before it goes up; in a dry run, which never puts nor opens it, only read and
+//!   hashed), `open` (a zip staged in
 //!   memory kept at [`zip_slot`] with its directory, `content.archive::zip`), a member's
 //!   `stage` (inflated from that zip and hashed), `head` (the content bucket's size and `sha256` and
 //!   `blake3` metadata), `put` (create-only, `x-amz-meta-sha256` and
@@ -75,8 +76,10 @@
 //!
 //! Limits that shape it (Cloudflare's, as of this writing; check them on a live Worker):
 //! a Worker isolate has 128 MB of memory, so at most one object of up to 16 MiB is held per
-//! run, or, for a larger one being staged or put, two 16 MiB parts (one going up while the
-//! next is read: plan.md T3); a Durable Object alarm has 15 minutes of wall time
+//! run, or, for a larger one being staged or put, two of its parts (one going up while the
+//! next is read: plan.md T3), 16 MiB for parts of 8 MiB ([`part_size`]: R2 takes at most
+//! 10,000 parts of at least 5 MiB but the last, so larger only above about 84 GB); a
+//! Durable Object alarm has 15 minutes of wall time
 //! and by default 30 s of CPU (`limits.cpu_ms` raises it to 5 minutes), which a slice of
 //! [`SLICE_MS`] stays well under, except that one `stage` or `put` is not cut: SHA-256 in
 //! WebAssembly is roughly 100 to 300 MB/s, so an object of more than a few GB can pass the
@@ -116,6 +119,27 @@ use s3::S3;
 use together::{Counted, Together};
 
 pub use pigeon_buckets_import::SINGLE_MAX;
+
+/// The smallest part a large object (one of [`SINGLE_MAX`] or more) is staged and put in
+/// (plan.md V2): 8 MiB, over R2's 5 MiB minimum for every part but the last.
+pub const PART_MIN: u64 = 8 << 20;
+/// The most parts of a multipart upload (R2's, as S3's).
+pub const PARTS_MAX: u64 = 10_000;
+/// What a part size is rounded up to.
+const PART_UNIT: u64 = 1 << 20;
+
+/// The part size a large object of `size` bytes is staged and put in (plan.md V2):
+/// `max(PART_MIN, ceil(size / PARTS_MAX))`, rounded up to a whole MiB. So 8 MiB up to
+/// 10,000 × 8 MiB (about 84 GB), and larger only where the 10,000-part limit needs it.
+/// Derived from the object's size alone, so a stage, its put and either again after an
+/// isolate restart cut the same parts without keeping the size anywhere. A run holds two
+/// parts of a large object at once (one read while one goes up), so admits `2 ×` this.
+pub fn part_size(size: u64) -> u64 {
+    size.div_ceil(PARTS_MAX)
+        .max(PART_MIN)
+        .div_ceil(PART_UNIT)
+        .saturating_mul(PART_UNIT)
+}
 
 /// The longest an alarm steps runs, in wall time: well under the alarm's 15 minutes and,
 /// with I/O waiting most of it, under its default 30 s of CPU.
@@ -326,8 +350,11 @@ pub struct Host<'a, D, S, C, F, K> {
     /// The secrets the selection names that are not set, for a failure's message.
     pub missing: &'a str,
     pub scratch: &'a Scratch,
-    /// Bytes read per request, and the parts staged and put: [`SINGLE_MAX`].
+    /// What is held whole: an object's first ranged read, of [`SINGLE_MAX`]. One that fills
+    /// it is large, staged and put in parts of [`Host::part_of`] its size.
     pub chunk: u64,
+    /// A large object's part size, by its size: [`part_size`].
+    pub part_of: fn(u64) -> u64,
     /// How long the alarm steps runs: [`SLICE_MS`].
     pub slice_ms: i64,
     pub slice_effects: usize,
@@ -384,6 +411,7 @@ where
             missing: "",
             scratch,
             chunk: SINGLE_MAX,
+            part_of: part_size,
             slice_ms: SLICE_MS,
             slice_effects: SLICE_EFFECTS,
             keep_slices: KEEP_SLICES,
@@ -417,6 +445,7 @@ where
             missing: self.missing,
             scratch: self.scratch,
             chunk: self.chunk,
+            part_of: self.part_of,
             slice_ms: self.slice_ms,
             slice_effects: self.slice_effects,
             keep_slices: self.keep_slices,
@@ -1046,7 +1075,7 @@ where
                     };
                     let ms = u64::try_from(self.clock.now_ms().saturating_sub(at)).unwrap_or(0);
                     let bytes = done.as_ref().map_or(0, |(_, n)| *n);
-                    // An object of a part or more is read in ranges: timed apart from the
+                    // An object of a chunk or more is read in ranges: timed apart from the
                     // small ones' round trips (plan.md T4).
                     let name = match ask.name() {
                         "stage" if bytes >= self.chunk => "stage_large",
@@ -1358,14 +1387,16 @@ where
         self.scratch.borrow().values().map(in_memory).sum()
     }
 
-    /// The bytes a batch will hold beside what its run holds (plan.md T4): an object's listed
-    /// size, or two parts for one of a part or more (read in ranges, one range read while the
-    /// one before is uploaded); a member's size; a zip not held, a part; a `put` of an object
-    /// of a part or more, two parts. Before a `stage` the run lets go of what the stage would
-    /// let go of first, so it never waits on itself.
+    /// The bytes a batch will hold beside what its run holds (plan.md T4, V2): an object's
+    /// listed size, or two of its parts ([`Host::part_of`]) for one of [`Host::chunk`] or
+    /// more (read in ranges, one range read while the one before is uploaded); a member's
+    /// size, at most two chunks; a zip not held, a chunk; a `put` of an object of a chunk or
+    /// more, two of its parts. Before a `stage` the run lets go of what the stage would let go
+    /// of first, so it never waits on itself.
     async fn memory_of(&self, job: &JobSpec, effects: &[Effect]) -> u64 {
         let run = &job.run;
         let two = self.chunk.saturating_mul(2);
+        let parts = |size: u64| (self.part_of)(size).saturating_mul(2);
         for e in effects {
             let Effect::Ask(ask) = e else {
                 continue;
@@ -1376,7 +1407,7 @@ where
                 } => {
                     self.drop_stage(run).await;
                     return if *size >= self.chunk {
-                        two
+                        parts(*size)
                     } else {
                         (*size).max(1)
                     };
@@ -1396,7 +1427,7 @@ where
                         .any(|k| scratch.get(k).is_some_and(|s| s.from() == from));
                     return if held { 0 } else { self.chunk };
                 }
-                Ask::Put { size, .. } if *size >= self.chunk => return two,
+                Ask::Put { size, .. } if *size >= self.chunk => return parts(*size),
                 _ => {}
             }
         }
@@ -1405,12 +1436,13 @@ where
 
     /// At most how many subrequests a batch makes (plan.md T4): one for a listing, a `HEAD`
     /// or a run file; two for a manifest part; an object's ranged reads (and, staged, each
-    /// part's upload, its start and end); a put's writes and checks (an object of a part or
+    /// part's upload, its start and end); a put's writes and checks (an object of a chunk or
     /// more: its stage read and each part uploaded, and its stage read again from the source
-    /// if the isolate lost it). The index is SQLite: none.
+    /// if the isolate lost it). Parts are the object's own ([`Host::part_of`], plan.md V2).
+    /// The index is SQLite: none.
     pub fn subrequests_of(&self, job: &JobSpec, effects: &[Effect]) -> u32 {
         let parts = |size: u64| {
-            u32::try_from(size / self.chunk.max(1))
+            u32::try_from(size / (self.part_of)(size).max(1))
                 .unwrap_or(u32::MAX)
                 .saturating_add(1)
         };
@@ -1491,11 +1523,12 @@ where
             }
             Ask::Stage {
                 key,
+                size,
                 fingerprint,
                 member: None,
                 ..
             } => {
-                let metrics = self.stage(job, key, *fingerprint).await?;
+                let metrics = self.stage(job, key, *size, *fingerprint).await?;
                 let read = metrics.size;
                 Ok((Some(Answer::Staged { metrics }), read))
             }
@@ -1593,13 +1626,21 @@ where
     }
 
     /// Reads `key` from the source and hashes it (SHA-256 and BLAKE3): in memory up to
-    /// [`Host::chunk`], else into parts at its [`stage_key`]. With `print`, a text held in
-    /// memory gets its SimHash too (one staged in parts does not: it is never held whole).
+    /// [`Host::chunk`], else into parts at its [`stage_key`], of [`Host::part_of`] `size` (its
+    /// listed size: so the parts are the same whenever it is staged again). With `print`, a
+    /// text held in memory gets its SimHash too (one staged in parts does not: it is never
+    /// held whole).
     ///
     /// A dry run reads a larger object in ranges and hashes it without staging it
     /// ([`Staged::Read`]): it never puts or opens one, and the metrics are the same, so the
     /// machine answers as it would have, and nothing is written under [`STAGE`].
-    async fn stage(&self, job: &JobSpec, key: &str, print: bool) -> Result<Metrics, Problems> {
+    async fn stage(
+        &self,
+        job: &JobSpec,
+        key: &str,
+        size: u64,
+        print: bool,
+    ) -> Result<Metrics, Problems> {
         let run = &job.run;
         self.drop_stage(run).await;
         let src = self.source(job)?;
@@ -1627,8 +1668,11 @@ where
             );
             return Ok(metrics);
         }
+        let part = (self.part_of)(size).max(1);
         if job.dry_run {
-            let (size, _) = self.stage_parts(src, key, None, first, &mut hasher).await?;
+            let (size, _) = self
+                .stage_parts(src, key, part, None, first, &mut hasher)
+                .await?;
             let metrics = hasher.metrics(size, mime, kind);
             self.scratch.borrow_mut().insert(
                 run.clone(),
@@ -1646,7 +1690,7 @@ where
             .await
             .map_err(problem)?;
         let parts = self
-            .stage_parts(src, key, Some((&stage, &upload)), first, &mut hasher)
+            .stage_parts(src, key, part, Some((&stage, &upload)), first, &mut hasher)
             .await;
         let (size, parts) = match parts {
             Ok(p) => p,
@@ -1673,67 +1717,114 @@ where
         Ok(metrics)
     }
 
-    /// Reads the rest of `key` after `first` (already hashed), hashing each range in order:
-    /// with `into`, a stage and its upload, each range is uploaded as a part of it while the
-    /// next is read (plan.md T3: two ranges in hand at most, the one going up and the one
-    /// coming down); without (a dry run), it is dropped once hashed. Both futures are awaited
-    /// to the end before a failure is answered, so the caller's abort comes after the last
-    /// part. Answers the size and the parts uploaded.
+    /// Reads the rest of `key` after `first` (a whole [`Host::chunk`], already hashed) and
+    /// cuts it into parts of `part` bytes, the last shorter, hashing each range in order as it
+    /// is read: with `into`, a stage and its upload, each part is uploaded while the range
+    /// that makes up the next is read (plan.md T3: two parts in hand at most, the one going
+    /// up and the one coming down; `first` is two 8 MiB parts, plan.md V2); without (a dry
+    /// run), it is dropped once hashed. A read shorter than asked is the object's last. Both
+    /// futures are awaited to the end before a failure is answered, so the caller's abort
+    /// comes after the last part. Answers the size and the parts uploaded.
     async fn stage_parts(
         &self,
         src: &pigeon_buckets_s3::Source,
         key: &str,
+        part: u64,
         into: Option<(&str, &str)>,
         first: Vec<u8>,
         hasher: &mut Hashes,
     ) -> Result<(u64, Vec<(u16, String)>), Problems> {
         let s3 = self.s3();
-        let mut parts = Vec::new();
-        let mut size = 0u64;
-        let mut number = 1u16;
-        let mut chunk = first;
-        loop {
-            let n = chunk.len() as u64;
-            size += n;
-            let at = size;
-            let next = async {
-                if n < self.chunk {
+        let env = self.clock.env();
+        let read = |at: u64, want: u64| {
+            let env = &env;
+            let s3 = &s3;
+            async move {
+                if want == 0 {
                     return Ok(None);
                 }
-                s3.read(&self.clock.env(), src, key, at, self.chunk).await
+                s3.read(env, src, key, at, want)
+                    .await
+                    .map(|b| Some((want, b.unwrap_or_default())))
+            }
+        };
+        let mut parts = Vec::new();
+        let mut size = first.len() as u64;
+        let mut more = size >= self.chunk;
+        let mut held = first;
+        let mut number = 0u16;
+        loop {
+            // A part larger than the first read: filled before it goes up.
+            while more && (held.len() as u64) < part {
+                let Some((want, b)) = read(size, part - held.len() as u64).await? else {
+                    break;
+                };
+                hasher.update(&b);
+                size += b.len() as u64;
+                more = b.len() as u64 == want;
+                if b.is_empty() {
+                    break;
+                }
+                held.extend_from_slice(&b);
+            }
+            if held.is_empty() {
+                break;
+            }
+            let rest = match usize::try_from(part) {
+                Ok(p) if held.len() > p => {
+                    let rest = held.split_off(p);
+                    held.shrink_to_fit();
+                    rest
+                }
+                _ => Vec::new(),
             };
+            let body = std::mem::replace(&mut held, rest);
+            number = number
+                .checked_add(1)
+                .filter(|n| u64::from(*n) <= PARTS_MAX)
+                .ok_or_else(|| problem(format!("more than {PARTS_MAX} parts")))?;
+            let want = if more {
+                part.saturating_sub(held.len() as u64)
+            } else {
+                0
+            };
+            let next = read(size, want);
             let next = match into {
                 Some((stage, upload)) => {
                     let (sent, next) =
-                        join(self.content.upload_part(stage, upload, number, chunk), next).await;
+                        join(self.content.upload_part(stage, upload, number, body), next).await;
                     parts.push((number, sent.map_err(problem)?));
                     next?
                 }
-                None => next.await?,
-            };
-            match next {
-                Some(b) if !b.is_empty() => {
-                    // Hashed after the part before it, so in order.
-                    hasher.update(&b);
-                    chunk = b;
-                    number = number
-                        .checked_add(1)
-                        .filter(|n| *n <= 10_000)
-                        .ok_or_else(|| problem("more than 10000 parts"))?;
+                None => {
+                    drop(body);
+                    next.await?
                 }
-                _ => break,
+            };
+            if let Some((want, b)) = next {
+                // Hashed after the ranges before it, so in order.
+                hasher.update(&b);
+                size += b.len() as u64;
+                more = b.len() as u64 == want;
+                if held.is_empty() {
+                    held = b;
+                } else {
+                    held.extend_from_slice(&b);
+                }
             }
         }
         Ok((size, parts))
     }
 
     /// The object or member run `job` holds for `from`, staged again from the source when
-    /// the isolate lost it; refused when the source's bytes are not the ones decided on. A
-    /// zip being walked is held at its [`zip_slot`].
+    /// the isolate lost it (an object of `size` bytes, so in the same parts); refused when
+    /// the source's bytes are not the ones decided on. A zip being walked is held at its
+    /// [`zip_slot`].
     async fn staged(
         &self,
         job: &JobSpec,
         from: Held<'_>,
+        size: u64,
         sha256: &str,
     ) -> Result<Staged, Problems> {
         let run = &job.run;
@@ -1751,7 +1842,7 @@ where
             None => {
                 match from {
                     Held::Object(key) => {
-                        self.stage(job, key, job.fingerprints).await?;
+                        self.stage(job, key, size, job.fingerprints).await?;
                     }
                     Held::Member(key, index) => {
                         self.stage_member(job, key, index, u64::MAX, job.fingerprints)
@@ -1795,7 +1886,8 @@ where
             .get(run)
             .is_some_and(|s| s.from() == key);
         if !in_hand {
-            self.stage(job, key, false).await?;
+            // A zip opened is held whole, so its listed size is no matter: a chunk's.
+            self.stage(job, key, self.chunk, false).await?;
         }
         let Some(staged) = self.scratch.borrow_mut().remove(run) else {
             return Err(problem("the zip was not staged"));
@@ -1847,7 +1939,7 @@ where
             .get(&zip_slot(run))
             .is_some_and(|s| matches!(s, Staged::Zip { from, .. } if from == key));
         if !walked {
-            let sha = self.stage(job, key, false).await?.sha256;
+            let sha = self.stage(job, key, self.chunk, false).await?.sha256;
             self.open(job, key, &sha).await?;
         }
         let bytes = {
@@ -1910,7 +2002,7 @@ where
         blake3: Option<&str>,
     ) -> Result<(), Problems> {
         let from = held.key();
-        let staged = self.staged(job, held, sha256).await?;
+        let staged = self.staged(job, held, size, sha256).await?;
         let b3 = staged.metrics().blake3.clone();
         if let (Some(asked), Some(held)) = (blake3, b3.as_deref())
             && asked != held
@@ -1970,11 +2062,11 @@ where
         Ok(())
     }
 
-    /// Copies the stage at `stage` to `key` part by part, hashing on the way; completed only
-    /// when the bytes are `sha256`'s. Part *n* goes up while part *n+1* of the stage is read
-    /// (plan.md T3: two parts in hand at most). The content bucket is bound to the Worker as
-    /// R2, which has no copy: the bytes cross the network again (see plan.md, "Found on the
-    /// way (T3)").
+    /// Copies the stage at `stage` to `key` part by part ([`Host::part_of`] `size`, plan.md
+    /// V2), hashing on the way; completed only when the bytes are `sha256`'s. Part *n* goes up
+    /// while part *n+1* of the stage is read (plan.md T3: two parts in hand at most). The
+    /// content bucket is bound to the Worker as R2, which has no copy: the bytes cross the
+    /// network again (see plan.md, "Found on the way (T3)").
     async fn copy_parts(
         &self,
         stage: &str,
@@ -1990,8 +2082,9 @@ where
             .map_err(problem)?;
         let mut hasher = Sha256::new();
         let mut parts = Vec::new();
+        let part = (self.part_of)(size).max(1);
         let read = |offset: u64| async move {
-            let len = self.chunk.min(size - offset);
+            let len = part.min(size - offset);
             let bytes = self.content.read(stage, offset, len).await?;
             if bytes.len() as u64 != len {
                 return Err(format!("the stage of {key} is short"));
