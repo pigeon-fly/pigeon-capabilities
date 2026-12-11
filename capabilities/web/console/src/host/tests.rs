@@ -338,9 +338,11 @@ fn a_trusted_space_s_proposals_are_read_after_the_page() {
                     reason: None,
                     at_ms: 0,
                 }),
+                write: None,
             }]),
             account: Some(serde_json::json!({"read_at_ms": 0})),
             proposers: None,
+            secrets: None,
             approver: true,
             errors: vec![],
             tools: vec!["proposals".into(), "account".into()],
@@ -351,6 +353,7 @@ fn a_trusted_space_s_proposals_are_read_after_the_page() {
             proposals: None,
             account: None,
             proposers: None,
+            secrets: None,
             approver: false,
             errors: vec!["no <answer>".into()],
             tools: vec![],
@@ -402,9 +405,21 @@ fn a_trusted_space_s_proposals_are_read_after_the_page() {
     let (_, j) = body_of(&peers_view(&waiting));
     assert!(j["waiting"].as_str().unwrap().contains(
         "data-remote-approve data-platform=\"platform-b.example.test\" data-space=\"home-b\" \
-         data-id=\"p&lt;1&gt;\" data-digest=\"d1\""
+         data-id=\"p&lt;1&gt;\" data-digest=\"d1\" data-kind=\"plan\""
     ));
     assert_eq!(j["spaces"][0]["waiting"], 1);
+    // A capability write is approved as one, and says which.
+    let mut write = waiting.clone();
+    if let Some(ps) = write[0].proposals.as_mut() {
+        ps[0].write = Some("buckets.import.start".into());
+    }
+    let (_, j) = body_of(&peers_view(&write));
+    let card = j["waiting"].as_str().unwrap();
+    assert!(card.contains("data-kind=\"write\""), "{card}");
+    assert!(
+        card.contains("write <code>buckets.import.start</code>"),
+        "{card}"
+    );
     waiting[0].approver = false;
     let (_, j) = body_of(&peers_view(&waiting));
     assert!(!j.to_string().contains("data-remote-approve"));
@@ -519,6 +534,7 @@ fn a_trusted_space_s_proposer_keys_are_added_and_revoked_with_a_passkey() {
         proposals: None,
         account: None,
         proposers: None,
+        secrets: None,
         approver: true,
         errors: vec![],
         tools: vec![],

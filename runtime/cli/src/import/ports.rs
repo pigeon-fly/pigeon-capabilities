@@ -1,6 +1,7 @@
 //! What the local importer works through, as traits, so it runs natively in tests with fakes:
-//! the destination ([`Content`]: the space's `CONTENT` bucket), the source ([`Source`]: a folder
-//! or an S3-compatible bucket), the content index ([`Index`]), HTTP ([`Http`]) and the clock
+//! the destination ([`Content`]: the space's content bucket, its data bucket or
+//! `[buckets] content` when named), the source ([`Source`]: a folder or an S3-compatible
+//! bucket), the content index ([`Index`]), HTTP ([`Http`]) and the clock
 //! ([`Clock`]).
 //!
 //! [`Content`] is the Worker's `import::ports::Content` without `read` (a local run stages on
@@ -13,7 +14,8 @@ use pigeon_buckets::Object;
 use pigeon_content::{Head, Known};
 use pigeon_kit::{Env, Problems};
 
-/// The `CONTENT` bucket. Errors are short texts, never content or a secret.
+/// The space's content bucket (its data bucket, or `[buckets] content`). Errors are short
+/// texts, never content or a secret.
 #[allow(async_fn_in_trait)]
 pub trait Content {
     /// The object's size and its `sha256` / `blake3` metadata, if anything is at `key`.

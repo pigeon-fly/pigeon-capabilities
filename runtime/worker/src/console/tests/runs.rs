@@ -15,7 +15,8 @@ use super::super::runs::{RUN_ABANDON, RUN_CHECK, RUN_RESTART, RUN_STOP, RUN_VIEW
 use super::super::writes::{BUCKETS_IMPORT_START, RunBudget, import_start::Queued, run_key};
 use super::*;
 
-/// rough-pear carrying and selecting `buckets.import`, with a content bucket.
+/// rough-pear carrying and selecting `buckets.import`, with a content bucket of its own (as
+/// settings from before B10 name one; without it the data bucket is used).
 fn import_config() -> Config {
     let mut cfg = config();
     if !cfg
@@ -531,7 +532,24 @@ fn the_start_form_is_checked_then_proposed_for_the_passkey() {
         &env(),
     )));
     assert_eq!(status, 422);
-    // Without a content bucket in the settings there is nothing to import into.
+    // Without `[buckets] content` the job goes into the data bucket (plan.md B10).
+    let mut data = import_config();
+    if let Some(b) = data.settings.buckets.as_mut() {
+        b.content = None;
+    }
+    let console = b.console(&data);
+    let body = serde_json::to_vec(&form).unwrap();
+    let (status, j) = json_of(block(console.route(
+        &owner(),
+        &post(&data, RUN_CHECK, &body),
+        &env(),
+    )));
+    assert_eq!(status, 200, "{j}");
+    let subject: pigeon_kit::change::Subject =
+        serde_json::from_value(j["subject"].clone()).unwrap();
+    let started: JobSpec = subject.change_as().unwrap();
+    assert_eq!(started.dest.bucket, "space-data");
+    // Before `[buckets]` there is no data bucket, so nothing to import into.
     let mut none = import_config();
     none.settings.buckets = None;
     let console = b.console(&none);
@@ -543,7 +561,7 @@ fn the_start_form_is_checked_then_proposed_for_the_passkey() {
     )));
     assert_eq!(status, 422);
     assert!(
-        j["error"].as_str().unwrap().contains("content bucket"),
+        j["error"].as_str().unwrap().contains("no data bucket"),
         "{j}"
     );
 }

@@ -628,16 +628,24 @@ fn proposal_card(space: &str, p: &ProposalView<'_>) -> String {
 /// A trusted space's proposal this space approves, waiting: a card answered here, sent there.
 fn peer_card(p: &federation::PeerRead, q: &federation::SharedProposal) -> String {
     let data = format!(
-        "data-platform=\"{}\" data-space=\"{}\" data-id=\"{}\" data-digest=\"{}\"",
+        "data-platform=\"{}\" data-space=\"{}\" data-id=\"{}\" data-digest=\"{}\" \
+         data-kind=\"{}\"",
         esc(&p.platform),
         esc(&p.space),
         esc(&q.id),
-        esc(&q.digest)
+        esc(&q.digest),
+        q.kind().word()
     );
+    // A capability write's card says which write it is: its lines are its subject, job and
+    // budget, as its own space's card shows them.
+    let what = match &q.write {
+        Some(w) => format!(" <span class=\"tag\">write <code>{}</code></span>", esc(w)),
+        None => String::new(),
+    };
     let mut h = format!(
         "<article class=\"card proposal waiting\" data-space=\"{}\" data-state=\"waiting\">\n\
          <div class=\"head\"><span class=\"chip accent\">{}</span><h3>Proposal <code>{}</code></h3>\
-         <span class=\"tag\">on {}</span></div>\n\
+         <span class=\"tag\">on {}</span>{what}</div>\n\
          <p class=\"meta\">Proposed {}; waits until {}.</p>\n",
         esc(&p.space),
         esc(&p.space),
@@ -730,6 +738,7 @@ fn peers_section(peers: &[federation::PeerRead]) -> String {
             }
         }
         h.push_str(&peer_proposers(p));
+        h.push_str(&secrets::peer_secrets(p));
         h.push_str("</article>");
     }
     h.push_str("</section>\n");
@@ -1306,7 +1315,7 @@ on("[data-approve]", el => inPlace(el, async () => {
   const r = await post("/_pigeon/console/approve/finish", { id, assertion: assertion(c) });
   done(el, "Proposal " + id + ": " + ((r.run && r.run.status) || "approved") + (r.run && r.run.reason ? " - " + r.run.reason : ""));
 }));
-const remote = el => ({ platform: el.dataset.platform, space: el.dataset.space, id: el.dataset.id, digest: el.dataset.digest });
+const remote = el => ({ platform: el.dataset.platform, space: el.dataset.space, id: el.dataset.id, digest: el.dataset.digest, kind: el.dataset.kind });
 on("[data-remote-approve]", el => inPlace(el, async () => {
   const t = remote(el);
   const o = await post("/_pigeon/console/remote/begin", t);
@@ -1381,6 +1390,21 @@ on("[data-secret-approve]", async el => {
   say("Approved: the command line sends the value now.");
   setTimeout(() => location.reload(), 1500);
 });
+on("[data-secret-clear]", async el => {
+  const row = el.closest("[data-slot]");
+  await post("/_pigeon/console/secrets/clear", { capability: row.dataset.capability, slot: row.dataset.slot });
+  location.reload();
+});
+const remoteSlot = el => ({ platform: el.dataset.platform, space: el.dataset.space, capability: el.dataset.capability, slot: el.dataset.slot });
+on("[data-remote-secret-approve]", async el => {
+  const t = Object.assign(remoteSlot(el), { id: el.dataset.id, hash: el.dataset.hash });
+  const o = await post("/_pigeon/console/remote/secret/begin", t);
+  const c = await navigator.credentials.get(getOptions(o));
+  const r = await post("/_pigeon/console/remote/secret/finish", Object.assign({ assertion: assertion(c) }, t));
+  say(t.slot + " on " + t.space + ": " + (r.status || "approved") + "; the command line sends the value now.");
+  setTimeout(() => location.reload(), 1500);
+});
+on("[data-remote-secret-clear]", async el => { await post("/_pigeon/console/remote/secret/clear", remoteSlot(el)); location.reload(); });
 let runsPage = 0;
 let checked = null;
 const shownRun = () => decodeURIComponent(location.hash.split("/")[1] || "");
@@ -1537,7 +1561,7 @@ code{font-size:.92em;overflow-wrap:anywhere}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 input{min-height:32px;padding:0 10px;border-radius:var(--radius);border:1px solid var(--line-strong);background:var(--sunk)}
 .peer{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--line)}.peer p{margin:0}.error{color:var(--orange)}
-.peer-proposers{display:grid;gap:6px}.peer-proposers h4{margin:0;font-size:12px;font-weight:600}.peer-proposers ul{margin:0;padding-left:18px}.proposer-request{flex:1 1 320px;font-family:var(--font-mono)}
+.peer-proposers,.peer-secrets{display:grid;gap:6px}.peer-proposers h4,.peer-secrets h4{margin:0;font-size:12px;font-weight:600}.peer-proposers ul,.peer-secrets ul{margin:0;padding-left:18px}.proposer-request{flex:1 1 320px;font-family:var(--font-mono)}
 .runs td{vertical-align:top}.counters{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px}.counters b{font-weight:600;color:var(--fg)}
 .tag.run-running,.tag.run-done{color:var(--green)}.tag.run-failed,.tag.run-stopping{color:var(--orange)}.run-error td{padding-top:0}
 .fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}.field{display:grid;gap:4px;font-size:12px;color:var(--fg-2)}.field.check{display:flex;align-items:center;gap:8px;grid-column:1/-1}

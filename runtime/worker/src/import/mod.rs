@@ -2,6 +2,14 @@
 //! space, bound as `IMPORTER`. `runtime` binds it to workers-rs; everything here is written
 //! against [`ports`] so it runs natively in tests.
 //!
+//! - **Where.** A run writes `blobs/`, `quarantine/` and `ingest/` (its files under
+//!   `ingest/runs/<run>/`, large objects staged under [`STAGE`]) in the space's content
+//!   bucket: its data bucket, `DATA`, unless the settings still name `[buckets] content`
+//!   (plan.md B10). Those prefixes are apart from mail's `mail/` and the host's `_pigeon/`.
+//!   Mail keeps its parts as blobs at the same address (`blobs/sha256/…`, with
+//!   `x-amz-meta-sha256` and no BLAKE3), but under `mail/`, so an imported copy of a mail part
+//!   is a blob of its own. A blob at the import's key with mail's metadata and the same bytes
+//!   is a `duplicate`: `content::decide`'s rule 2 compares BLAKE3 only when both sides have one.
 //! - **Orders.** `/start {run}` takes a run the console kept `queued`
 //!   (`console::writes::import_start::Queued`), checks its job against the space's selection
 //!   ([`Host::admit`]) and marks it `running`; `/stop {run}` marks it to stop after the object
@@ -22,9 +30,9 @@
 //!   (the index in SQLite), `stage` (read with ranged `GET`s of [`SINGLE_MAX`], hashed with
 //!   SHA-256 and BLAKE3: an object that fits one is kept in memory, and fingerprinted with
 //!   SimHash when the job asks and it is a text; a larger one is streamed into a multipart
-//!   upload at [`stage_key`] in `CONTENT` while it is hashed), `open` (a zip staged in
+//!   upload at [`stage_key`] in the content bucket while it is hashed), `open` (a zip staged in
 //!   memory kept at [`zip_slot`] with its directory, `content.archive::zip`), a member's
-//!   `stage` (inflated from that zip and hashed), `head` (`CONTENT`'s size and `sha256` and
+//!   `stage` (inflated from that zip and hashed), `head` (the content bucket's size and `sha256` and
 //!   `blake3` metadata), `put` (create-only, `x-amz-meta-sha256` and
 //!   `x-amz-meta-blake3` set, the bytes checked against the SHA-256; from the stage in parts, hashed again on the way; verified by a `HEAD` after; the stage
 //!   deleted), `write` (a manifest part, create-only; its lines that hold bytes update the
@@ -78,7 +86,7 @@ pub const SLICE_MS: i64 = 20_000;
 pub const SLICE_EFFECTS: usize = 2_000;
 /// How long the alarm waits, with no run to step, before it looks for kept runs again.
 pub const SWEEP_MS: i64 = 60 * 60 * 1000;
-/// Where large objects are staged in `CONTENT`, by run.
+/// Where large objects are staged in the content bucket, by run.
 pub const STAGE: &str = "ingest/stage/";
 /// The longest piece of a snapshot in one SQLite value (2 MB at most).
 pub const SNAPSHOT_CHUNK: usize = 1_000_000;
@@ -159,7 +167,7 @@ pub enum Staged {
         bytes: Vec<u8>,
         metrics: Metrics,
     },
-    /// Larger, at [`stage_key`] in `CONTENT`.
+    /// Larger, at [`stage_key`] in the content bucket.
     Parts {
         from: String,
         key: String,
@@ -253,7 +261,8 @@ pub struct Host<'a, D, S, C, F, K> {
     pub space: &'a str,
     /// The space's selection of `buckets.import`; none when it selects none.
     pub selected: Option<&'a Selected>,
-    /// The name of the space's content bucket (`[buckets] content`), which jobs write to.
+    /// The name of the space's content bucket, which jobs write to: its data bucket, or
+    /// `[buckets] content` when the settings name one (`HostSettings::content_bucket`, B10).
     pub content_bucket: Option<&'a str>,
     pub db: &'a D,
     /// The console's state bucket, where approved runs are kept.
@@ -364,7 +373,7 @@ where
                 "the job writes to {}, not the space's content bucket {b}",
                 job.dest.bucket
             )),
-            None => Err("the space has no content bucket ([buckets] content)".into()),
+            None => Err("the space has no data bucket to import into ([buckets])".into()),
         }
     }
 
@@ -890,14 +899,14 @@ where
         }
     }
 
-    /// Lets go of what `run` holds: the object in memory, a stage in `CONTENT`, and the zip
+    /// Lets go of what `run` holds: the object in memory, a stage in the content bucket, and the zip
     /// it walks.
     async fn drop_stage(&self, run: &str) {
         self.scratch.borrow_mut().remove(&zip_slot(run));
         self.drop_held(run).await;
     }
 
-    /// Lets go of the object or member `run` holds, and its stage in `CONTENT`; not of the
+    /// Lets go of the object or member `run` holds, and its stage in the content bucket; not of the
     /// zip it walks.
     async fn drop_held(&self, run: &str) {
         let held = self.scratch.borrow_mut().remove(run);

@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.7"
+summary = "`console::FEATURE_SECRET_REMOTE` (`secret_remote`) in the status's `FEATURES`: a headless console answers `SECRET_PROPOSE` and `SECRET_PUT`, the hash approved from an approver's console through federation (plan.md F2)."
+
+[[entry]]
 version = "0.1.6"
 summary = "What the command line and a console agree on to plan alike: `console::PLAN_PATH` (the dry plan, `PlanAsked` in), `PlanView` (who planned, against which read, the inline versions, each step's kind, digest and line, the publishes' counts, the approval's bundle and routes; `step_digest`, `inline_versions`), `Submission` (spaces.plan's `Submitted` with an optional `read_at_ms`, sent only where the status lists `FEATURE_READ_AT`), the status's `FEATURES`, and `COMPAT_FILE` with `Compat`, the `plans_from` list beside a release's bundle."
 

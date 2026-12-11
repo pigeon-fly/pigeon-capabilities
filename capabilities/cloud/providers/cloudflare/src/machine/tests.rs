@@ -14,7 +14,8 @@ use pigeon_web::publish::{Entry, Manifest, sha256_hex};
 use serde_json::{Value, json};
 
 use super::executor::{
-    Execute, Executor, PutSecret, RUNTIME_NAMES, Snapshot, Sweep, check_secret_name, space_binding,
+    DeleteSecret, Execute, Executor, PutSecret, RUNTIME_NAMES, Snapshot, Sweep, check_secret_name,
+    space_binding,
 };
 use super::read::ReadAccount;
 use super::run::{check_digest, texts};
@@ -1038,6 +1039,89 @@ fn a_secret_is_put_on_its_own_token_and_never_in_the_transcript() {
     .unwrap();
     assert_eq!(out.status, Status::Failed);
     assert!(out.tokens[0].revoked);
+}
+
+/// A Worker secret is cleared on a token minted for it alone, revoked after; one already gone
+/// is cleared; the runtime's own are never deleted.
+#[test]
+fn a_secret_is_cleared_on_its_own_token() {
+    let acct = format!("/accounts/{ACCOUNT}");
+    for gone in [false, true] {
+        let mut w = World::before();
+        w.mints = [("tok-secret".to_owned(), "secret".to_owned())].into();
+        w.answers.insert(
+            format!("DELETE {acct}/tokens/tok-secret"),
+            ok(json!({"id": "tok-secret"})),
+        );
+        w.answers.insert(
+            format!("DELETE {acct}/workers/scripts/space/secrets/SOURCE_SECRET"),
+            if gone {
+                Outcome::Answer {
+                    status: 404,
+                    body: json!({"success": false, "errors": [{"code": 10056, "message": "not found"}], "result": null}),
+                }
+            } else {
+                ok(json!(null))
+            },
+        );
+        let out = drive(
+            DeleteSecret {
+                executor: executor(),
+                name: "SOURCE_SECRET".into(),
+            },
+            &mut |e| w.answer(e),
+        )
+        .result
+        .unwrap();
+        assert_eq!(out.status, Status::Applied, "{:?}", out.reason);
+        assert_eq!(out.lines, ["clear Worker space's secret SOURCE_SECRET"]);
+        assert!(out.tokens[0].revoked && out.tokens[0].purpose == "secret");
+        let calls = w.calls();
+        assert!(
+            calls.contains(&(
+                "tok-secret".to_owned(),
+                "DELETE /workers/scripts/space/secrets/SOURCE_SECRET".to_owned()
+            )),
+            "{calls:?}"
+        );
+    }
+    // The API refusing fails the run, and the token is revoked all the same.
+    let mut w = World::before();
+    w.mints = [("tok-secret".to_owned(), "secret".to_owned())].into();
+    w.answers.insert(
+        format!("DELETE {acct}/tokens/tok-secret"),
+        ok(json!({"id": "tok-secret"})),
+    );
+    w.answers.insert(
+        format!("DELETE {acct}/workers/scripts/space/secrets/SOURCE_SECRET"),
+        Outcome::Answer {
+            status: 403,
+            body: json!({"success": false, "errors": [{"code": 10000, "message": "denied"}], "result": null}),
+        },
+    );
+    let out = drive(
+        DeleteSecret {
+            executor: executor(),
+            name: "SOURCE_SECRET".into(),
+        },
+        &mut |e| w.answer(e),
+    )
+    .result
+    .unwrap();
+    assert_eq!(out.status, Status::Failed);
+    assert!(out.tokens[0].revoked);
+    let mut w = World::before();
+    let out = drive(
+        DeleteSecret {
+            executor: executor(),
+            name: "MINT_KEY".into(),
+        },
+        &mut |e| w.answer(e),
+    )
+    .result
+    .unwrap();
+    assert_eq!(out.status, Status::Refused);
+    assert!(w.transcript.is_empty());
 }
 
 /// The runtime's own names, and names a selection cannot give, are refused before anything is

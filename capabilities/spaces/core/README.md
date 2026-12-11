@@ -47,8 +47,11 @@ Component `spaces`, layer 1 (Core).
   `federation = true` and an approver; a borrower on the runtime needs a console.
 - `[buckets]` (`Buckets`): the space's buckets by what may be read from them, each bound in the
   Worker by its `Role`: `public` (`SITE`), `gated` (`GATED`), `data` (`DATA`), `audit`
-  (`AUDIT`), and optionally `content` (`CONTENT`, `<space>-content` by convention), where
-  `buckets.import` copies into, never served (`HostSettings::content_bucket`). Without
+  (`AUDIT`), and optionally `content` (`CONTENT`), a bucket of its own for what
+  `buckets.import` copies in, never served. It is no longer needed (plan.md, B10): without it
+  the imports go into the data bucket, so `HostSettings::content_bucket` answers `content` when
+  named and else `data`, and `content_role` the binding (`CONTENT` or `DATA`). Naming the data
+  bucket under `content` is refused (one bucket, one role: leave `content` out). Without
   `content` the settings read and plan exactly as before.
 - Tools: `parse`, `validate`, `digest`, `diff` (reads); `set`, `share`, `lease`, `trust`
   (writes, answering the subjects to propose).

@@ -16,6 +16,8 @@ use super::*;
 use crate::console::{Config, at};
 use crate::store::memory::Memory;
 
+mod writes;
+
 const NOW: i64 = 1_796_378_400_000;
 const SECRET_A: [u8; 32] = [1; 32];
 const SECRET_B: [u8; 32] = [2; 32];
@@ -528,7 +530,7 @@ fn the_owner_approves_a_trusted_space_s_proposal_with_their_passkey_here() {
         assert!(reads[0].approver, "{reads:?}");
 
         // Approve 00aa: the passkey here, the decision there.
-        let target = json!({"platform": "home-b.example.test", "space": "home-b", "id": "00aa", "digest": "d1"});
+        let target = json!({"platform": "home-b.example.test", "space": "home-b", "id": "00aa", "digest": "d1", "kind": "plan"});
         let body = serde_json::to_vec(&target).unwrap();
         let begun = a
             .remote_decision(&who, &post(fed::REMOTE_BEGIN, &body), &web, &env(2))
@@ -575,7 +577,7 @@ fn the_owner_approves_a_trusted_space_s_proposal_with_their_passkey_here() {
         ));
 
         // A digest that is not the proposal's is refused there, and says why.
-        let stale = json!({"platform": "home-b.example.test", "space": "home-b", "id": "00bb", "digest": "d-old"});
+        let stale = json!({"platform": "home-b.example.test", "space": "home-b", "id": "00bb", "digest": "d-old", "kind": "plan"});
         let body = serde_json::to_vec(&stale).unwrap();
         let begun = a
             .remote_decision(&who, &post(fed::REMOTE_BEGIN, &body), &web, &env(5))
@@ -593,7 +595,7 @@ fn the_owner_approves_a_trusted_space_s_proposal_with_their_passkey_here() {
         assert!(why["error"].as_str().unwrap().contains("digest"), "{why}");
 
         // Rejecting takes the session alone.
-        let reject = json!({"platform": "home-b.example.test", "space": "home-b", "id": "00bb", "digest": "d1"});
+        let reject = json!({"platform": "home-b.example.test", "space": "home-b", "id": "00bb", "digest": "d1", "kind": "plan"});
         let body = serde_json::to_vec(&reject).unwrap();
         let r = a
             .remote_decision(&who, &post(fed::REMOTE_REJECT, &body), &web, &env(7))
@@ -661,7 +663,7 @@ fn a_decision_from_a_space_that_is_not_an_approver_is_refused() {
         };
         assert!(!a.peer_reads(&web, &env(1)).await[0].approver);
 
-        let target = json!({"platform": "home-b.example.test", "space": "home-b", "id": "00aa", "digest": "d1"});
+        let target = json!({"platform": "home-b.example.test", "space": "home-b", "id": "00aa", "digest": "d1", "kind": "plan"});
         let body = serde_json::to_vec(&target).unwrap();
         let begun = a
             .remote_decision(&who, &post(fed::REMOTE_BEGIN, &body), &web, &env(2))
@@ -724,7 +726,7 @@ fn a_headless_space_is_approved_from_its_approver_s_console() {
         let reads = a.peer_reads(&web, &env(1)).await;
         assert!(reads[0].approver, "{reads:?}");
 
-        let target = json!({"platform": "home-b.example.test", "space": "home-b", "id": "00aa", "digest": "d1"});
+        let target = json!({"platform": "home-b.example.test", "space": "home-b", "id": "00aa", "digest": "d1", "kind": "plan"});
         let body = serde_json::to_vec(&target).unwrap();
         let begun = a
             .remote_decision(&who, &post(fed::REMOTE_BEGIN, &body), &web, &env(2))
@@ -1208,3 +1210,5 @@ fn a_passkey_is_removed_with_another_and_never_the_last() {
         );
     });
 }
+
+mod secrets;

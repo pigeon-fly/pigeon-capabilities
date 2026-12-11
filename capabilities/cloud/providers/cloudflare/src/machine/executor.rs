@@ -665,6 +665,84 @@ impl Job for PutSecret {
     }
 }
 
+/// Clears one Worker secret a capability's selection names (`${NAME}`): deletes it on a token
+/// minted for exactly that (Workers Scripts Write, 15 minutes), revoked after. Clearing only
+/// narrows: the console takes a session for it, as for a stop. A secret already gone is
+/// cleared.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeleteSecret {
+    pub executor: Executor,
+    /// The secret's name: the `${NAME}` a selection names.
+    pub name: String,
+}
+
+impl DeleteSecret {
+    fn go(&self, cx: &mut Script<'_>, out: &mut RunOutcome) -> Result<Result<(), Stop>, Halt> {
+        let e = &self.executor;
+        go!(check_secret_name(&self.name).map_err(Stop::Refused));
+        let Some(worker) = e.worker.clone() else {
+            return Ok(Err(Stop::Refused(Problems::one(
+                pigeon_kit::Problem::error(
+                    super::codes::JOB,
+                    "the space has no Worker of its own to hold a secret",
+                ),
+            ))));
+        };
+        let line = format!("clear Worker {worker}'s secret {}", self.name);
+        out.lines = vec![line.clone()];
+        let groups = go!(failed(e.groups(cx))?);
+        let digest = Digest::of(
+            &format!("{}.secret.clear", e.space),
+            &json!({"name": self.name, "at": e.now_ms}),
+        );
+        let mut needs = Needs::new(e.account.clone());
+        needs
+            .account_groups
+            .insert(pigeon_cloud_tokens::group::WORKERS_SCRIPTS_WRITE.to_owned());
+        let key = go!(failed(e.mint(
+            cx,
+            &groups,
+            &needs,
+            &digest,
+            WRITE_TTL_MS,
+            "secret",
+            None,
+            &mut out.tokens,
+        ))?);
+        let api = Account::new(&e.account);
+        let deleted = match cx.try_call(api.delete_secret(&worker, &self.name), &key) {
+            Ok(r) => r,
+            Err(Halt::Stop(p)) => Err(p),
+            Err(ask) => return Err(ask),
+        };
+        e.revoke_last(cx, &mut out.tokens, &mut out.log)?;
+        go!(deleted.map_err(Stop::Failed));
+        out.log.push(line);
+        Ok(Ok(()))
+    }
+}
+
+impl Job for DeleteSecret {
+    type Done = RunOutcome;
+    const NAME: &'static str = "cloud.cloudflare.delete_secret";
+
+    fn run(&self, cx: &mut Script<'_>) -> Result<RunOutcome, Halt> {
+        let mut out = RunOutcome::started(self.executor.now_ms);
+        match self.go(cx, &mut out)? {
+            Ok(()) => out.status = Status::Applied,
+            Err(Stop::Refused(p)) => {
+                out.status = Status::Refused;
+                out.reason = Some(p.to_string());
+            }
+            Err(Stop::Failed(p)) => {
+                out.status = Status::Failed;
+                out.reason = Some(p.to_string());
+            }
+        }
+        Ok(out)
+    }
+}
+
 /// The settings' text is what a proposal carries as its `host`.
 pub fn settings_of(text: &str) -> Result<HostSettings, Problems> {
     HostSettings::parse(pigeon_spaces::host::PATH, text)

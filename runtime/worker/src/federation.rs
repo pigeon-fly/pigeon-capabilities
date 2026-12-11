@@ -6,7 +6,8 @@
 //! (`spaces.federation::platform::exchange`), and calls a shared read with it at `POST
 //! /_pigeon/federation/call` (`permitted_in`, decided again on every call). The reads are
 //! `web.console`'s `proposals` and `account`, as [`proposals_view`] and [`account_view`] give
-//! them (the forward address is never in either), and `proposers`, the keys by id only. Tokens are kept by hash under
+//! them (the forward address is never in either), `proposers`, the keys by id only, and
+//! `secrets`, the slots and the hashes waiting, never a value. Tokens are kept by hash under
 //! `_pigeon/federation/tokens/` until they expire.
 //!
 //! **Seen ids.** An assertion another platform signs (a token exchange or an approval) is used
@@ -28,6 +29,10 @@
 //! [`MAX_PROPOSERS`] live at once, and the decision kept in the audit bucket. The same console
 //! sends them ([`Console::remote_decision`], [`fed::REMOTE_PROPOSER_BEGIN`] and
 //! [`fed::REMOTE_PROPOSER_FINISH`]), and reads a space's keys by id ([`fed::PROPOSERS`]).
+//!
+//! **Secrets, in and out** ([`secrets`], plan.md F2): a headless space shares its secret slots
+//! and the hashes waiting (`web.console.secrets`); an approver approves a hash with their
+//! passkey and posts an approval assertion to its own path, or clears a slot signed in.
 
 use futures_util::stream::{self, StreamExt as _};
 use pigeon_cloud_tokens::proposal::Proposal;
@@ -37,6 +42,7 @@ use pigeon_runtime_transport::Http;
 use pigeon_runtime_transport::console::Snapshot;
 use pigeon_spaces_federation::platform::{self, Incoming, rules_for};
 use pigeon_web_console::host::federation as fed;
+use pigeon_web_console::host::secrets as hs;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -131,6 +137,7 @@ pub fn proposals_view(
             reason: o.reason.as_deref().map(|r| redact(r, known)),
             at_ms: o.at_ms,
         }),
+        write: p.write_tool(),
     };
     json!(fed::SharedProposals {
         proposals: proposals.iter().map(one).collect(),
@@ -196,6 +203,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             fed::CALL => self.call_in(req, env).await,
             fed::APPROVE => self.approve_in(req, env).await,
             fed::PROPOSER => self.proposer_in(req, env).await,
+            hs::FEDERATION_SECRET => self.secret_in(req, env).await,
+            hs::FEDERATION_SECRET_CLEAR => self.secret_clear_in(req, env).await,
             _ => return None,
         };
         Some(match r {
@@ -261,6 +270,18 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// checked against the trust rows (`approval_in`), its id seen once, the approver one the
     /// settings name, the proposal open and its digest the one approved. Until the approver
     /// is known, a refusal answers as a name never given; after, it says why.
+    ///
+    /// **When it is judged** (plan.md F1, settled): at the moment the approver decided, not
+    /// when it arrives ([`decided_at`]: the assertion's `iat`, which its checks bound to the
+    /// last [`MAX_LIFETIME_S`] and never past now). The proposal, and a write's approval
+    /// record, must have been open then; the assertion must still be in time now and its
+    /// `jti` unseen. A proposal that expired while its approval was in flight is approved, and
+    /// the executor takes it as one approved here. The same holds for a host plan's.
+    ///
+    /// **A capability write** (plan.md F1): its approval record is decided by the approver
+    /// (`Approval::decide_remote`, for the write approval's digest, filling their slot, which
+    /// stands in for the owner's), then queued as a local approval is; the executor claims it
+    /// once (`executor::claim_through`).
     async fn approve_in(&self, req: &Req<'_>, env: &Env) -> Result<Reply, Federated> {
         let body: fed::Approve =
             serde_json::from_slice(req.body).map_err(|e| refused(format!("the body: {e}")))?;
@@ -295,14 +316,16 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .map_err(refused)?
             .map(|(p, _)| p)
             .ok_or_else(|| conflict("no such proposal"))?;
-        if !p.open(env.now_ms) {
-            return Err(conflict("the proposal no longer waits"));
+        // Judged when it was decided: never before the proposal was made (within the skew
+        // allowed), and the proposal still open then.
+        let decided = decided_at(&body.assertion, env.now_ms)
+            .ok_or_else(|| refused("the assertion has no time"))?;
+        if decided + SKEW_S * 1000 < p.created_ms {
+            return Err(conflict("the decision is older than the proposal"));
         }
-        if p.write.is_some() {
-            return Err(conflict(
-                "a capability write is approved on its own space's console, with the owner's \
-                 passkey",
-            ));
+        let at_ms = decided.max(p.created_ms);
+        if !p.open(at_ms) {
+            return Err(conflict("the proposal no longer waits"));
         }
         if p.digest != remote.digest {
             return Err(conflict(
@@ -312,17 +335,45 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let person = format!("{}@{}", remote.person, remote.platform);
         let binding = self.binding(&person, &p).0;
         let digest = p.digest.clone();
+        // A write's approval record is decided by the approver, as the owner of their space
+        // there (`Party::Owner(<space>@<platform>)`), for this approval's id.
+        let decision = pigeon_approvals::Remote {
+            platform: remote.platform.to_ascii_lowercase(),
+            ..remote.clone()
+        };
         let mut moved = false;
+        let mut why_not = None;
         update(self.state, &key, |q: &mut Proposal| {
             if q.status != Status::Pending || q.digest != digest {
                 return Ok(false);
+            }
+            if let Some(a) = q.write.as_mut() {
+                let decision = pigeon_approvals::Remote {
+                    approval: a.id.clone(),
+                    ..decision.clone()
+                };
+                let decided = a.decide_remote(&decision, "", at_ms);
+                // A refusal only narrows: it stands even when the record cannot take it.
+                if remote.approve {
+                    if let Err(e) = decided {
+                        why_not = Some(e.to_string());
+                        return Ok(false);
+                    }
+                    if a.state != pigeon_approvals::State::Approved {
+                        why_not = Some(format!(
+                            "it still waits for {}",
+                            pigeon_policy::ApproverSet::of(a.missing()).words()
+                        ));
+                        return Ok(false);
+                    }
+                }
             }
             if remote.approve {
                 q.status = Status::Approved;
                 q.approval = Some(Approval {
                     person: person.clone(),
                     credential: format!("remote:{}", remote.platform),
-                    at_ms: env.now_ms,
+                    at_ms,
                     binding: binding.clone(),
                 });
             } else {
@@ -333,6 +384,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         })
         .await
         .map_err(refused)?;
+        if let Some(e) = why_not {
+            return Err(conflict(&format!("not approved: {e}")));
+        }
         if !moved {
             return Err(conflict("the proposal changed while it was decided"));
         }
@@ -477,6 +531,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             fed::PROPOSERS => json!(fed::proposers_view(
                 &self.proposers_kept().await.map_err(refused)?
             )),
+            fed::SECRETS => json!(self.secrets_shared(env.now_ms).await.map_err(refused)?),
             _ => account_view(snapshot.as_ref()),
         };
         Ok(Reply::json(200, body))
@@ -634,6 +689,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                         Err(e) => read.errors.push(format!("{tool}: {e}")),
                     }
                 }
+                Ok((200, v)) if *tool == fed::SECRETS => {
+                    match serde_json::from_value::<hs::SharedSecrets>(v) {
+                        Ok(s) => read.secrets = Some(s),
+                        Err(e) => read.errors.push(format!("{tool}: {e}")),
+                    }
+                }
                 Ok((200, v)) => read.account = Some(v),
                 Ok((status, _)) => read.errors.push(format!(
                     "{tool} was refused ({status}): is it still shared?"
@@ -765,15 +826,37 @@ fn refused_read(r: &Result<(u16, Value), String>) -> bool {
     matches!(r, Ok((status, v)) if *status != 200 || v.is_null())
 }
 
-/// The `jti` of a JWT, read before it is checked: what the seen ids are asked for.
-fn jti_of(jwt: &str) -> Option<String> {
+/// How long after its expiry a proposal is still kept waiting, for an approval decided before
+/// it expired and still in flight (plan.md F1: time in transit doesn't count): an assertion
+/// lives at most [`MAX_LIFETIME_S`], and the skew allowed on top.
+pub const IN_FLIGHT_MS: i64 = (MAX_LIFETIME_S + SKEW_S) * 1000;
+
+/// When the approver decided, by a checked assertion's `iat`, at `now_ms`: never after now (an
+/// `iat` ahead, within the skew the checks allow, is now) and never before the assertion's
+/// longest life (an `iat` the checks bound by `exp`, which is still to come). Read only after
+/// `approval_in` has checked the assertion.
+fn decided_at(jwt: &str, now_ms: i64) -> Option<i64> {
+    let iat = claim_of(jwt, "iat")?.as_i64()?;
+    Some(
+        iat.saturating_mul(1000)
+            .clamp(now_ms - MAX_LIFETIME_S * 1000, now_ms),
+    )
+}
+
+/// A claim of a JWT, read without checking it.
+fn claim_of(jwt: &str, name: &str) -> Option<Value> {
     use base64::Engine as _;
     let claims = jwt.split('.').nth(1)?;
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(claims)
         .ok()?;
-    let v: Value = serde_json::from_slice(&bytes).ok()?;
-    Some(v.get("jti")?.as_str()?.to_owned())
+    let mut v: Value = serde_json::from_slice(&bytes).ok()?;
+    Some(v.get_mut(name)?.take())
+}
+
+/// The `jti` of a JWT, read before it is checked: what the seen ids are asked for.
+fn jti_of(jwt: &str) -> Option<String> {
+    Some(claim_of(jwt, "jti")?.as_str()?.to_owned())
 }
 
 /// The audit record of a proposer key `person` (owner of `v.space` on `v.platform`) issued or
@@ -802,13 +885,16 @@ fn proposer_audit(
 }
 
 /// What the owner's passkey binds when they approve a proposal waiting on another platform:
-/// the person, that platform, space and proposal, and the plan's digest.
+/// the person, that platform, space and proposal, and what it is with its digest: a plan's
+/// (`{"plan": digest}`) or a capability write's (`{"write": digest}`, the write approval's).
+/// A ceremony for one kind is never one for the other (plan.md F1); the assertion sent is the
+/// same for both.
 pub fn remote_binding(person: &str, t: &fed::RemoteTarget) -> String {
     let d = write_digest(
         "approve-remote",
         person,
         &json!({"platform": t.platform, "space": t.space, "proposal": t.id}),
-        &json!({"plan": t.digest}),
+        &json!({ (t.kind.word()): t.digest }),
         None,
     );
     purpose("approve-remote", &d)
@@ -1075,6 +1161,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
 #[cfg(test)]
 mod pair;
+mod secrets;
 
 #[cfg(test)]
 mod tests {

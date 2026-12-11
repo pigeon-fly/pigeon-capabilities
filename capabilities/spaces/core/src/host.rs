@@ -196,9 +196,13 @@ pub struct Buckets {
     pub data: String,
     /// `AUDIT`: `approvals.audit` records, under a bucket lock. Never served.
     pub audit: String,
-    /// `CONTENT`: what `buckets.import` copies into the space (`blobs/`, `quarantine/`,
-    /// `ingest/`), `<space>-content` by convention. Never served. Optional: without it the
-    /// settings read and plan as before; a space that selects `buckets.import` needs it.
+    /// `CONTENT`: a bucket of its own for what `buckets.import` copies into the space
+    /// (`blobs/`, `quarantine/`, `ingest/`). Never served. Optional, and no longer needed
+    /// (plan.md, B10): without it the imports go into the data bucket, beside mail (whose own
+    /// files are already blobs under `blobs/sha256/`) and the host's `_pigeon/` objects, and
+    /// the settings read and plan as before. Kept for settings that name one; naming the data
+    /// bucket here is refused (one bucket, one role): leave `content` out instead.
+    /// [`HostSettings::content_bucket`] answers the bucket the imports use either way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
 }
@@ -388,9 +392,24 @@ impl HostSettings {
         }
     }
 
-    /// The content bucket, when the host keeps one (`[buckets] content`).
+    /// The bucket `buckets.import` writes to (plan.md, B10): `[buckets] content` when named,
+    /// else the data bucket. None only before `[buckets]`, where a host has no data bucket.
     pub fn content_bucket(&self) -> Option<&str> {
-        self.buckets.as_ref()?.content.as_deref()
+        self.content_location().map(|(_, b)| b)
+    }
+
+    /// The role the content bucket is bound under: [`Role::Content`] (`CONTENT`) when
+    /// `[buckets] content` names one, else [`Role::Data`] (`DATA`). None before `[buckets]`.
+    pub fn content_role(&self) -> Option<Role> {
+        self.content_location().map(|(r, _)| r)
+    }
+
+    fn content_location(&self) -> Option<(Role, &str)> {
+        let b = self.buckets.as_ref()?;
+        Some(match &b.content {
+            Some(c) => (Role::Content, c.as_str()),
+            None => (Role::Data, b.data.as_str()),
+        })
     }
 
     /// The audit bucket and its retention, when the host keeps one.
@@ -520,7 +539,13 @@ impl HostSettings {
                             role.word()
                         ));
                     }
-                    if names[..i].iter().any(|(_, n)| n == name) {
+                    if *role == Role::Content && *name == b.data {
+                        err(format!(
+                            "[buckets] content names the data bucket `{name}`: one bucket, one \
+                             role. Leave `content` out: without it the imports go into the data \
+                             bucket"
+                        ));
+                    } else if names[..i].iter().any(|(_, n)| n == name) {
                         err(format!(
                             "[buckets] names `{name}` twice: one bucket, one role"
                         ));

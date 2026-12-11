@@ -555,9 +555,16 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 self.state.delete(&l.key).await?;
             }
         }
+        // A federating space keeps a proposal waiting a little past its time, for an approval
+        // decided before then and still in flight (plan.md F1).
+        let in_flight = if self.cfg.settings.federation {
+            crate::federation::IN_FLIGHT_MS
+        } else {
+            0
+        };
         let mut needed = std::collections::BTreeSet::new();
         for p in self.proposals().await? {
-            if p.status == Status::Pending && p.expires_ms <= now_ms {
+            if p.status == Status::Pending && p.expires_ms + in_flight <= now_ms {
                 update(self.state, &at::proposal(&p.id), |q: &mut Proposal| {
                     if q.status != Status::Pending {
                         return Ok(false);

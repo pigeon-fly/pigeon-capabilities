@@ -42,11 +42,12 @@ same code, told apart by data.
   `key_id` and `secret` (`IMPORT_SECRETS`) name Worker secrets as `${NAME}` (`SECRET_PATTERN`;
   a value is refused, and never shown): `Space::load` never fills them from the host's
   variables, and `import_secrets` gives the names. `import_problems` (`spaces.host.import`):
-  the selection needs `[buckets] content`, the bucket it copies into, and a console on runtime
-  0.2 or later (the executor runs approved starts; the `Importer` object, `IMPORTER_CLASS`,
-  rides beside its `Executor`), and two secret names of its own, none the Worker's
-  (`RESERVED_SECRETS`, `PIGEON_*`). Its plan makes the content bucket, binds it as `CONTENT`
-  and the object as `IMPORTER`, migration `v2` sent once. Without the selection a space plans
+  the selection needs `[buckets]` (it copies into the data bucket, or `[buckets] content`
+  when the settings still name one: plan.md, B10), a console on runtime 0.2 or later (the
+  executor runs approved starts; the `Importer` object, `IMPORTER_CLASS`, rides beside its
+  `Executor`), and two secret names of its own, none the Worker's (`RESERVED_SECRETS`,
+  `PIGEON_*`). Its plan binds the object as `IMPORTER`, migration `v2` sent once, and adds no
+  bucket and no binding; a legacy `[buckets] content` is made and bound as `CONTENT`. Without the selection a space plans
   exactly as before (the digests of a lender, a borrower and a headless space are tested).
 - `Space::routes`, `Space::leases`, `Space::plan`; `Read`, what was read before a plan.
 

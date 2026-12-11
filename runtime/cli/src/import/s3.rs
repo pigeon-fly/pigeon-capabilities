@@ -1,8 +1,8 @@
 //! The S3 API, both ways: a bucket as a source ([`Bucket`]: `ListObjectsV2` and ranged `GET`s,
-//! as the Worker's `import::s3` sends them), and the space's `CONTENT` bucket on R2 as the
-//! destination ([`R2`]: `HEAD`, `GET`, create-only `PUT`, multipart). Requests are signed with
-//! `buckets.s3`'s SigV4: a request carries the signature and the key's id, never the secret,
-//! and no request is logged.
+//! as the Worker's `import::s3` sends them), and the space's content bucket on R2 (its data
+//! bucket, or `[buckets] content`) as the destination ([`R2`]: `HEAD`, `GET`, create-only
+//! `PUT`, multipart). Requests are signed with `buckets.s3`'s SigV4: a request carries the
+//! signature and the key's id, never the secret, and no request is logged.
 //!
 //! Create-only: a single `PUT` carries `If-None-Match: *` (412 when something is there) and its
 //! body's SHA-256 as the signed payload hash, which R2 checks; the blob's SHA-256 rides as
@@ -118,7 +118,7 @@ impl<H: Http> Source for Bucket<'_, H> {
     }
 }
 
-/// The space's `CONTENT` bucket through R2's S3 API (`https://<account>.r2.cloudflarestorage.com`,
+/// The space's content bucket (its data bucket, or `[buckets] content`) through R2's S3 API (`https://<account>.r2.cloudflarestorage.com`,
 /// region `auto`), with an R2 access key the person supplies, held in memory only.
 pub struct R2<'a, H, K> {
     pub http: &'a H,

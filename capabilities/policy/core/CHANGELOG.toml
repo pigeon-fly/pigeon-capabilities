@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "`StandIn`: who approves in place of the owner of a space with no page (a headless space, plan.md F0): its one approver, the owner of a space on another platform. `set` gives them a set the person alone asks for (anything more is refused); `filled` reads their slot as the person's when the policy is checked again."
+
+[[entry]]
 version = "0.1.0"
 summary = "Made: the version 2 policy file, rules over declared attributes, approver sets, decide and check_again, and the default policy."

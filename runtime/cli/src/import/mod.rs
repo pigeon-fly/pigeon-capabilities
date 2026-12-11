@@ -5,7 +5,9 @@
 //! - **Source.** A folder on this machine ([`folder::Folder`], listed in the shape of an S3
 //!   listing) or an S3-compatible bucket ([`s3::Bucket`], with the person's key from the
 //!   environment, held in memory only).
-//! - **Destination.** The space's `CONTENT` bucket over R2's S3 API ([`s3::R2`]): blobs under
+//! - **Destination.** The space's content bucket over R2's S3 API ([`s3::R2`]): its data bucket
+//!   (`<space>-data`), or `[buckets] content` when the settings still name one (plan.md B10,
+//!   `HostSettings::content_bucket`), beside mail's `mail/` and the host's `_pigeon/`. Blobs under
 //!   `blobs/sha256/…` create-only (`If-None-Match: *`, `x-amz-meta-sha256` and
 //!   `x-amz-meta-blake3`, the payload hash signed), verified by a `HEAD` after (size, SHA-256
 //!   and BLAKE3); an object of [`SINGLE_MAX`] or more in parts; the run's files under
@@ -157,7 +159,8 @@ pub fn ours() -> Offered {
 }
 
 /// Whether the space may run `job` from here: a run id that names its keys, this space's content
-/// bucket written, the space selecting `buckets.import` at a pin this pigeon's version meets,
+/// bucket (its data bucket, or `[buckets] content`) written, the space selecting
+/// `buckets.import` at a pin this pigeon's version meets,
 /// and a bucket source the one the selection names, within its prefix (as the Worker's
 /// `Host::admit`). A folder is the person's own: any folder is read.
 pub fn admit(
@@ -216,7 +219,7 @@ pub fn admit(
             "the job writes to {}, not the space's content bucket {b}",
             job.dest.bucket
         )),
-        None => Err("the space has no content bucket ([buckets] content)".into()),
+        None => Err("the space has no data bucket to import into ([buckets])".into()),
     }
 }
 

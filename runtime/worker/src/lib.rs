@@ -21,7 +21,8 @@
 //!
 //! A space that selects `buckets.import` runs approved imports in its `Importer` object
 //! ([`import`]): stepped in slices by its alarm, snapshots and the content index in its SQLite,
-//! the bytes copied into the `CONTENT` bucket.
+//! the bytes copied into the space's data bucket (`DATA`; `CONTENT` when the settings still
+//! name a content bucket: plan.md B10).
 //!
 //! [`lend`], [`gate`], [`serve`], [`mail`], [`store`], [`console`] and [`import`] are written
 //! against small traits so they run natively in tests; `runtime` (wasm32 only) binds them to
@@ -60,6 +61,14 @@ pub fn now() -> i64 {
 pub fn log(line: &str) {
     #[cfg(target_arch = "wasm32")]
     worker::console_log!("{line}");
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    LOGGED.with(|l| l.borrow_mut().push(line.to_owned()));
+    #[cfg(not(any(test, target_arch = "wasm32")))]
     let _ = line;
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+thread_local! {
+    /// The lines logged on this thread, for tests to look in.
+    pub static LOGGED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }

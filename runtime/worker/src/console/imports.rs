@@ -8,7 +8,8 @@
 //!   `progress` and `updated_ms`. The console only reads it, except to ask a stop
 //!   (`stop_asked_ms`, status `stopping`).
 //! - The run's own files (`ingest/runs/<run>/`: job, status, checkpoint, report, manifest
-//!   parts) are in the `CONTENT` bucket ([`Console::content`]); the console reads them there.
+//!   parts) are in the content bucket ([`Console::content`]): the space's `DATA`, or
+//!   `CONTENT` when the settings still name one (plan.md B10); the console reads them there.
 //! - Orders to the `Importer` are collected on the [`Console`] while a request or the
 //!   executor's alarm runs ([`Console::order`]), and whoever made the console sends them to
 //!   the object after (`/start` and `/stop` with `{"run": ...}`). Losing one loses nothing:

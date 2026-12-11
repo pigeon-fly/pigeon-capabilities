@@ -82,9 +82,13 @@ natively on fakes). An approved `buckets.import.start` is kept by the executor a
 it (or `/stop` it) once its request or alarm is done; the object's alarm also takes every run
 kept `queued` or `stopping`, and looks again hourly, so a lost order loses nothing.
 The offer carries `buckets.import` from runtime 0.6.0 (`release.json`'s `inline`): a space
-selects it with a pin such as `^0.4` and a `[buckets] content` bucket.
+selects it with a pin such as `^0.4`. Its imports go into the space's data bucket (`DATA`,
+`<space>-data`; plan.md B10): `blobs/`, `quarantine/` and `ingest/` beside mail's `mail/` and
+the host's `_pigeon/`, which nothing that lists or sweeps `DATA` reaches past. A space whose
+settings still name `[buckets] content` uses that bucket, bound as `CONTENT`, instead.
 
-- **Admission.** A job is run only if it writes to this space's `[buckets] content` bucket
+- **Admission.** A job is run only if it writes to this space's content bucket (its data
+  bucket, or `[buckets] content`)
   and reads the bucket the selection names (`source`, `endpoint`, `region`, `bucket`, within
   `prefix`); otherwise the record says `failed` and why. The rest of the job is the machine's
   to check: one that does not is recorded failed in its run files.
@@ -105,7 +109,7 @@ selects it with a pin such as `^0.4` and a `[buckets] content` bucket.
   read for each event, never written, logged or kept in a snapshot.
 - **Staging.** An object is read in 16 MiB ranges (`SINGLE_MAX`). One that fits in one is
   held in memory until it is put; a larger one is streamed into a multipart upload at
-  `ingest/stage/<run>/<digest of its key>` in `CONTENT` while it is hashed, then copied part
+  `ingest/stage/<run>/<digest of its key>` in the content bucket while it is hashed, then copied part
   by part to its blob key, hashed again, and completed only if it hashes to its SHA-256. The
   stage is deleted after the put, at the next stage, or when the run ends. An object lost with
   its isolate between `stage` and `put` is read again, and refused if it changed.
@@ -114,7 +118,10 @@ selects it with a pin such as `^0.4` and a `[buckets] content` bucket.
   single put is checked by R2 against that SHA-256; each is verified by a `HEAD` after. An
   object already at the key with the same size and SHA-256 is done (a batch asked again after a
   resume); anything else there fails the effect, and the machine retries and records it
-  failed. Manifest parts are create-only the same way; run files are replaced.
+  failed. Mail keeps its parts as blobs too, but under `mail/` (`mail/blobs/sha256/…`), so an
+  imported copy of a mail part is a blob of its own, not mail's. A blob at the import's key
+  with a SHA-256 and no BLAKE3 (as mail writes them) and the same size is a `duplicate`
+  (`content::decide`'s rule 2 compares BLAKE3 only when both sides have one). Manifest parts are create-only the same way; run files are replaced.
 
 Limits (check them on a live Worker): an isolate has 128 MB of memory, and a run holds at most
 one 16 MiB object and one 16 MiB part in flight; an alarm has 15 minutes of wall time and by

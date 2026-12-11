@@ -173,7 +173,8 @@ pub const EXECUTOR_BINDING: &str = "EXECUTOR";
 pub const IMPORTER_BINDING: &str = "IMPORTER";
 
 /// What a space's Worker is uploaded with, by its settings: with `[buckets]`, each bucket under
-/// its role's binding (`SITE`, `GATED`, `DATA`, `AUDIT`, and `CONTENT` when named); without,
+/// its role's binding (`SITE`, `GATED`, `DATA`, `AUDIT`, and `CONTENT` when named: without it
+/// the imports use `DATA`, plan.md B10); without `[buckets]`,
 /// [`worker_bindings`]. Then the executor's Durable Object as `EXECUTOR` and the importer's as
 /// `IMPORTER` when the step carries them.
 pub fn bindings_for(

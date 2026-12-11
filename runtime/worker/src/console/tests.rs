@@ -1321,7 +1321,14 @@ fn the_status_lists_the_features_the_command_line_may_use() {
     };
     assert_eq!(
         body["features"],
-        json!(["read_at_ms", "plan", "writes", "secret", "delegated"])
+        json!([
+            "read_at_ms",
+            "plan",
+            "writes",
+            "secret",
+            "delegated",
+            "secret_remote"
+        ])
     );
 }
 
@@ -1633,6 +1640,7 @@ fn older_pages_and_settings_are_read_when_opened() {
     assert!(block(console.route(&Who::Proposer { id: "cli".into() }, &req, &env())).is_none());
 }
 
+mod clear_slot;
 mod runs;
 mod writes;
 
