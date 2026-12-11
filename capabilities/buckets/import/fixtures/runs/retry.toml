@@ -43,7 +43,7 @@ expect.do = [{ effect = "put" }]
 
 [[step]]
 outcome = { reply = "failed", problems = [{ code = "host.unavailable", message = "the space did not answer" }] }
-expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/a.txt", counters = { failed = 1 } } }, { effect = "checkpoint" }]
+expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/a.txt", counters = { failed = 1 } } }, { effect = "checkpoint" }, { effect = "progress" }]
 
 [[step]]
 outcome = { reply = "done" }

@@ -33,6 +33,7 @@ expect.do = [
   { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/a.txt" } },
   { effect = "record", file = "status", key = "ingest/runs/20261204-backblaze-home-a-example-source-bucket-0a1b2c/status.json", value = { state = "running", counters = { listed = 1, uploaded = 1, bytes_read = 12 } } },
   { effect = "checkpoint" },
+  { effect = "progress" },
 ]
 
 [[step]]
@@ -63,6 +64,7 @@ expect.do = [
   { effect = "write", key = "ingest/runs/20261204-backblaze-home-a-example-source-bucket-0a1b2c/manifest/00000001.jsonl" },
   { effect = "record", file = "checkpoint", value = { seq = 2, after_key = "example/takeout-2025-12-29/b.txt" } },
   { effect = "checkpoint" },
+  { effect = "progress" },
 ]
 
 [[step]]

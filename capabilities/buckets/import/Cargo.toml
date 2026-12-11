@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-buckets-import"
 description = "Copies a bucket's objects into the space: list, look up, stage, decide, upload, verify and record, resumable across versions."
-version = "0.4.0"
+version = "0.4.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

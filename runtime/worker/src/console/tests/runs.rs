@@ -87,6 +87,7 @@ fn queued(run: &str, status: &str, queued_ms: i64) -> Queued {
         queued_ms,
         status: status.into(),
         progress: None,
+        timings: None,
         updated_ms: None,
         stop_asked_ms: None,
         error: None,

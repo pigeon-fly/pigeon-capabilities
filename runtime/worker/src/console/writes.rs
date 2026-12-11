@@ -217,6 +217,9 @@ pub mod import_start {
         /// The run's progress as the `Importer` last kept it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub progress: Option<pigeon_kit::machine::Progress>,
+        /// Where its time goes, as the `Importer` last kept it beside `progress` (plan.md T0).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub timings: Option<pigeon_content_manifest::Timings>,
         /// When the `Importer` last kept this record.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub updated_ms: Option<i64>,
@@ -287,6 +290,7 @@ pub mod import_start {
             queued_ms: d.now_ms,
             status: "queued".into(),
             progress: None,
+            timings: None,
             updated_ms: None,
             stop_asked_ms: None,
             error: None,

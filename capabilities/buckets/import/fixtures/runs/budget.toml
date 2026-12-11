@@ -45,7 +45,7 @@ expect.do = [{ effect = "head" }]
 
 [[step]]
 outcome = { answer = "head" }
-expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/a.txt", counters = { listed = 1, uploaded = 1 } } }, { effect = "checkpoint" }]
+expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/a.txt", counters = { listed = 1, uploaded = 1 } } }, { effect = "checkpoint" }, { effect = "progress" }]
 
 [[step]]
 outcome = { reply = "done" }

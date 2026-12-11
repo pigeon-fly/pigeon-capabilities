@@ -22,7 +22,7 @@ expect.do = [{ effect = "head" }]
 
 [[step]]
 outcome = { answer = "head", head = { size = 4, sha256 = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae" } }
-expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint" }, { effect = "checkpoint" }]
+expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint" }, { effect = "checkpoint" }, { effect = "progress" }]
 
 [[step]]
 outcome = { reply = "done" }

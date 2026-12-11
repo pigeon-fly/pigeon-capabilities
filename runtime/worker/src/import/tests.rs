@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use pigeon_buckets::{Keys, Object};
 use pigeon_buckets_import::{Budget, JobSpec};
 use pigeon_content::{Head, Known, blob_key};
-use pigeon_content_manifest::{Checkpoint, ManifestLine, Resume as Continue};
+use pigeon_content_manifest::{Checkpoint, ManifestLine, Resume as Continue, Timings};
 use pigeon_kit::fixtures::{Transcript, contains};
 use pigeon_kit::{Env, Problems};
 use serde_json::{Value, json};
@@ -425,7 +425,9 @@ impl Fetch for FakeS3 {
     }
 }
 
-struct TestClock(Cell<i64>);
+/// Now, and how far each reading of it moves it (none by default): a ticking clock gives each
+/// effect a time of its own.
+struct TestClock(Cell<i64>, Cell<i64>);
 
 impl TestClock {
     fn advance(&self, ms: i64) {
@@ -435,7 +437,9 @@ impl TestClock {
 
 impl Clock for TestClock {
     fn now_ms(&self) -> i64 {
-        self.0.get()
+        let now = self.0.get();
+        self.0.set(now + self.1.get());
+        now
     }
 
     fn env(&self) -> Env {
@@ -476,7 +480,7 @@ impl World {
             state: Memory::default(),
             content: MemContent::default(),
             s3,
-            clock: TestClock(Cell::new(NOW)),
+            clock: TestClock(Cell::new(NOW), Cell::new(0)),
             scratch: Scratch::default(),
             keys: Keys {
                 access_key_id: KEY_ID.into(),
@@ -533,6 +537,7 @@ impl World {
             queued_ms: NOW,
             status: "queued".into(),
             progress: None,
+            timings: None,
             updated_ms: None,
             stop_asked_ms: None,
             error: None,
@@ -1121,7 +1126,158 @@ fn a_stopped_run_is_continued_after_its_last_key() {
     let r = report(&world, "run-2");
     assert_eq!(r["continues"], "run-1");
     assert_eq!(r["counters"]["listed"], 7, "the counts go on: {r}");
+    // So do its timings (plan.md T0): each object staged once, by one run or the other.
+    let first = q.timings.expect("run-1's timings");
+    let t = world.queued("run-2").timings.expect("run-2's timings");
+    assert!(first.effects["stage"].count < 7);
+    assert_eq!(t.effects["stage"].count, 7, "{t:?}");
+    assert_eq!(t.effects["stage"].bytes, SOURCE_BYTES);
+    assert_eq!(t.objects, 7);
     world.assert_no_secret();
+}
+
+/// The bytes under [`PREFIX`] in [`filled`]'s source.
+const SOURCE_BYTES: u64 = 12 + 12 + 3 + 2500 + 3 * 1024 + 4;
+
+/// Where the time goes (plan.md T0): each effect counted, timed by the host's clock and its
+/// bytes kept, the same whether the run is stepped in one slice or many; progress at every
+/// flush and the record's figures at every slice; the report carries them; the shared read
+/// carries them as counts, never a path or an error's text; the run's view shows them.
+#[test]
+fn each_effect_is_timed_and_its_figures_reach_the_record_the_report_and_the_shared_read() {
+    let run = |slice_effects: usize| {
+        let world = World::new(&source());
+        filled(&world);
+        world.clock.1.set(3);
+        world.queue(&job("run-1"), &Budget::default());
+        let scratch = Scratch::default();
+        let mut host = small_parts(&world, &scratch);
+        host.slice_effects = slice_effects;
+        block(host.start("run-1")).unwrap();
+        let mut seen = BTreeSet::new();
+        for _ in 0..500 {
+            let next = block(host.alarm()).unwrap();
+            if let Some(p) = world.queued("run-1").progress {
+                seen.insert(p.done);
+            }
+            if world.status("run-1") != Status::Running {
+                break;
+            }
+            world.clock.0.set(world.clock.0.get().max(next));
+        }
+        assert_eq!(
+            world.status("run-1"),
+            Status::Done,
+            "{:?}",
+            world.queued("run-1").error
+        );
+        (world, seen)
+    };
+    let (whole, _) = run(SLICE_EFFECTS);
+    let (cut, seen) = run(1);
+    let t = whole.queued("run-1").timings.expect("timings kept");
+    let r = report(&whole, "run-1");
+    let c = &r["counters"];
+    // Three pages of three keys at most; seven objects read, six written, one a duplicate
+    // seen in the run (no `HEAD`).
+    let count = |e: &str| t.effects.get(e).map_or(0, |x| x.count);
+    assert_eq!(
+        (
+            count("list"),
+            count("lookup"),
+            count("stage"),
+            count("head"),
+            count("put")
+        ),
+        (3, 3, 7, 6, 6),
+        "{t:?}"
+    );
+    assert!(count("write") >= 1 && count("record") >= 2);
+    assert!(t.effects.values().all(|e| e.ms > 0), "each timed: {t:?}");
+    assert_eq!(t.effects["stage"].bytes, SOURCE_BYTES);
+    assert_eq!(c["bytes_read"].as_u64(), Some(SOURCE_BYTES));
+    assert_eq!(Some(t.effects["put"].bytes), c["uploaded_bytes"].as_u64());
+    assert!(t.effects["list"].bytes > 0 && t.effects["write"].bytes > 0);
+    assert!(t.effects["head"].bytes == 0 && t.effects["lookup"].bytes == 0);
+    assert_eq!((t.objects, t.bytes_read), (7, SOURCE_BYTES));
+    assert!(t.bytes_per_s > 0.0 && t.objects_per_s > 0.0);
+    // One slice or a slice per batch: the same counts and bytes (a run file's bytes aside:
+    // its figures differ).
+    let u = cut.queued("run-1").timings.expect("timings kept");
+    let shape = |t: &Timings| -> Vec<(String, u64, u64)> {
+        t.effects
+            .iter()
+            .map(|(k, e)| (k.clone(), e.count, if k == "record" { 0 } else { e.bytes }))
+            .collect()
+    };
+    assert_eq!(shape(&u), shape(&t));
+    // The report and the status file carry them too.
+    // The report's are as they were when it was made: before the status and report were
+    // written.
+    let mut in_report = Timings::of(r.get("timings")).expect("the report's timings");
+    assert_eq!(in_report.effects["record"].count + 2, count("record"));
+    let mut all = t.clone();
+    in_report.effects.remove("record");
+    all.effects.remove("record");
+    assert_eq!(shape(&in_report), shape(&all));
+    // Progress at every flush, with the objects decided so far; and the record's at each
+    // slice, so it moves within a page of three.
+    let trace = cut.trace.borrow();
+    let flushes: Vec<&Value> = trace
+        .iter()
+        .map(|(step, _)| step)
+        .filter(|s| {
+            s["do"]
+                .as_array()
+                .is_some_and(|d| d.iter().any(|e| e["effect"] == "write"))
+        })
+        .collect();
+    assert!(!flushes.is_empty());
+    for f in &flushes {
+        let p = f["do"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["effect"] == "progress")
+            .unwrap_or_else(|| panic!("no progress at a flush: {f}"));
+        assert!(p["done"].as_u64().unwrap() > 0, "{p}");
+    }
+    assert!(seen.contains(&1) && seen.contains(&2), "{seen:?}");
+    assert_eq!(cut.queued("run-1").progress.unwrap().done, 7);
+
+    // The shared read: counts and effect names, no path, no error text.
+    let mut q = whole.queued("run-1");
+    q.error = Some(format!("{PREFIX}a.txt did not read"));
+    let status: pigeon_content_manifest::Status = serde_json::from_value(
+        whole
+            .content
+            .json(&pigeon_content_manifest::status_key("run-1")),
+    )
+    .unwrap();
+    assert!(
+        Timings::of(status.timings.as_ref()).is_some(),
+        "status.json's"
+    );
+    let row =
+        pigeon_web_console::host::imports::row(crate::console::runs::head(&q), Some(&status), None);
+    let shared = pigeon_web_console::host::imports::shared::shared_run(&row);
+    let shared_t = shared.timings.as_ref().expect("shared");
+    assert_eq!(shape(shared_t), shape(&t));
+    let text = serde_json::to_string(&shared).unwrap();
+    for never in [
+        PREFIX,
+        "a.txt",
+        "did not read",
+        "example-source-bucket",
+        "backblaze",
+    ] {
+        assert!(!text.contains(never), "{never} in {text}");
+    }
+    // The run's view: its time by effect, bytes read and the pace.
+    let html = pigeon_web_console::host::imports::run_section(&row, None);
+    assert!(html.contains("Where the time goes"), "{html}");
+    assert!(html.contains("<code>stage</code></td><td>7</td>"), "{html}");
+    assert!(html.contains("5.6 KB read"), "{html}");
 }
 
 #[test]

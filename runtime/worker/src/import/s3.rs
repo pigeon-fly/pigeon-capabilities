@@ -31,7 +31,7 @@ impl<F: Fetch> S3<'_, F> {
     }
 
     /// One page of `ListObjectsV2` under the source's prefix: after `after` on the first page,
-    /// from `token` on the next.
+    /// from `token` on the next; with the bytes of the answer read.
     pub async fn list(
         &self,
         env: &Env,
@@ -39,7 +39,7 @@ impl<F: Fetch> S3<'_, F> {
         after: Option<&str>,
         token: Option<&str>,
         max_keys: u32,
-    ) -> Result<(Vec<Object>, Option<String>), Problems> {
+    ) -> Result<(Vec<Object>, Option<String>, u64), Problems> {
         let keys = self.keys()?;
         let mut q =
             pigeon_buckets_s3::list_objects_query(Some(&source.prefix), None, max_keys, token);
@@ -63,7 +63,7 @@ impl<F: Fetch> S3<'_, F> {
             return Err(problem(parse_error(status, &text)));
         }
         let listing = pigeon_buckets_s3::parse_list_objects(&text)?;
-        Ok((listing.objects, listing.next))
+        Ok((listing.objects, listing.next, body.len() as u64))
     }
 
     /// `length` bytes of `key` from `offset`; none when `offset` is at or past its end (`416`),

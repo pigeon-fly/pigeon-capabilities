@@ -39,6 +39,16 @@
 //!   deleted), `write` (a manifest part, create-only; its lines that hold bytes update the
 //!   index), `record` (a run file, replaced), `checkpoint`, `sleep` and `progress`. Retries
 //!   are the machine's: a failure is answered `failed` with its problems.
+//! - **Timings** (plan.md T0). Each of the import's own effects is measured by the host's
+//!   clock ([`ports::Clock`]) and given to the run (`Import::timed`, by `Ask::name`) with its
+//!   bytes: the answer read for `list`, the object read for `stage` (a member's inflated
+//!   bytes for `stage_member`), the bytes written for `put`, `write` and `record`, none for
+//!   the rest. Time spent inside an effect (a `put` reading its object again from the source
+//!   after the isolate lost it) is that effect's. The run keeps them in its snapshot, so they
+//!   add up across slices, and in `status.json` and its report; the run's record keeps them
+//!   beside `progress` at each slice ([`Host::keep`]), so a running run's figures are at most
+//!   a slice old. A run continuing another (`job.resume`) starts from that run's timings,
+//!   read from its record, so a restart from a checkpoint adds up too.
 //!
 //! Limits that shape it (Cloudflare's, as of this writing; check them on a live Worker):
 //! a Worker isolate has 128 MB of memory, so at most one object of up to 16 MiB is held per
@@ -64,7 +74,7 @@ use pigeon_buckets_import::{
 };
 use pigeon_content::{Blake3, Kind, Known, Metrics, Verdict, simhash, sniff, valid_sha256};
 use pigeon_content_archive::Directory;
-use pigeon_content_manifest::{Report, RunState};
+use pigeon_content_manifest::{Report, RunState, Timings};
 use pigeon_kit::machine::{Common, Offered, Progress, Reply, Resume, decide_resume};
 use pigeon_kit::problem::Code;
 use pigeon_kit::{Problem, Problems, Requirement, Run, Snapshot, Step};
@@ -457,13 +467,14 @@ where
         Ok(format!("run {run} taken"))
     }
 
-    /// Keeps the run's record: its status (a `stopping` one stays so while it runs), progress,
-    /// when, and why it failed. A failure to keep it is logged: the next slice keeps it again.
+    /// Keeps the run's record: its status (a `stopping` one stays so while it runs), progress
+    /// and timings, when, and why it failed. A failure to keep it is logged: the next slice
+    /// keeps it again.
     async fn keep(
         &self,
         run: &str,
         status: Status,
-        progress: Option<Progress>,
+        progress: Option<(Progress, Timings)>,
         error: Option<String>,
     ) {
         let now = self.clock.now_ms();
@@ -473,8 +484,9 @@ where
             } else {
                 status.word().to_owned()
             };
-            if let Some(p) = &progress {
+            if let Some((p, t)) = &progress {
                 q.progress = Some(p.clone());
+                q.timings = Some(t.clone()).filter(|t| !t.is_empty());
             }
             q.updated_ms = Some(now);
             if error.is_some() {
@@ -588,7 +600,10 @@ where
                     .await?;
                 return Ok(None);
             };
-            let machine = Import::new(q.job, q.budget.machine());
+            let mut machine = Import::new(q.job, q.budget.machine());
+            if let Some(earlier) = self.continued_timings(&machine.job).await {
+                machine.timings.carry(&earlier);
+            }
             return Ok(Some(Run::start(machine, &row.run, &env)));
         };
         let snapshot: Snapshot = match serde_json::from_str(&text) {
@@ -630,6 +645,21 @@ where
         }
     }
 
+    /// The timings of the run `job` continues from its checkpoint, from that run's record;
+    /// none for a run that continues none, or starts from the beginning (as its counters do).
+    async fn continued_timings(&self, job: &JobSpec) -> Option<Timings> {
+        let r = job.resume.as_ref()?;
+        job.start_after()?;
+        match get_json::<S, Queued>(self.state, &run_key(&r.run)).await {
+            Ok(Some((q, _))) => q.timings,
+            Ok(None) => None,
+            Err(e) => {
+                crate::log(&format!("import {}: {e}", job.run));
+                None
+            }
+        }
+    }
+
     fn save(&self, run: &Run<Import>) -> Result<(), String> {
         let text = serde_json::to_string(&run.snapshot()).map_err(|e| e.to_string())?;
         self.db.put_snapshot(&run.run, &text)
@@ -650,7 +680,6 @@ where
             .take()
             .and_then(|a| serde_json::from_str(&a).ok());
         row.wake_ms = None;
-        let mut progress = None;
         let mut stopped = false;
         let mut first = true;
         let ended = loop {
@@ -681,7 +710,7 @@ where
                     *budget = budget.saturating_sub(1);
                     let effects: Vec<Effect> = keyed.into_iter().map(|k| k.effect).collect();
                     self.traced(json!({ "do": effects }));
-                    match self.execute(&run, &effects, &mut progress).await {
+                    match self.execute(&mut run, &effects).await {
                         Did::Answer(o) => outcome = Some(o),
                         Did::Sleep(o, wake) => {
                             row.answer = serde_json::to_string(&o).ok();
@@ -694,6 +723,9 @@ where
         };
         self.save(&run)?;
         row.updated_ms = self.clock.now_ms();
+        // The run's figures as they are now, not as at its last page (plan.md T0).
+        let env = self.clock.env();
+        let progress = Some((run.machine.progress(&env), run.machine.timings_now(&env)));
         match ended {
             Some(report) => self.finish(row, &report, progress).await,
             None => {
@@ -715,7 +747,7 @@ where
         &self,
         mut row: RunRow,
         report: &Report,
-        progress: Option<Progress>,
+        progress: Option<(Progress, Timings)>,
     ) -> Result<(), String> {
         let status = match report.state {
             RunState::Done => Status::Done,
@@ -731,14 +763,9 @@ where
         Ok(())
     }
 
-    /// Runs one batch: each effect in turn; the first failure answers for the batch.
-    async fn execute(
-        &self,
-        run: &Run<Import>,
-        effects: &[Effect],
-        progress: &mut Option<Progress>,
-    ) -> Did {
-        let job = &run.machine.job;
+    /// Runs one batch: each effect in turn, each of the import's own measured
+    /// (`Import::timed`); the first failure answers for the batch.
+    async fn execute(&self, run: &mut Run<Import>, effects: &[Effect]) -> Did {
         let mut answer = None;
         let mut wake = None;
         for e in effects {
@@ -749,18 +776,23 @@ where
                     wake = Some(self.clock.now_ms().saturating_add(ms));
                     Ok(None)
                 }
-                Effect::Common(Common::Progress(p)) => {
-                    *progress = Some(p.clone());
-                    Ok(None)
-                }
+                // The record keeps the run's progress as it is at the slice's end.
+                Effect::Common(Common::Progress(_)) => Ok(None),
                 Effect::Common(other) => Err(problem(format!(
                     "the Importer does not do {}",
                     other.kind()
                 ))),
-                Effect::Ask(ask) => match self.fault.and_then(|f| f(ask)) {
-                    Some(p) => Err(p),
-                    None => self.ask(job, ask).await,
-                },
+                Effect::Ask(ask) => {
+                    let at = self.clock.now_ms();
+                    let done = match self.fault.and_then(|f| f(ask)) {
+                        Some(p) => Err(p),
+                        None => self.ask(&run.machine.job, ask).await,
+                    };
+                    let ms = u64::try_from(self.clock.now_ms().saturating_sub(at)).unwrap_or(0);
+                    let bytes = done.as_ref().map_or(0, |(_, n)| *n);
+                    run.machine.timed(ask.name(), ms, bytes);
+                    done.map(|(a, _)| a)
+                }
             };
             match done {
                 Ok(Some(a)) => answer = Some(a),
@@ -792,7 +824,8 @@ where
         }
     }
 
-    async fn ask(&self, job: &JobSpec, ask: &Ask) -> Result<Option<Answer>, Problems> {
+    /// Does `ask`: its answer, and its bytes as its timing counts them.
+    async fn ask(&self, job: &JobSpec, ask: &Ask) -> Result<(Option<Answer>, u64), Problems> {
         let run = &job.run;
         match ask {
             Ask::List {
@@ -807,7 +840,7 @@ where
                 if (account, bucket, prefix) != (&src.account, &src.bucket, &src.prefix) {
                     return Err(problem("a listing of another source than the job's"));
                 }
-                let (objects, next) = self
+                let (objects, next, read) = self
                     .s3()
                     .list(
                         &self.clock.env(),
@@ -817,7 +850,7 @@ where
                         *max_keys,
                     )
                     .await?;
-                Ok(Some(Answer::Listed { objects, next }))
+                Ok((Some(Answer::Listed { objects, next }), read))
             }
             Ask::Lookup {
                 account,
@@ -828,7 +861,7 @@ where
                 for batch in keys.chunks(LOOKUP_BATCH) {
                     known.extend(self.db.lookup(account, bucket, batch).map_err(problem)?);
                 }
-                Ok(Some(Answer::Known { known }))
+                Ok((Some(Answer::Known { known }), 0))
             }
             Ask::Stage {
                 key,
@@ -837,7 +870,8 @@ where
                 ..
             } => {
                 let metrics = self.stage(job, key, *fingerprint).await?;
-                Ok(Some(Answer::Staged { metrics }))
+                let read = metrics.size;
+                Ok((Some(Answer::Staged { metrics }), read))
             }
             Ask::Stage {
                 key,
@@ -849,19 +883,24 @@ where
                 let metrics = self
                     .stage_member(job, key, m.index, *size, *fingerprint)
                     .await?;
-                Ok(Some(Answer::Staged { metrics }))
+                let read = metrics.size;
+                Ok((Some(Answer::Staged { metrics }), read))
             }
             Ask::Open { from, sha256 } => {
                 let dir = self.open(job, from, sha256).await?;
-                Ok(Some(Answer::Directory {
-                    entries: dir.raws(),
-                    hides: dir.hides,
-                    mimetype: dir.mimetype,
-                }))
+                let entries = dir.raws();
+                Ok((
+                    Some(Answer::Directory {
+                        entries,
+                        hides: dir.hides,
+                        mimetype: dir.mimetype,
+                    }),
+                    0,
+                ))
             }
             Ask::Head { key } => {
                 let head = self.content.head(key).await.map_err(problem)?;
-                Ok(Some(Answer::Head { head }))
+                Ok((Some(Answer::Head { head }), 0))
             }
             Ask::Put {
                 from,
@@ -884,24 +923,27 @@ where
                 };
                 self.put(job, from, key, *size, sha256, blake3.as_deref())
                     .await
-                    .map(|_| None)
+                    .map(|_| (None, *size))
             }
             Ask::Write { key, body } => {
                 if !key.starts_with(&pigeon_content_manifest::run_prefix(run)) {
                     return Err(problem(format!("{key} is not this run's")));
                 }
-                self.write(job, key, body).await.map(|_| None)
+                self.write(job, key, body)
+                    .await
+                    .map(|_| (None, body.len() as u64))
             }
             Ask::Record { key, value, .. } => {
                 if !key.starts_with(&pigeon_content_manifest::run_prefix(run)) {
                     return Err(problem(format!("{key} is not this run's")));
                 }
                 let bytes = serde_json::to_vec(value).map_err(|e| problem(e.to_string()))?;
+                let n = bytes.len() as u64;
                 self.content
                     .put(key, bytes, "application/json")
                     .await
                     .map_err(problem)?;
-                Ok(None)
+                Ok((None, n))
             }
         }
     }

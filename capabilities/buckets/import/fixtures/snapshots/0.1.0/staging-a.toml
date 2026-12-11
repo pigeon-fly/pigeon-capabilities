@@ -25,7 +25,7 @@ expect.do = [{ effect = "put" }]
 
 [[step]]
 outcome = { reply = "done" }
-expect.do = [{ effect = "write", key = "ingest/runs/20261204-backblaze-home-a-example-source-bucket-0a1b2c/manifest/00000000.jsonl" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/b.txt" } }, { effect = "record", file = "status", value = { state = "running", counters = { listed = 2, uploaded = 2 } } }, { effect = "checkpoint" }]
+expect.do = [{ effect = "write", key = "ingest/runs/20261204-backblaze-home-a-example-source-bucket-0a1b2c/manifest/00000000.jsonl" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/b.txt" } }, { effect = "record", file = "status", value = { state = "running", counters = { listed = 2, uploaded = 2 } } }, { effect = "checkpoint" }, { effect = "progress" }]
 
 [[step]]
 outcome = { reply = "done" }

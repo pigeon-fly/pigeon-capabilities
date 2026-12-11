@@ -976,6 +976,15 @@ fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -
             s(&r["run"]),
             s(&r["status"])
         ));
+        // Where its time goes (plan.md T0), in a line.
+        if let Some(t) =
+            pigeon_content_manifest::Timings::of(Some(&r["timings"])).filter(|t| !t.is_empty())
+        {
+            out.push_str(&format!(
+                "  {}\n",
+                pigeon_web_console::host::imports::timings_text(&t)
+            ));
+        }
         if let Some(e) = r["error"].as_str() {
             out.push_str(&format!("  {e}\n"));
         }
@@ -2351,14 +2360,21 @@ mod tests {
             "space": "rough-pear", "worker": "0.3.12", "routes": "v1:aa", "proposals": [],
             "runs": [
                 {"run": "run-a-2", "status": "running",
-                 "progress": {"unit": "objects", "done": 120, "total": 4000}},
+                 "progress": {"unit": "objects", "done": 120, "total": 4000},
+                 "timings": {"objects": 120, "bytes_read": 240_000_000, "bytes_per_s": 2_500_000.0,
+                   "objects_per_s": 1.25,
+                   "effects": {"stage": {"count": 120, "ms": 90_000, "bytes": 240_000_000},
+                               "head": {"count": 120, "ms": 10_000}}}},
                 {"run": "run-a", "status": "failed", "error": "the source refused the key"},
                 {"run": "run-b", "status": "queued"}
             ]
         });
         let t = super::status_text(&st, "0.3.12", "v1:aa", 160_000);
         assert!(
-            t.contains("import run-a-2 running 120/4000 objects\n"),
+            t.contains(
+                "import run-a-2 running 120/4000 objects\n  240.0 MB read, 2.5 MB/s, 1.2 objects/s; \
+                 stage 120 in 1 min (90%), head 120 in 10.0 s (10%)\n"
+            ),
             "{t}"
         );
         assert!(
