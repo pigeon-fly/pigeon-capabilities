@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.3"
+summary = "Imports at terabyte scale, measured (plan.md V0). `TIMED` names `put_large`, the put of an object of a part or more (16 MiB), apart from `put`. `Timings` keeps a run's wall time (`wall_ms`, with the runs it continues; summed over shards), its idle time (`idle_ms`: the wall time no effect took, from `Timings::at`), and the most bytes one alarm held and the most subrequests one had made (`peak_bytes`, `subrequests`, maxima: `Timings::alarm`); each left out while 0, and `carry` counts a record from before them as having no idle time. Failed tries (the live run of 2026-12-11): each effect's `Timing` counts its `retries` (failed and asked again) and its `failed` (failed for good), and `Timings` the problem codes answered (`problems`, by code, at most `PROBLEMS_MAX`, 32, by name; one past them or not of a code's shape, `is_problem_code`, as `OTHER_PROBLEM`), and the time paused before retries (`retry_sleep_ms`): `Timings::failure`; added up by `carry` and `sum`, left out while 0 or empty, and shared (codes only, never a message). `Scan` (module `scan`): what listing a whole source says of it, the count and bytes, a histogram by size (`SCAN_SIZES`: under 1 MiB, 1–16 MiB, 16–256 MiB, 256 MiB–2 GiB, 2–6 GiB, over 6 GiB, each a `Count`), the objects over one part, and by top-level prefix (`top_prefix`, at most `SCAN_PREFIXES`, 200, by name; the rest `other`); `Scan::shared` drops the prefixes (paths) for a read that crosses; `Scan::eta_s` estimates a run's time left from a scan of its source and the run's timings. `Report::scan` (left out when none). Additive on the wire: a record, status or report from before reads as before; a host building `Report` by its fields sets `scan: None`."
+
+[[entry]]
 version = "0.1.2"
 summary = "A run's shards stepped together (plan.md T4): `Timings::sum` adds a shard's timings to its parent's (effects, objects, bytes and paces). `TIMED` names `stage_large`, an object of a part or more (16 MiB) read in ranges, apart from `stage`, so a source's round trips and its throughput are read apart; it is shared as any timed effect. Additive."
 

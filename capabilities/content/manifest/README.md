@@ -22,6 +22,9 @@ run's lines, checkpoints and reports read.
 - `cut(run, lines, settled_lines, settled, now) -> Vec<Part>`: lines as immutable parts of at
   most 5,000 lines and 8 MiB, each followed by its checkpoint; a part is cut only inside the
   last object, and a checkpoint inside it names it, so a resumed run records it again whole.
+- `Timings` (where a run's time goes, by effect, `TIMED`; its wall and idle time, and the most
+  an alarm held and asked: plan.md V0) and `Scan` (a whole source listed: count, bytes, sizes,
+  top-level prefixes, and `eta_s`, a run's time left from it; `shared` drops the prefixes).
 - Tools, with fixtures: `keys`, `line_id`, `complete`, `cut`, `report`.
 
 ## Left out

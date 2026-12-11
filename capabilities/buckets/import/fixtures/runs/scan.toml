@@ -1,0 +1,26 @@
+summary = "A scan (plan.md V0): two pages listed under the prefix and counted, nothing looked up, read or written but the run's files; the report holds the count, the bytes, the sizes and the top-level prefixes."
+start = { job = { run = "20261204-backblaze-home-a-example-source-bucket-0a1b2c", space = "home-a", source = { kind = "s3", account = "backblaze:home-a", endpoint = "https://s3.us-west-004.backblazeb2.com", region = "us-west-004", bucket = "example-source-bucket", prefix = "example/" }, dest = { endpoint = "https://00000000000000000000000000000001.r2.cloudflarestorage.com", bucket = "example-backup-bucket" }, scan = true } }
+
+[[step]]
+expect.do = [{ effect = "record", file = "job", value = { scan = true } }, { effect = "record", file = "status", value = { state = "running" } }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "list", prefix = "example/" }, { effect = "progress", done = 0 }]
+
+[[step]]
+outcome = { answer = "listed", objects = [
+  { key = "example/a/one.jpg", size = 25000, etag = "e1", last_modified = "2025-12-29T10:00:00Z" },
+  { key = "example/a/two.mov", size = 30000000, etag = "e2", last_modified = "2025-12-29T10:00:00Z" },
+], next = "token-2" }
+expect.do = [{ effect = "list", token = "token-2" }, { effect = "progress", done = 2 }]
+
+[[step]]
+outcome = { answer = "listed", objects = [
+  { key = "example/b.txt", size = 3, etag = "e3", last_modified = "2025-12-29T10:00:00Z" },
+] }
+expect.do = [{ effect = "record", file = "status", value = { state = "done" } }, { effect = "record", file = "report", value = { state = "done", scan = { objects = 3, bytes = 30025003, large = { objects = 1, bytes = 30000000 }, sizes = [{ objects = 2, bytes = 25003 }, { objects = 0, bytes = 0 }, { objects = 1, bytes = 30000000 }, { objects = 0, bytes = 0 }, { objects = 0, bytes = 0 }, { objects = 0, bytes = 0 }], prefixes = { "" = { objects = 1, bytes = 3 }, "a/" = { objects = 2, bytes = 30025000 } } } } }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "done", counters = { listed = 0 }, scan = { objects = 3 } }

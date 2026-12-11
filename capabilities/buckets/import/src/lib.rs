@@ -17,6 +17,9 @@
 //!   the full minutes); the machine never runs it whole.
 //! - The write `stop` (effect `update`; it only narrows): a run ends `stopped` after the object
 //!   in hand ([`Import::stop_now`]).
+//! - A scan (plan.md V0, `JobSpec::scan`): a start that lists the source and nothing else, and
+//!   reports its count, bytes, sizes and top-level prefixes (`content.manifest::Scan`), so a
+//!   real run can be sized and its time left estimated.
 #![forbid(unsafe_code)]
 
 pub mod codes;
@@ -211,6 +214,10 @@ impl Pure for Tools {
                 a.job.check().into_result(())?;
                 let started = a.started_ms.unwrap_or(env.now_ms);
                 let mut out = json!({ "ok": true, "picks_up": a.job.picks_up() });
+                if a.job.scan {
+                    // A scan (plan.md V0) lists the source and reads nothing.
+                    out["scan"] = json!(true);
+                }
                 if let Some(after) = a.job.start_after() {
                     out["start_after"] = json!(after);
                 }
