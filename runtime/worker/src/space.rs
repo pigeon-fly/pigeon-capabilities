@@ -507,6 +507,68 @@ key = ""
         );
     }
 
+    /// plan.md M: a space's mail on several zones. Each zone `domains` names is received and
+    /// forwarded to its own destination; an own zone it does not name is refused; the lent
+    /// name's mail is still only the lender's handover.
+    #[test]
+    fn mail_on_several_zones_forwards_each_by_its_own_row() {
+        use pigeon_email_receive::{Context, Decision, Envelope, decide};
+
+        let record = ZONED
+            .replace(
+                "forward_scope = \"all\"\n",
+                "forward_scope = \"all\"\n\n\
+                 [capabilities.\"email.receive\".options.domains.\"example-b.test\"]\n\n\
+                 [capabilities.\"email.receive\".options.domains.\"example-c.test\"]\n\
+                 forward_to = \"mail@rough-pear.example.test\"\n",
+            )
+            .replace(
+                "[[site]]",
+                "[[zone]]\nname = \"example-c.test\"\n\n[[zone]]\nname = \"example-d.test\"\n\n[[site]]",
+            );
+        let s = Served::read(&space_binding(&record, ZONED_SETTINGS), None).expect("served");
+        let settings = crate::mail::settings(s.mail.as_ref());
+        let cx = Context {
+            space: s.id().to_owned(),
+            primary_zone: Some(s.primary().to_owned()),
+            verified: None,
+        };
+        let at = |to: &str| {
+            decide(
+                settings.as_ref(),
+                &cx,
+                &Envelope {
+                    from: "someone@example.test".into(),
+                    to: to.into(),
+                    size: 100,
+                    loop_marks: vec![],
+                },
+            )
+        };
+        for (to, domain, dest) in [
+            ("hello@example-b.test", "example-b.test", "owner@example.org"),
+            ("anyone@example-c.test", "example-c.test", "mail@rough-pear.example.test"),
+        ] {
+            assert!(s.takes_mail_to(to), "{to}");
+            let Decision::Accept {
+                domain: d,
+                forward: Some(f),
+                ..
+            } = at(to)
+            else {
+                panic!("{to} kept and forwarded: {:?}", at(to));
+            };
+            assert_eq!(d, domain);
+            assert_eq!(f.to, dest);
+            assert_eq!(f.header.value, "rough-pear");
+        }
+        // An own zone that `domains` does not name: the Worker takes it, the decision refuses it.
+        assert!(s.takes_mail_to("x@example-d.test"));
+        assert!(matches!(at("x@example-d.test"), Decision::Reject { .. }));
+        // The lent name: only by the lender's handover.
+        assert!(!s.takes_mail_to("mail@rough-pear.example.test"));
+    }
+
     #[test]
     fn a_borrower_without_a_zone_and_a_lender_answer_as_before() {
         let lender = Served::read(&space_binding(LENDER, SETTINGS), None).expect("served");
