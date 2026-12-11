@@ -299,3 +299,48 @@ catch_all = true
         None
     );
 }
+
+/// plan.md M: with `domains`, the space receives mail at the apex of each zone they name, and
+/// only those; without them, at `domain` or the primary zone.
+#[test]
+fn mail_at_apex_follows_domains() {
+    let r: Record = parse(
+        r#"
+id = "home"
+title = "Home"
+account = { kind = "home" }
+worker = "home"
+
+[[zone]]
+name = "example.test"
+primary = true
+
+[[zone]]
+name = "example-b.test"
+
+[[zone]]
+name = "example-c.test"
+
+[capabilities."email.receive".options]
+catch_all = true
+
+[capabilities."email.receive".options.domains."Example-B.test."]
+
+[capabilities."email.receive".options.domains."example-c.test"]
+forward_to = "owner@example.org"
+"#,
+    )
+    .unwrap();
+    assert!(!r.mail_at_apex("example.test"));
+    assert!(r.mail_at_apex("example-b.test"));
+    assert!(r.mail_at_apex("example-c.test"));
+    assert_eq!(r.mail_domains("example-c.test"), 1);
+    let mut flat = r.clone();
+    flat.capabilities
+        .get_mut("email.receive")
+        .unwrap()
+        .options
+        .remove("domains");
+    assert!(flat.mail_at_apex("example.test"));
+    assert!(!flat.mail_at_apex("example-b.test"));
+}

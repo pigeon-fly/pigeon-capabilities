@@ -1,0 +1,10 @@
+summary = "A space with several mail domains receives a lent name's mail as one with one domain: the lent name is the domain, the top-level options apply, the rows do not."
+tool = "handover"
+input.options = { addresses = ["orders"], catch_all = false, forward_to = "user@example-b.test", forward_scope = "all", domains = { "example-c.test" = { addresses = ["mail"], forward_to = "other@example-b.test" } } }
+input.context = { space = "rough-pear", verified = true }
+input.handover = { from = "sender@example-b.test", to = "mail@rough-pear.example.test", domain = "rough-pear.example.test" }
+input.raw = "From: sender@example-b.test\r\nTo: mail@rough-pear.example.test\r\nSubject: hi\r\n\r\nhello\r\n"
+
+[expect]
+exact = true
+output = { verdict = "accept", domain = "rough-pear.example.test", mailbox = "mail", to = "mail@rough-pear.example.test", path = "buffered", forward = { to = "user@example-b.test", header = { name = "X-Pigeon-Data", value = "rough-pear" } }, why = ["listed", "forward_all"] }

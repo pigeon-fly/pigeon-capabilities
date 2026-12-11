@@ -730,7 +730,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-email-receive"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "pigeon-content",
@@ -1132,7 +1132,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "base64",
  "pigeon-kit",
@@ -1210,7 +1210,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-plan"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "hex",
  "pigeon-approvals",

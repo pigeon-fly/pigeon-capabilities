@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "Mail on several zones (multi-zone mail, M1): the option `domains`, rows keyed by zone name (`DomainOptions`: `addresses`, `catch_all`, `forward_to`, `forward_scope`, each over the top-level value); `Settings::mail_domains` and `Settings::for_domain`. With `domains`, `decide` receives on the recipient's domain with that row's settings and rejects another domain as `unknown_address`; a destination on any mail domain is a self-forward; `domain` with `domains` is `email.receive.domains`. `addresses_set` and `forward_set` take `domain`; `status` and `addresses` list `domains`, and each address row its `domain`. Without `domains`, unchanged."
+
+[[entry]]
 version = "0.1.0"
 summary = "Receiving mail: flat options (domain, addresses, catch-all, forward_to, forward_scope), the envelope decision with loop and self-forward protection and size limits, storing a message as content lines and blobs with dedupe by SHA-256, the large path as a machine, and reparse plans."

@@ -1511,6 +1511,63 @@ apart from `stage`, so the next dry run separates the source's round trips from 
 For damp-jazz, 4 shards: its large objects are held two at a time anyway, and 8 spends the
 subrequest cap faster for little more.
 
+## M: a space's mail on several zones
+
+Decided 2026-12-11 with the owner. A space already holds any number of zones: the record's
+`[[zone]]` is a list with exactly one primary, the route table compiles each, `spaces.plan`
+plans each zone's custom domains and DNS, the account read and the ledger keep Email Routing
+per zone, a minted key is scoped to the zones its step touches, and the Worker's
+`takes_mail_to` accepts a recipient at any own zone. Mail is the one layer that assumes one
+domain: `email.receive`'s options name one `domain` and one forward, `decide` takes the
+settings' domain rather than the recipient's, and `spaces.plan`'s `mail::wanted` makes one
+`Mail`. So a second zone serves a site but never gets Email Routing, and if its mail reached
+the Worker it would be filed under the first zone.
+
+**The options.** `email.receive`'s top-level options become the defaults, and a new `domains`
+map names the zones that receive mail, each row overriding `addresses`, `catch_all`,
+`forward_to` or `forward_scope`:
+
+```toml
+[capabilities."email.receive".options]
+addresses = ["mail"]
+catch_all = true
+forward_to = "owner@example.org"
+forward_scope = "all"
+
+[capabilities."email.receive".options.domains."example-b.test"]
+
+[capabilities."email.receive".options.domains."example-c.test"]
+forward_to = "mail@home-a.example.test"
+```
+
+- Without `domains`, nothing changes: one domain, `domain` or the primary zone, read as before.
+- With it, exactly the zones listed receive mail (a zone added for a site never gets MX), each
+  one of the record's own zones (a borrowed name's mail stays the lender's handover); `domain`
+  with `domains` is refused.
+- The checks run per domain; a destination on any of the space's mail domains is a
+  self-forward. A destination that is the space's own borrowed name is allowed with a warning:
+  it comes back by the lender's handover, so the message is stored twice.
+- No count limit. One proposal reads at most `MAX_ALSO_ZONES` (4) zones the record does not
+  name yet, so more are added four at a time.
+- Found on the way: `spaces.plan` read an absent `catch_all` as off and `email.receive` as on;
+  both read it as on now.
+
+| Phase | What | Done when |
+|---|---|---|
+| M1 | `email.receive` 0.1.1: `domains`, `for_domain`, `mail_domains`; `decide` by the recipient's domain; `addresses_set`/`forward_set` per domain; `status` per domain; the console table | fixtures: two domains forward each to their own; a third is refused; flat options unchanged |
+| M2 | `spaces.plan` 0.8.0: `wanted` gives a `Mail` per domain; Email Routing, rules and review per zone; destinations shared across them | fixtures: three zones plan three routings and catch-alls and two destinations; a dropped zone loses only its rule |
+| M3 | the runtime Worker and CLI: forward by the recipient's domain; `pigeon status` and `forward_set --domain` per domain | native tests: zone A's mail forwards to A's destination, zone B's to B's; the lent name only by handover |
+| M4 | runtime release; a space opts in (windy-glue: willowgraysen.com beside noisypigeon.com) | its proposal plans the new zone's mail only; the existing zone's steps read ok |
+
+**M built** (2026-12-11): email.receive 0.1.1 (M1), spaces.plan 0.8.0 and spaces 0.8.1 (M2),
+runtime 0.11.0 (M3). **Found on the way, fixed in 0.11.1:** the Worker's email event asked
+`lent_recipient(to, primary)` before deciding, which takes every domain but the primary as a
+lent name's, so mail to a second mail zone went to the lease table and was refused (5.1.1
+address not found). `Served::lent_recipient` now takes a recipient at any own zone's apex as
+the space's own. M3's test had called `decide` directly and missed that branch; it now goes
+through it. **M4 done:** windy-glue receives mail at willowgraysen.com beside noisypigeon.com
+(the old platform's catch-all turned off first, as a rule pigeon did not set stops the plan),
+each stored once and forwarded to the owner's address.
 ## V: imports at terabyte scale
 
 Proposed 2026-12-11. damp-jazz's real run (`…-e0d195`, runtime 0.10.0, 4 shards) is the test
@@ -1576,12 +1633,12 @@ three R2 crossings. Together, the target is at least 40 MB/s on large objects an
 
 **Order and releases.**
 
-1. **Release A** (runtime 0.11.0): V0, V1, V2 and V5 without `cpu_ms`. All are in the
+1. **Release A** (runtime 0.12.0): V0, V1, V2 and V5 without `cpu_ms`. All are in the
    Importer and `buckets.import`'s machine, independent of each other except that V1 uses
    V0's timings.
 2. **The owner's step for V4**, in parallel with release A: an R2 token for the content bucket,
    its two secrets through an approval, and the settings naming them.
-3. **Release B** (runtime 0.12.0): V3, V4 and V6, then V7 if A's or B's measurements call
+3. **Release B** (runtime 0.13.0): V3, V4 and V6, then V7 if A's or B's measurements call
    for it.
 4. **V8** on the 1.5 TB bucket.
 
@@ -1605,7 +1662,7 @@ pinning `^0.4` needs a record change. That should be avoided. `buckets.s3` (V4) 
 and `POST` signing: additive. `web.console` and the runtime move with them. **V5's
 `limits.cpu_ms`** changes what the planner uploads for a Worker. It is a planning change, so
 the release README's "plans from" row moves for that release. It is kept out of release A, so
-that A plans from 0.6.0 onward like 0.9.0 and 0.10.0.
+that A plans from 0.11.0 onward, like 0.11.1.
 
 Open, to settle in the phase named:
 

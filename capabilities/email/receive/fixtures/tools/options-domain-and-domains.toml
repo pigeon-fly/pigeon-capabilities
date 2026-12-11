@@ -1,0 +1,6 @@
+summary = "`domain` (one mail domain) with `domains` (several) is refused."
+tool = "status"
+input = { space = "home-a", options = { domain = "example.test", addresses = ["hello"], domains = { "example-b.test" = {} } } }
+
+[expect]
+problems = ["email.receive.domains"]

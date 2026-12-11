@@ -1,0 +1,82 @@
+summary = "A zone dropped from `domains`: the ledger holds the Email Routing and catch-all of two zones and the destination both forwarded to; the record now receives mail on one. Only the dropped zone's catch-all is removed (a delete, the person's); its Email Routing stays on, with its records; the destination the remaining zone still forwards to is kept."
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [
+  { name = "example.test", primary = true, face = "site" },
+  { name = "example-b.test" },
+]
+site = [{ name = "landing", bucket = "example-site" }]
+route = [
+  { hosts = ["example.test"], path = "/", site = "landing" },
+  { hosts = ["www.example.test", "example-b.test"], redirect = { to = "https://example.test" } },
+]
+
+[input.record.capabilities."email.receive".options]
+forward_to = "user@example.org"
+forward_scope = "all"
+domains = { "example.test" = {} }
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+workers = [{ name = "example" }]
+buckets = ["example-site"]
+domains = [
+  { hostname = "example.test", worker = "example" },
+  { hostname = "www.example.test", worker = "example" },
+]
+zones = [
+  { name = "example.test", id = "zone-a", active = true },
+  { name = "example-b.test", id = "zone-b", active = true },
+]
+dns = [
+  { name = "example.test", type = "MX", content = "route1.mx.cloudflare.net" },
+  { name = "example-b.test", type = "MX", content = "route1.mx.cloudflare.net" },
+]
+routing = [
+  { zone = "example.test", enabled = true, records = [
+    { name = "example.test", type = "MX", content = "route1.mx.cloudflare.net" },
+  ] },
+  { zone = "example-b.test", enabled = true, records = [
+    { name = "example-b.test", type = "MX", content = "route1.mx.cloudflare.net" },
+  ] },
+]
+rules = [
+  { matches = "*@example.test", worker = "example", enabled = true },
+  { matches = "*@example-b.test", worker = "example", enabled = true },
+]
+destinations = [{ email = "user@example.org", verified = true }]
+
+[input.ledger]
+workers = { example = "v1:3de20d406b536fbe739c235a7d073c104f4bd610e748faa3222ba030ce3aa1f2" }
+buckets = ["example-site"]
+domains = ["example.test", "www.example.test"]
+email_routing = ["example.test", "example-b.test"]
+mail_rules = ["*@example.test", "*@example-b.test"]
+destinations = ["user@example.org"]
+
+[expect.output]
+stopped = false
+changes = 3
+lines = [
+  "zone example.test is as it should be",
+  "zone example-b.test is as it should be",
+  "bucket example-site is as it should be",
+  "upload a new version of Worker example",
+  "serve example-b.test from Worker example",
+  "custom domain example.test is as it should be",
+  "custom domain www.example.test is as it should be",
+  "Email Routing example.test is as it should be",
+  "mail rule *@example.test is as it should be",
+  "forward destination user@example.org is as it should be",
+  "turn the catch-all of example-b.test off (worker example): its mail is dropped",
+  "keep Email Routing example-b.test: it stays on, and its MX, SPF and DKIM records stay: no rule sends mail on",
+]

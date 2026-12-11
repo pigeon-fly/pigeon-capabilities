@@ -1,6 +1,14 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.11.1"
+summary = "Runtime 0.11.1: the Worker takes mail at every own zone, not only the primary (plans as 0.11.0)."
+
+[[entry]]
+version = "0.11.0"
+summary = "Runtime 0.11.0: plans and proposes mail on several zones (plan.md M: spaces.plan 0.8.0, email.receive 0.1.1), and shows a warning when a zone forwards to the space's own lent name."
+
+[[entry]]
 version = "0.10.0"
 summary = "Runtime 0.10.0: `pigeon import start --shards N` (1 to 8; the check says \"in N shards stepped together\"), and `pigeon status` lists each shard under its parent (`shard <run> <status> <done>`) (plan.md T4)."
 

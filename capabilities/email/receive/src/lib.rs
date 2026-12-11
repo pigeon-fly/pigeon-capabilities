@@ -3,8 +3,9 @@
 //! decides and plans, the Worker does the I/O.
 //!
 //! - [`Settings`] (`capabilities."email.receive".options`): `domain`, `addresses`,
-//!   `catch_all`, `forward_to`, `forward_scope`; [`option_specs`] and
-//!   [`Settings::from_options`].
+//!   `catch_all`, `forward_to`, `forward_scope`, and `domains` (several mail domains, each
+//!   a [`DomainOptions`] row over those); [`option_specs`] and [`Settings::from_options`];
+//!   [`Settings::mail_domains`] and [`Settings::for_domain`].
 //! - [`decide()`](decide::decide): from the envelope, reject (with a reason safe to send) or
 //!   store in a mailbox, forward or not (loops, self-forwards and unverified destinations
 //!   refused), read whole or by the large path.
@@ -32,7 +33,9 @@ pub use decide::{
 };
 pub use large::{Answer, Ask, Large, Receipt};
 pub use reparse::{Failed, PagePlan, Sighting, page, reparse};
-pub use settings::{CATCH_ALL, Scope, Settings, option_specs, valid_destination, valid_local};
+pub use settings::{
+    CATCH_ALL, DomainOptions, Scope, Settings, option_specs, valid_destination, valid_local,
+};
 pub use store::{Arrival, Delivery, Held, Plan, Put, Record, delivery, forward_error, store};
 
 use base64::Engine;
@@ -118,13 +121,13 @@ pub fn declaration() -> Declaration {
         .tool(
             tool("addresses_set")
                 .write()
-                .describe("List or unlist addresses, or turn the catch-all on or off.")
+                .describe("List or unlist addresses, or turn the catch-all on or off; of one mail domain when `domain` names it.")
                 .input(obj(&["space", "options"])),
         )
         .tool(
             tool("forward_set")
                 .write()
-                .describe("Set or clear where mail is forwarded, and which mail.")
+                .describe("Set or clear where mail is forwarded, and which mail; of one mail domain when `domain` names it.")
                 .input(obj(&["space", "options"])),
         )
         .tool(
@@ -269,6 +272,9 @@ struct AddressesSetArgs {
     remove: Vec<String>,
     #[serde(default)]
     catch_all: Option<bool>,
+    /// The mail domain to change (a row of `domains`); the top level when unset.
+    #[serde(default)]
+    domain: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -282,6 +288,9 @@ struct ForwardSetArgs {
     to: Option<String>,
     #[serde(default)]
     scope: Option<Scope>,
+    /// The mail domain to change (a row of `domains`); the top level when unset.
+    #[serde(default)]
+    domain: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -309,7 +318,7 @@ pub fn address_rows(s: &Settings, domain: &str) -> Vec<Value> {
     let forwarded =
         |listed: bool| s.forward_to.is_some() && (listed || s.forward_scope == Scope::All);
     let row = |address: String, mailbox: &str, forwarded: bool| {
-        let mut r = json!({ "address": address, "mailbox": mailbox, "forwarded": forwarded });
+        let mut r = json!({ "address": address, "domain": domain, "mailbox": mailbox, "forwarded": forwarded });
         if forwarded && let Some(to) = &s.forward_to {
             r["forward_to"] = json!(to);
         }
@@ -324,6 +333,46 @@ pub fn address_rows(s: &Settings, domain: &str) -> Vec<Value> {
         rows.push(row(format!("*@{domain}"), CATCH_ALL, forwarded(false)));
     }
     rows
+}
+
+/// Each mail domain with its effective settings, as rows.
+pub fn domain_rows(s: &Settings, primary_zone: Option<&str>) -> Vec<Value> {
+    s.mail_domains(primary_zone)
+        .iter()
+        .filter_map(|d| s.for_domain(d, primary_zone).map(|e| (d, e)))
+        .map(|(d, e)| {
+            let mut r = json!({
+                "domain": d,
+                "addresses": e.addresses,
+                "catch_all": e.catch_all,
+                "forward_scope": e.forward_scope.word(),
+            });
+            if let Some(to) = &e.forward_to {
+                r["forward_to"] = json!(to);
+            }
+            r
+        })
+        .collect()
+}
+
+/// The row of `domains` a write changes: `None` for the top level (no `domain` given, or the
+/// one domain of settings without `domains`); a problem when `domain` is no mail domain.
+fn row_named(
+    s: &Settings,
+    domain: Option<&str>,
+    primary_zone: Option<&str>,
+) -> Result<Option<String>, Problems> {
+    let Some(d) = domain else {
+        return Ok(None);
+    };
+    let d = settings::normal_domain(d);
+    if !s.mail_domains(primary_zone).contains(&d) {
+        return Err(Problems::one(change_problem(
+            format!("{d} is not a domain this space receives mail on"),
+            "domain",
+        )));
+    }
+    Ok((!s.domains.is_empty()).then_some(d))
 }
 
 fn subject(space: &str, tool: &str, change: &Value) -> Result<Value, Problems> {
@@ -351,7 +400,8 @@ impl Pure for Tools {
                     return output(&json!({ "space": a.space, "enabled": false }));
                 };
                 let s = Settings::from_options(&options)?;
-                let domain = s.domain_or(a.primary_zone.as_deref());
+                let primary = a.primary_zone.as_deref();
+                let domain = s.mail_domains(primary).into_iter().next();
                 let verified = match (&s.forward_to, &a.destinations) {
                     (Some(to), Some(list)) => {
                         json!(
@@ -362,8 +412,24 @@ impl Pure for Tools {
                     _ => Value::Null,
                 };
                 let problems = s.problems(a.primary_zone.as_deref());
-                let mut mailboxes = s.addresses.clone();
-                if s.catch_all {
+                let mut mailboxes: Vec<String> = Vec::new();
+                let mut catch_all = false;
+                for d in s.mail_domains(primary) {
+                    let Some(e) = s.for_domain(&d, primary) else {
+                        continue;
+                    };
+                    for a in e.addresses {
+                        if !mailboxes.contains(&a) {
+                            mailboxes.push(a);
+                        }
+                    }
+                    catch_all |= e.catch_all;
+                }
+                if s.mail_domains(primary).is_empty() {
+                    mailboxes = s.addresses.clone();
+                    catch_all = s.catch_all;
+                }
+                if catch_all {
                     mailboxes.push(CATCH_ALL.to_owned());
                 }
                 output(&json!({
@@ -376,16 +442,26 @@ impl Pure for Tools {
                     "forward_scope": s.forward_to.as_ref().map(|_| s.forward_scope.word()),
                     "verified": verified,
                     "mailboxes": mailboxes,
+                    "domains": domain_rows(&s, primary),
                     "problems": problems,
                 }))
             }
             "addresses" => {
                 let a: AddressesArgs = args(input)?;
                 let s = Settings::from_options(&a.options)?;
-                let domain = s
-                    .domain_or(a.primary_zone.as_deref())
-                    .ok_or_else(not_set_up_problem)?;
-                output(&json!({ "domain": domain, "addresses": address_rows(&s, &domain) }))
+                let primary = a.primary_zone.as_deref();
+                let domains = s.mail_domains(primary);
+                let domain = domains.first().cloned().ok_or_else(not_set_up_problem)?;
+                let rows: Vec<Value> = domains
+                    .iter()
+                    .filter_map(|d| s.for_domain(d, primary).map(|e| address_rows(&e, d)))
+                    .flatten()
+                    .collect();
+                output(&json!({
+                    "domain": domain,
+                    "addresses": rows,
+                    "domains": domain_rows(&s, primary),
+                }))
             }
             "decide" => {
                 let a: DecideArgs = args(input)?;
@@ -413,7 +489,14 @@ impl Pure for Tools {
             }
             "addresses_set" => {
                 let a: AddressesSetArgs = args(input)?;
-                let mut s = Settings::from_options(&a.options)?;
+                let all = Settings::from_options(&a.options)?;
+                let primary = a.primary_zone.as_deref();
+                let row = row_named(&all, a.domain.as_deref(), primary)?;
+                // The settings the change is made on: the row's effective ones, or the top level.
+                let mut s = match &row {
+                    Some(d) => all.for_domain(d, primary).unwrap_or_default(),
+                    None => all.clone(),
+                };
                 let mut out = Problems::new();
                 for (i, local) in a.add.iter().enumerate() {
                     let local = local.trim().to_ascii_lowercase();
@@ -447,7 +530,18 @@ impl Pure for Tools {
                         "",
                     ));
                 }
-                out.extend(s.problems(a.primary_zone.as_deref()));
+                if let Some(d) = &row {
+                    let mut changed = all.clone();
+                    let r = changed.domains.entry(d.clone()).or_default();
+                    if !a.add.is_empty() || !a.remove.is_empty() {
+                        r.addresses = Some(s.addresses);
+                    }
+                    if a.catch_all.is_some() {
+                        r.catch_all = a.catch_all;
+                    }
+                    s = changed;
+                }
+                out.extend(s.problems(primary));
                 out.check()?;
                 subject(
                     &a.space,
@@ -458,11 +552,23 @@ impl Pure for Tools {
             "forward_set" => {
                 let a: ForwardSetArgs = args(input)?;
                 let mut s = Settings::from_options(&a.options)?;
-                s.forward_to =
+                let to =
                     a.to.map(|t| t.trim().to_ascii_lowercase())
                         .filter(|t| !t.is_empty());
-                if let Some(scope) = a.scope {
-                    s.forward_scope = scope;
+                match row_named(&s, a.domain.as_deref(), a.primary_zone.as_deref())? {
+                    Some(d) => {
+                        let r = s.domains.entry(d).or_default();
+                        r.forward_to = to;
+                        if let Some(scope) = a.scope {
+                            r.forward_scope = Some(scope);
+                        }
+                    }
+                    None => {
+                        s.forward_to = to;
+                        if let Some(scope) = a.scope {
+                            s.forward_scope = scope;
+                        }
+                    }
                 }
                 s.problems(a.primary_zone.as_deref()).check()?;
                 subject(

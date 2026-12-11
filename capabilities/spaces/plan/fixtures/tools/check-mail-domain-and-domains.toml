@@ -1,0 +1,15 @@
+summary = "`domain` beside `domains` is refused before it is proposed: `domains` names every zone that receives mail."
+tool = "check"
+
+[input.next]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example.test", primary = true, face = "site" }, { name = "example-b.test" }]
+
+[input.next.capabilities."email.receive".options]
+domain = "example.test"
+domains = { "example.test" = {}, "example-b.test" = {} }
+
+[expect]
+problems = ["spaces.plan.mail"]

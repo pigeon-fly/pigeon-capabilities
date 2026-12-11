@@ -1,0 +1,6 @@
+summary = "A row with no address and the catch-all off receives nothing on its domain: refused."
+tool = "status"
+input = { space = "home-a", options = { domains = { "example-b.test" = {}, "example-c.test" = { catch_all = false } } } }
+
+[expect]
+problems = ["email.receive.receives_nothing"]

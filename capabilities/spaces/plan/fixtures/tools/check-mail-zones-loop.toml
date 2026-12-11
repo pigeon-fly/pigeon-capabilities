@@ -1,0 +1,15 @@
+summary = "Mail on two zones, one forwarding to an address of the other: refused before it is proposed, as the space receives that zone's mail too (it would loop). The zone that inherits a destination elsewhere holds."
+tool = "check"
+
+[input.next]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [{ name = "example.test", primary = true, face = "site" }, { name = "example-b.test" }]
+
+[input.next.capabilities."email.receive".options]
+forward_to = "user@example.org"
+domains = { "example.test" = {}, "example-b.test" = { forward_to = "someone@example.test" } }
+
+[expect]
+problems = ["spaces.plan.mail"]

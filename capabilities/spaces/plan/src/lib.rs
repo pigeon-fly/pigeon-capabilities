@@ -101,8 +101,9 @@ pub fn check(
         }
         Err(p) => out.extend(p),
     }
-    if let Err(p) = mail::wanted(next, resolved, &borrowed.limits) {
-        out.extend(p);
+    match mail::wanted(next, resolved, &borrowed.limits) {
+        Ok(m) => out.extend(mail::notes(next, &m)),
+        Err(p) => out.extend(p),
     }
     out
 }

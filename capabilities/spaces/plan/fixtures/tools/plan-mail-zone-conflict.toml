@@ -1,0 +1,69 @@
+summary = "Mail on two zones, one of which another provider still receives (a live MX that is not Email Routing's): that zone stops at the review, with no Email Routing step; the other zone is planned in full (Email Routing on, its catch-all to the Worker), and the plan stops for the person to clear the conflict by hand."
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [
+  { name = "example.test", primary = true, face = "site" },
+  { name = "example-b.test" },
+]
+site = [{ name = "landing", bucket = "example-site" }]
+route = [
+  { hosts = ["example.test"], path = "/", site = "landing" },
+  { hosts = ["www.example.test", "example-b.test"], redirect = { to = "https://example.test" } },
+]
+
+[input.record.capabilities."email.receive".options]
+catch_all = true
+domains = { "example.test" = {}, "example-b.test" = {} }
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+workers = [{ name = "example" }]
+buckets = ["example-site"]
+domains = [
+  { hostname = "example.test", worker = "example" },
+  { hostname = "www.example.test", worker = "example" },
+]
+zones = [
+  { name = "example.test", id = "zone-a", active = true },
+  { name = "example-b.test", id = "zone-b", active = true },
+]
+dns = [{ name = "example-b.test", type = "MX", content = "mx.other-provider.example" }]
+routing = [
+  { zone = "example.test", enabled = false, records = [
+    { name = "example.test", type = "MX", content = "route1.mx.cloudflare.net" },
+  ] },
+  { zone = "example-b.test", enabled = false, records = [
+    { name = "example-b.test", type = "MX", content = "route1.mx.cloudflare.net" },
+  ] },
+]
+
+[input.ledger]
+workers = { example = "v1:3de20d406b536fbe739c235a7d073c104f4bd610e748faa3222ba030ce3aa1f2" }
+buckets = ["example-site"]
+domains = ["example.test", "www.example.test"]
+
+[expect.output]
+stopped = true
+changes = 5
+lines = [
+  "zone example.test is as it should be",
+  "zone example-b.test is as it should be",
+  "bucket example-site is as it should be",
+  "upload a new version of Worker example",
+  "serve example-b.test from Worker example",
+  "custom domain example.test is as it should be",
+  "custom domain www.example.test is as it should be",
+  "turn on Email Routing for example.test: the provider adds MX example.test route1.mx.cloudflare.net",
+  "send mail to every address @example.test (the catch-all) to Worker example",
+  "stop: MX example-b.test: a live MX that is not the provider's is there (mx.other-provider.example): another provider still receives this zone's mail; remove it by hand first, if that is what you want",
+  "send mail to every address @example-b.test (the catch-all) to Worker example",
+]

@@ -1,8 +1,12 @@
 //! Mail in a space's plan (design.md, "A space's life": DNS is reviewed before mail).
 //!
 //! The record turns mail on with the `email.receive` capability, whose options this crate reads
-//! as data (flat keys): `domain` (default: the space's primary zone), `addresses`, `catch_all`,
-//! `forward_to` and `forward_scope` (`listed` or `all`). The steps:
+//! as data, as that crate reads them: `domain` (default: the space's primary zone),
+//! `addresses`, `catch_all` (on unless set), `forward_to` and `forward_scope` (`listed` or
+//! `all`); and `domains`, each of the space's own zones that receives mail with what it sets of
+//! its own (each unset value the top level's). Without `domains`, mail is received on the one
+//! `domain` (or a name lent to the space for mail); with it, on exactly those zones, the
+//! primary first ([`wanted`]: one [`Mail`] each). For each domain:
 //!
 //! - **Review the zone's mail DNS** first: a live MX that is not the provider's, or an SPF or
 //!   DKIM record of the same name with other content than the provider needs, stops the plan.
@@ -11,9 +15,13 @@
 //!   which the step lists and observes. On already, with every record there: adopted.
 //! - **The rules**: with `catch_all`, the zone's catch-all to the Worker that receives mail
 //!   (the space's, or `email.receive`'s own); without it, one literal rule per address.
-//! - **The forward destination** (`forward_to`): added, then a notice until it is verified.
-//! - What the ledger holds and the record no longer wants (a rule, a destination) is removed,
-//!   a step the person approves; Email Routing stays on and its records stay.
+//! - **The forward destinations** (`forward_to`, of every domain, once each: they are the
+//!   account's): added, then a notice until each is verified.
+//! - What the ledger holds and the record no longer wants (a rule, a zone dropped from
+//!   `domains` with its rules, a destination no domain forwards to) is removed, a step the
+//!   person approves; Email Routing stays on and its records stay.
+//!
+//! A conflict in one zone's mail DNS stops that zone's Email Routing, not another's.
 
 use pigeon_kit::declare::Placement;
 use pigeon_kit::{Problem, Problems};
@@ -22,6 +30,7 @@ use pigeon_spaces_catalogue::{Resolved, own_worker_name};
 use pigeon_spaces_names::{Limits, MailName};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::account::{Account, Ledger, SeenDns};
 use crate::codes;
@@ -45,18 +54,41 @@ pub enum Scope {
 }
 
 /// `email.receive`'s options as the record gives them (unknown keys are that crate's).
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
 struct Options {
-    #[serde(default)]
     domain: Option<String>,
-    #[serde(default)]
     addresses: Vec<String>,
-    #[serde(default)]
+    /// On unless set: `email.receive`'s default.
     catch_all: bool,
-    #[serde(default)]
     forward_to: Option<String>,
-    #[serde(default)]
     forward_scope: Scope,
+    /// Each zone that receives mail, by name, with what it sets of its own; unset, the top
+    /// level's. Absent or empty: the one `domain`.
+    domains: BTreeMap<String, DomainOptions>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            domain: None,
+            addresses: Vec::new(),
+            catch_all: true,
+            forward_to: None,
+            forward_scope: Scope::default(),
+            domains: BTreeMap::new(),
+        }
+    }
+}
+
+/// One mail domain's own options (`domains.<name>`): each unset value is the top level's.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+struct DomainOptions {
+    addresses: Option<Vec<String>>,
+    catch_all: Option<bool>,
+    forward_to: Option<String>,
+    forward_scope: Option<Scope>,
 }
 
 /// What the record wants of mail, checked.
@@ -153,18 +185,112 @@ fn options<'a>(
         .or_else(|| record.selection(RECEIVE).map(|s| &s.options))
 }
 
-/// What `record` wants of mail: none when it does not turn `email.receive` on;
-/// `spaces.plan.mail` when its options do not hold (a domain that is not one of its zones nor
-/// a name lent to it for mail, an address or destination that is not one, nothing that would
-/// receive mail). `lent` are its borrowed names' limits: with no zone of its own, mail is
-/// received on the first name lent to it for mail.
+/// A domain name as the options key it: lowercase, no trailing dot.
+fn domain_key(name: &str) -> String {
+    name.trim().trim_end_matches('.').to_ascii_lowercase()
+}
+
+/// Problems, each once: a top-level value every domain inherits is refused once, not per
+/// domain.
+#[derive(Default)]
+struct Found {
+    problems: Problems,
+    seen: BTreeSet<(String, String, Option<usize>)>,
+}
+
+impl Found {
+    fn push(&mut self, message: String, field: &str, index: Option<usize>) {
+        if self.seen.insert((field.to_owned(), message.clone(), index)) {
+            let p = problem(message, field);
+            self.problems
+                .push(index.map_or(p.clone(), |i| p.with("index", i)));
+        }
+    }
+}
+
+/// One domain's settings, each with the field it was read from (`addresses`, or
+/// `domains.<name>.addresses` when the domain sets its own).
+struct Wants<'a> {
+    domain: String,
+    lent_by: Option<String>,
+    addresses: (&'a [String], String),
+    catch_all: (bool, String),
+    forward_to: (Option<&'a str>, String),
+    forward_scope: Scope,
+}
+
+/// One domain's mail, checked: its addresses, that something receives its mail, its forward
+/// destination. Returned with the field its destination was read from.
+fn one(w: Wants<'_>, found: &mut Found) -> (Mail, String) {
+    let (raw, addresses_field) = w.addresses;
+    let mut addresses = Vec::new();
+    for (i, a) in raw.iter().enumerate() {
+        let a = a.to_ascii_lowercase();
+        if !valid_local(&a) {
+            found.push(
+                format!("\"{a}\" is not an address's local part"),
+                &addresses_field,
+                Some(i),
+            );
+        } else if !addresses.contains(&a) {
+            addresses.push(a);
+        }
+    }
+    addresses.sort();
+    let (catch_all, catch_all_field) = w.catch_all;
+    if w.lent_by.is_some() {
+        // A lent name receives at one address, `mail@`, whatever is listed.
+        addresses = vec![pigeon_spaces::record::LENT_MAIL_LOCAL.to_owned()];
+    } else if !catch_all && raw.is_empty() {
+        // Said where the domain sets either of its own, else at the top level's addresses.
+        let field = if addresses_field.starts_with("domains.") {
+            addresses_field.as_str()
+        } else {
+            catch_all_field.as_str()
+        };
+        found.push(
+            "mail is on but nothing receives it: list an address or turn the catch-all on".into(),
+            field,
+            None,
+        );
+    }
+    let (forward_to, forward_field) = w.forward_to;
+    let forward_to = forward_to.map(|t| t.trim().to_ascii_lowercase());
+    if let Some(t) = &forward_to
+        && !valid_destination(t)
+    {
+        found.push(
+            format!("\"{t}\" is not a forward destination address"),
+            &forward_field,
+            None,
+        );
+    }
+    let mail = Mail {
+        domain: w.domain,
+        lent_by: w.lent_by,
+        addresses,
+        catch_all,
+        forward_to,
+        forward_scope: w.forward_scope,
+    };
+    (mail, forward_field)
+}
+
+/// What `record` wants of mail: one [`Mail`] per domain it receives mail on, the primary zone
+/// first, then by name; none when it does not turn `email.receive` on. `spaces.plan.mail` when
+/// its options do not hold: a domain that is not one of its zones nor a name lent to it for
+/// mail, a `domains` key that is not one of its own zones, `domain` beside `domains`, an
+/// address or destination that is not one, a destination on one of its mail domains (it would
+/// loop), a domain where nothing would receive mail. `lent` are its borrowed names' limits:
+/// with no zone of its own and no `domains`, mail is received on the first name lent to it for
+/// mail.
 pub fn wanted(
     record: &Record,
     resolved: Option<&Resolved>,
     lent: &[Limits],
-) -> Result<Option<Mail>, Problems> {
+) -> Result<Vec<Mail>, Problems> {
     let Some(raw) = options(record, resolved) else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
     let o: Options = serde_json::from_value(Value::Object(raw.clone())).map_err(|e| {
         Problems::one(problem(
@@ -172,90 +298,179 @@ pub fn wanted(
             "options",
         ))
     })?;
-    let mut p = Problems::new();
-    let first_lent = lent.iter().find(|l| l.mail).map(|l| l.host.as_str());
-    let mut lent_by = None;
-    let domain = match o.domain.as_deref().or(record.primary_zone()).or(first_lent) {
-        None => {
-            p.push(problem(
-                "mail needs a domain, and the space has no zone",
-                "domain",
-            ));
-            String::new()
-        }
-        Some(d) => {
-            let d = d.trim_end_matches('.').to_ascii_lowercase();
-            if let Some(l) = lent.iter().find(|l| l.host == d) {
-                if l.mail {
-                    lent_by = Some(l.lender.clone());
-                } else {
-                    p.push(problem(
-                        format!("{d} is lent to the space, but not for mail"),
-                        "domain",
-                    ));
-                }
-            } else if !record.zones.iter().any(|z| z.name.eq_ignore_ascii_case(&d)) {
-                p.push(problem(
-                    format!("mail's domain {d} is not one of the space's zones"),
+    let mut found = Found::default();
+    let mut mails: Vec<(Mail, String)> = Vec::new();
+    let top = |key: &str| key.to_owned();
+    if o.domains.is_empty() {
+        // One domain: `domain`, else the primary zone, else the first name lent for mail.
+        let first_lent = lent.iter().find(|l| l.mail).map(|l| l.host.as_str());
+        let mut lent_by = None;
+        let domain = match o.domain.as_deref().or(record.primary_zone()).or(first_lent) {
+            None => {
+                found.push(
+                    "mail needs a domain, and the space has no zone".into(),
                     "domain",
-                ));
+                    None,
+                );
+                String::new()
             }
-            d
-        }
-    };
-    let mut addresses = Vec::new();
-    for (i, a) in o.addresses.iter().enumerate() {
-        let a = a.to_ascii_lowercase();
-        if !valid_local(&a) {
-            p.push(
-                problem(
-                    format!("\"{a}\" is not an address's local part"),
-                    "addresses",
-                )
-                .with("index", i),
+            Some(d) => {
+                let d = domain_key(d);
+                if let Some(l) = lent.iter().find(|l| l.host == d) {
+                    if l.mail {
+                        lent_by = Some(l.lender.clone());
+                    } else {
+                        found.push(
+                            format!("{d} is lent to the space, but not for mail"),
+                            "domain",
+                            None,
+                        );
+                    }
+                } else if !record.zones.iter().any(|z| z.name.eq_ignore_ascii_case(&d)) {
+                    found.push(
+                        format!("mail's domain {d} is not one of the space's zones"),
+                        "domain",
+                        None,
+                    );
+                }
+                d
+            }
+        };
+        mails.push(one(
+            Wants {
+                domain,
+                lent_by,
+                addresses: (&o.addresses, top("addresses")),
+                catch_all: (o.catch_all, top("catch_all")),
+                forward_to: (o.forward_to.as_deref(), top("forward_to")),
+                forward_scope: o.forward_scope,
+            },
+            &mut found,
+        ));
+    } else {
+        if o.domain.is_some() {
+            found.push(
+                "give either `domain` or `domains`, not both".into(),
+                "domain",
+                None,
             );
-        } else if !addresses.contains(&a) {
-            addresses.push(a);
+        }
+        let mut names: BTreeSet<String> = BTreeSet::new();
+        for (key, d) in &o.domains {
+            let name = domain_key(key);
+            let at = format!("domains.{name}");
+            if !names.insert(name.clone()) {
+                found.push(format!("{name} is given twice in `domains`"), &at, None);
+                continue;
+            }
+            if !record.zones.iter().any(|z| domain_key(&z.name) == name) {
+                let why = if lent.iter().any(|l| l.host == name) || record.borrows(&name) {
+                    "a name lent to the space receives its mail through the lender's handover"
+                } else {
+                    "mail is received on the space's own zones"
+                };
+                found.push(
+                    format!("{name} is not one of the space's own zones: {why}"),
+                    &at,
+                    None,
+                );
+                continue;
+            }
+            let field = |key: &str, own: bool| {
+                if own { format!("{at}.{key}") } else { top(key) }
+            };
+            mails.push(one(
+                Wants {
+                    domain: name.clone(),
+                    lent_by: None,
+                    addresses: (
+                        d.addresses.as_deref().unwrap_or(&o.addresses),
+                        field("addresses", d.addresses.is_some()),
+                    ),
+                    catch_all: (
+                        d.catch_all.unwrap_or(o.catch_all),
+                        field("catch_all", d.catch_all.is_some()),
+                    ),
+                    forward_to: (
+                        d.forward_to.as_deref().or(o.forward_to.as_deref()),
+                        field("forward_to", d.forward_to.is_some()),
+                    ),
+                    forward_scope: d.forward_scope.unwrap_or(o.forward_scope),
+                },
+                &mut found,
+            ));
+        }
+        // The primary zone first, then by name (the map's order).
+        let primary = record.primary_zone().map(domain_key);
+        mails.sort_by_key(|(m, _)| Some(&m.domain) != primary.as_ref());
+    }
+    // A destination on any of the space's mail domains comes back to it.
+    let domains: Vec<String> = mails.iter().map(|(m, _)| m.domain.clone()).collect();
+    for (m, field) in &mails {
+        let Some(to) = m.forward_to.as_deref().and_then(|t| t.rsplit_once('@')) else {
+            continue;
+        };
+        let to = to.1;
+        if to == m.domain {
+            found.push(
+                format!(
+                    "forwarding mail of {0} to an address of {0} would loop",
+                    m.domain
+                ),
+                field,
+                None,
+            );
+        } else if domains.iter().any(|d| d == to) {
+            found.push(
+                format!(
+                    "forwarding mail of {} to an address of {to} would loop: the space receives \
+                     {to}'s mail too",
+                    m.domain
+                ),
+                field,
+                None,
+            );
         }
     }
-    addresses.sort();
-    if lent_by.is_some() {
-        // A lent name receives at one address, `mail@`, whatever is listed.
-        addresses = vec![pigeon_spaces::record::LENT_MAIL_LOCAL.to_owned()];
-    } else if !o.catch_all && o.addresses.is_empty() {
-        p.push(problem(
-            "mail is on but nothing receives it: list an address or turn the catch-all on",
-            "addresses",
-        ));
+    found.problems.check()?;
+    Ok(mails.into_iter().map(|(m, _)| m).collect())
+}
+
+/// What `mail` (as [`wanted`] gives it) refuses nothing with but is worth saying, as warnings:
+/// a forward destination at `mail@` one of the space's borrowed names comes back to the space
+/// by the lender's handover, so each message forwarded there is stored twice.
+pub fn notes(record: &Record, mail: &[Mail]) -> Problems {
+    let mut out = Problems::new();
+    let mut said: Vec<&str> = Vec::new();
+    for m in mail {
+        let Some(to) = m.forward_to.as_deref() else {
+            continue;
+        };
+        let Some((local, host)) = to.rsplit_once('@') else {
+            continue;
+        };
+        let borrowed = record.borrow.iter().any(|b| domain_key(&b.name) == host);
+        if !borrowed
+            || local != pigeon_spaces::record::LENT_MAIL_LOCAL
+            || mail.iter().any(|m| m.domain == host)
+            || said.contains(&to)
+        {
+            continue;
+        }
+        said.push(to);
+        out.push(
+            Problem::warning(
+                codes::MAIL,
+                format!(
+                    "forwarding mail of {} to {to}: {host} is a name the space borrows, so the \
+                     lender hands that mail back to this space, and it is stored twice",
+                    m.domain
+                ),
+            )
+            .with("field", "forward_to"),
+        );
     }
-    let forward_to = o.forward_to.map(|t| t.trim().to_ascii_lowercase());
-    if let Some(t) = &forward_to
-        && !valid_destination(t)
-    {
-        p.push(problem(
-            format!("\"{t}\" is not a forward destination address"),
-            "forward_to",
-        ));
-    }
-    if forward_to
-        .as_deref()
-        .and_then(|t| t.rsplit_once('@'))
-        .is_some_and(|(_, d)| d == domain)
-    {
-        p.push(problem(
-            format!("forwarding mail of {domain} to an address of {domain} would loop"),
-            "forward_to",
-        ));
-    }
-    p.check()?;
-    Ok(Some(Mail {
-        domain,
-        lent_by,
-        addresses,
-        catch_all: o.catch_all,
-        forward_to,
-        forward_scope: o.forward_scope,
-    }))
+    out
 }
 
 /// The Worker that receives mail: `email.receive`'s own when it is placed in one, else the
@@ -396,10 +611,11 @@ fn review(zone: &str, a: &Account, needs: &[SeenDns]) -> Vec<Step> {
 }
 
 /// The leases' copy destinations (`copies`, each lease's `forward_to` resolved): trimmed,
-/// lowercase and once each. Refused: one that is not an address, and one at the domain the
-/// space's own mail is received on. A copy to another lent name is handed over to that name's
-/// lease, as any mail for it; a copy to the lease's own name is refused with the settings.
-pub fn copies(copies: &[String], mail: Option<&Mail>) -> Result<Vec<String>, Problems> {
+/// lowercase and once each. Refused: one that is not an address, and one at a domain the
+/// space's own mail is received on (any of `mail`'s, a lent name's aside). A copy to another
+/// lent name is handed over to that name's lease, as any mail for it; a copy to the lease's own
+/// name is refused with the settings.
+pub fn copies(copies: &[String], mail: &[Mail]) -> Result<Vec<String>, Problems> {
     let mut p = Problems::new();
     let mut out: Vec<String> = Vec::new();
     for c in copies {
@@ -412,7 +628,10 @@ pub fn copies(copies: &[String], mail: Option<&Mail>) -> Result<Vec<String>, Pro
             continue;
         }
         let domain = c.rsplit_once('@').map_or("", |(_, d)| d);
-        if mail.is_some_and(|m| m.lent_by.is_none() && m.domain == domain) {
+        if mail
+            .iter()
+            .any(|m| m.lent_by.is_none() && m.domain == domain)
+        {
             p.push(problem(
                 format!("copying a lease's mail to an address of {domain} would loop"),
                 "lend.forward_to",
@@ -427,12 +646,15 @@ pub fn copies(copies: &[String], mail: Option<&Mail>) -> Result<Vec<String>, Pro
     Ok(out)
 }
 
-/// The mail steps of `mail` (none: the record turned mail off) received by Worker `worker`,
-/// and of the names the space lends for mail (`lent`: Email Routing on for each name and one
-/// rule, `mail@<name>.<zone>`, to the space's Worker), and of the leases' copies (`copies`:
-/// forward destinations each lease's mail is copied to), against the account and the ledger.
+/// The mail steps of `mail` (one per domain the space receives mail on; none: the record
+/// turned mail off) received by Worker `worker`, and of the names the space lends for mail
+/// (`lent`: Email Routing on for each name and one rule, `mail@<name>.<zone>`, to the space's
+/// Worker), and of the leases' copies (`copies`: forward destinations each lease's mail is
+/// copied to), against the account and the ledger. Each domain's mail DNS is reviewed on its
+/// own: a conflict on one stops that domain's Email Routing, not another's. The forward
+/// destinations are the account's, once each whichever domains forward to them.
 pub(crate) fn steps(
-    mail: Option<&Mail>,
+    mail: &[Mail],
     worker: Option<&str>,
     lent: &[MailName],
     copies: &[String],
@@ -440,9 +662,14 @@ pub(crate) fn steps(
     ledger: &Ledger,
     out: &mut Vec<Step>,
 ) {
-    let mut wanted_rules: Vec<String> = mail.map(Mail::matchers).unwrap_or_default();
+    let mut wanted_rules: Vec<String> = mail.iter().flat_map(Mail::matchers).collect();
     wanted_rules.extend(lent.iter().map(|n| n.rule.clone()));
-    let mut wanted_dests: Vec<String> = mail.map(Mail::destinations).unwrap_or_default();
+    let mut wanted_dests: Vec<String> = Vec::new();
+    for d in mail.iter().flat_map(Mail::destinations) {
+        if !wanted_dests.contains(&d) {
+            wanted_dests.push(d);
+        }
+    }
     let copies: Vec<String> = copies
         .iter()
         .filter(|c| !wanted_dests.contains(*c))
@@ -450,15 +677,24 @@ pub(crate) fn steps(
         .collect();
     wanted_dests.extend(copies.iter().cloned());
     let mut wanted_routing: Vec<&str> = mail
+        .iter()
         .filter(|m| m.lent_by.is_none())
         .map(|m| m.domain.as_str())
-        .into_iter()
         .collect();
     wanted_routing.extend(lent.iter().map(|n| n.host.as_str()));
 
-    if let Some(m) = mail {
-        wanted_steps(m, worker, a, ledger, out);
+    // The destinations of the domains whose steps went that far, once each.
+    let mut mail_dests: Vec<String> = Vec::new();
+    for m in mail {
+        if wanted_steps(m, worker, a, ledger, out) {
+            for d in m.destinations() {
+                if !mail_dests.contains(&d) {
+                    mail_dests.push(d);
+                }
+            }
+        }
     }
+    destination_steps(&mail_dests, a, ledger, out);
     for n in lent {
         lent_steps(n, a, ledger, out);
     }
@@ -531,7 +767,15 @@ fn adopt(what: Held, name: &str) -> Step {
     }
 }
 
-fn wanted_steps(m: &Mail, worker: Option<&str>, a: &Account, ledger: &Ledger, out: &mut Vec<Step>) {
+/// Domain `m`'s steps: whether it went as far as its destinations (a zone not live, or no
+/// Worker to receive its mail, stops it before them, as before mail had several domains).
+fn wanted_steps(
+    m: &Mail,
+    worker: Option<&str>,
+    a: &Account,
+    ledger: &Ledger,
+    out: &mut Vec<Step>,
+) -> bool {
     let zone = m.domain.as_str();
     if m.lent_by.is_some() {
         // Received by the lender's Email Routing and handed over: only the destination here.
@@ -547,18 +791,18 @@ fn wanted_steps(m: &Mail, worker: Option<&str>, a: &Account, ledger: &Ledger, ou
             .iter()
             .find(|z| z.name.eq_ignore_ascii_case(zone) && z.active)
         else {
-            return;
+            return false;
         };
         let Some(worker) = worker else {
             out.push(Step::Blocked {
                 why: format!("mail for {zone} is received by a Worker, and the space has none"),
             });
-            return;
+            return false;
         };
         routing_steps(zone, &z.id, a, ledger, out);
         rule_steps(&m.matchers(), &z.id, worker, a, ledger, out);
     }
-    destination_steps(&m.destinations(), a, ledger, out);
+    true
 }
 
 /// A name the space lends for mail: Email Routing on for it, and its one rule (`mail@`).
@@ -705,17 +949,17 @@ mod tests {
 
     #[test]
     fn a_copy_is_once_lowercase_and_never_back_to_the_space() {
-        let mail = Mail {
+        let mail = [Mail {
             domain: "example.test".into(),
             lent_by: None,
             addresses: vec![],
             catch_all: true,
             forward_to: None,
             forward_scope: Scope::All,
-        };
+        }];
         let c = |v: &[&str]| {
             let v: Vec<String> = v.iter().map(|s| s.to_string()).collect();
-            copies(&v, Some(&mail))
+            copies(&v, &mail)
         };
         assert_eq!(
             c(&[" A@Example.org", "a@example.org"]).unwrap(),
@@ -725,6 +969,144 @@ mod tests {
         assert!(e.contains("would loop"), "{e}");
         let e = c(&["nobody"]).unwrap_err().to_string();
         assert!(e.contains("not a forward destination address"), "{e}");
+    }
+
+    fn record(zones: &[&str], options: Value) -> Record {
+        let zones: Vec<Value> = zones
+            .iter()
+            .enumerate()
+            .map(|(i, z)| serde_json::json!({"name": z, "primary": i == 0}))
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "id": "tenant-a",
+            "title": "Tenant A",
+            "account": {"kind": "linked"},
+            "zone": zones,
+            "borrow": [{"name": "rough-pear.example-z.test", "from": "tenant-z"}],
+            "capabilities": {"email.receive": {"options": options}},
+        }))
+        .unwrap()
+    }
+
+    fn fields(p: &Problems) -> Vec<String> {
+        p.iter()
+            .map(|p| p.data["field"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn several_domains_inherit_the_top_level_primary_first() {
+        let r = record(
+            &["example.test", "example-b.test", "example-c.test"],
+            serde_json::json!({
+                "addresses": ["Hello"],
+                "forward_to": "a@example.org",
+                "domains": {
+                    "example-c.test": {"catch_all": false, "forward_to": "b@example.org"},
+                    "EXAMPLE-B.test.": {},
+                    "example.test": {"forward_scope": "all"},
+                },
+            }),
+        );
+        let m = wanted(&r, None, &[]).unwrap();
+        let domains: Vec<&str> = m.iter().map(|m| m.domain.as_str()).collect();
+        assert_eq!(
+            domains,
+            ["example.test", "example-b.test", "example-c.test"]
+        );
+        assert!(m[0].catch_all && m[1].catch_all && !m[2].catch_all);
+        assert_eq!(m[0].forward_scope, Scope::All);
+        assert_eq!(m[1].forward_scope, Scope::Listed);
+        assert_eq!(m[2].matchers(), ["hello@example-c.test"]);
+        assert_eq!(m[1].forward_to.as_deref(), Some("a@example.org"));
+        assert_eq!(m[2].forward_to.as_deref(), Some("b@example.org"));
+    }
+
+    #[test]
+    fn the_catch_all_is_on_unless_set() {
+        let r = record(&["example.test"], serde_json::json!({}));
+        let m = wanted(&r, None, &[]).unwrap();
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].matchers(), ["*@example.test"]);
+        let r = record(&["example.test"], serde_json::json!({"catch_all": false}));
+        let e = wanted(&r, None, &[]).unwrap_err();
+        assert_eq!(fields(&e), ["catch_all"]);
+    }
+
+    #[test]
+    fn several_domains_refuse_what_does_not_hold_once_each_where_it_is_set() {
+        let r = record(
+            &["example.test", "example-b.test"],
+            serde_json::json!({
+                "domain": "example.test",
+                "addresses": ["no way"],
+                "domains": {
+                    "example.test": {},
+                    "example-b.test": {"forward_to": "x@example.test"},
+                    "rough-pear.example-z.test": {},
+                    "example-c.test": {"catch_all": false, "addresses": []},
+                },
+            }),
+        );
+        let e = wanted(&r, None, &[]).unwrap_err();
+        assert_eq!(
+            fields(&e),
+            [
+                "domain",
+                "addresses",
+                "domains.example-c.test",
+                "domains.rough-pear.example-z.test",
+                "domains.example-b.test.forward_to",
+            ],
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn a_destination_at_a_borrowed_name_is_a_warning() {
+        let r = record(
+            &["example.test"],
+            serde_json::json!({"forward_to": "mail@rough-pear.example-z.test"}),
+        );
+        let m = wanted(&r, None, &[]).unwrap();
+        let n = notes(&r, &m);
+        assert_eq!(n.len(), 1);
+        assert!(!n.has_errors());
+        let r = record(
+            &["example.test"],
+            serde_json::json!({"forward_to": "someone@example.org"}),
+        );
+        assert!(notes(&r, &wanted(&r, None, &[]).unwrap()).is_empty());
+    }
+
+    #[test]
+    fn steps_add_a_shared_destination_once() {
+        let r = record(
+            &["example.test", "example-b.test"],
+            serde_json::json!({
+                "forward_to": "a@example.org",
+                "domains": {"example.test": {}, "example-b.test": {}},
+            }),
+        );
+        let m = wanted(&r, None, &[]).unwrap();
+        let a: Account = serde_json::from_value(serde_json::json!({
+            "zones": [
+                {"name": "example.test", "id": "zone-a", "active": true},
+                {"name": "example-b.test", "id": "zone-b", "active": true},
+            ],
+        }))
+        .unwrap();
+        let mut out = Vec::new();
+        steps(&m, Some("w"), &[], &[], &a, &Ledger::default(), &mut out);
+        let adds = out
+            .iter()
+            .filter(|s| matches!(s, Step::AddDestination { .. }))
+            .count();
+        let routing = out
+            .iter()
+            .filter(|s| matches!(s, Step::EnableEmailRouting { .. }))
+            .count();
+        assert_eq!((adds, routing), (1, 2));
     }
 
     #[test]

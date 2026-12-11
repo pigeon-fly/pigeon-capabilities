@@ -1,0 +1,84 @@
+summary = "A space receives mail on three of its zones (`domains`): each zone's Email Routing turned on and its catch-all sent to the space's Worker; the top level's `forward_to` is inherited by two zones and the third forwards elsewhere, so two forward destinations are added, once each, with a notice until each is verified. The primary zone's steps come first, then the others by name."
+tool = "plan"
+
+[input.record]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked", account_id = "00000000000000000000000000000001" }
+zone = [
+  { name = "example-c.test" },
+  { name = "example.test", primary = true, face = "site" },
+  { name = "example-b.test" },
+]
+site = [{ name = "landing", bucket = "example-site" }]
+route = [
+  { hosts = ["example.test"], path = "/", site = "landing" },
+  { hosts = ["www.example.test"], redirect = { to = "https://example.test" } },
+]
+
+[input.record.capabilities."email.receive".options]
+forward_to = "user@example.org"
+forward_scope = "all"
+
+[input.record.capabilities."email.receive".options.domains."example.test"]
+[input.record.capabilities."email.receive".options.domains."Example-B.test."]
+[input.record.capabilities."email.receive".options.domains."example-c.test"]
+forward_to = "other@example.org"
+
+[input.resolved]
+space = "tenant-a"
+home = false
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000001"
+zones = [
+  { name = "example.test", id = "zone-a", active = true },
+  { name = "example-b.test", id = "zone-b", active = true },
+  { name = "example-c.test", id = "zone-c", active = true },
+]
+workers = [{ name = "example" }]
+buckets = ["example-site"]
+domains = [
+  { hostname = "example.test", worker = "example" },
+  { hostname = "www.example.test", worker = "example" },
+]
+routing = [
+  { zone = "example.test", enabled = false, records = [
+    { name = "example.test", type = "MX", content = "route1.mx.cloudflare.net" },
+  ] },
+  { zone = "example-b.test", enabled = false, records = [
+    { name = "example-b.test", type = "MX", content = "route1.mx.cloudflare.net" },
+  ] },
+  { zone = "example-c.test", enabled = false, records = [
+    { name = "example-c.test", type = "MX", content = "route1.mx.cloudflare.net" },
+  ] },
+]
+
+[input.ledger]
+workers = { example = "v1:3de20d406b536fbe739c235a7d073c104f4bd610e748faa3222ba030ce3aa1f2" }
+buckets = ["example-site"]
+domains = ["example.test", "www.example.test"]
+
+[expect.output]
+stopped = false
+changes = 9
+lines = [
+  "zone example-c.test is as it should be",
+  "zone example.test is as it should be",
+  "zone example-b.test is as it should be",
+  "bucket example-site is as it should be",
+  "upload a new version of Worker example",
+  "custom domain example.test is as it should be",
+  "custom domain www.example.test is as it should be",
+  "turn on Email Routing for example.test: the provider adds MX example.test route1.mx.cloudflare.net",
+  "send mail to every address @example.test (the catch-all) to Worker example",
+  "turn on Email Routing for example-b.test: the provider adds MX example-b.test route1.mx.cloudflare.net",
+  "send mail to every address @example-b.test (the catch-all) to Worker example",
+  "turn on Email Routing for example-c.test: the provider adds MX example-c.test route1.mx.cloudflare.net",
+  "send mail to every address @example-c.test (the catch-all) to Worker example",
+  "add forward destination user@example.org: the provider emails it a link to verify",
+  "waits: forward destination user@example.org: the provider emails it a link once it is added; forwarding waits until it is verified",
+  "add forward destination other@example.org: the provider emails it a link to verify",
+  "waits: forward destination other@example.org: the provider emails it a link once it is added; forwarding waits until it is verified",
+]

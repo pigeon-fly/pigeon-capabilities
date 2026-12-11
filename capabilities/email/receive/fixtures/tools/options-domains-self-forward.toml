@@ -1,0 +1,6 @@
+summary = "Forwarding one mail domain's mail to an address on another mail domain is refused: Email Routing would hand it back."
+tool = "status"
+input = { space = "home-a", options = { addresses = ["mail"], domains = { "example-b.test" = { forward_to = "user@example-c.test" }, "example-c.test" = {} } } }
+
+[expect]
+problems = ["email.receive.self_forward"]

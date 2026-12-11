@@ -1,0 +1,6 @@
+summary = "Forwarding one mail domain's mail to an address on another of them is refused at the write too."
+tool = "forward_set"
+input = { space = "home-a", options = { addresses = ["mail"], domains = { "example-b.test" = {}, "example-c.test" = {} } }, domain = "example-c.test", to = "user@example-b.test" }
+
+[expect]
+problems = ["email.receive.self_forward"]

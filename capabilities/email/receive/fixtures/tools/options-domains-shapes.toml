@@ -1,0 +1,6 @@
+summary = "Each row of domains is checked by kit's options: a name that is not a domain, a key no column has."
+tool = "status"
+input = { space = "home-a", options = { domains = { "not a domain" = {}, "example-b.test" = { forward = "user@example.org" } } } }
+
+[expect]
+problems = ["options.unknown", "options.pattern"]

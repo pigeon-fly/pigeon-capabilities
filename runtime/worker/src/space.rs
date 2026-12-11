@@ -126,6 +126,25 @@ impl Served {
         }
     }
 
+    /// Whether a message to `to` is for a name lent under one of the space's own zones (a
+    /// lender's lease, handed over by [`crate::mail`]) rather than the space's own mail: a
+    /// recipient at any own zone's apex is the space's own (plan.md M), as the primary's always
+    /// was; anything else under the primary zone is a lent name's, as before.
+    pub fn lent_recipient(&self, to: &str) -> bool {
+        let at_own_zone = to
+            .trim()
+            .trim_matches(['<', '>'])
+            .rsplit_once('@')
+            .is_some_and(|(_, d)| {
+                let d = d.trim_end_matches('.');
+                self.routes
+                    .zones
+                    .iter()
+                    .any(|z| !z.borrowed() && z.name.eq_ignore_ascii_case(d))
+            });
+        !at_own_zone && crate::mail::lent_recipient(to, self.primary())
+    }
+
     /// The space's id.
     pub fn id(&self) -> &str {
         &self.space.record.id
@@ -472,7 +491,7 @@ key = ""
         assert!(!s.takes_mail_to("mail@rough-pear.example.test"));
         let to = "hello@example-b.test";
         assert!(s.takes_mail_to(to));
-        assert!(!crate::mail::lent_recipient(to, s.primary()));
+        assert!(!s.lent_recipient(to));
         // As the email event builds it.
         let cx = Context {
             space: s.id().to_owned(),
@@ -505,6 +524,85 @@ key = ""
             "the forward names {}",
             f.header.value
         );
+    }
+
+    /// plan.md M: a space's mail on several zones. Each zone `domains` names is received and
+    /// forwarded to its own destination; an own zone it does not name is refused; the lent
+    /// name's mail is still only the lender's handover.
+    #[test]
+    fn mail_on_several_zones_forwards_each_by_its_own_row() {
+        use pigeon_email_receive::{Context, Decision, Envelope, decide};
+
+        let record = ZONED
+            .replace(
+                "forward_scope = \"all\"\n",
+                "forward_scope = \"all\"\n\n\
+                 [capabilities.\"email.receive\".options.domains.\"example-b.test\"]\n\n\
+                 [capabilities.\"email.receive\".options.domains.\"example-c.test\"]\n\
+                 forward_to = \"mail@rough-pear.example.test\"\n",
+            )
+            .replace(
+                "[[site]]",
+                "[[zone]]\nname = \"example-c.test\"\n\n[[zone]]\nname = \"example-d.test\"\n\n[[site]]",
+            );
+        let s = Served::read(&space_binding(&record, ZONED_SETTINGS), None).expect("served");
+        let settings = crate::mail::settings(s.mail.as_ref());
+        let cx = Context {
+            space: s.id().to_owned(),
+            primary_zone: Some(s.primary().to_owned()),
+            verified: None,
+        };
+        let at = |to: &str| {
+            decide(
+                settings.as_ref(),
+                &cx,
+                &Envelope {
+                    from: "someone@example.test".into(),
+                    to: to.into(),
+                    size: 100,
+                    loop_marks: vec![],
+                },
+            )
+        };
+        for (to, domain, dest) in [
+            (
+                "hello@example-b.test",
+                "example-b.test",
+                "owner@example.org",
+            ),
+            (
+                "anyone@example-c.test",
+                "example-c.test",
+                "mail@rough-pear.example.test",
+            ),
+        ] {
+            assert!(s.takes_mail_to(to), "{to}");
+            let Decision::Accept {
+                domain: d,
+                forward: Some(f),
+                ..
+            } = at(to)
+            else {
+                panic!("{to} kept and forwarded: {:?}", at(to));
+            };
+            assert_eq!(d, domain);
+            assert_eq!(f.to, dest);
+            assert_eq!(f.header.value, "rough-pear");
+        }
+        // Each mail zone is the space's own mail, never a lent name's (the email event's first
+        // branch): the 0.11.0 Worker sent every zone but the primary to the lease table.
+        for to in [
+            "hello@example-b.test",
+            "anyone@example-c.test",
+            "x@example-d.test",
+        ] {
+            assert!(!s.lent_recipient(to), "{to}");
+        }
+        // An own zone that `domains` does not name: the Worker takes it, the decision refuses it.
+        assert!(s.takes_mail_to("x@example-d.test"));
+        assert!(matches!(at("x@example-d.test"), Decision::Reject { .. }));
+        // The lent name: only by the lender's handover.
+        assert!(!s.takes_mail_to("mail@rough-pear.example.test"));
     }
 
     #[test]

@@ -1,0 +1,30 @@
+summary = "A `domains` key must be one of the space's own zones: a name it borrows is refused (its mail is the lender's to receive and hand over), and so is a zone it does not have, each at `domains.<name>`."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "plan"
+
+[input.record]
+id = "tenant-b"
+title = "Tenant B"
+account = { kind = "linked", account_id = "00000000000000000000000000000002" }
+zone = [{ name = "example-c.test", primary = true, face = "site" }]
+borrow = [{ name = "rough-pear.example-b.test", from = "tenant-a" }]
+site = [{ name = "main", bucket = "rough-pear-site" }]
+route = [{ hosts = ["rough-pear.example-b.test", "example-c.test"], site = "main" }]
+
+[input.record.capabilities."email.receive".options]
+domains = { "example-c.test" = {}, "rough-pear.example-b.test" = {}, "example-d.test" = {} }
+
+[[input.peers]]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+zone = [{ name = "example-b.test", primary = true, face = "site" }]
+lend = [{ name = "rough-pear", to = "tenant-b", for = ["site", "mail"] }]
+
+[input.resolved]
+space = "tenant-b"
+home = false
+entries = []
+
+[expect]
+problems = ["spaces.plan.mail", "spaces.plan.mail"]

@@ -15,8 +15,8 @@
 //! - **A wildcard** DNS record and Worker route per zone it lends from.
 //! - **The console**: its OAuth client of the platform and its passkey relying party.
 //!
-//! - **Mail** (`crate::mail`): Email Routing on, the catch-all or each address's rule to the
-//!   Worker, the forward destination.
+//! - **Mail** (`crate::mail`), on each zone that receives it: Email Routing on, the catch-all
+//!   or each address's rule to the Worker; the forward destinations, once each.
 //!
 //! Then each is compared with the account and the ledger: there and pigeon's is `ok`; missing
 //! is made; there, not pigeon's and just as the plan wants it is adopted (the ledger takes it,
@@ -310,6 +310,7 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
     };
 
     let mail = crate::mail::wanted(r, Some(&inputs.resolved), &borrowed.limits)?;
+    notes.extend(crate::mail::notes(r, &mail));
     let table = table(r, &borrowed.zones, Some(&inputs.resolved))?;
     let compiled = compile(&table)?;
     notes.extend(compiled.notes.clone());
@@ -327,7 +328,7 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
         || !borrowed.zones.is_empty()
         || lender.as_ref().is_some_and(|l| !l.table.rows.is_empty())
         || !r.sites.is_empty()
-        || (mail.is_some() && crate::mail::inline(&inputs.resolved));
+        || (!mail.is_empty() && crate::mail::inline(&inputs.resolved));
     let own_workers: Vec<_> = inputs
         .resolved
         .entries
@@ -561,7 +562,7 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
         .as_ref()
         .map(|l| l.mail.as_slice())
         .unwrap_or_default();
-    let copies = crate::mail::copies(&inputs.copies, mail.as_ref())?;
+    let copies = crate::mail::copies(&inputs.copies, &mail)?;
     let mirrors = lender
         .as_ref()
         .map(|l| l.mirrors.as_slice())
@@ -669,10 +670,10 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
         }
     }
 
-    // Mail: Email Routing, its rules and the forward destination.
+    // Mail: per domain Email Routing and its rules; the forward destinations.
     let receiver = crate::mail::receiver(r, &inputs.resolved, worker.as_deref());
     crate::mail::steps(
-        mail.as_ref(),
+        &mail,
         receiver.as_deref(),
         lent_mail,
         &copies,

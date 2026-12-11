@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.8.1"
+summary = "`Record::mail_at_apex` reads `email.receive`'s `domains` (plan.md M): with them, the space receives mail at each zone they name, so `mail_domains` counts the apex of every such zone against its 30 mail domains."
+
+[[entry]]
 version = "0.8.0"
 breaking = true
 summary = "Imports into the data bucket (plan.md, B10): `[buckets] content` is still read but no longer needed. `HostSettings::content_bucket` answers the bucket `buckets.import` writes to: `content` when named, else `data` (None only before `[buckets]`); `HostSettings::content_role` the role it is bound under (`Role::Content` or `Role::Data`). Naming the data bucket under `content` is still refused (one bucket, one role), now saying to leave `content` out. `Buckets::all`, the bindings and the plan are unchanged: without `content` nothing new is made or bound."
