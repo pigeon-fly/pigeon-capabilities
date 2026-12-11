@@ -565,7 +565,8 @@ pub struct MetaPages {
 }
 
 impl MetaPages {
-    fn is_empty(&self) -> bool {
+    /// Whether neither `place` nor `name` has a page.
+    pub fn is_empty(&self) -> bool {
         self.place.is_none() && self.name.is_none()
     }
 

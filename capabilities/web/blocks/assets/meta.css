@@ -1,0 +1,15 @@
+/* content::META_CSS: a collection's meta_layout = "stacked" and its meta_pages' links, added to
+   the site's stylesheet only when a collection uses them, so a site that does not is served the
+   same bytes. */
+/* A linked place or name: its redaction bar in the link's colour. */
+.post-meta a .tl-redact { background: currentColor; }
+/* Stacked: two columns, label then value, one row per item; the labels keep the row's small
+   capitals. */
+.post-meta.stacked { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .45rem 1rem; align-items: baseline; }
+.post-meta.stacked > div { display: contents; }
+.post-meta.stacked > div + div::before { content: none; }
+/* On a phone, each label above its value. */
+@media (max-width: 520px) {
+  .post-meta.stacked { grid-template-columns: minmax(0, 1fr); row-gap: .1rem; }
+  .post-meta.stacked > div + div > dt { margin-top: .6rem; }
+}
