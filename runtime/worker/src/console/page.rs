@@ -167,9 +167,19 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 size: host::DECIDED_PAGE,
             },
             peers: self.federates(),
+            imports: self.selects_imports(),
         });
         self.mark("render");
         Ok(page)
+    }
+
+    /// Whether this space selects `buckets.import`: its Imports view then has a tab of its own
+    /// (plan.md I1).
+    pub fn selects_imports(&self) -> bool {
+        self.cfg
+            .record
+            .selection(pigeon_spaces_host::IMPORT)
+            .is_some()
     }
 
     /// Whether the owner's page reads trusted spaces of other platforms.
@@ -207,7 +217,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     },
                 )
             }
-            host::PEERS => host::peers_view(&self.peers),
+            host::PEERS => host::peers_view(&self.peers, self.selects_imports()),
             host::SETTINGS_SPACE => {
                 let (read, mail) = join(self.account_read_ms(), self.mail_count()).await;
                 let site = self

@@ -15,10 +15,11 @@
 //! rest ([`super::imports`]).
 //!
 //! **Across federation** (plan.md F3; `crate::federation`'s `runs`): an approver on another
-//! platform reads the latest runs by state and counts alone ([`Console::runs_shared`]), and
-//! stops, abandons, restarts or proposes them from their console; each of those does here
-//! exactly what the owner's does ([`Console::stop_run`], [`Console::abandon_run`],
-//! [`Console::restart_run`], [`Console::propose_form`]), for them, audited as them.
+//! platform reads the latest runs by state and counts alone, and the selection without its
+//! keys (plan.md I0), both [`Console::runs_shared`]; and stops, abandons, restarts or proposes
+//! them from their console; each of those does here exactly what the owner's does
+//! ([`Console::stop_run`], [`Console::abandon_run`], [`Console::restart_run`],
+//! [`Console::propose_form`]), for them, audited as them.
 
 use futures_util::stream::{self, StreamExt as _};
 use pigeon_approvals::record::Via;
@@ -464,7 +465,22 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .zip(&files)
             .map(|(q, st)| view::row(head(q), st.as_ref(), None))
             .collect();
-        Ok(view::shared::shared_runs(&rows, runs.len()))
+        Ok(view::shared::shared_runs(
+            &rows,
+            runs.len(),
+            self.shared_selection(),
+        ))
+    }
+
+    /// The space's `buckets.import` selection as the `imports` read shares it (plan.md I0):
+    /// its pin, source and prefix from the record, and the bucket it imports into from the
+    /// settings ([`Self::job_of`]'s); never a key. None when it selects none.
+    pub fn shared_selection(&self) -> Option<view::shared::SharedSelection> {
+        let s = self.cfg.record.selection(pigeon_spaces_host::IMPORT)?;
+        Some(view::shared::shared_selection(
+            s,
+            self.cfg.settings.content_bucket(),
+        ))
     }
 
     /// The job the start form describes: from its source to this space's content bucket,

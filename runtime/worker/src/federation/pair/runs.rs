@@ -6,16 +6,21 @@
 //! them, approved over F1, queued once) and continues a stopped one from its checkpoint. A stop
 //! from a space that is not an approver, a replayed one, or one where the read is not shared
 //! is refused.
+//!
+//! With a selection (plan.md I0, I1), home-b's read also shares it without its keys, so
+//! home-a's Imports view has home-b's tab with the form filled from it; proposed from that
+//! form, the start is the one F3's typed form files for the same fields.
 
 use pigeon_approvals_audit::{Kind, Record};
 use pigeon_buckets_import::JobSpec;
+use pigeon_web_console::host::imports::StartForm;
 use pigeon_web_console::host::imports::manifest::{
     self, Checkpoint, Counters, RunState, Status as RunFile,
 };
 use pigeon_web_console::host::imports::shared::{
     FEDERATION_RUN_ABANDON, FEDERATION_RUN_STOP, REMOTE_RUN_ABANDON, REMOTE_RUN_CHECK,
-    REMOTE_RUN_RESTART, REMOTE_RUN_START, REMOTE_RUN_STOP, RunAssertion, RunCall, peer_imports,
-    run_digest,
+    REMOTE_RUN_RESTART, REMOTE_RUN_START, REMOTE_RUN_STOP, RunAssertion, RunCall, SharedSelection,
+    peer_tab, run_digest,
 };
 
 use super::writes::{approve, job, kept, runs, target};
@@ -282,7 +287,7 @@ fn an_approver_reads_a_headless_space_s_runs_and_stops_and_abandons_them() {
         ] {
             assert!(!text.contains(never), "{never} in {text}");
         }
-        let page = peer_imports(&reads[0]);
+        let page = peer_tab(&reads[0]);
         assert_eq!(page.matches("data-remote-run-stop").count(), 2);
         assert_eq!(page.matches("data-remote-run-abandon").count(), 1);
 
@@ -523,5 +528,175 @@ fn an_approver_starts_a_run_from_the_form_and_continues_a_stopped_one_from_its_c
         // A running run is not continued.
         let (status, _) = ask(&a, &owner, &web, REMOTE_RUN_RESTART, run_body("r-busy"), 6).await;
         assert_eq!(status, 409);
+    });
+}
+
+/// home-b's selection, as damp-jazz's: the source, and its keys by `${…}` name.
+const SELECTION: &str = r#"
+[capabilities."buckets.import"]
+pin = "^0.4"
+placement = "inline"
+
+[capabilities."buckets.import".options]
+source = "backblaze:home-b"
+endpoint = "https://s3.example.test"
+region = "us-west-004"
+bucket = "photos-b"
+prefix = "2024/"
+key_id = "${SOURCE_KEY_ID}"
+secret = "${SOURCE_SECRET}"
+"#;
+
+/// home-b, headless, sharing its runs with home-a's owner and selecting `buckets.import`.
+fn home_b_selecting() -> Config {
+    let shared = record(
+        "home-b",
+        "home-a",
+        &public(&SECRET_A),
+        &format!("{SHARE_RUNS}{SELECTION}"),
+    );
+    let settings =
+        settings_with("home-b", APPROVER).replace("console = true", "console = \"headless\"");
+    config_of("home-b", &shared, Some(FORWARD), &settings)
+}
+
+#[test]
+fn an_approver_s_imports_view_has_the_space_s_tab_with_its_selection_and_runs() {
+    pollster::block_on(async {
+        let a_cfg = home_a_runs();
+        let b_cfg = home_b_selecting();
+        assert!(b_cfg.headless());
+        let (a_state, b_state, b_data) = (Memory::default(), Memory::default(), Memory::default());
+        *a_state.now_ms.borrow_mut() = NOW;
+        *b_state.now_ms.borrow_mut() = NOW;
+        fixtures(&b_state, &b_data).await;
+        let mut a = Console::new(&a_cfg, &a_state, &a_state, &NoApi);
+        a.trust_key = Some(trust_key(&SECRET_A));
+        assert!(
+            !a.selects_imports(),
+            "home-a selects nothing: no tab of its own"
+        );
+        let mut b = Console::new(&b_cfg, &b_state, &b_state, &NoApi);
+        b.content = Some(&b_data);
+        let web = To::new(&b);
+
+        let reads = a.peer_reads(&web, &env(1)).await;
+        assert!(reads[0].errors.is_empty(), "{:?}", reads[0].errors);
+        let shared = reads[0].imports.as_ref().expect("imports");
+        assert_eq!(
+            shared.selection,
+            Some(SharedSelection {
+                pin: Some("^0.4".into()),
+                account: "backblaze:home-b".into(),
+                endpoint: "https://s3.example.test".into(),
+                region: "us-west-004".into(),
+                bucket: "photos-b".into(),
+                prefix: "2024/".into(),
+                into: Some("home-b-data".into()),
+            })
+        );
+        assert_eq!(shared.runs.len(), 3);
+        // The keys' names and the runs' paths and error text still never cross.
+        let text = serde_json::to_string(&reads).unwrap();
+        for never in [
+            "SOURCE_KEY_ID",
+            "SOURCE_SECRET",
+            "${",
+            KEY,
+            "holiday",
+            PREFIX,
+            BUCKET,
+            "appr-",
+        ] {
+            assert!(!text.contains(never), "{never} in {text}");
+        }
+
+        // What the page reads for `#imports`: home-b's tab first (home-a has none of its own),
+        // its selection read only, its runs, and the form filled from the selection.
+        let (_, v) = json_of(&pigeon_web_console::host::peers_view(
+            &reads,
+            a.selects_imports(),
+        ));
+        assert_eq!(v["tabs"], "", "one tab needs no bar");
+        let tab = &v["imports"][0];
+        assert_eq!(tab["space"], "home-b");
+        let html = tab["html"].as_str().unwrap();
+        assert!(
+            html.contains("<dt>Bucket</dt><dd><code>photos-b</code></dd>"),
+            "{html}"
+        );
+        assert!(html.contains("<dt>Imports into</dt><dd><code>home-b-data</code></dd>"));
+        assert!(html.contains("href=\"#imports/@home-b/r-run\""));
+        assert!(html.contains(
+            "value=\"backblaze:home-b\" autocomplete=\"off\" spellcheck=\"false\" readonly>"
+        ));
+        assert_eq!(html.matches("data-remote-run-stop").count(), 2);
+        for run in ["r-run", "r-busy", "r-stopped"] {
+            assert!(tab["runs"][run].is_string(), "{run}");
+        }
+    });
+}
+
+#[test]
+fn a_start_proposed_from_the_filled_form_is_the_one_the_typed_form_files() {
+    pollster::block_on(async {
+        let a_cfg = home_a_runs();
+        let b_cfg = home_b_selecting();
+        let (a_state, b_state, b_data) = (Memory::default(), Memory::default(), Memory::default());
+        *a_state.now_ms.borrow_mut() = NOW;
+        *b_state.now_ms.borrow_mut() = NOW;
+        let owner = Owner::enrol(&a_state).await;
+        let mut a = Console::new(&a_cfg, &a_state, &a_state, &NoApi);
+        a.trust_key = Some(trust_key(&SECRET_A));
+        let mut b = Console::new(&b_cfg, &b_state, &b_state, &NoApi);
+        b.content = Some(&b_data);
+        let web = To::new(&b);
+
+        // The form as the tab fills it from the shared selection, the editable fields then set
+        // as F3's typed form sets them: the same form.
+        let reads = a.peer_reads(&web, &env(1)).await;
+        let sel = reads[0]
+            .imports
+            .as_ref()
+            .unwrap()
+            .selection
+            .as_ref()
+            .unwrap();
+        let mut form = StartForm::from_shared(sel);
+        form.dry_run = true;
+        form.max_minutes = Some(30);
+        form.reason = "a first look".into();
+        let typed = form_body();
+        assert_eq!(serde_json::to_value(&form).unwrap(), typed["form"]);
+        let filled = json!({"platform": "home-b.example.test", "space": "home-b", "form": form});
+
+        // Checked, then proposed from each: two proposals by home-a's owner, the same subject
+        // but for the run id each mints.
+        let (status, checked) = ask(&a, &owner, &web, REMOTE_RUN_CHECK, filled.clone(), 2).await;
+        assert_eq!(status, 200, "{checked}");
+        let mut subjects = Vec::new();
+        for (body, seed) in [(filled, 3), (typed, 4)] {
+            let (status, proposed) = ask(&a, &owner, &web, REMOTE_RUN_START, body, seed).await;
+            assert_eq!(status, 200, "{proposed}");
+            let p = kept(&b_state, proposed["id"].as_str().unwrap()).await;
+            assert_eq!(p.by, "owner@home-a.example.test");
+            let w = p.write.as_ref().unwrap();
+            assert_eq!(w.bundle.0.len(), 1);
+            let mut subject = w.bundle.0[0].clone();
+            assert_eq!(
+                subject.to,
+                Address::new("home-b", pigeon_buckets_import::NAME, "start")
+            );
+            assert_eq!(subject.change["run"], proposed["run"]);
+            subject.change["run"] = json!("");
+            subjects.push(subject);
+        }
+        assert_eq!(subjects[0], subjects[1]);
+        let jobs: Vec<JobSpec> = subjects
+            .iter()
+            .map(|s| serde_json::from_value(s.change.clone()).unwrap())
+            .collect();
+        assert_eq!(jobs[0].dest.bucket, "home-b-data");
+        assert_eq!(jobs[0].source.prefix(), "2024/");
     });
 }

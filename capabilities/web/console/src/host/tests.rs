@@ -73,6 +73,7 @@ fn view<'a>(
             size: DECIDED_PAGE,
         },
         peers: false,
+        imports: false,
     }
 }
 
@@ -365,7 +366,10 @@ fn a_trusted_space_s_proposals_are_read_after_the_page() {
     let mut first = view(vec![], vec![], 0);
     first.peers = true;
     let body = page(&first).body();
-    assert!(body.contains("<body data-peers=\"true\">") && body.contains("id=\"peers-status\""));
+    assert!(
+        body.contains("<body data-peers=\"true\" data-imports=\"false\">")
+            && body.contains("id=\"peers-status\"")
+    );
     // Trusted spaces come last in Settings.
     let tokens = body.find("data-panel=\"tokens\"").unwrap();
     assert!(
@@ -374,7 +378,7 @@ fn a_trusted_space_s_proposals_are_read_after_the_page() {
     );
     assert!(!body.contains("home-b"));
 
-    let (html, j) = body_of(&peers_view(&peers));
+    let (html, j) = body_of(&peers_view(&peers, false));
     assert!(html.contains("<h2>Trusted spaces</h2>"));
     assert!(html.contains("<code>home-b</code> on platform-b.example.test"));
     assert!(
@@ -404,7 +408,7 @@ fn a_trusted_space_s_proposals_are_read_after_the_page() {
     if let Some(ps) = waiting[0].proposals.as_mut() {
         ps[0].status = "waiting".into();
     }
-    let (_, j) = body_of(&peers_view(&waiting));
+    let (_, j) = body_of(&peers_view(&waiting, false));
     assert!(j["waiting"].as_str().unwrap().contains(
         "data-remote-approve data-platform=\"platform-b.example.test\" data-space=\"home-b\" \
          data-id=\"p&lt;1&gt;\" data-digest=\"d1\" data-kind=\"plan\""
@@ -415,7 +419,7 @@ fn a_trusted_space_s_proposals_are_read_after_the_page() {
     if let Some(ps) = write[0].proposals.as_mut() {
         ps[0].write = Some("buckets.import.start".into());
     }
-    let (_, j) = body_of(&peers_view(&write));
+    let (_, j) = body_of(&peers_view(&write, false));
     let card = j["waiting"].as_str().unwrap();
     assert!(card.contains("data-kind=\"write\""), "{card}");
     assert!(
@@ -423,7 +427,7 @@ fn a_trusted_space_s_proposals_are_read_after_the_page() {
         "{card}"
     );
     waiting[0].approver = false;
-    let (_, j) = body_of(&peers_view(&waiting));
+    let (_, j) = body_of(&peers_view(&waiting, false));
     assert!(!j.to_string().contains("data-remote-approve"));
 }
 
@@ -542,7 +546,7 @@ fn a_trusted_space_s_proposer_keys_are_added_and_revoked_with_a_passkey() {
         errors: vec![],
         tools: vec![],
     };
-    let view = |peers: &[PeerRead]| body_of(&peers_view(peers)).0;
+    let view = |peers: &[PeerRead]| body_of(&peers_view(peers, false)).0;
     // Not shared: no list, but a request can still be pasted.
     let body = view(std::slice::from_ref(&peer));
     assert!(body.contains(
@@ -579,4 +583,114 @@ fn a_trusted_space_s_proposer_keys_are_added_and_revoked_with_a_passkey() {
     assert!(!body.contains("<script>") && !body.contains("style=\""));
     assert!(SCRIPT.contains(REMOTE_PROPOSER_BEGIN) && SCRIPT.contains(REMOTE_PROPOSER_FINISH));
     assert!(SCRIPT.contains("[data-proposer-add]") && SCRIPT.contains("[data-proposer-revoke]"));
+}
+
+#[test]
+fn imports_are_one_view_with_a_tab_for_this_space_and_each_trusted_space() {
+    use super::federation::{IMPORTS, PeerRead, SECRETS};
+    use super::imports::shared::{SharedRun, SharedRuns, SharedSelection};
+    use super::secrets::{SharedSecrets, SharedWaiting};
+    let peer = PeerRead {
+        space: "home-b".into(),
+        platform: "home-b.example.test".into(),
+        proposals: None,
+        account: None,
+        proposers: None,
+        secrets: Some(SharedSecrets {
+            slots: vec![],
+            waiting: vec![SharedWaiting {
+                id: "00aa".into(),
+                capability: "buckets.import".into(),
+                slot: "SOURCE_SECRET".into(),
+                hash: "h".repeat(43),
+                by: "cli-key".into(),
+                created_ms: 0,
+                expires_ms: 1,
+                status: "waiting".into(),
+            }],
+        }),
+        imports: Some(SharedRuns {
+            runs: vec![SharedRun {
+                run: "r-1".into(),
+                status: "running".into(),
+                created_ms: 0,
+                started_ms: None,
+                updated_ms: None,
+                ended_ms: None,
+                counters: None,
+                read_rate: None,
+                eta_s: None,
+                conflicts: 0,
+                failures: 0,
+                error: false,
+            }],
+            total: 1,
+            selection: Some(SharedSelection {
+                account: "backblaze:home-b".into(),
+                bucket: "photos-b".into(),
+                ..SharedSelection::default()
+            }),
+        }),
+        approver: true,
+        errors: vec![],
+        tools: vec![IMPORTS.into(), SECRETS.into()],
+    };
+    // The page says whether this space has a tab of its own.
+    let mut v = view(vec![], vec![], 0);
+    v.peers = true;
+    v.imports = true;
+    let body = page(&v).body();
+    assert!(body.contains("<body data-peers=\"true\" data-imports=\"true\">"));
+    assert!(body.contains("<main id=\"imports\" hidden"));
+
+    // The trusted spaces' read carries the tab bar and each tab, with its runs' views.
+    let (settings, j) = body_of(&peers_view(std::slice::from_ref(&peer), true));
+    let tabs = j["tabs"].as_str().unwrap();
+    assert!(tabs.contains("href=\"#imports\" data-tab=\"\"") && tabs.contains("This space"));
+    assert!(tabs.contains("href=\"#imports/@home-b\" data-tab=\"home-b\""));
+    let tab = &j["imports"][0];
+    assert_eq!(
+        (tab["space"].as_str(), tab["platform"].as_str()),
+        (Some("home-b"), Some("home-b.example.test"))
+    );
+    let html = tab["html"].as_str().unwrap();
+    assert!(
+        html.contains("href=\"#imports/@home-b/r-1\"") && html.contains("data-remote-run-stop")
+    );
+    assert!(html.contains("readonly") && html.contains(".pigeon/space.toml"));
+    assert!(
+        tab["runs"]["r-1"]
+            .as_str()
+            .unwrap()
+            .contains("<code>r-1</code>")
+    );
+    // Its keys are approved in the tab, and Settings links to it instead: one place only.
+    assert!(html.contains("data-remote-secret-approve"));
+    assert!(!settings.contains("data-remote-secret-approve"));
+    assert!(!settings.contains("data-remote-run-"));
+    assert!(settings.contains("<a href=\"#imports/@home-b\">Its imports and keys</a>"));
+    // Without a tab of its own, this space is not in the bar; with one tab, there is no bar.
+    let (_, j) = body_of(&peers_view(std::slice::from_ref(&peer), false));
+    assert_eq!(j["tabs"], "");
+    // A trusted space whose imports this console does not read keeps its keys in Settings.
+    let mut keys_only = peer.clone();
+    keys_only.tools = vec![SECRETS.into()];
+    keys_only.imports = None;
+    let (settings, j) = body_of(&peers_view(&[keys_only], true));
+    assert!(settings.contains("data-remote-secret-approve"));
+    assert_eq!(j["imports"], json!([]));
+
+    // The script routes `#imports`, `#imports/@<space>` and `#imports/@<space>/<run>`, opens
+    // the first trusted space when this space has no tab, and calls each remote path.
+    for s in [
+        "document.body.dataset.imports === \"true\"",
+        "parts[0].startsWith(\"@\")",
+        "tabs.find(x => x.space === at.space) : tabs[0]",
+        "t.runs[at.run]",
+        "/_pigeon/console/view/runs?page=",
+        "/_pigeon/console/view/run?run=",
+    ] {
+        assert!(SCRIPT.contains(s), "{s}");
+    }
+    assert!(STYLE.contains(".views.tabs{"));
 }

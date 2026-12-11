@@ -472,6 +472,9 @@ pub struct View<'a> {
     /// Whether the space reads trusted spaces of other platforms (`[[accept]]`): the script
     /// then asks for them ([`PEERS`]).
     pub peers: bool,
+    /// Whether this space selects `buckets.import`: its Imports view then has a tab of its
+    /// own, **This space**, opened by `#imports` (plan.md I1).
+    pub imports: bool,
 }
 
 /// Settings' This space.
@@ -667,7 +670,8 @@ fn peer_card(p: &federation::PeerRead, q: &federation::SharedProposal) -> String
 
 /// Settings' Trusted spaces: for each, what it shares, when its account was read, its recent
 /// proposals (read only: a waiting one this space approves is also a card under "Waiting for
-/// you"), and its proposer keys with Revoke and Issue.
+/// you"), its proposer keys with Revoke and Issue, and a link to its tab of Imports, where its
+/// runs and keys are (else its keys here).
 fn peers_section(peers: &[federation::PeerRead]) -> String {
     let mut h = String::from(
         "<section class=\"card\"><p class=\"label\">Federation</p><h2>Trusted spaces</h2>",
@@ -738,8 +742,17 @@ fn peers_section(peers: &[federation::PeerRead]) -> String {
             }
         }
         h.push_str(&peer_proposers(p));
-        h.push_str(&secrets::peer_secrets(p));
-        h.push_str(&imports::shared::peer_imports(p));
+        // Its imports and keys are its tab of Imports (plan.md I1): a waiting key is approved
+        // there only. A space without one (it shares no imports, or has nothing to import)
+        // keeps its keys here.
+        if imports::shared::has_tab(p) {
+            h.push_str(&format!(
+                "<p><a href=\"#imports/@{}\">Its imports and keys</a> are under Imports.</p>",
+                esc(&p.space)
+            ));
+        } else {
+            h.push_str(&secrets::peer_secrets(p));
+        }
         h.push_str("</article>");
     }
     h.push_str("</section>\n");
@@ -845,8 +858,8 @@ const OLDER_ON_OPEN: &str = " &middot; older pages load when you open them";
 pub fn page(v: &View<'_>) -> Reply {
     let mut h = head("Console");
     h.push_str(&format!(
-        "<body data-peers=\"{}\">\n",
-        if v.peers { "true" } else { "false" }
+        "<body data-peers=\"{}\" data-imports=\"{}\">\n",
+        v.peers, v.imports
     ));
     h.push_str(&top_bar(v));
     h.push_str(
@@ -939,9 +952,10 @@ pub fn decided_view(space: &str, p: &Paged<ProposalView<'_>>) -> Reply {
 }
 
 /// What the trusted spaces hold ([`PEERS`]): the cards of their proposals that wait for this
-/// space, each space and how many of its wait (for the switcher), and Settings' Trusted
-/// spaces.
-pub fn peers_view(peers: &[federation::PeerRead]) -> Reply {
+/// space, each space and how many of its wait (for the switcher), Settings' Trusted spaces,
+/// and the Imports view's tabs (plan.md I1): `tabs`, the tab bar (`this`: whether this space
+/// has a tab of its own), and `imports`, each trusted space's tab with its runs' views.
+pub fn peers_view(peers: &[federation::PeerRead], this: bool) -> Reply {
     let mut waiting = String::new();
     let mut spaces = Vec::new();
     for p in peers {
@@ -968,6 +982,27 @@ pub fn peers_view(peers: &[federation::PeerRead]) -> Reply {
             "spaces": spaces,
             "html": peers_section(peers),
             "count": peers.len(),
+            "tabs": imports::shared::tabs(this, peers),
+            "imports": peers
+                .iter()
+                .filter(|p| imports::shared::has_tab(p))
+                .map(|p| {
+                    let runs: serde_json::Map<String, Value> = p
+                        .imports
+                        .iter()
+                        .flat_map(|s| &s.runs)
+                        .filter_map(|r| {
+                            imports::shared::peer_run(p, &r.run).map(|h| (r.run.clone(), json!(h)))
+                        })
+                        .collect();
+                    json!({
+                        "space": p.space,
+                        "platform": p.platform,
+                        "html": imports::shared::peer_tab(p),
+                        "runs": runs,
+                    })
+                })
+                .collect::<Vec<_>>(),
         }),
     )
 }
@@ -1408,14 +1443,57 @@ on("[data-remote-secret-approve]", async el => {
 on("[data-remote-secret-clear]", async el => { await post("/_pigeon/console/remote/secret/clear", remoteSlot(el)); location.reload(); });
 let runsPage = 0;
 let checked = null;
-const shownRun = () => decodeURIComponent(location.hash.split("/")[1] || "");
+const dec = s => { try { return decodeURIComponent(s); } catch (e) { return s; } };
+function importsAt() {
+  const parts = location.hash.split("/").slice(1).map(dec);
+  if (parts[0] && parts[0].startsWith("@")) { return { space: parts[0].slice(1), run: parts[1] || "" }; }
+  return { space: "", run: parts[0] || "" };
+}
+function tab(space) {
+  $$("#imports-body .tabs a").forEach(a => a.setAttribute("aria-current", a.dataset.tab === space ? "page" : "false"));
+}
+function note(box, text) {
+  const s = document.createElement("section");
+  s.className = "card";
+  const p = document.createElement("p");
+  p.className = "empty";
+  p.textContent = text;
+  s.append(p);
+  box.append(s);
+}
 async function runs() {
   const box = $("#imports-body");
   if (!box) { return; }
-  const run = shownRun();
-  const j = await read(run ? "/_pigeon/console/view/run?run=" + encodeURIComponent(run) : "/_pigeon/console/view/runs?page=" + (runsPage + 1));
-  box.innerHTML = j.html;
+  const shown = location.hash;
+  const at = importsAt();
+  const here = document.body.dataset.imports === "true";
+  const theirs = document.body.dataset.peers === "true" ? readPeers().catch(() => null) : Promise.resolve(null);
   checked = null;
+  if (at.space || !here) {
+    const j = await theirs;
+    const tabs = (j && j.imports) || [];
+    const t = at.space ? tabs.find(x => x.space === at.space) : tabs[0];
+    if (location.hash !== shown) { return; }
+    if (t) {
+      box.innerHTML = j.tabs || "";
+      if (!at.run) { box.insertAdjacentHTML("beforeend", t.html); }
+      else if (Object.prototype.hasOwnProperty.call(t.runs, at.run)) { box.insertAdjacentHTML("beforeend", t.runs[at.run]); }
+      else { note(box, "Run " + at.run + " is not among the latest runs " + t.space + " shares."); }
+      tab(t.space);
+      return;
+    }
+    if (at.space) {
+      box.innerHTML = (j && j.tabs) || "";
+      note(box, "This console reads no imports of " + at.space + ".");
+      return;
+    }
+  }
+  const j = await read(at.run ? "/_pigeon/console/view/run?run=" + encodeURIComponent(at.run) : "/_pigeon/console/view/runs?page=" + (runsPage + 1));
+  if (location.hash !== shown) { return; }
+  box.innerHTML = j.html;
+  theirs.then(p => {
+    if (p && p.tabs && location.hash === shown && !box.querySelector(".tabs")) { box.insertAdjacentHTML("afterbegin", p.tabs); tab(""); }
+  });
 }
 function startForm() {
   const f = $("#run-start");
@@ -1612,6 +1690,7 @@ input{min-height:32px;padding:0 10px;border-radius:var(--radius);border:1px soli
 .tag.run-running,.tag.run-done{color:var(--green)}.tag.run-failed,.tag.run-stopping{color:var(--orange)}.run-error td{padding-top:0}
 .fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}.field{display:grid;gap:4px;font-size:12px;color:var(--fg-2)}.field.check{display:flex;align-items:center;gap:8px;grid-column:1/-1}
 .checked{margin-top:4px}
+.views.tabs{margin:0;flex-wrap:wrap}.field input[readonly]{background:transparent;border-style:dashed;color:var(--fg-2)}
 #msg{min-height:1.4em;margin:0;color:var(--fg-2)}
 @media (max-width:640px){.bar{padding:12px 16px}main{padding:24px 16px 40px}.brand{flex:1 1 100%;flex-wrap:wrap;row-gap:6px}.views{margin-left:-10px;flex-basis:100%}.panel table{display:block;overflow-x:auto;white-space:nowrap}.right{flex:1 1 100%}.switcher{min-width:0;flex:1 1 auto}.lines li{grid-template-columns:64px minmax(0,1fr);gap:8px}}
 "##

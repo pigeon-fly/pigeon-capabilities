@@ -1591,7 +1591,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "hex",
  "pigeon-content-manifest",
