@@ -1677,3 +1677,27 @@ Open, to settle in the phase named:
 - **Cost:** R2 storage for 1.5 TB (about 22 USD a month at R2's list price), and B2's
   per-`GET` charge for roughly 200,000 range reads (cents). Data from B2 to Cloudflare carries
   no egress charge. To be confirmed against both providers' current prices before V8.
+
+**Found on the way (V5).** Built without `limits.cpu_ms` (kept out of release A). Re-arming
+was already at once: the alarm answers now whenever a running run has no `sleep` pending, and
+the Importer sets its alarm 0 ms ahead; only an alarm that fails waits a minute. `SLICE_MS`
+(20 s) is read only through `Host::slice_ms`. What went between effects, measured on the
+fakes (four shards of 500 small objects, the source at 100 ms a request, the state bucket at
+50 ms an operation, 5 s slices): about 21 state-bucket operations an alarm, most in turn
+(two listings and five record reads in `pick_up`, a `GET` and `PUT` per run's record, and the
+parent's sums: four shard reads, then its own `GET` and `PUT`), 16.6% of shard wall time
+idle; 2.6% with a free state bucket (the rest is each slice's tail and the shards' uneven
+ends). Reading at once (both listings, the changed records, the shards' records) and summing
+from the records the alarm just wrote: 17 operations, 9.1%. Keeping a running run's record
+every `KEEP_SLICES` (3) slices or `KEEP_MS` (60 s), whichever is first, and summing a sharded
+run only after an alarm that kept a shard's: 9 operations, 6.1%. A status change (taken,
+ended, failed, idle) or a `sleep` is kept at once; the snapshot is still saved every slice.
+So a running run's figures in its record, its view and `pigeon status` are now at most about
+a minute old, not a slice (T0's note). `RunRow` gains `kept_ms` and `unkept`, both defaulted:
+a row 0.10.0 wrote keeps its record at its next slice. At 20 s slices these costs are a
+quarter of the fakes' share, so they do not explain the test run's quarter idle alone. What
+remains, for V0's `idle_ms` to split: memory waits behind large objects (V1, V2), and the
+alarm's tail: every run of an alarm waits for the slowest's last batch past the deadline, so
+one shard's large `put` idles the others; V3's shard objects end that. V0's `idle_ms` should
+be measured per run as its slice's wall time from the alarm's start to its end, so it counts
+that tail.
