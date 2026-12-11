@@ -1132,7 +1132,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "base64",
  "pigeon-kit",

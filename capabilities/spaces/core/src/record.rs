@@ -165,12 +165,23 @@ impl Record {
             .any(|b| b.name.eq_ignore_ascii_case(host))
     }
 
-    /// Whether the space receives mail at `zone`'s apex itself: `email.receive` is on and its
-    /// `domain` (the primary zone when unset) is `zone`.
+    /// Whether the space receives mail at `zone`'s apex itself: `email.receive` is on and
+    /// `zone` is one of its `domains` (plan.md M) or, without them, its `domain` (the primary
+    /// zone when unset).
     pub fn mail_at_apex(&self, zone: &str) -> bool {
         let Some(sel) = self.capabilities.get(RECEIVE) else {
             return false;
         };
+        if let Some(domains) = sel
+            .options
+            .get("domains")
+            .and_then(Value::as_object)
+            .filter(|d| !d.is_empty())
+        {
+            return domains
+                .keys()
+                .any(|d| d.trim_end_matches('.').eq_ignore_ascii_case(zone));
+        }
         let domain = sel
             .options
             .get("domain")
