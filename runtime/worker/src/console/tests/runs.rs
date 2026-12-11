@@ -92,6 +92,7 @@ fn queued(run: &str, status: &str, queued_ms: i64) -> Queued {
         stop_asked_ms: None,
         error: None,
         parent: None,
+        scan: None,
     }
 }
 
@@ -190,6 +191,7 @@ fn fixtures(site: &Memory, content: &Memory) {
         budget_spent: false,
         timings: None,
         error: None,
+        scan: None,
     };
     block(put_json(
         content,

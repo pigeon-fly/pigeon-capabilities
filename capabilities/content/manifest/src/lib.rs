@@ -6,7 +6,10 @@
 //! - [`ManifestLine`], [`Origin`] (with [`MailOrigin`]), [`Member`], [`line_id`],
 //!   [`bound_line`], and [`complete`], the proof that an archive was opened completely.
 //! - [`Counters`], [`Checkpoint`], [`Resume`], [`Status`], [`Report`], the keys and
-//!   [`run_id`]; [`Timings`], where a run's time goes, by effect ([`TIMED`]).
+//!   [`run_id`]; [`Timings`], where a run's time goes, by effect ([`TIMED`]), with its wall
+//!   and idle time and the most memory and subrequests of an alarm (plan.md V0).
+//! - [`Scan`]: what listing a whole source says of it, by size and top-level prefix, and the
+//!   time a run of it has left ([`Scan::eta_s`], plan.md V0).
 //! - [`Tally`]: counting lines as they are recorded, and the report at the end.
 //! - [`cut`]: open lines as parts and the checkpoints between them.
 //!
@@ -17,6 +20,7 @@ pub mod codes;
 pub mod line;
 pub mod parts;
 pub mod run;
+pub mod scan;
 pub mod tally;
 
 pub use line::{
@@ -25,10 +29,12 @@ pub use line::{
 };
 pub use parts::{Part, cut, parse};
 pub use run::{
-    Activity, Checkpoint, Counters, FENCE, LIST_CAP, PART_BYTES, PART_LINES, Report, Resume,
-    RunState, Status, TIMED, TOP_DUPLICATES, Timing, Timings, checkpoint_key, fenced, is_fenced,
-    job_key, manifest_part, part_key, rate, report_key, run_id, run_prefix, status_key, valid_run,
+    Activity, Checkpoint, Counters, FENCE, LIST_CAP, OTHER_PROBLEM, PART_BYTES, PART_LINES,
+    PROBLEMS_MAX, Report, Resume, RunState, Status, TIMED, TOP_DUPLICATES, Timing, Timings,
+    checkpoint_key, fenced, is_fenced, is_problem_code, job_key, manifest_part, part_key, rate,
+    report_key, run_id, run_prefix, status_key, valid_run,
 };
+pub use scan::{Count, SCAN_PREFIXES, SCAN_SIZES, Scan, top_prefix};
 pub use tally::{DUP_CAP, Ending, Tally};
 
 use pigeon_kit::declare::code;

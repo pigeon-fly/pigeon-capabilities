@@ -656,6 +656,7 @@ impl World {
             stop_asked_ms: None,
             error: None,
             parent: None,
+            scan: None,
         };
         block(put_json(&self.state, &run_key(&job.run), &q)).unwrap();
     }
@@ -1112,6 +1113,30 @@ fn small_parts<'a>(
     h
 }
 
+/// The content bucket's objects, with what an alarm held and asked (plan.md V0) left out of
+/// the run files' timings, and so the bytes of the run files recorded (which hold them):
+/// those depend on how the run was sliced, the rest does not.
+fn objects_but_alarms(world: &World) -> BTreeMap<String, Obj> {
+    let mut objects = world.content.objects.borrow().clone();
+    for (k, o) in objects.iter_mut() {
+        if !(k.ends_with("/status.json") || k.ends_with("/report.json")) {
+            continue;
+        }
+        let Ok(mut v) = serde_json::from_slice::<Value>(&o.bytes) else {
+            continue;
+        };
+        if let Some(t) = v.get_mut("timings").and_then(Value::as_object_mut) {
+            t.remove("peak_bytes");
+            t.remove("subrequests");
+            if let Some(r) = t.get_mut("effects").and_then(|e| e.get_mut("record")) {
+                r["bytes"] = json!(0);
+            }
+        }
+        o.bytes = serde_json::to_vec(&v).unwrap();
+    }
+    objects
+}
+
 fn report(world: &World, run: &str) -> Value {
     world.content.json(&format!(
         "{}report.json",
@@ -1147,8 +1172,8 @@ fn a_run_in_slices_of_one_batch_ends_as_a_run_in_one_slice() {
     assert!(alarms > 20, "{alarms} alarms");
     assert_eq!(cut.status("run-1"), Status::Done);
     assert_eq!(
-        *cut.content.objects.borrow(),
-        *whole.content.objects.borrow(),
+        objects_but_alarms(&cut),
+        objects_but_alarms(&whole),
         "the same objects, byte for byte"
     );
     assert_eq!(*cut.db.index.borrow(), *whole.db.index.borrow());
@@ -1315,7 +1340,7 @@ fn each_effect_is_timed_and_its_figures_reach_the_record_the_report_and_the_shar
             count("lookup"),
             count("stage") + count("stage_large"),
             count("head"),
-            count("put")
+            count("put") + count("put_large")
         ),
         (3, 3, 7, 6, 6),
         "{t:?}"
@@ -1330,7 +1355,16 @@ fn each_effect_is_timed_and_its_figures_reach_the_record_the_report_and_the_shar
         SOURCE_BYTES
     );
     assert_eq!(c["bytes_read"].as_u64(), Some(SOURCE_BYTES));
-    assert_eq!(Some(t.effects["put"].bytes), c["uploaded_bytes"].as_u64());
+    // And its put is `put_large` (plan.md V0).
+    assert_eq!(count("put_large"), 2, "{t:?}");
+    assert_eq!(
+        Some(t.effects["put"].bytes + t.effects["put_large"].bytes),
+        c["uploaded_bytes"].as_u64()
+    );
+    // Its wall time, of which what no effect took is idle; the most an alarm held and asked.
+    assert!(t.wall_ms >= t.total_ms() && t.wall_ms > 0, "{t:?}");
+    assert_eq!(t.idle_ms, t.wall_ms - t.total_ms());
+    assert!(t.subrequests > 0 && t.peak_bytes > 0, "{t:?}");
     assert!(t.effects["list"].bytes > 0 && t.effects["write"].bytes > 0);
     assert!(t.effects["head"].bytes == 0 && t.effects["lookup"].bytes == 0);
     assert_eq!((t.objects, t.bytes_read), (7, SOURCE_BYTES));
@@ -1871,10 +1905,7 @@ fn a_zip_walked_across_lost_isolates_ends_as_one_walked_at_once() {
         assert!(alarms < 200);
     }
     assert_eq!(cut.status("run-1"), Status::Done);
-    assert_eq!(
-        *cut.content.objects.borrow(),
-        *whole.content.objects.borrow()
-    );
+    assert_eq!(objects_but_alarms(&cut), objects_but_alarms(&whole));
     // Not kept: every member is held, so the zip's own bytes are not written.
     let lines = whole.lines("run-1");
     let own = lines
@@ -2109,7 +2140,7 @@ fn a_large_object_is_staged_and_put_with_its_reads_and_writes_overlapped() {
         report(&whole, "run-1")["counters"]
     );
     // `stage` and `stage_large` (T4: objects of a chunk or more) count the bytes read from
-    // the source between them, `put` the bytes written.
+    // the source between them.
     let t = parts.queued("run-1").timings.unwrap();
     let u = whole.queued("run-1").timings.unwrap();
     let staged = |t: &pigeon_content_manifest::Timings| {
@@ -2120,10 +2151,16 @@ fn a_large_object_is_staged_and_put_with_its_reads_and_writes_overlapped() {
     };
     assert_eq!(staged(&t).1, SOURCE_BYTES);
     assert_eq!(staged(&t), staged(&u));
-    assert_eq!(
-        (t.effects["put"].count, t.effects["put"].bytes),
-        (u.effects["put"].count, u.effects["put"].bytes),
-    );
+    // `put` and `put_large` (plan.md V0) the bytes written between them, the same whether the
+    // host's part is small (here, so both large objects are `put_large`) or not.
+    let put = |t: &pigeon_content_manifest::Timings| {
+        ["put", "put_large"]
+            .iter()
+            .filter_map(|e| t.effects.get(*e))
+            .fold((0, 0), |(c, b), x| (c + x.count, b + x.bytes))
+    };
+    assert_eq!(put(&t), put(&u));
+    assert_eq!(t.effects["put_large"].count, 2);
     parts.assert_no_secret();
 }
 
@@ -3039,4 +3076,83 @@ fn keeping_records_every_few_slices_cuts_the_state_bucket_s_share_of_the_wall_ti
     assert!(ops_3 * 3 < ops_1 * 2, "{ops_3} against {ops_1}");
     assert!(wall_3 < wall_1, "{wall_3} ms against {wall_1} ms");
     assert!(idle(wall_3, effects_3) < idle(wall_1, effects_1));
+}
+
+/// A scan (plan.md V0) lists the source under its prefix and nothing else: no object read,
+/// looked up, staged or written, no manifest line; its record and report hold the count, the
+/// bytes, the sizes and the top-level prefixes, the shared read its counts alone, and a run of
+/// the same source then shows its time left.
+#[test]
+fn a_scan_lists_the_source_reads_nothing_and_gives_a_run_of_it_its_time_left() {
+    use pigeon_web_console::host::imports as view;
+    let world = World::new(&source());
+    filled(&world);
+    let mut j = job("scan-1");
+    j.scan = true;
+    world.queue(&j, &Budget::default());
+    let host = world.host();
+    block(host.start("scan-1")).unwrap();
+    world.drive(&host, "scan-1");
+    assert_eq!(
+        world.status("scan-1"),
+        Status::Done,
+        "{:?}",
+        world.queued("scan-1").error
+    );
+    assert_eq!(world.s3.gets.get(), 0, "no object read");
+    assert!(world.db.index.borrow().is_empty(), "nothing indexed");
+    let keys: Vec<String> = world.content.objects.borrow().keys().cloned().collect();
+    assert!(
+        keys.iter()
+            .all(|k| k.starts_with("ingest/runs/scan-1/") && !k.contains("/manifest/")),
+        "{keys:?}"
+    );
+    let q = world.queued("scan-1");
+    let scan = q.scan.clone().expect("the record keeps the scan");
+    assert_eq!((scan.objects, scan.bytes), (7, SOURCE_BYTES));
+    assert_eq!(scan.sizes[0].objects, 7);
+    assert_eq!(scan.prefixes[""].objects, 6);
+    assert_eq!(scan.prefixes["d/"].objects, 1);
+    let r = report(&world, "scan-1");
+    assert_eq!(r["scan"]["objects"], 7, "{r}");
+    let t = q.timings.clone().expect("timed");
+    assert!(
+        t.effects.keys().all(|k| k == "list" || k == "record"),
+        "{t:?}"
+    );
+    // Shared: counts, never a prefix's name.
+    let shared = view::shared::shared_run(&view::row(crate::console::runs::head(&q), None, None));
+    assert!(shared.scan.as_ref().is_some_and(|s| s.prefixes.is_empty()));
+    assert!(!serde_json::to_string(&shared).unwrap().contains("d/"));
+    // A run of the same source, moving: its time left from the scan and its pace.
+    let mut running = world.queued("scan-1");
+    running.run = "run-2".into();
+    running.job.scan = false;
+    running.job.run = "run-2".into();
+    running.status = "running".into();
+    running.scan = None;
+    running.queued_ms += 1;
+    let mut pace = Timings {
+        objects: 3,
+        objects_per_s: 1.0,
+        ..Timings::default()
+    };
+    pace.add("stage", 3_000, 30);
+    running.timings = Some(pace);
+    let kept = [
+        crate::console::runs::head(&q),
+        crate::console::runs::head(&running),
+    ];
+    let mut row = view::row(crate::console::runs::head(&running), None, None);
+    view::with_eta(&mut row, &kept);
+    assert_eq!(
+        row.eta_s,
+        Some(4),
+        "four small objects left at one a second"
+    );
+    // A scan is refused with shards, so it is never split.
+    let mut sharded = job("scan-2");
+    sharded.scan = true;
+    sharded.shards = Some(2);
+    assert!(!sharded.check().is_empty());
 }

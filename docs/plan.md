@@ -1722,3 +1722,43 @@ stage again first makes about 1,030 subrequests, past the about 1,000 that V0 is
 per alarm will show whether a lower `skip_over` or V6 is needed first. An object of exactly
 16 MiB is staged in parts by the host though the machine's `multipart` is `size > SINGLE_MAX`
 (as before V2; its blob is the same).
+
+**Found on the way (V0).** Built: `put_large` (a put of `Host::chunk` bytes or more) is timed
+apart from `put`, as `stage_large` is, and shared as a `TIMED` effect. `Timings` gains
+`wall_ms` (the run's time since it started, with the runs it continues; summed over shards, so
+shard time), `idle_ms` (`wall_ms` less every effect's `ms`, computed when the figures are shown:
+`Timings::at`), `peak_bytes` and `subrequests` (maxima over the alarms that stepped the run:
+`Import::alarm`, set at the end of each run's slice from `Together::peak` and `Together::sent`,
+so a run that ends early in an alarm sees the alarm's count so far, not its total). All four are
+left out while 0, so a 0.10.0 snapshot and record read and resume unchanged; a continued run
+whose record predates them counts its effects' time as wall time (no idle time made up). A
+`subrequests` near 800 means the alarm stopped for the cap, not for its time; with `idle_ms`
+that is what V5 needs. **The scan:** `scan = true` on the start job; the machine's listing phase
+counts each page into `Import::scan` (`content.manifest::Scan`) and asks the next page, nothing
+else. It is checked restrictively: refused as a dry run (a scan writes nothing either way, so
+one spelling), with more than one shard (one listing is enough; a sharded scan would list the
+bucket n times), with `keys`, `only_keys`, `only_over`, `resume`/`resumes`, `revalidate` or
+`reopen_kept_archives`. So a stopped scan is not restarted from its checkpoint: it is started
+again (minutes, at about 1,600 listings for 1.6 million keys). Its figures are in the run's
+record (`Queued::scan`, kept at each slice) and its report (`Report::scan`). **Prefixes are
+paths:** the top-level prefixes (the first segment below the listed prefix, 200 by name in key
+order, the rest `other`) stay in the space's own record, report, run view and `pigeon status`;
+the federated `imports` read shares `Scan::shared` (count, bytes, sizes, large objects) and never
+a prefix. **Time left:** a moving run that is not a scan gets `eta_s` from the most recently
+queued scan of the same account, bucket and prefix that ended `done`, among the runs the console
+reads (the 20 most recently kept, `RUNS_SHOWN`): small objects left at the run's `objects_per_s`,
+plus large bytes left at `stage_large` bytes over `stage_large` + `put_large` ms. Summed over
+shards, that large rate is one object in flight's, so the estimate errs long while several large
+objects move at once (V2 and V3 make that the common case: the rate should then be divided by
+the objects in flight, which V2's accounting can give). Without such a scan, no time left is
+shown. A scan older than the 20 runs read is not found: start a new one. Open for the live
+check: the 108,641 objects and 222.8 GB of `pigeon-fly-damp-jazz-data`, and whether one alarm's
+`subrequests` reaches the cap with 4 shards. **Failed tries** (added after the live run, from about 18:40 UTC on
+2026-12-11, asked `stage` about twice per object at 0.8 objects/s, which fits a first try failing
+and a 2 s `BACKOFF_MS` pause): each effect's timing counts `retries` and `failed`, the timings
+count problem codes (`problems`, codes only, 32 by name, the rest `other`) and the time paused
+(`retry_sleep_ms`). Counted in the machine's `failed()` by the batch's first effect, so a
+batch of several asks (a flush) is counted as its first. An effect's `count` still includes its
+failed tries (the host times every try), so `count - retries - failed` is the tries that
+answered. `pigeon status` and the run views say them (`retries: stage 2 (buckets.s3.answer 2)`).
+They cross to an approver as counts and codes.

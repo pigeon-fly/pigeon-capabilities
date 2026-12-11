@@ -238,6 +238,12 @@ pub struct JobSpec {
     /// Reopen listed ZIPs instead of recording them unchanged.
     #[serde(default, skip_serializing_if = "ReopenKeptArchives::is_off")]
     pub reopen_kept_archives: ReopenKeptArchives,
+    /// A scan (plan.md V0): list the whole source under its prefix and nothing else (no
+    /// lookup, stage, head, put or manifest line), and report its count, bytes, sizes and
+    /// top-level prefixes (`content.manifest::Scan`). Approved as any start: it reads the
+    /// source with the space's key. Not a dry run, and of one shard, every key, from the start.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scan: bool,
 }
 
 impl JobSpec {
@@ -455,6 +461,28 @@ impl JobSpec {
             && (self.shards.is_none_or(|n| n <= 1 || r.len() != n as usize))
         {
             bad("resumes", "one resume for each of 2 to 8 shards");
+        }
+        if self.scan {
+            // A scan counts the whole source once: nothing that picks, splits or continues.
+            let refused: [(&str, bool); 9] = [
+                ("dry_run", self.dry_run),
+                ("shards", self.shard_count() > 1),
+                ("shard", self.shard.is_some()),
+                ("keys", self.keys.is_some()),
+                ("only_keys", self.only_keys.is_some()),
+                ("only_over", self.only_over.is_some()),
+                ("resume", self.resume.is_some() || self.resumes.is_some()),
+                ("revalidate", self.revalidate),
+                ("reopen_kept_archives", !self.reopen_kept_archives.is_off()),
+            ];
+            for (at, set) in refused {
+                if set {
+                    bad(
+                        at,
+                        "a scan lists the whole source once and writes nothing: not with this",
+                    );
+                }
+            }
         }
         if self.max_minutes == Some(0) {
             bad("max_minutes", "more than none");

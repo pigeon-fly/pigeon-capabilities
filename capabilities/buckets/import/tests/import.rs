@@ -494,3 +494,90 @@ fn rates_in_the_state_read_back_the_same() {
     }
     assert!(off > 0, "the parser is exact now: steady may go");
 }
+
+/// A run recorded by 0.4.2 (runtime 0.10.0: timings kept, no wall time, no scan) resumes
+/// unchanged, and a run that is not a scan still writes that shape; an alarm's peaks and the
+/// run's wall and idle time are kept from then on (plan.md V0).
+#[test]
+fn a_run_recorded_before_v0_resumes_and_measures_its_idle_time() {
+    let env = Env::test();
+    let recorded = json!({
+        "job": job(),
+        "phase": "listing",
+        "started_ms": env.now_ms,
+        "asked": [{"effect": "list", "account": "backblaze:home-a",
+            "bucket": "example-source-bucket", "prefix": format!("{P}/"), "max_keys": 1000}],
+        "timings": {"effects": {"list": {"count": 1, "ms": 400, "bytes": 9000},
+            "stage_large": {"count": 1, "ms": 2000, "bytes": 30000000}},
+            "objects": 3, "bytes_read": 30000100, "bytes": 30000100,
+            "large_objects": 1, "large_bytes": 30000000,
+            "objects_per_s": 0.25, "bytes_per_s": 2500008.333}
+    });
+    let start = Import::load(recorded.clone()).expect("a 0.4.2 state reads");
+    let run = Run::start(start, RUN, &env);
+    let snap = run.snapshot();
+    let mut resumed = Run::<Import>::resume(snap.clone()).expect("resumes");
+    assert_eq!(resumed.machine.scan, None);
+    let saved = resumed.snapshot().state;
+    assert!(
+        saved.get("scan").is_none(),
+        "no scan kept for a run that is not one"
+    );
+    assert!(saved["timings"].get("wall_ms").is_none(), "{saved}");
+    assert_eq!(saved["timings"], recorded["timings"]);
+    // 10 s on: 2.4 s in effects, the rest idle.
+    let later = Env {
+        now_ms: env.now_ms + 10_000,
+        ..env.clone()
+    };
+    let t = resumed.machine.timings_now(&later);
+    assert_eq!((t.wall_ms, t.idle_ms), (10_000, 7_600));
+    resumed.machine.alarm(48 << 20, 640);
+    resumed.machine.alarm(16 << 20, 700);
+    let t = Run::<Import>::resume(resumed.snapshot())
+        .expect("resumes")
+        .machine
+        .timings_now(&later);
+    assert_eq!((t.peak_bytes, t.subrequests), (48 << 20, 700));
+    // It goes on: the listing asked again.
+    let Step::Do(again) = resumed.step(&env, None) else {
+        panic!("nothing asked");
+    };
+    assert!(
+        matches!(&again[0].effect, pigeon_buckets_import::Effect::Ask(a) if a.name() == "list")
+    );
+}
+
+/// A scan is part of the job (so of its subject), left out when false so a job before it
+/// keeps its digest; with shards, or as a dry run, it is refused.
+#[test]
+fn a_scan_is_in_the_subject_and_refused_with_what_it_does_not_do() {
+    let plain: pigeon_buckets_import::JobSpec = serde_json::from_value(job()).expect("a job");
+    assert!(!plain.scan);
+    assert!(
+        serde_json::to_value(&plain)
+            .expect("json")
+            .get("scan")
+            .is_none()
+    );
+    let mut j = job();
+    j["scan"] = json!(true);
+    let scan: pigeon_buckets_import::JobSpec = serde_json::from_value(j.clone()).expect("a job");
+    assert!(scan.check().is_empty(), "{}", scan.check());
+    for (k, v) in [
+        ("dry_run", json!(true)),
+        ("shards", json!(2)),
+        ("keys", json!([format!("{P}/a.txt")])),
+        ("revalidate", json!(true)),
+    ] {
+        let mut bad = j.clone();
+        bad[k] = v;
+        let bad: pigeon_buckets_import::JobSpec = serde_json::from_value(bad).expect("a job");
+        assert!(!bad.check().is_empty(), "{k} with a scan");
+    }
+    // One shard is no shards.
+    let mut one = j.clone();
+    one["shards"] = json!(1);
+    let one: pigeon_buckets_import::JobSpec = serde_json::from_value(one).expect("a job");
+    assert!(one.check().is_empty());
+}

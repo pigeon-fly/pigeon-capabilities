@@ -1,0 +1,6 @@
+summary = "A scan (plan.md V0) checks as a start does, and the check says it is one."
+tool = "check"
+input = { job = { run = "20261204-backblaze-home-a-example-source-bucket-0a1b2c", space = "home-a", source = { kind = "s3", account = "backblaze:home-a", endpoint = "https://s3.us-west-004.backblazeb2.com", region = "us-west-004", bucket = "example-source-bucket", prefix = "" }, dest = { endpoint = "https://00000000000000000000000000000001.r2.cloudflarestorage.com", bucket = "example-backup-bucket" }, scan = true, max_minutes = 60 }, started_ms = 0 }
+
+[expect]
+output = { ok = true, picks_up = false, scan = true, stop_at_ms = 3300000 }

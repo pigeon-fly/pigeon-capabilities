@@ -79,6 +79,8 @@ pub fn head(q: &Queued) -> RunHead<'_> {
             q.job.shard_count()
         },
         parent: q.parent.as_deref(),
+        scanning: q.job.scan,
+        scan: q.scan.as_ref(),
     }
 }
 
@@ -187,10 +189,15 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .collect()
             .await;
         self.mark("files");
+        let kept: Vec<RunHead<'_>> = runs.iter().map(head).collect();
         let rows: Vec<RunRow<'_>> = shown
             .iter()
             .zip(&files)
-            .map(|(q, st)| view::row(head(q), st.as_ref(), None))
+            .map(|(q, st)| {
+                let mut r = view::row(head(q), st.as_ref(), None);
+                view::with_eta(&mut r, &kept);
+                r
+            })
             .collect();
         let form = self.start_defaults();
         Ok(view::runs_view(
@@ -230,6 +237,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .iter()
             .map(|(s, st)| view::row(head(s), st.as_ref(), None))
             .collect();
+        // Its time left, from the latest scan of its source (plan.md V0): the kept runs are
+        // read only for a run that moves.
+        if view::moving(&q.status) && !q.job.scan {
+            let (runs, _) = self.runs().await.map_err(internal)?;
+            let kept: Vec<RunHead<'_>> = runs.iter().map(head).collect();
+            view::with_eta(&mut r, &kept);
+        }
         Ok(view::run_view(&r, rep.as_ref()))
     }
 
@@ -622,12 +636,14 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         for q in &shown {
             shards.push(self.shards_of(q).await);
         }
+        let kept: Vec<RunHead<'_>> = runs.iter().map(head).collect();
         let rows: Vec<RunRow<'_>> = shown
             .iter()
             .zip(&files)
             .zip(&shards)
             .map(|((q, st), sh)| {
                 let mut r = view::row(head(q), st.as_ref(), None);
+                view::with_eta(&mut r, &kept);
                 r.shards = sh
                     .iter()
                     .map(|(s, st)| view::row(head(s), st.as_ref(), None))
@@ -654,9 +670,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 
     /// The status's `runs`: the newest [`STATUS_RUNS`], each with its status, progress,
-    /// timings (plan.md T0) and error line.
+    /// timings (plan.md T0) and error line; a scan's figures, and a moving run's time left
+    /// from the latest scan of its source (plan.md V0).
     pub(super) async fn runs_status(&self) -> Result<Value, String> {
         let (runs, _) = self.runs().await?;
+        let kept: Vec<RunHead<'_>> = runs.iter().map(head).collect();
         let mut out = Vec::new();
         for q in runs.iter().take(STATUS_RUNS) {
             let mut v = json!({
@@ -668,6 +686,14 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 "updated_ms": q.updated_ms,
                 "error": q.error,
             });
+            if let Some(scan) = &q.scan {
+                v["scan"] = json!(scan);
+            }
+            let mut r = view::row(head(q), None, None);
+            view::with_eta(&mut r, &kept);
+            if let Some(eta) = r.eta_s {
+                v["eta_s"] = json!(eta);
+            }
             // A sharded run (plan.md T4): its figures are its shards' summed; each beneath.
             let shards = self.shards_of(q).await;
             if !shards.is_empty() {

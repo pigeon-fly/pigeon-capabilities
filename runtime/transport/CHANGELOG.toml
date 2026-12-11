@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.10"
+summary = "`imports::start_job` carries the start form's `scan` into the job (plan.md V0), so `pigeon import start --scan` and the console's form propose the same subject and the passkey approves a scan as any start; the job's check refuses a scan as a dry run or in shards. Built with `web.console` 0.10.0, `buckets.import` 0.4.3 and `content.manifest` 0.1.3."
+
+[[entry]]
 version = "0.1.9"
 summary = "`imports::start_job` carries the start form's `shards` into the job (plan.md T4; one shard is none, as before), so `pigeon import start --shards N` and the console's form propose the same subject and the passkey approves the count. Built with `web.console` 0.9.0 and `buckets.import` 0.4.2."
 
