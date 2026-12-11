@@ -79,7 +79,11 @@ site's manifest) and `identity.passkeys`.
   whichever zones forward to it: `add_destination` and a `pending` notice until it is
   verified. Removals (a rule or destination the ledger holds and the record no longer wants,
   a zone dropped from `domains` losing its rules: `remove_mail_rule`, `remove_destination`)
-  are deletes, the person's; Email Routing stays on and its records stay (`keep`). Mail
+  are deletes, the person's; a zone's Email Routing stays on and its records stay (`keep`).
+  A name pigeon turned Email Routing on for (a name lent for mail) that nothing wants mail at
+  any more gets `disable_email_routing` (a delete): Email Routing off, and the provider removes
+  the MX and SPF it wrote there (`removes`). Never a zone's apex, and only what the ledger
+  holds. Mail
   inline makes the space's Worker wanted even with no
   site. What the
   ledger holds and the record no longer wants (a custom domain, a wildcard, a console's client

@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.5"
+summary = "`needs`: `disable_email_routing` needs Zone Settings Write and DNS Write on its zone, as `enable_email_routing` does."
+
+[[entry]]
 version = "0.1.4"
 summary = "`Proposal::write`: a proposal may carry a capability write's approval (`approvals`' record: its subject, digest, approvers and one run) in place of a host plan; absent in what was kept before, which reads as before (plan.md B3)."
 

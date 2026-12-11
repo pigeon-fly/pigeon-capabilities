@@ -465,6 +465,26 @@ impl Account {
         ))
     }
 
+    /// Turns Email Routing off for `name` (a name under the zone): the provider removes the
+    /// MX and SPF records it wrote there. Cloudflare's "Disable Email Routing", the delete of
+    /// what [`Account::enable_routing`] posts.
+    pub fn disable_routing(&self, zone: &str, name: &str) -> Call<()> {
+        done(req(
+            Method::Delete,
+            format!("/zones/{}/email/routing/dns", seg(zone)),
+            Body::Json(json!({"name": name})),
+        ))
+    }
+
+    /// Deletes a DNS record that may be gone already (one the provider removes itself).
+    pub fn delete_dns_if_there(&self, zone: &str, id: &str) -> Call<()> {
+        done_or_gone(req(
+            Method::Delete,
+            format!("/zones/{}/dns_records/{}", seg(zone), seg(id)),
+            Body::None,
+        ))
+    }
+
     pub fn rules(&self, zone: &str) -> List<RuleInfo> {
         List::pages(format!("/zones/{}/email/routing/rules", seg(zone)), 50).fixed(RuleInfo::mend)
     }

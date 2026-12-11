@@ -19,7 +19,9 @@
 //!   account's): added, then a notice until each is verified.
 //! - What the ledger holds and the record no longer wants (a rule, a zone dropped from
 //!   `domains` with its rules, a destination no domain forwards to) is removed, a step the
-//!   person approves; Email Routing stays on and its records stay.
+//!   person approves; a zone's Email Routing stays on and its records stay. A name lent for
+//!   mail that is no longer has its Email Routing turned off, which removes the MX and SPF the
+//!   provider wrote there (plan.md L, step 8).
 //!
 //! A conflict in one zone's mail DNS stops that zone's Email Routing, not another's.
 
@@ -733,15 +735,63 @@ pub(crate) fn steps(
     for zone in ledger
         .email_routing
         .iter()
-        .filter(|z| !wanted_routing.contains(&z.as_str()))
+        .filter(|z| !wanted_routing.iter().any(|w| w.eq_ignore_ascii_case(z)))
     {
-        if a.routing_of(zone).is_some_and(|r| r.enabled) {
-            out.push(keep(
+        out.extend(unwanted_routing(zone, a));
+    }
+}
+
+/// Email Routing that pigeon turned on for `name` (the ledger holds it) and nothing wants any
+/// more. On a zone's apex it stays on, and its records stay: the zone may receive mail again,
+/// and its catch-all is the zone's. On a name under a zone (a name lent for mail, no longer
+/// lent for mail) it is turned off, and the provider removes the MX and SPF it wrote there:
+/// a name that does not receive mail answers no mail lookup. It is on when the read says so or
+/// the name still holds those records; the read names a lent name's routing only while it is
+/// lent for mail.
+fn unwanted_routing(name: &str, a: &Account) -> Option<Step> {
+    let on = a.routing_of(name).is_some_and(|r| r.enabled);
+    if a.zones.iter().any(|z| z.name.eq_ignore_ascii_case(name)) {
+        return on.then(|| {
+            keep(
                 "Email Routing",
-                zone,
+                name,
                 "it stays on, and its MX, SPF and DKIM records stay: no rule sends mail on",
-            ));
-        }
+            )
+        });
+    }
+    let removes: Vec<SeenDns> = a
+        .dns
+        .iter()
+        .filter(|d| {
+            pigeon_spaces_names::plan::DnsRecord::mail(name)
+                .iter()
+                .any(|w| same(&seen(w), d))
+        })
+        .cloned()
+        .collect();
+    if !on && removes.is_empty() {
+        return None;
+    }
+    Some(match a.zone_of(name) {
+        Some(z) => Step::DisableEmailRouting {
+            zone: name.to_ascii_lowercase(),
+            zone_id: z.id.clone(),
+            removes,
+        },
+        None => keep(
+            "Email Routing",
+            name,
+            "its zone is no longer in the account",
+        ),
+    })
+}
+
+fn seen(d: &pigeon_spaces_names::plan::DnsRecord) -> SeenDns {
+    SeenDns {
+        name: d.name.clone(),
+        kind: d.kind.clone(),
+        content: d.content.clone(),
+        proxied: d.proxied,
     }
 }
 
@@ -1107,6 +1157,59 @@ mod tests {
             .filter(|s| matches!(s, Step::EnableEmailRouting { .. }))
             .count();
         assert_eq!((adds, routing), (1, 2));
+    }
+
+    #[test]
+    fn email_routing_nothing_wants_goes_off_only_on_a_name_under_a_zone() {
+        let name = "rough-pear.example.test";
+        let mut dns: Vec<Value> = pigeon_spaces_names::plan::DnsRecord::mail(name)
+            .iter()
+            .map(|d| serde_json::json!({"name": d.name, "type": d.kind, "content": d.content}))
+            .collect();
+        dns.push(serde_json::json!({"name": "example.test", "type": "MX",
+            "content": "route1.mx.cloudflare.net"}));
+        let a: Account = serde_json::from_value(serde_json::json!({
+            "zones": [{"name": "example.test", "id": "zone-a", "active": true}],
+            "dns": dns,
+            "routing": [{"zone": "example.test", "enabled": true}],
+            "rules": [{"matches": "*@example.test", "worker": "w", "enabled": true}],
+        }))
+        .unwrap();
+        let ledger = Ledger {
+            email_routing: vec![
+                "example.test".into(),
+                name.into(),
+                "gone.example.org".into(),
+            ],
+            ..Ledger::default()
+        };
+        let mut out = Vec::new();
+        steps(&[], Some("w"), &[], &[], &a, &ledger, &mut out);
+        // The apex stays on; the name goes off with its MX and SPF; a name with nothing there
+        // and no zone read is left alone.
+        assert_eq!(out.len(), 2, "{out:#?}");
+        assert!(matches!(&out[0], Step::Keep { name: n, .. } if n == "example.test"));
+        match &out[1] {
+            Step::DisableEmailRouting {
+                zone,
+                zone_id,
+                removes,
+            } => {
+                assert_eq!((zone.as_str(), zone_id.as_str()), (name, "zone-a"));
+                assert_eq!(removes.len(), 4, "{removes:#?}");
+                assert!(removes.iter().all(|d| d.name == name));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            Ledger::default().after(&out[1]),
+            Ledger::default(),
+            "nothing to drop"
+        );
+        assert_eq!(
+            ledger.after(&out[1]).email_routing,
+            ["example.test", "gone.example.org"]
+        );
     }
 
     #[test]

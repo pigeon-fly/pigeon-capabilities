@@ -44,7 +44,7 @@ pub mod group {
     pub const ROUTES_WRITE: &str = "Workers Routes Write";
     /// Zone settings, Email Routing's status among them.
     pub const ZONE_SETTINGS_READ: &str = "Zone Settings Read";
-    /// Turning Email Routing on.
+    /// Turning Email Routing on and off.
     pub const ZONE_SETTINGS_WRITE: &str = "Zone Settings Write";
     /// Email Routing rules and the catch-all.
     pub const MAIL_RULES_READ: &str = "Email Routing Rules Read";
@@ -173,8 +173,9 @@ pub fn step_groups(step: &Step) -> StepGroups<'_> {
         | Step::RemoveClient { .. }
         | Step::AddRelyingParty { .. }
         | Step::RemoveRelyingParty { .. } => NONE,
-        // Turning routing on, after which the provider writes its MX, SPF and DKIM records.
-        Step::EnableEmailRouting { zone_id, .. } => {
+        // Turning routing on, after which the provider writes its MX, SPF and DKIM records;
+        // turning it off, after which the provider removes them.
+        Step::EnableEmailRouting { zone_id, .. } | Step::DisableEmailRouting { zone_id, .. } => {
             zone(&[], &[ZONE_SETTINGS_WRITE, DNS_WRITE], ZoneOf::Id(zone_id))
         }
         Step::SetMailRule { zone_id, .. } | Step::RemoveMailRule { zone_id, .. } => {

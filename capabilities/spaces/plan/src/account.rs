@@ -566,6 +566,7 @@ impl Ledger {
             S::AddRelyingParty { party, .. } => add(&mut l.parties, &party.id),
             S::RemoveRelyingParty { id } => drop(&mut l.parties, id),
             S::EnableEmailRouting { zone, .. } => add(&mut l.email_routing, zone),
+            S::DisableEmailRouting { zone, .. } => drop(&mut l.email_routing, zone),
             S::SetMailRule { matches, .. } => add(&mut l.mail_rules, matches),
             S::RemoveMailRule { matches, .. } => drop(&mut l.mail_rules, matches),
             S::AddDestination { email } => add(&mut l.destinations, email),

@@ -2078,3 +2078,18 @@ other console names as `aliases`; `pigeon status` names the console it reached. 
 name answers as before. Left for the second half: a lent request verified against the
 `[[lender]]` entry its `x-pigeon-lent` names (the Worker still pins the first), the own lease
 served in-process, the delegation fetch and the zone lender's mail.
+
+**L3 built** (spaces.plan 0.8.1, spaces.names 0.4.0): a borrower with a zone that lends carries a
+lender's steps for its own zone: the wildcard record and route to its own Worker, each mail
+lease's Email Routing, records and `mail@` rule, the zone's wildcard MX and SPF, the lease table
+and the lending key, while its custom domains, Email Routing and catch-all read as before. The
+own lease plans like any lease, ruled to the space's own Worker, with no origin and no forward
+destination of its own. A registration (`for = []`) plans nothing; once no row serves a zone, its
+wildcard, route and wildcard MX and SPF are removed, and a name that drops `mail` loses its rule
+and records (only what pigeon's ledger holds) and its Email Routing: `disable_email_routing`
+turns it off, and the provider removes the MX and SPF it wrote at the name, so the old name
+answers no mail lookup (spaces.plan 0.8.1, cloud.cloudflare 0.4.2: `DELETE
+/zones/{zone}/email/routing/dns` with the name, then any of those records left; cloud.tokens
+0.1.5). Only a name the ledger holds, never a zone's apex, whose Email Routing and catch-all stay.
+A borrower without a zone still lends nothing. Today's three shapes plan to the same
+digests as before (`spaces/plan/tests/zone_lender.rs`).

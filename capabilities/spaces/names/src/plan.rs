@@ -472,7 +472,9 @@ pub struct LenderPlan {
 
 /// The lender's plan input: for each zone it lends from, the wildcard record and route on its
 /// Worker; the lease table of its whole, unexpired leases on `today`. `lender_cookies` are the
-/// cookie names its zone sets for the whole zone.
+/// cookie names its zone sets for the whole zone. A row with `for = []` (a registration) plans
+/// nothing; the space's own lease (`Lend::own_lease`) is whole without a borrower's row, its
+/// mail ruled to the space's own Worker as any lease's.
 pub fn lender_plan(
     lender: &Record,
     borrowers: &[Record],
