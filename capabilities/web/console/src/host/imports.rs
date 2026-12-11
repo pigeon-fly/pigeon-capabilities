@@ -14,6 +14,13 @@
 //!   idle past `buckets.import`'s `MAX_IDLE_MS`, open question 16).
 //! - **Restart** ([`RUN_RESTART`]) and **Start** (the form, checked at [`RUN_CHECK`]): each is
 //!   proposed as a `buckets.import.start` write, which the owner approves with the passkey.
+//!
+//! **One view for every space** (plan.md I1): the top bar's Imports view has a tab for this
+//! space (`#imports`, when it selects `buckets.import`) and one for each trusted space that
+//! shares its imports (`#imports/@<space>`, a run of it at `#imports/@<space>/<run>`;
+//! [`shared::tabs`], [`shared::peer_tab`], [`shared::peer_run`]). `#imports` opens the first
+//! trusted space's tab when this space selects nothing. A run of this space stays at
+//! `#imports/<run>` (a run id never begins with `@`).
 
 use pigeon_content_manifest::{Checkpoint, Counters, Report, Status as RunFile};
 use pigeon_kit::machine::Progress;
@@ -379,45 +386,66 @@ fn run_tr(r: &RunRow<'_>) -> String {
 
 /// The start form's fields: the source, prefix, minutes, limits, why and dry run, each named
 /// as [`StartForm`]'s field. The space's own form and a trusted space's on an approver's
-/// console ([`shared::peer_imports`]) both read them by name.
+/// console ([`shared::peer_tab`]) both read them by name.
 pub fn form_fields(f: &StartForm) -> String {
-    let field = |name: &str, label: &str, value: &str, kind: &str| {
+    fields(f, false)
+}
+
+/// [`form_fields`] with the source (account, endpoint, region, bucket) read only: a trusted
+/// space's form, filled from its selection, which is changed only in its record (plan.md I1).
+pub fn source_fixed_fields(f: &StartForm) -> String {
+    fields(f, true)
+}
+
+fn fields(f: &StartForm, source_fixed: bool) -> String {
+    let field = |name: &str, label: &str, value: &str, kind: &str, fixed: bool| {
         format!(
             "<label class=\"field\"><span>{label}</span><input name=\"{name}\" type=\"{kind}\" \
-             value=\"{v}\" autocomplete=\"off\" spellcheck=\"false\"></label>",
+             value=\"{v}\" autocomplete=\"off\" spellcheck=\"false\"{ro}></label>",
             v = esc(value),
+            ro = if fixed { " readonly" } else { "" },
         )
     };
     let num = |n: Option<u64>| n.map(|n| n.to_string()).unwrap_or_default();
+    let src = source_fixed;
     format!(
         "{account}{endpoint}{region}{bucket}{prefix}{minutes}{skip}{depth}{entries}{reason}\
          <label class=\"field check\"><input name=\"dry_run\" type=\"checkbox\"{dry}> <span>Dry run: decide and \
          record, write no blob</span></label>",
-        account = field("account", "Source account", &f.account, "text"),
-        endpoint = field("endpoint", "Endpoint", &f.endpoint, "text"),
-        region = field("region", "Region", &f.region, "text"),
-        bucket = field("bucket", "Bucket", &f.bucket, "text"),
-        prefix = field("prefix", "Prefix", &f.prefix, "text"),
-        minutes = field("max_minutes", "Minutes", &num(f.max_minutes), "number"),
+        account = field("account", "Source account", &f.account, "text", src),
+        endpoint = field("endpoint", "Endpoint", &f.endpoint, "text", src),
+        region = field("region", "Region", &f.region, "text", src),
+        bucket = field("bucket", "Bucket", &f.bucket, "text", src),
+        prefix = field("prefix", "Prefix", &f.prefix, "text", false),
+        minutes = field(
+            "max_minutes",
+            "Minutes",
+            &num(f.max_minutes),
+            "number",
+            false
+        ),
         skip = field(
             "skip_over_mib",
             "Skip objects over (MiB)",
             &num(f.skip_over_mib),
-            "number"
+            "number",
+            false
         ),
         depth = field(
             "max_depth",
             "Archive depth",
             &f.max_depth.map(|d| d.to_string()).unwrap_or_default(),
-            "number"
+            "number",
+            false
         ),
         entries = field(
             "max_entries",
             "Archive members",
             &num(f.max_entries),
-            "number"
+            "number",
+            false
         ),
-        reason = field("reason", "Why", &f.reason, "text"),
+        reason = field("reason", "Why", &f.reason, "text", false),
         dry = if f.dry_run { " checked" } else { "" },
     )
 }

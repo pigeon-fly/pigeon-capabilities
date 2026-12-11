@@ -1309,12 +1309,37 @@ Open, to settle in the phase named:
 - **I3:** whether an agent's proposer key should be limited to writes (`buckets.import.start`)
   and kept from proposing host plans. Proposer keys have no scopes today.
 
-Settled (2026-12-11, by the owner): I0 goes ahead (the selection's options, never a key's value,
-cross to the approver). I1 shows the selection read-only. I3's keys stay unscoped for now; the
-label tells an agent's proposals apart.
+Settled (2026-12-11, by the owner): **I0 is approved**: the selection's non-secret options cross
+to an approver (pin, source account, endpoint, region, bucket, prefix, and the bucket imported
+into); never a key's value, never a run's paths or error text. **I1's selection stays read
+only** in the view, which says it is changed in the space's record by a proposal. **I3's keys stay unscoped** for now; the label tells an agent's
+proposals apart.
 
 Found on the way (live, damp-jazz's first dry run): every hosted run failed at its first
 listing. The Worker built its source requests with `redirect: "error"`, which Workers refuse
 when the request is built ("invalid URL or options for Request"); the tests' fake S3 never
 builds one. Runtime 0.8.1 asks `manual`, and a 3xx is refused as any status the importer does
 not take.
+
+Found on the way (I0, I1):
+
+- **What crosses.** `SharedRuns::selection` (web.console 0.8.0) carries only the options
+  `source`, `endpoint`, `region`, `bucket` and `prefix` (`SHARED_OPTIONS`), the pin, and the
+  settings' content bucket; an option whose value names a `${…}` is shared empty (more
+  restrictive than asked). `SharedRuns` denies unknown fields, so a console before 0.8.0 refuses
+  the answer of a space on 0.8.0 that selects `buckets.import`: I4 must upgrade windy-glue first,
+  as planned.
+- **The form a tab fills** is `StartForm::from_shared` (60 minutes, the selection's prefix);
+  with the editable fields set as F3's typed form sets them, it is the same form and files the
+  same subject but for the run id each start mints (tested in `federation/pair/runs.rs`). I2's
+  `pigeon import start` can build its form the same way (`StartForm::from_options` on the
+  record's selection) to file the same subject.
+- **Which spaces have a tab.** A trusted space whose `web.console.imports` this console reads,
+  and which selects `buckets.import` or has runs kept (or whose read failed: the tab says why).
+  Its keys are approved in that tab only; Settings › Trusted spaces links to it. A space whose
+  secrets are read but not its imports (or which has nothing to import) keeps its keys in
+  Settings, so every waiting hash still has exactly one Approve.
+- **The tabs come with the trusted spaces' read** (`/_pigeon/console/view/peers`, `tabs` and
+  `imports`), read once per page as before (`PEERS_AT_ONCE` unchanged): a peer tab shows what
+  that read answered, and Stop, Restart, Abandon, Check and Propose reload the page to show
+  what changed.
