@@ -89,6 +89,14 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   web.console 0.9.0, content.manifest 0.1.2 and runtime.transport 0.1.9, none of them a planning
   crate: spaces, spaces.plan, spaces.host, spaces.names, web, web.routes and cloud.cloudflare are
   unchanged since 0.9.0.
+- 0.11.0 plans from itself only: a space's mail on several zones (plan.md M). spaces.plan 0.8.0
+  makes a `Mail` per zone `email.receive`'s `domains` names (Email Routing, rules and review per
+  zone, destinations shared) and aligns an absent `catch_all` with email.receive's default (on),
+  and spaces 0.8.1 counts each such zone's apex in its mail domains. A space without `domains`
+  plans the same steps as before (spaces.plan's 31 earlier fixtures give the same output, digests
+  included), but the rule lists a version only when no planning crate changed a plan, so 0.11.0
+  lists none before it: `propose` with the 0.11.0 `pigeon` plans through an older Worker's dry
+  plan. Carries email.receive 0.1.1 inline (`domains`, decided by the recipient's domain).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -129,3 +137,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.8.1 | `sha256:277cf702aff4a8d9d856f9c1a8ac3f7e44ccb5cbbbf2bd0c17b8a367cb1454df` |
 | 0.9.0 | `sha256:cf5eb73bf34fcf173446d3513de0a2fb5cc23fad1ab9684b1b09e8e244ad2ba3` |
 | 0.10.0 | `sha256:47a57cc83dac29bfd27af4cfb09f5553e7c1c6f7adb867b776980ebc810b61c4` |
+| 0.11.0 | `sha256:bd1d63890a81ff215c46b8f8fbeb78c21b8fb8a2412cb0c6f310843cb28658a9` |
