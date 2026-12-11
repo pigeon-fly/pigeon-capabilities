@@ -217,6 +217,45 @@ pub struct SharedProposal {
     pub approved_ms: Option<i64>,
     #[serde(default)]
     pub outcome: Option<SharedOutcome>,
+    /// For a capability write's proposal, its write (`buckets.import.start`): approved as a
+    /// write ([`RemoteKind::Write`]), its lines the write's card (subject, job, budget). None
+    /// for a host plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write: Option<String>,
+}
+
+impl SharedProposal {
+    /// What its approval is: a host plan's, or a capability write's.
+    pub fn kind(&self) -> RemoteKind {
+        if self.write.is_some() {
+            RemoteKind::Write
+        } else {
+            RemoteKind::Plan
+        }
+    }
+}
+
+/// What a proposal approved from another platform is, as the owner's passkey binds it here
+/// (plan.md F1): a ceremony for one is never taken for the other. The assertion sent there is
+/// the same for both (`identity.oauth::approval`, whose claims never change): its digest is
+/// the plan's, or the write approval's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteKind {
+    /// A host plan.
+    #[default]
+    Plan,
+    /// A capability write (`buckets.import.start`).
+    Write,
+}
+
+impl RemoteKind {
+    pub fn word(self) -> &'static str {
+        match self {
+            RemoteKind::Plan => "plan",
+            RemoteKind::Write => "write",
+        }
+    }
 }
 
 /// How a shared proposal's run ended.
@@ -245,8 +284,10 @@ pub struct RemoteTarget {
     pub space: String,
     /// The proposal's id there.
     pub id: String,
-    /// The plan's digest its card showed.
+    /// The digest its card showed: the plan's, or the write approval's.
     pub digest: String,
+    /// What it is: the passkey binds it, so a ceremony for a plan is never one for a write.
+    pub kind: RemoteKind,
 }
 
 /// The owner's passkey assertion for a [`RemoteTarget`].

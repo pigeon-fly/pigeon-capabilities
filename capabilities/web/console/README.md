@@ -64,6 +64,9 @@ options = { mount = "path", path = "/console/" }            # example.test/conso
   host signs `identity.oauth::proposer` and sends it to `PROPOSER` there, whose host checks it
   (`spaces.federation::proposer_in`), requires the owner among its approvers, and keeps
   (`proposer_record`) or revokes (`revoked_hash`: exactly one key with that id) the record.
+  A shared proposal that is a capability write names it (`SharedProposal::write`); the
+  owner approves it as one (`RemoteTarget::kind`, `RemoteKind::Write`, which their passkey
+  binds), so a ceremony for a plan is never taken for a write (plan.md F1).
 - Tools, with fixtures: `plan`, `spaces`, `commands`, `check`, `ceremony`; the writes `secret`
   and `revoke`; `answer` (approve). `proposals`, `account` and `proposers` are read and
   shareable, answered by the host.

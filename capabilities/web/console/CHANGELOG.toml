@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.6.0"
+breaking = true
+summary = "A capability write approved from another platform (plan.md F1), `host::federation`: `SharedProposal::write` names a shared proposal's write (`buckets.import.start`; none for a host plan), and its card on the approver's console says so beside the write's lines (subject, job, budget); `RemoteKind` (`plan`, `write`) is what the owner's passkey binds, carried by `RemoteTarget::kind` (`data-kind` on the card, sent by the page), so a ceremony for a plan is never taken for a write. The assertion sent there is unchanged."
+migration = "A host building `SharedProposal` sets `write` (`None` for a host plan); one building `RemoteTarget` sets `kind`. A remote decision's body names `kind` (`plan` or `write`): one without it is refused."
+
+[[entry]]
 version = "0.5.0"
 breaking = true
 summary = "Delegation grants hosted (plan.md B7), `host::grants`: the paths (`GRANT_BEGIN` and `GRANT_FINISH` to make, renew or widen a grant with the passkey, `GRANT_REVOKE` and `PROPOSAL_STOP` signed in, `GRANTS`, a delegate's `approve_delegated_path`), Settings' Grants section (`grants_section`: each grant's card, what it allows and apart what it never does, its proposer keys and Revoke; a field read back as a card before Approve with passkey), and a held approval on its proposal's card (`ProposalView::held`, `HeldView`: \"Approved for you by … under grant …\", when it runs, and Stop)."
