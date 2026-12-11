@@ -403,7 +403,9 @@ pub struct LenderPlan {
 
 /// The lender's plan input: for each zone it lends from, the wildcard record and route on its
 /// Worker; the lease table of its whole, unexpired leases on `today`. `lender_cookies` are the
-/// cookie names its zone sets for the whole zone.
+/// cookie names its zone sets for the whole zone. A row with `for = []` (a registration) plans
+/// nothing; the space's own lease (`Lend::own_lease`) is whole without a borrower's row, its
+/// mail ruled to the space's own Worker as any lease's.
 pub fn lender_plan(
     lender: &Record,
     borrowers: &[Record],
@@ -430,7 +432,16 @@ pub fn lender_plan(
     let mut mail_zones: Vec<String> = Vec::new();
     for (lease, whole) in leases_of(lender, borrowers) {
         let host = lease.host();
-        if !whole {
+        // A registration (`for = []`) holds its label and serves nothing: no row, no record.
+        if lease.uses.is_empty() {
+            continue;
+        }
+        // The space's own lease has no borrower but itself: it is whole as written.
+        let own = lender
+            .lend
+            .iter()
+            .any(|l| l.own_lease(&lender.id) && lender.lent_host(l).as_deref() == Some(&host));
+        if !whole && !own {
             notes.push(
                 Problem::note(
                     codes::HALF,

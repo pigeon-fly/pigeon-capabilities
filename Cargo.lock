@@ -1192,7 +1192,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-names"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64",
  "ed25519-dalek",
@@ -1210,7 +1210,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-plan"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "hex",
  "pigeon-approvals",

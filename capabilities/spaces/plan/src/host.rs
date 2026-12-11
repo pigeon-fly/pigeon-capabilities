@@ -8,8 +8,11 @@
 //! capability Worker, an OAuth client and a relying party; a borrower (a lent name) carries
 //! no zone, custom domain, DNS record, route or mail routing either: those are the lender's,
 //! in the lender's account. A borrower with a zone of its own (plan.md E) carries what a
-//! lender does, for its own zones: the plan makes no such step for a borrowed name. A step a
-//! host does not carry stops the plan.
+//! lender does, for its own zones: the plan makes no such step for a borrowed name. Lending
+//! from its own zones (plan.md L3) is a lender's too: the wildcard record and route, each mail
+//! lease's records, Email Routing and rule, the zone's wildcard MX and SPF, the lease table and
+//! the lending key. A borrower without a zone writes no lease table and makes no lending key. A
+//! step a host does not carry stops the plan.
 //!
 //! Stages, each including the ones before: `preview` (buckets, the Worker, the site,
 //! workers.dev), `domains` (custom domains, DNS, routes), `mail` (Email Routing, the rules,
@@ -672,12 +675,19 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
         Carries::BorrowerWithZone => "a borrower's host with a zone does not carry",
     };
     for s in &mut steps {
-        if let HostStep::Space(step) = s
-            && unsupported(m.carries, step)
-        {
-            *step = Step::Blocked {
-                why: format!("{refusal} {}: {}", step.name(), step.line()),
-            };
+        match s {
+            HostStep::Space(step) if unsupported(m.carries, step) => {
+                *step = Step::Blocked {
+                    why: format!("{refusal} {}: {}", step.name(), step.line()),
+                };
+            }
+            // A borrower without a zone lends nothing: no lease table, no lending key.
+            HostStep::Leases(_) | HostStep::LendKey { .. } if m.carries == Carries::Borrower => {
+                *s = HostStep::Space(Step::Blocked {
+                    why: format!("{refusal} what a lender writes: {}", s.line()),
+                });
+            }
+            _ => {}
         }
     }
 

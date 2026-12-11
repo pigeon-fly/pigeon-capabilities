@@ -2038,3 +2038,15 @@ zone lend; checks each `[lender]` entry against a `[[borrow]]` labelled with the
 holds `console_name` to the space's names (`Space::console_name`, `console_names`). The Worker
 and the CLI read the console's name through `Space::console_name`; a single lender behaves as
 before.
+
+**L3 built** (spaces.plan 0.8.1, spaces.names 0.3.2): a borrower with a zone that lends carries a
+lender's steps for its own zone: the wildcard record and route to its own Worker, each mail
+lease's Email Routing, records and `mail@` rule, the zone's wildcard MX and SPF, the lease table
+and the lending key, while its custom domains, Email Routing and catch-all read as before. The
+own lease plans like any lease, ruled to the space's own Worker, with no origin and no forward
+destination of its own. A registration (`for = []`) plans nothing; once no row serves a zone, its
+wildcard, route and wildcard MX and SPF are removed, and a name that drops `mail` loses its rule
+and records (only what pigeon's ledger holds). Its Email Routing stays on with no rule, as a plan
+never turns Email Routing off: step 8's "removes each name's subdomain Email Routing" is its rule
+and records. A borrower without a zone still lends nothing. Today's three shapes plan to the same
+digests as before (`spaces/plan/tests/zone_lender.rs`).
