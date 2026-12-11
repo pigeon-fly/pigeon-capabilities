@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.1"
+summary = "Clearing a Worker secret (plan.md F2): `executor::DeleteSecret`, a job that checks the name as `PutSecret` does (`check_secret_name`: never the runtime's own), mints a token for Workers Scripts Write alone, deletes the secret (`Account::delete_secret`; one already gone is cleared) and revokes the token."
+
+[[entry]]
 version = "0.4.0"
 breaking = true
 summary = "Worker secrets entered with a passkey (plan.md B2): `machine::Effect::PutSecret` (set a Worker's secret to the value the runtime holds for the run by its SHA-256; the transcript names only the Worker and the secret) and `executor::PutSecret`, a job that mints a token for Workers Scripts Write alone, puts the secret and revokes the token. `executor::check_secret_name` refuses names a selection cannot give and the runtime's own (`RUNTIME_NAMES`: `MINT_KEY`, `ENROL`, `LEND_KEY`, `TRUST_KEY`, `FORWARD_TO`, the bindings, every `PIGEON_` name)."
