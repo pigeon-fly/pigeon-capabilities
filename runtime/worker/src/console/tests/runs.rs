@@ -379,6 +379,10 @@ fn a_proposer_key_a_stranger_and_another_origin_cannot_stop() {
     let body = serde_json::to_vec(&json!({"run": "run-run"})).unwrap();
     for path in [RUN_STOP, RUN_ABANDON, RUN_RESTART, RUN_CHECK] {
         for who in [Who::Proposer { id: "cli".into() }, Who::Nobody] {
+            // A proposer proposes a continuation (plan.md I2), and only that: below.
+            if path == RUN_RESTART && matches!(who, Who::Proposer { .. }) {
+                continue;
+            }
             assert!(
                 block(console.route(&who, &proposer_post(path, &body), &env())).is_none(),
                 "{path}"
@@ -469,6 +473,98 @@ fn a_restart_proposes_a_run_continuing_from_the_checkpoint() {
         j["error"].as_str().unwrap().contains("no checkpoint"),
         "{j}"
     );
+}
+
+/// `pigeon import restart` (plan.md I2): a proposer key proposes a stopped run's continuation
+/// as the owner's Restart does, from the run's job and checkpoint kept here (which a proposer
+/// can't read), filed as by that key; it only proposes: nothing is ordered or changed.
+#[test]
+fn a_proposer_proposes_a_run_s_continuation_from_its_checkpoint() {
+    assert!(super::super::proposer_path(RUN_RESTART));
+    let cfg = import_config();
+    let b = Buckets::new();
+    fixtures(&b.site, &b.content);
+    let console = b.console(&cfg);
+    let key = Who::Proposer {
+        id: "dea7f4ebe1e6".into(),
+    };
+    let body = serde_json::to_vec(&json!({"run": "run-stopped"})).unwrap();
+    let (status, j) = json_of(block(console.route(
+        &key,
+        &proposer_post(RUN_RESTART, &body),
+        &env(),
+    )));
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["run"], "run-stopped-2");
+    assert_eq!(j["write"], BUCKETS_IMPORT_START);
+    assert!(!j["lines"].as_array().unwrap().is_empty(), "its card: {j}");
+    let p: Proposal = block(get_json(&b.site, &at::proposal(j["id"].as_str().unwrap())))
+        .unwrap()
+        .unwrap()
+        .0;
+    assert!(p.open(NOW) && p.by == "dea7f4ebe1e6", "{}", p.by);
+    let continued: JobSpec = p.write.unwrap().bundle.0[0].change_as().unwrap();
+    let mut want = job("run-stopped-2");
+    want.resume = Some(view::manifest::Resume {
+        run: "run-stopped".into(),
+        checkpoint: checkpoint(7),
+    });
+    assert_eq!(continued, want, "the stopped run's job, continued");
+    assert_eq!(continued.start_after().as_deref(), Some("2024/m.jpg"));
+    assert_eq!(kept_run(&b.site, "run-stopped").status, "stopped");
+    assert!(console.take_orders().is_empty());
+    // A running run is not continued, for a key either.
+    let body = serde_json::to_vec(&json!({"run": "run-run"})).unwrap();
+    let (status, _) = json_of(block(console.route(
+        &key,
+        &proposer_post(RUN_RESTART, &body),
+        &env(),
+    )));
+    assert_eq!(status, 409);
+}
+
+/// The console's start form and `pigeon import start` make one job for the same fields
+/// (plan.md I2): the console's Check answers the subject `pigeon_runtime_transport::imports`
+/// makes from the same form, settings and randomness.
+#[test]
+fn the_console_s_start_is_the_command_line_s() {
+    let cfg = import_config();
+    let b = Buckets::new();
+    let console = b.console(&cfg);
+    let form = view::StartForm {
+        dry_run: true,
+        prefix: "2024/06/".into(),
+        max_minutes: Some(45),
+        skip_over_mib: Some(64),
+        max_depth: Some(1),
+        max_entries: Some(100),
+        ..view::StartForm::from_options(&cfg.record.selection("buckets.import").unwrap().options)
+    };
+    let (made, answer, subject) = console.check_form(&form, &env()).unwrap();
+    let (cli_job, cli_answer, cli_subject) = pigeon_runtime_transport::imports::check_start(
+        &form,
+        "rough-pear",
+        ACCOUNT,
+        &cfg.settings,
+        &env(),
+    )
+    .unwrap();
+    assert_eq!(
+        (&made, &answer, &subject),
+        (&cli_job, &cli_answer, &cli_subject)
+    );
+    let mut want = job(&made.run);
+    want.source = serde_json::from_value(json!({
+        "kind": "s3", "account": "backblaze:home-a", "endpoint": "https://s3.example.test",
+        "region": "us-west-004", "bucket": "photos-a", "prefix": "2024/06/",
+    }))
+    .unwrap();
+    want.dry_run = true;
+    want.max_minutes = Some(45);
+    want.skip_over = Some(64 << 20);
+    want.limits.max_depth = 1;
+    want.limits.max_entries = 100;
+    assert_eq!(made, want);
 }
 
 #[test]

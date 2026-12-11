@@ -245,6 +245,34 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Ok(out)
     }
 
+    /// The labels of the proposer keys among `by` (who proposals were filed by), by id: what
+    /// the page, the status and the shared proposals show beside the id (plan.md I3). Read
+    /// only when one of them is a key's id; a key revoked or expired keeps its label, so its
+    /// proposals still say whose they were. Not read, it is empty, and only ids are shown.
+    pub async fn proposer_labels<'b>(
+        &self,
+        by: impl IntoIterator<Item = &'b str>,
+    ) -> std::collections::BTreeMap<String, String> {
+        let wanted: std::collections::BTreeSet<&str> = by
+            .into_iter()
+            .filter(|b| pigeon_web_console::host::is_proposer_id(b))
+            .collect();
+        if wanted.is_empty() {
+            return Default::default();
+        }
+        match self.proposers().await {
+            Ok(keys) => keys
+                .into_iter()
+                .filter(|(id, p)| wanted.contains(id.as_str()) && !p.label.trim().is_empty())
+                .map(|(id, p)| (id, p.label))
+                .collect(),
+            Err(e) => {
+                crate::log(&format!("proposer keys not read: {e}"));
+                Default::default()
+            }
+        }
+    }
+
     /// Every proposer key, by the hash it is kept under: newest first.
     pub async fn proposers_kept(&self) -> Result<Vec<(String, Proposer)>, String> {
         let keys: Vec<String> = self

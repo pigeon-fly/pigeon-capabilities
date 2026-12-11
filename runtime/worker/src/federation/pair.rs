@@ -260,8 +260,10 @@ fn a_trusted_space_s_proposals_are_read_until_it_stops_sharing() {
         assert_eq!(ps.len(), 1);
         assert_eq!(ps[0].id, "p1");
         assert_eq!(ps[0].status, "waiting");
-        // The forward address is never shared, nor who proposed it or its inputs.
+        // The forward address is never shared, nor its inputs, nor who proposed it unless a
+        // proposer key did (plan.md I3: "proposer-k1" is no key's id).
         assert_eq!(ps[0].lines, vec![format!("forward mail to {ADDRESS}")]);
+        assert_eq!(ps[0].by, None);
         let text = serde_json::to_string(&reads).unwrap();
         assert!(!text.contains(FORWARD) && !text.contains("proposer-k1"));
         assert!(!text.contains("the record"));

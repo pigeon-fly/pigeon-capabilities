@@ -24,6 +24,7 @@ use pigeon_spaces_names::lend::{Lender, SECRET};
 use pigeon_spaces_plan::host::run::{check_staged, content_type};
 
 pub mod console;
+pub mod imports;
 
 /// Sends one request to Cloudflare's API with a token's value.
 #[allow(async_fn_in_trait)]

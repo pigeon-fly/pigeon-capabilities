@@ -111,9 +111,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .map_err(internal)?
             .map(|(s, _)| s.read_at_ms);
         let proposals = self.proposals().await.map_err(internal)?;
-        let proposals: Vec<_> = proposals
+        let shown = &proposals[..proposals.len().min(super::STATUS_PROPOSALS)];
+        let labels = self
+            .proposer_labels(shown.iter().map(|p| p.by.as_str()))
+            .await;
+        let proposals: Vec<_> = shown
             .iter()
-            .take(super::STATUS_PROPOSALS)
             .map(|p| {
                 let held = super::page::held_view(p, now_ms);
                 json!({
@@ -130,6 +133,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                         "words": pigeon_web_console::host::grants::held_words(h),
                     })),
                     "by": p.by,
+                    // A proposer key's label, beside its id (plan.md I3): an agent's
+                    // proposals told apart from the owner's.
+                    "by_label": labels.get(&p.by),
                     "digest": p.digest,
                     "lines": p.lines,
                     "kinds": p.kinds,
@@ -560,8 +566,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 "the proposal changed while it was approved",
             ));
         }
-        self.audit(&p.id, &decision_record(&p, &s.person, true, env.now_ms))
-            .await;
+        let proposer = self.by_words(std::slice::from_ref(&p)).await.concat();
+        self.audit(
+            &p.id,
+            &decision_record(&p, &proposer, &s.person, true, env.now_ms),
+        )
+        .await;
         // The run is never this request's: a request is canceled when its client goes, and a
         // run cut short leaves the proposal running. The executor's object runs it at once
         // (the Worker hands it the id); before it, the next cron run.
@@ -596,8 +606,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         })
         .await
         .map_err(internal)?;
-        self.audit(&p.id, &decision_record(&p, &s.person, false, env.now_ms))
-            .await;
+        let proposer = self.by_words(std::slice::from_ref(&p)).await.concat();
+        self.audit(
+            &p.id,
+            &decision_record(&p, &proposer, &s.person, false, env.now_ms),
+        )
+        .await;
         Ok(Reply::json(200, json!({"ok": true})))
     }
 }
@@ -658,20 +672,28 @@ pub fn approved_here(p: &Proposal) -> Result<(), Reply> {
 }
 
 /// The audit record of a decision on `p` by `person`: approved or rejected, with its digest
-/// and steps; never a value.
+/// and steps; never a value. Its actor is who filed it, as filed (what a policy matches);
+/// `proposer` says it in words, and where that names more (a proposer key's label, plan.md
+/// I3) the line says it too.
 pub fn decision_record(
     p: &Proposal,
+    proposer: &str,
     person: &str,
     approve: bool,
     at_ms: i64,
 ) -> pigeon_approvals_audit::Record {
     use pigeon_approvals_audit::{Kind, Record};
+    let proposed = if proposer != p.by {
+        format!(", proposed by {proposer}")
+    } else {
+        String::new()
+    };
     let mut r = Record::new(
         Kind::Decision,
         at_ms,
         p.by.clone(),
         format!(
-            "proposal {} {} by {person}",
+            "proposal {} {} by {person}{proposed}",
             p.id,
             if approve { "approved" } else { "rejected" }
         ),

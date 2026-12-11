@@ -23,12 +23,13 @@
 use futures_util::stream::{self, StreamExt as _};
 use pigeon_approvals::record::Via;
 use pigeon_approvals_audit::{Kind, Record};
-use pigeon_buckets_import::{JobSpec, SourceSpec};
+use pigeon_buckets_import::JobSpec;
+use pigeon_kit::Env;
 use pigeon_kit::address::Address;
 use pigeon_kit::change::Subject;
-use pigeon_kit::{Env, Pure as _};
 use pigeon_runtime_transport::Http;
 use pigeon_runtime_transport::console::WriteSubmission;
+use pigeon_runtime_transport::imports;
 use pigeon_web_console::host::Paged;
 use pigeon_web_console::host::imports::manifest::{self, Checkpoint, Report, Resume};
 use pigeon_web_console::host::imports::{self as view, RunAsk, RunHead, RunRow, StartForm};
@@ -39,7 +40,7 @@ use super::imports::{Order, Status};
 use super::index;
 use super::writes::import_start::Queued;
 use super::writes::{RUNS, run_key};
-use super::{Console, OWNER, Reply, Req, internal, parse};
+use super::{Console, Reply, Req, internal, parse};
 use crate::store::{Store, get_json, update};
 
 pub use view::{RUN_ABANDON, RUN_CHECK, RUN_RESTART, RUN_STOP, RUN_VIEW, RUNS_VIEW};
@@ -344,11 +345,18 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         ))
     }
 
-    /// Proposes a run continuing run `{run}`, stopped or idle, from its `checkpoint.json`:
-    /// its job again under a new run id, resuming it. The proposal takes the passkey.
-    pub(super) async fn run_restart(&self, req: &Req<'_>, env: &Env) -> Result<Reply, Reply> {
+    /// Proposes, as `by` (the owner's session, or a proposer key: `pigeon import restart`,
+    /// plan.md I2), a run continuing run `{run}`, stopped or idle, from its `checkpoint.json`:
+    /// its job again under a new run id, resuming it. Only a proposal: it takes the passkey of
+    /// whoever approves this space's writes, as any proposer's write does.
+    pub(super) async fn run_restart(
+        &self,
+        by: &str,
+        req: &Req<'_>,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
         let ask: RunAsk = parse(req.body)?;
-        self.restart_run(&ask, OWNER, env).await
+        self.restart_run(&ask, by, env).await
     }
 
     /// Proposes, as `by`, a run continuing run `ask.run` from its checkpoint (the owner here;
@@ -389,7 +397,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             run: q.run.clone(),
             checkpoint,
         });
-        let subject = start_subject(&job).map_err(|e| Reply::error(422, e))?;
+        let subject = imports::start_subject(&job).map_err(|e| Reply::error(422, e))?;
         let reason = format!("continue run {} from its checkpoint", q.run);
         let r = self
             .file_write(by, WriteSubmission { subject, reason }, env)
@@ -420,11 +428,14 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         form: &StartForm,
         env: &Env,
     ) -> Result<(JobSpec, Value, Subject), Reply> {
-        let job = self.job_of(form, env).map_err(|e| Reply::error(422, e))?;
-        let answer = pigeon_buckets_import::Tools::call(env, "check", &json!({"job": job}))
-            .map_err(|p| Reply::error(422, p.to_string()))?;
-        let subject = start_subject(&job).map_err(|e| Reply::error(422, e))?;
-        Ok((job, answer, subject))
+        imports::check_start(
+            form,
+            &self.cfg.space,
+            &self.cfg.account,
+            &self.cfg.settings,
+            env,
+        )
+        .map_err(|e| Reply::error(422, e))
     }
 
     /// Proposes, as `by`, the start form's job (an approver from their console, plan.md F3):
@@ -467,45 +478,6 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Ok(view::shared::shared_runs(&rows, runs.len()))
     }
 
-    /// The job the start form describes: from its source to this space's content bucket,
-    /// under a new run id.
-    fn job_of(&self, f: &StartForm, env: &Env) -> Result<JobSpec, String> {
-        let bucket = self
-            .cfg
-            .settings
-            .content_bucket()
-            .ok_or("the settings name no data bucket ([buckets]) to import into")?;
-        let source: SourceSpec = serde_json::from_value(json!({
-            "kind": "s3",
-            "account": f.account,
-            "endpoint": f.endpoint,
-            "region": f.region,
-            "bucket": f.bucket,
-            "prefix": f.prefix,
-        }))
-        .map_err(|e| format!("the source: {e}"))?;
-        let mut job = JobSpec {
-            run: manifest::new_run(env, &f.account, &f.bucket),
-            space: self.cfg.space.clone(),
-            source,
-            dest: pigeon_buckets_import::DestSpec {
-                endpoint: format!("https://{}.r2.cloudflarestorage.com", self.cfg.account),
-                bucket: bucket.to_owned(),
-            },
-            dry_run: f.dry_run,
-            max_minutes: f.max_minutes,
-            skip_over: f.skip_over_mib.map(|m| m.saturating_mul(1 << 20)),
-            ..JobSpec::default()
-        };
-        if let Some(d) = f.max_depth {
-            job.limits.max_depth = d;
-        }
-        if let Some(n) = f.max_entries {
-            job.limits.max_entries = n;
-        }
-        Ok(job)
-    }
-
     /// The status's `runs`: the newest [`STATUS_RUNS`], each with its status, progress and
     /// error line.
     pub(super) async fn runs_status(&self) -> Result<Value, String> {
@@ -526,18 +498,6 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 .collect(),
         ))
     }
-}
-
-/// `buckets.import.start`'s subject for `job`, as its `start` tool makes it: the job checked.
-fn start_subject(job: &JobSpec) -> Result<Subject, String> {
-    job.check()
-        .into_result(())
-        .map_err(|p| format!("the job: {p}"))?;
-    Subject::typed(
-        Address::new(&job.space, pigeon_buckets_import::NAME, "start"),
-        job,
-    )
-    .map_err(|p| p.to_string())
 }
 
 /// A proposal's answer, with the run it would start.
