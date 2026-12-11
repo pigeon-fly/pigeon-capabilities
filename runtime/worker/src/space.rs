@@ -64,16 +64,17 @@ impl Served {
         let routes_digest = routes.digest().map_err(|p| p.to_string())?;
         let pinned = space
             .settings
-            .lender
-            .as_ref()
+            .lenders()
+            .first()
             .map(|l| Pinned::new(&l.name.to_ascii_lowercase(), l.key.trim()));
         let mail = space.mail_options();
-        // A borrower's console is on its lent name; a lender's on its primary name.
-        let console_name = match (&space.settings.lender, space.settings.runs_executor()) {
-            (Some(l), true) => Some(l.name.to_ascii_lowercase()),
-            (None, true) => Some(routes.primary.to_ascii_lowercase()),
-            _ => None,
-        };
+        // A borrower's console is on its lent name; a lender's on its primary name
+        // (`Space::console_name`; the route table's primary for a space with no name yet).
+        let console_name = space.settings.runs_executor().then(|| {
+            space
+                .console_name()
+                .unwrap_or_else(|| routes.primary.to_ascii_lowercase())
+        });
         let console = match console_name {
             Some(name) => Some(crate::console::Config::new(
                 &space,
