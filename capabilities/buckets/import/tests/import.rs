@@ -193,8 +193,10 @@ fn a_run_stopped_mid_page_ends_after_the_object_in_hand() {
         .iter()
         .map(|k| serde_json::to_value(&k.effect).expect("json"))
         .collect();
-    assert_eq!(flush.len(), 3, "{flush:?}");
+    assert_eq!(flush.len(), 4, "{flush:?}");
     assert_eq!(flush[0]["effect"], "write");
+    assert_eq!(flush[3]["effect"], "progress", "progress at every flush");
+    assert_eq!(flush[3]["done"], 1, "the objects decided so far");
     assert_eq!(flush[1]["file"], "checkpoint");
     assert_eq!(flush[1]["value"]["after_key"], format!("{P}/a.txt"));
     let done = serde_json::from_value(json!({"reply": "done"})).expect("an outcome");
@@ -243,4 +245,148 @@ fn the_seen_set_is_bounded() {
     assert!(run.machine.seen.contains(A), "the newest is kept");
     let saved = run.snapshot().state["seen"].as_array().expect("seen").len();
     assert_eq!(saved, max);
+}
+
+/// Where the time goes (plan.md T0): the host's measures add up across a snapshot and are in
+/// the running status and the report, with the objects over one part and the pace; a host
+/// that measures nothing writes no timings but those the run counts itself.
+#[test]
+fn timings_add_up_across_a_snapshot_and_reach_the_status_and_the_report() {
+    let env = Env::test();
+    let big = pigeon_buckets_import::SINGLE_MAX + 1;
+    let object = |k: &str, size: u64| json!({"key": format!("{P}/{k}"), "size": size, "etag": k, "last_modified": "2025-12-29T10:00:00Z"});
+    let start = Import::load(json!({ "job": job() })).expect("a start");
+    let mut run = Run::start(start, RUN, &env);
+    let Step::Do(first) = run.step(&env, None) else {
+        panic!("nothing asked");
+    };
+    let names: Vec<&str> = first
+        .iter()
+        .filter_map(|k| match &k.effect {
+            pigeon_buckets_import::Effect::Ask(a) => Some(a.name()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(names, ["record", "record"]);
+    assert!(
+        run.snapshot().state.get("timings").is_none(),
+        "nothing measured, nothing kept"
+    );
+    run.machine.timed("record", 5, 300);
+    let done = || serde_json::from_value(json!({"reply": "done"})).expect("an outcome");
+    run.step(&env, Some(done()));
+    run.machine.timed("list", 900, 40_000);
+    // A snapshot keeps them: the next slice adds to them.
+    let mut run = Run::<Import>::resume(run.snapshot()).expect("resumes");
+    assert_eq!(run.machine.timings.effects["list"].ms, 900);
+    let listed = json!({"answer": "listed", "objects": [object("a.txt", 12), object("big.bin", big)], "next": "token-2"});
+    run.step(
+        &env,
+        Some(serde_json::from_value(listed).expect("an outcome")),
+    );
+    run.step(
+        &env,
+        Some(serde_json::from_value(json!({"answer": "known"})).expect("known")),
+    );
+    run.machine.timed("stage", 700, 12);
+    let metrics = json!({"size": 12, "sha256": A, "mime": "text/plain", "kind": "text"});
+    run.step(
+        &env,
+        Some(
+            serde_json::from_value(json!({"answer": "staged", "metrics": metrics}))
+                .expect("staged"),
+        ),
+    );
+    run.step(
+        &env,
+        Some(serde_json::from_value(json!({"answer": "head"})).expect("head")),
+    );
+    run.machine.timed("put", 300, 12);
+    let Step::Do(_) = run.step(&env, Some(done())) else {
+        panic!("big.bin not staged");
+    };
+    let big_metrics = json!({"size": big, "sha256": "b".repeat(64), "mime": "application/octet-stream", "kind": "other"});
+    run.machine.timed("stage", 4_000, big);
+    run.step(
+        &env,
+        Some(
+            serde_json::from_value(json!({"answer": "staged", "metrics": big_metrics}))
+                .expect("staged"),
+        ),
+    );
+    run.step(
+        &env,
+        Some(serde_json::from_value(json!({"answer": "head"})).expect("head")),
+    );
+    run.machine.timed("put", 5_000, big);
+    let later = Env {
+        now_ms: env.now_ms + 10_000,
+        ..env.clone()
+    };
+    let Step::Do(flush) = run.step(&later, Some(done())) else {
+        panic!("no flush");
+    };
+    let flush: Vec<Value> = flush
+        .iter()
+        .map(|k| serde_json::to_value(&k.effect).expect("json"))
+        .collect();
+    let status = flush
+        .iter()
+        .find(|e| e["file"] == "status")
+        .expect("a running status at the flush");
+    let t = &status["value"]["timings"];
+    assert_eq!(t["effects"]["stage"]["count"], 2, "{t}");
+    assert_eq!(t["effects"]["stage"]["ms"], 4_700);
+    assert_eq!(t["effects"]["list"]["bytes"], 40_000);
+    assert_eq!(
+        (t["objects"].as_u64(), t["large_objects"].as_u64()),
+        (Some(2), Some(1))
+    );
+    assert_eq!(t["large_bytes"].as_u64(), Some(big));
+    assert_eq!(t["bytes_read"].as_u64(), Some(12 + big));
+    assert_eq!(t["objects_per_s"].as_f64(), Some(0.2));
+    let progress = flush.last().expect("effects");
+    assert_eq!(
+        (progress["effect"].as_str(), progress["done"].as_u64()),
+        (Some("progress"), Some(2))
+    );
+    let Step::Do(list) = run.step(&later, Some(done())) else {
+        panic!("no next page");
+    };
+    assert!(matches!(&list[0].effect, pigeon_buckets_import::Effect::Ask(a) if a.name() == "list"));
+    run.step(
+        &later,
+        Some(serde_json::from_value(json!({"answer": "listed", "objects": []})).expect("listed")),
+    );
+    let Step::Done(report) = run.step(&later, Some(done())) else {
+        panic!("the run did not end");
+    };
+    let t = pigeon_content_manifest::Timings::of(report.timings.as_ref())
+        .expect("timings in the report");
+    assert_eq!(t.effects["put"].count, 2);
+    assert_eq!(t.large_objects, 1);
+}
+
+/// A rate kept in the run's state reads back from the snapshot's text as the same number, so
+/// a run resumed with a status or report pending is not `snapshot.corrupt`.
+#[test]
+fn rates_in_the_state_read_back_the_same() {
+    let mut off = 0;
+    for n in (1..20_000u64).map(|i| i * 7_919) {
+        for ms in [1_234i64, 59_999, 3_600_001] {
+            let x = pigeon_content_manifest::rate(n, ms);
+            let back = |x: f64| -> f64 {
+                let text = serde_json::to_string(&json!({ "r": x })).expect("json");
+                let v: Value = serde_json::from_str(&text).expect("parses");
+                v["r"].as_f64().expect("a number")
+            };
+            if back(x) != x {
+                off += 1;
+            }
+            let s = pigeon_buckets_import::steady(x);
+            assert_eq!(back(s), s, "{x}");
+            assert!((s - x).abs() <= 0.0005 + f64::EPSILON * x.abs(), "{x} {s}");
+        }
+    }
+    assert!(off > 0, "the parser is exact now: steady may go");
 }

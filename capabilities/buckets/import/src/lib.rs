@@ -7,6 +7,10 @@
 //! - [`Import`]: the engine, a [`pigeon_kit::machine::Machine`]. Its host does the I/O the
 //!   effects ask for ([`Ask`]); the run snapshots between pages, resumes across versions
 //!   (schema 3; schema 2 migrated), and ends with a [`pigeon_content_manifest::Report`].
+//!   Where its time goes (plan.md T0): the host measures each effect it does
+//!   ([`Import::timed`], by [`Ask::name`]) and the run keeps the sum in its snapshot, its
+//!   `status.json` and its report (`content.manifest::Timings`), with the objects over one
+//!   part it decided and its pace; progress is reported at each flush as at each page.
 //! - The write `start` (effects `create` and `spend`): the job a person approves.
 //! - The write `stop` (effect `update`; it only narrows): a run ends `stopped` after the object
 //!   in hand ([`Import::stop_now`]).
@@ -23,7 +27,7 @@ pub use job::{
 pub use machine::{
     ARCHIVE_SCRATCH, ATTEMPTS, Answer, Ask, BACKOFF_MS, Budget, Current, Effect, End, File, Import,
     InHand, MEMBERS_MAX, MemberRef, Outcome, PAGE_KEYS, Phase, SEEN_MAX, SINGLE_MAX, Spent,
-    Walking,
+    Walking, steady,
 };
 
 use pigeon_kit::address::Address;

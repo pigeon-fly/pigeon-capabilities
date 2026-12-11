@@ -28,7 +28,7 @@ expect.do = [{ effect = "put", key = "quarantine/20261204-backblaze-home-a-examp
 
 [[step]]
 outcome = { reply = "done" }
-expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint" }, { effect = "checkpoint" }]
+expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint" }, { effect = "checkpoint" }, { effect = "progress" }]
 
 [[step]]
 outcome = { reply = "done" }

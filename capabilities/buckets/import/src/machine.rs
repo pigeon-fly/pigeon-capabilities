@@ -24,8 +24,8 @@ use pigeon_content_archive::{
 };
 use pigeon_content_manifest::{
     Checkpoint, DUP_CAP, Ending, Extracted, ManifestLine, Member, Origin, PART_LINES, Report,
-    RunState, Status, Tally, checkpoint_key, complete, cut, job_key, line_id, rate, report_key,
-    status_key,
+    RunState, Status, Tally, Timings, checkpoint_key, complete, cut, job_key, line_id, rate,
+    report_key, status_key,
 };
 use pigeon_kit::machine::{Common, Machine, Progress, Reply, SchemaRange, Step};
 use pigeon_kit::problem::Next;
@@ -57,6 +57,19 @@ pub const ARCHIVE_SCRATCH: u64 = 2 * SINGLE_MAX;
 /// wait in the snapshot until the zip's own line is written. Past it the walk stops,
 /// `too_many_entries`, and the zip is kept whole.
 pub const MEMBERS_MAX: u64 = 2000;
+
+/// `x` to a thousandth: a rate the run keeps in its state (in a status or report asked for,
+/// or its report) reads back from the snapshot's text as the same number. `serde_json` parses
+/// a decimal of more than about 15 digits only approximately, so a rate such as
+/// `4540.518638573744` can come back one bit off, and the snapshot's digest no longer matches
+/// (`snapshot.corrupt`): a run resumed while its status or report was pending failed so.
+pub fn steady(x: f64) -> f64 {
+    if x.is_finite() && x.abs() < 1e12 {
+        (x * 1000.0).round() / 1000.0
+    } else {
+        x.round()
+    }
+}
 
 /// Which run file a [`Ask::Record`] writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,6 +157,29 @@ pub enum Ask {
         key: String,
         value: Value,
     },
+}
+
+impl Ask {
+    /// Its name as the run's timings count it (`content.manifest::TIMED`): its effect's, or
+    /// `stage_member` and `put_member` for a zip's member.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Ask::List { .. } => "list",
+            Ask::Lookup { .. } => "lookup",
+            Ask::Stage { member: None, .. } => "stage",
+            Ask::Stage {
+                member: Some(_), ..
+            } => "stage_member",
+            Ask::Open { .. } => "open",
+            Ask::Head { .. } => "head",
+            Ask::Put { member: None, .. } => "put",
+            Ask::Put {
+                member: Some(_), ..
+            } => "put_member",
+            Ask::Write { .. } => "write",
+            Ask::Record { .. } => "record",
+        }
+    }
 }
 
 /// A member of a zip, by its index in the directory and its safe path.
@@ -345,6 +381,11 @@ pub struct Import {
     /// The person asked it to stop ([`Import::stop_now`]).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub stopping: bool,
+    /// Where its time goes: each effect as the host measured it ([`Import::timed`]), and the
+    /// objects over one part it decided. Its pace is filled in when it is shown
+    /// ([`Import::timings_now`]). Empty, and left out, until something is measured.
+    #[serde(skip_serializing_if = "Timings::is_empty")]
+    pub timings: Timings,
 }
 
 impl Default for JobSpec {
@@ -391,7 +432,50 @@ impl Import {
             ending: None,
             report: None,
             stopping: false,
+            timings: Timings::default(),
         }
+    }
+
+    /// The host's measure of one effect it did for this run (plan.md T0): `effect` by its
+    /// name ([`Ask::name`]), `ms` by the host's clock, and its bytes (read from the source for
+    /// `list` and `stage`, written for `put`, `write` and `record`). Kept in the snapshot, so
+    /// it adds up across slices, and in `status.json` and `report.json`. A host that measures
+    /// nothing runs as before.
+    pub fn timed(&mut self, effect: &str, ms: u64, bytes: u64) {
+        self.timings.add(effect, ms, bytes);
+    }
+
+    /// The run's timings now, with its pace: objects decided and bytes read, and a second
+    /// since it started (this session's, as `status.json`'s `read_rate`).
+    pub fn timings_now(&self, env: &Env) -> Timings {
+        let c = &self.tally.counters;
+        let (listed, _, read) = self.tally.base;
+        let elapsed = env.now_ms.saturating_sub(self.started_ms);
+        Timings {
+            objects: c.listed,
+            bytes_read: c.bytes_read,
+            bytes: c.listed_bytes,
+            objects_per_s: steady(rate(c.listed.saturating_sub(listed), elapsed)),
+            bytes_per_s: steady(rate(c.bytes_read.saturating_sub(read), elapsed)),
+            ..self.timings.clone()
+        }
+    }
+
+    /// The run's progress now: the objects decided so far (each listed object once its line
+    /// is recorded), labelled with the time.
+    pub fn progress(&self, env: &Env) -> Progress {
+        Progress {
+            unit: "objects".into(),
+            done: self.tally.counters.listed,
+            total: None,
+            label: pigeon_kit::env::format_time(env.now_ms),
+        }
+    }
+
+    /// [`Import::timings_now`] as a run file holds it; none while nothing is measured.
+    fn timings_value(&self, env: &Env) -> Option<Value> {
+        let t = self.timings_now(env);
+        (!t.is_empty()).then(|| json!(t))
     }
 
     /// Stops the run after the object in hand, as reaching `stop_at_ms` does: the part and
@@ -438,13 +522,13 @@ impl Import {
             counters: c.clone(),
             started_ms: self.started_ms,
             updated_ms: env.now_ms,
-            read_rate: rate(
+            read_rate: steady(rate(
                 c.bytes_read.saturating_sub(self.tally.base.2),
                 env.now_ms - self.started_ms,
-            ),
+            )),
             eta_s: None,
             last_error: self.ending.as_ref().and_then(|e| e.error.clone()),
-            timings: None,
+            timings: self.timings_value(env),
             activity: None,
             log: Vec::new(),
         }
@@ -530,12 +614,7 @@ impl Import {
             token: self.token.clone(),
             max_keys: PAGE_KEYS,
         };
-        let progress = Common::Progress(Progress {
-            unit: "objects".into(),
-            done: self.tally.counters.listed,
-            total: None,
-            label: pigeon_kit::env::format_time(env.now_ms),
-        });
+        let progress = Common::Progress(self.progress(env));
         self.ask(
             Phase::Listing,
             vec![Effect::Ask(list), Effect::Common(progress)],
@@ -640,10 +719,15 @@ impl Import {
     /// Records a finished object's line.
     fn finish(&mut self, o: &Object, line: ManifestLine, read: bool) {
         let c = &mut self.tally.counters;
+        let size = o.size.max(line.size);
         c.listed += 1;
-        c.listed_bytes += o.size.max(line.size);
+        c.listed_bytes += size;
         if read {
             c.bytes_read += line.size;
+        }
+        if size > SINGLE_MAX {
+            self.timings.large_objects += 1;
+            self.timings.large_bytes = self.timings.large_bytes.saturating_add(size);
         }
         self.recorded(line);
         self.after = Some(o.key.clone());
@@ -1240,6 +1324,8 @@ impl Import {
             effects.push(self.record(File::Status, json!(status)));
         }
         effects.push(Effect::Common(Common::Checkpoint));
+        // Progress at every flush (plan.md T0), as at every listing page.
+        effects.push(Effect::Common(Common::Progress(self.progress(env))));
         self.ask(Phase::Flushing, effects)
     }
 
@@ -1291,6 +1377,10 @@ impl Import {
             budget_spent: end.budget_spent,
             error: end.error.clone(),
         });
+        let mut report = report;
+        report.files_per_s = steady(report.files_per_s);
+        report.bytes_per_s = steady(report.bytes_per_s);
+        report.timings = self.timings_value(env);
         let status = self.status(env, end.state);
         self.report = Some(report.clone());
         let mut effects = vec![

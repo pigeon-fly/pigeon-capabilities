@@ -38,7 +38,7 @@ expect.do = [{ effect = "put", key = "blobs/sha256/2c/26/2c26b46b68ffc68ff99b453
 
 [[step]]
 outcome = { reply = "done" }
-expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/b.txt", counters = { listed = 2, duplicates = 1, uploaded = 1 } } }, { effect = "checkpoint" }]
+expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/b.txt", counters = { listed = 2, duplicates = 1, uploaded = 1 } } }, { effect = "checkpoint" }, { effect = "progress" }]
 
 [[step]]
 outcome = { reply = "done" }

@@ -19,7 +19,7 @@ outcome = { answer = "staged", metrics = { size = 3, sha256 = "2c26b46b68ffc68ff
 expect.do = [{ effect = "put", key = "blobs/sha256/32/c9/32c9d8e5a8ca6e7841c8677ec6e7a5ddde89c7aeee5ad6111bf0acc1df5ab588" }]
 [[step]]
 outcome = { reply = "done" }
-expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { counters = { listed = 1, files = 1, members = 4, uploaded = 2, duplicates = 2, skipped = 1 } } }, { effect = "checkpoint" }]
+expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { counters = { listed = 1, files = 1, members = 4, uploaded = 2, duplicates = 2, skipped = 1 } } }, { effect = "checkpoint" }, { effect = "progress" }]
 [[step]]
 outcome = { reply = "done" }
 expect.do = [{ effect = "record", file = "status", value = { state = "done" } }, { effect = "record", file = "report", value = { state = "done" } }]

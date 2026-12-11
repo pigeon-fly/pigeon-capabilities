@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.1"
+summary = "Where a run's time goes (plan.md T0). The host measures each effect it does and gives it to the run (`Import::timed`, by `Ask::name`: `list`, `lookup`, `stage`, `stage_member`, `open`, `head`, `put`, `put_member`, `write`, `record`), with its milliseconds and bytes; the run keeps the sum (`Import::timings`, `content.manifest::Timings`), with the objects over one part (16 MiB) it decided and their bytes, in its snapshot (left out while empty, so schema 3 still), its `status.json` and its report (`timings`), with its pace (`Import::timings_now`: objects decided and bytes read, and a second). Progress is reported at every flush as at every listing page, `done` the objects decided so far (`Import::progress`). Rates kept in the run's state (a pending status's `read_rate`, the report's `files_per_s` and `bytes_per_s`, the timings' rates) are kept to a thousandth (`steady`): `serde_json` parses a long decimal only approximately, so a run resumed while its status or report was pending could fail as `snapshot.corrupt`. Additive: a host that measures nothing runs as before, and a host that takes no `progress` at a flush answers it `done` as at a page."
+
+[[entry]]
 version = "0.4.0"
 breaking = true
 summary = "Archive members walked (plan.md B9): a zip held whole is opened before it is written, with a new effect, `open` (the host reads its directory, answered `directory`), and members staged and written by `stage` and `put` with `member`; each member is a manifest line of its own, decided and deduplicated as any object, under the job's `limits`, `MEMBERS_MAX` and `ARCHIVE_SCRATCH`. A zip kept whole by an earlier run is reopened with `reopen_kept_archives`. Without `keep_archives`, a zip opened completely is `not_kept`. Zips are no longer all flagged `not_opened`: only those not opened, with why (`content.archive::fate`). Snapshot schema 3 still: the new state (`Current::walk`, `reopen`) defaults, so a run recorded by 0.3 resumes."

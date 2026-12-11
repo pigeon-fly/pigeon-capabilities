@@ -26,7 +26,7 @@ expect.do = [{ effect = "put", from = "example/takeout-2025-12-29/b.txt", key = 
 
 [[step]]
 outcome = { reply = "done" }
-expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { counters = { listed = 2, duplicates = 1, conflicts = 1 } } }, { effect = "checkpoint" }]
+expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { counters = { listed = 2, duplicates = 1, conflicts = 1 } } }, { effect = "checkpoint" }, { effect = "progress" }]
 
 [[step]]
 outcome = { reply = "done" }

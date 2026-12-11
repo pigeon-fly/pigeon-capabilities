@@ -32,7 +32,7 @@ outcome = { answer = "head" }
 expect.do = [{ effect = "put", key = "blobs/sha256/2c/26/2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae", member = 1 }]
 [[step]]
 outcome = { reply = "done" }
-expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { counters = { listed = 1, files = 1, members = 2, uploaded = 2, archives_not_kept = 1 } } }, { effect = "checkpoint" }]
+expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { counters = { listed = 1, files = 1, members = 2, uploaded = 2, archives_not_kept = 1 } } }, { effect = "checkpoint" }, { effect = "progress" }]
 [[step]]
 outcome = { reply = "done" }
 expect.do = [{ effect = "record", file = "status", value = { state = "done" } }, { effect = "record", file = "report", value = { state = "done" } }]
