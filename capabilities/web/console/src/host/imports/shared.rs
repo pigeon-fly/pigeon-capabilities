@@ -3,7 +3,8 @@
 //!
 //! **The read** (`web.console.imports`, [`SharedRuns`]): a page of the space's most recent
 //! runs, each with only its id, state, timestamps, counters, rate, time left and the number
-//! of its conflicts and failures (plan.md F3, settled). No source (account, bucket, prefix),
+//! of its conflicts and failures (plan.md F3, settled), and where its time goes by effect, as
+//! counts and effect names only (plan.md T0, `SharedRun::timings`). No source (account, bucket, prefix),
 //! key, manifest line, conflict listing or error text crosses: a run's error line can name a
 //! key, so the read says only whether it has one ([`SharedRun::error`]). It is read where the
 //! approver's `[[accept]]` names it and the space's `[[share]]` shares it, never by default.
@@ -43,6 +44,7 @@ use pigeon_kit::Digest;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use pigeon_content_manifest::Timings;
 use pigeon_spaces::record::Selection;
 
 use super::super::federation::{IMPORTS, PeerRead};
@@ -207,6 +209,11 @@ pub struct SharedRun {
     /// Whether it has an error line: read on the space itself, never shared (it can name a key).
     #[serde(default)]
     pub error: bool,
+    /// Where its time goes (plan.md T0): each effect by name (`content.manifest::TIMED`'s only)
+    /// with how many, how long and how many bytes, and its pace; only counts. None from a
+    /// space before web.console 0.8.0, or before anything was measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timings: Option<Timings>,
 }
 
 /// The `imports` read's answer: [`SHARED_RUNS`] of the most recent runs and how many are kept
@@ -322,6 +329,7 @@ pub fn shared_run(r: &RunRow<'_>) -> SharedRun {
         read_rate: r.read_rate,
         eta_s: r.eta_s,
         error: r.error.is_some(),
+        timings: r.timings.as_ref().map(Timings::shared),
     }
 }
 
@@ -654,6 +662,9 @@ pub fn peer_run(p: &PeerRead, run: &str) -> Option<String> {
     if r.error {
         h.push_str("<p class=\"meta\">It has an error line, read on that space only.</p>");
     }
+    if let Some(t) = &r.timings {
+        h.push_str(&super::timings_section(t));
+    }
     let acts = run_acts(&data, r);
     if !acts.is_empty() {
         h.push_str(&format!("<p class=\"row\">{acts}</p>"));
@@ -684,6 +695,7 @@ mod tests {
             updated_ms: Some(5_000),
             stop_asked_ms: None,
             progress: None,
+            timings: None,
             error: Some("private/2024/a.jpg did not read"),
             continues: None,
         }
@@ -714,6 +726,73 @@ mod tests {
             activity: None,
             log: vec!["listing private/2024/".into()],
         }
+    }
+
+    /// Where a run's time goes crosses as counts and effect names alone (plan.md T0): a name
+    /// that is not an effect's stays on the space; a run without timings, or an answer from a
+    /// space before them, reads as before.
+    #[test]
+    fn a_shared_run_s_timings_are_counts_and_effect_names_only() {
+        let mut t = Timings {
+            objects: 1_000,
+            bytes_read: 2_000_000_000,
+            bytes: 2_000_000_000,
+            large_objects: 40,
+            large_bytes: 1_100_000_000,
+            objects_per_s: 1.3,
+            bytes_per_s: 2_500_000.0,
+            ..Timings::default()
+        };
+        t.add("list", 1_200, 300_000);
+        t.add("stage", 700_000, 2_000_000_000);
+        t.add("head", 60_000, 0);
+        t.add("private/2024/a.jpg", 5, 0);
+        let mut h = head("running");
+        h.timings = Some(&t);
+        let r = shared_run(&row(h, Some(&file()), None));
+        let shared = r.timings.as_ref().expect("timings shared");
+        assert_eq!(shared.effects.len(), 3);
+        assert_eq!(shared.effects["stage"].ms, 700_000);
+        assert_eq!((shared.objects, shared.large_objects), (1_000, 40));
+        let text = serde_json::to_string(&r).unwrap();
+        for never in ["private", "a.jpg", "did not read", "conflicted", "owner"] {
+            assert!(!text.contains(never), "{never} in {text}");
+        }
+        // The run's view on the approver's console: its time split by effect.
+        let back: SharedRun = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, r);
+        let mut p = peer();
+        p.imports = Some(SharedRuns {
+            runs: vec![back],
+            total: 1,
+            selection: None,
+        });
+        let html = peer_run(&p, "r1").unwrap();
+        assert!(html.contains("Where the time goes"), "{html}");
+        assert!(
+            html.contains(
+                "2.0 GB read, 2.5 MB/s, 1.3 objects/s; 40 over 16 MiB (1.1 GB, 55% of bytes)"
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains("<code>stage</code></td><td>1</td><td>11 min</td><td>92%</td>"),
+            "{html}"
+        );
+        // Without timings, none is sent, and a run from an older space reads without them.
+        let plain = shared_run(&row(head("running"), Some(&file()), None));
+        assert_eq!(plain.timings, None);
+        assert!(!serde_json::to_string(&plain).unwrap().contains("timings"));
+        let old: SharedRun = serde_json::from_value(json!({
+            "run": "r1", "status": "done", "created_ms": 0, "conflicts": 0, "failures": 0
+        }))
+        .unwrap();
+        assert_eq!(old.timings, None);
+        // The status file's timings are read when the kept run has none.
+        let mut f = file();
+        f.timings = Some(json!(t));
+        let from_file = row(head("running"), Some(&f), None);
+        assert_eq!(from_file.timings.as_ref().map(|t| t.objects), Some(1_000));
     }
 
     #[test]

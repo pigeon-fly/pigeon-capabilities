@@ -633,6 +633,18 @@ fn imports_are_one_view_with_a_tab_for_this_space_and_each_trusted_space() {
                 conflicts: 0,
                 failures: 0,
                 error: false,
+                // As the space sent it; a name the sender would not share is still escaped.
+                timings: Some({
+                    let mut t = pigeon_content_manifest::Timings {
+                        bytes_read: 2_000_000_000,
+                        bytes_per_s: 2_500_000.0,
+                        objects_per_s: 1.3,
+                        ..Default::default()
+                    };
+                    t.add("stage", 780_000, 2_000_000_000);
+                    t.add("<b>odd</b>", 20_000, 0);
+                    t
+                }),
             }],
             total: 1,
             selection: Some(SharedSelection {
@@ -668,12 +680,18 @@ fn imports_are_one_view_with_a_tab_for_this_space_and_each_trusted_space() {
         html.contains("href=\"#imports/@home-b/r-1\"") && html.contains("data-remote-run-stop")
     );
     assert!(html.contains("readonly") && html.contains(".pigeon/space.toml"));
+    let run = tab["runs"]["r-1"].as_str().unwrap();
+    assert!(run.contains("<code>r-1</code>"));
+    // Its time by effect (plan.md T0), escaped: bytes read, MB/s, objects/s.
     assert!(
-        tab["runs"]["r-1"]
-            .as_str()
-            .unwrap()
-            .contains("<code>r-1</code>")
+        run.contains("2.0 GB read, 2.5 MB/s, 1.3 objects/s"),
+        "{run}"
     );
+    assert!(
+        run.contains("<code>stage</code></td><td>1</td><td>13 min</td><td>98%</td>"),
+        "{run}"
+    );
+    assert!(run.contains("&lt;b&gt;odd&lt;/b&gt;") && !run.contains("<b>odd</b>"));
     // Its keys are approved in the tab, and Settings links to it instead: one place only.
     assert!(html.contains("data-remote-secret-approve"));
     assert!(!settings.contains("data-remote-secret-approve"));

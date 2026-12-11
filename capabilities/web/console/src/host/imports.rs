@@ -22,7 +22,7 @@
 //! trusted space's tab when this space selects nothing. A run of this space stays at
 //! `#imports/<run>` (a run id never begins with `@`).
 
-use pigeon_content_manifest::{Checkpoint, Counters, Report, Status as RunFile};
+use pigeon_content_manifest::{Checkpoint, Counters, Report, Status as RunFile, Timings};
 use pigeon_kit::machine::Progress;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -175,6 +175,8 @@ pub struct RunHead<'a> {
     pub updated_ms: Option<i64>,
     pub stop_asked_ms: Option<i64>,
     pub progress: Option<&'a Progress>,
+    /// Where its time goes, as the host last kept it (plan.md T0).
+    pub timings: Option<&'a Timings>,
     pub error: Option<&'a str>,
     /// The run it continues, if any.
     pub continues: Option<&'a str>,
@@ -195,6 +197,8 @@ pub struct RunRow<'a> {
     pub eta_s: Option<u64>,
     /// The kept run's line, else `status.json`'s last error.
     pub error: Option<String>,
+    /// Where its time goes: the kept run's, else `status.json`'s.
+    pub timings: Option<Timings>,
 }
 
 /// The row of `head` with its `status.json` and `checkpoint.json`, either absent.
@@ -222,6 +226,10 @@ pub fn row<'a>(
             .error
             .map(str::to_owned)
             .or_else(|| status.and_then(|s| s.last_error.clone())),
+        timings: head
+            .timings
+            .cloned()
+            .or_else(|| status.and_then(|s| Timings::of(s.timings.as_ref()))),
         head,
     }
 }
@@ -251,6 +259,108 @@ pub fn duration(s: u64) -> String {
         60..3600 => format!("{} min", s / 60),
         _ => format!("{} h {} min", s / 3600, s % 3600 / 60),
     }
+}
+
+/// `ms` milliseconds in words: `850 ms`, `12.3 s`, or as [`duration`] from a minute.
+pub fn millis(ms: u64) -> String {
+    match ms {
+        0..1000 => format!("{ms} ms"),
+        1000..60_000 => format!("{:.1} s", ms as f64 / 1000.0),
+        _ => duration(ms / 1000),
+    }
+}
+
+/// `part` of `whole` as a whole percentage; 0 of nothing.
+fn percent(part: u64, whole: u64) -> u64 {
+    if whole == 0 {
+        0
+    } else {
+        ((part as f64 * 100.0 / whole as f64).round()) as u64
+    }
+}
+
+/// The effects of `t`, longest first.
+fn effects_by_time(t: &Timings) -> Vec<(&String, &pigeon_content_manifest::Timing)> {
+    let mut e: Vec<_> = t.effects.iter().collect();
+    e.sort_by(|a, b| b.1.ms.cmp(&a.1.ms).then(a.0.cmp(b.0)));
+    e
+}
+
+/// A run's pace in words: `2.0 GB read, 2.5 MB/s, 1.3 objects/s; 12 over 16 MiB (1.1 GB,
+/// 55% of bytes)`.
+pub fn pace_text(t: &Timings) -> String {
+    let mut s = format!(
+        "{} read, {}/s, {:.1} objects/s",
+        bytes(t.bytes_read),
+        bytes(t.bytes_per_s as u64),
+        t.objects_per_s
+    );
+    if t.large_objects > 0 {
+        s.push_str(&format!(
+            "; {} over 16 MiB ({}, {}% of bytes)",
+            t.large_objects,
+            bytes(t.large_bytes),
+            percent(t.large_bytes, t.bytes)
+        ));
+    }
+    s
+}
+
+/// A run's timings in one line, for `pigeon status` (plan.md T0): its pace ([`pace_text`]),
+/// then each effect, longest first, with how many, how long in all and its share of the time:
+/// `stage 1000 in 11 min (82%)`.
+pub fn timings_text(t: &Timings) -> String {
+    let total = t.total_ms();
+    let effects: Vec<String> = effects_by_time(t)
+        .into_iter()
+        .map(|(k, e)| {
+            format!(
+                "{k} {} in {} ({}%)",
+                e.count,
+                millis(e.ms),
+                percent(e.ms, total)
+            )
+        })
+        .collect();
+    if effects.is_empty() {
+        pace_text(t)
+    } else {
+        format!("{}; {}", pace_text(t), effects.join(", "))
+    }
+}
+
+/// A run's timings as a card's part (plan.md T0): its pace, then a table of its effects,
+/// longest first, each with how many, how long in all, its share of the time, how long each
+/// and its bytes. Only counts and effect names: the same for a trusted space's run.
+pub fn timings_section(t: &Timings) -> String {
+    let total = t.total_ms();
+    let mut h = format!(
+        "<h3>Where the time goes</h3><p class=\"meta\">{}</p>",
+        esc(&pace_text(t))
+    );
+    if t.effects.is_empty() {
+        return h;
+    }
+    h.push_str(
+        "<div class=\"scroll\"><table class=\"timings\"><thead><tr><th>Effect</th><th>Count</th>\
+         <th>Time</th><th>Share</th><th>Each</th><th>Bytes</th></tr></thead><tbody>",
+    );
+    for (k, e) in effects_by_time(t) {
+        h.push_str(&format!(
+            "<tr><td><code>{}</code></td><td>{}</td><td>{}</td><td>{}%</td><td>{}</td><td>{}</td></tr>",
+            esc(k),
+            e.count,
+            esc(&millis(e.ms)),
+            percent(e.ms, total),
+            esc(&millis(e.ms.checked_div(e.count).unwrap_or(0))),
+            esc(&bytes(e.bytes)),
+        ));
+    }
+    h.push_str(&format!(
+        "</tbody></table></div><p class=\"meta\">{} in effects in all, by the host's clock.</p>",
+        esc(&millis(total))
+    ));
+    h
 }
 
 /// A run's progress, `120/4000 objects` and its label, or `120 objects`.
@@ -665,6 +775,9 @@ pub fn run_section(r: &RunRow<'_>, report: Option<&Report>) -> String {
     if let Some(e) = &r.error {
         out.push_str(&format!("<p class=\"error\">{}</p>", esc(e)));
     }
+    if let Some(t) = &r.timings {
+        out.push_str(&timings_section(t));
+    }
     let acts = actions(h);
     if !acts.is_empty() {
         out.push_str(&format!("<p class=\"row\">{acts}</p>"));
@@ -732,6 +845,7 @@ mod tests {
             updated_ms: Some(5_000),
             stop_asked_ms: None,
             progress,
+            timings: None,
             error: None,
             continues: None,
         }
@@ -934,6 +1048,54 @@ mod tests {
             "{h}"
         );
         assert!(!h.contains("Conflicts"));
+    }
+
+    /// This space's run view shows where the time goes (plan.md T0), escaped; `pigeon status`
+    /// says it in a line.
+    #[test]
+    fn a_run_s_time_by_effect_in_its_view_and_in_a_line() {
+        let mut t = Timings {
+            objects: 1_000,
+            bytes_read: 2_000_000_000,
+            bytes: 2_000_000_000,
+            bytes_per_s: 2_500_000.0,
+            objects_per_s: 1.28,
+            ..Timings::default()
+        };
+        t.add("stage", 700_000, 2_000_000_000);
+        t.add("head", 60_000, 0);
+        t.add("head", 40_000, 0);
+        t.add("<script>", 1, 0);
+        let mut h = head("running", None);
+        h.timings = Some(&t);
+        let r = row(h, Some(&status_file(RunState::Running)), None);
+        let html = run_section(&r, None);
+        assert!(html.contains("Where the time goes"), "{html}");
+        assert!(
+            html.contains("2.0 GB read, 2.5 MB/s, 1.3 objects/s"),
+            "{html}"
+        );
+        assert!(
+            html.contains(
+                "<code>head</code></td><td>2</td><td>1 min</td><td>12%</td><td>50.0 s</td><td>0 B</td>"
+            ),
+            "{html}"
+        );
+        assert!(html.contains("&lt;script&gt;") && !html.contains("<script>"));
+        assert_eq!(
+            timings_text(&t),
+            "2.0 GB read, 2.5 MB/s, 1.3 objects/s; stage 1 in 11 min (87%), head 2 in 1 min (12%), \
+             <script> 1 in 1 ms (0%)"
+        );
+        // Nothing measured yet: the pace alone.
+        assert_eq!(
+            timings_text(&Timings::default()),
+            "0 B read, 0 B/s, 0.0 objects/s"
+        );
+        assert_eq!(
+            (millis(850), millis(12_340), millis(780_000)),
+            ("850 ms".into(), "12.3 s".into(), "13 min".into())
+        );
     }
 
     #[test]
