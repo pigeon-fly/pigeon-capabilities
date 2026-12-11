@@ -1016,6 +1016,14 @@ fn import_read(account: &str) -> Read {
     r
 }
 
+/// The fixture's host with a content bucket of its own, as settings from before B10 name one.
+fn legacy_host() -> String {
+    IMPORT_HOST.replace(
+        "audit = \"home-a-data-audit\"\n",
+        "audit = \"home-a-data-audit\"\ncontent = \"home-a-content\"\n",
+    )
+}
+
 fn upload(p: &HostPlan) -> pigeon_spaces_plan::Step {
     p.steps
         .iter()
@@ -1118,17 +1126,34 @@ fn a_selection_of_buckets_import_checks_against_the_offer_and_keeps_its_secrets_
 }
 
 #[test]
-fn a_selection_of_buckets_import_needs_the_content_bucket_a_console_and_its_own_secrets() {
+fn a_selection_of_buckets_import_needs_buckets_a_console_and_its_own_secrets() {
     let refused = |record: &str, host: &str, says: &str| {
         let e = Space::load(record, host, &offer_with_import(), &|_| None).expect_err(says);
         assert!(e.to_string().contains(says), "{says}: {e}");
     };
-    let no_content = IMPORT_HOST.replace("content = \"home-a-content\"\n", "");
-    refused(
+    // No `[buckets] content` is needed (B10): the data bucket is the content bucket.
+    let s = Space::load(&import_space(), IMPORT_HOST, &offer_with_import(), &|_| {
+        None
+    })
+    .expect("loads without content");
+    assert_eq!(s.settings.content_bucket(), Some("home-a-data"));
+    Space::load(
         &import_space(),
-        &no_content,
-        "[buckets] content (`home-a-content`",
+        &legacy_host(),
+        &offer_with_import(),
+        &|_| None,
+    )
+    .expect("loads with a legacy content bucket");
+    // Before `[buckets]` a host has no data bucket to copy into.
+    let start = IMPORT_HOST.find("[buckets]").expect("buckets");
+    let old_layout = format!(
+        "{}mail_bucket = \"home-a-mail\"\n\n[ledger]\nbucket = \"home-a-site\"\nkey = \
+         \"_pigeon/ledger.json\"\n\n[manifest]\nbucket = \"home-a-site\"\nkey = \
+         \"_pigeon/site-manifest.json\"\n\n[uploads]\nbucket = \"home-a-site\"\nkey = \
+         \"_pigeon/uploads.json\"\n",
+        &IMPORT_HOST[..start]
     );
+    refused(&import_space(), &old_layout, "the settings need [buckets]");
     let no_console = IMPORT_HOST.replace("console = true\n", "");
     refused(&import_space(), &no_console, "need a console");
     let same = import_space().replace("${SOURCE_SECRET}", "${SOURCE_KEY_ID}");
@@ -1150,11 +1175,57 @@ fn a_selection_of_buckets_import_needs_the_content_bucket_a_console_and_its_own_
 }
 
 #[test]
-fn a_space_that_imports_plans_the_content_bucket_and_the_importer_once() {
+fn a_space_that_imports_into_its_data_bucket_plans_no_bucket_of_its_own() {
     let s = Space::load(&import_space(), IMPORT_HOST, &offer_with_import(), &|_| {
         None
     })
     .expect("loads");
+    let p = s
+        .plan(
+            &import_read("00000000000000000000000000000001"),
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    assert!(!p.stopped, "{:#?}", p.lines);
+    let mut made: Vec<String> = changes(&p)
+        .into_iter()
+        .filter_map(|l| l.strip_prefix("create bucket ").map(str::to_owned))
+        .collect();
+    made.sort();
+    assert_eq!(
+        made,
+        [
+            "home-a-data",
+            "home-a-data-audit",
+            "home-a-gated-site",
+            "home-a-public-site"
+        ],
+        "the four by role and no fifth"
+    );
+    assert!(
+        p.lines.iter().all(|l| !l.contains("content")),
+        "{:#?}",
+        p.lines
+    );
+    // The importer's object is still made, once.
+    assert!(
+        upload(&p)
+            .line()
+            .ends_with("making its importer's Durable Object Importer (migration v2)"),
+        "{}",
+        upload(&p).line()
+    );
+    let b = s.settings.buckets.as_ref().expect("buckets");
+    assert!(b.all().iter().all(|(r, _)| r.binding() != "CONTENT"));
+}
+
+#[test]
+fn a_space_that_imports_plans_a_legacy_content_bucket_and_the_importer_once() {
+    let host = legacy_host();
+    let s = Space::load(&import_space(), &host, &offer_with_import(), &|_| None).expect("loads");
     let account = "00000000000000000000000000000001";
     let p = s
         .plan(

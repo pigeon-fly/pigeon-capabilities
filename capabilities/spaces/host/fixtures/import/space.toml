@@ -1,4 +1,4 @@
-# A space that copies a bucket's objects into its content bucket (plan.md, B1): buckets.import
+# A space that copies a bucket's objects into its data bucket (plan.md, B1, B10): buckets.import
 # inline, its source in the options and its access key named as two Worker secrets, never
 # their values. The tests pin buckets.import at its declaration's own version.
 id = "home-a"

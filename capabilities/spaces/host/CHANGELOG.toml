@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.3"
+summary = "A selection of `buckets.import` no longer needs `[buckets] content` (plan.md, B10): it copies into the data bucket (spaces 0.8.0's `content_bucket`), so `import_problems` refuses it only before `[buckets]`. Its plan adds no bucket and no binding beyond the `Importer`'s object; a legacy `content` bucket is made and bound as before."
+
+[[entry]]
 version = "0.4.2"
 summary = "`offer_as` passes over a capability the release names that this build does not carry inline, where it refused the whole release: a Worker can plan its own upgrade to a runtime that adds a capability (runtime 0.5.1, the step from 0.5.0 to 0.6.0). The offer still lacks the capability, so a space that selects it is refused when it is resolved and planned, as before."
 

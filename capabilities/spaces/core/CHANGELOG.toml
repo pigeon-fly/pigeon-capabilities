@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.8.0"
+breaking = true
+summary = "Imports into the data bucket (plan.md, B10): `[buckets] content` is still read but no longer needed. `HostSettings::content_bucket` answers the bucket `buckets.import` writes to: `content` when named, else `data` (None only before `[buckets]`); `HostSettings::content_role` the role it is bound under (`Role::Content` or `Role::Data`). Naming the data bucket under `content` is still refused (one bucket, one role), now saying to leave `content` out. `Buckets::all`, the bindings and the plan are unchanged: without `content` nothing new is made or bound."
+migration = "A caller that read `content_bucket() == None` as \"no imports here\" now gets the data bucket whenever `[buckets]` is set: bind it under `content_role()`'s binding (`DATA` when no content bucket is named) rather than `CONTENT`."
+
+[[entry]]
 version = "0.7.0"
 breaking = true
 summary = "A fifth bucket role (plan.md, B1): `[buckets] content`, optional, `<space>-content` by convention, bound as `CONTENT` (`Role::Content`): where `buckets.import` copies into, never served. `Buckets::all` answers a `Vec`, the content bucket last when named; `host_buckets` makes it beside the others; `HostSettings::content_bucket`. Without it the settings read, write and plan exactly as before."

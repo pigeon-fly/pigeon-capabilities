@@ -648,8 +648,9 @@ pub fn import_secrets(record: &Record) -> Vec<(&'static str, String)> {
         .collect()
 }
 
-/// What a selection of `buckets.import` needs of its host (plan.md, B1): the content bucket it
-/// copies into (`[buckets] content`), a console whose executor runs approved starts (on runtime
+/// What a selection of `buckets.import` needs of its host (plan.md, B1, B10): buckets by role,
+/// since it copies into the data bucket (or `[buckets] content`, when the settings still name
+/// one: `HostSettings::content_bucket`), a console whose executor runs approved starts (on runtime
 /// 0.2 or later: the importer's object rides beside the executor's), and source key secrets
 /// with names of their own: two, and none the Worker's own. The options themselves are checked
 /// against the offer by `spaces.catalogue::resolve`.
@@ -662,8 +663,8 @@ pub fn import_problems(record: &Record, settings: &HostSettings) -> Problems {
     let mut err = |m: String| out.push(Problem::error(codes::IMPORT, m).at_path(at.clone()));
     if settings.content_bucket().is_none() {
         err(format!(
-            "{IMPORT} copies into the space's content bucket: the settings need [buckets] \
-             content (`{}-content` by convention)",
+            "{IMPORT} copies into the space's data bucket: the settings need [buckets] \
+             (`data = \"{}-data\"` and the others by role)",
             record.id
         ));
     }
