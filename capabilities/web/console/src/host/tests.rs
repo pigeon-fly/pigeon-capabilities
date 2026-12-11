@@ -325,6 +325,7 @@ fn a_trusted_space_s_proposals_are_read_after_the_page() {
             platform: "platform-b.example.test".into(),
             proposals: Some(vec![SharedProposal {
                 id: "p<1>".into(),
+                by: Some("claude <a> (dea7f4ebe1e6)".into()),
                 status: "applied".into(),
                 created_ms: 0,
                 expires_ms: 0,
@@ -383,6 +384,11 @@ fn a_trusted_space_s_proposals_are_read_after_the_page() {
         )
     );
     assert!(html.contains("Proposal <code>p&lt;1&gt;</code>"));
+    // Who proposed it, as the space says: an agent's key by its label (plan.md I3).
+    assert!(
+        html.contains("by claude &lt;a&gt; (dea7f4ebe1e6), waits until"),
+        "{html}"
+    );
     assert!(html.contains("add the &lt;bucket&gt; b"));
     assert!(html.contains("Its account read 1970-01-01T00:00:00Z."));
     assert!(html.contains("no &lt;answer&gt;"));
@@ -418,6 +424,10 @@ fn a_trusted_space_s_proposals_are_read_after_the_page() {
     let (_, j) = body_of(&peers_view(&write));
     let card = j["waiting"].as_str().unwrap();
     assert!(card.contains("data-kind=\"write\""), "{card}");
+    assert!(
+        card.contains(" by claude &lt;a&gt; (dea7f4ebe1e6); waits"),
+        "{card}"
+    );
     assert!(
         card.contains("write <code>buckets.import.start</code>"),
         "{card}"
@@ -579,4 +589,46 @@ fn a_trusted_space_s_proposer_keys_are_added_and_revoked_with_a_passkey() {
     assert!(!body.contains("<script>") && !body.contains("style=\""));
     assert!(SCRIPT.contains(REMOTE_PROPOSER_BEGIN) && SCRIPT.contains(REMOTE_PROPOSER_FINISH));
     assert!(SCRIPT.contains("[data-proposer-add]") && SCRIPT.contains("[data-proposer-revoke]"));
+}
+
+/// An agent's proposals are told apart by its key's label (plan.md I3): the label before the
+/// key's id wherever the proposer is shown; the owner, a delegate's name or a remote person
+/// as filed; a label is never put on what is not a key's id.
+#[test]
+fn a_proposer_key_s_label_names_its_proposals() {
+    assert_eq!(
+        proposer_words("dea7f4ebe1e6", Some("claude")),
+        "claude (dea7f4ebe1e6)"
+    );
+    assert_eq!(proposer_words("dea7f4ebe1e6", Some("  ")), "dea7f4ebe1e6");
+    assert_eq!(proposer_words("dea7f4ebe1e6", None), "dea7f4ebe1e6");
+    assert_eq!(proposer_words("owner", Some("claude")), "owner");
+    assert_eq!(
+        proposer_words("ai-agent:planner", Some("claude")),
+        "ai-agent:planner"
+    );
+    assert!(!is_proposer_id("DEA7F4EBE1E6") && !is_proposer_id("dea7f4ebe1e"));
+    // The card says it, escaped.
+    let lines = lines();
+    let kinds = vec!["create".to_owned()];
+    let by = proposer_words("dea7f4ebe1e6", Some("claude <bot>"));
+    let p = ProposalView {
+        id: "p1",
+        status: "waiting",
+        created_ms: 0,
+        by: &by,
+        expires_ms: 1,
+        digest: "v1:00",
+        lines: &lines,
+        kinds: &kinds,
+        approval: None,
+        outcome: None,
+        open: true,
+        held: None,
+    };
+    let body = page(&view(vec![p], vec![], 0)).body();
+    assert!(
+        body.contains("by claude &lt;bot&gt; (dea7f4ebe1e6); waits until"),
+        "{body}"
+    );
 }

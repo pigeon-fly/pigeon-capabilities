@@ -389,6 +389,27 @@ pub fn css() -> Reply {
     }
 }
 
+/// Whether `by`, who a proposal was filed by, is a proposer key's id: the first 12 hex
+/// digits of its hash (as the console files a key's proposals), not `owner`, a grant's
+/// delegate name or a remote person.
+pub fn is_proposer_id(by: &str) -> bool {
+    by.len() == 12
+        && by
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Who proposed it, in words: a proposer key's label before its id when it has one
+/// (`claude (dea7f4ebe1e6)`, plan.md I3), so an agent's proposals are told apart from the
+/// owner's; else `by` as filed. The label is display only: what the policy and the audit
+/// match is `by`.
+pub fn proposer_words(by: &str, label: Option<&str>) -> String {
+    match label.map(str::trim).filter(|l| !l.is_empty()) {
+        Some(l) if is_proposer_id(by) => format!("{l} ({by})"),
+        _ => by.to_owned(),
+    }
+}
+
 /// A proposal, as the page shows it.
 #[derive(Clone, Debug)]
 pub struct ProposalView<'a> {
@@ -396,6 +417,7 @@ pub struct ProposalView<'a> {
     /// Where it is, in words (`cloud.tokens::proposal::Proposal::word`).
     pub status: &'a str,
     pub created_ms: i64,
+    /// Who proposed it, in words ([`proposer_words`]).
     pub by: &'a str,
     pub expires_ms: i64,
     pub digest: &'a str,
@@ -625,6 +647,14 @@ fn proposal_card(space: &str, p: &ProposalView<'_>) -> String {
     h
 }
 
+/// ` by <who>` for a shared proposal that says who proposed it (escaped); nothing for one
+/// from a space before web.console 0.8.0.
+fn by_words(q: &federation::SharedProposal) -> String {
+    q.by.as_deref()
+        .map(|b| format!(" by {}", esc(b)))
+        .unwrap_or_default()
+}
+
 /// A trusted space's proposal this space approves, waiting: a card answered here, sent there.
 fn peer_card(p: &federation::PeerRead, q: &federation::SharedProposal) -> String {
     let data = format!(
@@ -646,12 +676,13 @@ fn peer_card(p: &federation::PeerRead, q: &federation::SharedProposal) -> String
         "<article class=\"card proposal waiting\" data-space=\"{}\" data-state=\"waiting\">\n\
          <div class=\"head\"><span class=\"chip accent\">{}</span><h3>Proposal <code>{}</code></h3>\
          <span class=\"tag\">on {}</span>{what}</div>\n\
-         <p class=\"meta\">Proposed {}; waits until {}.</p>\n",
+         <p class=\"meta\">Proposed {}{}; waits until {}.</p>\n",
         esc(&p.space),
         esc(&p.space),
         esc(&q.id),
         esc(&p.platform),
         esc(&time(q.created_ms)),
+        by_words(q),
         esc(&time(q.expires_ms))
     );
     h.push_str(&lines_list(&q.lines, &q.kinds));
@@ -709,11 +740,12 @@ fn peers_section(peers: &[federation::PeerRead]) -> String {
                 for q in ps.iter().take(10) {
                     h.push_str(&format!(
                         "<div class=\"proposal {}\"><p>Proposal <code>{}</code> &middot; {} \
-                         &middot; proposed {}, waits until {}</p><p>Plan digest <code>{}</code></p>",
+                         &middot; proposed {}{}, waits until {}</p><p>Plan digest <code>{}</code></p>",
                         esc(q.status.split(',').next().unwrap_or("")),
                         esc(&q.id),
                         esc(&q.status),
                         esc(&time(q.created_ms)),
+                        by_words(q),
                         esc(&time(q.expires_ms)),
                         esc(&q.digest)
                     ));
