@@ -1142,6 +1142,27 @@ Found on the way (F0, F1):
   space pending `IN_FLIGHT_MS` (6 minutes) past its expiry so an approval in flight is not
   lost. F2's `/_pigeon/federation/secret` can reuse `decided_at` in `federation.rs`.
 
+Found on the way (F3):
+
+- **What the calls check.** Each run call (`/_pigeon/federation/run/{stop,abandon,restart,check,start}`)
+  is a refusal-shaped `pigeon-approval+jwt` checked as `approve_in` checks one (trust rows,
+  `jti` once, this space, the issuer one of its `approvers`) and also needs the space's
+  `[[share]]` to give `web.console.imports` to that person (more restrictive than the plan
+  asked: an approver that can't read the runs can't act on them). Its digest names the call,
+  the space and the run (or the form), so one call's assertion is refused at another's path.
+- **The start form is empty on the approver's console.** The selection's options (source
+  account, endpoint, bucket, prefix) are source details, which the read never shares, so F6's
+  approver types them; Check is a signed call that answers `check` there, without
+  `start_after`. Its run id is minted there and differs from the one Start mints: the
+  proposal's card shows the job approved.
+- **A space with a page** answers the calls too when it shares the read and names the caller
+  an approver: stop and abandon as for its owner; a start or restart is filed for its own
+  owner (no stand-in), so it waits for them, not the approver.
+- **`pigeon status`** has no `--space`: run in the headless space's repository it reads that
+  space's status with the proposer key, which already lists its runs (`runs`), so nothing was
+  added. F5 needs `web.console.imports` in damp-jazz's `[[share]]` and in windy-glue's
+  `[[accept]]` beside `web.console.proposals`.
+
 ## G: charts and galleries in posts
 
 Proposed 2026-12-10. A post on `site@1` can show only text, pictures and code: a chart of data

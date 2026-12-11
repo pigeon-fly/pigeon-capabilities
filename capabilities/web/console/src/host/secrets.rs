@@ -609,6 +609,7 @@ mod tests {
             account: None,
             proposers: None,
             secrets: None,
+            imports: None,
             approver: true,
             errors: vec![],
             tools: vec![],

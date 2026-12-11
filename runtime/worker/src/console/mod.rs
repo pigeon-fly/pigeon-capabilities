@@ -26,6 +26,8 @@
 //! `approve_in`), and a console with a page does not approve one that would make it headless.
 //! The command line's secrets are proposed and put there as on a console with a page, and
 //! approved, or their slots cleared, from an approver's console (`federation::secrets`).
+//! Its import runs are read, stopped, abandoned and proposed from an approver's console
+//! (`federation::runs`, plan.md F3).
 //!
 //! State is JSON under `_pigeon/console/` in the data bucket (before `[buckets]`, the site
 //! bucket; [`crate::store`]): challenges

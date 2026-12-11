@@ -24,6 +24,8 @@ use super::{Paged, Reply, esc, pager, time};
 
 pub use pigeon_content_manifest as manifest;
 
+pub mod shared;
+
 /// The runs, newest first (`?page=N`): [`runs_view`].
 pub const RUNS_VIEW: &str = "/_pigeon/console/view/runs";
 /// One run (`?run=<id>`): [`run_view`].
@@ -375,9 +377,10 @@ fn run_tr(r: &RunRow<'_>) -> String {
     out
 }
 
-/// The start form: the source (filled from the selection), prefix, dry run, minutes and
-/// limits; Check shows what `check` answers, then Propose files it for the passkey.
-pub fn start_form(f: &StartForm) -> String {
+/// The start form's fields: the source, prefix, minutes, limits, why and dry run, each named
+/// as [`StartForm`]'s field. The space's own form and a trusted space's on an approver's
+/// console ([`shared::peer_imports`]) both read them by name.
+pub fn form_fields(f: &StartForm) -> String {
     let field = |name: &str, label: &str, value: &str, kind: &str| {
         format!(
             "<label class=\"field\"><span>{label}</span><input name=\"{name}\" type=\"{kind}\" \
@@ -387,15 +390,9 @@ pub fn start_form(f: &StartForm) -> String {
     };
     let num = |n: Option<u64>| n.map(|n| n.to_string()).unwrap_or_default();
     format!(
-        "<section class=\"card\" id=\"run-start\"><p class=\"label\">Start</p><h2>Import a bucket</h2>\
-         <p class=\"meta\">The source's key is the Worker's secret, named by the settings: never \
-         entered here. A start is proposed, then approved with your passkey.</p>\
-         <div class=\"fields\">{account}{endpoint}{region}{bucket}{prefix}{minutes}{skip}{depth}{entries}{reason}\
+        "{account}{endpoint}{region}{bucket}{prefix}{minutes}{skip}{depth}{entries}{reason}\
          <label class=\"field check\"><input name=\"dry_run\" type=\"checkbox\"{dry}> <span>Dry run: decide and \
-         record, write no blob</span></label></div>\
-         <p class=\"row\"><button type=\"button\" class=\"btn\" id=\"run-check\">Check</button> \
-         <button type=\"button\" class=\"btn btn-primary\" id=\"run-propose\" disabled>Propose</button></p>\
-         <div id=\"run-checked\" aria-live=\"polite\"></div></section>\n",
+         record, write no blob</span></label>",
         account = field("account", "Source account", &f.account, "text"),
         endpoint = field("endpoint", "Endpoint", &f.endpoint, "text"),
         region = field("region", "Region", &f.region, "text"),
@@ -422,6 +419,21 @@ pub fn start_form(f: &StartForm) -> String {
         ),
         reason = field("reason", "Why", &f.reason, "text"),
         dry = if f.dry_run { " checked" } else { "" },
+    )
+}
+
+/// The start form: the source (filled from the selection), prefix, dry run, minutes and
+/// limits; Check shows what `check` answers, then Propose files it for the passkey.
+pub fn start_form(f: &StartForm) -> String {
+    format!(
+        "<section class=\"card\" id=\"run-start\"><p class=\"label\">Start</p><h2>Import a bucket</h2>\
+         <p class=\"meta\">The source's key is the Worker's secret, named by the settings: never \
+         entered here. A start is proposed, then approved with your passkey.</p>\
+         <div class=\"fields\">{}</div>\
+         <p class=\"row\"><button type=\"button\" class=\"btn\" id=\"run-check\">Check</button> \
+         <button type=\"button\" class=\"btn btn-primary\" id=\"run-propose\" disabled>Propose</button></p>\
+         <div id=\"run-checked\" aria-live=\"polite\"></div></section>\n",
+        form_fields(f)
     )
 }
 

@@ -45,10 +45,14 @@ pub const PROPOSERS: &str = "proposers";
 /// The read of the space's secret slots and the hashes waiting for an approver
 /// (`host::secrets::SharedSecrets`): never a value.
 pub const SECRETS: &str = "secrets";
+/// The read of the space's import runs (`host::imports::shared::SharedRuns`): each run's
+/// state, timestamps and counts, never its source, a key or an error's text.
+pub const IMPORTS: &str = "imports";
 /// Every shared read.
-pub const SHARED: &[&str] = &[PROPOSALS, ACCOUNT, PROPOSERS, SECRETS];
-/// The shared reads an `[[accept]]` row that lists none reads. `proposers` and `secrets` are
-/// read only where the row names them: a peer on an older runtime does not answer them.
+pub const SHARED: &[&str] = &[PROPOSALS, ACCOUNT, PROPOSERS, SECRETS, IMPORTS];
+/// The shared reads an `[[accept]]` row that lists none reads. `proposers`, `secrets` and
+/// `imports` are read only where the row names them: a peer on an older runtime does not
+/// answer them.
 pub const DEFAULT_READS: &[&str] = &[PROPOSALS, ACCOUNT];
 
 /// Where another platform exchanges its assertion for a token (RFC 8693, as JSON).
@@ -149,6 +153,24 @@ impl Peer {
             tool: tool.into(),
         }
     }
+}
+
+/// Whether `record` shares the read `tool` (short name: `imports`) with `person` of `space`
+/// on `platform` through the console: a `[[share]]` row for them listing it. What a call
+/// that acts on what a read shows (plan.md F3) checks besides its signature.
+pub fn shares(record: &Record, space: &str, platform: &str, person: &str, tool: &str) -> bool {
+    let name = full(tool);
+    record.share.iter().any(|s| {
+        s.person == person
+            && s.app == APP
+            && s.tools.contains(&name)
+            && SpaceRef::parse(&s.peer).is_ok_and(|p| {
+                p.id == space
+                    && p.platform
+                        .as_deref()
+                        .is_some_and(|x| x.eq_ignore_ascii_case(platform))
+            })
+    })
 }
 
 /// The peers `record` reads: each `[[accept]]` row for the owner through the console naming a
@@ -331,6 +353,9 @@ pub struct PeerRead {
     /// The `secrets` read's answer; none when it is not shared or did not answer.
     #[serde(default)]
     pub secrets: Option<super::secrets::SharedSecrets>,
+    /// The `imports` read's answer; none when it is not shared or did not answer.
+    #[serde(default)]
+    pub imports: Option<super::imports::shared::SharedRuns>,
     /// Whether this space approves its proposals.
     #[serde(default)]
     pub approver: bool,
@@ -350,6 +375,7 @@ impl PeerRead {
             account: None,
             proposers: None,
             secrets: None,
+            imports: None,
             approver: false,
             errors: Vec::new(),
             tools: peer.tools.clone(),

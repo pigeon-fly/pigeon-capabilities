@@ -7,7 +7,8 @@
 //! /_pigeon/federation/call` (`permitted_in`, decided again on every call). The reads are
 //! `web.console`'s `proposals` and `account`, as [`proposals_view`] and [`account_view`] give
 //! them (the forward address is never in either), `proposers`, the keys by id only, and
-//! `secrets`, the slots and the hashes waiting, never a value. Tokens are kept by hash under
+//! `secrets`, the slots and the hashes waiting, never a value, and `imports`, the latest runs
+//! by state and counts alone. Tokens are kept by hash under
 //! `_pigeon/federation/tokens/` until they expire.
 //!
 //! **Seen ids.** An assertion another platform signs (a token exchange or an approval) is used
@@ -33,6 +34,10 @@
 //! **Secrets, in and out** ([`secrets`], plan.md F2): a headless space shares its secret slots
 //! and the hashes waiting (`web.console.secrets`); an approver approves a hash with their
 //! passkey and posts an approval assertion to its own path, or clears a slot signed in.
+//!
+//! **Runs, in and out** ([`runs`], plan.md F3): a space shares its latest runs
+//! (`web.console.imports`); an approver stops or abandons one signed in, or proposes a start
+//! or a restart there, each a signed call to its own path under `/_pigeon/federation/run/`.
 
 use futures_util::stream::{self, StreamExt as _};
 use pigeon_cloud_tokens::proposal::Proposal;
@@ -42,6 +47,7 @@ use pigeon_runtime_transport::Http;
 use pigeon_runtime_transport::console::Snapshot;
 use pigeon_spaces_federation::platform::{self, Incoming, rules_for};
 use pigeon_web_console::host::federation as fed;
+use pigeon_web_console::host::imports::shared::{RunCall, SharedRuns};
 use pigeon_web_console::host::secrets as hs;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -205,7 +211,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             fed::PROPOSER => self.proposer_in(req, env).await,
             hs::FEDERATION_SECRET => self.secret_in(req, env).await,
             hs::FEDERATION_SECRET_CLEAR => self.secret_clear_in(req, env).await,
-            _ => return None,
+            path => match RunCall::at(path) {
+                Some(call) => self.run_in(call, req, env).await,
+                None => return None,
+            },
         };
         Some(match r {
             Ok(reply) => Federated::Answer(reply),
@@ -532,6 +541,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 &self.proposers_kept().await.map_err(refused)?
             )),
             fed::SECRETS => json!(self.secrets_shared(env.now_ms).await.map_err(refused)?),
+            fed::IMPORTS => json!(self.runs_shared().await.map_err(refused)?),
             _ => account_view(snapshot.as_ref()),
         };
         Ok(Reply::json(200, body))
@@ -575,8 +585,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 })
                 .collect();
         };
-        // Every peer at once, and each one's reads at once: a peer's three reads, two peers
-        // at a time, keep within a Worker's six open connections.
+        // Every peer at once, and each one's reads at once: two peers at a time. A peer's reads
+        // past a Worker's six open connections wait for one to close.
         let secret = &secret;
         stream::iter(peers.iter().enumerate())
             .map(|(i, peer)| {
@@ -695,6 +705,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                         Err(e) => read.errors.push(format!("{tool}: {e}")),
                     }
                 }
+                Ok((200, v)) if *tool == fed::IMPORTS => {
+                    match serde_json::from_value::<SharedRuns>(v) {
+                        Ok(r) => read.imports = Some(r),
+                        Err(e) => read.errors.push(format!("{tool}: {e}")),
+                    }
+                }
                 Ok((200, v)) => read.account = Some(v),
                 Ok((status, _)) => read.errors.push(format!(
                     "{tool} was refused ({status}): is it still shared?"
@@ -785,7 +801,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 }
 
-/// How many peers are read at once (each with up to three reads at once).
+/// How many peers are read at once (each with up to five reads at once: a Worker's
+/// connections past six wait their turn).
 pub const PEERS_AT_ONCE: usize = 2;
 
 /// How long before its end a peer's token is no longer used.
@@ -1161,6 +1178,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
 #[cfg(test)]
 mod pair;
+mod runs;
 mod secrets;
 
 #[cfg(test)]

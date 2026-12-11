@@ -67,9 +67,16 @@ options = { mount = "path", path = "/console/" }            # example.test/conso
   A shared proposal that is a capability write names it (`SharedProposal::write`); the
   owner approves it as one (`RemoteTarget::kind`, `RemoteKind::Write`, which their passkey
   binds), so a ceremony for a plan is never taken for a write (plan.md F1).
+- `host::imports::shared` (plan.md F3): the shareable read `imports` (`SharedRuns`: a space's
+  latest runs by id, state, timestamps, counters, rate and time left, and how many conflicts
+  and failures; never a source, a key or an error's text), read only where an `[[accept]]`
+  row names it, and what an approver asks of those runs from their console, signed in
+  (`RunCall`: stop, abandon, restart, check, start), each sent there as a refusal-shaped
+  approval assertion at its own path (`/_pigeon/federation/run/<call>`), its digest naming
+  the call. A start or restart is only proposed there; it is approved as a write (F1).
 - Tools, with fixtures: `plan`, `spaces`, `commands`, `check`, `ceremony`; the writes `secret`
-  and `revoke`; `answer` (approve). `proposals`, `account` and `proposers` are read and
-  shareable, answered by the host.
+  and `revoke`; `answer` (approve). `proposals`, `account`, `proposers`, `secrets` and
+  `imports` are read and shareable, answered by the host.
 
 ## Decided here
 
