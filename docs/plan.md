@@ -1099,7 +1099,7 @@ also gets the group's line on the card of a stretch with no common name in use.
 | U2: slugs and name cards (**done**) | `web.blocks` | `slug` on a timeline span or group (`web.blocks.timeline`: a slug, one per label); `timeline::value_on`, `values`, `slug`, `Value` (display, plain text, country, slug, redacted); `covering` reads `value_on`; a merged name lane's gap card names its group | the timeline tests cover slugs and the card; every other timeline fixture renders unchanged |
 | U3: the meta block (**done**) | `web`, `web.blocks`, `site` | `meta_layout`, `meta_labels`, `meta_pages` on a collection (`MetaPages::path`, `SlugPermalink`); `content::article_with(e, meta, layout, labels)`, `MetaValue`, `META_CSS`/`meta_css` | the stacked block renders with its labels; the row layout's fixtures are unchanged |
 | U4: pages and wiring (**done**) | `site`, `web.blocks` | a page per place and name value a public, listed post shows (one per slug), listing its posts as a tag page does, with tag pages' rules for privacy, the sitemap, search and clashes; the meta value linked only to a page built for the entry's audience; a redacted value with no slug refused at its timeline line (`site.source`); `meta_title`, `posts_headed`, `timeline::line_on`. web 0.5.1, web.blocks 0.5.1, site 0.2.7 | a fixture site's every value has exactly its page with exactly its posts; no file holds hidden text; pigeon-fly and windy-glue build byte for byte as before |
-| U5: runtime 0.7.1 | `runtime/` | cli and worker 0.7.1 carrying site 0.2.7; `compat.json` planning from 0.6.0 and 0.7.0 | the release test passes; the three spaces plan as before |
+| U5: runtime 0.7.1 (**done**) | `runtime/` | cli and worker 0.7.1 carrying site 0.2.7; `compat.json` planning from 0.6.0 and 0.7.0 | the release test passes; the three spaces plan as before |
 | U6: windy-glue | windy-glue | `meta_layout = "stacked"`, the labels, `meta_pages`; `slug = "douglas-bumby"` on the redacted group; runtime 0.7.1; then the 2026 Reflections post, unlisted | every place and name a public post shows has its page listing exactly its posts; the home timeline's Luna Graysen card names its legal name |
 
 Found on the way:
@@ -1125,3 +1125,9 @@ Found on the way:
   lists exactly the public posts the timeline puts there (Montreal's three stints and Willow
   Graysen's two are one page each), and no built file holds a hidden name but in
   `/names/douglas-bumby/`.
+- Runtime 0.7.1 plans from 0.6.0 and 0.7.0 (`compat.json`). windy-glue at its main (604b636)
+  builds one different file with 0.7.1, the home page (the gap card's group line), so the
+  0.7.1 `pigeon` plans uploading `index.html` where the 0.7.0 one finds the site published as
+  built; every other step is the same, and pigeon-fly and damp-jazz plan the same digest (the
+  0.7.0 `pigeon` built with site's version set to 0.2.7). Its modules built twice from clean
+  at `/workspace/pigeon-capabilities` are byte for byte the same.

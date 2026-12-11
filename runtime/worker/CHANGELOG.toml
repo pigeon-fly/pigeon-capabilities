@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.7.1"
+summary = "Runtime 0.7.1: carries site 0.2.7 inline (unlisted posts, the stacked meta block with the collection's labels, place and name pages, timeline slugs, the merged name lane's gap cards), with web 0.5.1 and web.blocks 0.5.1. A site without the new keys is served the same bytes."
+
+[[entry]]
 version = "0.7.0"
 summary = "Runtime 0.7.0: carries site 0.2.6 inline (```chart and ```gallery fences in posts and prose blocks, the footer's rows, `[theme] site_mark`), with web 0.5.0, web.blocks 0.5.0, web.charts 0.1.0 and spaces.host 0.4.3 (`LINKED_PARTS` names `web.charts`). The Worker builds no site, so it has no image facts: a gallery is sized by `pigeon build`."
 

@@ -54,6 +54,20 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   differ in that one field (the files are the same bytes) and so do their plans; with site's
   version set to 0.2.6 in the 0.6.0 `pigeon` for the comparison both planned the same manifest,
   as a 0.6.0 Worker plans the manifest a proposal brings, and the same digest.
+- 0.7.1 plans from 0.6.0 and 0.7.0: it carries site 0.2.7 (unlisted posts, the stacked meta
+  block, place and name pages, timeline slugs, the merged name lane's gap cards) and changes no
+  planning crate's plan: web 0.5.1's changes are in front matter, a collection's config and the
+  page head, not in `publish`, and spaces, spaces.plan, spaces.host, spaces.names, web.routes and
+  cloud.cloudflare are unchanged. The 0.7.0 (294fc34) and 0.7.1 `pigeon` planned against one
+  snapshot for windy-glue (at 604b636, which pins 0.7.0, before its new site keys), pigeon-fly
+  and damp-jazz, with their pinned bundles and with 0.7.1's. damp-jazz (no site) planned the same
+  digest; pigeon-fly the same once the 0.7.0 `pigeon` was built with site's version set to 0.2.7
+  (as for 0.7.0, the manifest names it). windy-glue's build differs in one file, its home page,
+  whose name lane gets the gap card's group line (web.blocks 0.5.1, a page change, not a plan
+  change): with that version set, the 0.7.0 `pigeon` finds the site published as built and the
+  0.7.1 `pigeon` plans one upload, `index.html`, and every other step, line and approval subject
+  of the two plans is the same. 0.6.0 stays listed: 0.7.0 plans from it, and nothing that plans
+  changed since.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -89,3 +103,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.5.1 | `sha256:4ae01fa1547de3315c1db7bd8a2a8cabfb845d5ab11eb890657a4b39ec202a36` |
 | 0.6.0 | `sha256:ae21e77378edf68546dc3b6d463029814a795e45d5d501f08e7e0ea0a2ea6df4` |
 | 0.7.0 | `sha256:0b2391bf7eaa2b3be808f9334808cd39cec741c0c0f23867b57d0c59e056580f` |
+| 0.7.1 | `sha256:3e686dafc1adfaa77fa5a5a2adc1acc28eb962d0e25a2510e602f12e1dcd8b4b` |
