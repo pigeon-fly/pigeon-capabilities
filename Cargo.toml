@@ -52,6 +52,7 @@ pigeon-kit-testing = { path = "kit/testing" }
 # Capabilities other capabilities use, by path (layer rule: cores and parts only).
 pigeon-policy = { path = "capabilities/policy/core" }
 pigeon-approvals = { path = "capabilities/approvals/core" }
+pigeon-approvals-audit = { path = "capabilities/approvals/audit" }
 pigeon-identity-membership = { path = "capabilities/identity/membership" }
 pigeon-spaces = { path = "capabilities/spaces/core" }
 pigeon-spaces-federation = { path = "capabilities/spaces/federation" }

@@ -591,6 +591,37 @@ pub struct Lend {
     /// the borrower's `[[borrow]]` must say the same, or the lease is not in force.
     #[serde(default, skip_serializing_if = "Face::is_gate")]
     pub face: Face,
+    /// A zone lender's row: the space that registered the label (the registry). Its
+    /// delegation must cover this row (`spaces.names`). With it, `to` may be the space's own
+    /// id when `name` is too: the space's own name on its own zone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry: Option<String>,
+    /// A registration's delegations: who else may lend this label, under which of its zones,
+    /// for what. A row with `for = []` holds the label and serves nothing here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub delegate: Vec<Delegate>,
+}
+
+impl Lend {
+    /// Whether it is the space's own lease: its own id lent to itself under a registry.
+    pub fn own_lease(&self, id: &str) -> bool {
+        self.registry.is_some()
+            && self.to.eq_ignore_ascii_case(id)
+            && self.name.eq_ignore_ascii_case(id)
+    }
+}
+
+/// One delegation on a registration: `lender` may lend the label under `zone` for `uses`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Delegate {
+    /// The zone lender's space id.
+    pub lender: String,
+    /// The zone it lends the label under.
+    pub zone: String,
+    /// What it may lend the label for: some of [`LEASE_USES`], at least one.
+    #[serde(rename = "for")]
+    pub uses: Vec<String>,
 }
 
 /// The uses a lease may grant.

@@ -10,11 +10,14 @@
 //!   ceremony page's); [`approve_remote_purpose`] and [`proposer_purpose`]: the owner's
 //!   ceremonies across platforms, an approval and a proposer key, never one for the other.
 //! - [`enrol`]: the one-time code a space's first passkey is enrolled with, kept by its hash.
+//! - [`domain`]: a passkey on another of the space's console names, approved on the name the
+//!   person is signed in on with a passkey they have, enrolled there with a one-time grant.
 //!
 //! Storing credentials and challenges is the host's.
 #![forbid(unsafe_code)]
 
 pub mod challenge;
+pub mod domain;
 pub mod enrol;
 pub mod rp;
 pub mod webauthn;
@@ -23,6 +26,10 @@ pub use challenge::{
     APPROVE_REMOTE, CHALLENGE_TTL_MS, Challenge, PROPOSER_REMOTE, ProposerBinding,
     approve_remote_purpose, issue, proposer_digest, proposer_purpose, purpose, redeem, value_hash,
     write_digest,
+};
+pub use domain::{
+    ADD_DOMAIN, DOMAIN_GRANT_TTL_MS, DomainGrant, check_target, domain_purpose, enrol_with, grant,
+    grant_purpose, open_grant, spend,
 };
 pub use rp::{Known, RelyingParty, host_within, origin_host};
 pub use webauthn::{

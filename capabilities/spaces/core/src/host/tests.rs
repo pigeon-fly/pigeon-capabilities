@@ -58,9 +58,10 @@ forward_to = "${FORWARD_TO}"
 fn both_old_host_files_read_as_settings() {
     let b = HostSettings::parse(OLD_PATH, BORROWER).expect("borrower");
     assert_eq!(
-        b.lender.as_ref().map(|l| l.space.as_str()),
+        b.lenders().first().map(|l| l.space.as_str()),
         Some("tenant-a")
     );
+    assert!(b.is_borrower());
     assert_eq!(b.host_name("rough-pear"), "rough-pear");
     assert!(b.console.is_off());
     // Before `[buckets]` there is no data bucket, so no content bucket either.
@@ -68,13 +69,14 @@ fn both_old_host_files_read_as_settings() {
     let l = HostSettings::parse(OLD_PATH, LENDER).expect("lender");
     assert_eq!(l.static_cache, "public, max-age=3600");
     assert_eq!(l.lend.len(), 1);
-    assert!(l.lender.is_none());
+    assert!(l.lenders().is_empty());
 }
 
 #[test]
-fn a_borrower_lends_nothing_and_a_pin_is_whole() {
+fn a_pin_is_whole() {
+    // Whether a borrower may lend is its record's question (a zone of its own): spaces.host.
     let mixed = format!("{BORROWER}\n[leases]\nbucket = \"b\"\nkey = \"k\"\n");
-    assert!(HostSettings::parse(OLD_PATH, &mixed).is_err());
+    assert!(HostSettings::parse(OLD_PATH, &mixed).is_ok());
     let half = format!("bundle = \"sha256:{}\"\n{BORROWER}", "0".repeat(64));
     assert!(HostSettings::parse(PATH, &half).is_err());
     let bad = format!("runtime = \"0.1.0\"\nbundle = \"sha256:00\"\n{BORROWER}");
@@ -283,4 +285,101 @@ fn a_content_bucket_is_optional_and_without_it_the_data_bucket_is_the_content_bu
     assert!(e.to_string().contains("twice: one bucket, one role"), "{e}");
     let bad = with.replace("\"rough-pear-content\"", "\"Rough_Content\"");
     assert!(HostSettings::parse(PATH, &bad).is_err());
+}
+
+#[test]
+fn one_lender_table_reads_and_writes_as_it_was() {
+    let b = HostSettings::parse(OLD_PATH, BORROWER).expect("borrower");
+    assert_eq!(b.lenders().len(), 1);
+    let text = b.to_toml().expect("toml");
+    assert!(text.contains("[lender]\n"), "{text}");
+    assert!(!text.contains("[[lender]]"), "{text}");
+    assert_eq!(HostSettings::parse(PATH, &text).expect("round trip"), b);
+    assert_eq!(
+        b.lender_for("Rough-Pear.example.test")
+            .map(|l| l.space.as_str()),
+        Some("tenant-a")
+    );
+    assert!(b.lender_for("other.example.test").is_none());
+}
+
+const TWO_LENDERS: &str = r#"
+mail_bucket = "space-mail"
+compatibility_date = "2026-11-01"
+
+[ledger]
+bucket = "space-site"
+key = "_pigeon/ledger.json"
+
+[manifest]
+bucket = "space-site"
+key = "_pigeon/site-manifest.json"
+
+[uploads]
+bucket = "space-site"
+key = "_pigeon/uploads.json"
+
+[[lender]]
+space = "tenant-a"
+name = "rough-pear.example.test"
+for = ["site", "mail"]
+
+[[lender]]
+space = "tenant-b"
+name = "rough-pear.example-b.test"
+for = ["site"]
+"#;
+
+#[test]
+fn lenders_are_a_list_one_per_borrowed_name() {
+    let s = HostSettings::parse(PATH, TWO_LENDERS).expect("two lenders");
+    assert_eq!(s.lenders().len(), 2);
+    assert_eq!(
+        s.lender_for("rough-pear.example-b.test")
+            .map(|l| l.space.as_str()),
+        Some("tenant-b")
+    );
+    let text = s.to_toml().expect("toml");
+    assert!(text.contains("[[lender]]"), "{text}");
+    assert_eq!(HostSettings::parse(PATH, &text).expect("round trip"), s);
+    let twice = TWO_LENDERS.replace("rough-pear.example-b.test", "rough-pear.example.test");
+    assert!(HostSettings::parse(PATH, &twice).is_err());
+    let unknown = TWO_LENDERS.replace("for = [\"site\"]\n", "for = [\"site\"]\nnope = 1\n");
+    assert!(HostSettings::parse(PATH, &unknown).is_err());
+}
+
+#[test]
+fn registry_console_name_and_lend_by_full_host() {
+    let key = "A".repeat(43);
+    let text = format!(
+        "console_name = \"rough-pear.example-b.test\"\n{LENDER}\n[registry]\nspace = \"home-a\"\n\
+         key = \"{key}\"\n\n[lend.\"rough-pear.example-b.test\"]\n\
+         origin = \"https://other.example-sub.workers.dev\"\n"
+    );
+    let s = HostSettings::parse(PATH, &text).expect("zone lender");
+    assert_eq!(
+        s.registry.as_ref().map(|r| r.space.as_str()),
+        Some("home-a")
+    );
+    assert_eq!(
+        s.lease_host("rough-pear", "example-b.test")
+            .map(|h| h.origin.as_str()),
+        Some("https://other.example-sub.workers.dev")
+    );
+    assert_eq!(
+        s.lease_host("rough-pear", "example.test")
+            .map(|h| h.origin.as_str()),
+        Some("https://space.example-sub.workers.dev")
+    );
+    assert!(s.lease_host("other", "example.test").is_none());
+    let again = HostSettings::parse(PATH, &s.to_toml().expect("toml")).expect("round trip");
+    assert_eq!(again, s);
+    let upper = text.replace("console_name = \"rough-pear", "console_name = \"Rough-pear");
+    assert!(HostSettings::parse(PATH, &upper).is_err());
+    let bad_key = text.replace(&key, "not a key");
+    assert!(HostSettings::parse(PATH, &bad_key).is_err());
+    let no_key = text.replace(&format!("key = \"{key}\""), "key = \"\"");
+    assert!(HostSettings::parse(PATH, &no_key).is_ok());
+    let bad_space = text.replace("space = \"home-a\"", "space = \"Home A\"");
+    assert!(HostSettings::parse(PATH, &bad_space).is_err());
 }

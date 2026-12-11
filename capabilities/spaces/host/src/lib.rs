@@ -6,7 +6,8 @@
 //!
 //! Merged from the two first hosts' own `space` crates (plan.md, "H: hosts as data", H3): a
 //! borrower (settings with `[lender]`: a lent name, no zone) and a lender (zones of its own,
-//! `[[lend]]` rows with their origins in `[lend]`) are the same code, told apart by data.
+//! `[[lend]]` rows with their origins in `[lend]`) are the same code, told apart by data. A
+//! borrower with a zone of its own may lend names of that zone too (plan.md, L1).
 #![forbid(unsafe_code)]
 
 use pigeon_kit::declare::Offer;
@@ -75,6 +76,10 @@ pub mod codes {
     pub const FEDERATION: Code = Code::new("spaces.host.federation");
     /// A selection of `buckets.import` lacks what its runs need of the host.
     pub const IMPORT: Code = Code::new("spaces.host.import");
+    /// A zone lender's `[registry]` and its `[[lend]]` rows' `registry` do not agree.
+    pub const REGISTRY: Code = Code::new("spaces.host.registry");
+    /// The settings' `console_name` is not one of the space's names.
+    pub const CONSOLE_NAME: Code = Code::new("spaces.host.console_name");
 
     pub const ALL: &[(Code, &str)] = &[
         (
@@ -100,6 +105,14 @@ pub mod codes {
         (
             IMPORT,
             "A selection of `buckets.import` lacks what its runs need of the host.",
+        ),
+        (
+            REGISTRY,
+            "A zone lender's `[registry]` and its `[[lend]]` rows' `registry` do not agree.",
+        ),
+        (
+            CONSOLE_NAME,
+            "The settings' `console_name` is not one of the space's names.",
         ),
     ];
 }
@@ -325,14 +338,20 @@ impl Space {
             return Err(problems);
         }
         notes.extend(problems.iter().map(|p| p.to_string()));
-        if let Some(l) = &settings.lender
-            && l.key.trim().is_empty()
-        {
-            notes.push(
-                "the settings' [lender] has no key: the Worker refuses every request until it is \
-                 set"
-                .into(),
-            );
+        for l in settings.lenders() {
+            if l.key.trim().is_empty() {
+                notes.push(if settings.lenders().len() == 1 {
+                    "the settings' [lender] has no key: the Worker refuses every request until \
+                     it is set"
+                        .into()
+                } else {
+                    format!(
+                        "the settings' [lender] for {} has no key: the Worker refuses every \
+                         request to it until it is set",
+                        l.name
+                    )
+                });
+            }
         }
         let peers = peers(&record, &settings)?;
         let mut copies = Vec::new();
@@ -412,9 +431,9 @@ impl Space {
         if self.settings.leases.is_none() {
             return Ok(None);
         }
-        let s = &self.settings;
+        let (r, s) = (&self.record, &self.settings);
         pigeon_spaces_names::lend::leases(&self.record, &self.peers, today, &|name| {
-            s.lend.get(name).map(|h| pigeon_spaces_names::lend::Origin {
+            lease_host_of(r, s, name).map(|h| pigeon_spaces_names::lend::Origin {
                 origin: h.origin.clone(),
                 forward_to: h.forward_to.clone(),
             })
@@ -432,7 +451,7 @@ impl Space {
     /// site is on a zone of its own); `/console/` otherwise. Served only when the settings
     /// serve the page (`serves_console_page`): a headless console has none.
     pub fn console_page(&self) -> &'static str {
-        match &self.settings.lender {
+        match self.settings.lenders().first() {
             Some(l)
                 if !self
                     .record
@@ -444,6 +463,25 @@ impl Space {
             }
             _ => CONSOLE_PAGE,
         }
+    }
+
+    /// The name the console is on, and the federation identity: the settings' `console_name`,
+    /// else a borrower's first lent name, else the primary zone's apex; lowercase. None for a
+    /// space with no name yet.
+    pub fn console_name(&self) -> Option<String> {
+        console_name(&self.record, &self.settings)
+    }
+
+    /// Every name the console answers on, each its own passkey RP ID: [`Space::console_name`]
+    /// first, then the other names the space borrows and its own lease's host.
+    pub fn console_names(&self) -> Vec<String> {
+        let mut out: Vec<String> = self.console_name().into_iter().collect();
+        for n in names_of(&self.record) {
+            if !out.contains(&n) {
+                out.push(n);
+            }
+        }
+        out
     }
 
     /// The site the record serves, if it has one: the runtime serves one.
@@ -547,69 +585,132 @@ pub const ROOT_PAGE: &str = "/";
 /// What a host of `record` with `settings` carries: a lender without `[lender]`; with it, a
 /// borrower, or a borrower with a zone when the record names a zone of its own.
 pub fn carries(record: &Record, settings: &HostSettings) -> Carries {
-    match (settings.lender.is_some(), record.zones.is_empty()) {
+    match (settings.is_borrower(), record.zones.is_empty()) {
         (false, _) => Carries::Lender,
         (true, true) => Carries::Borrower,
         (true, false) => Carries::BorrowerWithZone,
     }
 }
 
-/// The records of the spaces `record` lends to or borrows from: a borrower's lender as its
-/// settings pin it; a lender's borrowers, each lease the record grants and the settings give
-/// an origin taken as held.
+/// The records of the spaces `record` lends to or borrows from: a borrower's lenders as its
+/// settings pin them; a lender's borrowers, each lease the record grants and the settings give
+/// an origin taken as held (a borrower with a zone of its own may be both). The space's own
+/// lease has no borrower but itself, and no stand-in.
 pub fn peers(record: &Record, settings: &HostSettings) -> Result<Vec<Record>, Problems> {
-    match &settings.lender {
-        Some(pin) => Ok(vec![lender(record, pin)?]),
-        None => pigeon_spaces_names::stand_in::borrowers(record, &|name| {
-            settings.lend.contains_key(name)
-        }),
+    let mut out = lenders(record, settings)?;
+    if !settings.is_borrower() || (owns_zone(record) && !record.lend.is_empty()) {
+        out.extend(pigeon_spaces_names::stand_in::borrowers(record, &|name| {
+            !name.eq_ignore_ascii_case(&record.id)
+                && lease_host_of(record, settings, name).is_some()
+        })?);
+    }
+    Ok(out)
+}
+
+/// The stand-in of each lender the settings pin, in their order.
+fn lenders(record: &Record, settings: &HostSettings) -> Result<Vec<Record>, Problems> {
+    settings
+        .lenders()
+        .iter()
+        .map(|pin| lender(record, pin))
+        .collect()
+}
+
+/// Whether the record names a zone of its own (a `[[zone]]`; a borrowed name is never one).
+fn owns_zone(record: &Record) -> bool {
+    !record.zones.is_empty()
+}
+
+/// Where the lease of `label` is forwarded: the settings' entry for the first `[[lend]]` row
+/// of that label, by its full host, then by the label.
+fn lease_host_of<'a>(
+    record: &Record,
+    settings: &'a HostSettings,
+    label: &str,
+) -> Option<&'a pigeon_spaces::host::LeaseHost> {
+    let zone = record
+        .lend
+        .iter()
+        .find(|l| l.name == label)
+        .and_then(|l| l.zone.as_deref().or(record.primary_zone()));
+    match zone {
+        Some(z) => settings.lease_host(label, z),
+        None => settings.lend.get(label),
+    }
+}
+
+/// The names a space answers on besides its zones: each name it borrows, and its own lease's
+/// host; lowercase, in the record's order.
+fn names_of(record: &Record) -> Vec<String> {
+    let mut out: Vec<String> = record
+        .borrow
+        .iter()
+        .map(|b| b.name.to_ascii_lowercase())
+        .collect();
+    out.extend(
+        record
+            .lend
+            .iter()
+            .filter(|l| l.own_lease(&record.id))
+            .filter_map(|l| record.lent_host(l)),
+    );
+    out
+}
+
+/// [`Space::console_name`] for a record and its settings.
+pub fn console_name(record: &Record, settings: &HostSettings) -> Option<String> {
+    if let Some(n) = &settings.console_name {
+        return Some(n.to_ascii_lowercase());
+    }
+    match settings.lenders().first() {
+        Some(l) => Some(l.name.to_ascii_lowercase()),
+        None => record.primary_zone().map(str::to_ascii_lowercase),
     }
 }
 
 /// The record's problems with its settings. A borrower's: `spaces::check::validate` against
-/// the lender's side of the lease, the lease's limits, and the record named by the one name
-/// the settings pin. A lender's: the record alone, and its `[[lend]]` rows each with an origin.
+/// the lenders' side of each lease, the leases' limits, and each name the settings pin
+/// labelled with the record's id; with a zone of its own it may lend as a lender does. A
+/// lender's: the record alone, and its `[[lend]]` rows each with an origin. Either: the
+/// registry its rows name, and the console's name.
 pub fn validate(record: &Record, settings: &HostSettings) -> Problems {
     let mut out = Problems::new();
-    match &settings.lender {
-        Some(pin) => {
-            let lender = match lender(record, pin) {
-                Ok(l) => l,
-                Err(p) => return p,
-            };
-            out.extend(pigeon_spaces::validate(
-                record,
-                std::slice::from_ref(&lender),
-                &pigeon_spaces::Rules::default(),
+    if settings.is_borrower() {
+        let lenders = match lenders(record, settings) {
+            Ok(l) => l,
+            Err(p) => return p,
+        };
+        out.extend(pigeon_spaces::validate(
+            record,
+            &lenders,
+            &pigeon_spaces::Rules::default(),
+        ));
+        let plan = pigeon_spaces_names::borrower_plan(record, &lenders, LEASE_DAY);
+        out.extend(pigeon_spaces_names::check_borrower(record, &plan.limits));
+        out.extend(plan.notes.iter().cloned());
+        out.extend(borrowed_names(record, settings));
+        let lends = settings.leases.is_some()
+            || settings.lend_key.is_some()
+            || !settings.lend.is_empty()
+            || !record.lend.is_empty();
+        if lends && !owns_zone(record) {
+            out.push(Problem::error(
+                codes::LEND,
+                "a borrower ([lender]) lends nothing: no [leases], [lend_key] or [lend]",
             ));
-            let plan = pigeon_spaces_names::borrower_plan(
-                record,
-                std::slice::from_ref(&lender),
-                LEASE_DAY,
-            );
-            out.extend(pigeon_spaces_names::check_borrower(record, &plan.limits));
-            out.extend(plan.notes.iter().cloned());
-            match record.lent_name() {
-                Some(b) if b.name == pin.name && b.from == pin.space => {}
-                _ => out.push(Problem::error(
-                    codes::LENDER,
-                    format!(
-                        "the record's id must be the label of the name it borrows from {} \
-                         ({}), as the settings' [lender] pins it",
-                        pin.space, pin.name
-                    ),
-                )),
-            }
-        }
-        None => {
-            out.extend(pigeon_spaces::validate(
-                record,
-                &[],
-                &pigeon_spaces::Rules::default(),
-            ));
+        } else if lends {
             out.extend(lend_problems(record, settings));
         }
+    } else {
+        out.extend(pigeon_spaces::validate(
+            record,
+            &[],
+            &pigeon_spaces::Rules::default(),
+        ));
+        out.extend(lend_problems(record, settings));
     }
+    out.extend(registry_problems(record, settings));
+    out.extend(console_name_problems(record, settings));
     out.extend(site_buckets(record, settings));
     out.extend(federation_problems(record, settings));
     out.extend(headless_problems(record, settings));
@@ -939,6 +1040,148 @@ pub fn site_buckets(record: &Record, settings: &HostSettings) -> Problems {
     out
 }
 
+/// Each name the settings pin is a `[[borrow]]` of the record from that lender, labelled with
+/// the record's id, and each `[[borrow]]` has its `[lender]` entry.
+fn borrowed_names(record: &Record, settings: &HostSettings) -> Problems {
+    let mut out = Problems::new();
+    let labelled = |name: &str| {
+        name.split_once('.')
+            .is_some_and(|(label, _)| label.eq_ignore_ascii_case(&record.id))
+    };
+    for pin in settings.lenders() {
+        let held = record.borrow.iter().any(|b| {
+            b.name.eq_ignore_ascii_case(&pin.name) && b.from == pin.space && labelled(&b.name)
+        });
+        if !held {
+            out.push(Problem::error(
+                codes::LENDER,
+                format!(
+                    "the record's id must be the label of the name it borrows from {} ({}), as \
+                     the settings' [lender] pins it",
+                    pin.space, pin.name
+                ),
+            ));
+        }
+    }
+    for (i, b) in record.borrow.iter().enumerate() {
+        if settings
+            .lender_for(&b.name)
+            .is_none_or(|pin| pin.space != b.from)
+        {
+            out.push(
+                Problem::error(
+                    codes::LENDER,
+                    format!(
+                        "{} is borrowed from {}, and the settings pin no [lender] for it",
+                        b.name, b.from
+                    ),
+                )
+                .at_path(format!("borrow.{i}")),
+            );
+        }
+    }
+    out
+}
+
+/// A zone lender's registry: `[registry]` with at least one `[[lend]]` row, every row naming
+/// it as its `registry`; a row's `registry` needs `[registry]`.
+pub fn registry_problems(record: &Record, settings: &HostSettings) -> Problems {
+    let mut out = Problems::new();
+    let named: Vec<(usize, &str)> = record
+        .lend
+        .iter()
+        .enumerate()
+        .filter_map(|(i, l)| l.registry.as_deref().map(|r| (i, r)))
+        .collect();
+    match &settings.registry {
+        None => {
+            for (i, r) in named {
+                out.push(
+                    Problem::error(
+                        codes::REGISTRY,
+                        format!(
+                            "the row names the registry {r}, and the settings pin none: \
+                             [registry] space and key"
+                        ),
+                    )
+                    .at_path(format!("lend.{i}.registry")),
+                );
+            }
+        }
+        Some(pin) => {
+            if named.is_empty() {
+                out.push(Problem::error(
+                    codes::REGISTRY,
+                    format!(
+                        "[registry] pins {}, and no [[lend]] row names it as its registry",
+                        pin.space
+                    ),
+                ));
+            }
+            // Under a registry the space lends only what the registry delegates to it.
+            for (i, _) in record
+                .lend
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| l.registry.is_none())
+            {
+                out.push(
+                    Problem::error(
+                        codes::REGISTRY,
+                        format!(
+                            "under [registry] every [[lend]] row is delegated by {}: the row \
+                             names it as its `registry`",
+                            pin.space
+                        ),
+                    )
+                    .at_path(format!("lend.{i}.registry")),
+                );
+            }
+            for (i, r) in named.into_iter().filter(|(_, r)| *r != pin.space) {
+                out.push(
+                    Problem::error(
+                        codes::REGISTRY,
+                        format!(
+                            "the row names the registry {r}, and the settings' [registry] is {}",
+                            pin.space
+                        ),
+                    )
+                    .at_path(format!("lend.{i}.registry")),
+                );
+            }
+        }
+    }
+    out
+}
+
+/// The settings' `console_name`: a console runs, and it is one of the space's names (a name
+/// it borrows, or its own lease's host).
+pub fn console_name_problems(record: &Record, settings: &HostSettings) -> Problems {
+    let mut out = Problems::new();
+    let Some(name) = &settings.console_name else {
+        return out;
+    };
+    if !settings.runs_executor() {
+        out.push(Problem::error(
+            codes::CONSOLE_NAME,
+            "`console_name` names the console's name: the settings run no console",
+        ));
+    }
+    if !names_of(record)
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case(name))
+    {
+        out.push(Problem::error(
+            codes::CONSOLE_NAME,
+            format!(
+                "`console_name` `{name}` is not one of the space's names: a name it borrows, or \
+                 its own lease's"
+            ),
+        ));
+    }
+    out
+}
+
 /// What is wrong between the record's `[[lend]]` rows and the settings' `[lend]`: a lent name
 /// without an origin, an origin that is not `https://` and a host alone, an entry for no lent
 /// name (a note), and a copy of a lease's mail to the lease's own name (it would come back to
@@ -951,8 +1194,17 @@ pub fn lend_problems(record: &Record, settings: &HostSettings) -> Problems {
             "the record lends names: the settings need [leases] and [lend_key]",
         ));
     }
+    // The space's own lease is served in its own Worker: no origin to forward to.
     for (i, l) in record.lend.iter().enumerate() {
-        match settings.lend.get(&l.name) {
+        if l.own_lease(&record.id) {
+            continue;
+        }
+        let zone = l
+            .zone
+            .as_deref()
+            .or(record.primary_zone())
+            .unwrap_or_default();
+        match settings.lease_host(&l.name, zone) {
             None => out.push(
                 Problem::error(
                     codes::LEND,
@@ -996,7 +1248,13 @@ pub fn lend_problems(record: &Record, settings: &HostSettings) -> Problems {
         }
     }
     for name in settings.lend.keys() {
-        if !record.lend.iter().any(|l| l.name == *name) {
+        let lent = |l: &pigeon_spaces::Lend| {
+            l.name == *name
+                || record
+                    .lent_host(l)
+                    .is_some_and(|h| h.eq_ignore_ascii_case(name))
+        };
+        if !record.lend.iter().any(lent) {
             out.push(Problem::note(
                 codes::LEND,
                 format!(

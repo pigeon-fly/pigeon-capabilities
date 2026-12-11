@@ -3,7 +3,7 @@
 //!
 //! One type for every host: where the host keeps its own objects (the ledger, the site's last
 //! manifest, what it uploaded), the mail bucket, the Worker's compatibility date, a borrower's
-//! lender ([`LenderPin`]) or a lender's lease table, lending key and origins ([`LeaseHost`]),
+//! lenders ([`LenderPin`]) or a lender's lease table, lending key and origins ([`LeaseHost`]),
 //! and the runtime's pin (`runtime`, `bundle`).
 
 use std::collections::BTreeMap;
@@ -76,6 +76,11 @@ pub struct HostSettings {
     /// ([`ConsoleMode`]).
     #[serde(default, skip_serializing_if = "ConsoleMode::is_off")]
     pub console: ConsoleMode,
+    /// The name the console is on, and the federation identity (`https://<console_name>`): one
+    /// of the space's names, a borrowed one or its own lease's. Unset: a borrower's first
+    /// lent name, else the primary zone's apex (`spaces.host`'s `Space::console_name`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub console_name: Option<String>,
     /// The space federates across platforms (plan.md, "Owned through federation"): its Worker
     /// holds the trust key it signs assertions with (the secret `TRUST_KEY`, ES256), whose
     /// public half is kept at [`TRUST_KEY_PUB`] ([`HostSettings::trust_key`]) for the other
@@ -88,9 +93,15 @@ pub struct HostSettings {
     /// record trusts, and the space its home. The host's own owner still approves as before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub approvers: Vec<String>,
-    /// A borrower: the space that lends it its name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lender: Option<LenderPin>,
+    /// A borrower: the spaces that lend it its names, one entry per borrowed name. One
+    /// `[lender]` table is read as a list of one, and a list of one is written as that table.
+    #[serde(
+        default,
+        deserialize_with = "one_or_many",
+        serialize_with = "table_or_list",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub lender: Vec<LenderPin>,
     /// A lender: where the lease table the Worker forwards lent names by is kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leases: Option<Location>,
@@ -98,9 +109,40 @@ pub struct HostSettings {
     /// `LEND_KEY`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lend_key: Option<Location>,
-    /// A lender: per name the record lends (`[[lend]] name`), where it is forwarded.
+    /// A zone lender: the registry its `[[lend]]` rows are delegated by, and its key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry: Option<RegistryPin>,
+    /// A lender: per name the record lends, where it is forwarded. Keyed by the label
+    /// (`[[lend]] name`), or by the full host (`<label>.<zone>`) where two zones lend one
+    /// label; [`HostSettings::lease_host`] reads the full host first.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub lend: BTreeMap<String, LeaseHost>,
+}
+
+/// `[lender]`, one table, or `[[lender]]`, a list of them.
+fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<LenderPin>, D::Error> {
+    struct OneOrMany;
+    impl<'de> serde::de::Visitor<'de> for OneOrMany {
+        type Value = Vec<LenderPin>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a [lender] table or a list of [[lender]] tables")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, m: A) -> Result<Self::Value, A::Error> {
+            LenderPin::deserialize(serde::de::value::MapAccessDeserializer::new(m)).map(|l| vec![l])
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, s: A) -> Result<Self::Value, A::Error> {
+            Vec::<LenderPin>::deserialize(serde::de::value::SeqAccessDeserializer::new(s))
+        }
+    }
+    d.deserialize_any(OneOrMany)
+}
+
+/// One lender as the table it always was; more as a list.
+fn table_or_list<S: serde::Serializer>(v: &[LenderPin], s: S) -> Result<S::Ok, S::Error> {
+    match v {
+        [one] => one.serialize(s),
+        _ => v.serialize(s),
+    }
 }
 
 fn static_cache() -> String {
@@ -316,6 +358,19 @@ impl LenderPin {
     }
 }
 
+/// The registry, as a zone lender pins it: the space whose registrations delegate its
+/// `[[lend]]` rows, and the key its delegations are signed with.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegistryPin {
+    /// The registering space's id.
+    pub space: String,
+    /// Its lending key's Ed25519 public half, base64url without padding; empty until known
+    /// (then no delegation verifies).
+    #[serde(default)]
+    pub key: String,
+}
+
 /// What a lender's `[[lend]]` row does not name: the borrower's origin and where a copy of the
 /// name's mail goes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -469,8 +524,7 @@ impl HostSettings {
         self.runs_executor() && runtime_at_least(&self.runtime, (0, 2))
     }
 
-    /// Whether the settings hold alone: a borrower lends nothing and, on the runtime, runs a
-    /// console; a headless console federates and has approvers; a lender's leases and key are
+    /// Whether the settings hold alone: a borrower on the runtime runs a console; a headless console federates and has approvers; a lender's leases and key are
     /// kept somewhere, the pin is whole.
     pub fn check(&self) -> Problems {
         let mut out = Problems::new();
@@ -490,7 +544,7 @@ impl HostSettings {
             );
         }
         // A host with code of its own (no `runtime`) ran its console itself.
-        if self.lender.is_some() && self.console.is_off() && !self.runtime.is_empty() {
+        if self.is_borrower() && self.console.is_off() && !self.runtime.is_empty() {
             err(
                 "a borrower ([lender]) with no console serves nothing, not even its site or its \
                  lender's mail: `console = true` or `console = \"headless\"`"
@@ -576,18 +630,40 @@ impl HostSettings {
                 }
             }
         }
-        if self.lender.is_some()
-            && (self.leases.is_some() || self.lend_key.is_some() || !self.lend.is_empty())
-        {
-            err("a borrower ([lender]) lends nothing: no [leases], [lend_key] or [lend]".into());
-        }
+        // Whether a borrower may also lend depends on its record (a zone of its own):
+        // `spaces.host` decides it.
         if !self.lend.is_empty() && (self.leases.is_none() || self.lend_key.is_none()) {
             err("[lend] needs [leases] and [lend_key]: where the Worker reads them".into());
         }
-        if let Some(l) = &self.lender
-            && l.split().is_none()
+        for (i, l) in self.lender.iter().enumerate() {
+            if l.split().is_none() {
+                err(format!("[lender] name `{}` is not <name>.<zone>", l.name));
+            } else if self.lender[..i]
+                .iter()
+                .any(|o| o.name.eq_ignore_ascii_case(&l.name))
+            {
+                err(format!(
+                    "[lender] name `{}` is pinned twice: one entry per borrowed name",
+                    l.name
+                ));
+            }
+        }
+        if let Some(r) = &self.registry {
+            if !pigeon_kit::address::valid_space_id(&r.space) {
+                err(format!("[registry] space `{}` is not a space id", r.space));
+            }
+            if !r.key.is_empty() && !ed25519_public(&r.key) {
+                err(
+                    "[registry] key is an Ed25519 public key, base64url without padding (or \
+                     empty until it is known)"
+                        .into(),
+                );
+            }
+        }
+        if let Some(n) = &self.console_name
+            && !crate::check::dns_name(n)
         {
-            err(format!("[lender] name `{}` is not <name>.<zone>", l.name));
+            err(format!("`console_name` `{n}` is not a lowercase DNS name"));
         }
         if !self.bundle.is_empty() && self.runtime.is_empty() {
             err("`bundle` pins a runtime's bundle: `runtime` names its version".into());
@@ -605,6 +681,35 @@ impl HostSettings {
             ));
         }
         out
+    }
+
+    /// The lenders it borrows its names from, one per borrowed name; empty for a host that
+    /// borrows none.
+    pub fn lenders(&self) -> &[LenderPin] {
+        &self.lender
+    }
+
+    /// The lender of the borrowed name `host`, if it is one.
+    pub fn lender_for(&self, host: &str) -> Option<&LenderPin> {
+        self.lender
+            .iter()
+            .find(|l| l.name.eq_ignore_ascii_case(host))
+    }
+
+    /// Whether it borrows a name: at least one `[lender]`.
+    pub fn is_borrower(&self) -> bool {
+        !self.lender.is_empty()
+    }
+
+    /// Where the lease of `label` under `zone` is forwarded: `[lend."<label>.<zone>"]` first,
+    /// then `[lend."<label>"]`.
+    pub fn lease_host(&self, label: &str, zone: &str) -> Option<&LeaseHost> {
+        let full = format!("{label}.{zone}").to_ascii_lowercase();
+        self.lend
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(&full))
+            .map(|(_, h)| h)
+            .or_else(|| self.lend.get(label))
     }
 
     /// What the plan's digest is taken as: `host`, else the record's id.
@@ -641,6 +746,14 @@ fn runtime_at_least(v: &str, (major, minor): (u64, u64)) -> bool {
         (Some(Ok(a)), Some(Ok(b))) => (a, b) >= (major, minor),
         _ => false,
     }
+}
+
+/// Whether `s` is an Ed25519 public key: 32 bytes, base64url without padding.
+fn ed25519_public(s: &str) -> bool {
+    use base64::Engine;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(s)
+        .is_ok_and(|b| b.len() == 32)
 }
 
 fn is_digest(s: &str) -> bool {
