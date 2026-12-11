@@ -301,6 +301,11 @@ struct RawGroup {
 /// Parses a timeline file (`timeline@1`'s format) and checks it: the timeline, or every problem,
 /// each at `file` and its line (`web.blocks.timeline`).
 pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
+    parse_at(file, text).map(|(t, _)| t)
+}
+
+/// [`parse`], with where each item is in `text` (a byte offset), in [`all_items`]' order.
+fn parse_at(file: &str, text: &str) -> Result<(Timeline, Vec<usize>), Problems> {
     let raw: RawFile = toml::from_str(text).map_err(|e| {
         Problems::one(
             Problem::error(
@@ -613,7 +618,7 @@ pub fn parse(file: &str, text: &str) -> Result<Timeline, Problems> {
             }
         }
     }
-    out.into_result(timeline)
+    out.into_result((timeline, ats))
 }
 
 /// Two capital letters: an ISO 3166-1 alpha-2 code's shape.
@@ -940,17 +945,34 @@ pub struct Value {
 /// holds it before the group itself (the most specific). Two that both hold it: the first in
 /// the file. None when none does, or the track is not in `t`.
 pub fn value_on(t: &Timeline, track: &str, date: When) -> Option<Value> {
-    let hide = hidden(t);
+    item_on(t, track, date).map(|i| value(t, i, &hidden(t)))
+}
+
+/// The item [`value_on`] answers.
+fn item_on<'t>(t: &'t Timeline, track: &str, date: When) -> Option<&'t Item> {
     let mut group = None;
     for i in t.items.iter().filter(|i| i.track == track && i.span) {
         if let Some(c) = i.children.iter().find(|c| covers(c, date)) {
-            return Some(value(t, c, &hide));
+            return Some(c);
         }
         if group.is_none() && covers(i, date) {
             group = Some(i);
         }
     }
-    group.map(|i| value(t, i, &hide))
+    group
+}
+
+/// The line (from 1) in `text`, the timeline file `file`, of the item [`value_on`] answers for
+/// `track` and `date`: for a problem about that value. None when `text` does not parse, or no
+/// item holds the date.
+pub fn line_on(file: &str, text: &str, track: &str, date: When) -> Option<u32> {
+    let (t, ats) = parse_at(file, text).ok()?;
+    let found = item_on(&t, track, date)?;
+    let at = all_items(&t)
+        .zip(&ats)
+        .find(|(i, _)| std::ptr::eq(*i, found))
+        .map(|(_, at)| *at)?;
+    Some(line_of(text, at))
 }
 
 /// Every distinct value of `track` in `t` that has a slug, by slug: one per slug, not per
@@ -1478,6 +1500,40 @@ group_label = "Legal name"
 
     fn value(t: &Timeline, track: &str, d: &str) -> Option<Value> {
         value_on(t, track, When::parse(d).expect("a date"))
+    }
+
+    #[test]
+    fn the_line_of_the_value_on_a_date() {
+        let line = |track: &str, d: &str| {
+            line_on("t.toml", STINTS, track, When::parse(d).expect("a date"))
+        };
+        let of = |needle: &str| {
+            let at = STINTS.find(needle).expect("in the file");
+            u32::try_from(STINTS[..at].matches('\n').count()).expect("a line")
+        };
+        // A span's line is that of its table's header, the line before its label.
+        assert_eq!(
+            line("places", "2014-06"),
+            Some(of(
+                "label = \"Example City\"\n  country = \"AA\"\n  from = \"2014-01\""
+            ))
+        );
+        assert_eq!(
+            line("names", "2011-05"),
+            Some(of("label = \"Nick A\"\n    from = \"2011-03\""))
+        );
+        assert_eq!(line("names", "2010-05"), Some(of("label = \"Name A\"")));
+        assert_eq!(line("names", "2009-05"), Some(of("label = \"Name A\"")));
+        assert_eq!(line("nothing", "2011-05"), None);
+        assert_eq!(
+            line_on(
+                "t.toml",
+                "not toml [",
+                "names",
+                When::parse("2011").expect("a date")
+            ),
+            None
+        );
     }
 
     #[test]

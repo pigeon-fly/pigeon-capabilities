@@ -13,3 +13,6 @@
   .post-meta.stacked { grid-template-columns: minmax(0, 1fr); row-gap: .1rem; }
   .post-meta.stacked > div + div > dt { margin-top: .6rem; }
 }
+/* A place's or a name's page (meta_pages): its heading's flag and redaction bar. */
+.meta-title .tflag { display: inline-block; width: 1.2em; height: .8em; margin-right: .3em; border-radius: 2px; object-fit: cover; vertical-align: -.02em; }
+.meta-title .tl-redact { width: 6ch; height: .75em; border-radius: 3px; vertical-align: -.02em; }

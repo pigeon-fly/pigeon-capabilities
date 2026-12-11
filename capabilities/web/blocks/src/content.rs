@@ -1028,6 +1028,34 @@ fn tag_menu(
 
 /// `posts`: a collection's entries, newest first.
 fn posts(block: &Block, ctx: &Context) -> Result<String, Problems> {
+    posts_with(block, ctx, None)
+}
+
+/// A `posts` block (with no `filter`) whose heading is `heading`, HTML as given, in place of
+/// its `label` and `title`: a place's or a name's page ([`meta_title`]). Anything but a
+/// `posts` block: nothing.
+pub fn posts_headed(block: &Block, ctx: &Context, heading: &str) -> Result<String, Problems> {
+    posts_with(block, ctx, Some(heading))
+}
+
+/// The heading of the page of a place or a name (`meta_pages`): `label`, then the value as the
+/// meta block draws it (a place's flag; a hidden text as its bar, with "redacted" for screen
+/// readers), as `<h2 class="meta-title">`. Its bars' widths are `value.widths`
+/// ([`timeline::bar_css`] with the scope `.meta-title`).
+pub fn meta_title(label: &str, value: &timeline::Covered) -> String {
+    let flag = value
+        .flag
+        .as_deref()
+        .map(timeline_chart::flag_img)
+        .unwrap_or_default();
+    format!(
+        "<h2 class=\"meta-title\">{} {flag}{}</h2>",
+        esc(label),
+        value.label
+    )
+}
+
+fn posts_with(block: &Block, ctx: &Context, headed: Option<&str>) -> Result<String, Problems> {
     let Block::Posts {
         collection,
         label,
@@ -1063,7 +1091,10 @@ fn posts(block: &Block, ctx: &Context) -> Result<String, Problems> {
             heading(label, &None),
             tag_menu(collection, title, tag.as_deref(), ctx)?
         ),
-        None => format!("<section class=\"block posts\">{}\n", heading(label, title)),
+        None => format!(
+            "<section class=\"block posts\">{}\n",
+            headed.map_or_else(|| heading(label, title), str::to_owned)
+        ),
     };
     if shown.is_empty() {
         o.push_str(&format!(

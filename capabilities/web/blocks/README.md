@@ -138,7 +138,11 @@ Component `web.blocks`, layer 2 (Part).
   nothing is left out, and with none there is no row; with `Meta::Tags` the row takes the place
   of the plain `<ul class="tags">`. The stacked layout's rules and a linked bar's colour are
   `META_CSS`, which `meta_css(collections)` gives only when a collection is stacked or has
-  `meta_pages`. `timeline::covering(timeline, track, date)` gives a track's
+  `meta_pages`. A place's or a name's page (`meta_pages`) is a `posts` block drawn by
+  `posts_headed(block, ctx, heading)` under `meta_title(label, &Covered)`:
+  `<h2 class="meta-title">`, the label, then the value with its flag and its bars (their
+  rules in `META_CSS`, their widths by `bar_css` with the scope `.meta-title`).
+  `timeline::covering(timeline, track, date)` gives a track's
   span on a date by the chart's rules (months: from the month of `from`, or the start, up to
   the month of `to`, the month the next began, or now; in a `groups` track a group's span
   before the group) as `Covered`: its label with every redaction drawn as the timeline's bar
@@ -201,7 +205,8 @@ Component `web.blocks`, layer 2 (Part).
   group's span before the group; with its display (`Covered`: HTML label with bars, flag,
   bar widths), a plain-text label (`(redacted)` for each hidden text), its country, its slug
   and whether it is redacted. `timeline::values(&Timeline, track)` gives every value of a
-  track that has a slug, by slug (the first in the file names it).
+  track that has a slug, by slug (the first in the file names it). `timeline::line_on(file,
+  text, track, When)` gives the line of the item `value_on` answers, for a problem about it.
 
   The chart's rows, top to bottom: each `groups` track, each `spans` track (places: back-to-back
   spans of one area merged, the flag centred), the years (a year with no posts muted), and a
