@@ -1,7 +1,8 @@
 //! What the `Importer` works through, as traits, so it runs natively in tests: its own SQLite
 //! ([`Db`]: the runs, their snapshots and the content index), the content bucket
-//! ([`Content`]: `DATA`, or `CONTENT` when the settings name one), the source's S3 API ([`Fetch`]) and the clock ([`Clock`]). `runtime` binds
-//! them to workers-rs; the tests to fakes in memory.
+//! ([`Content`]: `DATA`, or `CONTENT` when the settings name one), the source's S3 API
+//! ([`Fetch`]) and the clock ([`Clock`]). `runtime` binds them to workers-rs; the tests to
+//! fakes in memory.
 
 use std::collections::BTreeMap;
 

@@ -1,7 +1,7 @@
 //! What the local importer works through, as traits, so it runs natively in tests with fakes:
-//! the destination ([`Content`]: the space's content bucket: its data bucket, or
-//! `[buckets] content` when named), the source ([`Source`]: a folder
-//! or an S3-compatible bucket), the content index ([`Index`]), HTTP ([`Http`]) and the clock
+//! the destination ([`Content`]: the space's content bucket, its data bucket or
+//! `[buckets] content` when named), the source ([`Source`]: a folder or an S3-compatible
+//! bucket), the content index ([`Index`]), HTTP ([`Http`]) and the clock
 //! ([`Clock`]).
 //!
 //! [`Content`] is the Worker's `import::ports::Content` without `read` (a local run stages on
