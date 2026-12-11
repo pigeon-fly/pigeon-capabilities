@@ -1677,3 +1677,34 @@ Open, to settle in the phase named:
 - **Cost:** R2 storage for 1.5 TB (about 22 USD a month at R2's list price), and B2's
   per-`GET` charge for roughly 200,000 range reads (cents). Data from B2 to Cloudflare carries
   no egress charge. To be confirmed against both providers' current prices before V8.
+
+**Found on the way (V1).** Built as `buckets.import` 0.4.3 (additive). The machine keeps
+`window` (slots, each with its own phase, the effect it waits on, its pause after a failure,
+and its lines once decided) beside `current`; `width` is the host's (`Import::set_width`, set
+at every load; the Worker's `WINDOW` is 8, 1 is 0.4.2 effect for effect: every transcript
+replays unchanged through the host at width 1, and a 0.4.2 snapshot passes the same
+transcript under the old code and the new). A run recorded with `current` finishes that
+object alone, then fills its window. **The host does not join a batch whole:** it starts each
+window effect as a future of its own and answers the machine with those that end
+(`Answer::Each`, each with the effect it answers), starting the next as they come; so an object
+being read slowly, or waiting for memory, holds one slot and the others go on (a joined batch
+would hold the small objects behind every large read). Listing, lookups, flushes, pauses and
+the end are asked only with nothing under way, so each page drains the window once. Lines are
+counted (tally, `after`, `seen`) only when everything before them is decided; a decided
+object's SHA-256 is `seen` at once, and of two objects of the same bytes the one staged second
+waits for the first's decision, so verdicts equal one at a time's unless the second is staged
+first (then the labels swap; the bytes kept are the same). **Budget:** writes under way count
+against `max_writes`/`max_bytes`, so it is never passed; but objects answered out of order can
+spend the last writes after an object that then cannot write: their blobs stay (a later run
+finds them `duplicate`) and their lines are not recorded. **Scratch** is keyed by run and
+object (`held_key`, `zip_slot(run, key)`), and after every step the host lets go of what the
+run holds of objects no longer in hand (`Import::holding`), in place of the drop before each
+stage. Zips' members stay serial within their object. **Figures:** each window effect counts
+as one of `SLICE_EFFECTS`, and is estimated and admitted alone against `SLICE_SUBREQUESTS`;
+at 6 subrequests a small object (stage 1, head 1, put 4), an alarm's 800 move about 130 small
+objects whatever the window, so with the window the subrequest cap, not the slice's 20 s, ends
+most alarms: V5's prompt re-arm matters more. Effect times are each effect's own and now
+overlap: `timings.effects` sums can pass the wall time, so V0's `idle_ms` (wall minus effect
+time) must be read per run as "wall minus the union", or reported as busy time measured by
+the slice (time with any effect under way), not as a sum. On the fake S3 with 100 ms per
+request, 42 small objects took 1.9 s at width 8 against 12.5 s at width 1, same lines.
