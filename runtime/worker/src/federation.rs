@@ -545,6 +545,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .ok_or_else(|| refused("the token is unknown or expired"))?;
         let call: fed::Call =
             serde_json::from_slice(req.body).map_err(|e| refused(format!("the body: {e}")))?;
+        if pigeon_spaces_federation::shared_read(&call.tool)
+            == Some(pigeon_spaces_federation::DELEGATIONS)
+        {
+            return self.delegations_in(&kept, env);
+        }
         let tool = fed::shared(&call.tool)
             .ok_or_else(|| refused(format!("{} is not a read this space shares", call.tool)))?;
         let record = &self.cfg.record;
@@ -576,6 +581,168 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Ok(Reply::json(200, body))
     }
 }
+
+impl<S: Store, H: Http> Console<'_, S, H> {
+    /// **The registry's delegations, out** (plan.md L4): the statements this space's record
+    /// promises (`statements_for`, signed now with `LEND_KEY`), only the calling space's, for
+    /// a peer the record shares `spaces.names.delegations` with (decided again on every call,
+    /// as every shared read is). A space without `LEND_KEY` answers the one refusal.
+    fn delegations_in(&self, kept: &Exchanged, env: &Env) -> Result<Reply, Federated> {
+        use pigeon_spaces_names::delegation::{Statements, statements_for};
+        let record = &self.cfg.record;
+        let declaration = pigeon_spaces_names::declaration();
+        let spec = declaration
+            .find_tool(DELEGATIONS_TOOL)
+            .cloned()
+            .ok_or_else(|| refused("delegations is not declared"))?;
+        let address = Address::new(
+            record.id.clone(),
+            pigeon_spaces_names::NAME,
+            DELEGATIONS_TOOL,
+        );
+        let rules = rules_for(record, self.cfg.settings.federation);
+        platform::permitted_in(&address, kept, record, record, &spec, &rules, env.now_ms)
+            .map_err(refused)?;
+        let lender = self
+            .lend_key
+            .as_deref()
+            .and_then(pigeon_spaces_names::lend::Lender::from_secret)
+            .ok_or_else(|| refused("no LEND_KEY to sign delegations with"))?;
+        let iat = u64::try_from(env.now_ms).unwrap_or_default();
+        let signed = Statements::sign(&lender, &statements_for(record, iat)).only_for(&kept.space);
+        Ok(Reply::json(200, json!(signed)))
+    }
+
+    /// **The registry's delegations, in** (plan.md L4): for a space with `[registry]`, the
+    /// registry's statements read through federation as the console reads a trusted space's
+    /// shared reads (its `[[accept]]` row names `spaces.names.delegations`), verified all or
+    /// nothing against `[registry] key` and kept ([`crate::delegations`]); a fetch that fails
+    /// or does not verify keeps the set before. Answers what it did, for the log; nothing for
+    /// a space without `[registry]`.
+    pub async fn fetch_delegations<W: Web>(&self, web: &W, env: &Env) -> Vec<String> {
+        let Some(registry) = &self.cfg.settings.registry else {
+            return Vec::new();
+        };
+        let before = match crate::delegations::read(self.state).await {
+            Ok(k) => k,
+            Err(e) => return vec![format!("delegations: {e}")],
+        };
+        let answer = self.read_delegations(web, env, &registry.space).await;
+        let kept = crate::delegations::take(before, answer, &registry.key, env.now_ms);
+        let mut said = vec![match &kept.error {
+            None => format!(
+                "delegations: {} in force from {}",
+                kept.in_force(&registry.key, &self.cfg.record.id),
+                registry.space
+            ),
+            Some(e) => format!("delegations: kept the last good set ({e})"),
+        }];
+        if let Err(e) = crate::delegations::keep(self.state, &kept).await {
+            said.push(format!("delegations: not kept: {e}"));
+        }
+        said
+    }
+
+    /// The registry's statements, read once: a token exchanged for the one read, then the
+    /// call.
+    async fn read_delegations<W: Web>(
+        &self,
+        web: &W,
+        env: &Env,
+        registry: &str,
+    ) -> Result<pigeon_spaces_names::delegation::Statements, String> {
+        let record = &self.cfg.record;
+        if !self.cfg.settings.federation {
+            return Err("the space does not federate (`federation = true`)".into());
+        }
+        let secret = self
+            .trust_secret()
+            .ok_or("no trust key: run `pigeon apply` to make one")?;
+        let platform = record
+            .accept
+            .iter()
+            .filter(|a| {
+                a.tools.as_ref().is_some_and(|ts| {
+                    ts.iter()
+                        .any(|t| t == pigeon_spaces_federation::DELEGATIONS)
+                })
+            })
+            .filter_map(|a| pigeon_kit::address::SpaceRef::parse(&a.peer).ok())
+            .find(|p| p.id == registry)
+            .and_then(|p| p.platform)
+            .ok_or_else(|| {
+                format!(
+                    "no [[accept]] row names {} from {registry}",
+                    pigeon_spaces_federation::DELEGATIONS
+                )
+            })?;
+        let trust = record
+            .trusts(&platform)
+            .ok_or_else(|| format!("{platform} is not trusted ([[trust]])"))?;
+        let peer = fed::Peer {
+            space: registry.to_owned(),
+            platform: trust.platform.to_ascii_lowercase(),
+            origin: trust.issuer.clone(),
+            tools: Vec::new(),
+        };
+        let call = Address {
+            space: pigeon_kit::address::SpaceRef::remote(
+                peer.platform.clone(),
+                registry.to_owned(),
+            ),
+            capability: pigeon_spaces_names::NAME.into(),
+            tool: DELEGATIONS_TOOL.into(),
+        };
+        let rules = rules_for(record, true);
+        let out = platform::permitted_out(
+            &call,
+            &fed::caller(),
+            record,
+            record,
+            &fed::owner_access(&record.id),
+            &rules,
+        )
+        .map_err(|p| p.to_string())?;
+        let tools = vec![out.tool.clone()];
+        let origin = peer.origin.trim_end_matches('/').to_owned();
+        let kept = format!("{origin} {registry} {}", out.tool);
+        let mut fresh = false;
+        let mut token = match cached_token(&kept, env.now_ms) {
+            Some(t) => t,
+            None => {
+                fresh = true;
+                self.exchange_token(web, env, &secret, &peer, &out, &tools)
+                    .await?
+            }
+        };
+        let url = format!("{origin}{}", fed::CALL);
+        let body = json!(fed::Call {
+            tool: out.tool.clone()
+        });
+        let mut answer = web.post_json(&url, Some(&token.0), &body).await;
+        if !fresh && refused_read(&answer) {
+            forget_token(&kept);
+            token = self
+                .exchange_token(web, env, &secret, &peer, &out, &tools)
+                .await?;
+            answer = web.post_json(&url, Some(&token.0), &body).await;
+        }
+        match answer {
+            Ok((200, v)) => {
+                keep_token(&kept, &token.0, token.1);
+                serde_json::from_value(v).map_err(|e| format!("the statements: {e}"))
+            }
+            Ok((status, _)) => Err(format!(
+                "{} was refused ({status}): is it still shared?",
+                pigeon_spaces_federation::DELEGATIONS
+            )),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// The registry's read, as `spaces.names` declares it.
+const DELEGATIONS_TOOL: &str = "delegations";
 
 /// HTTPS to another platform's federation endpoints: a JSON body, an optional bearer token,
 /// and the status and JSON body answered.

@@ -974,6 +974,44 @@ fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -
         )),
         None => out.push_str("the account has not been read yet\n"),
     }
+    // A zone lender (plan.md L4): the registry's delegations, then each lease's last message.
+    if let Some(d) = st.get("delegations").filter(|d| d.is_object()) {
+        let n = d["in_force"].as_u64().unwrap_or_default();
+        match d["fetched_ms"].as_i64() {
+            Some(at) => out.push_str(&format!(
+                "delegations: {n} in force, fetched {} min ago\n",
+                (now_ms - at).max(0) / 60_000
+            )),
+            None => {
+                out.push_str("delegations: not fetched yet: nothing the registry names is served\n")
+            }
+        }
+        if let Some(e) = d["error"].as_str() {
+            out.push_str(&format!("  the last fetch kept the set before: {e}\n"));
+        }
+    }
+    for l in st["leases"].as_array().into_iter().flatten() {
+        let uses: Vec<&str> = l["for"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let last = match l["last_mail_ms"].as_i64() {
+            Some(at) => format!("last message {} min ago", (now_ms - at).max(0) / 60_000),
+            None => "no message yet".to_owned(),
+        };
+        out.push_str(&format!(
+            "lease {} to {} ({}): {last}\n",
+            s(&l["host"]),
+            s(&l["to"]),
+            if uses.is_empty() {
+                "nothing".to_owned()
+            } else {
+                uses.join(", ")
+            }
+        ));
+    }
     for x in st["secrets"]["slots"].as_array().into_iter().flatten() {
         let state = match x["set_ms"].as_i64() {
             Some(at) if x["set"] == true => format!(
@@ -2663,6 +2701,57 @@ mod tests {
         );
         assert!(t.contains("proposal 00bb (0 min ago, by 0123456789ab): applied\n"));
         assert!(t.contains("proposal 00cc (0 min ago, by owner): applied\n"));
+    }
+
+    /// `pigeon status` for a zone lender (plan.md L4): when the registry's delegations were
+    /// fetched and how many are in force, then each lease's last message, so the owner sees
+    /// an old address go quiet.
+    #[test]
+    fn status_shows_the_delegations_and_each_lease_s_last_message() {
+        let st = serde_json::json!({
+            "space": "rough-pear", "worker": "0.12.1", "routes": "v1:aa", "read_at_ms": 0,
+            "proposals": [],
+            "delegations": {"fetched_ms": 0, "tried_ms": 600_000, "in_force": 2,
+                            "error": "the registry's statements do not verify"},
+            "leases": [
+                {"host": "rough-pear.example-b.test", "to": "rough-pear",
+                 "for": ["site", "mail"], "last_mail_ms": 540_000},
+                {"host": "soft-plum.example-b.test", "to": "soft-plum", "for": [],
+                 "last_mail_ms": null},
+            ],
+        });
+        let t = super::status_text(&st, "0.12.1", "v1:aa", 600_000);
+        assert!(
+            t.contains(
+                "delegations: 2 in force, fetched 10 min ago\n  the last fetch kept the set \
+                 before: the registry's statements do not verify\n"
+            ),
+            "{t}"
+        );
+        assert!(
+            t.contains(
+                "lease rough-pear.example-b.test to rough-pear (site, mail): last message 1 \
+                 min ago\n"
+            ),
+            "{t}"
+        );
+        assert!(
+            t.contains("lease soft-plum.example-b.test to soft-plum (nothing): no message yet\n"),
+            "{t}"
+        );
+        // Not fetched yet: nothing the registry names is served.
+        let mut none = st.clone();
+        none["delegations"] = serde_json::json!({"in_force": 0});
+        let t = super::status_text(&none, "0.12.1", "v1:aa", 600_000);
+        assert!(t.contains("delegations: not fetched yet"), "{t}");
+        // A space that lends nothing shows neither.
+        let t = super::status_text(
+            &serde_json::json!({"space": "home-a", "worker": "0.12.1", "routes": "v1:aa"}),
+            "0.12.1",
+            "v1:aa",
+            0,
+        );
+        assert!(!t.contains("delegations") && !t.contains("lease "), "{t}");
     }
 
     fn selection() -> serde_json::Map<String, serde_json::Value> {

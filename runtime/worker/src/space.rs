@@ -37,8 +37,10 @@ pub struct Served {
     pub settings_text: String,
     pub routes: Compiled,
     pub routes_digest: String,
-    /// A borrower: the lent name and the lender's key, as pinned.
-    pub pinned: Option<Pinned>,
+    /// A borrower: each lent name and its lender's key, as pinned, one per `[[lender]]` entry
+    /// (plan.md L4); a forwarded request is checked against the one its `x-pigeon-lent`
+    /// names ([`Served::pin_for`]).
+    pub pinned: Vec<Pinned>,
     /// The Worker's forward destination (`FORWARD_TO`).
     pub forward_to: Option<String>,
     /// `email.receive`'s options, `${FORWARD_TO}` filled.
@@ -65,8 +67,9 @@ impl Served {
         let pinned = space
             .settings
             .lenders()
-            .first()
-            .map(|l| Pinned::new(&l.name.to_ascii_lowercase(), l.key.trim()));
+            .iter()
+            .map(|l| Pinned::new(&l.name.to_ascii_lowercase(), l.key.trim()))
+            .collect();
         let mail = space.mail_options();
         // A borrower's console is on its lent name; a lender's on its primary name
         // (`Space::console_name`; the route table's primary for a space with no name yet).
@@ -107,6 +110,38 @@ impl Served {
         )
     }
 
+    /// The pin a forwarded request is checked against: the `[[lender]]` entry whose name is
+    /// its `x-pigeon-lent` (any letter case). None for a name no entry pins: refused as
+    /// before, as a request signed wrong is.
+    pub fn pin_for(&self, lent: &str) -> Option<&Pinned> {
+        let lent = lent.trim().trim_end_matches('.');
+        self.pinned
+            .iter()
+            .find(|p| p.name().eq_ignore_ascii_case(lent))
+    }
+
+    /// Whether the space lends names under its own zones, so a name there that no route
+    /// serves is answered by its lease table: a lender always (as before); a borrower that
+    /// owns a zone when its record or settings lend (plan.md L4). A borrower that lends
+    /// nothing answers such a name with its site's 404, as before.
+    pub fn lends(&self) -> bool {
+        match self.space.carries() {
+            Carries::Lender => true,
+            Carries::Borrower => false,
+            Carries::BorrowerWithZone => {
+                self.space.settings.leases.is_some() || !self.space.record.lend.is_empty()
+            }
+        }
+    }
+
+    /// Whether `host` is a name under one of the space's own zones that its lease table
+    /// answers: no route serves it and the space lends ([`Served::lends`]). The own lease,
+    /// another space's lease and a name never given are all such names; the table tells them
+    /// apart.
+    pub fn lent_host(&self, host: &str) -> bool {
+        self.lends() && crate::serve::lent(&self.routes, host)
+    }
+
     /// Whether a request to `host` must come through the lender, signed: every host of a
     /// borrower, except a borrower's own zone's (plan.md E2); no host of a lender.
     pub fn behind_lender(&self, host: &str) -> bool {
@@ -128,22 +163,34 @@ impl Served {
     }
 
     /// Whether a message to `to` is for a name lent under one of the space's own zones (a
-    /// lender's lease, handed over by [`crate::mail`]) rather than the space's own mail: a
-    /// recipient at any own zone's apex is the space's own (plan.md M), as the primary's always
-    /// was; anything else under the primary zone is a lent name's, as before.
+    /// lease, handed over by [`crate::mail`], or the own lease, kept here) rather than the
+    /// space's own mail: a recipient at any own zone's apex is the space's own (plan.md M), as
+    /// the primary's always was; one at a name under an own zone goes through the lease table
+    /// (plan.md L4; refused there as never given unless the space lends); anything else that
+    /// is not at the primary is a lent name's, as before.
     pub fn lent_recipient(&self, to: &str) -> bool {
-        let at_own_zone = to
+        let Some(domain) = to
             .trim()
             .trim_matches(['<', '>'])
             .rsplit_once('@')
-            .is_some_and(|(_, d)| {
-                let d = d.trim_end_matches('.');
-                self.routes
-                    .zones
-                    .iter()
-                    .any(|z| !z.borrowed() && z.name.eq_ignore_ascii_case(d))
-            });
-        !at_own_zone && crate::mail::lent_recipient(to, self.primary())
+            .map(|(_, d)| d.trim_end_matches('.').to_ascii_lowercase())
+        else {
+            return false;
+        };
+        let own: Vec<&str> = self
+            .routes
+            .zones
+            .iter()
+            .filter(|z| !z.borrowed())
+            .map(|z| z.name.as_str())
+            .collect();
+        if own.iter().any(|z| z.eq_ignore_ascii_case(&domain)) {
+            return false;
+        }
+        let under_own = own.iter().any(|z| {
+            domain.len() > z.len() + 1 && domain.ends_with(&format!(".{}", z.to_ascii_lowercase()))
+        });
+        under_own || crate::mail::lent_recipient(to, self.primary())
     }
 
     /// The space's id.
@@ -604,6 +651,108 @@ key = ""
         assert!(matches!(at("x@example-d.test"), Decision::Reject { .. }));
         // The lent name: only by the lender's handover.
         assert!(!s.takes_mail_to("mail@rough-pear.example.test"));
+    }
+
+    /// plan.md L4: a borrower with two lenders checks each forwarded request against the entry
+    /// its `x-pigeon-lent` names: each lender's signature holds for its own name, and one
+    /// lender's for the other's name is refused, as a request signed wrong is.
+    #[test]
+    fn a_borrower_with_two_lenders_checks_each_against_its_own_entry() {
+        use pigeon_spaces_names::lend::{Lender, Refused, Signed, verify};
+
+        let a = Lender::from_seed([3; 32]);
+        let c = Lender::from_seed([4; 32]);
+        let record = r#"
+id = "rough-pear"
+title = "rough-pear"
+account = { kind = "home" }
+worker = "rough-pear"
+
+[[borrow]]
+name = "rough-pear.example.test"
+from = "home-a"
+
+[[borrow]]
+name = "rough-pear.example-c.test"
+from = "tenant-c"
+"#;
+        let settings = format!(
+            r#"
+runtime = "0.12.1"
+account = "00000000000000000000000000000001"
+compatibility_date = "2026-11-01"
+console = true
+
+[buckets]
+public = "rough-pear-public-site"
+gated = "rough-pear-gated-site"
+data = "rough-pear-data"
+audit = "rough-pear-data-audit"
+
+[audit]
+
+[[lender]]
+space = "home-a"
+name = "rough-pear.example.test"
+for = ["site", "mail"]
+key = "{}"
+
+[[lender]]
+space = "tenant-c"
+name = "rough-pear.example-c.test"
+for = ["mail"]
+key = "{}"
+"#,
+            a.public(),
+            c.public()
+        );
+        let s = Served::read(&space_binding(record, &settings), None).expect("served");
+        assert_eq!(s.pinned.len(), 2);
+        let request = |key: &Lender, host: &str, path: &str, body: &[u8]| {
+            let signed = if path == crate::lend::MAIL_PATH {
+                Signed::mail(host, 1_000, body, "a@example.org", &format!("mail@{host}"))
+            } else {
+                Signed::new("POST", host, path, 1_000, body)
+            };
+            key.headers(&signed)
+        };
+        let check = |headers: &[(String, String)], path: &str, body: &[u8]| {
+            let header = |n: &str| headers.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
+            let lent = header(crate::lend::H_LENT).unwrap_or_default();
+            let pin = s.pin_for(&lent).ok_or(Refused::Host)?;
+            verify(pin, "POST", path, body, &header, 1_000)
+        };
+        for (key, host) in [
+            (&a, "rough-pear.example.test"),
+            (&c, "rough-pear.example-c.test"),
+        ] {
+            for path in ["/_pigeon/gate/verify", crate::lend::MAIL_PATH] {
+                let h = request(key, host, path, b"body");
+                let v = check(&h, path, b"body").expect("its own lender's signature holds");
+                assert_eq!(v.host, host);
+                assert_eq!(v.mail.is_some(), path == crate::lend::MAIL_PATH);
+            }
+        }
+        // Cross-signed: home-a's key for tenant-c's name, and the other way about.
+        for (key, host) in [
+            (&a, "rough-pear.example-c.test"),
+            (&c, "rough-pear.example.test"),
+        ] {
+            for path in ["/_pigeon/gate/verify", crate::lend::MAIL_PATH] {
+                let h = request(key, host, path, b"body");
+                assert_eq!(check(&h, path, b"body"), Err(Refused::Signature), "{host}");
+            }
+        }
+        // A name no entry pins.
+        let h = request(&a, "rough-pear.example-d.test", "/", b"");
+        assert_eq!(check(&h, "/", b""), Err(Refused::Host));
+        assert!(s.pin_for("ROUGH-PEAR.example-c.test.").is_some());
+        // Its console answers on both names, each its own relying party.
+        let cfg = s.console.as_ref().expect("a console");
+        assert_eq!(
+            cfg.names(),
+            ["rough-pear.example.test", "rough-pear.example-c.test"]
+        );
     }
 
     #[test]

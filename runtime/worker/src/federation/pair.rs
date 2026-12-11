@@ -16,6 +16,7 @@ use super::*;
 use crate::console::{Config, at};
 use crate::store::memory::Memory;
 
+mod delegations;
 mod runs;
 mod writes;
 

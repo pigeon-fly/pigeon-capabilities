@@ -17,6 +17,12 @@
 //! - A borrower with a zone of its own (plan.md E): its own zone's hosts and mail as a
 //!   lender's, served directly; its lent name and its workers.dev address as a borrower's.
 //!
+//! - A space that owns a zone and lends (a lender, or a borrower with `[leases]`; plan.md L4):
+//!   a name under its zone that no route serves is its own lease (served in process, the
+//!   console and the gate as on a borrowed name), another space's lease (forwarded and its
+//!   mail handed over, signed), or a name never given; under `[registry]` each lease is served
+//!   only while the registry's delegation covers it ([`delegations`]).
+//!
 //! A space with `federation = true` also keeps the assertion ids it has seen ([`federation`]).
 //!
 //! A space that selects `buckets.import` runs approved imports in its `Importer` object
@@ -29,6 +35,7 @@
 //! workers-rs.
 
 pub mod console;
+pub mod delegations;
 pub mod federation;
 pub mod gate;
 pub mod import;
