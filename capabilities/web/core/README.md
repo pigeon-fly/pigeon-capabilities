@@ -11,23 +11,36 @@ Component `web`, layer 1 (Core).
   the look: `width`, `text_size`, `radius`, `radius_small` (lengths in `px`, `rem` or `em`),
   `line_height` (1 to 3) and `density` (`comfortable` or `compact`), `external_arrow`,
   `backdrop` (`none` or `dots`) and `backdrop_end` (a block type; needs a backdrop), `article`
-  (`left` or `centred`) and `site_name` (`plain` or `link`)), `icons`,
+  (`left` or `centred`), `site_name` (`plain` or `link`) and `site_mark` (a site path: a
+  picture in a tile before the site's name)), `icons`,
   `nav`, `header` (default `true`), `footer` (with `style`: `details` or `swap`, `layout`:
   `stacked` or `split`, `credit` (Markdown, links only), `powered_by` (a link) and
-  `powered_text` (the words before it, in the split layout)), `mark_links` (`[[mark_links]]` of `href`
+  `powered_text` (the words before it, in the split layout); in the split layout `start` and
+  `end` (each column's items, in order, of `FOOTER_ITEMS`: `powered`, `line`, `feeds`,
+  `links`, `credit`) and `separator` (each column one line, joined by it); `credit_short`
+  (the credit's first words, pressed to show the rest)), `mark_links` (`[[mark_links]]` of `href`
   and `image`, a site path), `scripts`, `[collections.*]` (with `tag_pages` and
   `tag_permalink`, and `meta`, of `tags`, `place` and `name`, with `meta_tracks`
   (`MetaTracks`: `place` and `name`, each a timeline track's id)), `parse_site`, `Permalink` (`/blog/posts/:slug/`), `TagPermalink`.
 - `markdown`: `render(text, path)` (raw HTML shown as text, unsafe links dropped),
   `render_with(text, path, &LinkStyle)` (the same, a mark link's tile before a link's text and
   `↗` after one that leaves the site), `render_links` (one line, only links kept: a footer's
-  credit), `unsafe_links`, `slugify`, `plain`.
+  credit), `unsafe_links`, `slugify`, `plain`. Fences a template renders itself (a chart, a
+  gallery): the `Fences` trait answers a `Fence` (`lang`, `info`, `body`, `index` among the
+  answered fences, opening `line`, `Target`: `Page`, `Feed` or `Text`) with a `FenceOutput`
+  (`html`, `css`, `text`, `problems` at body lines) or `None` (code, as before);
+  `render_with_fences`, `render_feed_with_fences` (a `Fenced`: `html`, `css`, `problems` at
+  lines of the text, `problems_in(file, body_line)` at the file's; a problem in a file the
+  fence reads, such as a chart's CSV, keeps its own path and line) and `plain_with_fences`.
+  `NoFences` renders as `render_with`, `render` and `plain`, byte for byte.
 - `html`: `esc`, `esc_xml`, `href`, `safe_link`, `anchor`; `LinkStyle` (`external_arrow`,
   `marks`), `styled_anchor`, `mark_tile`, `LEAVES_SITE` (the `↗` and its screen-reader words).
 - `front`: `+++` TOML front matter; `date`: `Date` (`long()`: `2 January 2025`, `short()`:
   `2025 Jan 2`).
-- `model`: `Repo` in, `Entry`, `File`, `Output` out (public and private files apart;
-  `PRIVATE_PREFIX`).
+- `model`: `Repo` in (with `images`: what the host read from the pictures under `static/`),
+  `Entry`, `File`, `Output` out (public and private files apart; `PRIVATE_PREFIX`).
+- `image`: `facts(bytes) -> Option<ImageFacts>` (`width`, `height`, `gps`) from the first
+  bytes (`HEAD`, 64 KiB) of a JPEG, PNG or WebP; `is_picture(path)`.
 - `shell`: `document(head, body)` (icons and theme colours in the head), `theme_css`,
   `theme_colours`, `BASE_CSS`.
 - `publish`: a built site as a bucket holds it: `lay_out(output, statics, static_cache)`

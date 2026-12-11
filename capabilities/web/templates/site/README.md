@@ -42,6 +42,7 @@ backdrop = "dots"                              # dots behind the page; default "
 backdrop_end = "posts"                         # only pages with a posts block, down to it
 article = "centred"                            # posts in the middle; default "left"
 site_name = "link"                             # the name a link off the home page; default "plain"
+site_mark = "/marks/site.png"                  # a picture before the name; a file under static/
 
 [theme.light]                                  # any of web's TOKENS, as #rgb or #rrggbb
 accent = "#b03a6a"
@@ -66,6 +67,11 @@ powered_by = { label = "Powered by Brand", href = "https://brand.example.test" }
 layout = "split"                               # two columns; default "stacked"
 powered_text = "Powered by"                    # before powered_by's link, in the split layout
 credit = "Icons by [Example](https://icons.example.test)"   # inline Markdown, links only
+credit_short = "Icons"                         # the credit's first words, pressed to show the rest
+start = ["line", "feeds"]                      # split: the left column's items, in order
+end = ["powered", "credit"]                    # split: the right column's (powered, line,
+                                               # feeds, links, credit)
+separator = "•"                                # split: each column one line, joined by it
 ```
 
 The theme's `bg` is also the browser's colour around the page (`theme-color`, light and
@@ -83,9 +89,24 @@ hero's mark, before the text of every link whose address is exactly its `href`. 
 powered_by` is a link after the footer's line (with its mark and arrow like any other);
 `credit` is a line of Markdown of which only links are kept, small and to the right. Both work
 with either footer style; the feeds' links are as they were. `[footer] layout = "split"` draws
-the footer in two columns: at the left the feeds and then the line (`text`, plain: no
-`alternate`, no swap); at the right `powered_text` and the `powered_by` link on one line, the
+the footer in two columns: at the left the feeds and then the line (`text`; its `alternate`
+only with `style = "swap"`); at the right `powered_text` and the `powered_by` link on one line, the
 links, then the credit. Under 640px it is one column, left-aligned.
+
+The split footer's columns can be chosen: `start` and `end` list what each holds, in order, of
+`powered`, `line`, `feeds`, `links` and `credit`; an unset one keeps its default above. An item
+goes in one column, once; a chosen column may not name what the site does not set (`credit`
+without a credit, `feeds` without a collection with `feed = true`); each is refused
+(`web.parse`), as are these keys outside the split layout. With `separator` (such as `•`) each
+column is one line, its items joined by it, all at one text size. The split footer takes
+`style = "swap"` too: its line's `alternate` swaps in when pressed. `credit_short` (either
+layout) draws the credit's first words as a label that shows the rest of the credit when
+pressed (`credit` must begin with them, plain). Both swaps are a hidden checkbox and its label,
+no script, each with its own id. `[theme] site_mark` draws a picture (a file under `static/`,
+else `site.source`) in a 30px rounded tile, cropped to fill and ringed as a mark link's tile,
+before the site's name in the header on every page; for the eye only (`alt=""`). These styles
+are added to `assets/site.css` only when a site uses them: a site that sets none of these keys
+builds as before, byte for byte.
 
 `[theme] article = "centred"` sets each entry's article (`<article class="block article
 centred">`) in the middle of the page, as wide as the text's measure; the header and footer
@@ -110,6 +131,56 @@ type and needs a `backdrop`.
   `date`), with TOML front matter (`title`, `description`, `date`, `updated`, `tags`,
   `aliases`, `image`, `draft`). Drafts are not built. A collection with a literal prefix
   (`/blog/posts/`) gets a list there unless a page takes the path.
+- **Charts and galleries**: an entry's Markdown, and a `prose` block's (a column's too, inline
+  or read from its `source`), may hold ```` ```chart ```` and ```` ```gallery ```` fences, whose
+  bodies are TOML. Any other fenced block is code.
+
+  ````markdown
+  ```chart
+  title = "Visits per week"           # required, with kind, x and y
+  kind = "line"                       # or "dots"
+  x = "week"                          # the column the rows are named by
+  y = "visits"                        # the column of values
+  format = "count"                    # or "signed", "percent"
+  unit = "visits"
+  headline = { delta = ["W1", "W8"], note = "since the new page" }   # or { label, value }
+  markers = [{ at = "W4", label = "New page" }]
+  zones = [10, 20]                    # up to four ascending thresholds
+  peak = true                         # label the highest point
+  range = [0, 40]                     # the y axis; unset, from the rows
+  ticks = ["W1", "W4", "W8"]
+  caption = "Made-up numbers"
+  source = "charts/visits.csv"        # a CSV under content/; or data = """<csv>"""
+  ```
+
+  ```gallery
+  layout = "feature"                  # the only layout, and the default
+  caption = "A day at the pier."
+
+  [[photo]]
+  src = "/photos/a.jpg"               # a file under static/
+  alt = "A gull on a post"            # required
+  focus = "50% 30%"                   # where the crop centres; default the middle
+
+  [[photo]]
+  src = "/photos/b.jpg"
+  alt = "The pier at dusk"
+  size = 2                            # a stacked photo's share of the column (3 or 4 photos)
+  ```
+  ````
+
+  `web.charts`' README and `web.blocks`' (`gallery`) say what each key draws. A page draws each
+  as a figure with no script and no `style` attribute; the rules that place its points or crop
+  its photos join the page's own `page.<digest>.css`. Charts are numbered from 0 and galleries
+  from 1 on each page (`ch0-…`, `gf1-…`), across its prose blocks. A feed carries a chart as a
+  table of its values and its caption, and a gallery as its photos and caption; a summary and
+  `search.json` take a chart's title and caption and a gallery's caption, never the TOML. A CSV
+  a chart reads is not a page. A gallery photo's size, when the host read the picture's header
+  (`Repo::images`), is its `width` and `height`; a photo whose EXIF holds a GPS location is
+  refused (`web.blocks.gallery`). A fence's problems (`web.charts.*`, `web.blocks.gallery`,
+  `web.blocks.missing`) are at the post's lines; a prose block's at its `source` file's lines,
+  or, written in the page file, at that file with the Markdown's line as `line`; a CSV's at the
+  CSV's own line.
 - **Tag pages**: a collection with `tag_pages = true` gets a page per tag its entries use, at
   `tag_permalink` with `:tag` the tag as written (`tag_permalink` is required with
   `tag_pages` and refused without it, `web.permalink`; a tag that is not a slug is refused,
@@ -135,7 +206,9 @@ type and needs a `backdrop`.
   `summaries` then too); otherwise they keep today's list. A `posts` block with
   `filter = "tags"` needs `tag_pages = true` on its collection and a list page (`site.page`).
   On a tag page the block's title is the collection's with a filter, else the tag's name.
-- **Generated**: `assets/site.css`; each page's own rules (the hero's typing and its walks' colour, a timeline chart's positions, redaction bars' widths) beside it as
+- **Generated**: `assets/site.css` (`web.charts`' and the galleries' styles, and the chrome's
+  extra styles, only when some page uses them: a site with none builds as before, byte for
+  byte); each page's own rules (the hero's typing and its walks' colour, a timeline chart's positions, redaction bars' widths, a chart's or gallery's placing) beside it as
   `page.<digest>.css`, private with a private page; the blocks' scripts when a page uses them
   (only the timeline has one, and none with `scripts = false`), Atom
   `<prefix>feed.xml` and RSS `<prefix>rss.xml` per collection with `feed = true`,
@@ -163,7 +236,9 @@ entry under a private path:
 
 A public page that links into a private path keeps the link, with a `site.private_link`
 warning. `tests/site.rs` checks that no public file holds a private post's title, slug or
-text, nor the private page's.
+text, nor the private page's, nor a private post's chart or gallery (its values, caption,
+photos or rules: its page's own stylesheet is private with it). `assets/site.css` may take the
+charts' or galleries' styles for a private page alone; they hold no content.
 
 A site mounted below the root (`https://example.test/notes`) has its root links written under
 the mount.

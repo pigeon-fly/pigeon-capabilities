@@ -21,7 +21,7 @@ use pigeon_kit::console::{ChartKind, Column, Format};
 use pigeon_kit::{Problem, Problems};
 use pigeon_web::Entry;
 use pigeon_web::html::{LinkStyle, anchor, esc, external, href, safe_link};
-use pigeon_web::markdown;
+use pigeon_web::markdown::{self, Fenced, Fences};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -1048,27 +1048,95 @@ fn posts(block: &Block, ctx: &Context) -> Result<String, Problems> {
     Ok(o)
 }
 
+/// A block rendered with [`Fences`]: what [`render_with_fences`] gives.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FencedBlock {
+    /// The HTML.
+    pub html: String,
+    /// The answered fences' rules for the page's own stylesheet, in order, each once.
+    pub css: Vec<String>,
+    /// The answered fences' problems, by the prose part they are in: its index in
+    /// [`Block::parts`], and its [`Fenced`] (only `problems` set), whose lines are those of the
+    /// part's Markdown ([`Fenced::problems_in`] puts them in a file).
+    pub problems: Vec<(usize, Fenced)>,
+}
+
+/// A `prose` block's HTML, its Markdown's fences answered by `fences`; `part` is its index in
+/// its parent's [`Block::parts`], for the problems kept in `out`.
+fn prose(
+    block: &Block,
+    ctx: &Context,
+    fences: &dyn Fences,
+    part: usize,
+    out: &mut FencedBlock,
+) -> String {
+    let Block::Prose {
+        label,
+        title,
+        markdown: md,
+        ..
+    } = block
+    else {
+        return String::new();
+    };
+    let mut o = String::from("<section class=\"block prose\">\n");
+    let h = heading(label, title);
+    if !h.is_empty() {
+        o.push_str(&h);
+        o.push('\n');
+    }
+    let fenced = markdown::render_with_fences(md, ctx.page_path, &ctx.links, fences);
+    o.push_str(&fenced.html);
+    o.push_str("</section>");
+    for rule in fenced.css {
+        if !out.css.contains(&rule) {
+            out.css.push(rule);
+        }
+    }
+    if !fenced.problems.is_empty() {
+        out.problems.push((
+            part,
+            Fenced {
+                problems: fenced.problems,
+                ..Fenced::default()
+            },
+        ));
+    }
+    o
+}
+
+/// [`render`], each fenced block in a `prose` block's Markdown (a column's too) that `fences`
+/// answers drawn as it gives for a page ([`markdown::render_with_fences`]). Every other block,
+/// and Markdown with no answered fence, renders as [`render`] draws it, byte for byte.
+pub fn render_with_fences(
+    block: &Block,
+    ctx: &Context,
+    fences: &dyn Fences,
+) -> Result<FencedBlock, Problems> {
+    let mut out = FencedBlock::default();
+    out.html = match block {
+        Block::Prose { .. } => prose(block, ctx, fences, 0, &mut out),
+        Block::Columns { .. } => sections::columns(block, ctx, |k, b, ctx| match b {
+            Block::Prose { .. } => Ok(prose(b, ctx, fences, k + 1, &mut out)),
+            _ => render(b, ctx),
+        })?,
+        _ => render(block, ctx)?,
+    };
+    Ok(out)
+}
+
 /// Renders `block` (checked with [`check`]) to HTML.
 pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
     let now = ctx.now_ms;
     Ok(match block {
         Block::Hero { .. } => hero::render(block, ctx),
-        Block::Prose {
-            label,
-            title,
-            markdown: md,
-            ..
-        } => {
-            let mut o = String::from("<section class=\"block prose\">\n");
-            let h = heading(label, title);
-            if !h.is_empty() {
-                o.push_str(&h);
-                o.push('\n');
-            }
-            o.push_str(&markdown::render_with(md, ctx.page_path, &ctx.links));
-            o.push_str("</section>");
-            o
-        }
+        Block::Prose { .. } => prose(
+            block,
+            ctx,
+            &markdown::NoFences,
+            0,
+            &mut FencedBlock::default(),
+        ),
         Block::Tiles {
             label,
             title,

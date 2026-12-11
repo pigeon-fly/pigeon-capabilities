@@ -23,6 +23,7 @@ pub mod codes;
 pub mod content;
 pub mod data;
 pub mod forms;
+pub mod gallery;
 pub mod hero;
 pub mod rng;
 pub mod sections;
@@ -35,8 +36,8 @@ pub mod walks;
 use std::collections::BTreeMap;
 
 pub use content::{
-    Action, Block, Context, DateFormat, HeroStyle, MarkFit, PostsFilter, PostsGroup, Step,
-    StepsStyle, TagPages, Tile, article, check, css, render, tag_name,
+    Action, Block, Context, DateFormat, FencedBlock, HeroStyle, MarkFit, PostsFilter, PostsGroup,
+    Step, StepsStyle, TagPages, Tile, article, check, css, render, render_with_fences, tag_name,
 };
 pub use visuals::Visual;
 
@@ -55,7 +56,7 @@ pub fn declaration() -> Declaration {
         "Blocks a page is built from: content and data blocks, and the console's forms, as HTML.",
         pigeon_kit::version!(),
     )
-    .depends("web", "^0.3")
+    .depends("web", "^0.5")
     .tool(
         tool("render")
             .read()

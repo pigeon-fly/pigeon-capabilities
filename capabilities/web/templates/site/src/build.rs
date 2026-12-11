@@ -35,6 +35,7 @@ use sha2::{Digest, Sha256};
 use crate::codes;
 use crate::console::{self, ConsoleOptions};
 use crate::feeds;
+use crate::fences::{SiteFences, Used};
 
 /// The site's stylesheet: the base, the theme's tokens and every block's styles.
 pub const CSS_PATH: &str = "/assets/site.css";
@@ -239,6 +240,7 @@ fn read_collection(
     key: &str,
     c: &Collection,
     site: &Site,
+    used: &Used,
     out: &mut Problems,
 ) -> Vec<Entry> {
     let folder = format!("{}/", c.path.trim_end_matches('/'));
@@ -348,11 +350,20 @@ fn read_collection(
             file: file.clone(),
             slug: slug.to_owned(),
             private: site.is_private(&path),
-            html: pigeon_web::markdown::render(&parsed.body, &path),
-            summary: f
-                .description
-                .clone()
-                .unwrap_or_else(|| summary(&pigeon_web::markdown::plain(&parsed.body))),
+            // The feed's form: a chart as its table, a gallery as its photos. The page draws the
+            // body again with the site's links and the fences' page forms.
+            html: pigeon_web::markdown::render_feed_with_fences(
+                &parsed.body,
+                &path,
+                &SiteFences::new(repo, used),
+            )
+            .html,
+            summary: f.description.clone().unwrap_or_else(|| {
+                summary(&pigeon_web::markdown::plain_with_fences(
+                    &parsed.body,
+                    &SiteFences::new(repo, used),
+                ))
+            }),
             path,
             title: f.title,
             description: f.description,
@@ -431,9 +442,13 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
     };
 
     // Collections.
+    let used = Used::default();
     let mut all: BTreeMap<String, Vec<Entry>> = BTreeMap::new();
     for (key, c) in &config.collections {
-        all.insert(key.clone(), read_collection(repo, key, c, &site, &mut out));
+        all.insert(
+            key.clone(),
+            read_collection(repo, key, c, &site, &used, &mut out),
+        );
     }
     let public: BTreeMap<String, Vec<Entry>> = all
         .iter()
@@ -634,6 +649,10 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
         // With a `backdrop_end`, the page is on the backdrop only if it holds such a block, and
         // the backdrop stops above the first.
         let end_at = backdrop_end.and_then(|t| page.blocks.iter().position(|b| b.holds(t)));
+        // One numbering of charts and galleries for the page's prose blocks, and their rules
+        // once each.
+        let fences = SiteFences::new(repo, &used);
+        let mut fence_css: Vec<String> = Vec::new();
         for (index, b) in page.blocks.iter().enumerate() {
             if end_at == Some(index) {
                 body.push_str(BACKDROP_END);
@@ -644,14 +663,27 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 ..ctx.clone()
             };
             css.push_str(&pigeon_web_blocks::css(&b, &ctx).unwrap_or_default());
-            match pigeon_web_blocks::render(&b, &ctx) {
-                Ok(html) => {
-                    body.push_str(&html);
+            match pigeon_web_blocks::render_with_fences(&b, &ctx, &fences) {
+                Ok(r) => {
+                    body.push_str(&r.html);
                     body.push('\n');
+                    for rule in r.css {
+                        if !fence_css.contains(&rule) {
+                            fence_css.push(rule);
+                        }
+                    }
+                    let parts = b.parts();
+                    for (part, fenced) in &r.problems {
+                        out.extend(prose_fence_problems(repo, file, parts.get(*part), fenced));
+                    }
                 }
                 Err(p) => out.extend(p.into_iter().map(|p| p.at_file(file, 0, 0))),
             }
             scripts.extend(b.script(config.scripts));
+        }
+        for rule in fence_css {
+            css.push_str(&rule);
+            css.push('\n');
         }
         if end_at.is_some() {
             body.push_str(BACKDROP_END_CLOSE);
@@ -675,27 +707,34 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
     }
     for es in all.values() {
         for e in es {
-            // The entry's own links drawn as the site's are; its feeds keep the plain HTML.
-            let styled;
-            let e = if links.is_plain() {
-                e
-            } else {
-                let text = repo.file(&e.file).unwrap_or_default();
-                let body = front::split(&e.file, text)
-                    .map(|(_, b, _)| b)
-                    .unwrap_or_default();
-                styled = Entry {
-                    html: pigeon_web::markdown::render_with(&body, &e.path, &links),
-                    ..e.clone()
-                };
-                &styled
+            // The entry's own links drawn as the site's are, and its fences in their page form;
+            // its feeds keep the plain HTML and the fences' feed form.
+            let text = repo.file(&e.file).unwrap_or_default();
+            let (body, body_line) = front::split(&e.file, text)
+                .map(|(_, b, l)| (b, l))
+                .unwrap_or_default();
+            let fenced = pigeon_web::markdown::render_with_fences(
+                &body,
+                &e.path,
+                &links,
+                &SiteFences::new(repo, &used),
+            );
+            out.extend(fenced.problems_in(&e.file, body_line));
+            let styled = Entry {
+                html: fenced.html,
+                ..e.clone()
             };
-            let (body, css) = entry_body(
+            let e = &styled;
+            let (body, mut css) = entry_body(
                 e,
                 config.collections.get(&e.collection),
                 meta_timelines.get(&e.collection).copied(),
                 if e.private { &tags_all } else { &tags_public },
             );
+            for rule in &fenced.css {
+                css.push_str(rule);
+                css.push('\n');
+            }
             pages.push(Page {
                 path: e.path.clone(),
                 title: e.title.clone(),
@@ -913,7 +952,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
         }
     }
 
-    let output = write(repo, &site, &all, &public, pages, &mut out)?;
+    let output = write(repo, &site, &all, &public, pages, &used, &mut out)?;
     if options.canonical.is_none() {
         out.push(Problem::note(
             codes::SKIPPED,
@@ -1149,6 +1188,39 @@ fn tag_indexes(
     (every, public)
 }
 
+/// The problems of a prose block's fences, `part` the prose block (on the page `file`): at the
+/// lines of its `source` file, or, for Markdown written in the page file, at that file with the
+/// line within the Markdown as `line` data. A problem in a file a fence reads (a chart's CSV)
+/// stays at that file.
+fn prose_fence_problems(
+    repo: &Repo,
+    file: &str,
+    part: Option<&&Block>,
+    fenced: &pigeon_web::markdown::Fenced,
+) -> Problems {
+    if let Some(Block::Prose {
+        source: Some(src), ..
+    }) = part.copied()
+    {
+        let text = repo.file(src).unwrap_or_default();
+        let first = match front::split(src, text) {
+            Ok((_, _, line)) if text.starts_with("+++") => line,
+            _ => 1,
+        };
+        return fenced.problems_in(src, first);
+    }
+    fenced
+        .problems
+        .iter()
+        .map(|p| match &p.at {
+            Some(pigeon_kit::problem::Location::File { path, line, .. }) if path.is_empty() => {
+                p.clone().with("line", *line).at_file(file, 0, 0)
+            }
+            _ => p.clone(),
+        })
+        .collect()
+}
+
 /// A prose block with a `source` reads it in (its front matter, if any, left out).
 fn with_source(b: &Block, repo: &Repo) -> Block {
     match b {
@@ -1209,6 +1281,7 @@ fn write(
     all: &BTreeMap<String, Vec<Entry>>,
     public: &BTreeMap<String, Vec<Entry>>,
     pages: Vec<Page>,
+    used: &Used,
     out: &mut Problems,
 ) -> Result<Output, Problems> {
     let config = site.config;
@@ -1276,15 +1349,28 @@ fn write(
     // With `[theme] site_name = "link"`, the home page's header marks the name as the current
     // page and every other page's (the 404's too) draws it as a link. Without, one header.
     let name_link = config.theme.site_name == SiteName::Link;
+    // `[theme] site_mark`: the picture before the name, its size when the host read it.
+    let site_mark = config
+        .theme
+        .site_mark
+        .as_deref()
+        .map(|src| chrome::SiteMark {
+            src,
+            size: repo
+                .images
+                .get(src.trim_start_matches('/'))
+                .map(|f| (f.width, f.height)),
+        });
     let header_for = |current: bool| {
         if config.header {
-            chrome::header_at(
+            chrome::header_marked(
                 &config.title,
                 "/",
                 &config.nav,
                 &links,
                 current && name_link,
                 name_link,
+                site_mark,
             )
         } else {
             chrome::skip()
@@ -1302,6 +1388,17 @@ fn write(
                         "mark_links `{}`: image {} is not a file under static/",
                         m.href, m.image
                     ),
+                )
+                .at_file(".pigeon/site.toml", 0, 0),
+            );
+        }
+    }
+    if let Some(mark) = &config.theme.site_mark {
+        if !repo.statics.contains(mark.trim_start_matches('/')) {
+            out.push(
+                Problem::error(
+                    codes::SOURCE,
+                    format!("theme.site_mark {mark} is not a file under static/"),
                 )
                 .at_file(".pigeon/site.toml", 0, 0),
             );
@@ -1442,7 +1539,22 @@ fn write(
         (
             CSS_PATH.trim_start_matches('/').into(),
             File::public(
-                format!("{BASE_CSS}{}{}", theme_css(&config.theme), assets::CSS),
+                format!(
+                    "{BASE_CSS}{}{}{}{}{}",
+                    theme_css(&config.theme),
+                    assets::CSS,
+                    chrome::extra_css(config.footer.as_ref(), config.theme.site_mark.is_some()),
+                    if used.charts.get() {
+                        pigeon_web_charts::STYLESHEET
+                    } else {
+                        ""
+                    },
+                    if used.galleries.get() {
+                        pigeon_web_blocks::gallery::CSS
+                    } else {
+                        ""
+                    },
+                ),
                 File::CSS,
             ),
         ),

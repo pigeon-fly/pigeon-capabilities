@@ -1,0 +1,17 @@
+summary = "Both source and data."
+tool = "render"
+input.body = '''
+title = "Visits per month"
+kind = "line"
+x = "month"
+y = "visits"
+source = "charts/visits.csv"
+data = """
+month,visits
+Jan,3
+Feb,5
+"""
+'''
+
+[expect]
+problems = ["web.charts.source"]

@@ -15,6 +15,9 @@ pub const TIMELINE: Code = Code::new("web.blocks.timeline");
 /// A tile's or step's picture has a kind it cannot draw or fields that do not check, or a wide
 /// step follows a narrow one.
 pub const VISUAL: Code = Code::new("web.blocks.visual");
+/// A gallery does not parse or does not check: its layout, its number of photos, a photo
+/// without `alt`, a bad `focus` or `size`, a photo that carries a GPS location.
+pub const GALLERY: Code = Code::new("web.blocks.gallery");
 
 /// Every code, with its summary, for the declaration.
 pub const ALL: &[(Code, &str)] = &[
@@ -29,4 +32,5 @@ pub const ALL: &[(Code, &str)] = &[
         "A timeline file does not parse or does not check.",
     ),
     (VISUAL, "A tile's or step's picture does not check."),
+    (GALLERY, "A gallery does not parse or does not check."),
 ];

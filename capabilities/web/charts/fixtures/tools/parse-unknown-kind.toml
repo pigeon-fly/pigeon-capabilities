@@ -1,0 +1,16 @@
+summary = "A kind it cannot draw."
+tool = "render"
+input.body = '''
+title = "Visits per month"
+kind = "bars"
+x = "month"
+y = "visits"
+data = """
+month,visits
+Jan,3
+Feb,5
+"""
+'''
+
+[expect]
+problems = ["web.charts.parse"]

@@ -1,0 +1,17 @@
+summary = "Zones that do not ascend."
+tool = "render"
+input.body = '''
+title = "Visits per month"
+kind = "line"
+x = "month"
+y = "visits"
+zones = [4, 2]
+data = """
+month,visits
+Jan,3
+Feb,5
+"""
+'''
+
+[expect]
+problems = ["web.charts.note"]

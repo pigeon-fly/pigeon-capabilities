@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.7.0"
+summary = "Runtime 0.7.0: carries site 0.2.6 inline (```chart and ```gallery fences in posts and prose blocks, the footer's rows, `[theme] site_mark`), with web 0.5.0, web.blocks 0.5.0, web.charts 0.1.0 and spaces.host 0.4.3 (`LINKED_PARTS` names `web.charts`). The Worker builds no site, so it has no image facts: a gallery is sized by `pigeon build`."
+
+[[entry]]
 version = "0.6.0"
 summary = "Runtime 0.6.0: bucket imports. Carries `buckets.import` 0.4.0, run by the `Importer` Durable Object (`IMPORTER`) into the `CONTENT` bucket; capability writes as proposals; Worker secrets set with the passkey; the Imports view (status, stop, restart, abandon, a start form); delegation grants and held approvals. Its plan adds the `IMPORTER` binding and migration (spaces.plan 0.7.0, cloud.cloudflare 0.4.0)."
 

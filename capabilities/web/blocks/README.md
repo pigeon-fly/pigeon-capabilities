@@ -8,6 +8,23 @@ Component `web.blocks`, layer 2 (Part).
   words), `prose`, `tiles`, `steps`, `posts`, `timeline`, `links`; `article` for one entry;
   `chrome::header`, `chrome::footer`. Every content block but the hero takes a `label`, a small
   line above its title.
+- The chrome's later additions: `chrome::header_marked` (the site's mark, `SiteMark`, in a
+  30px rounded tile before its name), the split footer's chosen columns (`[footer] start`,
+  `end`; class `rows`) and `separator` (each column one line; class `inline`), its line's
+  `swap`, and the short credit (`credit_short`: a label that shows the rest of the credit, a
+  hidden checkbox with its own id). Their styles are `chrome::EXTRA_CSS`, which the site adds
+  only when it uses them (`chrome::extra_css`), so a site that does not is served the same
+  bytes.
+- A gallery (`gallery::render(body, n, &Repo)`): a ```` ```gallery ```` fence's TOML body
+  (`layout = "feature"`, `caption`, one to four `[[photo]]` of `src`, `alt`, `focus`, `size`)
+  drawn as a `<figure class="gallery feature">` of photos cropped to fill, with its own rules
+  for the page's stylesheet, a feed form and its plain text; problems at lines of the body.
+  Photos must be files under `static/` (`web.blocks.missing`), have `alt`, and carry no GPS
+  location by the host's `Repo::images` (`web.blocks.gallery`). Styles: `gallery::CSS`.
+- `render_with_fences(block, ctx, &dyn Fences)`: `render`, with the fences a template answers
+  in a `prose` block's Markdown (a column's too) drawn in their place, as `FencedBlock` (`html`,
+  the fences' rules each once, and their problems by the prose part's index in
+  `Block::parts`, at lines of its Markdown). With no answered fence it is `render`'s HTML.
 - A landing page's sections (`sections`): `quotes` (quote cards three to a row, then a note with its
   `note_lead` in bold), `checklist` (points `{ lead, text, link = { title, url } }` in a card with a
   green edge), `story` (`paragraphs`, a `photo = { src, alt, paragraph }` floated at 128×160 in

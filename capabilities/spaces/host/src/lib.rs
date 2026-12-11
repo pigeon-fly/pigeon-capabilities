@@ -40,6 +40,7 @@ pub const IMPORT: &str = "buckets.import";
 pub const LINKED_PARTS: &[&str] = &[
     "web",
     "web.blocks",
+    "web.charts",
     "web.routes",
     "content",
     "content.archive",

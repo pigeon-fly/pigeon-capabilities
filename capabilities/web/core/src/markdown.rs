@@ -10,8 +10,18 @@
 //! (design.md: `prose` renders "Markdown, raw HTML shown as text"). Links and images whose
 //! address is not safe ([`crate::html::safe_link`]) are refused when the site is built
 //! ([`unsafe_links`]); [`render`] drops them to their text if one reaches it anyway.
+//!
+//! A template may render some fenced blocks itself ([`Fences`]: a chart, a gallery): with
+//! [`render_with_fences`], [`render_feed_with_fences`] and [`plain_with_fences`], a fenced block
+//! whose language it answers is replaced by the HTML or text it gives, and its CSS rules and
+//! problems are gathered. Fences are answered wherever they stand, in a list item or a quote
+//! too; an indented code block has no language and is never asked about. Raw HTML around them
+//! is still text, and a fence's own HTML is put in as it is: it is template code.
 
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html};
+
+use pigeon_kit::Problems;
+use pigeon_kit::problem::Location;
 
 use crate::html::{LinkStyle, esc, href, safe_link};
 
@@ -75,6 +85,136 @@ pub fn line_of(text: &str, at: usize) -> u32 {
     u32::try_from(n + 1).unwrap_or(u32::MAX)
 }
 
+/// What a fence is rendered for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// A page's HTML, with the page's stylesheet: [`render_with_fences`].
+    Page,
+    /// A feed entry's HTML, read with no stylesheet: [`render_feed_with_fences`].
+    Feed,
+    /// Plain text, for summaries and search: [`plain_with_fences`].
+    Text,
+}
+
+/// A fenced code block with a language, as a [`Fences`] is asked about it.
+#[derive(Clone, Copy, Debug)]
+pub struct Fence<'a> {
+    /// The language: the info string's first word (`chart` in ```` ```chart title ````).
+    pub lang: &'a str,
+    /// The whole info string after the opening fence.
+    pub info: &'a str,
+    /// The body: the lines between the fences, each ending in `\n`, a list item's or quote's
+    /// indent and markers taken off.
+    pub body: &'a str,
+    /// Its index, from 0, among the fences answered before it in the same text: two answered
+    /// fences are 0 and 1, whatever unanswered fences lie between.
+    pub index: usize,
+    /// The line, from 1, of its opening fence in the text rendered.
+    pub line: u32,
+    /// What it is rendered for.
+    pub target: Target,
+}
+
+/// What a [`Fences`] gives for a fence it answers.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FenceOutput {
+    /// The HTML put in the fence's place, as it is: trusted template code, never the author's
+    /// text unescaped. Ignored for [`Target::Text`].
+    pub html: String,
+    /// CSS rules for the page's stylesheet. Ignored for [`Target::Text`].
+    pub css: Vec<String>,
+    /// The fence as plain text, for summaries and search. Used for [`Target::Text`].
+    pub text: String,
+    /// What is wrong with the fence. A problem at a file line ([`Location::File`], whatever its
+    /// path) names a line of the fence's body, from 1; any other is about the whole fence.
+    /// Gathered by the HTML renders; ignored for [`Target::Text`].
+    pub problems: Problems,
+}
+
+/// The fenced blocks a caller renders itself, by language: a chart, a gallery. Web core knows
+/// none; a template passes them in.
+pub trait Fences {
+    /// What `fence` renders as, or `None` when it is not this caller's: then it is code, as
+    /// [`render`] writes it.
+    fn fence(&self, fence: &Fence<'_>) -> Option<FenceOutput>;
+}
+
+/// No fences: every fenced block is code.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoFences;
+
+impl Fences for NoFences {
+    fn fence(&self, _: &Fence<'_>) -> Option<FenceOutput> {
+        None
+    }
+}
+
+/// A Markdown body rendered with [`Fences`]: its HTML, and its answered fences' rules and
+/// problems.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Fenced {
+    /// The HTML.
+    pub html: String,
+    /// The answered fences' CSS rules, in order, each once.
+    pub css: Vec<String>,
+    /// The answered fences' problems, each at [`Location::File`] with an empty path and its line,
+    /// from 1, in the text rendered: a body line's own, or else its fence's opening line. A
+    /// problem that was at a [`Location::Path`] keeps that path as its `path` data; one at a
+    /// file line with a path (in a file the fence reads, such as a CSV) keeps its location.
+    pub problems: Problems,
+}
+
+impl Fenced {
+    /// Keeps a fence's rules and problems (its opening fence at `line`) and returns its HTML.
+    fn take(&mut self, line: u32, given: FenceOutput) -> String {
+        for rule in given.css {
+            if !self.css.contains(&rule) {
+                self.css.push(rule);
+            }
+        }
+        for mut p in given.problems.0 {
+            let (at, col) = match p.at.take() {
+                // A problem in another file (a CSV the fence reads) stays where it is.
+                Some(Location::File {
+                    path: other,
+                    line: l,
+                    col,
+                }) if !other.is_empty() => {
+                    self.problems.push(p.at_file(other, l, col));
+                    continue;
+                }
+                Some(Location::File { line: l, col, .. }) if l > 0 => (line.saturating_add(l), col),
+                Some(Location::Path(path)) => {
+                    p = p.with("path", path);
+                    (line, 0)
+                }
+                _ => (line, 0),
+            };
+            self.problems.push(p.at_file("", at, col));
+        }
+        given.html
+    }
+
+    /// The problems at `file`, the text rendered having started at its line `first_line` (a
+    /// page's `body_line` after its front matter): each line `l` becomes `first_line + l - 1`.
+    /// A problem in another file keeps its own path and line.
+    pub fn problems_in(&self, file: &str, first_line: u32) -> Problems {
+        let mut out = Problems::new();
+        for p in &self.problems.0 {
+            let p = match &p.at {
+                Some(Location::File { path, line, col }) if path.is_empty() => p.clone().at_file(
+                    file,
+                    first_line.saturating_add(*line).saturating_sub(1),
+                    *col,
+                ),
+                _ => p.clone(),
+            };
+            out.push(p);
+        }
+        out
+    }
+}
+
 /// Renders a Markdown body. `path` is the page's site path, for `#anchor` links.
 pub fn render(text: &str, path: &str) -> String {
     render_with(text, path, &LinkStyle::default())
@@ -105,7 +245,92 @@ fn destination(link_type: LinkType, dest_url: &str, path: &str) -> String {
 /// address is a mark link's, and the `↗` after one that leaves the site. A plain style
 /// renders as [`render`].
 pub fn render_with(text: &str, path: &str, style: &LinkStyle) -> String {
-    let events: Vec<Event> = Parser::new_ext(text, options()).collect();
+    render_fenced(text, path, style, &NoFences, Target::Page).html
+}
+
+/// [`render_with`], each fenced block whose language `fences` answers replaced by the HTML it
+/// gives for a page ([`Target::Page`]); the rules and problems of the answered fences are
+/// gathered in the result. With [`NoFences`] its HTML is [`render_with`]'s, byte for byte.
+pub fn render_with_fences(
+    text: &str,
+    path: &str,
+    style: &LinkStyle,
+    fences: &dyn Fences,
+) -> Fenced {
+    render_fenced(text, path, style, fences, Target::Page)
+}
+
+/// [`render`] for a feed: links plain, as a feed's entries are, and each answered fence the HTML
+/// it gives for a feed ([`Target::Feed`]). With [`NoFences`] its HTML is [`render`]'s.
+pub fn render_feed_with_fences(text: &str, path: &str, fences: &dyn Fences) -> Fenced {
+    render_fenced(text, path, &LinkStyle::default(), fences, Target::Feed)
+}
+
+/// The language of a fenced block's info string: its first word, before a space, `,` or `{`.
+fn fence_lang(info: &str) -> &str {
+    info.split([' ', ',', '{']).next().unwrap_or("").trim()
+}
+
+/// The text of the code block that starts at `events[i]`, and the index of its end.
+fn code_of(events: &[Event<'_>], i: usize) -> (String, usize) {
+    let mut j = i + 1;
+    let mut code = String::new();
+    while j < events.len() && !matches!(events[j], Event::End(TagEnd::CodeBlock)) {
+        if let Event::Text(t) = &events[j] {
+            code.push_str(t);
+        }
+        j += 1;
+    }
+    (code, j)
+}
+
+/// Asks `fences` for the block at `events[i]`, which starts at byte `start` of `text`, as the
+/// `index`-th answered fence: when it is a fenced block with a language and `fences` answers,
+/// the fence's opening line, what it gave, and the index of the block's end.
+fn ask(
+    fences: &dyn Fences,
+    text: &str,
+    start: usize,
+    events: &[Event<'_>],
+    i: usize,
+    index: usize,
+    target: Target,
+) -> Option<(u32, FenceOutput, usize)> {
+    let Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) = &events[i] else {
+        return None;
+    };
+    let lang = fence_lang(info);
+    if lang.is_empty() {
+        return None;
+    }
+    let (body, end) = code_of(events, i);
+    let line = line_of(text, start);
+    let fence = Fence {
+        lang,
+        info,
+        body: &body,
+        index,
+        line,
+        target,
+    };
+    fences.fence(&fence).map(|given| (line, given, end))
+}
+
+/// [`render_with`] and the two fenced renders: the HTML, and the answered fences' rules and
+/// problems.
+fn render_fenced(
+    text: &str,
+    path: &str,
+    style: &LinkStyle,
+    fences: &dyn Fences,
+    target: Target,
+) -> Fenced {
+    let (events, starts): (Vec<Event>, Vec<usize>) = Parser::new_ext(text, options())
+        .into_offset_iter()
+        .map(|(e, r)| (e, r.start))
+        .unzip();
+    let mut fenced = Fenced::default();
+    let mut answered = 0;
     let mut anchors: Vec<String> = Vec::new();
     let mut out: Vec<Event> = Vec::with_capacity(events.len());
     // For each open link and image: how it ends.
@@ -170,24 +395,21 @@ pub fn render_with(text: &str, path: &str, style: &LinkStyle) -> String {
                 out.push(Event::Html(CowStr::from(format!("</h{n}>\n"))));
                 i = j + 1;
             }
+            Event::Start(Tag::CodeBlock(_))
+                if let Some((line, given, end)) =
+                    ask(fences, text, starts[i], &events, i, answered, target) =>
+            {
+                answered += 1;
+                let html = fenced.take(line, given);
+                out.push(Event::Html(CowStr::from(html)));
+                i = end + 1;
+            }
             Event::Start(Tag::CodeBlock(kind)) => {
                 let lang = match kind {
-                    CodeBlockKind::Fenced(info) => info
-                        .split([' ', ',', '{'])
-                        .next()
-                        .unwrap_or("")
-                        .trim()
-                        .to_string(),
+                    CodeBlockKind::Fenced(info) => fence_lang(info).to_string(),
                     CodeBlockKind::Indented => String::new(),
                 };
-                let mut j = i + 1;
-                let mut code = String::new();
-                while j < events.len() && !matches!(events[j], Event::End(TagEnd::CodeBlock)) {
-                    if let Event::Text(t) = &events[j] {
-                        code.push_str(t);
-                    }
-                    j += 1;
-                }
+                let (code, j) = code_of(&events, i);
                 let attr = if lang.is_empty() || ["plain", "text", "txt"].contains(&lang.as_str()) {
                     String::new()
                 } else {
@@ -281,9 +503,8 @@ pub fn render_with(text: &str, path: &str, style: &LinkStyle) -> String {
             }
         }
     }
-    let mut s = String::new();
-    html::push_html(&mut s, out.into_iter());
-    s
+    html::push_html(&mut fenced.html, out.into_iter());
+    fenced
 }
 
 /// A link's `<a …>` as [`render_with`] writes it: its address, its title, the style's class
@@ -402,10 +623,34 @@ pub fn render_links(text: &str, path: &str, style: &LinkStyle) -> String {
 /// The text of a Markdown body with its markup gone, for summaries and search: words only, one
 /// space between them.
 pub fn plain(text: &str) -> String {
+    plain_with_fences(text, &NoFences)
+}
+
+/// [`plain`], each fenced block whose language `fences` answers given as the text it gives for
+/// [`Target::Text`] in place of its body. With [`NoFences`] it is [`plain`]'s, byte for byte.
+pub fn plain_with_fences(text: &str, fences: &dyn Fences) -> String {
+    let (events, starts): (Vec<Event>, Vec<usize>) = Parser::new_ext(text, options())
+        .into_offset_iter()
+        .map(|(e, r)| (e, r.start))
+        .unzip();
     let mut words = String::new();
-    for e in Parser::new_ext(text, options()) {
+    let mut answered = 0;
+    let mut i = 0;
+    while i < events.len() {
+        let e = &events[i];
+        if let Some((_, given, end)) =
+            ask(fences, text, starts[i], &events, i, answered, Target::Text)
+        {
+            answered += 1;
+            words.push(' ');
+            words.push_str(&given.text);
+            words.push(' ');
+            i = end + 1;
+            continue;
+        }
+        i += 1;
         match e {
-            Event::Text(t) | Event::Code(t) => words.push_str(&t),
+            Event::Text(t) | Event::Code(t) => words.push_str(t),
             // Blocks and breaks part words; inline markup does not ("see [x](/x).").
             Event::End(
                 TagEnd::Paragraph
@@ -536,6 +781,187 @@ mod tests {
         assert_eq!(
             plain("See [about](/a/), *now*.\n\n- one\n- two"),
             "See about, now. one two"
+        );
+    }
+
+    /// Answers ```` ```tally ````: its HTML names its index, target and opening line; each body
+    /// line `bad` is a problem at that line; a body line `whole` is a problem with no line, and
+    /// one `path` a problem at a path.
+    struct Tally;
+
+    impl Fences for Tally {
+        fn fence(&self, f: &Fence<'_>) -> Option<FenceOutput> {
+            if f.lang != "tally" {
+                return None;
+            }
+            let mut problems = Problems::new();
+            for (n, l) in f.body.lines().enumerate() {
+                let p = pigeon_kit::Problem::error(crate::codes::EMPTY, format!("{l} in tally"));
+                match l {
+                    "bad" => problems.push(p.at_file("", u32::try_from(n + 1).unwrap(), 2)),
+                    "whole" => problems.push(p),
+                    "path" => problems.push(p.at_path("series.0")),
+                    "csv" => problems.push(p.at_file("content/charts/a.csv", 4, 1)),
+                    _ => {}
+                }
+            }
+            Some(FenceOutput {
+                html: format!(
+                    "<div class=\"tally\">{:?} {} at {}: {}</div>\n",
+                    f.target,
+                    f.index,
+                    f.line,
+                    esc(f.body.trim())
+                ),
+                css: vec![".tally{}".into(), format!(".tally-{}{{}}", f.index)],
+                text: format!("tally {} of {}", f.index, f.info),
+                problems,
+            })
+        }
+    }
+
+    /// Markdown that touches every path of the renderer.
+    const SAMPLES: &[&str] = &[
+        "# Hello world\n\n## Hello world\n\n[up](#hello-world)\n\n```rust\nlet x = 1 < 2;\n```\n",
+        "![A gull](/i/g.jpg \"On the <pier>\")\n\n![x](javascript:1)\n",
+        "<script>x</script>\n\n[go](javascript:alert(1)) and <b>b</b>\n",
+        "```\nplain\n```\n\n```text\nt\n```\n\n    indented\n\n```tally\nnot asked\n```\n",
+        "- one\n\n  ```chart\n  a = 1\n  ```\n\n> ```gallery\n> <img>\n> ```\n",
+        "| a | b |\n|---|---|\n| 1 | 2 |\n\n~~x~~ [^1]\n\n[^1]: note\n\n- [x] done\n",
+    ];
+
+    #[test]
+    fn no_fences_renders_as_before() {
+        let marks = [crate::MarkLink {
+            href: "https://brand.example.test".into(),
+            image: "/marks/brand.webp".into(),
+        }];
+        let style = LinkStyle {
+            external_arrow: true,
+            marks: &marks,
+        };
+        for text in SAMPLES {
+            for style in [&LinkStyle::default(), &style] {
+                let f = render_with_fences(text, "/p/", style, &NoFences);
+                assert_eq!(f.html, render_with(text, "/p/", style));
+                assert!(f.css.is_empty() && f.problems.is_empty());
+            }
+            assert_eq!(
+                render_feed_with_fences(text, "/p/", &NoFences).html,
+                render(text, "/p/")
+            );
+            assert_eq!(plain_with_fences(text, &NoFences), plain(text));
+        }
+        // A language no fence answers is code, as it always was.
+        let f = render_with_fences(SAMPLES[0], "/", &LinkStyle::default(), &Tally);
+        assert!(
+            f.html
+                .contains("<pre><code data-lang=\"rust\">let x = 1 &lt; 2;\n</code></pre>")
+        );
+        assert!(f.css.is_empty());
+    }
+
+    #[test]
+    fn an_answered_fence_is_its_html_and_raw_html_stays_text() {
+        let text = "<b>before</b>\n\n```tally\n<script>x</script>\n```\n\n```rust\nlet a;\n```\n\n\
+                    <i>between</i>\n\n``` tally two\nb\n```\n";
+        let f = render_with_fences(text, "/p/", &LinkStyle::default(), &Tally);
+        assert_eq!(
+            f.html,
+            "<p>&lt;b&gt;before&lt;/b&gt;</p>\n\
+             <div class=\"tally\">Page 0 at 3: &lt;script&gt;x&lt;/script&gt;</div>\n\
+             <pre><code data-lang=\"rust\">let a;\n</code></pre>\n\
+             <p>&lt;i&gt;between&lt;/i&gt;</p>\n\
+             <div class=\"tally\">Page 1 at 13: b</div>\n"
+        );
+        assert_eq!(f.css, [".tally{}", ".tally-0{}", ".tally-1{}"]);
+        assert!(f.problems.is_empty());
+        // For a feed, the fence is asked for its feed HTML; its rules come all the same.
+        let feed = render_feed_with_fences(text, "/p/", &Tally);
+        assert!(feed.html.contains("<div class=\"tally\">Feed 0 at 3:"));
+        assert!(
+            feed.html
+                .contains("<div class=\"tally\">Feed 1 at 13: b</div>")
+        );
+        // Plain text takes the fence's text in place of its body (raw HTML is left out of plain
+        // text, as it always was).
+        assert_eq!(
+            plain_with_fences(text, &Tally),
+            "before tally 0 of tally let a; between tally 1 of tally two"
+        );
+        assert_eq!(plain(text), "before <script>x</script> let a; between b");
+    }
+
+    #[test]
+    fn fences_in_lists_and_quotes_are_answered() {
+        let text = "- one\n\n  ```tally\n  x\n  bad\n  ```\n\n> ```tally\n> y\n> ```\n";
+        let f = render_with_fences(text, "/", &LinkStyle::default(), &Tally);
+        assert!(
+            f.html.contains(
+                "<li>\n<p>one</p>\n<div class=\"tally\">Page 0 at 3: x\nbad</div>\n</li>"
+            ),
+            "{}",
+            f.html
+        );
+        assert!(
+            f.html
+                .contains("<blockquote>\n<div class=\"tally\">Page 1 at 8: y</div>\n</blockquote>"),
+            "{}",
+            f.html
+        );
+        assert_eq!(f.problems.0.len(), 1);
+        assert_eq!(f.problems.0[0].at, Some(Location::file("", 5, 2)));
+    }
+
+    #[test]
+    fn fence_problems_are_at_lines_of_the_text() {
+        // A fence at the top: its body's line 2 is the text's line 3.
+        let text = "```tally\nok\nbad\nwhole\npath\n```\n";
+        let f = render_with_fences(text, "/", &LinkStyle::default(), &Tally);
+        let at: Vec<_> = f.problems.iter().map(|p| p.at.clone()).collect();
+        assert_eq!(
+            at,
+            [
+                Some(Location::file("", 3, 2)),
+                Some(Location::file("", 1, 0)),
+                Some(Location::file("", 1, 0)),
+            ]
+        );
+        assert_eq!(
+            f.problems.0[2].data.get("path"),
+            Some(&serde_json::json!("series.0"))
+        );
+        // A page's body starts after its front matter: at the file's line 5 here, as
+        // `front::Parsed::body_line` says. The fence opens on the body's line 3, its `bad` is the
+        // body's line 4, and so the file's line 8.
+        let file = "+++\ntitle = \"T\"\ndate = 2025-01-02\n+++\nIntro.\n\n```tally\nbad\n```\n";
+        let parsed = crate::front::parse("content/posts/p.md", file).unwrap();
+        let f = render_with_fences(&parsed.body, "/", &LinkStyle::default(), &Tally);
+        let ps = f.problems_in("content/posts/p.md", parsed.body_line);
+        assert_eq!(ps.0[0].at, Some(Location::file("content/posts/p.md", 8, 2)));
+        assert_eq!(
+            file.lines().nth(7),
+            Some("bad"),
+            "line 8 of the file is the fence's bad line"
+        );
+    }
+
+    #[test]
+    fn problems_in_a_file_the_fence_reads_stay_there() {
+        let file = "+++\ntitle = \"T\"\n+++\n```tally\ncsv\nbad\n```\n";
+        let parsed = crate::front::parse("content/posts/p.md", file).unwrap();
+        let f = render_with_fences(&parsed.body, "/", &LinkStyle::default(), &Tally);
+        let at: Vec<_> = f
+            .problems_in("content/posts/p.md", parsed.body_line)
+            .iter()
+            .map(|p| p.at.clone())
+            .collect();
+        assert_eq!(
+            at,
+            [
+                Some(Location::file("content/charts/a.csv", 4, 1)),
+                Some(Location::file("content/posts/p.md", 6, 2)),
+            ]
         );
     }
 }

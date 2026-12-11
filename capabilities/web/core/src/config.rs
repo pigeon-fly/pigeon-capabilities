@@ -193,6 +193,10 @@ pub struct Theme {
     /// colour and underlined, as a link, on every page but the home page).
     #[serde(skip_serializing_if = "is_default")]
     pub site_name: SiteName,
+    /// A picture drawn in a small rounded tile before the site's name in the header, on every
+    /// page, for the eye only: a site path of a file under `static/` (`/marks/site.png`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site_mark: Option<String>,
 }
 
 /// Where an entry's article sits (`[theme] article`).
@@ -278,6 +282,7 @@ impl Default for Theme {
             backdrop_end: None,
             article: ArticleAlign::Left,
             site_name: SiteName::Plain,
+            site_mark: None,
         }
     }
 }
@@ -327,6 +332,59 @@ pub struct Footer {
     /// left; `powered_text` and `powered_by`, the links and the credit at the right).
     #[serde(default, skip_serializing_if = "is_default")]
     pub layout: FooterLayout,
+    /// In the `split` layout, what the start column holds, in order: any of [`FOOTER_ITEMS`]
+    /// (`["line", "feeds"]`). Unset: `feeds`, then `line`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<Vec<String>>,
+    /// In the `split` layout, what the end column holds, in order: any of [`FOOTER_ITEMS`]
+    /// (`["powered", "credit"]`). Unset: `powered`, `links`, then `credit`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<Vec<String>>,
+    /// In the `split` layout, a mark such as `•`: each column is one line, its items joined by
+    /// it, all at one text size. Unset: each item on its own line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub separator: Option<String>,
+    /// The credit's first words (`Flag icons`), drawn as a label that shows the rest of the
+    /// credit (` by Example`) when pressed, and hides it again. No script. `credit` must begin
+    /// with them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_short: Option<String>,
+}
+
+/// What a column of the split footer may hold (`[footer] start` and `end`): the powered-by
+/// line, the footer's line (`text`), the site's feeds, the footer's links, the credit.
+pub const FOOTER_ITEMS: [&str; 5] = ["powered", "line", "feeds", "links", "credit"];
+
+impl Footer {
+    /// Whether the split footer's columns are chosen (`start`, `end` or `separator` set): it is
+    /// then drawn with the class `rows`.
+    pub fn rows(&self) -> bool {
+        self.start.is_some() || self.end.is_some() || self.separator.is_some()
+    }
+
+    /// The start column's items: `start`, or `feeds` then `line`.
+    pub fn start_items(&self) -> Vec<&str> {
+        match &self.start {
+            Some(items) => items.iter().map(String::as_str).collect(),
+            None => vec!["feeds", "line"],
+        }
+    }
+
+    /// The end column's items: `end`, or `powered`, `links` then `credit`.
+    pub fn end_items(&self) -> Vec<&str> {
+        match &self.end {
+            Some(items) => items.iter().map(String::as_str).collect(),
+            None => vec!["powered", "links", "credit"],
+        }
+    }
+
+    /// Whether the footer sets anything that needs the footer's extra styles: `start`, `end`,
+    /// `separator`, `credit_short`, or `style = "swap"` in the split layout.
+    pub fn needs_extra_css(&self) -> bool {
+        self.rows()
+            || self.credit_short.is_some()
+            || (self.layout == FooterLayout::Split && self.style == FooterStyle::Swap)
+    }
 }
 
 /// A link drawn with a small picture: every link whose `href` is this one's (in the header,
@@ -754,6 +812,23 @@ pub fn parse_site(
             );
         }
     }
+    if let Some(mark) = &config.theme.site_mark {
+        if !site_path(mark) {
+            out.push(
+                Problem::error(
+                    codes::LINK,
+                    format!("theme.site_mark `{mark}` is not a site path such as /marks/site.png"),
+                )
+                .at_file(FILE, line("site_mark"), 0),
+            );
+        }
+    }
+    if let Some(f) = &config.footer {
+        let feeds = config.collections.values().any(|c| c.feed);
+        for (why, key) in footer_problems(f, feeds) {
+            out.push(Problem::error(codes::PARSE, why).at_file(FILE, line(key), 0));
+        }
+    }
     if config.theme.backdrop_end.is_some() && config.theme.backdrop == Backdrop::None {
         out.push(
             Problem::error(
@@ -877,6 +952,100 @@ pub fn parse_site(
         }
     }
     out.into_result(config)
+}
+
+/// What is wrong with the footer's columns, separator and credit label, each with the key whose
+/// line it is on. `feeds`: whether any collection has a feed.
+fn footer_problems(f: &Footer, feeds: bool) -> Vec<(String, &'static str)> {
+    let mut out = Vec::new();
+    let split = f.layout == FooterLayout::Split;
+    for (key, set) in [
+        ("start", f.start.is_some()),
+        ("end", f.end.is_some()),
+        ("separator", f.separator.is_some()),
+    ] {
+        if set && !split {
+            out.push((
+                format!("footer.{key} needs the split layout: set footer.layout = \"split\""),
+                key,
+            ));
+        }
+    }
+    if f.separator.as_deref().is_some_and(|s| s.trim().is_empty()) {
+        out.push((
+            "footer.separator is empty: use a mark such as \"•\"".into(),
+            "separator",
+        ));
+    }
+    if split && f.rows() {
+        let mut seen: Vec<&str> = Vec::new();
+        for (key, chosen, items) in [
+            ("start", f.start.is_some(), f.start_items()),
+            ("end", f.end.is_some(), f.end_items()),
+        ] {
+            for item in items {
+                if !FOOTER_ITEMS.contains(&item) {
+                    out.push((
+                        format!(
+                            "footer.{key} `{item}` is not an item: use {}",
+                            FOOTER_ITEMS.join(", ")
+                        ),
+                        key,
+                    ));
+                    continue;
+                }
+                if seen.contains(&item) {
+                    out.push((
+                        format!(
+                            "footer.{key} lists `{item}` again: an item goes in one column, once"
+                        ),
+                        key,
+                    ));
+                    continue;
+                }
+                seen.push(item);
+                // A column left to its default may name what the site does not set (it is
+                // then left out, as today); a chosen one may not.
+                let missing = match item {
+                    "powered" => (f.powered_by.is_none() && f.powered_text.is_none())
+                        .then_some("footer.powered_by or footer.powered_text"),
+                    "line" => f.text.is_none().then_some("footer.text"),
+                    "links" => f.links.is_empty().then_some("footer.links"),
+                    "credit" => f.credit.is_none().then_some("footer.credit"),
+                    _ => (!feeds).then_some("collection with feed = true"),
+                };
+                if let (true, Some(what)) = (chosen, missing) {
+                    out.push((
+                        format!("footer.{key} lists `{item}`, but there is no {what}"),
+                        key,
+                    ));
+                }
+            }
+        }
+    }
+    if let Some(short) = &f.credit_short {
+        match &f.credit {
+            None => out.push((
+                "footer.credit_short needs footer.credit, the whole credit it opens".into(),
+                "credit_short",
+            )),
+            Some(c)
+                if short.trim().is_empty()
+                    || short.contains(['[', ']', '(', ')'])
+                    || !c.starts_with(short.as_str())
+                    || c.len() == short.len() =>
+            {
+                out.push((
+                    format!(
+                        "footer.credit_short `{short}` must be the first words of footer.credit, plain (no link), with more after them"
+                    ),
+                    "credit_short",
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    out
 }
 
 /// A permalink pattern: `/blog/posts/:slug/`. Segments are literal (lowercase letters,
@@ -1153,6 +1322,107 @@ mod tests {
         )
         .expect_err("refused");
         assert_eq!(p.codes(), ["web.parse"]);
+    }
+
+    const ROWS_HEAD: &str = "template = \"site@1\"\ntitle = \"x\"\n\n[theme]\nsite_mark = \"/marks/site.png\"\n\n[footer]\nlayout = \"split\"\ntext = \"© Person A\"\npowered_text = \"Powered by\"\npowered_by = { label = \"Brand\", href = \"https://brand.example.test\" }\ncredit = \"Icons by [Example](https://icons.example.test)\"\n";
+    const ROWS_FEED: &str = "\n[collections.posts]\npath = \"content/posts\"\npermalink = \"/posts/:slug/\"\nfeed = true\n";
+
+    #[test]
+    fn the_split_footer_takes_rows_a_separator_and_a_short_credit() {
+        let text = format!(
+            "{ROWS_HEAD}start = [\"line\", \"feeds\"]\nend = [\"powered\", \"credit\"]\nseparator = \"•\"\ncredit_short = \"Icons\"\nstyle = \"swap\"\nalternate = \"© Person A (Person B)\"\n{ROWS_FEED}"
+        );
+        let c = parse_site(&text, CARRIED, &[Variant::Public]).expect("a site");
+        assert_eq!(c.theme.site_mark.as_deref(), Some("/marks/site.png"));
+        let f = c.footer.as_ref().expect("a footer");
+        assert!(f.rows() && f.needs_extra_css());
+        assert_eq!(f.start_items(), ["line", "feeds"]);
+        assert_eq!(f.end_items(), ["powered", "credit"]);
+        assert_eq!(f.separator.as_deref(), Some("•"));
+        assert_eq!(f.credit_short.as_deref(), Some("Icons"));
+        let again: SiteConfig = toml::from_str(&toml::to_string(&c).expect("TOML")).expect("back");
+        assert_eq!(again, c);
+        // Unset, the columns are today's and nothing new is written.
+        let plain = parse_site(ROWS_HEAD, CARRIED, &[Variant::Public]).expect("a site");
+        let f = plain.footer.as_ref().expect("a footer");
+        assert!(!f.rows() && !f.needs_extra_css());
+        assert_eq!(f.start_items(), ["feeds", "line"]);
+        assert_eq!(f.end_items(), ["powered", "links", "credit"]);
+        let written = toml::to_string(&plain).expect("TOML");
+        for key in ["start", "end", "separator", "credit_short"] {
+            assert!(!written.contains(&format!("{key} =")), "{written}");
+        }
+        // Only `end` chosen: the start column keeps its default.
+        let end_only = parse_site(
+            &format!("{ROWS_HEAD}end = [\"credit\", \"powered\"]\n"),
+            CARRIED,
+            &[Variant::Public],
+        )
+        .expect("a site");
+        assert!(end_only.footer.as_ref().is_some_and(Footer::rows));
+    }
+
+    #[test]
+    fn bad_footer_rows_and_marks_are_refused() {
+        for (bad, why) in [
+            (
+                "start = [\"line\", \"weather\"]\n",
+                "footer.start `weather` is not an item: use powered, line, feeds, links, credit",
+            ),
+            (
+                "start = [\"line\", \"line\"]\n",
+                "footer.start lists `line` again",
+            ),
+            (
+                "start = [\"line\", \"credit\"]\n",
+                "footer.end lists `credit` again",
+            ),
+            (
+                "end = [\"links\"]\n",
+                "footer.end lists `links`, but there is no footer.links",
+            ),
+            (
+                "start = [\"feeds\"]\n",
+                "footer.start lists `feeds`, but there is no collection with feed = true",
+            ),
+            ("separator = \" \"\n", "footer.separator is empty"),
+            (
+                "credit_short = \"Logos\"\n",
+                "footer.credit_short `Logos` must be the first words of footer.credit",
+            ),
+            ("credit_short = \"Icons by [Example\"\n", "plain (no link)"),
+        ] {
+            let p = parse_site(&format!("{ROWS_HEAD}{bad}"), CARRIED, &[Variant::Public])
+                .expect_err("refused");
+            assert_eq!(p.codes(), ["web.parse"], "{bad}");
+            let m = &p.iter().next().expect("one").message;
+            assert!(m.contains(why), "{m}");
+            assert!(p.iter().next().is_some_and(|p| p.at.is_some()));
+        }
+        let p = parse_site(
+            "template = \"site@1\"\ntitle = \"x\"\n\n[footer]\ntext = \"y\"\nstart = [\"line\"]\nseparator = \"•\"\ncredit_short = \"y\"\n",
+            CARRIED,
+            &[Variant::Public],
+        )
+        .expect_err("refused");
+        let text = p.to_string();
+        assert!(
+            text.contains("footer.start needs the split layout")
+                && text.contains("footer.separator needs the split layout")
+                && text.contains("footer.credit_short needs footer.credit"),
+            "{text}"
+        );
+        let p = parse_site(
+            "template = \"site@1\"\ntitle = \"x\"\n\n[theme]\nsite_mark = \"marks/site.png\"\n",
+            CARRIED,
+            &[Variant::Public],
+        )
+        .expect_err("refused");
+        assert_eq!(p.codes(), ["web.link"]);
+        assert!(
+            p.to_string()
+                .contains("theme.site_mark `marks/site.png` is not a site path")
+        );
     }
 
     #[test]

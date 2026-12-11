@@ -2,8 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
-version = "0.4.3"
+version = "0.4.4"
 summary = "A selection of `buckets.import` no longer needs `[buckets] content` (plan.md, B10): it copies into the data bucket (spaces 0.8.0's `content_bucket`), so `import_problems` refuses it only before `[buckets]`. Its plan adds no bucket and no binding beyond the `Importer`'s object; a legacy `content` bucket is made and bound as before."
+
+[[entry]]
+version = "0.4.3"
+summary = "`LINKED_PARTS` names `web.charts`: site 0.2.6 links it to draw posts' charts, and the runtime links it with site, so the offer drops site's dependency on it as it does `web` and `web.blocks`'. Without it a space with a site would not resolve (`spaces.catalogue.needs`). An offer is otherwise unchanged."
 
 [[entry]]
 version = "0.4.2"

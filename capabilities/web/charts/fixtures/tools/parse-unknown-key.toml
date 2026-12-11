@@ -1,0 +1,17 @@
+summary = "A key the spec does not know."
+tool = "render"
+input.body = '''
+title = "Visits per month"
+kind = "line"
+x = "month"
+y = "visits"
+colour = "red"
+data = """
+month,visits
+Jan,3
+Feb,5
+"""
+'''
+
+[expect]
+problems = ["web.charts.parse"]

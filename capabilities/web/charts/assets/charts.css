@@ -1,0 +1,69 @@
+/* web.charts: a chart drawn from rows. Theme tokens only; each chart's positions are rules of the page's own stylesheet. */
+figure.chart, .prose figure.chart { margin: 2rem 0 1.75rem; padding: 18px 18px 14px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.chart .ch-head { margin-bottom: 10px; }
+.chart .ch-title { margin: 0; font-size: .95rem; font-weight: 600; color: var(--fg); }
+.chart .ch-stat { margin: 8px 0 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.chart .ch-num { font-size: 2rem; font-weight: 650; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.chart .ch-unit { font-size: .95rem; color: var(--fg-2); }
+.chart .ch-sub { font-size: .85rem; color: var(--muted); }
+.chart .ch-plot { position: relative; height: 230px; }
+.chart .ch-area { position: absolute; left: 44px; right: 14px; top: 22px; bottom: 28px; }
+.chart .has-m { height: 250px; }
+.chart .has-m .ch-area { top: 42px; }
+.chart .wide-r .ch-area { right: 72px; }
+.chart .ch-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.chart .ch-svg line, .chart .ch-svg path { vector-effect: non-scaling-stroke; fill: none; }
+.chart .ch-grid { stroke: var(--line); stroke-width: 1; }
+.chart .ch-grid.zero { stroke: var(--line-strong); }
+.chart .ch-vgrid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 3; }
+.chart .ch-marker { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 4 4; }
+.chart .ch-ref { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 4; }
+.chart .ch-line { stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .ch-y { position: absolute; right: calc(100% + 8px); transform: translateY(-50%); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chart .ch-x { position: absolute; top: calc(100% + 8px); transform: translateX(-50%); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.chart .ch-x.first { transform: none; }
+.chart .ch-x.last { transform: translateX(-100%); }
+/* marker labels sit above the plot, beside their line, two lines at most */
+.chart .ch-mlabel { position: absolute; bottom: calc(100% + 4px); width: max-content; max-width: 132px; font-size: 12px; line-height: 1.25; color: var(--muted); text-wrap: balance; }
+.chart .ch-mlabel.before { text-align: right; transform: translateX(calc(-100% - 6px)); }
+.chart .ch-mlabel.after { transform: translateX(6px); }
+.chart .ch-reflabel { position: absolute; left: 4px; transform: translateY(-120%); font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+/* the delta: an arrow in the gutter right of the plot, apart from the line, its value beside it */
+.chart .ch-delta { position: absolute; right: -28px; width: 2px; background: var(--accent); border-radius: 1px; }
+.chart .ch-delta::before { content: ""; position: absolute; left: -5px; border-left: 6px solid transparent; border-right: 6px solid transparent; }
+.chart .ch-delta.up { margin-top: 9px; }
+.chart .ch-delta.up::before { top: -9px; border-bottom: 9px solid var(--accent); }
+.chart .ch-delta.down { margin-bottom: 9px; }
+.chart .ch-delta.down::before { bottom: -9px; border-top: 9px solid var(--accent); }
+.chart .ch-dlabel { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); font-size: 12px; font-weight: 600; color: var(--accent); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chart .ch-peak { position: absolute; transform: translate(-50%, calc(-100% - 9px)); font-size: 12px; font-weight: 600; color: var(--fg-2); white-space: nowrap; }
+/* points: the accent in five steps, the lowest zone the faintest; with no zones, the full accent */
+.chart .ch-pt, .chart .ch-dot { position: absolute; border-radius: 50%; }
+.chart .ch-dot { width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; }
+.chart .ch-pt { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; outline: 2px solid var(--card); cursor: default; }
+.chart .ch-pt.peak { width: 12px; height: 12px; margin: -6px 0 0 -6px; }
+.chart .ch-pt::before { content: ""; position: absolute; inset: -9px; border-radius: 50%; }
+.chart .ch-z1 { background: color-mix(in oklab, var(--accent) 30%, var(--card)); }
+.chart .ch-z2 { background: color-mix(in oklab, var(--accent) 48%, var(--card)); }
+.chart .ch-z3 { background: color-mix(in oklab, var(--accent) 66%, var(--card)); }
+.chart .ch-z4 { background: color-mix(in oklab, var(--accent) 84%, var(--card)); }
+.chart .ch-z5 { background: var(--accent); }
+.chart .ch-pt:hover, .chart .ch-pt:focus-visible { z-index: 5; outline: 2px solid var(--fg); outline-offset: 1px; }
+/* a point's card: CSS alone, on hover and keyboard focus */
+.chart .ch-card { position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%); visibility: hidden; opacity: 0; transition: opacity .12s; padding: 5px 9px; border-radius: 6px; background: var(--card); border: 1px solid var(--line-strong); color: var(--fg); font-size: 12.5px; white-space: nowrap; pointer-events: none; }
+.chart .ch-pt.first .ch-card { left: -6px; transform: none; }
+.chart .ch-pt.last .ch-card { left: auto; right: -6px; transform: none; }
+.chart .ch-pt:hover .ch-card, .chart .ch-pt:focus-visible .ch-card { visibility: visible; opacity: 1; }
+figure.chart figcaption, .prose figure.chart figcaption { margin-top: .75rem; color: var(--muted); font-size: .9em; text-align: left; }
+@media (max-width: 520px) {
+  figure.chart, .prose figure.chart { padding: 14px 12px 12px; }
+  .chart .ch-x.alt { display: none; }
+  .chart .ch-plot { height: 200px; }
+  .chart .has-m { height: 220px; }
+  .chart .ch-mlabel { max-width: 116px; }
+  .chart .ch-area { left: 36px; right: 14px; }
+  .chart .wide-r .ch-area { right: 64px; }
+  .chart .ch-sub { flex-basis: 100%; }
+  .chart .ch-refname { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .chart .ch-card { transition: none; } }

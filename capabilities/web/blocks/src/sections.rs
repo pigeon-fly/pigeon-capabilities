@@ -452,26 +452,38 @@ pub fn render(block: &Block, ctx: &Context) -> Result<String, Problems> {
             o.push_str("</ol></div></div>\n</section>");
             o
         }
-        Block::Columns {
-            label,
-            title,
-            layout,
-            blocks,
-        } => {
-            let mut o = format!(
-                "<section class=\"block columns columns-{}\">{}\n<div class=\"cols\">\n",
-                layout.class(),
-                heading(label, title)
-            );
-            for (k, b) in blocks.iter().enumerate() {
-                o.push_str(&content::render(b, &child_ctx(ctx, k))?);
-                o.push('\n');
-            }
-            o.push_str("</div>\n</section>");
-            o
-        }
+        Block::Columns { .. } => columns(block, ctx, |_, b, ctx| content::render(b, ctx))?,
         _ => String::new(),
     })
+}
+
+/// A `columns` block, each of its blocks drawn by `child` (given its index, the block and its
+/// context); anything else is empty.
+pub fn columns(
+    block: &Block,
+    ctx: &Context,
+    mut child: impl FnMut(usize, &Block, &Context) -> Result<String, Problems>,
+) -> Result<String, Problems> {
+    let Block::Columns {
+        label,
+        title,
+        layout,
+        blocks,
+    } = block
+    else {
+        return Ok(String::new());
+    };
+    let mut o = format!(
+        "<section class=\"block columns columns-{}\">{}\n<div class=\"cols\">\n",
+        layout.class(),
+        heading(label, title)
+    );
+    for (k, b) in blocks.iter().enumerate() {
+        o.push_str(&child(k, b, &child_ctx(ctx, k))?);
+        o.push('\n');
+    }
+    o.push_str("</div>\n</section>");
+    Ok(o)
 }
 
 #[cfg(test)]
