@@ -59,6 +59,15 @@ pub fn run_key(run: &str) -> String {
     format!("{RUNS}{run}.json")
 }
 
+/// Where the `Importer` keeps the shards of sharded runs (plan.md T4), by run id: apart from
+/// [`RUNS`], so the runs' lists hold each sharded run once.
+pub const SHARDS: &str = "_pigeon/console/shards/";
+
+/// Where shard `run` of a sharded run is kept.
+pub fn shard_key(run: &str) -> String {
+    format!("{SHARDS}{run}.json")
+}
+
 /// The inputs of a write's proposal: none (it plans no host).
 pub fn no_inputs() -> Inputs {
     Inputs {
@@ -229,14 +238,37 @@ pub mod import_start {
         /// Why it failed, in a line: never a secret.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub error: Option<String>,
+        /// For a shard (kept at [`shard_key`] by the `Importer`, plan.md T4): the sharded
+        /// run it is of, whose approval admits it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub parent: Option<String>,
     }
 
-    /// The job, refused unless it checks and writes to `space`.
+    impl Queued {
+        /// The shards' run ids of a sharded run; none for a run of one shard.
+        pub fn shard_runs(&self) -> Vec<String> {
+            let n = self.job.shard_count();
+            if n <= 1 || self.parent.is_some() {
+                return Vec::new();
+            }
+            (0..n)
+                .map(|i| pigeon_buckets_import::shard_run(&self.run, i))
+                .collect()
+        }
+    }
+
+    /// The job, refused unless it checks and writes to `space`. A shard's job is refused:
+    /// shards are made by the `Importer` from an approved sharded run, never approved alone.
     pub fn check(space: &str, subject: &Subject) -> Result<JobSpec, String> {
         let job: JobSpec = subject.change_as().map_err(|p| p.to_string())?;
         job.check()
             .into_result(())
             .map_err(|p| format!("the job: {p}"))?;
+        if job.shard.is_some() {
+            return Err(
+                "the job is one shard of a run: a run is started whole, with shards".into(),
+            );
+        }
         if job.space != space || !subject.to.is_in(&SpaceRef::local(space)) {
             return Err(format!(
                 "the job writes to space {}, not to {space}",
@@ -269,6 +301,12 @@ pub mod import_start {
                 job.run, q.approval
             )));
         }
+        if state.has(&shard_key(&job.run)).await.map_err(refuse)? {
+            return Err(refuse(format!(
+                "run {} is a shard of another run: a run id starts once",
+                job.run
+            )));
+        }
         let (approved_by, approved_ms) = d.approved();
         let grant = match super::super::grants::grant_of(d.approval) {
             Some((id, _)) => super::super::grants::kept(state, id)
@@ -294,6 +332,7 @@ pub mod import_start {
             updated_ms: None,
             stop_asked_ms: None,
             error: None,
+            parent: None,
         };
         put_json(state, &key, &q).await.map_err(refuse)?;
         Ok(answer(&q))

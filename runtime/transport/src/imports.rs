@@ -29,7 +29,8 @@ pub fn r2_endpoint(account: &str) -> String {
 /// The job start form `f` describes for `space`: from its S3 source into the settings'
 /// content bucket (the data bucket unless `[buckets] content` names one) in Cloudflare
 /// account `account`, under a new run id. Objects over `skip_over_mib` MiB are not read; the
-/// archive limits the form leaves empty keep the job's defaults.
+/// archive limits the form leaves empty keep the job's defaults; `shards` (plan.md T4) runs
+/// it as that many shards stepped together, the count part of the job the passkey approves.
 pub fn start_job(
     f: &StartForm,
     space: &str,
@@ -60,6 +61,8 @@ pub fn start_job(
         dry_run: f.dry_run,
         max_minutes: f.max_minutes,
         skip_over: f.skip_over_mib.map(|m| m.saturating_mul(1 << 20)),
+        // One shard is no shards: the job stays as it was before shards (plan.md T4).
+        shards: f.shards.filter(|n| *n != 1),
         ..JobSpec::default()
     };
     if let Some(d) = f.max_depth {
@@ -145,6 +148,7 @@ mod tests {
             max_depth: Some(1),
             max_entries: Some(50),
             reason: "why".into(),
+            shards: None,
         }
     }
 
@@ -219,5 +223,32 @@ mod tests {
             ..form()
         };
         assert!(check_start(&empty, "home-a", ACCOUNT, &settings(None), &env).is_err());
+    }
+
+    /// Shards are part of the job, so of its subject: the passkey approves the count. One
+    /// shard is the job as before; more than eight is refused by the job's check.
+    #[test]
+    fn shards_are_in_the_subject() {
+        let env = Env::test();
+        let at = |n: Option<u32>| {
+            check_start(
+                &StartForm {
+                    shards: n,
+                    ..form()
+                },
+                "home-a",
+                ACCOUNT,
+                &settings(None),
+                &env,
+            )
+        };
+        let (job, _, subject) = at(Some(4)).unwrap();
+        assert_eq!(job.shards, Some(4));
+        assert_eq!(subject.change["shards"], 4);
+        let (one, _, plain) = at(Some(1)).unwrap();
+        assert_eq!(one.shards, None);
+        assert_eq!(plain.digest(), at(None).unwrap().2.digest());
+        assert_ne!(plain.digest(), subject.digest());
+        assert!(at(Some(9)).is_err());
     }
 }

@@ -91,6 +91,7 @@ fn queued(run: &str, status: &str, queued_ms: i64) -> Queued {
         updated_ms: None,
         stop_asked_ms: None,
         error: None,
+        parent: None,
     }
 }
 

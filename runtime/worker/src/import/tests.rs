@@ -8,6 +8,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::rc::Rc;
 
 use pigeon_buckets::{Keys, Object};
 use pigeon_buckets_import::{Budget, JobSpec};
@@ -125,6 +126,8 @@ struct MemContent {
     objects: RefCell<BTreeMap<String, Obj>>,
     uploads: RefCell<BTreeMap<String, Upload>>,
     serial: Cell<u32>,
+    /// When set, each `head` takes this long to answer: the bucket's round trip.
+    latency: RefCell<Option<Latency>>,
 }
 
 impl MemContent {
@@ -146,11 +149,17 @@ impl MemContent {
 
 impl Content for MemContent {
     async fn head(&self, key: &str) -> Result<Option<Head>, String> {
-        Ok(self.objects.borrow().get(key).map(|o| Head {
+        // Answered as the bucket stood when asked, however long the answer takes to come.
+        let head = self.objects.borrow().get(key).map(|o| Head {
             size: o.bytes.len() as u64,
             sha256: o.sha256.clone(),
             blake3: o.blake3.clone(),
-        }))
+        });
+        let latency = self.latency.borrow().clone();
+        if let Some(l) = latency {
+            l.wait().await;
+        }
+        Ok(head)
     }
 
     async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
@@ -292,6 +301,45 @@ struct FakeS3 {
     page_keys: Cell<usize>,
     sent: RefCell<Vec<pigeon_buckets_s3::Request>>,
     gets: Cell<usize>,
+    /// Each request takes this long on the test clock, overlapping those in flight with it.
+    latency: RefCell<Option<Latency>>,
+}
+
+/// Simulated time for requests in flight together: a request is due its latency after it
+/// starts, and the clock moves to the earliest one due only once every request in flight has
+/// started; so requests sent together overlap, and requests sent in turn add up.
+#[derive(Clone)]
+struct Latency {
+    clock: Rc<Cell<i64>>,
+    ms: i64,
+    due: Rc<RefCell<Vec<i64>>>,
+}
+
+impl Latency {
+    async fn wait(&self) {
+        let mut due: Option<i64> = None;
+        std::future::poll_fn(|cx| {
+            let Some(at) = due else {
+                let at = self.clock.get() + self.ms;
+                self.due.borrow_mut().push(at);
+                due = Some(at);
+                cx.waker().wake_by_ref();
+                return std::task::Poll::Pending;
+            };
+            let earliest = self.due.borrow().iter().copied().min();
+            if self.clock.get() >= at || earliest == Some(at) {
+                self.clock.set(self.clock.get().max(at));
+                let mut d = self.due.borrow_mut();
+                if let Some(i) = d.iter().position(|x| *x == at) {
+                    d.swap_remove(i);
+                }
+                return std::task::Poll::Ready(());
+            }
+            cx.waker().wake_by_ref();
+            std::task::Poll::Pending
+        })
+        .await;
+    }
 }
 
 fn decode(s: &str) -> String {
@@ -392,6 +440,10 @@ impl FakeS3 {
 
 impl Fetch for FakeS3 {
     async fn send(&self, req: &pigeon_buckets_s3::Request) -> Result<(u16, Vec<u8>), String> {
+        let latency = self.latency.borrow().clone();
+        if let Some(l) = latency {
+            l.wait().await;
+        }
         self.sent.borrow_mut().push(req.clone());
         let auth = req
             .headers
@@ -427,7 +479,7 @@ impl Fetch for FakeS3 {
 
 /// Now, and how far each reading of it moves it (none by default): a ticking clock gives each
 /// effect a time of its own.
-struct TestClock(Cell<i64>, Cell<i64>);
+struct TestClock(Rc<Cell<i64>>, Cell<i64>);
 
 impl TestClock {
     fn advance(&self, ms: i64) {
@@ -480,7 +532,7 @@ impl World {
             state: Memory::default(),
             content: MemContent::default(),
             s3,
-            clock: TestClock(Cell::new(NOW), Cell::new(0)),
+            clock: TestClock(Rc::new(Cell::new(NOW)), Cell::new(0)),
             scratch: Scratch::default(),
             keys: Keys {
                 access_key_id: KEY_ID.into(),
@@ -541,6 +593,7 @@ impl World {
             updated_ms: None,
             stop_asked_ms: None,
             error: None,
+            parent: None,
         };
         block(put_json(&self.state, &run_key(&job.run), &q)).unwrap();
     }
@@ -1129,9 +1182,17 @@ fn a_stopped_run_is_continued_after_its_last_key() {
     // So do its timings (plan.md T0): each object staged once, by one run or the other.
     let first = q.timings.expect("run-1's timings");
     let t = world.queued("run-2").timings.expect("run-2's timings");
-    assert!(first.effects["stage"].count < 7);
-    assert_eq!(t.effects["stage"].count, 7, "{t:?}");
-    assert_eq!(t.effects["stage"].bytes, SOURCE_BYTES);
+    // Objects of a part or more are timed apart (plan.md T4): `stage_large`.
+    let staged = |t: &Timings, f: fn(&pigeon_content_manifest::Timing) -> u64| {
+        ["stage", "stage_large"]
+            .iter()
+            .filter_map(|e| t.effects.get(*e))
+            .map(f)
+            .sum::<u64>()
+    };
+    assert!(staged(&first, |e| e.count) < 7);
+    assert_eq!(staged(&t, |e| e.count), 7, "{t:?}");
+    assert_eq!(staged(&t, |e| e.bytes), SOURCE_BYTES);
     assert_eq!(t.objects, 7);
     world.assert_no_secret();
 }
@@ -1185,7 +1246,7 @@ fn each_effect_is_timed_and_its_figures_reach_the_record_the_report_and_the_shar
         (
             count("list"),
             count("lookup"),
-            count("stage"),
+            count("stage") + count("stage_large"),
             count("head"),
             count("put")
         ),
@@ -1194,7 +1255,13 @@ fn each_effect_is_timed_and_its_figures_reach_the_record_the_report_and_the_shar
     );
     assert!(count("write") >= 1 && count("record") >= 2);
     assert!(t.effects.values().all(|e| e.ms > 0), "each timed: {t:?}");
-    assert_eq!(t.effects["stage"].bytes, SOURCE_BYTES);
+    // An object of a part or more is `stage_large` (plan.md T4), the rest `stage`.
+    assert_eq!(count("stage_large"), 2, "{t:?}");
+    assert!(t.effects["stage_large"].bytes >= 2 * 1024);
+    assert_eq!(
+        t.effects["stage"].bytes + t.effects["stage_large"].bytes,
+        SOURCE_BYTES
+    );
     assert_eq!(c["bytes_read"].as_u64(), Some(SOURCE_BYTES));
     assert_eq!(Some(t.effects["put"].bytes), c["uploaded_bytes"].as_u64());
     assert!(t.effects["list"].bytes > 0 && t.effects["write"].bytes > 0);
@@ -1276,7 +1343,11 @@ fn each_effect_is_timed_and_its_figures_reach_the_record_the_report_and_the_shar
     // The run's view: its time by effect, bytes read and the pace.
     let html = pigeon_web_console::host::imports::run_section(&row, None);
     assert!(html.contains("Where the time goes"), "{html}");
-    assert!(html.contains("<code>stage</code></td><td>7</td>"), "{html}");
+    assert!(html.contains("<code>stage</code></td><td>5</td>"), "{html}");
+    assert!(
+        html.contains("<code>stage_large</code></td><td>2</td>"),
+        "{html}"
+    );
     assert!(html.contains("5.6 KB read"), "{html}");
 }
 
@@ -1888,4 +1959,450 @@ fn a_dry_run_refuses_to_put_or_open_an_object_it_did_not_stage() {
 
     assert_eq!(world.content.serial.get(), 0);
     assert!(world.content.objects.borrow().is_empty(), "nothing written");
+}
+
+// Shards stepped together (plan.md T4).
+
+const SHARDED: &str = "run-p";
+
+/// `n` small objects under the prefix, each its own bytes, listed a page of `page` at a time.
+fn many(world: &World, n: usize, page: usize) {
+    for i in 0..n {
+        world.s3.put(
+            &format!("{PREFIX}{i:03}.txt"),
+            format!("object {i}\n").as_bytes(),
+        );
+    }
+    world.s3.page_keys.set(page);
+}
+
+/// Each source request takes `ms` of the test clock; requests in flight together overlap.
+fn slow(world: &World, ms: i64) {
+    *world.s3.latency.borrow_mut() = Some(Latency {
+        clock: world.clock.0.clone(),
+        ms,
+        due: Rc::default(),
+    });
+}
+
+fn shard_ids(n: u32) -> Vec<String> {
+    (0..n).map(|i| format!("{SHARDED}-s{i}")).collect()
+}
+
+/// Every line `runs` wrote, by source key: its verdict and SHA-256. No key twice.
+fn verdicts(world: &World, runs: &[String]) -> BTreeMap<String, (String, String)> {
+    let mut out = BTreeMap::new();
+    for run in runs {
+        for l in world.lines(run) {
+            let verdict = serde_json::to_value(l.verdict).unwrap();
+            let had = out.insert(
+                l.origin.key.clone(),
+                (verdict.as_str().unwrap().to_owned(), l.sha256.clone()),
+            );
+            assert!(had.is_none(), "{} recorded twice", l.origin.key);
+        }
+    }
+    out
+}
+
+/// Runs the alarm until `run` ends: how many alarms it took.
+fn alarms_until_done(
+    world: &World,
+    host: &Host<'_, MemDb, Memory, MemContent, FakeS3, TestClock>,
+    run: &str,
+) -> usize {
+    for n in 1..1000 {
+        let next = block(host.alarm()).unwrap();
+        if world.status(run) != Status::Running {
+            return n;
+        }
+        world.clock.0.set(world.clock.0.get().max(next));
+    }
+    panic!("run {run} did not end");
+}
+
+/// A run of four shards over a page reads exactly the objects one run reads, with the same
+/// verdicts, in less than half the wall time, the source's round trips overlapping; and one
+/// index serves both: a run after either finds every object unchanged.
+#[test]
+fn four_shards_read_what_one_run_reads_in_less_than_half_the_wall_time() {
+    let run = |shards: u32| {
+        let world = World::new(&source());
+        many(&world, 40, 1000);
+        slow(&world, 100);
+        let mut j = job(SHARDED);
+        j.shards = (shards > 1).then_some(shards);
+        world.queue(&j, &Budget::default());
+        let host = world.host();
+        let start = world.clock.0.get();
+        block(host.start(SHARDED)).unwrap();
+        let alarms = alarms_until_done(&world, &host, SHARDED);
+        assert_eq!(
+            world.status(SHARDED),
+            Status::Done,
+            "{:?}",
+            world.queued(SHARDED)
+        );
+        let ids = if shards > 1 {
+            shard_ids(shards)
+        } else {
+            vec![SHARDED.to_owned()]
+        };
+        let lines = verdicts(&world, &ids);
+        let wall = world.clock.0.get() - start;
+        (world, lines, wall, alarms)
+    };
+    let (one, one_lines, one_wall, _) = run(1);
+    let (four, four_lines, four_wall, alarms) = run(4);
+    assert_eq!(one_lines.len(), 40);
+    assert_eq!(four_lines, one_lines, "the same objects, the same verdicts");
+    assert!(
+        four_wall * 2 < one_wall,
+        "four shards took {four_wall} ms, one run {one_wall} ms"
+    );
+    assert_eq!(alarms, 1);
+    assert_eq!(*four.db.index.borrow(), *one.db.index.borrow());
+    assert_eq!(
+        *four
+            .content
+            .objects
+            .borrow()
+            .get(&blob_key(&sha256_hex(b"object 7\n")).unwrap())
+            .unwrap(),
+        *one.content
+            .objects
+            .borrow()
+            .get(&blob_key(&sha256_hex(b"object 7\n")).unwrap())
+            .unwrap()
+    );
+    // Each shard took its own keys, and the parent's record is theirs together.
+    for (i, id) in shard_ids(4).iter().enumerate() {
+        let q = four.queued_shard(id);
+        assert_eq!(q.parent.as_deref(), Some(SHARDED));
+        assert_eq!(q.status, "done");
+        for l in four.lines(id) {
+            assert_eq!(pigeon_buckets_import::shard_of(&l.origin.key, 4), i as u32);
+        }
+    }
+    let p = four.queued(SHARDED);
+    assert_eq!(p.status, "done");
+    assert_eq!(p.progress.as_ref().map(|p| p.done), Some(40));
+    let t = p.timings.expect("summed timings");
+    assert_eq!(t.objects, 40);
+    assert_eq!(
+        t.effects["list"].count, 4,
+        "each shard lists the whole source"
+    );
+    // Nothing of the parent's own is written: it never runs whole.
+    assert!(
+        four.content
+            .keys(&pigeon_content_manifest::run_prefix(SHARDED))
+            .is_empty()
+    );
+    // One index: a second run, sharded or not, leaves every object unchanged.
+    let mut again = job("run-q");
+    again.shards = Some(2);
+    four.queue(&again, &Budget::default());
+    let host = four.host();
+    block(host.start("run-q")).unwrap();
+    alarms_until_done(&four, &host, "run-q");
+    let lines = verdicts(&four, &["run-q-s0".into(), "run-q-s1".into()]);
+    assert_eq!(lines.len(), 40);
+    assert!(lines.values().all(|(v, _)| v == "unchanged"), "{lines:?}");
+    four.assert_no_secret();
+}
+
+impl World {
+    fn queued_shard(&self, run: &str) -> Queued {
+        block(get_json::<_, Queued>(&self.state, &shard_key(run)))
+            .unwrap()
+            .unwrap()
+            .0
+    }
+}
+
+/// The approved budget is split between the shards so it adds up exactly; each has the full
+/// minutes, and each is admitted by the parent's approval.
+#[test]
+fn a_sharded_run_s_budget_is_split_to_add_up_to_the_approved() {
+    let world = World::new(&source());
+    many(&world, 4, 1000);
+    let mut j = job(SHARDED);
+    j.shards = Some(3);
+    j.max_writes = Some(10);
+    j.max_bytes = Some(1003);
+    j.max_minutes = Some(30);
+    world.queue(
+        &j,
+        &Budget {
+            writes: Some(10),
+            bytes: Some(1003),
+        },
+    );
+    let said = block(world.host().start(SHARDED)).unwrap();
+    assert!(said.contains("3 shards"), "{said}");
+    let shards: Vec<Queued> = shard_ids(3).iter().map(|s| world.queued_shard(s)).collect();
+    let sum = |f: &dyn Fn(&Queued) -> Option<u64>| shards.iter().filter_map(f).sum::<u64>();
+    assert_eq!(sum(&|q| q.budget.writes), 10);
+    assert_eq!(sum(&|q| q.budget.bytes), 1003);
+    assert_eq!(sum(&|q| q.job.max_writes), 10);
+    assert_eq!(sum(&|q| q.job.max_bytes), 1003);
+    for q in &shards {
+        assert_eq!((q.budget.minutes, q.job.max_minutes), (Some(30), Some(30)));
+        assert_eq!(q.approval, "a-1");
+        assert_eq!(world.status(&q.run), Status::Running, "{:?}", q.error);
+    }
+    assert_eq!(world.db.row(SHARDED).unwrap().unwrap().shards, 3);
+    // Taking it again takes nothing twice.
+    let said = block(world.host().start(SHARDED)).unwrap();
+    assert!(said.contains("idle shards"), "{said}");
+    block(world.host().pick_up()).unwrap();
+    assert_eq!(world.db.rows().unwrap().len(), 4);
+}
+
+/// Stopping the parent stops every shard after the object in hand; a restart continues each
+/// shard from its own checkpoint, so every key is read once across both runs.
+#[test]
+fn stopping_a_sharded_run_stops_every_shard_and_a_restart_continues_each() {
+    let world = World::new(&source());
+    many(&world, 40, 4);
+    slow(&world, 100);
+    let mut j = job(SHARDED);
+    j.shards = Some(4);
+    world.queue(&j, &Budget::default());
+    let mut host = world.host();
+    host.slice_ms = 1_500;
+    block(host.start(SHARDED)).unwrap();
+    let next = block(host.alarm()).unwrap();
+    world.clock.0.set(world.clock.0.get().max(next));
+    assert_eq!(world.status(SHARDED), Status::Running);
+    block(host.stop(SHARDED)).unwrap();
+    for s in shard_ids(4) {
+        assert!(world.db.stop_asked(&s).unwrap(), "{s}");
+        assert_eq!(world.queued_shard(&s).status, "stopping");
+    }
+    alarms_until_done(&world, &host, SHARDED);
+    assert_eq!(world.status(SHARDED), Status::Stopped);
+    assert_eq!(world.queued(SHARDED).status, "stopped");
+    for s in shard_ids(4) {
+        assert_eq!(world.status(&s), Status::Stopped, "{s}");
+    }
+    let first = verdicts(&world, &shard_ids(4));
+    assert!(!first.is_empty() && first.len() < 40, "{}", first.len());
+
+    // The restart the console proposes: the job again, each shard from its checkpoint.
+    let resumes: Vec<Continue> = shard_ids(4)
+        .iter()
+        .map(|s| {
+            let key = pigeon_content_manifest::checkpoint_key(s);
+            let checkpoint = world
+                .content
+                .objects
+                .borrow()
+                .get(&key)
+                .map(|o| serde_json::from_slice(&o.bytes).unwrap())
+                .unwrap_or_default();
+            Continue {
+                run: s.clone(),
+                checkpoint,
+            }
+        })
+        .collect();
+    let mut r = job("run-p-2");
+    r.shards = Some(4);
+    r.resumes = Some(resumes);
+    assert!(r.check().is_empty(), "{}", r.check());
+    world.queue(&r, &Budget::default());
+    let host = world.host();
+    block(host.start("run-p-2")).unwrap();
+    alarms_until_done(&world, &host, "run-p-2");
+    assert_eq!(world.status("run-p-2"), Status::Done);
+    let second: Vec<String> = (0..4).map(|i| format!("run-p-2-s{i}")).collect();
+    for s in &second {
+        assert_eq!(
+            world
+                .queued_shard(s)
+                .job
+                .resume
+                .as_ref()
+                .map(|r| r.run.as_str()),
+            Some(s.replace("run-p-2", SHARDED).as_str())
+        );
+    }
+    let rest = verdicts(&world, &second);
+    let mut all: Vec<&String> = first.keys().chain(rest.keys()).collect();
+    let n = all.len();
+    all.sort();
+    all.dedup();
+    assert_eq!((all.len(), n), (40, 40), "each key once across both runs");
+    world.assert_no_secret();
+}
+
+/// The runs of an alarm never hold more than the memory budget, an object of a part or more
+/// counting two parts; one object over the budget still goes, alone.
+#[test]
+fn shards_together_hold_no_more_than_the_memory_budget() {
+    let world = World::new(&source());
+    for i in 0..30u8 {
+        world
+            .s3
+            .put(&format!("{PREFIX}m{i:02}.bin"), &large(700, i));
+    }
+    world
+        .s3
+        .put(&format!("{PREFIX}big-1.bin"), &large(3_000, 101));
+    world
+        .s3
+        .put(&format!("{PREFIX}big-2.bin"), &large(3_000, 102));
+    world.s3.page_keys.set(1000);
+    slow(&world, 10);
+    let mut j = job(SHARDED);
+    j.shards = Some(4);
+    world.queue(&j, &Budget::default());
+    let measure = Cell::new((0, false));
+    let mut host = small_parts(&world, &world.scratch);
+    host.memory = 2_048;
+    host.measure = Some(&measure);
+    block(host.start(SHARDED)).unwrap();
+    alarms_until_done(&world, &host, SHARDED);
+    assert_eq!(world.status(SHARDED), Status::Done);
+    let (peak, forced) = measure.get();
+    assert!((1_400..=2_048).contains(&peak), "held at most {peak}");
+    assert!(!forced);
+    let lines = verdicts(&world, &shard_ids(4));
+    assert_eq!(lines.len(), 32);
+    assert!(lines.values().all(|(v, _)| v == "upload"), "{lines:?}");
+
+    // One run, one object over the budget: it goes alone.
+    let lone = World::new(&source());
+    lone.s3.put(&format!("{PREFIX}a.bin"), &large(900, 1));
+    lone.queue(&job("run-1"), &Budget::default());
+    let measure = Cell::new((0, false));
+    let mut host = small_parts(&lone, &lone.scratch);
+    host.memory = 500;
+    host.measure = Some(&measure);
+    block(host.start("run-1")).unwrap();
+    alarms_until_done(&lone, &host, "run-1");
+    assert_eq!(lone.status("run-1"), Status::Done);
+    assert!(measure.get().0 > 500 && !measure.get().1);
+}
+
+/// Two shards staging the same bytes at once: both may decide `upload`, and the second put
+/// finds the blob there with the same bytes and is done. One blob, no failure, and the index
+/// holds every key.
+#[test]
+fn shards_staging_the_same_bytes_at_once_keep_one_blob() {
+    let world = World::new(&source());
+    for i in 0..8 {
+        world
+            .s3
+            .put(&format!("{PREFIX}same-{i}.txt"), b"the same bytes\n");
+    }
+    world.s3.page_keys.set(1000);
+    slow(&world, 50);
+    // The bucket answers `head` slowly too, so each shard asks before any has put.
+    *world.content.latency.borrow_mut() = world.s3.latency.borrow().clone();
+    let mut j = job(SHARDED);
+    j.shards = Some(4);
+    world.queue(&j, &Budget::default());
+    let host = world.host();
+    block(host.start(SHARDED)).unwrap();
+    alarms_until_done(&world, &host, SHARDED);
+    assert_eq!(
+        world.status(SHARDED),
+        Status::Done,
+        "{:?}",
+        world.queued(SHARDED).error
+    );
+    let sha = sha256_hex(b"the same bytes\n");
+    let lines = verdicts(&world, &shard_ids(4));
+    let same: Vec<&(String, String)> = lines
+        .iter()
+        .filter(|(k, _)| k.contains("same-"))
+        .map(|(_, v)| v)
+        .collect();
+    assert_eq!(same.len(), 8);
+    assert!(
+        same.iter()
+            .all(|(v, s)| s == &sha && (v == "upload" || v == "duplicate"))
+    );
+    assert!(
+        same.iter().filter(|(v, _)| v == "upload").count() >= 2,
+        "at least two shards decided at once: {same:?}"
+    );
+    assert_eq!(world.content.keys(&blob_key(&sha).unwrap()).len(), 1);
+    for s in shard_ids(4) {
+        assert_eq!(report(&world, &s)["counters"]["failed"], 0, "{s}");
+    }
+    let index = world.db.index.borrow();
+    assert_eq!(index.values().filter(|k| k.sha256 == sha).count(), 8);
+}
+
+/// A shard is admitted only as its approved parent's: a job that is not what the parent's
+/// `shards()` gives for its index, a budget past its part, another approval, a parent not
+/// kept, or a shard's job approved alone, is refused.
+#[test]
+fn a_forged_shard_is_refused() {
+    let world = World::new(&source());
+    many(&world, 4, 1000);
+    let mut j = job(SHARDED);
+    j.shards = Some(2);
+    j.max_writes = Some(4);
+    world.queue(
+        &j,
+        &Budget {
+            writes: Some(4),
+            bytes: None,
+        },
+    );
+    let host = world.host();
+    block(host.start(SHARDED)).unwrap();
+    let good = world.queued_shard(&format!("{SHARDED}-s0"));
+    assert_eq!(block(host.admit_shard(&good)), Ok(()));
+    let refused = |f: &dyn Fn(&mut Queued)| {
+        let mut q = good.clone();
+        f(&mut q);
+        block(host.admit_shard(&q)).is_err()
+    };
+    assert!(refused(&|q| q.job.max_writes = Some(4)));
+    assert!(refused(&|q| q.budget.writes = Some(4)));
+    assert!(refused(&|q| {
+        if let SourceSpec::S3(s) = &mut q.job.source {
+            s.prefix = "other/".into();
+        }
+    }));
+    assert!(refused(&|q| q.job.dry_run = true));
+    assert!(refused(&|q| q.approval = "a-2".into()));
+    assert!(refused(&|q| q.key = "a-2/v1:d/0".into()));
+    assert!(refused(&|q| {
+        if let Some(s) = q.job.shard.as_mut() {
+            s.index = 1;
+        }
+    }));
+    assert!(refused(&|q| {
+        if let Some(s) = q.job.shard.as_mut() {
+            s.parent = "run-x".into();
+        }
+    }));
+    // A shard's job kept as a run of its own (as if approved alone) is refused when taken.
+    let mut alone = good.job.clone();
+    alone.run = "run-z".into();
+    world.queue(&alone, &Budget::default());
+    let said = block(host.start("run-z")).unwrap();
+    assert!(said.contains("refused"), "{said}");
+    assert_eq!(world.status("run-z"), Status::Failed);
+    // And a shard kept under the parent's name with another job.
+    let mut forged = good.clone();
+    forged.run = format!("{SHARDED}-s5");
+    forged.job.run = forged.run.clone();
+    forged.status = "queued".into();
+    block(put_json(&world.state, &shard_key(&forged.run), &forged)).unwrap();
+    block(host.pick_up()).unwrap();
+    assert_eq!(world.status(&forged.run), Status::Failed);
+    assert!(
+        world
+            .content
+            .keys(&pigeon_content_manifest::run_prefix(&forged.run))
+            .is_empty()
+    );
 }

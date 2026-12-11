@@ -645,6 +645,7 @@ fn imports_are_one_view_with_a_tab_for_this_space_and_each_trusted_space() {
                     t.add("<b>odd</b>", 20_000, 0);
                     t
                 }),
+                shards: Vec::new(),
             }],
             total: 1,
             selection: Some(SharedSelection {

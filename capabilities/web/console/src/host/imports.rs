@@ -21,6 +21,11 @@
 //! [`shared::tabs`], [`shared::peer_tab`], [`shared::peer_run`]). `#imports` opens the first
 //! trusted space's tab when this space selects nothing. A run of this space stays at
 //! `#imports/<run>` (a run id never begins with `@`).
+//!
+//! **Shards** (plan.md T4): a run started with `shards` is listed once, its figures its
+//! shards' summed ([`sum_status`]; `RunHead::shards`), and its view lists the shards beneath it
+//! ([`shards_section`], `RunRow::shards`). Stop, Restart and Abandon are the sharded run's and
+//! apply to every shard; a shard's own view (`RunHead::parent`) has none.
 
 use pigeon_content_manifest::{Checkpoint, Counters, Report, Status as RunFile, Timings};
 use pigeon_kit::machine::Progress;
@@ -134,6 +139,10 @@ pub struct StartForm {
     /// Why, for the proposal.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,
+    /// How many shards the run is stepped as, together (plan.md T4): 1 to 8; none is one.
+    /// Part of the job, so the passkey approves the count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shards: Option<u32>,
 }
 
 impl StartForm {
@@ -180,6 +189,11 @@ pub struct RunHead<'a> {
     pub error: Option<&'a str>,
     /// The run it continues, if any.
     pub continues: Option<&'a str>,
+    /// How many shards it is stepped as (plan.md T4): more than 1 for a sharded run, whose
+    /// figures are its shards' summed ([`sum_status`]) and whose actions apply to all of them.
+    pub shards: u32,
+    /// The sharded run this one is a shard of: shown under it, with no actions of its own.
+    pub parent: Option<&'a str>,
 }
 
 /// A run's row: the kept run and what its files in the content bucket say.
@@ -199,6 +213,9 @@ pub struct RunRow<'a> {
     pub error: Option<String>,
     /// Where its time goes: the kept run's, else `status.json`'s.
     pub timings: Option<Timings>,
+    /// A sharded run's shards, each its own row, shown beneath it (plan.md T4); none read
+    /// for a list's row.
+    pub shards: Vec<RunRow<'a>>,
 }
 
 /// The row of `head` with its `status.json` and `checkpoint.json`, either absent.
@@ -231,7 +248,56 @@ pub fn row<'a>(
             .cloned()
             .or_else(|| status.and_then(|s| Timings::of(s.timings.as_ref()))),
         head,
+        shards: Vec::new(),
     }
+}
+
+/// A sharded run's `status.json`, from its shards' (plan.md T4): its counters summed, its
+/// read rate summed (the shards read at once), the longest time left, the first start and
+/// the last update, the first error, the timings summed, and its state: running while any
+/// shard runs, else the first of stopped, failed and done any shard is in. None when no
+/// shard has one.
+pub fn sum_status(run: &str, shards: &[Option<RunFile>]) -> Option<RunFile> {
+    use manifest::RunState;
+    let files: Vec<&RunFile> = shards.iter().flatten().collect();
+    let first = files.first()?;
+    let mut counters = Counters::default();
+    let mut timings: Option<Timings> = None;
+    for f in &files {
+        counters.add(&f.counters);
+        if let Some(t) = Timings::of(f.timings.as_ref()) {
+            timings.get_or_insert_with(Timings::default).sum(&t);
+        }
+    }
+    let ended = files.iter().all(|f| f.state.ended()) && files.len() == shards.len();
+    let state = if !ended {
+        RunState::Running
+    } else if let Some(s) = [RunState::Stopped, RunState::Failed]
+        .into_iter()
+        .find(|s| files.iter().any(|f| f.state == *s))
+    {
+        s
+    } else {
+        RunState::Done
+    };
+    Some(RunFile {
+        run: run.to_owned(),
+        state,
+        dry_run: first.dry_run,
+        counters,
+        started_ms: files.iter().map(|f| f.started_ms).min().unwrap_or_default(),
+        updated_ms: files.iter().map(|f| f.updated_ms).max().unwrap_or_default(),
+        read_rate: files
+            .iter()
+            .map(|f| f.read_rate)
+            .filter(|r| r.is_finite() && *r > 0.0)
+            .sum(),
+        eta_s: files.iter().filter_map(|f| f.eta_s).max(),
+        last_error: files.iter().find_map(|f| f.last_error.clone()),
+        timings: timings.map(|t| json!(t)),
+        activity: None,
+        log: Vec::new(),
+    })
 }
 
 /// `n` bytes in words: `512 B`, `1.5 KB`, `2.3 GB`.
@@ -419,10 +485,13 @@ fn source(h: &RunHead<'_>) -> String {
     format!("{}:{}{prefix}", h.account, h.bucket)
 }
 
-/// What the owner may do to a run in its state: Stop; or Restart and Abandon.
+/// What the owner may do to a run in its state: Stop; or Restart and Abandon. A shard has
+/// none of its own: they are its sharded run's, and apply to every shard.
 fn actions(h: &RunHead<'_>) -> String {
     let run = esc(h.run);
-    if may_stop(h.status) {
+    if h.parent.is_some() {
+        String::new()
+    } else if may_stop(h.status) {
         format!("<button type=\"button\" class=\"btn\" data-run-stop=\"{run}\">Stop</button>")
     } else if may_continue(h.status) {
         format!(
@@ -468,7 +537,7 @@ fn run_tr(r: &RunRow<'_>) -> String {
         .map(|c| counters_inline(c, h.dry_run))
         .unwrap_or_default();
     let mut out = format!(
-        "<tr data-run=\"{run}\"><td><a href=\"#imports/{run}\"><code>{run}</code></a>{dry}</td>\
+        "<tr data-run=\"{run}\"><td><a href=\"#imports/{run}\"><code>{run}</code></a>{dry}{shards}</td>\
          <td><span class=\"tag run-{status}\">{status}</span></td><td><code>{source}</code></td>\
          <td>{when}</td><td>{progress}<div class=\"counters meta\">{counters}</div></td>\
          <td>{pace}</td><td>{acts}</td></tr>",
@@ -478,6 +547,7 @@ fn run_tr(r: &RunRow<'_>) -> String {
         } else {
             ""
         },
+        shards = shards_tag(h),
         status = esc(h.status),
         source = esc(&source(h)),
         when = when(r),
@@ -492,6 +562,55 @@ fn run_tr(r: &RunRow<'_>) -> String {
         ));
     }
     out
+}
+
+/// ` 4 shards` after a sharded run's id; nothing for one run.
+fn shards_tag(h: &RunHead<'_>) -> String {
+    if h.shards > 1 {
+        format!(" <span class=\"meta\">{} shards</span>", h.shards)
+    } else {
+        String::new()
+    }
+}
+
+/// A sharded run's shards, beneath it in its view (plan.md T4): each shard's id, state,
+/// progress, counters and rate. They are stopped, restarted and abandoned with it.
+pub fn shards_section(shards: &[RunRow<'_>]) -> String {
+    if shards.is_empty() {
+        return String::new();
+    }
+    let mut h = format!(
+        "<h3>Shards <span class=\"n\">{}</span></h3><p class=\"meta\">Stepped together, each \
+         listing the whole source and taking its own keys; stopped, restarted and abandoned \
+         with this run.</p><div class=\"scroll\"><table class=\"runs shards\"><thead><tr>\
+         <th>Shard</th><th>Status</th><th>Progress</th><th>Rate</th></tr></thead><tbody>",
+        shards.len()
+    );
+    for r in shards {
+        let s = &r.head;
+        let counters = r
+            .counters
+            .as_ref()
+            .map(|c| counters_inline(c, s.dry_run))
+            .unwrap_or_default();
+        h.push_str(&format!(
+            "<tr data-run=\"{run}\"><td><a href=\"#imports/{run}\"><code>{run}</code></a></td>\
+             <td><span class=\"tag run-{status}\">{status}</span></td><td>{progress}\
+             <div class=\"counters meta\">{counters}</div></td><td>{pace}</td></tr>",
+            run = esc(s.run),
+            status = esc(s.status),
+            progress = esc(&s.progress.map(progress_text).unwrap_or_default()),
+            pace = esc(&pace(r)),
+        ));
+        if let Some(e) = &r.error {
+            h.push_str(&format!(
+                "<tr class=\"run-error\"><td colspan=\"4\" class=\"error\">{}</td></tr>",
+                esc(e)
+            ));
+        }
+    }
+    h.push_str("</tbody></table></div>");
+    h
 }
 
 /// The start form's fields: the source, prefix, minutes, limits, why and dry run, each named
@@ -519,7 +638,7 @@ fn fields(f: &StartForm, source_fixed: bool) -> String {
     let num = |n: Option<u64>| n.map(|n| n.to_string()).unwrap_or_default();
     let src = source_fixed;
     format!(
-        "{account}{endpoint}{region}{bucket}{prefix}{minutes}{skip}{depth}{entries}{reason}\
+        "{account}{endpoint}{region}{bucket}{prefix}{minutes}{skip}{depth}{entries}{shards}{reason}\
          <label class=\"field check\"><input name=\"dry_run\" type=\"checkbox\"{dry}> <span>Dry run: decide and \
          record, write no blob</span></label>",
         account = field("account", "Source account", &f.account, "text", src),
@@ -552,6 +671,13 @@ fn fields(f: &StartForm, source_fixed: bool) -> String {
             "max_entries",
             "Archive members",
             &num(f.max_entries),
+            "number",
+            false
+        ),
+        shards = field(
+            "shards",
+            "Shards (1 to 8, stepped together)",
+            &f.shards.map(|n| n.to_string()).unwrap_or_default(),
             "number",
             false
         ),
@@ -747,6 +873,19 @@ pub fn run_section(r: &RunRow<'_>, report: Option<&Report>) -> String {
         by = esc(h.approved_by),
         when = when(r),
     );
+    if h.shards > 1 {
+        out.push_str(&format!(
+            "<dt>Shards</dt><dd>{}, stepped together: the figures are theirs summed</dd>",
+            h.shards
+        ));
+    }
+    if let Some(p) = h.parent {
+        out.push_str(&format!(
+            "<dt>Shard of</dt><dd><a href=\"#imports/{p}\"><code>{p}</code></a>: stopped, \
+             restarted and abandoned with it</dd>",
+            p = esc(p)
+        ));
+    }
     if let Some(c) = h.continues {
         out.push_str(&format!(
             "<dt>Continues</dt><dd><a href=\"#imports/{c}\"><code>{c}</code></a></dd>",
@@ -778,6 +917,7 @@ pub fn run_section(r: &RunRow<'_>, report: Option<&Report>) -> String {
     if let Some(t) = &r.timings {
         out.push_str(&timings_section(t));
     }
+    out.push_str(&shards_section(&r.shards));
     let acts = actions(h);
     if !acts.is_empty() {
         out.push_str(&format!("<p class=\"row\">{acts}</p>"));
@@ -848,6 +988,8 @@ mod tests {
             timings: None,
             error: None,
             continues: None,
+            shards: 1,
+            parent: None,
         }
     }
 
@@ -1095,6 +1237,75 @@ mod tests {
         assert_eq!(
             (millis(850), millis(12_340), millis(780_000)),
             ("850 ms".into(), "12.3 s".into(), "13 min".into())
+        );
+    }
+
+    /// A sharded run's figures are its shards' summed; its view lists them beneath, and a
+    /// shard has no actions of its own (plan.md T4).
+    #[test]
+    fn a_sharded_run_sums_its_shards_and_lists_them() {
+        let a = status_file(RunState::Running);
+        let mut b = status_file(RunState::Stopped);
+        b.last_error = None;
+        b.eta_s = Some(900);
+        let sum = sum_status("p", &[Some(a.clone()), Some(b.clone())]).unwrap();
+        assert_eq!(sum.counters.listed, 80);
+        assert_eq!(sum.counters.uploaded, 24);
+        assert_eq!(sum.state, RunState::Running);
+        assert_eq!(sum.eta_s, Some(900));
+        assert!((sum.read_rate - 8_400_000.0).abs() < 1.0);
+        b.state = RunState::Done;
+        let mut c = b.clone();
+        c.state = RunState::Stopped;
+        assert_eq!(
+            sum_status("p", &[Some(b.clone()), Some(c)]).unwrap().state,
+            RunState::Stopped
+        );
+        assert_eq!(
+            sum_status("p", &[Some(b.clone()), Some(b.clone())])
+                .unwrap()
+                .state,
+            RunState::Done
+        );
+        // A shard with no file yet: still running.
+        assert_eq!(
+            sum_status("p", &[Some(b), None]).unwrap().state,
+            RunState::Running
+        );
+        assert!(sum_status("p", &[None, None]).is_none());
+
+        let mut h = head("stopped", None);
+        h.shards = 2;
+        let mut parent = row(h, Some(&sum), None);
+        let mut s0 = head("stopped", None);
+        s0.run = "p-s0";
+        s0.parent = Some("p");
+        let shard = row(s0.clone(), Some(&a), None);
+        assert!(actions(&shard.head).is_empty());
+        parent.shards = vec![shard];
+        let html = run_section(&parent, None);
+        assert!(html.contains("<dt>Shards</dt><dd>2,"), "{html}");
+        assert!(
+            html.contains("<h3>Shards <span class=\"n\">1</span>"),
+            "{html}"
+        );
+        assert!(html.contains("href=\"#imports/p-s0\""), "{html}");
+        assert!(html.contains("data-run-restart"), "{html}");
+        let html = run_section(&row(s0, Some(&a), None), None);
+        assert!(
+            html.contains("Shard of") && !html.contains("data-run-"),
+            "{html}"
+        );
+        let f = StartForm {
+            shards: Some(4),
+            ..StartForm::default()
+        };
+        assert!(start_form(&f).contains("name=\"shards\" type=\"number\" value=\"4\""));
+        assert_eq!(
+            serde_json::to_value(StartForm::default())
+                .unwrap()
+                .get("shards"),
+            None
         );
     }
 

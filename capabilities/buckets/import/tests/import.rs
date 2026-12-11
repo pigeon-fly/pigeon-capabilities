@@ -149,6 +149,110 @@ fn shards_split_keys_exactly_once() {
     assert_eq!(pigeon_buckets_import::shard_of("anything", 1), 0);
 }
 
+/// A start with `shards` (plan.md T4): checked (with `shard`, out of range, a parent id too
+/// long for its shards' ids, or a budget smaller than the count: refused); split into its
+/// shards with the approved bytes and writes adding up exactly, the full minutes each, and each
+/// shard's own checkpoint when it continues a sharded run; never run whole.
+#[test]
+fn a_sharded_start_splits_its_budget_and_is_checked() {
+    use pigeon_buckets_import::{JobSpec, split};
+    let mut v = job();
+    v["shards"] = json!(4);
+    v["max_bytes"] = json!(10);
+    v["max_writes"] = json!(7);
+    v["max_minutes"] = json!(90);
+    let parent: JobSpec = serde_json::from_value(v.clone()).expect("a job");
+    assert!(parent.check().is_empty(), "{}", parent.check());
+    let jobs = parent.shards(4).expect("4 shards");
+    let bytes: Vec<u64> = jobs.iter().filter_map(|j| j.max_bytes).collect();
+    let writes: Vec<u64> = jobs.iter().filter_map(|j| j.max_writes).collect();
+    assert_eq!(bytes, [3, 3, 2, 2]);
+    assert_eq!(writes, [2, 2, 2, 1]);
+    for (i, j) in jobs.iter().enumerate() {
+        assert_eq!(j.run, format!("{RUN}-s{i}"));
+        assert_eq!((j.shards, j.max_minutes), (None, Some(90)));
+        assert_eq!(j.shard.as_ref().map(|s| s.parent.as_str()), Some(RUN));
+        assert!(j.check().is_empty(), "{}", j.check());
+        // A shard is not split again.
+        assert!(j.shards(2).is_err());
+    }
+    for (total, n) in [(0, 3), (1, 8), (100, 7), (u64::MAX, 8)] {
+        let sum = (0..n).fold(0u64, |a, i| a.saturating_add(split(total, n, i)));
+        assert_eq!(sum, total, "{total} in {n}");
+    }
+    assert_eq!(parent.shards(1).expect("one").len(), 1);
+
+    let refused = |f: &dyn Fn(&mut Value)| {
+        let mut w = v.clone();
+        f(&mut w);
+        let j: JobSpec = serde_json::from_value(w).expect("a job");
+        !j.check().is_empty()
+    };
+    assert!(refused(&|w| w["shards"] = json!(0)));
+    assert!(refused(&|w| w["shards"] = json!(9)));
+    assert!(refused(&|w| w["max_writes"] = json!(3)));
+    assert!(refused(&|w| w["max_bytes"] = json!(2)));
+    assert!(refused(&|w| w["run"] = json!("a".repeat(90))));
+    assert!(refused(&|w| {
+        w["shard"] = json!({"index": 0, "count": 2, "parent": RUN});
+    }));
+    assert!(refused(&|w| w["keys"] = json!([format!("{P}/a.txt")])));
+    assert!(refused(&|w| w["resumes"] = json!([])));
+    assert!(!refused(&|w| w["shards"] = json!(1)));
+
+    // A sharded run continuing another: each shard from its own checkpoint.
+    let cp = |run: String, after: &str| json!({"run": run, "checkpoint": {"seq": 1, "after_key": after, "counters": {}}});
+    let mut c = v.clone();
+    c["run"] = json!(format!("{RUN}-2"));
+    c["resumes"] = json!(
+        (0..4)
+            .map(|i| cp(format!("{RUN}-s{i}"), &format!("{P}/{i}")))
+            .collect::<Vec<_>>()
+    );
+    let cont: JobSpec = serde_json::from_value(c).expect("a job");
+    assert!(cont.check().is_empty(), "{}", cont.check());
+    assert_eq!(cont.continues().as_deref(), Some(RUN));
+    let jobs = cont.shards(4).expect("4 shards");
+    for (i, j) in jobs.iter().enumerate() {
+        assert_eq!(j.start_after(), Some(format!("{P}/{i}")));
+        assert_eq!(
+            j.resume.as_ref().map(|r| r.run.clone()),
+            Some(format!("{RUN}-s{i}"))
+        );
+        assert!(j.resumes.is_none());
+    }
+
+    // The machine never runs the parent whole.
+    let env = Env::test();
+    let mut run = Run::start(Import::new(parent, Default::default()), RUN, &env);
+    let mut asked = run.step(&env, None);
+    for _ in 0..10 {
+        let Step::Do(effects) = &asked else {
+            break;
+        };
+        // It lists nothing and stages nothing: it only records that it failed.
+        assert!(
+            !format!("{effects:?}").contains("List") && !format!("{effects:?}").contains("Stage"),
+            "{effects:?}"
+        );
+        asked = run.step(
+            &env,
+            Some(serde_json::from_value(json!({"reply": "done"})).expect("an outcome")),
+        );
+    }
+    let Step::Done(report) = asked else {
+        panic!("a sharded job ends at once");
+    };
+    assert!(
+        report
+            .error
+            .as_deref()
+            .is_some_and(|e| e.contains("runs as its shards")),
+        "{:?}",
+        report.error
+    );
+}
+
 /// The person stops a run while an object's put is in flight: the put finishes, the part and
 /// checkpoint are written after it, and the run ends `stopped`, not for its budget, before
 /// the next object or page.

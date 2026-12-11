@@ -86,6 +86,11 @@ impl Status {
         }
     }
 
+    /// The status a record's word names; none for another word.
+    pub fn from_word(word: &str) -> Option<Status> {
+        serde_json::from_value(serde_json::Value::String(word.to_owned())).ok()
+    }
+
     /// Whether a stop may be asked.
     pub fn stoppable(self) -> bool {
         matches!(self, Status::Queued | Status::Running)

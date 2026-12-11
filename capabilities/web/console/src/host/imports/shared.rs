@@ -214,6 +214,11 @@ pub struct SharedRun {
     /// space before web.console 0.8.0, or before anything was measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timings: Option<Timings>,
+    /// A sharded run's shards (plan.md T4), each shared as a run is (counts only); the run's
+    /// own figures are theirs summed. Left out for a run of one shard, so a console before
+    /// web.console 0.9.0 still reads a space that has no sharded run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shards: Vec<SharedRun>,
 }
 
 /// The `imports` read's answer: [`SHARED_RUNS`] of the most recent runs and how many are kept
@@ -330,6 +335,7 @@ pub fn shared_run(r: &RunRow<'_>) -> SharedRun {
         eta_s: r.eta_s,
         error: r.error.is_some(),
         timings: r.timings.as_ref().map(Timings::shared),
+        shards: r.shards.iter().map(shared_run).collect(),
     }
 }
 
@@ -547,7 +553,7 @@ fn runs_list(p: &PeerRead, s: &SharedRuns) -> String {
             h.push_str(&format!(
                 "<li data-run=\"{run}\"><a href=\"#imports/@{space}/{run}\"><code>{run}</code></a> \
                  <span class=\"tag run-{status}\">{status}</span> \
-                 <span class=\"meta\">{when}{pace}; {conflicts} conflict(s), {failures} failure(s){error}</span>{acts}\
+                 <span class=\"meta\">{when}{pace}; {conflicts} conflict(s), {failures} failure(s){error}{shards}</span>{acts}\
                  <div class=\"counters meta\">{counters}</div></li>",
                 run = esc(&r.run),
                 space = esc(&p.space),
@@ -561,6 +567,11 @@ fn runs_list(p: &PeerRead, s: &SharedRuns) -> String {
                 conflicts = r.conflicts,
                 failures = r.failures,
                 error = if r.error { "; it has an error line" } else { "" },
+                shards = if r.shards.is_empty() {
+                    String::new()
+                } else {
+                    format!("; {} shards", r.shards.len())
+                },
                 acts = if acts.is_empty() {
                     String::new()
                 } else {
@@ -665,6 +676,26 @@ pub fn peer_run(p: &PeerRead, run: &str) -> Option<String> {
     if let Some(t) = &r.timings {
         h.push_str(&super::timings_section(t));
     }
+    if !r.shards.is_empty() {
+        h.push_str(&format!(
+            "<h3>Shards <span class=\"n\">{}</span></h3><p class=\"meta\">Stepped together; \
+             stopped, restarted and abandoned with this run.</p><ul>",
+            r.shards.len()
+        ));
+        for s in &r.shards {
+            h.push_str(&format!(
+                "<li><code>{run}</code> <span class=\"tag run-{status}\">{status}</span> \
+                 <span class=\"meta\">{conflicts} conflict(s), {failures} failure(s)</span>\
+                 <div class=\"counters meta\">{counters}</div></li>",
+                run = esc(&s.run),
+                status = esc(&s.status),
+                conflicts = s.conflicts,
+                failures = s.failures,
+                counters = s.counters.as_ref().map(counters_text).unwrap_or_default(),
+            ));
+        }
+        h.push_str("</ul>");
+    }
     let acts = run_acts(&data, r);
     if !acts.is_empty() {
         h.push_str(&format!("<p class=\"row\">{acts}</p>"));
@@ -698,6 +729,8 @@ mod tests {
             timings: None,
             error: Some("private/2024/a.jpg did not read"),
             continues: None,
+            shards: 1,
+            parent: None,
         }
     }
 
@@ -834,6 +867,29 @@ mod tests {
         assert_eq!(stopped.read_rate, None, "a stopped run has no rate");
         let none = shared_run(&row(head("queued"), None, None));
         assert!(none.counters.is_none() && none.conflicts == 0);
+    }
+
+    /// A sharded run is shared with its shards beneath, counts only; a run of one shard
+    /// carries no `shards`, so a console before 0.9.0 still reads it (plan.md T4).
+    #[test]
+    fn a_sharded_run_is_shared_with_its_shards_counts_only() {
+        let one = shared_run(&row(head("running"), Some(&file()), None));
+        let v = serde_json::to_value(&one).unwrap();
+        assert!(v.get("shards").is_none(), "{v}");
+        let mut h = head("running");
+        h.shards = 2;
+        let mut parent = row(h, Some(&file()), None);
+        let mut s = head("running");
+        s.run = "r1-s0";
+        s.parent = Some("r1");
+        parent.shards = vec![row(s, Some(&file()), None)];
+        let shared = shared_run(&parent);
+        assert_eq!(shared.shards.len(), 1);
+        assert_eq!(shared.shards[0].run, "r1-s0");
+        let text = serde_json::to_string(&shared).unwrap();
+        assert!(!text.contains("private/2024"), "{text}");
+        let back: SharedRun = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, shared);
     }
 
     #[test]

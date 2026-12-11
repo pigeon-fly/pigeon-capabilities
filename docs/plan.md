@@ -1468,3 +1468,16 @@ throughput for the large ones; neither is R2 or the index. T4 (shards stepped to
 next, then T3 (a large object's reads and writes overlapped, and its put without reading the
 stage back). T0 does not split `stage`'s time by size; T4 should report `stage` for objects
 over and under 16 MiB apart, so the next dry run separates round trips from throughput.
+
+**Found on the way (T4).** Following T3, an object of 16 MiB or more counts 2 × `Host::chunk`
+(32 MiB) against the Importer's 64 MiB memory budget, so at most two large objects are in flight
+at once; a smaller object counts its size, and one over the budget runs alone. Shards are
+admitted only through `admit_shard` (a shard's job and split budget must equal the parent's
+`JobSpec::shards(n)` for its index, under the parent's approval), never on their own `shard`
+field; a sharded job with keys, a resume, or a budget smaller than its count is refused, and the
+parent never runs as a whole. A slice makes at most 800 subrequests across its runs. Two shards
+staging the same content at once can both decide `upload`; the second, create-only put finds the
+blob with the same bytes and is harmless. `stage_large` (objects of 16 MiB or more) is timed
+apart from `stage`, so the next dry run separates the source's round trips from its throughput.
+For damp-jazz, 4 shards: its large objects are held two at a time anyway, and 8 spends the
+subrequest cap faster for little more.

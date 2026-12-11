@@ -14,6 +14,12 @@
 //! [`Order::Stop`]) or to mark a stopped or idle run `abandoned`: the `Importer` owns the
 //! rest ([`super::imports`]).
 //!
+//! **Shards** (plan.md T4): a sharded run's record is at [`RUNS`] and its shards' at
+//! `writes::SHARDS`, kept by the `Importer`; the lists show the run once, its counters its
+//! shards' `status.json` summed, and its view and the shared read its shards beneath. Stop asks
+//! the run to stop and the `Importer` stops every shard; Abandon gives up its shards with it;
+//! Restart proposes the job again with each shard's checkpoint (`JobSpec::resumes`).
+//!
 //! **Across federation** (plan.md F3; `crate::federation`'s `runs`): an approver on another
 //! platform reads the latest runs by state and counts alone, and the selection without its
 //! keys (plan.md I0), both [`Console::runs_shared`]; and stops, abandons, restarts or proposes
@@ -40,7 +46,7 @@ use super::auth::SessionRecord;
 use super::imports::{Order, Status};
 use super::index;
 use super::writes::import_start::Queued;
-use super::writes::{RUNS, run_key};
+use super::writes::{RUNS, run_key, shard_key};
 use super::{Console, Reply, Req, internal, parse};
 use crate::store::{Store, get_json, update};
 
@@ -66,8 +72,24 @@ pub fn head(q: &Queued) -> RunHead<'_> {
         progress: q.progress.as_ref(),
         timings: q.timings.as_ref(),
         error: q.error.as_deref(),
-        continues: q.job.resume.as_ref().map(|r| r.run.as_str()),
+        continues: continues(&q.job),
+        shards: if q.parent.is_some() {
+            1
+        } else {
+            q.job.shard_count()
+        },
+        parent: q.parent.as_deref(),
     }
+}
+
+/// The run `job` continues: its `resume`'s, or for a sharded run continuing another, the
+/// parent of its first shard's (`JobSpec::continues`).
+fn continues(job: &JobSpec) -> Option<&str> {
+    if let Some(r) = &job.resume {
+        return Some(&r.run);
+    }
+    let first = &job.resumes.as_ref()?.first()?.run;
+    Some(first.strip_suffix("-s0").unwrap_or(first))
 }
 
 /// The audit record of `person` stopping (`Kind::Stopped`) or abandoning (`Kind::Ended`) run
@@ -160,7 +182,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .take(view::RUNS_PAGE)
             .collect();
         let files: Vec<Option<manifest::Status>> = stream::iter(&shown)
-            .map(|q| self.run_file::<manifest::Status>(manifest::status_key(&q.run)))
+            .map(|q| self.status_of(q))
             .buffered(index::PARALLEL)
             .collect()
             .await;
@@ -186,16 +208,71 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// One run's view: the run, its status, checkpoint and report.
     pub(super) async fn run_view(&self, req: &Req<'_>) -> Result<Reply, Reply> {
         let run = view::run_query(req.path).ok_or_else(|| Reply::error(404, "no such run"))?;
-        let q = self.run(run).await?;
+        let q = match self.run(run).await {
+            Ok(q) => q,
+            // A shard of a sharded run (plan.md T4): its own view, with no actions.
+            Err(e) => get_json::<S, Queued>(self.state, &shard_key(run))
+                .await
+                .map_err(internal)?
+                .map(|(q, _)| q)
+                .ok_or(e)?,
+        };
         let (st, cp, rep) = futures_util::future::join3(
-            self.run_file::<manifest::Status>(manifest::status_key(run)),
+            self.status_of(&q),
             self.run_file::<Checkpoint>(manifest::checkpoint_key(run)),
             self.run_file::<Report>(manifest::report_key(run)),
         )
         .await;
+        let shards = self.shards_of(&q).await;
         self.mark("files");
-        let r = view::row(head(&q), st.as_ref(), cp.as_ref());
+        let mut r = view::row(head(&q), st.as_ref(), cp.as_ref());
+        r.shards = shards
+            .iter()
+            .map(|(s, st)| view::row(head(s), st.as_ref(), None))
+            .collect();
         Ok(view::run_view(&r, rep.as_ref()))
+    }
+
+    /// Run `q`'s `status.json`; for a sharded run (plan.md T4) its shards' summed
+    /// (`view::sum_status`).
+    async fn status_of(&self, q: &Queued) -> Option<manifest::Status> {
+        let shards = q.shard_runs();
+        if shards.is_empty() {
+            return self
+                .run_file::<manifest::Status>(manifest::status_key(&q.run))
+                .await;
+        }
+        let files: Vec<Option<manifest::Status>> = stream::iter(&shards)
+            .map(|s| self.run_file::<manifest::Status>(manifest::status_key(s)))
+            .buffered(index::PARALLEL)
+            .collect()
+            .await;
+        view::sum_status(&q.run, &files)
+    }
+
+    /// A sharded run's shards as kept (plan.md T4), each with its `status.json`; none for a
+    /// run of one shard, or a shard not kept yet.
+    async fn shards_of(&self, q: &Queued) -> Vec<(Queued, Option<manifest::Status>)> {
+        let shards = q.shard_runs();
+        let read: Vec<Option<(Queued, Option<manifest::Status>)>> = stream::iter(&shards)
+            .map(|s| async move {
+                let kept = match get_json::<S, Queued>(self.state, &shard_key(s)).await {
+                    Ok(got) => got.map(|(k, _)| k),
+                    Err(e) => {
+                        crate::log(&format!("{s} not read: {e}"));
+                        None
+                    }
+                };
+                let k = kept?;
+                let st = self
+                    .run_file::<manifest::Status>(manifest::status_key(s))
+                    .await;
+                Some((k, st))
+            })
+            .buffered(index::PARALLEL)
+            .collect()
+            .await;
+        read.into_iter().flatten().collect()
     }
 
     async fn run(&self, run: &str) -> Result<Queued, Reply> {
@@ -334,6 +411,20 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 ),
             ));
         }
+        for shard in kept.shard_runs() {
+            // Its shards are given up with it (plan.md T4); one done stays done.
+            let r = update(self.state, &shard_key(&shard), |q: &mut Queued| {
+                if !view::may_continue(&q.status) {
+                    return Ok(false);
+                }
+                q.status = abandoned.to_owned();
+                Ok(true)
+            })
+            .await;
+            if let Err(e) = r {
+                crate::log(&format!("{shard} not abandoned: {e}"));
+            }
+        }
         if done {
             self.audit(
                 &format!("run-{}-abandon", kept.run),
@@ -381,6 +472,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 "the content bucket is not bound to this Worker: the run's checkpoint is not read",
             ));
         }
+        let shards = q.shard_runs();
+        if !shards.is_empty() {
+            return self.restart_sharded(&q, &shards, by, env).await;
+        }
         let checkpoint = self
             .run_file::<Checkpoint>(manifest::checkpoint_key(&q.run))
             .await
@@ -401,6 +496,57 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         });
         let subject = imports::start_subject(&job).map_err(|e| Reply::error(422, e))?;
         let reason = format!("continue run {} from its checkpoint", q.run);
+        let r = self
+            .file_write(by, WriteSubmission { subject, reason }, env)
+            .await?;
+        Ok(with_run(r, &next))
+    }
+
+    /// Proposes a sharded run continuing `q` (plan.md T4): its job again, under the next run
+    /// id, each shard from its own `checkpoint.json` (`JobSpec::resumes`); a shard that ended
+    /// done is fenced (it lists nothing again), one that wrote no checkpoint starts again
+    /// from the beginning.
+    async fn restart_sharded(
+        &self,
+        q: &Queued,
+        shards: &[String],
+        by: &str,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
+        let kept = self.shards_of(q).await;
+        let mut resumes = Vec::new();
+        for s in shards {
+            let done = kept
+                .iter()
+                .any(|(k, _)| &k.run == s && k.status == Status::Done.word());
+            let resume = if done {
+                manifest::fenced(s)
+            } else {
+                let checkpoint = self
+                    .run_file::<Checkpoint>(manifest::checkpoint_key(s))
+                    .await
+                    .unwrap_or_default();
+                Resume {
+                    run: s.clone(),
+                    checkpoint,
+                }
+            };
+            resumes.push(resume);
+        }
+        let (_, ids) = self.runs().await.map_err(internal)?;
+        let next = view::next_run(&q.run, &|r| ids.iter().any(|i| i == r))
+            .filter(|n| n.len() <= pigeon_buckets_import::MAX_PARENT_RUN)
+            .ok_or_else(|| Reply::error(409, format!("run {} cannot be continued again", q.run)))?;
+        let mut job = q.job.clone();
+        job.run = next.clone();
+        job.resume = None;
+        job.resumes = Some(resumes);
+        let subject = imports::start_subject(&job).map_err(|e| Reply::error(422, e))?;
+        let reason = format!(
+            "continue run {} from its {} shards' checkpoints",
+            q.run,
+            shards.len()
+        );
         let r = self
             .file_write(by, WriteSubmission { subject, reason }, env)
             .await?;
@@ -468,14 +614,26 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let (runs, _) = self.runs().await?;
         let shown: Vec<&Queued> = runs.iter().take(view::shared::SHARED_RUNS).collect();
         let files: Vec<Option<manifest::Status>> = stream::iter(&shown)
-            .map(|q| self.run_file::<manifest::Status>(manifest::status_key(&q.run)))
+            .map(|q| self.status_of(q))
             .buffered(index::PARALLEL)
             .collect()
             .await;
+        let mut shards = Vec::new();
+        for q in &shown {
+            shards.push(self.shards_of(q).await);
+        }
         let rows: Vec<RunRow<'_>> = shown
             .iter()
             .zip(&files)
-            .map(|(q, st)| view::row(head(q), st.as_ref(), None))
+            .zip(&shards)
+            .map(|((q, st), sh)| {
+                let mut r = view::row(head(q), st.as_ref(), None);
+                r.shards = sh
+                    .iter()
+                    .map(|(s, st)| view::row(head(s), st.as_ref(), None))
+                    .collect();
+                r
+            })
             .collect();
         Ok(view::shared::shared_runs(
             &rows,
@@ -499,22 +657,37 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// timings (plan.md T0) and error line.
     pub(super) async fn runs_status(&self) -> Result<Value, String> {
         let (runs, _) = self.runs().await?;
-        Ok(Value::Array(
-            runs.iter()
-                .take(STATUS_RUNS)
-                .map(|q| {
-                    json!({
-                        "run": q.run,
-                        "status": q.status,
-                        "progress": q.progress,
-                        "timings": q.timings,
-                        "queued_ms": q.queued_ms,
-                        "updated_ms": q.updated_ms,
-                        "error": q.error,
-                    })
-                })
-                .collect(),
-        ))
+        let mut out = Vec::new();
+        for q in runs.iter().take(STATUS_RUNS) {
+            let mut v = json!({
+                "run": q.run,
+                "status": q.status,
+                "progress": q.progress,
+                "timings": q.timings,
+                "queued_ms": q.queued_ms,
+                "updated_ms": q.updated_ms,
+                "error": q.error,
+            });
+            // A sharded run (plan.md T4): its figures are its shards' summed; each beneath.
+            let shards = self.shards_of(q).await;
+            if !shards.is_empty() {
+                v["shards"] = Value::Array(
+                    shards
+                        .iter()
+                        .map(|(s, _)| {
+                            json!({
+                                "run": s.run,
+                                "status": s.status,
+                                "progress": s.progress,
+                                "error": s.error,
+                            })
+                        })
+                        .collect(),
+                );
+            }
+            out.push(v);
+        }
+        Ok(Value::Array(out))
     }
 }
 

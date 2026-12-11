@@ -988,6 +988,18 @@ fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -
         if let Some(e) = r["error"].as_str() {
             out.push_str(&format!("  {e}\n"));
         }
+        // A sharded run (plan.md T4): its figures above are its shards' summed.
+        for sh in r["shards"].as_array().into_iter().flatten() {
+            let done = sh["progress"]["done"]
+                .as_u64()
+                .map(|d| format!(" {d} {}", s(&sh["progress"]["unit"])))
+                .unwrap_or_default();
+            out.push_str(&format!(
+                "  shard {} {}{done}\n",
+                s(&sh["run"]),
+                s(&sh["status"])
+            ));
+        }
     }
     for g in st["grants"].as_array().into_iter().flatten() {
         let state = if g["revoked_ms"].is_i64() {
@@ -2598,6 +2610,23 @@ mod tests {
         );
         assert!(text.contains("  skips objects over 64 MiB\n"), "{text}");
         assert!(!text.contains("SOURCE_SECRET"), "{text}");
+
+        // `--shards` (plan.md T4): in the form, the job and its subject, and said before it is
+        // proposed.
+        let sharded = super::import::command::HostedStartArgs {
+            shards: Some(4),
+            ..a.clone()
+        };
+        let form = super::import::command::hosted_form(&selection(), &sharded);
+        assert_eq!(form.shards, Some(4));
+        let (job, answer, subject) = pigeon_runtime_transport::imports::check_start(
+            &form, "home-b", account, &settings, &env,
+        )
+        .unwrap();
+        assert_eq!(job.shards, Some(4));
+        assert_eq!(subject.change["shards"], 4);
+        let text = super::import::command::hosted_check_text(&job, &answer);
+        assert!(text.contains("  in 4 shards stepped together"), "{text}");
     }
 
     /// `start` and `restart` propose a hosted run; anything else after `import` is still a
@@ -2623,6 +2652,8 @@ mod tests {
             panic!("not a hosted start");
         };
         assert!(s.dry_run && s.yes && s.minutes == Some(30));
+        let a = parse(&["pigeon", "import", "start", "--shards", "4"]);
+        assert!(matches!(a.sub, Some(ImportSub::Start(s)) if s.shards == Some(4)));
         let a = parse(&["pigeon", "import", "restart", "20261211-run"]);
         assert!(matches!(a.sub, Some(ImportSub::Restart { run, .. }) if run == "20261211-run"));
         let a = parse(&["pigeon", "import", "./start", "--dry-run"]);

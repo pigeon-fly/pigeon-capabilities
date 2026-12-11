@@ -99,6 +99,10 @@ pub struct HostedStartArgs {
     /// The most members an archive is opened for.
     #[arg(long)]
     pub max_entries: Option<u64>,
+    /// Step it as this many shards together (1 to 8; plan.md T4): each lists the whole
+    /// source and takes its own keys, with its part of the budget. The count is approved.
+    #[arg(long)]
+    pub shards: Option<u32>,
     /// Why, as the card shows it.
     #[arg(long, default_value = "")]
     pub reason: String,
@@ -127,6 +131,7 @@ pub fn hosted_form(options: &Map<String, Value>, a: &HostedStartArgs) -> StartFo
     f.skip_over_mib = a.skip_over_mib;
     f.max_depth = a.max_depth;
     f.max_entries = a.max_entries;
+    f.shards = a.shards;
     f.reason = a.reason.clone();
     f
 }
@@ -178,6 +183,13 @@ pub fn hosted_check_text(job: &JobSpec, answer: &Value) -> String {
     ];
     if let Some(over) = job.skip_over {
         lines.push(format!("  skips objects over {} MiB", over >> 20));
+    }
+    if job.shard_count() > 1 {
+        lines.push(format!(
+            "  in {} shards stepped together ({}-s0 …), each its own keys and its part of the budget",
+            job.shard_count(),
+            job.run
+        ));
     }
     lines.join("\n") + "\n"
 }

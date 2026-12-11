@@ -147,6 +147,17 @@ pub fn shard_run(parent: &str, index: u32) -> String {
     format!("{parent}-s{index}")
 }
 
+/// Shard `index`'s part of an approved `total` split between `count` shards: the floor, and
+/// one more for each of the first `total % count`, so the parts add up to the total exactly
+/// (plan.md T4). The total itself for a count of 0 or 1.
+pub fn split(total: u64, count: u32, index: u32) -> u64 {
+    if count <= 1 {
+        return total;
+    }
+    let n = u64::from(count);
+    total / n + u64::from(u64::from(index) < total % n)
+}
+
 /// Whether `count` shards are allowed for a parent run id `parent`.
 pub fn valid_shards(parent: &str, count: u32) -> bool {
     (1..=MAX_SHARDS).contains(&count) && parent.len() <= MAX_PARENT_RUN && valid_run(parent)
@@ -200,6 +211,15 @@ pub struct JobSpec {
     /// This run is one shard of a sharded run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shard: Option<Shard>,
+    /// Run it as this many shards stepped together (plan.md T4): 1 to [`MAX_SHARDS`]; none
+    /// is one. The approved job is the parent; the host runs [`JobSpec::shards`] in its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shards: Option<u32>,
+    /// The stopped shards a sharded run continues, by shard index, each with its checkpoint:
+    /// a restart of a sharded run continues each shard where it stopped (in place of
+    /// `resume`, which a sharded run does not carry).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resumes: Option<Vec<Resume>>,
     /// Only objects larger than this are taken; the rest are passed over unlisted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub only_over: Option<u64>,
@@ -275,8 +295,15 @@ impl JobSpec {
         r.checkpoint.after_key.clone()
     }
 
-    /// The jobs of `count` shards of this one: each with its shard's run id. This job,
-    /// unchanged, for a count of 1.
+    /// How many shards it runs as: `shards`, else 1.
+    pub fn shard_count(&self) -> u32 {
+        self.shards.unwrap_or(1)
+    }
+
+    /// The jobs of `count` shards of this one: each with its shard's run id, its part of the
+    /// approved bytes and writes ([`split`]: they add up to this job's), the full approved
+    /// minutes, and the checkpoint `resumes` names for it. A shard's job carries no `shards`
+    /// or `resumes` of its own. This job, unchanged, for a count of 1.
     pub fn shards(&self, count: u32) -> Result<Vec<JobSpec>, Problems> {
         if !valid_shards(&self.run, count) {
             return Err(job_problem(
@@ -287,6 +314,16 @@ impl JobSpec {
         if count == 1 {
             return Ok(vec![self.clone()]);
         }
+        if self.shard.is_some() {
+            return Err(job_problem("shard", "a shard is not split again"));
+        }
+        if self
+            .resumes
+            .as_ref()
+            .is_some_and(|r| r.len() != count as usize)
+        {
+            return Err(job_problem("resumes", "one resume for each shard"));
+        }
         Ok((0..count)
             .map(|index| JobSpec {
                 run: shard_run(&self.run, index),
@@ -295,9 +332,29 @@ impl JobSpec {
                     count,
                     parent: self.run.clone(),
                 }),
+                shards: None,
+                resumes: None,
+                resume: self
+                    .resumes
+                    .as_ref()
+                    .and_then(|r| r.get(index as usize).cloned())
+                    .or_else(|| self.resume.clone()),
+                max_bytes: self.max_bytes.map(|b| split(b, count, index)),
+                max_writes: self.max_writes.map(|w| split(w, count, index)),
                 ..self.clone()
             })
             .collect())
+    }
+
+    /// The run this one continues: its `resume`'s, or for a sharded run continuing another,
+    /// the parent of its first shard's resume.
+    pub fn continues(&self) -> Option<String> {
+        if let Some(r) = &self.resume {
+            return Some(r.run.clone());
+        }
+        let first = self.resumes.as_ref()?.first()?;
+        let parent = first.run.strip_suffix("-s0").unwrap_or(&first.run);
+        Some(parent.to_owned())
     }
 
     /// What is wrong with it (`buckets.import.job`, and the limits' own codes).
@@ -361,6 +418,43 @@ impl JobSpec {
                 "shard",
                 "an index below a count of 1 to 8, of a valid parent run",
             );
+        }
+        if let Some(n) = self.shards {
+            if !valid_shards(&self.run, n) {
+                bad(
+                    "shards",
+                    "1 to 8 shards, of a run id of at most 88 characters",
+                );
+            }
+            if self.shard.is_some() {
+                bad(
+                    "shards",
+                    "a shard is not split again: shards or shard, not both",
+                );
+            }
+            if n > 1 {
+                if self.resume.is_some() {
+                    bad(
+                        "resume",
+                        "a sharded run continues each shard by resumes, not resume",
+                    );
+                }
+                if self.keys.is_some() {
+                    bad("shards", "a run of named keys is not sharded");
+                }
+                let n = u64::from(n);
+                if self.max_bytes.is_some_and(|b| b < n) {
+                    bad("max_bytes", "at least one byte for each shard");
+                }
+                if self.max_writes.is_some_and(|w| w < n) {
+                    bad("max_writes", "at least one write for each shard");
+                }
+            }
+        }
+        if let Some(r) = &self.resumes
+            && (self.shards.is_none_or(|n| n <= 1 || r.len() != n as usize))
+        {
+            bad("resumes", "one resume for each of 2 to 8 shards");
         }
         if self.max_minutes == Some(0) {
             bad("max_minutes", "more than none");
