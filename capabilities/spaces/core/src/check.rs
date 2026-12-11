@@ -967,20 +967,70 @@ fn check_leases(r: &Record, others: &[&Record], rules: &Rules, out: &mut Problem
                 }
             }
         }
-        check_peer(r, &l.to, &format!("{at}.to"), codes::LEND, out);
-        if l.uses.is_empty() {
+        // The own lease: the space's own id on its own zone, under a registry. Every other
+        // lease to itself is refused.
+        if l.to.eq_ignore_ascii_case(&r.id) && !l.own_lease(&r.id) {
             out.push(problem(
                 codes::LEND,
-                format!("{at}.for"),
-                "a lease says what the borrower may serve: site, console, mail",
+                format!("{at}.to"),
+                "a space lends itself only its own id, under a registry: `name` is the \
+                 space's id and `registry` is set",
             ));
+        } else if !l.own_lease(&r.id) {
+            check_peer(r, &l.to, &format!("{at}.to"), codes::LEND, out);
         }
-        for (j, u) in l.uses.iter().enumerate() {
-            if !LEASE_USES.contains(&u.as_str()) || l.uses[..j].contains(u) {
+        // `for = []` is a registration only: the label is held and serves nothing here.
+        check_uses(&l.uses, &format!("{at}.for"), out);
+        if let Some(reg) = &l.registry {
+            check_peer(r, reg, &format!("{at}.registry"), codes::LEND, out);
+            if !l.delegate.is_empty() {
                 out.push(problem(
                     codes::LEND,
-                    format!("{at}.for.{j}"),
-                    format!("`{u}` is not site, console or mail, or is listed twice"),
+                    format!("{at}.delegate"),
+                    "a zone lender's row (with `registry`) delegates nothing: only the \
+                     registration does",
+                ));
+            }
+        }
+        let mut delegated = BTreeSet::new();
+        for (j, d) in l.delegate.iter().enumerate() {
+            let dat = format!("{at}.delegate.{j}");
+            if d.lender.eq_ignore_ascii_case(&r.id) {
+                out.push(problem(
+                    codes::LEND,
+                    format!("{dat}.lender"),
+                    "a space does not delegate to itself: its own `for` says what it serves",
+                ));
+            } else if !valid_space_id(&d.lender) {
+                out.push(problem(
+                    codes::LEND,
+                    format!("{dat}.lender"),
+                    format!("`{}` is not a space id", d.lender),
+                ));
+            }
+            if !dns_name(&d.zone) {
+                out.push(problem(
+                    codes::LEND,
+                    format!("{dat}.zone"),
+                    format!("`{}` is not a lowercase DNS name", d.zone),
+                ));
+            }
+            if d.uses.is_empty() {
+                out.push(problem(
+                    codes::LEND,
+                    format!("{dat}.for"),
+                    "a delegation says what it hands over: site, console, mail",
+                ));
+            }
+            check_uses(&d.uses, &format!("{dat}.for"), out);
+            if !delegated.insert((d.lender.to_ascii_lowercase(), d.zone.to_ascii_lowercase())) {
+                out.push(problem(
+                    codes::LEND,
+                    dat,
+                    format!(
+                        "{} is delegated under {} twice: one row per lender and zone",
+                        d.lender, d.zone
+                    ),
                 ));
             }
         }
@@ -1053,6 +1103,19 @@ fn check_leases(r: &Record, others: &[&Record], rules: &Rules, out: &mut Problem
                     .with("space", o.id.as_str()),
                 );
             }
+        }
+    }
+}
+
+/// Each of a lease's or a delegation's uses is one of [`LEASE_USES`], once.
+fn check_uses(uses: &[String], at: &str, out: &mut Problems) {
+    for (j, u) in uses.iter().enumerate() {
+        if !LEASE_USES.contains(&u.as_str()) || uses[..j].contains(u) {
+            out.push(problem(
+                codes::LEND,
+                format!("{at}.{j}"),
+                format!("`{u}` is not site, console or mail, or is listed twice"),
+            ));
         }
     }
 }

@@ -2027,3 +2027,14 @@ to any other space is refused.
 - **pigeon-fly's own space is exempt.** Its site at pigeon.fly, `hello@` and its catch-all stay
   as they are. Only its lent names stop being served, and its own `forward_to` moves off the
   old address it names (step 7).
+
+**L1 built** (spaces 0.9.0, spaces.host 0.5.0): `[[lend]] registry` and `delegate` (`for = []` a
+registration), the own lease (`to` and `name` the space's id, under a registry; every other
+self-grant still refused), `[[trust]] aliases` (`Trust::issues_as`), `[lender]` one table or a list
+(`lenders`, `lender_for`, `is_borrower`; one entry still written as the table), `[registry]`,
+`console_name`, `[lend."<label>.<zone>"]` (`lease_host`). spaces.host lets a borrower that owns a
+zone lend; checks each `[lender]` entry against a `[[borrow]]` labelled with the id, and each
+`[[borrow]]` against an entry; requires every `[[lend]]` row under `[registry]` to name it; and
+holds `console_name` to the space's names (`Space::console_name`, `console_names`). The Worker
+and the CLI read the console's name through `Space::console_name`; a single lender behaves as
+before.

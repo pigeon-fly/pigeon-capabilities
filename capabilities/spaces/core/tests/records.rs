@@ -235,6 +235,8 @@ options = { addresses = ["hello"] }
             uses: vec!["mail".into()],
             until: None,
             face: Default::default(),
+            registry: None,
+            delegate: Vec::new(),
         });
     }
     assert_eq!(home.mail_domains("example.test"), 30);
@@ -343,4 +345,118 @@ forward_to = "owner@example.org"
         .remove("domains");
     assert!(flat.mail_at_apex("example.test"));
     assert!(!flat.mail_at_apex("example-b.test"));
+}
+
+/// A zone lender that also borrows its own name from the registry: two rows on its own zone,
+/// one of them its own lease.
+const ZONE_LENDER: &str = r#"
+id = "rough-pear"
+title = "Rough Pear"
+account = { kind = "linked" }
+
+[[zone]]
+name = "example-b.test"
+primary = true
+
+[[borrow]]
+name = "rough-pear.example.test"
+from = "home-a"
+
+[[lend]]
+name = "soft-plum"
+zone = "example-b.test"
+to = "soft-plum"
+for = ["site", "mail"]
+registry = "home-a"
+
+[[lend]]
+name = "rough-pear"
+zone = "example-b.test"
+to = "rough-pear"
+for = ["site", "mail"]
+registry = "home-a"
+"#;
+
+/// The registry: a registration that serves nothing itself and delegates to the zone lender.
+const REGISTRY: &str = r#"
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+
+[[zone]]
+name = "example.test"
+primary = true
+
+[[lend]]
+name = "soft-plum"
+to = "soft-plum"
+for = []
+delegate = [{ lender = "rough-pear", zone = "example-b.test", for = ["site", "mail"] }]
+"#;
+
+fn errors_at(r: &Record) -> Vec<String> {
+    validate(r, &[], &Rules::default())
+        .iter()
+        .filter(|p| p.is_error())
+        .map(|p| p.to_string())
+        .collect()
+}
+
+#[test]
+fn a_zone_lender_lends_while_it_borrows_and_leases_its_own_id_under_a_registry() {
+    let r = parse(ZONE_LENDER).unwrap();
+    assert!(errors_at(&r).is_empty(), "{:?}", errors_at(&r));
+    assert!(r.lend[1].own_lease(&r.id));
+    assert!(!r.lend[0].own_lease(&r.id));
+    let again = parse(&to_toml(&r).unwrap()).unwrap();
+    assert_eq!(again, r);
+}
+
+#[test]
+fn a_space_leases_itself_only_its_own_id_under_a_registry() {
+    let mut other = parse(ZONE_LENDER).unwrap();
+    other.lend[0].to = "rough-pear".into();
+    let e = errors_at(&other);
+    assert!(e.iter().any(|p| p.contains("lend.0.to")), "{e:?}");
+    let mut unregistered = parse(ZONE_LENDER).unwrap();
+    unregistered.lend[1].registry = None;
+    let e = errors_at(&unregistered);
+    assert!(e.iter().any(|p| p.contains("lend.1.to")), "{e:?}");
+}
+
+#[test]
+fn a_registration_serves_nothing_and_delegates() {
+    let r = parse(REGISTRY).unwrap();
+    assert!(errors_at(&r).is_empty(), "{:?}", errors_at(&r));
+    assert!(r.lend[0].uses.is_empty());
+    assert_eq!(r.lend[0].delegate[0].lender, "rough-pear");
+    let again = parse(&to_toml(&r).unwrap()).unwrap();
+    assert_eq!(again, r);
+}
+
+#[test]
+fn a_delegation_is_to_another_space_under_a_zone_for_some_uses_once() {
+    let bad = |edit: &dyn Fn(&mut Record)| {
+        let mut r = parse(REGISTRY).unwrap();
+        edit(&mut r);
+        errors_at(&r)
+    };
+    assert!(!bad(&|r| r.lend[0].delegate[0].lender = "home-a".into()).is_empty());
+    assert!(!bad(&|r| r.lend[0].delegate[0].lender = "Not An Id".into()).is_empty());
+    assert!(!bad(&|r| r.lend[0].delegate[0].zone = "Example-B".into()).is_empty());
+    assert!(!bad(&|r| r.lend[0].delegate[0].uses.clear()).is_empty());
+    assert!(!bad(&|r| r.lend[0].delegate[0].uses = vec!["files".into()]).is_empty());
+    assert!(
+        !bad(&|r| {
+            let d = r.lend[0].delegate[0].clone();
+            r.lend[0].delegate.push(d);
+        })
+        .is_empty()
+    );
+    // A zone lender's row does not delegate onward.
+    assert!(!bad(&|r| r.lend[0].registry = Some("home-b".into())).is_empty());
+    let mut zl = parse(ZONE_LENDER).unwrap();
+    zl.lend[0].delegate = parse(REGISTRY).unwrap().lend[0].delegate.clone();
+    zl.lend[0].delegate[0].lender = "tenant-b".into();
+    assert!(!errors_at(&zl).is_empty());
 }

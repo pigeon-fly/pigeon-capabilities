@@ -282,6 +282,8 @@ fn a_crowded_zone_gets_a_third_word() {
         uses: vec!["site".into()],
         until: None,
         face: Default::default(),
+        registry: None,
+        delegate: Vec::new(),
     });
     let taken = Taken::of(
         "example.test",

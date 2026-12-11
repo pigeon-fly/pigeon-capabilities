@@ -27,6 +27,7 @@ fn trust(keys: &[(&str, &str)]) -> Trust {
                 public: (*public).into(),
             })
             .collect(),
+        aliases: Vec::new(),
     }
 }
 
@@ -104,4 +105,40 @@ fn a_trust_key_s_id_follows_from_the_key_alone() {
     );
     assert_eq!(key_id(&a), id, "the same key, the same id");
     assert_ne!(key_id(&b), id, "a new key, a new id");
+}
+
+#[test]
+fn aliases_are_other_https_origins_once_each() {
+    let mut r = home();
+    let mut t = trust(&[("k1", K1)]);
+    t.aliases = vec!["https://platform-c.example.test".into()];
+    assert!(t.issues_as("https://platform-b.example.test"));
+    assert!(t.issues_as("https://platform-c.example.test"));
+    assert!(!t.issues_as("https://platform-d.example.test"));
+    assert!(!t.issues_as("https://Platform-c.example.test"));
+    r.trust.push(t.clone());
+    let p = pigeon_spaces::validate(&r, &[], &Default::default());
+    assert!(!p.has_errors(), "{p}");
+    // Adding an alias is a trust change.
+    let mut before = home();
+    before.trust.push(trust(&[("k1", K1)]));
+    assert_eq!(trust_peers(Some(&before), &r).len(), 1);
+    for bad in [
+        vec!["http://platform-c.example.test".to_owned()],
+        vec!["https://platform-b.example.test".to_owned()],
+        vec![
+            "https://platform-c.example.test".to_owned(),
+            "https://platform-c.example.test".to_owned(),
+        ],
+    ] {
+        let mut r = home();
+        let mut t = t.clone();
+        t.aliases = bad;
+        r.trust.push(t);
+        assert!(
+            pigeon_spaces::validate(&r, &[], &Default::default()).has_errors(),
+            "{:?}",
+            r.trust[0].aliases
+        );
+    }
 }

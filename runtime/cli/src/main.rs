@@ -684,10 +684,7 @@ fn console_at(r: &Repo, origin: Option<&str>) -> Result<Console> {
 /// The name a space's console is on: a borrower's lent name, a lender's primary zone (the
 /// Worker's own, `runtime/worker` `space.rs`).
 fn console_name(r: &Repo) -> Option<String> {
-    match &settings(r).lender {
-        Some(l) => Some(l.name.to_ascii_lowercase()),
-        None => r.space.record.primary_zone().map(str::to_ascii_lowercase),
-    }
+    r.space.console_name()
 }
 
 /// The `[[trust]]` row another platform's home record holds for this space: the platform is
@@ -1826,9 +1823,9 @@ async fn main() -> Result<()> {
             .await
             .map_err(|e| anyhow!("{e}"))?;
             // A lender's own name serves its site: its console signs in at /console/.
-            let at = match (&s.lender, console_name(&r)) {
-                (Some(_), Some(name)) => format!("https://{name}"),
-                (None, Some(name)) => format!("https://{name}/console/"),
+            let at = match (s.is_borrower(), console_name(&r)) {
+                (true, Some(name)) => format!("https://{name}"),
+                (false, Some(name)) => format!("https://{name}/console/"),
                 (_, None) => format!("https://{}", r.space.record.id),
             };
             println!("enrolment code (one use, 30 minutes; not shown again):\n\n  {code}\n");
@@ -1965,7 +1962,7 @@ async fn main() -> Result<()> {
                     loc.key
                 )
             })?;
-            let platform = match (&s.lender, r.space.record.primary_zone()) {
+            let platform = match (s.lenders().first(), r.space.record.primary_zone()) {
                 (Some(l), _) => l.name.clone(),
                 (None, Some(z)) => z.to_owned(),
                 (None, None) => bail!("the space has no name: it borrows none and owns no zone"),

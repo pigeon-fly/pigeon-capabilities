@@ -93,6 +93,8 @@ impl Lease {
                 Face::Gate => pigeon_spaces::Face::Gate,
                 Face::Site => pigeon_spaces::Face::Site,
             },
+            registry: None,
+            delegate: Vec::new(),
         }
     }
 

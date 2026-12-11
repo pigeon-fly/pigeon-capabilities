@@ -32,6 +32,7 @@ fn trust(platform: &str, owner: &str) -> Trust {
             kid: "k1".into(),
             public: exchange::public_key(&secret()).unwrap(),
         }],
+        aliases: Vec::new(),
     }
 }
 
