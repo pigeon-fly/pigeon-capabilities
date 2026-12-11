@@ -1428,3 +1428,24 @@ Open, to settle in the phase named:
   budget allow), and whether Cloudflare's per-invocation subrequest limit is met in one 20 s
   slice with several runs stepped together. Check on the live Worker.
 - **T5:** how many minutes to ask for, after T0 and T4.
+
+**Found on the way (T0).** A page is 1,000 keys (`PAGE_KEYS`) and a part 5,000 lines
+(`PART_LINES`), so a flush comes at each page's end, not within one: progress at a flush is
+still per page. The run's record (`progress`, `timings`) is kept at every slice instead (20 s at
+most), from the machine's own figures, so a running run's view and `pigeon status` are at most a
+slice old. The figures: `timings.effects.<name>` (`count`, `ms` by the Importer's clock, `bytes`)
+for `list` (the listing's answer), `lookup`, `stage` (the object read), `stage_member`, `open`,
+`head`, `put` (the bytes written; a `put` that reads its object again from the source after the
+isolate lost it counts that read in its own time), `put_member`, `write` and `record`;
+`objects`, `bytes_read`, `bytes` (listed), `large_objects` and `large_bytes` (decided objects
+over 16 MiB: their share of `bytes` is what T2 and T3 are worth), `objects_per_s` and
+`bytes_per_s` (over the run's wall time since it started, as `read_rate`: for T5's estimate).
+They are cumulative across slices (kept in the snapshot) and across a restart from a checkpoint
+(a run with `job.resume` starts from the continued run's record, as its counters do). Effect
+times are serial and sum to less than the wall time: the gap is the alarm's own work and the
+waits between alarms, which T4 changes. **A bug found and fixed:** `serde_json` (without
+`float_roundtrip`) parses a long decimal only approximately, so a rate kept in a run's state (a
+pending `status.json`'s `read_rate`, the report's rates) could read back one bit off, and a run
+resumed with its status or report pending failed as `snapshot.corrupt`; `buckets.import` 0.4.1
+keeps those rates to a thousandth (`steady`). Any machine keeping a float in its state has the
+same risk (T4's shard sums, if they keep rates).
