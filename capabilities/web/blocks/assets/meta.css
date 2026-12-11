@@ -3,6 +3,8 @@
    same bytes. */
 /* A linked place or name: its redaction bar in the link's colour. */
 .post-meta a .tl-redact { background: currentColor; }
+/* Not an external link's arrow: no gap before the bar. */
+.post-meta a > .tl-redact[aria-hidden] { margin-left: 0; }
 /* Stacked: two columns, label then value, one row per item; the labels keep the row's small
    capitals. */
 .post-meta.stacked { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .45rem 1rem; align-items: baseline; }
