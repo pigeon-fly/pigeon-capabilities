@@ -37,6 +37,18 @@
 //!   outcome is given to the machine first, so a resumed slice asks for its next effects,
 //!   and asking again for a batch saved pending is safe because every write is idempotent
 //!   (create-only, or the same bytes).
+//! - **The window** (plan.md V1). Each run holds up to [`Host::window`] objects in hand
+//!   ([`WINDOW`], 8; 1 is one at a time, effect for effect as before), and asks for their
+//!   effects together (`Import::in_window`). The slice starts each as a future of its own
+//!   ([`Host::fly`]), admitted against the memory budget and the subrequests as a batch is,
+//!   and counted as one of the slice's effects; it answers the machine with those that have
+//!   ended (`Answer::Each`) while the others go on, and starts what it asks next. So an
+//!   object that waits for memory, or reads slowly, holds its slot and not the window. At the
+//!   slice's end (its time, its effects or its subrequests) no more are started, and those
+//!   under way are awaited and answered before the snapshot is saved: the ones not started
+//!   are asked again in the next slice. After every step, what the run holds of objects no
+//!   longer in hand is let go of (`Import::holding`, [`Host::release`]). Effect times are
+//!   each effect's own, so with a window they overlap: their sum can pass the wall time.
 //! - **Resuming.** A run's snapshot is resumed by `decide_resume` within the selection's pin;
 //!   one idle past `buckets.import::MAX_IDLE_MS` is kept `idle` until the owner starts it
 //!   again.
@@ -67,9 +79,10 @@
 //!   read from its record, so a restart from a checkpoint adds up too.
 //!
 //! Limits that shape it (Cloudflare's, as of this writing; check them on a live Worker):
-//! a Worker isolate has 128 MB of memory, so at most one object of up to 16 MiB is held per
-//! run, or, for a larger one being staged or put, two 16 MiB parts (one going up while the
-//! next is read: plan.md T3); a Durable Object alarm has 15 minutes of wall time
+//! a Worker isolate has 128 MB of memory, so an object of up to 16 MiB is held whole, or, for
+//! a larger one being staged or put, two 16 MiB parts (one going up while the next is read:
+//! plan.md T3), each counted against the alarm's memory budget, whatever the window; a Durable
+//! Object alarm has 15 minutes of wall time
 //! and by default 30 s of CPU (`limits.cpu_ms` raises it to 5 minutes), which a slice of
 //! [`SLICE_MS`] stays well under, except that one `stage` or `put` is not cut: SHA-256 in
 //! WebAssembly is roughly 100 to 300 MB/s, so an object of more than a few GB can pass the
@@ -86,10 +99,11 @@ pub mod together;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use futures_util::future::join;
+use futures_util::future::{FutureExt, join};
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use pigeon_buckets::Keys;
 use pigeon_buckets_import::{
-    Answer, Ask, Effect, Import, JobSpec, MAX_IDLE_MS, Outcome, SourceSpec,
+    Answer, Answered, Ask, Effect, Import, JobSpec, MAX_IDLE_MS, Outcome, SourceSpec,
 };
 use pigeon_content::{Blake3, Kind, Known, Metrics, Verdict, simhash, sniff, valid_sha256};
 use pigeon_content_archive::Directory;
@@ -113,8 +127,13 @@ pub use pigeon_buckets_import::SINGLE_MAX;
 /// The longest an alarm steps runs, in wall time: well under the alarm's 15 minutes and,
 /// with I/O waiting most of it, under its default 30 s of CPU.
 pub const SLICE_MS: i64 = 20_000;
-/// The most effect batches one alarm runs, whatever the time.
+/// The most effect batches one alarm runs, whatever the time; each effect of a window counts
+/// as one.
 pub const SLICE_EFFECTS: usize = 2_000;
+/// How many objects a run holds undecided at once, each in its own phase (plan.md V1): small
+/// objects are round trips to the source and R2, so eight at once take about an eighth of the
+/// time; a large object waiting for memory holds one of the eight.
+pub const WINDOW: u32 = 8;
 /// How long the alarm waits, with no run to step, before it looks for kept runs again.
 pub const SWEEP_MS: i64 = 60 * 60 * 1000;
 /// Where large objects are staged in the content bucket, by run.
@@ -238,10 +257,23 @@ impl Staged {
     }
 }
 
-/// Where a run holds the zip it walks, beside the object or member in hand (a run id has no
-/// `/`).
-pub fn zip_slot(run: &str) -> String {
-    format!("{run}/zip")
+/// Where run `run` holds what it staged of `name` (an object's key, or a member's
+/// [`member_from`]): apart by run (a run id has no `/`), so the objects of a window
+/// (plan.md V1) and of runs stepped together are held side by side.
+pub fn held_key(run: &str, name: &str) -> String {
+    format!("{run}/{name}")
+}
+
+/// Where a run holds the zip from `key` it walks, beside the member in hand (a NUL no key
+/// holds keeps it apart).
+pub fn zip_slot(run: &str, key: &str) -> String {
+    format!("{run}/{key}\0zip")
+}
+
+/// The source key that a scratch entry of `run` holds something of; none for another run's.
+fn held_object<'k>(run: &str, entry: &'k str) -> Option<&'k str> {
+    let rest = entry.strip_prefix(run)?.strip_prefix('/')?;
+    Some(rest.split('\0').next().unwrap_or(rest))
 }
 
 /// How a staged member is named among staged objects: its zip's key and its index, apart by
@@ -274,8 +306,8 @@ impl Held<'_> {
     }
 }
 
-/// What the object keeps in its isolate: the object each run holds, by run, and the zip it
-/// walks ([`zip_slot`]).
+/// What the object keeps in its isolate: each object a run holds ([`held_key`]), and each zip
+/// it walks ([`zip_slot`]).
 pub type Scratch = RefCell<BTreeMap<String, Staged>>;
 
 /// Each step a host executed, and the outcome given to it (for tests).
@@ -283,6 +315,14 @@ pub type Trace = RefCell<Vec<(Value, Option<Value>)>>;
 
 /// A fault asked for before an import effect runs (for tests): its failure is the effect's.
 pub type Fault<'a> = dyn Fn(&Ask) -> Option<Problems> + 'a;
+
+/// One effect of a window that ended (plan.md V1): its answer and bytes, or none when it was
+/// not let hold its memory before the slice's end, and its milliseconds.
+struct Flown {
+    ask: Ask,
+    done: Option<Result<(Option<Answer>, u64), Problems>>,
+    ms: u64,
+}
 
 /// What a batch of effects came to.
 enum Did {
@@ -328,6 +368,9 @@ pub struct Host<'a, D, S, C, F, K> {
     pub subrequests: u32,
     /// The most runs an alarm steps together: [`together::AT_ONCE`].
     pub at_once: usize,
+    /// How many objects each run holds undecided at once (plan.md V1): [`WINDOW`]; 1 is one
+    /// at a time, as before.
+    pub window: u32,
     /// For tests: the most bytes the runs of an alarm held at once, and whether any was
     /// admitted past the budget because every run waited.
     pub measure: Option<&'a std::cell::Cell<(u64, bool)>>,
@@ -372,6 +415,7 @@ where
             memory: together::MEMORY_BUDGET,
             subrequests: together::SLICE_SUBREQUESTS,
             at_once: together::AT_ONCE,
+            window: WINDOW,
             measure: None,
         }
     }
@@ -403,6 +447,7 @@ where
             memory: self.memory,
             subrequests: self.subrequests,
             at_once: self.at_once,
+            window: self.window,
             measure: self.measure,
         }
     }
@@ -829,6 +874,9 @@ where
         let Some(mut run) = self.load(&mut row).await? else {
             return Ok(());
         };
+        run.machine.set_width(self.window);
+        // The job, apart from the run, for the window's effects under way while it steps.
+        let job = run.machine.job.clone();
         let mut outcome: Option<Outcome> = row
             .answer
             .take()
@@ -839,6 +887,9 @@ where
         let mut first = true;
         // The trace entry of this run's last batch, so runs stepped together pair their own.
         let mut traced_at: Option<usize> = None;
+        // The window's effects under way (plan.md V1), and whether this slice starts no more.
+        let mut flying = FuturesUnordered::new();
+        let mut held_back = false;
         let ended = loop {
             if !stopped && self.db.stop_asked(&row.run)? {
                 run.machine.stop_now();
@@ -859,12 +910,74 @@ where
                     e.1 = traced;
                 }
             }
+            self.release(&job.run, &run.machine.holding()).await;
             match step {
                 Step::Done(report) => {
                     self.traced(json!({ "done": report }));
                     break Some(report);
                 }
                 Step::Wait => break None,
+                Step::Do(keyed) if run.machine.in_window() => {
+                    let effects: Vec<Effect> = keyed.into_iter().map(|k| k.effect).collect();
+                    traced_at = self.traced(json!({ "do": effects }));
+                    for e in effects {
+                        let Effect::Ask(ask) = e else {
+                            continue;
+                        };
+                        if held_back {
+                            continue;
+                        }
+                        if !first && (self.clock.now_ms() >= deadline || t.effects.get() == 0) {
+                            held_back = true;
+                            continue;
+                        }
+                        let est = self.subrequests_of(&job, &[Effect::Ask(ask.clone())]);
+                        if !t.room(est, self.subrequests) {
+                            row.deferred = est > self.subrequests / 2;
+                            held_back = true;
+                            continue;
+                        }
+                        first = false;
+                        t.effects.set(t.effects.get().saturating_sub(1));
+                        flying.push(self.fly(&job, ask, est, deadline, t));
+                    }
+                    // The effects that end first answer first; the others go on meanwhile.
+                    let mut each = Vec::new();
+                    while each.is_empty() && !flying.is_empty() {
+                        t.park();
+                        let landed = flying.next().await;
+                        t.unpark();
+                        let mut landed: Vec<Flown> = landed.into_iter().collect();
+                        while let Some(Some(f)) = flying.next().now_or_never() {
+                            landed.push(f);
+                        }
+                        for f in landed {
+                            match f.done {
+                                // Not let hold its memory before the slice's end: asked again
+                                // in the next.
+                                None => held_back = true,
+                                Some(done) => {
+                                    let bytes = done.as_ref().map_or(0, |(_, n)| *n);
+                                    run.machine.timed(self.timed_as(&f.ask, bytes), f.ms, bytes);
+                                    let outcome = match done {
+                                        Ok((Some(a), _)) => Outcome::Answer(a),
+                                        Ok((None, _)) => Outcome::Reply(Reply::Done),
+                                        Err(problems) => Outcome::Reply(Reply::Failed { problems }),
+                                    };
+                                    each.push(Answered {
+                                        ask: f.ask,
+                                        outcome,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    if each.is_empty() {
+                        // Nothing under way: what is left is asked again in the next slice.
+                        break None;
+                    }
+                    outcome = Some(Outcome::Answer(Answer::Each { each }));
+                }
                 Step::Do(keyed) => {
                     if !first && (self.clock.now_ms() >= deadline || t.effects.get() == 0) {
                         break None;
@@ -877,14 +990,13 @@ where
                         row.deferred = est > self.subrequests / 2;
                         break None;
                     }
-                    let need = self.memory_of(&run.machine.job, &effects).await;
-                    let job_run = run.machine.job.run.clone();
+                    let (need, key) = self.memory_of(&job, &effects);
                     if need > 0
                         && !t
                             .admit(
                                 need,
                                 self.memory,
-                                || self.held(&job_run),
+                                || self.held(&job.run, key),
                                 || self.clock.now_ms() >= deadline,
                             )
                             .await
@@ -981,13 +1093,7 @@ where
                     };
                     let ms = u64::try_from(self.clock.now_ms().saturating_sub(at)).unwrap_or(0);
                     let bytes = done.as_ref().map_or(0, |(_, n)| *n);
-                    // An object of a part or more is read in ranges: timed apart from the
-                    // small ones' round trips (plan.md T4).
-                    let name = match ask.name() {
-                        "stage" if bytes >= self.chunk => "stage_large",
-                        name => name,
-                    };
-                    run.machine.timed(name, ms, bytes);
+                    run.machine.timed(self.timed_as(ask, bytes), ms, bytes);
                     done.map(|(a, _)| a)
                 }
             };
@@ -1003,6 +1109,69 @@ where
         match wake {
             Some(w) => Did::Sleep(o, w),
             None => Did::Answer(o),
+        }
+    }
+
+    /// The name an effect of `bytes` is timed under (`Import::timed`): an object of a part or
+    /// more is read in ranges, so timed apart from the small ones' round trips (plan.md T4).
+    fn timed_as(&self, ask: &Ask, bytes: u64) -> &'static str {
+        match ask.name() {
+            "stage" if bytes >= self.chunk => "stage_large",
+            name => name,
+        }
+    }
+
+    /// One effect of the window (plan.md V1), started now and awaited with the others: it
+    /// waits for its memory (an object waiting holds its slot, not the window), then runs,
+    /// measured. Counted among the alarm's effects under way from now until it ends.
+    fn fly<'f>(
+        &'f self,
+        job: &'f JobSpec,
+        ask: Ask,
+        est: u32,
+        deadline: i64,
+        t: &'f Together,
+    ) -> impl std::future::Future<Output = Flown> + 'f {
+        let aboard = t.aboard();
+        async move {
+            let _aboard = aboard;
+            let effect = [Effect::Ask(ask)];
+            let (need, key) = self.memory_of(job, &effect);
+            let key = key.to_owned();
+            let [Effect::Ask(ask)] = effect else {
+                unreachable!("one effect of the import's own")
+            };
+            if need > 0
+                && !t
+                    .admit(
+                        need,
+                        self.memory,
+                        || self.held(&job.run, &key),
+                        || self.clock.now_ms() >= deadline,
+                    )
+                    .await
+            {
+                t.sent_for(est);
+                return Flown {
+                    ask,
+                    done: None,
+                    ms: 0,
+                };
+            }
+            let at = self.clock.now_ms();
+            let done = match self.fault.and_then(|f| f(&ask)) {
+                Some(p) => Err(p),
+                None => self.ask(job, &ask).await,
+            };
+            let ms = u64::try_from(self.clock.now_ms().saturating_sub(at)).unwrap_or(0);
+            t.release(need);
+            t.observe(self.held_all());
+            t.sent_for(est);
+            Flown {
+                ask,
+                done: Some(done),
+                ms,
+            }
         }
     }
 
@@ -1256,16 +1425,15 @@ where
         Ok(())
     }
 
-    /// The bytes `run` holds in the isolate (its object or member and the zip it walks), and
-    /// the bytes the other runs do.
-    fn held(&self, run: &str) -> (u64, u64) {
-        let zip = zip_slot(run);
+    /// The bytes `run` holds in the isolate for the object at `key` (the object or a member,
+    /// and the zip it walks), and the bytes held for every other object, of any run.
+    fn held(&self, run: &str, key: &str) -> (u64, u64) {
         self.scratch
             .borrow()
             .iter()
             .fold((0, 0), |(own, others), (k, v)| {
                 let n = in_memory(v);
-                if k == run || *k == zip {
+                if held_object(run, k) == Some(key) {
                     (own + n, others)
                 } else {
                     (own, others + n)
@@ -1278,12 +1446,13 @@ where
         self.scratch.borrow().values().map(in_memory).sum()
     }
 
-    /// The bytes a batch will hold beside what its run holds (plan.md T4): an object's listed
-    /// size, or two parts for one of a part or more (read in ranges, one range read while the
-    /// one before is uploaded); a member's size; a zip not held, a part; a `put` of an object
-    /// of a part or more, two parts. Before a `stage` the run lets go of what the stage would
-    /// let go of first, so it never waits on itself.
-    async fn memory_of(&self, job: &JobSpec, effects: &[Effect]) -> u64 {
+    /// The bytes a batch will hold beside what its object holds (plan.md T4): an object's
+    /// listed size, or two parts for one of a part or more (read in ranges, one range read
+    /// while the one before is uploaded); a member's size; a zip not held, a part; a `put` of
+    /// an object of a part or more, two parts. What the run held of objects no longer in hand
+    /// is let go of before ([`Host::release`]), so it never waits on itself. Answers the bytes
+    /// and the source key they are for.
+    fn memory_of<'e>(&self, job: &JobSpec, effects: &'e [Effect]) -> (u64, &'e str) {
         let run = &job.run;
         let two = self.chunk.saturating_mul(2);
         for e in effects {
@@ -1292,35 +1461,36 @@ where
             };
             match ask {
                 Ask::Stage {
-                    size, member: None, ..
+                    key,
+                    size,
+                    member: None,
+                    ..
                 } => {
-                    self.drop_stage(run).await;
-                    return if *size >= self.chunk {
+                    let need = if *size >= self.chunk {
                         two
                     } else {
                         (*size).max(1)
                     };
+                    return (need, key);
                 }
                 Ask::Stage {
+                    key,
                     size,
                     member: Some(_),
                     ..
-                } => {
-                    self.drop_held(run).await;
-                    return (*size).min(two).max(1);
-                }
+                } => return ((*size).min(two).max(1), key),
                 Ask::Open { from, .. } => {
                     let scratch = self.scratch.borrow();
-                    let held = [run.clone(), zip_slot(run)]
+                    let held = [held_key(run, from), zip_slot(run, from)]
                         .iter()
                         .any(|k| scratch.get(k).is_some_and(|s| s.from() == from));
-                    return if held { 0 } else { self.chunk };
+                    return (if held { 0 } else { self.chunk }, from);
                 }
-                Ask::Put { size, .. } if *size >= self.chunk => return two,
+                Ask::Put { from, size, .. } if *size >= self.chunk => return (two, from),
                 _ => {}
             }
         }
-        0
+        (0, "")
     }
 
     /// At most how many subrequests a batch makes (plan.md T4): one for a listing, a `HEAD`
@@ -1494,18 +1664,46 @@ where
         }
     }
 
-    /// Lets go of what `run` holds: the object in memory, a stage in the content bucket, and the zip
-    /// it walks.
+    /// Lets go of everything `run` holds: its objects in memory, their stages in the content
+    /// bucket, and the zips it walks.
     async fn drop_stage(&self, run: &str) {
-        self.scratch.borrow_mut().remove(&zip_slot(run));
-        self.drop_held(run).await;
+        self.let_go(run, |_| true).await;
     }
 
-    /// Lets go of the object or member `run` holds, and its stage in the content bucket; not of the
-    /// zip it walks.
-    async fn drop_held(&self, run: &str) {
-        let held = self.scratch.borrow_mut().remove(run);
-        if let Some(Staged::Parts { key, .. }) = held
+    /// Lets go of what `run` holds of objects no longer in hand (plan.md V1: the machine's
+    /// [`Import::holding`]), after each of its steps: an object decided without a write, or
+    /// written, and the zip of a walk that is over.
+    async fn release(&self, run: &str, holding: &BTreeSet<String>) {
+        self.let_go(run, |key| !holding.contains(key)).await;
+    }
+
+    /// Lets go of what `run` holds of the source keys `which` picks, and of their stages.
+    async fn let_go(&self, run: &str, which: impl Fn(&str) -> bool) {
+        let gone: Vec<Staged> = {
+            let mut scratch = self.scratch.borrow_mut();
+            let keys: Vec<String> = scratch
+                .keys()
+                .filter(|k| held_object(run, k).is_some_and(&which))
+                .cloned()
+                .collect();
+            keys.iter().filter_map(|k| scratch.remove(k)).collect()
+        };
+        for held in gone {
+            self.drop_staged(run, held).await;
+        }
+    }
+
+    /// Lets go of one entry `name` of `run` (and its stage).
+    async fn drop_entry(&self, run: &str, name: &str) {
+        let held = self.scratch.borrow_mut().remove(name);
+        if let Some(h) = held {
+            self.drop_staged(run, h).await;
+        }
+    }
+
+    /// Deletes the stage of what was held, if it was staged in parts.
+    async fn drop_staged(&self, run: &str, held: Staged) {
+        if let Staged::Parts { key, .. } = held
             && let Err(e) = self.content.delete(&key).await
         {
             crate::log(&format!("import {run}: stage not deleted: {e}"));
@@ -1521,7 +1719,8 @@ where
     /// machine answers as it would have, and nothing is written under [`STAGE`].
     async fn stage(&self, job: &JobSpec, key: &str, print: bool) -> Result<Metrics, Problems> {
         let run = &job.run;
-        self.drop_stage(run).await;
+        let slot = held_key(run, key);
+        self.drop_entry(run, &slot).await;
         let src = self.source(job)?;
         let s3 = self.s3();
         let env = self.clock.env();
@@ -1538,7 +1737,7 @@ where
                 metrics.simhash = fingerprint(kind, &first);
             }
             self.scratch.borrow_mut().insert(
-                run.clone(),
+                slot,
                 Staged::Memory {
                     from: key.to_owned(),
                     bytes: first,
@@ -1551,7 +1750,7 @@ where
             let (size, _) = self.stage_parts(src, key, None, first, &mut hasher).await?;
             let metrics = hasher.metrics(size, mime, kind);
             self.scratch.borrow_mut().insert(
-                run.clone(),
+                slot,
                 Staged::Read {
                     from: key.to_owned(),
                     metrics: metrics.clone(),
@@ -1583,7 +1782,7 @@ where
             .map_err(problem)?;
         let metrics = hasher.metrics(size, mime, kind);
         self.scratch.borrow_mut().insert(
-            run.clone(),
+            slot,
             Staged::Parts {
                 from: key.to_owned(),
                 key: stage,
@@ -1658,12 +1857,17 @@ where
     ) -> Result<Staged, Problems> {
         let run = &job.run;
         let name = from.name();
+        let slot = held_key(run, &name);
         let held = {
             let scratch = self.scratch.borrow();
             scratch
-                .get(run)
+                .get(&slot)
                 .filter(|s| s.from() == name)
-                .or_else(|| scratch.get(&zip_slot(run)).filter(|s| s.from() == name))
+                .or_else(|| {
+                    scratch
+                        .get(&zip_slot(run, from.key()))
+                        .filter(|s| s.from() == name)
+                })
                 .cloned()
         };
         let s = match held {
@@ -1680,7 +1884,7 @@ where
                 }
                 self.scratch
                     .borrow()
-                    .get(run)
+                    .get(&slot)
                     .cloned()
                     .ok_or_else(|| problem("the object was not staged"))?
             }
@@ -1699,7 +1903,8 @@ where
     /// are not `sha256`'s or it is not held whole (larger than [`SINGLE_MAX`]).
     async fn open(&self, job: &JobSpec, key: &str, sha256: &str) -> Result<Directory, Problems> {
         let run = &job.run;
-        let slot = zip_slot(run);
+        let slot = zip_slot(run, key);
+        let object = held_key(run, key);
         let held = self.scratch.borrow().get(&slot).and_then(|s| match s {
             Staged::Zip {
                 from, metrics, dir, ..
@@ -1712,17 +1917,17 @@ where
         let in_hand = self
             .scratch
             .borrow()
-            .get(run)
+            .get(&object)
             .is_some_and(|s| s.from() == key);
         if !in_hand {
             self.stage(job, key, false).await?;
         }
-        let Some(staged) = self.scratch.borrow_mut().remove(run) else {
+        let Some(staged) = self.scratch.borrow_mut().remove(&object) else {
             return Err(problem("the zip was not staged"));
         };
         let Staged::Memory { bytes, metrics, .. } = staged else {
             let read = matches!(staged, Staged::Read { .. });
-            self.scratch.borrow_mut().insert(run.clone(), staged);
+            self.scratch.borrow_mut().insert(object, staged);
             return Err(problem(if read {
                 format!("{key} is too large to open, and a dry run does not stage it")
             } else {
@@ -1760,11 +1965,15 @@ where
         print: bool,
     ) -> Result<Metrics, Problems> {
         let run = &job.run;
-        self.drop_held(run).await;
+        let zip = zip_slot(run, key);
+        // The member staged before it in this zip is let go of (one at a time).
+        self.scratch.borrow_mut().retain(|k, _| {
+            held_object(run, k) != Some(key) || *k == zip || *k == held_key(run, key)
+        });
         let walked = self
             .scratch
             .borrow()
-            .get(&zip_slot(run))
+            .get(&zip)
             .is_some_and(|s| matches!(s, Staged::Zip { from, .. } if from == key));
         if !walked {
             let sha = self.stage(job, key, false).await?.sha256;
@@ -1772,7 +1981,7 @@ where
         }
         let bytes = {
             let scratch = self.scratch.borrow();
-            let Some(Staged::Zip { bytes, dir, .. }) = scratch.get(&zip_slot(run)) else {
+            let Some(Staged::Zip { bytes, dir, .. }) = scratch.get(&zip) else {
                 return Err(problem("the zip is not held"));
             };
             let entry = usize::try_from(index)
@@ -1790,7 +1999,7 @@ where
             metrics.simhash = fingerprint(kind, &bytes);
         }
         self.scratch.borrow_mut().insert(
-            run.clone(),
+            held_key(run, &member_from(key, index)),
             Staged::Memory {
                 from: member_from(key, index),
                 bytes,
@@ -1884,8 +2093,11 @@ where
         self.already(key, size, sha256, b3).await?;
         match held {
             // A member written: the zip it is in is still walked.
-            Held::Member(..) => self.drop_held(&job.run).await,
-            Held::Object(_) => self.drop_stage(&job.run).await,
+            Held::Member(..) => {
+                self.drop_entry(&job.run, &held_key(&job.run, &held.name()))
+                    .await;
+            }
+            Held::Object(key) => self.let_go(&job.run, |k| k == key).await,
         }
         Ok(())
     }

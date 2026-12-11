@@ -8,9 +8,12 @@
 //!   T3). It waits while what the isolate holds (every run's objects and zips, and the bytes
 //!   admitted to effects in flight) and its own would pass [`MEMORY_BUDGET`], unless nothing
 //!   else is held (a lone object over the budget goes on alone), or every run of the alarm
-//!   waits (then one goes on: runs never wait on each other forever). What a `stage` lets go
-//!   of first (the run's own object, and for an object its zip) is let go of before it asks,
-//!   so a run never waits on itself.
+//!   waits (then one goes on: runs never wait on each other forever). What a run held of
+//!   objects no longer in hand is let go of after each step, before it asks, so a run never
+//!   waits on itself. Each object of a run's window (plan.md V1) is admitted on its own: an
+//!   effect under way counts as one that may go on ([`Together::aboard`]), and a run waiting
+//!   only on its window's effects as one that waits ([`Together::park`]), so "every run
+//!   waits" is every run and every effect.
 //! - **Subrequests.** Cloudflare allows a Worker invocation (an alarm) about 1000
 //!   subrequests: every `fetch` to the source and every call to an R2 binding counts. The
 //!   alarm counts them as they are made ([`Counted`] around the state bucket, the content
@@ -21,8 +24,8 @@
 //!   several GB in parts) is started only as the alarm's first; the run is then stepped alone
 //!   in the next alarm. An object needing more than about 1000 by itself fails as it did
 //!   before shards; `skip_over` leaves such objects out.
-//! - **Effects and time.** The slice's effect batches ([`super::SLICE_EFFECTS`]) are shared,
-//!   and each run stops at the same deadline.
+//! - **Effects and time.** The slice's effect batches ([`super::SLICE_EFFECTS`]; each effect
+//!   of a window counts as one) are shared, and each run stops at the same deadline.
 //!
 //! The runs are futures awaited together on one thread: nothing here is held across an
 //! `await` (every `RefCell` borrow ends before one), and the scratch is keyed by run.
@@ -166,6 +169,36 @@ impl Together {
     pub fn leave(&self) {
         self.active.set(self.active.get().saturating_sub(1));
         self.wake();
+    }
+
+    /// An effect of a run's window (plan.md V1) starts: counted among those that may go on
+    /// (and let go of memory) until it ends, as a run in its slice is.
+    pub fn aboard(&self) -> Aboard<'_> {
+        self.active.set(self.active.get() + 1);
+        Aboard(self)
+    }
+
+    /// A run waits only on its window's effects: counted waiting, as one waiting for memory
+    /// is, so that when every run and effect waits, one goes on.
+    pub fn park(&self) {
+        self.waiting.set(self.waiting.get() + 1);
+        self.wake();
+    }
+
+    /// The run goes on.
+    pub fn unpark(&self) {
+        self.waiting.set(self.waiting.get().saturating_sub(1));
+    }
+}
+
+/// An effect of a window under way ([`Together::aboard`]), until it is dropped.
+pub struct Aboard<'t>(&'t Together);
+
+impl Drop for Aboard<'_> {
+    fn drop(&mut self) {
+        let t = self.0;
+        t.active.set(t.active.get().saturating_sub(1));
+        t.wake();
     }
 }
 

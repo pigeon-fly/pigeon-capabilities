@@ -1006,6 +1006,9 @@ fn replay(name: &str, text: &str) {
     };
     let mut host = world.host();
     host.fault = Some(&fault);
+    // A transcript is of one object at a time (plan.md V1: a window of one, effect for
+    // effect as before).
+    host.window = 1;
     world.queue(&job, &budget);
     block(host.start(&job.run)).unwrap();
     assert_eq!(world.queued(&job.run).status, "running", "{name}");
@@ -2028,11 +2031,13 @@ fn real_run(parts: bool) -> World {
     let world = World::new(&source());
     filled(&world);
     world.queue(&job("run-1"), &Budget::default());
-    let host = if parts {
+    let mut host = if parts {
         small_parts(&world, &world.scratch)
     } else {
         world.host()
     };
+    // One object at a time: T3's overlap is within an object.
+    host.window = 1;
     block(host.start("run-1")).unwrap();
     world.drive(&host, "run-1");
     assert_eq!(
@@ -2278,7 +2283,9 @@ fn four_shards_read_what_one_run_reads_in_less_than_half_the_wall_time() {
         let mut j = job(SHARDED);
         j.shards = (shards > 1).then_some(shards);
         world.queue(&j, &Budget::default());
-        let host = world.host();
+        let mut host = world.host();
+        // Shards against one run, each one object at a time (T4, before the window).
+        host.window = 1;
         let start = world.clock.0.get();
         block(host.start(SHARDED)).unwrap();
         let alarms = alarms_until_done(&world, &host, SHARDED);
@@ -2650,4 +2657,243 @@ fn a_forged_shard_is_refused() {
             .keys(&pigeon_content_manifest::run_prefix(&forged.run))
             .is_empty()
     );
+}
+
+// The window (plan.md V1).
+
+/// Every line `run` wrote, as the manifest holds it, without the time it was decided.
+fn timeless(world: &World, run: &str) -> Vec<Value> {
+    world
+        .lines(run)
+        .into_iter()
+        .map(|l| {
+            let mut v = json!(l);
+            v.as_object_mut().unwrap().remove("at_ms");
+            v
+        })
+        .collect()
+}
+
+/// A run over a page of small objects (some with the same bytes, one empty), the source and
+/// the bucket each answering in `ms` of the test clock: its world and its wall time.
+fn small_page(window: u32, ms: i64) -> (World, i64) {
+    let world = World::new(&source());
+    many(&world, 40, 1000);
+    world.s3.put(&format!("{PREFIX}040.txt"), b"object 3\n");
+    world.s3.put(&format!("{PREFIX}041.txt"), b"");
+    slow(&world, ms);
+    *world.content.latency.borrow_mut() = world.s3.latency.borrow().clone();
+    world.queue(&job("run-1"), &Budget::default());
+    let mut host = world.host();
+    host.window = window;
+    let start = world.clock.0.get();
+    block(host.start("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    assert_eq!(
+        world.status("run-1"),
+        Status::Done,
+        "{:?}",
+        world.queued("run-1").error
+    );
+    let wall = world.clock.0.get() - start;
+    (world, wall)
+}
+
+#[test]
+fn a_window_of_eight_writes_the_lines_of_one_at_a_time_in_under_a_fifth_of_the_time() {
+    let (one, one_wall) = small_page(1, 100);
+    let (eight, eight_wall) = small_page(8, 100);
+    let lines = timeless(&eight, "run-1");
+    assert_eq!(lines.len(), 42);
+    assert_eq!(
+        lines,
+        timeless(&one, "run-1"),
+        "the same lines, in the same order"
+    );
+    let r = report(&eight, "run-1");
+    let mut r1 = report(&one, "run-1");
+    for k in [
+        "started_ms",
+        "finished_ms",
+        "files_per_s",
+        "bytes_per_s",
+        "timings",
+    ] {
+        r1[k] = r[k].clone();
+    }
+    assert_eq!(r, r1, "the same report but for its times");
+    assert_eq!(r["counters"]["duplicates"], 1, "{r}");
+    let blobs = |w: &World| -> Vec<(String, Vec<u8>)> {
+        w.content
+            .keys(pigeon_content::BLOBS)
+            .into_iter()
+            .map(|k| (k.clone(), w.content.objects.borrow()[&k].bytes.clone()))
+            .collect()
+    };
+    assert_eq!(blobs(&eight), blobs(&one));
+    assert_eq!(*eight.db.index.borrow(), *one.db.index.borrow());
+    assert!(
+        eight_wall * 5 < one_wall,
+        "a window of eight took {eight_wall} ms, one at a time {one_wall} ms"
+    );
+    assert!(eight.scratch.borrow().is_empty(), "nothing is held");
+    eight.assert_no_secret();
+}
+
+/// Small objects behind a large one that waits for memory are read and written meanwhile:
+/// it holds its slot, not the window.
+#[test]
+fn a_large_object_waiting_for_memory_does_not_stop_the_small_ones_behind_it() {
+    let run = |window: u32| {
+        let world = World::new(&source());
+        for i in 0..6 {
+            world
+                .s3
+                .put(&format!("{PREFIX}a-{i}.txt"), format!("a {i}\n").as_bytes());
+        }
+        world
+            .s3
+            .put(&format!("{PREFIX}m-large.bin"), &large(5000, 3));
+        for i in 0..12 {
+            world.s3.put(
+                &format!("{PREFIX}z-{i:02}.txt"),
+                format!("z {i}\n").as_bytes(),
+            );
+        }
+        slow(&world, 50);
+        *world.content.latency.borrow_mut() = world.s3.latency.borrow().clone();
+        world.queue(&job("run-1"), &Budget::default());
+        // The z objects staged before the large one's read starts.
+        let before: Cell<Option<usize>> = Cell::new(None);
+        let staged = Cell::new(0usize);
+        let fault = |ask: &Ask| -> Option<Problems> {
+            if let Ask::Stage {
+                key, member: None, ..
+            } = ask
+            {
+                if key.ends_with("m-large.bin") {
+                    before.set(Some(staged.get()));
+                } else if key.contains("/z-") {
+                    staged.set(staged.get() + 1);
+                }
+            }
+            None
+        };
+        let measure = Cell::new((0, false));
+        let mut host = small_parts(&world, &world.scratch);
+        host.window = window;
+        // Two parts, and another run holds most of it: the large object waits until nothing
+        // else of the alarm can go on, then goes alone (T4's rule); the small ones fit beside.
+        host.memory = 2 * 1024;
+        world.scratch.borrow_mut().insert(
+            held_key("another-run", "x"),
+            Staged::Memory {
+                from: "x".into(),
+                bytes: vec![0; 1500],
+                metrics: serde_json::from_value(
+                    json!({"size": 1500, "sha256": A, "mime": "application/octet-stream", "kind": "other"}),
+                )
+                .unwrap(),
+            },
+        );
+        host.fault = Some(&fault);
+        host.measure = Some(&measure);
+        block(host.start("run-1")).unwrap();
+        world.drive(&host, "run-1");
+        assert_eq!(world.status("run-1"), Status::Done);
+        assert_eq!(report(&world, "run-1")["counters"]["uploaded"], 19);
+        (
+            timeless(&world, "run-1"),
+            before.get().unwrap(),
+            measure.get(),
+        )
+    };
+    let (one, one_before, (_, forced)) = run(1);
+    assert_eq!(
+        one_before, 0,
+        "one at a time, the large object is read before the z ones"
+    );
+    assert!(forced);
+    let (eight, eight_before, (_, forced)) = run(8);
+    assert_eq!(
+        eight_before, 12,
+        "every small object behind it was read while it waited"
+    );
+    assert!(forced);
+    assert_eq!(eight, one, "the same lines, in listing order");
+}
+
+/// A run recorded by 0.4.2 (one object in hand, `current`, its head pending) resumes under a
+/// window of eight: that object goes on alone, then the rest of the page at once.
+#[test]
+fn a_run_recorded_with_one_object_in_hand_resumes_and_widens() {
+    let text = include_str!(
+        "../../../../capabilities/buckets/import/fixtures/snapshots/0.4.2/heading.snap"
+    );
+    let snapshot: pigeon_kit::Snapshot = serde_json::from_str(text).unwrap();
+    let job: JobSpec = serde_json::from_value(snapshot.state["job"].clone()).unwrap();
+    let SourceSpec::S3(src) = &job.source else {
+        panic!()
+    };
+    let world = World::new(src);
+    let p = &src.prefix;
+    world.s3.put(&format!("{p}a.txt"), b"hello world\n");
+    world.s3.put(&format!("{p}b.txt"), b"foo");
+    world.s3.put(&format!("{p}c.txt"), b"hello world\n");
+    world.s3.put(&format!("{p}d.txt"), b"foo");
+    world.queue(&job, &Budget::default());
+    world.db.put_snapshot(&job.run, text).unwrap();
+    world.db.put_row(&RunRow::running(&job.run, NOW)).unwrap();
+    let host = world.host();
+    assert_eq!(host.window, WINDOW);
+    world.drive(&host, &job.run);
+    assert_eq!(world.status(&job.run), Status::Done);
+    let trace = world.trace.borrow();
+    let asked: Vec<Vec<String>> = trace
+        .iter()
+        .filter_map(|(s, _)| s["do"].as_array())
+        .map(|es| {
+            es.iter()
+                .map(|e| {
+                    format!(
+                        "{} {}",
+                        e["effect"].as_str().unwrap_or(""),
+                        e["key"].as_str().unwrap_or("")
+                    )
+                })
+                .collect()
+        })
+        .collect();
+    assert!(asked[0][0].starts_with("head blobs/"), "{asked:?}");
+    assert!(asked[1][0].starts_with("put "), "{asked:?}");
+    assert_eq!(
+        asked[2],
+        ["b.txt", "c.txt", "d.txt"]
+            .map(|k| format!("stage {p}{k}"))
+            .to_vec(),
+        "the rest at once"
+    );
+    drop(trace);
+    let verdicts: Vec<(String, String)> = world
+        .lines(&job.run)
+        .iter()
+        .map(|l| {
+            (
+                l.origin.key.trim_start_matches(p.as_str()).to_owned(),
+                json!(l.verdict).as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        verdicts,
+        [
+            ("a.txt", "upload"),
+            ("b.txt", "upload"),
+            ("c.txt", "duplicate"),
+            ("d.txt", "duplicate")
+        ]
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .to_vec()
+    );
+    assert!(world.scratch.borrow().is_empty());
 }
