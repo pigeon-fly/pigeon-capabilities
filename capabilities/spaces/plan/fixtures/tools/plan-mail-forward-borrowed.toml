@@ -1,0 +1,50 @@
+summary = "A space with a zone of its own and a borrowed name forwards its zone's mail to mail@ the borrowed name: the plan holds (the destination is added as any), with a warning that the lender hands that mail back to this space, so each message is stored twice."
+env = { now = "2027-02-01T10:00:00Z" }
+tool = "plan"
+
+[input.record]
+id = "tenant-b"
+title = "Tenant B"
+account = { kind = "linked", account_id = "00000000000000000000000000000002" }
+worker = "tenant-b"
+zone = [{ name = "example-c.test", primary = true, face = "site" }]
+borrow = [{ name = "rough-pear.example-b.test", from = "tenant-a" }]
+site = [{ name = "main", bucket = "rough-pear-site" }]
+route = [{ hosts = ["rough-pear.example-b.test", "example-c.test"], site = "main" }]
+
+[input.record.capabilities."email.receive".options]
+forward_to = "mail@rough-pear.example-b.test"
+forward_scope = "all"
+
+[[input.peers]]
+id = "tenant-a"
+title = "Tenant A"
+account = { kind = "linked" }
+zone = [{ name = "example-b.test", primary = true, face = "site" }]
+lend = [{ name = "rough-pear", to = "tenant-b", for = ["site", "mail"] }]
+
+[input.resolved]
+space = "tenant-b"
+home = false
+entries = []
+
+[input.account]
+account_id = "00000000000000000000000000000002"
+workers_dev = "example-sub"
+zones = [{ name = "example-c.test", id = "zone-c", active = true }]
+
+[expect.output]
+stopped = false
+changes = 7
+plan = { notes = [{ code = "spaces.plan.mail", severity = "warning", data = { field = "forward_to" } }] }
+lines = [
+  "zone example-c.test is as it should be",
+  "create bucket rough-pear-site",
+  "upload Worker tenant-b",
+  "turn on tenant-b's workers.dev address",
+  "serve example-c.test from Worker tenant-b",
+  "turn on Email Routing for example-c.test: the provider adds its MX, SPF and DKIM records",
+  "send mail to every address @example-c.test (the catch-all) to Worker tenant-b",
+  "add forward destination mail@rough-pear.example-b.test: the provider emails it a link to verify",
+  "waits: forward destination mail@rough-pear.example-b.test: the provider emails it a link once it is added; forwarding waits until it is verified",
+]

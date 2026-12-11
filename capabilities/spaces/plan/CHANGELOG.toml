@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.8.0"
+breaking = true
+summary = "Mail on several zones (plan.md M2): `email.receive`'s `domains` option (zone name to its own `addresses`, `catch_all`, `forward_to`, `forward_scope`, each unset one the top level's) names exactly the zones that receive mail, each one of the space's own; `domain` beside it, or a borrowed name as a key, is refused (`spaces.plan.mail`, at `domains.<name>`). `mail::wanted` gives one `Mail` per domain, the primary zone first, then by name; each zone is reviewed, has Email Routing turned on and its rules set on its own (a foreign MX on one stops only that zone's Email Routing); the forward destinations are added once each, whichever zones forward to them; a zone dropped from `domains` loses its rules, its Email Routing kept. A destination on any of the space's mail domains is refused (it would loop); one at `mail@` a name the space borrows is a warning (`mail::notes`: the lender hands that mail back, so it is stored twice). `catch_all` is on when unset, as `email.receive` reads it. Without `domains` a plan is unchanged: every earlier fixture's output is identical."
+migration = "Callers of `mail::wanted` take a `Vec<Mail>` (empty: no mail) in place of `Option<Mail>`; `mail::copies` takes `&[Mail]` (`&[]` for none, `std::slice::from_ref(&m)` for one)."
+
+[[entry]]
 version = "0.7.0"
 breaking = true
 summary = "The importer's Durable Object (plan.md, B1): `Step::UploadWorker::importer` (boxed) and `Made::importer`, the class `buckets.import`'s runs step in, made with migration tag `IMPORTER_TAG` (`v2`) after the executor's `v1`. `at_least` orders the tags, so a Worker at `v2` makes neither class again and one at `v1` makes only the importer's. An importer without an executor is refused. A space without the importer plans exactly as before: the step's text and digest are unchanged."

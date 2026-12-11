@@ -60,18 +60,27 @@ site's manifest) and `identity.passkeys`.
   compared, so by name alone it stays a conflict. An adopted Worker's digest is kept as
   `adopted`, so the plan then uploads a new version (`replaces`). What is there and differs is
   a conflict with the reason, never an overwrite; what the ledger holds is unchanged.
-- **Mail** (`mail`), from `capabilities."email.receive".options` read as data (flat keys:
-  `domain`, default the primary zone, one of the space's zones; `addresses`; `catch_all`;
-  `forward_to`; `forward_scope` `listed` or `all`), checked as `spaces.plan.mail`. The zone's
-  mail DNS is reviewed first: a live MX that is not the provider's, or an SPF or DKIM record
-  of the same name with other content than Email Routing needs, is a conflict. Then
-  `enable_email_routing` (listing the MX, SPF and DKIM records the provider writes, as the
-  account names them, and observing `mail_dns:<zone>`); `set_mail_rule` for the catch-all
-  (`*@zone`) or each listed address to the Worker that receives mail (the space's, or
-  `email.receive`'s own); `add_destination` and a `pending` notice until it is verified.
-  Removals (a rule or destination the ledger holds and the record no longer wants:
-  `remove_mail_rule`, `remove_destination`) are deletes, the person's; Email Routing stays on
-  and its records stay (`keep`). Mail inline makes the space's Worker wanted even with no
+- **Mail** (`mail`), from `capabilities."email.receive".options` read as data, as
+  `email.receive` reads them: `domain`, default the primary zone, one of the space's zones;
+  `addresses`; `catch_all` (on unless set); `forward_to`; `forward_scope` `listed` or `all`.
+  With `domains` (zone name → its own `addresses`, `catch_all`, `forward_to`,
+  `forward_scope`, each unset one the top level's), mail is received on exactly those zones,
+  each one of the space's own (`domain` beside it, or a borrowed name, is refused); without
+  it, on the one `domain`. Checked as `spaces.plan.mail`, per domain; a destination on any of
+  the space's mail domains is refused (it would loop), and one at `mail@` a name the space
+  borrows is a warning (the lender hands it back: stored twice). `mail::wanted` gives one
+  `Mail` per domain, the primary zone first. Each zone's mail DNS is reviewed first: a live
+  MX that is not the provider's, or an SPF or DKIM record of the same name with other
+  content than Email Routing needs, is a conflict, which stops that zone's Email Routing,
+  not another's. Then per zone `enable_email_routing` (listing the MX, SPF and DKIM records
+  the provider writes, as the account names them, and observing `mail_dns:<zone>`);
+  `set_mail_rule` for the catch-all (`*@zone`) or each listed address to the Worker that
+  receives mail (the space's, or `email.receive`'s own); then each forward destination once,
+  whichever zones forward to it: `add_destination` and a `pending` notice until it is
+  verified. Removals (a rule or destination the ledger holds and the record no longer wants,
+  a zone dropped from `domains` losing its rules: `remove_mail_rule`, `remove_destination`)
+  are deletes, the person's; Email Routing stays on and its records stay (`keep`). Mail
+  inline makes the space's Worker wanted even with no
   site. What the
   ledger holds and the record no longer wants (a custom domain, a wildcard, a console's client
   or relying party) is removed; Workers and buckets stay until `spaces.retire`. The home space
