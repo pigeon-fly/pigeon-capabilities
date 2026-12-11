@@ -2070,7 +2070,10 @@ impl crate::import::ports::Fetch for SourceFetch {
             _ => Method::Get,
         })
         .with_headers(h)
-        .with_redirect(RequestRedirect::Error);
+        // Workers take only `follow` and `manual` (`error` makes the request itself fail to
+        // build): a redirect is never followed, and its 3xx is answered as the source's, which
+        // the importer refuses as any status it does not take.
+        .with_redirect(RequestRedirect::Manual);
         let r = Request::new_with_init(&req.url, &init).map_err(e)?;
         let mut resp = Fetch::Request(r).send().await.map_err(e)?;
         let status = resp.status_code();

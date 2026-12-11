@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.8.1"
+summary = "Runtime 0.8.1: the Worker's source requests fixed (see the worker); the command line is unchanged."
+
+[[entry]]
 version = "0.8.0"
 summary = "Runtime 0.8.0 (plan.md F, B10): `pigeon import` copies into the data bucket unless `[buckets] content` names one (an R2 key for it also writes the space's mail and the console's records); `pigeon secret set <capability> <SLOT>` against a headless space names its approvers and the hash's first characters, waits for the remote approval, then puts the value (stdin only); `propose-write` and `status` work against a headless space (its runs included)."
 
