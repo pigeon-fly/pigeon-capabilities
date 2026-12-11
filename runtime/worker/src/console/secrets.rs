@@ -8,16 +8,21 @@
 //! log line, never answered. What is kept is the slot's state ([`SecretSet`]: when, by whom)
 //! and, for the command line, the slot and the value's hash while it waits
 //! ([`SecretWaiting`]).
+//!
+//! A slot is cleared (the Worker's secret deleted, on a token minted for that alone:
+//! `cloud.cloudflare`'s `DeleteSecret`) with the owner's session ([`SECRET_CLEAR`]) or an
+//! approver's from another platform (`federation::secrets`): clearing only narrows.
 
-use pigeon_cloud_cloudflare::machine::executor::{PutSecret, check_secret_name};
+use pigeon_approvals::Via;
+use pigeon_cloud_cloudflare::machine::executor::{DeleteSecret, PutSecret, check_secret_name};
 use pigeon_cloud_tokens::{Outcome, Status as RunStatus};
 use pigeon_identity_passkeys::{Assertion, issue, request_options, value_hash};
 use pigeon_kit::{Env, Problems};
 use pigeon_runtime_transport::{Http, Keys, Runner};
 use pigeon_web::publish::sha256_hex;
 use pigeon_web_console::host::secrets::{
-    SECRET_WAIT_MS, SecretApproval, SecretProposal, SecretPut, SecretSet, SecretWaiting, SlotView,
-    at as sat, secrets_section,
+    SECRET_WAIT_MS, SecretApproval, SecretProposal, SecretPut, SecretSet, SecretWaiting,
+    SharedSecrets, SlotRef, SlotView, at as sat, secrets_section, shared_secrets,
 };
 use pigeon_web_console::writes::{
     Bound, Slot, Step, Write, bind_with, selected_slots, slot_selected,
@@ -30,8 +35,8 @@ use super::{Console, Reply, Req, internal};
 use crate::store::{Store, get_json, put_json, update};
 
 pub use pigeon_web_console::host::secrets::{
-    SECRET_APPROVE_BEGIN, SECRET_APPROVE_FINISH, SECRET_BEGIN, SECRET_FINISH, SECRET_PROPOSE,
-    SECRET_PUT, SETTINGS_SECRETS,
+    SECRET_APPROVE_BEGIN, SECRET_APPROVE_FINISH, SECRET_BEGIN, SECRET_CLEAR, SECRET_FINISH,
+    SECRET_PROPOSE, SECRET_PUT, SETTINGS_SECRETS,
 };
 
 /// How many secrets from the command line may wait at once.
@@ -96,7 +101,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 
     /// Whether `capability`'s selection names `slot`, and the runtime may set it.
-    fn slot_ok(&self, capability: &str, slot: &str) -> Result<(), Problems> {
+    pub(crate) fn slot_ok(&self, capability: &str, slot: &str) -> Result<(), Problems> {
         let record = self.raw_record().ok_or_else(|| {
             Problems::one(pigeon_kit::Problem::error(
                 pigeon_kit::codes::console::SECRET,
@@ -129,7 +134,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     /// Whether a secret can be set here at all: a Worker of the space's own, and the parent
     /// key to mint with.
-    fn secret_ready(&self) -> Result<(), Reply> {
+    pub(crate) fn secret_ready(&self) -> Result<(), Reply> {
         if self.cfg.worker.is_none() {
             return Err(Reply::error(
                 409,
@@ -241,7 +246,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Ok(out)
     }
 
-    async fn waiting(&self, id: &str, now_ms: i64) -> Result<SecretWaiting, Reply> {
+    pub(crate) async fn waiting(&self, id: &str, now_ms: i64) -> Result<SecretWaiting, Reply> {
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(Reply::error(404, "no such secret waits"));
         }
@@ -489,9 +494,92 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         ))
     }
 
+    /// The owner clears a slot, signed in: [`SECRET_CLEAR`], `{capability, slot}`.
+    pub(super) async fn secret_clear(
+        &self,
+        s: &SessionRecord,
+        req: &Req<'_>,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
+        let b: SlotRef = parse_quiet(req.body)?;
+        self.slot_ok(&b.capability, &b.slot).map_err(refused)?;
+        self.secret_ready()?;
+        self.clear_slot(env, &b.capability, &b.slot, &s.person, Via::Session)
+            .await
+    }
+
+    /// Deletes the Worker's secret `name` within this request, on a token minted for that
+    /// alone, and forgets that it was set; audited as `person`'s, `via` how they decided.
+    /// The slot is checked first by the caller ([`Console::slot_ok`]).
+    pub(crate) async fn clear_slot(
+        &self,
+        env: &Env,
+        capability: &str,
+        name: &str,
+        person: &str,
+        via: Via,
+    ) -> Result<Reply, Reply> {
+        let none = pigeon_runtime_transport::Memory::default();
+        let buckets = self.buckets();
+        let mut runner = Runner {
+            account: self.cfg.account.clone(),
+            http: self.http,
+            objects: &buckets,
+            staged: &none,
+            keys: Keys::new(None, self.mint_key.clone()),
+            seed: None,
+        };
+        let ended = runner
+            .run(DeleteSecret {
+                executor: self.cfg.executor(env.now_ms),
+                name: name.to_owned(),
+            })
+            .await;
+        drop(runner);
+        let o = ended.result.unwrap_or_else(|p| {
+            let mut o = Outcome::started(env.now_ms);
+            o.reason = Some(p.to_string());
+            o
+        });
+        self.record_tokens(&o.tokens).await;
+        let cleared = o.status == RunStatus::Applied;
+        if cleared {
+            self.state
+                .delete(&sat::secret(name))
+                .await
+                .map_err(internal)?;
+        }
+        self.audit(
+            &format!("secret-{name}-clear"),
+            &clear_record(capability, name, person, via, &o, env.now_ms),
+        )
+        .await;
+        if !cleared {
+            return Err(Reply::error(
+                502,
+                format!(
+                    "{name} was not cleared: {}",
+                    o.reason.as_deref().unwrap_or("the run failed")
+                ),
+            ));
+        }
+        Ok(Reply::json(
+            200,
+            json!({"ok": true, "capability": capability, "slot": name, "status": "cleared"}),
+        ))
+    }
+
+    /// The `web.console.secrets` read another platform's console calls: each slot set or not,
+    /// and the secrets still open with their hashes. Never a value.
+    pub(crate) async fn secrets_shared(&self, now_ms: i64) -> Result<SharedSecrets, String> {
+        let slots = self.slot_states().await?;
+        let waiting = self.secrets_waiting().await?;
+        Ok(shared_secrets(&slots, &waiting, now_ms))
+    }
+
     /// Each slot with whether it is set, and the secrets the command line proposed: for the
     /// status and Settings. Never a value or a hash.
-    async fn slot_states(&self) -> Result<Vec<(Slot, Option<SecretSet>)>, String> {
+    pub(crate) async fn slot_states(&self) -> Result<Vec<(Slot, Option<SecretSet>)>, String> {
         let mut out = Vec::new();
         for slot in self.slots() {
             let set = get_json::<S, SecretSet>(self.state, &sat::secret(&slot.name))
@@ -582,6 +670,38 @@ pub fn scrub(o: &mut Outcome, value: &str) {
     for l in o.log.iter_mut().chain(o.lines.iter_mut()) {
         clean(l);
     }
+}
+
+/// The audit record of a slot cleared, or not: the slot, who cleared it and how; no value was
+/// ever there to keep.
+pub fn clear_record(
+    capability: &str,
+    name: &str,
+    person: &str,
+    via: Via,
+    o: &Outcome,
+    at_ms: i64,
+) -> pigeon_approvals_audit::Record {
+    use pigeon_approvals_audit::{Kind, Record};
+    let applied = o.status == RunStatus::Applied;
+    let line = if applied {
+        format!("secret {name} of {capability} cleared by {person}")
+    } else {
+        format!("secret {name} of {capability} not cleared")
+    };
+    let mut r = Record::new(Kind::Run, at_ms, person, line.clone());
+    r.subjects = vec![line];
+    r.by = Some(person.to_owned());
+    r.via = Some(via);
+    r.run = Some(if applied {
+        pigeon_approvals::RunStatus::Done
+    } else {
+        pigeon_approvals::RunStatus::Failed
+    });
+    if let Some(reason) = &o.reason {
+        r.reason = reason.clone();
+    }
+    r
 }
 
 /// The audit record of a secret approved (`outcome` none) or set: the slot, who asked and

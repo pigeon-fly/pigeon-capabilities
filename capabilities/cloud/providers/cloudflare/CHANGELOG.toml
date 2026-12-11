@@ -3,7 +3,7 @@
 
 [[entry]]
 version = "0.4.1"
-summary = "Tested and documented (plan.md, B10): settings without `[buckets] content` bind no `CONTENT`, and the `Importer` is bound and migrated as with one; the imports use `DATA`. No change in behaviour."
+summary = "Clearing a Worker secret (plan.md F2): `executor::DeleteSecret`, a job that checks the name as `PutSecret` does (`check_secret_name`: never the runtime's own), mints a token for Workers Scripts Write alone, deletes the secret (`Account::delete_secret`; one already gone is cleared) and revokes the token. Also tested and documented (B10): settings without `[buckets] content` bind no `CONTENT`, and the `Importer` is bound and migrated as with one; the imports use `DATA` (no change in behaviour there)."
 
 [[entry]]
 version = "0.4.0"

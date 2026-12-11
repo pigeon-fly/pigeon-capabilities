@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.6.0"
+breaking = true
+summary = "Secrets for a headless space, approved through federation (plan.md F2), `host::secrets`: a new shareable read, `secrets` (`federation::SECRETS`, `SharedSecrets` from `shared_secrets`: each slot set or not, when and by whom, and the hashes waiting for an approver, `SharedWaiting`; never a value), read where an `[[accept]]` row names it (`PeerRead::secrets`). An approver's console shows a peer's slots and waiting hashes (`peer_secrets`) and approves one with the passkey (`REMOTE_SECRET_BEGIN`, `REMOTE_SECRET_FINISH`, `RemoteSecret`, `RemoteSecretFinish`); its Worker signs an approval assertion (`approval` = the waiting id, `digest` = `approval_digest`, which names the slot and the hash) and posts it to the headless space's `FEDERATION_SECRET` (`SecretAssertion`). A slot may be cleared with a session, since clearing only narrows: on the space's own page (`SECRET_CLEAR`, `SlotRef`) or a peer's (`REMOTE_SECRET_CLEAR`, `RemoteSecretClear`, `clear_digest`, `FEDERATION_SECRET_CLEAR`)."
+migration = "A host building `host::federation::PeerRead` by its fields sets `secrets`: `None`, or the `secrets` read's answer (`PeerRead::new` sets `None`)."
+
+[[entry]]
 version = "0.5.0"
 breaking = true
 summary = "Delegation grants hosted (plan.md B7), `host::grants`: the paths (`GRANT_BEGIN` and `GRANT_FINISH` to make, renew or widen a grant with the passkey, `GRANT_REVOKE` and `PROPOSAL_STOP` signed in, `GRANTS`, a delegate's `approve_delegated_path`), Settings' Grants section (`grants_section`: each grant's card, what it allows and apart what it never does, its proposer keys and Revoke; a field read back as a card before Approve with passkey), and a held approval on its proposal's card (`ProposalView::held`, `HeldView`: \"Approved for you by … under grant …\", when it runs, and Stop)."

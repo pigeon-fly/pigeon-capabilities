@@ -36,10 +36,11 @@
 //! - `trust-key`: for a space with `federation = true`, the `[[trust]]` row another platform's
 //!   home record holds for this one: its platform, home space, issuer and the trust key's id
 //!   and public half (from the executor's snapshot, or with `--direct` the account).
-//! - `secret set <capability> <slot>`: for a space with a console page, the value on stdin
-//!   (never an argument) set as the Worker's secret `<slot>`, a `${SLOT}` the capability's
-//!   selection names: its hash proposed with the proposer key, approved with the owner's
-//!   passkey in the console, then the value sent once. `status` lists each slot as set or not.
+//! - `secret set <capability> <slot>`: for a space with a console, the value on stdin (never
+//!   an argument) set as the Worker's secret `<slot>`, a `${SLOT}` the capability's selection
+//!   names: its hash proposed with the proposer key, approved with the owner's passkey in the
+//!   console (a headless space's: one of its approvers', on their console, through
+//!   federation), then the value sent once. `status` lists each slot as set or not.
 //! - `import <folder | s3://bucket/prefix>`, `import --resume <run>`, `import status [<run>]`,
 //!   `import stop <run>`: a `buckets.import` job run on this machine into the space's content
 //!   bucket over R2's S3 API, with the keys the person gives in the environment, its snapshots
@@ -75,8 +76,8 @@ use pigeon_kit::declare::Offer;
 use pigeon_kit::{Day, Env};
 use pigeon_runtime_transport::console::{
     COMPAT_FILE, Compat, FEATURE_DELEGATED, FEATURE_PLAN, FEATURE_READ_AT, FEATURE_SECRET,
-    FEATURE_WRITES, PLAN_PATH, PlanAsked, PlanView, Snapshot, StepView, Submission, WRITE_PATH,
-    WriteSubmission, bundle_digest, space_texts,
+    FEATURE_SECRET_REMOTE, FEATURE_WRITES, PLAN_PATH, PlanAsked, PlanView, Snapshot, StepView,
+    Submission, WRITE_PATH, WriteSubmission, bundle_digest, space_texts,
 };
 use pigeon_runtime_transport::{ApiObjects, Keys, Memory, Runner};
 use pigeon_spaces::host::{HostSettings, PATH};
@@ -224,8 +225,9 @@ enum ProposerKeyCommand {
 enum SecretCommand {
     /// Set the Worker secret <SLOT> (a `${SLOT}` <CAPABILITY>'s selection names) to the value
     /// on stdin, never an argument: its hash is proposed with the proposer key, the owner
-    /// approves it with the passkey in the console (Settings, Secrets), then the value is sent
-    /// once and set. It is never shown or kept.
+    /// approves it with the passkey in the console (Settings, Secrets; for a headless space, an
+    /// approver on their console, Settings, Trusted spaces), then the value is sent once and
+    /// set. It is never shown or kept.
     Set {
         capability: String,
         slot: String,
@@ -919,6 +921,27 @@ fn secret_from_stdin() -> Result<String> {
     Ok(value)
 }
 
+/// What `secret set` says while a headless space's secret waits: approved by one of its
+/// approvers on their own console, where the card shows the hash's first characters to
+/// compare with these.
+fn headless_wait(
+    capability: &str,
+    slot: &str,
+    id: &str,
+    hash: &str,
+    space: &str,
+    approvers: &[String],
+    minutes: i64,
+) -> String {
+    format!(
+        "secret {slot} of {capability} ({id}) waits for an approver's passkey ({}): approve it on \
+         their console, Settings › Trusted spaces › {space}, within {minutes} min; its hash \
+         begins {}",
+        approvers.join(", "),
+        hash.chars().take(12).collect::<String>()
+    )
+}
+
 /// `secret set`: the hash proposed, the owner's approval waited for, the value sent once.
 async fn set_secret(
     c: &Console,
@@ -934,7 +957,7 @@ async fn set_secret(
             &secrets::SecretProposal {
                 capability: capability.to_owned(),
                 slot: slot.to_owned(),
-                hash,
+                hash: hash.clone(),
             },
         )
         .await?;
@@ -946,13 +969,28 @@ async fn set_secret(
     }
     let id = answer["id"].as_str().unwrap_or_default().to_owned();
     let until = answer["expires_ms"].as_i64().unwrap_or_default();
-    println!(
-        "secret {slot} of {capability} ({id}) waits for the owner's passkey: approve it at \
-         {}{}#settings/secrets within {} min",
-        c.origin(),
-        r.space.console_page(),
-        (until - now_ms()).max(0) / 60_000
-    );
+    let minutes = (until - now_ms()).max(0) / 60_000;
+    if settings(r).headless() {
+        println!(
+            "{}",
+            headless_wait(
+                capability,
+                slot,
+                &id,
+                &hash,
+                &r.space.record.id,
+                &settings(r).approvers,
+                minutes
+            )
+        );
+    } else {
+        println!(
+            "secret {slot} of {capability} ({id}) waits for the owner's passkey: approve it at \
+             {}{}#settings/secrets within {minutes} min",
+            c.origin(),
+            r.space.console_page(),
+        );
+    }
     loop {
         tokio::time::sleep(READ_POLL).await;
         let st: Value = c
@@ -1647,8 +1685,10 @@ async fn main() -> Result<()> {
             args,
         }) => {
             let r = load(&root)?;
-            if !settings(&r).runs_executor() || settings(&r).headless() {
-                bail!("{PATH} has no console page to approve a secret on: `console = true`");
+            if !settings(&r).runs_executor() {
+                bail!(
+                    "{PATH} has no console to approve a secret on: `console = true` or \"headless\""
+                );
             }
             let record = pigeon_spaces::parse(&r.record_text).map_err(|p| anyhow!("{p}"))?;
             pigeon_web_console::slot_selected(&record, &capability, &slot)
@@ -1656,10 +1696,20 @@ async fn main() -> Result<()> {
                 .map_err(|p| anyhow!("{p}"))?;
             let c = console(&r, &args)?;
             let live = live_worker(&c).await?;
-            if !live.has(FEATURE_SECRET) {
+            let feature = if settings(&r).headless() {
+                FEATURE_SECRET_REMOTE
+            } else {
+                FEATURE_SECRET
+            };
+            if !live.has(feature) {
                 bail!(
-                    "Worker {} takes no secrets: propose runtime {PIGEON} or later first",
-                    live.version
+                    "Worker {} takes no secrets{}: propose runtime {PIGEON} or later first",
+                    live.version,
+                    if settings(&r).headless() {
+                        " while headless"
+                    } else {
+                        ""
+                    }
                 );
             }
             let value = secret_from_stdin()?;
@@ -2078,6 +2128,28 @@ mod tests {
              https://home-a.example.test/console/ until 5 ms\n  Copy a bucket's objects\n  \
              it creates, spends\n"
         );
+    }
+
+    /// A headless space's secret names its approvers and the hash's first characters, to
+    /// compare with the card on their console; never the value.
+    #[test]
+    fn a_headless_secret_says_who_approves_it() {
+        let hash = pigeon_identity_passkeys::value_hash("value-of-the-example-key");
+        let t = super::headless_wait(
+            "buckets.import",
+            "SOURCE_SECRET",
+            "00ab",
+            &hash,
+            "home-b",
+            &["owner:home-a@home-a.example.test".to_owned()],
+            15,
+        );
+        assert!(t.contains("owner:home-a@home-a.example.test"), "{t}");
+        assert!(
+            t.contains("Trusted spaces › home-b") && t.contains(&hash[..12]),
+            "{t}"
+        );
+        assert!(!t.contains(&hash) && !t.contains("value-of-the-example-key"));
     }
 
     /// `pigeon status` lists each secret slot as set or not, never more.
