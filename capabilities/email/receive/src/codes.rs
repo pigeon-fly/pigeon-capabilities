@@ -14,6 +14,8 @@ pub const FORWARD_NOTHING: Code = Code::new("email.receive.forward_nothing");
 pub const RECEIVES_NOTHING: Code = Code::new("email.receive.receives_nothing");
 /// The domain is not a DNS name.
 pub const DOMAIN: Code = Code::new("email.receive.domain");
+/// `domain` and `domains` both set, or a mail domain named twice.
+pub const DOMAINS: Code = Code::new("email.receive.domains");
 /// A change to the settings does not apply (an address already listed, one not listed).
 pub const CHANGE: Code = Code::new("email.receive.change");
 
@@ -55,6 +57,10 @@ pub const ALL: &[(Code, &str)] = &[
         "No address listed and the catch-all off: nothing is received.",
     ),
     (DOMAIN, "The domain is not a DNS name."),
+    (
+        DOMAINS,
+        "`domain` and `domains` are both set, or a mail domain is named twice.",
+    ),
     (CHANGE, "A change to the settings does not apply."),
     (NOT_SET_UP, "The space does not receive mail."),
     (

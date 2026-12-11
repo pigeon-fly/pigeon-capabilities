@@ -4,4 +4,4 @@ input = { space = "home-a", primary_zone = "example.test", options = { addresses
 
 [expect]
 exact = true
-output = { space = "home-a", enabled = true, domain = "example.test", addresses = ["hello"], catch_all = true, forward_to = "user@example-b.test", forward_scope = "listed", verified = true, mailboxes = ["hello", "catch-all"], problems = [] }
+output = { space = "home-a", enabled = true, domain = "example.test", addresses = ["hello"], catch_all = true, forward_to = "user@example-b.test", forward_scope = "listed", verified = true, mailboxes = ["hello", "catch-all"], domains = [{ domain = "example.test", addresses = ["hello"], catch_all = true, forward_to = "user@example-b.test", forward_scope = "listed" }], problems = [] }

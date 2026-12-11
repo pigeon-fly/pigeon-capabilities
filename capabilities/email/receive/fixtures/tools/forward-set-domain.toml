@@ -1,0 +1,6 @@
+summary = "Forwarding one mail domain's mail sets that row's destination and scope; the top level stays."
+tool = "forward_set"
+input = { space = "home-a", options = { addresses = ["mail"], forward_to = "a@example.org", domains = { "example-b.test" = {}, "example-c.test" = {} } }, domain = "example-c.test", to = "B@Example.org", scope = "all" }
+
+[expect]
+output = { subjects = [{ to = { space = { id = "home-a" }, capability = "email.receive", tool = "forward_set" }, change = { options = { addresses = ["mail"], catch_all = true, forward_to = "a@example.org", forward_scope = "listed", domains = { "example-b.test" = {}, "example-c.test" = { forward_to = "b@example.org", forward_scope = "all" } } } } }] }

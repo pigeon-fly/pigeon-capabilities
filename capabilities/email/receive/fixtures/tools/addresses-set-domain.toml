@@ -1,0 +1,6 @@
+summary = "Listing an address on one mail domain sets that row's addresses (from the top-level ones it inherited), and nothing else."
+tool = "addresses_set"
+input = { space = "home-a", options = { addresses = ["mail"], domains = { "example-b.test" = {}, "example-c.test" = {} } }, domain = "Example-C.test", add = ["orders"], catch_all = false }
+
+[expect]
+output = { subjects = [{ to = { space = { id = "home-a" }, capability = "email.receive", tool = "addresses_set" }, change = { options = { addresses = ["mail"], catch_all = true, domains = { "example-b.test" = {}, "example-c.test" = { addresses = ["mail", "orders"], catch_all = false } } } } }] }

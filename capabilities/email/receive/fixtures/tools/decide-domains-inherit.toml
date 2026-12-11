@@ -1,0 +1,9 @@
+summary = "A row that sets nothing receives with the top-level values: example-b.test's catch-all mail is forwarded, all, to the top-level destination."
+tool = "decide"
+input.options = { addresses = ["mail"], forward_to = "a@example.org", forward_scope = "all", domains = { "example-b.test" = {}, "example-c.test" = { forward_to = "b@example.org" } } }
+input.context = { space = "home-a", primary_zone = "example.test", verified = true }
+input.envelope = { from = "sender@example.org", to = "orders@example-b.test", size = 100 }
+
+[expect]
+exact = true
+output = { verdict = "accept", domain = "example-b.test", mailbox = "catch-all", to = "orders@example-b.test", path = "buffered", forward = { to = "a@example.org", header = { name = "X-Pigeon-Data", value = "home-a" } }, why = ["catch_all", "forward_all"] }

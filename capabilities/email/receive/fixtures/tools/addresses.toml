@@ -4,4 +4,4 @@ input = { primary_zone = "example.test", options = { addresses = ["hello"], forw
 
 [expect]
 exact = true
-output = { domain = "example.test", addresses = [{ address = "hello@example.test", mailbox = "hello", forwarded = true, forward_to = "user@example-b.test" }, { address = "*@example.test", mailbox = "catch-all", forwarded = false }] }
+output = { domain = "example.test", addresses = [{ address = "hello@example.test", domain = "example.test", mailbox = "hello", forwarded = true, forward_to = "user@example-b.test" }, { address = "*@example.test", domain = "example.test", mailbox = "catch-all", forwarded = false }], domains = [{ domain = "example.test", addresses = ["hello"], catch_all = true, forward_to = "user@example-b.test", forward_scope = "listed" }] }

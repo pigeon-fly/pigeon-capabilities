@@ -1,0 +1,8 @@
+summary = "The same local part on a domain whose row leaves the catch-all on is the catch-all's."
+tool = "decide"
+input.options = { addresses = ["mail"], domains = { "example-b.test" = {}, "example-c.test" = { catch_all = false } } }
+input.context = { space = "home-a", primary_zone = "example.test", verified = true }
+input.envelope = { from = "sender@example.org", to = "orders@example-b.test", size = 100 }
+
+[expect]
+output = { verdict = "accept", domain = "example-b.test", mailbox = "catch-all", why = ["catch_all", "no_forward"] }
