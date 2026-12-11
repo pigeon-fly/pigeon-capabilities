@@ -653,6 +653,65 @@ mod apply {
     }
 
     #[test]
+    fn email_routing_off_is_its_delete_then_each_record_left() {
+        let a = Account::new(ACCOUNT);
+        let mut ids = Ids::default();
+        let dns = |id: &str, kind: &str, content: &str| DnsId {
+            zone: "zone-a".into(),
+            id: id.into(),
+            kind: kind.into(),
+            content: content.into(),
+        };
+        ids.dns.insert(
+            "rough-pear.example.test".into(),
+            vec![
+                dns("dns-mx", "MX", "route1.mx.cloudflare.net"),
+                dns(
+                    "dns-spf",
+                    "TXT",
+                    "\"v=spf1 include:_spf.mx.cloudflare.net ~all\"",
+                ),
+                dns("dns-web", "AAAA", "100::"),
+            ],
+        );
+        let step: Step = serde_json::from_value(json!({
+            "step": "disable_email_routing", "zone": "rough-pear.example.test",
+            "zone_id": "zone-a", "removes": [
+                {"name": "rough-pear.example.test", "type": "MX",
+                 "content": "route1.mx.cloudflare.net"},
+                {"name": "rough-pear.example.test", "type": "TXT",
+                 "content": "v=spf1 include:_spf.mx.cloudflare.net ~all"},
+            ]
+        }))
+        .expect("a step");
+        let c = calls(&a, &Seen::default(), &ids, &step).expect("calls");
+        assert_eq!(
+            paths(&c),
+            [
+                "Delete /zones/zone-a/email/routing/dns",
+                "Delete /zones/zone-a/dns_records/dns-mx",
+                "Delete /zones/zone-a/dns_records/dns-spf",
+            ]
+        );
+        match &c[0].request.body {
+            crate::http::Body::Json(v) => {
+                assert_eq!(v, &json!({"name": "rough-pear.example.test"}))
+            }
+            other => panic!("{other:?}"),
+        }
+        // A record the provider removed already is done.
+        let gone = Response::new(
+            404,
+            json!({"success": false, "errors": [{"code": 81044, "message": "Record does not exist."}], "result": null}).to_string(),
+        );
+        assert!((c[1].read)(&gone).is_ok());
+        assert!(
+            (c[0].read)(&gone).is_err(),
+            "Email Routing's own delete must succeed"
+        );
+    }
+
+    #[test]
     fn an_upload_is_the_hosts_with_its_bindings() {
         let step: Step = serde_json::from_value(json!({
             "step": "upload_worker", "name": "worker-a", "module": "v1:00", "routes": "v1:00",

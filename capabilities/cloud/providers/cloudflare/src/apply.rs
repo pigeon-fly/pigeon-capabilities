@@ -127,6 +127,29 @@ pub fn calls(
         Step::EnableEmailRouting { zone, zone_id, .. } => {
             one(account.enable_routing(zone_id, zone))
         }
+        // Off, then each record it wrote that the read found, should the provider leave one:
+        // gone already is done.
+        Step::DisableEmailRouting {
+            zone,
+            zone_id,
+            removes,
+        } => {
+            let mut out = vec![account.disable_routing(zone_id, zone)];
+            for r in removes {
+                let Some(found) = ids.dns.get(&r.name.to_ascii_lowercase()) else {
+                    continue;
+                };
+                out.extend(
+                    found
+                        .iter()
+                        .filter(|d| {
+                            d.zone == *zone_id && d.matches(Some(&r.kind), Some(&r.content))
+                        })
+                        .map(|d| account.delete_dns_if_there(&d.zone, &d.id)),
+                );
+            }
+            Ok(out)
+        }
         Step::SetMailRule {
             zone_id,
             matches,

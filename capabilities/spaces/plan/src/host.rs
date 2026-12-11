@@ -122,6 +122,7 @@ pub fn stage_of(step: &Step) -> Stage {
         | Step::AddRelyingParty { .. }
         | Step::RemoveRelyingParty { .. } => Stage::Domains,
         Step::EnableEmailRouting { .. }
+        | Step::DisableEmailRouting { .. }
         | Step::SetMailRule { .. }
         | Step::RemoveMailRule { .. }
         | Step::AddDestination { .. }

@@ -2046,7 +2046,10 @@ and the lending key, while its custom domains, Email Routing and catch-all read 
 own lease plans like any lease, ruled to the space's own Worker, with no origin and no forward
 destination of its own. A registration (`for = []`) plans nothing; once no row serves a zone, its
 wildcard, route and wildcard MX and SPF are removed, and a name that drops `mail` loses its rule
-and records (only what pigeon's ledger holds). Its Email Routing stays on with no rule, as a plan
-never turns Email Routing off: step 8's "removes each name's subdomain Email Routing" is its rule
-and records. A borrower without a zone still lends nothing. Today's three shapes plan to the same
+and records (only what pigeon's ledger holds) and its Email Routing: `disable_email_routing`
+turns it off, and the provider removes the MX and SPF it wrote at the name, so the old name
+answers no mail lookup (spaces.plan 0.8.1, cloud.cloudflare 0.4.2: `DELETE
+/zones/{zone}/email/routing/dns` with the name, then any of those records left; cloud.tokens
+0.1.5). Only a name the ledger holds, never a zone's apex, whose Email Routing and catch-all stay.
+A borrower without a zone still lends nothing. Today's three shapes plan to the same
 digests as before (`spaces/plan/tests/zone_lender.rs`).

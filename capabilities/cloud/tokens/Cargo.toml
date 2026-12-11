@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-cloud-tokens"
 description = "cloud.tokens: the short-lived Cloudflare tokens an executor mints per approved plan: what its steps need, the mint body, names and the sweep."
-version = "0.1.4"
+version = "0.1.5"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

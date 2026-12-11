@@ -45,7 +45,7 @@ Tools (read): `needs`, `mint_body`, `parse_name`, `sweep`, `ceiling`.
 | `add_dns`, `remove_dns` | — | DNS Write |
 | `add_route` (zone id), `remove_route` (by pattern) | — | Workers Routes Write |
 | `register_client`, `remove_client`, `add_relying_party`, `remove_relying_party` | — (the host's) | — |
-| `enable_email_routing` | — | Zone Settings Write, DNS Write |
+| `enable_email_routing`, `disable_email_routing` | — | Zone Settings Write, DNS Write |
 | `set_mail_rule`, `remove_mail_rule` | — | Email Routing Rules Write |
 | `add_destination`, `remove_destination` | Email Routing Addresses Write | — |
 

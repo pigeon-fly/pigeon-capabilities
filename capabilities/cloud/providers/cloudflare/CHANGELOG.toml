@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.2"
+summary = "Email Routing off for a name (plan.md L, step 8): `Account::disable_routing(zone, name)`, `DELETE /zones/{zone}/email/routing/dns` with the name, Cloudflare's \"Disable Email Routing\" and the delete of what `enable_routing` posts; `Account::delete_dns_if_there` (a record already gone is done). `apply::calls` answers spaces.plan's `disable_email_routing` with that delete, then the delete of each record it lists that the read found, should the provider leave one."
+
+[[entry]]
 version = "0.4.1"
 summary = "Clearing a Worker secret (plan.md F2): `executor::DeleteSecret`, a job that checks the name as `PutSecret` does (`check_secret_name`: never the runtime's own), mints a token for Workers Scripts Write alone, deletes the secret (`Account::delete_secret`; one already gone is cleared) and revokes the token. Also tested and documented (B10): settings without `[buckets] content` bind no `CONTENT`, and the `Importer` is bound and migrated as with one; the imports use `DATA` (no change in behaviour there)."
 

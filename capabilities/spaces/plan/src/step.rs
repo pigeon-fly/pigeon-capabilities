@@ -162,6 +162,16 @@ pub enum Step {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         adds: Vec<SeenDns>,
     },
+    /// Turn Email Routing off for a name pigeon turned it on for, under zone `zone_id`: a name
+    /// lent for mail that no lease wants mail at any more. Never a zone's apex. The provider
+    /// removes the records it wrote there (its MX and SPF), listed in `removes` as the account
+    /// holds them, so the name answers no mail lookup.
+    DisableEmailRouting {
+        zone: String,
+        zone_id: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        removes: Vec<SeenDns>,
+    },
     /// Send the mail a rule matches (`*@zone`: the catch-all; `local@zone`: one address) to a
     /// Worker. `replaces` when it changes a rule pigeon set before.
     SetMailRule {
@@ -267,6 +277,7 @@ impl Step {
             Step::AddRelyingParty { .. } => "add_relying_party",
             Step::RemoveRelyingParty { .. } => "remove_relying_party",
             Step::EnableEmailRouting { .. } => "enable_email_routing",
+            Step::DisableEmailRouting { .. } => "disable_email_routing",
             Step::SetMailRule { .. } => "set_mail_rule",
             Step::RemoveMailRule { .. } => "remove_mail_rule",
             Step::AddDestination { .. } => "add_destination",
@@ -308,6 +319,7 @@ impl Step {
             | Step::DetachDomain { .. }
             | Step::RemoveDns { .. }
             | Step::RemoveRoute { .. }
+            | Step::DisableEmailRouting { .. }
             | Step::RemoveMailRule { .. }
             | Step::RemoveDestination { .. } => vec![Effect::Delete],
             Step::RemoveClient { .. } | Step::RemoveRelyingParty { .. } => vec![Effect::Revoke],
@@ -354,7 +366,7 @@ impl Step {
                 vec![]
             }
             Step::Adopt { what, name } => vec![k(what.key(), name)],
-            Step::EnableEmailRouting { zone, .. } => {
+            Step::EnableEmailRouting { zone, .. } | Step::DisableEmailRouting { zone, .. } => {
                 vec![k("routing", zone), k("mail_dns", zone)]
             }
             Step::SetMailRule { matches, .. } | Step::RemoveMailRule { matches, .. } => {
@@ -520,6 +532,17 @@ impl Step {
             Step::EnableEmailRouting { zone, adds, .. } => format!(
                 "turn on Email Routing for {zone}: the provider adds {}",
                 adds.iter()
+                    .map(crate::mail::record_line)
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
+            Step::DisableEmailRouting { zone, removes, .. } if removes.is_empty() => format!(
+                "turn off Email Routing for {zone}: the provider removes its MX and SPF records"
+            ),
+            Step::DisableEmailRouting { zone, removes, .. } => format!(
+                "turn off Email Routing for {zone}: the provider removes {}",
+                removes
+                    .iter()
                     .map(crate::mail::record_line)
                     .collect::<Vec<_>>()
                     .join("; ")

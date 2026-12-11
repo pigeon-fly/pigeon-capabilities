@@ -1,6 +1,7 @@
 //! A space that borrows its name and lends names on a zone of its own (plan.md L3): its host
 //! carries a lender's steps for its own zone beside the zone's own; a registration
-//! (`for = []`) plans nothing, and the last row serving drops the wildcard; a borrower without
+//! (`for = []`) plans nothing, and the last row serving drops the wildcard; a name no longer
+//! lent for mail has its Email Routing turned off (never a zone's own); a borrower without
 //! a zone lends nothing; the shapes spaces have today plan as before.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -374,6 +375,10 @@ impl World {
                         records: adds.clone(),
                     });
                 }
+                Step::DisableEmailRouting { zone, removes, .. } => {
+                    a.dns.retain(|d| !removes.contains(d));
+                    a.routing.retain(|r| r.zone != *zone);
+                }
                 Step::SetMailRule {
                     matches, worker, ..
                 } => {
@@ -610,15 +615,22 @@ fn dropping_mail_from_one_row_removes_only_that_names_mail() {
         &p,
         |s| matches!(s, Step::RemoveDns { name, .. } if *name == format!("*.{host}"))
     ));
-    // Its Email Routing stays on, with no rule; the other name and the zone keep theirs.
-    assert!(has(&p, |s| matches!(s, Step::Keep { what, name, .. }
-        if what == "Email Routing" && name == host)));
+    // Its Email Routing goes off, and with it the MX and SPF the provider wrote at the name;
+    // the other name and the zone keep theirs.
+    assert!(routing_off(&p, host, "zone-b"), "{:#?}", p.lines);
+    assert!(!has(
+        &p,
+        |s| matches!(s, Step::Keep { what, .. } if what == "Email Routing")
+    ));
     let removed: Vec<String> = space_steps(&p)
         .into_iter()
         .filter(|s| {
             matches!(
                 s,
-                Step::RemoveDns { .. } | Step::RemoveRoute { .. } | Step::RemoveMailRule { .. }
+                Step::RemoveDns { .. }
+                    | Step::RemoveRoute { .. }
+                    | Step::RemoveMailRule { .. }
+                    | Step::DisableEmailRouting { .. }
             )
         })
         .map(Step::line)
@@ -637,6 +649,115 @@ fn dropping_mail_from_one_row_removes_only_that_names_mail() {
             p.lines
         );
     }
+    assert!(ok(&p, "Email Routing", "rough-pear.example-b.test"));
+    assert!(ok(&p, "Email Routing", "example-b.test"));
+
+    // Applied, the name answers no mail lookup, and the plan is in step.
+    w.apply(&p);
+    assert!(
+        w.account.dns.iter().all(
+            |d| !(d.name == host || d.name.ends_with(&format!(".{host}"))) || d.kind == "AAAA"
+        ),
+        "{:#?}",
+        w.account.dns
+    );
+    assert!(!w.ledger.email_routing.iter().any(|z| z == host));
+    let again = w.plan();
+    assert!(again.changes().next().is_none(), "{:#?}", again.lines);
+}
+
+/// Email Routing turned off for `host` under zone `zone_id`, removing its MX and SPF.
+fn routing_off(p: &HostPlan, host: &str, zone_id: &str) -> bool {
+    has(p, |s| match s {
+        Step::DisableEmailRouting {
+            zone,
+            zone_id: z,
+            removes,
+        } => {
+            zone == host
+                && z == zone_id
+                && removes.iter().filter(|d| d.kind == "MX").count() == 3
+                && removes
+                    .iter()
+                    .any(|d| d.kind == "TXT" && d.content.contains("_spf.mx.cloudflare.net"))
+                && removes.iter().all(|d| d.name == host)
+        }
+        _ => false,
+    })
+}
+
+#[test]
+fn a_name_off_mail_is_turned_off_from_its_records_alone() {
+    // The account read names a lent name's Email Routing only while it is lent for mail: once
+    // the row drops `mail`, the name's MX and SPF are what show it on.
+    let mut w = zone_lender_today();
+    w.settle();
+    let host = "soft-plum.example-b.test";
+    w.account.routing.retain(|r| r.zone != host);
+    w.record
+        .lend
+        .iter_mut()
+        .find(|l| l.name == "soft-plum")
+        .unwrap()
+        .uses = vec!["site".into()];
+    let p = w.plan();
+    assert!(!p.stopped, "{:#?}", p.lines);
+    assert!(routing_off(&p, host, "zone-b"), "{:#?}", p.lines);
+    let step = space_steps(&p)
+        .into_iter()
+        .find(|s| matches!(s, Step::DisableEmailRouting { .. }))
+        .unwrap();
+    assert_eq!(step.effects(), [pigeon_kit::declare::Effect::Delete]);
+    assert_eq!(
+        step.observes(),
+        [format!("routing:{host}"), format!("mail_dns:{host}")]
+    );
+    assert!(
+        step.line().starts_with(&format!(
+            "turn off Email Routing for {host}: the provider removes MX"
+        )),
+        "{}",
+        step.line()
+    );
+
+    // Already off by hand, with its records gone: nothing to do for it.
+    w.account.dns.retain(|d| d.name != host || d.kind == "AAAA");
+    let p = w.plan();
+    assert!(!has(&p, |s| matches!(s, Step::DisableEmailRouting { .. })));
+}
+
+#[test]
+fn email_routing_pigeon_did_not_turn_on_is_never_turned_off() {
+    let mut w = zone_lender_today();
+    w.settle();
+    // Another name's Email Routing, on by hand: its records and routing are there, and pigeon's
+    // ledger does not hold it.
+    let other = "elsewhere.example-b.test";
+    for d in pigeon_spaces_names::plan::DnsRecord::mail(other) {
+        w.account.dns.push(SeenDns {
+            name: d.name,
+            kind: d.kind,
+            content: d.content,
+            proxied: d.proxied,
+        });
+    }
+    w.account.routing.push(SeenRouting {
+        zone: other.into(),
+        enabled: true,
+        records: vec![],
+    });
+    for l in &mut w.record.lend {
+        l.uses = vec!["site".into()];
+    }
+    let p = w.plan();
+    assert!(!p.stopped, "{:#?}", p.lines);
+    for host in ["rough-pear.example-b.test", "soft-plum.example-b.test"] {
+        assert!(routing_off(&p, host, "zone-b"), "{host}: {:#?}", p.lines);
+    }
+    assert!(p.lines.iter().all(|l| !l.contains(other)), "{:#?}", p.lines);
+    // The zone's own Email Routing and catch-all are as they were.
+    assert!(ok(&p, "Email Routing", "example-b.test"));
+    assert!(ok(&p, "mail rule", "*@example-b.test"));
 }
 
 #[test]
@@ -694,6 +815,15 @@ fn a_registration_plans_nothing_and_the_last_one_serving_drops_the_wildcard() {
             |s| matches!(s, Step::RemoveDns { name, .. } if name == host)
         ));
     }
+    // Each name's Email Routing goes off; the apex's Email Routing and catch-all stay.
+    for host in ["rough-pear.example.test", "soft-plum.example.test"] {
+        assert!(routing_off(&p, host, "zone-a"), "{host}: {:#?}", p.lines);
+    }
+    assert!(!has(
+        &p,
+        |s| matches!(s, Step::DisableEmailRouting { zone, .. } if zone == "example.test")
+    ));
+    assert!(ok(&p, "Email Routing", "example.test"));
     for host in ["example.test", "www.example.test"] {
         assert!(ok(&p, "custom domain", host));
     }
@@ -723,6 +853,8 @@ fn a_registration_plans_nothing_and_the_last_one_serving_drops_the_wildcard() {
     );
     assert!(w.account.dns.iter().any(|d| d.kind == "CAA"));
     assert!(w.account.dns.iter().all(|d| !d.name.contains("rough-pear")));
+    assert!(w.account.dns.iter().all(|d| !d.name.contains("soft-plum")));
+    assert_eq!(w.ledger.email_routing, ["example.test"]);
 }
 
 #[test]

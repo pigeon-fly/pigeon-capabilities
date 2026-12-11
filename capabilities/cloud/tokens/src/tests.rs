@@ -190,6 +190,14 @@ fn table() -> Vec<Row> {
         ),
         (
             step(
+                json!({"step": "disable_email_routing", "zone": "rough-pear.example.test", "zone_id": Z1}),
+            ),
+            &[],
+            &[ZONE_SETTINGS_WRITE, DNS_WRITE],
+            Some(Z1),
+        ),
+        (
+            step(
                 json!({"step": "set_mail_rule", "zone_id": Z1, "matches": "*@example.test", "worker": w, "replaces": false}),
             ),
             &[],
@@ -229,8 +237,8 @@ fn its_declaration_checks() {
 fn the_table_covers_every_step() {
     let t = table();
     let names: std::collections::BTreeSet<&str> = t.iter().map(|(s, ..)| s.name()).collect();
-    assert_eq!(names.len(), 26, "one of each step");
-    assert_eq!(t.len(), 26);
+    assert_eq!(names.len(), 27, "one of each step");
+    assert_eq!(t.len(), 27);
 }
 
 #[test]
