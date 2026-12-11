@@ -10,6 +10,11 @@ Component `buckets.import`, layer 4 (Job), depending on `buckets`, `buckets.s3`,
   continuation, `skip_over`, shard, `only_over` / `only_keys` / `keys` pick-ups, `revalidate`
   and `reopen_kept_archives`. `takes`, `past_last_key`, `picks_up`, `stop_at_ms` (five
   minutes or a tenth before the approved end), `start_after`, `shards`, `check`.
+- **Shards** (plan.md T4). A start with `shards = n` (1 to 8) is approved whole and run as
+  `JobSpec::shards(n)`: `<run>-s0` … `<run>-s<n-1>`, each listing the whole source and taking
+  its own keys (`shard_of`), with its part of the approved bytes and writes (`split`, adding up
+  to the approved exactly) and the full minutes. A restart of a sharded run carries each
+  shard's checkpoint in `resumes`. The machine never runs a sharded job whole.
 - **Machine.** `Import` asks its host (`Ask`): `list` a page, `lookup` its keys in the index,
   `stage` (read and hash: SHA-256 and BLAKE3, and with the job's `fingerprints` a text's
   SimHash, `content::simhash`) an object, `open` a zip it holds whole, `head` its blob key, `put` it create-only (single, or in

@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.9"
+summary = "`imports::start_job` carries the start form's `shards` into the job (plan.md T4; one shard is none, as before), so `pigeon import start --shards N` and the console's form propose the same subject and the passkey approves the count. Built with `web.console` 0.9.0 and `buckets.import` 0.4.2."
+
+[[entry]]
 version = "0.1.8"
 summary = "`imports`: a hosted import's start made one way for the console's start form and `pigeon import start` (plan.md I2): `start_job` (the form's job: its S3 source into the settings' content bucket on the account's R2, under a new run id), `check_job` (`buckets.import`'s `check`), `start_subject` and `check_start`, and `r2_endpoint`. `console::FEATURE_RESTART` (`restart`) in the status's `FEATURES`: a proposer key proposes a stopped run's continuation at `RUN_RESTART`. Depends on `buckets.import` and `web.console` (no new third-party crate)."
 

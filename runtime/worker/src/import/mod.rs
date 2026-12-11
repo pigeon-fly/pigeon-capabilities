@@ -15,8 +15,22 @@
 //!   ([`Host::admit`]) and marks it `running`; `/stop {run}` marks it to stop after the object
 //!   in hand (`Import::stop_now`). The alarm also takes every kept run that is `queued` or
 //!   `stopping` ([`Host::pick_up`]): a lost order loses nothing.
-//! - **Slices.** The alarm steps each running run in turn for at most [`SLICE_MS`] or
-//!   [`SLICE_EFFECTS`] batches, whichever comes first, then saves its snapshot (and at every
+//! - **Shards** (plan.md T4). A run approved with `shards = n` (its record at `run_key`) is
+//!   split when it is taken ([`Host::take`]): its row is kept but never stepped (`RunRow::shards`),
+//!   and `<run>-s0` … `<run>-s<n-1>` are kept at `shard_key` from `JobSpec::shards`, each
+//!   admitted only as its approved parent's shard ([`Host::admit_shard`]: the parent's
+//!   approval, and the job and budget its `shards()` gives for that index, never a shard field
+//!   taken on trust), each its part of the approved bytes and writes and the full minutes. A
+//!   stop of the parent stops every shard; its record is the shards' together (status,
+//!   progress, timings, first error: [`Host::refresh`]) after each alarm that stepped them.
+//!   One index (this object's SQLite) serves every shard, so `unchanged` and `duplicate` hold
+//!   across them; two shards staging the same bytes at once may both decide `upload`: the
+//!   second put finds the blob there (create-only, or a `HEAD` before a multipart one) with
+//!   the same bytes and is done, so both lines say `upload` and one blob is kept (a multipart
+//!   completion, which takes no condition, may write the same bytes again).
+//! - **Slices.** The alarm steps its due runs together, at most [`together::AT_ONCE`], each
+//!   for at most [`SLICE_MS`], the [`SLICE_EFFECTS`] batches shared between them, within one
+//!   memory budget and one count of subrequests ([`together`]), then saves its snapshot (and at every
 //!   `checkpoint` effect), keeps the run's record (`status`, `progress`, `updated_ms`,
 //!   `error`) and re-arms: at once while work remains, at a `sleep`'s end, or after
 //!   [`SWEEP_MS`] to look for runs again. A slice is never cut inside a batch: the batch's
@@ -67,9 +81,10 @@ pub mod ports;
 pub mod s3;
 #[cfg(test)]
 mod tests;
+pub mod together;
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use futures_util::future::join;
 use pigeon_buckets::Keys;
@@ -87,10 +102,11 @@ use sha2::{Digest, Sha256};
 
 use crate::console::imports::Status;
 use crate::console::writes::import_start::Queued;
-use crate::console::writes::{RUNS, run_key};
-use crate::store::{Store, get_json, update};
+use crate::console::writes::{RUNS, RunBudget, SHARDS, run_key, shard_key};
+use crate::store::{Store, get_json, put_json, update};
 use ports::{Clock, Content, Db, Fetch, RunRow};
 use s3::S3;
+use together::{Counted, Together};
 
 pub use pigeon_buckets_import::SINGLE_MAX;
 
@@ -306,6 +322,15 @@ pub struct Host<'a, D, S, C, F, K> {
     /// Asked before each of the import's own effects runs, for tests: a failure it answers
     /// is the effect's.
     pub fault: Option<&'a Fault<'a>>,
+    /// The bytes the runs of an alarm hold at once: [`together::MEMORY_BUDGET`].
+    pub memory: u64,
+    /// The subrequests past which an alarm starts no batch: [`together::SLICE_SUBREQUESTS`].
+    pub subrequests: u32,
+    /// The most runs an alarm steps together: [`together::AT_ONCE`].
+    pub at_once: usize,
+    /// For tests: the most bytes the runs of an alarm held at once, and whether any was
+    /// admitted past the budget because every run waited.
+    pub measure: Option<&'a std::cell::Cell<(u64, bool)>>,
 }
 
 impl<'a, D, S, C, F, K> Host<'a, D, S, C, F, K>
@@ -344,15 +369,55 @@ where
             slice_effects: SLICE_EFFECTS,
             trace: None,
             fault: None,
+            memory: together::MEMORY_BUDGET,
+            subrequests: together::SLICE_SUBREQUESTS,
+            at_once: together::AT_ONCE,
+            measure: None,
+        }
+    }
+
+    /// This host with its buckets and source counted, for the runs of one alarm.
+    fn counted<'b, S2, C2, F2>(
+        &'b self,
+        state: &'b S2,
+        content: &'b C2,
+        fetch: &'b F2,
+    ) -> Host<'b, D, S2, C2, F2, K> {
+        Host {
+            space: self.space,
+            selected: self.selected,
+            content_bucket: self.content_bucket,
+            db: self.db,
+            state,
+            content,
+            fetch,
+            clock: self.clock,
+            keys: self.keys,
+            missing: self.missing,
+            scratch: self.scratch,
+            chunk: self.chunk,
+            slice_ms: self.slice_ms,
+            slice_effects: self.slice_effects,
+            trace: self.trace,
+            fault: self.fault,
+            memory: self.memory,
+            subrequests: self.subrequests,
+            at_once: self.at_once,
+            measure: self.measure,
         }
     }
 
     /// Whether the space may run `job` here: a run id that names its keys, this space's content
     /// bucket written, and the bucket the selection names read, within its prefix.
+    /// A shard's job is not admitted here: only by its parent's approval
+    /// ([`Host::admit_shard`]).
     pub fn admit(&self, job: &JobSpec) -> Result<(), String> {
         // The rest of the job is the machine's to check: one that does not is recorded failed.
         if !pigeon_content_manifest::valid_run(&job.run) {
             return Err("a run id is 1 to 96 of a-z, 0-9 and -".into());
+        }
+        if job.shard.is_some() {
+            return Err("a shard is admitted only as its approved run's shard".into());
         }
         if job.space != self.space {
             return Err(format!(
@@ -400,6 +465,24 @@ where
 
     /// `/start`: takes the kept run, or starts again one kept `idle`.
     pub async fn start(&self, run: &str) -> Result<String, String> {
+        if let Some(row) = self.db.row(run)?
+            && row.shards > 1
+        {
+            for shard in shard_ids(run, row.shards) {
+                if let Some(mut r) = self.db.row(&shard)?
+                    && r.status == Status::Idle
+                {
+                    r.status = Status::Running;
+                    r.restart = true;
+                    r.error = None;
+                    r.updated_ms = self.clock.now_ms();
+                    self.db.put_row(&r)?;
+                    self.keep(&shard, Status::Running, None, None).await;
+                }
+            }
+            self.refresh(run).await;
+            return Ok(format!("run {run}'s idle shards started again"));
+        }
         if let Some(mut row) = self.db.row(run)? {
             if row.status == Status::Idle {
                 row.status = Status::Running;
@@ -422,6 +505,11 @@ where
     /// so its files say so.
     pub async fn stop(&self, run: &str) -> Result<String, String> {
         match self.db.row(run)? {
+            Some(row) if row.shards > 1 => {
+                self.stop_shards(&row).await?;
+                self.refresh(run).await;
+                Ok(format!("run {run}'s shards stop after the object in hand"))
+            }
             Some(row) if row.status == Status::Running => {
                 self.db.ask_stop(run)?;
                 Ok(format!("run {run} stops after the object in hand"))
@@ -440,21 +528,37 @@ where
     /// Takes a kept run: refused (`failed`, with why) unless [`Host::admit`] passes; else
     /// marked `running` for the alarm.
     async fn take(&self, q: Queued, etag: Option<String>, stop: bool) -> Result<String, String> {
+        if q.parent.is_none() && q.job.shard_count() > 1 {
+            return self.split(q, etag, stop).await;
+        }
+        self.take_one(q, etag, stop).await
+    }
+
+    /// Takes a kept run of one shard, or one shard of a sharded run.
+    async fn take_one(
+        &self,
+        q: Queued,
+        etag: Option<String>,
+        stop: bool,
+    ) -> Result<String, String> {
         let run = q.run.clone();
         let now = self.clock.now_ms();
         if !matches!(q.status.as_str(), "queued" | "stopping") {
             return Ok(format!("run {run} is {}", q.status));
         }
-        let admitted = if q.job.run == run {
-            self.admit(&q.job)
-        } else {
+        let admitted = if q.job.run != run {
             Err(format!("the job is run {}, kept as {run}", q.job.run))
+        } else if q.job.shard.is_some() {
+            self.admit_shard(&q).await
+        } else {
+            self.admit(&q.job)
         };
         if self.db.row(&run)?.is_some() {
             return Ok(format!("run {run} is taken"));
         }
         let mut row = RunRow::running(&run, now);
         row.etag = etag;
+        row.parent = q.parent.clone();
         if let Err(why) = admitted {
             row.status = Status::Failed;
             row.error = Some(why.clone());
@@ -482,7 +586,7 @@ where
         error: Option<String>,
     ) {
         let now = self.clock.now_ms();
-        let r = update(self.state, &run_key(run), |q: &mut Queued| {
+        let r = update(self.state, &self.kept_key(run), |q: &mut Queued| {
             q.status = if status == Status::Running && q.status == Status::Stopping.word() {
                 Status::Stopping.word().to_owned()
             } else {
@@ -507,11 +611,22 @@ where
     /// Takes every kept run that is `queued`, and marks to stop every running one kept
     /// `stopping`. A record whose etag is the one last seen is not read again.
     pub async fn pick_up(&self) -> Result<(), String> {
-        for l in self.state.list(RUNS).await? {
+        let mut listed = Vec::new();
+        for prefix in [RUNS, SHARDS] {
+            listed.extend(
+                self.state
+                    .list(prefix)
+                    .await?
+                    .into_iter()
+                    .map(|l| (prefix, l)),
+            );
+        }
+        for (prefix, l) in listed {
             let Some(run) = l
                 .key
-                .strip_prefix(RUNS)
+                .strip_prefix(prefix)
                 .and_then(|k| k.strip_suffix(".json"))
+                .filter(|r| pigeon_content_manifest::valid_run(r))
             else {
                 continue;
             };
@@ -537,7 +652,11 @@ where
                 }
                 Some(mut r) => {
                     if r.status == Status::Running && q.status == Status::Stopping.word() {
-                        self.db.ask_stop(&r.run)?;
+                        if r.shards > 1 {
+                            self.stop_shards(&r).await?;
+                        } else {
+                            self.db.ask_stop(&r.run)?;
+                        }
                     }
                     r.etag = Some(etag);
                     self.db.put_row(&r)?;
@@ -547,15 +666,36 @@ where
         Ok(())
     }
 
-    /// The alarm: picks up kept runs, steps each due run for a slice, and answers when to
-    /// run again (Unix ms; now when work remains).
+    /// The alarm: picks up kept runs, steps the due runs together, each for a slice, sums the
+    /// sharded runs it stepped, and answers when to run again (Unix ms; now when work
+    /// remains). Every subrequest it makes is counted ([`together`]).
     pub async fn alarm(&self) -> Result<i64, String> {
+        let t = Together::default();
+        let (state, content, fetch) = (
+            Counted::new(self.state, &t.sent),
+            Counted::new(self.content, &t.sent),
+            Counted::new(self.fetch, &t.sent),
+        );
+        let host = self.counted(&state, &content, &fetch);
+        let next = host.step_due(&t).await;
+        if let Some(m) = self.measure {
+            let (peak, forced) = m.get();
+            m.set((peak.max(t.peak.get()), forced || t.forced.get()));
+        }
+        let sent = t.sent.get();
+        if sent > self.subrequests {
+            crate::log(&format!("import: an alarm made {sent} subrequests"));
+        }
+        next
+    }
+
+    /// [`Host::alarm`]'s work, on the counted ports.
+    async fn step_due(&self, t: &Together) -> Result<i64, String> {
         if let Err(e) = self.pick_up().await {
             crate::log(&format!("import: kept runs not read: {e}"));
         }
         let start = self.clock.now_ms();
         let deadline = start + self.slice_ms;
-        let mut budget = self.slice_effects;
         let mut due: Vec<RunRow> = self
             .db
             .rows()?
@@ -563,21 +703,31 @@ where
             .filter(|r| r.due(start))
             .collect();
         due.sort_by_key(|r| r.updated_ms);
-        for row in due {
-            if self.clock.now_ms() >= deadline || budget == 0 {
-                break;
-            }
+        // A run whose batch did not fit the last alarm's subrequests goes alone in this one.
+        if let Some(i) = due.iter().position(|r| r.deferred) {
+            due = vec![due.swap_remove(i)];
+        }
+        due.truncate(self.at_once.max(1));
+        t.active.set(due.len());
+        t.effects.set(self.slice_effects);
+        let parents: BTreeSet<String> = due.iter().filter_map(|r| r.parent.clone()).collect();
+        futures_util::future::join_all(due.into_iter().map(|row| async move {
             let run = row.run.clone();
-            if let Err(e) = self.slice(row, deadline, &mut budget).await {
+            if let Err(e) = self.slice(row, deadline, t).await {
                 crate::log(&format!("import {run}: {e}"));
             }
+            t.leave();
+        }))
+        .await;
+        for p in &parents {
+            self.refresh(p).await;
         }
         let now = self.clock.now_ms();
         let next = self
             .db
             .rows()?
             .iter()
-            .filter(|r| r.status == Status::Running)
+            .filter(|r| r.steps())
             .map(|r| r.wake_ms.unwrap_or(now).max(now))
             .min();
         Ok(next.unwrap_or(now + SWEEP_MS))
@@ -599,7 +749,7 @@ where
     async fn load(&self, row: &mut RunRow) -> Result<Option<Run<Import>>, String> {
         let env = self.clock.env();
         let Some(text) = self.db.snapshot(&row.run)? else {
-            let Some((q, _)) = get_json::<S, Queued>(self.state, &run_key(&row.run)).await? else {
+            let Some((q, _)) = get_json::<S, Queued>(self.state, &kept_key(row)).await? else {
                 self.fail(row.clone(), "its kept record is gone".into())
                     .await?;
                 return Ok(None);
@@ -654,7 +804,12 @@ where
     async fn continued_timings(&self, job: &JobSpec) -> Option<Timings> {
         let r = job.resume.as_ref()?;
         job.start_after()?;
-        match get_json::<S, Queued>(self.state, &run_key(&r.run)).await {
+        let key = if job.shard.is_some() {
+            shard_key(&r.run)
+        } else {
+            run_key(&r.run)
+        };
+        match get_json::<S, Queued>(self.state, &key).await {
             Ok(Some((q, _))) => q.timings,
             Ok(None) => None,
             Err(e) => {
@@ -670,12 +825,7 @@ where
     }
 
     /// Steps one run until it ends, sleeps, or the slice is spent.
-    async fn slice(
-        &self,
-        mut row: RunRow,
-        deadline: i64,
-        budget: &mut usize,
-    ) -> Result<(), String> {
+    async fn slice(&self, mut row: RunRow, deadline: i64, t: &Together) -> Result<(), String> {
         let Some(mut run) = self.load(&mut row).await? else {
             return Ok(());
         };
@@ -684,8 +834,11 @@ where
             .take()
             .and_then(|a| serde_json::from_str(&a).ok());
         row.wake_ms = None;
+        row.deferred = false;
         let mut stopped = false;
         let mut first = true;
+        // The trace entry of this run's last batch, so runs stepped together pair their own.
+        let mut traced_at: Option<usize> = None;
         let ended = loop {
             if !stopped && self.db.stop_asked(&row.run)? {
                 run.machine.stop_now();
@@ -694,11 +847,17 @@ where
             let given = outcome.take();
             let traced = given.as_ref().map(|o| json!(o));
             let step = run.step(&self.clock.env(), given);
-            if let Some(t) = self.trace
-                && let Some(last) = t.borrow_mut().last_mut()
-                && last.1.is_none()
-            {
-                last.1 = traced;
+            if let Some(tr) = self.trace {
+                let mut tr = tr.borrow_mut();
+                let entry = match traced_at.take() {
+                    Some(i) => tr.get_mut(i),
+                    None => tr.last_mut(),
+                };
+                if let Some(e) = entry
+                    && e.1.is_none()
+                {
+                    e.1 = traced;
+                }
             }
             match step {
                 Step::Done(report) => {
@@ -707,14 +866,40 @@ where
                 }
                 Step::Wait => break None,
                 Step::Do(keyed) => {
-                    if !first && (self.clock.now_ms() >= deadline || *budget == 0) {
+                    if !first && (self.clock.now_ms() >= deadline || t.effects.get() == 0) {
+                        break None;
+                    }
+                    let effects: Vec<Effect> = keyed.into_iter().map(|k| k.effect).collect();
+                    let est = self.subrequests_of(&run.machine.job, &effects);
+                    if !t.room(est, self.subrequests) {
+                        // Past this alarm's subrequests: the batch waits for the next one,
+                        // alone if it would not fit beside the others' (plan.md T4).
+                        row.deferred = est > self.subrequests / 2;
+                        break None;
+                    }
+                    let need = self.memory_of(&run.machine.job, &effects).await;
+                    let job_run = run.machine.job.run.clone();
+                    if need > 0
+                        && !t
+                            .admit(
+                                need,
+                                self.memory,
+                                || self.held(&job_run),
+                                || self.clock.now_ms() >= deadline,
+                            )
+                            .await
+                    {
+                        t.sent_for(est);
                         break None;
                     }
                     first = false;
-                    *budget = budget.saturating_sub(1);
-                    let effects: Vec<Effect> = keyed.into_iter().map(|k| k.effect).collect();
-                    self.traced(json!({ "do": effects }));
-                    match self.execute(&mut run, &effects).await {
+                    t.effects.set(t.effects.get().saturating_sub(1));
+                    traced_at = self.traced(json!({ "do": effects }));
+                    let did = self.execute(&mut run, &effects).await;
+                    t.release(need);
+                    t.observe(self.held_all());
+                    t.sent_for(est);
+                    match did {
                         Did::Answer(o) => outcome = Some(o),
                         Did::Sleep(o, wake) => {
                             row.answer = serde_json::to_string(&o).ok();
@@ -740,10 +925,12 @@ where
         }
     }
 
-    fn traced(&self, step: Value) {
-        if let Some(t) = self.trace {
-            t.borrow_mut().push((step, None));
-        }
+    /// Traces a step (for tests): its index.
+    fn traced(&self, step: Value) -> Option<usize> {
+        let t = self.trace?;
+        let mut t = t.borrow_mut();
+        t.push((step, None));
+        Some(t.len() - 1)
     }
 
     /// A run that ended: its status from the report's state.
@@ -794,7 +981,13 @@ where
                     };
                     let ms = u64::try_from(self.clock.now_ms().saturating_sub(at)).unwrap_or(0);
                     let bytes = done.as_ref().map_or(0, |(_, n)| *n);
-                    run.machine.timed(ask.name(), ms, bytes);
+                    // An object of a part or more is read in ranges: timed apart from the
+                    // small ones' round trips (plan.md T4).
+                    let name = match ask.name() {
+                        "stage" if bytes >= self.chunk => "stage_large",
+                        name => name,
+                    };
+                    run.machine.timed(name, ms, bytes);
                     done.map(|(a, _)| a)
                 }
             };
@@ -811,6 +1004,355 @@ where
             Some(w) => Did::Sleep(o, w),
             None => Did::Answer(o),
         }
+    }
+
+    /// Where `run`'s record is kept: at `shard_key` for a shard, else at `run_key`.
+    fn kept_key(&self, run: &str) -> String {
+        match self.db.row(run) {
+            Ok(Some(r)) => kept_key(&r),
+            _ => run_key(run),
+        }
+    }
+
+    /// Splits a sharded run taken (plan.md T4): checked and admitted as a whole, its shards
+    /// kept at `shard_key` from `JobSpec::shards` with their parts of its budget, its row kept
+    /// (never stepped), then each shard taken as a run of its own. Refused (`failed`, with
+    /// why) when it is not admitted or a shard's run id is another run's.
+    async fn split(&self, q: Queued, etag: Option<String>, stop: bool) -> Result<String, String> {
+        let parent = q.run.clone();
+        if !matches!(q.status.as_str(), "queued" | "stopping") {
+            return Ok(format!("run {parent} is {}", q.status));
+        }
+        if self.db.row(&parent)?.is_some() {
+            return Ok(format!("run {parent} is taken"));
+        }
+        let n = q.job.shard_count();
+        let stopping = stop || q.status == Status::Stopping.word();
+        let mut admitted = if q.job.run == parent {
+            q.job
+                .check()
+                .into_result(())
+                .map_err(|p| format!("the job: {p}"))
+                .and_then(|_| self.admit(&q.job))
+                .and_then(|_| q.job.shards(n).map_err(|p| p.to_string()))
+        } else {
+            Err(format!("the job is run {}, kept as {parent}", q.job.run))
+        };
+        let mut shards: Vec<(Queued, bool)> = Vec::new();
+        if let Ok(jobs) = &admitted {
+            for (i, job) in (0u32..).zip(jobs.iter().cloned()) {
+                let id = job.run.clone();
+                let kept = match get_json::<S, Queued>(self.state, &shard_key(&id)).await? {
+                    Some((k, _))
+                        if k.parent.as_deref() == Some(parent.as_str()) && k.key == q.key =>
+                    {
+                        Some(k)
+                    }
+                    Some(_) => {
+                        admitted = Err(format!("shard {id} is kept for another run"));
+                        break;
+                    }
+                    None => None,
+                };
+                let clash = self.state.has(&run_key(&id)).await?
+                    || self
+                        .db
+                        .row(&id)?
+                        .is_some_and(|r| r.parent.as_deref() != Some(parent.as_str()));
+                if clash {
+                    admitted = Err(format!("shard {id} is another run's id"));
+                    break;
+                }
+                let fresh = kept.is_none();
+                let s = kept.unwrap_or_else(|| Queued {
+                    run: id,
+                    job,
+                    budget: split_budget(&q.budget, n, i),
+                    status: if stopping { "stopping" } else { "queued" }.into(),
+                    progress: None,
+                    timings: None,
+                    updated_ms: None,
+                    error: None,
+                    parent: Some(parent.clone()),
+                    ..q.clone()
+                });
+                shards.push((s, fresh));
+            }
+        }
+        let mut row = RunRow::running(&parent, self.clock.now_ms());
+        row.etag = etag;
+        row.shards = n;
+        if let Err(why) = admitted {
+            row.status = Status::Failed;
+            row.error = Some(why.clone());
+            self.db.put_row(&row)?;
+            self.keep(&parent, Status::Failed, None, Some(why.clone()))
+                .await;
+            return Ok(format!("run {parent} refused: {why}"));
+        }
+        for (s, fresh) in &shards {
+            if *fresh {
+                put_json(self.state, &shard_key(&s.run), s).await?;
+            }
+        }
+        self.db.put_row(&row)?;
+        self.keep(&parent, Status::Running, None, None).await;
+        for (s, _) in shards {
+            let said = self.take_one(s, None, stopping).await?;
+            crate::log(&format!("import: {said}"));
+        }
+        self.refresh(&parent).await;
+        Ok(format!("run {parent} taken as {n} shards"))
+    }
+
+    /// Whether shard `q` is its approved parent's (plan.md T4): the parent is kept at
+    /// `run_key`, approved under the same approval and order, of as many shards, and the
+    /// shard's job and budget are exactly what the parent's `shards()` and budget give for its
+    /// index; and the parent's job is one this space may run. A shard field is never taken on
+    /// trust.
+    pub async fn admit_shard(&self, q: &Queued) -> Result<(), String> {
+        let Some(s) = &q.job.shard else {
+            return Err("not a shard".into());
+        };
+        let Some((p, _)) = get_json::<S, Queued>(self.state, &run_key(&s.parent)).await? else {
+            return Err(format!("its run {} is not kept", s.parent));
+        };
+        if p.parent.is_some() || p.run != s.parent || p.job.run != s.parent {
+            return Err(format!("{} is not an approved run", s.parent));
+        }
+        if q.parent.as_deref().is_some_and(|x| x != s.parent) {
+            return Err(format!(
+                "it is kept as a shard of another run than {}",
+                s.parent
+            ));
+        }
+        if (p.approval.as_str(), p.key.as_str(), p.subject.as_str())
+            != (q.approval.as_str(), q.key.as_str(), q.subject.as_str())
+        {
+            return Err(format!("it was not approved with run {}", s.parent));
+        }
+        let n = p.job.shard_count();
+        if n != s.count || n <= 1 {
+            return Err(format!("run {} is not of {} shards", s.parent, s.count));
+        }
+        let jobs = p.job.shards(n).map_err(|e| e.to_string())?;
+        if jobs.get(s.index as usize) != Some(&q.job) {
+            return Err(format!(
+                "its job is not shard {} of run {}'s approved job",
+                s.index, s.parent
+            ));
+        }
+        if q.budget != split_budget(&p.budget, n, s.index) {
+            return Err(format!(
+                "its budget is not its part of run {}'s approved budget",
+                s.parent
+            ));
+        }
+        self.admit(&p.job)
+    }
+
+    /// Asks every shard of sharded run `row` to stop after the object in hand: marked so in
+    /// the Importer and in its record (`stopping`); one not yet taken is taken to stop.
+    async fn stop_shards(&self, row: &RunRow) -> Result<(), String> {
+        let now = self.clock.now_ms();
+        for shard in shard_ids(&row.run, row.shards) {
+            if let Some(r) = self.db.row(&shard)?
+                && r.status == Status::Running
+            {
+                self.db.ask_stop(&shard)?;
+            }
+            let r = update(self.state, &shard_key(&shard), |q: &mut Queued| {
+                if !Status::from_word(&q.status).is_some_and(Status::stoppable) {
+                    return Ok(false);
+                }
+                q.status = Status::Stopping.word().to_owned();
+                q.stop_asked_ms = Some(now);
+                Ok(true)
+            })
+            .await;
+            if let Err(e) = r {
+                crate::log(&format!("import {shard}: its stop was not kept: {e}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Keeps sharded run `parent`'s row and record as its shards are together (plan.md T4):
+    /// running while any shard is queued, running or stopping; else idle, stopped, failed or
+    /// done, the first of those any shard is in (abandoned only when every shard is); the
+    /// objects decided and the timings summed, and the first shard's error. A parent the
+    /// owner abandoned stays so. Logged when it is not kept: the next alarm keeps it again.
+    pub async fn refresh(&self, parent: &str) {
+        if let Err(e) = self.refresh_or(parent).await {
+            crate::log(&format!("import {parent}: its shards were not summed: {e}"));
+        }
+    }
+
+    async fn refresh_or(&self, parent: &str) -> Result<(), String> {
+        let Some(mut row) = self.db.row(parent)? else {
+            return Ok(());
+        };
+        if row.shards <= 1 {
+            return Ok(());
+        }
+        let now = self.clock.now_ms();
+        let mut statuses = Vec::new();
+        let mut done = 0u64;
+        let mut timings: Option<Timings> = None;
+        let mut error = None;
+        for shard in shard_ids(parent, row.shards) {
+            let kept = get_json::<S, Queued>(self.state, &shard_key(&shard))
+                .await?
+                .map(|(q, _)| q);
+            let in_db = self.db.row(&shard)?.map(|r| r.status);
+            let status = match &kept {
+                Some(q) if q.status == Status::Abandoned.word() => Status::Abandoned,
+                _ => in_db.unwrap_or(Status::Queued),
+            };
+            statuses.push(status);
+            if let Some(q) = kept {
+                done += q.progress.as_ref().map_or(0, |p| p.done);
+                if let Some(t) = &q.timings {
+                    timings.get_or_insert_with(Timings::default).sum(t);
+                }
+                if error.is_none()
+                    && let Some(e) = q.error
+                {
+                    error = Some(format!("shard {shard}: {e}"));
+                }
+            }
+        }
+        if let Some(t) = timings.as_mut() {
+            t.objects_per_s = pigeon_buckets_import::steady(t.objects_per_s);
+            t.bytes_per_s = pigeon_buckets_import::steady(t.bytes_per_s);
+        }
+        let status = together_status(&statuses);
+        if row.status != Status::Abandoned {
+            row.status = status;
+        }
+        row.error = error.clone();
+        row.updated_ms = now;
+        self.db.put_row(&row)?;
+        let progress = Progress {
+            unit: "objects".into(),
+            done,
+            total: None,
+            label: pigeon_kit::env::format_time(now),
+        };
+        update(self.state, &run_key(parent), |q: &mut Queued| {
+            let kept = q.status.as_str();
+            if kept != Status::Abandoned.word()
+                && !(status == Status::Running && kept == Status::Stopping.word())
+            {
+                q.status = status.word().to_owned();
+            }
+            q.progress = Some(progress.clone());
+            q.timings = timings.clone().filter(|t| !t.is_empty());
+            q.updated_ms = Some(now);
+            q.error = error.clone();
+            Ok(true)
+        })
+        .await?;
+        Ok(())
+    }
+
+    /// The bytes `run` holds in the isolate (its object or member and the zip it walks), and
+    /// the bytes the other runs do.
+    fn held(&self, run: &str) -> (u64, u64) {
+        let zip = zip_slot(run);
+        self.scratch
+            .borrow()
+            .iter()
+            .fold((0, 0), |(own, others), (k, v)| {
+                let n = in_memory(v);
+                if k == run || *k == zip {
+                    (own + n, others)
+                } else {
+                    (own, others + n)
+                }
+            })
+    }
+
+    /// The bytes every run holds in the isolate.
+    fn held_all(&self) -> u64 {
+        self.scratch.borrow().values().map(in_memory).sum()
+    }
+
+    /// The bytes a batch will hold beside what its run holds (plan.md T4): an object's listed
+    /// size, or two parts for one of a part or more (read in ranges, one range read while the
+    /// one before is uploaded); a member's size; a zip not held, a part; a `put` of an object
+    /// of a part or more, two parts. Before a `stage` the run lets go of what the stage would
+    /// let go of first, so it never waits on itself.
+    async fn memory_of(&self, job: &JobSpec, effects: &[Effect]) -> u64 {
+        let run = &job.run;
+        let two = self.chunk.saturating_mul(2);
+        for e in effects {
+            let Effect::Ask(ask) = e else {
+                continue;
+            };
+            match ask {
+                Ask::Stage {
+                    size, member: None, ..
+                } => {
+                    self.drop_stage(run).await;
+                    return if *size >= self.chunk {
+                        two
+                    } else {
+                        (*size).max(1)
+                    };
+                }
+                Ask::Stage {
+                    size,
+                    member: Some(_),
+                    ..
+                } => {
+                    self.drop_held(run).await;
+                    return (*size).min(two).max(1);
+                }
+                Ask::Open { from, .. } => {
+                    let scratch = self.scratch.borrow();
+                    let held = [run.clone(), zip_slot(run)]
+                        .iter()
+                        .any(|k| scratch.get(k).is_some_and(|s| s.from() == from));
+                    return if held { 0 } else { self.chunk };
+                }
+                Ask::Put { size, .. } if *size >= self.chunk => return two,
+                _ => {}
+            }
+        }
+        0
+    }
+
+    /// At most how many subrequests a batch makes (plan.md T4): one for a listing, a `HEAD`
+    /// or a run file; two for a manifest part; an object's ranged reads (and, staged, each
+    /// part's upload, its start and end); a put's writes and checks (an object of a part or
+    /// more: its stage read and each part uploaded, and its stage read again from the source
+    /// if the isolate lost it). The index is SQLite: none.
+    pub fn subrequests_of(&self, job: &JobSpec, effects: &[Effect]) -> u32 {
+        let parts = |size: u64| {
+            u32::try_from(size / self.chunk.max(1))
+                .unwrap_or(u32::MAX)
+                .saturating_add(1)
+        };
+        effects
+            .iter()
+            .map(|e| match e {
+                Effect::Common(_) => 0,
+                Effect::Ask(ask) => match ask {
+                    Ask::List { .. } | Ask::Head { .. } | Ask::Record { .. } => 1,
+                    Ask::Lookup { .. } => 0,
+                    Ask::Write { .. } | Ask::Open { .. } => 2,
+                    Ask::Stage {
+                        member: Some(_), ..
+                    } => 2,
+                    Ask::Stage { size, .. } if *size < self.chunk => 1,
+                    Ask::Stage { size, .. } if job.dry_run => parts(*size).saturating_add(1),
+                    Ask::Stage { size, .. } => parts(*size).saturating_mul(2).saturating_add(4),
+                    Ask::Put { size, .. } if *size < self.chunk => 4,
+                    Ask::Put { size, .. } => parts(*size).saturating_mul(3).saturating_add(6),
+                },
+            })
+            .fold(0u32, u32::saturating_add)
     }
 
     fn source<'j>(&self, job: &'j JobSpec) -> Result<&'j pigeon_buckets_s3::Source, Problems> {
@@ -1469,4 +2011,58 @@ where
         }
         Ok(())
     }
+}
+
+/// Where the run of `row` is kept: at `shard_key` for a shard of a sharded run.
+fn kept_key(row: &RunRow) -> String {
+    if row.parent.is_some() {
+        shard_key(&row.run)
+    } else {
+        run_key(&row.run)
+    }
+}
+
+/// The run ids of `count` shards of `parent`.
+fn shard_ids(parent: &str, count: u32) -> Vec<String> {
+    (0..count)
+        .map(|i| pigeon_buckets_import::shard_run(parent, i))
+        .collect()
+}
+
+/// Shard `index`'s part of an approved budget split between `count` shards: bytes and writes
+/// by `buckets.import::split` (adding up to the approved), the full minutes.
+pub fn split_budget(b: &RunBudget, count: u32, index: u32) -> RunBudget {
+    let part = |v: Option<u64>| v.map(|v| pigeon_buckets_import::split(v, count, index));
+    RunBudget {
+        writes: part(b.writes),
+        bytes: part(b.bytes),
+        minutes: b.minutes,
+    }
+}
+
+/// The bytes a held object keeps in the isolate: its bytes in memory, none for one staged in
+/// parts or only read.
+fn in_memory(s: &Staged) -> u64 {
+    match s {
+        Staged::Memory { bytes, .. } | Staged::Zip { bytes, .. } => bytes.len() as u64,
+        Staged::Parts { .. } | Staged::Read { .. } => 0,
+    }
+}
+
+/// A sharded run's status from its shards': running while any is queued, running or
+/// stopping; else idle, stopped, failed, done, the first any is in; abandoned when all are.
+pub fn together_status(shards: &[Status]) -> Status {
+    if shards
+        .iter()
+        .any(|s| matches!(s, Status::Queued | Status::Running | Status::Stopping))
+    {
+        return Status::Running;
+    }
+    if !shards.is_empty() && shards.iter().all(|s| *s == Status::Abandoned) {
+        return Status::Abandoned;
+    }
+    [Status::Idle, Status::Stopped, Status::Failed]
+        .into_iter()
+        .find(|w| shards.contains(w))
+        .unwrap_or(Status::Done)
 }

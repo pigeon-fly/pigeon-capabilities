@@ -182,13 +182,16 @@ pub struct Activity {
 }
 
 /// The effects a host of an import times ([`Timings::effects`]), by name: listing the source,
-/// looking keys up in the index, reading and hashing an object (or a zip's member), reading a
-/// zip's directory, `HEAD` at the destination, writing a blob (or a member's), a manifest part
-/// and a run file. A name not here is not shared beyond the space.
-pub const TIMED: [&str; 10] = [
+/// looking keys up in the index, reading and hashing an object (`stage`; `stage_large` for one
+/// of a part or more, 16 MiB, read in ranges, so a source's round trips and its throughput are
+/// apart: plan.md T4) or a zip's member, reading a zip's directory, `HEAD` at the destination,
+/// writing a blob (or a member's), a manifest part and a run file. A name not here is not
+/// shared beyond the space.
+pub const TIMED: [&str; 11] = [
     "list",
     "lookup",
     "stage",
+    "stage_large",
     "stage_member",
     "open",
     "head",
@@ -289,6 +292,18 @@ impl Timings {
         }
         self.large_objects = self.large_objects.saturating_add(earlier.large_objects);
         self.large_bytes = self.large_bytes.saturating_add(earlier.large_bytes);
+    }
+
+    /// `shard`'s timings added to these: the measure of a run's shards stepped together
+    /// (plan.md T4). Effects, objects and bytes add up, and so do the paces, since the shards
+    /// run at once; effect times overlap, so their sum may pass the wall time.
+    pub fn sum(&mut self, shard: &Timings) {
+        self.carry(shard);
+        self.objects = self.objects.saturating_add(shard.objects);
+        self.bytes_read = self.bytes_read.saturating_add(shard.bytes_read);
+        self.bytes = self.bytes.saturating_add(shard.bytes);
+        self.objects_per_s += shard.objects_per_s;
+        self.bytes_per_s += shard.bytes_per_s;
     }
 }
 
@@ -553,5 +568,23 @@ mod tests {
         later.carry(&t);
         assert_eq!(later.effects["stage"].count, 3);
         assert_eq!(later.large_objects, 1);
+        // Shards together: everything adds up, the paces too; a large stage is shared.
+        let mut together = Timings {
+            objects: 2,
+            bytes_read: 10,
+            objects_per_s: 1.5,
+            ..Timings::default()
+        };
+        let mut shard = Timings {
+            objects: 3,
+            bytes_read: 5,
+            objects_per_s: 0.5,
+            ..Timings::default()
+        };
+        shard.add("stage_large", 9, 30_000_000);
+        together.sum(&shard);
+        assert_eq!((together.objects, together.bytes_read), (5, 15));
+        assert!((together.objects_per_s - 2.0).abs() < 1e-9);
+        assert!(together.shared().effects.contains_key("stage_large"));
     }
 }

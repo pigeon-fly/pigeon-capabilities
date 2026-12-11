@@ -11,7 +11,10 @@
 //!   ([`Import::timed`], by [`Ask::name`]) and the run keeps the sum in its snapshot, its
 //!   `status.json` and its report (`content.manifest::Timings`), with the objects over one
 //!   part it decided and its pace; progress is reported at each flush as at each page.
-//! - The write `start` (effects `create` and `spend`): the job a person approves.
+//! - The write `start` (effects `create` and `spend`): the job a person approves. A job with
+//!   `shards` (plan.md T4) is approved whole and run as its shards ([`JobSpec::shards`]: each
+//!   its own keys by [`shard_of`], its part of the approved bytes and writes by [`split`],
+//!   the full minutes); the machine never runs it whole.
 //! - The write `stop` (effect `update`; it only narrows): a run ends `stopped` after the object
 //!   in hand ([`Import::stop_now`]).
 #![forbid(unsafe_code)]
@@ -22,7 +25,7 @@ pub mod machine;
 
 pub use job::{
     DestSpec, JobSpec, MAX_PARENT_RUN, MAX_SHARDS, ReopenKeptArchives, Shard, SourceSpec, shard_of,
-    shard_run, valid_shards,
+    shard_run, split, valid_shards,
 };
 pub use machine::{
     ARCHIVE_SCRATCH, ATTEMPTS, Answer, Ask, BACKOFF_MS, Budget, Current, Effect, End, File, Import,
@@ -111,7 +114,7 @@ pub fn declaration() -> Declaration {
     .tool(
         tool("shards")
             .read()
-            .describe("The jobs of a run split into 1 to 8 shards, and each key's shard.")
+            .describe("The jobs of a run split into 1 to 8 shards (its budget split between them), and each key's shard.")
             .input(obj(&["job", "count"])),
     )
     .tool(

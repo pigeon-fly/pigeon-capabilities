@@ -557,6 +557,18 @@ impl Import {
                 false,
             );
         }
+        if self.job.shard_count() > 1 {
+            // A sharded job is approved whole and run as its shards (`JobSpec::shards`).
+            return self.end(
+                env,
+                RunState::Failed,
+                Some(format!(
+                    "a job of {} shards runs as its shards, not whole",
+                    self.job.shard_count()
+                )),
+                false,
+            );
+        }
         self.stop_at_ms = self.job.stop_at_ms(self.started_ms);
         self.after = self.job.start_after();
         if let Some(r) = &self.job.resume {

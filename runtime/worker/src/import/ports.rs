@@ -35,6 +35,21 @@ pub struct RunRow {
     /// Resumed once without the idle check: the owner restarted it.
     #[serde(default)]
     pub restart: bool,
+    /// A sharded run's shard count (plan.md T4): its row is never stepped, its shards are,
+    /// and its status is theirs together. 0 for any other run.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub shards: u32,
+    /// The sharded run this one is a shard of: its record is kept at `shard_key`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// Its last batch did not fit an alarm's subrequests beside the other runs': stepped
+    /// alone in the next alarm.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deferred: bool,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl RunRow {
@@ -49,12 +64,20 @@ impl RunRow {
             etag: None,
             error: None,
             restart: false,
+            shards: 0,
+            parent: None,
+            deferred: false,
         }
+    }
+
+    /// Whether the alarm steps it: running, and not a sharded run (its shards are stepped).
+    pub fn steps(&self) -> bool {
+        self.status == Status::Running && self.shards <= 1
     }
 
     /// Whether it is stepped by the alarm at `now_ms`.
     pub fn due(&self, now_ms: i64) -> bool {
-        self.status == Status::Running && self.wake_ms.is_none_or(|w| w <= now_ms)
+        self.steps() && self.wake_ms.is_none_or(|w| w <= now_ms)
     }
 }
 

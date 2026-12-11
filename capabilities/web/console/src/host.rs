@@ -1533,7 +1533,8 @@ function startForm() {
   const num = n => { const x = v(n).value.trim(); return x === "" ? null : Number(x); };
   return { account: v("account").value.trim(), endpoint: v("endpoint").value.trim(), region: v("region").value.trim(),
     bucket: v("bucket").value.trim(), prefix: v("prefix").value, dry_run: v("dry_run").checked, max_minutes: num("max_minutes"),
-    skip_over_mib: num("skip_over_mib"), max_depth: num("max_depth"), max_entries: num("max_entries"), reason: v("reason").value.trim() };
+    skip_over_mib: num("skip_over_mib"), max_depth: num("max_depth"), max_entries: num("max_entries"), reason: v("reason").value.trim(),
+    ...(num("shards") === null ? {} : { shards: num("shards") }) };
 }
 document.addEventListener("input", ev => {
   if (ev.target instanceof Element && ev.target.closest("#run-start")) { checked = null; const b = $("#run-propose"); if (b) { b.disabled = true; } }
@@ -1595,7 +1596,8 @@ function remoteStart(el) {
   const num = n => { const x = v(n).value.trim(); return x === "" ? null : Number(x); };
   const form = { account: v("account").value.trim(), endpoint: v("endpoint").value.trim(), region: v("region").value.trim(),
     bucket: v("bucket").value.trim(), prefix: v("prefix").value, dry_run: v("dry_run").checked, max_minutes: num("max_minutes"),
-    skip_over_mib: num("skip_over_mib"), max_depth: num("max_depth"), max_entries: num("max_entries"), reason: v("reason").value.trim() };
+    skip_over_mib: num("skip_over_mib"), max_depth: num("max_depth"), max_entries: num("max_entries"), reason: v("reason").value.trim(),
+    ...(num("shards") === null ? {} : { shards: num("shards") }) };
   return { box, body: { platform: box.dataset.platform, space: box.dataset.space, form } };
 }
 document.addEventListener("input", ev => {
