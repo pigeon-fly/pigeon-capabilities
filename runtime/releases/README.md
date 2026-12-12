@@ -125,6 +125,11 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   `fetch()` to its own route on its own zone does not reach it; and a space with `[registry]`
   fetches its delegations on the first signed-in or proposer request when they were never
   fetched. The Worker only; no planning crate changed.
+- 0.13.2 plans from 0.13.0: the executor wakes the importer every 5 minutes while a run is under
+  way (an alarm only when none is set, the one Cloudflare gives up after an isolate is lost on
+  each try); Stop now ends a stopping run without its objects in hand, here and across
+  federation (web.console 0.10.3); one large object is staged or put at a time in an alarm.
+  The Worker only; no planning crate changed.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -172,3 +177,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.12.2 | `sha256:097a28b825bc6ba8d806507687a758894b847ab3530edee222640df61895d981` |
 | 0.13.0 | `sha256:61e0eff4a043ea0350b3187460b8aa6e520082ae9a56683b02d3aac57db6d5c6` |
 | 0.13.1 | `sha256:f89bb58c444b6939486833f82a8abd65da6b4640ad3326a5ac38b85a71055c00` |
+| 0.13.2 | `sha256:80dc8dcfc1fec98369e9f789743d1468ca55fcd0fa939ca0398e8592147d2453` |
