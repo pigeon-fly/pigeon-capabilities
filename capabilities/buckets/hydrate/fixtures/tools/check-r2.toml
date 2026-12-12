@@ -1,0 +1,6 @@
+summary = "A job reading an imported bucket bound to the space (kind r2, plan.md S2) checks as an S3 one does."
+tool = "check"
+input = { job = { run = "20261213-r2-home-a-home-a-temp-photos-a-2026-12-13-0a1b2c", space = "home-a", source = { kind = "r2", account = "r2:home-a", bucket = "home-a-temp-photos-a-2026-12-13", prefix = "2024/" }, dest = { endpoint = "https://00000000000000000000000000000001.r2.cloudflarestorage.com", bucket = "home-a-data" }, max_minutes = 60 } }
+
+[expect]
+output = { ok = true, picks_up = false, stop_at_ms = 1796381700000 }

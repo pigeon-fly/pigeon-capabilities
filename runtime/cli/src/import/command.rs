@@ -99,7 +99,7 @@ pub struct HostedStartArgs {
     /// The most members an archive is opened for.
     #[arg(long)]
     pub max_entries: Option<u64>,
-    /// Step it as this many shards together (1 to 8; plan.md T4): each lists the whole
+    /// Step it as this many shards together (1 to 32; plan.md T4): each lists the whole
     /// source and takes its own keys, with its part of the budget. The count is approved.
     #[arg(long)]
     pub shards: Option<u32>,
@@ -672,6 +672,7 @@ async fn start(root: &Path, a: StartArgs) -> Result<i32> {
                     bail!("a bucket's prefix is in its s3:// address")
                 }
                 SourceSpec::S3(_) => String::new(),
+                SourceSpec::R2(_) => bail!("an imported bucket is read by the space's Worker only"),
             };
             let bucket = content_bucket
                 .clone()
@@ -750,6 +751,12 @@ async fn start(root: &Path, a: StartArgs) -> Result<i32> {
             host.say = true;
             host.drive(&mut run).await
         }
+        // Read through the Worker's binding only (plan.md S2).
+        SourceSpec::R2(s) => bail!(
+            "run {} reads the imported bucket {}: the space's Worker runs it",
+            job.run,
+            s.bucket
+        ),
     };
     let ended = ended.map_err(|e| anyhow!("run {}: {e}", job.run))?;
     let Ended::Done(report) = ended else {
@@ -772,6 +779,7 @@ pub fn new_record(job: &JobSpec, prefix: &str, now_ms: i64) -> RunRecord {
     let from = match &job.source {
         SourceSpec::Local { root, .. } => root.clone(),
         SourceSpec::S3(s) => format!("s3://{}/{} at {}", s.bucket, s.prefix, s.endpoint),
+        SourceSpec::R2(s) => format!("imported bucket {}/{}", s.bucket, s.prefix),
     };
     RunRecord {
         run: job.run.clone(),

@@ -25,7 +25,10 @@ client (docs/plan.md, H1). Depends on `spaces`, `spaces.names` and `spaces.plan`
   its modules: the host uploads it with `apply::worker_bindings` (`MAIL`, `SITE`,
   `FORWARD_TO`), or with `[buckets]` `apply::bindings_for` (each bucket by its role: `SITE`,
   `GATED`, `DATA`, `AUDIT`, and `CONTENT` when named; `FORWARD_TO`; the Durable Objects
-  `EXECUTOR` and, for a space importing buckets, `IMPORTER`). `apply::migration_for` makes
+  `EXECUTOR` and, for a space importing buckets, `IMPORTER`; each imported bucket as
+  `IMPORTED_<n>`). A Worker with an importer is uploaded with `limits.cpu_ms` 300000
+  (`apply::cpu_ms_for`). `expire_bucket` sets a lifecycle rule expiring every object after a
+  day and `delete_bucket` deletes a bucket (`ExpireBucket`, `DeleteBucket`, 0.5.0). `apply::migration_for` makes
   each class once, in one migration to the last tag not reached yet (`v1`: `Executor`; `v2`:
   `Importer`), from the `migration_tag` the account read keeps.
 - Absence is an answer where it is one: a 404 reads as none for the workers.dev subdomain,

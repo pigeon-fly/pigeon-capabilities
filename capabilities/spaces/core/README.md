@@ -52,7 +52,10 @@ Component `spaces`, layer 1 (Core).
   the imports go into the data bucket, so `HostSettings::content_bucket` answers `content` when
   named and else `data`, and `content_role` the binding (`CONTENT` or `DATA`). Naming the data
   bucket under `content` is refused (one bucket, one role: leave `content` out). Without
-  `content` the settings read and plan exactly as before.
+  `content` the settings read and plan exactly as before. `imported` (0.10.0, plan.md S5): buckets
+  the space hydrates from, each bound `IMPORTED_<n>` (`imported_binding`) and never served,
+  none of the roles' and none twice; `expiring`: those of them, or ones no longer imported,
+  being removed (a lifecycle rule, then deleted).
 - Tools: `parse`, `validate`, `digest`, `diff` (reads); `set`, `share`, `lease`, `trust`
   (writes, answering the subjects to propose).
 

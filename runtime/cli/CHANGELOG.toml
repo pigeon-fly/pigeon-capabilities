@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.15.0"
+summary = "Runtime 0.15.0: `pigeon hydrate start --shards` takes 1 to 32 (each shard steps in a Durable Object of its own in the space). A selection reading an imported bucket (`imported`) runs in the space's Worker only: `pigeon hydrate` says so rather than reading it here. Plans with spaces.host 0.6.1, spaces.plan 0.9.0 and cloud.cloudflare 0.5.0 (imported buckets, their expiry and removal), so it plans from itself only."
+
+[[entry]]
 version = "0.14.0"
 summary = "Runtime 0.14.0: `pigeon import` is `pigeon hydrate` (`start`, `restart`, `status`, `stop`, a folder or `s3://` bucket, `--resume`; plan.md S3), over `buckets.hydrate` 0.5.0 (`buckets.import` renamed). `check`, `plan`, `propose` and `hydrate` refuse a record that still selects `buckets.import` with the migration (`[capabilities.\"buckets.hydrate\"]`, pin `^0.5`). Runs kept on this machine stay under `imports/<space>/` in the state folder and resume. Plans with spaces.host 0.6.0, so it plans from itself only."
 

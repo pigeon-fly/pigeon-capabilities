@@ -4,7 +4,8 @@
 //!   [`quarantine_key`].
 //! - **Kinds**: [`sniff`] by bytes, never by name; [`normalise`] a path for hints.
 //! - **Hashes**: [`Blake3`] (pure, incremental) beside SHA-256; [`simhash()`] of a text, a
-//!   hint and never decisive.
+//!   hint and never decisive. Both can be saved and taken up again ([`Blake3State`],
+//!   [`Sha256Hash`], [`Sha256State`]): a large object hashed across alarms (plan.md V6).
 //! - **Dedupe**: [`decide`] leaves a file behind only when the space certainly holds the same
 //!   bytes ([`Lookup`], [`Head`], [`Verdict`], [`Reason`]).
 //! - **Sightings**: [`sighting_id`] is stable across runs; [`unchanged`] skips a source object
@@ -19,14 +20,16 @@ pub mod blake3;
 pub mod codes;
 pub mod decide;
 pub mod kind;
+pub mod sha256;
 pub mod sighting;
 pub mod simhash;
 pub mod tombstone;
 
 pub use address::{BLOBS, QUARANTINE, blob_key, blob_sha256, quarantine_key, valid_sha256};
-pub use blake3::{Blake3, blake3_hex};
+pub use blake3::{Blake3, Blake3State, blake3_hex};
 pub use decide::{Decision, Head, Lookup, Reason, Verdict, decide};
 pub use kind::{Kind, Metrics, SNIFF_BYTES, is_zip, normalise, sniff};
+pub use sha256::{Sha256Hash, Sha256State};
 pub use sighting::{Known, Source, sighting_id, unchanged};
 pub use simhash::{NEAR_BITS, SHINGLE, distance, near, simhash};
 pub use tombstone::{DEFAULT_GRACE_MS, State, Tombstone, visible};

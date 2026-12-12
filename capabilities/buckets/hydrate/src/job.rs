@@ -11,12 +11,15 @@ use sha2::{Digest, Sha256};
 
 use crate::codes;
 
-/// Where a run reads from. On the wire: `{"kind": "s3" | "local", …}`.
+/// Where a run reads from. On the wire: `{"kind": "s3" | "r2" | "local", …}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SourceSpec {
     /// An S3-compatible bucket ([`pigeon_buckets_s3::Source`]).
     S3(Source),
+    /// A bucket of the space's own, bound to its Worker (plan.md S2): read through the
+    /// binding, with no signing and no key.
+    R2(R2Source),
     /// A folder on the machine the host runs on.
     Local {
         /// The account id to record, such as `local:home-a`.
@@ -31,6 +34,7 @@ impl SourceSpec {
     pub fn account_bucket(&self) -> (&str, &str) {
         match self {
             SourceSpec::S3(s) => (&s.account, &s.bucket),
+            SourceSpec::R2(s) => (&s.account, &s.bucket),
             SourceSpec::Local { account, root } => (account, root),
         }
     }
@@ -39,9 +43,23 @@ impl SourceSpec {
     pub fn prefix(&self) -> &str {
         match self {
             SourceSpec::S3(s) => &s.prefix,
+            SourceSpec::R2(s) => &s.prefix,
             SourceSpec::Local { .. } => "",
         }
     }
+}
+
+/// A bucket bound to the space's Worker (plan.md S2, S5): one of the host settings' `[buckets]
+/// imported`, named as the account holds it; the host resolves the name to its binding.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct R2Source {
+    /// The account id its lines record, such as `r2:home-a`.
+    pub account: String,
+    /// The bucket's name.
+    pub bucket: String,
+    #[serde(default)]
+    pub prefix: String,
 }
 
 /// Where a run writes: the space's bucket, through its S3 API.
@@ -115,8 +133,9 @@ impl<'de> Deserialize<'de> for ReopenKeptArchives {
     }
 }
 
-/// Most shards of one run.
-pub const MAX_SHARDS: u32 = 8;
+/// Most shards of one run: 32 since 0.5.1 (plan.md V3: each shard steps in a Durable Object of
+/// its own), 8 before.
+pub const MAX_SHARDS: u32 = 32;
 /// Longest parent run id, so every shard's run id is a valid run id.
 pub const MAX_PARENT_RUN: usize = 88;
 
@@ -391,6 +410,17 @@ impl JobSpec {
                     bad("source.account", "the account is named");
                 }
             }
+            SourceSpec::R2(s) => {
+                if !pigeon_buckets::valid_bucket(&s.bucket) {
+                    bad("source.bucket", "not a bucket name");
+                }
+                if !valid_prefix(&s.prefix) {
+                    bad("source.prefix", "not a prefix");
+                }
+                if s.account.is_empty() {
+                    bad("source.account", "the account is named");
+                }
+            }
             SourceSpec::Local { account, root } => {
                 if account.is_empty() {
                     bad("source.account", "the account is named");
@@ -422,14 +452,17 @@ impl JobSpec {
         {
             bad(
                 "shard",
-                "an index below a count of 1 to 8, of a valid parent run",
+                &format!("an index below a count of 1 to {MAX_SHARDS}, of a valid parent run"),
             );
         }
         if let Some(n) = self.shards {
             if !valid_shards(&self.run, n) {
                 bad(
                     "shards",
-                    "1 to 8 shards, of a run id of at most 88 characters",
+                    &format!(
+                        "1 to {MAX_SHARDS} shards, of a run id of at most {MAX_PARENT_RUN} \
+                         characters"
+                    ),
                 );
             }
             if self.shard.is_some() {
@@ -460,7 +493,7 @@ impl JobSpec {
         if let Some(r) = &self.resumes
             && (self.shards.is_none_or(|n| n <= 1 || r.len() != n as usize))
         {
-            bad("resumes", "one resume for each of 2 to 8 shards");
+            bad("resumes", "one resume for each of its shards");
         }
         if self.scan {
             // A scan counts the whole source once: nothing that picks, splits or continues.

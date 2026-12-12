@@ -42,7 +42,7 @@ use std::task::{Poll, Waker};
 
 use pigeon_content::Head;
 
-use super::ports::{Content, Fetch};
+use super::ports::{Content, Fetch, Imported, Objects};
 use crate::store::{Got, Listed, Store};
 
 /// The most bytes the runs of an alarm hold in the isolate at once: 64 MiB, a large object
@@ -51,6 +51,9 @@ use crate::store::{Got, Listed, Store};
 pub const MEMORY_BUDGET: u64 = 64 << 20;
 /// How many effects of an alarm stage or put an object of a chunk or more at once (0.13.2).
 pub const LARGE_AT_ONCE: u32 = 1;
+/// The same for a run reading an imported bucket (plan.md S2): two, since only the hash's
+/// read holds the isolate's memory (the write is piped).
+pub const R2_LARGE_AT_ONCE: u32 = 2;
 /// The subrequests past which no run of an alarm starts another batch: under Cloudflare's
 /// 1000 an invocation, with room for each run's record and the sharded runs' sums.
 pub const SLICE_SUBREQUESTS: u32 = 800;
@@ -355,6 +358,88 @@ impl<T: Content> Content for Counted<'_, T> {
     async fn abort_multipart(&self, key: &str, upload: &str) -> Result<(), String> {
         self.one();
         self.inner.abort_multipart(key, upload).await
+    }
+}
+
+impl<T: Imported> Imported for Counted<'_, T> {
+    fn has(&self, bucket: &str) -> bool {
+        self.inner.has(bucket)
+    }
+
+    async fn list(
+        &self,
+        bucket: &str,
+        prefix: &str,
+        after: Option<&str>,
+        cursor: Option<&str>,
+        max: u32,
+    ) -> Result<(Vec<pigeon_buckets::Object>, Option<String>), String> {
+        self.one();
+        self.inner.list(bucket, prefix, after, cursor, max).await
+    }
+
+    async fn read(
+        &self,
+        bucket: &str,
+        key: &str,
+        etag: Option<&str>,
+        offset: u64,
+        length: u64,
+    ) -> Result<Option<(Vec<u8>, String)>, String> {
+        self.one();
+        self.inner.read(bucket, key, etag, offset, length).await
+    }
+
+    async fn copy(
+        &self,
+        bucket: &str,
+        key: &str,
+        etag: &str,
+        to: &str,
+        content_type: &str,
+        sha256: &str,
+        blake3: Option<&str>,
+    ) -> Result<bool, String> {
+        // A read of the source and a write.
+        self.one();
+        self.one();
+        self.inner
+            .copy(bucket, key, etag, to, content_type, sha256, blake3)
+            .await
+    }
+
+    async fn copy_part(
+        &self,
+        bucket: &str,
+        key: &str,
+        etag: &str,
+        offset: u64,
+        length: u64,
+        to: &str,
+        upload: &str,
+        number: u16,
+    ) -> Result<String, String> {
+        self.one();
+        self.one();
+        self.inner
+            .copy_part(bucket, key, etag, offset, length, to, upload, number)
+            .await
+    }
+}
+
+impl<T: Objects> Objects for Counted<'_, T> {
+    async fn shard(&self, run: &str, path: &str) -> Result<String, String> {
+        self.one();
+        self.inner.shard(run, path).await
+    }
+
+    async fn space(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        self.one();
+        self.inner.space(path, body).await
     }
 }
 

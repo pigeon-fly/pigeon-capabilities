@@ -193,6 +193,13 @@ impl Reading {
             });
     }
 
+    /// A bucket's lifecycle rules, as read: expiring when a rule deletes every object by age.
+    pub fn lifecycle(&mut self, bucket: &str, rules: &[crate::types::LifecycleRule]) {
+        if rules.iter().any(crate::types::LifecycleRule::expires_all) {
+            self.account.expiring.push(bucket.to_owned());
+        }
+    }
+
     /// The account's buckets.
     pub fn buckets(&mut self, mut names: Vec<String>) {
         names.sort();

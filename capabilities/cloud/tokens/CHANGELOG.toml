@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.7"
+summary = "`Step::ExpireBucket` and `Step::DeleteBucket` (spaces.plan 0.9.0, plan.md S5) need R2 write on the account, as a bucket's creation does."
+
+[[entry]]
 version = "0.1.6"
 summary = "Docs and tests name `buckets.hydrate` (`buckets.import` until 0.14.0, plan.md S3). No change otherwise."
 

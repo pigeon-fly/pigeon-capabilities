@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-hydrate"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "pigeon-buckets",
  "pigeon-buckets-s3",
@@ -551,7 +551,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-cloudflare"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "base64",
  "hex",
@@ -593,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-tokens"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -605,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-content"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "hex",
  "pigeon-kit",
@@ -1132,7 +1132,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "base64",
  "pigeon-kit",
@@ -1174,7 +1174,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-host"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "pigeon-buckets-hydrate",
  "pigeon-email-receive",
@@ -1210,7 +1210,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-plan"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "hex",
  "pigeon-approvals",

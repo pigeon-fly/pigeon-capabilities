@@ -1,8 +1,8 @@
 Fixtures for this crate: see kit/fixtures for the formats.
 
-- `tools/`: the job checks (a scan's, and a scan refused as a dry run, in shards and for
-  chosen sizes), pick-ups, shards, the `start` and `stop` subjects, and a job
-  that still says `instance`, refused.
+- `tools/`: the job checks (an r2 source's and one refused, plan.md S2; a scan's, and a scan
+  refused as a dry run, in shards and for chosen sizes), pick-ups, shards (33 refused since
+  0.5.1), the `start` and `stop` subjects, and a job that still says `instance`, refused.
 - `runs/`: transcripts from a job: the main path, two pages, a refused job, retries, a dry
   run, an unattested object at the blob's key, the approved time running out, the write
   budget running out, a source that cannot be listed, a run that fingerprints (BLAKE3

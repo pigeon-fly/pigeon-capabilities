@@ -6,11 +6,12 @@ Component `buckets.hydrate`, layer 4 (Job), depending on `buckets`, `buckets.s3`
 `content.archive`, `content.manifest` and `transfer`.
 
 - **Job.** `JobSpec` (`job.json`): the space (`space`), source (`s3` through
-  `buckets.s3::Source`, or a local folder), destination, dry run, limits, approved minutes,
+  `buckets.s3::Source`, `r2`: a bucket bound to the space's Worker, `R2Source`, plan.md S2, or
+  a local folder), destination, dry run, limits, approved minutes,
   continuation, `skip_over`, shard, `only_over` / `only_keys` / `keys` pick-ups, `revalidate`
   and `reopen_kept_archives`. `takes`, `past_last_key`, `picks_up`, `stop_at_ms` (five
   minutes or a tenth before the approved end), `start_after`, `shards`, `check`.
-- **Shards** (plan.md T4). A start with `shards = n` (1 to 8) is approved whole and run as
+- **Shards** (plan.md T4). A start with `shards = n` (1 to 32, `MAX_SHARDS`; 8 before 0.5.1) is approved whole and run as
   `JobSpec::shards(n)`: `<run>-s0` … `<run>-s<n-1>`, each listing the whole source and taking
   its own keys (`shard_of`), with its part of the approved bytes and writes (`split`, adding up
   to the approved exactly) and the full minutes. A restart of a sharded run carries each
