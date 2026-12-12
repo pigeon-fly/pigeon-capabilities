@@ -175,6 +175,12 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   proposal names `site`. 0.15.0, 0.16.0 and 0.17.0 refuse the pair, so a space on 0.14.0 or
   before steps through 0.17.1. Proposals run with the `pigeon` built at the live Worker's
   version. `git.core` 0.1.1 caps a landing's pack at 32 MiB, Artifacts' own file limit.
+- 0.17.2 plans from 0.17.1 and itself (no planning crate changed): a site moves to a new bucket
+  in one proposal. The executor names the buckets its Worker binds; a publish to another (a
+  new `[buckets] site`, bound only by the Worker the plan uploads last) is written through the
+  R2 object API on the run's write token, which then carries R2 write (cloud.cloudflare 0.7.0,
+  transport 0.1.15). 0.17.1's step 2 failed with "the Worker has no binding for bucket": step
+  through 0.17.2 instead.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -229,3 +235,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.16.0 | `sha256:a90f37baa8af75756c67f35b6f5b271360fb0225102a65d73e65c94480f5ddd0` |
 | 0.17.0 | `sha256:9f3259a6ebb749eb3cda19e673440e992f6483cdf98cbceb643b43ae36a6da38` |
 | 0.17.1 | `sha256:a644dde4b223dfaf6ab18b6e074967aaac56e029c3d5a9ffa247c388bd9e4bc8` |
+| 0.17.2 | `sha256:e68f757eb8d1a2cf9a0a8389df61778e4cac523d22b4ec2452caf0b0e471c3c9` |
