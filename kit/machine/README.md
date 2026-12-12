@@ -4,7 +4,7 @@ Jobs that ask their host for effects, and pure tools (design.md, "Two shapes" an
 "`kit::machine::Snapshot`"). Layer 0.
 
 - `trait Machine { type Effect; type Outcome; type Receipt; const SNAPSHOT_SCHEMA; const
-  RESUMES: SchemaRange; fn declaration(); fn step(&mut self, &Env, Option<Outcome>) ->
+  RESUMES: SchemaRange; const FORMERLY (default none); fn declaration(); fn step(&mut self, &Env, Option<Outcome>) ->
   Step<Effect, Receipt>; fn save(&self) -> Value; fn load(Value) -> Result<Self, Problems>;
   fn migrate(Snapshot) -> Result<Snapshot, Problems> }`.
 - `Step::{Do(Vec<E>), Wait, Done(R)}`, `map`. `SchemaRange { from, to }` (`new`, `only`,
@@ -17,7 +17,8 @@ Jobs that ask their host for effects, and pure tools (design.md, "Two shapes" an
 - `Snapshot { component, version, schema, run, step, pending, at_ms, state, digest }`: `new`,
   `with_run`, `sealed`, `computed`, `verify` (`snapshot.corrupt`), `state_as`. The digest is
   `kit::change`'s, kind `snapshot`, over every other field.
-- `migrate_chain::<M>(snapshot)`: digest, component (`snapshot.component`), schema
+- `migrate_chain::<M>(snapshot)`: digest, component (`snapshot.component`; one of
+  `M::FORMERLY`, a renamed component's former name, is taken as its own and sealed again), schema
   (`snapshot.schema`), then one `migrate` per schema (`snapshot.no_migration` by default).
 - `decide_resume(&snapshot, pin, &[Offered], now_ms, max_idle_ms) -> Resume::{On { version,
   migrate }, Drain { version }, Corrupt, Idle, Stranded}`, the design's flowchart. `Offered {

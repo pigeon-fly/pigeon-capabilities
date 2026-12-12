@@ -167,7 +167,7 @@ fn a_headless_space_s_write_is_filed_for_its_approver_and_claimed_through_them()
     let current = Current {
         policy: pigeon_policy::DEFAULT.into(),
         writes: vec![Declared::new(
-            "buckets.import",
+            "buckets.hydrate",
             pigeon_kit::write("start").effects(&[Effect::Create, Effect::Spend]),
         )],
         observed: vec![],
@@ -175,7 +175,7 @@ fn a_headless_space_s_write_is_filed_for_its_approver_and_claimed_through_them()
     };
     let filed = Proposal {
         subjects: vec![Subject::new(
-            Address::new("tenant-a", "buckets.import", "start"),
+            Address::new("tenant-a", "buckets.hydrate", "start"),
             json!({"run": "r1"}),
         )],
         proposer: "person:proposer".into(),

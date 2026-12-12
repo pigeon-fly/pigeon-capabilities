@@ -26,7 +26,7 @@ The policy: rules over declared attributes that allow, deny or ask for approver 
 - `party`: `Party` (`owner:<space>`, `delegate:<space>`), `ApproverSet` (`missing`, `met_by`:
   one approver per slot; the owner also meets their delegate's slot), `Need`, `StandIn` (a
   headless space's one approver, standing in for the person: `set`, `filled`; plan.md F0).
-- `pattern`: `AddressPattern` (`home-a:buckets.import.*`; a last `*` covers everything below,
+- `pattern`: `AddressPattern` (`home-a:buckets.hydrate.*`; a last `*` covers everything below,
   `**` any parts), `PathPattern` (`ci/**`), `NamePattern` (`ai-agent:*`), `glob`.
 - `DEFAULT`: the policy a space starts with (`src/default.toml`).
 - As a `Pure` capability (`PolicyCapability`): `parse`, `decide`, `undelegable`, `check_again`, with fixtures

@@ -846,7 +846,7 @@ mod tests {
     use super::*;
 
     fn good() -> Declaration {
-        Declaration::new("buckets.import", "Import a bucket", Version::new(1, 2, 0))
+        Declaration::new("buckets.hydrate", "Import a bucket", Version::new(1, 2, 0))
             .serves(&[Version::new(1, 2, 0), Version::new(1, 1, 0)])
             .depends("buckets", "^1")
             .tool(tool("status").read().shareable())
@@ -858,7 +858,7 @@ mod tests {
                     .sensitive(&["connection.key"])
                     .delegable(&["bytes", "cost_usd", "until"]),
             )
-            .problem(code("buckets.import.listing_changed").retry())
+            .problem(code("buckets.hydrate.listing_changed").retry())
             .secret(secret("application_key"))
             .placement(Placement::OwnWorker | Placement::Inline)
     }
@@ -867,16 +867,16 @@ mod tests {
     fn a_good_declaration() {
         let d = good();
         assert!(check(&d).is_empty(), "{}", check(&d));
-        assert!(check_at_path(&d, "capabilities/buckets/import").is_empty());
+        assert!(check_at_path(&d, "capabilities/buckets/hydrate").is_empty());
         assert_eq!(
             check_at_path(&d, "capabilities/buckets/core").codes(),
             ["declare.name"]
         );
         assert_eq!(
-            d.find_full_tool("buckets.import.status").unwrap().name,
+            d.find_full_tool("buckets.hydrate.status").unwrap().name,
             "status"
         );
-        assert!(d.find_full_tool("buckets.importer.status").is_none());
+        assert!(d.find_full_tool("buckets.hydrater.status").is_none());
         assert_eq!(d.served(), [Version::new(1, 2, 0), Version::new(1, 1, 0)]);
         assert!(
             !d.writes[0].delegable_at_all(),

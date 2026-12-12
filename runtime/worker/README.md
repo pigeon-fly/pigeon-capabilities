@@ -75,14 +75,16 @@ each proposal's `held` and the `grants`.
 
 ## The Importer
 
-A space that selects `buckets.import` runs approved imports in its `Importer` Durable Object
+A space that selects `buckets.hydrate` runs approved imports in its `Importer` Durable Object
 (`IMPORTER`, one per space by its id; `src/import/`, written against small traits and tested
-natively on fakes). An approved `buckets.import.start` is kept by the executor at
+natively on fakes). An approved `buckets.hydrate.start` is kept by the executor at
 `_pigeon/console/runs/<run>.json` (`queued`), and the console orders the object to `/start`
 it (or `/stop` it) once its request or alarm is done; the object's alarm also takes every run
 kept `queued` or `stopping`, and looks again hourly, so a lost order loses nothing.
-The offer carries `buckets.import` from runtime 0.6.0 (`release.json`'s `inline`): a space
-selects it with a pin such as `^0.4`. Its imports go into the space's data bucket (`DATA`,
+The offer carries `buckets.hydrate` from runtime 0.14.0 (`release.json`'s `inline`; from 0.6.0
+to 0.13 it was `buckets.import`): a space selects it with a pin such as `^0.5`. The object keeps
+its class and binding (`Importer`, `IMPORTER`) and its index across the rename, and a run's
+snapshot written as `buckets.import` resumes as `buckets.hydrate`'s. Its imports go into the space's data bucket (`DATA`,
 `<space>-data`; plan.md B10): `blobs/`, `quarantine/` and `ingest/` beside mail's `mail/` and
 the host's `_pigeon/`, which nothing that lists or sweeps `DATA` reaches past. A space whose
 settings still name `[buckets] content` uses that bucket, bound as `CONTENT`, instead.

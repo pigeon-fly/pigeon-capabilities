@@ -499,8 +499,8 @@ pub struct View<'a> {
     /// Whether the space reads trusted spaces of other platforms (`[[accept]]`): the script
     /// then asks for them ([`PEERS`]).
     pub peers: bool,
-    /// Whether this space selects `buckets.import`: its Imports view then has a tab of its
-    /// own, **This space**, opened by `#imports` (plan.md I1).
+    /// Whether this space selects `buckets.hydrate`: its Hydrations view then has a tab of its
+    /// own, **This space**, opened by `#hydrations` (plan.md I1).
     pub imports: bool,
 }
 
@@ -706,7 +706,7 @@ fn peer_card(p: &federation::PeerRead, q: &federation::SharedProposal) -> String
 
 /// Settings' Trusted spaces: for each, what it shares, when its account was read, its recent
 /// proposals (read only: a waiting one this space approves is also a card under "Waiting for
-/// you"), its proposer keys with Revoke and Issue, and a link to its tab of Imports, where its
+/// you"), its proposer keys with Revoke and Issue, and a link to its tab of Hydrations, where its
 /// runs and keys are (else its keys here).
 fn peers_section(peers: &[federation::PeerRead]) -> String {
     let mut h = String::from(
@@ -779,12 +779,12 @@ fn peers_section(peers: &[federation::PeerRead]) -> String {
             }
         }
         h.push_str(&peer_proposers(p));
-        // Its imports and keys are its tab of Imports (plan.md I1): a waiting key is approved
+        // Its imports and keys are its tab of Hydrations (plan.md I1): a waiting key is approved
         // there only. A space without one (it shares no imports, or has nothing to import)
         // keeps its keys here.
         if imports::shared::has_tab(p) {
             h.push_str(&format!(
-                "<p><a href=\"#imports/@{}\">Its imports and keys</a> are under Imports.</p>",
+                "<p><a href=\"#hydrations/@{}\">Its hydrations and keys</a> are under Hydrations.</p>",
                 esc(&p.space)
             ));
         } else {
@@ -848,7 +848,7 @@ fn top_bar(v: &View<'_>) -> String {
          <span class=\"signed\"><button type=\"button\" class=\"signed-dot\" aria-label=\"Signed in with passkey\" \
          aria-describedby=\"signed-tip\"></button><span id=\"signed-tip\" role=\"tooltip\" class=\"tip\">Signed in with passkey</span></span>\
          <span class=\"views\"><a id=\"view-proposals\" href=\"#\" aria-current=\"page\">Proposals</a>\
-         <span class=\"sep\" aria-hidden=\"true\"></span><a id=\"view-imports\" href=\"#imports\" aria-current=\"false\">Imports</a>\
+         <span class=\"sep\" aria-hidden=\"true\"></span><a id=\"view-hydrations\" href=\"#hydrations\" aria-current=\"false\">Hydrations</a>\
          <span class=\"sep\" aria-hidden=\"true\"></span><a id=\"view-settings\" href=\"#settings\" aria-current=\"false\">Settings</a></span></div>\n\
          <div class=\"right\">\n<details class=\"switcher\"><summary><span class=\"sw-dot\" aria-hidden=\"true\"></span>\
          <span class=\"sw-name\">All spaces</span><span class=\"sw-n\">{all}</span></summary>\n<ul>\
@@ -933,9 +933,9 @@ pub fn page(v: &View<'_>) -> Reply {
     }
     h.push_str("</main>\n");
 
-    // Imports: the runs, read when opened (`#imports`, one run at `#imports/<run>`).
+    // Hydrations: the runs, read when opened (`#hydrations`, one run at `#hydrations/<run>`).
     h.push_str(
-        "<main id=\"imports\" hidden aria-label=\"Imports\">\n<div id=\"imports-body\" class=\"panel\">\
+        "<main id=\"hydrations\" hidden aria-label=\"Hydrations\">\n<div id=\"hydrations-body\" class=\"panel\">\
          <section class=\"card\"><h2>Runs</h2><p class=\"meta\">Reading&hellip;</p></section></div>\n</main>\n",
     );
 
@@ -990,7 +990,7 @@ pub fn decided_view(space: &str, p: &Paged<ProposalView<'_>>) -> Reply {
 
 /// What the trusted spaces hold ([`PEERS`]): the cards of their proposals that wait for this
 /// space, each space and how many of its wait (for the switcher), Settings' Trusted spaces,
-/// and the Imports view's tabs (plan.md I1): `tabs`, the tab bar (`this`: whether this space
+/// and the Hydrations view's tabs (plan.md I1): `tabs`, the tab bar (`this`: whether this space
 /// has a tab of its own), and `imports`, each trusted space's tab with its runs' views.
 pub fn peers_view(peers: &[federation::PeerRead], this: bool) -> Reply {
     let mut waiting = String::new();
@@ -1391,15 +1391,15 @@ async function section(tab, query) {
 function route() {
   const h = location.hash;
   const open = h === "#settings" || h.startsWith("#settings/");
-  const imp = h === "#imports" || h.startsWith("#imports/");
+  const imp = h === "#hydrations" || h.startsWith("#hydrations/");
   const approvals = $("#approvals");
   const settings = $("#settings");
   if (!approvals || !settings) { return; }
   approvals.hidden = open || imp;
   settings.hidden = !open;
-  const imports = $("#imports");
+  const imports = $("#hydrations");
   if (imports) { imports.hidden = !imp; }
-  const views = [["#view-proposals", !open && !imp], ["#view-imports", imp], ["#view-settings", open]];
+  const views = [["#view-proposals", !open && !imp], ["#view-hydrations", imp], ["#view-settings", open]];
   views.forEach(([id, on]) => { const a = $(id); if (a) { a.setAttribute("aria-current", on ? "page" : "false"); } });
   if (imp) { runs().catch(e => say(e.message)); return; }
   if (!open) { return; }
@@ -1528,7 +1528,7 @@ function importsAt() {
   return { space: "", run: parts[0] || "" };
 }
 function tab(space) {
-  $$("#imports-body .tabs a").forEach(a => a.setAttribute("aria-current", a.dataset.tab === space ? "page" : "false"));
+  $$("#hydrations-body .tabs a").forEach(a => a.setAttribute("aria-current", a.dataset.tab === space ? "page" : "false"));
 }
 function note(box, text) {
   const s = document.createElement("section");
@@ -1540,7 +1540,7 @@ function note(box, text) {
   box.append(s);
 }
 async function runs() {
-  const box = $("#imports-body");
+  const box = $("#hydrations-body");
   if (!box) { return; }
   const shown = location.hash;
   const at = importsAt();
@@ -1562,7 +1562,7 @@ async function runs() {
     }
     if (at.space) {
       box.innerHTML = (j && j.tabs) || "";
-      note(box, "This console reads no imports of " + at.space + ".");
+      note(box, "This console reads no hydrations of " + at.space + ".");
       return;
     }
   }
@@ -1594,7 +1594,7 @@ on("#run-check", async () => {
 });
 on("#run-propose", async () => {
   if (!checked) { throw new Error("Check it first."); }
-  const r = await post("/_pigeon/console/proposals/write", { subject: checked, reason: startForm().reason || "import a bucket" });
+  const r = await post("/_pigeon/console/proposals/write", { subject: checked, reason: startForm().reason || "hydrate from a bucket" });
   checked = null;
   $("#run-propose").disabled = true;
   const p = document.createElement("p");

@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.11"
+summary = "`imports` builds `buckets.hydrate`'s job and `<space>:buckets.hydrate.start` subject (`buckets.import` renamed, plan.md S3), for `pigeon hydrate start` and the console's form alike. Built with `buckets.hydrate` 0.5.0 and `web.console` 0.10.5."
+
+[[entry]]
 version = "0.1.10"
 summary = "`imports::start_job` carries the start form's `scan` into the job (plan.md V0), so `pigeon import start --scan` and the console's form propose the same subject and the passkey approves a scan as any start; the job's check refuses a scan as a dry run or in shards. Built with `web.console` 0.10.0, `buckets.import` 0.4.3 and `content.manifest` 0.1.3."
 

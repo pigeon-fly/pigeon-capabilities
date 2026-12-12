@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.3"
+summary = "Docs and tests name `buckets.hydrate` (`buckets.import` until 0.14.0, plan.md S3). No change otherwise."
+
+[[entry]]
 version = "0.4.2"
 summary = "Email Routing off for a name (plan.md L, step 8): `Account::disable_routing(zone, name)`, `DELETE /zones/{zone}/email/routing/dns` with the name, Cloudflare's \"Disable Email Routing\" and the delete of what `enable_routing` posts; `Account::delete_dns_if_there` (a record already gone is done). `apply::calls` answers spaces.plan's `disable_email_routing` with that delete, then the delete of each record it lists that the read found, should the provider leave one."
 

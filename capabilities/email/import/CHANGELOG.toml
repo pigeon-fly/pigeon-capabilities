@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.3.1"
+summary = "Docs and tests name `buckets.hydrate` (`buckets.import` until 0.14.0, plan.md S3). No change otherwise."
+
+[[entry]]
 version = "0.3.0"
 breaking = true
 summary = "The job's space is `space` on the wire, not `instance`. Snapshot schema 3; a schema 2 snapshot is migrated, its `instance` moved to `space`."

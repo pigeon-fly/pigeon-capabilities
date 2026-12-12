@@ -1,6 +1,6 @@
 //! `content.manifest`: what a run that brings content into a space writes back (design.md, "Domains
 //! and roles"): one line per file or member, immutable parts of them, the checkpoint it resumes
-//! from, its status and its report, under `ingest/runs/{run}/`. `buckets.import` writes them;
+//! from, its status and its report, under `ingest/runs/{run}/`. `buckets.hydrate` writes them;
 //! `email.import` will too.
 //!
 //! - [`ManifestLine`], [`Origin`] (with [`MailOrigin`]), [`Member`], [`line_id`],

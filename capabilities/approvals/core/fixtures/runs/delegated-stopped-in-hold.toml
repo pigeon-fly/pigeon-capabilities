@@ -1,13 +1,13 @@
 summary = """
 Held, then undone: the executor approves an import for the person under a grant; during the
 hold the person, signed in on their phone, stops it. It never runs."""
-start.proposal = { proposer = "ai-agent:planner", reason = "the nightly import", subjects = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }] }
+start.proposal = { proposer = "ai-agent:planner", reason = "the nightly import", subjects = [{ to = { space = { id = "home-a" }, capability = "buckets.hydrate", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }] }
 
 [[step]]
 expect.do = [{ effect = "current", what = [] }]
 
 [[step]]
-outcome = { outcome = "current", writes = [{ tool = "buckets.import.start", write = { name = "start", effects = ["create"], delegable = ["bytes"] } }] }
+outcome = { outcome = "current", writes = [{ tool = "buckets.hydrate.start", write = { name = "start", effects = ["create"], delegable = ["bytes"] } }] }
 expect.do = [{ effect = "save", approval = { state = "proposed", floor = [] } }]
 
 [[step]]
@@ -16,7 +16,7 @@ expect.wait = true
 
 [[step]]
 at = "+2m"
-outcome = { outcome = "decided", approver = { id = "ai-agent:executor", holds = ["owner:home-a"], via = { grant = "grant-1" }, hold_ms = 900000 }, approve = true, digest = "v1:96ef3c4a5fdf340aadc84a8930ae8a1ce2649cfa1c7de90c61ecf6ccead9352e", reason = "within the day's 500 GB" }
+outcome = { outcome = "decided", approver = { id = "ai-agent:executor", holds = ["owner:home-a"], via = { grant = "grant-1" }, hold_ms = 900000 }, approve = true, digest = "v1:34922548c544babe451c8b115f56c15d3a51e45e8f5ecb519b293e0510c0d179", reason = "within the day's 500 GB" }
 expect.do = [{ effect = "save", approval = { state = "approved", held_until_ms = 1796379420000 } }]
 
 [[step]]

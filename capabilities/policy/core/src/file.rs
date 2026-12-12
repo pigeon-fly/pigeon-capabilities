@@ -97,7 +97,7 @@ pub struct When {
     /// Who its write declares must approve.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approvers: Option<Approvers>,
-    /// Any of these address patterns (`buckets.import.*`, `home-a:spaces.*`).
+    /// Any of these address patterns (`buckets.hydrate.*`, `home-a:spaces.*`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub address: Vec<AddressPattern>,
     /// Any of these actor patterns (`ai-agent:*`).

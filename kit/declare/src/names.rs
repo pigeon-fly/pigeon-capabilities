@@ -18,7 +18,7 @@ use pigeon_kit_version::Version;
 use serde::{Deserialize, Serialize};
 
 /// The role folders that hold a whole job, as a machine (layer 4).
-pub const JOBS: &[&str] = &["import", "export", "publish", "sync"];
+pub const JOBS: &[&str] = &["import", "hydrate", "export", "publish", "sync"];
 
 /// What a crate is, by where it sits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -245,9 +245,9 @@ mod tests {
                 "buckets.backblaze",
             ),
             (
-                "capabilities/buckets/import",
-                "pigeon-buckets-import",
-                "buckets.import",
+                "capabilities/buckets/hydrate",
+                "pigeon-buckets-hydrate",
+                "buckets.hydrate",
             ),
             ("capabilities/web/blocks", "pigeon-web-blocks", "web.blocks"),
             ("capabilities/web/templates/site", "pigeon-site", "site"),
@@ -271,6 +271,7 @@ mod tests {
         assert_eq!(n.path, "capabilities/email/import");
         assert_eq!(n.role, Role::Job);
         assert_eq!(n.tag(&Version::new(1, 0, 0)), "email.import-v1.0.0");
+        assert_eq!(names_for_path("buckets/hydrate").unwrap().role, Role::Job);
         assert_eq!(names_for_path("git/merge").unwrap().role, Role::Part);
     }
 
@@ -306,7 +307,7 @@ mod tests {
         assert!(!ok("email/core", "email/import"));
         assert!(!ok("content/core", "content/manifest"));
         assert!(!ok("web/blocks", "web/templates/site"));
-        assert!(!ok("buckets/import", "email/import"));
+        assert!(!ok("buckets/hydrate", "email/import"));
         assert!(!ok("email/import", "web/templates/site"));
     }
 }

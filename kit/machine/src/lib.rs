@@ -150,6 +150,9 @@ pub trait Machine: Sized {
     /// The schemas it resumes. Within a major, every schema the major wrote; a new major
     /// declares which older ones it takes, or [`SchemaRange::NONE`].
     const RESUMES: SchemaRange;
+    /// The names it was declared under before (a renamed component): a snapshot written under
+    /// one of them is taken as its own. None by default.
+    const FORMERLY: &'static [&'static str] = &[];
 
     /// Its declaration (name, version, `machine` effects and `max_idle_ms`).
     fn declaration() -> Declaration;

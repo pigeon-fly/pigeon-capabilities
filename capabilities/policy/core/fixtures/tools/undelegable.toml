@@ -21,7 +21,7 @@ when = { trust = true }
 reason = "trust changes are mine (the fixed floor says so too)"
 """
 input.requests = [
-  { actor = "ai-agent:planner", to = "home-a:buckets.import.start", access = "write", effects = ["create"] },
+  { actor = "ai-agent:planner", to = "home-a:buckets.hydrate.start", access = "write", effects = ["create"] },
   { actor = "ai-agent:planner", to = "home-a:models.run", access = "write", effects = ["spend"] },
   { actor = "ai-agent:planner", to = "home-a:models.cheap", access = "write", effects = ["spend"] },
   { actor = "ai-agent:planner", to = "home-a:approvals.grants.grant", access = "write", effects = ["create"], trust = true },

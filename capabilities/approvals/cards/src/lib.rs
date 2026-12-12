@@ -132,7 +132,7 @@ pub struct Card {
 /// One line of a card, with its kind, as a list of a plan's steps shows it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Line {
-    /// The write (`buckets.import.start`) for a subject's summary; `does`, `field` or
+    /// The write (`buckets.hydrate.start`) for a subject's summary; `does`, `field` or
     /// `approvers` for the rest.
     pub kind: String,
     pub text: String,

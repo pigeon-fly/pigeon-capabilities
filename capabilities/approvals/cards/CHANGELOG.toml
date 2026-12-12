@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.3"
+summary = "Docs and tests name `buckets.hydrate` (`buckets.import` until 0.14.0, plan.md S3). No change otherwise."
+
+[[entry]]
 version = "0.1.2"
 summary = "`Card::lines`: a card as lines with their kinds (the write, what it does, each field, who approves), for lists that show a plan's steps (the console's proposals, `pigeon status`)."
 

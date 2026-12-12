@@ -19,17 +19,17 @@ same code, told apart by data.
   row, the gated bucket), since a headless console signs nobody in. `Space::console_page` is
   the page's path when the settings serve it.
 - `offer`, `resolve`: what the runtime carries (`site` and `email.receive`, inline; and
-  `buckets.import`, inline, once the runtime passes its declaration: `LINKED_PARTS` meets its
+  `buckets.hydrate`, inline, once the runtime passes its declaration: `LINKED_PARTS` meets its
   `buckets` and `buckets.s3`, as it meets site's `web`, `web.blocks` and `web.charts`).
-- **`buckets.import`, hosted** (plan.md, B1). The offer carries it with the host's options
-  (`import_options`), added to its own declaration whatever its version:
+- **`buckets.hydrate`, hosted** (plan.md, B1). The offer carries it with the host's options
+  (`hydrate_options`), added to its own declaration whatever its version:
 
   ```toml
-  [capabilities."buckets.import"]
-  pin = "^0.3"
+  [capabilities."buckets.hydrate"]
+  pin = "^0.5"
   placement = "inline"
 
-  [capabilities."buckets.import".options]
+  [capabilities."buckets.hydrate".options]
   source = "backblaze:home-a"          # the source's account, as its lines record it
   endpoint = "https://s3.example.test" # its S3 endpoint: https:// and a host
   region = "us-west-004"               # the region requests are signed for
@@ -39,9 +39,9 @@ same code, told apart by data.
   secret = "${SOURCE_SECRET}"          # the Worker secret holding the secret access key
   ```
 
-  `key_id` and `secret` (`IMPORT_SECRETS`) name Worker secrets as `${NAME}` (`SECRET_PATTERN`;
+  `key_id` and `secret` (`HYDRATE_SECRETS`) name Worker secrets as `${NAME}` (`SECRET_PATTERN`;
   a value is refused, and never shown): `Space::load` never fills them from the host's
-  variables, and `import_secrets` gives the names. `import_problems` (`spaces.host.import`):
+  variables, and `hydrate_secrets` gives the names. `hydrate_problems` (`spaces.host.hydrate`):
   the selection needs `[buckets]` (it copies into the data bucket, or `[buckets] content`
   when the settings still name one: plan.md, B10), a console on runtime 0.2 or later (the
   executor runs approved starts; the `Importer` object, `IMPORTER_CLASS`, rides beside its

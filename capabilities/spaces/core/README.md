@@ -48,7 +48,7 @@ Component `spaces`, layer 1 (Core).
 - `[buckets]` (`Buckets`): the space's buckets by what may be read from them, each bound in the
   Worker by its `Role`: `public` (`SITE`), `gated` (`GATED`), `data` (`DATA`), `audit`
   (`AUDIT`), and optionally `content` (`CONTENT`), a bucket of its own for what
-  `buckets.import` copies in, never served. It is no longer needed (plan.md, B10): without it
+  `buckets.hydrate` copies in, never served. It is no longer needed (plan.md, B10): without it
   the imports go into the data bucket, so `HostSettings::content_bucket` answers `content` when
   named and else `data`, and `content_role` the binding (`CONTENT` or `DATA`). Naming the data
   bucket under `content` is refused (one bucket, one role: leave `content` out). Without

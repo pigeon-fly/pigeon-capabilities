@@ -39,7 +39,7 @@ use serde_json::{Value, json};
 pub const NAME: &str = "email.import";
 
 /// How long a run's snapshot may idle before it waits for the person to restart or abandon
-/// it: 30 days, as `buckets.import` (design.md, open question 16).
+/// it: 30 days, as `buckets.hydrate` (design.md, open question 16).
 pub const MAX_IDLE_MS: u64 = 30 * 24 * 3_600_000;
 
 /// What `email.import` is: its machine, tools, write, secret and problem codes.

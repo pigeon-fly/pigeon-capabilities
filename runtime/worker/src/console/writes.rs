@@ -1,5 +1,5 @@
 //! Capability writes as proposals (plan.md B3): a proposal that carries a write's subject
-//! (`<space>:buckets.import.start` with its job) in place of a host plan.
+//! (`<space>:buckets.hydrate.start` with its job) in place of a host plan.
 //!
 //! - **Proposing** ([`WRITE_PATH`], a proposer key or the owner's session): the subject is for
 //!   this space, its write is one the runtime carries (the offer's declarations) and runs
@@ -20,13 +20,13 @@
 //! - **Running**: the executor takes it once (approved → running, conditionally), checks it
 //!   again (`approvals.core::executor::claim_through`: not expired or stale, still carried, of
 //!   the shape approved, the policy satisfied, through the stand-in the settings name now) and hands each subject to its capability's entry in
-//!   [`Runs`], once by its order's key. `buckets.import.start` records the approved run under
+//!   [`Runs`], once by its order's key. `buckets.hydrate.start` records the approved run under
 //!   [`RUNS`] for the `Importer` to take, and orders it to start ([`Console::order`]; B4).
 
 use pigeon_approvals::executor::{self, Current, Order};
 use pigeon_approvals::record::{Approver, Lifetime, Via};
 use pigeon_approvals::{Approval as Record, RunStatus as ApprovalRun, State};
-use pigeon_buckets_import::JobSpec;
+use pigeon_buckets_hydrate::JobSpec;
 use pigeon_cloud_tokens::{Outcome, Status as RunStatus};
 use pigeon_kit::Env;
 use pigeon_kit::address::SpaceRef;
@@ -48,8 +48,8 @@ pub use pigeon_runtime_transport::console::WRITE_PATH;
 /// Where approved runs are kept for the host that runs them, by run id: `<run>.json`.
 pub const RUNS: &str = "_pigeon/console/runs/";
 
-/// `buckets.import`'s `start`: the one write the console runs so far.
-pub const BUCKETS_IMPORT_START: &str = "buckets.import.start";
+/// `buckets.hydrate`'s `start`: the one write the console runs so far.
+pub const BUCKETS_HYDRATE_START: &str = "buckets.hydrate.start";
 
 /// The problem a run handed on that its capability did not take.
 pub const DISPATCH: Code = Code::new("runtime.dispatch");
@@ -94,7 +94,7 @@ impl RunBudget {
     /// and `max_bytes` and `max_writes` when the job sets them (a job without them bounds no
     /// bytes or writes, as before). Approved by a delegate under `grant`, each is also bounded
     /// by the grant's `max` on that field (`max_bytes`, `max_writes`, `max_minutes`) for
-    /// `buckets.import.start`: the smaller. A limit `per_day` bounds the grant's day (UTC), not
+    /// `buckets.hydrate.start`: the smaller. A limit `per_day` bounds the grant's day (UTC), not
     /// one run: each approval reserves its job's own value toward it when the delegate
     /// approves (`approvals.grants::check` with the day's usage, [`super::grants`]), so the
     /// run's budget is its job's value, which fits what was left of the day.
@@ -103,7 +103,7 @@ impl RunBudget {
         job: &JobSpec,
         grant: Option<&pigeon_approvals_grants::Grant>,
     ) -> RunBudget {
-        let to = pigeon_kit::address::Address::new(&job.space, "buckets.import", "start");
+        let to = pigeon_kit::address::Address::new(&job.space, "buckets.hydrate", "start");
         let granted = |field: &str| -> Option<u64> {
             let g = grant?;
             let allow = g.allow.iter().find(|al| al.address.matches(&to))?;
@@ -121,9 +121,9 @@ impl RunBudget {
         }
     }
 
-    /// As `buckets.import`'s machine takes it.
-    pub fn machine(&self) -> pigeon_buckets_import::Budget {
-        pigeon_buckets_import::Budget {
+    /// As `buckets.hydrate`'s machine takes it.
+    pub fn machine(&self) -> pigeon_buckets_hydrate::Budget {
+        pigeon_buckets_hydrate::Budget {
             writes: self.writes,
             bytes: self.bytes,
         }
@@ -155,7 +155,7 @@ impl Dispatch<'_> {
 /// The dispatch seam: what runs an approved capability write, by `capability.write`.
 #[allow(async_fn_in_trait)]
 pub trait CapabilityRuns {
-    /// Whether it runs `tool` (`buckets.import.start`).
+    /// Whether it runs `tool` (`buckets.hydrate.start`).
     fn runs(&self, tool: &str) -> bool;
     /// The capability's own check of a subject for `space`: refused unless it takes it.
     fn check(&self, space: &str, subject: &Subject) -> Result<(), String>;
@@ -166,24 +166,24 @@ pub trait CapabilityRuns {
     async fn kept<S: Store>(&self, state: &S, order: &Order) -> Result<Option<Value>, String>;
 }
 
-/// The writes this runtime runs, by tool: `buckets.import.start` alone.
+/// The writes this runtime runs, by tool: `buckets.hydrate.start` alone.
 pub struct Runs;
 
 impl CapabilityRuns for Runs {
     fn runs(&self, tool: &str) -> bool {
-        tool == BUCKETS_IMPORT_START
+        tool == BUCKETS_HYDRATE_START
     }
 
     fn check(&self, space: &str, subject: &Subject) -> Result<(), String> {
         match subject.to.tool_ref().to_string().as_str() {
-            BUCKETS_IMPORT_START => import_start::check(space, subject).map(drop),
+            BUCKETS_HYDRATE_START => import_start::check(space, subject).map(drop),
             other => Err(format!("{other} is not a write this console runs")),
         }
     }
 
     async fn dispatch<S: Store>(&self, state: &S, d: &Dispatch<'_>) -> Result<Value, Problems> {
         match d.order.subject.to.tool_ref().to_string().as_str() {
-            BUCKETS_IMPORT_START => import_start::dispatch(state, d).await,
+            BUCKETS_HYDRATE_START => import_start::dispatch(state, d).await,
             other => Err(Problems::one(Problem::error(
                 DISPATCH,
                 format!("{other} is not a write this console runs"),
@@ -193,13 +193,13 @@ impl CapabilityRuns for Runs {
 
     async fn kept<S: Store>(&self, state: &S, order: &Order) -> Result<Option<Value>, String> {
         match order.subject.to.tool_ref().to_string().as_str() {
-            BUCKETS_IMPORT_START => import_start::kept(state, order).await,
+            BUCKETS_HYDRATE_START => import_start::kept(state, order).await,
             _ => Ok(None),
         }
     }
 }
 
-/// `buckets.import.start`: the approved run recorded for the `Importer` (B4 enqueues it there).
+/// `buckets.hydrate.start`: the approved run recorded for the `Importer` (B4 enqueues it there).
 pub mod import_start {
     use super::*;
 
@@ -257,7 +257,7 @@ pub mod import_start {
                 return Vec::new();
             }
             (0..n)
-                .map(|i| pigeon_buckets_import::shard_run(&self.run, i))
+                .map(|i| pigeon_buckets_hydrate::shard_run(&self.run, i))
                 .collect()
         }
     }

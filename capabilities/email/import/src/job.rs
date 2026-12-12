@@ -129,7 +129,7 @@ impl JobSpec {
     }
 
     /// When a run started at `started_ms` stops itself: five minutes or a tenth of the
-    /// approved time before its end, whichever is less (as `buckets.import`).
+    /// approved time before its end, whichever is less (as `buckets.hydrate`).
     pub fn stop_at_ms(&self, started_ms: i64) -> Option<i64> {
         let total = i64::try_from(self.max_minutes?)
             .ok()?
