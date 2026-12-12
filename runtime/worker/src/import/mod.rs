@@ -1,4 +1,4 @@
-//! The `Importer`: `buckets.import`'s host in the Worker (plan.md B4), one Durable Object per
+//! The `Importer`: `buckets.hydrate`'s host in the Worker (plan.md B4), one Durable Object per
 //! space, bound as `IMPORTER`. `runtime` binds it to workers-rs; everything here is written
 //! against [`ports`] so it runs natively in tests.
 //!
@@ -58,7 +58,7 @@
 //!   The slice measures the time any of the run's effects is under way, once however many
 //!   are (`Import::busy`), and idle time is the run's wall time less that.
 //! - **Resuming.** A run's snapshot is resumed by `decide_resume` within the selection's pin;
-//!   one idle past `buckets.import::MAX_IDLE_MS` is kept `idle` until the owner starts it
+//!   one idle past `buckets.hydrate::MAX_IDLE_MS` is kept `idle` until the owner starts it
 //!   again.
 //! - **Effects.** `list` (`buckets.s3`'s signed `ListObjectsV2`, sent by `fetch`), `lookup`
 //!   (the index in SQLite), `stage` (read with ranged `GET`s, hashed with SHA-256 and BLAKE3:
@@ -102,7 +102,7 @@
 //!   others (`RunRow::alone_ms`). One object's stage or put of parts ends within
 //!   [`STAGE_MAX_MS`] or fails `too_slow`, and a failed range is read again in place
 //!   ([`RANGE_RETRIES`]). An alarm that began and never ended is noted on the runs the next
-//!   one steps (`buckets.import::codes::ALARM_LOST`).
+//!   one steps (`buckets.hydrate::codes::ALARM_LOST`).
 //!
 //! Limits that shape it (Cloudflare's, as of this writing; check them on a live Worker):
 //! a Worker isolate has 128 MB of memory, so an object of up to 16 MiB is held whole, or, for
@@ -130,7 +130,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use futures_util::future::{FutureExt, join};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use pigeon_buckets::Keys;
-use pigeon_buckets_import::{
+use pigeon_buckets_hydrate::{
     Answer, Answered, Ask, Effect, Import, JobSpec, MAX_IDLE_MS, Outcome, SourceSpec,
 };
 use pigeon_content::{Blake3, Kind, Known, Metrics, Verdict, simhash, sniff, valid_sha256};
@@ -150,7 +150,7 @@ use ports::{Clock, Content, Db, Fetch, RunRow};
 use s3::S3;
 use together::{Counted, Together};
 
-pub use pigeon_buckets_import::SINGLE_MAX;
+pub use pigeon_buckets_hydrate::SINGLE_MAX;
 
 /// The smallest part a large object (one of [`SINGLE_MAX`] or more) is staged and put in
 /// (plan.md V2): 8 MiB, over R2's 5 MiB minimum for every part but the last.
@@ -191,11 +191,11 @@ pub const SLICE_EFFECTS: usize = 2_000;
 pub const WINDOW: u32 = 8;
 /// The longest one object's stage or put of parts goes on (0.13.3): 12 minutes, under an
 /// alarm's 15, checked before each part. Past it the upload is aborted and the object fails
-/// `buckets.import::codes::TOO_SLOW`, asked of a person: the run does not ask it again, and
+/// `buckets.hydrate::codes::TOO_SLOW`, asked of a person: the run does not ask it again, and
 /// the alarm is not cut off with it in hand (seen live on 0.13.2, a source at 1 to 5 MB/s).
 pub const STAGE_MAX_MS: i64 = 12 * 60 * 1000;
 /// How many times a ranged read of a large object after its first is tried again in place
-/// (0.13.3), paused as the machine pauses a failed effect (`buckets.import::BACKOFF_MS`), so a
+/// (0.13.3), paused as the machine pauses a failed effect (`buckets.hydrate::BACKOFF_MS`), so a
 /// `503 SlowDown` or a lost connection does not start the object again.
 pub const RANGE_RETRIES: usize = 3;
 /// How long the alarm waits, with no run to step, before it looks for kept runs again.
@@ -224,7 +224,7 @@ fn problem(message: impl Into<String>) -> Problems {
 fn too_slow(what: &str, key: &str, size: u64, ms: i64) -> Problems {
     Problems::one(
         Problem::error(
-            pigeon_buckets_import::codes::TOO_SLOW,
+            pigeon_buckets_hydrate::codes::TOO_SLOW,
             format!(
                 "{key} ({size} bytes) was not {what} within {} min: left for a run that \
                  stages across alarms",
@@ -236,10 +236,10 @@ fn too_slow(what: &str, key: &str, size: u64, ms: i64) -> Problems {
 }
 
 /// Notes on a run's timings that the host's last alarm, begun at `began_ms`, never ended
-/// (0.13.3): counted under `buckets.import::codes::ALARM_LOST`, with when, as a failure's
+/// (0.13.3): counted under `buckets.hydrate::codes::ALARM_LOST`, with when, as a failure's
 /// problem is (`Timings::note`).
 fn note_alarm_lost(t: &mut Timings, began_ms: i64) {
-    let code = pigeon_buckets_import::codes::ALARM_LOST;
+    let code = pigeon_buckets_hydrate::codes::ALARM_LOST;
     let code = code.as_str();
     if t.problems.contains_key(code) || t.problems.len() < pigeon_content_manifest::PROBLEMS_MAX {
         let n = t.problems.entry(code.to_owned()).or_default();
@@ -301,7 +301,7 @@ pub fn stage_key(run: &str, key: &str) -> String {
     format!("{STAGE}{run}/{}", &d[..32])
 }
 
-/// The space's selection of `buckets.import`: its pin and its options (the source it reads;
+/// The space's selection of `buckets.hydrate`: its pin and its options (the source it reads;
 /// the secrets' names are not here, only their values, as [`Host::keys`]).
 #[derive(Clone, Debug, Default)]
 pub struct Selected {
@@ -482,7 +482,7 @@ enum Did {
 pub struct Host<'a, D, S, C, F, K> {
     /// The space's id: a job writing elsewhere is refused.
     pub space: &'a str,
-    /// The space's selection of `buckets.import`; none when it selects none.
+    /// The space's selection of `buckets.hydrate`; none when it selects none.
     pub selected: Option<&'a Selected>,
     /// The name of the space's content bucket, which jobs write to: its data bucket, or
     /// `[buckets] content` when the settings name one (`HostSettings::content_bucket`, B10).
@@ -655,7 +655,7 @@ where
             ));
         }
         let Some(sel) = self.selected else {
-            return Err(format!("{} does not select buckets.import", self.space));
+            return Err(format!("{} does not select buckets.hydrate", self.space));
         };
         let SourceSpec::S3(src) = &job.source else {
             return Err("a hosted import reads an S3 bucket, not a local folder".into());
@@ -1131,7 +1131,7 @@ where
                 return Ok(None);
             }
             Resume::Drain { version } => Err(problem(format!(
-                "it drains on buckets.import {version}, which this Worker does not carry"
+                "it drains on buckets.hydrate {version}, which this Worker does not carry"
             ))),
             Resume::Corrupt(p) | Resume::Stranded(p) => Err(p),
         };
@@ -1809,8 +1809,8 @@ where
             }
         }
         if let Some(t) = timings.as_mut() {
-            t.objects_per_s = pigeon_buckets_import::steady(t.objects_per_s);
-            t.bytes_per_s = pigeon_buckets_import::steady(t.bytes_per_s);
+            t.objects_per_s = pigeon_buckets_hydrate::steady(t.objects_per_s);
+            t.bytes_per_s = pigeon_buckets_hydrate::steady(t.bytes_per_s);
         }
         let status = together_status(&statuses);
         if row.status != Status::Abandoned {
@@ -2289,7 +2289,7 @@ where
                     match s3.read(env, src, key, at, want).await {
                         Ok(b) => return Ok(Some((want, b.unwrap_or_default()))),
                         Err(p) if tries < RANGE_RETRIES && !self.late(began) => {
-                            let pauses = pigeon_buckets_import::BACKOFF_MS;
+                            let pauses = pigeon_buckets_hydrate::BACKOFF_MS;
                             let ms = pauses[tries.min(pauses.len() - 1)];
                             crate::log(&format!(
                                 "import: a range of {key} at {at} is read again in {ms} ms: {p}"
@@ -2832,14 +2832,14 @@ fn kept_key(row: &RunRow) -> String {
 /// The run ids of `count` shards of `parent`.
 fn shard_ids(parent: &str, count: u32) -> Vec<String> {
     (0..count)
-        .map(|i| pigeon_buckets_import::shard_run(parent, i))
+        .map(|i| pigeon_buckets_hydrate::shard_run(parent, i))
         .collect()
 }
 
 /// Shard `index`'s part of an approved budget split between `count` shards: bytes and writes
-/// by `buckets.import::split` (adding up to the approved), the full minutes.
+/// by `buckets.hydrate::split` (adding up to the approved), the full minutes.
 pub fn split_budget(b: &RunBudget, count: u32, index: u32) -> RunBudget {
-    let part = |v: Option<u64>| v.map(|v| pigeon_buckets_import::split(v, count, index));
+    let part = |v: Option<u64>| v.map(|v| pigeon_buckets_hydrate::split(v, count, index));
     RunBudget {
         writes: part(b.writes),
         bytes: part(b.bytes),

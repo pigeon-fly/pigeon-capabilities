@@ -9,7 +9,7 @@ Two tiers live here:
 - **Pure capabilities** (`kit/`, `capabilities/`): code that only computes (parses, checks,
   renders, plans) and never reads or writes anything itself. Each is a crate with its own
   version, changelog and release tag. They are grouped by domain and role, such as
-  `capabilities/email/providers/protonmail` or `capabilities/buckets/import`. A job like an
+  `capabilities/email/providers/protonmail` or `capabilities/buckets/hydrate`. A job like an
   import is written once, as a machine that asks its host for I/O.
 - **The runtime** (`runtime/`): the code that does I/O. One Worker and one command line,
   `pigeon`, released together and pinned by version and digest (see

@@ -1,4 +1,4 @@
-//! `pigeon import`'s arguments, and what each form does with the space's record, its settings
+//! `pigeon hydrate`'s arguments, and what each form does with the space's record, its settings
 //! and this machine's state ([`super::state`]).
 //!
 //! Keys come from the environment only, never an argument (which a shell's history and `ps`
@@ -16,7 +16,7 @@ use std::sync::atomic::AtomicBool;
 use anyhow::{Context as _, Result, anyhow, bail};
 use clap::Subcommand;
 use pigeon_buckets::Keys;
-use pigeon_buckets_import::{Budget, DestSpec, Import, JobSpec, ReopenKeptArchives, SourceSpec};
+use pigeon_buckets_hydrate::{Budget, DestSpec, Import, JobSpec, ReopenKeptArchives, SourceSpec};
 use pigeon_content_manifest::{Report, RunState};
 use pigeon_kit::{Requirement, Run, Snapshot};
 use pigeon_spaces::host::{HostSettings, PATH};
@@ -78,7 +78,7 @@ pub enum ImportSub {
     },
 }
 
-/// `pigeon import start`'s fields: the console's start form's, beside the selection's source.
+/// `pigeon hydrate start`'s fields: the console's start form's, beside the selection's source.
 #[derive(clap::Args, Clone, Debug, Default)]
 pub struct HostedStartArgs {
     /// Decide and record only: no blob is written.
@@ -119,7 +119,7 @@ pub struct HostedStartArgs {
     pub origin: Option<String>,
 }
 
-/// The console's start form for `pigeon import start`: filled from the selection's `options`
+/// The console's start form for `pigeon hydrate start`: filled from the selection's `options`
 /// as the console fills it (`StartForm::from_options`), then `a`'s fields over it. The
 /// source's account, endpoint, region and bucket are the selection's only: a start is
 /// admitted only for the source the selection names.
@@ -141,8 +141,8 @@ pub fn hosted_form(options: &Map<String, Value>, a: &HostedStartArgs) -> StartFo
     f
 }
 
-/// What `pigeon import start` prints of its job before proposing it: the run, where it reads
-/// and writes, and `buckets.import`'s `check` (what it picks up, where it lists from, when it
+/// What `pigeon hydrate start` prints of its job before proposing it: the run, where it reads
+/// and writes, and `buckets.hydrate`'s `check` (what it picks up, where it lists from, when it
 /// stops if it started now).
 pub fn hosted_check_text(job: &JobSpec, answer: &Value) -> String {
     let source = serde_json::to_value(&job.source).unwrap_or(Value::Null);
@@ -292,23 +292,28 @@ pub struct SpaceImports {
     pub settings: HostSettings,
 }
 
-/// Reads the record and settings as data, the selection's options as `pigeon import` needs
-/// them (the runtime's offer carries `buckets.import` from 0.6.0).
+/// Reads the record and settings as data, the selection's options as `pigeon hydrate` needs
+/// them (the runtime's offer carries `buckets.hydrate` from 0.6.0).
 pub fn space_imports(root: &Path) -> Result<SpaceImports> {
     let record_text =
         std::fs::read_to_string(root.join(".pigeon/space.toml")).context(".pigeon/space.toml")?;
     let settings_text = std::fs::read_to_string(root.join(PATH)).context(PATH)?;
     let record = pigeon_spaces::parse(&record_text).map_err(|p| anyhow!("{p}"))?;
     let settings = HostSettings::parse(PATH, &settings_text).map_err(|p| anyhow!("{p}"))?;
+    // A record still selecting the former name is told the migration (plan.md S3).
+    let renamed = pigeon_spaces_host::renamed_problems(&record);
+    if renamed.has_errors() {
+        bail!("{renamed}");
+    }
     let selected = record
-        .selection(pigeon_buckets_import::NAME)
+        .selection(pigeon_buckets_hydrate::NAME)
         .map(|s| -> Result<Selected> {
             let pin = s
                 .pin
                 .as_deref()
                 .map(Requirement::parse)
                 .transpose()
-                .map_err(|p| anyhow!("the pin of buckets.import: {p}"))?;
+                .map_err(|p| anyhow!("the pin of buckets.hydrate: {p}"))?;
             Ok(Selected {
                 pin,
                 options: s.options.clone(),
@@ -482,7 +487,7 @@ fn dest_endpoint(a: &StartArgs, s: &HostSettings) -> Result<String> {
     Ok(format!("https://{account}.r2.cloudflarestorage.com"))
 }
 
-/// `pigeon import …`.
+/// `pigeon hydrate …`.
 pub async fn import(root: &Path, args: ImportArgs) -> Result<i32> {
     match args.sub {
         Some(ImportSub::Status { run, state_dir }) => {
@@ -541,7 +546,7 @@ pub fn status(state_dir: &Path, space: &str, run: Option<&str>) -> Result<String
             .record()
             .map_err(|e| anyhow!(e))?;
         out.push_str(&format!(
-            "run {}: {}{}\n  from {}{} to {}\n  started {}, last {} (buckets.import {})\n  {}\n",
+            "run {}: {}{}\n  from {}{} to {}\n  started {}, last {} (buckets.hydrate {})\n  {}\n",
             r.run,
             word(&r),
             if r.dry_run { " (dry run)" } else { "" },
@@ -567,7 +572,7 @@ pub fn status(state_dir: &Path, space: &str, run: Option<&str>) -> Result<String
             out.push_str(&format!("  error: {e}\n"));
         }
         if matches!(r.status.as_str(), "running" | "stopped") && r.continued_by.is_none() {
-            out.push_str(&format!("  continue: pigeon import --resume {}\n", r.run));
+            out.push_str(&format!("  continue: pigeon hydrate --resume {}\n", r.run));
         }
         return Ok(out);
     }
@@ -685,7 +690,7 @@ async fn start(root: &Path, a: StartArgs) -> Result<i32> {
             if let Some(p) = &pin
                 && !p.matches(&v)
             {
-                bail!("the space pins buckets.import {p}; this pigeon carries {v}");
+                bail!("the space pins buckets.hydrate {p}; this pigeon carries {v}");
             }
             admit(
                 &sp.space,
@@ -757,7 +762,7 @@ async fn start(root: &Path, a: StartArgs) -> Result<i32> {
     dir.put_record(&rec).map_err(|e| anyhow!(e))?;
     print!("{}", report_text(&report));
     if rec.status == "stopped" {
-        println!("continue: pigeon import --resume {}", job.run);
+        println!("continue: pigeon hydrate --resume {}", job.run);
     }
     Ok(if rec.status == "failed" { 1 } else { 0 })
 }
@@ -830,7 +835,7 @@ pub fn continue_run(
         && !p.matches(&v)
     {
         return Err(format!(
-            "the space pins buckets.import {p}; this pigeon carries {v}"
+            "the space pins buckets.hydrate {p}; this pigeon carries {v}"
         ));
     }
     let checkpoint = d

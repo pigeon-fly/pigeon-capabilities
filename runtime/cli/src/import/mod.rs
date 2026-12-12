@@ -1,4 +1,4 @@
-//! `pigeon import`: `buckets.import`'s host on the person's machine (plan.md B8), the same
+//! `pigeon hydrate`: `buckets.hydrate`'s host on the person's machine (plan.md B8), the same
 //! machine and snapshots as the Worker's `Importer` (`runtime/worker/src/import`), so a job
 //! behaves the same here as there. Written against [`ports`], so it runs natively in tests.
 //!
@@ -27,16 +27,16 @@
 //!   apart from the `Importer`'s.
 //! - **Snapshots** ([`state::RunDir`]): saved before and after every batch that writes to the
 //!   bucket (a blob, a manifest part), at each `checkpoint` effect, and otherwise at most every [`SAVE_MS`], so
-//!   a run killed resumes from its last batch (`pigeon import --resume <run>`). A batch asked
+//!   a run killed resumes from its last batch (`pigeon hydrate --resume <run>`). A batch asked
 //!   again is safe, every write being create-only or the same bytes; what is done again after a
 //!   kill is at most the batch in flight and the reads since the last save (listing, lookups,
 //!   stages, heads), never a write, so no object is written or recorded twice and each keeps
 //!   its verdict.
-//! - **Resuming** follows `decide_resume` within the space's pin of `buckets.import` ([`resume`]):
+//! - **Resuming** follows `decide_resume` within the space's pin of `buckets.hydrate` ([`resume`]):
 //!   a pigeon upgraded within the pin resumes the run; one the pin does not allow refuses it.
 //!   Unlike the Worker, which drains a run on the version that wrote it, a run outside the pin
 //!   is resumed only with `--drain`: here a person is at the terminal to choose.
-//! - **Stopping.** Ctrl-C (or a stop file, `pigeon import stop <run>`) calls
+//! - **Stopping.** Ctrl-C (or a stop file, `pigeon hydrate stop <run>`) calls
 //!   `Import::stop_now`: the object in hand is finished, the part and checkpoint written, and
 //!   the report says `stopped`. `--resume` continues a stopped run as a new run from its
 //!   checkpoint, as the console's restart does.
@@ -52,7 +52,7 @@ mod tests;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use pigeon_buckets_import::{
+use pigeon_buckets_hydrate::{
     Answer, Ask, Effect, File, Import, JobSpec, MAX_IDLE_MS, Outcome, SourceSpec,
 };
 use pigeon_content::{Blake3, Kind, Known, Metrics, Verdict, simhash, sniff, valid_sha256};
@@ -67,7 +67,7 @@ use sha2::{Digest, Sha256};
 use ports::{Clock, Content, Index, Source};
 use state::RunDir;
 
-pub use pigeon_buckets_import::SINGLE_MAX;
+pub use pigeon_buckets_hydrate::SINGLE_MAX;
 
 /// What the local importer refuses or fails with.
 pub const IMPORT: Code = Code::new("runtime.import");
@@ -146,21 +146,21 @@ impl Held<'_> {
     }
 }
 
-/// The space's selection of `buckets.import`: its pin and its options.
+/// The space's selection of `buckets.hydrate`: its pin and its options.
 #[derive(Clone, Debug, Default)]
 pub struct Selected {
     pub pin: Option<Requirement>,
     pub options: Map<String, Value>,
 }
 
-/// The version of `buckets.import` this pigeon carries.
+/// The version of `buckets.hydrate` this pigeon carries.
 pub fn ours() -> Offered {
     Offered::of::<Import>()
 }
 
 /// Whether the space may run `job` from here: a run id that names its keys, this space's content
 /// bucket (its data bucket, or `[buckets] content`) written, the space selecting
-/// `buckets.import` at a pin this pigeon's version meets,
+/// `buckets.hydrate` at a pin this pigeon's version meets,
 /// and a bucket source the one the selection names, within its prefix (as the Worker's
 /// `Host::admit`). A folder is the person's own: any folder is read.
 pub fn admit(
@@ -177,8 +177,8 @@ pub fn admit(
     }
     let Some(sel) = selected else {
         return Err(format!(
-            "{space} does not select buckets.import: its record needs \
-             [capabilities.\"buckets.import\"]"
+            "{space} does not select buckets.hydrate: its record needs \
+             [capabilities.\"buckets.hydrate\"]"
         ));
     };
     let v = ours().version;
@@ -186,7 +186,7 @@ pub fn admit(
         && !pin.matches(&v)
     {
         return Err(format!(
-            "the space pins buckets.import {pin}; this pigeon carries {v}"
+            "the space pins buckets.hydrate {pin}; this pigeon carries {v}"
         ));
     }
     if let SourceSpec::S3(src) = &job.source {
@@ -242,7 +242,7 @@ pub fn resume(
         Resume::Drain { version } if drain && version == ours.version => {}
         Resume::Drain { version } => {
             return Err(format!(
-                "the space pins buckets.import {pinned}, which this pigeon's {} does not meet; \
+                "the space pins buckets.hydrate {pinned}, which this pigeon's {} does not meet; \
                  the run was written by {written}. Upgrade pigeon within the pin, or finish the \
                  run on {version} with --drain",
                 ours.version
@@ -477,7 +477,7 @@ where
                     Ok(None)
                 }
                 Effect::Common(other) => Err(problem(format!(
-                    "pigeon import does not do {}",
+                    "pigeon hydrate does not do {}",
                     other.kind()
                 ))),
                 Effect::Ask(ask) => match self.fault.and_then(|f| f(ask)) {
@@ -1054,7 +1054,7 @@ where
     }
 }
 
-/// The version of `buckets.import` that steps runs here, as a run's record keeps it.
+/// The version of `buckets.hydrate` that steps runs here, as a run's record keeps it.
 pub fn run_version() -> String {
     ours().version.to_string()
 }

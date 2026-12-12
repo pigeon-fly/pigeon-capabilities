@@ -1,8 +1,8 @@
-# pigeon-buckets-import
+# pigeon-buckets-hydrate
 
-Copies a bucket's objects into the space: list, look up, stage, decide, upload, verify and record, resumable across versions.
+Hydrates the space from a bucket: list, look up, stage, decide, upload, verify and record its objects as blobs, manifests and the content index, resumable across versions.
 
-Component `buckets.import`, layer 4 (Job), depending on `buckets`, `buckets.s3`, `content`,
+Component `buckets.hydrate`, layer 4 (Job), depending on `buckets`, `buckets.s3`, `content`,
 `content.archive`, `content.manifest` and `transfer`.
 
 - **Job.** `JobSpec` (`job.json`): the space (`space`), source (`s3` through
@@ -67,9 +67,9 @@ Component `buckets.import`, layer 4 (Job), depending on `buckets`, `buckets.s3`,
   and the checkpoint resumes after the last finished key.
 - **Retries.** A failed effect is asked again after a quarter of a second, then 5 s (or the
   problem's own `retry` hint); after three tries an object is recorded `failed` and the run
-  goes on, a listing failure fails the run (`buckets.import.list`), and a lookup failure reads
+  goes on, a listing failure fails the run (`buckets.hydrate.list`), and a lookup failure reads
   the page without the index. A failure asked of a person (`ask_person`, as a host's
-  `buckets.import.too_slow`) is not asked again: the object is recorded `failed` at once.
+  `buckets.hydrate.too_slow`) is not asked again: the object is recorded `failed` at once.
 - **A part found written.** A host that finds a manifest part already there with the same
   keys (written before its isolate was lost, and so before the snapshot) keeps it and tells
   the run (`Import::part_there`), whose counters become those of the lines there.

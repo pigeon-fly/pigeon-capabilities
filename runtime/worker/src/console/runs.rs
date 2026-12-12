@@ -1,7 +1,7 @@
 //! The space's import runs in the console (plan.md B5; `web.console::host::imports`): listed
 //! and shown from what the console keeps ([`RUNS`]) and what each run wrote to the content
 //! bucket; stopped and abandoned with the owner's session (they only narrow: design.md, open
-//! question 25); restarted and started as `buckets.import.start` proposals, which take the
+//! question 25); restarted and started as `buckets.hydrate.start` proposals, which take the
 //! passkey.
 //!
 //! **What a view reads.** The runs' view lists [`RUNS`] once, reads the most recently kept
@@ -30,7 +30,7 @@
 use futures_util::stream::{self, StreamExt as _};
 use pigeon_approvals::record::Via;
 use pigeon_approvals_audit::{Kind, Record};
-use pigeon_buckets_import::JobSpec;
+use pigeon_buckets_hydrate::JobSpec;
 use pigeon_kit::Env;
 use pigeon_kit::address::Address;
 use pigeon_kit::change::Subject;
@@ -113,7 +113,7 @@ pub fn run_record(
     let mut r = Record::new(kind, at_ms, person, line);
     r.approval = Some(q.approval.clone());
     r.digest = Some(q.subject.clone());
-    r.subjects = vec![Address::new(space, pigeon_buckets_import::NAME, write).to_string()];
+    r.subjects = vec![Address::new(space, pigeon_buckets_hydrate::NAME, write).to_string()];
     r.by = Some(person.to_owned());
     r.via = Some(via);
     r.key = Some(q.key.clone());
@@ -164,11 +164,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         }
     }
 
-    /// The start form, filled from the space's `buckets.import` selection, when it has one.
+    /// The start form, filled from the space's `buckets.hydrate` selection, when it has one.
     fn start_defaults(&self) -> Option<StartForm> {
         self.cfg
             .record
-            .selection(pigeon_spaces_host::IMPORT)
+            .selection(pigeon_spaces_host::HYDRATE)
             .map(|s| StartForm::from_options(&s.options))
     }
 
@@ -509,7 +509,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         ))
     }
 
-    /// Proposes, as `by` (the owner's session, or a proposer key: `pigeon import restart`,
+    /// Proposes, as `by` (the owner's session, or a proposer key: `pigeon hydrate restart`,
     /// plan.md I2), a run continuing run `{run}`, stopped or idle, from its `checkpoint.json`:
     /// its job again under a new run id, resuming it. Only a proposal: it takes the passkey of
     /// whoever approves this space's writes, as any proposer's write does.
@@ -606,7 +606,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         }
         let (_, ids) = self.runs().await.map_err(internal)?;
         let next = view::next_run(&q.run, &|r| ids.iter().any(|i| i == r))
-            .filter(|n| n.len() <= pigeon_buckets_import::MAX_PARENT_RUN)
+            .filter(|n| n.len() <= pigeon_buckets_hydrate::MAX_PARENT_RUN)
             .ok_or_else(|| Reply::error(409, format!("run {} cannot be continued again", q.run)))?;
         let mut job = q.job.clone();
         job.run = next.clone();
@@ -624,7 +624,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Ok(with_run(r, &next))
     }
 
-    /// The start form's job, as `buckets.import`'s `check` answers it, and its subject: what
+    /// The start form's job, as `buckets.hydrate`'s `check` answers it, and its subject: what
     /// the page proposes ([`super::writes::WRITE_PATH`]) once the owner has read it.
     pub(super) async fn run_check(&self, req: &Req<'_>, env: &Env) -> Result<Reply, Reply> {
         let form: StartForm = parse(req.body)?;
@@ -641,7 +641,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         ))
     }
 
-    /// The start form's job, what `buckets.import`'s `check` answers for it, and its subject.
+    /// The start form's job, what `buckets.hydrate`'s `check` answers for it, and its subject.
     pub fn check_form(
         &self,
         form: &StartForm,
@@ -715,11 +715,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         ))
     }
 
-    /// The space's `buckets.import` selection as the `imports` read shares it (plan.md I0):
+    /// The space's `buckets.hydrate` selection as the `imports` read shares it (plan.md I0):
     /// its pin, source and prefix from the record, and the bucket it imports into from the
     /// settings ([`Self::job_of`]'s); never a key. None when it selects none.
     pub fn shared_selection(&self) -> Option<view::shared::SharedSelection> {
-        let s = self.cfg.record.selection(pigeon_spaces_host::IMPORT)?;
+        let s = self.cfg.record.selection(pigeon_spaces_host::HYDRATE)?;
         Some(view::shared::shared_selection(
             s,
             self.cfg.settings.content_bucket(),

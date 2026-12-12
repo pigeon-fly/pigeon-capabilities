@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.6.0"
+breaking = true
+summary = "`buckets.hydrate` (plan.md S3), for `buckets.import` renamed: `HYDRATE` (was `IMPORT`), `hydrate_options`, `HYDRATE_SECRETS`, `hydrate_secrets`, `hydrate_problems` and the code `spaces.host.hydrate` (were `import_*`, `IMPORT_SECRETS`, `spaces.host.import`); the importer's object (`IMPORTER_CLASS`, `Importer`) is unchanged. `RENAMED` and `renamed_problems` (`spaces.host.renamed`, in `validate`, so in `Space::load`): a record that selects `buckets.import` unpinned or at a pin that allows a version it had (0.2.0 to 0.4.5) is refused with the migration: rename it to `[capabilities.\"buckets.hydrate\"]` with `pin = \"^0.5\"`. A pin that allows none of them (a later `buckets.import`) is not this check's."
+migration = "Use `HYDRATE`, `hydrate_options`, `HYDRATE_SECRETS`, `hydrate_secrets` and `hydrate_problems` in place of the `import` names; a record moves to `[capabilities.\"buckets.hydrate\"]`, pin `^0.5`."
+
+[[entry]]
 version = "0.5.1"
 summary = "Builds against spaces.names 0.4.0. A lease's origin and whether its borrower holds it are read for its own row, by its label and zone (`[lend.\"<label>.<zone>\"]`, then the label), not for the first row of its label: two zones may lend one label."
 

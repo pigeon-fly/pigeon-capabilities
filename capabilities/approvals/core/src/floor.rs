@@ -397,7 +397,7 @@ mod tests {
         let melt = s("spaces.plan", "plan", json!({"effects": ["melt"]}));
         assert!(subject_bars(0, &melt, &plan).is_err());
         let plain = write("start").effects(&[Effect::Create]);
-        let lies = s("buckets.import", "start", json!({"effects": ["delete"]}));
+        let lies = s("buckets.hydrate", "start", json!({"effects": ["delete"]}));
         assert!(subject_bars(0, &lies, &plain).is_err());
     }
 

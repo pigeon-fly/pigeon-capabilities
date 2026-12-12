@@ -3,7 +3,7 @@ tool = "records"
 
 [input.before]
 id = "apr-0000000000000001"
-bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
+bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.hydrate", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
 digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 approvers = ["owner:home-a"]
 proposer = "ai-agent:planner"
@@ -17,7 +17,7 @@ decisions = [{ by = "ai-agent:executor", party = "owner:home-a", approve = true,
 
 [input.after]
 id = "apr-0000000000000001"
-bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
+bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.hydrate", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
 digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 approvers = ["owner:home-a"]
 proposer = "ai-agent:planner"
@@ -31,4 +31,4 @@ decisions = [{ by = "ai-agent:executor", party = "owner:home-a", approve = true,
 ended = { code = "approval.revoked", message = "grant grant-1 was revoked before apr-0000000000000001 ran", data = { grant = "grant-1", why = "revoked" } }
 
 [expect]
-output = [{ kind = "ended", grant = "grant-1", codes = ["approval.revoked"], line = "home-a:buckets.import.start was not run: grant grant-1 was revoked before apr-0000000000000001 ran" }]
+output = [{ kind = "ended", grant = "grant-1", codes = ["approval.revoked"], line = "home-a:buckets.hydrate.start was not run: grant grant-1 was revoked before apr-0000000000000001 ran" }]

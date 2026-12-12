@@ -1,7 +1,7 @@
 //! The local importer on fakes: an S3 server in memory (the source bucket and R2's content
 //! bucket both, signed requests checked), temporary folders, and a clock that moves only when
 //! told.
-//! Every `buckets.import` transcript replays through the host; a folder is imported end to end;
+//! Every `buckets.hydrate` transcript replays through the host; a folder is imported end to end;
 //! a run cut dead after any number of batches resumes with no object recorded or written
 //! twice; Ctrl-C (and a stop file) stops it cleanly and `--resume` continues it; a pigeon
 //! upgraded within the pin resumes and one outside it refuses; a second run records every
@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use pigeon_buckets::{Keys, Object};
-use pigeon_buckets_import::{Ask, Budget, DestSpec, Import, JobSpec, SourceSpec};
+use pigeon_buckets_hydrate::{Ask, Budget, DestSpec, Import, JobSpec, SourceSpec};
 use pigeon_content::{Known, Verdict, blob_key};
 use pigeon_content_manifest::ManifestLine;
 use pigeon_kit::fixtures::{Transcript, contains};
@@ -532,7 +532,7 @@ impl World {
         RunDir::of(&self.state(), SPACE, run)
     }
 
-    /// Keeps a new run of `job` here, as `pigeon import` does.
+    /// Keeps a new run of `job` here, as `pigeon hydrate` does.
     fn new_run(&self, job: &JobSpec, budget: Budget, prefix: &str) -> Run<Import> {
         let d = self.dir(&job.run);
         d.create().unwrap();
@@ -1037,7 +1037,7 @@ fn replay(name: &str, text: &str) {
 fn every_transcript_replays_through_the_host() {
     let dir = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../capabilities/buckets/import/fixtures/runs"
+        "/../../capabilities/buckets/hydrate/fixtures/runs"
     );
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
@@ -1315,7 +1315,7 @@ fn a_run_killed_after_any_batch_resumes_with_no_object_recorded_twice() {
             };
             assert!(matches!(world.drive(&mut run, &how), Ended::Cut));
             // A new process: the run from its snapshot, a new host, the index read again.
-            let mut again = resumed(&world, "run-1", Some("^0.4")).unwrap();
+            let mut again = resumed(&world, "run-1", Some("^0.5")).unwrap();
             let how = How {
                 save_ms: Some(save_ms),
                 ..small()
@@ -1408,7 +1408,7 @@ fn ctrl_c_stops_after_the_object_in_hand_and_resume_continues_it() {
         SPACE,
         &world.dir("run-1"),
         &rec,
-        Some(&Requirement::parse("^0.4").unwrap()),
+        Some(&Requirement::parse("^0.5").unwrap()),
         world.clock.now_ms(),
         &world.clock.env(),
     )
@@ -1480,7 +1480,8 @@ fn an_upgrade_within_the_pin_resumes_and_one_outside_refuses() {
     let pin = Requirement::parse(&format!("^{}", ours.major + 1)).unwrap();
     assert!(resume(later, Some(&pin), world.clock.now_ms(), false, true).is_err());
     // An idle one waits for --restart.
-    let far = world.clock.now_ms() + i64::try_from(pigeon_buckets_import::MAX_IDLE_MS).unwrap() + 1;
+    let far =
+        world.clock.now_ms() + i64::try_from(pigeon_buckets_hydrate::MAX_IDLE_MS).unwrap() + 1;
     let e = resume(s.clone(), None, far, false, false).unwrap_err();
     assert!(e.contains("--restart"), "{e}");
     assert!(resume(s, None, far, true, false).is_ok());
@@ -1520,7 +1521,7 @@ fn a_job_is_admitted_only_into_this_space_s_content_bucket() {
         json!("https://s3.us-west-004.example.test"),
     );
     let sel = Selected {
-        pin: Some(Requirement::parse("^0.4").unwrap()),
+        pin: Some(Requirement::parse("^0.5").unwrap()),
         options,
     };
     let job = folder_job(&world, "run-1");
@@ -1591,7 +1592,7 @@ fn the_command_builds_the_job_it_is_given() {
     assert!(job.fingerprints);
     assert_eq!(
         job.reopen_kept_archives,
-        pigeon_buckets_import::ReopenKeptArchives::Incomplete
+        pigeon_buckets_hydrate::ReopenKeptArchives::Incomplete
     );
 
     let mut options = Map::new();
@@ -1637,7 +1638,7 @@ fn status_lists_the_runs_kept_here() {
     assert!(all.contains("run-1  done"), "{all}");
     assert!(all.contains("run-2  running, or cut off"), "{all}");
     let one = status(&world.state(), SPACE, Some("run-2")).unwrap();
-    assert!(one.contains("pigeon import --resume run-2"), "{one}");
+    assert!(one.contains("pigeon hydrate --resume run-2"), "{one}");
     assert!(one.contains(&format!("under {PREFIX}")), "{one}");
     assert!(
         status(&world.state(), "home-b", None)
@@ -1766,7 +1767,7 @@ fn a_kept_index_is_read_back_the_last_line_winning() {
     assert!(IndexFile::open(space_dir(&world.state(), SPACE).join("index.jsonl")).is_err());
 }
 
-// BLAKE3, SimHash and zips (buckets.import 0.4).
+// BLAKE3, SimHash and zips (buckets.hydrate 0.4).
 
 #[test]
 fn blobs_carry_their_blake3_and_texts_their_simhash() {
@@ -1987,7 +1988,7 @@ fn a_zip_held_whole_is_reopened_and_then_left_unchanged() {
     );
     // Reopened, its members are walked; the zip is a duplicate, not written again.
     let mut j = folder_job(&world, "run-2");
-    j.reopen_kept_archives = pigeon_buckets_import::ReopenKeptArchives::Incomplete;
+    j.reopen_kept_archives = pigeon_buckets_hydrate::ReopenKeptArchives::Incomplete;
     let mut two = world.new_run(&j, Budget::default(), PREFIX);
     done(world.drive(&mut two, &small()));
     let lines = world.net.lines("run-2");
@@ -2080,7 +2081,7 @@ fn a_run_killed_mid_walk_resumes_without_writing_a_member_twice() {
             };
             assert!(matches!(world.drive(&mut run, &how), Ended::Cut));
             // A new process: the zip it walked is gone, and read again from the folder.
-            let mut again = resumed(&world, "run-1", Some("^0.4")).unwrap();
+            let mut again = resumed(&world, "run-1", Some("^0.5")).unwrap();
             let how = How {
                 save_ms: Some(save_ms),
                 ..small()
@@ -2098,4 +2099,33 @@ fn a_run_killed_mid_walk_resumes_without_writing_a_member_twice() {
             }
         }
     }
+}
+
+/// plan.md S3: a record that still selects `buckets.import` is told the migration before
+/// anything runs here; renamed, it reads.
+#[test]
+fn a_record_under_the_former_name_is_told_the_migration() {
+    const SPACE: &str =
+        include_str!("../../../../capabilities/spaces/host/fixtures/hydrate/space.toml");
+    const HOST: &str =
+        include_str!("../../../../capabilities/spaces/host/fixtures/hydrate/host.toml");
+    let tmp = Temp::new("renamed");
+    std::fs::create_dir_all(tmp.0.join(".pigeon")).unwrap();
+    std::fs::write(tmp.0.join(".pigeon/host.toml"), HOST).unwrap();
+    let old = SPACE
+        .replace("\"buckets.hydrate\"", "\"buckets.import\"")
+        .replace("pin = \"^0.5\"", "pin = \"^0.4\"");
+    assert!(old.contains("pin = \"^0.4\""), "{old}");
+    std::fs::write(tmp.0.join(".pigeon/space.toml"), &old).unwrap();
+    let e = super::command::space_imports(&tmp.0)
+        .err()
+        .expect("refused")
+        .to_string();
+    assert!(
+        e.contains("buckets.import is now buckets.hydrate") && e.contains("pin = \"^0.5\""),
+        "{e}"
+    );
+    std::fs::write(tmp.0.join(".pigeon/space.toml"), SPACE).unwrap();
+    let sp = super::command::space_imports(&tmp.0).expect("reads");
+    assert!(sp.selected.is_some());
 }

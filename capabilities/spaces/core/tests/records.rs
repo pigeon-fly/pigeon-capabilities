@@ -151,7 +151,7 @@ fn the_record_refuses_what_cannot_hold() {
         ["spaces.home_twice"]
     );
     assert_eq!(
-        with(&|r| r.capabilities.get_mut("buckets.import").unwrap().pin = Some("two".into())),
+        with(&|r| r.capabilities.get_mut("buckets.hydrate").unwrap().pin = Some("two".into())),
         ["version.requirement"]
     );
     // A redirect on a path of the served host: a file or a directory, never a whole host, so

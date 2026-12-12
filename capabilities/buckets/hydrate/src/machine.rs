@@ -2252,6 +2252,8 @@ impl Machine for Import {
     type Receipt = Report;
     const SNAPSHOT_SCHEMA: u32 = 3;
     const RESUMES: SchemaRange = SchemaRange::new(2, 3);
+    /// A run recorded before the rename (0.4 and earlier) resumes as this one's.
+    const FORMERLY: &'static [&'static str] = &[crate::FORMER_NAME];
 
     fn declaration() -> Declaration {
         crate::declaration()

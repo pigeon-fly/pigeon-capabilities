@@ -74,7 +74,7 @@ pub enum Step {
         /// The Durable Object its executor runs in, bound as `EXECUTOR` (the host's to set).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         executor: Option<ExecutorObject>,
-        /// The Durable Object `buckets.import`'s runs step in, bound as `IMPORTER`, for a space
+        /// The Durable Object `buckets.hydrate`'s runs step in, bound as `IMPORTER`, for a space
         /// that selects it (the host's to set; plan.md, B1).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         importer: Option<Box<ExecutorObject>>,

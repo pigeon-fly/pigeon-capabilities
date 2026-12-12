@@ -55,7 +55,7 @@ pub const LARGE_AT_ONCE: u32 = 1;
 /// 1000 an invocation, with room for each run's record and the sharded runs' sums.
 pub const SLICE_SUBREQUESTS: u32 = 800;
 /// The most runs an alarm steps together: as many as a run's shards.
-pub const AT_ONCE: usize = pigeon_buckets_import::MAX_SHARDS as usize;
+pub const AT_ONCE: usize = pigeon_buckets_hydrate::MAX_SHARDS as usize;
 
 /// What the runs of one alarm share.
 #[derive(Default)]

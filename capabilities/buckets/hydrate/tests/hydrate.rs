@@ -1,6 +1,6 @@
 //! The import's fixtures, its resume decisions, and a run resumed at every step.
 
-use pigeon_buckets_import::{Import, Tools};
+use pigeon_buckets_hydrate::{Import, Tools};
 
 #[test]
 fn fixtures() {
@@ -41,6 +41,8 @@ fn this() -> Offered {
 fn a_recorded_run_resumes_with_its_space_moved() {
     let s = read(RECORDED);
     assert_eq!(s.state["job"]["instance"], json!("home-a"));
+    // Recorded under the former name (plan.md S3): taken as this one's.
+    assert_eq!(s.component, pigeon_buckets_hydrate::FORMER_NAME);
     let now = Env::test().now_ms;
     assert_eq!(
         decide_resume(&s, None, &[this()], now, None),
@@ -50,6 +52,7 @@ fn a_recorded_run_resumes_with_its_space_moved() {
         }
     );
     let run = Run::<Import>::resume(s).expect("resumes");
+    assert_eq!(run.snapshot().component, pigeon_buckets_hydrate::NAME);
     let job = &run.snapshot().state["job"];
     assert_eq!(job["space"], json!("home-a"));
     assert!(job.get("instance").is_none());
@@ -69,7 +72,7 @@ fn a_version_that_no_longer_reads_schema_two_strands_a_recorded_run() {
         Resume::Stranded(_)
     ));
     // Beside it, with the space pinned to the version that reads it, it resumes there.
-    let pin = pigeon_kit::Requirement::parse("^0.4").expect("a requirement");
+    let pin = pigeon_kit::Requirement::parse("^0.5").expect("a requirement");
     assert_eq!(
         decide_resume(&s, Some(&pin), &[this(), later], now, None),
         Resume::On {
@@ -82,7 +85,7 @@ fn a_version_that_no_longer_reads_schema_two_strands_a_recorded_run() {
 #[test]
 fn an_idle_or_altered_snapshot_is_not_resumed_on_its_own() {
     let s = read(RECORDED);
-    let week = pigeon_buckets_import::MAX_IDLE_MS;
+    let week = pigeon_buckets_hydrate::MAX_IDLE_MS;
     let late = s.at_ms + i64::try_from(week).expect("fits") + 1;
     assert!(matches!(
         decide_resume(&s, None, &[this()], late, Some(week)),
@@ -142,12 +145,12 @@ fn shards_split_keys_exactly_once() {
     let keys: Vec<String> = (0..200).map(|i| format!("{P}/{i}.jpg")).collect();
     let mut counts = [0u32; 3];
     for k in &keys {
-        let s = pigeon_buckets_import::shard_of(k, 3);
+        let s = pigeon_buckets_hydrate::shard_of(k, 3);
         counts[usize::try_from(s).expect("fits")] += 1;
     }
     assert_eq!(counts.iter().sum::<u32>(), 200);
     assert!(counts.iter().all(|c| *c > 40), "{counts:?}");
-    assert_eq!(pigeon_buckets_import::shard_of("anything", 1), 0);
+    assert_eq!(pigeon_buckets_hydrate::shard_of("anything", 1), 0);
 }
 
 /// A start with `shards` (plan.md T4): checked (with `shard`, out of range, a parent id too
@@ -156,7 +159,7 @@ fn shards_split_keys_exactly_once() {
 /// shard's own checkpoint when it continues a sharded run; never run whole.
 #[test]
 fn a_sharded_start_splits_its_budget_and_is_checked() {
-    use pigeon_buckets_import::{JobSpec, split};
+    use pigeon_buckets_hydrate::{JobSpec, split};
     let mut v = job();
     v["shards"] = json!(4);
     v["max_bytes"] = json!(10);
@@ -328,7 +331,7 @@ fn a_run_stopped_mid_page_ends_after_the_object_in_hand() {
 #[test]
 fn the_seen_set_is_bounded() {
     let env = Env::test();
-    let max = pigeon_buckets_import::SEEN_MAX;
+    let max = pigeon_buckets_hydrate::SEEN_MAX;
     let seen: Vec<String> = (0..max + 10).map(|i| format!("{i:064x}")).collect();
     let mut j = job();
     j["keys"] = json!([format!("{P}/a.txt")]);
@@ -358,7 +361,7 @@ fn the_seen_set_is_bounded() {
 #[test]
 fn timings_add_up_across_a_snapshot_and_reach_the_status_and_the_report() {
     let env = Env::test();
-    let big = pigeon_buckets_import::SINGLE_MAX + 1;
+    let big = pigeon_buckets_hydrate::SINGLE_MAX + 1;
     let object = |k: &str, size: u64| json!({"key": format!("{P}/{k}"), "size": size, "etag": k, "last_modified": "2025-12-29T10:00:00Z"});
     let start = Import::load(json!({ "job": job() })).expect("a start");
     let mut run = Run::start(start, RUN, &env);
@@ -368,7 +371,7 @@ fn timings_add_up_across_a_snapshot_and_reach_the_status_and_the_report() {
     let names: Vec<&str> = first
         .iter()
         .filter_map(|k| match &k.effect {
-            pigeon_buckets_import::Effect::Ask(a) => Some(a.name()),
+            pigeon_buckets_hydrate::Effect::Ask(a) => Some(a.name()),
             _ => None,
         })
         .collect();
@@ -458,7 +461,9 @@ fn timings_add_up_across_a_snapshot_and_reach_the_status_and_the_report() {
     let Step::Do(list) = run.step(&later, Some(done())) else {
         panic!("no next page");
     };
-    assert!(matches!(&list[0].effect, pigeon_buckets_import::Effect::Ask(a) if a.name() == "list"));
+    assert!(
+        matches!(&list[0].effect, pigeon_buckets_hydrate::Effect::Ask(a) if a.name() == "list")
+    );
     run.step(
         &later,
         Some(serde_json::from_value(json!({"answer": "listed", "objects": []})).expect("listed")),
@@ -488,7 +493,7 @@ fn rates_in_the_state_read_back_the_same() {
             if back(x) != x {
                 off += 1;
             }
-            let s = pigeon_buckets_import::steady(x);
+            let s = pigeon_buckets_hydrate::steady(x);
             assert_eq!(back(s), s, "{x}");
             assert!((s - x).abs() <= 0.0005 + f64::EPSILON * x.abs(), "{x} {s}");
         }
@@ -498,7 +503,7 @@ fn rates_in_the_state_read_back_the_same() {
 
 // The window (plan.md V1).
 
-use pigeon_buckets_import::{Answer, Answered, Ask, Effect, Outcome};
+use pigeon_buckets_hydrate::{Answer, Answered, Ask, Effect, Outcome};
 use pigeon_kit::machine::{Common, Reply};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -568,7 +573,7 @@ impl Fake {
                 done
             }
             Ask::Record { file, value, .. } => {
-                if *file == pigeon_buckets_import::File::Checkpoint {
+                if *file == pigeon_buckets_hydrate::File::Checkpoint {
                     self.checkpoints.push(value.clone());
                 }
                 done
@@ -947,7 +952,7 @@ fn a_failed_effect_in_the_window_pauses_its_object_only() {
                     (1, 0)
                 );
                 assert_eq!(t.problems["example.fail"], 1);
-                assert_eq!(t.retry_sleep_ms, pigeon_buckets_import::BACKOFF_MS[0]);
+                assert_eq!(t.retry_sleep_ms, pigeon_buckets_hydrate::BACKOFF_MS[0]);
                 let reported = r.timings.expect("timings reported");
                 assert_eq!(reported["effects"]["stage"]["retries"], 1, "{reported}");
                 return;
@@ -1063,7 +1068,7 @@ fn a_run_recorded_before_v0_resumes_and_measures_its_idle_time() {
         panic!("nothing asked");
     };
     assert!(
-        matches!(&again[0].effect, pigeon_buckets_import::Effect::Ask(a) if a.name() == "list")
+        matches!(&again[0].effect, pigeon_buckets_hydrate::Effect::Ask(a) if a.name() == "list")
     );
 }
 
@@ -1071,7 +1076,7 @@ fn a_run_recorded_before_v0_resumes_and_measures_its_idle_time() {
 /// keeps its digest; with shards, or as a dry run, it is refused.
 #[test]
 fn a_scan_is_in_the_subject_and_refused_with_what_it_does_not_do() {
-    let plain: pigeon_buckets_import::JobSpec = serde_json::from_value(job()).expect("a job");
+    let plain: pigeon_buckets_hydrate::JobSpec = serde_json::from_value(job()).expect("a job");
     assert!(!plain.scan);
     assert!(
         serde_json::to_value(&plain)
@@ -1081,7 +1086,7 @@ fn a_scan_is_in_the_subject_and_refused_with_what_it_does_not_do() {
     );
     let mut j = job();
     j["scan"] = json!(true);
-    let scan: pigeon_buckets_import::JobSpec = serde_json::from_value(j.clone()).expect("a job");
+    let scan: pigeon_buckets_hydrate::JobSpec = serde_json::from_value(j.clone()).expect("a job");
     assert!(scan.check().is_empty(), "{}", scan.check());
     for (k, v) in [
         ("dry_run", json!(true)),
@@ -1091,13 +1096,13 @@ fn a_scan_is_in_the_subject_and_refused_with_what_it_does_not_do() {
     ] {
         let mut bad = j.clone();
         bad[k] = v;
-        let bad: pigeon_buckets_import::JobSpec = serde_json::from_value(bad).expect("a job");
+        let bad: pigeon_buckets_hydrate::JobSpec = serde_json::from_value(bad).expect("a job");
         assert!(!bad.check().is_empty(), "{k} with a scan");
     }
     // One shard is no shards.
     let mut one = j.clone();
     one["shards"] = json!(1);
-    let one: pigeon_buckets_import::JobSpec = serde_json::from_value(one).expect("a job");
+    let one: pigeon_buckets_hydrate::JobSpec = serde_json::from_value(one).expect("a job");
     assert!(one.check().is_empty());
 }
 

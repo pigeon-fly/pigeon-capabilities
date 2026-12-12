@@ -8,7 +8,7 @@
 //! account = { kind = "linked", account_id = "00000000000000000000000000000001" }
 //! version = 3
 //!
-//! [capabilities."buckets.import"]
+//! [capabilities."buckets.hydrate"]
 //! pin       = "^2"
 //! placement = "own_worker"
 //! options   = { source = "backblaze", bucket = "example-source-bucket" }

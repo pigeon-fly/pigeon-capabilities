@@ -16,7 +16,7 @@
 //! Stop and Abandon only narrow, so the approver's session is enough, as the owner's is
 //! locally: the space does exactly what `RUN_STOP` and `RUN_ABANDON` do (`Console::stop_run`,
 //! `Console::abandon_run`) and audits it as the remote person, `Via::Remote` without a
-//! passkey. Restart and Start propose a `buckets.import.start` write there, filed as proposed
+//! passkey. Restart and Start propose a `buckets.hydrate.start` write there, filed as proposed
 //! by that approver for the approvers the settings name (plan.md F0); it is approved with the
 //! passkey over `/_pigeon/federation/approve` (F1), never here. Check answers what the
 //! capability's `check` says of the form's job, without where listing would start (a key).

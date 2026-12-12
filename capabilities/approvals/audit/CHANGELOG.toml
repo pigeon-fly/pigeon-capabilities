@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.4"
+summary = "Docs and tests name `buckets.hydrate` (`buckets.import` until 0.14.0, plan.md S3). No change otherwise."
+
+[[entry]]
 version = "0.1.3"
 summary = "`Kind::ProposerKey` (`proposer_key`): a host's record of a proposer key an approver on another platform issued (`approve` true) or revoked (`approve` false)."
 

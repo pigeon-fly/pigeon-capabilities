@@ -190,12 +190,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Ok(page)
     }
 
-    /// Whether this space selects `buckets.import`: its Imports view then has a tab of its own
+    /// Whether this space selects `buckets.hydrate`: its Hydrations view then has a tab of its own
     /// (plan.md I1).
     pub fn selects_imports(&self) -> bool {
         self.cfg
             .record
-            .selection(pigeon_spaces_host::IMPORT)
+            .selection(pigeon_spaces_host::HYDRATE)
             .is_some()
     }
 

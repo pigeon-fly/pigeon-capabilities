@@ -5,7 +5,7 @@
 //! or without keeping archives, within a live-byte cap, a cost bound and optionally a time limit,
 //! for at most a day and three uses. Its limits are fixed ([`DigitalOcean::grant`]).
 //!
-//! `digitalocean_import` is the same grant over the hosted write's job (`buckets.import`'s
+//! `digitalocean_import` is the same grant over the hosted write's job (`buckets.hydrate`'s
 //! `start`, plan.md B7): one DigitalOcean Spaces bucket (its endpoint, region, bucket and the
 //! storage account the lines record), the exact keys (`keys`, read without listing; at most
 //! 1000), live or a dry run, keeping archives or not, within a per-run byte budget
@@ -24,7 +24,7 @@ use serde_json::json;
 use crate::{Allow, Delegation, Grant, Limit, Quantity};
 
 /// The write a DigitalOcean import grant covers.
-pub const DIGITALOCEAN_WRITE: &str = "buckets.import.start";
+pub const DIGITALOCEAN_WRITE: &str = "buckets.hydrate.start";
 /// The longest a DigitalOcean grant lasts: a day.
 pub const DIGITALOCEAN_TTL_MS: i64 = DAY_MS;
 /// Its most uses.
@@ -197,7 +197,7 @@ fn yes() -> bool {
     true
 }
 
-/// The answers for a DigitalOcean import grant over the hosted `buckets.import.start`.
+/// The answers for a DigitalOcean import grant over the hosted `buckets.hydrate.start`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DigitalOceanImport {

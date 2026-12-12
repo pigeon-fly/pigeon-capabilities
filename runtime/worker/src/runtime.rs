@@ -4,7 +4,7 @@
 //! Bindings (the upload's metadata): with `[buckets]`, each bucket by its role (`SITE` the
 //! public site and nothing else, `GATED` a site behind the gate, `DATA` mail under `mail/` and
 //! the host's objects under `_pigeon/`, `AUDIT` the audit records, and `CONTENT` what
-//! `buckets.import` copies in, only when `[buckets] content` names one: without it the
+//! `buckets.hydrate` copies in, only when `[buckets] content` names one: without it the
 //! imports go into `DATA`, plan.md B10) and `EXECUTOR`, the executor's Durable Object, and
 //! `IMPORTER`, the importer's, for a space importing buckets; before it, `SITE` (the site bucket, the host's objects in it)
 //! and `MAIL` (the mail bucket). `PIGEON_SPACE` (the record and settings) and `FORWARD_TO`
@@ -140,7 +140,7 @@ struct Stores {
     mail: R2,
     named: Vec<(String, R2)>,
     audit: Option<R2>,
-    /// `buckets.import`'s destination (plan.md, B4, B10): `DATA`, or `CONTENT` when the
+    /// `buckets.hydrate`'s destination (plan.md, B4, B10): `DATA`, or `CONTENT` when the
     /// settings still name a content bucket and the Worker is bound to it.
     content: Option<R2>,
 }
@@ -1758,7 +1758,7 @@ impl worker::DurableObject for Executor {
 const IMPORTER: &str = pigeon_cloud_cloudflare::apply::IMPORTER_BINDING;
 
 /// The importer's object, one per space (by the space's id), bound as `IMPORTER` for a space
-/// that selects `buckets.import` (plan.md, B1, B4): `/start` and `/stop` orders, and an alarm
+/// that selects `buckets.hydrate` (plan.md, B1, B4): `/start` and `/stop` orders, and an alarm
 /// that steps the runs in slices ([`crate::import`]). Its SQLite holds the runs, their
 /// snapshots and the content index.
 #[worker::durable_object]
@@ -1808,7 +1808,7 @@ impl Importer {
         let mut key_id = None;
         let mut secret_key = None;
         let mut missing = Vec::new();
-        for (option, name) in pigeon_spaces_host::import_secrets(record) {
+        for (option, name) in pigeon_spaces_host::hydrate_secrets(record) {
             let value = secret(&self.env, &name);
             if value.is_none() {
                 missing.push(format!("${{{name}}}"));
@@ -1829,7 +1829,7 @@ impl Importer {
             });
         let selected =
             record
-                .selection(pigeon_spaces_host::IMPORT)
+                .selection(pigeon_spaces_host::HYDRATE)
                 .map(|sel| crate::import::Selected {
                     pin: sel
                         .pin

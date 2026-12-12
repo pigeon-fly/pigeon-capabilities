@@ -30,4 +30,4 @@ expect.do = [{ effect = "record", file = "status", value = { state = "failed" } 
 
 [[step]]
 outcome = { reply = "done" }
-expect.done = { state = "failed", error = "buckets.import.list: the source could not be listed (buckets.s3.answer: AccessDenied)" }
+expect.done = { state = "failed", error = "buckets.hydrate.list: the source could not be listed (buckets.s3.answer: AccessDenied)" }

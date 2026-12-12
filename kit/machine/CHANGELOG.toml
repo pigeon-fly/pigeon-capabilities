@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "`Machine::FORMERLY`: the names a renamed component was declared under (none by default). `migrate_chain` takes a snapshot written under one of them as the machine's own, its component renamed and its digest sealed again after the old one is verified (`buckets.import` became `buckets.hydrate`). Additive."
+
+[[entry]]
 version = "0.1.0"
 summary = "Machine, Step, Run with keyed effects, Snapshot with digest and migrations, decide_resume, common effects, Pure."

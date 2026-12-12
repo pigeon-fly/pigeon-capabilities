@@ -1,9 +1,9 @@
 summary = "Held: approved for the person by a delegate 10 minutes ago, with its reason; the console shows it runs in 5 minutes and can be stopped until then."
 tool = "render"
-input.current = { writes = [{ tool = "buckets.import.start", write = { name = "start", summary = "Import {bucket}", effects = ["create"], delegable = ["bytes"] } }] }
+input.current = { writes = [{ tool = "buckets.hydrate.start", write = { name = "start", summary = "Import {bucket}", effects = ["create"], delegable = ["bytes"] } }] }
 [input.approval]
 id = "apr-0000000000000001"
-bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
+bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.hydrate", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
 digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 approvers = ["owner:home-a"]
 proposer = "ai-agent:planner"

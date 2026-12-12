@@ -4,7 +4,7 @@ Run manifests: lines, ids, parts, checkpoints, counters, status and reports.
 
 Component `content.manifest`, layer 2 (Part), depending on `content` and `content.archive`.
 What a run that brings content into a space writes back under `ingest/runs/{run}/`:
-`buckets.import` writes it, and `email.import` (P9) will. Wire names are stable, so an older
+`buckets.hydrate` writes it, and `email.import` (P9) will. Wire names are stable, so an older
 run's lines, checkpoints and reports read.
 
 - `ManifestLine` (with `Origin`, `MailOrigin`/`MailLocation`, `Member`, `Hint`, `Link`,
@@ -29,4 +29,4 @@ run's lines, checkpoints and reports read.
 
 ## Left out
 
-- The job (`JobSpec`) belongs to `buckets.import`. Timings stay the host's own JSON.
+- The job (`JobSpec`) belongs to `buckets.hydrate`. Timings stay the host's own JSON.

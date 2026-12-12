@@ -19,7 +19,7 @@ use crate::floor;
 use crate::record::{Approval, Proposal, RunRecord, RunStatus, State, Undo, Via, kept_result};
 use crate::sensitive;
 
-/// A write the host carries, by its tool's full name (`buckets.import.start`).
+/// A write the host carries, by its tool's full name (`buckets.hydrate.start`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Declared {
     /// `capability.tool`.
@@ -557,16 +557,16 @@ mod tests {
     #[test]
     fn a_host_carries_every_write_its_declarations_declare() {
         let d = pigeon_kit::Declaration::new(
-            "buckets.import",
+            "buckets.hydrate",
             "Copies a bucket",
             pigeon_kit::Version::new(0, 2, 0),
         )
         .write(write("start").effects(&[Effect::Create, Effect::Spend]));
         let c = Current::carrying(pigeon_policy::DEFAULT, [&d]);
         assert_eq!(c.policy, pigeon_policy::DEFAULT);
-        let to = Address::new("home-a", "buckets.import", "start");
+        let to = Address::new("home-a", "buckets.hydrate", "start");
         assert_eq!(c.write_for(&to).map(|w| w.name.as_str()), Some("start"));
-        let other = Address::new("home-a", "buckets.import", "stop");
+        let other = Address::new("home-a", "buckets.hydrate", "stop");
         assert!(c.write_for(&other).is_none());
         assert!(c.observed.is_empty() && c.grants.is_empty());
     }

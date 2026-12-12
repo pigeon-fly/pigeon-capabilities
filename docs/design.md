@@ -41,7 +41,7 @@ There are no areas (no `site/`, `data/`, `platform/`). The tree is **domain / ro
 |---|---|---|---|
 | `core/` | the domain's types and formats | 1 | `<domain>` (`email`) |
 | `providers/<name>/` | how to talk to one service or protocol (sans-I/O), plus presets | 2 (protocol) or 3 (service) | `<domain>.<name>` (`email.protonmail`) |
-| `<job>/` (`import/`, `export/`, `publish/`, `sync/`) | a whole job, as a machine | 4 | `<domain>.<job>` (`email.import`) |
+| `<job>/` (`import/`, `hydrate/`, `export/`, `publish/`, `sync/`) | a whole job, as a machine | 4 | `<domain>.<job>` (`email.import`) |
 | `templates/<name>/` | something a person picks and pins by name | 3 | `<name>` (`site`) |
 | `<part>/` (any other name) | a library part of the domain | 2 | `<domain>.<part>` (`git.merge`) |
 
@@ -119,7 +119,7 @@ pigeon-capabilities/
 │   │   │   ├── backblaze/              pigeon-buckets-backblaze   buckets.backblaze
 │   │   │   ├── scaleway/               pigeon-buckets-scaleway    buckets.scaleway
 │   │   │   └── digitalocean/           pigeon-buckets-digitalocean buckets.digitalocean
-│   │   └── import/                     pigeon-buckets-import      buckets.import (listing, decide, shards, estimate)
+│   │   └── hydrate/                    pigeon-buckets-hydrate     buckets.hydrate (listing, decide, shards, estimate)
 │   │
 │   ├── content/                        what pigeon keeps, whatever it came from
 │   │   ├── core/                       pigeon-content             content (addresses, sightings, dedupe decisions)
@@ -187,7 +187,7 @@ pigeon-capabilities/
 | `email/providers/protonmail` | `pigeon-email-protonmail` | `email.protonmail` | `email.protonmail-v1.0.0` |
 | `email/import` | `pigeon-email-import` | `email.import` | `email.import-v1.0.0` |
 | `buckets/providers/backblaze` | `pigeon-buckets-backblaze` | `buckets.backblaze` | `buckets.backblaze-v1.0.0` |
-| `buckets/import` | `pigeon-buckets-import` | `buckets.import` | `buckets.import-v1.0.0` |
+| `buckets/hydrate` | `pigeon-buckets-hydrate` | `buckets.hydrate` | `buckets.hydrate-v1.0.0` |
 | `web/blocks` | `pigeon-web-blocks` | `web.blocks` | `web.blocks-v1.0.0` |
 | `web/templates/site` | `pigeon-site` | `site` | `site-v1.0.0` |
 
@@ -350,7 +350,7 @@ A space's record (`spaces/core`) stops knowing about providers. Each capability 
 carries its own pin, placement and settings, as data:
 
 ```toml
-[capabilities."buckets.import"]
+[capabilities."buckets.hydrate"]
 pin = "^2"
 placement = "own_worker"
 options = { source = "backblaze", bucket = "example-source-bucket" }
@@ -720,7 +720,7 @@ pub struct Subject {
 ### Writes declare what approvals need
 
 ```rust
-writes: &[write("buckets.import.start")
+writes: &[write("buckets.hydrate.start")
     .change::<StartImport>()                     // typed, checked by kit::options
     .destructive(false)
     .sensitive(&["connection.key"])              // declared, not guessed from names
@@ -818,7 +818,7 @@ a day and a few uses. Nothing else can be delegated, and nothing knows what is d
 ### Writes declare their effects
 
 ```rust
-write("buckets.import.start").effects(&[Create]),
+write("buckets.hydrate.start").effects(&[Create]),
 write("content.retention.delete").effects(&[Delete]),
 write("spaces.retire").effects(&[Delete, Revoke]),
 write("web.publish").effects(&[Update, Expose]),
@@ -859,7 +859,7 @@ self_approve = false
 spaces       = ["home-a"]
 
 [[delegation.allow]]
-address = "buckets.import.*"
+address = "buckets.hydrate.*"
 limits  = { bytes_per_day = "500 GB", cost_usd_per_day = 50 }
 
 [[delegation.allow]]
@@ -1675,7 +1675,7 @@ The order of work is in [plan.md](plan.md).
    **Decided (P9): the Worker leads, the CLI follows.** **Since 2026-12-10** both are the
    runtime's, released together, and no run is carried over from the old platform: every import
    starts on `email.import`'s current schema.
-4. **Space-pinned import logic**: should `email.import` and `buckets.import` be pinned per space,
+4. **Space-pinned import logic**: should `email.import` and `buckets.hydrate` be pinned per space,
    or follow whatever the host carries?
    **Decided (P9): pinned per space, both.** They are the machines whose runs outlive a
    deploy, so the space's pin says which carried version a run may resume on: `decide_resume`
@@ -1736,7 +1736,7 @@ The order of work is in [plan.md](plan.md).
     write's change schema expires the approval (`approval.expired`), whatever the basis.
 16. **Abandoned runs**: is 30 days the right default `max_idle` for an import's snapshot before
     it waits for you to restart or abandon it?
-    **Decided (P7): 30 days.** `buckets.import` declares `max_idle_ms` of 30 days; past it,
+    **Decided (P7): 30 days.** `buckets.hydrate` declares `max_idle_ms` of 30 days; past it,
     `decide_resume` answers `Idle` and the run waits for the person. A stopped run's own
     checkpoint survives the wait, so restarting it continues after its last finished key.
     **Confirmed (P9) for `email.import`: 30 days too.** It declares the same `max_idle_ms`;

@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.14.0"
+summary = "Runtime 0.14.0: `pigeon import` is `pigeon hydrate` (`start`, `restart`, `status`, `stop`, a folder or `s3://` bucket, `--resume`; plan.md S3), over `buckets.hydrate` 0.5.0 (`buckets.import` renamed). `check`, `plan`, `propose` and `hydrate` refuse a record that still selects `buckets.import` with the migration (`[capabilities.\"buckets.hydrate\"]`, pin `^0.5`). Runs kept on this machine stay under `imports/<space>/` in the state folder and resume. Plans with spaces.host 0.6.0, so it plans from itself only."
+
+[[entry]]
 version = "0.13.3"
 summary = "Runtime 0.13.3: no change to `pigeon` (the importer's fixes V9 to V12: a manifest part repeatable after a lost isolate, fair turns between shards, a stage that fits an alarm, a lost alarm seen). `pigeon status` shows `buckets.import.too_slow` and `buckets.import.alarm_lost` among a run's problems as any other. Plans as 0.13.0."
 

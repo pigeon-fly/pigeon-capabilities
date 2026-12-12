@@ -238,7 +238,7 @@ pub struct Buckets {
     pub data: String,
     /// `AUDIT`: `approvals.audit` records, under a bucket lock. Never served.
     pub audit: String,
-    /// `CONTENT`: a bucket of its own for what `buckets.import` copies into the space
+    /// `CONTENT`: a bucket of its own for what `buckets.hydrate` copies into the space
     /// (`blobs/`, `quarantine/`, `ingest/`). Never served. Optional, and no longer needed
     /// (plan.md, B10): without it the imports go into the data bucket, beside mail (whose own
     /// files are already blobs under `blobs/sha256/`) and the host's `_pigeon/` objects, and
@@ -447,7 +447,7 @@ impl HostSettings {
         }
     }
 
-    /// The bucket `buckets.import` writes to (plan.md, B10): `[buckets] content` when named,
+    /// The bucket `buckets.hydrate` writes to (plan.md, B10): `[buckets] content` when named,
     /// else the data bucket. None only before `[buckets]`, where a host has no data bucket.
     pub fn content_bucket(&self) -> Option<&str> {
         self.content_location().map(|(_, b)| b)

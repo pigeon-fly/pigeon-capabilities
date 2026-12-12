@@ -56,7 +56,7 @@ pub struct Scan {
     pub bytes: u64,
     /// By size, one for each of [`SCAN_SIZES`], in its order.
     pub sizes: Vec<Count>,
-    /// Of them, the objects over one part (`buckets.import::SINGLE_MAX`, 16 MiB), as a run's
+    /// Of them, the objects over one part (`buckets.hydrate::SINGLE_MAX`, 16 MiB), as a run's
     /// timings count `large_objects`.
     pub large: Count,
     /// By top-level prefix (the first path segment below the listed prefix, with its `/`; an

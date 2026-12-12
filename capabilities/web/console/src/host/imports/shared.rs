@@ -19,24 +19,24 @@
 //!   25): `approval` is the run's id and `digest` [`run_digest`], which names the call, the
 //!   space and the run.
 //! - **Restart** proposes a run continuing a stopped one from its checkpoint, and **Start**
-//!   proposes the start form's job: each is filed there as a `buckets.import.start` proposal by
+//!   proposes the start form's job: each is filed there as a `buckets.hydrate.start` proposal by
 //!   that approver, approved afterwards with their passkey (plan.md F1). A proposal is not an
 //!   approval, so a session is enough to ask for one. Restart's digest is [`run_digest`];
 //!   Start's is [`form_digest`] (its `approval` the call's word), over the form it carries.
-//! - **Check** asks the space what `buckets.import`'s `check` answers for the form's job
+//! - **Check** asks the space what `buckets.hydrate`'s `check` answers for the form's job
 //!   before it is proposed; it changes nothing.
 //!
 //! Each kind is in its digest, so an assertion for one is never taken at another's path.
 //!
 //! **The selection** (plan.md I0, settled by the owner 2026-12-11): the read also answers the
-//! space's `buckets.import` selection without its keys ([`SharedSelection`]): the pin, the
+//! space's `buckets.hydrate` selection without its keys ([`SharedSelection`]): the pin, the
 //! source's account, endpoint, region, bucket and prefix, and the bucket it imports into. So
 //! the approver's start form is filled from it ([`StartForm::from_shared`]) rather than typed.
 //! Never a key's option (`key_id`, `secret`: their `${…}` names' values are not held here at
 //! all), never a value that names a `${…}`, and still never a run's paths or error text.
 //!
 //! **The approver's view** (plan.md I1): each trusted space that shares its imports is a tab
-//! of the console's Imports view ([`tabs`], [`peer_tab`], one run at [`peer_run`]): its
+//! of the console's Hydrations view ([`tabs`], [`peer_tab`], one run at [`peer_run`]): its
 //! selection read only (it is changed in that space's record, `.pigeon/space.toml`, by a
 //! proposal), its runs, its keys and the start form.
 
@@ -246,19 +246,19 @@ pub struct SharedRun {
 pub struct SharedRuns {
     pub runs: Vec<SharedRun>,
     pub total: usize,
-    /// The space's `buckets.import` selection without its keys; none when it selects none.
+    /// The space's `buckets.hydrate` selection without its keys; none when it selects none.
     /// A space before web.console 0.8.0 answers none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<SharedSelection>,
 }
 
-/// A space's `buckets.import` selection as an approver's console reads it (plan.md I0): what
+/// A space's `buckets.hydrate` selection as an approver's console reads it (plan.md I0): what
 /// the start form is filled from. Never a key: only the options named here cross, and none
 /// that names a `${…}`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SharedSelection {
-    /// The requirement its version is held to (`^0.4`); none for the newest offered.
+    /// The requirement its version is held to (`^0.5`); none for the newest offered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin: Option<String>,
     /// The source's storage account, as `backblaze:home-b`.
@@ -426,7 +426,7 @@ fn counters_text(c: &SharedCounters) -> String {
     .join(" ")
 }
 
-/// Whether a trusted space is a tab of the Imports view (plan.md I1): this console reads its
+/// Whether a trusted space is a tab of the Hydrations view (plan.md I1): this console reads its
 /// imports, and it has something to import (a selection) or runs kept; or the read did not
 /// answer, and the tab says why. A space that selects nothing and ran nothing has none.
 pub fn has_tab(p: &PeerRead) -> bool {
@@ -436,21 +436,21 @@ pub fn has_tab(p: &PeerRead) -> bool {
             .is_none_or(|s| s.selection.is_some() || !s.runs.is_empty())
 }
 
-/// The Imports view's tabs: **This space** (`#imports`) when it selects `buckets.import`
-/// (`this`), and each trusted space with a tab ([`has_tab`], `#imports/@<space>`). None when
+/// The Hydrations view's tabs: **This space** (`#hydrations`) when it selects `buckets.hydrate`
+/// (`this`), and each trusted space with a tab ([`has_tab`], `#hydrations/@<space>`). None when
 /// there would be fewer than two. The script marks the one shown (`aria-current`).
 pub fn tabs(this: bool, peers: &[PeerRead]) -> String {
     let theirs: Vec<&PeerRead> = peers.iter().filter(|p| has_tab(p)).collect();
     if theirs.len() + usize::from(this) < 2 {
         return String::new();
     }
-    let mut h = String::from("<nav class=\"views tabs\" aria-label=\"Imports of\">");
+    let mut h = String::from("<nav class=\"views tabs\" aria-label=\"Hydrations of\">");
     if this {
-        h.push_str("<a href=\"#imports\" data-tab=\"\" aria-current=\"false\">This space</a>");
+        h.push_str("<a href=\"#hydrations\" data-tab=\"\" aria-current=\"false\">This space</a>");
     }
     for p in theirs {
         h.push_str(&format!(
-            "<a href=\"#imports/@{s}\" data-tab=\"{s}\" aria-current=\"false\">{s}</a>",
+            "<a href=\"#hydrations/@{s}\" data-tab=\"{s}\" aria-current=\"false\">{s}</a>",
             s = esc(&p.space)
         ));
     }
@@ -506,7 +506,7 @@ fn run_pace(r: &SharedRun) -> Vec<String> {
 /// A trusted space's selection, read only: where it is changed, and what it imports into.
 fn selection_section(p: &PeerRead, s: Option<&SharedSelection>) -> String {
     let mut h = format!(
-        "<section class=\"card peer-selection\"><p class=\"label\">Imports on {}</p><h2><code>{}</code></h2>",
+        "<section class=\"card peer-selection\"><p class=\"label\">Hydrations on {}</p><h2><code>{}</code></h2>",
         esc(&p.platform),
         esc(&p.space)
     );
@@ -514,9 +514,9 @@ fn selection_section(p: &PeerRead, s: Option<&SharedSelection>) -> String {
         h.push_str(&format!("<p class=\"error\">{}</p>", esc(e)));
     }
     match (&p.imports, s) {
-        (None, _) => h.push_str("<p class=\"meta\">Its imports were not read.</p>"),
+        (None, _) => h.push_str("<p class=\"meta\">Its hydrations were not read.</p>"),
         (Some(_), None) => h.push_str(
-            "<p class=\"meta\">It selects no import (<code>buckets.import</code>): its runs are \
+            "<p class=\"meta\">It selects no hydration (<code>buckets.hydrate</code>): its runs are \
              listed, and none can start.</p>",
         ),
         (Some(_), Some(s)) => {
@@ -528,10 +528,10 @@ fn selection_section(p: &PeerRead, s: Option<&SharedSelection>) -> String {
                 }
             };
             h.push_str(&format!(
-                "<dl><dt>Selects</dt><dd><code>buckets.import</code> {pin}</dd>\
+                "<dl><dt>Selects</dt><dd><code>buckets.hydrate</code> {pin}</dd>\
                  <dt>Source account</dt><dd>{account}</dd><dt>Endpoint</dt><dd>{endpoint}</dd>\
                  <dt>Region</dt><dd>{region}</dd><dt>Bucket</dt><dd>{bucket}</dd>\
-                 <dt>Prefix</dt><dd>{prefix}</dd><dt>Imports into</dt><dd>{into}</dd></dl>\
+                 <dt>Prefix</dt><dd>{prefix}</dd><dt>Hydrates into</dt><dd>{into}</dd></dl>\
                  <p class=\"meta\">Read only: the selection is changed in that space's record, \
                  <code>.pigeon/space.toml</code>, by a proposal, never here. Its keys are named \
                  there and never shared.</p>",
@@ -555,10 +555,10 @@ fn selection_section(p: &PeerRead, s: Option<&SharedSelection>) -> String {
 fn runs_list(p: &PeerRead, s: &SharedRuns) -> String {
     let data = peer_data(p);
     let mut h = String::from(
-        "<section class=\"card peer-imports\"><p class=\"label\">Imports</p><h2>Runs</h2>",
+        "<section class=\"card peer-imports\"><p class=\"label\">Hydrations</p><h2>Runs</h2>",
     );
     if s.runs.is_empty() {
-        h.push_str("<p class=\"empty\">No import has run there.</p>");
+        h.push_str("<p class=\"empty\">No hydration has run there.</p>");
     } else {
         h.push_str(&format!(
             "<p class=\"meta\">The latest {} of {} runs: their state and counts, no path or \
@@ -575,7 +575,7 @@ fn runs_list(p: &PeerRead, s: &SharedRuns) -> String {
             let pace = run_pace(r);
             let acts = run_acts(&data, r);
             h.push_str(&format!(
-                "<li data-run=\"{run}\"><a href=\"#imports/@{space}/{run}\"><code>{run}</code></a> \
+                "<li data-run=\"{run}\"><a href=\"#hydrations/@{space}/{run}\"><code>{run}</code></a> \
                  <span class=\"tag run-{status}\">{status}</span> \
                  <span class=\"meta\">{when}{pace}; {conflicts} conflict(s), {failures} failure(s){error}{shards}</span>{acts}\
                  <div class=\"counters meta\">{counters}</div></li>",
@@ -629,9 +629,9 @@ fn start_section(p: &PeerRead, s: &SharedSelection) -> String {
     )
 }
 
-/// A trusted space's tab of the Imports view (`#imports/@<space>`, plan.md I1): its selection
+/// A trusted space's tab of the Hydrations view (`#hydrations/@<space>`, plan.md I1): its selection
 /// read only, its runs, its keys (set or not, by whom; a hash waiting, with Approve with
-/// passkey: `secrets::peer_secrets`), and, when it selects `buckets.import`, the start form
+/// passkey: `secrets::peer_secrets`), and, when it selects `buckets.hydrate`, the start form
 /// filled from the selection. The space there decides whether this one may do any of it.
 pub fn peer_tab(p: &PeerRead) -> String {
     let selection = p.imports.as_ref().and_then(|s| s.selection.as_ref());
@@ -651,13 +651,13 @@ pub fn peer_tab(p: &PeerRead) -> String {
     h
 }
 
-/// One of a trusted space's runs (`#imports/@<space>/<run>`): what the read shares of it, in
+/// One of a trusted space's runs (`#hydrations/@<space>/<run>`): what the read shares of it, in
 /// full, and what may be asked of it. None when it is not among the runs shared.
 pub fn peer_run(p: &PeerRead, run: &str) -> Option<String> {
     let r = p.imports.as_ref()?.runs.iter().find(|r| r.run == run)?;
     let data = peer_data(p);
     let mut h = format!(
-        "<p><a href=\"#imports/@{space}\">&larr; {space}</a></p><section class=\"card\">\
+        "<p><a href=\"#hydrations/@{space}\">&larr; {space}</a></p><section class=\"card\">\
          <p class=\"label\">Run on {platform}</p><div class=\"title-row\"><h2><code>{run}</code></h2>\
          <span class=\"tag run-{status}\">{status}</span></div><dl><dt>Queued</dt><dd>{queued}</dd>",
         space = esc(&p.space),
@@ -1000,7 +1000,7 @@ mod tests {
             options.insert(k.into(), json!(v));
         }
         Selection {
-            pin: Some("^0.4".into()),
+            pin: Some("^0.5".into()),
             placement: None,
             options,
         }
@@ -1013,7 +1013,7 @@ mod tests {
         assert_eq!(
             sel,
             SharedSelection {
-                pin: Some("^0.4".into()),
+                pin: Some("^0.5".into()),
                 account: "backblaze:home-b".into(),
                 endpoint: "https://s3.example.test".into(),
                 region: "us-west-004".into(),
@@ -1030,7 +1030,7 @@ mod tests {
         let text = serde_json::to_string(&read).unwrap();
         // The selection's fields cross...
         for shared in [
-            "^0.4",
+            "^0.5",
             "backblaze:home-b",
             "https://s3.example.test",
             "us-west-004",
@@ -1109,7 +1109,7 @@ mod tests {
         ));
         p.secrets = Some(super::super::super::secrets::SharedSecrets {
             slots: vec![super::super::super::secrets::SharedSlot {
-                capability: "buckets.import".into(),
+                capability: "buckets.hydrate".into(),
                 slot: "SOURCE_SECRET".into(),
                 set: false,
                 set_ms: None,
@@ -1117,7 +1117,7 @@ mod tests {
             }],
             waiting: vec![super::super::super::secrets::SharedWaiting {
                 id: "00aa".into(),
-                capability: "buckets.import".into(),
+                capability: "buckets.hydrate".into(),
                 slot: "SOURCE_SECRET".into(),
                 hash: "h".repeat(43),
                 by: "cli-key".into(),
@@ -1133,17 +1133,17 @@ mod tests {
             h.contains("<dt>Bucket</dt><dd><code>photos-b</code></dd>"),
             "{h}"
         );
-        assert!(h.contains("<dt>Imports into</dt><dd><code>home-b-data</code></dd>"));
-        assert!(h.contains("<code>buckets.import</code> <code>^0.4</code>"));
+        assert!(h.contains("<dt>Hydrates into</dt><dd><code>home-b-data</code></dd>"));
+        assert!(h.contains("<code>buckets.hydrate</code> <code>^0.5</code>"));
         assert!(h.contains("<code>.pigeon/space.toml</code>, by a proposal"));
         // Its runs, each linked to its own view, with what may be asked of it.
-        assert!(h.contains("href=\"#imports/@home-b/r1\""));
+        assert!(h.contains("href=\"#hydrations/@home-b/r1\""));
         assert_eq!(h.matches("data-remote-run-stop").count(), 1);
         assert_eq!(h.matches("data-remote-run-abandon").count(), 1);
         assert_eq!(h.matches("data-remote-run-restart").count(), 1);
         assert!(h.contains("1 conflict(s), 1 failure(s)"));
         // Its keys: set or not, and a waiting hash approved here with the passkey.
-        assert!(h.contains("<code>SOURCE_SECRET</code> of <code>buckets.import</code>: not set"));
+        assert!(h.contains("<code>SOURCE_SECRET</code> of <code>buckets.hydrate</code>: not set"));
         assert!(h.contains("data-remote-secret-approve") && h.contains("data-id=\"00aa\""));
         // The form, filled from the selection: the source read only, the rest editable.
         let form = &h[h.find("peer-run-start").unwrap()..];
@@ -1171,7 +1171,7 @@ mod tests {
 
         // One run, as shared: its state and counts, and what may be asked of it.
         let r = peer_run(&p, "r1").unwrap();
-        assert!(r.contains("href=\"#imports/@home-b\""));
+        assert!(r.contains("href=\"#hydrations/@home-b\""));
         assert!(r.contains("<dt>Conflicts</dt><dd>1</dd>") && r.contains("data-remote-run-"));
         assert!(peer_run(&p, "r9").is_none());
     }
@@ -1192,7 +1192,7 @@ mod tests {
         p.imports = Some(shared_runs(&[row(head("done"), Some(&f), None)], 1, None));
         assert!(has_tab(&p));
         let h = peer_tab(&p);
-        assert!(h.contains("selects no import") && !h.contains("peer-run-start"));
+        assert!(h.contains("selects no hydration") && !h.contains("peer-run-start"));
         // Its imports not accepted here: no tab.
         let mut other = peer();
         other.space = "home-c".into();
@@ -1201,12 +1201,10 @@ mod tests {
 
         let both = [p.clone(), other.clone()];
         let nav = tabs(true, &both);
-        assert!(
-            nav.contains(
-                "<a href=\"#imports\" data-tab=\"\" aria-current=\"false\">This space</a>"
-            )
-        );
-        assert!(nav.contains("<a href=\"#imports/@home-b\" data-tab=\"home-b\""));
+        assert!(nav.contains(
+            "<a href=\"#hydrations\" data-tab=\"\" aria-current=\"false\">This space</a>"
+        ));
+        assert!(nav.contains("<a href=\"#hydrations/@home-b\" data-tab=\"home-b\""));
         assert!(!nav.contains("home-c"));
         // One tab alone needs no bar.
         assert_eq!(tabs(false, &both), "");
@@ -1214,6 +1212,6 @@ mod tests {
         let mut third = p.clone();
         third.space = "home-d".into();
         let nav = tabs(false, &[p, third]);
-        assert!(!nav.contains("This space") && nav.contains("#imports/@home-d"));
+        assert!(!nav.contains("This space") && nav.contains("#hydrations/@home-d"));
     }
 }

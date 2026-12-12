@@ -1,4 +1,4 @@
-//! Patterns a rule or a grant names: addresses (`home-a:buckets.import.*`), repository paths
+//! Patterns a rule or a grant names: addresses (`home-a:buckets.hydrate.*`), repository paths
 //! (`ci/**`) and plain names (`ai-agent:*`).
 //!
 //! - A **name** pattern is text in which `*` stands for any run of characters.
@@ -101,7 +101,7 @@ fn name_ok(part: &str, extra: &[char]) -> bool {
         })
 }
 
-/// A pattern over addresses: `buckets.import.*`, `home-a:models.*`, `*:spaces.core.set`.
+/// A pattern over addresses: `buckets.hydrate.*`, `home-a:models.*`, `*:spaces.core.set`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct AddressPattern {
     text: String,
@@ -286,8 +286,8 @@ mod tests {
     #[test]
     fn addresses() {
         let a = |s: &str| Address::parse(s).unwrap();
-        let p = AddressPattern::parse("buckets.import.*").unwrap();
-        assert!(p.matches(&a("home-a:buckets.import.start")));
+        let p = AddressPattern::parse("buckets.hydrate.*").unwrap();
+        assert!(p.matches(&a("home-a:buckets.hydrate.start")));
         assert!(!p.matches(&a("home-a:buckets.list")));
         let models = AddressPattern::parse("models.*").unwrap();
         assert!(models.matches(&a("home-a:models.run")));
@@ -298,8 +298,8 @@ mod tests {
         let any = AddressPattern::parse("**.delete").unwrap();
         assert!(any.matches(&a("home-a:content.retention.delete")));
         let inner = AddressPattern::parse("buckets.*.start").unwrap();
-        assert!(inner.matches(&a("home-a:buckets.import.start")));
-        assert!(!inner.matches(&a("home-a:buckets.import.x.start")));
+        assert!(inner.matches(&a("home-a:buckets.hydrate.start")));
+        assert!(!inner.matches(&a("home-a:buckets.hydrate.x.start")));
         let tenants = AddressPattern::parse("tenant-*:spaces.*").unwrap();
         assert!(tenants.matches(&a("tenant-a:spaces.set")));
         assert!(!tenants.matches(&a("home-a:spaces.set")));

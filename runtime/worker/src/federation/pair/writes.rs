@@ -1,11 +1,11 @@
 //! A capability write on a headless space, approved over federation (plan.md F0, F1): home-b
-//! has no page and names home-a's owner as its one approver; a `buckets.import` start proposed
+//! has no page and names home-a's owner as its one approver; a `buckets.hydrate` start proposed
 //! there is filed for them, approved on home-a's console with their passkey, and queued once.
 //! A plan's ceremony taken for a write, a stale digest, a seen `jti` and an expired assertion
 //! run nothing; an approval is judged when it was decided, not when it arrives.
 
 use pigeon_approvals::State;
-use pigeon_buckets_import::{DestSpec, JobSpec, SourceSpec};
+use pigeon_buckets_hydrate::{DestSpec, JobSpec, SourceSpec};
 use pigeon_kit::change::Subject;
 use pigeon_runtime_transport::console::{WRITE_PATH, WriteSubmission};
 
@@ -38,7 +38,8 @@ pub(super) fn job(run: &str) -> JobSpec {
 
 /// Proposes `job`'s start on `b` with a proposer key: the proposal's id and digest.
 async fn propose(b: &Console<'_, Memory, NoApi>, job: &JobSpec, seed: u8) -> (String, String) {
-    let subject = Subject::typed(Address::new(&job.space, "buckets.import", "start"), job).unwrap();
+    let subject =
+        Subject::typed(Address::new(&job.space, "buckets.hydrate", "start"), job).unwrap();
     let body = serde_json::to_vec(&WriteSubmission {
         subject,
         reason: "copy the photos".into(),
@@ -199,7 +200,7 @@ fn a_start_proposed_on_a_headless_space_is_approved_on_its_approver_s_console_an
         let reads = a.peer_reads(&web, &env(1)).await;
         assert!(reads[0].errors.is_empty(), "{:?}", reads[0].errors);
         let shared = &reads[0].proposals.as_ref().unwrap()[0];
-        assert_eq!(shared.write.as_deref(), Some("buckets.import.start"));
+        assert_eq!(shared.write.as_deref(), Some("buckets.hydrate.start"));
         assert_eq!(shared.kind(), fed::RemoteKind::Write);
         assert_eq!(shared.lines, p.lines);
         assert!(

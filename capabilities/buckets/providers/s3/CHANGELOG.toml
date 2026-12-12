@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "Docs and tests name `buckets.hydrate` (`buckets.import` until 0.14.0, plan.md S3). No change otherwise."
+
+[[entry]]
 version = "0.1.0"
 summary = "SigV4 signing, presigned links, request plans, XML readers and the bound source: ported from the platform's core/s3.rs, time from Env."

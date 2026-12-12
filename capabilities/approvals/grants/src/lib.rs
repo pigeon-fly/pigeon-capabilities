@@ -99,7 +99,7 @@ pub struct Limit {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Allow {
-    /// `buckets.import.*`, `email.import.start`: the space is the grant's.
+    /// `buckets.hydrate.*`, `email.import.start`: the space is the grant's.
     pub address: AddressPattern,
     /// By the change's dotted field path.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

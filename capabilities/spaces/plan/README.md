@@ -20,7 +20,7 @@ site's manifest) and `identity.passkeys`.
   `leases_written` when it is the record's) and lending key (`lend_key`, `lend_key_made`).
   The Worker's upload carries its Durable Objects (`ExecutorObject`): the executor's
   (`Made::executor`, `Executor`, migration tag `EXECUTOR_TAG` `v1`) and, for a space that
-  selects `buckets.import`, the importer's (`Made::importer`, `Importer`, `IMPORTER_TAG` `v2`;
+  selects `buckets.hydrate`, the importer's (`Made::importer`, `Importer`, `IMPORTER_TAG` `v2`;
   only beside an executor). Tags are made in order, each holding the classes before it
   (`at_least`), so each class is made once, read back from the Worker's `migration_tag`.
   Cut to a `Stage` (`preview`, `domains`, `mail`; none is every step). A step the host does
