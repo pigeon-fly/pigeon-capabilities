@@ -2,9 +2,10 @@
 //! the space with Cloudflare's Super Slurper, then compares the two. Same keys, same bytes: it
 //! is not the data bucket; `buckets.hydrate` reads it afterwards.
 //!
-//! Built at `capabilities/buckets/copy` while today's `buckets.import` becomes
-//! `buckets.hydrate` (plan.md S3); the component is already named `buckets.import`, so moving it
-//! is a change of path and crate name only.
+//! A new capability reusing the name: the former `buckets.import` (0.4 and before, which
+//! turned a bucket's objects into the space's blobs) is `buckets.hydrate` since 0.5.0
+//! (plan.md S3). A space's record that pins `^0.4` or before is refused with that migration
+//! (`spaces.host::RENAMED`); a pin of `^0.1` names this one.
 //!
 //! - [`temp_bucket`]: the temporary bucket's name, `<space>-temp-<source>-<YYYY-MM-DD>`.
 //! - [`JobSpec`]: the job a person approves (`start`): the source, the temporary bucket, the

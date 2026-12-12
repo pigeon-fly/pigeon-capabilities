@@ -1240,6 +1240,54 @@ fn a_record_that_selects_the_former_name_is_refused_with_the_migration() {
     );
 }
 
+/// plan.md S4: the new `buckets.import` (0.1, Super Slurper) reuses the former name. A record
+/// that pins it is left alone by `RENAMED`, and resolves to it beside `buckets.hydrate`; a pin
+/// of the former versions is still refused.
+#[test]
+fn a_pin_of_the_new_buckets_import_is_not_the_former_one() {
+    let (former, versions, _, _) = RENAMED[0];
+    let new = pigeon_buckets_import::declaration();
+    assert_eq!(new.name, former);
+    assert!(!versions.contains(&new.version.to_string().as_str()));
+    let offered = offer(vec![
+        Declaration::new(
+            "site",
+            "The site template.",
+            pigeon_kit::Version::new(0, 2, 0),
+        ),
+        pigeon_email_receive::declaration(),
+        pigeon_buckets_hydrate::declaration(),
+        new.clone(),
+    ]);
+    // The selection goes among the capabilities, before the zones.
+    let record = |pin: &str| {
+        let s = import_space();
+        let at = s.find("\n[[zone]]").expect("zones");
+        format!(
+            "{}\n[capabilities.\"{former}\"]\npin = \"{pin}\"\nplacement = \"inline\"\n{}",
+            &s[..at],
+            &s[at..]
+        )
+    };
+    for pin in ["^0.1", "=0.1.0"] {
+        let r = record(pin);
+        let s = Space::load(&r, IMPORT_HOST, &offered, &|_| None)
+            .unwrap_or_else(|e| panic!("{pin}: {e}"));
+        let resolved = s.resolve().expect("resolves");
+        assert_eq!(
+            resolved.entry(former).expect("the new import").version,
+            new.version,
+            "{pin}"
+        );
+        assert!(resolved.entry(HYDRATE).is_some());
+    }
+    for pin in ["^0.4", "=0.4.5", "^0.2"] {
+        let e = Space::load(&record(pin), IMPORT_HOST, &offered, &|_| None)
+            .expect_err("the former capability");
+        assert_eq!(e.codes(), ["spaces.host.renamed"], "{pin}: {e}");
+    }
+}
+
 #[test]
 fn a_space_that_imports_into_its_data_bucket_plans_no_bucket_of_its_own() {
     let s = Space::load(&import_space(), IMPORT_HOST, &offer_with_import(), &|_| {

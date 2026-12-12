@@ -1,6 +1,6 @@
 //! The tool fixtures.
 
-use pigeon_buckets_copy::Tools;
+use pigeon_buckets_import::Tools;
 
 #[test]
 fn tools() {

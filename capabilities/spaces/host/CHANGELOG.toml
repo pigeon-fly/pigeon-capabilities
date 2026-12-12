@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.6.1"
+summary = "Tests only: the new `buckets.import` (0.1, Super Slurper, plan.md S4) is not the former one, so `RENAMED` leaves a record that pins it (`^0.1`, `=0.1.0`) alone."
+
+[[entry]]
 version = "0.6.0"
 breaking = true
 summary = "`buckets.hydrate` (plan.md S3), for `buckets.import` renamed: `HYDRATE` (was `IMPORT`), `hydrate_options`, `HYDRATE_SECRETS`, `hydrate_secrets`, `hydrate_problems` and the code `spaces.host.hydrate` (were `import_*`, `IMPORT_SECRETS`, `spaces.host.import`); the importer's object (`IMPORTER_CLASS`, `Importer`) is unchanged. `RENAMED` and `renamed_problems` (`spaces.host.renamed`, in `validate`, so in `Space::load`): a record that selects `buckets.import` unpinned or at a pin that allows a version it had (0.2.0 to 0.4.5) is refused with the migration: rename it to `[capabilities.\"buckets.hydrate\"]` with `pin = \"^0.5\"`. A pin that allows none of them (a later `buckets.import`) is not this check's."

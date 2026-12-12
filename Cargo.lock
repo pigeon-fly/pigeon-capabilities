@@ -450,17 +450,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pigeon-buckets-copy"
-version = "0.1.0"
-dependencies = [
- "pigeon-kit",
- "pigeon-kit-testing",
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
 name = "pigeon-buckets-digitalocean"
 version = "0.1.0"
 dependencies = [
@@ -484,6 +473,17 @@ dependencies = [
  "pigeon-kit",
  "pigeon-kit-testing",
  "pigeon-transfer",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "pigeon-buckets-import"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
  "serde",
  "serde_json",
  "sha2",
@@ -1186,9 +1186,10 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-host"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "pigeon-buckets-hydrate",
+ "pigeon-buckets-import",
  "pigeon-email-receive",
  "pigeon-kit",
  "pigeon-kit-testing",

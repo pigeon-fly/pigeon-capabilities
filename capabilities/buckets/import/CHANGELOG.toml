@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0).
+
+[[entry]]
+version = "0.1.0"
+summary = "Made (plan.md S4): a new capability reusing the name `buckets.import`, distinct from the former `buckets.import` (0.2.0 to 0.4.5, the bucket-to-blobs engine), which is `buckets.hydrate` since 0.5.0 and keeps that history in its own changelog. It copies a source bucket 1-to-1 into a temporary R2 bucket with Cloudflare's Super Slurper, then compares the two: the temporary bucket's name (`temp_bucket`: `<space>-temp-<source>-<YYYY-MM-DD>`, without the date when too long, else the source cut and ending `-<6 hex of its SHA-256>`, then `-2`, `-3`, … when taken), the job (`JobSpec`: source, temporary bucket, approved time up to 7 days), Super Slurper's API as data (`slurper`: paths, the create body with `overwrite: false`, the job, progress and logs), the run (`Import`: create the bucket, mint a bucket token, start the job, poll it every 5 minutes and read every failed or skipped key from its logs, pause on stop, abort on abandon or at the approved time, revoke, compare both buckets by key and size, report), and its tools (`temp_bucket`, `check`, `compare`) and writes (`start`, `stop`)."

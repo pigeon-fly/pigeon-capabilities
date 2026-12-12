@@ -1,6 +1,0 @@
-# Newest first. The top entry equals the crate's version; a breaking entry names its migration
-# and moves MAJOR (MINOR below 1.0.0).
-
-[[entry]]
-version = "0.1.0"
-summary = "Made (plan.md S4), as component `buckets.import` at `capabilities/buckets/copy` until today's `buckets.import` is `buckets.hydrate`: the temporary bucket's name (`temp_bucket`: `<space>-temp-<source>-<YYYY-MM-DD>`, without the date when too long, else the source cut and ending `-<6 hex of its SHA-256>`, then `-2`, `-3`, … when taken), the job (`JobSpec`: source, temporary bucket, approved time up to 7 days), Super Slurper's API as data (`slurper`: paths, the create body with `overwrite: false`, the job, progress and logs), the run (`Import`: create the bucket, mint a bucket token, start the job, poll it every 5 minutes and read every failed or skipped key from its logs, pause on stop, abort on abandon or at the approved time, revoke, compare both buckets by key and size, report), and its tools (`temp_bucket`, `check`, `compare`) and writes (`start`, `stop`)."

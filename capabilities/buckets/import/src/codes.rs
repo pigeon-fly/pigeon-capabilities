@@ -1,5 +1,5 @@
-//! The component's own problem codes (`buckets.import`, built at `buckets/copy` until the
-//! existing import becomes `buckets.hydrate`).
+//! `buckets.import`'s own problem codes. The codes of the former `buckets.import` (0.4 and
+//! before) are `buckets.hydrate`'s now.
 
 use pigeon_kit::problem::Code;
 

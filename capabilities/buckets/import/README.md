@@ -1,13 +1,13 @@
-# pigeon-buckets-copy
+# pigeon-buckets-import
 
 Copies a source bucket 1-to-1 into a temporary R2 bucket of the space with Cloudflare's Super
 Slurper, then compares the two.
 
-Component **`buckets.import`** 0.1.0 (plan.md S4). It is built here, at `capabilities/buckets/copy`
-(crate `pigeon-buckets-copy`, so layer 2 by its path), while today's `buckets.import` becomes
-`buckets.hydrate` (S3). Its declaration, codes and subjects already say `buckets.import`: moving
-it to `capabilities/buckets/import` (crate `pigeon-buckets-import`, layer 4, Job) changes its
-path and crate name only. It depends on nothing but `kit`.
+Component **`buckets.import`** 0.1.0 (plan.md S4), layer 4 (Job), depending on nothing but
+`kit`. A new capability reusing the name: the former `buckets.import` (0.4 and before, which
+turned a bucket's objects into the space's blobs) is `buckets.hydrate` since 0.5.0 (plan.md
+S3). A record that selects `buckets.import` at a pin of 0.4 or before is refused with that
+migration (`spaces.host::RENAMED`); a pin of `^0.1` names this capability.
 
 The import is the first of two stages: Super Slurper copies the source (Backblaze B2 or another
 S3-compatible store) into `<space>-temp-<source>-<date>`, same keys and same bytes, outside any
