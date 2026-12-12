@@ -169,6 +169,12 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   source 1-to-1 with overwrite off, follow it every 5 minutes, revoke the token and compare
   both listings into a report. Stop pauses the job, Abandon aborts it. Console "Imports"
   (web.console 0.10.7), CLI `pigeon import`. The hydrate form offers an imported bucket.
+- 0.17.1 plans from itself only (spaces 0.12.0 reads the old bucket pair): the step onto one
+  site bucket. A `host.toml` that still names `[buckets] public` and `gated` now reads, the site
+  kept and served from `public`, with a plan note that `gated` is no longer bound; the next
+  proposal names `site`. 0.15.0, 0.16.0 and 0.17.0 refuse the pair, so a space on 0.14.0 or
+  before steps through 0.17.1. Proposals run with the `pigeon` built at the live Worker's
+  version. `git.core` 0.1.1 caps a landing's pack at 32 MiB, Artifacts' own file limit.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -222,3 +228,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.15.0 | `sha256:dbd735ff8679a538ec8c1e295db835b5b46186af6f5ab064bcf3bea8f9319814` |
 | 0.16.0 | `sha256:a90f37baa8af75756c67f35b6f5b271360fb0225102a65d73e65c94480f5ddd0` |
 | 0.17.0 | `sha256:9f3259a6ebb749eb3cda19e673440e992f6483cdf98cbceb643b43ae36a6da38` |
+| 0.17.1 | `sha256:a644dde4b223dfaf6ab18b6e074967aaac56e029c3d5a9ffa247c388bd9e4bc8` |
