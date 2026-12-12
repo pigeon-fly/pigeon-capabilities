@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.12"
+summary = "Built with `buckets.hydrate` 0.5.1: a start form takes 1 to 32 shards (was 8), as the job's check now does."
+
+[[entry]]
 version = "0.1.11"
 summary = "`imports` builds `buckets.hydrate`'s job and `<space>:buckets.hydrate.start` subject (`buckets.import` renamed, plan.md S3), for `pigeon hydrate start` and the console's form alike. Built with `buckets.hydrate` 0.5.0 and `web.console` 0.10.5."
 

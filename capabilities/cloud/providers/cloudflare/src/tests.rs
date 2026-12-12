@@ -784,6 +784,7 @@ audit = "a-data-audit"
                 &b,
                 KEEP_SECRETS,
                 Some(&m),
+                None,
                 vec![],
             )
             .expect("an upload");
@@ -876,6 +877,7 @@ content = "a-content"
                 &b,
                 KEEP_SECRETS,
                 Some(&m),
+                None,
                 vec![],
             )
             .expect("an upload");
@@ -981,5 +983,138 @@ audit = "a-data-audit"
         assert!(!l[1].locked);
         assert_eq!(r.account.state("lock:a"), "10 days");
         assert_eq!(r.account.state("lock:b"), "none");
+    }
+
+    /// S5, S2: the buckets a space imports from are bound as `IMPORTED_<n>` in the step's order,
+    /// beside the buckets by role, never as one of theirs (never served); a Worker with an
+    /// importer asks for five minutes of CPU an invocation.
+    #[test]
+    fn imported_buckets_are_bound_apart_and_the_importer_gets_its_cpu() {
+        let settings = pigeon_spaces::host::HostSettings::parse(
+            pigeon_spaces::host::PATH,
+            r#"
+runtime = "0.15.0"
+console = true
+compatibility_date = "2026-11-01"
+
+[buckets]
+public = "a-public-site"
+gated = "a-gated-site"
+data = "a-data"
+audit = "a-data-audit"
+imported = ["a-old-archive"]
+"#,
+        )
+        .expect("settings");
+        let step: Step = serde_json::from_value(json!({
+            "step": "upload_worker", "name": "worker-a", "module": "v1:00", "routes": "v1:00",
+            "buckets": ["a-gated-site"], "replaces": true,
+            "executor": {"class": "Executor", "tag": "v1", "migrate": false},
+            "importer": {"class": "Importer", "tag": "v2", "migrate": false},
+            "imported": ["a-old-archive"]
+        }))
+        .expect("a step");
+        let b =
+            serde_json::to_value(crate::apply::bindings_for(&settings, &step, None)).expect("json");
+        let imported: Vec<&serde_json::Value> = b
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|x| x["bucket_name"] == "a-old-archive")
+            .collect();
+        assert_eq!(
+            imported,
+            [&json!({"type": "r2_bucket", "name": "IMPORTED_0", "bucket_name": "a-old-archive"})]
+        );
+        assert_eq!(crate::apply::cpu_ms_for(&step), Some(300_000));
+        let c = Account::new(ACCOUNT)
+            .upload_worker_migrating(
+                "worker-a",
+                "index.js",
+                "2026-11-01",
+                &[],
+                KEEP_SECRETS,
+                None,
+                crate::apply::cpu_ms_for(&step),
+                vec![],
+            )
+            .expect("an upload");
+        let Body::Multipart(parts) = &c.request.body else {
+            panic!("multipart");
+        };
+        let meta: serde_json::Value = serde_json::from_slice(&parts[0].bytes).expect("json");
+        assert_eq!(meta["limits"], json!({"cpu_ms": 300_000}));
+        let plain: Step = serde_json::from_value(json!({
+            "step": "upload_worker", "name": "worker-a", "module": "v1:00", "routes": "v1:00",
+            "replaces": true
+        }))
+        .expect("a step");
+        assert_eq!(crate::apply::cpu_ms_for(&plain), None);
+    }
+
+    /// S5: an imported bucket being removed gets one lifecycle rule expiring every object
+    /// after a day, read back as `expire`; then the bucket is deleted (gone already is done).
+    #[test]
+    fn an_imported_bucket_expires_then_is_deleted() {
+        let step: Step =
+            serde_json::from_value(json!({"step": "expire_bucket", "name": "a-old-archive"}))
+                .expect("a step");
+        let c = calls(
+            &Account::new(ACCOUNT),
+            &Seen::default(),
+            &Ids::default(),
+            &step,
+        )
+        .expect("calls");
+        assert_eq!(
+            paths(&c),
+            [format!(
+                "Put /accounts/{ACCOUNT}/r2/buckets/a-old-archive/lifecycle"
+            )]
+        );
+        let Body::Json(body) = &c[0].request.body else {
+            panic!("json");
+        };
+        assert_eq!(
+            body,
+            &json!({"rules": [{
+                "id": "pigeon-expire", "enabled": true, "conditions": {"prefix": ""},
+                "deleteObjectsTransition": {"condition": {"type": "Age", "maxAge": 86_400}}
+            }]})
+        );
+        let rules = |v: serde_json::Value| -> Vec<LifecycleRule> {
+            (Account::new(ACCOUNT).bucket_lifecycle("a").read)(&ok(json!({"rules": v})))
+                .expect("rules")
+        };
+        let mut r = crate::seen::Reading::new(ACCOUNT, None);
+        r.buckets(vec!["a".into(), "b".into()]);
+        r.lifecycle("a", &rules(body["rules"].clone()));
+        r.lifecycle(
+            "b",
+            &rules(json!([
+                {"id": "x", "enabled": true, "conditions": {"prefix": "logs/"},
+                 "deleteObjectsTransition": {"condition": {"type": "Age", "maxAge": 86_400}}}
+            ])),
+        );
+        assert_eq!(r.account.state("lifecycle:a"), "expire");
+        assert_eq!(r.account.state("lifecycle:b"), "none");
+        assert_eq!(r.account.state("lifecycle:c"), "absent");
+
+        let step: Step =
+            serde_json::from_value(json!({"step": "delete_bucket", "name": "a-old-archive"}))
+                .expect("a step");
+        let c = calls(
+            &Account::new(ACCOUNT),
+            &Seen::default(),
+            &Ids::default(),
+            &step,
+        )
+        .expect("calls");
+        assert_eq!(
+            paths(&c),
+            [format!(
+                "Delete /accounts/{ACCOUNT}/r2/buckets/a-old-archive"
+            )]
+        );
     }
 }

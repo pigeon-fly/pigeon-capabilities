@@ -76,7 +76,8 @@ each proposal's `held` and the `grants`.
 ## The Importer
 
 A space that selects `buckets.hydrate` runs approved imports in its `Importer` Durable Object
-(`IMPORTER`, one per space by its id; `src/import/`, written against small traits and tested
+(`IMPORTER`, one per space by its id, and from 0.15.0 one more per shard of a split run,
+named `<space>/<shard run>`; `src/import/`, written against small traits and tested
 natively on fakes). An approved `buckets.hydrate.start` is kept by the executor at
 `_pigeon/console/runs/<run>.json` (`queued`), and the console orders the object to `/start`
 it (or `/stop` it) once its request or alarm is done; the object's alarm also takes every run
@@ -92,7 +93,7 @@ settings still name `[buckets] content` uses that bucket, bound as `CONTENT`, in
 - **Admission.** A job is run only if it writes to this space's content bucket (its data
   bucket, or `[buckets] content`)
   and reads the bucket the selection names (`source`, `endpoint`, `region`, `bucket`, within
-  `prefix`); otherwise the record says `failed` and why. The rest of the job is the machine's
+  `prefix`; or `imported`, one of `[buckets] imported`); otherwise the record says `failed` and why. The rest of the job is the machine's
   to check: one that does not is recorded failed in its run files.
 - **Slices.** The alarm steps each running run for at most 20 s of wall time or 2000 effect
   batches (`SLICE_MS`, `SLICE_EFFECTS`), never cutting a batch, saves the snapshot (and at
@@ -101,7 +102,15 @@ settings still name `[buckets] content` uses that bucket, bound as `CONTENT`, in
   at once when the status changes or the run sleeps, and while it runs every 3 slices or
   every minute, whichever is first (`KEEP_SLICES`, `KEEP_MS`): a running run's figures are
   at most about a minute old. A sharded run's sums are made after each alarm that kept a
-  shard's record. A
+  shard's record.
+- **Shards** (0.15.0, plan.md V3). Up to 32. Each shard of a run split from 0.15.0 steps in a
+  Durable Object of its own, `<space>/<shard run>` of the same class; the space's object keeps
+  the run's row and the content index, which the shards read and add to (`/lookup`,
+  `/index`), and forwards Stop and Stop now to each shard's object. While the run is not over
+  it orders each shard again every minute, so the executor's 5-minute `/wake` reaches them
+  all. A run split before 0.15.0 keeps stepping in the space's object; its restart is a new
+  run, split apart.
+- **Resuming.** A
   snapshot is resumed by `decide_resume` within the selection's pin; one idle past 30 days is
   `idle` until the owner starts it again. A run that ends is `done`, `stopped` or `failed`, as
   its report says.
@@ -112,13 +121,20 @@ settings still name `[buckets] content` uses that bucket, bound as `CONTENT`, in
   90 keys to a statement (100 bound parameters at most).
 - **The source.** `buckets.s3`'s signed `ListObjectsV2` and ranged `GET`s, sent by `fetch`,
   signed with the Worker secrets the selection names (`${SOURCE_KEY_ID}`, `${SOURCE_SECRET}`):
-  read for each event, never written, logged or kept in a snapshot.
+  read for each event, never written, logged or kept in a snapshot. Or (0.15.0, plan.md S2)
+  an imported bucket, bound `IMPORTED_<n>`, listed and read through its binding: its objects
+  are hashed once and their bodies piped into the content bucket's put with `sha256` set,
+  never staged (above 5 GiB a multipart upload of piped parts of 64 MiB or more), with a
+  window of 32, slices of 60 s and two large objects at once per shard.
 - **Staging.** An object is read in 16 MiB ranges (`SINGLE_MAX`). One that fits in one is
   held in memory until it is put; a larger one is streamed into a multipart upload at
   `ingest/stage/<run>/<digest of its key>` in the content bucket while it is hashed, then copied part
   by part to its blob key, hashed again, and completed only if it hashes to its SHA-256. The
   stage is deleted after the put, at the next stage, or when the run ends. An object lost with
-  its isolate between `stage` and `put` is read again, and refused if it changed.
+  its isolate between `stage` and `put` is read again, and refused if it changed. From 0.15.0
+  (plan.md V6) a stage and a put of parts go on across alarms: the upload id, each part's ETag
+  and the SHA-256 and BLAKE3 midstates of the bytes before the next part are kept in SQLite
+  (`partials`, `parts`), and a turn hands over after 48 parts or the slice's time.
 - **Writes.** Blobs and quarantined copies are create-only (a `HEAD`, then a put with
   `onlyIf: {etagDoesNotMatch: "*"}`), carry `sha256` metadata (`x-amz-meta-sha256`), and a
   single put is checked by R2 against that SHA-256; each is verified by a `HEAD` after. An
@@ -131,10 +147,9 @@ settings still name `[buckets] content` uses that bucket, bound as `CONTENT`, in
 
 Limits (check them on a live Worker): an isolate has 128 MB of memory, and a run holds at most
 one 16 MiB object and one 16 MiB part in flight; an alarm has 15 minutes of wall time and by
-default 30 s of CPU (`limits.cpu_ms`, up to 5 minutes, raises it). A slice stays under both,
-but one `stage` or `put` is not cut: hashing runs at roughly 100 to 300 MB/s in WebAssembly, so
-an object of a few GB can pass the CPU limit (`skip_over` leaves such objects out until a stage
-resumable across alarms is written). A run's snapshot grows with the SHA-256 values it has
+default 30 s of CPU (`limits.cpu_ms`, up to 5 minutes, raises it: a Worker with an importer
+asks it from 0.15.0). A slice stays under both, and a `stage` or `put` of parts hands over
+between parts, so an object has no size ceiling. A run's snapshot grows with the SHA-256 values it has
 seen; a run of millions of objects makes a snapshot of tens of MB, saved at every slice.
 
 Build with `worker-build --release`; the release's modules are `index.js` and `index_bg.wasm`,

@@ -247,6 +247,23 @@ pub struct Buckets {
     /// [`HostSettings::content_bucket`] answers the bucket the imports use either way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+    /// Buckets the space imports from (plan.md S5): the account's already, each bound to the
+    /// Worker as `IMPORTED_<n>` in this order ([`imported_binding`]) and never served;
+    /// `buckets.hydrate`'s `imported` option names one. A plan never makes one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub imported: Vec<String>,
+    /// Imported buckets being removed (plan.md S5), in two proposals: one that keeps a bucket
+    /// in `imported` and names it here gives it a lifecycle rule that expires every object
+    /// after a day; one that then takes it out of `imported` (still named here) unbinds it and,
+    /// once the rule is seen, deletes the bucket. Named here and gone from the account, it is
+    /// done, and may be left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expiring: Vec<String>,
+}
+
+/// The binding of the `n`th imported bucket (plan.md S5).
+pub fn imported_binding(n: usize) -> String {
+    format!("IMPORTED_{n}")
 }
 
 /// Where mail is kept in the data bucket.
@@ -603,6 +620,23 @@ impl HostSettings {
                         err(format!(
                             "[buckets] names `{name}` twice: one bucket, one role"
                         ));
+                    }
+                }
+                for (what, list) in [("imported", &b.imported), ("expiring", &b.expiring)] {
+                    for (i, name) in list.iter().enumerate() {
+                        if !is_bucket_name(name) {
+                            err(format!(
+                                "[buckets] {what} `{name}` is not an R2 bucket name"
+                            ));
+                        } else if let Some(role) = b.role(name) {
+                            err(format!(
+                                "[buckets] {what} names the {} bucket `{name}`: one bucket, one \
+                                 role",
+                                role.word()
+                            ));
+                        } else if list[..i].contains(name) {
+                            err(format!("[buckets] {what} names `{name}` twice"));
+                        }
                     }
                 }
                 if self.mail_bucket != b.data {

@@ -1777,11 +1777,18 @@ struct ImportParts {
     keys: Option<pigeon_buckets::Keys>,
     missing: String,
     selected: Option<crate::import::Selected>,
+    /// The space's imported buckets, by their bindings (plan.md S2, S5).
+    imported: ImportedBuckets,
+    /// The space's other importer objects (plan.md V3).
+    objects: ImporterObjects,
 }
 
 #[derive(serde::Deserialize)]
 struct Order {
     run: String,
+    /// Given by the space's object to a shard's (plan.md V3), which steps that shard alone.
+    #[serde(default)]
+    shard: bool,
 }
 
 impl Importer {
@@ -1827,6 +1834,25 @@ impl Importer {
                 access_key_id,
                 secret_access_key,
             });
+        // `IMPORTED_<n>`, in the order the settings name them (plan.md S5).
+        let imported = ImportedBuckets {
+            buckets: s
+                .space
+                .settings
+                .buckets
+                .iter()
+                .flat_map(|b| b.imported.iter().enumerate())
+                .filter_map(|(n, name)| {
+                    let binding = pigeon_spaces::host::imported_binding(n);
+                    self.env.bucket(&binding).ok().map(|b| (name.clone(), b))
+                })
+                .collect(),
+            content: content.0.clone(),
+        };
+        let objects = ImporterObjects {
+            env: self.env.clone(),
+            space: s.id().to_owned(),
+        };
         let selected =
             record
                 .selection(pigeon_spaces_host::HYDRATE)
@@ -1844,6 +1870,8 @@ impl Importer {
             keys,
             missing: missing.join(", "),
             selected,
+            imported,
+            objects,
         })
     }
 
@@ -1873,7 +1901,7 @@ macro_rules! import_host {
         h.content_bucket = $p.space.space.settings.content_bucket();
         h.keys = $p.keys.as_ref();
         h.missing = &$p.missing;
-        h
+        h.with(Some(&$p.objects), Some(&$p.imported))
     }};
 }
 
@@ -1890,9 +1918,24 @@ impl worker::DurableObject for Importer {
         let db = self.db();
         db.tables()?;
         let path = req.path();
+        // A shard's object asks the space's index (plan.md V3).
+        if path == "/lookup" || path == "/index" {
+            let Ok(body) = req.json::<serde_json::Value>().await else {
+                return Response::error("Bad request", 400);
+            };
+            return match crate::import::answer_space(&db, &path, &body) {
+                Ok(v) => Response::from_json(&v),
+                Err(e) => Response::error(e, 500),
+            };
+        }
         let Ok(order) = req.json::<Order>().await else {
             return Response::error("Bad request", 400);
         };
+        if order.shard
+            && let Err(e) = crate::import::ports::Db::mark_shard_object(&db)
+        {
+            return Response::error(e, 500);
+        }
         // The executor's watch while a run is under way (0.13.2): an alarm only when none is
         // set, the one lost after an isolate failed on each of its tries. One that is set
         // (a slice's next, a sleep's end) is left as it is.
@@ -2017,6 +2060,24 @@ impl SqlDb {
         self.0.exec(
             "CREATE TABLE IF NOT EXISTS alarms (one INTEGER PRIMARY KEY CHECK (one = 1), \
              began_ms INTEGER NOT NULL, ended_ms INTEGER)",
+            None,
+        )?;
+        // What large objects' stages and puts have done so far (plan.md V6), and their parts.
+        self.0.exec(
+            "CREATE TABLE IF NOT EXISTS partials (run TEXT NOT NULL, slot TEXT NOT NULL, \
+             state TEXT NOT NULL, PRIMARY KEY (run, slot)) WITHOUT ROWID",
+            None,
+        )?;
+        self.0.exec(
+            "CREATE TABLE IF NOT EXISTS parts (run TEXT NOT NULL, slot TEXT NOT NULL, \
+             number INTEGER NOT NULL, etag TEXT NOT NULL, PRIMARY KEY (run, slot, number)) \
+             WITHOUT ROWID",
+            None,
+        )?;
+        // Whether this object steps a shard apart (plan.md V3).
+        self.0.exec(
+            "CREATE TABLE IF NOT EXISTS role (one INTEGER PRIMARY KEY CHECK (one = 1), \
+             shard INTEGER NOT NULL)",
             None,
         )?;
         Ok(())
@@ -2237,6 +2298,357 @@ impl crate::import::ports::Db for SqlDb {
             )
             .map_err(sql_err)?;
         Ok(())
+    }
+
+    fn partial(&self, run: &str, slot: &str) -> std::result::Result<Option<String>, String> {
+        let rows: Vec<PartialRow> = self
+            .0
+            .exec(
+                "SELECT state FROM partials WHERE run = ? AND slot = ?",
+                vec![run.into(), slot.into()],
+            )
+            .and_then(|c| c.to_array())
+            .map_err(sql_err)?;
+        Ok(rows.into_iter().next().map(|r| r.state))
+    }
+
+    fn put_partial(
+        &self,
+        run: &str,
+        slot: &str,
+        state: Option<&str>,
+    ) -> std::result::Result<(), String> {
+        match state {
+            Some(text) => self.0.exec(
+                "INSERT INTO partials (run, slot, state) VALUES (?, ?, ?) \
+                 ON CONFLICT (run, slot) DO UPDATE SET state = excluded.state",
+                vec![run.into(), slot.into(), text.into()],
+            ),
+            None => self
+                .0
+                .exec(
+                    "DELETE FROM partials WHERE run = ? AND slot = ?",
+                    vec![run.into(), slot.into()],
+                )
+                .and_then(|_| {
+                    self.0.exec(
+                        "DELETE FROM parts WHERE run = ? AND slot = ?",
+                        vec![run.into(), slot.into()],
+                    )
+                }),
+        }
+        .map_err(sql_err)?;
+        Ok(())
+    }
+
+    fn partials(&self, run: &str) -> std::result::Result<Vec<String>, String> {
+        let rows: Vec<SlotRow> = self
+            .0
+            .exec("SELECT slot FROM partials WHERE run = ?", vec![run.into()])
+            .and_then(|c| c.to_array())
+            .map_err(sql_err)?;
+        Ok(rows.into_iter().map(|r| r.slot).collect())
+    }
+
+    fn put_part(
+        &self,
+        run: &str,
+        slot: &str,
+        number: u16,
+        etag: &str,
+    ) -> std::result::Result<(), String> {
+        self.0
+            .exec(
+                "INSERT INTO parts (run, slot, number, etag) VALUES (?, ?, ?, ?) \
+                 ON CONFLICT (run, slot, number) DO UPDATE SET etag = excluded.etag",
+                vec![
+                    run.into(),
+                    slot.into(),
+                    i64::from(number).into(),
+                    etag.into(),
+                ],
+            )
+            .map_err(sql_err)?;
+        Ok(())
+    }
+
+    fn parts(&self, run: &str, slot: &str) -> std::result::Result<Vec<(u16, String)>, String> {
+        let rows: Vec<PartRow> = self
+            .0
+            .exec(
+                "SELECT number, etag FROM parts WHERE run = ? AND slot = ? ORDER BY number",
+                vec![run.into(), slot.into()],
+            )
+            .and_then(|c| c.to_array())
+            .map_err(sql_err)?;
+        Ok(rows
+            .into_iter()
+            .map(|r| (u16::try_from(r.number).unwrap_or(0), r.etag))
+            .collect())
+    }
+
+    fn is_shard_object(&self) -> std::result::Result<bool, String> {
+        let rows: Vec<RoleRow> = self
+            .0
+            .exec("SELECT shard FROM role WHERE one = 1", None)
+            .and_then(|c| c.to_array())
+            .map_err(sql_err)?;
+        Ok(rows.first().is_some_and(|r| r.shard != 0))
+    }
+
+    fn mark_shard_object(&self) -> std::result::Result<(), String> {
+        self.0
+            .exec(
+                "INSERT INTO role (one, shard) VALUES (1, 1) \
+                 ON CONFLICT (one) DO UPDATE SET shard = 1",
+                None,
+            )
+            .map_err(sql_err)?;
+        Ok(())
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct PartialRow {
+    state: String,
+}
+
+#[derive(serde::Deserialize)]
+struct SlotRow {
+    slot: String,
+}
+
+#[derive(serde::Deserialize)]
+struct PartRow {
+    number: i64,
+    etag: String,
+}
+
+#[derive(serde::Deserialize)]
+struct RoleRow {
+    shard: i64,
+}
+
+/// The space's other importer objects (plan.md V3): a shard's, by the name `<space>/<run>`,
+/// and the space's, by the space's id.
+struct ImporterObjects {
+    env: Env,
+    space: String,
+}
+
+impl ImporterObjects {
+    async fn ask(
+        &self,
+        name: &str,
+        path: &str,
+        body: String,
+    ) -> std::result::Result<Response, String> {
+        let ns = self.env.durable_object(IMPORTER).map_err(err)?;
+        let stub = ns
+            .id_from_name(name)
+            .and_then(|id| id.get_stub())
+            .map_err(err)?;
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post).with_body(Some(body.into()));
+        let r = Request::new_with_init(&format!("https://importer{path}"), &init).map_err(err)?;
+        let mut resp = stub.fetch_with_request(r).await.map_err(err)?;
+        if resp.status_code() >= 300 {
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!("{path}: {} {text}", resp.status_code()));
+        }
+        Ok(resp)
+    }
+}
+
+impl crate::import::ports::Objects for ImporterObjects {
+    async fn shard(&self, run: &str, path: &str) -> std::result::Result<String, String> {
+        let body = serde_json::json!({ "run": run, "shard": true }).to_string();
+        let mut resp = self
+            .ask(&format!("{}/{run}", self.space), path, body)
+            .await?;
+        resp.text().await.map_err(err)
+    }
+
+    async fn space(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> std::result::Result<serde_json::Value, String> {
+        let mut resp = self.ask(&self.space, path, body.to_string()).await?;
+        resp.json().await.map_err(err)
+    }
+}
+
+/// The space's imported buckets through their bindings (plan.md S2, S5), and the content
+/// bucket their objects are piped into: a read's body (a `ReadableStream`) handed to the put
+/// as it is, so the bytes never enter WebAssembly, with `sha256` set for R2 to check.
+struct ImportedBuckets {
+    buckets: Vec<(String, worker::Bucket)>,
+    content: worker::Bucket,
+}
+
+impl ImportedBuckets {
+    fn bucket(&self, name: &str) -> std::result::Result<&worker::Bucket, String> {
+        self.buckets
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, b)| b)
+            .ok_or_else(|| format!("the Worker does not bind the imported bucket {name}"))
+    }
+
+    /// `key` at `etag` (a range of it when given), refused when it is no longer that object.
+    async fn body_of(
+        &self,
+        bucket: &str,
+        key: &str,
+        etag: &str,
+        range: Option<(u64, u64)>,
+    ) -> std::result::Result<worker::Data, String> {
+        let mut get = self.bucket(bucket)?.get(key).only_if(Conditional {
+            etag_matches: Some(etag.to_owned()),
+            ..Default::default()
+        });
+        if let Some((offset, length)) = range {
+            get = get.range(Range::OffsetWithLength { offset, length });
+        }
+        let o = get
+            .execute()
+            .await
+            .map_err(err)?
+            .ok_or_else(|| format!("{key} is gone from {bucket}"))?;
+        let body = o
+            .body()
+            .ok_or_else(|| format!("{key} changed in {bucket} since it was read"))?;
+        match body.response_body().map_err(err)? {
+            worker::ResponseBody::Stream(s) => Ok(worker::Data::ReadableStream(s)),
+            worker::ResponseBody::Body(b) => Ok(worker::Data::Bytes(b)),
+            worker::ResponseBody::Empty => Ok(worker::Data::Empty),
+        }
+    }
+}
+
+impl crate::import::ports::Imported for ImportedBuckets {
+    fn has(&self, bucket: &str) -> bool {
+        self.buckets.iter().any(|(n, _)| n == bucket)
+    }
+
+    async fn list(
+        &self,
+        bucket: &str,
+        prefix: &str,
+        after: Option<&str>,
+        cursor: Option<&str>,
+        max: u32,
+    ) -> std::result::Result<(Vec<pigeon_buckets::Object>, Option<String>), String> {
+        let mut list = self
+            .bucket(bucket)?
+            .list()
+            .prefix(prefix)
+            .limit(max.clamp(1, 1000));
+        match (cursor, after) {
+            (Some(c), _) => list = list.cursor(c),
+            (None, Some(a)) => list = list.start_after(a),
+            (None, None) => {}
+        }
+        let page = list.execute().await.map_err(err)?;
+        let objects = page
+            .objects()
+            .iter()
+            .map(|o| pigeon_buckets::Object {
+                key: o.key(),
+                size: o.size(),
+                etag: o.etag(),
+                last_modified: pigeon_kit::env::format_time(o.uploaded().as_millis() as i64),
+            })
+            .collect();
+        Ok((objects, page.truncated().then(|| page.cursor()).flatten()))
+    }
+
+    async fn read(
+        &self,
+        bucket: &str,
+        key: &str,
+        etag: Option<&str>,
+        offset: u64,
+        length: u64,
+    ) -> std::result::Result<Option<(Vec<u8>, String)>, String> {
+        let b = self.bucket(bucket)?;
+        // At or past its end: none (R2 refuses such a range).
+        if offset > 0
+            && let Some(h) = b.head(key).await.map_err(err)?
+            && offset >= h.size()
+        {
+            return Ok(None);
+        }
+        let mut get = b.get(key).range(Range::OffsetWithLength { offset, length });
+        if let Some(e) = etag {
+            get = get.only_if(Conditional {
+                etag_matches: Some(e.to_owned()),
+                ..Default::default()
+            });
+        }
+        let Some(o) = get.execute().await.map_err(err)? else {
+            return Err(format!("{key} is not in {bucket}"));
+        };
+        let tag = o.etag();
+        let body = o
+            .body()
+            .ok_or_else(|| format!("{key} changed in {bucket} since it was read"))?;
+        Ok(Some((body.bytes().await.map_err(err)?, tag)))
+    }
+
+    async fn copy(
+        &self,
+        bucket: &str,
+        key: &str,
+        etag: &str,
+        to: &str,
+        content_type: &str,
+        sha256: &str,
+        blake3: Option<&str>,
+    ) -> std::result::Result<bool, String> {
+        if self.content.head(to).await.map_err(err)?.is_some() {
+            return Ok(false);
+        }
+        let body = self.body_of(bucket, key, etag, None).await?;
+        let digest = hex::decode(sha256).map_err(|e| e.to_string())?;
+        let put = self
+            .content
+            .put(to, body)
+            .http_metadata(HttpMetadata {
+                content_type: Some(content_type.to_owned()),
+                ..Default::default()
+            })
+            .custom_metadata(sha_meta(Some(sha256), blake3))
+            .only_if(Conditional {
+                etag_does_not_match: Some("*".into()),
+                ..Default::default()
+            })
+            // R2 refuses the put when the bytes piped do not hash to it.
+            .sha256(digest);
+        Ok(put.execute().await.map_err(err)?.is_some())
+    }
+
+    async fn copy_part(
+        &self,
+        bucket: &str,
+        key: &str,
+        etag: &str,
+        offset: u64,
+        length: u64,
+        to: &str,
+        upload: &str,
+        number: u16,
+    ) -> std::result::Result<String, String> {
+        let body = self
+            .body_of(bucket, key, etag, Some((offset, length)))
+            .await?;
+        let up = self
+            .content
+            .resume_multipart_upload(to, upload)
+            .map_err(err)?;
+        let part = up.upload_part(number, body).await.map_err(err)?;
+        Ok(part.etag())
     }
 }
 

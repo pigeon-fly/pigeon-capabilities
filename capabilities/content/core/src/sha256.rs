@@ -49,7 +49,7 @@ pub struct Sha256State {
 fn compress(h: &mut [u32; 8], blocks: &[u8]) {
     let blocks: Vec<GenericArray<u8, _>> = blocks
         .chunks_exact(64)
-        .map(|b| GenericArray::clone_from_slice(b))
+        .map(GenericArray::clone_from_slice)
         .collect();
     sha2::compress256(h, &blocks);
 }
@@ -120,7 +120,12 @@ impl Sha256Hash {
     /// The hash as it stands, to be taken up again by [`Sha256Hash::restore`].
     pub fn state(&self) -> Sha256State {
         Sha256State {
-            h: hex::encode(self.h.iter().flat_map(|w| w.to_be_bytes()).collect::<Vec<u8>>()),
+            h: hex::encode(
+                self.h
+                    .iter()
+                    .flat_map(|w| w.to_be_bytes())
+                    .collect::<Vec<u8>>(),
+            ),
             len: self.len,
             tail: hex::encode(&self.tail),
         }

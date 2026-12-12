@@ -527,8 +527,8 @@ mod tests {
                 let mut h = Blake3::new();
                 h.update(&bytes[..cut]);
                 let saved = serde_json::to_string(&h.state()).expect("saved");
-                let mut again =
-                    Blake3::restore(&serde_json::from_str(&saved).expect("read")).expect("restored");
+                let mut again = Blake3::restore(&serde_json::from_str(&saved).expect("read"))
+                    .expect("restored");
                 again.update(&bytes[cut..]);
                 assert_eq!(again.hex(), *want, "length {len} cut at {cut}");
             }
