@@ -502,3 +502,42 @@ fn the_status_shows_each_lease_s_last_message_and_the_delegations() {
         assert!(st["leases"][0]["last_mail_ms"].is_null());
     });
 }
+
+/// A federation call to a name the space lends goes in-process (runtime 0.13.1): a Worker's
+/// `fetch()` to its own route on its own zone does not reach it. Its own lease and another
+/// space's are both lent hosts here (the caller tells the own lease apart); the apex, another
+/// zone and anything but HTTPS are fetched.
+#[test]
+fn a_call_to_a_name_the_space_lends_is_answered_here() {
+    let s = served();
+    assert_eq!(
+        s.lent_url(&format!("https://{LENT}/_pigeon/federation/call?x=1")),
+        Some((LENT.to_owned(), "/_pigeon/federation/call?x=1".to_owned()))
+    );
+    assert_eq!(
+        s.lent_url(&format!("https://{}/a", LENT.to_ascii_uppercase())),
+        Some((LENT.to_owned(), "/a".to_owned()))
+    );
+    assert!(s.lent_url(&format!("https://{OWN}/")).is_some());
+    assert!(s.lent_url(&format!("https://{UNKNOWN}/")).is_some());
+    for other in [
+        "https://example-b.test/_pigeon/federation/call".to_owned(),
+        "https://rough-pear.example.test/_pigeon/federation/call".to_owned(),
+        "https://pigeon.example-c.test/".to_owned(),
+        format!("http://{LENT}/"),
+        "not a url".to_owned(),
+    ] {
+        assert_eq!(s.lent_url(&other), None, "{other}");
+    }
+}
+
+#[test]
+fn a_lent_url_reads_its_path_as_the_worker_does() {
+    let s = served();
+    let at = |u: &str| s.lent_url(u).map(|(_, p)| p);
+    assert_eq!(at(&format!("https://{LENT}")), Some("/".to_owned()));
+    assert_eq!(at(&format!("https://{LENT}?a=b")), Some("/?a=b".to_owned()));
+    assert_eq!(at(&format!("https://{LENT}/p#frag")), Some("/p".to_owned()));
+    assert_eq!(at(&format!("https://{LENT}:8443/p")), None);
+    assert_eq!(at(&format!("https://user@{LENT}/p")), None);
+}

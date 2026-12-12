@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.13.1"
+summary = "Runtime 0.13.1: no change to `pigeon` (the Worker's calls to its own lent names, and the first delegation fetch). Plans as 0.13.0."
+
+[[entry]]
 version = "0.13.0"
 summary = "Runtime 0.13.0: `pigeon` reads `[[lender]]` as a list, `[registry]` and `console_name` (spaces 0.9.0, spaces.host 0.5.1), and reaches the console at `https://<console_name>`. `pigeon trust-key` takes its platform and issuer from the console name; `--aliases` adds the other console names as `aliases`. `pigeon status` names the console, each lease's last message and the delegations in force. Plans as 0.13.0 only (spaces, spaces.host, spaces.names, spaces.plan and cloud.cloudflare changed a plan)."
 

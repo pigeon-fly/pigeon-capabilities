@@ -142,6 +142,33 @@ impl Served {
         self.lends() && crate::serve::lent(&self.routes, host)
     }
 
+    /// An outbound call's URL whose host is a name this space lends under its own zone
+    /// (plan.md L, runtime 0.13.1): its host and its path with the query, for the Worker to
+    /// answer in-process as the lease table answers any request to that name. A Worker's
+    /// `fetch()` to a host routed to it on its own zone does not reach it ("Routes cannot be the
+    /// target of a same-zone `fetch()` call"), so a federation call to a space this one lends a
+    /// name would otherwise go to the placeholder address and fail. `None` for any other URL.
+    pub fn lent_url(&self, url: &str) -> Option<(String, String)> {
+        let rest = url.strip_prefix("https://")?;
+        let rest = rest.split('#').next().unwrap_or_default();
+        let at = rest.find(['/', '?']).unwrap_or(rest.len());
+        let (host, path) = rest.split_at(at);
+        // A port or userinfo is never one of the space's names.
+        if host.is_empty() || host.contains([':', '@']) {
+            return None;
+        }
+        let host = host.to_ascii_lowercase();
+        if !self.lent_host(&host) {
+            return None;
+        }
+        let path = match path.strip_prefix('?') {
+            Some(q) => format!("/?{q}"),
+            None if path.is_empty() => "/".to_owned(),
+            None => path.to_owned(),
+        };
+        Some((host, path))
+    }
+
     /// Whether a request to `host` must come through the lender, signed: every host of a
     /// borrower, except a borrower's own zone's (plan.md E2); no host of a lender.
     pub fn behind_lender(&self, host: &str) -> bool {

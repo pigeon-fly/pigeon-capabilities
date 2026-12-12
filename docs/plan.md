@@ -2149,3 +2149,25 @@ name; at step 8 one name is dropped first and the registry's apex mail checked b
 - **Wording:** the plan line "make the lending key: … its public half to the site bucket" names
   the site bucket even when `[lend_key]` is in the data bucket; the step writes where
   `[lend_key]` says.
+
+**Rollout 5 to 6.3, found live (2026-12-12).**
+
+- Step 5: the owner enrolled a passkey on `windy-glue.willowgraysen.com` with a grant from the
+  old name. Step 3's test messages reached the owner's mailbox and both leases recorded them
+  (a few minutes after sending).
+- Step 6.2: with `console_name` set, `pigeon` reaches the console at the new name, where a
+  proposer key the session's proxy holds for the old name is not sent; `--origin
+  https://<old name>` plans and proposes until 6.4's keys.
+- Step 6.3: `approvers` cannot list both names: an approver must name a `[[trust]]` platform,
+  and after the relabel only the new one exists. One proposal moves the trust row, the peer
+  and the approvers together; its approval is checked by the Worker still running the old
+  record, and later approvals arrive signed as the new console name. Each record keeps the
+  old issuer as an alias until step 9.
+- **A Worker cannot call its own lent names.** Cloudflare: "Routes cannot be the target of a
+  same-zone `fetch()` call". windy-glue calling damp-jazz at `damp-jazz.willowgraysen.com`
+  (its own route) would reach the placeholder address, so its trust row for damp-jazz keeps
+  `issuer = "https://damp-jazz.pigeon.fly"` with the new name an alias until runtime 0.13.1,
+  which answers a federation call to a name the space lends in-process, through the lease
+  table, as any request to that name. Before step 9, windy-glue runs 0.13.1 and its row's
+  issuer moves to the new name. 0.13.1 also fetches the delegations on the first signed-in or
+  proposer request when they were never fetched.

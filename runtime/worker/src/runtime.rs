@@ -1255,16 +1255,17 @@ async fn console_answer(
     let who = console.who(&creq, kit.now_ms).await;
     console.mark("session");
     // A plan is made with the registry's delegations as they are now (plan.md L4): fetched
-    // first when the last try is more than a minute old.
-    if cfg.settings.registry.is_some()
-        && !matches!(who, console::Who::Nobody)
-        && crate::delegations::plans(method, creq.bare())
-        && crate::delegations::read(&stores.state)
+    // first when the last try is more than a minute old. Never tried (the apply that added
+    // `[registry]` ran on the Worker before it, whose alarm then waits up to an hour), the
+    // first signed-in or proposer request fetches them (runtime 0.13.1).
+    if cfg.settings.registry.is_some() && !matches!(who, console::Who::Nobody) && {
+        let kept = crate::delegations::read(&stores.state)
             .await
-            .unwrap_or_default()
-            .due_for_plan(kit.now_ms)
-    {
-        for line in console.fetch_delegations(&FetchWeb, &kit).await {
+            .unwrap_or_default();
+        kept.tried_ms.is_none()
+            || (crate::delegations::plans(method, creq.bare()) && kept.due_for_plan(kit.now_ms))
+    } {
+        for line in console.fetch_delegations(&FetchWeb::of(env, s), &kit).await {
             worker::console_log!("{line}");
         }
     }
@@ -1272,21 +1273,27 @@ async fn console_answer(
     let on_page = owner && Some(creq.bare()) == cfg.page;
     // The trusted spaces are read for their view only, after the page.
     if owner && method == "GET" && creq.bare() == pigeon_web_console::host::PEERS {
-        console.peers = console.peer_reads(&FetchWeb, &kit).await;
+        console.peers = console.peer_reads(&FetchWeb::of(env, s), &kit).await;
         console.mark("peers");
     }
     if !cfg.headless()
-        && let Some(r) = console.remote_decision(&who, &creq, &FetchWeb, &kit).await
+        && let Some(r) = console
+            .remote_decision(&who, &creq, &FetchWeb::of(env, s), &kit)
+            .await
     {
         return Ok(Answered::Yes(reply(&r, false)?));
     }
     if !cfg.headless()
-        && let Some(r) = console.remote_secret(&who, &creq, &FetchWeb, &kit).await
+        && let Some(r) = console
+            .remote_secret(&who, &creq, &FetchWeb::of(env, s), &kit)
+            .await
     {
         return Ok(Answered::Yes(reply(&r, false)?));
     }
     if !cfg.headless()
-        && let Some(r) = console.remote_run(&who, &creq, &FetchWeb, &kit).await
+        && let Some(r) = console
+            .remote_run(&who, &creq, &FetchWeb::of(env, s), &kit)
+            .await
     {
         return Ok(Answered::Yes(reply(&r, false)?));
     }
@@ -1531,7 +1538,10 @@ async fn scheduled(_event: worker::ScheduledEvent, env: Env, _ctx: worker::Sched
     for line in console.scheduled(&kit).await {
         worker::console_log!("cron: {line}");
     }
-    for line in console.fetch_delegations(&FetchWeb, &kit).await {
+    for line in console
+        .fetch_delegations(&FetchWeb::of(&env, &s), &kit)
+        .await
+    {
         worker::console_log!("cron: {line}");
     }
     send_orders(&env, &s, console.take_orders()).await;
@@ -1693,7 +1703,10 @@ impl worker::DurableObject for Executor {
                 .await
                 .unwrap_or_default();
             if kept.due(now_ms()) {
-                for line in console.fetch_delegations(&FetchWeb, &kit).await {
+                for line in console
+                    .fetch_delegations(&FetchWeb::of(&self.env, &s), &kit)
+                    .await
+                {
                     worker::console_log!("executor: {line}");
                 }
             }
@@ -2554,9 +2567,22 @@ impl pigeon_runtime_transport::Http for FetchHttp {
 }
 
 /// Another platform's federation endpoints through the runtime's `fetch`.
-struct FetchWeb;
+/// The Worker's outbound federation calls. A call to a name this space lends under its own
+/// zone is answered in-process, as the lease table answers any request to it ([`lent`]): a
+/// Worker's `fetch()` to its own route on its own zone does not reach it (plan.md L, runtime
+/// 0.13.1). Any other URL is fetched.
+struct FetchWeb<'a> {
+    env: &'a Env,
+    s: &'a Served,
+}
 
-impl crate::federation::Web for FetchWeb {
+impl<'a> FetchWeb<'a> {
+    fn of(env: &'a Env, s: &'a Served) -> Self {
+        Self { env, s }
+    }
+}
+
+impl crate::federation::Web for FetchWeb<'_> {
     async fn post_json(
         &self,
         url: &str,
@@ -2578,7 +2604,19 @@ impl crate::federation::Web for FetchWeb {
                 worker::js_sys::Uint8Array::from(bytes.as_slice()).into(),
             ));
         let r = Request::new_with_init(url, &init).map_err(e)?;
-        let mut resp = Fetch::Request(r).send().await.map_err(e)?;
+        let mut resp = match self.s.lent_url(url) {
+            Some((host, path)) => {
+                let table = serving(self.env, self.s).await;
+                if table.table.is_own(&host, now_ms()) {
+                    // The space's own lease is this Worker's console: nothing calls it from here.
+                    return Err(format!("{url}: a call to the space's own name"));
+                }
+                lent(r, self.env, &table, &host, &path, now_ms())
+                    .await
+                    .map_err(e)?
+            }
+            None => Fetch::Request(r).send().await.map_err(e)?,
+        };
         let status = resp.status_code();
         let text = resp.text().await.map_err(e)?;
         // A refusal is the one empty 404, not JSON: it reads as its status alone.
