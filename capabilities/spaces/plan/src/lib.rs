@@ -20,6 +20,7 @@
 #![forbid(unsafe_code)]
 
 pub mod account;
+pub mod artifacts;
 pub mod host;
 pub mod mail;
 pub mod plan;

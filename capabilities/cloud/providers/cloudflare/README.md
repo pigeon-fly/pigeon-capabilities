@@ -28,6 +28,15 @@ client (docs/plan.md, H1). Depends on `spaces`, `spaces.names` and `spaces.plan`
   `EXECUTOR` and, for a space importing buckets, `IMPORTER`). `apply::migration_for` makes
   each class once, in one migration to the last tag not reached yet (`v1`: `Executor`; `v2`:
   `Importer`), from the `migration_tag` the account read keeps.
+- `artifacts` (plan.md A1, A2, A4): Artifacts' namespaces, repositories, forks, git tokens
+  (`create_repo_token`, its value a `Token`) and `main`'s tip by the REST log (`tip`); Queues,
+  their consumers and the `pushed` event subscription (`push_subscription_body`: its source,
+  `{type: "artifacts.repo", namespace, repo_name}`, is read from the Artifacts guide and not
+  yet in the API reference). `scrub_tokens` drops the git token a create or fork answers
+  with. The read reads a space's parts (`read::read_artifacts`); a run makes each
+  `HostStep::Artifacts`. `machine::git`: `RepoTokens` (git tokens, `Effect::RepoToken`, their
+  values kept by the runtime by id and never in an outcome) and `MainTip`, each on an account
+  token minted for it and revoked.
 - Absence is an answer where it is one: a 404 reads as none for the workers.dev subdomain,
   Email Routing, objects, and a token already revoked.
 - Messages name the call as `METHOD path` with the account id replaced (`redact`).

@@ -10,8 +10,8 @@ kind = "home"
 
 [repo]
 kind = "artifacts"
-namespace = "example"
-repo = "platform"
+namespace = "home-a"
+repo = "home-a"
 
 [platform]
 host = "platform.example.test"

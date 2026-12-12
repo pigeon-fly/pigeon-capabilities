@@ -1721,6 +1721,47 @@ async fn scheduled(_event: worker::ScheduledEvent, env: Env, _ctx: worker::Sched
     send_orders(&env, &s, console.take_orders()).await;
 }
 
+/// The space's Queue of its repositories' push events (plan.md A4): each one audited, and a
+/// move of canonical `main` no landing explains noticed. Every message is acknowledged, even
+/// one that does not read: an event is never retried into a loop, and the tend's reconcile
+/// reads `main` again.
+#[event(queue)]
+async fn queue(
+    batch: worker::MessageBatch<serde_json::Value>,
+    env: Env,
+    _ctx: Context,
+) -> Result<()> {
+    let Some(s) = space(&env) else {
+        batch.ack_all();
+        return Ok(());
+    };
+    let Some(cfg) = &s.console else {
+        batch.ack_all();
+        return Ok(());
+    };
+    let stores = match Stores::of(&env, &s) {
+        Ok(st) => st,
+        Err(e) => {
+            worker::console_log!("queue: the buckets: {e}");
+            batch.retry_all();
+            return Ok(());
+        }
+    };
+    let console = console_of(cfg, &env, &stores);
+    let kit = kit_env()?;
+    match batch.messages() {
+        Ok(ms) => {
+            for m in ms {
+                let line = console.push_event(m.body(), &kit).await;
+                worker::console_log!("queue: {line}");
+            }
+        }
+        Err(e) => worker::console_log!("queue: the batch does not read: {e}"),
+    }
+    batch.ack_all();
+    Ok(())
+}
+
 /// The binding the executor's object is reached by.
 const EXECUTOR: &str = pigeon_cloud_cloudflare::apply::EXECUTOR_BINDING;
 
@@ -2766,6 +2807,52 @@ impl pigeon_runtime_transport::Http for FetchHttp {
         let mut resp = Fetch::Request(r).send().await.map_err(e)?;
         let status = resp.status_code();
         let body = resp.bytes().await.map_err(e)?;
+        Ok(cf::Response { status, body })
+    }
+
+    /// A git remote's smart HTTP (plan.md A5): refused past `max` bytes, by its length when
+    /// it says one, else once read.
+    async fn send_to(
+        &self,
+        method: cf::Method,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Option<&[u8]>,
+        max: usize,
+    ) -> std::result::Result<cf::Response, String> {
+        let what = format!("{} {url}", method.as_str());
+        let e = |e: worker::Error| format!("{what}: {e}");
+        let h = Headers::new();
+        for (k, v) in headers {
+            h.set(k, v).map_err(e)?;
+        }
+        let mut init = RequestInit::new();
+        init.with_method(match method {
+            cf::Method::Get => Method::Get,
+            cf::Method::Post => Method::Post,
+            cf::Method::Put => Method::Put,
+            cf::Method::Delete => Method::Delete,
+        })
+        .with_headers(h);
+        if let Some(b) = body {
+            init.with_body(Some(worker::js_sys::Uint8Array::from(b).into()));
+        }
+        let r = Request::new_with_init(url, &init).map_err(e)?;
+        let mut resp = Fetch::Request(r).send().await.map_err(e)?;
+        let status = resp.status_code();
+        let said = resp
+            .headers()
+            .get("content-length")
+            .ok()
+            .flatten()
+            .and_then(|l| l.parse::<usize>().ok());
+        if said.is_some_and(|n| n > max) {
+            return Err(format!("{what}: the answer is over {max} bytes"));
+        }
+        let body = resp.bytes().await.map_err(e)?;
+        if body.len() > max {
+            return Err(format!("{what}: the answer is over {max} bytes"));
+        }
         Ok(cf::Response { status, body })
     }
 }

@@ -171,6 +171,14 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             "runs": runs,
             "grants": grants,
         });
+        // A space's git host in Artifacts (plan.md A4): main as last seen, and its moves no
+        // landing explains.
+        if super::git::artifacts_repo(&self.cfg.record).is_some() {
+            status["git"] = json!({
+                "main": self.main_seen().await.map_err(internal)?,
+                "notices": self.notices().await.map_err(internal)?,
+            });
+        }
         // A space that lends (plan.md L4): each lease's last message, and under `[registry]`
         // when the delegations were fetched and how many are in force.
         let leases = self.leases_status().await.map_err(internal)?;
@@ -420,6 +428,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             approval: None,
             outcome: None,
             write: None,
+            git_token: None,
         };
         put_json(self.state, &at::proposal(&id), &p)
             .await

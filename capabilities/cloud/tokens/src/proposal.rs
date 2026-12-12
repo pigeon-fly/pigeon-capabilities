@@ -97,6 +97,27 @@ pub struct Proposal {
     /// proposal kept before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub write: Option<pigeon_approvals::Approval>,
+    /// A git write token for the space's canonical repository asked for in place of a host
+    /// plan (plan.md A2): the owner approves it with the passkey, the run applies nothing, and
+    /// its proposer claims the token once ([`GitToken::claimed_ms`]). Its `inputs` are then
+    /// empty. None for every other proposal, and in every proposal kept before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_token: Option<GitToken>,
+}
+
+/// A canonical write token's proposal (plan.md A2, A3: used once, to seed the repository).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitToken {
+    /// The repository, by its name in the namespace.
+    pub repo: String,
+    /// How long the token lives once claimed, in seconds.
+    pub ttl_s: u64,
+    /// When its proposer took the token: never twice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claimed_ms: Option<i64>,
+    /// The token's id, once claimed (never its value).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_id: Option<String>,
 }
 
 impl Proposal {

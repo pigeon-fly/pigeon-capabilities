@@ -38,11 +38,14 @@
 
 pub mod auth;
 pub mod domains;
+pub mod git;
 pub mod grants;
 pub mod imports;
 pub mod index;
+pub mod land;
 pub mod page;
 pub mod proposals;
+pub mod pushes;
 pub mod run;
 pub mod runs;
 pub mod secrets;
@@ -433,6 +436,8 @@ pub fn proposer_path(path: &str) -> bool {
             | secrets::SECRET_PROPOSE
             | secrets::SECRET_PUT
             | runs::RUN_RESTART
+            | git::TOKEN_PATH
+            | land::LAND_PATH
     ) || grants::approve_delegated_id(path).is_some()
         || path
             .strip_prefix('/')
@@ -644,6 +649,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             // A stopped run's continuation, proposed (plan.md I2): it reads the run's job and
             // checkpoint here, which a proposer can't, and files it as any proposer's write.
             (runs::RUN_RESTART, _, true) => self.run_restart(id, req, env).await,
+            // A space's git host in Artifacts (plan.md A2, A5).
+            (git::TOKEN_PATH, _, true) => self.git_token(id, req, env).await,
+            (land::LAND_PATH, _, true) => self.git_land(id, req, env).await,
             _ => return None,
         };
         Some(r.unwrap_or_else(|r| r))

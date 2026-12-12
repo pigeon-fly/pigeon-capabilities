@@ -20,6 +20,10 @@ pigeon: build, plan, propose, bootstrap and apply any space's repository.
 | `pigeon import <FOLDER \| s3://BUCKET/PREFIX> [--dry-run] [--prefix P] [--key K]… [--only-key K]… [--fingerprints] [--reopen-kept-archives]` | Runs a `buckets.import` job here: a folder on this machine, or an S3-compatible bucket, into the space's data bucket (or `[buckets] content`, when the settings still name one) over R2's S3 API, as the Worker's importer would. Ctrl-C (or `pigeon import stop RUN`) stops it after the object in hand. |
 | `pigeon import --resume RUN [--restart] [--drain]` | Continues a run kept here: one cut off from its last snapshot, within the space's pin of `buckets.import`; one stopped as a new run from its checkpoint. |
 | `pigeon import status [RUN]` | The runs kept on this machine for the space, with their counters. |
+| `pigeon git token --repo canonical\|work --scope read\|write [--ttl S]` | A git token for the space's repository in Artifacts, from its console with the proposer key, printed once: a read token (up to a day) or a work-fork write token (up to an hour) at once; a canonical write token is proposed, waited for until the owner approves it with the passkey, and claimed once (for seeding). |
+| `pigeon git clone [DIR]` | Clones the canonical repository, adds the work fork as the remote `work`, and sets `pigeon git credential` as the clone's credential helper. |
+| `pigeon land BRANCH` | Lands the work fork's BRANCH on the canonical repository's `main` by fast-forward, through the console with the proposer key; `behind` names `main`'s tip to rebase on. |
+| `pigeon git credential get` | git's credential helper (with `credential.useHttpPath`): a read token for the canonical repository, a write token for the work fork. |
 
 The Worker comes from the release named by `runtime` in `.pigeon/host.toml`, checked against
 its pin (`bundle`); `--bundle DIR` (or `PIGEON_BUNDLE`) uses a local build, `--unpinned` allows

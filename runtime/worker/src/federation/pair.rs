@@ -214,6 +214,7 @@ fn proposal(id: &str) -> Proposal {
         approval: None,
         outcome: None,
         write: None,
+        git_token: None,
     }
 }
 

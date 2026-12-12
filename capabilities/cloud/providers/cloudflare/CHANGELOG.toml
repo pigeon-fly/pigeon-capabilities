@@ -2,8 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
-version = "0.4.3"
-summary = "Builds against spaces 0.10.0: `apply::bindings_for` binds the one site bucket as `SITE` and no `GATED` (settings name `[buckets] site`). `GATED` stays among `RUNTIME_NAMES`, so no selection takes the name."
+version = "0.5.0"
+breaking = true
+summary = "One site bucket (spaces 0.10.0): `apply::bindings_for` binds the one site bucket as `SITE` and no `GATED` (settings name `[buckets] site`). `GATED` stays among `RUNTIME_NAMES`, so no selection takes the name. Artifacts and Queues (plan.md A1, A2, A4): `artifacts`, the namespace, repository, fork, git-token and log (`tip`) endpoints, Queues, their consumers and the push event subscription (`push_subscription_body`, its source's shape read from the guide, not yet in the API reference); `scrub_tokens`. The read reads a space's Artifacts parts (`read::read_artifacts`) into `Account::artifacts`; a run makes each `HostStep::Artifacts`; the executor's read and write tokens carry the groups they need. `Effect::RepoToken` and `Outcome::RepoToken`: a repository's git token made with its value kept by the runtime, never in an outcome. `machine::git`: `RepoTokens` and `MainTip`, each on an account token minted for it and revoked."
+migration = "A `match` on `Effect` adds `Effect::RepoToken { .. }`, and on `Outcome` adds `Outcome::RepoToken { .. }`."
 
 [[entry]]
 version = "0.4.2"
