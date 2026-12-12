@@ -1,0 +1,21 @@
+[package]
+name = "pigeon-buckets-copy"
+description = "Copies a source bucket 1-to-1 into a temporary R2 bucket of the space with Cloudflare's Super Slurper, then compares the two."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

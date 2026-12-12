@@ -1,0 +1,6 @@
+summary = "Starting an import is one subject: the job, addressed to the space's buckets.import start."
+tool = "start"
+input = { job = { run = "20261213-import-home-a-photos-a-0a1b2c", space = "home-a", source = { account = "backblaze:home-a", endpoint = "https://s3.eu-central-003.backblazeb2.com", region = "eu-central-003", bucket = "photos-a", prefix = "2026/" }, bucket = "home-a-temp-photos-a-2026-12-13", max_minutes = 2880 } }
+
+[expect]
+output = { subjects = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" } }] }

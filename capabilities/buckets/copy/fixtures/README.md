@@ -1,0 +1,1 @@
+Fixtures for this crate: see kit/fixtures for the formats. `tools/` holds one JSON file per tool call: temporary bucket names (dated, long, repeated), a job checked and refused, two listings compared, and the subjects of `start` and `stop`.

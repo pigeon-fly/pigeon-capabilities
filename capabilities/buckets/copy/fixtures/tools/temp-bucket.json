@@ -1,0 +1,15 @@
+{
+  "summary": "The temporary bucket of the plan's example: the space, `temp`, the source and the day.",
+  "tool": "temp_bucket",
+  "input": {
+    "space": "home-a",
+    "source": "photos-a",
+    "day": "2026-12-13"
+  },
+  "expect": {
+    "exact": true,
+    "output": {
+      "bucket": "home-a-temp-photos-a-2026-12-13"
+    }
+  }
+}

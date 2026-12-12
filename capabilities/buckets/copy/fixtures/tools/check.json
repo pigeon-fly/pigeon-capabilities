@@ -1,0 +1,26 @@
+{
+  "summary": "A good job, and when its approved two days end, from its start.",
+  "tool": "check",
+  "input": {
+    "job": {
+      "space": "home-a",
+      "run": "20261213-import-home-a-photos-a-0a1b2c",
+      "source": {
+        "account": "backblaze:home-a",
+        "endpoint": "https://s3.eu-central-003.backblazeb2.com",
+        "region": "eu-central-003",
+        "bucket": "photos-a"
+      },
+      "bucket": "home-a-temp-photos-a-2026-12-13",
+      "max_minutes": 2880
+    },
+    "started_ms": 1764842400000
+  },
+  "expect": {
+    "exact": true,
+    "output": {
+      "ok": true,
+      "ends_ms": 1765015200000
+    }
+  }
+}
