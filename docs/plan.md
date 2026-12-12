@@ -2419,7 +2419,7 @@ pigeon-capabilities and pigeon-fly stay on GitHub.
 | A4: push events | `runtime/worker` (queue, scheduled) | An audit record per push; a notice for an unexplained main move; reconcile by `log`. |
 | A5: landing | `git.core` (`protocol`), `runtime/worker`, `runtime/cli` | Smart HTTP v1: upload-pack from the fork, then receive-pack to canonical with the old-value check. Fast-forward only; otherwise it answers `behind`. |
 
-**Later: immutable history (H2 of this plan's page).** This keeps what changed, not every whole
+**Later: immutable history.** This keeps what changed, not every whole
 version, in a locked bucket `<space>-history`:
 
 - Each approved site build writes its manifest and only the objects not held yet, by content
