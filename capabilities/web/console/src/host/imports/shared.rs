@@ -49,7 +49,7 @@ use pigeon_spaces::record::Selection;
 
 use super::super::federation::{IMPORTS, PeerRead};
 use super::super::{esc, time};
-use super::{RunRow, StartForm, bytes, duration, may_continue, may_stop, moving};
+use super::{RunRow, StartForm, bytes, duration, may_continue, may_halt, may_stop, moving};
 
 /// How many runs the shared read lists: the most recently kept, newest first, as the space's
 /// own first page of runs.
@@ -63,15 +63,18 @@ pub enum RunCall {
     Restart,
     Check,
     Start,
+    /// Stop now (0.13.2): a stopping run ends without the objects in hand.
+    Halt,
 }
 
 impl RunCall {
-    pub const ALL: [RunCall; 5] = [
+    pub const ALL: [RunCall; 6] = [
         RunCall::Stop,
         RunCall::Abandon,
         RunCall::Restart,
         RunCall::Check,
         RunCall::Start,
+        RunCall::Halt,
     ];
 
     pub fn word(self) -> &'static str {
@@ -81,6 +84,7 @@ impl RunCall {
             RunCall::Restart => "restart",
             RunCall::Check => "check",
             RunCall::Start => "start",
+            RunCall::Halt => "halt",
         }
     }
 
@@ -92,6 +96,7 @@ impl RunCall {
             RunCall::Restart => FEDERATION_RUN_RESTART,
             RunCall::Check => FEDERATION_RUN_CHECK,
             RunCall::Start => FEDERATION_RUN_START,
+            RunCall::Halt => FEDERATION_RUN_HALT,
         }
     }
 
@@ -103,6 +108,7 @@ impl RunCall {
             RunCall::Restart => REMOTE_RUN_RESTART,
             RunCall::Check => REMOTE_RUN_CHECK,
             RunCall::Start => REMOTE_RUN_START,
+            RunCall::Halt => REMOTE_RUN_HALT,
         }
     }
 
@@ -116,9 +122,12 @@ impl RunCall {
         RunCall::ALL.into_iter().find(|c| c.remote_path() == path)
     }
 
-    /// Whether it names a run (Stop, Abandon, Restart) rather than carrying a form.
+    /// Whether it names a run (Stop, Abandon, Restart, Stop now) rather than carrying a form.
     pub fn names_run(self) -> bool {
-        matches!(self, RunCall::Stop | RunCall::Abandon | RunCall::Restart)
+        matches!(
+            self,
+            RunCall::Stop | RunCall::Abandon | RunCall::Restart | RunCall::Halt
+        )
     }
 }
 
@@ -132,9 +141,13 @@ pub const FEDERATION_RUN_RESTART: &str = "/_pigeon/federation/run/restart";
 pub const FEDERATION_RUN_CHECK: &str = "/_pigeon/federation/run/check";
 /// Where an approver proposes a start form's job here.
 pub const FEDERATION_RUN_START: &str = "/_pigeon/federation/run/start";
+/// Where an approver stops a stopping run here now (0.13.2).
+pub const FEDERATION_RUN_HALT: &str = "/_pigeon/federation/run/halt";
 
 /// The owner's console, asking a trusted space to stop one of its runs: [`RemoteRun`].
 pub const REMOTE_RUN_STOP: &str = "/_pigeon/console/remote/run/stop";
+/// … to stop a stopping one now: [`RemoteRun`] (0.13.2).
+pub const REMOTE_RUN_HALT: &str = "/_pigeon/console/remote/run/halt";
 /// … to abandon one: [`RemoteRun`].
 pub const REMOTE_RUN_ABANDON: &str = "/_pigeon/console/remote/run/abandon";
 /// … to propose one continuing from its checkpoint: [`RemoteRun`].
@@ -454,12 +467,17 @@ fn peer_data(p: &PeerRead) -> String {
     )
 }
 
-/// What may be asked of a shared run in its state: Stop; or Restart and Abandon.
+/// What may be asked of a shared run in its state: Stop; Stop now while it stops; or Restart
+/// and Abandon.
 fn run_acts(data: &str, r: &SharedRun) -> String {
     let run = esc(&r.run);
     if may_stop(&r.status) {
         format!(
             "<button type=\"button\" class=\"btn\" data-remote-run-stop {data} data-run=\"{run}\">Stop</button>"
+        )
+    } else if may_halt(&r.status) {
+        format!(
+            "<button type=\"button\" class=\"btn\" data-remote-run-halt {data} data-run=\"{run}\" title=\"Ends it without the objects in hand: a restart asks them again\">Stop now</button>"
         )
     } else if may_continue(&r.status) {
         format!(

@@ -584,6 +584,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     (runs::RUN_STOP, _, true) => {
                         Some(self.run_stop(session, req, env).await.unwrap_or_else(|r| r))
                     }
+                    (runs::RUN_HALT, _, true) => {
+                        Some(self.run_halt(session, req, env).await.unwrap_or_else(|r| r))
+                    }
                     (runs::RUN_ABANDON, _, true) => Some(
                         self.run_abandon(session, req, env)
                             .await

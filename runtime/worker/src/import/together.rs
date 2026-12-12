@@ -15,6 +15,11 @@
 //!   window (plan.md V1) is admitted on its own: an effect under way counts as one that may
 //!   go on ([`Together::aboard`]), and a run waiting only on its window's effects as one that
 //!   waits ([`Together::park`]), so "every run waits" is every run and every effect.
+//! - **Large objects** (0.13.2). An object of a chunk or more is staged and put by at most
+//!   [`LARGE_AT_ONCE`] effects of an alarm at a time, whatever the memory budget says
+//!   ([`Together::take_large`]): its bytes cross between JavaScript and WebAssembly and are
+//!   hashed twice, so it holds more of the isolate than its two parts, and two such objects at
+//!   once (0.12.2, within 64 MiB) still lost the isolate live. Smaller objects go on beside it.
 //! - **Subrequests.** Cloudflare allows a Worker invocation (an alarm) about 1000
 //!   subrequests: every `fetch` to the source and every call to an R2 binding counts. The
 //!   alarm counts them as they are made ([`Counted`] around the state bucket, the content
@@ -40,10 +45,12 @@ use pigeon_content::Head;
 use super::ports::{Content, Fetch};
 use crate::store::{Got, Listed, Store};
 
-/// The most bytes the runs of an alarm hold in the isolate at once: 64 MiB, so the shards of
-/// an alarm hold at most four large objects with 8 MiB parts (two parts each, 16 MiB) at a
-/// time (plan.md V2).
+/// The most bytes the runs of an alarm hold in the isolate at once: 64 MiB, a large object
+/// counted as two chunks ([`super::Host::memory_of`]); of those, at most [`LARGE_AT_ONCE`] at
+/// a time.
 pub const MEMORY_BUDGET: u64 = 64 << 20;
+/// How many effects of an alarm stage or put an object of a chunk or more at once (0.13.2).
+pub const LARGE_AT_ONCE: u32 = 1;
 /// The subrequests past which no run of an alarm starts another batch: under Cloudflare's
 /// 1000 an invocation, with room for each run's record and the sharded runs' sums.
 pub const SLICE_SUBREQUESTS: u32 = 800;
@@ -71,6 +78,9 @@ pub struct Together {
     pub peak: Cell<u64>,
     /// Whether an admission went past the budget only because every run waited (for tests).
     pub forced: Cell<bool>,
+    /// Effects staging or putting a large object now, and the most at once (for tests).
+    large: Cell<u32>,
+    pub large_peak: Cell<u32>,
 }
 
 impl Together {
@@ -150,6 +160,43 @@ impl Together {
             self.waiting.set(self.waiting.get().saturating_sub(1));
         }
         admitted
+    }
+
+    /// Waits until fewer than `most` effects stage or put a large object, then counts this
+    /// one among them until [`Together::drop_large`]. As [`Together::admit`], it is counted
+    /// waiting meanwhile, so when every run and effect waits one goes on; false, counting
+    /// nothing, when the slice's time (`late`) is up first.
+    pub async fn take_large(&self, most: u32, late: impl Fn() -> bool) -> bool {
+        let mut counted = false;
+        let taken = poll_fn(|cx| {
+            let all_wait = self.waiting.get() + usize::from(!counted) >= self.active.get();
+            if self.large.get() < most.max(1) || all_wait {
+                self.large.set(self.large.get() + 1);
+                self.large_peak
+                    .set(self.large_peak.get().max(self.large.get()));
+                return Poll::Ready(true);
+            }
+            if late() {
+                return Poll::Ready(false);
+            }
+            if !counted {
+                counted = true;
+                self.waiting.set(self.waiting.get() + 1);
+            }
+            self.wakers.borrow_mut().push(cx.waker().clone());
+            Poll::Pending
+        })
+        .await;
+        if counted {
+            self.waiting.set(self.waiting.get().saturating_sub(1));
+        }
+        taken
+    }
+
+    /// A large object's effect ended: the next may start.
+    pub fn drop_large(&self) {
+        self.large.set(self.large.get().saturating_sub(1));
+        self.wake();
     }
 
     /// Lets go of `need` bytes admitted, and lets the waiting runs look again.
@@ -391,6 +438,24 @@ mod tests {
         assert_eq!(f.as_mut().poll(&mut cx), Poll::Ready(true));
         assert!(!t.forced.get());
         assert_eq!(t.peak.get(), 100);
+    }
+
+    #[test]
+    fn a_second_large_object_waits_for_the_first() {
+        let t = Together::new(2, 10);
+        let never = || false;
+        assert!(pollster::block_on(t.take_large(1, never)));
+        let mut f = std::pin::pin!(t.take_large(1, never));
+        let waker = Waker::noop();
+        let mut cx = std::task::Context::from_waker(waker);
+        assert!(f.as_mut().poll(&mut cx).is_pending());
+        t.drop_large();
+        assert_eq!(f.as_mut().poll(&mut cx), Poll::Ready(true));
+        assert_eq!(t.large_peak.get(), 1);
+        // Its slice's time up first: it goes without counting.
+        let t = Together::new(2, 10);
+        assert!(pollster::block_on(t.take_large(1, never)));
+        assert!(!pollster::block_on(t.take_large(1, || true)));
     }
 
     #[test]

@@ -50,7 +50,7 @@ use super::writes::{RUNS, run_key, shard_key};
 use super::{Console, Reply, Req, internal, parse};
 use crate::store::{Store, get_json, update};
 
-pub use view::{RUN_ABANDON, RUN_CHECK, RUN_RESTART, RUN_STOP, RUN_VIEW, RUNS_VIEW};
+pub use view::{RUN_ABANDON, RUN_CHECK, RUN_HALT, RUN_RESTART, RUN_STOP, RUN_VIEW, RUNS_VIEW};
 
 /// How many runs the status read lists, newest first.
 pub const STATUS_RUNS: usize = 10;
@@ -374,6 +374,63 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 "stop_asked_ms": kept.stop_asked_ms,
             }),
         ))
+    }
+
+    /// Stops run `{run}` now, with the owner's session (the console's Stop now, 0.13.2): only
+    /// a stopping one, whose objects in hand have not ended. [`Order::Halt`] to the
+    /// `Importer`, which keeps it `stopped` without them; audited each time it is asked.
+    pub(super) async fn run_halt(
+        &self,
+        s: &SessionRecord,
+        req: &Req<'_>,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
+        let ask: RunAsk = parse(req.body)?;
+        self.halt_run(&ask, &s.person, Via::Session, env).await
+    }
+
+    /// Asks run `ask.run`, stopping, to stop now for `person`, signed in `via` (here, or on an
+    /// approver's console: plan.md F3). Only narrows: a stop already asked is made to end now.
+    pub async fn halt_run(
+        &self,
+        ask: &RunAsk,
+        person: &str,
+        via: Via,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
+        bad_run(&ask.run)?;
+        let q = self.run(&ask.run).await?;
+        if !view::may_halt(&q.status) {
+            return Err(Reply::error(
+                409,
+                format!(
+                    "run {} is {}: only a stopping run is stopped now",
+                    q.run, q.status
+                ),
+            ));
+        }
+        self.order(Order::Halt { run: q.run.clone() });
+        self.audit(
+            &format!("run-{}-halt-{}", q.run, env.now_ms),
+            &run_record(&self.cfg.space, &q, Kind::Stopped, person, via, env.now_ms),
+        )
+        .await;
+        Ok(Reply::json(
+            200,
+            json!({"ok": true, "run": q.run, "status": q.status, "halted": true}),
+        ))
+    }
+
+    /// The runs kept here that the `Importer` may have in hand (queued, running or stopping),
+    /// of the most recently kept: the executor watches the `Importer` while there are any
+    /// (0.13.2).
+    pub async fn runs_under_way(&self) -> Result<Vec<String>, String> {
+        let (runs, _) = self.runs().await?;
+        Ok(runs
+            .into_iter()
+            .filter(|q| Status::from_word(&q.status).is_some_and(Status::under_way))
+            .map(|q| q.run)
+            .collect())
     }
 
     /// Gives up run `{run}`, stopped or idle, with the owner's session: `abandoned`, nothing

@@ -2706,10 +2706,11 @@ fn shards_together_hold_no_more_than_the_memory_budget() {
 
 /// V2, as 0.12.2 counts it: a large object is admitted for two chunks or two of its own parts,
 /// whichever is more (its first read is a whole chunk), so a budget of two chunks per object
-/// moves two at once whether its parts are half a read (8 MiB) or a whole one (16 MiB).
+/// moves two at once whether its parts are half a read (8 MiB) or a whole one (16 MiB). And
+/// as 0.13.2 runs it: one large object at a time, whatever the budget would allow.
 #[test]
 fn a_budget_of_four_large_objects_moves_two_at_once_whatever_their_parts() {
-    let at_once = |part: u64| {
+    let at_once = |part: u64, large_at_once: u32| {
         let world = World::new(&source());
         for i in 0..16u8 {
             world
@@ -2728,6 +2729,7 @@ fn a_budget_of_four_large_objects_moves_two_at_once_whatever_their_parts() {
             _ => |_| 1024,
         };
         host.memory = 4 * 2 * 512;
+        host.large_at_once = large_at_once;
         host.measure = Some(&measure);
         block(host.start(SHARDED)).unwrap();
         alarms_until_done(&world, &host, SHARDED);
@@ -2740,11 +2742,94 @@ fn a_budget_of_four_large_objects_moves_two_at_once_whatever_their_parts() {
         peak / (2 * 1024)
     };
     assert_eq!(
-        at_once(512),
+        at_once(512, 4),
         2,
         "two large objects in flight at once, not four"
     );
-    assert_eq!(at_once(1024), 2);
+    assert_eq!(at_once(1024, 4), 2);
+    assert_eq!(
+        at_once(512, together::LARGE_AT_ONCE),
+        1,
+        "one at a time as the Worker runs"
+    );
+}
+
+/// Stop now (0.13.2): a sharded run asked to stop, whose shards never end their objects in
+/// hand (no alarm runs again), is kept stopped at once by `/halt`, every shard with it, and
+/// the restart from their checkpoints imports every key.
+#[test]
+fn stop_now_ends_a_stopping_run_without_its_objects_in_hand() {
+    let world = World::new(&source());
+    many(&world, 40, 4);
+    slow(&world, 100);
+    let mut j = job(SHARDED);
+    j.shards = Some(4);
+    world.queue(&j, &Budget::default());
+    let mut host = world.host();
+    host.slice_ms = 1_500;
+    block(host.start(SHARDED)).unwrap();
+    let next = block(host.alarm()).unwrap();
+    world.clock.0.set(world.clock.0.get().max(next));
+    block(host.stop(SHARDED)).unwrap();
+    for s in shard_ids(4) {
+        assert_eq!(world.queued_shard(&s).status, "stopping", "{s}");
+    }
+    // No alarm: its objects in hand never end. Stop now.
+    let said = block(host.halt(SHARDED)).unwrap();
+    assert!(said.contains("4 shard(s) stopped now"), "{said}");
+    for s in shard_ids(4) {
+        assert_eq!(world.status(&s), Status::Stopped, "{s}");
+        assert_eq!(world.queued_shard(&s).status, "stopped", "{s}");
+    }
+    assert_eq!(world.status(SHARDED), Status::Stopped);
+    assert_eq!(world.queued(SHARDED).status, "stopped");
+    // Nothing held, nothing stepped again.
+    assert!(world.scratch.borrow().is_empty());
+    let next = block(host.alarm()).unwrap();
+    world.clock.0.set(world.clock.0.get().max(next));
+    for s in shard_ids(4) {
+        assert_eq!(world.status(&s), Status::Stopped, "{s}");
+    }
+    assert_eq!(
+        block(host.halt(SHARDED)).unwrap(),
+        format!("run {SHARDED}: 0 shard(s) stopped now")
+    );
+
+    // The restart from each shard's checkpoint asks again what was in hand.
+    let resumes: Vec<Continue> = shard_ids(4)
+        .iter()
+        .map(|s| {
+            let key = pigeon_content_manifest::checkpoint_key(s);
+            let checkpoint = world
+                .content
+                .objects
+                .borrow()
+                .get(&key)
+                .map(|o| serde_json::from_slice(&o.bytes).unwrap())
+                .unwrap_or_default();
+            Continue {
+                run: s.clone(),
+                checkpoint,
+            }
+        })
+        .collect();
+    let mut r = job("run-p-2");
+    r.shards = Some(4);
+    r.resumes = Some(resumes);
+    world.queue(&r, &Budget::default());
+    let host = world.host();
+    block(host.start("run-p-2")).unwrap();
+    alarms_until_done(&world, &host, "run-p-2");
+    assert_eq!(world.status("run-p-2"), Status::Done);
+    let second: Vec<String> = (0..4).map(|i| format!("run-p-2-s{i}")).collect();
+    let mut all: Vec<String> = verdicts(&world, &shard_ids(4))
+        .into_keys()
+        .chain(verdicts(&world, &second).into_keys())
+        .collect();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), 40, "every key across both runs");
+    world.assert_no_secret();
 }
 
 /// Two shards staging the same bytes at once: both may decide `upload`, and the second put

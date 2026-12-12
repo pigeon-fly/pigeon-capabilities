@@ -1610,6 +1610,11 @@ on("[data-run-stop]", async el => {
   say("Run " + r.run + ": " + r.status);
   await runs();
 });
+on("[data-run-halt]", async el => {
+  const r = await post("/_pigeon/console/runs/halt", { run: el.dataset.runHalt });
+  say("Run " + r.run + ": stopped now, without the objects in hand");
+  await runs();
+});
 on("[data-run-abandon]", async el => {
   const r = await post("/_pigeon/console/runs/abandon", { run: el.dataset.runAbandon });
   say("Run " + r.run + ": " + r.status);
@@ -1624,6 +1629,11 @@ const remoteRun = el => ({ platform: el.dataset.platform, space: el.dataset.spac
 on("[data-remote-run-stop]", async el => {
   const r = await post("/_pigeon/console/remote/run/stop", remoteRun(el));
   say("Run " + el.dataset.run + " on " + el.dataset.space + ": " + (r.status || "stopping"));
+  setTimeout(() => location.reload(), 1500);
+});
+on("[data-remote-run-halt]", async el => {
+  await post("/_pigeon/console/remote/run/halt", remoteRun(el));
+  say("Run " + el.dataset.run + " on " + el.dataset.space + ": stopped now, without the objects in hand");
   setTimeout(() => location.reload(), 1500);
 });
 on("[data-remote-run-abandon]", async el => {

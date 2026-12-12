@@ -31,6 +31,11 @@ pub enum Order {
     Start { run: String },
     /// Stop the run after the object in hand (`buckets.import`'s `Import::stop_now`).
     Stop { run: String },
+    /// Stop a stopping run now, without the objects in hand (the console's Stop now, 0.13.2).
+    Halt { run: String },
+    /// Set the object's alarm if none is set: the executor's watch while `run` is under way
+    /// (0.13.2).
+    Wake { run: String },
 }
 
 impl Order {
@@ -39,13 +44,18 @@ impl Order {
         match self {
             Order::Start { .. } => "/start",
             Order::Stop { .. } => "/stop",
+            Order::Halt { .. } => "/halt",
+            Order::Wake { .. } => "/wake",
         }
     }
 
     /// The run it names.
     pub fn run(&self) -> &str {
         match self {
-            Order::Start { run } | Order::Stop { run } => run,
+            Order::Start { run }
+            | Order::Stop { run }
+            | Order::Halt { run }
+            | Order::Wake { run } => run,
         }
     }
 }
@@ -95,6 +105,12 @@ impl Status {
     pub fn stoppable(self) -> bool {
         matches!(self, Status::Queued | Status::Running)
     }
+
+    /// Whether the `Importer` may have it in hand: queued, running or stopping. The executor
+    /// watches the `Importer` while any is (0.13.2).
+    pub fn under_way(self) -> bool {
+        matches!(self, Status::Queued | Status::Running | Status::Stopping)
+    }
 }
 
 #[cfg(test)]
@@ -114,5 +130,25 @@ mod tests {
         );
         assert_eq!(Status::Stopping.word(), "stopping");
         assert!(!Status::Done.stoppable());
+        let halt = Order::Halt {
+            run: "run-1".into(),
+        };
+        let wake = Order::Wake {
+            run: "run-1".into(),
+        };
+        assert_eq!((halt.path(), wake.path()), ("/halt", "/wake"));
+        assert_eq!(wake.run(), "run-1");
+        for s in [Status::Queued, Status::Running, Status::Stopping] {
+            assert!(s.under_way(), "{s:?}");
+        }
+        for s in [
+            Status::Stopped,
+            Status::Done,
+            Status::Failed,
+            Status::Idle,
+            Status::Abandoned,
+        ] {
+            assert!(!s.under_way(), "{s:?}");
+        }
     }
 }

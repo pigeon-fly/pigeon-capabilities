@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.13.2"
+summary = "Runtime 0.13.2: no change to `pigeon` (the importer's watch, Stop now, one large object at a time). Plans as 0.13.0."
+
+[[entry]]
 version = "0.13.1"
 summary = "Runtime 0.13.1: no change to `pigeon` (the Worker's calls to its own lent names, and the first delegation fetch). Plans as 0.13.0."
 

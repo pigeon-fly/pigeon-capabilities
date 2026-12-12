@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.13.2"
+summary = "Runtime 0.13.2: an import that stood still recovers, and a stopping one can be ended (seen live on 0.12.1 to 0.13.0, plan.md V). The executor watches the `Importer` while a run is queued, running or stopping: every 5 minutes it orders `/wake`, which sets the object's alarm only when none is set, the one Cloudflare gives up after an isolate is lost on each try. Stop now (`/_pigeon/console/runs/halt`, and across federation `/_pigeon/federation/run/halt`): a stopping run's shards are kept `stopped` at once without the objects in hand (`Host::halt`), their checkpoints as last flushed, so a restart asks those again; an alarm stepping one meanwhile keeps nothing of its slice. At most one object of a chunk or more is staged or put at a time in an alarm (`together::LARGE_AT_ONCE`), smaller ones beside it: two at once within the 64 MiB budget still lost the isolate live. web.console 0.10.3. No planning crate changed: plans as 0.13.0."
+
+[[entry]]
 version = "0.13.1"
 summary = "Runtime 0.13.1: a federation call to a name the space lends under its own zone is answered in-process, as the lease table answers any request to that name (forwarded to the borrower's origin, signed with `LEND_KEY`): a Worker's `fetch()` to its own route on its own zone does not reach it, so a zone lender could not call a space it lends a name at that name (plan.md L, rollout 6.3). A call to its own lease is refused, not fetched. A space with `[registry]` whose delegations were never fetched fetches them on its first signed-in or proposer request, not only on the executor's alarm, which the apply that added `[registry]` left up to an hour away. No planning crate changed: plans as 0.13.0."
 

@@ -1553,6 +1553,8 @@ const EXECUTOR: &str = pigeon_cloud_cloudflare::apply::EXECUTOR_BINDING;
 /// How often the object's alarm tends the space when nothing is queued: the sweep (minted
 /// tokens live minutes), the account read, clearing what expired.
 const TEND_EVERY_MS: i64 = 60 * 60 * 1000;
+/// How often the executor's alarm looks at the importer while a run is under way (0.13.2).
+const IMPORT_WATCH_MS: i64 = 5 * 60 * 1000;
 /// How soon after a read another asked for (`/read`) is made.
 const READ_AGAIN_MS: i64 = 60 * 1000;
 
@@ -1698,6 +1700,22 @@ impl worker::DurableObject for Executor {
         // A zone lender's delegations (plan.md L4): fetched every ten minutes, so the alarm
         // wakes at least that often for a space with `[registry]`.
         let mut next = last + TEND_EVERY_MS;
+        // The importer's watch (0.13.2): while a run is queued, running or stopping, the
+        // importer is told to set its alarm if none is set, every `IMPORT_WATCH_MS`. An
+        // alarm whose isolate is lost on each of its tries is not set again by Cloudflare, and
+        // the run stood still until an order came (seen live, runtime 0.12.1 to 0.13.0).
+        if self.env.durable_object(IMPORTER).is_ok() {
+            match console.runs_under_way().await {
+                Ok(runs) => {
+                    if let Some(run) = runs.into_iter().next() {
+                        send_orders(&self.env, &s, vec![console::imports::Order::Wake { run }])
+                            .await;
+                        next = next.min(now_ms() + IMPORT_WATCH_MS);
+                    }
+                }
+                Err(e) => worker::console_log!("executor: the runs were not read: {e}"),
+            }
+        }
         if s.space.settings.registry.is_some() {
             let kept = crate::delegations::read(&stores.state)
                 .await
@@ -1865,6 +1883,17 @@ impl worker::DurableObject for Importer {
         let Ok(order) = req.json::<Order>().await else {
             return Response::error("Bad request", 400);
         };
+        // The executor's watch while a run is under way (0.13.2): an alarm only when none is
+        // set, the one lost after an isolate failed on each of its tries. One that is set
+        // (a slice's next, a sleep's end) is left as it is.
+        if path == "/wake" {
+            if self.state.storage().get_alarm().await?.is_none() {
+                worker::console_log!("importer: woken, no alarm was set ({})", order.run);
+                self.state.storage().set_alarm(0).await?;
+                return Response::ok("woken");
+            }
+            return Response::ok("awake");
+        }
         let p = match self.parts() {
             Ok(p) => p,
             Err(e) => return Response::error(e, 503),
@@ -1873,6 +1902,7 @@ impl worker::DurableObject for Importer {
         let said = match path.as_str() {
             "/start" => host.start(&order.run).await,
             "/stop" => host.stop(&order.run).await,
+            "/halt" => host.halt(&order.run).await,
             _ => return Response::error("Not found", 404),
         };
         match said {

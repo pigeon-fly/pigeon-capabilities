@@ -51,6 +51,9 @@ pub const RUNS_VIEW: &str = "/_pigeon/console/view/runs";
 pub const RUN_VIEW: &str = "/_pigeon/console/view/run";
 /// `{run}`: ask a queued or running run to stop. The session is enough.
 pub const RUN_STOP: &str = "/_pigeon/console/runs/stop";
+/// `{run}`: stop a stopping run now, without the objects in hand (Stop now). The session is
+/// enough: it only narrows a stop already asked.
+pub const RUN_HALT: &str = "/_pigeon/console/runs/halt";
 /// `{run}`: give up a stopped or idle run. The session is enough.
 pub const RUN_ABANDON: &str = "/_pigeon/console/runs/abandon";
 /// `{run}`: propose a run continuing a stopped or idle one from its checkpoint.
@@ -69,6 +72,12 @@ pub const DUPLICATES_LISTED: usize = 10;
 /// `imports::Status::stoppable`).
 pub fn may_stop(status: &str) -> bool {
     matches!(status, "queued" | "running")
+}
+
+/// Whether a run kept with `status` may be stopped now (Stop now): stopping, its objects in
+/// hand not yet ended.
+pub fn may_halt(status: &str) -> bool {
+    status == "stopping"
 }
 
 /// Whether a run kept with `status` may be restarted or abandoned: stopped, or idle.
@@ -703,7 +712,8 @@ fn source(h: &RunHead<'_>) -> String {
     format!("{}:{}{prefix}", h.account, h.bucket)
 }
 
-/// What the owner may do to a run in its state: Stop; or Restart and Abandon. A shard has
+/// What the owner may do to a run in its state: Stop; Stop now while it stops; or Restart
+/// and Abandon. A shard has
 /// none of its own: they are its sharded run's, and apply to every shard.
 fn actions(h: &RunHead<'_>) -> String {
     let run = esc(h.run);
@@ -711,6 +721,10 @@ fn actions(h: &RunHead<'_>) -> String {
         String::new()
     } else if may_stop(h.status) {
         format!("<button type=\"button\" class=\"btn\" data-run-stop=\"{run}\">Stop</button>")
+    } else if may_halt(h.status) {
+        format!(
+            "<button type=\"button\" class=\"btn\" data-run-halt=\"{run}\" title=\"Ends it without the objects in hand: a restart asks them again\">Stop now</button>"
+        )
     } else if may_continue(h.status) {
         format!(
             "<button type=\"button\" class=\"btn btn-primary\" data-run-restart=\"{run}\">Restart</button> \
@@ -1271,6 +1285,10 @@ mod tests {
         }
         for s in ["stopping", "done", "failed", "abandoned", "anything"] {
             assert!(!may_stop(s) && !may_continue(s), "{s}");
+        }
+        assert!(may_halt("stopping"));
+        for s in ["queued", "running", "stopped", "idle", "done"] {
+            assert!(!may_halt(s), "{s}");
         }
     }
 

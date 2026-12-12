@@ -13,7 +13,8 @@
 //! - **Orders.** `/start {run}` takes a run the console kept `queued`
 //!   (`console::writes::import_start::Queued`), checks its job against the space's selection
 //!   ([`Host::admit`]) and marks it `running`; `/stop {run}` marks it to stop after the object
-//!   in hand (`Import::stop_now`). The alarm also takes every kept run that is `queued` or
+//!   in hand (`Import::stop_now`); `/halt {run}` ends a stopping one now, without them
+//!   ([`Host::halt`], 0.13.2). The alarm also takes every kept run that is `queued` or
 //!   `stopping` ([`Host::pick_up`]): a lost order loses nothing.
 //! - **Shards** (plan.md T4). A run approved with `shards = n` (its record at `run_key`) is
 //!   split when it is taken ([`Host::take`]): its row is kept but never stepped (`RunRow::shards`),
@@ -465,6 +466,9 @@ pub struct Host<'a, D, S, C, F, K> {
     pub subrequests: u32,
     /// The most runs an alarm steps together: [`together::AT_ONCE`].
     pub at_once: usize,
+    /// How many effects of an alarm stage or put a large object at once:
+    /// [`together::LARGE_AT_ONCE`].
+    pub large_at_once: u32,
     /// How many objects each run holds undecided at once (plan.md V1): [`WINDOW`]; 1 is one
     /// at a time, as before.
     pub window: u32,
@@ -517,6 +521,7 @@ where
             memory: together::MEMORY_BUDGET,
             subrequests: together::SLICE_SUBREQUESTS,
             at_once: together::AT_ONCE,
+            large_at_once: together::LARGE_AT_ONCE,
             window: WINDOW,
             measure: None,
             kept: RefCell::new(None),
@@ -552,6 +557,7 @@ where
             memory: self.memory,
             subrequests: self.subrequests,
             at_once: self.at_once,
+            large_at_once: self.large_at_once,
             window: self.window,
             measure: self.measure,
             kept: RefCell::new(None),
@@ -674,6 +680,52 @@ where
                 self.take(q, Some(etag), true).await
             }
         }
+    }
+
+    /// `/halt`, the console's Stop now (0.13.2): a run already stopping ends now, without
+    /// finishing the objects in hand, for a run whose objects in hand never end (an isolate
+    /// lost on each try). Each running shard (or the run) is kept `stopped` at once, what it
+    /// held let go of, without a step: its `checkpoint.json` is its last flush's, so a restart
+    /// continues from there and asks again what it had in hand (every write is idempotent).
+    /// Its `status.json` and report are not written. A shard not yet taken is asked to stop.
+    /// An alarm stepping it meanwhile keeps nothing of its slice ([`Host::slice`]).
+    pub async fn halt(&self, run: &str) -> Result<String, String> {
+        let Some(row) = self.db.row(run)? else {
+            return self.stop(run).await;
+        };
+        if row.shards > 1 {
+            self.stop_shards(&row).await?;
+            let mut n = 0;
+            for shard in shard_ids(run, row.shards) {
+                if let Some(r) = self.db.row(&shard)?
+                    && r.status == Status::Running
+                {
+                    self.halt_one(r).await?;
+                    n += 1;
+                }
+            }
+            self.refresh(run).await;
+            return Ok(format!("run {run}: {n} shard(s) stopped now"));
+        }
+        if row.status == Status::Running {
+            self.halt_one(row).await?;
+            return Ok(format!("run {run} stopped now"));
+        }
+        Ok(format!("run {run} is {}", row.status.word()))
+    }
+
+    /// Keeps one running run `stopped` now: [`Host::halt`].
+    async fn halt_one(&self, mut row: RunRow) -> Result<(), String> {
+        row.status = Status::Stopped;
+        row.error = None;
+        row.answer = None;
+        row.wake_ms = None;
+        row.deferred = false;
+        row.updated_ms = self.clock.now_ms();
+        self.db.put_row(&row)?;
+        self.drop_stage(&row.run).await;
+        self.keep(&row.run, Status::Stopped, None, None).await;
+        Ok(())
     }
 
     /// Takes a kept run: refused (`failed`, with why) unless [`Host::admit`] passes; else
@@ -1142,6 +1194,17 @@ where
                         break None;
                     }
                     let (need, key) = self.memory_of(&job, &effects);
+                    let large = effects
+                        .iter()
+                        .any(|e| matches!(e, Effect::Ask(a) if self.is_large(a)));
+                    if large
+                        && !t
+                            .take_large(self.large_at_once, || self.clock.now_ms() >= deadline)
+                            .await
+                    {
+                        t.sent_for(est);
+                        break None;
+                    }
                     if need > 0
                         && !t
                             .admit(
@@ -1152,6 +1215,9 @@ where
                             )
                             .await
                     {
+                        if large {
+                            t.drop_large();
+                        }
                         t.sent_for(est);
                         break None;
                     }
@@ -1160,6 +1226,9 @@ where
                     traced_at = self.traced(json!({ "do": effects }));
                     let did = self.execute(&mut run, &effects, &busy).await;
                     t.release(need);
+                    if large {
+                        t.drop_large();
+                    }
                     t.observe(self.held_all());
                     t.sent_for(est);
                     match did {
@@ -1176,6 +1245,15 @@ where
         // What this alarm held and asked so far (plan.md V0): the run keeps the most of each.
         run.machine.alarm(t.peak.get(), u64::from(t.sent.get()));
         run.machine.busy(busy.take(self.clock.now_ms()));
+        // Stopped now ([`Host::halt`]) while this slice ran: it stays as the halt kept it.
+        if self
+            .db
+            .row(&row.run)?
+            .is_some_and(|r| r.status == Status::Stopped)
+        {
+            self.drop_stage(&row.run).await;
+            return Ok(false);
+        }
         self.save(&run)?;
         row.updated_ms = self.clock.now_ms();
         // The run's figures as they are now, not as at its last page (plan.md T0).
@@ -1315,6 +1393,19 @@ where
             let [Effect::Ask(ask)] = effect else {
                 unreachable!("one effect of the import's own")
             };
+            let large = self.is_large(&ask);
+            if large
+                && !t
+                    .take_large(self.large_at_once, || self.clock.now_ms() >= deadline)
+                    .await
+            {
+                t.sent_for(est);
+                return Flown {
+                    ask,
+                    done: None,
+                    ms: 0,
+                };
+            }
             if need > 0
                 && !t
                     .admit(
@@ -1325,6 +1416,9 @@ where
                     )
                     .await
             {
+                if large {
+                    t.drop_large();
+                }
                 t.sent_for(est);
                 return Flown {
                     ask,
@@ -1342,6 +1436,9 @@ where
             busy.end(now);
             let ms = u64::try_from(now.saturating_sub(at)).unwrap_or(0);
             t.release(need);
+            if large {
+                t.drop_large();
+            }
             t.observe(self.held_all());
             t.sent_for(est);
             Flown {
@@ -1689,6 +1786,18 @@ where
             }
         }
         (0, "")
+    }
+
+    /// Whether `ask` stages or puts an object of [`Host::chunk`] or more: one of
+    /// [`Host::large_at_once`] at a time (0.13.2).
+    fn is_large(&self, ask: &Ask) -> bool {
+        match ask {
+            Ask::Stage {
+                size, member: None, ..
+            }
+            | Ask::Put { size, .. } => *size >= self.chunk,
+            _ => false,
+        }
     }
 
     /// At most how many subrequests a batch makes (plan.md T4): one for a listing, a `HEAD`

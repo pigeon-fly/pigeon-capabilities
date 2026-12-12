@@ -11,7 +11,9 @@ use pigeon_web_console::host::imports::manifest::{
 };
 
 use super::super::imports::{Order, Status as RunStatus};
-use super::super::runs::{RUN_ABANDON, RUN_CHECK, RUN_RESTART, RUN_STOP, RUN_VIEW, RUNS_VIEW};
+use super::super::runs::{
+    RUN_ABANDON, RUN_CHECK, RUN_HALT, RUN_RESTART, RUN_STOP, RUN_VIEW, RUNS_VIEW,
+};
 use super::super::writes::{BUCKETS_IMPORT_START, RunBudget, import_start::Queued, run_key};
 use super::*;
 
@@ -311,6 +313,37 @@ fn the_runs_are_listed_newest_first_with_their_files_and_shown_one_by_one() {
     let html = j["html"].as_str().unwrap();
     assert!(html.contains("120/4000 objects") && !html.contains("listed <b>"));
     assert!(html.contains("not bound"));
+}
+
+#[test]
+fn stop_now_takes_a_stopping_run_only_and_orders_the_halt_each_time() {
+    let cfg = import_config();
+    let b = Buckets::new();
+    fixtures(&b.site, &b.content);
+    let console = b.console(&cfg);
+    // Running: Stop first.
+    let (status, j) = ask(&console, RUN_HALT, "run-run");
+    assert_eq!(status, 409, "{j}");
+    assert!(console.take_orders().is_empty());
+    assert_eq!(ask(&console, RUN_STOP, "run-run").0, 200);
+    console.take_orders();
+    let (status, j) = ask(&console, RUN_HALT, "run-run");
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["halted"], true);
+    assert_eq!(
+        console.take_orders(),
+        [Order::Halt {
+            run: "run-run".into()
+        }]
+    );
+    // Asked again while the Importer has not kept it stopped: ordered again.
+    assert_eq!(ask(&console, RUN_HALT, "run-run").0, 200);
+    assert_eq!(console.take_orders().len(), 1);
+    // The stop, and the halts (one key at the same time).
+    assert_eq!(audit_lines(&b.audit).len(), 2);
+    assert_eq!(ask(&console, RUN_HALT, "run-done").0, 409);
+    assert_eq!(ask(&console, RUN_HALT, "run-none").0, 404);
+    assert!(console.take_orders().is_empty());
 }
 
 #[test]

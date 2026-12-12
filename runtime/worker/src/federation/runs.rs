@@ -125,6 +125,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             match call {
                 RunCall::Stop => self.stop_run(&ask, &person, via, env).await,
                 RunCall::Abandon => self.abandon_run(&ask, &person, via, env).await,
+                RunCall::Halt => self.halt_run(&ask, &person, via, env).await,
                 _ => self.restart_run(&ask, &person, env).await,
             }
         } else {

@@ -2038,6 +2038,16 @@ WebAssembly. The likely end is an isolate over its 128 MB, restarted with the la
 in flight. 0.12.2 counts a large object as 0.10.0 did (two chunks, two at once). Raising it again
 waits for a measure of the isolate's real memory, not the admitted bytes.
 
+**Found live (runtime 0.12.2 to 0.13.0).** Two at once still stood still: after the upgrade no
+shard recorded anything for three and a half hours, and Worker uploads did not move it. An
+alarm whose isolate is lost on each try is retried a few times and then not set again, and only
+an order (`/start`, `/stop`) set it; the console offers Stop once, so a stopping run whose objects
+in hand never end could not be ended. Each order moved the shards a few minutes. The source's
+retries were Backblaze's `503 SlowDown` (0.12.1's kept message), so more shards add retries, not
+throughput. 0.13.2: the executor orders `/wake` every 5 minutes while a run is under way (an
+alarm only when none is set), Stop now ends a stopping run without its objects in hand (the
+restart asks them again), and one large object is staged or put at a time in an alarm.
+
 **L1 built** (spaces 0.9.0, spaces.host 0.5.0): `[[lend]] registry` and `delegate` (`for = []` a
 registration), the own lease (`to` and `name` the space's id, under a registry; every other
 self-grant still refused), `[[trust]] aliases` (`Trust::issues_as`), `[lender]` one table or a list
