@@ -2,7 +2,7 @@
 
 [[entry]]
 version = "0.1.11"
-summary = "`imports` builds `buckets.hydrate`'s job and `<space>:buckets.hydrate.start` subject (`buckets.import` renamed, plan.md S3), for `pigeon hydrate start` and the console's form alike. Built with `buckets.hydrate` 0.5.0 and `web.console` 0.10.4."
+summary = "`imports` builds `buckets.hydrate`'s job and `<space>:buckets.hydrate.start` subject (`buckets.import` renamed, plan.md S3), for `pigeon hydrate start` and the console's form alike. Built with `buckets.hydrate` 0.5.0 and `web.console` 0.10.5."
 
 [[entry]]
 version = "0.1.10"

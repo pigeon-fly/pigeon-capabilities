@@ -1593,7 +1593,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.10.4"
+version = "0.10.5"
 dependencies = [
  "hex",
  "pigeon-approvals",

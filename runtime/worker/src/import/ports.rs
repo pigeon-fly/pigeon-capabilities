@@ -46,6 +46,10 @@ pub struct RunRow {
     /// alone in the next alarm.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deferred: bool,
+    /// When an alarm last stepped it alone (`deferred`), until the other due runs have had a
+    /// slice without it (0.13.3): the alarm after a lone one is theirs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alone_ms: Option<i64>,
     /// When its record was last kept with its figures (plan.md V5): none before the first
     /// slice, and for a row an earlier Worker wrote, so its next slice keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -74,6 +78,7 @@ impl RunRow {
             shards: 0,
             parent: None,
             deferred: false,
+            alone_ms: None,
             kept_ms: None,
             unkept: 0,
         }
@@ -115,6 +120,11 @@ pub trait Db {
     ) -> Result<BTreeMap<String, Known>, String>;
     /// Records (or replaces) what the space holds of one source key.
     fn index(&self, account: &str, bucket: &str, key: &str, known: &Known) -> Result<(), String>;
+    /// An alarm begins at `now_ms` (0.13.3): kept as begun and not ended. Answers when the
+    /// last one began, if it never ended (its isolate lost).
+    fn alarm_began(&self, now_ms: i64) -> Result<Option<i64>, String>;
+    /// The alarm begun last ended at `now_ms`.
+    fn alarm_ended(&self, now_ms: i64) -> Result<(), String>;
 }
 
 /// The content bucket: `DATA`, or `CONTENT` when the settings name one (plan.md B10). It holds
@@ -171,6 +181,8 @@ pub trait Content {
 #[allow(async_fn_in_trait)]
 pub trait Fetch {
     async fn send(&self, req: &pigeon_buckets_s3::Request) -> Result<(u16, Vec<u8>), String>;
+    /// Waits `ms` before a ranged read is tried again (0.13.3). No request.
+    async fn pause(&self, ms: u64);
 }
 
 /// The time, and the randomness an [`Env`] carries.

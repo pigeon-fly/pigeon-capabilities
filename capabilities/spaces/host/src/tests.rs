@@ -1205,6 +1205,10 @@ fn a_record_that_selects_the_former_name_is_refused_with_the_migration() {
         ),
         "{e}"
     );
+    // So is an exact pin of its last version under that name (0.4.5, runtime 0.13.3).
+    let exact = old.replace("pin = \"^0.4\"", "pin = \"=0.4.5\"");
+    let e = Space::load(&exact, IMPORT_HOST, &offer_with_import(), &|_| None).expect_err("0.4.5");
+    assert_eq!(e.codes(), ["spaces.host.renamed"], "{e}");
     // Unpinned, it is the former capability too.
     let unpinned = old.replace("pin = \"^0.4\"\n", "");
     let e =

@@ -4,8 +4,12 @@
 [[entry]]
 version = "0.5.0"
 breaking = true
-summary = "`buckets.import` is renamed `buckets.hydrate` (plan.md S3): the crate (`pigeon-buckets-hydrate`, `capabilities/buckets/hydrate`), the component, its writes (`buckets.hydrate.start`, `buckets.hydrate.stop`) and its problem codes (`buckets.hydrate.job`, `.list`, `.state`). Its machine, job, snapshot (schema 3) and run files are unchanged. `FORMER_NAME` names the old one and `PIN` the pin a record gives this version; `Import` declares `FORMERLY`, so a run's snapshot written as `buckets.import` (0.4 and earlier) resumes as this one's (kit.machine 0.1.1). The name `buckets.import` is kept for the import by Super Slurper (plan.md S4)."
+summary = "`buckets.import` is renamed `buckets.hydrate` (plan.md S3): the crate (`pigeon-buckets-hydrate`, `capabilities/buckets/hydrate`), the component, its writes (`buckets.hydrate.start`, `buckets.hydrate.stop`) and its problem codes (`buckets.hydrate.job`, `.list`, `.state`, and 0.4.5's `.too_slow` and `.alarm_lost`). Its machine, job, snapshot (schema 3) and run files are unchanged. `FORMER_NAME` names the old one and `PIN` the pin a record gives this version; `Import` declares `FORMERLY`, so a run's snapshot written as `buckets.import` (0.4 and earlier) resumes as this one's (kit.machine 0.1.1). The name `buckets.import` is kept for the import by Super Slurper (plan.md S4)."
 migration = "A space's record moves its selection from `[capabilities.\"buckets.import\"]` to `[capabilities.\"buckets.hydrate\"]` (its options unchanged) with `pin = \"^0.5\"`, in the proposal that takes the runtime to 0.14.0; a record that still names `buckets.import` at a former version is refused (`spaces.host.renamed`). Proposals and grants name `<space>:buckets.hydrate.start`; one filed or made for `buckets.import.start` is made again. Rust callers use `pigeon_buckets_hydrate`."
+
+[[entry]]
+version = "0.4.5"
+summary = "Runtime 0.13.3's machine side. A failure whose problem asks for a person (`Next::AskPerson`) is not asked again: the object is recorded `failed` at once and counted a failure for good. Two new codes: `buckets.import.too_slow` (a host gave up on an object's stage or put of parts that would not end within its alarm, asked with `ask_person`) and `buckets.import.alarm_lost` (a host's alarm began and never ended, noted on the runs it steps next). `Import::part_there`: a host that finds a manifest part already written with the same keys (its isolate lost after the write and before the snapshot) tells the run, whose counters and report lists are corrected to that part's lines. Not breaking: no snapshot, job or file changes."
 
 [[entry]]
 version = "0.4.4"

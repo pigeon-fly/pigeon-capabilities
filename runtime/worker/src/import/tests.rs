@@ -80,6 +80,8 @@ struct MemDb {
     stops: RefCell<BTreeSet<String>>,
     snaps: RefCell<BTreeMap<String, String>>,
     index: RefCell<BTreeMap<(String, String, String), Known>>,
+    /// When the last alarm began and ended.
+    alarms: Cell<(Option<i64>, Option<i64>)>,
 }
 
 impl Db for MemDb {
@@ -138,6 +140,18 @@ impl Db for MemDb {
         self.index
             .borrow_mut()
             .insert((account.into(), bucket.into(), key.into()), known.clone());
+        Ok(())
+    }
+
+    fn alarm_began(&self, now_ms: i64) -> Result<Option<i64>, String> {
+        let (began, ended) = self.alarms.get();
+        self.alarms.set((Some(now_ms), None));
+        Ok(began.filter(|b| ended.is_none_or(|e| e < *b)))
+    }
+
+    fn alarm_ended(&self, now_ms: i64) -> Result<(), String> {
+        let (began, _) = self.alarms.get();
+        self.alarms.set((began, Some(now_ms)));
         Ok(())
     }
 }
@@ -357,6 +371,11 @@ struct FakeS3 {
     flight: std::rc::Rc<Flight>,
     /// Each request takes this long on the test clock, overlapping those in flight with it.
     latency: RefCell<Option<Latency>>,
+    /// A range from this offset answers `503 SlowDown` this many more times.
+    slow_down: RefCell<BTreeMap<usize, u32>>,
+    /// The test clock, which a pause moves on, and each pause taken.
+    clock: Rc<Cell<i64>>,
+    pauses: RefCell<Vec<u64>>,
 }
 
 /// Simulated time for requests in flight together: a request is due its latency after it
@@ -488,6 +507,10 @@ impl FakeS3 {
         if self.fail_from.get().is_some_and(|f| a >= f) {
             return (500, b"<Error><Code>InternalError</Code></Error>".to_vec());
         }
+        if let Some(n) = self.slow_down.borrow_mut().get_mut(&a).filter(|n| **n > 0) {
+            *n -= 1;
+            return (503, b"<Error><Code>SlowDown</Code></Error>".to_vec());
+        }
         if a >= bytes.len() {
             return (416, Vec::new());
         }
@@ -532,6 +555,11 @@ impl Fetch for FakeS3 {
             .map(|(_, v)| v.as_str());
         self.flight.through().await;
         Ok(self.get(&decode(key), range))
+    }
+
+    async fn pause(&self, ms: u64) {
+        self.pauses.borrow_mut().push(ms);
+        self.clock.set(self.clock.get() + ms as i64);
     }
 }
 
@@ -584,8 +612,10 @@ impl World {
         options.insert("key_id".into(), json!("${SOURCE_KEY_ID}"));
         options.insert("secret".into(), json!("${SOURCE_SECRET}"));
         let content = MemContent::default();
+        let clock = TestClock(Rc::new(Cell::new(NOW)), Cell::new(0));
         let s3 = FakeS3 {
             flight: content.flight.clone(),
+            clock: clock.0.clone(),
             ..FakeS3::default()
         };
         s3.page_keys.set(1000);
@@ -594,7 +624,7 @@ impl World {
             state: Memory::default(),
             content,
             s3,
-            clock: TestClock(Rc::new(Cell::new(NOW)), Cell::new(0)),
+            clock,
             scratch: Scratch::default(),
             keys: Keys {
                 access_key_id: KEY_ID.into(),
@@ -2043,7 +2073,7 @@ fn a_dry_run_refuses_to_put_or_open_an_object_it_did_not_stage() {
     let host = small_parts(&world, &world.scratch);
 
     let key = format!("{PREFIX}e.bin");
-    let m = block(host.stage(&dry, &key, 2500, false)).unwrap();
+    let m = block(host.stage(&dry, &key, 2500, false, NOW)).unwrap();
     assert_eq!(m.size, 2500);
     assert_eq!(m.sha256, sha256_hex(&large(2500, 1)));
     assert_eq!(m.blake3, Some(pigeon_content::blake3_hex(&large(2500, 1))));
@@ -2052,7 +2082,7 @@ fn a_dry_run_refuses_to_put_or_open_an_object_it_did_not_stage() {
     assert!(format!("{e:?}").contains("a dry run puts nothing"), "{e:?}");
 
     let zip = format!("{PREFIX}big.zip");
-    let z = block(host.stage(&dry, &zip, 0, false)).unwrap();
+    let z = block(host.stage(&dry, &zip, 0, false, NOW)).unwrap();
     assert_eq!(z.mime, "application/zip");
     let e = block(host.open(&dry, &zip, &z.sha256)).unwrap_err();
     assert!(
@@ -2276,7 +2306,7 @@ fn a_stage_in_the_old_parts_is_put_in_the_new() {
     let key = format!("{PREFIX}f.bin");
     let mut old = small_parts(&world, &world.scratch);
     old.part_of = |_| 1024;
-    let m = block(old.stage(&run, &key, 3 * 1024, false)).unwrap();
+    let m = block(old.stage(&run, &key, 3 * 1024, false, NOW)).unwrap();
     let host = small_parts(&world, &world.scratch);
     let blob = blob_key(&m.sha256).unwrap();
     block(host.put(&run, Held::Object(&key), &blob, m.size, &m.sha256, None)).unwrap();
@@ -2308,7 +2338,7 @@ fn a_failure_while_staging_in_overlap_aborts_the_stage() {
             _ => world.s3.fail_from.set(Some(2048)),
         }
         let host = small_parts(&world, &world.scratch);
-        let e = block(host.stage(&job("run-1"), &key, 3 * 1024, false)).unwrap_err();
+        let e = block(host.stage(&job("run-1"), &key, 3 * 1024, false, NOW)).unwrap_err();
         let text = format!("{e:?}");
         match fault {
             "upload" => assert!(text.contains("the part did not go up"), "{text}"),
@@ -2339,7 +2369,7 @@ fn a_stage_that_does_not_hash_to_its_sha256_is_not_put() {
     let run = job("run-1");
     let host = small_parts(&world, &world.scratch);
     let key = format!("{PREFIX}e.bin");
-    let m = block(host.stage(&run, &key, 2500, false)).unwrap();
+    let m = block(host.stage(&run, &key, 2500, false, NOW)).unwrap();
     assert_eq!(m.sha256, sha256_hex(&large(2500, 1)));
     let stage = stage_key("run-1", &key);
     world
@@ -3507,4 +3537,300 @@ fn a_scan_lists_the_source_reads_nothing_and_gives_a_run_of_it_its_time_left() {
     sharded.scan = true;
     sharded.shards = Some(2);
     assert!(!sharded.check().is_empty());
+}
+
+// Release 0.13.3: fixes found live on 0.13.2 (plan.md V9 to V12).
+
+/// V9: the isolate lost after a manifest part was written and before the slice saved its
+/// snapshot (the scratch dropped and the snapshot and rows put back as they were), twice: the
+/// resumed run decides those objects again, otherwise (the index holds them now), finds the
+/// part there with the same keys, keeps its lines and ends `done`, each key once in the
+/// manifest, its index and counters those of a run with no loss.
+#[test]
+fn a_part_written_before_a_lost_isolate_is_kept_and_the_run_ends_as_with_no_loss() {
+    let whole = World::new(&source());
+    filled(&whole);
+    whole.queue(&job("run-1"), &Budget::default());
+    let host = small_parts(&whole, &whole.scratch);
+    block(host.start("run-1")).unwrap();
+    whole.drive(&host, "run-1");
+    assert_eq!(whole.status("run-1"), Status::Done);
+
+    let lost = World::new(&source());
+    filled(&lost);
+    lost.queue(&job("run-1"), &Budget::default());
+    block(small_parts(&lost, &lost.scratch).start("run-1")).unwrap();
+    let parts = |w: &World| {
+        w.content
+            .keys(&format!(
+                "{}manifest/",
+                pigeon_content_manifest::run_prefix("run-1")
+            ))
+            .len()
+    };
+    // The run as its last snapshot after a part was kept: where a lost isolate resumes it,
+    // with every object decided since (and the part they were written in) to decide again.
+    let kept = |w: &World| (w.db.rows.borrow().clone(), w.db.snaps.borrow().clone());
+    let mut last = kept(&lost);
+    let mut losses = 0;
+    for _ in 0..500 {
+        if lost.status("run-1") != Status::Running {
+            break;
+        }
+        let before = parts(&lost);
+        let scratch = Scratch::default();
+        let mut host = small_parts(&lost, &scratch);
+        host.slice_effects = 1;
+        let next = block(host.alarm()).unwrap();
+        if parts(&lost) > before {
+            if losses < 2 {
+                let (rows, snaps) = last.clone();
+                *lost.db.rows.borrow_mut() = rows;
+                *lost.db.snaps.borrow_mut() = snaps;
+                losses += 1;
+                // Later, so each line decided again has other bytes.
+                lost.clock.advance(1000);
+                continue;
+            }
+            last = kept(&lost);
+        }
+        lost.clock.0.set(lost.clock.0.get().max(next));
+    }
+    assert_eq!(losses, 2);
+    assert_eq!(
+        lost.status("run-1"),
+        Status::Done,
+        "{:?}",
+        lost.queued("run-1").error
+    );
+    let lines = verdicts(&lost, &["run-1".into()]);
+    assert_eq!(lines, verdicts(&whole, &["run-1".into()]));
+    assert_eq!(lines.len(), 7);
+    assert_eq!(*lost.db.index.borrow(), *whole.db.index.borrow());
+    assert_eq!(
+        report(&lost, "run-1")["counters"],
+        report(&whole, "run-1")["counters"]
+    );
+    lost.assert_no_secret();
+}
+
+/// V9: a part already there with other keys is still another writer's.
+#[test]
+fn a_part_there_with_other_keys_is_still_a_conflict() {
+    let world = World::new(&source());
+    filled(&world);
+    world.queue(&job("run-1"), &Budget::default());
+    let host = small_parts(&world, &world.scratch);
+    block(host.start("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    let prefix = format!("{}manifest/", pigeon_content_manifest::run_prefix("run-1"));
+    let keys = world.content.keys(&prefix);
+    assert!(keys.len() >= 2, "{keys:?}");
+    let other = world.content.objects.borrow()[&keys[1]].bytes.clone();
+    let e = block(host.write(
+        &job("run-1"),
+        &keys[0],
+        std::str::from_utf8(&other).unwrap(),
+    ))
+    .unwrap_err();
+    assert!(e.to_string().contains("another part is at"), "{e}");
+    assert!(host.there.borrow().is_empty());
+}
+
+/// V10: one shard of four with ten objects whose batch is over half the alarm's subrequests
+/// (stepped alone, `deferred`, by each alarm that steps it), three of small objects: every
+/// shard's record is kept at least once in every three alarms, and the run ends `done`.
+#[test]
+fn a_run_stepped_alone_gives_way_so_no_shard_stands_still() {
+    let world = World::new(&source());
+    let (mut big, mut small) = (0, [0u32; 4]);
+    for i in 0..10_000u32 {
+        let key = format!("{PREFIX}{i:04}.bin");
+        let shard = pigeon_buckets_hydrate::shard_of(&key, 4) as usize;
+        if shard == 0 && big < 10 {
+            world.s3.put(&key, &large(5000, i as u8));
+            big += 1;
+        } else if shard > 0 && small[shard] < 6 {
+            world.s3.put(&key, format!("small {i}\n").as_bytes());
+            small[shard] += 1;
+        }
+        if big == 10 && small[1..].iter().all(|n| *n == 6) {
+            break;
+        }
+    }
+    let mut j = job(SHARDED);
+    j.shards = Some(4);
+    world.queue(&j, &Budget::default());
+    let mut host = small_parts(&world, &world.scratch);
+    // A large object's stage (24) or put (36) is over half of these.
+    host.subrequests = 40;
+    host.keep_slices = 1;
+    block(host.start(SHARDED)).unwrap();
+    let ids = shard_ids(4);
+    let mut waited: BTreeMap<String, u32> = BTreeMap::new();
+    let mut alone = 0;
+    let mut alarms = 0;
+    while world.status(SHARDED) == Status::Running {
+        let before: Vec<Option<i64>> = ids
+            .iter()
+            .map(|id| world.queued_shard(id).updated_ms)
+            .collect();
+        world.clock.advance(1000);
+        let next = block(host.alarm()).unwrap();
+        alarms += 1;
+        assert!(alarms < 500, "the run did not end");
+        let mut stepped = 0;
+        for (id, b) in ids.iter().zip(before) {
+            let q = world.queued_shard(id);
+            let n = waited.entry(id.clone()).or_default();
+            if q.status != "running" || q.updated_ms != b {
+                *n = 0;
+                stepped += 1;
+            } else {
+                *n += 1;
+                assert!(*n < 3, "{id} was not kept in 3 alarms (alarm {alarms})");
+            }
+        }
+        if stepped == 1 {
+            alone += 1;
+        }
+        world.clock.0.set(world.clock.0.get().max(next));
+    }
+    assert_eq!(world.status(SHARDED), Status::Done);
+    assert!(alone > 0, "shard 0 went alone");
+    assert_eq!(verdicts(&world, &ids).len(), 28);
+    assert!(
+        world
+            .db
+            .rows()
+            .unwrap()
+            .iter()
+            .all(|r| r.alone_ms.is_none() || r.status != Status::Running)
+    );
+}
+
+/// The source's requests for ranges of `key`, by the offset each starts at.
+fn ranges_of(world: &World, key: &str) -> Vec<u64> {
+    let path = format!("/{}", key.replace('/', "%2F"));
+    world
+        .s3
+        .sent
+        .borrow()
+        .iter()
+        .filter(|r| decode(&r.url).contains(key) || r.url.contains(&path))
+        .filter_map(|r| r.headers.iter().find(|(k, _)| k == "range"))
+        .filter_map(|(_, v)| {
+            v.trim_start_matches("bytes=")
+                .split('-')
+                .next()?
+                .parse()
+                .ok()
+        })
+        .collect()
+}
+
+/// V11: a source this slow (each request ten seconds, so a part every ten seconds) does not
+/// stage an object of a hundred parts in 12 minutes: the stage is given up before a part at
+/// 12 minutes, its upload aborted, the object failed `too_slow` once (asked of a person, never
+/// again), and the run goes on to the end with it among its failures.
+#[test]
+fn an_object_too_slow_to_stage_in_an_alarm_fails_once_and_the_run_goes_on() {
+    let world = World::new(&source());
+    let big = format!("{PREFIX}big.bin");
+    world.s3.put(&big, &large(100 * 512, 3));
+    world.s3.put(&format!("{PREFIX}small.txt"), b"small\n");
+    slow(&world, 10_000);
+    world.queue(&job("run-1"), &Budget::default());
+    let host = small_parts(&world, &world.scratch);
+    block(host.start("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    assert_eq!(world.status("run-1"), Status::Done);
+    let r = report(&world, "run-1");
+    assert_eq!(r["counters"]["failed"], 1, "{r}");
+    assert_eq!(r["counters"]["uploaded"], 1, "{r}");
+    let failed = &r["failures"][0];
+    assert_eq!(failed["origin"]["key"], json!(big));
+    assert!(
+        failed["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("buckets.hydrate.too_slow: "),
+        "{failed}"
+    );
+    let t = &r["timings"];
+    assert_eq!(t["problems"]["buckets.hydrate.too_slow"], 1, "{t}");
+    assert_eq!(t["effects"]["stage"]["failed"], 1, "{t}");
+    assert!(t["effects"]["stage"].get("retries").is_none(), "{t}");
+    // Given up at 12 minutes: 72 parts of ten seconds, read once each.
+    let reads = ranges_of(&world, &big);
+    assert!((70..=76).contains(&reads.len()), "{} reads", reads.len());
+    assert!(world.content.keys(STAGE).is_empty());
+    assert!(
+        world.content.uploads.borrow().is_empty(),
+        "the upload aborted"
+    );
+}
+
+/// V11: a range that fails twice (`503 SlowDown`) and then answers is read again in place,
+/// paused a quarter of a second then five: the object is staged and put without starting
+/// again.
+#[test]
+fn a_range_failing_twice_is_read_again_in_place() {
+    let world = World::new(&source());
+    let key = format!("{PREFIX}e.bin");
+    let bytes = large(3 * 1024, 5);
+    world.s3.put(&key, &bytes);
+    world.s3.slow_down.borrow_mut().insert(2048, 2);
+    world.queue(&job("run-1"), &Budget::default());
+    let host = small_parts(&world, &world.scratch);
+    block(host.start("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    assert_eq!(world.status("run-1"), Status::Done);
+    assert_eq!(report(&world, "run-1")["counters"]["uploaded"], 1);
+    assert_eq!(*world.s3.pauses.borrow(), vec![250, 5000]);
+    let reads = ranges_of(&world, &key);
+    assert_eq!(reads.iter().filter(|a| **a == 0).count(), 1, "{reads:?}");
+    assert_eq!(reads.iter().filter(|a| **a == 2048).count(), 3, "{reads:?}");
+    let o = world.content.objects.borrow()[&blob_key(&sha256_hex(&bytes)).unwrap()].clone();
+    assert_eq!(o.bytes, bytes);
+}
+
+/// V12: an alarm begun and dropped (its isolate lost, waiting on the source): the next one
+/// notes `buckets.hydrate.alarm_lost` on the run it steps, with when the lost one began, and
+/// the run's record carries it at once; an alarm that ended notes nothing more.
+#[test]
+fn an_alarm_that_never_ended_is_noted_on_the_runs_the_next_one_steps() {
+    let world = World::new(&source());
+    filled(&world);
+    world.queue(&job("run-1"), &Budget::default());
+    let host = small_parts(&world, &world.scratch);
+    block(host.start("run-1")).unwrap();
+    slow(&world, 100);
+    let begun = world.clock.0.get();
+    assert!(host.alarm().now_or_never().is_none(), "lost while it waits");
+    *world.s3.latency.borrow_mut() = None;
+    world.clock.advance(60_000);
+    let scratch = Scratch::default();
+    let host = small_parts(&world, &scratch);
+    block(host.alarm()).unwrap();
+    let code = "buckets.hydrate.alarm_lost";
+    let t = world.queued("run-1").timings.expect("timings kept");
+    assert_eq!(t.problems.get(code), Some(&1), "{t:?}");
+    let s = begun.rem_euclid(86_400_000) / 1000;
+    assert_eq!(
+        t.messages[code],
+        format!(
+            "an alarm begun at {:02}:{:02}:{:02} UTC never ended",
+            s / 3600,
+            s / 60 % 60,
+            s % 60
+        )
+    );
+    world.drive(&host, "run-1");
+    assert_eq!(world.status("run-1"), Status::Done);
+    let t = world.queued("run-1").timings.unwrap();
+    assert_eq!(t.problems.get(code), Some(&1), "noted once");
+    // And the run's view says so, with the time.
+    let text = pigeon_web_console::host::imports::retries_text(&t).unwrap();
+    assert!(text.contains("never ended"), "{text}");
 }

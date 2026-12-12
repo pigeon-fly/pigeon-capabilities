@@ -59,6 +59,12 @@ pub const ATTEMPTS: u32 = 3;
 /// fails each object's first read once (seen live, plan.md V0) costs a quarter of a second an
 /// object, not two; one that keeps failing still waits before its last try.
 pub const BACKOFF_MS: [u64; 2] = [250, 5_000];
+/// Whether a failure is for a person to settle (`Next::AskPerson`, as `codes::TOO_SLOW`): the
+/// run does not ask it again.
+fn for_a_person(problems: &Problems) -> bool {
+    problems.iter().any(|p| p.next == Some(Next::AskPerson))
+}
+
 /// Keys a page asks for.
 pub const PAGE_KEYS: u32 = 1000;
 /// SHA-256 values a run keeps as seen ([`Import::seen`]): about 300 KB of snapshot. Past it,
@@ -736,6 +742,57 @@ impl Import {
     pub fn stop_now(&mut self) {
         if self.ending.is_none() && self.phase != Phase::Done {
             self.stopping = true;
+        }
+    }
+
+    /// The host found a manifest part it was asked to write already there, with the same
+    /// source keys in the same order (0.13.3): the part an earlier try wrote before its
+    /// isolate was lost, and so before this run's snapshot. That part's lines are the run's:
+    /// its counters (and report lists) are corrected from `wrote`, the lines it decided again,
+    /// to `there`, as if it had decided those, and their bytes are seen.
+    pub fn part_there(&mut self, wrote: &[ManifestLine], there: &[ManifestLine]) {
+        let counted = |lines: &[ManifestLine]| {
+            let mut t = Tally::default();
+            for l in lines {
+                t.record(l, l.flags.contains(&Flag::NotOpened), false);
+                if was_read(l) {
+                    t.counters.bytes_read += l.size;
+                }
+            }
+            serde_json::to_value(&t.counters).unwrap_or(Value::Null)
+        };
+        let (less, more) = (counted(wrote), counted(there));
+        let mut now = serde_json::to_value(&self.tally.counters).unwrap_or(Value::Null);
+        if let (Some(now), Some(less), Some(more)) =
+            (now.as_object_mut(), less.as_object(), more.as_object())
+        {
+            for (k, v) in now.iter_mut() {
+                let n = |m: &serde_json::Map<String, Value>| {
+                    m.get(k).and_then(Value::as_u64).unwrap_or(0)
+                };
+                if let Some(x) = v.as_u64() {
+                    *v = json!(x.saturating_sub(n(less)).saturating_add(n(more)));
+                }
+            }
+        }
+        if let Ok(c) = serde_json::from_value(now) {
+            self.tally.counters = c;
+        }
+        let keys: BTreeSet<&str> = wrote.iter().map(|l| l.origin.key.as_str()).collect();
+        let t = &mut self.tally;
+        for list in [&mut t.conflicts, &mut t.failures, &mut t.too_large] {
+            list.retain(|l| !keys.contains(l.origin.key.as_str()));
+        }
+        for l in there {
+            match l.verdict {
+                Verdict::Conflict => self.tally.conflicts.push(l.clone()),
+                Verdict::Failed => self.tally.failures.push(l.clone()),
+                Verdict::Skipped if l.flags.contains(&Flag::TooLarge) => {
+                    self.tally.too_large.push(l.clone());
+                }
+                _ => {}
+            }
+            self.remember(l);
         }
     }
 
@@ -1787,7 +1844,7 @@ impl Import {
             },
             Some(Outcome::Reply(Reply::Failed { problems })) => {
                 self.attempt += 1;
-                let retried = self.attempt < ATTEMPTS;
+                let retried = self.attempt < ATTEMPTS && !for_a_person(&problems);
                 let ms = self.backoff(&problems);
                 self.count_failure(&asked, &problems, retried, ms);
                 if retried {
@@ -2124,7 +2181,7 @@ impl Import {
         problems: Problems,
     ) -> Step<Effect, Report> {
         self.attempt += 1;
-        let retried = self.attempt < ATTEMPTS;
+        let retried = self.attempt < ATTEMPTS && !for_a_person(&problems);
         let ms = self.backoff(&problems);
         self.count_failure(&asked, &problems, retried, ms);
         if retried {
@@ -2176,6 +2233,12 @@ impl Import {
             }
         }
     }
+}
+
+/// Whether a line's object was read from the source (its bytes counted in `bytes_read`): it
+/// was hashed, and not answered from the index.
+fn was_read(l: &ManifestLine) -> bool {
+    !l.sha256.is_empty() && !matches!(l.verdict, Verdict::Unchanged | Verdict::Skipped)
 }
 
 /// How many parts `lines` cut into.
