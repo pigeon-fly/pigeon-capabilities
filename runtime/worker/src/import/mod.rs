@@ -319,8 +319,8 @@ impl Hashes {
     /// Both as [`Hashes::states`] kept them.
     fn restore(sha256: &Sha256State, blake3: &Blake3State) -> Result<Hashes, Problems> {
         Ok(Hashes {
-            sha256: Sha256Hash::restore(sha256).map_err(problem)?,
-            blake3: Blake3::restore(blake3).map_err(problem)?,
+            sha256: Sha256Hash::restore(sha256)?,
+            blake3: Blake3::restore(blake3)?,
         })
     }
 
@@ -3394,7 +3394,7 @@ where
             .upload_of(job, from, (key, part), (sha256, blake3, mime))
             .await?;
         let mut hasher = match &state {
-            Some(s) => Sha256Hash::restore(s).map_err(problem)?,
+            Some(s) => Sha256Hash::restore(s)?,
             None => Sha256Hash::default(),
         };
         let keep = |offset: u64, hasher: &Sha256Hash| {

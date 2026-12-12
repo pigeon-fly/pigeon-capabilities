@@ -3,7 +3,7 @@
 
 [[entry]]
 version = "0.1.3"
-summary = "Hashes saved and taken up again (plan.md V6: a large object hashed across alarms). `Blake3::state` and `Blake3::restore` (`Blake3State`: the chunk's chaining value, counter, the block held and the subtrees' chaining values). `Sha256Hash` (`state`, `restore`, `Sha256State`): SHA-256 whose midstate is kept here and advanced with `sha2::compress256`, since `sha2`'s `Sha256` keeps its own private. Both equal a hash in one pass wherever they are saved. Additive."
+summary = "Hashes saved and taken up again (plan.md V6: a large object hashed across alarms). `Blake3::state` and `Blake3::restore` (`Blake3State`: the chunk's chaining value, counter, the block held and the subtrees' chaining values). `Sha256Hash` (`state`, `restore`, `Sha256State`): SHA-256 whose midstate is kept here and advanced with `sha2::compress256`, since `sha2`'s `Sha256` keeps its own private. Both equal a hash in one pass wherever they are saved; a state that does not read is refused with `content.state`. Additive."
 
 [[entry]]
 version = "0.1.2"
