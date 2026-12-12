@@ -47,9 +47,15 @@ impl PermissionGroups {
 
     /// The group named `name` at `scope`. Names repeat across scopes, so both must match.
     pub fn find(&self, name: &str, scope: Scope) -> Option<&Group> {
+        self.find_at(name, scope.key())
+    }
+
+    /// The group named `name` at the scope key `scope` (such as a bucket's,
+    /// [`crate::bucket::BUCKET_SCOPE`]).
+    pub fn find_at(&self, name: &str, scope: &str) -> Option<&Group> {
         self.0
             .iter()
-            .find(|g| g.name == name && g.scopes.iter().any(|s| s == scope.key()))
+            .find(|g| g.name == name && g.scopes.iter().any(|s| s == scope))
     }
 
     /// Names that share `name`'s first word, for a refusal.

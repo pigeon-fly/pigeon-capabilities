@@ -2,8 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
-version = "0.7.2"
+version = "0.7.3"
 summary = "Settings read from the old bucket pair (spaces 0.12.0) load with a note naming the bucket the site is served from, the `gated` bucket no longer bound, and what to write."
+
+[[entry]]
+version = "0.7.2"
+summary = "The new `buckets.import` (0.1, Super Slurper, plan.md S4) is not the former one, so `RENAMED` leaves a record that pins it (`^0.1`, `=0.1.0`) alone. Its selection's `key_id` and `secret` options, like `buckets.hydrate`'s, name a source key's Worker secrets and are never filled from the host's variables (`SECRET_SELECTIONS`)."
 
 [[entry]]
 version = "0.7.1"

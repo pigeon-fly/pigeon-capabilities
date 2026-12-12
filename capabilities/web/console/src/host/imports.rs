@@ -155,7 +155,7 @@ pub struct StartForm {
     /// Why, for the proposal.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,
-    /// How many shards the run is stepped as, together (plan.md T4): 1 to 8; none is one.
+    /// How many shards the run is stepped as, together (plan.md T4): 1 to 32; none is one.
     /// Part of the job, so the passkey approves the count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shards: Option<u32>,
@@ -163,11 +163,18 @@ pub struct StartForm {
     /// approves it; left out when false, so a form without it keeps its digest.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub scan: bool,
+    /// Instead of the S3 source: one of the space's `[buckets] imported` (plan.md S2, S5),
+    /// read through its binding with no key. Left out when empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub imported: String,
+    /// The space's `[buckets] imported`, offered as the form's source; not sent.
+    #[serde(skip)]
+    pub imported_choices: Vec<String>,
 }
 
 impl StartForm {
     /// The form filled from a `buckets.hydrate` selection's options (`source`, `endpoint`,
-    /// `region`, `bucket`, `prefix`), for 60 minutes.
+    /// `region`, `bucket`, `prefix`, `imported`), for 60 minutes.
     pub fn from_options(options: &serde_json::Map<String, Value>) -> StartForm {
         let s = |k: &str| {
             options
@@ -182,6 +189,7 @@ impl StartForm {
             region: s("region"),
             bucket: s("bucket"),
             prefix: s("prefix"),
+            imported: s("imported"),
             max_minutes: Some(60),
             ..StartForm::default()
         }
@@ -883,11 +891,12 @@ fn fields(f: &StartForm, source_fixed: bool) -> String {
     let num = |n: Option<u64>| n.map(|n| n.to_string()).unwrap_or_default();
     let src = source_fixed;
     format!(
-        "{account}{endpoint}{region}{bucket}{prefix}{minutes}{skip}{depth}{entries}{shards}{reason}\
+        "{imported}{account}{endpoint}{region}{bucket}{prefix}{minutes}{skip}{depth}{entries}{shards}{reason}\
          <label class=\"field check\"><input name=\"dry_run\" type=\"checkbox\"{dry}> <span>Dry run: decide and \
          record, write no blob</span></label>\
          <label class=\"field check\"><input name=\"scan\" type=\"checkbox\"{scan}> <span>Scan: list the source \
          and count it by size and prefix, read and write nothing (not a dry run, one shard)</span></label>",
+        imported = imported_field(f, src),
         account = field("account", "Source account", &f.account, "text", src),
         endpoint = field("endpoint", "Endpoint", &f.endpoint, "text", src),
         region = field("region", "Region", &f.region, "text", src),
@@ -923,7 +932,7 @@ fn fields(f: &StartForm, source_fixed: bool) -> String {
         ),
         shards = field(
             "shards",
-            "Shards (1 to 8, stepped together)",
+            &format!("Shards (1 to {MAX_SHARDS}, stepped together)"),
             &f.shards.map(|n| n.to_string()).unwrap_or_default(),
             "number",
             false
@@ -932,6 +941,43 @@ fn fields(f: &StartForm, source_fixed: bool) -> String {
         dry = if f.dry_run { " checked" } else { "" },
         scan = if f.scan { " checked" } else { "" },
     )
+}
+
+/// Most shards of one run, as `buckets.hydrate::MAX_SHARDS` (32 since 0.5.1).
+pub const MAX_SHARDS: u32 = 32;
+
+/// The form's choice of source: the S3 source, or one of the space's imported buckets
+/// (`imported_choices`, the selection's `imported` chosen). None to choose, nothing; a source
+/// fixed (a trusted space's form), only the one chosen.
+fn imported_field(f: &StartForm, fixed: bool) -> String {
+    let mut choices: Vec<&str> = f.imported_choices.iter().map(String::as_str).collect();
+    if !f.imported.is_empty() && !choices.contains(&f.imported.as_str()) {
+        choices.insert(0, &f.imported);
+    }
+    if fixed {
+        choices.retain(|c| *c == f.imported);
+    }
+    if choices.is_empty() {
+        return String::new();
+    }
+    let option = |value: &str, label: &str| {
+        format!(
+            "<option value=\"{v}\"{sel}>{l}</option>",
+            v = esc(value),
+            l = esc(label),
+            sel = if value == f.imported { " selected" } else { "" },
+        )
+    };
+    let mut h =
+        String::from("<label class=\"field\"><span>Read from</span><select name=\"imported\">");
+    if !fixed || f.imported.is_empty() {
+        h.push_str(&option("", "the S3 source below"));
+    }
+    for c in choices {
+        h.push_str(&option(c, &format!("{c} (imported, no key)")));
+    }
+    h.push_str("</select></label>");
+    h
 }
 
 /// How long a large object's stage is to take at the read rate measured, for the `skip_over`
@@ -1633,6 +1679,39 @@ mod tests {
                 .unwrap()
                 .get("shards"),
             None
+        );
+        assert!(start_form(&f).contains("Shards (1 to 32, stepped together)"));
+    }
+
+    /// The space's imported buckets are offered as the source (plan.md S5), the selection's
+    /// chosen; a trusted space's fixed form shows only the one chosen; none, no choice.
+    #[test]
+    fn the_start_form_offers_the_imported_buckets() {
+        assert!(!start_form(&StartForm::default()).contains("name=\"imported\""));
+        let f = StartForm {
+            imported: "home-a-temp-b".into(),
+            imported_choices: vec!["home-a-temp-a".into(), "home-a-temp-b".into()],
+            ..StartForm::default()
+        };
+        let html = start_form(&f);
+        assert!(html.contains("<select name=\"imported\">"), "{html}");
+        assert!(html.contains("<option value=\"\">the S3 source below</option>"));
+        assert!(html.contains(
+            "<option value=\"home-a-temp-b\" selected>home-a-temp-b (imported, no key)</option>"
+        ));
+        assert!(html.contains("<option value=\"home-a-temp-a\">"));
+        let fixed = source_fixed_fields(&f);
+        assert!(!fixed.contains("home-a-temp-a") && fixed.contains("home-a-temp-b"));
+        assert!(!fixed.contains("the S3 source below"));
+        // Sent only when chosen; the choices never.
+        let v = serde_json::to_value(&f).unwrap();
+        assert_eq!(v["imported"], "home-a-temp-b");
+        assert!(v.get("imported_choices").is_none());
+        assert!(
+            serde_json::to_value(StartForm::default())
+                .unwrap()
+                .get("imported")
+                .is_none()
         );
     }
 

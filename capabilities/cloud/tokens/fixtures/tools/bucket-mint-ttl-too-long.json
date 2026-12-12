@@ -1,0 +1,24 @@
+{
+  "summary": "A bucket token to live over 7 days is refused.",
+  "tool": "bucket_mint_body",
+  "input": {
+    "account": "00000000000000000000000000000001",
+    "bucket": "home-a-temp-photos-a-2026-12-04",
+    "groups": [
+      {
+        "id": "b1",
+        "name": "Workers R2 Storage Bucket Item Write",
+        "scopes": [
+          "com.cloudflare.edge.r2.bucket"
+        ]
+      }
+    ],
+    "space": "home-a",
+    "ttl_ms": 604800001
+  },
+  "expect": {
+    "problems": [
+      "cloud.tokens.ttl"
+    ]
+  }
+}

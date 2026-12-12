@@ -846,20 +846,32 @@ pub fn renamed_problems(record: &Record) -> Problems {
     out
 }
 
-/// The options of `buckets.hydrate`'s selection that name secrets, taken out of the record.
-fn take_secrets(record: &mut Record) -> Vec<(String, Value)> {
-    let Some(sel) = record.capabilities.get_mut(HYDRATE) else {
-        return Vec::new();
-    };
-    HYDRATE_SECRETS
-        .iter()
-        .filter_map(|k| sel.options.remove(*k).map(|v| ((*k).to_owned(), v)))
-        .collect()
+/// The selections whose `key_id` and `secret` options name a source key's Worker secrets:
+/// `buckets.hydrate`'s, and since 0.7.2 the new `buckets.import`'s (plan.md S4), named, never
+/// filled.
+pub const SECRET_SELECTIONS: &[&str] = &[HYDRATE, "buckets.import"];
+
+/// The options of those selections that name secrets, taken out of the record.
+fn take_secrets(record: &mut Record) -> Vec<(String, String, Value)> {
+    let mut out = Vec::new();
+    for name in SECRET_SELECTIONS {
+        let Some(sel) = record.capabilities.get_mut(*name) else {
+            continue;
+        };
+        for k in HYDRATE_SECRETS {
+            if let Some(v) = sel.options.remove(*k) {
+                out.push(((*name).to_owned(), (*k).to_owned(), v));
+            }
+        }
+    }
+    out
 }
 
-fn put_secrets(record: &mut Record, secrets: Vec<(String, Value)>) {
-    if let Some(sel) = record.capabilities.get_mut(HYDRATE) {
-        sel.options.extend(secrets);
+fn put_secrets(record: &mut Record, secrets: Vec<(String, String, Value)>) {
+    for (name, k, v) in secrets {
+        if let Some(sel) = record.capabilities.get_mut(&name) {
+            sel.options.insert(k, v);
+        }
     }
 }
 

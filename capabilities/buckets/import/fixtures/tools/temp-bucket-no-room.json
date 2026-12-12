@@ -1,0 +1,12 @@
+{
+  "summary": "A source with no letter or digit names no bucket.",
+  "tool": "temp_bucket",
+  "input": {
+    "space": "home-a",
+    "source": "___",
+    "day": "2026-12-13"
+  },
+  "expect": {
+    "problems": ["buckets.import.name"]
+  }
+}

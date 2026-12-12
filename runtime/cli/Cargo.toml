@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-runtime-cli"
 description = "pigeon: check, build, plan, propose and apply any space's repository from its .pigeon/ files."
-version = "0.16.1"
+version = "0.17.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -30,6 +30,7 @@ pigeon-email-receive.workspace = true
 pigeon-buckets.workspace = true
 pigeon-buckets-s3.workspace = true
 pigeon-buckets-hydrate.workspace = true
+pigeon-buckets-import.workspace = true
 pigeon-content.workspace = true
 pigeon-content-manifest.workspace = true
 pigeon-content-archive.workspace = true

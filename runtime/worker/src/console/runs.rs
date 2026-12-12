@@ -164,12 +164,23 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         }
     }
 
-    /// The start form, filled from the space's `buckets.hydrate` selection, when it has one.
+    /// The start form, filled from the space's `buckets.hydrate` selection, when it has one,
+    /// offering the space's imported buckets as its source.
     fn start_defaults(&self) -> Option<StartForm> {
         self.cfg
             .record
             .selection(pigeon_spaces_host::HYDRATE)
-            .map(|s| StartForm::from_options(&s.options))
+            .map(|s| StartForm {
+                // The space's imported buckets are offered as its source (plan.md S5).
+                imported_choices: self
+                    .cfg
+                    .settings
+                    .buckets
+                    .as_ref()
+                    .map(|b| b.imported.clone())
+                    .unwrap_or_default(),
+                ..StartForm::from_options(&s.options)
+            })
     }
 
     /// The runs' view: a page of runs, each with its `status.json`, and the start form.

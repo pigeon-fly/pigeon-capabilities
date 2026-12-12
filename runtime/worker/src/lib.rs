@@ -35,6 +35,7 @@
 //! workers-rs.
 
 pub mod console;
+pub mod copy;
 pub mod delegations;
 pub mod federation;
 pub mod gate;

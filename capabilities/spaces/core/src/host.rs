@@ -231,7 +231,7 @@ impl<'de> Deserialize<'de> for ConsoleMode {
 ///
 /// Runtime 0.14 keeps a site in one bucket (plan.md W1): `site`, in place of the `public` and
 /// `gated` pair. What is private is told by its key (`_private/`), not by its bucket. Settings
-/// that still name the pair, without `site`, are read as `site` = `public` (runtime 0.16.1),
+/// that still name the pair, without `site`, are read as `site` = `public` (runtime 0.17.1),
 /// so a space steps onto this runtime with settings its old Worker plans, then moves to `site`
 /// ([`Buckets::former`] says so, and the plan notes it). `site` beside either is refused.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,7 +272,7 @@ pub struct Buckets {
     pub former: Option<FormerBuckets>,
 }
 
-/// The old pair, as settings read for the step onto runtime 0.16.1 named it.
+/// The old pair, as settings read for the step onto runtime 0.17.1 named it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FormerBuckets {
     pub public: String,
@@ -317,7 +317,7 @@ impl TryFrom<BucketsText> for Buckets {
     fn try_from(t: BucketsText) -> Result<Self, String> {
         let (site, former) = match (t.site, t.public, t.gated) {
             (Some(site), None, None) => (site, None),
-            // The step onto this runtime: settings its old Worker plans (runtime 0.16.1).
+            // The step onto this runtime: settings its old Worker plans (runtime 0.17.1).
             (None, Some(public), gated) => (public.clone(), Some(FormerBuckets { public, gated })),
             (None, None, None) => {
                 return Err(

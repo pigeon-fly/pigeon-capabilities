@@ -7,6 +7,7 @@
 //! Before sign-in nothing here answers: the gate does (`web.routes::gate`). The page has no
 //! inline script or style ([`CSP`]), and every value on it is escaped ([`esc`]).
 
+pub mod copies;
 pub mod domains;
 pub mod federation;
 pub mod grants;
@@ -502,6 +503,9 @@ pub struct View<'a> {
     /// Whether this space selects `buckets.hydrate`: its Hydrations view then has a tab of its
     /// own, **This space**, opened by `#hydrations` (plan.md I1).
     pub imports: bool,
+    /// Whether this space selects `buckets.import`: the top bar then has its Imports view
+    /// (`#imports`, plan.md S4).
+    pub copies: bool,
 }
 
 /// Settings' This space.
@@ -848,7 +852,7 @@ fn top_bar(v: &View<'_>) -> String {
          <span class=\"signed\"><button type=\"button\" class=\"signed-dot\" aria-label=\"Signed in with passkey\" \
          aria-describedby=\"signed-tip\"></button><span id=\"signed-tip\" role=\"tooltip\" class=\"tip\">Signed in with passkey</span></span>\
          <span class=\"views\"><a id=\"view-proposals\" href=\"#\" aria-current=\"page\">Proposals</a>\
-         <span class=\"sep\" aria-hidden=\"true\"></span><a id=\"view-hydrations\" href=\"#hydrations\" aria-current=\"false\">Hydrations</a>\
+         <span class=\"sep\" aria-hidden=\"true\"></span><a id=\"view-hydrations\" href=\"#hydrations\" aria-current=\"false\">Hydrations</a>{copies}\
          <span class=\"sep\" aria-hidden=\"true\"></span><a id=\"view-settings\" href=\"#settings\" aria-current=\"false\">Settings</a></span></div>\n\
          <div class=\"right\">\n<details class=\"switcher\"><summary><span class=\"sw-dot\" aria-hidden=\"true\"></span>\
          <span class=\"sw-name\">All spaces</span><span class=\"sw-n\">{all}</span></summary>\n<ul>\
@@ -860,6 +864,11 @@ fn top_bar(v: &View<'_>) -> String {
          <button id=\"signout\" class=\"btn btn-quiet\" type=\"button\">Sign out</button>\n</div>\n</div>\n</nav>\n",
         wm = wordmark(v.name),
         space = esc(v.space),
+        copies = if v.copies {
+            "<span class=\"sep\" aria-hidden=\"true\"></span><a id=\"view-imports\" href=\"#imports\" aria-current=\"false\">Imports</a>"
+        } else {
+            ""
+        },
     )
 }
 
@@ -938,6 +947,15 @@ pub fn page(v: &View<'_>) -> Reply {
         "<main id=\"hydrations\" hidden aria-label=\"Hydrations\">\n<div id=\"hydrations-body\" class=\"panel\">\
          <section class=\"card\"><h2>Runs</h2><p class=\"meta\">Reading&hellip;</p></section></div>\n</main>\n",
     );
+
+    // Imports (plan.md S4): the `buckets.import` runs, read when opened (`#imports`, one run at
+    // `#imports/<run>`).
+    if v.copies {
+        h.push_str(
+            "<main id=\"imports\" hidden aria-label=\"Imports\">\n<div id=\"imports-body\" class=\"panel\">\
+             <section class=\"card\"><h2>Runs</h2><p class=\"meta\">Reading&hellip;</p></section></div>\n</main>\n",
+        );
+    }
 
     // Settings: every section on one page, in this order, each read when Settings is first
     // opened (a card naming it until then).
@@ -1392,16 +1410,20 @@ function route() {
   const h = location.hash;
   const open = h === "#settings" || h.startsWith("#settings/");
   const imp = h === "#hydrations" || h.startsWith("#hydrations/");
+  const cop = h === "#imports" || h.startsWith("#imports/");
   const approvals = $("#approvals");
   const settings = $("#settings");
   if (!approvals || !settings) { return; }
-  approvals.hidden = open || imp;
+  approvals.hidden = open || imp || cop;
   settings.hidden = !open;
   const imports = $("#hydrations");
   if (imports) { imports.hidden = !imp; }
-  const views = [["#view-proposals", !open && !imp], ["#view-hydrations", imp], ["#view-settings", open]];
+  const copiesMain = $("#imports");
+  if (copiesMain) { copiesMain.hidden = !cop; }
+  const views = [["#view-proposals", !open && !imp && !cop], ["#view-hydrations", imp], ["#view-imports", cop], ["#view-settings", open]];
   views.forEach(([id, on]) => { const a = $(id); if (a) { a.setAttribute("aria-current", on ? "page" : "false"); } });
   if (imp) { runs().catch(e => say(e.message)); return; }
+  if (cop) { copies().catch(e => say(e.message)); return; }
   if (!open) { return; }
   $$("[data-panel]").forEach(p => {
     const tab = p.dataset.panel;
@@ -1580,7 +1602,8 @@ function startForm() {
   return { account: v("account").value.trim(), endpoint: v("endpoint").value.trim(), region: v("region").value.trim(),
     bucket: v("bucket").value.trim(), prefix: v("prefix").value, dry_run: v("dry_run").checked, max_minutes: num("max_minutes"),
     skip_over_mib: num("skip_over_mib"), max_depth: num("max_depth"), max_entries: num("max_entries"), reason: v("reason").value.trim(),
-    ...(num("shards") === null ? {} : { shards: num("shards") }), ...(v("scan") && v("scan").checked ? { scan: true } : {}) };
+    ...(num("shards") === null ? {} : { shards: num("shards") }), ...(v("scan") && v("scan").checked ? { scan: true } : {}),
+    ...(v("imported") && v("imported").value ? { imported: v("imported").value } : {}) };
 }
 document.addEventListener("input", ev => {
   if (ev.target instanceof Element && ev.target.closest("#run-start")) { checked = null; const b = $("#run-propose"); if (b) { b.disabled = true; } }
@@ -1653,7 +1676,8 @@ function remoteStart(el) {
   const form = { account: v("account").value.trim(), endpoint: v("endpoint").value.trim(), region: v("region").value.trim(),
     bucket: v("bucket").value.trim(), prefix: v("prefix").value, dry_run: v("dry_run").checked, max_minutes: num("max_minutes"),
     skip_over_mib: num("skip_over_mib"), max_depth: num("max_depth"), max_entries: num("max_entries"), reason: v("reason").value.trim(),
-    ...(num("shards") === null ? {} : { shards: num("shards") }), ...(v("scan") && v("scan").checked ? { scan: true } : {}) };
+    ...(num("shards") === null ? {} : { shards: num("shards") }), ...(v("scan") && v("scan").checked ? { scan: true } : {}),
+    ...(v("imported") && v("imported").value ? { imported: v("imported").value } : {}) };
   return { box, body: { platform: box.dataset.platform, space: box.dataset.space, form } };
 }
 document.addEventListener("input", ev => {
@@ -1676,6 +1700,45 @@ on("[data-remote-run-start]", async el => {
   say(p.textContent);
   setTimeout(() => location.reload(), 2500);
 });
+let copyChecked = null;
+async function copies() {
+  const box = $("#imports-body");
+  if (!box) { return; }
+  const shown = location.hash;
+  const run = dec(location.hash.split("/")[1] || "");
+  copyChecked = null;
+  const j = await read(run ? "/_pigeon/console/view/import?run=" + encodeURIComponent(run) : "/_pigeon/console/view/imports");
+  if (location.hash === shown) { box.innerHTML = j.html; }
+}
+function copyForm() {
+  const f = $("#copy-start");
+  const v = n => f.querySelector("[name=\"" + n + "\"]");
+  const m = v("max_minutes").value.trim();
+  return { prefix: v("prefix").value, max_minutes: m === "" ? null : Number(m), reason: v("reason").value.trim() };
+}
+document.addEventListener("input", ev => {
+  if (ev.target instanceof Element && ev.target.closest("#copy-start")) { copyChecked = null; const b = $("#copy-propose"); if (b) { b.disabled = true; } }
+});
+on("#copy-check", async () => {
+  const r = await post("/_pigeon/console/imports/check", copyForm());
+  $("#copy-checked").innerHTML = r.html;
+  copyChecked = r.subject;
+  $("#copy-propose").disabled = false;
+});
+on("#copy-propose", async () => {
+  if (!copyChecked) { throw new Error("Check it first."); }
+  const r = await post("/_pigeon/console/proposals/write", { subject: copyChecked, reason: copyForm().reason || "copy a bucket into R2" });
+  copyChecked = null;
+  $("#copy-propose").disabled = true;
+  say("Proposal " + r.id + " waits for your passkey under Proposals.");
+});
+for (const [what, path] of [["stop", "stop"], ["resume", "resume"], ["abandon", "abandon"]]) {
+  on("[data-copy-" + what + "]", async el => {
+    const r = await post("/_pigeon/console/imports/" + path, { run: el.getAttribute("data-copy-" + what) });
+    say("Import " + r.run + ": " + what + " asked");
+    await copies();
+  });
+}
 on("[data-stop]", async el => { await post("/_pigeon/console/proposals/stop", { id: el.dataset.stop, reason: "stopped from the console" }); location.reload(); });
 on("[data-grant-revoke]", async el => { await post("/_pigeon/console/grants/revoke", { id: el.dataset.grantRevoke }); location.reload(); });
 let grantAsked = null;

@@ -576,3 +576,177 @@ fn a_used_token_is_kept_without_its_value_and_a_parent_key_must_be_set() {
     assert!((TTL_MIN_MS..=TTL_MAX_MS).contains(&READ_TTL_MS));
     assert!((TTL_MIN_MS..=TTL_MAX_MS).contains(&WRITE_TTL_MS));
 }
+
+fn bucket_groups() -> PermissionGroups {
+    PermissionGroups::parse(&json!({"result": [
+        {"id": "g2", "name": R2_WRITE, "scopes": [Scope::Account.key()]},
+        {"id": "b1", "name": BUCKET_ITEM_WRITE, "scopes": [BUCKET_SCOPE]}
+    ]}))
+    .expect("groups")
+}
+
+#[test]
+fn a_bucket_token_is_one_bucket_for_the_job_s_time() {
+    let env = Env::test().with_now(Env::test().now_ms + 250);
+    let day = 24 * 3_600_000;
+    let body = bucket_mint_body(
+        ACCOUNT,
+        "home-a-temp-photos-a-2026-12-04",
+        "default",
+        &bucket_groups(),
+        "home-a",
+        2 * day,
+        &env,
+    )
+    .expect("a body");
+    assert_eq!(
+        body,
+        json!({
+            "name": "pigeon-r2:home-a:2026-12-04T10:00:00Z",
+            "policies": [{
+                "effect": "allow",
+                "permission_groups": [{"id": "b1"}],
+                "resources": {
+                    format!("com.cloudflare.edge.r2.bucket.{ACCOUNT}_default_home-a-temp-photos-a-2026-12-04"): "*"
+                }
+            }],
+            "not_before": "2026-12-04T10:00:00Z",
+            "expires_on": "2026-12-06T10:00:00Z"
+        })
+    );
+    let m = parse_bucket(body["name"].as_str().expect("name")).expect("ours");
+    assert_eq!((m.space.as_str(), m.at_ms), ("home-a", Env::test().now_ms));
+    // Not a plan token's name, so a sweep that knows only those leaves it.
+    assert_eq!(parse(body["name"].as_str().expect("name")), None);
+    let eu = bucket_mint_body(
+        ACCOUNT,
+        "b-eu",
+        "eu",
+        &bucket_groups(),
+        "home-a",
+        60_000,
+        &env,
+    )
+    .expect("eu");
+    assert!(
+        eu["policies"][0]["resources"]
+            .as_object()
+            .expect("resources")
+            .contains_key(&format!("{BUCKET_SCOPE}.{ACCOUNT}_eu_b-eu"))
+    );
+}
+
+#[test]
+fn a_bucket_token_is_refused_rather_than_widened() {
+    let env = Env::test();
+    let ok = |b: &str, j: &str, ttl: i64, g: &PermissionGroups, s: &str, a: &str| {
+        bucket_mint_body(a, b, j, g, s, ttl, &env)
+    };
+    let g = bucket_groups();
+    let code_of = |e: Problems| e.iter().map(|p| p.code.clone()).collect::<Vec<_>>();
+    for bad in [
+        "ab",
+        "-abc",
+        "abc-",
+        "Abc",
+        "a_b",
+        "a.b",
+        "*",
+        &"a".repeat(64),
+    ] {
+        let e = ok(bad, "default", 60_000, &g, "home-a", ACCOUNT).expect_err(bad);
+        assert_eq!(code_of(e), [codes::INVALID], "{bad}");
+    }
+    let e = ok("abc", "mars", 60_000, &g, "home-a", ACCOUNT).expect_err("jurisdiction");
+    assert_eq!(code_of(e), [codes::INVALID]);
+    let e = ok("abc", "default", 60_000, &g, "home-a", "*").expect_err("account");
+    assert_eq!(code_of(e), [codes::INVALID]);
+    let e = ok("abc", "default", 60_000, &g, "a:b", ACCOUNT).expect_err("space");
+    assert_eq!(code_of(e), [codes::INVALID]);
+    for ttl in [0, TTL_MIN_MS - 1, BUCKET_TTL_MAX_MS + 1] {
+        let e = ok("abc", "default", ttl, &g, "home-a", ACCOUNT).expect_err("ttl");
+        assert_eq!(code_of(e), [codes::TTL], "{ttl}");
+    }
+    assert!(ok("abc", "default", BUCKET_TTL_MAX_MS, &g, "home-a", ACCOUNT).is_ok());
+    // Listed only at account scope: not found at the bucket's.
+    let account_only = PermissionGroups::parse(&json!([
+        {"id": "b1", "name": BUCKET_ITEM_WRITE, "scopes": [Scope::Account.key()]}
+    ]))
+    .expect("groups");
+    let e = ok("abc", "default", 60_000, &account_only, "home-a", ACCOUNT).expect_err("group");
+    assert_eq!(code_of(e), [codes::GROUP]);
+}
+
+#[test]
+fn bucket_names_round_trip_and_others_are_not_theirs() {
+    let n = bucket_name("tenant-a", Env::test().now_ms + 999).expect("a name");
+    assert_eq!(n, "pigeon-r2:tenant-a:2026-12-04T10:00:00Z");
+    assert_eq!(
+        parse_bucket(&n),
+        Some(BucketMinted {
+            space: "tenant-a".into(),
+            at_ms: Env::test().now_ms
+        })
+    );
+    assert!(bucket_name("a:b", 0).is_err());
+    for other in [
+        "pigeon:tenant-a:0123456789ab:2026-12-04T10:00:00Z",
+        "pigeon-r2:tenant-a:2026-12-04T10:00:00",
+        "pigeon-r2::2026-12-04T10:00:00Z",
+        "pigeon-r2:a:b:2026-12-04T10:00:00Z",
+        "pigeon-r2:tenant-a",
+        "Person B's token",
+    ] {
+        assert_eq!(parse_bucket(other), None, "{other}");
+    }
+}
+
+#[test]
+fn the_sweep_takes_bucket_tokens_after_their_expiry_or_seven_days() {
+    let now = Env::test().now_ms; // 2026-12-04T10:00
+    let bucket = |at: &str| format!("pigeon-r2:home-a:{at}");
+    let tokens = [
+        // An hour old, two days to go: a job's token is not swept at 30 minutes.
+        listed_at(
+            "running",
+            &bucket("2026-12-04T09:00:00Z"),
+            Some("2026-12-06T09:00:00Z"),
+            "active",
+        ),
+        listed_at(
+            "ended",
+            &bucket("2026-12-03T09:00:00Z"),
+            Some("2026-12-04T09:00:00Z"),
+            "active",
+        ),
+        listed_at("expired", &bucket("2026-12-04T09:00:00Z"), None, "expired"),
+        listed_at(
+            "week",
+            &bucket("2026-11-27T10:00:00Z"),
+            Some("2027-01-01T00:00:00Z"),
+            "active",
+        ),
+    ];
+    assert_eq!(sweep(&tokens, now), vec!["ended", "expired", "week"]);
+    let room = ceiling(&tokens, now, 10).expect("room");
+    assert_eq!((room.held, room.minted), (1, 1));
+}
+
+#[test]
+fn r2_s3_credentials_are_the_token_s_id_and_its_value_s_sha256() {
+    let c = s3_credentials("token-id", "abc");
+    assert_eq!(c.access_key_id, "token-id");
+    assert_eq!(
+        c.secret_access_key,
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(
+        serde_json::to_value(&c).expect("json"),
+        json!({
+            "accessKeyId": "token-id",
+            "secretAccessKey": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        })
+    );
+    let shown = format!("{c:?}");
+    assert!(!shown.contains("ba7816bf"), "{shown}");
+}

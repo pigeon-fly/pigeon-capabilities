@@ -181,3 +181,23 @@ seen; a run of millions of objects makes a snapshot of tens of MB, saved at ever
 
 Build with `worker-build --release`; the release's modules are `index.js` and `index_bg.wasm`,
 pinned by their digest in each host's `bundle`.
+
+## Bucket imports
+
+A space that selects `buckets.import` (pin `^0.1`, runtime 0.17.0; plan.md S4) copies a source
+bucket into a temporary R2 bucket with Super Slurper (`src/copy/`, tested natively on a fake
+Cloudflare API). An approved `buckets.import.start` is kept by the executor at
+`_pigeon/console/copies/<run>.json` (`queued`), and the request wakes the executor (`/wake`).
+The executor's alarm steps each run that is due or asked (`Console::copies`): it creates the
+bucket, mints its bucket token from `MINT_KEY` (its value in memory only), starts the job with
+the source's keys (the Worker secrets the selection's `key_id` and `secret` name, else `buckets.hydrate`'s), and polls
+it, re-arming at least every 5 minutes (`IMPORT_WATCH_MS`) while a run is under way; at the end
+it revokes the token, lists both buckets and writes the report
+(`_pigeon/console/copy-reports/<run>.json`). Its own API calls use a 15-minute account token
+minted and revoked each alarm. The machine's state is saved before each effect
+(`_pigeon/console/copy-states/<run>.json`), so a lost isolate goes on from there: a bucket it
+had created is taken as its own, a bucket token whose value was lost is minted again. Stop
+pauses the job, Resume resumes it, Abandon aborts it; the Imports view (`#imports`) and
+`pigeon import` ask them, kept on the run for the next alarm. A done run says what follows: add its bucket to `[buckets] imported`, then hydrate from it (the Hydrations form offers the space's imported buckets as its source). Every token minted is recorded at
+`_pigeon/tokens/` and revoked; one lost with an isolate expires and is swept.
+

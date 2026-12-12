@@ -1,0 +1,20 @@
+{
+  "summary": "A job into another space's bucket, from a plain-http endpoint, for longer than 7 days, is refused.",
+  "tool": "check",
+  "input": {
+    "job": {
+      "space": "home-a",
+      "run": "20261213-import-home-a-photos-a-0a1b2c",
+      "source": {
+        "account": "backblaze:home-a",
+        "endpoint": "http://s3.example.test",
+        "bucket": "photos-a"
+      },
+      "bucket": "home-b-temp-photos-a-2026-12-13",
+      "max_minutes": 10081
+    }
+  },
+  "expect": {
+    "problems": ["buckets.import.job", "buckets.import.job", "buckets.import.job"]
+  }
+}

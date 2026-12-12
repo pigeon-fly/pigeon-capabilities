@@ -13,7 +13,7 @@
 //! repository's, and checks the job here before proposing it, as the Worker checks it again
 //! when it is proposed.
 
-use pigeon_buckets_hydrate::{DestSpec, JobSpec, SourceSpec};
+use pigeon_buckets_hydrate::{DestSpec, JobSpec, R2Source, SourceSpec};
 use pigeon_kit::address::Address;
 use pigeon_kit::change::Subject;
 use pigeon_kit::{Env, Pure as _};
@@ -26,7 +26,8 @@ pub fn r2_endpoint(account: &str) -> String {
     format!("https://{account}.r2.cloudflarestorage.com")
 }
 
-/// The job start form `f` describes for `space`: from its S3 source into the settings'
+/// The job start form `f` describes for `space`: from its S3 source (or the imported bucket it
+/// names, one of the settings' `[buckets] imported`) into the settings'
 /// content bucket (the data bucket unless `[buckets] content` names one) in Cloudflare
 /// account `account`, under a new run id. Objects over `skip_over_mib` MiB are not read; the
 /// archive limits the form leaves empty keep the job's defaults; `shards` (plan.md T4) runs
@@ -42,17 +43,38 @@ pub fn start_job(
     let bucket = settings
         .content_bucket()
         .ok_or("the settings name no data bucket ([buckets]) to import into")?;
-    let source: SourceSpec = serde_json::from_value(json!({
-        "kind": "s3",
-        "account": f.account,
-        "endpoint": f.endpoint,
-        "region": f.region,
-        "bucket": f.bucket,
-        "prefix": f.prefix,
-    }))
-    .map_err(|e| format!("the source: {e}"))?;
+    let source: SourceSpec = if f.imported.is_empty() {
+        serde_json::from_value(json!({
+            "kind": "s3",
+            "account": f.account,
+            "endpoint": f.endpoint,
+            "region": f.region,
+            "bucket": f.bucket,
+            "prefix": f.prefix,
+        }))
+        .map_err(|e| format!("the source: {e}"))?
+    } else {
+        // One of the space's imported buckets (plan.md S2, S5), read through its binding.
+        let bound = settings
+            .buckets
+            .as_ref()
+            .is_some_and(|b| b.imported.contains(&f.imported));
+        if !bound {
+            return Err(format!(
+                "{} is not one of the space's imported buckets ([buckets] imported)",
+                f.imported
+            ));
+        }
+        SourceSpec::R2(R2Source {
+            account: format!("r2:{space}"),
+            bucket: f.imported.clone(),
+            prefix: f.prefix.clone(),
+        })
+    };
+    let (source_account, source_bucket) = source.account_bucket();
+    let run = manifest::new_run(env, source_account, source_bucket);
     let mut job = JobSpec {
-        run: manifest::new_run(env, &f.account, &f.bucket),
+        run,
         space: space.to_owned(),
         source,
         dest: DestSpec {
@@ -153,7 +175,34 @@ mod tests {
             reason: "why".into(),
             shards: None,
             scan: false,
+            ..StartForm::default()
         }
+    }
+
+    /// An imported bucket (plan.md S5) is read through its binding: an `r2` source; one the
+    /// settings do not bind is refused.
+    #[test]
+    fn an_imported_bucket_is_an_r2_source() {
+        let env = Env::test();
+        let mut s = settings(None);
+        s.buckets.as_mut().unwrap().imported = vec!["home-a-temp-photos-a-2026-12-13".into()];
+        let f = StartForm {
+            imported: "home-a-temp-photos-a-2026-12-13".into(),
+            ..form()
+        };
+        let job = start_job(&f, "home-a", ACCOUNT, &s, &env).unwrap();
+        assert_eq!(
+            serde_json::to_value(&job.source).unwrap(),
+            json!({"kind": "r2", "account": "r2:home-a",
+                   "bucket": "home-a-temp-photos-a-2026-12-13", "prefix": "2024/"})
+        );
+        assert!(
+            job.run.contains("-r2-home-a-home-a-temp-photos-a"),
+            "{}",
+            job.run
+        );
+        let e = start_job(&f, "home-a", ACCOUNT, &settings(None), &env).unwrap_err();
+        assert!(e.contains("[buckets] imported"), "{e}");
     }
 
     /// The form's fields land where the job reads them; the run id is the date, the source

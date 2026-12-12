@@ -1,0 +1,6 @@
+summary = "A stop with no space and a bad run id is refused."
+tool = "stop"
+input = { space = "", run = "Not A Run" }
+
+[expect]
+problems = ["buckets.import.job", "buckets.import.job"]

@@ -20,6 +20,9 @@ pigeon: build, plan, propose, bootstrap and apply any space's repository.
 | `pigeon hydrate <FOLDER \| s3://BUCKET/PREFIX> [--dry-run] [--prefix P] [--key K]… [--only-key K]… [--fingerprints] [--reopen-kept-archives]` | Runs a `buckets.hydrate` job here: a folder on this machine, or an S3-compatible bucket, into the space's data bucket (or `[buckets] content`, when the settings still name one) over R2's S3 API, as the Worker's importer would. Ctrl-C (or `pigeon hydrate stop RUN`) stops it after the object in hand. |
 | `pigeon hydrate --resume RUN [--restart] [--drain]` | Continues a run kept here: one cut off from its last snapshot, within the space's pin of `buckets.hydrate`; one stopped as a new run from its checkpoint. |
 | `pigeon hydrate status [RUN]` | The runs kept on this machine for the space, with their counters. |
+| `pigeon import start [--prefix P] [--minutes N] [--reason R] [--yes]` | Proposes a bucket import (`buckets.import.start`, plan.md S4) with the proposer key: Super Slurper copies the source the record's `buckets.import` (or `buckets.hydrate`) options name into a new temporary R2 bucket, `<space>-temp-<source>-<date>`, for the approved minutes; checked here, printed and confirmed as `hydrate start` is. The space's executor runs it once approved with the passkey. |
+| `pigeon import status [RUN]` | The space's newest import runs, or one run with its counts, failed and skipped keys and comparison, read from the console. |
+| `pigeon import stop RUN` / `resume RUN` / `abandon RUN` | Pauses the run's job, resumes it within its approved time, or aborts it (its tokens revoked; the temporary bucket is kept). |
 | `pigeon git token --repo canonical\|work --scope read\|write [--ttl S]` | A git token for the space's repository in Artifacts, from its console with the proposer key, printed once: a read token (up to a day) or a work-fork write token (up to an hour) at once; a canonical write token is proposed, waited for until the owner approves it with the passkey, and claimed once (for seeding). |
 | `pigeon git clone [DIR]` | Clones the canonical repository, adds the work fork as the remote `work`, and sets `pigeon git credential` as the clone's credential helper. |
 | `pigeon land BRANCH` | Lands the work fork's BRANCH on the canonical repository's `main` by fast-forward, through the console with the proposer key; `behind` names `main`'s tip to rebase on. |
@@ -36,7 +39,9 @@ destination, never committed), `SITE_COMMIT`, `PIGEON_PROPOSE_KEY`.
 `hydrate` form runs one on this machine (a folder named `start` is given as `./start`). Before
 0.14.0 the command was `pigeon import` and the capability `buckets.import`: a record that still
 selects `[capabilities."buckets.import"]` is refused with the migration (rename it to
-`[capabilities."buckets.hydrate"]`, pin `^0.5`).
+`[capabilities."buckets.hydrate"]`, pin `^0.5`). From 0.17.0 `pigeon import` is the bucket
+import again (`buckets.import` 0.1, pin `^0.1`); given a folder or an `s3://` bucket as before,
+it says to use `pigeon hydrate`.
 
 ### Hydrating from this machine
 

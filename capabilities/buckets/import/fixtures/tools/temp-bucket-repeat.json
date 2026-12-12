@@ -1,0 +1,16 @@
+{
+  "summary": "A second import of the same source on the same day ends -2.",
+  "tool": "temp_bucket",
+  "input": {
+    "space": "home-a",
+    "source": "Photos_A",
+    "day": "2026-12-13",
+    "existing": ["home-a-temp-photos-a-2026-12-13", "home-a"]
+  },
+  "expect": {
+    "exact": true,
+    "output": {
+      "bucket": "home-a-temp-photos-a-2026-12-13-2"
+    }
+  }
+}

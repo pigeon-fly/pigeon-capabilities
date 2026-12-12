@@ -2,10 +2,12 @@
 //! What a plan's steps need ([`needs`], [`Needs::read`] for re-planning), the body that mints
 //! it ([`mint_body`]), its name ([`name()`], [`parse`]), and the decisions over the account's
 //! token list ([`sweep`], [`ceiling`]); a proposal as the executor keeps it and its lock
-//! ([`proposal`]). Pure: the host holds the parent key, lists the
-//! permission groups and tokens, mints and revokes.
+//! ([`proposal`]). A bucket token ([`bucket`]): object read and write on one R2 bucket for a
+//! job's approved time, and the S3 credentials R2 derives from it. Pure: the host holds the
+//! parent key, lists the permission groups and tokens, mints and revokes.
 #![forbid(unsafe_code)]
 
+pub mod bucket;
 pub mod mint;
 pub mod name;
 pub mod needs;
@@ -22,6 +24,11 @@ use pigeon_spaces_plan::account::SeenZone;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+pub use bucket::{
+    BUCKET_ITEM_WRITE, BUCKET_PREFIX, BUCKET_SCOPE, BUCKET_TTL_MAX_MS, BucketMinted,
+    PURPOSE_BUCKET, S3Credentials, bucket_mint_body, bucket_name, bucket_resource, parse_bucket,
+    s3_credentials, valid_bucket,
+};
 pub use mint::{Group, PermissionGroups, TTL_MAX_MS, TTL_MIN_MS, mint_body};
 pub use name::{Listed, Minted, Room, SOFT_CEILING, ceiling, listed, name, parse, sweep};
 pub use needs::{
@@ -94,6 +101,26 @@ pub fn declaration() -> Declaration {
             })),
     )
     .tool(
+        tool("bucket_mint_body")
+            .read()
+            .describe(
+                "The body of POST /accounts/{id}/tokens for a bucket token: object read and \
+                 write on one R2 bucket, for a job's approved time.",
+            )
+            .input(json!({
+                "type": "object",
+                "properties": {
+                    "account": {"type": "string"},
+                    "bucket": {"type": "string"},
+                    "jurisdiction": {"type": "string"},
+                    "groups": {},
+                    "space": {"type": "string"},
+                    "ttl_ms": {"type": "integer"}
+                },
+                "required": ["account", "bucket", "groups", "space", "ttl_ms"]
+            })),
+    )
+    .tool(
         tool("parse_name")
             .read()
             .describe("What a minted token's name says: its space, plan digest and time.")
@@ -128,7 +155,11 @@ pub fn declaration() -> Declaration {
     )
     .problem(code(codes::INVALID).summary("an input is not what the tool takes"))
     .problem(code(codes::GROUP).summary("a permission group the account does not list"))
-    .problem(code(codes::TTL).summary("a time to live under a minute or over 30 minutes"))
+    .problem(
+        code(codes::TTL).summary(
+            "a time to live under a minute or over 30 minutes (7 days for a bucket token)",
+        ),
+    )
     .problem(code(codes::ZONE).summary("a step's hostname is on no zone of the account"))
     .problem(code(codes::EMPTY).summary("the steps change nothing in the account"))
     .problem(code(codes::CEILING).summary("the account is at its token ceiling"))
@@ -154,6 +185,21 @@ struct MintArgs {
     space: String,
     digest: String,
     ttl_ms: i64,
+}
+
+#[derive(Deserialize)]
+struct BucketArgs {
+    account: String,
+    bucket: String,
+    #[serde(default = "default_jurisdiction")]
+    jurisdiction: String,
+    groups: Value,
+    space: String,
+    ttl_ms: i64,
+}
+
+fn default_jurisdiction() -> String {
+    "default".into()
 }
 
 #[derive(Deserialize)]
@@ -206,6 +252,19 @@ impl Pure for Tokens {
                 let groups = PermissionGroups::parse(&a.groups)?;
                 let d = digest(&a.digest)?;
                 mint_body(&a.needs, &groups, &a.space, &d, a.ttl_ms, env)
+            }
+            "bucket_mint_body" => {
+                let a: BucketArgs = args(input)?;
+                let groups = PermissionGroups::parse(&a.groups)?;
+                bucket_mint_body(
+                    &a.account,
+                    &a.bucket,
+                    &a.jurisdiction,
+                    &groups,
+                    &a.space,
+                    a.ttl_ms,
+                    env,
+                )
             }
             "parse_name" => {
                 let a: NameArgs = args(input)?;

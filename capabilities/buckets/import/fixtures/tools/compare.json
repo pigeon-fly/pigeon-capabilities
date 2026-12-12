@@ -1,0 +1,27 @@
+{
+  "summary": "Two listings compared: a key missing, one extra, one of another size.",
+  "tool": "compare",
+  "input": {
+    "source": {"a/1.jpg": 10, "a/2.jpg": 20, "b.txt": 3},
+    "target": {"a/1.jpg": 10, "a/2.jpg": 19, "c.txt": 1}
+  },
+  "expect": {
+    "exact": true,
+    "output": {
+      "same": false,
+      "comparison": {
+        "source_objects": 3,
+        "source_bytes": 33,
+        "target_objects": 3,
+        "target_bytes": 30,
+        "same": 1,
+        "missing": 1,
+        "extra": 1,
+        "size_differs": 1,
+        "missing_keys": [{"key": "b.txt", "size": 3}],
+        "extra_keys": [{"key": "c.txt", "size": 1}],
+        "size_keys": [{"key": "a/2.jpg", "source": 20, "target": 19}]
+      }
+    }
+  }
+}

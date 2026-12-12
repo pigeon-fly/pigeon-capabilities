@@ -1,0 +1,797 @@
+//! Bucket imports against a Cloudflare in memory: its tokens, buckets and one Super Slurper
+//! job, and both buckets' S3 listings; the executor's alarm stepped by hand.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use pigeon_buckets::Keys;
+use pigeon_buckets_import::{JobSpec, Report, SourceSpec};
+use pigeon_cloud_cloudflare::{Body, Request, Response};
+use pigeon_cloud_tokens::{TokenUse, group};
+use pigeon_kit::Env;
+use pigeon_spaces_host::Space;
+use pigeon_web_console::host::Who;
+use pigeon_web_console::host::at;
+use pigeon_web_console::host::copies::{
+    COPIES_VIEW, COPY_ABANDON, COPY_CHECK, COPY_RESUME, COPY_STATUS, COPY_STOP,
+};
+use serde_json::{Value, json};
+
+use super::*;
+use crate::console::{Config, Console, Reply, Req};
+use crate::store::memory::Memory;
+use crate::store::{get_json, put_json};
+
+const ACCOUNT: &str = "00000000000000000000000000000001";
+const NOW: i64 = 1_796_378_400_000;
+const RUN: &str = "20261213-import-photos-a-0a1b2c";
+const BUCKET: &str = "rough-pear-temp-photos-a-2026-12-13";
+const MIN: i64 = 60_000;
+
+const RECORD: &str = r#"
+id = "rough-pear"
+title = "rough-pear"
+account = { kind = "home" }
+worker = "space"
+
+[capabilities.site]
+pin = "^0.2"
+placement = "inline"
+
+[capabilities."buckets.import"]
+pin = "^0.1"
+
+[capabilities."buckets.import".options]
+source = "backblaze:home-a"
+endpoint = "https://s3.eu-central-003.example.test"
+region = "eu-central-003"
+bucket = "photos-a"
+max_minutes = 60
+key_id = "${IMPORT_KEY_ID}"
+secret = "${IMPORT_SECRET}"
+
+[[borrow]]
+name = "rough-pear.example.test"
+from = "tenant-a"
+
+[[site]]
+name = "main"
+bucket = "space-site"
+build = ".pigeon/site.toml"
+template = "site@1"
+
+[[route]]
+hosts = ["rough-pear.example.test"]
+path = "/"
+site = "main"
+"#;
+
+const SETTINGS: &str = r#"
+runtime = "0.1.0"
+account = "00000000000000000000000000000001"
+mail_bucket = "space-mail"
+compatibility_date = "2026-11-01"
+console = true
+
+[lender]
+space = "tenant-a"
+name = "rough-pear.example.test"
+for = ["site"]
+key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+[ledger]
+bucket = "space-site"
+key = "_pigeon/ledger.json"
+
+[manifest]
+bucket = "space-site"
+key = "_pigeon/site-manifest.json"
+
+[uploads]
+bucket = "space-site"
+key = "_pigeon/uploads.json"
+"#;
+
+fn config() -> Config {
+    let space = Space::load(RECORD, SETTINGS, &crate::space::offer(), &|_| None).expect("space");
+    Config::new(&space, RECORD, SETTINGS, None, "rough-pear.example.test").expect("config")
+}
+
+fn block<F: std::future::Future>(f: F) -> F::Output {
+    pollster::block_on(f)
+}
+
+fn ok(result: Value) -> Response {
+    Response::new(
+        200,
+        json!({"success": true, "errors": [], "messages": [], "result": result}).to_string(),
+    )
+}
+
+fn refused(status: u16, message: &str) -> Response {
+    Response::new(
+        status,
+        json!({"success": false, "errors": [{"code": 10000, "message": message}], "result": null})
+            .to_string(),
+    )
+}
+
+/// A progress answer: status, objects, transferred, skipped, failed.
+type Poll = (&'static str, u64, u64, u64, u64);
+
+/// Cloudflare's API in memory.
+#[derive(Default)]
+struct Cloud {
+    minted: RefCell<Vec<String>>,
+    revoked: RefCell<Vec<String>>,
+    buckets: RefCell<Vec<String>>,
+    /// How many creates answer 409 first.
+    busy: Cell<u32>,
+    /// The progress each poll answers in turn: status, objects, transferred, skipped, failed.
+    polls: RefCell<Vec<Poll>>,
+    polled: Cell<usize>,
+    logs: RefCell<Vec<Value>>,
+    /// The job's create bodies, and its pauses, resumes and aborts.
+    created: RefCell<Vec<Value>>,
+    puts: RefCell<Vec<String>>,
+    /// `METHOD path` and the token, each call.
+    calls: RefCell<Vec<(String, String)>>,
+    /// A call that loses the isolate once: before it is done, or after.
+    die: RefCell<Option<(&'static str, bool)>>,
+}
+
+fn groups() -> Value {
+    let mut g: Vec<Value> = [group::R2_READ, group::R2_WRITE]
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            json!({"id": format!("{:032x}", i + 1), "name": n, "scopes": ["com.cloudflare.api.account"]})
+        })
+        .collect();
+    g.push(json!({
+        "id": format!("{:032x}", 9),
+        "name": pigeon_cloud_tokens::BUCKET_ITEM_WRITE,
+        "scopes": [pigeon_cloud_tokens::BUCKET_SCOPE],
+    }));
+    Value::Array(g)
+}
+
+impl Cloud {
+    fn answer(&self, what: &str, r: &Request) -> Response {
+        match what {
+            "GET /tokens/permission_groups" => ok(groups()),
+            "POST /tokens" => {
+                let n = self.minted.borrow().len() + 1;
+                let id = format!("tok-{n}");
+                self.minted.borrow_mut().push(id.clone());
+                ok(
+                    json!({"id": id, "name": "pigeon:rough-pear:x", "value": format!("value-{n}"),
+                    "expires_on": "2026-12-13T12:00:00Z"}),
+                )
+            }
+            w if w.starts_with("DELETE /tokens/") => {
+                self.revoked
+                    .borrow_mut()
+                    .push(w["DELETE /tokens/".len()..].to_owned());
+                ok(json!({}))
+            }
+            "POST /r2/buckets" => {
+                let Body::Json(b) = &r.body else {
+                    return refused(400, "no body");
+                };
+                let name = b["name"].as_str().unwrap_or_default().to_owned();
+                if self.buckets.borrow().contains(&name) {
+                    return refused(409, "The bucket you tried to create already exists");
+                }
+                self.buckets.borrow_mut().push(name);
+                ok(json!({}))
+            }
+            "POST /slurper/jobs" => {
+                if self.busy.get() > 0 {
+                    self.busy.set(self.busy.get() - 1);
+                    return refused(409, "too many jobs");
+                }
+                if let Body::Json(b) = &r.body {
+                    self.created.borrow_mut().push(b.clone());
+                }
+                ok(json!({"id": "job-1"}))
+            }
+            "GET /slurper/jobs/job-1/progress" => {
+                let polls = self.polls.borrow();
+                let i = self.polled.get().min(polls.len() - 1);
+                self.polled.set(self.polled.get() + 1);
+                let (status, objects, transferred, skipped, failed) = polls[i];
+                ok(
+                    json!({"id": "job-1", "createdAt": "", "status": status, "objects": objects,
+                    "transferredObjects": transferred, "skippedObjects": skipped,
+                    "failedObjects": failed}),
+                )
+            }
+            w if w.starts_with("GET /slurper/jobs/job-1/logs") => {
+                let offset: usize = w
+                    .rsplit_once("offset=")
+                    .and_then(|(_, n)| n.parse().ok())
+                    .unwrap_or(0);
+                let logs = self.logs.borrow();
+                ok(Value::Array(
+                    logs.iter().skip(offset).take(50).cloned().collect(),
+                ))
+            }
+            w if w.starts_with("PUT /slurper/jobs/job-1/") => {
+                self.puts
+                    .borrow_mut()
+                    .push(w["PUT /slurper/jobs/job-1/".len()..].to_owned());
+                ok(json!({}))
+            }
+            _ => refused(404, "no route"),
+        }
+    }
+}
+
+impl pigeon_runtime_transport::Http for Cloud {
+    async fn send(&self, r: &Request, token: &str) -> Result<Response, String> {
+        let path = r.path.replace(&format!("/accounts/{ACCOUNT}"), "");
+        let what = format!("{} {path}", r.method.as_str());
+        self.calls
+            .borrow_mut()
+            .push((what.clone(), token.to_owned()));
+        let die = *self.die.borrow();
+        if let Some((call, after)) = die
+            && what.starts_with(call)
+        {
+            *self.die.borrow_mut() = None;
+            if after {
+                let _ = self.answer(&what, r);
+            }
+            panic!("the isolate is lost during {what}");
+        }
+        Ok(self.answer(&what, r))
+    }
+}
+
+/// Both buckets over S3: the source's keys, and what the job copied.
+#[derive(Default)]
+struct S3 {
+    source: RefCell<BTreeMap<String, u64>>,
+    target: RefCell<BTreeMap<String, u64>>,
+    /// Each request's host.
+    hosts: RefCell<Vec<String>>,
+}
+
+impl Fetch for S3 {
+    async fn send(&self, req: &pigeon_buckets_s3::Request) -> Result<(u16, Vec<u8>), String> {
+        let host = req.url.split('/').nth(2).unwrap_or_default().to_owned();
+        self.hosts.borrow_mut().push(host.clone());
+        let objects = if host.ends_with("r2.cloudflarestorage.com") {
+            self.target.borrow().clone()
+        } else {
+            self.source.borrow().clone()
+        };
+        let mut xml = String::from("<ListBucketResult><IsTruncated>false</IsTruncated>");
+        for (k, s) in objects {
+            xml.push_str(&format!(
+                "<Contents><Key>{k}</Key><Size>{s}</Size><ETag>\"e\"</ETag></Contents>"
+            ));
+        }
+        xml.push_str("</ListBucketResult>");
+        Ok((200, xml.into_bytes()))
+    }
+}
+
+fn keys() -> Keys {
+    Keys {
+        access_key_id: "key-a".into(),
+        secret_access_key: "secret-a".into(),
+    }
+}
+
+fn job() -> JobSpec {
+    JobSpec {
+        space: "rough-pear".into(),
+        run: RUN.into(),
+        source: SourceSpec {
+            account: "backblaze:home-a".into(),
+            endpoint: "https://s3.eu-central-003.example.test".into(),
+            region: Some("eu-central-003".into()),
+            bucket: "photos-a".into(),
+            prefix: None,
+        },
+        bucket: BUCKET.into(),
+        max_minutes: 60,
+    }
+}
+
+/// Keeps the run as an approved start does ([`dispatch`]).
+fn queue(state: &Memory) {
+    let digest = pigeon_kit::Digest::of("subject", &json!({"run": RUN})).to_string();
+    let k = Kept {
+        run: RUN.into(),
+        proposal: "p1".into(),
+        approval: "a1".into(),
+        key: "a1/d/0".into(),
+        subject: digest,
+        job: job(),
+        approved_by: "owner".into(),
+        approved_ms: NOW,
+        queued_ms: NOW,
+        status: "queued".into(),
+        asked: None,
+        wake_ms: Some(NOW),
+        figures: Figures::default(),
+        job_id: None,
+        ends_ms: None,
+        updated_ms: None,
+        error: None,
+        complete: None,
+    };
+    block(put_json(state, &copy_key(RUN), &k)).unwrap();
+}
+
+fn at_min(min: i64) -> Env {
+    Env {
+        now_ms: NOW + min * MIN,
+        entropy: [min as u8 + 3; 32],
+    }
+}
+
+struct World {
+    cfg: Config,
+    state: Memory,
+    mail: Memory,
+    cloud: Cloud,
+    s3: S3,
+}
+
+impl World {
+    fn new() -> World {
+        let w = World {
+            cfg: config(),
+            state: Memory::default(),
+            mail: Memory::default(),
+            cloud: Cloud::default(),
+            s3: S3::default(),
+        };
+        for (k, s) in [("a/1.jpg", 10), ("a/2.jpg", 20), ("b.txt", 3)] {
+            w.s3.source.borrow_mut().insert(k.into(), s);
+        }
+        w
+    }
+
+    fn console(&self) -> Console<'_, Memory, Cloud> {
+        Console {
+            mint_key: Some("parent-key".into()),
+            ..Console::new(&self.cfg, &self.state, &self.mail, &self.cloud)
+        }
+    }
+
+    /// The executor's alarm at `min` minutes.
+    fn alarm(&self, min: i64) -> Tick {
+        block(
+            self.console()
+                .copies(&at_min(min), &self.s3, Some(&keys()), ""),
+        )
+    }
+
+    /// The alarm at `min`, its isolate lost.
+    fn alarm_lost(&self, min: i64) {
+        let c = self.console();
+        let lost = catch_unwind(AssertUnwindSafe(|| {
+            block(c.copies(&at_min(min), &self.s3, Some(&keys()), ""))
+        }));
+        assert!(lost.is_err(), "the isolate was not lost");
+    }
+
+    fn kept(&self) -> Kept {
+        block(get_json::<_, Kept>(&self.state, &copy_key(RUN)))
+            .unwrap()
+            .unwrap()
+            .0
+    }
+
+    fn report(&self) -> Option<Report> {
+        block(get_json::<_, Report>(&self.state, &report_key(RUN)))
+            .unwrap()
+            .map(|(r, _)| r)
+    }
+
+    /// The job copies everything.
+    fn copied(&self) {
+        *self.s3.target.borrow_mut() = self.s3.source.borrow().clone();
+    }
+
+    fn token_uses(&self) -> Vec<TokenUse> {
+        self.state
+            .objects
+            .borrow()
+            .iter()
+            .filter(|(k, _)| k.starts_with(at::TOKENS))
+            .map(|(_, (b, ..))| serde_json::from_slice(b).unwrap())
+            .collect()
+    }
+
+    /// Every token minted was revoked, and its record says so.
+    fn all_revoked(&self) {
+        let mut minted = self.cloud.minted.borrow().clone();
+        let mut revoked = self.cloud.revoked.borrow().clone();
+        minted.sort();
+        revoked.sort();
+        revoked.dedup();
+        assert_eq!(minted, revoked);
+        let uses = self.token_uses();
+        assert_eq!(uses.len(), minted.len());
+        assert!(uses.iter().all(|t| t.revoked), "{uses:?}");
+    }
+
+    fn ask(&self, path: &str, who: &Who) -> (u16, Value) {
+        let body = serde_json::to_vec(&json!({"run": RUN})).unwrap();
+        let req = Req {
+            method: "POST",
+            path,
+            cookie: None,
+            authorization: None,
+            origin: Some(self.cfg.origin()),
+            body: &body,
+        };
+        let c = self.console();
+        match block(c.route(who, &req, &at_min(0))) {
+            Some(Reply::Json { status, body, .. }) => {
+                if status == 200 {
+                    assert!(c.take_wake_copies(), "the executor is woken");
+                }
+                (status, body)
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+fn cli() -> Who {
+    Who::Proposer { id: "cli".into() }
+}
+
+#[test]
+fn a_run_copies_compares_and_revokes_every_token() {
+    let w = World::new();
+    w.cloud
+        .polls
+        .replace(vec![("running", 3, 0, 0, 0), ("completed", 3, 3, 0, 0)]);
+    queue(&w.state);
+
+    // The first alarm: the bucket made, the job started on a bucket token, polled, waiting.
+    let t = w.alarm(0);
+    assert_eq!(t.wake_ms, Some(NOW + 5 * MIN), "{:?}", t.said);
+    assert!(t.under_way);
+    let k = w.kept();
+    assert_eq!(k.status, "copying");
+    assert_eq!(k.job_id.as_deref(), Some("job-1"));
+    assert_eq!(k.figures.objects, 3);
+    assert_eq!(k.ends_ms, Some(NOW + 60 * MIN));
+    assert_eq!(w.cloud.buckets.borrow().as_slice(), [BUCKET]);
+    // The job's body: overwrite off, the source's keys, the bucket token's S3 credentials.
+    let body = w.cloud.created.borrow()[0].clone();
+    assert_eq!(body["overwrite"], false);
+    assert_eq!(body["source"]["vendor"], "s3");
+    assert_eq!(body["source"]["secret"]["accessKeyId"], "key-a");
+    assert_eq!(body["target"]["bucket"], BUCKET);
+    let bucket_token = w.cloud.minted.borrow()[1].clone();
+    assert_eq!(
+        body["target"]["secret"]["accessKeyId"],
+        bucket_token.as_str()
+    );
+    assert_eq!(
+        body["target"]["secret"]["secretAccessKey"],
+        pigeon_cloud_tokens::s3_credentials(&bucket_token, "value-2").secret_access_key
+    );
+    // The API calls on the alarm's account token, minted and revoked by the parent key.
+    for (what, token) in w.cloud.calls.borrow().iter() {
+        let parent = what.contains("/tokens");
+        assert_eq!(token == "parent-key", parent, "{what}");
+    }
+    assert!(w.cloud.revoked.borrow().contains(&"tok-1".to_owned()));
+    // Nothing is due before its time.
+    let early = w.alarm(2);
+    assert_eq!(early.wake_ms, Some(NOW + 5 * MIN));
+    assert_eq!(w.cloud.polled.get(), 1);
+
+    // Five minutes on: completed; the bucket token revoked; both buckets listed and compared.
+    w.copied();
+    let t = w.alarm(5);
+    assert_eq!(t.wake_ms, None, "{:?}", t.said);
+    assert!(!t.under_way);
+    let k = w.kept();
+    assert_eq!(k.status, "done");
+    assert_eq!(k.complete, Some(true));
+    assert_eq!(k.figures.transferred, 3);
+    let r = w.report().unwrap();
+    assert!(r.complete(), "{r:?}");
+    assert_eq!(r.comparison.as_ref().unwrap().source_objects, 3);
+    assert!(r.tokens.iter().all(|t| t.revoked));
+    // The source listed on its endpoint, the target on R2's.
+    let hosts = w.s3.hosts.borrow();
+    assert!(hosts.contains(&"s3.eu-central-003.example.test".to_owned()));
+    assert!(hosts.contains(&format!("{ACCOUNT}.r2.cloudflarestorage.com")));
+    w.all_revoked();
+    // An ended run is not stepped again.
+    let calls = w.cloud.calls.borrow().len();
+    assert_eq!(w.alarm(30).wake_ms, None);
+    assert_eq!(w.cloud.calls.borrow().len(), calls);
+}
+
+#[test]
+fn a_run_reports_the_keys_that_failed_or_differ() {
+    let w = World::new();
+    w.cloud.polls.replace(vec![("completed", 3, 2, 0, 1)]);
+    w.cloud.logs.replace(vec![json!({
+        "logType": "importErrorRetryExhaustion", "objectKey": "a/2.jpg", "message": "retries ran out",
+    })]);
+    w.s3.target.borrow_mut().insert("a/1.jpg".into(), 10);
+    w.s3.target.borrow_mut().insert("b.txt".into(), 4);
+    queue(&w.state);
+    w.alarm(0);
+    let k = w.kept();
+    assert_eq!(k.status, "done");
+    assert_eq!(k.complete, Some(false));
+    assert_eq!(k.figures.failed, 1);
+    let r = w.report().unwrap();
+    assert_eq!(r.failed_keys[0].key, "a/2.jpg");
+    let c = r.comparison.unwrap();
+    assert_eq!((c.missing, c.size_differs), (1, 1));
+    w.all_revoked();
+
+    // Its view lists them.
+    let req = Req {
+        method: "GET",
+        path: "/_pigeon/console/view/import?run=20261213-import-photos-a-0a1b2c",
+        cookie: None,
+        authorization: None,
+        origin: None,
+        body: b"",
+    };
+    let Ok(Reply::Json { body, .. }) = block(w.console().copy_view(&req)) else {
+        panic!("no view");
+    };
+    let html = body["html"].as_str().unwrap();
+    assert!(
+        html.contains("<code>a/2.jpg</code> retries ran out"),
+        "{html}"
+    );
+    assert!(
+        html.contains("1 missing, 0 extra, 1 of another size"),
+        "{html}"
+    );
+    // What follows: bind the bucket, then hydrate from it, the keys checked first.
+    assert!(html.contains("The copy is not whole"), "{html}");
+    assert!(html.contains(&format!("imported = \"{BUCKET}\"")), "{html}");
+}
+
+#[test]
+fn stop_pauses_the_job_and_resume_goes_on() {
+    let w = World::new();
+    w.cloud.polls.replace(vec![
+        ("running", 3, 1, 0, 0),
+        ("running", 3, 2, 0, 0),
+        ("completed", 3, 3, 0, 0),
+    ]);
+    queue(&w.state);
+    w.alarm(0);
+
+    // Stopped with a proposer key: kept on the run, done by the next alarm at once.
+    let (status, body) = w.ask(COPY_STOP, &cli());
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(w.kept().asked.as_ref().unwrap().want, Want::Stop);
+    let (status, _) = w.ask(COPY_STOP, &cli());
+    assert_eq!(status, 200, "asked again, the same");
+    let (status, body) = w.ask(COPY_RESUME, &cli());
+    assert_eq!(status, 409, "{body}");
+    let t = w.alarm(1);
+    assert_eq!(w.cloud.puts.borrow().as_slice(), ["pause"]);
+    assert_eq!(t.wake_ms, None, "a paused run waits for its owner");
+    assert!(!t.under_way);
+    let k = w.kept();
+    assert_eq!((k.status.as_str(), k.asked.is_none()), ("paused", true));
+    // Paused, it is not stepped.
+    w.alarm(20);
+    assert_eq!(w.cloud.polled.get(), 1);
+
+    // Resumed: the job goes on and completes.
+    let (status, body) = w.ask(COPY_RESUME, &cli());
+    assert_eq!(status, 200, "{body}");
+    let t = w.alarm(21);
+    assert_eq!(w.cloud.puts.borrow().as_slice(), ["pause", "resume"]);
+    assert_eq!(w.kept().status, "copying");
+    assert_eq!(t.wake_ms, Some(NOW + 26 * MIN));
+    w.copied();
+    w.alarm(26);
+    w.alarm(31);
+    assert_eq!(w.kept().status, "done");
+    w.all_revoked();
+}
+
+#[test]
+fn abandon_aborts_the_job_and_keeps_the_bucket() {
+    let w = World::new();
+    w.cloud.polls.replace(vec![("running", 3, 1, 0, 0)]);
+    queue(&w.state);
+    w.alarm(0);
+    let (status, body) = w.ask(COPY_ABANDON, &cli());
+    assert_eq!(status, 200, "{body}");
+    let t = w.alarm(1);
+    assert_eq!(t.wake_ms, None);
+    assert_eq!(w.cloud.puts.borrow().as_slice(), ["abort"]);
+    let k = w.kept();
+    assert_eq!(k.status, "aborted");
+    let r = w.report().unwrap();
+    assert_eq!(r.ending, pigeon_buckets_import::Ending::Aborted);
+    assert_eq!(w.cloud.buckets.borrow().as_slice(), [BUCKET]);
+    w.all_revoked();
+    // Ended: nothing more may be asked.
+    let (status, _) = w.ask(COPY_STOP, &cli());
+    assert_eq!(status, 409);
+}
+
+#[test]
+fn a_run_goes_on_after_its_isolate_is_lost() {
+    let w = World::new();
+    w.cloud
+        .polls
+        .replace(vec![("running", 3, 1, 0, 0), ("completed", 3, 3, 0, 0)]);
+    queue(&w.state);
+
+    // Lost once the bucket is made, before its answer: the bucket it made is taken.
+    w.cloud.die.replace(Some(("POST /r2/buckets", true)));
+    w.alarm_lost(0);
+    assert_eq!(w.cloud.buckets.borrow().len(), 1);
+    // Lost while the job is created: the bucket token's value is gone with it, so another is
+    // minted (the first is revoked at the end).
+    w.cloud.die.replace(Some(("POST /slurper/jobs", false)));
+    w.alarm_lost(1);
+    let t = w.alarm(2);
+    assert_eq!(w.kept().status, "copying", "{:?}", t.said);
+    assert_eq!(w.cloud.created.borrow().len(), 1);
+    // Lost mid-copy, while polled: polled again by the next alarm.
+    w.cloud
+        .die
+        .replace(Some(("GET /slurper/jobs/job-1/progress", false)));
+    w.alarm_lost(7);
+    w.copied();
+    w.alarm(8);
+    w.alarm(13);
+    let k = w.kept();
+    assert_eq!(k.status, "done", "{k:?}");
+    assert_eq!(k.complete, Some(true));
+    assert!(k.error.is_none());
+    // Every token minted, the lost isolates' included, is revoked: by the run, or (an alarm's
+    // own token lost with it) by the sweep after its 15 minutes.
+    let r = w.report().unwrap();
+    assert!(
+        r.tokens.len() >= 2 && r.tokens.iter().all(|t| t.revoked),
+        "{r:?}"
+    );
+    let revoked = w.cloud.revoked.borrow();
+    for t in &r.tokens {
+        assert!(revoked.contains(&t.id), "{}", t.id);
+    }
+}
+
+#[test]
+fn a_busy_account_is_waited_for() {
+    let w = World::new();
+    w.cloud.busy.set(2);
+    w.cloud.polls.replace(vec![("completed", 3, 3, 0, 0)]);
+    w.copied();
+    queue(&w.state);
+    let t = w.alarm(0);
+    assert_eq!(w.kept().status, "starting");
+    assert_eq!(t.wake_ms, Some(NOW + 5 * MIN), "{:?}", t.said);
+    w.alarm(5);
+    assert_eq!(w.kept().status, "starting");
+    w.alarm(10);
+    assert_eq!(w.kept().status, "done");
+    let r = w.report().unwrap();
+    assert!(
+        r.notes.iter().any(|n| n.contains("as many jobs as it may")),
+        "{r:?}"
+    );
+    assert!(r.complete());
+    w.all_revoked();
+}
+
+#[test]
+fn without_the_source_keys_the_run_fails_and_revokes() {
+    let w = World::new();
+    queue(&w.state);
+    for min in [0, 1, 2] {
+        block(
+            w.console()
+                .copies(&at_min(min), &w.s3, None, "${SOURCE_SECRET}"),
+        );
+    }
+    let k = w.kept();
+    assert_eq!(k.status, "failed");
+    assert!(
+        k.error.as_deref().unwrap().contains("${SOURCE_SECRET}"),
+        "{k:?}"
+    );
+    w.all_revoked();
+}
+
+#[test]
+fn the_imports_view_status_and_check_read_the_runs() {
+    let w = World::new();
+    w.cloud.polls.replace(vec![("running", 3, 1, 0, 0)]);
+    queue(&w.state);
+    w.alarm(0);
+    let c = w.console();
+    let Ok(Reply::Json { body, .. }) = block(c.copies_view()) else {
+        panic!("no view");
+    };
+    let html = body["html"].as_str().unwrap();
+    assert!(html.contains(RUN) && html.contains(BUCKET), "{html}");
+    assert!(html.contains("data-copy-stop") && html.contains("Copy a bucket into R2"));
+    assert_eq!(COPIES_VIEW, "/_pigeon/console/view/imports");
+
+    // `pigeon import status`, with a proposer key.
+    let req = Req {
+        method: "POST",
+        path: COPY_STATUS,
+        cookie: None,
+        authorization: None,
+        origin: None,
+        body: b"{}",
+    };
+    let Some(Reply::Json { body, .. }) = block(c.route(&cli(), &req, &at_min(1))) else {
+        panic!("no status");
+    };
+    assert_eq!(body["runs"][0]["run"], RUN);
+    assert_eq!(body["runs"][0]["status"], "copying");
+    assert!(
+        !body.to_string().contains("value-"),
+        "never a token's value"
+    );
+
+    // The card's check: a new run, its bucket not the one taken.
+    let form = serde_json::to_vec(&json!({"prefix": "2024/", "max_minutes": 30})).unwrap();
+    let req = Req {
+        method: "POST",
+        path: COPY_CHECK,
+        cookie: None,
+        authorization: None,
+        origin: None,
+        body: &form,
+    };
+    let Ok(Reply::Json { body, .. }) = block(c.copy_check(&req, &at_min(1))) else {
+        panic!("no check");
+    };
+    assert_eq!(body["subject"]["to"]["capability"], "buckets.import");
+    assert_eq!(body["subject"]["to"]["tool"], "start");
+    let bucket = body["bucket"].as_str().unwrap();
+    assert!(
+        bucket.starts_with("rough-pear-temp-photos-a-") && bucket != BUCKET,
+        "{bucket}"
+    );
+    assert_eq!(body["subject"]["change"]["max_minutes"], 30);
+    assert_eq!(body["subject"]["change"]["source"]["prefix"], "2024/");
+}
+
+#[test]
+fn a_start_is_checked_against_the_space() {
+    // The record names its own source key, as `${NAME}` (loaded by `config()`).
+    let names = pigeon_runtime_transport::copies::source_secrets(&config().record).unwrap();
+    assert_eq!(names[1], ("secret", "IMPORT_SECRET".to_owned()));
+    let mut j = job();
+    let subject = |j: &JobSpec| pigeon_runtime_transport::copies::start_subject(j).unwrap();
+    assert!(check("rough-pear", &subject(&j)).is_ok());
+    j.bucket = "rough-pear-data".into();
+    assert!(
+        check("rough-pear", &subject(&j))
+            .unwrap_err()
+            .contains("temporary bucket")
+    );
+    let mut j = job();
+    j.space = "home-b".into();
+    j.bucket = "home-b-temp-photos-a".into();
+    assert!(check("rough-pear", &subject(&j)).is_err());
+}

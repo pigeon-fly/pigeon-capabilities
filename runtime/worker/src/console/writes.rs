@@ -166,17 +166,21 @@ pub trait CapabilityRuns {
     async fn kept<S: Store>(&self, state: &S, order: &Order) -> Result<Option<Value>, String>;
 }
 
-/// The writes this runtime runs, by tool: `buckets.hydrate.start` alone.
+/// The writes this runtime runs, by tool: `buckets.hydrate.start`, kept for the `Importer`,
+/// and `buckets.import.start`, kept for the executor (`crate::copy`, plan.md S4).
 pub struct Runs;
+
+use crate::copy::BUCKETS_IMPORT_START;
 
 impl CapabilityRuns for Runs {
     fn runs(&self, tool: &str) -> bool {
-        tool == BUCKETS_HYDRATE_START
+        tool == BUCKETS_HYDRATE_START || tool == BUCKETS_IMPORT_START
     }
 
     fn check(&self, space: &str, subject: &Subject) -> Result<(), String> {
         match subject.to.tool_ref().to_string().as_str() {
             BUCKETS_HYDRATE_START => import_start::check(space, subject).map(drop),
+            BUCKETS_IMPORT_START => crate::copy::check(space, subject).map(drop),
             other => Err(format!("{other} is not a write this console runs")),
         }
     }
@@ -184,6 +188,7 @@ impl CapabilityRuns for Runs {
     async fn dispatch<S: Store>(&self, state: &S, d: &Dispatch<'_>) -> Result<Value, Problems> {
         match d.order.subject.to.tool_ref().to_string().as_str() {
             BUCKETS_HYDRATE_START => import_start::dispatch(state, d).await,
+            BUCKETS_IMPORT_START => crate::copy::dispatch(state, d).await,
             other => Err(Problems::one(Problem::error(
                 DISPATCH,
                 format!("{other} is not a write this console runs"),
@@ -194,6 +199,7 @@ impl CapabilityRuns for Runs {
     async fn kept<S: Store>(&self, state: &S, order: &Order) -> Result<Option<Value>, String> {
         match order.subject.to.tool_ref().to_string().as_str() {
             BUCKETS_HYDRATE_START => import_start::kept(state, order).await,
+            BUCKETS_IMPORT_START => crate::copy::kept(state, order).await,
             _ => Ok(None),
         }
     }
@@ -617,10 +623,15 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                                     "queued for {}: run {run}",
                                     v["queued_for"].as_str().unwrap_or("its host")
                                 ));
-                                // Its host is told once the alarm is done ([`super::imports`]).
-                                self.order(super::imports::Order::Start {
-                                    run: run.to_owned(),
-                                });
+                                // Its host is told once the alarm is done ([`super::imports`]);
+                                // an import is the executor's own, stepped by this alarm.
+                                if v["queued_for"] == "Importer" {
+                                    self.order(super::imports::Order::Start {
+                                        run: run.to_owned(),
+                                    });
+                                } else {
+                                    self.wake_copies.set(true);
+                                }
                             }
                             executor::finish(&mut a, order.index, Ok(&v), now);
                         }
@@ -676,7 +687,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 Ok(Some(v)) => {
                     // Its order may have been lost with the run: given again (taking a run
                     // twice takes it once).
-                    if let Some(run) = v["run"].as_str() {
+                    if let Some(run) = v["run"].as_str()
+                        && v["queued_for"] == "Importer"
+                    {
                         self.order(super::imports::Order::Start {
                             run: run.to_owned(),
                         });

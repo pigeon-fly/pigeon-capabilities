@@ -1,0 +1,15 @@
+{
+  "summary": "A source too long for the date is cut and ends with 6 hex of its SHA-256.",
+  "tool": "temp_bucket",
+  "input": {
+    "space": "home-a",
+    "source": "abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabc",
+    "day": "2026-12-13"
+  },
+  "expect": {
+    "exact": true,
+    "output": {
+      "bucket": "home-a-temp-abcabcabcabcabcabcabcabcabcabcabcabcabcabcab-ca22c3"
+    }
+  }
+}

@@ -21,7 +21,8 @@ needs.
   of `POST /accounts/{id}/tokens`. A group not listed at its scope is refused, never widened;
   the TTL is 1 to 30 minutes.
 - `name(space, digest, at)`, `parse(name)`: `pigeon:<space>:<12 hex of the plan digest>:<RFC 3339>`.
-- `sweep(tokens, now)`: pigeon-named tokens that expired or are 30 minutes old.
+- `sweep(tokens, now)`: pigeon-named tokens that expired or are 30 minutes old (a bucket
+  token: 7 days).
   `ceiling(tokens, now, ceiling)`: room under the soft ceiling (300).
 - `used`: what an executor keeps of the tokens it mints. `TokenUse` (id, name, purpose,
   expiry, when minted, revoked, the proposal: never the value), `left_behind`; a run's
@@ -36,7 +37,19 @@ needs.
   in place of a host plan, a capability write (`write`) or a canonical git write token
   (`git_token`, `GitToken`: its repository, lifetime, and when its proposer claimed it, once).
 
-Tools (read): `needs`, `mint_body`, `parse_name`, `sweep`, `ceiling`.
+- `bucket` (plan.md S4): a bucket token, for a job that runs outside the executor (Super
+  Slurper's target). `bucket_mint_body(account, bucket, jurisdiction, groups, space, ttl_ms,
+  env)`: `Workers R2 Storage Bucket Item Write` (object read and write) on
+  `com.cloudflare.edge.r2.bucket.<account>_<jurisdiction>_<bucket>` alone, for the job's
+  approved time (1 minute to 7 days, `BUCKET_TTL_MAX_MS`). Named `pigeon-r2:<space>:<time>`
+  (`bucket_name`, `parse_bucket`), purpose `bucket`; the sweep revokes it once expired or 7
+  days old (not at 30 minutes, as a plan token), and the ceiling counts it. The executor
+  revokes it when the job ends. `s3_credentials(id, value)`: R2's S3 credentials of an API
+  token, its id and the SHA-256 of its value (Cloudflare's R2 docs, "Get S3 API credentials
+  from an API token"); never kept. Unconfirmed live: that the permission groups list the
+  group at scope `com.cloudflare.edge.r2.bucket`.
+
+Tools (read): `needs`, `mint_body`, `bucket_mint_body`, `parse_name`, `sweep`, `ceiling`.
 
 | Step | Account | Zone |
 |---|---|---|
