@@ -150,7 +150,10 @@ pub fn step_groups(step: &Step) -> StepGroups<'_> {
         | Step::Blocked { .. }
         | Step::Pending { .. }
         | Step::Adopt { .. } => NONE,
-        Step::CreateBucket { .. } | Step::LockBucket { .. } => account(&[R2_WRITE]),
+        Step::CreateBucket { .. }
+        | Step::LockBucket { .. }
+        | Step::ExpireBucket { .. }
+        | Step::DeleteBucket { .. } => account(&[R2_WRITE]),
         Step::UploadWorker { .. }
         | Step::UploadCapabilityWorker { .. }
         | Step::EnableWorkersDev { .. }

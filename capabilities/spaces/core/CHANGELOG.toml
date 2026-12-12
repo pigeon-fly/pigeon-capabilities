@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.10.0"
+breaking = true
+summary = "Imported buckets (plan.md S5): `[buckets] imported`, buckets the space imports from, the account's already, bound as `IMPORTED_<n>` in order (`host::imported_binding`) and never served; `[buckets] expiring`, imported buckets being removed in two proposals (an expiry rule, then unbound and deleted). Each a bucket's name, never a role's bucket, never twice. Without them the settings read, write and plan as before."
+migration = "Rust callers building `Buckets` add `imported: Vec::new(), expiring: Vec::new()`."
+
+[[entry]]
 version = "0.9.1"
 summary = "Docs and tests name `buckets.hydrate` (`buckets.import` until 0.14.0, plan.md S3). No change otherwise."
 

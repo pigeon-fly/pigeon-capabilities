@@ -27,8 +27,8 @@ pub mod job;
 pub mod machine;
 
 pub use job::{
-    DestSpec, JobSpec, MAX_PARENT_RUN, MAX_SHARDS, ReopenKeptArchives, Shard, SourceSpec, shard_of,
-    shard_run, split, valid_shards,
+    DestSpec, JobSpec, MAX_PARENT_RUN, MAX_SHARDS, R2Source, ReopenKeptArchives, Shard, SourceSpec,
+    shard_of, shard_run, split, valid_shards,
 };
 pub use machine::{
     ARCHIVE_SCRATCH, ATTEMPTS, Answer, Answered, Ask, BACKOFF_MS, Budget, Current, Decided, Effect,
@@ -126,7 +126,7 @@ pub fn declaration() -> Declaration {
     .tool(
         tool("shards")
             .read()
-            .describe("The jobs of a run split into 1 to 8 shards (its budget split between them), and each key's shard.")
+            .describe("The jobs of a run split into 1 to 32 shards (its budget split between them), and each key's shard.")
             .input(obj(&["job", "count"])),
     )
     .tool(

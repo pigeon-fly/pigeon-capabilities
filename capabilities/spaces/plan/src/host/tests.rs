@@ -119,6 +119,7 @@ impl World {
             lock: None,
             executor: None,
             importer: None,
+            imports: Default::default(),
             site: Some(&site),
             bundle: Some(bundle.into()),
             lending,
@@ -491,6 +492,7 @@ fn a_site_with_no_build_is_refused() {
         lock: None,
         executor: None,
         importer: None,
+        imports: Default::default(),
         site: None,
         bundle: None,
         lending: None,
@@ -732,6 +734,7 @@ fn a_copy_that_is_not_an_address_is_refused() {
         lock: None,
         executor: None,
         importer: None,
+        imports: Default::default(),
         site: Some(&built()),
         bundle: Some("bundle-1".into()),
         lending: None,
@@ -775,6 +778,7 @@ fn objects_at(tag: Option<&str>, importer: bool) -> Result<Step, Problems> {
         lock: None,
         executor: Some("Executor".into()),
         importer: importer.then(|| "Importer".into()),
+        imports: Default::default(),
         site: Some(&built()),
         bundle: Some("bundle-1".into()),
         lending: None,
@@ -864,6 +868,7 @@ fn an_importer_without_an_executor_is_refused() {
         lock: None,
         executor: None,
         importer: Some("Importer".into()),
+        imports: Default::default(),
         site: Some(&built()),
         bundle: Some("bundle-1".into()),
         lending: None,
@@ -885,4 +890,146 @@ fn migration_tags_hold_the_classes_made_before_them() {
     assert!(at_least(Some("v2"), EXECUTOR_TAG));
     assert!(at_least(Some("v2"), IMPORTER_TAG));
     assert!(!at_least(Some("other"), EXECUTOR_TAG));
+}
+
+/// The plan of `World::new()`'s account holding `buckets`, `expiring` of them expiring, for a
+/// space importing from `imports`.
+fn imports_plan(buckets: &[&str], expiring: &[&str], imports: Imports) -> HostPlan {
+    let mut w = World::new();
+    w.account.buckets = buckets.iter().map(|b| (*b).to_owned()).collect();
+    w.account.expiring = expiring.iter().map(|b| (*b).to_owned()).collect();
+    let r = record();
+    make(&Made {
+        host: "host-a",
+        carries: Carries::Lender,
+        record: &r,
+        resolved: &resolved(&r),
+        peers: vec![],
+        account: &w.account,
+        ledger: &w.ledger,
+        uploads: &w.uploads,
+        published: None,
+        buckets: vec![],
+        lock: None,
+        executor: None,
+        importer: None,
+        imports,
+        site: Some(&built()),
+        bundle: Some("bundle-1".into()),
+        lending: None,
+        trusting: None,
+        stage: None,
+        today: Day(20_791),
+        notes: vec![],
+        copies: vec![],
+    })
+    .expect("a plan")
+}
+
+fn space_steps(p: &HostPlan) -> Vec<Step> {
+    p.steps
+        .iter()
+        .filter_map(|s| match s {
+            HostStep::Space(st) => Some(st.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn bound(p: &HostPlan) -> Vec<String> {
+    space_steps(p)
+        .into_iter()
+        .find_map(|s| match s {
+            Step::UploadWorker { imported, .. } => Some(imported),
+            _ => None,
+        })
+        .expect("an upload")
+}
+
+/// S5: an imported bucket, the account's already, is bound to the Worker in order (as
+/// `IMPORTED_0`, the runtime's binding of the first) and never made; one the account does not
+/// hold stops the plan.
+#[test]
+fn an_imported_bucket_is_bound_and_never_made() {
+    let imports = Imports {
+        bound: vec!["old-archive".into()],
+        expiring: vec![],
+    };
+    let p = imports_plan(&["old-archive"], &[], imports.clone());
+    assert_eq!(bound(&p), ["old-archive"]);
+    let steps = space_steps(&p);
+    assert!(steps.contains(&Step::Ok {
+        what: "imported bucket".into(),
+        name: "old-archive".into()
+    }));
+    assert!(
+        !steps
+            .iter()
+            .any(|s| matches!(s, Step::CreateBucket { name, .. } if name == "old-archive"))
+    );
+    let line = steps
+        .iter()
+        .find(|s| matches!(s, Step::UploadWorker { .. }))
+        .unwrap()
+        .line();
+    assert!(line.contains("never served"), "{line}");
+    let p = imports_plan(&[], &[], imports);
+    assert!(
+        space_steps(&p)
+            .iter()
+            .any(|s| matches!(s, Step::Blocked { why } if why.contains("not in the account")))
+    );
+}
+
+/// S5: an imported bucket is removed in two proposals. The first, with it in `imported` and
+/// `expiring`, still binds it and gives it a rule expiring every object (then as it should be).
+/// The second, with it in `expiring` only, uploads the Worker without it, then deletes it once
+/// the rule is seen (after the upload); before the rule it stops; once gone it is done.
+#[test]
+fn an_imported_bucket_is_removed_in_two_proposals() {
+    let first = Imports {
+        bound: vec!["old-archive".into()],
+        expiring: vec!["old-archive".into()],
+    };
+    let p = imports_plan(&["old-archive"], &[], first.clone());
+    assert_eq!(bound(&p), ["old-archive"]);
+    let steps = space_steps(&p);
+    let expire = Step::ExpireBucket {
+        name: "old-archive".into(),
+    };
+    assert!(steps.contains(&expire));
+    assert_eq!(expire.observes(), ["lifecycle:old-archive"]);
+    assert!(!expire.creates(), "a destructive step: never a delegate's");
+    assert!(!steps.iter().any(|s| matches!(s, Step::DeleteBucket { .. })));
+    let p = imports_plan(&["old-archive"], &["old-archive"], first);
+    assert!(space_steps(&p).contains(&Step::Ok {
+        what: "bucket expiry".into(),
+        name: "old-archive".into()
+    }));
+
+    let second = Imports {
+        bound: vec![],
+        expiring: vec!["old-archive".into()],
+    };
+    let p = imports_plan(&["old-archive"], &["old-archive"], second.clone());
+    assert!(bound(&p).is_empty(), "unbound");
+    let steps = space_steps(&p);
+    let upload = steps
+        .iter()
+        .position(|s| matches!(s, Step::UploadWorker { .. }))
+        .unwrap();
+    let delete = steps
+        .iter()
+        .position(|s| matches!(s, Step::DeleteBucket { name } if name == "old-archive"))
+        .expect("deleted");
+    assert!(upload < delete, "unbound before it is deleted");
+    let p = imports_plan(&["old-archive"], &[], second.clone());
+    assert!(space_steps(&p).iter().any(
+        |s| matches!(s, Step::Blocked { why } if why.contains("only once its objects expire"))
+    ));
+    let p = imports_plan(&[], &[], second);
+    assert!(space_steps(&p).contains(&Step::Ok {
+        what: "deleted bucket".into(),
+        name: "old-archive".into()
+    }));
 }

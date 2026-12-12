@@ -153,6 +153,25 @@ fn shards_split_keys_exactly_once() {
     assert_eq!(pigeon_buckets_hydrate::shard_of("anything", 1), 0);
 }
 
+/// Up to 32 shards since 0.5.1 (plan.md V3), each a valid run id of its own; 33 refused.
+#[test]
+fn thirty_two_shards_are_split_and_thirty_three_refused() {
+    let j: pigeon_buckets_hydrate::JobSpec = serde_json::from_value(job()).expect("a job");
+    let jobs = j.shards(32).expect("32 shards");
+    assert_eq!(jobs.len(), 32);
+    assert_eq!(jobs[31].run, format!("{RUN}-s31"));
+    assert!(
+        jobs.iter()
+            .all(|s| pigeon_content_manifest::valid_run(&s.run) && s.check().is_empty())
+    );
+    assert!(j.shards(33).is_err());
+    let mut parent = j.clone();
+    parent.shards = Some(32);
+    assert!(parent.check().is_empty(), "{}", parent.check());
+    parent.shards = Some(33);
+    assert!(!parent.check().is_empty());
+}
+
 /// A start with `shards` (plan.md T4): checked (with `shard`, out of range, a parent id too
 /// long for its shards' ids, or a budget smaller than the count: refused); split into its
 /// shards with the approved bytes and writes adding up exactly, the full minutes each, and each

@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 /// The console's bundle in the space's Worker: `site`'s `console` variant at the pin.
 pub use pigeon_web_console::plan::Bundle;
 
-/// One step, in the order the host applies them.
+/// One step, in the order the host applies them. A plan holds a few, so the upload's size is
+/// left as it is.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "step", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Step {
@@ -78,7 +80,18 @@ pub enum Step {
         /// that selects it (the host's to set; plan.md, B1).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         importer: Option<Box<ExecutorObject>>,
+        /// The buckets the space imports from (`[buckets] imported`, plan.md S5), bound as
+        /// `IMPORTED_<n>` in this order and never served (the host's to set).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        imported: Vec<String>,
     },
+    /// Give an imported bucket being removed a lifecycle rule that deletes every object a day
+    /// after it was written (plan.md S5): the first of the two proposals that remove it.
+    ExpireBucket { name: String },
+    /// Delete an imported bucket the Worker no longer binds, its objects expired (plan.md S5):
+    /// the second proposal. R2 deletes only an empty bucket: one not yet empty is refused, and
+    /// a later plan asks again.
+    DeleteBucket { name: String },
     /// Set an R2 bucket's lock rule: no object in it overwritten or deleted before
     /// `retention_days`, or, without it, ever. `replaces` when the bucket had another rule.
     LockBucket {
@@ -262,6 +275,8 @@ impl Step {
             Step::Adopt { .. } => "adopt",
             Step::CreateBucket { .. } => "create_bucket",
             Step::LockBucket { .. } => "lock_bucket",
+            Step::ExpireBucket { .. } => "expire_bucket",
+            Step::DeleteBucket { .. } => "delete_bucket",
             Step::UploadWorker { .. } => "upload_worker",
             Step::UploadCapabilityWorker { .. } => "upload_capability_worker",
             Step::EnableWorkersDev { .. } => "enable_workers_dev",
@@ -315,7 +330,10 @@ impl Step {
             | Step::EnableEmailRouting { .. }
             | Step::SetMailRule { .. }
             | Step::AddDestination { .. } => vec![Effect::Create],
-            Step::DisableWorkersDev { .. }
+            // An expiry deletes every object in a day.
+            Step::ExpireBucket { .. }
+            | Step::DeleteBucket { .. }
+            | Step::DisableWorkersDev { .. }
             | Step::DetachDomain { .. }
             | Step::RemoveDns { .. }
             | Step::RemoveRoute { .. }
@@ -377,6 +395,8 @@ impl Step {
             }
             Step::CreateBucket { name, .. } => vec![k("bucket", name)],
             Step::LockBucket { name, .. } => vec![k("lock", name)],
+            Step::ExpireBucket { name } => vec![k("lifecycle", name)],
+            Step::DeleteBucket { name } => vec![k("bucket", name), k("lifecycle", name)],
             Step::UploadWorker { name, .. } | Step::UploadCapabilityWorker { name, .. } => {
                 vec![k("worker", name)]
             }
@@ -443,11 +463,19 @@ impl Step {
                 }
                 None => format!("lock bucket {name}: nothing in it ever overwritten or deleted"),
             },
+            Step::ExpireBucket { name } => format!(
+                "expire imported bucket {name}: every object in it deleted a day after it was \
+                 written, so a later proposal can delete the bucket"
+            ),
+            Step::DeleteBucket { name } => {
+                format!("delete imported bucket {name}, no longer bound and its objects expired")
+            }
             Step::UploadWorker {
                 name,
                 replaces,
                 executor,
                 importer,
+                imported,
                 ..
             } => {
                 let mut line = if *replaces {
@@ -455,6 +483,12 @@ impl Step {
                 } else {
                     format!("upload Worker {name}")
                 };
+                if !imported.is_empty() {
+                    line.push_str(&format!(
+                        ", reading the imported bucket(s) {} (never served)",
+                        imported.join(", ")
+                    ));
+                }
                 for (whose, x) in [
                     ("executor", executor.as_ref()),
                     ("importer", importer.as_deref()),

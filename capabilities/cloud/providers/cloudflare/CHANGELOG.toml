@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.0"
+breaking = true
+summary = "Imported buckets and the importer's CPU (plan.md S2, S5; spaces.plan 0.9.0). `bindings_for` binds each of the step's imported buckets as `IMPORTED_<n>` (never one of the roles). `Account::upload_worker_migrating` takes `cpu_ms`, sent as `limits.cpu_ms` in the upload's metadata; `apply::cpu_ms_for` asks `IMPORTER_CPU_MS` (300000, five minutes) for a Worker with an importer. `Account::bucket_lifecycle`, `expire_bucket` (one rule, `pigeon-expire`, deleting every object a day after it was written) and `delete_bucket` (gone already is done), applied for `Step::ExpireBucket` and `Step::DeleteBucket`; the read reads the lifecycle of each `[buckets] expiring` bucket the account holds (`Reading::lifecycle`, `types::LifecycleRule`)."
+migration = "Callers of `Account::upload_worker_migrating` pass `cpu_ms` (`None` for the default) before `modules`."
+
+[[entry]]
 version = "0.4.3"
 summary = "Docs and tests name `buckets.hydrate` (`buckets.import` until 0.14.0, plan.md S3). No change otherwise."
 

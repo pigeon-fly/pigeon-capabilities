@@ -162,6 +162,20 @@ pub struct Compared {
     pub keys: Vec<String>,
 }
 
+/// What follows a run that ended copying (plan.md S5): bind its temporary bucket, then hydrate
+/// from it. Said as a check first when the copy is not whole.
+pub fn next_step(bucket: &str, whole: bool) -> String {
+    format!(
+        "<h3>Next</h3><p>{first}Add <code>{b}</code> to <code>[buckets] imported</code> in          <code>.pigeon/host.toml</code> and approve the plan that binds it; then set          <code>imported = \"{b}\"</code> in <code>[capabilities.\"buckets.hydrate\".options]</code>          and start a hydration from it under Hydrations.</p>",
+        first = if whole {
+            ""
+        } else {
+            "The copy is not whole: check the keys below first (start another import for them,              or go on without them). "
+        },
+        b = esc(bucket),
+    )
+}
+
 fn status_text(r: &CopyRow<'_>) -> String {
     match r.asked {
         Some(a) => format!("{} ({a} asked)", r.status),
@@ -356,6 +370,9 @@ pub fn copy_section(r: &CopyRow<'_>, d: &CopyDetail) -> String {
     if !acts.is_empty() {
         h.push_str(&format!("<p class=\"row\">{acts}</p>"));
     }
+    if r.status == "done" {
+        h.push_str(&next_step(r.bucket, d.complete == Some(true)));
+    }
     h.push_str(&keys_list("Failed", &d.failed_keys, r.failed));
     h.push_str(&keys_list("Skipped", &d.skipped_keys, r.skipped));
     if let Some(c) = &d.compared {
@@ -437,6 +454,20 @@ mod tests {
             approved_by: "owner",
             ..CopyRow::default()
         }
+    }
+
+    #[test]
+    fn a_done_run_says_what_follows() {
+        let whole = next_step("home-a-temp-photos-a", true);
+        assert!(
+            whole.contains(
+                "Add <code>home-a-temp-photos-a</code> to <code>[buckets] imported</code>"
+            )
+        );
+        assert!(whole.contains("imported = \"home-a-temp-photos-a\""));
+        assert!(!whole.contains("not whole"));
+        assert!(next_step("x<y", false).contains("The copy is not whole"));
+        assert!(next_step("x<y", false).contains("x&lt;y"));
     }
 
     #[test]

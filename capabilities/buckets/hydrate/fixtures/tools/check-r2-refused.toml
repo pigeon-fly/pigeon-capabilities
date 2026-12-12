@@ -1,0 +1,6 @@
+summary = "An r2 source names a bucket by its R2 name."
+tool = "check"
+input = { job = { run = "20261213-r2-home-a-bad-0a1b2c", space = "home-a", source = { kind = "r2", account = "r2:home-a", bucket = "Not_A_Bucket" }, dest = { endpoint = "https://00000000000000000000000000000001.r2.cloudflarestorage.com", bucket = "home-a-data" } } }
+
+[expect]
+problems = ["buckets.hydrate.job"]

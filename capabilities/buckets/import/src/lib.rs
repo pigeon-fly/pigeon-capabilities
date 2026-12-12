@@ -107,6 +107,24 @@ pub fn options() -> Vec<OptionSpec> {
             .max_len(1024)
             .mono()
             .optional(),
+        OptionSpec::string("key_id")
+            .label("Key id secret")
+            .hint(
+                "The Worker secret holding the source's access key id, as ${IMPORT_KEY_ID}. \
+                 Unset: buckets.hydrate's key_id.",
+            )
+            .pattern(r"\$\{[A-Z_]{1,64}\}")
+            .mono()
+            .optional(),
+        OptionSpec::string("secret")
+            .label("Secret key secret")
+            .hint(
+                "The Worker secret holding the source's secret key, as ${IMPORT_SECRET}. \
+                 Unset: buckets.hydrate's secret.",
+            )
+            .pattern(r"\$\{[A-Z_]{1,64}\}")
+            .mono()
+            .optional(),
         OptionSpec::count("max_minutes")
             .label("Approved minutes")
             .hint("How long a start is approved for, at most 7 days (10080). Unset: 2 days.")

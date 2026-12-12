@@ -63,6 +63,8 @@ pub fn unsupported(carries: Carries, step: &Step) -> bool {
         Carries::Borrower => match step {
             Step::CreateBucket { .. }
             | Step::LockBucket { .. }
+            | Step::ExpireBucket { .. }
+            | Step::DeleteBucket { .. }
             | Step::UploadWorker { .. }
             | Step::EnableWorkersDev { .. }
             | Step::DisableWorkersDev { .. }
@@ -107,6 +109,8 @@ pub fn stage_of(step: &Step) -> Stage {
     match step {
         Step::CreateBucket { .. }
         | Step::LockBucket { .. }
+        | Step::ExpireBucket { .. }
+        | Step::DeleteBucket { .. }
         | Step::UploadWorker { .. }
         | Step::UploadCapabilityWorker { .. }
         | Step::EnableWorkersDev { .. }
@@ -392,6 +396,8 @@ pub fn at_least(at: Option<&str>, tag: &str) -> bool {
 
 /// What a host's plan is made from.
 pub struct Made<'a> {
+    /// The buckets the space imports from, and those being removed (plan.md S5).
+    pub imports: Imports,
     /// The host's name: what its plan's digest is taken as (`<host>.host.plan`).
     pub host: &'a str,
     pub carries: Carries,
@@ -438,6 +444,14 @@ impl Made<'_> {
     pub fn code_changed(&self) -> String {
         format!("{}: the Worker bundle changed", self.host)
     }
+}
+
+/// The space's imported buckets (plan.md S5): `[buckets] imported`, bound to the Worker in
+/// this order, and `[buckets] expiring`, being removed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Imports {
+    pub bound: Vec<String>,
+    pub expiring: Vec<String>,
 }
 
 /// Makes the plan.
@@ -536,6 +550,62 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
         }));
     }
 
+    // The buckets the space imports from (plan.md S5): the account's already, bound and never
+    // made. One being removed goes in two proposals: still bound, it is given a rule that
+    // expires its objects in a day; then, no longer bound, it is deleted once the rule is seen,
+    // after the Worker's upload unbinds it.
+    let has = |name: &str| account.buckets.iter().any(|b| b == name);
+    let expires =
+        |name: &str| account.state(&format!("lifecycle:{name}")) == crate::account::EXPIRE;
+    for name in &m.imports.bound {
+        extra.push(HostStep::Space(if has(name) {
+            Step::Ok {
+                what: "imported bucket".into(),
+                name: name.clone(),
+            }
+        } else {
+            Step::Blocked {
+                why: format!(
+                    "imported bucket {name} is not in the account: a plan binds an imported \
+                     bucket and never makes one"
+                ),
+            }
+        }));
+        if m.imports.expiring.contains(name) && has(name) {
+            extra.push(HostStep::Space(if expires(name) {
+                Step::Ok {
+                    what: "bucket expiry".into(),
+                    name: name.clone(),
+                }
+            } else {
+                Step::ExpireBucket { name: name.clone() }
+            }));
+        }
+    }
+    let mut removals: Vec<HostStep> = Vec::new();
+    for name in m
+        .imports
+        .expiring
+        .iter()
+        .filter(|n| !m.imports.bound.contains(n))
+    {
+        removals.push(HostStep::Space(if !has(name) {
+            Step::Ok {
+                what: "deleted bucket".into(),
+                name: name.clone(),
+            }
+        } else if expires(name) {
+            Step::DeleteBucket { name: name.clone() }
+        } else {
+            Step::Blocked {
+                why: format!(
+                    "imported bucket {name} is deleted only once its objects expire: first \
+                     propose it in both [buckets] imported and expiring"
+                ),
+            }
+        }));
+    }
+
     // The publish.
     let publish = match (r.sites.first(), m.site) {
         (Some(s), Some(built)) => {
@@ -585,9 +655,11 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
             name,
             executor,
             importer,
+            imported,
             ..
         } = &mut s
         {
+            *imported = m.imports.bound.clone();
             let at = m
                 .account
                 .worker(name)
@@ -610,6 +682,8 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
         steps.push(HostStep::Space(s));
     }
     steps.append(&mut extra);
+    // An imported bucket deleted after the Worker no longer binds it.
+    steps.append(&mut removals);
 
     // The lease table and the lending key, once the Worker and the bucket are there.
     if let Some(l) = &m.lending {

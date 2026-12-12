@@ -191,6 +191,16 @@ pub fn report_text(report: &Value) -> String {
             p["message"].as_str().unwrap_or("?")
         ));
     }
+    // What follows a copy (plan.md S5): bind the temporary bucket, then hydrate from it.
+    if report["ending"] == "done"
+        && let Some(b) = report["bucket"].as_str()
+    {
+        out.push_str(&format!(
+            "  next: add {b} to [buckets] imported in .pigeon/host.toml and approve the plan; \
+             then set imported = \"{b}\" in [capabilities.\"buckets.hydrate\".options] and \
+             run pigeon hydrate start\n"
+        ));
+    }
     out
 }
 
@@ -356,6 +366,14 @@ mod tests {
         let t = report_text(&report);
         assert!(t.contains("1 missing") && t.contains("failed: a/1.jpg retries ran out"));
         assert!(t.contains("token tok-1 revoked"));
+        assert!(!t.contains("next:"), "not ended");
+        let done = json!({"ending": "done", "bucket": "home-a-temp-photos-a-2026-12-13"});
+        assert!(
+            report_text(&done)
+                .contains("next: add home-a-temp-photos-a-2026-12-13 to [buckets] imported"),
+            "{}",
+            report_text(&done)
+        );
         assert!(report_text(&Value::Null).contains("no report yet"));
     }
 }

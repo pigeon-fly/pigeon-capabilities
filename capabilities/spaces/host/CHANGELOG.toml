@@ -2,8 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.6.2"
+summary = "The new `buckets.import` (0.1, Super Slurper, plan.md S4) is not the former one, so `RENAMED` leaves a record that pins it (`^0.1`, `=0.1.0`) alone. Its selection's `key_id` and `secret` options, like `buckets.hydrate`'s, name a source key's Worker secrets and are never filled from the host's variables (`SECRET_SELECTIONS`)."
+
+[[entry]]
 version = "0.6.1"
-summary = "Tests only: the new `buckets.import` (0.1, Super Slurper, plan.md S4) is not the former one, so `RENAMED` leaves a record that pins it (`^0.1`, `=0.1.0`) alone."
+summary = "A hosted `buckets.hydrate` selection may read one of the space's `[buckets] imported` (plan.md S2, S5): the option `imported` names it, read through its binding with no key; the S3 options (`source`, `endpoint`, `region`, `bucket`, `key_id`, `secret`) are optional in the offer and `hydrate_problems` asks for all of them or `imported`, not both, and for `imported` to be in `[buckets] imported`. A source key's secret may not be named `IMPORTED_*`. `Space::plan` gives the planner the settings' imported and expiring buckets (spaces.plan 0.9.0). Additive: a selection of an S3 source loads, checks and plans as before."
 
 [[entry]]
 version = "0.6.0"

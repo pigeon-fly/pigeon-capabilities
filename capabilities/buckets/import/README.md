@@ -66,17 +66,21 @@ endpoint = "https://s3.eu-central-003.example.test"
 region = "eu-central-003"
 bucket = "photos-a"
 prefix = "2024/"                   # optional: only keys under it
+key_id = "${IMPORT_KEY_ID}"        # the Worker secrets holding the source's key
+secret = "${IMPORT_SECRET}"
 max_minutes = 2880                 # optional: the default approved time (1 to 10080)
 ```
 
 Options (`options()`, all optional): `source`, `endpoint`, `region`, `bucket`, `prefix`, as
 `buckets.hydrate`'s; `max_minutes` (default 2 days, `DEFAULT_MINUTES`). A space that names no
 source here uses `buckets.hydrate`'s options, so one source serves both stages. The source's
-keys are the ones `buckets.hydrate` uses: the Worker secrets its selection's `key_id` and
-`secret` options name (such as `"${SOURCE_KEY_ID}"` and `"${SOURCE_SECRET}"`), set by the
-owner. So a space that imports also selects `buckets.hydrate` with those two options (as S5's
-hydrate needs anyway); without them a run fails before its job starts, naming what is
-missing. A read-only key on the source bucket is enough.
+keys are the Worker secrets its own `key_id` and `secret` options name (such as
+`"${IMPORT_KEY_ID}"` and `"${IMPORT_SECRET}"`, set by the owner; named, never filled from the
+host's variables), else the ones `buckets.hydrate`'s selection names. Name them here when the
+hydrate reads the imported bucket (`imported`), which leaves `buckets.hydrate` with no S3
+source or key; never one of the Worker's own secrets. Without them a run fails before its job
+starts, naming what is missing. A read-only key on the source bucket is enough. A run that
+completes says what follows: add its bucket to `[buckets] imported`, then hydrate from it.
 
 The runtime half (runtime 0.16.0, `runtime/worker/src/copy/`): the approved `start` is kept by
 the executor, whose alarm steps the run and wakes at least every 5 minutes while one is under

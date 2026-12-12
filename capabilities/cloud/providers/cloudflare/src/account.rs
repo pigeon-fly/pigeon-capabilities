@@ -11,6 +11,9 @@ use crate::types::*;
 /// The secrets a Worker upload keeps by default: set apart from it, and kept across it.
 pub const KEEP_SECRETS: &[&str] = &["secret_text"];
 
+/// The id of the one lifecycle rule pigeon writes (plan.md S5).
+pub const EXPIRE_RULE: &str = "pigeon-expire";
+
 /// The id of the one lock rule pigeon writes.
 pub const LOCK_RULE: &str = "pigeon";
 
@@ -159,6 +162,7 @@ impl Account {
             bindings,
             keep,
             None,
+            None,
             modules,
         )
     }
@@ -173,6 +177,7 @@ impl Account {
         bindings: &[Binding],
         keep: &[&str],
         migration: Option<&Migration>,
+        cpu_ms: Option<u32>,
         modules: Vec<Module>,
     ) -> Result<Call<()>, Problems> {
         let mut metadata = json!({
@@ -182,6 +187,10 @@ impl Account {
             "keep_bindings": keep,
             "observability": {"enabled": true},
         });
+        // Each invocation's CPU, above the default 30 s (plan.md S2: the importer's alarms).
+        if let Some(ms) = cpu_ms {
+            metadata["limits"] = json!({ "cpu_ms": ms });
+        }
         if let Some(m) = migration {
             let mut mig = json!({
                 "new_tag": m.new_tag,
@@ -374,6 +383,47 @@ impl Account {
             Method::Put,
             self.lock_path(bucket),
             Body::Json(json!({ "rules": [rule] })),
+        ))
+    }
+
+    fn lifecycle_path(&self, bucket: &str) -> String {
+        self.acct(&format!("/r2/buckets/{}/lifecycle", seg(bucket)))
+    }
+
+    /// A bucket's object lifecycle rules (plan.md S5); none when it has none.
+    pub fn bucket_lifecycle(&self, bucket: &str) -> Call<Vec<LifecycleRule>> {
+        optional::<LifecycleRules>(req(Method::Get, self.lifecycle_path(bucket), Body::None))
+            .map(|r| r.map(|r| r.rules).unwrap_or_default())
+    }
+
+    /// Sets a bucket's lifecycle to one rule over every key: each object deleted a day after
+    /// it was written (plan.md S5: an imported bucket being removed). It replaces any rule
+    /// the bucket had.
+    pub fn expire_bucket(&self, bucket: &str) -> Call<()> {
+        let rule = LifecycleRule {
+            id: EXPIRE_RULE.into(),
+            enabled: true,
+            conditions: LifecycleConditions::default(),
+            delete_objects_transition: Some(DeleteTransition {
+                condition: Expiry {
+                    kind: "Age".into(),
+                    max_age: Some(86_400),
+                },
+            }),
+        };
+        done(req(
+            Method::Put,
+            self.lifecycle_path(bucket),
+            Body::Json(json!({ "rules": [rule] })),
+        ))
+    }
+
+    /// Deletes a bucket, which R2 does only when it is empty; one already gone is deleted.
+    pub fn delete_bucket(&self, bucket: &str) -> Call<()> {
+        done_or_gone(req(
+            Method::Delete,
+            self.acct(&format!("/r2/buckets/{}", seg(bucket))),
+            Body::None,
         ))
     }
 

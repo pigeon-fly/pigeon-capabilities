@@ -176,8 +176,10 @@ pub const SECRET_PATTERN: &str = r"\$\{[A-Z][A-Z_]{0,63}\}";
 
 /// The options a hosted `buckets.hydrate` selection takes: which bucket it copies from
 /// (`source`, `endpoint`, `region`, `bucket`, `prefix`, as `buckets.s3`'s `Source`) and the
-/// names of the Worker secrets holding its access key ([`HYDRATE_SECRETS`]). The destination is
-/// the settings' `[buckets] content`, not an option.
+/// names of the Worker secrets holding its access key ([`HYDRATE_SECRETS`]); or, since 0.6.1,
+/// `imported`, one of the space's `[buckets] imported` (plan.md S2, S5), read through its
+/// binding with no key, and `prefix`. One or the other: [`hydrate_problems`] says which is
+/// missing. The destination is the space's data bucket, not an option.
 pub fn hydrate_options() -> Vec<OptionSpec> {
     let secret = |name: &str, label: &str, what: &str, example: &str| {
         OptionSpec::string(name)
@@ -196,36 +198,50 @@ pub fn hydrate_options() -> Vec<OptionSpec> {
             .label("Source")
             .hint("The source's storage account, as its lines record it, such as backblaze:home-a.")
             .pattern(r"[a-z][a-z0-9-]{0,31}:[A-Za-z0-9._-]{1,128}")
-            .mono(),
+            .mono()
+            .optional(),
         OptionSpec::string("endpoint")
             .label("Endpoint")
             .hint("The source's S3 endpoint, https:// and a host, such as https://s3.example.test.")
             .pattern(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?")
             .max_len(253)
-            .mono(),
+            .mono()
+            .optional(),
         OptionSpec::string("region")
             .label("Region")
             .hint("The region requests are signed for, such as us-west-004 or auto.")
             .pattern(r"[a-z0-9-]{1,64}")
-            .mono(),
+            .mono()
+            .optional(),
         OptionSpec::string("bucket")
             .label("Bucket")
             .hint("The bucket copied from: 3 to 63 of a-z, 0-9, '.' and '-'.")
             .pattern(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
-            .mono(),
+            .mono()
+            .optional(),
+        OptionSpec::string("imported")
+            .label("Imported bucket")
+            .hint(
+                "Instead of an S3 source: one of the space's [buckets] imported, read through \
+                 its binding with no key.",
+            )
+            .pattern(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
+            .mono()
+            .optional(),
         OptionSpec::string("prefix")
             .label("Prefix")
             .hint("Only keys under this prefix; all of the bucket when unset.")
             .max_len(1024)
             .mono()
             .optional(),
-        secret("key_id", "Access key id", "access key id", "SOURCE_KEY_ID"),
+        secret("key_id", "Access key id", "access key id", "SOURCE_KEY_ID").optional(),
         secret(
             "secret",
             "Secret access key",
             "secret access key",
             "SOURCE_SECRET",
-        ),
+        )
+        .optional(),
     ]
 }
 
@@ -586,6 +602,15 @@ impl Space {
                 .record
                 .selection(HYDRATE)
                 .map(|_| IMPORTER_CLASS.to_owned()),
+            imports: self
+                .settings
+                .buckets
+                .as_ref()
+                .map(|b| plan_host::Imports {
+                    bound: b.imported.clone(),
+                    expiring: b.expiring.clone(),
+                })
+                .unwrap_or_default(),
             site,
             bundle,
             lending,
@@ -759,20 +784,32 @@ pub fn renamed_problems(record: &Record) -> Problems {
     out
 }
 
-/// The options of `buckets.hydrate`'s selection that name secrets, taken out of the record.
-fn take_secrets(record: &mut Record) -> Vec<(String, Value)> {
-    let Some(sel) = record.capabilities.get_mut(HYDRATE) else {
-        return Vec::new();
-    };
-    HYDRATE_SECRETS
-        .iter()
-        .filter_map(|k| sel.options.remove(*k).map(|v| ((*k).to_owned(), v)))
-        .collect()
+/// The selections whose `key_id` and `secret` options name a source key's Worker secrets:
+/// `buckets.hydrate`'s, and since 0.6.2 the new `buckets.import`'s (plan.md S4), named, never
+/// filled.
+pub const SECRET_SELECTIONS: &[&str] = &[HYDRATE, "buckets.import"];
+
+/// The options of those selections that name secrets, taken out of the record.
+fn take_secrets(record: &mut Record) -> Vec<(String, String, Value)> {
+    let mut out = Vec::new();
+    for name in SECRET_SELECTIONS {
+        let Some(sel) = record.capabilities.get_mut(*name) else {
+            continue;
+        };
+        for k in HYDRATE_SECRETS {
+            if let Some(v) = sel.options.remove(*k) {
+                out.push(((*name).to_owned(), (*k).to_owned(), v));
+            }
+        }
+    }
+    out
 }
 
-fn put_secrets(record: &mut Record, secrets: Vec<(String, Value)>) {
-    if let Some(sel) = record.capabilities.get_mut(HYDRATE) {
-        sel.options.extend(secrets);
+fn put_secrets(record: &mut Record, secrets: Vec<(String, String, Value)>) {
+    for (name, k, v) in secrets {
+        if let Some(sel) = record.capabilities.get_mut(&name) {
+            sel.options.insert(k, v);
+        }
     }
 }
 
@@ -817,6 +854,40 @@ pub fn hydrate_problems(record: &Record, settings: &HostSettings) -> Problems {
              true` or `\"headless\"`) on runtime 0.2 or later"
         ));
     }
+    // An imported bucket (plan.md S2, S5), or an S3 source and its key: one or the other.
+    let options = record
+        .selection(HYDRATE)
+        .map(|s| s.options.clone())
+        .unwrap_or_default();
+    let has = |k: &str| options.contains_key(k);
+    let s3 = ["source", "endpoint", "region", "bucket", "key_id", "secret"];
+    match options.get("imported").and_then(Value::as_str) {
+        Some(name) => {
+            let bound = settings
+                .buckets
+                .as_ref()
+                .is_some_and(|b| b.imported.iter().any(|i| i == name));
+            if !bound {
+                err(format!(
+                    "{HYDRATE} reads the imported bucket {name}: the settings need it in \
+                     [buckets] imported"
+                ));
+            }
+            if let Some(k) = s3.iter().find(|k| has(k)) {
+                err(format!(
+                    "{HYDRATE} reads an imported bucket or an S3 source, not both: leave {k} out"
+                ));
+            }
+        }
+        None => {
+            if let Some(k) = s3.iter().find(|k| !has(k)) {
+                err(format!(
+                    "{HYDRATE} needs {k}: an S3 source (source, endpoint, region, bucket and \
+                     the key's secrets) or `imported`, one of [buckets] imported"
+                ));
+            }
+        }
+    }
     let names = hydrate_secrets(record);
     if let [(_, a), (_, b)] = names.as_slice()
         && a == b
@@ -826,7 +897,10 @@ pub fn hydrate_problems(record: &Record, settings: &HostSettings) -> Problems {
         ));
     }
     for (option, name) in &names {
-        if RESERVED_SECRETS.contains(&name.as_str()) || name.starts_with("PIGEON_") {
+        if RESERVED_SECRETS.contains(&name.as_str())
+            || name.starts_with("PIGEON_")
+            || name.starts_with("IMPORTED_")
+        {
             err(format!(
                 "{HYDRATE}'s {option} names ${{{name}}}, which the Worker holds for itself: name \
                  another secret, such as ${{SOURCE_KEY_ID}}"

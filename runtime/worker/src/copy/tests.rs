@@ -50,6 +50,8 @@ endpoint = "https://s3.eu-central-003.example.test"
 region = "eu-central-003"
 bucket = "photos-a"
 max_minutes = 60
+key_id = "${IMPORT_KEY_ID}"
+secret = "${IMPORT_SECRET}"
 
 [[borrow]]
 name = "rough-pear.example.test"
@@ -560,6 +562,9 @@ fn a_run_reports_the_keys_that_failed_or_differ() {
         html.contains("1 missing, 0 extra, 1 of another size"),
         "{html}"
     );
+    // What follows: bind the bucket, then hydrate from it, the keys checked first.
+    assert!(html.contains("The copy is not whole"), "{html}");
+    assert!(html.contains(&format!("imported = \"{BUCKET}\"")), "{html}");
 }
 
 #[test]
@@ -773,6 +778,9 @@ fn the_imports_view_status_and_check_read_the_runs() {
 
 #[test]
 fn a_start_is_checked_against_the_space() {
+    // The record names its own source key, as `${NAME}` (loaded by `config()`).
+    let names = pigeon_runtime_transport::copies::source_secrets(&config().record).unwrap();
+    assert_eq!(names[1], ("secret", "IMPORT_SECRET".to_owned()));
     let mut j = job();
     let subject = |j: &JobSpec| pigeon_runtime_transport::copies::start_subject(j).unwrap();
     assert!(check("rough-pear", &subject(&j)).is_ok());
