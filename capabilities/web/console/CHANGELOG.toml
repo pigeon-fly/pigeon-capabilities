@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.10.4"
+summary = "Sign out goes to the gate the host answers with (`{\"gate\": \"/_pigeon/…/\"}`), a path under `/_pigeon/` only; to `/_pigeon/gate/` otherwise, as before. Not breaking."
+
+[[entry]]
 version = "0.10.3"
 summary = "Stop now (`RUN_HALT`, `may_halt`): a stopping run, its objects in hand not yet ended, is offered Stop now beside nothing else, here (`data-run-halt`) and on an approver's console for a trusted space's run (`RunCall::Halt`, `FEDERATION_RUN_HALT`, `REMOTE_RUN_HALT`, `data-remote-run-halt`; its digest names the call, as each does). The session is enough: it only narrows a stop already asked. Not breaking."
 
