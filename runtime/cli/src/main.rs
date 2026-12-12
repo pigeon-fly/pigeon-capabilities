@@ -1864,6 +1864,7 @@ async fn main() -> Result<()> {
                 texts: space_texts(b.forward_to.as_deref(), &r.record_text, &r.settings_text),
                 leases: r.space.leases(today()).map_err(|p| anyhow!("{p}"))?,
                 upload_last: None,
+                unbound: Vec::new(),
                 key: Key::Run,
             };
             let objects = ApiObjects {

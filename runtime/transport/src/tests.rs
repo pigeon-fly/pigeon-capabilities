@@ -397,3 +397,43 @@ fn a_git_token_is_kept_by_id_for_its_caller_and_a_forks_token_is_dropped() {
     }));
     assert!(!format!("{o:?}").contains("art_v2_x_fork"), "{o:?}");
 }
+
+#[test]
+fn a_staged_object_for_an_unbound_bucket_is_put_through_the_api_with_the_runs_token() {
+    let http = Fake {
+        sent: RefCell::default(),
+        answer: ok,
+    };
+    let objects = Buckets::default();
+    let mut staged = Memory::default();
+    let sha256 = staged.keep(b"<p>hi</p>".to_vec());
+    let mut r = runner(&http, &objects, &staged);
+    pollster::block_on(r.answer(&Effect::Mint { body: json!({}) }));
+    let put = |sha256: String| Effect::PutStagedApi {
+        bucket: "new-site".into(),
+        key: "index.html".into(),
+        sha256,
+        content_type: "text/html; charset=utf-8".into(),
+        cache_control: Some("no-cache".into()),
+        with: Key::Minted("t1".into()),
+    };
+    let o = pollster::block_on(r.answer(&put(sha256.clone())));
+    assert_eq!(o, Outcome::Done);
+    let sent = http.sent.borrow();
+    let (what, token, body) = &sent[1];
+    assert!(
+        what.ends_with("/r2/buckets/new-site/objects/index.html"),
+        "{what}"
+    );
+    assert_eq!(token, "secret-value");
+    let Body::Bytes { bytes, headers } = body else {
+        panic!("{body:?}")
+    };
+    assert_eq!(bytes, b"<p>hi</p>");
+    assert!(headers.contains(&("cache-control".into(), "no-cache".into())));
+    drop(sent);
+    // Nothing goes through the bindings, and bytes that differ from their hash are refused.
+    assert!(objects.0.borrow().is_empty());
+    let o = pollster::block_on(r.answer(&put("0".repeat(64))));
+    assert!(matches!(o, Outcome::Failed { .. }), "{o:?}");
+}

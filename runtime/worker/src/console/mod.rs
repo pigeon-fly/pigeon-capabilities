@@ -217,6 +217,7 @@ impl Config {
             forward_to: self.forward_to.clone(),
             now_ms,
             offer: self.offer.clone(),
+            bound: None,
         }
     }
 }

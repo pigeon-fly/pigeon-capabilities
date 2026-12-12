@@ -229,6 +229,27 @@ impl<H: Http, O: Objects, S: Staged> Runner<'_, H, O, S> {
                     .await?;
                 Ok(Outcome::Done)
             }
+            Effect::PutStagedApi {
+                bucket,
+                key,
+                sha256,
+                content_type,
+                cache_control,
+                with,
+            } => {
+                let bytes = self.staged.bytes(sha256).await?;
+                check_staged(sha256, &bytes).map_err(|p| p.to_string())?;
+                let call = Account::new(&self.account).put_object(
+                    bucket,
+                    key,
+                    bytes,
+                    content_type,
+                    cache_control.as_deref(),
+                );
+                let r = self.send(&call.request, with).await?;
+                (call.read)(&r).map_err(|p| p.to_string())?;
+                Ok(Outcome::Done)
+            }
             Effect::Delete { bucket, key } => {
                 self.objects.delete(bucket, key).await?;
                 Ok(Outcome::Done)

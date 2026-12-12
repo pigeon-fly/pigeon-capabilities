@@ -37,6 +37,13 @@ pub struct Buckets<'a, S> {
 }
 
 impl<S: Store> Buckets<'_, S> {
+    /// The names of the buckets bound: what the executor writes through a binding.
+    pub fn names(&self) -> Vec<String> {
+        let mut out = vec![self.state_name.to_owned(), self.mail_name.to_owned()];
+        out.extend(self.named.iter().map(|(n, _)| n.clone()));
+        out
+    }
+
     fn of(&self, bucket: &str) -> Result<&S, String> {
         if bucket == self.state_name {
             return Ok(self.state);
@@ -222,6 +229,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 executor.offer = offer;
             }
             let buckets = self.buckets();
+            executor.bound = Some(buckets.names());
             let staged = Staged(self.state);
             let mut runner = self.runner(&buckets, &staged);
             let ended = runner

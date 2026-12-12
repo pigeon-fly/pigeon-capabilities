@@ -235,6 +235,7 @@ mod tests {
             forward_to: None,
             now_ms: 1_796_378_400_000,
             offer: pigeon_spaces_host::offer(vec![]),
+            bound: None,
         }
     }
 

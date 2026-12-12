@@ -60,6 +60,10 @@ pub struct RunPlan {
     /// The Worker running this, whose upload goes last (the executor replaces itself).
     #[serde(default)]
     pub upload_last: Option<String>,
+    /// The buckets a publish writes through the API with `key`, not a binding: ones the Worker
+    /// running this does not bind (a site's new bucket, bound by the Worker uploaded last).
+    #[serde(default)]
+    pub unbound: Vec<String>,
     pub key: Key,
 }
 
@@ -227,6 +231,13 @@ impl Running<'_> {
                         "the site's manifest is not the one the plan publishes",
                     ));
                 }
+                let through_api = job.unbound.contains(&p.bucket);
+                if through_api && job.key == Key::None {
+                    return Err(stop(format!(
+                        "bucket {} is not bound to this Worker and the run has no key to write it with",
+                        p.bucket
+                    )));
+                }
                 let order = publish::put_order(&p.put, built);
                 let mut progress = Progress {
                     old: self.read.manifest.clone(),
@@ -242,12 +253,23 @@ impl Running<'_> {
                         .objects
                         .get(key)
                         .ok_or_else(|| stop(format!("{key} is not in the manifest")))?;
-                    let put = cx.done(Effect::PutStaged {
-                        bucket: p.bucket.clone(),
-                        key: key.clone(),
-                        sha256: e.sha256.clone(),
-                        content_type: e.content_type.clone(),
-                        cache_control: Some(e.cache_control.clone()),
+                    let put = cx.done(if through_api {
+                        Effect::PutStagedApi {
+                            bucket: p.bucket.clone(),
+                            key: key.clone(),
+                            sha256: e.sha256.clone(),
+                            content_type: e.content_type.clone(),
+                            cache_control: Some(e.cache_control.clone()),
+                            with: job.key.clone(),
+                        }
+                    } else {
+                        Effect::PutStaged {
+                            bucket: p.bucket.clone(),
+                            key: key.clone(),
+                            sha256: e.sha256.clone(),
+                            content_type: e.content_type.clone(),
+                            cache_control: Some(e.cache_control.clone()),
+                        }
                     });
                     if let Err(h) = put {
                         return Err(progress.stopped(cx, &order[..i], h));
@@ -268,10 +290,17 @@ impl Running<'_> {
                     }
                 }
                 for key in &p.delete {
-                    let gone = cx.done(Effect::Delete {
-                        bucket: p.bucket.clone(),
-                        key: key.clone(),
-                    });
+                    let gone = if through_api {
+                        cx.call(
+                            Account::new(&job.account).delete_object(&p.bucket, key),
+                            &job.key,
+                        )
+                    } else {
+                        cx.done(Effect::Delete {
+                            bucket: p.bucket.clone(),
+                            key: key.clone(),
+                        })
+                    };
                     if let Err(h) = gone {
                         return Err(progress.stopped(cx, &order, h));
                     }

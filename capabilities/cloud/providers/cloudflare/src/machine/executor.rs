@@ -50,6 +50,11 @@ pub struct Executor {
     pub now_ms: i64,
     /// What the runtime carries (`spaces.host::offer`), to plan with.
     pub offer: pigeon_kit::declare::Offer,
+    /// The buckets the Worker this runs in binds; none when it binds every bucket a plan
+    /// writes. A publish to another is written through the API on the run's token, which then
+    /// carries R2 write ([`RunPlan::unbound`]).
+    #[serde(default)]
+    pub bound: Option<Vec<String>>,
 }
 
 impl Executor {
@@ -436,7 +441,13 @@ impl Execute {
                 needs = needs.with_account(pigeon_cloud_tokens::artifacts_groups(a));
             }
         }
-        // A plan that only publishes writes through the bindings: no token at all.
+        // A publish to a bucket this Worker does not bind (a site's new bucket, bound by the
+        // Worker uploaded last) goes through the API: the token carries R2 write.
+        let unbound = unbound(&fresh, e.bound.as_deref());
+        if !unbound.is_empty() {
+            needs = needs.with_account(&[pigeon_cloud_tokens::needs::group::R2_WRITE]);
+        }
+        // A plan that only publishes through the bindings: no token at all.
         let key = if needs.is_empty() {
             Key::None
         } else {
@@ -470,6 +481,7 @@ impl Execute {
             texts: texts(e.forward_to.as_deref(), Some(&space_text)),
             leases: go!(space.leases(self.today).map_err(Stop::Refused)),
             upload_last: e.worker.clone(),
+            unbound,
             key,
         };
         let mut sub = Vec::new();
@@ -483,6 +495,23 @@ impl Execute {
         go!(applied);
         Ok(Ok(()))
     }
+}
+
+/// The buckets `plan` publishes to that `bound` does not name; none when every bucket is bound.
+pub fn unbound(plan: &pigeon_spaces_plan::host::HostPlan, bound: Option<&[String]>) -> Vec<String> {
+    let Some(bound) = bound else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = Vec::new();
+    for s in plan.changes() {
+        if let pigeon_spaces_plan::host::HostStep::Publish(p) = s
+            && !bound.contains(&p.bucket)
+            && !out.contains(&p.bucket)
+        {
+            out.push(p.bucket.clone());
+        }
+    }
+    out
 }
 
 /// The space's record and settings as the Worker is uploaded with them

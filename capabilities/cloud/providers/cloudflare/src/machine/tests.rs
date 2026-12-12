@@ -227,6 +227,24 @@ impl World {
                     message: format!("nothing is staged as {sha256}"),
                 },
             },
+            Effect::PutStagedApi {
+                bucket,
+                key,
+                sha256,
+                with,
+                ..
+            } => match (self.staged.get(sha256).cloned(), with) {
+                (Some(b), Key::Minted(_)) => {
+                    self.objects.insert((bucket.clone(), key.clone()), b);
+                    Outcome::Done
+                }
+                (None, _) => Outcome::Failed {
+                    message: format!("nothing is staged as {sha256}"),
+                },
+                (Some(_), k) => Outcome::Failed {
+                    message: format!("an object put through the API on {k:?}"),
+                },
+            },
             Effect::Delete { bucket, key } => {
                 self.objects.remove(&(bucket.clone(), key.clone()));
                 Outcome::Done
@@ -308,7 +326,7 @@ impl World {
             .filter(|t| {
                 matches!(
                     t["effect"]["effect"].as_str(),
-                    Some("send" | "upload" | "mint")
+                    Some("send" | "upload" | "mint" | "put_staged_api")
                 )
             })
             .map(|t| {
@@ -320,6 +338,11 @@ impl World {
                 };
                 let what = match e["effect"].as_str() {
                     Some("mint") => "POST /tokens".to_owned(),
+                    Some("put_staged_api") => format!(
+                        "PUT /r2/buckets/{}/objects/{}",
+                        e["bucket"].as_str().unwrap_or(""),
+                        e["object"].as_str().unwrap_or("")
+                    ),
                     _ => e["what"].as_str().unwrap_or("").replace(&acct, ""),
                 };
                 (key, what.replace("/accounts/<account>", ""))
@@ -392,6 +415,7 @@ fn executor() -> Executor {
         forward_to: None,
         now_ms: NOW,
         offer: offer(),
+        bound: None,
     }
 }
 
@@ -520,6 +544,89 @@ fn an_approved_plan_mints_reads_applies_and_revokes_in_order() {
     w.check(
         "execute-applied",
         include_str!("../../fixtures/transcripts/execute-applied.json"),
+    );
+}
+
+#[test]
+fn a_publish_to_a_bucket_the_worker_does_not_bind_goes_through_the_api() {
+    let mut w = World::before();
+    let inputs = inputs(&mut w);
+    let digest = digest(&inputs);
+    let job = Execute {
+        // The Worker running this binds none of the space's buckets yet: the site's bucket is
+        // bound by the Worker the plan uploads last.
+        executor: Executor {
+            bound: Some(vec!["another-bucket".into()]),
+            ..executor()
+        },
+        id: "p1".into(),
+        inputs,
+        approved: digest,
+        person: "owner".into(),
+        today: Day(20_791),
+    };
+    let out = drive(job, &mut |e| w.answer(e)).result.unwrap();
+    assert_eq!(out.status, Status::Applied, "{out:#?}");
+    let calls = w.calls();
+    let put = |k: &str| {
+        (
+            "tok-write".to_owned(),
+            format!("PUT /r2/buckets/space-site/objects/{k}"),
+        )
+    };
+    assert!(calls.contains(&put("index.html")), "{calls:#?}");
+    assert!(calls.contains(&put("404.html")), "{calls:#?}");
+    // The objects land before the Worker that binds the bucket is uploaded.
+    let at = |c: &(String, String)| calls.iter().position(|x| x == c).unwrap();
+    assert!(
+        at(&put("index.html"))
+            < at(&(
+                "tok-write".to_owned(),
+                "PUT /workers/scripts/space".to_owned()
+            ))
+    );
+    // The write token carries R2 write, and is revoked.
+    let minted = w
+        .transcript
+        .iter()
+        .filter(|t| t["effect"]["effect"] == "mint")
+        .count();
+    assert_eq!(minted, 2);
+    assert!(!left_behind(&out.tokens));
+    assert!(
+        w.objects
+            .contains_key(&("space-site".to_owned(), "index.html".to_owned()))
+    );
+}
+
+#[test]
+fn only_the_buckets_a_worker_does_not_bind_are_written_through_the_api() {
+    let mut w = World::before();
+    let inputs = inputs(&mut w);
+    let space = pigeon_spaces_host::Space::load(RECORD, SETTINGS, &offer(), &|_| None).unwrap();
+    let got = drive(
+        ReadAccount {
+            account: ACCOUNT.into(),
+            record: space.record.clone(),
+            settings: space.settings.clone(),
+            worker: Some("space".into()),
+            key: Key::Run,
+        },
+        &mut |e| w.answer(e),
+    )
+    .result
+    .unwrap();
+    let plan = space
+        .plan(&got.read, inputs.site.as_ref(), None, Day(20_791), vec![])
+        .unwrap();
+    assert_eq!(super::executor::unbound(&plan, None), Vec::<String>::new());
+    assert_eq!(
+        super::executor::unbound(&plan, Some(&["space-site".into()])),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        super::executor::unbound(&plan, Some(&[])),
+        vec!["space-site".to_owned()]
     );
 }
 

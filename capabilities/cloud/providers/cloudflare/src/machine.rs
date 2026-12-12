@@ -66,6 +66,17 @@ pub enum Effect {
         content_type: String,
         cache_control: Option<String>,
     },
+    /// [`Effect::PutStaged`] through the API with `with`, for a bucket the Worker running the
+    /// job does not bind (a site moving to a new bucket: the Worker that binds it is uploaded
+    /// after the publish); answered [`Outcome::Done`].
+    PutStagedApi {
+        bucket: String,
+        key: String,
+        sha256: String,
+        content_type: String,
+        cache_control: Option<String>,
+        with: Key,
+    },
     /// Delete an object; answered [`Outcome::Done`].
     Delete { bucket: String, key: String },
     /// Upload a Worker: `request` carries the metadata part; the runtime adds the bundle's
@@ -149,6 +160,16 @@ impl Effect {
                 sha256,
                 ..
             } => json!({"effect": "put_staged", "bucket": bucket, "object": key, "sha256": sha256}),
+            Effect::PutStagedApi {
+                bucket,
+                key,
+                sha256,
+                with,
+                ..
+            } => json!({
+                "effect": "put_staged_api", "bucket": bucket, "object": key, "sha256": sha256,
+                "key": with
+            }),
             Effect::Delete { bucket, key } => {
                 json!({"effect": "delete", "bucket": bucket, "object": key})
             }

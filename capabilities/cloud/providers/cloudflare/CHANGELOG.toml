@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.7.0"
+breaking = true
+summary = "A publish to a bucket the Worker running the executor does not bind goes through the API (found rolling out 0.17.1: a site moving to a new bucket failed with `the Worker has no binding for bucket`, the Worker that binds it being uploaded after the publish). `Executor::bound` names the buckets the running Worker binds (none: every bucket); `executor::unbound` lists the plan's publish buckets it does not name, and the run's write token then carries `Workers R2 Storage Write`. `RunPlan::unbound`: those buckets, written with `Effect::PutStagedApi` (the staged bytes put by the runtime through `PUT /r2/buckets/{bucket}/objects/{key}` with the run's token) and their deletes sent as calls."
+migration = "Build `Executor` with `bound` (`None` keeps the behaviour before) and `RunPlan` with `unbound` (`Vec::new()`); a `match` on `Effect` adds `Effect::PutStagedApi { .. }`."
+
+[[entry]]
 version = "0.6.0"
 breaking = true
 summary = "Imported buckets and the importer's CPU (plan.md S2, S5; spaces.plan 0.10.0). `bindings_for` binds each of the step's imported buckets as `IMPORTED_<n>` (never one of the roles). `Account::upload_worker_migrating` takes `cpu_ms`, sent as `limits.cpu_ms` in the upload's metadata; `apply::cpu_ms_for` asks `IMPORTER_CPU_MS` (300000, five minutes) for a Worker with an importer. `Account::bucket_lifecycle`, `expire_bucket` (one rule, `pigeon-expire`, deleting every object a day after it was written) and `delete_bucket` (gone already is done), applied for `Step::ExpireBucket` and `Step::DeleteBucket`; the read reads the lifecycle of each `[buckets] expiring` bucket the account holds (`Reading::lifecycle`, `types::LifecycleRule`)."

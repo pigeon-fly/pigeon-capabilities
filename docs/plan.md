@@ -2426,6 +2426,15 @@ and 0.15.0 refused `public`/`gated`, so no step existed. 0.17.1 reads the old pa
 
 0.15.0, 0.16.0 and 0.17.0 are never pinned for this step: they refuse the pair.
 
+**Found at windy-glue's step 2 (2026-12-12): 0.17.2.** Step 2 failed after creating
+`windy-glue-site`: "the Worker has no binding for bucket windy-glue-site", 0 of 236 objects
+put. The executor writes a publish through the running Worker's bindings, and the Worker that
+binds the new bucket is uploaded last. 0.17.2 has the executor name the buckets its Worker
+binds; a publish to another goes through the R2 object API on the run's write token, which
+then carries R2 write. The site is in the new bucket before the Worker serving from it is
+uploaded. The step is the same with 0.17.2 in place of 0.17.1; 0.17.2 plans as 0.17.1 does, so
+step 1 from a 0.17.1 Worker is proposed with this pigeon.
+
 **Rollout** (as amended by 0.17.1 above).
 
 1. Release the runtime.
