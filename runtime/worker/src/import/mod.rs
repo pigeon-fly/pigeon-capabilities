@@ -96,6 +96,13 @@
 //! - **Scans** (plan.md V0). A job with `scan` is admitted as any start; the machine only asks
 //!   `list` (and `record`), and the run's record keeps what it has found beside `progress`
 //!   (`Queued::scan`, with its top-level prefixes: the shared read takes its counts alone).
+//! - **Found live on 0.13.2** (release 0.13.3, plan.md V9 to V12). A manifest part written
+//!   before an isolate was lost, and so before the snapshot, is found again with the same keys
+//!   and kept ([`Host::write`]). A run stepped alone (`deferred`) gives the next alarm to the
+//!   others (`RunRow::alone_ms`). One object's stage or put of parts ends within
+//!   [`STAGE_MAX_MS`] or fails `too_slow`, and a failed range is read again in place
+//!   ([`RANGE_RETRIES`]). An alarm that began and never ended is noted on the runs the next
+//!   one steps (`buckets.import::codes::ALARM_LOST`).
 //!
 //! Limits that shape it (Cloudflare's, as of this writing; check them on a live Worker):
 //! a Worker isolate has 128 MB of memory, so an object of up to 16 MiB is held whole, or, for
@@ -128,7 +135,7 @@ use pigeon_buckets_import::{
 };
 use pigeon_content::{Blake3, Kind, Known, Metrics, Verdict, simhash, sniff, valid_sha256};
 use pigeon_content_archive::Directory;
-use pigeon_content_manifest::{Report, RunState, Scan, Timings};
+use pigeon_content_manifest::{ManifestLine, Report, RunState, Scan, Timings};
 use pigeon_kit::machine::{Common, Offered, Progress, Reply, Resume, decide_resume};
 use pigeon_kit::problem::Code;
 use pigeon_kit::{Problem, Problems, Requirement, Run, Snapshot, Step};
@@ -182,6 +189,15 @@ pub const SLICE_EFFECTS: usize = 2_000;
 /// objects are round trips to the source and R2, so eight at once take about an eighth of the
 /// time; a large object waiting for memory holds one of the eight.
 pub const WINDOW: u32 = 8;
+/// The longest one object's stage or put of parts goes on (0.13.3): 12 minutes, under an
+/// alarm's 15, checked before each part. Past it the upload is aborted and the object fails
+/// `buckets.import::codes::TOO_SLOW`, asked of a person: the run does not ask it again, and
+/// the alarm is not cut off with it in hand (seen live on 0.13.2, a source at 1 to 5 MB/s).
+pub const STAGE_MAX_MS: i64 = 12 * 60 * 1000;
+/// How many times a ranged read of a large object after its first is tried again in place
+/// (0.13.3), paused as the machine pauses a failed effect (`buckets.import::BACKOFF_MS`), so a
+/// `503 SlowDown` or a lost connection does not start the object again.
+pub const RANGE_RETRIES: usize = 3;
 /// How long the alarm waits, with no run to step, before it looks for kept runs again.
 pub const SWEEP_MS: i64 = 60 * 60 * 1000;
 /// Where large objects are staged in the content bucket, by run.
@@ -201,6 +217,44 @@ pub const IMPORT: Code = Code::new("runtime.import");
 
 fn problem(message: impl Into<String>) -> Problems {
     Problems::one(Problem::error(IMPORT, message))
+}
+
+/// The problem of an object not staged or put within [`STAGE_MAX_MS`]: for a person, so the
+/// run does not ask it again (0.13.3).
+fn too_slow(what: &str, key: &str, size: u64, ms: i64) -> Problems {
+    Problems::one(
+        Problem::error(
+            pigeon_buckets_import::codes::TOO_SLOW,
+            format!(
+                "{key} ({size} bytes) was not {what} within {} min: left for a run that \
+                 stages across alarms",
+                ms / 60_000
+            ),
+        )
+        .ask_person(),
+    )
+}
+
+/// Notes on a run's timings that the host's last alarm, begun at `began_ms`, never ended
+/// (0.13.3): counted under `buckets.import::codes::ALARM_LOST`, with when, as a failure's
+/// problem is (`Timings::note`).
+fn note_alarm_lost(t: &mut Timings, began_ms: i64) {
+    let code = pigeon_buckets_import::codes::ALARM_LOST;
+    let code = code.as_str();
+    if t.problems.contains_key(code) || t.problems.len() < pigeon_content_manifest::PROBLEMS_MAX {
+        let n = t.problems.entry(code.to_owned()).or_default();
+        *n = n.saturating_add(1);
+    }
+    let s = began_ms.rem_euclid(86_400_000) / 1000;
+    t.note(
+        code,
+        &format!(
+            "an alarm begun at {:02}:{:02}:{:02} UTC never ended",
+            s / 3600,
+            s / 60 % 60,
+            s % 60
+        ),
+    );
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -475,10 +529,22 @@ pub struct Host<'a, D, S, C, F, K> {
     /// For tests: the most bytes the runs of an alarm held at once, and whether any was
     /// admitted past the budget because every run waited.
     pub measure: Option<&'a std::cell::Cell<(u64, bool)>>,
+    /// The longest one object's stage or put of parts goes on: [`STAGE_MAX_MS`].
+    pub stage_max_ms: i64,
     /// The records kept in this alarm, as written: summed by [`Host::refresh`] without
     /// reading them again. None outside an alarm.
     kept: RefCell<Option<BTreeMap<String, Queued>>>,
+    /// When the alarm before this one began, when it never ended (0.13.3): noted on each run
+    /// this one steps.
+    lost: Option<i64>,
+    /// Manifest parts found already written with the same keys (0.13.3), by run: the lines
+    /// the run decided again and the lines there, told to the run ([`Import::part_there`]).
+    there: RefCell<Vec<PartThere>>,
 }
+
+/// A manifest part found already written with the same keys: its run, the lines asked to be
+/// written, and the lines there.
+type PartThere = (String, Vec<ManifestLine>, Vec<ManifestLine>);
 
 impl<'a, D, S, C, F, K> Host<'a, D, S, C, F, K>
 where
@@ -524,7 +590,10 @@ where
             large_at_once: together::LARGE_AT_ONCE,
             window: WINDOW,
             measure: None,
+            stage_max_ms: STAGE_MAX_MS,
             kept: RefCell::new(None),
+            lost: None,
+            there: RefCell::default(),
         }
     }
 
@@ -560,7 +629,10 @@ where
             large_at_once: self.large_at_once,
             window: self.window,
             measure: self.measure,
+            stage_max_ms: self.stage_max_ms,
             kept: RefCell::new(None),
+            lost: self.lost,
+            there: RefCell::default(),
         }
     }
 
@@ -721,6 +793,7 @@ where
         row.answer = None;
         row.wake_ms = None;
         row.deferred = false;
+        row.alone_ms = None;
         row.updated_ms = self.clock.now_ms();
         self.db.put_row(&row)?;
         self.drop_stage(&row.run).await;
@@ -901,8 +974,27 @@ where
             Counted::new(self.content, &t.sent),
             Counted::new(self.fetch, &t.sent),
         );
-        let host = self.counted(&state, &content, &fetch);
+        // A lost alarm seen (0.13.3): one that began and never ended (its isolate lost) is
+        // noted on each run this one steps.
+        let lost = self
+            .db
+            .alarm_began(self.clock.now_ms())
+            .unwrap_or_else(|e| {
+                crate::log(&format!("import: the alarm's start was not kept: {e}"));
+                None
+            });
+        if let Some(at) = lost {
+            crate::log(&format!(
+                "import: the alarm begun at {} never ended",
+                pigeon_kit::env::format_time(at)
+            ));
+        }
+        let mut host = self.counted(&state, &content, &fetch);
+        host.lost = lost;
         let next = host.step_due(&t).await;
+        if let Err(e) = self.db.alarm_ended(self.clock.now_ms()) {
+            crate::log(&format!("import: the alarm's end was not kept: {e}"));
+        }
         if let Some(m) = self.measure {
             let (peak, forced) = m.get();
             m.set((peak.max(t.peak.get()), forced || t.forced.get()));
@@ -928,9 +1020,23 @@ where
             .filter(|r| r.due(start))
             .collect();
         due.sort_by_key(|r| r.updated_ms);
-        // A run whose batch did not fit the last alarm's subrequests goes alone in this one.
-        if let Some(i) = due.iter().position(|r| r.deferred) {
-            due = vec![due.swap_remove(i)];
+        // A run whose batch did not fit the last alarm's subrequests goes alone in this one;
+        // the alarm after a lone one is the others', without it (0.13.3: fair turns, so a run
+        // of large objects, deferred by each lone alarm, does not starve the others).
+        match due.iter().position(|r| r.alone_ms.is_some()) {
+            Some(i) if due.len() > 1 => {
+                let mut lone = due.remove(i);
+                lone.alone_ms = None;
+                self.db.put_row(&lone)?;
+            }
+            _ => match due.iter().position(|r| r.deferred) {
+                Some(i) => {
+                    let mut lone = due.swap_remove(i);
+                    lone.alone_ms = Some(start);
+                    due = vec![lone];
+                }
+                None => due.iter_mut().for_each(|r| r.alone_ms = None),
+            },
         }
         due.truncate(self.at_once.max(1));
         t.active.set(due.len());
@@ -1073,6 +1179,9 @@ where
             return Ok(true);
         };
         run.machine.set_width(self.window);
+        if let Some(at) = self.lost {
+            note_alarm_lost(&mut run.machine.timings, at);
+        }
         // The time any of its effects is under way this slice (plan.md V1), counted once.
         run.machine.busy(0);
         let busy = Busy::default();
@@ -1175,6 +1284,7 @@ where
                             }
                         }
                     }
+                    self.tell_parts_there(&mut run);
                     if each.is_empty() {
                         // Nothing under way: what is left is asked again in the next slice.
                         break None;
@@ -1269,6 +1379,7 @@ where
                 let now = row.updated_ms;
                 row.unkept = row.unkept.saturating_add(1);
                 let due = row.wake_ms.is_some()
+                    || self.lost.is_some()
                     || row.unkept >= self.keep_slices
                     || row.kept_ms.is_none_or(|k| now.saturating_sub(k) >= KEEP_MS);
                 let kept = due && self.keep(&row.run, Status::Running, progress, None).await;
@@ -1279,6 +1390,22 @@ where
                 self.db.put_row(&row)?;
                 Ok(kept)
             }
+        }
+    }
+
+    /// Tells `run` of each manifest part of its found already written with the same keys
+    /// ([`Host::write`], [`Import::part_there`]).
+    fn tell_parts_there(&self, run: &mut Run<Import>) {
+        let mine: Vec<PartThere> = {
+            let mut there = self.there.borrow_mut();
+            let (mine, others) = std::mem::take(&mut *there)
+                .into_iter()
+                .partition(|(r, ..)| *r == run.run);
+            *there = others;
+            mine
+        };
+        for (_, wrote, there) in mine {
+            run.machine.part_there(&wrote, &there);
         }
     }
 
@@ -1342,6 +1469,7 @@ where
                     let ms = u64::try_from(now.saturating_sub(at)).unwrap_or(0);
                     let bytes = done.as_ref().map_or(0, |(_, n)| *n);
                     run.machine.timed(self.timed_as(ask, bytes), ms, bytes);
+                    self.tell_parts_there(run);
                     done.map(|(a, _)| a)
                 }
             };
@@ -1894,7 +2022,9 @@ where
                 member: None,
                 ..
             } => {
-                let metrics = self.stage(job, key, *size, *fingerprint).await?;
+                let metrics = self
+                    .stage(job, key, *size, *fingerprint, self.clock.now_ms())
+                    .await?;
                 let read = metrics.size;
                 Ok((Some(Answer::Staged { metrics }), read))
             }
@@ -2034,6 +2164,7 @@ where
         key: &str,
         size: u64,
         print: bool,
+        began: i64,
     ) -> Result<Metrics, Problems> {
         let run = &job.run;
         let slot = held_key(run, key);
@@ -2066,7 +2197,7 @@ where
         let part = (self.part_of)(size).max(1);
         if job.dry_run {
             let (size, _) = self
-                .stage_parts(src, key, part, None, first, &mut hasher)
+                .stage_parts(src, (key, size), part, None, first, &mut hasher, began)
                 .await?;
             let metrics = hasher.metrics(size, mime, kind);
             self.scratch.borrow_mut().insert(
@@ -2085,7 +2216,15 @@ where
             .await
             .map_err(problem)?;
         let parts = self
-            .stage_parts(src, key, part, Some((&stage, &upload)), first, &mut hasher)
+            .stage_parts(
+                src,
+                (key, size),
+                part,
+                Some((&stage, &upload)),
+                first,
+                &mut hasher,
+                began,
+            )
             .await;
         let (size, parts) = match parts {
             Ok(p) => p,
@@ -2120,14 +2259,21 @@ where
     /// run), it is dropped once hashed. A read shorter than asked is the object's last. Both
     /// futures are awaited to the end before a failure is answered, so the caller's abort
     /// comes after the last part. Answers the size and the parts uploaded.
+    ///
+    /// Two limits (0.13.3): before each part, the time since `began` (the stage's, or its
+    /// put's): at [`Host::stage_max_ms`] it is given up as too slow ([`too_slow`]); and a range
+    /// that fails is tried again in place, up to [`RANGE_RETRIES`] times, paused as the
+    /// machine pauses a failed effect, so the object is not started again for it.
+    #[allow(clippy::too_many_arguments)]
     async fn stage_parts(
         &self,
         src: &pigeon_buckets_s3::Source,
-        key: &str,
+        (key, listed): (&str, u64),
         part: u64,
         into: Option<(&str, &str)>,
         first: Vec<u8>,
         hasher: &mut Hashes,
+        began: i64,
     ) -> Result<(u64, Vec<(u16, String)>), Problems> {
         let s3 = self.s3();
         let env = self.clock.env();
@@ -2138,9 +2284,22 @@ where
                 if want == 0 {
                     return Ok(None);
                 }
-                s3.read(env, src, key, at, want)
-                    .await
-                    .map(|b| Some((want, b.unwrap_or_default())))
+                let mut tries = 0;
+                loop {
+                    match s3.read(env, src, key, at, want).await {
+                        Ok(b) => return Ok(Some((want, b.unwrap_or_default()))),
+                        Err(p) if tries < RANGE_RETRIES && !self.late(began) => {
+                            let pauses = pigeon_buckets_import::BACKOFF_MS;
+                            let ms = pauses[tries.min(pauses.len() - 1)];
+                            crate::log(&format!(
+                                "import: a range of {key} at {at} is read again in {ms} ms: {p}"
+                            ));
+                            self.fetch.pause(ms).await;
+                            tries += 1;
+                        }
+                        Err(p) => return Err(p),
+                    }
+                }
             }
         };
         let mut parts = Vec::new();
@@ -2149,6 +2308,9 @@ where
         let mut held = first;
         let mut number = 0u16;
         loop {
+            if self.late(began) {
+                return Err(too_slow("staged", key, listed, self.stage_max_ms));
+            }
             // A part larger than the first read: filled before it goes up.
             while more && (held.len() as u64) < part {
                 let Some((want, b)) = read(size, part - held.len() as u64).await? else {
@@ -2211,6 +2373,11 @@ where
         Ok((size, parts))
     }
 
+    /// Whether an object's stage or put that began at `began` is past [`Host::stage_max_ms`].
+    fn late(&self, began: i64) -> bool {
+        self.clock.now_ms().saturating_sub(began) >= self.stage_max_ms
+    }
+
     /// The object or member run `job` holds for `from`, staged again from the source when
     /// the isolate lost it (an object of `size` bytes, so in the same parts); refused when
     /// the source's bytes are not the ones decided on. A zip being walked is held at its
@@ -2221,6 +2388,7 @@ where
         from: Held<'_>,
         size: u64,
         sha256: &str,
+        began: i64,
     ) -> Result<Staged, Problems> {
         let run = &job.run;
         let name = from.name();
@@ -2242,7 +2410,7 @@ where
             None => {
                 match from {
                     Held::Object(key) => {
-                        self.stage(job, key, size, job.fingerprints).await?;
+                        self.stage(job, key, size, job.fingerprints, began).await?;
                     }
                     Held::Member(key, index) => {
                         self.stage_member(job, key, index, u64::MAX, job.fingerprints)
@@ -2288,7 +2456,8 @@ where
             .is_some_and(|s| s.from() == key);
         if !in_hand {
             // A zip opened is held whole, so its listed size is no matter: a chunk's.
-            self.stage(job, key, self.chunk, false).await?;
+            self.stage(job, key, self.chunk, false, self.clock.now_ms())
+                .await?;
         }
         let Some(staged) = self.scratch.borrow_mut().remove(&object) else {
             return Err(problem("the zip was not staged"));
@@ -2344,7 +2513,10 @@ where
             .get(&zip)
             .is_some_and(|s| matches!(s, Staged::Zip { from, .. } if from == key));
         if !walked {
-            let sha = self.stage(job, key, self.chunk, false).await?.sha256;
+            let sha = self
+                .stage(job, key, self.chunk, false, self.clock.now_ms())
+                .await?
+                .sha256;
             self.open(job, key, &sha).await?;
         }
         let bytes = {
@@ -2407,7 +2579,9 @@ where
         blake3: Option<&str>,
     ) -> Result<(), Problems> {
         let from = held.key();
-        let staged = self.staged(job, held, size, sha256).await?;
+        // Its time, staged again or not, is one effect's (0.13.3).
+        let began = self.clock.now_ms();
+        let staged = self.staged(job, held, size, sha256, began).await?;
         let b3 = staged.metrics().blake3.clone();
         if let (Some(asked), Some(held)) = (blake3, b3.as_deref())
             && asked != held
@@ -2454,8 +2628,12 @@ where
                 if self.content.head(key).await.map_err(problem)?.is_some() {
                     return self.already(key, size, sha256, b3).await;
                 }
-                self.copy_parts(&stage, key, size, (sha256, b3), &metrics.mime)
-                    .await?;
+                self.copy_parts(&stage, key, size, (sha256, b3), &metrics.mime, began)
+                    .await
+                    .map_err(|e| match e {
+                        Copied::TooSlow => too_slow("put", from, size, self.stage_max_ms),
+                        Copied::Failed(p) => p,
+                    })?;
             }
         }
         self.already(key, size, sha256, b3).await?;
@@ -2474,7 +2652,8 @@ where
     /// V2), hashing on the way; completed only when the bytes are `sha256`'s. Part *n* goes up
     /// while part *n+1* of the stage is read (plan.md T3: two parts in hand at most). The
     /// content bucket is bound to the Worker as R2, which has no copy: the bytes cross the
-    /// network again (see plan.md, "Found on the way (T3)").
+    /// network again (see plan.md, "Found on the way (T3)"). Given up before a part once
+    /// [`Host::stage_max_ms`] has passed since `began` (0.13.3), the upload aborted.
     async fn copy_parts(
         &self,
         stage: &str,
@@ -2482,12 +2661,14 @@ where
         size: u64,
         (sha256, blake3): (&str, Option<&str>),
         mime: &str,
-    ) -> Result<(), Problems> {
+        began: i64,
+    ) -> Result<(), Copied> {
         let upload = self
             .content
             .start_multipart(key, mime, Some(sha256), blake3)
             .await
-            .map_err(problem)?;
+            .map_err(|e| Copied::Failed(problem(e)))?;
+        let slow = Cell::new(false);
         let mut hasher = Sha256::new();
         let mut parts = Vec::new();
         let part = (self.part_of)(size).max(1);
@@ -2504,6 +2685,10 @@ where
             let mut offset = 0u64;
             let mut number = 1u16;
             while let Some(bytes) = held.take() {
+                if self.late(began) {
+                    slow.set(true);
+                    return Err(format!("{key} was not put in time"));
+                }
                 hasher.update(&bytes);
                 let end = offset + bytes.len() as u64;
                 let next = async {
@@ -2534,16 +2719,22 @@ where
             if let Err(x) = self.content.abort_multipart(key, &upload).await {
                 crate::log(&format!("import: upload to {key} not aborted: {x}"));
             }
-            return Err(problem(e));
+            return Err(if slow.get() {
+                Copied::TooSlow
+            } else {
+                Copied::Failed(problem(e))
+            });
         }
         self.content
             .complete_multipart(key, &upload, parts)
             .await
-            .map_err(problem)
+            .map_err(|e| Copied::Failed(problem(e)))
     }
 
     /// Writes a manifest part, create-only (the same bytes again is done), and indexes its
-    /// lines that hold bytes in the space. A dry run indexes nothing.
+    /// lines that hold bytes in the space. A dry run indexes nothing. A part already there
+    /// with other bytes but the same keys is the one an earlier try wrote (0.13.3): its lines
+    /// are indexed and told to the run, not the new ones.
     async fn write(&self, job: &JobSpec, key: &str, body: &str) -> Result<(), Problems> {
         let bytes = body.as_bytes().to_vec();
         let sha = sha256_hex(&bytes);
@@ -2552,17 +2743,45 @@ where
             .create(key, bytes, "application/x-ndjson", Some(&sha), None)
             .await
             .map_err(problem)?;
+        let parse = |text: &str| {
+            pigeon_content_manifest::parse(text)
+                .map_err(|(n, e)| problem(format!("line {n} of {key} does not read: {e}")))
+        };
+        let mut lines = None;
         if !made {
             let there = self.content.get(key).await.map_err(problem)?;
             if there.as_deref() != Some(body.as_bytes()) {
-                return Err(problem(format!("another part is at {key}")));
+                // Written before the isolate was lost, and before the run's snapshot (0.13.3):
+                // the run decided the same objects again, maybe otherwise (the index holds
+                // them now). The same keys in the same order is that part: its lines are kept,
+                // and the run is told them. Other keys are another writer's.
+                let another = || problem(format!("another part is at {key}"));
+                let there = there
+                    .and_then(|b| String::from_utf8(b).ok())
+                    .ok_or_else(another)?;
+                let theirs = parse(&there).map_err(|_| another())?;
+                let mine = parse(body)?;
+                let ids = |ls: &[ManifestLine]| ls.iter().map(|l| l.id.clone()).collect::<Vec<_>>();
+                if ids(&theirs) != ids(&mine) {
+                    return Err(another());
+                }
+                crate::log(&format!(
+                    "import {}: {key} was written before; its lines are kept",
+                    job.run
+                ));
+                self.there
+                    .borrow_mut()
+                    .push((job.run.clone(), mine, theirs.clone()));
+                lines = Some(theirs);
             }
         }
         if job.dry_run {
             return Ok(());
         }
-        let lines = pigeon_content_manifest::parse(body)
-            .map_err(|(n, e)| problem(format!("line {n} of {key} does not read: {e}")))?;
+        let lines = match lines {
+            Some(l) => l,
+            None => parse(body)?,
+        };
         for l in lines {
             let holds = matches!(
                 l.verdict,
@@ -2592,6 +2811,13 @@ where
         }
         Ok(())
     }
+}
+
+/// Why a put's copy of parts did not end.
+enum Copied {
+    /// Past [`Host::stage_max_ms`] (0.13.3).
+    TooSlow,
+    Failed(Problems),
 }
 
 /// Where the run of `row` is kept: at `shard_key` for a shard of a sharded run.

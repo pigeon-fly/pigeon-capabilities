@@ -2177,6 +2177,13 @@ crate. No snapshot, record or planning change: 0.13.3 plans from 0.13.0. `bucket
 | V11: a stage that fits an alarm | `import::stage_parts`, `copy_parts`, `ports::Fetch`, `buckets.import` (a problem code) | Three parts. **A deadline:** a stage or put of parts checks the time before each part. At `STAGE_MAX_MS` (12 minutes, under the alarm's 15), it aborts the multipart upload and answers a problem `import.too_slow` with `Next::AskPerson`, which the machine does not retry and counts as `failed` with the object's key and size. **Ranges retried in place:** a ranged read that fails (`503 SlowDown`, a connection lost) is tried again up to 3 times, 250 ms then 5 s apart, without starting the object again. **A guide for `skip_over`:** the run's record gains the large-object read rate (`stage_large` bytes over its time), and the console's start form suggests a `skip_over` that fits 10 minutes at that rate. | A source answering 1 MB/s: a 2 GiB object fails `too_slow` within 12 minutes, the alarm goes on, the run ends with it listed among failures; a range failing twice then answering is staged without starting again; the form suggests a `skip_over` |
 | V12: a lost alarm seen | `runtime.rs` (`Importer::alarm`), `import` (`Timings::note`) | The Importer keeps `began_ms` and `ended_ms` of its last alarm in SQLite. An alarm that finds the last one began and never ended notes `import.alarm_lost` on each run it steps, with the time ("an alarm begun at 15:48:20 never ended"), kept as the problem's message (0.12.1). The run's record and the console then show it. The executor's watch logs each `/wake` that found no alarm. | A test that begins an alarm, drops it, and runs the next: the run's record carries `import.alarm_lost` with its time |
 
+**Built for 0.13.3** (not yet released; buckets.import 0.4.5, web.console 0.10.4): V9 to V12
+as above. The codes are `buckets.import.too_slow` and `buckets.import.alarm_lost`. The
+large-object read rate is taken from the record's timings (`stage_large`), not a field of its
+own; the console says it with each run's timings and its start form suggests the `skip_over`
+from the newest run that staged a large object. A range is tried again up to 3 times after its
+first try (pauses 250 ms, 5 s, 5 s), and only ranges after an object's first read.
+
 **Order.** V9 and V10 first: each stops a run outright. Then V11, then V12. All four go in one
 release, 0.13.3, rolled out to damp-jazz alone (the other spaces run no import). windy-glue's
 console needs no change: `import.too_slow` and `import.alarm_lost` show as problem codes, and

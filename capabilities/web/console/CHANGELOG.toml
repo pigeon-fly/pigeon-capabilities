@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.10.4"
+summary = "A guide for `skip_over` (runtime 0.13.3): `large_read_rate` is a run's large-object read rate (its `stage_large` bytes over that effect's time), said with its timings; the runs view's start form (`start_form_with`) suggests, from the newest run that staged a large object, the `skip_over` whose objects it reads in ten minutes (`SKIP_OVER_FITS_S`, `suggested_skip_over_mib`, `skip_over_guide`), as a line and the empty field's placeholder. `start_form` is unchanged. Not breaking."
+
+[[entry]]
 version = "0.10.3"
 summary = "Stop now (`RUN_HALT`, `may_halt`): a stopping run, its objects in hand not yet ended, is offered Stop now beside nothing else, here (`data-run-halt`) and on an approver's console for a trusted space's run (`RunCall::Halt`, `FEDERATION_RUN_HALT`, `REMOTE_RUN_HALT`, `data-remote-run-halt`; its digest names the call, as each does). The session is enough: it only narrows a stop already asked. Not breaking."
 

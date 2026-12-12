@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.13.3"
+summary = "Runtime 0.13.3: no change to `pigeon` (the importer's fixes V9 to V12: a manifest part repeatable after a lost isolate, fair turns between shards, a stage that fits an alarm, a lost alarm seen). `pigeon status` shows `buckets.import.too_slow` and `buckets.import.alarm_lost` among a run's problems as any other. Plans as 0.13.0."
+
+[[entry]]
 version = "0.13.2"
 summary = "Runtime 0.13.2: no change to `pigeon` (the importer's watch, Stop now, one large object at a time). Plans as 0.13.0."
 

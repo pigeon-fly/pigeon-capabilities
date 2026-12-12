@@ -1,0 +1,21 @@
+summary = "A stage the host gave up on as too slow (`buckets.import.too_slow`, asked of a person) is not asked again: the object is recorded failed at once with its key and size, counted a failure for good, and the run goes on (0.13.3)."
+start = { job = { run = "20261204-backblaze-home-a-example-source-bucket-0a1b2c", space = "home-a", source = { kind = "s3", account = "backblaze:home-a", endpoint = "https://s3.us-west-004.backblazeb2.com", region = "us-west-004", bucket = "example-source-bucket", prefix = "example/takeout-2025-12-29/" }, dest = { endpoint = "https://00000000000000000000000000000001.r2.cloudflarestorage.com", bucket = "example-backup-bucket" }, keys = ["example/takeout-2025-12-29/a.txt"] } }
+
+[[step]]
+expect.do = [{ effect = "record", file = "job" }, { effect = "record", file = "status" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/a.txt", size = 0 }]
+
+[[step]]
+outcome = { reply = "failed", problems = [{ code = "buckets.import.too_slow", message = "example/takeout-2025-12-29/a.txt was not staged within 12 min", next = "ask_person" }] }
+expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/a.txt", counters = { failed = 1 } } }, { effect = "checkpoint" }, { effect = "progress" }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.do = [{ effect = "record", file = "status" }, { effect = "record", file = "report", value = { timings = { problems = { "buckets.import.too_slow" = 1 }, effects = { stage = { failed = 1 } } } } }]
+
+[[step]]
+outcome = { reply = "done" }
+expect.done = { state = "done", counters = { listed = 1, failed = 1, uploaded = 0 }, failures = [{ origin = { key = "example/takeout-2025-12-29/a.txt" }, verdict = "failed", reason = "error", error = "buckets.import.too_slow: example/takeout-2025-12-29/a.txt was not staged within 12 min" }] }

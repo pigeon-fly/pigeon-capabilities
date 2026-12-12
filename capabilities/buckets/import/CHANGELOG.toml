@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.4.5"
+summary = "Runtime 0.13.3's machine side. A failure whose problem asks for a person (`Next::AskPerson`) is not asked again: the object is recorded `failed` at once and counted a failure for good. Two new codes: `buckets.import.too_slow` (a host gave up on an object's stage or put of parts that would not end within its alarm, asked with `ask_person`) and `buckets.import.alarm_lost` (a host's alarm began and never ended, noted on the runs it steps next). `Import::part_there`: a host that finds a manifest part already written with the same keys (its isolate lost after the write and before the snapshot) tells the run, whose counters and report lists are corrected to that part's lines. Not breaking: no snapshot, job or file changes."
+
+[[entry]]
 version = "0.4.4"
 summary = "A failed effect is asked again after a quarter of a second, then five (`BACKOFF_MS`, was two and ten): a source that fails each object's first read once (seen live) costs a quarter of a second an object. A failure also keeps the latest message of each problem code in the run's timings (`Timings::note`), for the space's own view. Not breaking."
 

@@ -1100,3 +1100,37 @@ fn a_scan_is_in_the_subject_and_refused_with_what_it_does_not_do() {
     let one: pigeon_buckets_import::JobSpec = serde_json::from_value(one).expect("a job");
     assert!(one.check().is_empty());
 }
+
+/// A part found already written with the same keys (0.13.3): the run's counters become those
+/// of the lines there, as if it had decided them, whatever it decided again after its lost
+/// isolate (here `unchanged` for what the part there says was uploaded or a duplicate).
+#[test]
+fn a_part_found_there_corrects_the_counters_to_its_lines() {
+    let mut fake = page(10);
+    let (r, _) = drive(&mut fake, job(), 1, 1, false);
+    let there: Vec<pigeon_content_manifest::ManifestLine> = fake
+        .parts
+        .iter()
+        .flat_map(|b| pigeon_content_manifest::parse(b).expect("a part"))
+        .collect();
+    let again: Vec<pigeon_content_manifest::ManifestLine> = there
+        .iter()
+        .cloned()
+        .map(|mut l| {
+            l.verdict = pigeon_content::Verdict::Unchanged;
+            l
+        })
+        .collect();
+    let mut m = Import::load(json!({ "job": job() })).expect("a start");
+    for l in &again {
+        m.tally.counters.listed += 1;
+        m.tally.counters.listed_bytes += l.size;
+        m.tally.record(l, false, false);
+    }
+    assert_ne!(json!(m.tally.counters), json!(r.counters));
+    m.part_there(&again, &there);
+    assert_eq!(json!(m.tally.counters), json!(r.counters));
+    // Kept again with the same lines: nothing changes.
+    m.part_there(&there, &there);
+    assert_eq!(json!(m.tally.counters), json!(r.counters));
+}

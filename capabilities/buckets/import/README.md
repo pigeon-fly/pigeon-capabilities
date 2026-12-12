@@ -65,10 +65,14 @@ Component `buckets.import`, layer 4 (Job), depending on `buckets`, `buckets.s3`,
   `stop`), the run stops after the objects in hand; when the next write would pass its grant's
   budget it stops before that object (`budget_spent`). Either way the report says `stopped`
   and the checkpoint resumes after the last finished key.
-- **Retries.** A failed effect is asked again after 2 s, then 10 s (or the problem's own
-  `retry` hint); after three tries an object is recorded `failed` and the run goes on, a
-  listing failure fails the run (`buckets.import.list`), and a lookup failure reads the page
-  without the index.
+- **Retries.** A failed effect is asked again after a quarter of a second, then 5 s (or the
+  problem's own `retry` hint); after three tries an object is recorded `failed` and the run
+  goes on, a listing failure fails the run (`buckets.import.list`), and a lookup failure reads
+  the page without the index. A failure asked of a person (`ask_person`, as a host's
+  `buckets.import.too_slow`) is not asked again: the object is recorded `failed` at once.
+- **A part found written.** A host that finds a manifest part already there with the same
+  keys (written before its isolate was lost, and so before the snapshot) keeps it and tells
+  the run (`Import::part_there`), whose counters become those of the lines there.
 - **Snapshots.** Schema 3 is the machine's state (the window's `window`, `width` and
   `spent_out` are left out while empty, so a run of one object at a time records as before); `RESUMES` is schemas 2 and 3, a schema 2
   snapshot migrated by moving its job's `instance` to `space`. The SHA-256 values seen in the
