@@ -181,6 +181,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   R2 object API on the run's write token, which then carries R2 write (cloud.cloudflare 0.7.0,
   transport 0.1.15). 0.17.1's step 2 failed with "the Worker has no binding for bucket": step
   through 0.17.2 instead.
+- 0.17.3 plans from 0.17.1 and itself (no planning crate changed): a failed run reads the
+  account again, as an applied one does. 0.17.2's step was refused at its run ("the plan changed
+  since it was made") because the failed step 2 had made a bucket the snapshot did not hold
+  until the hourly read. Carries 0.17.2's publish through the R2 API.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -236,3 +240,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.17.0 | `sha256:9f3259a6ebb749eb3cda19e673440e992f6483cdf98cbceb643b43ae36a6da38` |
 | 0.17.1 | `sha256:a644dde4b223dfaf6ab18b6e074967aaac56e029c3d5a9ffa247c388bd9e4bc8` |
 | 0.17.2 | `sha256:e68f757eb8d1a2cf9a0a8389df61778e4cac523d22b4ec2452caf0b0e471c3c9` |
+| 0.17.3 | `sha256:0006da121bc2e34140626a07b0594b32ace30d92b9a528aee72b2b2b2ea3a7e2` |
