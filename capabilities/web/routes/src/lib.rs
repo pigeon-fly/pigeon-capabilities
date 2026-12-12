@@ -18,6 +18,7 @@
 pub mod codes;
 pub mod compile;
 pub mod gate;
+pub mod handoff;
 pub mod names;
 pub mod resolve;
 pub mod table;
