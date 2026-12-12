@@ -2,8 +2,8 @@
 //! manifest.
 //!
 //! Layout in the bucket: public files at their site path (`index.html`, `story/photo.webp`),
-//! private files under `_private/` (not served yet), the runtime's own objects under
-//! `_pigeon/` (never part of a publish).
+//! private files under `_private/`, the runtime's own objects under `_pigeon/` (never part of
+//! a publish).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -165,6 +165,22 @@ pub fn lay_out(
     publish::lay_out(output, &statics, static_cache).map_err(|p| anyhow!("{p}"))
 }
 
+/// The lines `check` and `propose` print for the paths a publish of `new` over `old` makes
+/// public that only a signed-in reader could read before (`web.core`'s
+/// `publish::audience_changes`); none when there are none. `against` names `old`.
+pub fn made_public(old: Option<&Manifest>, new: &Manifest, against: &str) -> Vec<String> {
+    let changes = publish::audience_changes(old, new);
+    if changes.made_public.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec![format!(
+        "made public, against {against}: {} path(s) only a signed-in reader could read",
+        changes.made_public.len()
+    )];
+    lines.extend(changes.made_public.iter().map(|p| format!("  + /{p}")));
+    lines
+}
+
 /// Writes a build under `out`: `public/` (what is served), `private/` (kept apart), and
 /// `manifest.json`.
 pub fn write(out: &Path, built: &Built) -> Result<()> {
@@ -188,6 +204,34 @@ pub fn write(out: &Path, built: &Built) -> Result<()> {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    #[test]
+    fn a_path_made_public_is_named() {
+        let entry = pigeon_web::publish::Entry {
+            sha256: "0".repeat(64),
+            size: 1,
+            content_type: "text/html".into(),
+            cache_control: "x".into(),
+        };
+        let m = |keys: &[&str]| super::Manifest {
+            objects: keys
+                .iter()
+                .map(|k| ((*k).to_owned(), entry.clone()))
+                .collect(),
+            ..Default::default()
+        };
+        let old = m(&["index.html", "_private/notes/index.html"]);
+        let new = m(&["index.html", "notes/index.html"]);
+        assert_eq!(
+            super::made_public(Some(&old), &new, "the live site"),
+            [
+                "made public, against the live site: 1 path(s) only a signed-in reader could read",
+                "  + /notes/index.html"
+            ]
+        );
+        assert!(super::made_public(Some(&new), &new, "x").is_empty());
+        assert!(super::made_public(None, &new, "x").is_empty());
+    }
 
     use pigeon_web::ImageFacts;
 

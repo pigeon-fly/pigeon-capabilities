@@ -1605,6 +1605,17 @@ async fn main() -> Result<()> {
                     b.manifest.objects.len(),
                     b.manifest.digest()
                 );
+                // Against the last `pigeon build` here, when there is one (check reads no
+                // account; `propose` compares with the live site).
+                let last = root.join("target/site/manifest.json");
+                if let Some(old) = std::fs::read(&last)
+                    .ok()
+                    .and_then(|b| serde_json::from_slice::<site::Manifest>(&b).ok())
+                {
+                    for line in site::made_public(Some(&old), &b.manifest, "target/site") {
+                        println!("  {line}");
+                    }
+                }
             }
             for n in &r.space.notes {
                 println!("  note: {n}");
@@ -1662,6 +1673,11 @@ async fn main() -> Result<()> {
             let s = snapshot_for(&c, &r).await?;
             let plan = plan_with(&b, &s.read, vec![])?;
             print_plan(&plan);
+            if let Some(new) = &b.inputs.site {
+                for line in site::made_public(s.read.manifest.as_ref(), new, "the live site") {
+                    println!("{line}");
+                }
+            }
             let mine = PlanView::of(PIGEON, Some(s.read_at_ms), &plan, &b.offer);
             if !dry && !worth_proposing(&mine) {
                 return Ok(());
