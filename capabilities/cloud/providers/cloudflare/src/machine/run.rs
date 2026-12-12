@@ -11,6 +11,7 @@ use pigeon_kit::{Problem, Problems};
 use pigeon_spaces::host::{HostSettings, Location};
 use pigeon_spaces_host::Read;
 use pigeon_spaces_names::lend::Leases;
+use pigeon_spaces_plan::artifacts::{ArtifactsStep, SeenArtifacts, SeenQueue, SeenSubscription};
 use pigeon_spaces_plan::host::run::{Authorization, BUNDLE_FILES, BundleRef, in_order};
 use pigeon_spaces_plan::host::{Carries, HostPlan, HostStep, unsupported};
 use pigeon_spaces_plan::{Ledger, Step};
@@ -346,10 +347,81 @@ impl Running<'_> {
                 ));
                 self.read.trust_key = Some(public);
             }
+            HostStep::Artifacts(a) => self.artifacts(cx, a).map_err(|h| under(&a.line(), h))?,
             HostStep::Published { .. }
             | HostStep::LeasesWritten { .. }
             | HostStep::LendKeyMade { .. }
             | HostStep::TrustKeyMade { .. } => {}
+        }
+        Ok(())
+    }
+
+    /// One of the space's Artifacts parts made (plan.md A1); what it made is kept in the read,
+    /// so the Queue made first is the one its consumer and subscriptions name.
+    fn artifacts(&mut self, cx: &mut Script<'_>, a: &ArtifactsStep) -> Result<(), Halt> {
+        let job = self.job;
+        let api = Account::new(&job.account);
+        let key = &job.key;
+        let seen = self
+            .read
+            .account
+            .artifacts
+            .get_or_insert_with(Default::default);
+        let queue_id = |seen: &SeenArtifacts, queue: &str| {
+            seen.queue
+                .as_ref()
+                .map(|q| q.id.clone())
+                .ok_or_else(|| stop(format!("Queue {queue} is not there")))
+        };
+        match a {
+            ArtifactsStep::Namespace { namespace } => {
+                cx.call(api.create_namespace(namespace), key)?;
+                seen.namespace = true;
+            }
+            ArtifactsStep::Repo {
+                namespace,
+                repo,
+                default_branch,
+            } => {
+                cx.call(api.create_repo(namespace, repo, default_branch), key)?;
+                seen.repos.push(repo.clone());
+            }
+            ArtifactsStep::Fork {
+                namespace,
+                from,
+                repo,
+            } => {
+                cx.call(api.fork_repo(namespace, from, repo), key)?;
+                seen.repos.push(repo.clone());
+            }
+            ArtifactsStep::Queue { queue } => {
+                let q = cx.call(api.create_queue(queue), key)?;
+                seen.queue = Some(SeenQueue {
+                    id: q.queue_id,
+                    consumers: Vec::new(),
+                });
+            }
+            ArtifactsStep::Consumer { queue, worker } => {
+                let id = queue_id(seen, queue)?;
+                cx.call(api.add_consumer(&id, worker), key)?;
+                if let Some(q) = seen.queue.as_mut() {
+                    q.consumers.push(worker.clone());
+                }
+            }
+            ArtifactsStep::Subscribe {
+                queue,
+                namespace,
+                repo,
+            } => {
+                let id = queue_id(seen, queue)?;
+                cx.call(api.subscribe_pushes(&id, namespace, repo), key)?;
+                seen.subscriptions.push(SeenSubscription {
+                    id: String::new(),
+                    namespace: namespace.clone(),
+                    repo: repo.clone(),
+                    events: vec![pigeon_spaces_plan::artifacts::PUSHED.into()],
+                });
+            }
         }
         Ok(())
     }

@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.0"
+breaking = true
+summary = "Artifacts and Queues (plan.md A1, A2, A4): `artifacts`, the namespace, repository, fork, git-token and log (`tip`) endpoints, Queues, their consumers and the push event subscription (`push_subscription_body`, its source's shape read from the guide, not yet in the API reference); `scrub_tokens`. The read reads a space's Artifacts parts (`read::read_artifacts`) into `Account::artifacts`; a run makes each `HostStep::Artifacts`; the executor's read and write tokens carry the groups they need. `Effect::RepoToken` and `Outcome::RepoToken`: a repository's git token made with its value kept by the runtime, never in an outcome. `machine::git`: `RepoTokens` and `MainTip`, each on an account token minted for it and revoked."
+migration = "A `match` on `Effect` adds `Effect::RepoToken { .. }`, and on `Outcome` adds `Outcome::RepoToken { .. }`."
+
+[[entry]]
 version = "0.4.2"
 summary = "Email Routing off for a name (plan.md L, step 8): `Account::disable_routing(zone, name)`, `DELETE /zones/{zone}/email/routing/dns` with the name, Cloudflare's \"Disable Email Routing\" and the delete of what `enable_routing` posts; `Account::delete_dns_if_there` (a record already gone is done). `apply::calls` answers spaces.plan's `disable_email_routing` with that delete, then the delete of each record it lists that the read found, should the provider leave one."
 

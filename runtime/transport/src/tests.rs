@@ -337,3 +337,63 @@ fn a_secret_is_put_from_the_value_held_for_the_run() {
     assert!(matches!(o, Outcome::Failed { .. }), "{o:?}");
     assert_eq!(http.sent.borrow().len(), 1);
 }
+
+fn artifacts(r: &Request) -> Response {
+    if r.path.ends_with("/artifacts/namespaces/home-a/tokens") {
+        return Response::new(
+            200,
+            json!({"success": true, "result": {
+                "id": "rt1", "plaintext": "art_v2_x_secret?expires=1", "scope": "write",
+                "expires_at": "2026-12-12T18:00:00Z"
+            }})
+            .to_string(),
+        );
+    }
+    Response::new(
+        200,
+        json!({"success": true, "result": {"name": "home-a-work", "token": "art_v2_x_fork"}})
+            .to_string(),
+    )
+}
+
+#[test]
+fn a_git_token_is_kept_by_id_for_its_caller_and_a_forks_token_is_dropped() {
+    use pigeon_cloud_cloudflare::artifacts::Scope;
+    let http = Fake {
+        sent: RefCell::default(),
+        answer: artifacts,
+    };
+    let (objects, staged) = (Buckets::default(), Memory::default());
+    let mut r = runner(&http, &objects, &staged);
+    let o = pollster::block_on(r.answer(&Effect::RepoToken {
+        namespace: "home-a".into(),
+        repo: "home-a-work".into(),
+        scope: Scope::Write,
+        ttl_s: 3600,
+        key: Key::Run,
+    }));
+    assert_eq!(
+        o,
+        Outcome::RepoToken {
+            id: "rt1".into(),
+            scope: "write".into(),
+            expires_at: "2026-12-12T18:00:00Z".into(),
+        }
+    );
+    assert!(!format!("{o:?}").contains("secret"));
+    assert_eq!(
+        r.keys.take_repo_token("rt1").as_deref(),
+        Some("art_v2_x_secret?expires=1")
+    );
+    assert_eq!(r.keys.take_repo_token("rt1"), None);
+    let fork = Request::new(
+        Method::Post,
+        "/accounts/0/artifacts/namespaces/home-a/repos/home-a/fork",
+        Body::None,
+    );
+    let o = pollster::block_on(r.answer(&Effect::Send {
+        request: fork,
+        key: Key::Run,
+    }));
+    assert!(!format!("{o:?}").contains("art_v2_x_fork"), "{o:?}");
+}

@@ -49,6 +49,13 @@ Tools (read): `needs`, `mint_body`, `parse_name`, `sweep`, `ceiling`.
 | `set_mail_rule`, `remove_mail_rule` | — | Email Routing Rules Write |
 | `add_destination`, `remove_destination` | Email Routing Addresses Write | — |
 
+| `artifacts` (a host step): namespace, repository, fork | Artifacts Edit | — |
+| `artifacts` (a host step): Queue, consumer, subscription | Queues Write | — |
+
+A space whose repository is in Artifacts also reads Artifacts Read and Queues Read
+(`READ_ARTIFACTS`); its git tokens are made on Artifacts Edit, `main`'s tip read on Artifacts
+Read (`cloud.cloudflare`'s `machine::git`).
+
 Re-planning reads Account Settings, Workers Scripts, Workers R2 Storage and Email Routing
 Addresses on the account, and Zone, DNS, Workers Routes, Zone Settings and Email Routing Rules
 on each zone (all Read).

@@ -27,6 +27,10 @@ Component `spaces`, layer 1 (Core).
 - **Face**: `[[zone]]` and `[[borrow]]` carry `face`, `gate` (the default: the passkey gate
   until a visitor signs in, and for a borrowed name the lender's answer for a name never
   given) or `site` (public).
+- **Repo**: `repo` is `{ kind = "github", full_name }` or `{ kind = "artifacts", namespace,
+  repo }`. A space's Artifacts repository is its own: `namespace` and `repo` both equal the
+  space's id (`spaces.repo` otherwise); the namespace also holds its work fork, `<id>-work`
+  (plan.md A1).
 - `parse` / `to_toml`: the record as a person writes it.
 - `check::validate(record, others, rules)`: every problem, alone and against the other spaces'
   records (one home space; Workers, buckets, hosts and borrowed names claimed once; the

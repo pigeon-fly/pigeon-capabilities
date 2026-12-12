@@ -24,7 +24,9 @@ use serde_json::{Value, json};
 
 pub use mint::{Group, PermissionGroups, TTL_MAX_MS, TTL_MIN_MS, mint_body};
 pub use name::{Listed, Minted, Room, SOFT_CEILING, ceiling, listed, name, parse, sweep};
-pub use needs::{Needs, Scope, StepGroups, ZoneOf, group, needs, step_groups};
+pub use needs::{
+    Needs, READ_ARTIFACTS, Scope, StepGroups, ZoneOf, artifacts_groups, group, needs, step_groups,
+};
 pub use used::{
     MINT_SKEW_MS, Outcome, READ_TTL_MS, Status, TokenUse, WRITE_TTL_MS, left_behind, parent_key,
     skewed,

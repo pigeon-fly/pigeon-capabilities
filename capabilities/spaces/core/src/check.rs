@@ -344,6 +344,20 @@ fn check_repo(r: &Record, out: &mut Problems) {
                     "an Artifacts namespace and repository are DNS labels",
                 ));
             }
+            // A space's repository is its own namespace's repository of its own name: the
+            // namespace holds the canonical repository and its work fork (`<id>-work`), and
+            // nothing of another space's (plan.md A1).
+            if namespace != &r.id || repo != &r.id {
+                out.push(problem(
+                    codes::REPO,
+                    "repo",
+                    format!(
+                        "a space's Artifacts repository is `{id}` in namespace `{id}`, not \
+                         `{repo}` in `{namespace}`",
+                        id = r.id
+                    ),
+                ));
+            }
         }
         Some(Repo::Github { full_name, .. }) => match full_name.split_once('/') {
             Some((owner, name)) if repo_part(owner) && repo_part(name) => {}

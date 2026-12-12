@@ -1628,3 +1628,108 @@ fn one_lender_table_loads_as_before() {
     assert_eq!(lender.console_name().as_deref(), Some("example.test"));
     assert_eq!(lender.console_names(), ["example.test"]);
 }
+
+/// The by-role borrower with its repository in Artifacts (plan.md A1).
+fn in_artifacts() -> (String, String) {
+    let (record, host) = by_role();
+    let record = record.replacen(
+        "\n[",
+        "\nrepo = { kind = \"artifacts\", namespace = \"rough-pear\", repo = \"rough-pear\" }\n\n[",
+        1,
+    );
+    (record, host)
+}
+
+#[test]
+fn a_space_in_artifacts_plans_its_repositories_queue_and_subscriptions_once() {
+    use pigeon_spaces_plan::artifacts::{SeenArtifacts, SeenQueue, SeenSubscription};
+    use pigeon_spaces_plan::host::HostStep;
+    let (record, host) = in_artifacts();
+    let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
+    // Nothing read of Artifacts: the plan stops, so nothing is made blind.
+    let mut r = read("00000000000000000000000000000001");
+    let p = s
+        .plan(
+            &r,
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    assert!(p.stopped, "{:#?}", p.lines);
+    // An empty account: everything is made, after the Worker, each its own subject.
+    r.account.artifacts = Some(SeenArtifacts::default());
+    let p = s
+        .plan(
+            &r,
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    assert!(!p.stopped, "{:#?}", p.lines);
+    let made: Vec<String> = p
+        .steps
+        .iter()
+        .filter_map(|s| match s {
+            HostStep::Artifacts(a) => Some(a.line()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(made.len(), 7, "{made:#?}");
+    assert_eq!(made[0], "make Artifacts namespace rough-pear");
+    assert!(made.contains(
+        &"fork Artifacts repository rough-pear/rough-pear as rough-pear/rough-pear-work".to_owned()
+    ));
+    let worker = p
+        .steps
+        .iter()
+        .position(|s| s.line().starts_with("upload Worker"))
+        .expect("the Worker");
+    let first = p
+        .steps
+        .iter()
+        .position(|s| matches!(s, HostStep::Artifacts(_)))
+        .expect("artifacts");
+    assert!(worker < first, "{:#?}", p.lines);
+    let addressed = p
+        .approval
+        .subjects
+        .0
+        .iter()
+        .filter(|s| s.to.tool_ref().to_string() == "cloud.cloudflare.artifacts")
+        .count();
+    assert_eq!(addressed, 7);
+    // Everything there: adopted as it is, nothing made, nothing to approve for it.
+    let all = |ns: &str, repo: &str| SeenSubscription {
+        id: format!("s-{repo}"),
+        namespace: ns.into(),
+        repo: repo.into(),
+        events: vec!["pushed".into()],
+    };
+    r.account.artifacts = Some(SeenArtifacts {
+        namespace: true,
+        repos: vec!["rough-pear".into(), "rough-pear-work".into()],
+        queue: Some(SeenQueue {
+            id: "q1".into(),
+            consumers: vec!["rough-pear".into()],
+        }),
+        subscriptions: vec![
+            all("rough-pear", "rough-pear"),
+            all("rough-pear", "rough-pear-work"),
+        ],
+    });
+    let p = s
+        .plan(
+            &r,
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    assert!(!p.stopped, "{:#?}", p.lines);
+    assert!(!p.steps.iter().any(|s| matches!(s, HostStep::Artifacts(_))));
+}

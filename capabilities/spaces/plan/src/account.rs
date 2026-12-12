@@ -236,6 +236,10 @@ pub struct Account {
     /// The account's forward destination addresses.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub destinations: Vec<SeenDestination>,
+    /// The space's Artifacts namespace, repositories, Queue and subscriptions, when the record
+    /// keeps its repository in Artifacts and they were read (plan.md A1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifacts: Option<crate::artifacts::SeenArtifacts>,
 }
 
 /// What is absent answers as this.

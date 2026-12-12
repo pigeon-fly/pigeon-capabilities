@@ -106,6 +106,14 @@ site's manifest) and `identity.passkeys`.
   its `type` and `content`, `AddDns` an MX's `priority`. When the space later adopts a zone,
   that zone is primary, the borrowed name stays served, and the id, Worker and bucket stay
   (`tests/lent_name.rs`).
+- **A git host in Artifacts** (`artifacts`, plan.md A1): a record whose `repo` is
+  `{ kind = "artifacts", namespace = <id>, repo = <id> }` plans, after its Worker, the
+  namespace, the canonical repository (default branch `main`), the work fork `<id>-work`, the
+  Queue `<id>-artifacts-events`, the space's Worker as its consumer, and a `pushed` event
+  subscription for each repository: each a `HostStep::Artifacts(ArtifactsStep)`, approved as
+  `<space>:cloud.cloudflare.artifacts` and observed absent. Create-only: what the read found
+  (`Account::artifacts`, `SeenArtifacts`) is `ok`, never replaced, and no plan removes any of
+  it. A record in Artifacts with nothing read stops the plan.
 - `Step::effects` (create, update, delete, revoke), `Step::observes` (the observation keys its
   basis names: `worker:`, `workers_dev:`, `bucket:`, `domain:`, `dns:`, `route:`, `client:`,
   `party:`, `zone:`, and for mail `routing:<zone>`, `mail_dns:<zone>`, `rule:<matcher>`,

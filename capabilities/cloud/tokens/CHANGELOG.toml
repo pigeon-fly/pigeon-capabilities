@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.6"
+summary = "Artifacts and Queues (plan.md A1): the groups `Artifacts Read`, `Artifacts Edit`, `Queues Read`, `Queues Write`; `READ_ARTIFACTS` (what re-planning a space in Artifacts also reads), `artifacts_groups` (what each `ArtifactsStep` needs, at account scope) and `Needs::with_account`."
+
+[[entry]]
 version = "0.1.5"
 summary = "`needs`: `disable_email_routing` needs Zone Settings Write and DNS Write on its zone, as `enable_email_routing` does."
 
