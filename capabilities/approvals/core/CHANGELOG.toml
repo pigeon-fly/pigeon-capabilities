@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.3"
+summary = "Docs and tests name `buckets.hydrate` (`buckets.import` until 0.14.0, plan.md S3). No change otherwise."
+
+[[entry]]
 version = "0.2.2"
 summary = "A write on a headless space (plan.md F0): `executor::plan_through`, `file_through`, `claim_through` and `check_through` take the host's `pigeon_policy::StandIn`. Filed, the approval's set names the space's approver in place of the person; claimed, the approver's slot counts as the person's while the host's settings still name them, and is denied otherwise. `plan`, `file`, `claim` and `check` are these with no stand-in, unchanged."
 

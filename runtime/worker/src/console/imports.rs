@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 pub enum Order {
     /// Take the run kept `queued` and start stepping it.
     Start { run: String },
-    /// Stop the run after the object in hand (`buckets.import`'s `Import::stop_now`).
+    /// Stop the run after the object in hand (`buckets.hydrate`'s `Import::stop_now`).
     Stop { run: String },
     /// Stop a stopping run now, without the objects in hand (the console's Stop now, 0.13.2).
     Halt { run: String },
@@ -74,7 +74,7 @@ pub enum Status {
     Stopped,
     Done,
     Failed,
-    /// Its snapshot idled past `buckets.import`'s `MAX_IDLE_MS`: it waits for the owner to
+    /// Its snapshot idled past `buckets.hydrate`'s `MAX_IDLE_MS`: it waits for the owner to
     /// restart or abandon it.
     Idle,
     /// Given up by the owner.

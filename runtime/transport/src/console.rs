@@ -44,7 +44,7 @@ pub const FEATURE_PLAN: &str = "plan";
 pub const FEATURE_WRITES: &str = "writes";
 
 /// Where a proposer proposes a capability write's subject ([`WriteSubmission`]) in place of a
-/// host plan: `<space>:buckets.import.start` with its job. The console checks it against what
+/// host plan: `<space>:buckets.hydrate.start` with its job. The console checks it against what
 /// the runtime carries and the capability's own check, files it with `approvals` and waits
 /// for the owner's passkey.
 pub const WRITE_PATH: &str = "/_pigeon/console/proposals/write";
@@ -70,7 +70,7 @@ pub const FEATURE_DELEGATED: &str = "delegated";
 pub const FEATURE_SECRET_REMOTE: &str = "secret_remote";
 /// A proposer proposes a stopped or idle run's continuation from its checkpoint (plan.md I2):
 /// `web.console::host::imports`' `RUN_RESTART` answered for a proposer key, as the console's
-/// Restart is for the owner (`pigeon import restart`).
+/// Restart is for the owner (`pigeon hydrate restart`).
 pub const FEATURE_RESTART: &str = "restart";
 /// A space's git host in Artifacts (plan.md A2, A5): git tokens at [`crate::git::TOKEN_PATH`]
 /// and landings at [`crate::git::LAND_PATH`].

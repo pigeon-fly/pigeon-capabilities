@@ -1,6 +1,6 @@
-# A space that copies a bucket's objects into its data bucket (plan.md, B1, B10): buckets.import
+# A space hydrated from a bucket into its data bucket (plan.md, B1, B10): buckets.hydrate
 # inline, its source in the options and its access key named as two Worker secrets, never
-# their values. The tests pin buckets.import at its declaration's own version.
+# their values. The tests pin buckets.hydrate at its declaration's own version.
 id = "home-a"
 title = "Home A"
 account = { kind = "home" }
@@ -11,11 +11,11 @@ worker_override = true
 pin = "^0.2"
 placement = "inline"
 
-[capabilities."buckets.import"]
-pin = "^0.2"
+[capabilities."buckets.hydrate"]
+pin = "^0.5"
 placement = "inline"
 
-[capabilities."buckets.import".options]
+[capabilities."buckets.hydrate".options]
 source = "backblaze:home-a"
 endpoint = "https://s3.example.test"
 region = "us-west-004"

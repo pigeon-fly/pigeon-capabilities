@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "`hydrate` is a job folder (`JOBS`): `capabilities/buckets/hydrate` is a machine, layer 4, as `import` (`buckets.import` renamed `buckets.hydrate`, plan.md S3). Tests name `buckets.hydrate`."
+
+[[entry]]
 version = "0.1.0"
 summary = "Declaration, ToolSpec, WriteSpec with effects and approvers, CodeSpec, Placement, Offer and catalogue![], check(), names from the path."

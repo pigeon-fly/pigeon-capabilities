@@ -4,7 +4,7 @@
 //! Bindings (the upload's metadata): with `[buckets]`, each bucket by its role (`SITE` the
 //! site, public files at their path and private ones under `_private/`, `DATA` mail under
 //! `mail/` and the host's objects under `_pigeon/`, `AUDIT` the audit records, and `CONTENT`
-//! what `buckets.import` copies in, only when `[buckets] content` names one: without it the
+//! what `buckets.hydrate` copies in, only when `[buckets] content` names one: without it the
 //! imports go into `DATA`, plan.md B10) and `EXECUTOR`, the executor's Durable Object, and
 //! `IMPORTER`, the importer's, for a space importing buckets; before it, `SITE` (the site bucket, the host's objects in it)
 //! and `MAIL` (the mail bucket). `PIGEON_SPACE` (the record and settings) and `FORWARD_TO`
@@ -141,7 +141,7 @@ struct Stores {
     mail: R2,
     named: Vec<(String, R2)>,
     audit: Option<R2>,
-    /// `buckets.import`'s destination (plan.md, B4, B10): `DATA`, or `CONTENT` when the
+    /// `buckets.hydrate`'s destination (plan.md, B4, B10): `DATA`, or `CONTENT` when the
     /// settings still name a content bucket and the Worker is bound to it.
     content: Option<R2>,
 }
@@ -1267,8 +1267,18 @@ async fn tell_importer(stub: &worker::Stub, order: &console::imports::Order) {
         Ok(r) => stub.fetch_with_request(r).await,
         Err(e) => Err(e),
     };
-    if let Err(e) = sent {
-        worker::console_log!("the importer was not told {}: {e}", order.path());
+    match sent {
+        // The watch found no alarm set (0.13.3): logged here too, beside the importer's own.
+        Ok(mut r) if matches!(order, console::imports::Order::Wake { .. }) => {
+            if r.text().await.is_ok_and(|t| t == "woken") {
+                worker::console_log!(
+                    "executor: the importer had no alarm set; woken for {}",
+                    order.run()
+                );
+            }
+        }
+        Ok(_) => {}
+        Err(e) => worker::console_log!("the importer was not told {}: {e}", order.path()),
     }
 }
 
@@ -1963,7 +1973,7 @@ impl worker::DurableObject for Executor {
 const IMPORTER: &str = pigeon_cloud_cloudflare::apply::IMPORTER_BINDING;
 
 /// The importer's object, one per space (by the space's id), bound as `IMPORTER` for a space
-/// that selects `buckets.import` (plan.md, B1, B4): `/start` and `/stop` orders, and an alarm
+/// that selects `buckets.hydrate` (plan.md, B1, B4): `/start` and `/stop` orders, and an alarm
 /// that steps the runs in slices ([`crate::import`]). Its SQLite holds the runs, their
 /// snapshots and the content index.
 #[worker::durable_object]
@@ -2013,7 +2023,7 @@ impl Importer {
         let mut key_id = None;
         let mut secret_key = None;
         let mut missing = Vec::new();
-        for (option, name) in pigeon_spaces_host::import_secrets(record) {
+        for (option, name) in pigeon_spaces_host::hydrate_secrets(record) {
             let value = secret(&self.env, &name);
             if value.is_none() {
                 missing.push(format!("${{{name}}}"));
@@ -2034,7 +2044,7 @@ impl Importer {
             });
         let selected =
             record
-                .selection(pigeon_spaces_host::IMPORT)
+                .selection(pigeon_spaces_host::HYDRATE)
                 .map(|sel| crate::import::Selected {
                     pin: sel
                         .pin
@@ -2158,8 +2168,8 @@ impl worker::DurableObject for Importer {
 
 /// The importer's SQLite: `runs` (a row as JSON beside its status, when it changed and its
 /// stop flag), `snapshots` (each run's in pieces of at most `SNAPSHOT_CHUNK`: a SQLite value
-/// holds at most 2 MB) and `sightings` (the content index: a source object's ETag, size and
-/// what the space holds of it).
+/// holds at most 2 MB), `sightings` (the content index: a source object's ETag, size and
+/// what the space holds of it) and `alarms` (when the last alarm began and ended: 0.13.3).
 struct SqlDb(worker::SqlStorage);
 
 #[derive(serde::Deserialize)]
@@ -2175,6 +2185,13 @@ struct StopFlag {
 #[derive(serde::Deserialize)]
 struct Piece {
     part: String,
+}
+
+/// When the importer's last alarm began and ended (0.13.3).
+#[derive(serde::Deserialize)]
+struct AlarmTimes {
+    began_ms: i64,
+    ended_ms: Option<i64>,
 }
 
 #[derive(serde::Deserialize)]
@@ -2210,6 +2227,11 @@ impl SqlDb {
              key TEXT NOT NULL, etag TEXT, size INTEGER NOT NULL, sha256 TEXT NOT NULL, \
              blake3 TEXT, mime TEXT NOT NULL, kind TEXT NOT NULL, flags TEXT NOT NULL, \
              PRIMARY KEY (account, bucket, key)) WITHOUT ROWID",
+            None,
+        )?;
+        self.0.exec(
+            "CREATE TABLE IF NOT EXISTS alarms (one INTEGER PRIMARY KEY CHECK (one = 1), \
+             began_ms INTEGER NOT NULL, ended_ms INTEGER)",
             None,
         )?;
         Ok(())
@@ -2397,6 +2419,36 @@ impl crate::import::ports::Db for SqlDb {
                     kind.into(),
                     known.flags.join(",").into(),
                 ],
+            )
+            .map_err(sql_err)?;
+        Ok(())
+    }
+
+    fn alarm_began(&self, now_ms: i64) -> std::result::Result<Option<i64>, String> {
+        let last: Vec<AlarmTimes> = self
+            .0
+            .exec("SELECT began_ms, ended_ms FROM alarms WHERE one = 1", None)
+            .and_then(|c| c.to_array())
+            .map_err(sql_err)?;
+        let lost = last
+            .first()
+            .filter(|a| a.ended_ms.is_none_or(|e| e < a.began_ms))
+            .map(|a| a.began_ms);
+        self.0
+            .exec(
+                "INSERT INTO alarms (one, began_ms, ended_ms) VALUES (1, ?, NULL) \
+                 ON CONFLICT (one) DO UPDATE SET began_ms = excluded.began_ms, ended_ms = NULL",
+                vec![now_ms.into()],
+            )
+            .map_err(sql_err)?;
+        Ok(lost)
+    }
+
+    fn alarm_ended(&self, now_ms: i64) -> std::result::Result<(), String> {
+        self.0
+            .exec(
+                "UPDATE alarms SET ended_ms = ? WHERE one = 1",
+                vec![now_ms.into()],
             )
             .map_err(sql_err)?;
         Ok(())
@@ -2593,6 +2645,10 @@ impl crate::import::ports::Fetch for SourceFetch {
         let status = resp.status_code();
         let body = resp.bytes().await.map_err(e)?;
         Ok((status, body))
+    }
+
+    async fn pause(&self, ms: u64) {
+        worker::Delay::from(std::time::Duration::from_millis(ms)).await;
     }
 }
 

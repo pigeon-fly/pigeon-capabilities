@@ -423,7 +423,7 @@ fn a_trusted_space_s_proposals_are_read_after_the_page() {
     // A capability write is approved as one, and says which.
     let mut write = waiting.clone();
     if let Some(ps) = write[0].proposals.as_mut() {
-        ps[0].write = Some("buckets.import.start".into());
+        ps[0].write = Some("buckets.hydrate.start".into());
     }
     let (_, j) = body_of(&peers_view(&write, false));
     let card = j["waiting"].as_str().unwrap();
@@ -433,7 +433,7 @@ fn a_trusted_space_s_proposals_are_read_after_the_page() {
         "{card}"
     );
     assert!(
-        card.contains("write <code>buckets.import.start</code>"),
+        card.contains("write <code>buckets.hydrate.start</code>"),
         "{card}"
     );
     waiting[0].approver = false;
@@ -612,7 +612,7 @@ fn imports_are_one_view_with_a_tab_for_this_space_and_each_trusted_space() {
             slots: vec![],
             waiting: vec![SharedWaiting {
                 id: "00aa".into(),
-                capability: "buckets.import".into(),
+                capability: "buckets.hydrate".into(),
                 slot: "SOURCE_SECRET".into(),
                 hash: "h".repeat(43),
                 by: "cli-key".into(),
@@ -667,13 +667,13 @@ fn imports_are_one_view_with_a_tab_for_this_space_and_each_trusted_space() {
     v.imports = true;
     let body = page(&v).body();
     assert!(body.contains("<body data-peers=\"true\" data-imports=\"true\">"));
-    assert!(body.contains("<main id=\"imports\" hidden"));
+    assert!(body.contains("<main id=\"hydrations\" hidden aria-label=\"Hydrations\""));
 
     // The trusted spaces' read carries the tab bar and each tab, with its runs' views.
     let (settings, j) = body_of(&peers_view(std::slice::from_ref(&peer), true));
     let tabs = j["tabs"].as_str().unwrap();
-    assert!(tabs.contains("href=\"#imports\" data-tab=\"\"") && tabs.contains("This space"));
-    assert!(tabs.contains("href=\"#imports/@home-b\" data-tab=\"home-b\""));
+    assert!(tabs.contains("href=\"#hydrations\" data-tab=\"\"") && tabs.contains("This space"));
+    assert!(tabs.contains("href=\"#hydrations/@home-b\" data-tab=\"home-b\""));
     let tab = &j["imports"][0];
     assert_eq!(
         (tab["space"].as_str(), tab["platform"].as_str()),
@@ -681,7 +681,7 @@ fn imports_are_one_view_with_a_tab_for_this_space_and_each_trusted_space() {
     );
     let html = tab["html"].as_str().unwrap();
     assert!(
-        html.contains("href=\"#imports/@home-b/r-1\"") && html.contains("data-remote-run-stop")
+        html.contains("href=\"#hydrations/@home-b/r-1\"") && html.contains("data-remote-run-stop")
     );
     assert!(html.contains("readonly") && html.contains(".pigeon/space.toml"));
     let run = tab["runs"]["r-1"].as_str().unwrap();
@@ -700,7 +700,7 @@ fn imports_are_one_view_with_a_tab_for_this_space_and_each_trusted_space() {
     assert!(html.contains("data-remote-secret-approve"));
     assert!(!settings.contains("data-remote-secret-approve"));
     assert!(!settings.contains("data-remote-run-"));
-    assert!(settings.contains("<a href=\"#imports/@home-b\">Its imports and keys</a>"));
+    assert!(settings.contains("<a href=\"#hydrations/@home-b\">Its hydrations and keys</a>"));
     // Without a tab of its own, this space is not in the bar; with one tab, there is no bar.
     let (_, j) = body_of(&peers_view(std::slice::from_ref(&peer), false));
     assert_eq!(j["tabs"], "");
@@ -712,7 +712,7 @@ fn imports_are_one_view_with_a_tab_for_this_space_and_each_trusted_space() {
     assert!(settings.contains("data-remote-secret-approve"));
     assert_eq!(j["imports"], json!([]));
 
-    // The script routes `#imports`, `#imports/@<space>` and `#imports/@<space>/<run>`, opens
+    // The script routes `#hydrations`, `#hydrations/@<space>` and `#hydrations/@<space>/<run>`, opens
     // the first trusted space when this space has no tab, and calls each remote path.
     for s in [
         "document.body.dataset.imports === \"true\"",

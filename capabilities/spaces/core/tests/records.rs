@@ -163,7 +163,7 @@ fn the_record_refuses_what_cannot_hold() {
     assert_eq!(with(&artifacts("tenant-c", "other")), ["spaces.repo"]);
     assert_eq!(with(&artifacts("home-a", "tenant-c")), ["spaces.repo"]);
     assert_eq!(
-        with(&|r| r.capabilities.get_mut("buckets.import").unwrap().pin = Some("two".into())),
+        with(&|r| r.capabilities.get_mut("buckets.hydrate").unwrap().pin = Some("two".into())),
         ["version.requirement"]
     );
     // A redirect on a path of the served host: a file or a directory, never a whole host, so

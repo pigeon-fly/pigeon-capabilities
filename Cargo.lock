@@ -358,7 +358,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-approvals"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "pigeon-kit",
  "pigeon-kit-testing",
@@ -369,7 +369,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-approvals-audit"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -381,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-approvals-cards"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -393,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-approvals-grants"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -462,8 +462,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "pigeon-buckets-import"
-version = "0.4.4"
+name = "pigeon-buckets-hydrate"
+version = "0.5.0"
 dependencies = [
  "pigeon-buckets",
  "pigeon-buckets-s3",
@@ -480,7 +480,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-s3"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "hmac",
@@ -593,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-tokens"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -645,7 +645,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-content-manifest"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "pigeon-content",
  "pigeon-content-archive",
@@ -699,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-email-import"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "pigeon-content",
  "pigeon-content-archive",
@@ -887,7 +887,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-kit-address"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pigeon-kit-problem",
  "serde",
@@ -921,7 +921,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-kit-declare"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pigeon-kit-address",
  "pigeon-kit-options",
@@ -961,7 +961,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-kit-machine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pigeon-kit-address",
  "pigeon-kit-change",
@@ -1078,7 +1078,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-policy"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "pigeon-kit",
  "pigeon-kit-testing",
@@ -1146,7 +1146,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-catalogue"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "pigeon-identity-membership",
  "pigeon-kit",
@@ -1174,9 +1174,9 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-host"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
- "pigeon-buckets-import",
+ "pigeon-buckets-hydrate",
  "pigeon-email-receive",
  "pigeon-kit",
  "pigeon-kit-testing",
@@ -1331,7 +1331,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.10.4"
+version = "0.10.6"
 dependencies = [
  "base64",
  "hex",

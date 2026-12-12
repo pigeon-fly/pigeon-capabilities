@@ -1,9 +1,9 @@
-//! Capability writes as proposals (plan.md B3), on the console's fakes: a `buckets.import`
+//! Capability writes as proposals (plan.md B3), on the console's fakes: a `buckets.hydrate`
 //! start proposed, approved with the owner's passkey and handed on exactly once; one that is
 //! expired, stale, refused or no longer carried never is; proposals kept before still read.
 
 use base64::Engine as _;
-use pigeon_buckets_import::{DestSpec, JobSpec, SourceSpec};
+use pigeon_buckets_hydrate::{DestSpec, JobSpec, SourceSpec};
 use pigeon_kit::address::Address;
 use pigeon_kit::change::{Observed, Subject};
 use pigeon_runtime_transport::console::{WRITE_PATH, WriteSubmission};
@@ -15,29 +15,29 @@ use crate::store::update;
 
 const ORIGIN: &str = "https://rough-pear.example.test";
 
-/// The console carrying `buckets.import`, as runtime 0.6.0 makes it.
+/// The console carrying `buckets.hydrate`, as runtime 0.6.0 makes it.
 fn import_config() -> Config {
     let mut cfg = config();
     if !cfg
         .offer
         .entries
         .iter()
-        .any(|e| e.declaration.name == pigeon_buckets_import::NAME)
+        .any(|e| e.declaration.name == pigeon_buckets_hydrate::NAME)
     {
         cfg.offer.entries.push(pigeon_kit::declare::Offered::new(
-            pigeon_buckets_import::declaration(),
+            pigeon_buckets_hydrate::declaration(),
             pigeon_kit::declare::Placement::Inline,
         ));
     }
     cfg
 }
 
-/// A console whose runtime does not carry `buckets.import`, as one before 0.6.0.
+/// A console whose runtime does not carry `buckets.hydrate`, as one before 0.6.0.
 fn without_import() -> Config {
     let mut cfg = config();
     cfg.offer
         .entries
-        .retain(|e| e.declaration.name != pigeon_buckets_import::NAME);
+        .retain(|e| e.declaration.name != pigeon_buckets_hydrate::NAME);
     cfg
 }
 
@@ -68,7 +68,7 @@ fn s3_source() -> SourceSpec {
 }
 
 fn start(job: &JobSpec) -> Subject {
-    Subject::typed(Address::new(&job.space, "buckets.import", "start"), job).unwrap()
+    Subject::typed(Address::new(&job.space, "buckets.hydrate", "start"), job).unwrap()
 }
 
 fn body_of(subject: Subject) -> Vec<u8> {
@@ -224,10 +224,10 @@ fn an_approved_start_is_handed_on_once_and_audited() {
     let (status, answer) = propose(&console, start(&job("run-1")));
     assert_eq!(status, 200, "{answer}");
     let id = answer["id"].as_str().unwrap().to_owned();
-    assert_eq!(answer["write"], "buckets.import.start");
+    assert_eq!(answer["write"], "buckets.hydrate.start");
     let p = kept(&site, &id);
     assert_eq!(p.status, Status::Pending);
-    assert_eq!(p.kinds[0], "buckets.import.start");
+    assert_eq!(p.kinds[0], "buckets.hydrate.start");
     assert_eq!(p.kinds.len(), p.lines.len());
     assert!(p.lines[1].starts_with("it creates, "), "{:?}", p.lines);
     assert!(p.lines.iter().any(|l| l == "run = run-1"), "{:?}", p.lines);
@@ -248,7 +248,7 @@ fn an_approved_start_is_handed_on_once_and_audited() {
         &req,
         &env(),
     )));
-    assert_eq!(st["proposals"][0]["write"], "buckets.import.start");
+    assert_eq!(st["proposals"][0]["write"], "buckets.hydrate.start");
     assert_eq!(st["proposals"][0]["word"], "waiting");
     assert!(
         st["features"]
@@ -370,7 +370,7 @@ fn an_expired_stale_refused_or_uncarried_start_never_runs() {
     );
     assert_eq!(p.write.unwrap().state, pigeon_approvals::State::Expired);
 
-    // No longer carried: the Worker that runs it does not carry buckets.import.
+    // No longer carried: the Worker that runs it does not carry buckets.hydrate.
     let uncarried = approved("run-uncarried");
     let without = Console::new(&plain, &site, &mail, &api);
     block(without.alarm(&at_min(1), std::slice::from_ref(&uncarried)));
@@ -437,7 +437,7 @@ fn a_write_is_refused_when_proposed_unless_it_is_this_space_s_carried_and_checks
     other.space = "home-a".into();
     let bad = job("Run 1");
     let stop = Subject::typed(
-        Address::new("rough-pear", "buckets.import", "stop"),
+        Address::new("rough-pear", "buckets.hydrate", "stop"),
         &job("x"),
     )
     .unwrap();

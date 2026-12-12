@@ -248,7 +248,7 @@ pub struct SharedProposal {
     pub approved_ms: Option<i64>,
     #[serde(default)]
     pub outcome: Option<SharedOutcome>,
-    /// For a capability write's proposal, its write (`buckets.import.start`): approved as a
+    /// For a capability write's proposal, its write (`buckets.hydrate.start`): approved as a
     /// write ([`RemoteKind::Write`]), its lines the write's card (subject, job, budget). None
     /// for a host plan.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -276,7 +276,7 @@ pub enum RemoteKind {
     /// A host plan.
     #[default]
     Plan,
-    /// A capability write (`buckets.import.start`).
+    /// A capability write (`buckets.hydrate.start`).
     Write,
 }
 

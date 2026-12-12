@@ -1,4 +1,4 @@
-//! Bucket imports in the console (plan.md B5): the space's runs of `buckets.import`, what each
+//! Bucket imports in the console (plan.md B5): the space's runs of `buckets.hydrate`, what each
 //! has done, and what the owner may do to one.
 //!
 //! A run is kept by the host at `_pigeon/console/runs/<run>.json` (its status, its progress, a
@@ -11,16 +11,16 @@
 //! - **Stop** ([`RUN_STOP`], `{run}`): the owner's session is enough, since a stop only
 //!   narrows; only a run [`may_stop`] (queued or running).
 //! - **Abandon** ([`RUN_ABANDON`]): the session too; only a run [`may_continue`] (stopped, or
-//!   idle past `buckets.import`'s `MAX_IDLE_MS`, open question 16).
+//!   idle past `buckets.hydrate`'s `MAX_IDLE_MS`, open question 16).
 //! - **Restart** ([`RUN_RESTART`]) and **Start** (the form, checked at [`RUN_CHECK`]): each is
-//!   proposed as a `buckets.import.start` write, which the owner approves with the passkey.
+//!   proposed as a `buckets.hydrate.start` write, which the owner approves with the passkey.
 //!
-//! **One view for every space** (plan.md I1): the top bar's Imports view has a tab for this
-//! space (`#imports`, when it selects `buckets.import`) and one for each trusted space that
-//! shares its imports (`#imports/@<space>`, a run of it at `#imports/@<space>/<run>`;
-//! [`shared::tabs`], [`shared::peer_tab`], [`shared::peer_run`]). `#imports` opens the first
+//! **One view for every space** (plan.md I1): the top bar's Hydrations view has a tab for this
+//! space (`#hydrations`, when it selects `buckets.hydrate`) and one for each trusted space that
+//! shares its imports (`#hydrations/@<space>`, a run of it at `#hydrations/@<space>/<run>`;
+//! [`shared::tabs`], [`shared::peer_tab`], [`shared::peer_run`]). `#hydrations` opens the first
 //! trusted space's tab when this space selects nothing. A run of this space stays at
-//! `#imports/<run>` (a run id never begins with `@`).
+//! `#hydrations/<run>` (a run id never begins with `@`).
 //!
 //! **Shards** (plan.md T4): a run started with `shards` is listed once, its figures its
 //! shards' summed ([`sum_status`]; `RunHead::shards`), and its view lists the shards beneath it
@@ -58,7 +58,7 @@ pub const RUN_HALT: &str = "/_pigeon/console/runs/halt";
 pub const RUN_ABANDON: &str = "/_pigeon/console/runs/abandon";
 /// `{run}`: propose a run continuing a stopped or idle one from its checkpoint.
 pub const RUN_RESTART: &str = "/_pigeon/console/runs/restart";
-/// [`StartForm`]: the job it makes, checked by `buckets.import`'s `check`, and its subject.
+/// [`StartForm`]: the job it makes, checked by `buckets.hydrate`'s `check`, and its subject.
 pub const RUN_CHECK: &str = "/_pigeon/console/runs/check";
 
 /// How many runs a page shows, and how many are read at most (the most recently kept).
@@ -166,7 +166,7 @@ pub struct StartForm {
 }
 
 impl StartForm {
-    /// The form filled from a `buckets.import` selection's options (`source`, `endpoint`,
+    /// The form filled from a `buckets.hydrate` selection's options (`source`, `endpoint`,
     /// `region`, `bucket`, `prefix`), for 60 minutes.
     pub fn from_options(options: &serde_json::Map<String, Value>) -> StartForm {
         let s = |k: &str| {
@@ -342,7 +342,7 @@ pub fn scan_for<'k>(of: &RunHead<'_>, kept: &[RunHead<'k>]) -> Option<&'k Scan> 
 /// `r` with the time it has left (plan.md V0), while it moves and is not itself a scan: from
 /// the latest scan of its source among the runs `kept` ([`scan_for`]) and its timings
 /// ([`Scan::eta_s`]). Without such a scan, or a pace for what is left, the time left is the
-/// status file's, as before (none for `buckets.import`): never a guess.
+/// status file's, as before (none for `buckets.hydrate`): never a guess.
 pub fn with_eta(r: &mut RunRow<'_>, kept: &[RunHead<'_>]) {
     if r.head.scanning || !moving(r.head.status) {
         return;
@@ -605,6 +605,12 @@ pub fn timings_section(t: &Timings) -> String {
     if let Some(a) = alarm_text(t) {
         h.push_str(&format!("<p class=\"meta\">{}.</p>", esc(&a)));
     }
+    if let Some(r) = large_read_rate(t) {
+        h.push_str(&format!(
+            "<p class=\"meta\">Large objects read at {}/s each.</p>",
+            esc(&bytes(r as u64))
+        ));
+    }
     if let Some(r) = retries_text(t) {
         h.push_str(&format!("<p class=\"meta\">{}.</p>", esc(&r)));
     }
@@ -774,7 +780,7 @@ fn run_tr(r: &RunRow<'_>) -> String {
             .unwrap_or_default(),
     };
     let mut out = format!(
-        "<tr data-run=\"{run}\"><td><a href=\"#imports/{run}\"><code>{run}</code></a>{dry}{shards}</td>\
+        "<tr data-run=\"{run}\"><td><a href=\"#hydrations/{run}\"><code>{run}</code></a>{dry}{shards}</td>\
          <td><span class=\"tag run-{status}\">{status}</span></td><td><code>{source}</code></td>\
          <td>{when}</td><td>{progress}<div class=\"counters meta\">{counters}</div></td>\
          <td>{pace}</td><td>{acts}</td></tr>",
@@ -833,7 +839,7 @@ pub fn shards_section(shards: &[RunRow<'_>]) -> String {
             .map(|c| counters_inline(c, s.dry_run))
             .unwrap_or_default();
         h.push_str(&format!(
-            "<tr data-run=\"{run}\"><td><a href=\"#imports/{run}\"><code>{run}</code></a></td>\
+            "<tr data-run=\"{run}\"><td><a href=\"#hydrations/{run}\"><code>{run}</code></a></td>\
              <td><span class=\"tag run-{status}\">{status}</span></td><td>{progress}\
              <div class=\"counters meta\">{counters}</div></td><td>{pace}</td></tr>",
             run = esc(s.run),
@@ -928,33 +934,89 @@ fn fields(f: &StartForm, source_fixed: bool) -> String {
     )
 }
 
-/// The start form: the source (filled from the selection), prefix, dry run, minutes and
-/// limits; Check shows what `check` answers, then Propose files it for the passkey.
-pub fn start_form(f: &StartForm) -> String {
+/// How long a large object's stage is to take at the read rate measured, for the `skip_over`
+/// the start form suggests (0.13.3): 10 minutes, under the 12 the host gives one object.
+pub const SKIP_OVER_FITS_S: u64 = 600;
+
+/// The read rate of a run's large objects, bytes a second: its `stage_large` bytes over that
+/// effect's time (each object's own, so overlapping objects are not counted as one). None
+/// before a large object was staged.
+pub fn large_read_rate(t: &Timings) -> Option<f64> {
+    let e = t.effects.get("stage_large")?;
+    (e.ms > 0 && e.bytes > 0).then(|| e.bytes as f64 * 1000.0 / e.ms as f64)
+}
+
+/// The `skip_over`, in MiB, whose objects are read in [`SKIP_OVER_FITS_S`] at `rate` bytes
+/// a second: at least 1.
+pub fn suggested_skip_over_mib(rate: f64) -> u64 {
+    let mib = rate * SKIP_OVER_FITS_S as f64 / f64::from(1u32 << 20);
+    if mib.is_finite() && mib >= 1.0 {
+        mib as u64
+    } else {
+        1
+    }
+}
+
+/// The start form's guide to `skip_over` from the newest run's large-object read rate
+/// (0.13.3): objects over it are left out, as an object not read within the host's time for
+/// one fails `too_slow`.
+pub fn skip_over_guide(rate: f64) -> String {
+    let mib = suggested_skip_over_mib(rate);
     format!(
-        "<section class=\"card\" id=\"run-start\"><p class=\"label\">Start</p><h2>Import a bucket</h2>\
-         <p class=\"meta\">The source's key is the Worker's secret, named by the settings: never \
-         entered here. A start is proposed, then approved with your passkey.</p>\
-         <div class=\"fields\">{}</div>\
-         <p class=\"row\"><button type=\"button\" class=\"btn\" id=\"run-check\">Check</button> \
-         <button type=\"button\" class=\"btn btn-primary\" id=\"run-propose\" disabled>Propose</button></p>\
-         <div id=\"run-checked\" aria-live=\"polite\"></div></section>\n",
-        form_fields(f)
+        "<p class=\"meta\" id=\"run-skip-guide\">Large objects were last read at {}/s: \
+         at that rate an object of up to {mib} MiB is read in {} minutes. Skip objects over \
+         {mib} MiB to keep each within an alarm.</p>",
+        esc(&bytes(rate as u64)),
+        SKIP_OVER_FITS_S / 60
     )
 }
 
-/// The runs (one page, newest first) and, when the space selects `buckets.import`, the start
+/// The start form: the source (filled from the selection), prefix, dry run, minutes and
+/// limits; Check shows what `check` answers, then Propose files it for the passkey.
+pub fn start_form(f: &StartForm) -> String {
+    start_form_with(f, None)
+}
+
+/// [`start_form`] with the large-object read rate last measured, if any: the form then
+/// suggests a `skip_over` ([`skip_over_guide`]), as the field's placeholder too when empty.
+pub fn start_form_with(f: &StartForm, rate: Option<f64>) -> String {
+    let mut fields = form_fields(f);
+    let guide = rate.map(skip_over_guide).unwrap_or_default();
+    if let Some(r) = rate
+        && f.skip_over_mib.is_none()
+    {
+        fields = fields.replacen(
+            "name=\"skip_over_mib\" type=\"number\" value=\"\"",
+            &format!(
+                "name=\"skip_over_mib\" type=\"number\" value=\"\" placeholder=\"{}\"",
+                suggested_skip_over_mib(r)
+            ),
+            1,
+        );
+    }
+    format!(
+        "<section class=\"card\" id=\"run-start\"><p class=\"label\">Start</p><h2>Hydrate from a bucket</h2>\
+         <p class=\"meta\">The source's key is the Worker's secret, named by the settings: never \
+         entered here. A start is proposed, then approved with your passkey.</p>{guide}\
+         <div class=\"fields\">{fields}</div>\
+         <p class=\"row\"><button type=\"button\" class=\"btn\" id=\"run-check\">Check</button> \
+         <button type=\"button\" class=\"btn btn-primary\" id=\"run-propose\" disabled>Propose</button></p>\
+         <div id=\"run-checked\" aria-live=\"polite\"></div></section>\n"
+    )
+}
+
+/// The runs (one page, newest first) and, when the space selects `buckets.hydrate`, the start
 /// form. `content` says whether the content bucket is bound: without it no counters are read.
 pub fn runs_section(p: &Paged<RunRow<'_>>, form: Option<&StartForm>, content: bool) -> String {
     let mut h = String::from(
-        "<section class=\"card\"><p class=\"label\">Imports</p><div class=\"title-row\"><h2>Runs</h2>",
+        "<section class=\"card\"><p class=\"label\">Hydrations</p><div class=\"title-row\"><h2>Runs</h2>",
     );
     h.push_str(&format!(
         "<span class=\"meta range\">{}</span></div>",
         esc(&p.range().map(|r| format!("{r} runs")).unwrap_or_default())
     ));
     if p.items.is_empty() {
-        h.push_str("<p class=\"empty\">No import has run here.</p>");
+        h.push_str("<p class=\"empty\">No hydration has run here.</p>");
     } else {
         h.push_str(
             "<div class=\"scroll\"><table class=\"runs\"><thead><tr><th>Run</th><th>Status</th><th>Source</th>\
@@ -974,7 +1036,12 @@ pub fn runs_section(p: &Paged<RunRow<'_>>, form: Option<&StartForm>, content: bo
     }
     h.push_str("</section>\n");
     if let Some(f) = form {
-        h.push_str(&start_form(f));
+        // The newest run's large-object read rate guides `skip_over` (0.13.3).
+        let rate = p
+            .items
+            .iter()
+            .find_map(|r| r.timings.as_ref().and_then(large_read_rate));
+        h.push_str(&start_form_with(f, rate));
     }
     h
 }
@@ -1104,7 +1171,7 @@ fn short_sha(s: &str) -> String {
 pub fn run_section(r: &RunRow<'_>, report: Option<&Report>) -> String {
     let h = &r.head;
     let mut out = format!(
-        "<p><a href=\"#imports\">&larr; Runs</a></p><section class=\"card\"><p class=\"label\">Run</p>\
+        "<p><a href=\"#hydrations\">&larr; Runs</a></p><section class=\"card\"><p class=\"label\">Run</p>\
          <div class=\"title-row\"><h2><code>{run}</code></h2><span class=\"tag run-{status}\">{status}</span></div><dl>\
          <dt>Source</dt><dd><code>{source}</code>{dry}</dd>\
          <dt>Approved by</dt><dd>{by}</dd><dt>Started</dt><dd>{when}</dd>",
@@ -1129,14 +1196,14 @@ pub fn run_section(r: &RunRow<'_>, report: Option<&Report>) -> String {
     }
     if let Some(p) = h.parent {
         out.push_str(&format!(
-            "<dt>Shard of</dt><dd><a href=\"#imports/{p}\"><code>{p}</code></a>: stopped, \
+            "<dt>Shard of</dt><dd><a href=\"#hydrations/{p}\"><code>{p}</code></a>: stopped, \
              restarted and abandoned with it</dd>",
             p = esc(p)
         ));
     }
     if let Some(c) = h.continues {
         out.push_str(&format!(
-            "<dt>Continues</dt><dd><a href=\"#imports/{c}\"><code>{c}</code></a></dd>",
+            "<dt>Continues</dt><dd><a href=\"#hydrations/{c}\"><code>{c}</code></a></dd>",
             c = esc(c)
         ));
     }
@@ -1402,7 +1469,7 @@ mod tests {
             Some(&f),
             false,
         );
-        assert!(none.contains("No import has run here") && none.contains("id=\"run-start\""));
+        assert!(none.contains("No hydration has run here") && none.contains("id=\"run-start\""));
         assert!(none.contains("not bound"));
     }
 
@@ -1549,7 +1616,7 @@ mod tests {
             html.contains("<h3>Shards <span class=\"n\">1</span>"),
             "{html}"
         );
-        assert!(html.contains("href=\"#imports/p-s0\""), "{html}");
+        assert!(html.contains("href=\"#hydrations/p-s0\""), "{html}");
         assert!(html.contains("data-run-restart"), "{html}");
         let html = run_section(&row(s0, Some(&a), None), None);
         assert!(
@@ -1644,6 +1711,51 @@ mod tests {
         );
         assert!(timings_text(&t).ends_with(&r));
         assert!(timings_section(&t).contains("retries: stage 2"));
+    }
+
+    /// The large-object read rate (0.13.3): shown with a run's timings, and the start form
+    /// suggests the `skip_over` whose objects it reads in ten minutes, from the newest run
+    /// that staged one.
+    #[test]
+    fn the_start_form_suggests_a_skip_over_from_the_large_object_read_rate() {
+        let mut t = Timings::default();
+        assert_eq!(large_read_rate(&t), None);
+        // 200 MiB in 100 s: 2 MiB a second, so 1200 MiB in ten minutes.
+        t.add("stage_large", 100_000, 200 << 20);
+        t.add("stage", 5, 1_000);
+        let rate = large_read_rate(&t).expect("a rate");
+        assert_eq!(suggested_skip_over_mib(rate), 1200);
+        assert_eq!(suggested_skip_over_mib(10.0), 1, "at least 1 MiB");
+        assert!(timings_section(&t).contains("Large objects read at 2.1 MB/s each."));
+        let f = StartForm::default();
+        assert!(!start_form(&f).contains("run-skip-guide"));
+        let mut h = head("done", None);
+        h.timings = Some(&t);
+        let html = runs_section(
+            &Paged {
+                items: vec![row(h, None, None)],
+                page: 0,
+                total: 1,
+                size: RUNS_PAGE,
+            },
+            Some(&f),
+            true,
+        );
+        assert!(
+            html.contains("last read at 2.1 MB/s") && html.contains("Skip objects over 1200 MiB"),
+            "{html}"
+        );
+        assert!(
+            html.contains("name=\"skip_over_mib\" type=\"number\" value=\"\" placeholder=\"1200\""),
+            "{html}"
+        );
+        // A value given is left as it is.
+        let given = StartForm {
+            skip_over_mib: Some(64),
+            ..StartForm::default()
+        };
+        let html = start_form_with(&given, Some(rate));
+        assert!(html.contains("value=\"64\" autocomplete") && !html.contains("placeholder"));
     }
 
     #[test]

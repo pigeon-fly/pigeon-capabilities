@@ -1,6 +1,6 @@
-//! A hosted import's start, made one way for the console's start form and for `pigeon import
-//! start` (plan.md B5, I2): the job the form describes, what `buckets.import`'s `check`
-//! answers for it, and the `buckets.import.start` subject proposed.
+//! A hosted import's start, made one way for the console's start form and for `pigeon hydrate
+//! start` (plan.md B5, I2): the job the form describes, what `buckets.hydrate`'s `check`
+//! answers for it, and the `buckets.hydrate.start` subject proposed.
 //!
 //! Both read the same fields (`web.console`'s [`StartForm`]: the selection's source, the
 //! prefix, a dry run, the approved minutes, the size objects are skipped over and the archive
@@ -13,7 +13,7 @@
 //! repository's, and checks the job here before proposing it, as the Worker checks it again
 //! when it is proposed.
 
-use pigeon_buckets_import::{DestSpec, JobSpec, SourceSpec};
+use pigeon_buckets_hydrate::{DestSpec, JobSpec, SourceSpec};
 use pigeon_kit::address::Address;
 use pigeon_kit::change::Subject;
 use pigeon_kit::{Env, Pure as _};
@@ -77,28 +77,28 @@ pub fn start_job(
     Ok(job)
 }
 
-/// `buckets.import.start`'s subject for `job`, as its `start` tool makes it: the job checked.
+/// `buckets.hydrate.start`'s subject for `job`, as its `start` tool makes it: the job checked.
 pub fn start_subject(job: &JobSpec) -> Result<Subject, String> {
     job.check()
         .into_result(())
         .map_err(|p| format!("the job: {p}"))?;
     Subject::typed(
-        Address::new(&job.space, pigeon_buckets_import::NAME, "start"),
+        Address::new(&job.space, pigeon_buckets_hydrate::NAME, "start"),
         job,
     )
     .map_err(|p| p.to_string())
 }
 
-/// What `buckets.import`'s `check` answers for `job`: whether it picks up chosen keys, where
+/// What `buckets.hydrate`'s `check` answers for `job`: whether it picks up chosen keys, where
 /// listing starts (`start_after`, a continued run) and when it stops itself if it started now
 /// (`stop_at_ms`).
 pub fn check_job(job: &JobSpec, env: &Env) -> Result<Value, String> {
-    pigeon_buckets_import::Tools::call(env, "check", &json!({ "job": job }))
+    pigeon_buckets_hydrate::Tools::call(env, "check", &json!({ "job": job }))
         .map_err(|p| p.to_string())
 }
 
 /// The start form's job, what `check` answers for it, and its subject: what the console's
-/// Check shows and its Propose files, and what `pigeon import start` prints and proposes.
+/// Check shows and its Propose files, and what `pigeon hydrate start` prints and proposes.
 pub fn check_start(
     f: &StartForm,
     space: &str,
@@ -216,7 +216,7 @@ mod tests {
         assert_eq!(job.limits, d.limits);
         assert_eq!(answer["ok"], true);
         assert!(answer["stop_at_ms"].is_i64(), "{answer}");
-        assert_eq!(subject.to.to_string(), "home-a:buckets.import.start");
+        assert_eq!(subject.to.to_string(), "home-a:buckets.hydrate.start");
         assert_eq!(
             serde_json::from_value::<JobSpec>(subject.change.clone()).unwrap(),
             job

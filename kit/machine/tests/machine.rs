@@ -28,6 +28,7 @@ impl Machine for Copy {
     type Receipt = u64;
     const SNAPSHOT_SCHEMA: u32 = 2;
     const RESUMES: SchemaRange = SchemaRange::new(1, 2);
+    const FORMERLY: &'static [&'static str] = &["demo.copier"];
 
     fn declaration() -> Declaration {
         Declaration::new("demo.copy", "Copies items.", Version::new(0, 2, 0)).machine(MachineSpec {
@@ -186,6 +187,30 @@ fn older_schemas_migrate_step_by_step() {
     assert_eq!(
         migrate_chain::<Copy>(other).unwrap_err().codes(),
         ["snapshot.component"]
+    );
+}
+
+#[test]
+fn a_snapshot_under_a_former_name_is_taken_as_its_own() {
+    let old = Snapshot::new(
+        "demo.copier",
+        Version::new(0, 1, 0),
+        2,
+        json!({"total": 4, "copied": 2, "approved": true}),
+    )
+    .with_run("run-1", 3, false, 1);
+    let new = migrate_chain::<Copy>(old.clone()).unwrap();
+    assert_eq!(new.component, "demo.copy");
+    assert!(new.verify().is_ok());
+    let run = Run::<Copy>::resume(old).unwrap();
+    assert_eq!(run.machine.copied, 2);
+
+    // A former name is taken only as written: one tampered with is still corrupt.
+    let mut forged = Snapshot::new("demo.copier", Version::new(0, 1, 0), 2, json!({}));
+    forged.run = "run-2".into();
+    assert_eq!(
+        migrate_chain::<Copy>(forged).unwrap_err().codes(),
+        ["snapshot.corrupt"]
     );
 }
 

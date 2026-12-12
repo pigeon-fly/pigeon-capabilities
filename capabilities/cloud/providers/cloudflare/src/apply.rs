@@ -192,7 +192,7 @@ pub fn calls(
 /// The binding a Worker's executor object is bound as.
 pub const EXECUTOR_BINDING: &str = "EXECUTOR";
 
-/// The binding a Worker's importer object is bound as (`buckets.import`'s runs; plan.md, B1).
+/// The binding a Worker's importer object is bound as (`buckets.hydrate`'s runs; plan.md, B1).
 pub const IMPORTER_BINDING: &str = "IMPORTER";
 
 /// What a space's Worker is uploaded with, by its settings: with `[buckets]`, each bucket under

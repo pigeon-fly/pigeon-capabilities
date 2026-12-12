@@ -3,7 +3,7 @@
 //! owner's session, once, audited; restarted and started as proposals for the passkey; none of
 //! it for a proposer key or a headless console.
 
-use pigeon_buckets_import::{DestSpec, JobSpec};
+use pigeon_buckets_hydrate::{DestSpec, JobSpec};
 use pigeon_runtime_transport::console::{WRITE_PATH, WriteSubmission};
 use pigeon_web_console::host::imports as view;
 use pigeon_web_console::host::imports::manifest::{
@@ -14,10 +14,10 @@ use super::super::imports::{Order, Status as RunStatus};
 use super::super::runs::{
     RUN_ABANDON, RUN_CHECK, RUN_HALT, RUN_RESTART, RUN_STOP, RUN_VIEW, RUNS_VIEW,
 };
-use super::super::writes::{BUCKETS_IMPORT_START, RunBudget, import_start::Queued, run_key};
+use super::super::writes::{BUCKETS_HYDRATE_START, RunBudget, import_start::Queued, run_key};
 use super::*;
 
-/// rough-pear carrying and selecting `buckets.import`, with a content bucket of its own (as
+/// rough-pear carrying and selecting `buckets.hydrate`, with a content bucket of its own (as
 /// settings from before B10 name one; without it the data bucket is used).
 fn import_config() -> Config {
     let mut cfg = config();
@@ -25,15 +25,15 @@ fn import_config() -> Config {
         .offer
         .entries
         .iter()
-        .any(|e| e.declaration.name == pigeon_buckets_import::NAME)
+        .any(|e| e.declaration.name == pigeon_buckets_hydrate::NAME)
     {
         cfg.offer.entries.push(pigeon_kit::declare::Offered::new(
-            pigeon_buckets_import::declaration(),
+            pigeon_buckets_hydrate::declaration(),
             pigeon_kit::declare::Placement::Inline,
         ));
     }
     cfg.record.capabilities.insert(
-        "buckets.import".into(),
+        "buckets.hydrate".into(),
         serde_json::from_value(json!({
             "placement": "inline",
             "options": {
@@ -272,8 +272,8 @@ fn the_runs_are_listed_newest_first_with_their_files_and_shown_one_by_one() {
     let html = j["html"].as_str().unwrap();
     assert_eq!(j["count"], 3);
     let at = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} in {html}"));
-    assert!(at("#imports/run-run") < at("#imports/run-stopped"));
-    assert!(at("#imports/run-stopped") < at("#imports/run-done"));
+    assert!(at("#hydrations/run-run") < at("#hydrations/run-stopped"));
+    assert!(at("#hydrations/run-stopped") < at("#hydrations/run-done"));
     assert!(html.contains("120/4000 objects (copying)"), "{html}");
     assert!(html.contains("4.2 MB/s, 12 min left"), "{html}");
     assert!(html.contains("listed <b>40 (40.0 KB)</b>"), "{html}");
@@ -370,7 +370,7 @@ fn a_stop_takes_the_session_only_for_a_run_that_moves_and_orders_it_once() {
     assert_eq!(records[0]["kind"], "stopped");
     assert_eq!(records[0]["via"], "session");
     assert_eq!(records[0]["line"], "run run-run stopped by owner");
-    assert_eq!(records[0]["subjects"][0], "rough-pear:buckets.import.stop");
+    assert_eq!(records[0]["subjects"][0], "rough-pear:buckets.hydrate.stop");
 
     // Again: answered as before, nothing more ordered or audited.
     let (status, j) = ask(&console, RUN_STOP, "run-run");
@@ -482,7 +482,7 @@ fn a_restart_proposes_a_run_continuing_from_the_checkpoint() {
     let (status, j) = ask(&console, RUN_RESTART, "run-stopped");
     assert_eq!(status, 200, "{j}");
     assert_eq!(j["run"], "run-stopped-3", "the next id not kept");
-    assert_eq!(j["write"], BUCKETS_IMPORT_START);
+    assert_eq!(j["write"], BUCKETS_HYDRATE_START);
     let id = j["id"].as_str().unwrap();
     let p: Proposal = block(get_json(&b.site, &at::proposal(id)))
         .unwrap()
@@ -511,7 +511,7 @@ fn a_restart_proposes_a_run_continuing_from_the_checkpoint() {
     );
 }
 
-/// `pigeon import restart` (plan.md I2): a proposer key proposes a stopped run's continuation
+/// `pigeon hydrate restart` (plan.md I2): a proposer key proposes a stopped run's continuation
 /// as the owner's Restart does, from the run's job and checkpoint kept here (which a proposer
 /// can't read), filed as by that key; it only proposes: nothing is ordered or changed.
 #[test]
@@ -532,7 +532,7 @@ fn a_proposer_proposes_a_run_s_continuation_from_its_checkpoint() {
     )));
     assert_eq!(status, 200, "{j}");
     assert_eq!(j["run"], "run-stopped-2");
-    assert_eq!(j["write"], BUCKETS_IMPORT_START);
+    assert_eq!(j["write"], BUCKETS_HYDRATE_START);
     assert!(!j["lines"].as_array().unwrap().is_empty(), "its card: {j}");
     let p: Proposal = block(get_json(&b.site, &at::proposal(j["id"].as_str().unwrap())))
         .unwrap()
@@ -559,7 +559,7 @@ fn a_proposer_proposes_a_run_s_continuation_from_its_checkpoint() {
     assert_eq!(status, 409);
 }
 
-/// The console's start form and `pigeon import start` make one job for the same fields
+/// The console's start form and `pigeon hydrate start` make one job for the same fields
 /// (plan.md I2): the console's Check answers the subject `pigeon_runtime_transport::imports`
 /// makes from the same form, settings and randomness.
 #[test]
@@ -574,7 +574,7 @@ fn the_console_s_start_is_the_command_line_s() {
         skip_over_mib: Some(64),
         max_depth: Some(1),
         max_entries: Some(100),
-        ..view::StartForm::from_options(&cfg.record.selection("buckets.import").unwrap().options)
+        ..view::StartForm::from_options(&cfg.record.selection("buckets.hydrate").unwrap().options)
     };
     let (made, answer, subject) = console.check_form(&form, &env()).unwrap();
     let (cli_job, cli_answer, cli_subject) = pigeon_runtime_transport::imports::check_start(
@@ -612,7 +612,7 @@ fn the_start_form_is_checked_then_proposed_for_the_passkey() {
         dry_run: true,
         max_minutes: Some(30),
         skip_over_mib: Some(64),
-        ..view::StartForm::from_options(&cfg.record.selection("buckets.import").unwrap().options)
+        ..view::StartForm::from_options(&cfg.record.selection("buckets.hydrate").unwrap().options)
     };
     let body = serde_json::to_vec(&form).unwrap();
     let (status, j) = json_of(block(console.route(
@@ -650,7 +650,7 @@ fn the_start_form_is_checked_then_proposed_for_the_passkey() {
         &env(),
     )));
     assert_eq!(status, 200, "{j}");
-    assert_eq!(j["write"], BUCKETS_IMPORT_START);
+    assert_eq!(j["write"], BUCKETS_HYDRATE_START);
 
     // A form that does not check is refused in words.
     let bad = view::StartForm {

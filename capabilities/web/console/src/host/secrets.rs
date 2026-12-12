@@ -469,7 +469,7 @@ mod tests {
     #[test]
     fn the_section_shows_set_or_not_set_and_what_waits() {
         let a = Slot {
-            capability: "buckets.import".into(),
+            capability: "buckets.hydrate".into(),
             option: "source_key".into(),
             name: "SOURCE_SECRET".into(),
         };
@@ -479,13 +479,13 @@ mod tests {
         };
         let set = SecretSet {
             name: "SOURCE_SECRET".into(),
-            capability: "buckets.import".into(),
+            capability: "buckets.hydrate".into(),
             set_ms: 0,
             by: "owner".into(),
         };
         let w = SecretWaiting {
             id: "00ab".into(),
-            capability: "buckets.import".into(),
+            capability: "buckets.hydrate".into(),
             slot: "OTHER_SECRET".into(),
             hash: "h".repeat(43),
             by: "cli-key".into(),
@@ -521,7 +521,7 @@ mod tests {
     fn waiting(id: &str, created_ms: i64) -> SecretWaiting {
         SecretWaiting {
             id: id.into(),
-            capability: "buckets.import".into(),
+            capability: "buckets.hydrate".into(),
             slot: "SOURCE_SECRET".into(),
             hash: "h".repeat(43),
             by: "cli-key".into(),
@@ -535,13 +535,13 @@ mod tests {
     #[test]
     fn the_shared_read_lists_slots_and_open_hashes_never_a_value() {
         let slot = Slot {
-            capability: "buckets.import".into(),
+            capability: "buckets.hydrate".into(),
             option: "source_key".into(),
             name: "SOURCE_SECRET".into(),
         };
         let set = SecretSet {
             name: "SOURCE_SECRET".into(),
-            capability: "buckets.import".into(),
+            capability: "buckets.hydrate".into(),
             set_ms: 5,
             by: "owner".into(),
         };
@@ -568,7 +568,7 @@ mod tests {
             platform: "Home-B.example.test".into(),
             space: "home-b".into(),
             id: "00aa".into(),
-            capability: "buckets.import".into(),
+            capability: "buckets.hydrate".into(),
             slot: "SOURCE_SECRET".into(),
             hash: "h".repeat(43),
         };
@@ -594,7 +594,7 @@ mod tests {
         };
         assert_ne!(c.digest(), t.digest());
         assert_ne!(
-            clear_digest("home-c", "buckets.import", "SOURCE_SECRET"),
+            clear_digest("home-c", "buckets.hydrate", "SOURCE_SECRET"),
             c.digest(),
             "the space is bound"
         );
@@ -618,14 +618,14 @@ mod tests {
         p.secrets = Some(SharedSecrets {
             slots: vec![
                 SharedSlot {
-                    capability: "buckets.import".into(),
+                    capability: "buckets.hydrate".into(),
                     slot: "SOURCE_SECRET".into(),
                     set: true,
                     set_ms: Some(0),
                     by: Some("owner@home-a.example.test".into()),
                 },
                 SharedSlot {
-                    capability: "buckets.import".into(),
+                    capability: "buckets.hydrate".into(),
                     slot: "SOURCE_KEY_ID".into(),
                     set: false,
                     set_ms: None,
@@ -638,6 +638,6 @@ mod tests {
         assert!(h.contains("data-remote-secret-clear"));
         assert_eq!(h.matches("data-remote-secret-clear").count(), 1);
         assert!(h.contains("data-remote-secret-approve") && h.contains("data-id=\"00aa\""));
-        assert!(h.contains("<code>SOURCE_KEY_ID</code> of <code>buckets.import</code>: not set"));
+        assert!(h.contains("<code>SOURCE_KEY_ID</code> of <code>buckets.hydrate</code>: not set"));
     }
 }

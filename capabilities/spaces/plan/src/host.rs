@@ -420,7 +420,7 @@ pub struct Made<'a> {
     pub lock: Option<BucketLock>,
     /// The Durable Object class the Worker's executor runs in, when it runs one.
     pub executor: Option<String>,
-    /// The Durable Object class `buckets.import`'s runs step in, when the space selects it;
+    /// The Durable Object class `buckets.hydrate`'s runs step in, when the space selects it;
     /// only beside an executor.
     pub importer: Option<String>,
     /// The site's build, when the record has a site.

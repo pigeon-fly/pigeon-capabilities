@@ -3,7 +3,7 @@ tool = "records"
 
 [input.before]
 id = "apr-0000000000000001"
-bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
+bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.hydrate", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
 digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 approvers = ["owner:home-a"]
 proposer = "ai-agent:planner"
@@ -17,7 +17,7 @@ decisions = [{ by = "ai-agent:executor", party = "owner:home-a", approve = true,
 
 [input.after]
 id = "apr-0000000000000001"
-bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.import", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
+bundle = [{ to = { space = { id = "home-a" }, capability = "buckets.hydrate", tool = "start" }, change = { bucket = "example-source-bucket", bytes = 4000000000 } }]
 digest = "v1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 approvers = ["owner:home-a"]
 proposer = "ai-agent:planner"
@@ -31,4 +31,4 @@ decisions = [{ by = "ai-agent:executor", party = "owner:home-a", approve = true,
 ended = { code = "approval.denied", message = "person-b stopped it during its hold, before it ran", data = { by = "person-b", held = true } }
 
 [expect]
-output = [{ kind = "stopped", by = "person-b", via = "session", approve = false, line = "person-b stopped home-a:buckets.import.start during its hold, before it ran: not tonight" }]
+output = [{ kind = "stopped", by = "person-b", via = "session", approve = false, line = "person-b stopped home-a:buckets.hydrate.start during its hold, before it ran: not tonight" }]

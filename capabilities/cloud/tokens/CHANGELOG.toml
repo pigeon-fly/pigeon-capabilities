@@ -2,8 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
-version = "0.1.6"
+version = "0.1.7"
 summary = "Artifacts and Queues (plan.md A1): the groups `Artifacts Read`, `Artifacts Edit`, `Queues Read`, `Queues Write`; `READ_ARTIFACTS` (what re-planning a space in Artifacts also reads), `artifacts_groups` (what each `ArtifactsStep` needs, at account scope) and `Needs::with_account`. `Proposal::git_token` (`GitToken`, plan.md A2): a write token for a space's canonical repository asked for in place of a host plan, approved with the owner's passkey and claimed once by its proposer; absent in what was kept before."
+
+[[entry]]
+version = "0.1.6"
+summary = "Docs and tests name `buckets.hydrate` (`buckets.import` until 0.14.0, plan.md S3). No change otherwise."
 
 [[entry]]
 version = "0.1.5"

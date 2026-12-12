@@ -15,7 +15,7 @@
 //!   this release's `compat.json`, which stops the proposal before staging when that Worker's
 //!   planning is not this pigeon's.
 //! - `propose-write <capability> <write> --change <file.json>`: for a space with a console: a
-//!   capability write's subject (`<space>:buckets.import.start`, its change the job) proposed
+//!   capability write's subject (`<space>:buckets.hydrate.start`, its change the job) proposed
 //!   in place of a host plan; the console checks it against what its Worker carries and the
 //!   capability's own check, shows its card, and once the owner approves it with a passkey the
 //!   executor checks it again and hands it to the capability (a bucket import is queued). A
@@ -42,17 +42,17 @@
 //!   names: its hash proposed with the proposer key, approved with the owner's passkey in the
 //!   console (a headless space's: one of its approvers', on their console, through
 //!   federation), then the value sent once. `status` lists each slot as set or not.
-//! - `import start [--dry-run] [--prefix P] [--minutes N] [--skip-over-mib N] [--reason R]`
-//!   and `import restart <run>`: a hosted run proposed with the proposer key (plan.md I2): the
+//! - `hydrate start [--dry-run] [--prefix P] [--minutes N] [--skip-over-mib N] [--reason R]`
+//!   and `hydrate restart <run>`: a hosted run proposed with the proposer key (plan.md I2): the
 //!   console's start form's job (`runtime.transport::imports`, from the selection and the
-//!   settings), checked here and printed, then `buckets.import.start` proposed; or a stopped
+//!   settings), checked here and printed, then `buckets.hydrate.start` proposed; or a stopped
 //!   run's continuation from its checkpoint, as the console's Restart. The space's Worker runs
 //!   it once approved.
-//! - `import <folder | s3://bucket/prefix>`, `import --resume <run>`, `import status [<run>]`,
-//!   `import stop <run>`: a `buckets.import` job run on this machine into the space's content
+//! - `hydrate <folder | s3://bucket/prefix>`, `hydrate --resume <run>`, `hydrate status [<run>]`,
+//!   `hydrate stop <run>`: a `buckets.hydrate` job run on this machine into the space's content
 //!   bucket over R2's S3 API, with the keys the person gives in the environment, its snapshots
 //!   and content index kept in the OS's data folder, resumed within the space's pin
-//!   (`import`, plan.md B8).
+//!   (`hydrate`, plan.md B8).
 //! - `git token`, `git clone [dir]`, `git credential`: a space's git host in Artifacts
 //!   (plan.md A2, [`git`]): git tokens from its console with the proposer key, a write token
 //!   for the canonical repository only through the owner's passkey.
@@ -153,15 +153,15 @@ enum Command {
         #[arg(long)]
         yes: bool,
     },
-    /// Propose a capability write (`buckets.import start --change job.json`) for the owner's
+    /// Propose a capability write (`buckets.hydrate start --change job.json`) for the owner's
     /// approval: the console checks it, shows its card and, once approved with a passkey,
     /// hands it to the capability. Sent with the proposer key, as `propose`.
     ProposeWrite {
-        /// The capability: `buckets.import`.
+        /// The capability: `buckets.hydrate`.
         capability: String,
         /// Its write: `start`.
         write: String,
-        /// The change, as JSON (`buckets.import start`: the job).
+        /// The change, as JSON (`buckets.hydrate start`: the job).
         #[arg(long)]
         change: PathBuf,
         /// Why, as the console shows it.
@@ -216,17 +216,17 @@ enum Command {
     /// Print this build's release.json: the runtime's version and the capabilities its Worker
     /// runs inline, at their versions (plan.md D1). Written into each release folder.
     ReleaseJson,
-    /// Imports into the space's content bucket (`buckets.import`). Two kinds, kept apart:
-    /// `pigeon import start` and `restart <run>` PROPOSE a hosted run, which the space's
+    /// Hydrates the space from a bucket (`buckets.hydrate`). Two kinds, kept apart:
+    /// `pigeon hydrate start` and `restart <run>` PROPOSE a hosted run, which the space's
     /// Worker runs once its approver approves it with the passkey (nothing runs here; only the
-    /// proposer key is needed). `pigeon import <folder | s3://bucket/prefix>`, `--resume
-    /// <run>`, `status [<run>]` and `stop <run>` RUN an import on this machine (a folder
+    /// proposer key is needed). `pigeon hydrate <folder | s3://bucket/prefix>`, `--resume
+    /// <run>`, `status [<run>]` and `stop <run>` RUN a hydrate on this machine (a folder
     /// named `start`, `restart`, `status` or `stop` is given as `./start`); Ctrl-C stops it
     /// after the object in hand. Keys for a run here only from the environment:
     /// PIGEON_R2_KEY_ID and PIGEON_R2_SECRET for the content bucket (the data bucket, unless
     /// [buckets] content names one), PIGEON_SOURCE_KEY_ID and PIGEON_SOURCE_SECRET for a
     /// bucket source.
-    Import(Box<import::command::ImportArgs>),
+    Hydrate(Box<import::command::ImportArgs>),
     /// A space's git host in Artifacts (plan.md A2): git tokens, a clone with the work fork
     /// as `work`, and git's credential helper. Sent with the proposer key, as `propose`.
     #[command(subcommand)]
@@ -311,12 +311,12 @@ fn find_root(given: Option<PathBuf>) -> Result<PathBuf> {
 }
 
 /// What the runtime carries: `site` and `email.receive` inline in the space's Worker, and
-/// `buckets.import`, run by the space's `Importer` Durable Object (and by `pigeon import`).
+/// `buckets.hydrate`, run by the space's `Importer` Durable Object (and by `pigeon hydrate`).
 pub fn offer() -> Offer {
     pigeon_spaces_host::offer(vec![
         pigeon_site::declaration(),
         pigeon_email_receive::declaration(),
-        pigeon_buckets_import::declaration(),
+        pigeon_buckets_hydrate::declaration(),
     ])
 }
 
@@ -808,9 +808,9 @@ async fn worker_with(c: &Console, feature: &str, what: &str) -> Result<Live> {
     Ok(live)
 }
 
-/// `import start` (plan.md I2): the console's start form from the selection and `a`, its job
+/// `hydrate start` (plan.md I2): the console's start form from the selection and `a`, its job
 /// made and checked here as the console makes and checks it, printed, then proposed with the
-/// proposer key as `buckets.import.start`; the card and who approves it printed.
+/// proposer key as `buckets.hydrate.start`; the card and who approves it printed.
 async fn hosted_start(root: &Path, a: &import::command::HostedStartArgs) -> Result<()> {
     let r = load(root)?;
     if !settings(&r).runs_executor() {
@@ -819,11 +819,11 @@ async fn hosted_start(root: &Path, a: &import::command::HostedStartArgs) -> Resu
     let selection = r
         .space
         .record
-        .selection(pigeon_buckets_import::NAME)
+        .selection(pigeon_buckets_hydrate::NAME)
         .ok_or_else(|| {
             anyhow!(
-                "the record selects no buckets.import: its source is named in \
-                 [capabilities.\"buckets.import\"] options, changed by proposing the record"
+                "the record selects no buckets.hydrate: its source is named in \
+                 [capabilities.\"buckets.hydrate\"] options, changed by proposing the record"
             )
         })?;
     let form = import::command::hosted_form(&selection.options, a);
@@ -862,7 +862,7 @@ async fn hosted_start(root: &Path, a: &import::command::HostedStartArgs) -> Resu
     Ok(())
 }
 
-/// `import restart <run>` (plan.md I2): the run's continuation from its checkpoint proposed
+/// `hydrate restart <run>` (plan.md I2): the run's continuation from its checkpoint proposed
 /// with the proposer key, as the console's Restart proposes it (the Worker reads the run's job
 /// and checkpoint, which only it holds); the card and who approves it printed.
 async fn hosted_restart(root: &Path, run: &str, origin: Option<&str>) -> Result<()> {
@@ -1943,7 +1943,7 @@ async fn main() -> Result<()> {
         }
         Command::Git(cmd) => git::run(&root, cmd).await?,
         Command::Land { branch, origin } => git::land(&root, branch, origin.as_deref()).await?,
-        Command::Import(args) => {
+        Command::Hydrate(args) => {
             let import::command::ImportArgs { sub, start } = *args;
             match sub {
                 Some(import::command::ImportSub::Start(a)) => hosted_start(&root, &a).await?,
@@ -2489,33 +2489,33 @@ mod tests {
     fn a_write_proposal_is_the_subject_of_this_space() {
         let sub = super::write_submission(
             "home-a",
-            "buckets.import",
+            "buckets.hydrate",
             "start",
             r#"{"run": "run-1", "max_minutes": 60}"#,
             "first copy",
         )
         .unwrap();
-        assert_eq!(sub.subject.to.to_string(), "home-a:buckets.import.start");
+        assert_eq!(sub.subject.to.to_string(), "home-a:buckets.hydrate.start");
         assert_eq!(sub.subject.change["run"], "run-1");
         assert!(sub.subject.basis.is_empty());
         let wire = serde_json::to_value(&sub).unwrap();
         let back: pigeon_runtime_transport::console::WriteSubmission =
             serde_json::from_value(wire).unwrap();
         assert_eq!(back, sub);
-        assert!(super::write_submission("home-a", "buckets.import", "start", "{", "").is_err());
+        assert!(super::write_submission("home-a", "buckets.hydrate", "start", "{", "").is_err());
         assert!(super::write_submission("home-a", "Buckets", "start", "{}", "").is_err());
 
         let answer = serde_json::json!({
-            "id": "00cc", "write": "buckets.import.start", "digest": "v1:aa",
-            "expires_ms": 5, "lines": ["Copy a bucket's objects", "it creates, spends"],
+            "id": "00cc", "write": "buckets.hydrate.start", "digest": "v1:aa",
+            "expires_ms": 5, "lines": ["Hydrate the space from a bucket's objects", "it creates, spends"],
         });
         assert_eq!(
             super::write_proposed_text(
                 &answer,
                 "the owner's passkey at https://home-a.example.test/console/"
             ),
-            "proposal 00cc (buckets.import.start, v1:aa) waits for the owner's passkey at \
-             https://home-a.example.test/console/ until 5 ms\n  Copy a bucket's objects\n  \
+            "proposal 00cc (buckets.hydrate.start, v1:aa) waits for the owner's passkey at \
+             https://home-a.example.test/console/ until 5 ms\n  Hydrate the space from a bucket's objects\n  \
              it creates, spends\n"
         );
         assert!(
@@ -2524,7 +2524,7 @@ mod tests {
                 "the passkey of owner:home-a@platform-a.example.test on their own console"
             )
             .starts_with(
-                "proposal 00cc (buckets.import.start, v1:aa) waits for the passkey of \
+                "proposal 00cc (buckets.hydrate.start, v1:aa) waits for the passkey of \
                  owner:home-a@platform-a.example.test on their own console until 5 ms\n"
             )
         );
@@ -2536,7 +2536,7 @@ mod tests {
     fn a_headless_secret_says_who_approves_it() {
         let hash = pigeon_identity_passkeys::value_hash("value-of-the-example-key");
         let t = super::headless_wait(
-            "buckets.import",
+            "buckets.hydrate",
             "SOURCE_SECRET",
             "00ab",
             &hash,
@@ -2559,19 +2559,19 @@ mod tests {
             "space": "rough-pear", "worker": "0.3.12", "routes": "v1:aa", "proposals": [],
             "secrets": {
                 "slots": [
-                    {"capability": "buckets.import", "slot": "SOURCE_SECRET", "set": true,
+                    {"capability": "buckets.hydrate", "slot": "SOURCE_SECRET", "set": true,
                      "set_ms": 40_000, "by": "owner"},
-                    {"capability": "buckets.import", "slot": "OTHER_SECRET", "set": false}
+                    {"capability": "buckets.hydrate", "slot": "OTHER_SECRET", "set": false}
                 ],
-                "waiting": [{"capability": "buckets.import", "slot": "OTHER_SECRET",
+                "waiting": [{"capability": "buckets.hydrate", "slot": "OTHER_SECRET",
                              "id": "00ab", "word": "waiting"}]
             }
         });
         let t = super::status_text(&st, "0.3.12", "v1:aa", 160_000);
-        assert!(t.contains("secret SOURCE_SECRET of buckets.import: set 2 min ago by owner\n"));
-        assert!(t.contains("secret OTHER_SECRET of buckets.import: not set\n"));
+        assert!(t.contains("secret SOURCE_SECRET of buckets.hydrate: set 2 min ago by owner\n"));
+        assert!(t.contains("secret OTHER_SECRET of buckets.hydrate: not set\n"));
         assert!(t.contains(
-            "secret OTHER_SECRET of buckets.import from the command line (00ab): waiting\n"
+            "secret OTHER_SECRET of buckets.hydrate from the command line (00ab): waiting\n"
         ));
     }
 
@@ -2640,7 +2640,7 @@ mod tests {
             "space": "rough-pear", "worker": "0.6.0", "routes": "v1:aa",
             "proposals": [{
                 "id": "00ab", "created_ms": 0, "by": "ai-agent:planner", "word": "held",
-                "write": "buckets.import.start", "lines": [], "kinds": [],
+                "write": "buckets.hydrate.start", "lines": [], "kinds": [],
                 "held": {"by": "ai-agent:executor", "grant": "grant-1", "until_ms": 900_000},
             }],
             "grants": [
@@ -2698,9 +2698,9 @@ mod tests {
             "space": "rough-pear", "worker": "0.3.12", "routes": "v1:bb", "read_at_ms": null,
             "proposals": [
                 {"id": "00cc", "created_ms": 100_000, "by": "owner", "word": "applied",
-                 "write": "buckets.import.start",
-                 "lines": ["Copy a bucket's objects", "field run = run-1"],
-                 "kinds": ["buckets.import.start", "field"],
+                 "write": "buckets.hydrate.start",
+                 "lines": ["Hydrate the space from a bucket's objects", "field run = run-1"],
+                 "kinds": ["buckets.hydrate.start", "field"],
                  "outcome": {"reason": "queued for Importer: run run-1"}},
             ],
         });
@@ -2708,7 +2708,7 @@ mod tests {
         assert!(
             t.ends_with(
                 "proposal 00cc (0 min ago, by owner): applied: queued for Importer: run \
-                 run-1\n  write buckets.import.start\n  Copy a bucket's objects\n  field run \
+                 run-1\n  write buckets.hydrate.start\n  Hydrate the space from a bucket's objects\n  field run \
                  = run-1\n"
             ),
             "{t}"
@@ -2724,7 +2724,7 @@ mod tests {
             "space": "home-b", "worker": "0.8.1", "routes": "v1:aa",
             "proposals": [
                 {"id": "00aa", "created_ms": 0, "by": "dea7f4ebe1e6", "by_label": "claude",
-                 "word": "waiting", "write": "buckets.import.start"},
+                 "word": "waiting", "write": "buckets.hydrate.start"},
                 {"id": "00bb", "created_ms": 0, "by": "0123456789ab", "word": "applied"},
                 {"id": "00cc", "created_ms": 0, "by": "owner", "by_label": null,
                  "word": "applied"}
@@ -2801,12 +2801,12 @@ mod tests {
         .clone()
     }
 
-    /// `pigeon import start`'s arguments make the console's start form for the same fields
+    /// `pigeon hydrate start`'s arguments make the console's start form for the same fields
     /// (plan.md I2): the selection's source, then the flags; and so the same job and subject
     /// as the console's Check and Propose (`runtime.transport::imports`, which both call).
     #[test]
     fn import_start_makes_the_console_s_form_and_job() {
-        use pigeon_buckets_import::{DestSpec, JobSpec};
+        use pigeon_buckets_hydrate::{DestSpec, JobSpec};
         use pigeon_web_console::host::imports::StartForm;
         let a = super::import::command::HostedStartArgs {
             dry_run: true,
@@ -2874,7 +2874,7 @@ mod tests {
             "{}",
             job.run
         );
-        assert_eq!(subject.to.to_string(), "home-b:buckets.import.start");
+        assert_eq!(subject.to.to_string(), "home-b:buckets.hydrate.start");
         let text = super::import::command::hosted_check_text(&job, &answer);
         assert!(
             text.starts_with(&format!("run {} (dry run)\n", job.run)),
@@ -2950,19 +2950,19 @@ mod tests {
         );
     }
 
-    /// `start` and `restart` propose a hosted run; anything else after `import` is still a
-    /// run here, from a folder or a bucket.
+    /// `start` and `restart` propose a hosted run; anything else after `hydrate` is still a
+    /// run here, from a folder or a bucket. `import` is no longer its name.
     #[test]
-    fn import_start_proposes_and_a_folder_still_runs_here() {
+    fn hydrate_start_proposes_and_a_folder_still_runs_here() {
         use super::import::command::ImportSub;
         use clap::Parser as _;
         let parse = |args: &[&str]| match super::Cli::try_parse_from(args).unwrap().command {
-            super::Command::Import(a) => *a,
-            _ => panic!("not import"),
+            super::Command::Hydrate(a) => *a,
+            _ => panic!("not hydrate"),
         };
         let a = parse(&[
             "pigeon",
-            "import",
+            "hydrate",
             "start",
             "--dry-run",
             "--minutes",
@@ -2973,15 +2973,16 @@ mod tests {
             panic!("not a hosted start");
         };
         assert!(s.dry_run && s.yes && s.minutes == Some(30));
-        let a = parse(&["pigeon", "import", "start", "--shards", "4"]);
+        let a = parse(&["pigeon", "hydrate", "start", "--shards", "4"]);
         assert!(matches!(a.sub, Some(ImportSub::Start(s)) if s.shards == Some(4)));
-        let a = parse(&["pigeon", "import", "start", "--scan"]);
+        let a = parse(&["pigeon", "hydrate", "start", "--scan"]);
         assert!(matches!(a.sub, Some(ImportSub::Start(s)) if s.scan));
-        let a = parse(&["pigeon", "import", "restart", "20261211-run"]);
+        let a = parse(&["pigeon", "hydrate", "restart", "20261211-run"]);
         assert!(matches!(a.sub, Some(ImportSub::Restart { run, .. }) if run == "20261211-run"));
-        let a = parse(&["pigeon", "import", "./start", "--dry-run"]);
+        let a = parse(&["pigeon", "hydrate", "./start", "--dry-run"]);
         assert!(a.sub.is_none() && a.start.from.as_deref() == Some("./start"));
-        let a = parse(&["pigeon", "import", "s3://photos-a/2024/"]);
+        let a = parse(&["pigeon", "hydrate", "s3://photos-a/2024/"]);
         assert!(a.sub.is_none() && a.start.from.as_deref() == Some("s3://photos-a/2024/"));
+        assert!(super::Cli::try_parse_from(["pigeon", "import", "start"]).is_err());
     }
 }

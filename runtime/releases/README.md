@@ -130,6 +130,18 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   each try); Stop now ends a stopping run without its objects in hand, here and across
   federation (web.console 0.10.3); one large object is staged or put at a time in an alarm.
   The Worker only; no planning crate changed.
+- 0.13.3 plans from 0.13.0: fixes found live on 0.13.2. A manifest part already written by a
+  lost isolate is indexed when it holds the same keys; a run stepped alone lets the others go
+  first in the next alarm; one object's copy past 12 minutes stops with `buckets.import.too_slow` for a
+  person to decide, and failed ranges are retried in place; an alarm that never ended is noted
+  (buckets.import 0.4.5, web.console 0.10.4). The Worker only; no planning crate changed.
+- 0.14.0 plans from itself only: `buckets.import` is renamed `buckets.hydrate` 0.5.0
+  (breaking). A record still naming `buckets.import` with a former pin is refused with
+  `spaces.host.renamed`; move it in two proposals: on 0.13.x, this runtime with the
+  `buckets.import` tables removed (no run under way), then on 0.14.0 the record with
+  `[capabilities."buckets.hydrate"]` and `pin = "^0.5"`, options unchanged. The Importer class,
+  its binding and its content index stay. Console "Hydrations", CLI `pigeon hydrate`
+  (spaces.host 0.6.0, web.console 0.10.5, kit.machine 0.1.1).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -178,3 +190,5 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.13.0 | `sha256:61e0eff4a043ea0350b3187460b8aa6e520082ae9a56683b02d3aac57db6d5c6` |
 | 0.13.1 | `sha256:f89bb58c444b6939486833f82a8abd65da6b4640ad3326a5ac38b85a71055c00` |
 | 0.13.2 | `sha256:80dc8dcfc1fec98369e9f789743d1468ca55fcd0fa939ca0398e8592147d2453` |
+| 0.13.3 | `sha256:ab0b0999bb1acb81b9548cc897b4101610c05fbedae92cc369afcb7077d7e145` |
+| 0.14.0 | `sha256:faf1921f07c7d7e3e4953e4f7234d02707e392b21fb27af4b4c023c28241571e` |

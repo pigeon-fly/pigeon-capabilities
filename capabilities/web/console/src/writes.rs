@@ -391,14 +391,14 @@ mod tests {
     fn a_hosted_secret_goes_only_into_a_slot_a_selection_names() {
         let record = pigeon_spaces::parse(
             "id = \"home-a\"\ntitle = \"home-a\"\naccount = { kind = \"home\" }\n\
-             [capabilities.\"buckets.import\".options]\nsource_key = \"${SOURCE_SECRET}\"\n\
+             [capabilities.\"buckets.hydrate\".options]\nsource_key = \"${SOURCE_SECRET}\"\n\
              bucket = \"example-bucket\"\nother = \"${not_a_name}\"\n",
         )
         .unwrap();
         assert_eq!(
             selected_slots(&record),
             [Slot {
-                capability: "buckets.import".into(),
+                capability: "buckets.hydrate".into(),
                 option: "source_key".into(),
                 name: "SOURCE_SECRET".into(),
             }]
@@ -406,7 +406,7 @@ mod tests {
         let slot = |c: &str, s: &str| slot_selected(&record, c, s);
         let w = |slot: &str, hash: Option<&str>, value: Option<&str>| Write::Secret {
             space: "home-a".into(),
-            capability: "buckets.import".into(),
+            capability: "buckets.hydrate".into(),
             slot: slot.into(),
             hash: hash.map(Into::into),
             value: value.map(Into::into),

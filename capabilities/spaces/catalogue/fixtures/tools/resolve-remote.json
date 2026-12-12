@@ -29,7 +29,7 @@
         },
         {
           "declaration": {
-            "name": "buckets.import",
+            "name": "buckets.hydrate",
             "summary": "Import a bucket into a space",
             "version": "2.1.0",
             "serves": [

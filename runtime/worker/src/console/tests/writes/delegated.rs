@@ -1,6 +1,6 @@
 //! Delegated starts (plan.md B7), on the console's fakes: the owner makes a grant with the
 //! passkey naming two proposer keys, a planner and an executor; the planner proposes a
-//! `buckets.import` start, the executor approves it under the grant, it is held, and after
+//! `buckets.hydrate` start, the executor approves it under the grant, it is held, and after
 //! the hold the executor's alarm dispatches it once. Stopped in its hold, or under a revoked or
 //! expired grant, it never runs; the grant's rules, limits, uses and expiry are enforced;
 //! making or widening a grant takes the passkey, revoking only the session.
@@ -15,7 +15,7 @@ use crate::console::writes::RunBudget;
 const GB: u64 = 1_000_000_000;
 const HOLD_MS: i64 = 15 * 60_000;
 
-/// The world of one test: rough-pear's console carrying `buckets.import`, its owner with a
+/// The world of one test: rough-pear's console carrying `buckets.hydrate`, its owner with a
 /// passkey, and an audit bucket.
 struct World {
     cfg: Config,
@@ -160,7 +160,7 @@ fn grant_one() -> Value {
         "id": "grant-1", "person": "owner", "space": "rough-pear",
         "delegate": "ai-agent:executor",
         "allow": [{
-            "address": "buckets.import.start",
+            "address": "buckets.hydrate.start",
             "limits": {
                 "source.bucket": {"equals": "photos-a"},
                 "max_bytes": {"max": "10 GB", "per_day": true},
@@ -289,7 +289,7 @@ fn a_planner_proposes_an_executor_approves_and_after_the_hold_it_runs_once() {
     assert!(
         line(
             "decision",
-            "ai-agent:executor approved rough-pear:buckets.import.start for you, under grant grant-1"
+            "ai-agent:executor approved rough-pear:buckets.hydrate.start for you, under grant grant-1"
         ),
         "{records:?}"
     );

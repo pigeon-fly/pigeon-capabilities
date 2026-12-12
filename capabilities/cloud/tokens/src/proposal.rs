@@ -121,7 +121,7 @@ pub struct GitToken {
 }
 
 impl Proposal {
-    /// The write it carries, by its tool's full name (`buckets.import.start`): none for a host
+    /// The write it carries, by its tool's full name (`buckets.hydrate.start`): none for a host
     /// plan.
     pub fn write_tool(&self) -> Option<String> {
         let a = self.write.as_ref()?;

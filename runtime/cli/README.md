@@ -15,11 +15,11 @@ pigeon: build, plan, propose, bootstrap and apply any space's repository.
 | `pigeon status` | The Worker's version and the proposals' outcomes, from the console (headless or not). |
 | `pigeon proposer-key new [--label TEXT]` | Makes a proposer key for a federating space (headless, typically), prints it once and the request an approver pastes into their console under this space; only the key's hash is in it. |
 | `pigeon lend-key` | Makes a lender's key and keeps its public half. |
-| `pigeon import start [--dry-run] [--prefix P] [--minutes N] [--skip-over-mib N] [--max-depth N] [--max-entries N] [--reason R] [--yes]` | Proposes a hosted run (`buckets.import.start`) with the proposer key: the job the console's start form makes from the selection's source, the data bucket and the account's R2, checked here and printed; asked to confirm at a terminal (not with `--yes`, nor without a terminal). The space's Worker runs it once its approver approves it with the passkey. Prints the card and who approves it. |
-| `pigeon import restart RUN` | Proposes a hosted run's continuation from its checkpoint, as the console's Restart (a stopped or idle run). |
-| `pigeon import <FOLDER \| s3://BUCKET/PREFIX> [--dry-run] [--prefix P] [--key K]… [--only-key K]… [--fingerprints] [--reopen-kept-archives]` | Runs a `buckets.import` job here: a folder on this machine, or an S3-compatible bucket, into the space's data bucket (or `[buckets] content`, when the settings still name one) over R2's S3 API, as the Worker's importer would. Ctrl-C (or `pigeon import stop RUN`) stops it after the object in hand. |
-| `pigeon import --resume RUN [--restart] [--drain]` | Continues a run kept here: one cut off from its last snapshot, within the space's pin of `buckets.import`; one stopped as a new run from its checkpoint. |
-| `pigeon import status [RUN]` | The runs kept on this machine for the space, with their counters. |
+| `pigeon hydrate start [--dry-run] [--prefix P] [--minutes N] [--skip-over-mib N] [--max-depth N] [--max-entries N] [--reason R] [--yes]` | Proposes a hosted run (`buckets.hydrate.start`) with the proposer key: the job the console's start form makes from the selection's source, the data bucket and the account's R2, checked here and printed; asked to confirm at a terminal (not with `--yes`, nor without a terminal). The space's Worker runs it once its approver approves it with the passkey. Prints the card and who approves it. |
+| `pigeon hydrate restart RUN` | Proposes a hosted run's continuation from its checkpoint, as the console's Restart (a stopped or idle run). |
+| `pigeon hydrate <FOLDER \| s3://BUCKET/PREFIX> [--dry-run] [--prefix P] [--key K]… [--only-key K]… [--fingerprints] [--reopen-kept-archives]` | Runs a `buckets.hydrate` job here: a folder on this machine, or an S3-compatible bucket, into the space's data bucket (or `[buckets] content`, when the settings still name one) over R2's S3 API, as the Worker's importer would. Ctrl-C (or `pigeon hydrate stop RUN`) stops it after the object in hand. |
+| `pigeon hydrate --resume RUN [--restart] [--drain]` | Continues a run kept here: one cut off from its last snapshot, within the space's pin of `buckets.hydrate`; one stopped as a new run from its checkpoint. |
+| `pigeon hydrate status [RUN]` | The runs kept on this machine for the space, with their counters. |
 | `pigeon git token --repo canonical\|work --scope read\|write [--ttl S]` | A git token for the space's repository in Artifacts, from its console with the proposer key, printed once: a read token (up to a day) or a work-fork write token (up to an hour) at once; a canonical write token is proposed, waited for until the owner approves it with the passkey, and claimed once (for seeding). |
 | `pigeon git clone [DIR]` | Clones the canonical repository, adds the work fork as the remote `work`, and sets `pigeon git credential` as the clone's credential helper. |
 | `pigeon land BRANCH` | Lands the work fork's BRANCH on the canonical repository's `main` by fast-forward, through the console with the proposer key; `behind` names `main`'s tip to rebase on. |
@@ -32,15 +32,18 @@ one that does not match.
 Environment: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `FORWARD_TO` (the lender's forward
 destination, never committed), `SITE_COMMIT`, `PIGEON_PROPOSE_KEY`.
 
-`import start` and `import restart` propose a run the space's Worker makes; every other
-`import` form runs one on this machine (a folder named `start` is given as `./start`).
+`hydrate start` and `hydrate restart` propose a run the space's Worker makes; every other
+`hydrate` form runs one on this machine (a folder named `start` is given as `./start`). Before
+0.14.0 the command was `pigeon import` and the capability `buckets.import`: a record that still
+selects `[capabilities."buckets.import"]` is refused with the migration (rename it to
+`[capabilities."buckets.hydrate"]`, pin `^0.5`).
 
-### Importing from this machine
+### Hydrating from this machine
 
-`pigeon import` reads the record's selection of `buckets.import` (its pin and, for a bucket, the
+`pigeon hydrate` reads the record's selection of `buckets.hydrate` (its pin and, for a bucket, the
 source it names) and the settings' content bucket: the data bucket (`<space>-data`), or
 `[buckets] content` when the settings still name one (plan.md B10). It refuses a space that does not select it,
-a pin this pigeon's `buckets.import` does not meet (it carries 0.4: a space pins `^0.4`), and
+a pin this pigeon's `buckets.hydrate` does not meet (it carries 0.5: a space pins `^0.5`), and
 a bucket other than the selection's.
 
 - **Keys**, only from the environment and held in memory, never written: `PIGEON_R2_KEY_ID` and
@@ -62,7 +65,7 @@ a bucket other than the selection's.
 - **Hashes**: every object is hashed with SHA-256 and BLAKE3 as it is read (in memory, from a
   folder's file, or into a bucket object's stage on disk); with `--fingerprints`, a text held in
   memory (under 16 MiB) gets its SimHash too.
-- **Zips** (`buckets.import` 0.4): a zip held whole (under 16 MiB) is opened in memory and its
+- **Zips** (`buckets.hydrate`, since 0.4): a zip held whole (under 16 MiB) is opened in memory and its
   members are walked one level deep, each a line and a blob of its own; the zip is kept beside
   the member in hand, and read again from the source when a resumed run lost it.
   `--reopen-kept-archives` walks a zip the space holds whole that was not opened completely.

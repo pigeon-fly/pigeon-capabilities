@@ -13,7 +13,7 @@
 //! [`auth`]), a proposer key (the command line's `propose`), and the gate's sign-in itself.
 //!
 //! Beside host plans, a proposal may carry a capability write's subject ([`writes`], plan.md B3:
-//! `<space>:buckets.import.start`): filed with `approvals`, approved with the same passkey
+//! `<space>:buckets.hydrate.start`): filed with `approvals`, approved with the same passkey
 //! ceremony, checked again by the executor and handed to the capability once.
 //! The runs it starts are shown, stopped (the session is enough), abandoned and restarted
 //! from the page ([`runs`], plan.md B5).
@@ -585,7 +585,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                                 .unwrap_or_else(|r| r),
                         )
                     }
-                    // Imports (plan.md B5): stopping and abandoning only narrow, so the session
+                    // Hydrations (plan.md B5): stopping and abandoning only narrow, so the session
                     // is enough; a restart is proposed, for the passkey.
                     (runs::RUN_STOP, _, true) => {
                         Some(self.run_stop(session, req, env).await.unwrap_or_else(|r| r))

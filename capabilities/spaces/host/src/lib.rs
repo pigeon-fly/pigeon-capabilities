@@ -33,8 +33,22 @@ pub use pigeon_spaces::host::{Location, OLD_PATH, PATH};
 pub const RECEIVE: &str = pigeon_email_receive::NAME;
 /// The site template's component.
 pub const SITE: &str = "site";
-/// The component that copies a bucket's objects into the space (plan.md, B1).
-pub const IMPORT: &str = "buckets.import";
+/// The component that hydrates the space from a bucket's objects (plan.md, B1, S3).
+pub const HYDRATE: &str = "buckets.hydrate";
+
+/// Capabilities renamed: a record that still selects one under its former name, at a pin
+/// that allows a version from before the rename, is refused with the migration
+/// ([`renamed_problems`]). Each is (the former name, the versions it had under it, the name
+/// now, the pin to give it).
+pub const RENAMED: &[(&str, &[&str], &str, &str)] = &[(
+    "buckets.import",
+    &[
+        "0.2.0", "0.3.0", "0.3.1", "0.3.2", "0.3.3", "0.4.0", "0.4.1", "0.4.2", "0.4.3", "0.4.4",
+        "0.4.5",
+    ],
+    HYDRATE,
+    "^0.5",
+)];
 
 /// Components the runtime links into the Worker for every space, without a selection in the
 /// record: a capability's dependency on one of them is met by the runtime itself.
@@ -74,8 +88,10 @@ pub mod codes {
     pub const BUCKET: Code = Code::new("spaces.host.bucket");
     /// The record's federation rows and the settings' `federation` do not agree.
     pub const FEDERATION: Code = Code::new("spaces.host.federation");
-    /// A selection of `buckets.import` lacks what its runs need of the host.
-    pub const IMPORT: Code = Code::new("spaces.host.import");
+    /// A selection of `buckets.hydrate` lacks what its runs need of the host.
+    pub const HYDRATE: Code = Code::new("spaces.host.hydrate");
+    /// The record selects a capability under the name it had before a rename.
+    pub const RENAMED: Code = Code::new("spaces.host.renamed");
     /// A zone lender's `[registry]` and its `[[lend]]` rows' `registry` do not agree.
     pub const REGISTRY: Code = Code::new("spaces.host.registry");
     /// The settings' `console_name` is not one of the space's names.
@@ -105,8 +121,12 @@ pub mod codes {
             "The record's federation rows and the settings' `federation` do not agree.",
         ),
         (
-            IMPORT,
-            "A selection of `buckets.import` lacks what its runs need of the host.",
+            HYDRATE,
+            "A selection of `buckets.hydrate` lacks what its runs need of the host.",
+        ),
+        (
+            RENAMED,
+            "The record selects a capability under the name it had before a rename.",
         ),
         (
             REGISTRY,
@@ -130,14 +150,14 @@ fn one(code: pigeon_kit::Code, message: impl Into<String>) -> Problems {
 /// The Durable Object class the runtime's executor runs in (`EXECUTOR`).
 pub const EXECUTOR_CLASS: &str = "Executor";
 
-/// The Durable Object class `buckets.import`'s runs step in (`IMPORTER`; plan.md, B1).
+/// The Durable Object class `buckets.hydrate`'s runs step in (`IMPORTER`; plan.md, B1).
 pub const IMPORTER_CLASS: &str = "Importer";
 
-/// The options of a `buckets.import` selection that name a Worker secret, as `${NAME}`: the
+/// The options of a `buckets.hydrate` selection that name a Worker secret, as `${NAME}`: the
 /// source's access key id and secret. They are never filled from the host's variables: the
 /// Worker reads the secret of that name when a run lists the source, and the value is in
 /// neither the record, the plan nor a job.
-pub const IMPORT_SECRETS: &[&str] = &["key_id", "secret"];
+pub const HYDRATE_SECRETS: &[&str] = &["key_id", "secret"];
 
 /// Names a source key's secret may not take: the Worker's own secrets, variables and bindings.
 pub const RESERVED_SECRETS: &[&str] = &[
@@ -160,11 +180,11 @@ pub const RESERVED_SECRETS: &[&str] = &[
 /// `placeholder` reads one).
 pub const SECRET_PATTERN: &str = r"\$\{[A-Z][A-Z_]{0,63}\}";
 
-/// The options a hosted `buckets.import` selection takes: which bucket it copies from
+/// The options a hosted `buckets.hydrate` selection takes: which bucket it copies from
 /// (`source`, `endpoint`, `region`, `bucket`, `prefix`, as `buckets.s3`'s `Source`) and the
-/// names of the Worker secrets holding its access key ([`IMPORT_SECRETS`]). The destination is
+/// names of the Worker secrets holding its access key ([`HYDRATE_SECRETS`]). The destination is
 /// the settings' `[buckets] content`, not an option.
-pub fn import_options() -> Vec<OptionSpec> {
+pub fn hydrate_options() -> Vec<OptionSpec> {
     let secret = |name: &str, label: &str, what: &str, example: &str| {
         OptionSpec::string(name)
             .label(label)
@@ -232,15 +252,15 @@ pub fn declaration() -> Declaration {
 /// What the runtime carries, from the declarations of what it links inline (`site` and
 /// `email.receive`: the runtime gives them, a template being its own domain's alone).
 ///
-/// `buckets.import`, when given, is carried with the host's options ([`import_options`]) where
+/// `buckets.hydrate`, when given, is carried with the host's options ([`hydrate_options`]) where
 /// its declaration names none of its own of that name: what a hosted run copies from.
 pub fn offer(inline: Vec<Declaration>) -> Offer {
     let met: Vec<&str> = LINKED_PARTS.iter().chain(NOT_SERVED).copied().collect();
     let inline = inline
         .into_iter()
         .map(|mut d| {
-            if d.name == IMPORT {
-                for spec in import_options() {
+            if d.name == HYDRATE {
+                for spec in hydrate_options() {
                     if !d.options.iter().any(|o| o.name == spec.name) {
                         d = d.option(spec);
                     }
@@ -573,7 +593,7 @@ impl Space {
                 .then(|| EXECUTOR_CLASS.to_owned()),
             importer: self
                 .record
-                .selection(IMPORT)
+                .selection(HYDRATE)
                 .map(|_| IMPORTER_CLASS.to_owned()),
             site,
             bundle,
@@ -750,34 +770,69 @@ pub fn validate(record: &Record, settings: &HostSettings) -> Problems {
     out.extend(gate_problems(record, settings));
     out.extend(federation_problems(record, settings));
     out.extend(headless_problems(record, settings));
-    out.extend(import_problems(record, settings));
+    out.extend(hydrate_problems(record, settings));
+    out.extend(renamed_problems(record));
     out
 }
 
-/// The options of `buckets.import`'s selection that name secrets, taken out of the record.
+/// A selection under a capability's former name ([`RENAMED`]), unpinned or at a pin that
+/// allows a version it had under that name: refused, naming the migration. A pin that allows
+/// none of them selects whatever now carries the name.
+pub fn renamed_problems(record: &Record) -> Problems {
+    let mut out = Problems::new();
+    for (former, versions, now, pin) in RENAMED {
+        let Some(sel) = record.selection(former) else {
+            continue;
+        };
+        let old = match sel.pin.as_deref().map(pigeon_kit::Requirement::parse) {
+            None => true,
+            Some(Ok(r)) => versions
+                .iter()
+                .filter_map(|v| pigeon_kit::Version::parse(v).ok())
+                .any(|v| r.matches(&v)),
+            Some(Err(_)) => false,
+        };
+        if old {
+            out.push(
+                Problem::error(
+                    codes::RENAMED,
+                    format!(
+                        "{former} is now {now}: rename [capabilities.\"{former}\"] (and its \
+                         options) to [capabilities.\"{now}\"] with pin = \"{pin}\", in one \
+                         proposal with the runtime that carries {now}"
+                    ),
+                )
+                .at_path(format!("capabilities.{former}")),
+            );
+        }
+    }
+    out
+}
+
+/// The options of `buckets.hydrate`'s selection that name secrets, taken out of the record.
 fn take_secrets(record: &mut Record) -> Vec<(String, Value)> {
-    let Some(sel) = record.capabilities.get_mut(IMPORT) else {
+    let Some(sel) = record.capabilities.get_mut(HYDRATE) else {
         return Vec::new();
     };
-    IMPORT_SECRETS
+    HYDRATE_SECRETS
         .iter()
         .filter_map(|k| sel.options.remove(*k).map(|v| ((*k).to_owned(), v)))
         .collect()
 }
 
 fn put_secrets(record: &mut Record, secrets: Vec<(String, Value)>) {
-    if let Some(sel) = record.capabilities.get_mut(IMPORT) {
+    if let Some(sel) = record.capabilities.get_mut(HYDRATE) {
         sel.options.extend(secrets);
     }
 }
 
-/// The names of the Worker secrets a `buckets.import` selection reads its source's key from
-/// ([`IMPORT_SECRETS`]), by option, when the record selects it and names them as `${NAME}`.
-pub fn import_secrets(record: &Record) -> Vec<(&'static str, String)> {
-    let Some(sel) = record.selection(IMPORT) else {
+/// The names of the Worker secrets a `buckets.hydrate` selection reads its source's key from
+/// ([`HYDRATE_SECRETS`]), by option, when the record selects it and names them as `${NAME}`.
+pub fn hydrate_secrets(record: &Record) -> Vec<(&'static str, String)> {
+    let Some(sel) = record.selection(HYDRATE) else {
         return Vec::new();
     };
-    IMPORT_SECRETS
+    HYDRATE_SECRETS
         .iter()
         .filter_map(|k| {
             let v = sel.options.get(*k)?;
@@ -786,44 +841,44 @@ pub fn import_secrets(record: &Record) -> Vec<(&'static str, String)> {
         .collect()
 }
 
-/// What a selection of `buckets.import` needs of its host (plan.md, B1, B10): buckets by role,
+/// What a selection of `buckets.hydrate` needs of its host (plan.md, B1, B10): buckets by role,
 /// since it copies into the data bucket (or `[buckets] content`, when the settings still name
 /// one: `HostSettings::content_bucket`), a console whose executor runs approved starts (on runtime
 /// 0.2 or later: the importer's object rides beside the executor's), and source key secrets
 /// with names of their own: two, and none the Worker's own. The options themselves are checked
 /// against the offer by `spaces.catalogue::resolve`.
-pub fn import_problems(record: &Record, settings: &HostSettings) -> Problems {
+pub fn hydrate_problems(record: &Record, settings: &HostSettings) -> Problems {
     let mut out = Problems::new();
-    if record.selection(IMPORT).is_none() {
+    if record.selection(HYDRATE).is_none() {
         return out;
     }
-    let at = format!("capabilities.{IMPORT}");
-    let mut err = |m: String| out.push(Problem::error(codes::IMPORT, m).at_path(at.clone()));
+    let at = format!("capabilities.{HYDRATE}");
+    let mut err = |m: String| out.push(Problem::error(codes::HYDRATE, m).at_path(at.clone()));
     if settings.content_bucket().is_none() {
         err(format!(
-            "{IMPORT} copies into the space's data bucket: the settings need [buckets] \
+            "{HYDRATE} copies into the space's data bucket: the settings need [buckets] \
              (`data = \"{}-data\"` and the others by role)",
             record.id
         ));
     }
     if !settings.executor_object() {
         err(format!(
-            "{IMPORT} runs what the executor approves: the settings need a console (`console = \
+            "{HYDRATE} runs what the executor approves: the settings need a console (`console = \
              true` or `\"headless\"`) on runtime 0.2 or later"
         ));
     }
-    let names = import_secrets(record);
+    let names = hydrate_secrets(record);
     if let [(_, a), (_, b)] = names.as_slice()
         && a == b
     {
         err(format!(
-            "{IMPORT}'s key_id and secret both name ${{{a}}}: each is a secret of its own"
+            "{HYDRATE}'s key_id and secret both name ${{{a}}}: each is a secret of its own"
         ));
     }
     for (option, name) in &names {
         if RESERVED_SECRETS.contains(&name.as_str()) || name.starts_with("PIGEON_") {
             err(format!(
-                "{IMPORT}'s {option} names ${{{name}}}, which the Worker holds for itself: name \
+                "{HYDRATE}'s {option} names ${{{name}}}, which the Worker holds for itself: name \
                  another secret, such as ${{SOURCE_KEY_ID}}"
             ));
         }
