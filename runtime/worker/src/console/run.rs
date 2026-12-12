@@ -254,6 +254,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 // it, and what it turned on (a trust key, a lent name) is read by them alone.
                 self.refresh_with(env, &p.inputs.record, &p.inputs.host)
                     .await;
+            } else if o.status == RunStatus::Failed {
+                // A failed run may have changed the account before its step failed (a bucket
+                // made, part of a publish): read it again, with this Worker's texts (the
+                // upload goes last, so it did not replace this Worker), or the next proposal
+                // is planned against a read the account no longer is, and refused at its run.
+                self.refresh(env).await;
             }
             o
         };

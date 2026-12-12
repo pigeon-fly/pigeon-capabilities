@@ -2435,6 +2435,11 @@ then carries R2 write. The site is in the new bucket before the Worker serving f
 uploaded. The step is the same with 0.17.2 in place of 0.17.1; 0.17.2 plans as 0.17.1 does, so
 step 1 from a 0.17.1 Worker is proposed with this pigeon.
 
+**Then (2026-12-12): 0.17.3.** The step to 0.17.2 was refused at its run, "the plan changed
+since it was made": the failed step 2 had made `windy-glue-site`, and a failed run did not read
+the account again, so proposals were planned against the read from before it until the hourly
+read. 0.17.3 reads the account after a failed run as after an applied one. Step through 0.17.3.
+
 **Rollout** (as amended by 0.17.1 above).
 
 1. Release the runtime.

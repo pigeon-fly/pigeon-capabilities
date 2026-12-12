@@ -569,6 +569,87 @@ fn the_alarm_runs_an_approved_proposal_on_buckets_by_role_and_audits_it() {
     assert_eq!(again, ["proposal 00cc: not approved; left"]);
 }
 
+/// A run that fails after changing the account (here: its buckets made, then the site's bytes
+/// missing from the stage) reads the account again. Before, the snapshot kept the read from
+/// before the run until the next hourly read, and a proposal made in between was planned
+/// against it and refused at its run (found at windy-glue's step 2, runtime 0.17.2).
+#[test]
+fn a_failed_run_reads_the_account_again() {
+    let (record, settings) = by_role();
+    let space = Space::load(&record, &settings, &crate::space::offer(), &|_| None).expect("space");
+    let cfg =
+        Config::new(&space, &record, &settings, None, "rough-pear.example.test").expect("config");
+    let (data, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let (site, audit) = (Memory::default(), Memory::default());
+    let console = Console {
+        mint_key: Some("parent".into()),
+        buckets: vec![
+            ("rough-pear-site".into(), &site),
+            ("rough-pear-data-audit".into(), &audit),
+        ],
+        audit: Some(&audit),
+        ..Console::new(&cfg, &data, &mail, &api)
+    };
+    block(console.tend(&env()));
+    let (snap, _) = block(get_json::<_, Snapshot>(&data, keys::SNAPSHOT))
+        .unwrap()
+        .expect("a snapshot");
+    assert!(snap.read.account.buckets.is_empty());
+
+    let inputs = inputs_of(&data, &record, &settings);
+    let space = cfg.load(&inputs).expect("the proposal is this space's");
+    let plan = space
+        .plan(
+            &snap.read,
+            inputs.site.as_ref(),
+            inputs.bundle.as_ref().and_then(|b| b.digest.clone()),
+            env().day_utc(),
+            vec![],
+        )
+        .expect("plan");
+    let mut p = Proposal {
+        id: "00ee".into(),
+        created_ms: NOW,
+        expires_ms: NOW + 60_000,
+        status: Status::Approved,
+        by: "owner".into(),
+        inputs,
+        digest: plan.digest.clone(),
+        lines: plan.lines.clone(),
+        kinds: vec![],
+        approval_bundle: plan.approval.bundle.clone(),
+        notes: vec![],
+        approval: None,
+        outcome: None,
+        write: None,
+        git_token: None,
+    };
+    p.approval = Some(Approval {
+        person: "owner".into(),
+        credential: "cred".into(),
+        at_ms: NOW,
+        binding: console.binding("owner", &p).0,
+    });
+    block(put_json(&data, &at::proposal("00ee"), &p)).unwrap();
+    // The page's bytes are gone from the stage: the publish fails after the buckets are made.
+    let page = sha256_hex(b"<h1>hi</h1>");
+    data.objects.borrow_mut().remove(&at::stage(&page));
+
+    let said = block(console.alarm(&env(), &["00ee".to_owned()]));
+    assert_eq!(said, ["proposal 00ee: Failed"], "{said:?}");
+    let (snap, _) = block(get_json::<_, Snapshot>(&data, keys::SNAPSHOT))
+        .unwrap()
+        .expect("a snapshot");
+    assert!(
+        snap.read
+            .account
+            .buckets
+            .contains(&"rough-pear-site".to_owned()),
+        "{:?}",
+        snap.read.account.buckets
+    );
+}
+
 /// A proposal that turns federation on: the snapshot after its apply holds the trust key it
 /// made, read with the texts applied, not the settings of the Worker that ran it (which did not
 /// federate). Before, the key was missing until the next hourly read, and any proposal made in

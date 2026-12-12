@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.3"
+summary = "Runtime 0.17.3 (the Worker reads the account again after a failed run). No planning crate changed: plans from 0.17.1 and itself."
+
+[[entry]]
 version = "0.17.2"
 summary = "Runtime 0.17.2: built with cloud.cloudflare 0.7.0 (`RunPlan::unbound` empty: a bootstrap's `apply` already writes every bucket through the API on the run's key). No planning crate changed, so it plans from 0.17.1 and itself."
 
