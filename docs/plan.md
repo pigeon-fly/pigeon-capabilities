@@ -2048,6 +2048,63 @@ throughput. 0.13.2: the executor orders `/wake` every 5 minutes while a run is u
 alarm only when none is set), Stop now ends a stopping run without its objects in hand (the
 restart asks them again), and one large object is staged or put at a time in an alarm.
 
+**Found live (runtime 0.13.2).** The restart (`…-b2e15e-2`, 8 shards, `skip_over` 2 GiB) ran
+from 04:47 to 17:00 UTC on 2026-12-12. It took the run from 41,941 to 81,486 objects and from
+3 GB to 58.8 GB read, with 228 large objects put. Large objects no longer stood still for hours
+at a time, but the run ended stuck, three ways:
+
+- **Shard s7 failed at 08:19**, with "the manifest could not be written (runtime.import: another
+  part is at …-s7/manifest/00000034.jsonl)". `Host::write` puts a manifest part create-only and
+  then indexes its lines. If the isolate is lost after that write and before the slice saves its
+  snapshot, the resumed slice decides the same objects again. The index now holds them, so some
+  that were `upload` become `unchanged` or `duplicate`. The part comes out with other bytes, and
+  "the same bytes again is done" does not hold. A part written once is not repeatable after a
+  lost isolate.
+- **Shards s1 to s6 kept nothing after 09:10, while s0 went on alone until 15:48.** `step_due`
+  steps a run marked `deferred` alone in the next alarm. A run is marked so when its batch's
+  subrequest estimate is over half of `SLICE_SUBREQUESTS`: a stage of about 1.6 GB or more, or a
+  put of about 1.1 GB or more (8 MiB parts, `subrequests_of`). A shard with a run of such objects
+  is deferred again by each lone alarm, so the alarm never steps the others. The watchdog cannot
+  see this: the alarm is set and runs.
+- **s0 then stood still from 15:48.** One `stage` is never cut across alarms (V6), and an alarm
+  has 15 minutes of wall time. Backblaze answered 1 to 5 MB/s per object, with `503 SlowDown`
+  and dropped connections ("Network connection lost" on a 1080p `.m4v`). At that pace an object
+  of about 1 GB or more cannot be read in one alarm. The isolate is cut off, and the object is
+  asked again, without end.
+
+So the next run (`…-f3dd7e`, 8 shards, `skip_over` 512 MiB, a fresh start whose index answers
+`unchanged` for what was copied) leaves those objects out, counted `too_large`. 0.13.3 makes the
+three faults impossible or visible, and V6 brings the large objects in.
+
+### Release 0.13.3: fixes found live on 0.13.2
+
+Each phase is in the runtime's Importer (`runtime/worker/src/import`) unless it names another
+crate. No snapshot, record or planning change: 0.13.3 plans from 0.13.0. `buckets.import` stays
+`^0.4`.
+
+| Phase | Where | What | Done when |
+|---|---|---|---|
+| V9: a manifest part repeatable after a lost isolate | `import::Host::write` | When the part is already there with other bytes, compare the two parts' source keys, in order (`content.manifest::parse`). If they are the same keys, the part there is the one written: index its lines (not the new ones) and answer done. The lines kept are those first decided, and the counters of the resumed slice are corrected from the part there (the machine is told its lines, as for a part it wrote). If the keys differ, it is still `another part is at …`: a real conflict. | On the fake S3, a part written, the isolate then lost before the snapshot (the test drops the scratch and replays the slice from the last snapshot), and the slice resumed: the run ends `done`, each key once in the manifest, and the index and counters equal a run with no loss |
+| V10: fair turns between shards | `import::Host::step_due`, `RunRow` | A run stepped alone (`deferred`) gives way. Its row keeps `alone_ms`, and the next alarm after a lone one steps every other due run first, without it. The deferred run goes alone again only after the others have had a slice. With V3 (a Durable Object per shard) this goes away, since each shard has its own alarm and subrequests. | On the fake S3, one shard of 4 with 10 objects whose estimate is over half the subrequests, and 3 shards of small objects: every shard's record is kept at least once in every 3 alarms, and the run ends `done` |
+| V11: a stage that fits an alarm | `import::stage_parts`, `copy_parts`, `ports::Fetch`, `buckets.import` (a problem code) | Three parts. **A deadline:** a stage or put of parts checks the time before each part. At `STAGE_MAX_MS` (12 minutes, under the alarm's 15), it aborts the multipart upload and answers a problem `import.too_slow` with `Next::AskPerson`, which the machine does not retry and counts as `failed` with the object's key and size. **Ranges retried in place:** a ranged read that fails (`503 SlowDown`, a connection lost) is tried again up to 3 times, 250 ms then 5 s apart, without starting the object again. **A guide for `skip_over`:** the run's record gains the large-object read rate (`stage_large` bytes over its time), and the console's start form suggests a `skip_over` that fits 10 minutes at that rate. | A source answering 1 MB/s: a 2 GiB object fails `too_slow` within 12 minutes, the alarm goes on, the run ends with it listed among failures; a range failing twice then answering is staged without starting again; the form suggests a `skip_over` |
+| V12: a lost alarm seen | `runtime.rs` (`Importer::alarm`), `import` (`Timings::note`) | The Importer keeps `began_ms` and `ended_ms` of its last alarm in SQLite. An alarm that finds the last one began and never ended notes `import.alarm_lost` on each run it steps, with the time ("an alarm begun at 15:48:20 never ended"), kept as the problem's message (0.12.1). The run's record and the console then show it. The executor's watch logs each `/wake` that found no alarm. | A test that begins an alarm, drops it, and runs the next: the run's record carries `import.alarm_lost` with its time |
+
+**Order.** V9 and V10 first: each stops a run outright. Then V11, then V12. All four go in one
+release, 0.13.3, rolled out to damp-jazz alone (the other spaces run no import). windy-glue's
+console needs no change: `import.too_slow` and `import.alarm_lost` show as problem codes, and
+the console already shows those.
+
+**Then V6** (in release B) is how the objects over `skip_over` come in. A stage and a put
+resumable across alarms make the alarm's 15 minutes a limit on a part, not on an object. Until
+then, the objects left out are listed in each run's report (`skipped` / `too_large`, or
+`failed` / `too_slow`), and a run limited to them (`--key`, or a prefix) brings them in once V6
+is live.
+
+**For the 1.5 TB dataset.** The test bucket says that with Backblaze's pace and 8 shards in one
+Durable Object, large objects are the limit. Before V8: a V0 scan of the real bucket for its
+size histogram, then V3 (shards on their own objects) and V6, then V4 if the owner gives the R2
+token.
+
 **L1 built** (spaces 0.9.0, spaces.host 0.5.0): `[[lend]] registry` and `delegate` (`for = []` a
 registration), the own lease (`to` and `name` the space's id, under a registry; every other
 self-grant still refused), `[[trust]] aliases` (`Trust::issues_as`), `[lender]` one table or a list
