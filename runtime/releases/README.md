@@ -120,6 +120,11 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   borrower takes several lenders; the console answers on every console name; a passkey on another
   console name; a name off mail has its Email Routing turned off. spaces 0.9.0, spaces.host
   0.5.1, spaces.names 0.4.0, spaces.plan 0.8.1 and cloud.cloudflare 0.4.2 changed a plan.
+- 0.13.1 plans from 0.13.0: a federation call to a name the space lends under its own zone is
+  answered in-process through the lease table, as any request to that name, since a Worker's
+  `fetch()` to its own route on its own zone does not reach it; and a space with `[registry]`
+  fetches its delegations on the first signed-in or proposer request when they were never
+  fetched. The Worker only; no planning crate changed.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -166,3 +171,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.12.1 | `sha256:1e97db465cfb6ed9c183da885ed714a81bb23b3b027a5f819027173cc7331c6a` |
 | 0.12.2 | `sha256:097a28b825bc6ba8d806507687a758894b847ab3530edee222640df61895d981` |
 | 0.13.0 | `sha256:61e0eff4a043ea0350b3187460b8aa6e520082ae9a56683b02d3aac57db6d5c6` |
+| 0.13.1 | `sha256:f89bb58c444b6939486833f82a8abd65da6b4640ad3326a5ac38b85a71055c00` |
