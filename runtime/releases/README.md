@@ -142,6 +142,15 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   `[capabilities."buckets.hydrate"]` and `pin = "^0.5"`, options unchanged. The Importer class,
   its binding and its content index stay. Console "Hydrations", CLI `pigeon hydrate`
   (spaces.host 0.6.0, web.console 0.10.5, kit.machine 0.1.1).
+- 0.15.0 plans from itself only (spaces 0.10.0, spaces.plan 0.9.0, cloud.cloudflare 0.5.0):
+  `[buckets] imported` binds each named bucket as `IMPORTED_<n>`, never served, and removes one
+  in two proposals (`expiring`: a one-day lifecycle rule, then unbound and deleted); the Worker
+  is uploaded with `limits.cpu_ms` 300000. buckets.hydrate 0.5.1 reads an imported bucket
+  (option `imported`) through its binding, hashing each object once and piping its body into
+  the content bucket with `sha256` set, no stage, multipart above 5 GiB; an object's copy
+  resumes across alarms (its upload, parts and hash states kept in SQLite); a run split from
+  this release steps each shard in its own Durable Object, up to 32. Runs split before keep
+  stepping in the space's object (content 0.1.3).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -192,3 +201,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.13.2 | `sha256:80dc8dcfc1fec98369e9f789743d1468ca55fcd0fa939ca0398e8592147d2453` |
 | 0.13.3 | `sha256:ab0b0999bb1acb81b9548cc897b4101610c05fbedae92cc369afcb7077d7e145` |
 | 0.14.0 | `sha256:faf1921f07c7d7e3e4953e4f7234d02707e392b21fb27af4b4c023c28241571e` |
+| 0.15.0 | `sha256:e1d18218f8a5ee226e79947c8ff4827b9768d41a3c15b3e268d7f6beab3976a4` |
