@@ -1816,6 +1816,94 @@ each code in the run's own timings (`Timings::messages`, URL queries left out, n
 pauses a quarter of a second before a first retry (`BACKOFF_MS` 250 ms, then 5 s). The
 message decides the fix proper.
 
+## S: import and hydrate, in two stages
+
+**Why.** The test bucket (about 210 GB on Backblaze B2) showed that a hosted import's limit is
+the source, not R2: B2 served 1 to 5 MB/s an object, answered `503 SlowDown` and dropped
+connections. An alarm has 15 minutes, so one object could be at most about 1 GB. Cloudflare's
+own migration service, Super Slurper, copies a bucket from an S3-compatible source into R2
+outside any Worker's limits. So the work splits in two:
+
+1. **`buckets.import`** (new): Super Slurper copies the source bucket 1-to-1 into a bucket of the
+   space's own, `<space>-temp-<source bucket>[-<date>]`. Same keys, same bytes. It is not the
+   data bucket.
+2. **`buckets.hydrate`** (today's `buckets.import`, renamed): reads that bucket inside R2 and
+   turns its human-readable files into the blob structure the space needs for data analysis
+   (`blobs/sha256/…`, manifests under `ingest/runs/<run>/`, the content index). R2 to R2: no
+   throttling, and reads in milliseconds.
+
+The 1.5 TB dataset is then one Super Slurper job and one hydrate run, both approved once.
+
+**Names.** The temporary bucket is `<space>-temp-<source bucket>-<YYYY-MM-DD>` (the day the
+import is approved, UTC), for example `home-a-temp-photos-a-2026-12-13`. R2 names are lowercase
+letters, digits and hyphens, 3 to 63 characters, with no hyphen at either end. The rules, in
+`buckets.import::temp_bucket(space, source, day)`:
+
+- The source's name is lowercased, any other character becomes `-`, and runs of `-` collapse.
+- With the date, if that fits 63 characters.
+- Else without it.
+- Else the source part is cut and ends `-<6 hex of its SHA-256>`, so two long sources never
+  share a name.
+- A name already in the account is refused (create-only). A second import of the same source
+  on the same day ends `-2`.
+
+**What does not change.** One approval per start, by the owner's passkey. Every write in the
+data bucket is create-only, and a blob's bytes are checked against its SHA-256. One index per
+space. Nothing reaches the account except through an approved proposal or the executor's
+short-lived minted tokens (`cloud.tokens`). The B2 source key stays two Worker secrets.
+
+| Phase | Where | What | Done when |
+|---|---|---|---|
+| S1: the engine's fixes | `runtime/worker` (`import`), `buckets.import` | V9 to V12 (0.13.3: a repeatable manifest part, fair turns, a stage within an alarm, a lost alarm seen). Then V6 (a stage and a put resumable across alarms: upload id, parts and hash midstates in the snapshot) and V3 (a Durable Object per shard, `MAX_SHARDS` 32). They hold for any source, so they come first. | V9 to V12 as their rows say; V6's 20 GiB object across alarms with one isolate lost; V3's shards on their own objects |
+| S2: hydrate from R2, tuned for R2 | `runtime/worker` (`import`), `buckets.import` (`SourceSpec::R2`), the planner (`limits.cpu_ms`) | A source of kind `r2`: a bucket of the space read through its binding, with no signing and no `fetch`. **Reads:** ranged `get`s hashed (SHA-256, BLAKE3), resumable (V6). **Writes without a stage:** the source is already in R2 and does not change under the run, so a blob is written by piping the source object's body into the data bucket's `put`, with `sha256` set so R2 checks the bytes. Its bytes never enter WebAssembly. Above 5 GiB the same is done as a multipart upload of piped ranges. The limits below change for an `r2` source only; a `s3` source keeps today's. | On the fake R2, a 6 GiB object becomes a blob without a stage, with metadata equal to a staged one's; small objects reach 30/s per shard on the fake's latency |
+| S3: `buckets.import` becomes `buckets.hydrate` | `capabilities/buckets/import` to `capabilities/buckets/hydrate`, `runtime`, `web.console`, `runtime/cli`, the spaces' records | The crate, component and capability id (`buckets.hydrate`, 0.5.0, **breaking**: a space's record names it). Its writes (`buckets.hydrate.start`), the console's labels and routes (`Hydrations`), the CLI (`pigeon hydrate start | restart | status`), and the run ids (`<date>-<account>-<space>-<bucket>-<tail>`, unchanged in form). The Durable Object class stays `Importer` and its binding `IMPORTER`: renaming it needs a Cloudflare class migration for no gain. Its SQLite (the index) is kept. **Migration:** each space that selects the capability changes `[capabilities."buckets.import"]` to `[capabilities."buckets.hydrate"]`, pin `^0.5`, in one proposal. The release that brings it reads only the new name. | `cargo xtask check` with no `buckets.import` left but in changelogs, `lineage.md` and `releases/`; a space's record with `buckets.hydrate` plans and runs as before |
+| S4: the new `buckets.import`, by Super Slurper | `capabilities/buckets/import` (new, 0.1.0), `cloud.tokens`, `runtime/worker` (the executor), `web.console`, `runtime/cli` | **The job:** the selection's source (account, endpoint, region, bucket, prefix) and the temporary bucket's name. **Approved once** (`buckets.import.start`). **The executor then:** (1) mints a token that creates that one bucket, and creates it; (2) mints the job's credentials: an R2 token for Object Read & Write on that bucket alone, lasting the job's approved time at most (a new kind in `cloud.tokens`, revoked when the job ends, swept after its expiry like any other); (3) creates the Super Slurper job (`POST /accounts/{id}/slurper/jobs`, `overwrite: false`, source `vendor: "s3"` with B2's endpoint and the space's source secrets, target `vendor: "r2"`); (4) keeps the job's id in the run's record. **While it runs:** each executor alarm (the 5-minute watch) reads `…/progress` (objects, transferred, skipped, failed), and `…/logs` for each skipped or failed key. **Stop** pauses the job (`…/pause`), **Abandon** aborts it. **At the end:** the run lists both buckets and compares keys and sizes (ETags differ: Super Slurper does not keep them). Its report holds the counts, every key missing, skipped or of another size, and the bucket's name for the hydrate. | On a fake Cloudflare API: an approved import creates the bucket, starts the job with credentials for that bucket only, follows its progress to `completed`, revokes the credentials, and reports a key that the logs said failed; a long name falls back as the rules say |
+| S5: the temporary bucket's life | the planner (`spaces.host`: `[buckets] imported`), `cloud.cloudflare`, `web.console` | To hydrate from it, the Worker binds the bucket: `[buckets] imported = ["<name>", …]` in `.pigeon/host.toml`, each bound `IMPORTED_<n>`, never served, through a normal proposal (a planning change). The hydrate's form offers each imported bucket as its source. **Removal**, once a hydrate of it is done and the owner chooses: a proposal sets an R2 lifecycle rule that expires every object after a day, then a later proposal unbinds and deletes the empty bucket. Until then it is a 1-to-1 copy of the source, kept at R2's storage price. | A bucket imported, bound, hydrated, emptied and removed, each by its own approval |
+| S6: the 1.5 TB procedure | docs, `web.console` | (1) A V0 scan of the source, for its size histogram. (2) `buckets.import`: one Super Slurper job, followed in the console. (3) The import's report checked: every key there, the same sizes. (4) Bind the bucket (S5). (5) `buckets.hydrate`: 16 to 32 shards (V3), no `skip_over` (V6), a 30-minute dry run first, then the real run. (6) The temporary bucket removed when the owner chooses. | The 1.5 TB dataset hydrated: every source key in a manifest, blobs and index complete |
+
+**Pigeon's limits, for an R2 source.** Today's limits were set for a slow S3 source in one
+Durable Object. For `r2` (S2, with V3 and V6):
+
+| Limit | Today (B2) | For an R2 source | Why |
+|---|---|---|---|
+| Largest object (`skip_over`) | 2 GiB (512 MiB in the last run) | none: R2's 5 TiB | V6 resumes across alarms |
+| Shards | 8, in one object | 16 to 32, one object each (`MAX_SHARDS` 32) | each its own 128 MB, CPU and subrequests |
+| Window per shard (`WINDOW`) | 8 | 32 | R2 answers in milliseconds; small objects are round trips |
+| Slice (`SLICE_MS`) | 20 s | 60 s | fewer snapshot saves per object |
+| CPU per alarm | 30 s (Cloudflare's default) | 5 minutes (`limits.cpu_ms` 300,000) | hashing is the work now |
+| Large objects at once (`LARGE_AT_ONCE`) | 1 per object | 2 per shard object | only the hash read holds memory |
+| A large object's write | staged in 8 MiB parts, its bytes through the Worker three times | piped from the source, R2 checking its SHA-256; 64 MiB parts above 5 GiB | no stage |
+| Subrequests per GB | about 250 to 400 | about 65 (one 16 MiB read each, and the put) | bigger reads, no stage |
+| Memory per object (`MEMORY_BUDGET`) | 64 MiB | 64 MiB (unchanged, now per shard) | the isolate's 128 MB |
+
+`SLICE_SUBREQUESTS` stays 800 unless the account's Worker limit is confirmed higher.
+`BACKOFF_MS` stays as it is.
+
+**To confirm live, before S4 is built.** Each could change the design:
+
+- That Super Slurper takes B2 as `vendor: "s3"` with B2's endpoint. The docs list B2 as tested;
+  the API's vendors are `s3`, `gcs` and `r2`.
+- Which permission groups the slurper endpoints need, and whether the job's target credentials
+  must last the whole job.
+- Whether the target bucket must exist first.
+- Whether `Content-Type` and custom metadata come through unchanged.
+- That an R2 binding's `get` body can be `put` into another bucket with `sha256` set, without
+  being read into the Worker.
+- B2's egress to Cloudflare. The Bandwidth Alliance has made it free; check it on this account.
+
+**Order and releases.**
+
+1. **0.13.3**: V9 to V12, as planned (S1).
+2. **0.14.0**: S3, the rename (breaking), alone. Each space's record moves to `buckets.hydrate`
+   in the same rollout.
+3. **0.15.0**: V6 and V3 (S1), S2, and S5's binding (a planning change, so it plans from itself
+   only).
+4. **0.16.0**: S4, the new `buckets.import`, with the live checks above done first by hand on a
+   small bucket.
+5. **S6** on the 1.5 TB dataset.
+
+The current hydrate-style runs on damp-jazz go on as they are until 0.14.0.
+
 ## L: lent names on a space's own zone, pigeon.fly as the registry
 
 Proposed 2026-12-11 with the owner. windy-glue's zone, willowgraysen.com, lends first-level
