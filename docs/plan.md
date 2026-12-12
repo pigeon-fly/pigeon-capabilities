@@ -2129,3 +2129,23 @@ handover from a borrower with a zone, the delegation fetch on the executor's ala
 `_pigeon/delegations.json` and `_pigeon/lease-mail/`, a token exchange between two live Workers,
 and the Email Routing disable call (`DELETE /zones/{zone}/email/routing/dns` with a subdomain's
 name; at step 8 one name is dropped first and the registry's apex mail checked before the next).
+
+**Rollout, found live (2026-12-12).**
+
+- Steps 1 to 4 applied (pigeon-fly `71e7124a`, damp-jazz `6f240fa3`, windy-glue `d4788171`;
+  `b718f20e`; `f2c8ca67`; `b60df4f9`).
+- **The Email Routing disable call is subdomain-scoped.** Tried on the retired
+  `windy-bay.pigeon.fly` (`2a25a9b6`): its records and ledger entry went, and pigeon.fly's
+  apex and the two lent names kept routing on with their records; test messages to
+  `hello@pigeon.fly` and `mail@windy-glue.pigeon.fly` arrived. Step 8 can drop both names in
+  one proposal.
+- **The delegation fetch and a token exchange between two live Workers work.** windy-glue read
+  pigeon-fly's statements over federation and kept them (2 in force).
+- **The first fetch after `[registry]` is applied waits for the alarm.** The executor's alarm was
+  armed hourly before the apply, so nothing was tried for 17 minutes and both names answered
+  as never given. A dry plan (`POST /_pigeon/console/plan`, any body, with the proposer key)
+  fetches at once. To fix in the next release: fetch when an apply adds or changes
+  `[registry]`, or rearm the alarm for it.
+- **Wording:** the plan line "make the lending key: … its public half to the site bucket" names
+  the site bucket even when `[lend_key]` is in the data bucket; the step writes where
+  `[lend_key]` says.
