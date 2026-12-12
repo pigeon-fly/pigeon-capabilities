@@ -13,10 +13,13 @@
 //! blocks, tag pages, a timeline's posts, the feeds, the sitemap or the search index
 //! ([`Entry::listed`]). A tag only unlisted entries use has no page.
 //!
-//! Private paths come from the space's routes ([`pigeon_web_routes::private_paths`]). A page
-//! under one is written to [`Output::private`], `noindex`, without a canonical link, and is
-//! never named in a public file: public pages list only public entries, and the feeds, the
-//! sitemap and the search index hold only public pages.
+//! An entry is private by its `access`, by a private tag (`tag_access`) or by its path; private
+//! paths come from the space's routes ([`pigeon_web_routes::private_paths`]). The site is drawn
+//! twice ([`View`]): the public view's files are [`Output::files`], and never name a private
+//! entry, tag or timeline value; the private view's files that differ from them go to
+//! [`Output::private`] (the pages only it has, `noindex` without a canonical link, and the
+//! owner's overlay of each list), and a static file only private files name to
+//! [`Output::private_statics`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,8 +28,8 @@ use pigeon_web::html::{LinkStyle, esc, external};
 use pigeon_web::model::{dir_path, file_of, newest_first};
 use pigeon_web::shell::{BASE_CSS, Head, document, theme_colours, theme_css};
 use pigeon_web::{
-    ArticleAlign, Backdrop, Collection, Entry, File, Output, Permalink, Repo, SiteConfig, SiteName,
-    TagPermalink, Variant, front,
+    Access, ArticleAlign, Backdrop, Collection, Entry, File, Output, Permalink, PublicView, Repo,
+    SiteConfig, SiteName, TagPermalink, Variant, front,
 };
 use pigeon_web_blocks::content::{
     Context, DateFormat, Meta, MetaValue, PostsFilter, PostsGroup, TagPages, article, article_with,
@@ -249,7 +252,7 @@ fn read_collection(
     key: &str,
     c: &Collection,
     site: &Site,
-    used: &Used,
+    used: &Uses,
     out: &mut Problems,
 ) -> Vec<Entry> {
     let folder = format!("{}/", c.path.trim_end_matches('/'));
@@ -354,11 +357,34 @@ fn read_collection(
             aliases.push(a);
         }
         let f = parsed.front;
+        // Private by its own `access`, by a private tag, or by its path ([[access]]). Saying
+        // `access = "public"` with a private tag is refused: one of them is a mistake.
+        let private_tag = f
+            .tags
+            .iter()
+            .find(|t| c.tag_access.get(*t).is_some_and(|a| a.is_private()));
+        if let (Some(Access::Public), Some(t)) = (f.access, private_tag) {
+            out.push(
+                Problem::error(
+                    codes::ACCESS,
+                    format!(
+                        "{file} says access = \"public\", but its tag `{t}` is private (collection `{key}`'s tag_access): remove one"
+                    ),
+                )
+                .at_file(file, 0, 0)
+                .with("tag", t.as_str()),
+            );
+            continue;
+        }
+        let private = site.is_private(&path)
+            || f.access.is_some_and(Access::is_private)
+            || private_tag.is_some();
+        let used = used.of(private);
         entries.push(Entry {
             collection: key.to_owned(),
             file: file.clone(),
             slug: slug.to_owned(),
-            private: site.is_private(&path),
+            private,
             // The feed's form: a chart as its table, a gallery as its photos. The page draws the
             // body again with the site's links and the fences' page forms.
             html: pigeon_web::markdown::render_feed_with_fences(
@@ -453,7 +479,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
 
     // Collections: every entry built, then those lists may name (`all`, for private pages), and
     // of those the public ones.
-    let used = Used::default();
+    let used = Uses::default();
     let mut built: BTreeMap<String, Vec<Entry>> = BTreeMap::new();
     for (key, c) in &config.collections {
         built.insert(
@@ -630,342 +656,50 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
         return Err(out);
     }
     let (tags_all, tags_public) = tag_indexes(&config, &all, &site);
-
-    let links = link_style(&config);
-    let backdrop_end = config
-        .theme
-        .backdrop_end
-        .as_deref()
-        .filter(|_| config.theme.backdrop != Backdrop::None);
-    let mut pages: Vec<Page> = Vec::new();
-    for (file, path, page) in &page_files {
-        let private = site.is_private(path);
-        let ctx = Context {
-            page_path: path,
-            scripts: config.scripts,
-            collections: Some(if private { &all } else { &public }),
-            timelines: Some(&timelines),
-            now_ms: None,
-            seed: seed(
-                repo.files.get(file).map(String::as_str).unwrap_or_default(),
-                &options.commit,
-            ),
-            index: 0,
-            tags: Some(if private { &tags_all } else { &tags_public }),
-            links,
-        };
-        let mut body = String::new();
-        let mut css = String::new();
-        let mut scripts = BTreeSet::new();
-        // With a `backdrop_end`, the page is on the backdrop only if it holds such a block, and
-        // the backdrop stops above the first.
-        let end_at = backdrop_end.and_then(|t| page.blocks.iter().position(|b| b.holds(t)));
-        // One numbering of charts and galleries for the page's prose blocks, and their rules
-        // once each.
-        let fences = SiteFences::new(repo, &used);
-        let mut fence_css: Vec<String> = Vec::new();
-        for (index, b) in page.blocks.iter().enumerate() {
-            if end_at == Some(index) {
-                body.push_str(BACKDROP_END);
-            }
-            let b = with_source(b, repo);
-            let ctx = Context {
-                index,
-                ..ctx.clone()
-            };
-            css.push_str(&pigeon_web_blocks::css(&b, &ctx).unwrap_or_default());
-            match pigeon_web_blocks::render_with_fences(&b, &ctx, &fences) {
-                Ok(r) => {
-                    body.push_str(&r.html);
-                    body.push('\n');
-                    for rule in r.css {
-                        if !fence_css.contains(&rule) {
-                            fence_css.push(rule);
-                        }
-                    }
-                    let parts = b.parts();
-                    for (part, fenced) in &r.problems {
-                        out.extend(prose_fence_problems(repo, file, parts.get(*part), fenced));
-                    }
-                }
-                Err(p) => out.extend(p.into_iter().map(|p| p.at_file(file, 0, 0))),
-            }
-            scripts.extend(b.script(config.scripts));
-        }
-        for rule in fence_css {
-            css.push_str(&rule);
-            css.push('\n');
-        }
-        if end_at.is_some() {
-            body.push_str(BACKDROP_END_CLOSE);
-        }
-        pages.push(Page {
-            path: path.clone(),
-            title: page.title.clone().unwrap_or_else(|| config.title.clone()),
-            description: page
-                .description
-                .clone()
-                .unwrap_or_else(|| config.description.clone()),
-            body,
-            css,
-            scripts,
-            image: None,
-            private,
-            noindex: false,
-            unlisted: false,
-            backdrop: backdrop_everywhere(&config) || end_at.is_some(),
-            from: file.clone(),
-        });
-    }
-    for es in built.values() {
-        for e in es {
-            // The entry's own links drawn as the site's are, and its fences in their page form;
-            // its feeds keep the plain HTML and the fences' feed form.
-            let text = repo.file(&e.file).unwrap_or_default();
-            let (body, body_line) = front::split(&e.file, text)
-                .map(|(_, b, l)| (b, l))
-                .unwrap_or_default();
-            let fenced = pigeon_web::markdown::render_with_fences(
-                &body,
-                &e.path,
-                &links,
-                &SiteFences::new(repo, &used),
-            );
-            out.extend(fenced.problems_in(&e.file, body_line));
-            let styled = Entry {
-                html: fenced.html,
-                ..e.clone()
-            };
-            let e = &styled;
-            let (body, mut css) = entry_body(
-                e,
-                config.collections.get(&e.collection),
-                meta_timelines.get(&e.collection).map(|(_, t)| *t),
-                if e.private { &tags_all } else { &tags_public },
-                meta_pages.get(&e.collection),
-            );
-            for rule in &fenced.css {
-                css.push_str(rule);
-                css.push('\n');
-            }
-            pages.push(Page {
-                path: e.path.clone(),
-                title: e.title.clone(),
-                description: e.summary.clone(),
-                body: centred(body, &config),
-                css,
-                scripts: BTreeSet::new(),
-                image: e.image.clone(),
-                private: e.private,
-                noindex: false,
-                unlisted: e.unlisted,
-                backdrop: backdrop_everywhere(&config),
-                from: e.file.clone(),
-            });
-        }
-    }
-    // A list at each collection's prefix, unless a page is there.
-    for (key, c) in &config.collections {
-        let Some(prefix) = Permalink::parse(&c.permalink).ok().and_then(|p| p.prefix()) else {
-            continue;
-        };
-        if pages.iter().any(|p| p.path == prefix) {
-            continue;
-        }
-        let private = site.is_private(&prefix);
-        let title = c.title.clone().unwrap_or_else(|| key.clone());
-        let look = list_look(key, c, &page_files);
-        let block = look.block(key, Some(title.clone()), None);
-        let ctx = Context {
-            page_path: &prefix,
-            scripts: config.scripts,
-            collections: Some(if private { &all } else { &public }),
-            timelines: None,
-            now_ms: None,
-            seed: 0,
-            index: 0,
-            tags: Some(if private { &tags_all } else { &tags_public }),
-            links,
-        };
-        let held = backdrop_end.is_some_and(|t| block.holds(t));
-        let mut body = if held {
-            BACKDROP_END.to_owned()
-        } else {
-            String::new()
-        };
-        body.push_str(&pigeon_web_blocks::render(&block, &ctx)?);
-        if held {
-            body.push_str(BACKDROP_END_CLOSE);
-        }
-        pages.push(Page {
-            title,
-            description: config.description.clone(),
-            body,
-            css: String::new(),
-            scripts: BTreeSet::new(),
-            image: None,
-            private,
-            noindex: false,
-            unlisted: false,
-            backdrop: backdrop_everywhere(&config) || held,
-            from: format!("collection `{key}`"),
-            path: prefix,
-        });
-    }
-    // A page per tag of each collection with `tag_pages`, looking like its list.
-    for (key, c) in config.collections.iter().filter(|(_, c)| c.tag_pages) {
-        let Some(index) = tags_all.get(key) else {
-            continue;
-        };
-        let title = c.title.clone().unwrap_or_else(|| key.clone());
-        let look = list_look(key, c, &page_files);
-        for (tag, path) in &index.tags {
-            let private = site.is_private(path);
-            if !private
-                && !tags_public
-                    .get(key)
-                    .is_some_and(|i| i.tags.contains_key(tag))
-            {
-                out.push(Problem::note(
-                    codes::SKIPPED,
-                    format!(
-                        "collection `{key}`: tag `{tag}` has no page: only private entries use it, and {path} is public"
-                    ),
-                ));
-                continue;
-            }
-            let name = tag_name(tag);
-            let heading = if look.filter.is_some() {
-                title.clone()
-            } else {
-                name.clone()
-            };
-            let block = look.block(key, Some(heading), Some(tag.clone()));
-            let ctx = Context {
-                page_path: path,
-                scripts: config.scripts,
-                collections: Some(if private { &all } else { &public }),
-                timelines: None,
-                now_ms: None,
-                seed: 0,
-                index: 0,
-                tags: Some(if private { &tags_all } else { &tags_public }),
-                links,
-            };
-            // Like the list page: on the backdrop when its posts block is the backdrop's end.
-            let held = backdrop_end.is_some_and(|t| block.holds(t));
-            let mut body = if held {
-                BACKDROP_END.to_owned()
-            } else {
-                String::new()
-            };
-            body.push_str(&pigeon_web_blocks::render(&block, &ctx)?);
-            if held {
-                body.push_str(BACKDROP_END_CLOSE);
-            }
-            pages.push(Page {
-                title: format!("{name} · {title}"),
-                description: config.description.clone(),
-                body,
-                css: String::new(),
-                scripts: BTreeSet::new(),
-                image: None,
-                private,
-                noindex: false,
-                unlisted: false,
-                backdrop: backdrop_everywhere(&config) || held,
-                from: format!("collection `{key}`'s tag `{tag}`"),
-                path: path.clone(),
-            });
-        }
-    }
-    // A page per place and name of each collection with `meta_pages`, listing the entries that
-    // show it, as a tag page lists its entries.
-    for (key, index) in &meta_pages {
-        let Some(c) = config.collections.get(key) else {
-            continue;
-        };
-        let look = ListLook {
-            filter: None,
-            ..list_look(key, c, &page_files)
-        };
-        for ((item, _), page) in &index.pages {
-            let MetaPage {
-                path,
-                value,
-                files,
-                public: shown,
-                private,
-            } = page;
-            let label = c.meta_labels.of(item);
-            if !private && !shown {
-                out.push(Problem::note(
-                    codes::SKIPPED,
-                    format!(
-                        "collection `{key}`: {item} `{}` has no page: only private entries show it, and {path} is public",
-                        value.plain
-                    ),
-                ));
-                continue;
-            }
-            let from = if *private { &all } else { &public };
-            let entries: BTreeMap<String, Vec<Entry>> = BTreeMap::from([(
-                key.clone(),
-                from.get(key)
-                    .into_iter()
-                    .flatten()
-                    .filter(|e| files.contains(&e.file))
-                    .cloned()
-                    .collect(),
-            )]);
-            let block = look.block(key, None, None);
-            let ctx = Context {
-                page_path: path,
-                scripts: config.scripts,
-                collections: Some(&entries),
-                timelines: None,
-                now_ms: None,
-                seed: 0,
-                index: 0,
-                tags: Some(if *private { &tags_all } else { &tags_public }),
-                links,
-            };
-            let held = backdrop_end.is_some_and(|t| block.holds(t));
-            let mut body = if held {
-                BACKDROP_END.to_owned()
-            } else {
-                String::new()
-            };
-            body.push_str(&posts_headed(
-                &block,
-                &ctx,
-                &meta_title(label, &value.display),
-            )?);
-            if held {
-                body.push_str(BACKDROP_END_CLOSE);
-            }
-            pages.push(Page {
-                title: format!("{label} {}", value.plain),
-                description: config.description.clone(),
-                body,
-                css: timeline::bar_css(".meta-title", value.display.widths.iter().copied())
-                    .unwrap_or_default(),
-                scripts: BTreeSet::new(),
-                image: None,
-                private: *private,
-                noindex: false,
-                unlisted: false,
-                backdrop: backdrop_everywhere(&config) || held,
-                from: format!("collection `{key}`'s {item} `{}`", value.plain),
-                path: path.clone(),
-            });
-        }
-    }
+    let public_timelines: BTreeMap<String, Timeline> = timelines
+        .iter()
+        .map(|(k, t)| (k.clone(), timeline::public_view(t)))
+        .collect();
+    let views = Views {
+        config: &config,
+        repo,
+        site: &site,
+        commit: &options.commit,
+        page_files: &page_files,
+        built: &built,
+        all: &all,
+        public: &public,
+        timelines: &timelines,
+        public_timelines: &public_timelines,
+        meta_timelines: &meta_timelines,
+        meta_pages: &meta_pages,
+        tags_all: &tags_all,
+        tags_public: &tags_public,
+        used: &used,
+    };
+    // Every page twice: as anyone sees it, then as a signed-in reader does (every entry, tag
+    // and value). The second view's problems are the first's again, but for what only it draws.
+    let public_pages = views.pages(View::Public, &mut out)?;
+    let mut again = Problems::new();
+    let private_pages = views.pages(View::Private, &mut again);
+    merge(&mut out, again);
+    let private_pages = private_pages?;
     if out.has_errors() {
         return Err(out);
     }
+    used.join();
 
-    // Links from public pages into private paths: kept, with a warning.
+    // Links from public pages into private paths, private entries' pages included: kept, with
+    // a warning.
+    let private_targets: BTreeSet<String> = private_pages
+        .iter()
+        .filter(|p| p.private)
+        .map(|p| p.path.clone())
+        .collect();
+    let is_private_link = |link: &str| {
+        site.is_private(link)
+            || private_targets.contains(&dir_path(link.split(['#', '?']).next().unwrap_or(link)))
+    };
     let mut public_links: Vec<(String, String)> = config
         .nav
         .iter()
@@ -1017,7 +751,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
         );
     }
     for (file, link) in public_links {
-        if link.starts_with('/') && !external(&link) && site.is_private(&link) {
+        if link.starts_with('/') && !external(&link) && is_private_link(&link) {
             out.push(
                 Problem::warning(
                     codes::PRIVATE_LINK,
@@ -1027,11 +761,547 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
             );
         }
     }
+    // Statics a private entry's or page's own source names (its Markdown, its image, its
+    // blocks): for the warning when a public file names one too.
+    let private_sources: Vec<&str> = built
+        .values()
+        .flatten()
+        .filter(|e| e.private)
+        .map(|e| e.file.as_str())
+        .chain(
+            page_files
+                .iter()
+                .filter(|(_, path, _)| site.is_private(path))
+                .map(|(file, _, _)| file.as_str()),
+        )
+        .collect();
+    let private_named: BTreeSet<&String> = repo
+        .statics
+        .iter()
+        .filter(|s| {
+            private_sources
+                .iter()
+                .any(|f| repo.file(f).is_some_and(|text| mentions(text, s)))
+        })
+        .collect();
 
-    // Aliases: a page that sends the visitor on.
-    for e in built.values().flatten() {
-        for a in &e.aliases {
+    let public_files = write(
+        repo,
+        &site,
+        &all,
+        &public,
+        View::Public,
+        public_pages,
+        &used.public,
+        &mut out,
+    )?;
+    let mut again = Problems::new();
+    let private_files = write(
+        repo,
+        &site,
+        &all,
+        &all,
+        View::Private,
+        private_pages,
+        &used.private,
+        &mut again,
+    );
+    merge(&mut out, again);
+    let private_files = private_files?;
+    let mut output = Output {
+        template: config.template.clone(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        statics: repo.statics.iter().cloned().collect(),
+        files: public_files,
+        ..Output::default()
+    };
+    // The private view where it differs from the public one: pages only it has, and the
+    // owner's overlay of each public page that lists more (served first after sign-in).
+    for (path, f) in private_files {
+        let same = output
+            .files
+            .get(&path)
+            .is_some_and(|p| p.body == f.body && p.content_type == f.content_type);
+        if !same {
+            output
+                .private
+                .insert(path, File::private(f.body, &f.content_type));
+        }
+    }
+    // A static file only private files name is private too; one a public file names stays
+    // public, with a warning when a private page's own content names it.
+    for s in &repo.statics {
+        let public = output.files.values().any(|f| mentions(&f.body, s));
+        if public {
+            if private_named.contains(s) {
+                out.push(
+                    Problem::warning(
+                        codes::PRIVATE_ASSET,
+                        format!(
+                            "static/{s} is named by a private page and by a public one, so it stays public: anyone can fetch it"
+                        ),
+                    )
+                    .at_file(format!("static/{s}"), 0, 0),
+                );
+            }
+        } else if output.private.values().any(|f| mentions(&f.body, s)) {
+            output.private_statics.insert(s.clone());
+        }
+    }
+    if options.canonical.is_none() {
+        out.push(Problem::note(
+            codes::SKIPPED,
+            "no canonical base URL: feeds, the sitemap and canonical links use site paths",
+        ));
+    }
+    Ok(Built {
+        output: output.sealed(),
+        notes: out,
+    })
+}
+
+/// Problems from a second pass that the first did not find already.
+fn merge(out: &mut Problems, more: Problems) {
+    for p in more.0 {
+        if !out.iter().any(|q| *q == p) {
+            out.push(p);
+        }
+    }
+}
+
+/// Whether `text` names the static file `path` (`img/a.png`): `/img/a.png` not followed by
+/// more of a path. A site mounted below the root writes `/notes/img/a.png`, which names it too.
+fn mentions(text: &str, path: &str) -> bool {
+    let needle = format!("/{path}");
+    text.match_indices(&needle).any(|(at, _)| {
+        text[at + needle.len()..]
+            .chars()
+            .next()
+            .is_none_or(|c| !(c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | '/' | '%')))
+    })
+}
+
+/// Which fences each view draws: the public site's stylesheet takes a fence's styles only when
+/// a public page draws it; the private view's (written apart when it differs) when any does.
+#[derive(Debug, Default)]
+struct Uses {
+    public: Used,
+    private: Used,
+}
+
+impl Uses {
+    /// What a page of `private` content marks.
+    fn of(&self, private: bool) -> &Used {
+        if private { &self.private } else { &self.public }
+    }
+
+    /// Once every page is drawn: the private view uses what the public one does too.
+    fn join(&self) {
+        for (p, q) in [
+            (&self.private.charts, &self.public.charts),
+            (&self.private.galleries, &self.public.galleries),
+        ] {
+            p.set(p.get() || q.get());
+        }
+    }
+}
+
+/// Who a set of pages is drawn for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum View {
+    /// Anyone: public pages only, listing public entries, tags and timeline values.
+    Public,
+    /// A signed-in reader: every page, listing every entry, tag and value.
+    Private,
+}
+
+/// What both views of the site are drawn from.
+struct Views<'a> {
+    config: &'a SiteConfig,
+    repo: &'a Repo,
+    site: &'a Site<'a>,
+    commit: &'a str,
+    page_files: &'a [(String, String, PageFile)],
+    built: &'a BTreeMap<String, Vec<Entry>>,
+    all: &'a BTreeMap<String, Vec<Entry>>,
+    public: &'a BTreeMap<String, Vec<Entry>>,
+    timelines: &'a BTreeMap<String, Timeline>,
+    public_timelines: &'a BTreeMap<String, Timeline>,
+    meta_timelines: &'a BTreeMap<String, (&'a str, &'a Timeline)>,
+    meta_pages: &'a BTreeMap<String, MetaPages>,
+    tags_all: &'a BTreeMap<String, TagPages>,
+    tags_public: &'a BTreeMap<String, TagPages>,
+    used: &'a Uses,
+}
+
+impl Views<'_> {
+    /// Every page `view` has. The public view leaves out each private page, entry, tag page
+    /// and place or name page, and draws timelines without what is private
+    /// ([`timeline::public_view`]); the private view has them all. A page only the private
+    /// view has is marked `private`.
+    fn pages(&self, view: View, out: &mut Problems) -> Result<Vec<Page>, Problems> {
+        let Views {
+            config,
+            repo,
+            site,
+            page_files,
+            ..
+        } = *self;
+        let private_view = view == View::Private;
+        let entries = if private_view { self.all } else { self.public };
+        let tags = if private_view {
+            self.tags_all
+        } else {
+            self.tags_public
+        };
+        let timelines = if private_view {
+            self.timelines
+        } else {
+            self.public_timelines
+        };
+        let links = link_style(config);
+        let backdrop_end = config
+            .theme
+            .backdrop_end
+            .as_deref()
+            .filter(|_| config.theme.backdrop != Backdrop::None);
+        let mut pages: Vec<Page> = Vec::new();
+        for (file, path, page) in page_files {
+            let private = site.is_private(path);
+            if private && !private_view {
+                continue;
+            }
+            let ctx = Context {
+                page_path: path,
+                scripts: config.scripts,
+                collections: Some(entries),
+                timelines: Some(timelines),
+                now_ms: None,
+                seed: seed(
+                    repo.files.get(file).map(String::as_str).unwrap_or_default(),
+                    self.commit,
+                ),
+                index: 0,
+                tags: Some(tags),
+                links,
+            };
+            let mut body = String::new();
+            let mut css = String::new();
+            let mut scripts = BTreeSet::new();
+            // With a `backdrop_end`, the page is on the backdrop only if it holds such a block, and
+            // the backdrop stops above the first.
+            let end_at = backdrop_end.and_then(|t| page.blocks.iter().position(|b| b.holds(t)));
+            // One numbering of charts and galleries for the page's prose blocks, and their rules
+            // once each.
+            let fences = SiteFences::new(repo, self.used.of(private_view));
+            let mut fence_css: Vec<String> = Vec::new();
+            for (index, b) in page.blocks.iter().enumerate() {
+                if end_at == Some(index) {
+                    body.push_str(BACKDROP_END);
+                }
+                let b = with_source(b, repo);
+                let ctx = Context {
+                    index,
+                    ..ctx.clone()
+                };
+                css.push_str(&pigeon_web_blocks::css(&b, &ctx).unwrap_or_default());
+                match pigeon_web_blocks::render_with_fences(&b, &ctx, &fences) {
+                    Ok(r) => {
+                        body.push_str(&r.html);
+                        body.push('\n');
+                        for rule in r.css {
+                            if !fence_css.contains(&rule) {
+                                fence_css.push(rule);
+                            }
+                        }
+                        let parts = b.parts();
+                        for (part, fenced) in &r.problems {
+                            out.extend(prose_fence_problems(repo, file, parts.get(*part), fenced));
+                        }
+                    }
+                    Err(p) => out.extend(p.into_iter().map(|p| p.at_file(file, 0, 0))),
+                }
+                scripts.extend(b.script(config.scripts));
+            }
+            for rule in fence_css {
+                css.push_str(&rule);
+                css.push('\n');
+            }
+            if end_at.is_some() {
+                body.push_str(BACKDROP_END_CLOSE);
+            }
             pages.push(Page {
+                path: path.clone(),
+                title: page.title.clone().unwrap_or_else(|| config.title.clone()),
+                description: page
+                    .description
+                    .clone()
+                    .unwrap_or_else(|| config.description.clone()),
+                body,
+                css,
+                scripts,
+                image: None,
+                private,
+                noindex: false,
+                unlisted: false,
+                backdrop: backdrop_everywhere(config) || end_at.is_some(),
+                from: file.clone(),
+            });
+        }
+        for es in self.built.values() {
+            for e in es.iter().filter(|e| private_view || !e.private) {
+                // The entry's own links drawn as the site's are, and its fences in their page form;
+                // its feeds keep the plain HTML and the fences' feed form.
+                let text = repo.file(&e.file).unwrap_or_default();
+                let (body, body_line) = front::split(&e.file, text)
+                    .map(|(_, b, l)| (b, l))
+                    .unwrap_or_default();
+                let fenced = pigeon_web::markdown::render_with_fences(
+                    &body,
+                    &e.path,
+                    &links,
+                    &SiteFences::new(repo, self.used.of(private_view)),
+                );
+                out.extend(fenced.problems_in(&e.file, body_line));
+                let styled = Entry {
+                    html: fenced.html,
+                    ..e.clone()
+                };
+                let e = &styled;
+                let (body, mut css) = entry_body(
+                    e,
+                    config.collections.get(&e.collection),
+                    self.meta_timelines
+                        .get(&e.collection)
+                        .and_then(|(src, t)| Some((*t, self.public_timelines.get(*src)?))),
+                    tags,
+                    self.meta_pages.get(&e.collection),
+                    view,
+                );
+                for rule in &fenced.css {
+                    css.push_str(rule);
+                    css.push('\n');
+                }
+                pages.push(Page {
+                    path: e.path.clone(),
+                    title: e.title.clone(),
+                    description: e.summary.clone(),
+                    body: centred(body, config),
+                    css,
+                    scripts: BTreeSet::new(),
+                    image: e.image.clone(),
+                    private: e.private,
+                    noindex: false,
+                    unlisted: e.unlisted,
+                    backdrop: backdrop_everywhere(config),
+                    from: e.file.clone(),
+                });
+            }
+        }
+        // A list at each collection's prefix, unless a page is there.
+        for (key, c) in &config.collections {
+            let Some(prefix) = Permalink::parse(&c.permalink).ok().and_then(|p| p.prefix()) else {
+                continue;
+            };
+            if pages.iter().any(|p| p.path == prefix) {
+                continue;
+            }
+            let private = site.is_private(&prefix);
+            if private && !private_view {
+                continue;
+            }
+            let title = c.title.clone().unwrap_or_else(|| key.clone());
+            let look = list_look(key, c, page_files);
+            let block = look.block(key, Some(title.clone()), None);
+            let ctx = Context {
+                page_path: &prefix,
+                scripts: config.scripts,
+                collections: Some(entries),
+                timelines: None,
+                now_ms: None,
+                seed: 0,
+                index: 0,
+                tags: Some(tags),
+                links,
+            };
+            let held = backdrop_end.is_some_and(|t| block.holds(t));
+            let mut body = if held {
+                BACKDROP_END.to_owned()
+            } else {
+                String::new()
+            };
+            body.push_str(&pigeon_web_blocks::render(&block, &ctx)?);
+            if held {
+                body.push_str(BACKDROP_END_CLOSE);
+            }
+            pages.push(Page {
+                title,
+                description: config.description.clone(),
+                body,
+                css: String::new(),
+                scripts: BTreeSet::new(),
+                image: None,
+                private,
+                noindex: false,
+                unlisted: false,
+                backdrop: backdrop_everywhere(config) || held,
+                from: format!("collection `{key}`"),
+                path: prefix,
+            });
+        }
+        // A page per tag of each collection with `tag_pages`, looking like its list.
+        for (key, c) in config.collections.iter().filter(|(_, c)| c.tag_pages) {
+            let Some(index) = self.tags_all.get(key) else {
+                continue;
+            };
+            let title = c.title.clone().unwrap_or_else(|| key.clone());
+            let look = list_look(key, c, page_files);
+            for (tag, path) in &index.tags {
+                // Public when a public entry uses the tag and its path is public; else only the
+                // private view has it.
+                let public = self
+                    .tags_public
+                    .get(key)
+                    .is_some_and(|i| i.tags.contains_key(tag));
+                if !public && !private_view {
+                    continue;
+                }
+                let private = !public;
+                let name = tag_name(tag);
+                let heading = if look.filter.is_some() {
+                    title.clone()
+                } else {
+                    name.clone()
+                };
+                let block = look.block(key, Some(heading), Some(tag.clone()));
+                let ctx = Context {
+                    page_path: path,
+                    scripts: config.scripts,
+                    collections: Some(entries),
+                    timelines: None,
+                    now_ms: None,
+                    seed: 0,
+                    index: 0,
+                    tags: Some(tags),
+                    links,
+                };
+                // Like the list page: on the backdrop when its posts block is the backdrop's end.
+                let held = backdrop_end.is_some_and(|t| block.holds(t));
+                let mut body = if held {
+                    BACKDROP_END.to_owned()
+                } else {
+                    String::new()
+                };
+                body.push_str(&pigeon_web_blocks::render(&block, &ctx)?);
+                if held {
+                    body.push_str(BACKDROP_END_CLOSE);
+                }
+                pages.push(Page {
+                    title: format!("{name} · {title}"),
+                    description: config.description.clone(),
+                    body,
+                    css: String::new(),
+                    scripts: BTreeSet::new(),
+                    image: None,
+                    private,
+                    noindex: false,
+                    unlisted: false,
+                    backdrop: backdrop_everywhere(config) || held,
+                    from: format!("collection `{key}`'s tag `{tag}`"),
+                    path: path.clone(),
+                });
+            }
+        }
+        // A page per place and name of each collection with `meta_pages`, listing the entries that
+        // show it, as a tag page lists its entries.
+        for (key, index) in self.meta_pages {
+            let Some(c) = config.collections.get(key) else {
+                continue;
+            };
+            let look = ListLook {
+                filter: None,
+                ..list_look(key, c, page_files)
+            };
+            for ((item, _), page) in &index.pages {
+                // The public view has a page a public entry shows with a public value, at a public
+                // path, listing those entries; the private view has every page, listing every
+                // entry that shows the value.
+                if !page.public && !private_view {
+                    continue;
+                }
+                let private = !page.public;
+                let path = &page.path;
+                let (value, files) = if private_view {
+                    (&page.value, &page.files)
+                } else {
+                    (
+                        page.public_value.as_ref().unwrap_or(&page.value),
+                        &page.public_files,
+                    )
+                };
+                let label = c.meta_labels.of(item);
+                let entries: BTreeMap<String, Vec<Entry>> = BTreeMap::from([(
+                    key.clone(),
+                    entries
+                        .get(key)
+                        .into_iter()
+                        .flatten()
+                        .filter(|e| files.contains(&e.file))
+                        .cloned()
+                        .collect(),
+                )]);
+                let block = look.block(key, None, None);
+                let ctx = Context {
+                    page_path: path,
+                    scripts: config.scripts,
+                    collections: Some(&entries),
+                    timelines: None,
+                    now_ms: None,
+                    seed: 0,
+                    index: 0,
+                    tags: Some(tags),
+                    links,
+                };
+                let held = backdrop_end.is_some_and(|t| block.holds(t));
+                let mut body = if held {
+                    BACKDROP_END.to_owned()
+                } else {
+                    String::new()
+                };
+                body.push_str(&posts_headed(
+                    &block,
+                    &ctx,
+                    &meta_title(label, &value.display),
+                )?);
+                if held {
+                    body.push_str(BACKDROP_END_CLOSE);
+                }
+                pages.push(Page {
+                    title: format!("{label} {}", value.plain),
+                    description: config.description.clone(),
+                    body,
+                    css: timeline::bar_css(".meta-title", value.display.widths.iter().copied())
+                        .unwrap_or_default(),
+                    scripts: BTreeSet::new(),
+                    image: None,
+                    private,
+                    noindex: false,
+                    unlisted: false,
+                    backdrop: backdrop_everywhere(config) || held,
+                    from: format!("collection `{key}`'s {item} `{}`", value.plain),
+                    path: path.clone(),
+                });
+            }
+        }
+
+        // Aliases: a page that sends the visitor on.
+        for e in self.built.values().flatten() {
+            for a in &e.aliases {
+                let private = e.private || site.is_private(a);
+                if private && !private_view {
+                    continue;
+                }
+                pages.push(Page {
                 path: a.clone(),
                 title: e.title.clone(),
                 description: String::new(),
@@ -1043,23 +1313,16 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 css: String::new(),
                 scripts: BTreeSet::new(),
                 image: None,
-                private: e.private || site.is_private(a),
+                private,
                 noindex: true,
                 unlisted: false,
-                backdrop: backdrop_everywhere(&config),
+                backdrop: backdrop_everywhere(config),
                 from: format!("{} (alias)", e.file),
             });
+            }
         }
+        Ok(pages)
     }
-
-    let output = write(repo, &site, &all, &public, pages, &used, &mut out)?;
-    if options.canonical.is_none() {
-        out.push(Problem::note(
-            codes::SKIPPED,
-            "no canonical base URL: feeds, the sitemap and canonical links use site paths",
-        ));
-    }
-    Ok(Built { output, notes: out })
 }
 
 /// How a collection's generated list and tag pages draw their posts block.
@@ -1209,15 +1472,17 @@ fn meta_timelines<'t>(
     found
 }
 
-/// An entry's page body, with its collection's meta row (a place or a name linked to its page,
-/// `pages`, when that is built for the entry's audience), and its page rules (the row's
-/// redaction bars' widths).
+/// An entry's page body as `view` draws it, with its collection's meta row (a place or a name
+/// linked to its page, `pages`, when `view` has that page), and its page rules (the row's
+/// redaction bars' widths). In the public view a private value is left out, or drawn as a bar
+/// alone with `public_view = "redact"`.
 fn entry_body(
     e: &Entry,
     c: Option<&Collection>,
-    t: Option<&Timeline>,
+    t: Option<(&Timeline, &Timeline)>,
     tags: &BTreeMap<String, TagPages>,
     pages: Option<&MetaPages>,
+    view: View,
 ) -> (String, String) {
     let Some(c) = c.filter(|c| !c.meta.is_empty()) else {
         return (article(e), String::new());
@@ -1227,13 +1492,24 @@ fn entry_body(
         .as_ref()
         .and_then(|d| timeline::When::parse(&d.ymd()));
     let on = |item: &str| {
-        let (t, date, id) = (t?, date?, c.meta_tracks.of(item)?);
-        let value = timeline::value_on(t, id, date)?;
-        // A link only to a page built for this entry's audience.
+        let ((t, public_t), date, id) = (t?, date?, c.meta_tracks.of(item)?);
+        let value = match view {
+            View::Private => timeline::value_on(t, id, date)?,
+            View::Public => match shown_publicly(t, public_t, id, date, c.public_view)? {
+                Shown::Value(v) => v,
+                Shown::Withheld => {
+                    return Some(MetaValue {
+                        covered: timeline::withheld_value(),
+                        href: None,
+                    });
+                }
+            },
+        };
+        // A link only to a page this view has.
         let href = value
             .slug
             .as_deref()
-            .and_then(|slug| pages?.href(item, slug, e.private));
+            .and_then(|slug| pages?.href(item, slug, view));
         Some(MetaValue {
             covered: value.display,
             href,
@@ -1257,18 +1533,49 @@ fn entry_body(
     (article_with(e, &meta, c.meta_layout, &c.meta_labels), css)
 }
 
+/// What the public view shows of a track on a date ([`shown_publicly`]).
+enum Shown {
+    Value(timeline::Value),
+    /// A private value, drawn as a bar alone (`public_view = "redact"`).
+    Withheld,
+}
+
+/// What the public view shows of `track` on `date`: the value `t` gives, unless it is private;
+/// then with `public_view = "redact"` a bar alone, else what the public view of the timeline
+/// (`public_t`, [`timeline::public_view`]) gives there, as if the private item were not in the
+/// file (a public group whose private span it was, or nothing).
+fn shown_publicly(
+    t: &Timeline,
+    public_t: &Timeline,
+    track: &str,
+    date: timeline::When,
+    view: PublicView,
+) -> Option<Shown> {
+    let v = timeline::value_on(t, track, date)?;
+    if !v.private {
+        return Some(Shown::Value(v));
+    }
+    match view {
+        PublicView::Redact => Some(Shown::Withheld),
+        PublicView::Omit => timeline::value_on(public_t, track, date).map(Shown::Value),
+    }
+}
+
 /// A place's or a name's page (`meta_pages`).
 struct MetaPage {
     /// Its site path.
     path: String,
     /// The value, as the timeline names it ([`timeline::values`]).
     value: timeline::Value,
+    /// The value as the public view of the timeline names it, when a public item has its slug.
+    public_value: Option<timeline::Value>,
     /// The files of the listed entries (`all`) that show it.
     files: BTreeSet<String>,
-    /// Whether it is built as a public page: a public entry shows it, and its path is public.
+    /// Of those, the public entries that show it as a public value: the public page's list.
+    public_files: BTreeSet<String>,
+    /// Whether it is built as a public page: a public entry shows it as a public value, and
+    /// its path is public. Else only the private view has it.
     public: bool,
-    /// Whether its path is private (it is then built, private, listing every entry).
-    private: bool,
 }
 
 /// A collection's place and name pages, by item (`place`, `name`) and slug.
@@ -1278,16 +1585,11 @@ struct MetaPages {
 }
 
 impl MetaPages {
-    /// The path of `item`'s page for the value `slug`, when it is built for an entry that is
-    /// `private` or not: a public entry links only to a public page.
-    fn href(&self, item: &str, slug: &str, private: bool) -> Option<String> {
+    /// The path of `item`'s page for the value `slug`, when `view` has it: the private view
+    /// has every page, the public view only the public ones.
+    fn href(&self, item: &str, slug: &str, view: View) -> Option<String> {
         let page = self.pages.get(&(meta_item(item)?, slug.to_owned()))?;
-        let built = if private {
-            page.public || page.private
-        } else {
-            page.public
-        };
-        built.then(|| page.path.clone())
+        (view == View::Private || page.public).then(|| page.path.clone())
     }
 }
 
@@ -1297,10 +1599,11 @@ fn meta_item(item: &str) -> Option<&'static str> {
 }
 
 /// Each collection with `meta_pages`' place and name pages: one per value with a slug that a
-/// listed entry (`all`) shows, by the timeline `meta_timelines` found. A private entry's value
-/// makes only a private page. A redacted value with no slug that a public entry shows is
-/// refused (`site.source`, at its line in the timeline, never naming its hidden text); any other
-/// value with no slug has no page, with a note.
+/// listed entry (`all`) shows, by the timeline `meta_timelines` found. A value only private
+/// entries show, or that is private itself, makes only a private page. A redacted value with no
+/// slug that a public entry shows as a public value is refused (`site.source`, at its line in
+/// the timeline, never naming its hidden text); any other value with no slug has no page, with
+/// a note.
 fn meta_indexes(
     config: &SiteConfig,
     all: &BTreeMap<String, Vec<Entry>>,
@@ -1318,8 +1621,9 @@ fn meta_indexes(
         let Some(&(source, t)) = timelines.get(key) else {
             continue;
         };
+        let public_t = timeline::public_view(t);
         let mut index = MetaPages::default();
-        let mut told: BTreeSet<(&str, String)> = BTreeSet::new();
+        let mut told: BTreeSet<(&str, String, bool)> = BTreeSet::new();
         for item in ["place", "name"] {
             let (Some(track), true) = (
                 c.meta_tracks.of(item),
@@ -1328,6 +1632,7 @@ fn meta_indexes(
                 continue;
             };
             let named = timeline::values(t, track);
+            let named_public = timeline::values(&public_t, track);
             for e in all.get(key).into_iter().flatten() {
                 let Some(date) = e
                     .date
@@ -1336,55 +1641,69 @@ fn meta_indexes(
                 else {
                     continue;
                 };
-                let Some(value) = timeline::value_on(t, track, date) else {
-                    continue;
-                };
-                let Some(slug) = value.slug.clone() else {
-                    if !told.insert((item, value.plain.clone())) {
-                        continue;
+                // What the private view shows, and (for a public entry) the public view.
+                let full = timeline::value_on(t, track, date);
+                let public = if e.private {
+                    None
+                } else {
+                    match shown_publicly(t, &public_t, track, date, c.public_view) {
+                        Some(Shown::Value(v)) => Some(v),
+                        _ => None,
                     }
-                    if value.redacted && !e.private {
-                        let line = repo
-                            .file(source)
-                            .and_then(|text| timeline::line_on(source, text, track, date))
-                            .unwrap_or(0);
-                        out.push(
-                            Problem::error(
-                                codes::SOURCE,
+                };
+                for (value, shown) in [(full, false), (public, true)] {
+                    let Some(value) = value else { continue };
+                    let Some(slug) = value.slug.clone() else {
+                        if !told.insert((item, value.plain.clone(), shown)) {
+                            continue;
+                        }
+                        if shown && value.redacted {
+                            let line = repo
+                                .file(source)
+                                .and_then(|text| timeline::line_on(source, text, track, date))
+                                .unwrap_or(0);
+                            out.push(
+                                Problem::error(
+                                    codes::SOURCE,
+                                    format!(
+                                        "{source}: the {item} `{}`, which {} shows, is redacted and has no `slug`, so its page has no address: give it a `slug`",
+                                        value.plain, e.file
+                                    ),
+                                )
+                                .at_file(source, line, 0),
+                            );
+                        } else if !shown {
+                            out.push(Problem::note(
+                                codes::SKIPPED,
                                 format!(
-                                    "{source}: the {item} `{}`, which {} shows, is redacted and has no `slug`, so its page has no address: give it a `slug`",
-                                    value.plain, e.file
+                                    "collection `{key}`: {item} `{}` has no page: it has no slug",
+                                    value.plain
                                 ),
-                            )
-                            .at_file(source, line, 0),
-                        );
-                    } else {
-                        out.push(Problem::note(
-                            codes::SKIPPED,
-                            format!(
-                                "collection `{key}`: {item} `{}` has no page: it has no slug",
-                                value.plain
-                            ),
-                        ));
+                            ));
+                        }
+                        continue;
+                    };
+                    let Some(path) = c.meta_pages.path(item, &slug) else {
+                        continue;
+                    };
+                    let page =
+                        index
+                            .pages
+                            .entry((item, slug.clone()))
+                            .or_insert_with(|| MetaPage {
+                                value: named.get(&slug).cloned().unwrap_or(value),
+                                public_value: named_public.get(&slug).cloned(),
+                                files: BTreeSet::new(),
+                                public_files: BTreeSet::new(),
+                                public: false,
+                                path,
+                            });
+                    if !shown {
+                        page.files.insert(e.file.clone());
+                    } else if !site.is_private(&page.path) {
+                        page.public = true;
+                        page.public_files.insert(e.file.clone());
                     }
-                    continue;
-                };
-                let Some(path) = c.meta_pages.path(item, &slug) else {
-                    continue;
-                };
-                let page = index
-                    .pages
-                    .entry((item, slug.clone()))
-                    .or_insert_with(|| MetaPage {
-                        private: site.is_private(&path),
-                        value: named.get(&slug).cloned().unwrap_or(value),
-                        files: BTreeSet::new(),
-                        public: false,
-                        path,
-                    });
-                page.files.insert(e.file.clone());
-                if !e.private && !page.private {
-                    page.public = true;
                 }
             }
         }
@@ -1521,27 +1840,32 @@ fn dir_of(path: &str) -> String {
     }
 }
 
-/// Writes every page and generated file, refusing clashes.
+/// Writes every page of `view` and the generated files, refusing clashes: each file by its
+/// path. The feeds list `listed` (the view's entries); a collection whose list path is private
+/// has none in either view, so the pages of both name the same feeds. The private view's
+/// search index names its private pages too; the sitemap and `robots.txt` are the same in both.
+#[allow(clippy::too_many_arguments)]
 fn write(
     repo: &Repo,
     site: &Site,
     all: &BTreeMap<String, Vec<Entry>>,
-    public: &BTreeMap<String, Vec<Entry>>,
+    listed: &BTreeMap<String, Vec<Entry>>,
+    view: View,
     pages: Vec<Page>,
     used: &Used,
     out: &mut Problems,
-) -> Result<Output, Problems> {
+) -> Result<BTreeMap<String, File>, Problems> {
     let config = site.config;
-    let mut files: BTreeMap<String, (File, String, bool)> = BTreeMap::new();
-    let mut put = |path: String, file: File, from: String, private: bool, out: &mut Problems| {
-        if let Some((_, other, _)) = files.get(&path) {
+    let mut files: BTreeMap<String, (File, String)> = BTreeMap::new();
+    let mut put = |path: String, file: File, from: String, out: &mut Problems| {
+        if let Some((_, other)) = files.get(&path) {
             out.push(Problem::error(
                 codes::CLASH,
                 format!("/{path} is written by {other} and by {from}"),
             ));
             return;
         }
-        files.insert(path, (file, from, private));
+        files.insert(path, (file, from));
     };
 
     // Feeds.
@@ -1553,14 +1877,16 @@ fn write(
         }
         let base = collection_base(key, c);
         if site.is_private(&base) {
-            out.push(Problem::note(
-                codes::SKIPPED,
-                format!("collection `{key}` has no feed: {base} is private"),
-            ));
+            if view == View::Public {
+                out.push(Problem::note(
+                    codes::SKIPPED,
+                    format!("collection `{key}` has no feed: {base} is private"),
+                ));
+            }
             continue;
         }
         let title = c.title.clone().unwrap_or_else(|| key.clone());
-        let entries = public.get(key).map(Vec::as_slice).unwrap_or_default();
+        let entries = listed.get(key).map(Vec::as_slice).unwrap_or_default();
         let atom = format!("{base}feed.xml");
         let rss = format!("{base}rss.xml");
         let named = format!("{} · {title}", config.title);
@@ -1571,7 +1897,6 @@ fn write(
                 File::ATOM,
             ),
             format!("collection `{key}`'s feed"),
-            false,
             out,
         );
         put(
@@ -1581,7 +1906,6 @@ fn write(
                 File::RSS,
             ),
             format!("collection `{key}`'s feed"),
-            false,
             out,
         );
         feed_links.push((named, atom.clone(), "application/atom+xml".into()));
@@ -1681,7 +2005,6 @@ fn write(
                 c.trim_start_matches('/').to_owned(),
                 file,
                 p.from.clone(),
-                p.private,
                 out,
             );
         }
@@ -1725,14 +2048,17 @@ fn write(
         };
         let html = mounted(&document(&head, &body), &site.mount);
         used_scripts.extend(p.scripts.iter().copied());
-        if !p.private && !p.noindex && !p.unlisted {
+        // The private view's search index names its private pages too; no sitemap does.
+        if (!p.private || view == View::Private) && !p.noindex && !p.unlisted {
             let entry = all.values().flatten().find(|e| e.path == p.path);
-            sitemap.push((
-                site.url(&p.path),
-                entry
-                    .and_then(|e| e.changed())
-                    .map(pigeon_web::Date::lastmod),
-            ));
+            if !p.private {
+                sitemap.push((
+                    site.url(&p.path),
+                    entry
+                        .and_then(|e| e.changed())
+                        .map(pigeon_web::Date::lastmod),
+                ));
+            }
             let mut s = serde_json::json!({
                 "title": p.title,
                 "path": format!("{}{}", site.mount.trim_end_matches('/'), p.path),
@@ -1753,7 +2079,7 @@ fn write(
         } else {
             File::public(html, File::HTML)
         };
-        put(file_of(&p.path), file, p.from, p.private, out);
+        put(file_of(&p.path), file, p.from, out);
     }
 
     // The 404 page, the stylesheet and scripts, the sitemap, robots and the search index.
@@ -1824,7 +2150,7 @@ fn write(
         ),
     ];
     for (path, file) in generated {
-        put(path, file, "the site".into(), false, out);
+        put(path, file, "the site".into(), out);
     }
     for (path, body, kind) in assets::FILES {
         if path != assets::CSS_PATH && used_scripts.contains(path) {
@@ -1832,7 +2158,6 @@ fn write(
                 path.trim_start_matches('/').into(),
                 File::public(body, kind),
                 "the site".into(),
-                false,
                 out,
             );
         }
@@ -1840,7 +2165,7 @@ fn write(
 
     // Statics may not be generated too.
     for s in &repo.statics {
-        if let Some((_, from, _)) = files.get(s.as_str()) {
+        if let Some((_, from)) = files.get(s.as_str()) {
             out.push(
                 Problem::error(
                     codes::CLASH,
@@ -1853,18 +2178,8 @@ fn write(
     if out.has_errors() {
         return Err(std::mem::take(out));
     }
-    let mut output = Output {
-        template: config.template.clone(),
-        version: env!("CARGO_PKG_VERSION").into(),
-        statics: repo.statics.iter().cloned().collect(),
-        ..Output::default()
-    };
-    for (path, (file, _, private)) in files {
-        if private {
-            output.private.insert(path, file);
-        } else {
-            output.files.insert(path, file);
-        }
-    }
-    Ok(output.sealed())
+    Ok(files
+        .into_iter()
+        .map(|(path, (file, _))| (path, file))
+        .collect())
 }
