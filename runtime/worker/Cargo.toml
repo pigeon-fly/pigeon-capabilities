@@ -52,7 +52,8 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = { version = "0.2", features = ["js"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-worker = "0.9"
+# `queue`: the space's Queue of its repositories' push events (plan.md A4).
+worker = { version = "0.9", features = ["queue"] }
 # The Durable Object macro expands to `wasm_bindgen` items.
 wasm-bindgen = "=0.2.130"
 

@@ -3,9 +3,13 @@
 //! the owner's passkey, its run applying nothing, then claimed once by its proposer alone.
 //! And landings (plan.md A5) against `git.core`'s captures of `git http-backend`: a branch on
 //! `main` lands by fast-forward and is kept and audited; a diverged one, or one whose push
-//! finds `main` moved, is behind.
+//! finds `main` moved, is behind. And push events (plan.md A4): each audited, a move of
+//! `main` no landing explains noticed once, and a lost one found by the reconcile.
 
+use pigeon_git::protocol::ZERO;
 use pigeon_runtime_transport::git::{LAND_PATH, TOKEN_PATH};
+
+use super::super::land::MAIN_REF;
 
 use super::*;
 
@@ -36,6 +40,8 @@ pub(super) struct GitApi {
     pub stale: bool,
     /// The bodies the git remotes were sent.
     pub sent: RefCell<Vec<(String, Vec<u8>)>>,
+    /// canonical `main`'s tip, as its REST log reads it.
+    pub tip: RefCell<String>,
 }
 
 impl pigeon_runtime_transport::Http for GitApi {
@@ -73,6 +79,9 @@ impl pigeon_runtime_transport::Http for GitApi {
                     "scope": b["scope"],
                     "expires_at": "2026-12-12T01:00:00Z",
                 }))
+            }
+            "GET /artifacts/namespaces/rough-pear/repos/rough-pear/log?ref=main&limit=1" => {
+                ok(json!([{"hash": self.tip.borrow().clone(), "parents": [], "message": "x"}]))
             }
             w if w.starts_with("DELETE /tokens/") => ok(json!({})),
             _ => Response::new(
@@ -405,4 +414,88 @@ fn a_branch_on_main_lands_by_fast_forward_and_a_diverged_or_stale_one_is_behind(
         "{body}"
     );
     assert!(block(console.landing(C)).unwrap().is_none());
+}
+
+fn push(repo: &str, refname: &str, before: &str, after: &str) -> Value {
+    json!({
+        "type": "cf.artifacts.repo.pushed",
+        "source": {"type": "artifacts.repo", "namespace": "rough-pear", "repoName": repo},
+        "payload": {
+            "ref": refname, "before": before, "after": after,
+            "commits": [{"id": after, "message": "x"}], "totalCommitsCount": 1,
+            "commitsTruncated": false,
+        },
+        "metadata": {"accountId": ACCOUNT, "eventSchemaVersion": 1},
+    })
+}
+
+#[test]
+fn every_push_is_audited_and_a_move_of_main_no_landing_explains_is_noticed() {
+    let cfg = git_config();
+    let (site, mail, audit) = (Memory::default(), Memory::default(), Memory::default());
+    let api = GitApi::default();
+    let console = Console {
+        mint_key: Some("parent".into()),
+        audit: Some(&audit),
+        ..Console::new(&cfg, &site, &mail, &api)
+    };
+    // A landing moves main to C: its push event is no notice.
+    let (status, _) = answer(block(console.route(
+        &Who::Proposer { id: "cli".into() },
+        &post(LAND_PATH, br#"{"branch":"feature"}"#),
+        &env(),
+    )));
+    assert_eq!(status, 200);
+    let said = block(console.push_event(&push("rough-pear", MAIN_REF, B, C), &env()));
+    assert!(said.contains(C), "{said}");
+    // A push to the work fork: audited, nothing else.
+    block(console.push_event(&push("rough-pear-work", "refs/heads/x", ZERO, C), &env()));
+    assert!(block(console.notices()).unwrap().is_empty());
+    let audited = || {
+        audit
+            .objects
+            .borrow()
+            .values()
+            .map(|(b, ..)| String::from_utf8_lossy(b).into_owned())
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        audited()
+            .iter()
+            .any(|t| t.contains("push to rough-pear/rough-pear-work refs/heads/x"))
+    );
+
+    // main moved by a push no landing made: a notice, once.
+    let other = "1111111111111111111111111111111111111111";
+    let said = block(console.push_event(&push("rough-pear", MAIN_REF, C, other), &env()));
+    assert!(said.contains("by no landing"), "{said}");
+    block(console.push_event(&push("rough-pear", MAIN_REF, C, other), &env()));
+    let notices = block(console.notices()).unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(
+        (notices[0].before.as_str(), notices[0].after.as_str()),
+        (C, other)
+    );
+    // The status lists it.
+    let mut req = post(super::super::STATUS, b"");
+    req.method = "GET";
+    let (_, body) = answer(block(console.route(
+        &Who::Proposer { id: "cli".into() },
+        &req,
+        &env(),
+    )));
+    assert_eq!(body["git"]["main"]["tip"], other);
+    assert_eq!(body["git"]["notices"][0]["after"], other);
+
+    // An event lost: the reconcile reads main by the REST log and notices the move.
+    let lost = "2222222222222222222222222222222222222222";
+    *api.tip.borrow_mut() = lost.into();
+    let said = block(console.reconcile_main(&env()));
+    assert!(
+        said[0].contains("by no landing") && said[0].contains(lost),
+        "{said:?}"
+    );
+    assert_eq!(block(console.notices()).unwrap().len(), 2);
+    // Within the hour it does not read again.
+    assert!(block(console.reconcile_main(&env())).is_empty());
 }

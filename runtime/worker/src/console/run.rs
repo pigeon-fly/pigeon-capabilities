@@ -393,6 +393,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             Err(e) => said.push(format!("sweep: {e}")),
         }
         self.refresh(env).await;
+        // A space's git host in Artifacts (plan.md A4): main's tip against what was seen.
+        said.extend(self.reconcile_main(env).await);
         said
     }
 

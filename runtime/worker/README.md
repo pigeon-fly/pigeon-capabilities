@@ -46,6 +46,16 @@ executor's; otherwise the planning differs. `POST /_pigeon/console/plan` (a prop
 the owner's session, so a newer command line can propose what this Worker plans. The status
 lists both under `features`.
 
+A space whose record keeps its repository in Artifacts (plan.md A) has a git host here, for a
+proposer key: `POST /_pigeon/console/git/token` makes a read token (either repository, up to a
+day) or a work-fork write token (up to an hour), each audited by id, never its value; a write
+token for the canonical repository is a proposal the owner approves with the passkey, claimed
+once by its proposer. `POST /_pigeon/console/git/land` lands a work-fork branch on canonical
+`main` by fast-forward over smart HTTP (`git.core::protocol`, the Worker's `fetch`), or answers
+`behind` with `main`'s tip. The Worker consumes the space's Queue of push events (`queue`):
+each push is audited, and a move of `main` that no landing explains is a notice in the status
+(`git`); the tend reads `main`'s tip by the REST log at most hourly for an event lost.
+
 The owner's page reads a fixed number of objects on its first load, whatever the history: the
 session, one listing of the proposals and their index (each entry's key, etag, order and
 status, checked against the listing's etags and mended where they differ, so no writer keeps it;

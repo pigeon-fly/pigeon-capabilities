@@ -45,6 +45,7 @@ pub mod index;
 pub mod land;
 pub mod page;
 pub mod proposals;
+pub mod pushes;
 pub mod run;
 pub mod runs;
 pub mod secrets;
