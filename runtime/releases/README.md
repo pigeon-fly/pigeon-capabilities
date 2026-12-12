@@ -162,6 +162,13 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   resumes across alarms (its upload, parts and hash states kept in SQLite); a run split from
   this release steps each shard in its own Durable Object, up to 32. Runs split before keep
   stepping in the space's object (content 0.1.3).
+- 0.17.0 plans from itself only (spaces.host 0.7.2 keeps a new selection's secret slots named):
+  carries `buckets.import` 0.1.0 inline, a new capability under the former name: an approved
+  `buckets.import.start` has the executor create `<space>-temp-<source>-<date>`, mint a token
+  for that bucket alone (cloud.tokens 0.1.9), start a Cloudflare Super Slurper job copying the
+  source 1-to-1 with overwrite off, follow it every 5 minutes, revoke the token and compare
+  both listings into a report. Stop pauses the job, Abandon aborts it. Console "Imports"
+  (web.console 0.10.7), CLI `pigeon import`. The hydrate form offers an imported bucket.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -214,3 +221,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.14.0 | `sha256:faf1921f07c7d7e3e4953e4f7234d02707e392b21fb27af4b4c023c28241571e` |
 | 0.15.0 | `sha256:dbd735ff8679a538ec8c1e295db835b5b46186af6f5ab064bcf3bea8f9319814` |
 | 0.16.0 | `sha256:a90f37baa8af75756c67f35b6f5b271360fb0225102a65d73e65c94480f5ddd0` |
+| 0.17.0 | `sha256:9f3259a6ebb749eb3cda19e673440e992f6483cdf98cbceb643b43ae36a6da38` |
