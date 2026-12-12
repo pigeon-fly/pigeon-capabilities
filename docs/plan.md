@@ -2369,6 +2369,42 @@ is private from front matter and the site's own settings, as well as from the re
 | W3: access in the template | `web` (front matter, `site.toml`), `web.templates.site`, `web.blocks` (timeline) | `access` in front matter, `tag_access` and `public_view` per collection, `access` on timeline tracks and values. The owner overlay, private assets (`site.private_asset`), the `site.access` conflict, and leak tests over every public file. |
 | W4: a flip to public is shown | `web::publish`, `runtime/cli`, `web.console` | The audience changes between the published manifest and the new one. `pigeon check` and `propose` print the pages that become public. |
 
+**Built (2026-12-12).**
+
+- web.routes 0.5.0: the gate's prefix, and site tickets and sessions.
+- spaces 0.10.0 and spaces.host 0.6.0: `[buckets] site` and `[gate]`, plus a plan note naming
+  the paths a publish makes public.
+- spaces.names 0.4.1, cloud.cloudflare 0.4.3, web.console 0.10.4.
+- web 0.5.2, web.blocks 0.5.2 and site 0.2.8: the access model.
+- In the runtime: `site_object` is the only way the site bucket is read, plus
+  `/_pigeon/site/*`.
+
+**Found while building.**
+
+- Old `[buckets] public` and `gated` are refused when settings are read, with a message that
+  says what to write. They are not accepted for a release.
+- On a site host that isn't a console name, sign-in goes through `/_pigeon/site/sign-in`,
+  because the passkey belongs to the console's name.
+- In `redirect` mode, every unsigned miss on a site redirects, since a private page might be
+  there. In `refuse` mode, every 404 carries the link.
+- A lender still refuses an unsigned request to a lent name rather than forwarding it. So a
+  borrower's `redirect` applies only on its own lease, its own zones, or with a session.
+- Site sessions are for the owner (a console session) only. `[[access]]` members are not
+  admitted yet.
+- Site tickets need the Worker secret `MINT_KEY`. Expired tickets that were never used are not
+  swept yet.
+- A headless console (damp-jazz) signs nobody in, so nobody reads its private pages.
+- A public page the browser cached before sign-in may still show after it, until the cache
+  expires.
+- A gate path moves for a lender and all its borrowers together (each borrower's
+  `[lender] gate`).
+- `omit` shows what the timeline shows without the private item (for example the public group
+  around a private span). Public timeline lists and charts drop private items.
+- Before this work, the timeline list hid only each item's own `redact` text, while the chart
+  hid every `redact` text in the file.
+- A static file is private when only private files name it (found by a text scan).
+  `site.private_asset` warns when a private entry names a static file a public one also names.
+
 **Rollout.**
 
 1. Release the runtime.
