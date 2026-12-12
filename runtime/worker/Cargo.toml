@@ -20,6 +20,7 @@ pigeon-spaces-names.workspace = true
 pigeon-spaces-plan.workspace = true
 pigeon-cloud-cloudflare.workspace = true
 pigeon-cloud-tokens.workspace = true
+pigeon-git.workspace = true
 pigeon-approvals-audit.workspace = true
 pigeon-approvals.workspace = true
 pigeon-approvals-cards.workspace = true

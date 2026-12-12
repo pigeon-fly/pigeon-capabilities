@@ -1,10 +1,28 @@
 //! Git tokens from the console (plan.md A2), on the console's fakes: a read token and a work
 //! write token made at once and audited by id; a canonical write token proposed, approved by
 //! the owner's passkey, its run applying nothing, then claimed once by its proposer alone.
+//! And landings (plan.md A5) against `git.core`'s captures of `git http-backend`: a branch on
+//! `main` lands by fast-forward and is kept and audited; a diverged one, or one whose push
+//! finds `main` moved, is behind.
 
-use pigeon_runtime_transport::git::TOKEN_PATH;
+use pigeon_runtime_transport::git::{LAND_PATH, TOKEN_PATH};
 
 use super::*;
+
+macro_rules! fixture {
+    ($name:literal) => {
+        include_bytes!(concat!(
+            "../../../../../capabilities/git/core/fixtures/protocol/",
+            $name
+        ))
+        .as_slice()
+    };
+}
+
+/// The captures' commits: canonical `main` is B; the work fork's `feature` is C, on B, and
+/// `diverged` D, on A.
+const B: &str = "9de77fcd9d282ce8894a7e7801b34464ac5d09c9";
+const C: &str = "3e0e1a12635b9d56343595f026e564fcba747863";
 
 /// The account's API for git tokens: permission groups, account tokens minted and revoked,
 /// repository tokens made in turn.
@@ -13,6 +31,11 @@ pub(super) struct GitApi {
     pub minted: RefCell<u32>,
     pub made: RefCell<Vec<Value>>,
     pub calls: RefCell<Vec<String>>,
+    /// The git remotes' answers: `git.core`'s captures of `git http-backend`, the canonical
+    /// repository's push refused as stale when set.
+    pub stale: bool,
+    /// The bodies the git remotes were sent.
+    pub sent: RefCell<Vec<(String, Vec<u8>)>>,
 }
 
 impl pigeon_runtime_transport::Http for GitApi {
@@ -58,6 +81,57 @@ impl pigeon_runtime_transport::Http for GitApi {
                     .to_string(),
             ),
         })
+    }
+
+    async fn send_to(
+        &self,
+        method: pigeon_cloud_cloudflare::Method,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Option<&[u8]>,
+        _max: usize,
+    ) -> Result<Response, String> {
+        assert!(
+            headers
+                .iter()
+                .any(|(k, v)| *k == "authorization" && v.starts_with("Bearer art_v1_")),
+            "{headers:?}"
+        );
+        let git = format!("https://{ACCOUNT}.artifacts.cloudflare.net/git/rough-pear/");
+        let what = format!(
+            "{} {}",
+            method.as_str(),
+            url.strip_prefix(&git).expect("a remote of the space's")
+        );
+        self.sent
+            .borrow_mut()
+            .push((what.clone(), body.unwrap_or_default().to_vec()));
+        let answer: &[u8] = match what.as_str() {
+            "GET rough-pear.git/info/refs?service=git-receive-pack" => {
+                fixture!("canonical-info-refs.bin")
+            }
+            "GET rough-pear-work.git/info/refs?service=git-upload-pack" => {
+                fixture!("work-info-refs.bin")
+            }
+            "POST rough-pear-work.git/git-upload-pack" => {
+                if body == Some(fixture!("upload-feature-request.bin")) {
+                    fixture!("upload-feature-response.bin")
+                } else if body == Some(fixture!("upload-diverged-request.bin")) {
+                    fixture!("upload-diverged-response.bin")
+                } else {
+                    panic!("an upload-pack request no capture answers");
+                }
+            }
+            "POST rough-pear.git/git-receive-pack" if self.stale => {
+                fixture!("receive-stale-response.bin")
+            }
+            "POST rough-pear.git/git-receive-pack" => {
+                assert_eq!(body, Some(fixture!("receive-ok-request.bin")));
+                fixture!("receive-ok-response.bin")
+            }
+            other => panic!("no git answer for {other}"),
+        };
+        Ok(Response::new(200, answer.to_vec()))
     }
 }
 
@@ -243,4 +317,92 @@ fn a_space_whose_repository_is_not_in_artifacts_makes_no_git_token() {
     // Nobody is answered nothing.
     assert!(block(console.route(&Who::Nobody, &req, &env())).is_none());
     assert!(api.calls.borrow().is_empty());
+}
+
+#[test]
+fn a_branch_on_main_lands_by_fast_forward_and_a_diverged_or_stale_one_is_behind() {
+    let cfg = git_config();
+    let (site, mail, audit) = (Memory::default(), Memory::default(), Memory::default());
+    let api = GitApi::default();
+    let console = Console {
+        mint_key: Some("parent".into()),
+        audit: Some(&audit),
+        ..Console::new(&cfg, &site, &mail, &api)
+    };
+    let cli = Who::Proposer { id: "cli".into() };
+    let land = |c: &Console<'_, Memory, GitApi>, branch: &str| {
+        let body = json!({ "branch": branch }).to_string();
+        answer(block(c.route(
+            &cli,
+            &post(LAND_PATH, body.as_bytes()),
+            &env(),
+        )))
+    };
+
+    let (status, body) = land(&console, "feature");
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body,
+        json!({"status": "landed", "branch": "feature", "before": B, "after": C, "main": C})
+    );
+    // A read token for the work fork and a write token for canonical, on one account token.
+    assert_eq!(
+        *api.made.borrow(),
+        [
+            json!({"repo": "rough-pear-work", "scope": "read", "ttl": 300}),
+            json!({"repo": "rough-pear", "scope": "write", "ttl": 300}),
+        ]
+    );
+    let l = block(console.landing(C))
+        .unwrap()
+        .expect("the landing is kept");
+    assert_eq!((l.before.as_str(), l.by.as_str()), (B, "cli"));
+    assert_eq!(block(console.main_seen()).unwrap().unwrap().tip, C);
+    assert!(
+        audit
+            .objects
+            .borrow()
+            .values()
+            .any(|(b, ..)| String::from_utf8_lossy(b).contains("landed feature on main")),
+    );
+
+    // A branch not on main: behind, main's tip to rebase on, nothing pushed.
+    let pushes = |a: &GitApi| {
+        a.sent
+            .borrow()
+            .iter()
+            .filter(|(w, _)| w.starts_with("POST") && w.ends_with("git-receive-pack"))
+            .count()
+    };
+    let before = pushes(&api);
+    let (status, body) = land(&console, "diverged");
+    assert_eq!(
+        (status, body["status"].as_str()),
+        (200, Some("behind")),
+        "{body}"
+    );
+    assert_eq!(body["main"], B);
+    assert_eq!(pushes(&api), before);
+
+    // No such branch, or main itself: refused.
+    assert_eq!(land(&console, "nope").0, 404);
+    assert_eq!(land(&console, "main").0, 422);
+
+    // main moved while it landed: git refuses the push's old value, and it is behind.
+    let stale = GitApi {
+        stale: true,
+        ..GitApi::default()
+    };
+    let site2 = Memory::default();
+    let console = Console {
+        mint_key: Some("parent".into()),
+        ..Console::new(&cfg, &site2, &mail, &stale)
+    };
+    let (status, body) = land(&console, "feature");
+    assert_eq!(
+        (status, body["status"].as_str()),
+        (200, Some("behind")),
+        "{body}"
+    );
+    assert!(block(console.landing(C)).unwrap().is_none());
 }

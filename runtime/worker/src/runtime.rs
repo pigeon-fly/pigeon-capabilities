@@ -2594,6 +2594,52 @@ impl pigeon_runtime_transport::Http for FetchHttp {
         let body = resp.bytes().await.map_err(e)?;
         Ok(cf::Response { status, body })
     }
+
+    /// A git remote's smart HTTP (plan.md A5): refused past `max` bytes, by its length when
+    /// it says one, else once read.
+    async fn send_to(
+        &self,
+        method: cf::Method,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Option<&[u8]>,
+        max: usize,
+    ) -> std::result::Result<cf::Response, String> {
+        let what = format!("{} {url}", method.as_str());
+        let e = |e: worker::Error| format!("{what}: {e}");
+        let h = Headers::new();
+        for (k, v) in headers {
+            h.set(k, v).map_err(e)?;
+        }
+        let mut init = RequestInit::new();
+        init.with_method(match method {
+            cf::Method::Get => Method::Get,
+            cf::Method::Post => Method::Post,
+            cf::Method::Put => Method::Put,
+            cf::Method::Delete => Method::Delete,
+        })
+        .with_headers(h);
+        if let Some(b) = body {
+            init.with_body(Some(worker::js_sys::Uint8Array::from(b).into()));
+        }
+        let r = Request::new_with_init(url, &init).map_err(e)?;
+        let mut resp = Fetch::Request(r).send().await.map_err(e)?;
+        let status = resp.status_code();
+        let said = resp
+            .headers()
+            .get("content-length")
+            .ok()
+            .flatten()
+            .and_then(|l| l.parse::<usize>().ok());
+        if said.is_some_and(|n| n > max) {
+            return Err(format!("{what}: the answer is over {max} bytes"));
+        }
+        let body = resp.bytes().await.map_err(e)?;
+        if body.len() > max {
+            return Err(format!("{what}: the answer is over {max} bytes"));
+        }
+        Ok(cf::Response { status, body })
+    }
 }
 
 /// Another platform's federation endpoints through the runtime's `fetch`.

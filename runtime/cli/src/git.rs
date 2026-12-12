@@ -1,4 +1,4 @@
-//! `pigeon git …`: a space's git host in Artifacts (plan.md A2), through
+//! `pigeon git …` and `pigeon land`: a space's git host in Artifacts (plan.md A2, A5), through
 //! its console with the proposer key, found as `propose` finds it.
 //!
 //! - `git token --repo canonical|work --scope read|write [--ttl S]`: a git token, printed
@@ -11,6 +11,8 @@
 //!   git credential"`, with `credential.useHttpPath`): a read token for the canonical
 //!   repository, a write token for the work fork, each for an hour. `store` and `erase` do
 //!   nothing: nothing is kept.
+//! - `land <branch>`: the work fork's `<branch>` landed on canonical `main` by fast-forward,
+//!   or `behind` with `main`'s tip to rebase on.
 
 use std::io::{BufRead, Write as _};
 use std::path::Path;
@@ -19,7 +21,9 @@ use std::time::Duration;
 use anyhow::{Result, anyhow, bail};
 use pigeon_cloud_cloudflare::artifacts::Scope;
 use pigeon_runtime_transport::console::FEATURE_GIT;
-use pigeon_runtime_transport::git::{TOKEN_PATH, TokenAnswer, TokenAsk, Which};
+use pigeon_runtime_transport::git::{
+    LAND_PATH, LandAnswer, LandAsk, Landed, TOKEN_PATH, TokenAnswer, TokenAsk, Which,
+};
 
 use crate::http::Console;
 
@@ -312,6 +316,30 @@ pub async fn run(root: &Path, cmd: GitCommand) -> Result<()> {
             let mut out = std::io::stdout().lock();
             out.write_all(credential_answer(a.token.as_deref().unwrap_or_default()).as_bytes())?;
         }
+    }
+    Ok(())
+}
+
+/// `pigeon land <branch>`.
+pub async fn land(root: &Path, branch: String, origin: Option<&str>) -> Result<()> {
+    pigeon_runtime_transport::git::branch_ok(&branch).map_err(|e| anyhow!(e))?;
+    let (_, c) = git_console(root, origin).await?;
+    let (status, body) = c.post_any(LAND_PATH, &LandAsk { branch }).await?;
+    if !(200..300).contains(&status) {
+        bail!(
+            "not landed (HTTP {status}): {}",
+            body["error"].as_str().unwrap_or(&body.to_string())
+        );
+    }
+    let a: LandAnswer = serde_json::from_value(body)?;
+    match a.status {
+        Landed::Landed => println!("landed {}: main {} -> {}", a.branch, a.before, a.after),
+        Landed::UpToDate => println!("main is {} already", a.main),
+        Landed::Behind => bail!(
+            "{} is behind main ({}): rebase it on main and land again",
+            a.branch,
+            a.main
+        ),
     }
     Ok(())
 }

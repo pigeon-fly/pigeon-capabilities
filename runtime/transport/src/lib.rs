@@ -31,6 +31,21 @@ pub mod imports;
 #[allow(async_fn_in_trait)]
 pub trait Http {
     async fn send(&self, request: &Request, token: &str) -> Result<Response, String>;
+
+    /// One request to `url` on another host than the API's (a git remote, plan.md A5), with
+    /// `headers` and `body`; an answer of more than `max` bytes is refused. None reach one
+    /// unless they say so.
+    async fn send_to(
+        &self,
+        method: pigeon_cloud_cloudflare::Method,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Option<&[u8]>,
+        max: usize,
+    ) -> Result<Response, String> {
+        let _ = (method, headers, body, max);
+        Err(format!("{url}: this transport reaches the API alone"))
+    }
 }
 
 /// Objects in buckets, by bucket name.
