@@ -8,6 +8,7 @@
 pub mod bundle;
 pub mod object;
 pub mod pack;
+pub mod protocol;
 pub mod tarball;
 
 use std::collections::{BTreeMap, HashMap};

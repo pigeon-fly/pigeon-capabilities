@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "`protocol` (plan.md A5): smart HTTP protocol v1 for a landing: pkt-lines, the ref advertisement, the upload-pack request and its side band taken apart into the pack (at most `PACK_MAX`, 64 MiB), the receive-pack request moving one ref from its old value, the report-status read, and `forward`. Tested against captures of `git http-backend`."
+
+[[entry]]
 version = "0.1.0"
 summary = "Made."
