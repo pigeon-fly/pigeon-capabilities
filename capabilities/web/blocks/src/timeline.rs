@@ -25,6 +25,7 @@
 use std::collections::BTreeMap;
 
 use pigeon_kit::{Problem, Problems};
+use pigeon_web::Access;
 use pigeon_web::config::is_slug;
 use pigeon_web::html::{esc, href, safe_link};
 use pigeon_web::markdown::{line_of, slugify};
@@ -170,6 +171,10 @@ pub struct Item {
     /// label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slug: Option<String>,
+    /// `access = "private"` on it, its group or its track: only a private page shows it
+    /// ([`public_view`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub private: bool,
 }
 
 /// A track, for the key.
@@ -189,6 +194,9 @@ pub struct Track {
     /// What a group is called in a child's hover card (`{group_label}: {group}`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_label: Option<String>,
+    /// `access = "private"`: the track and every item on it are only on private pages.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub private: bool,
 }
 
 /// A whole timeline: its tracks and every item.
@@ -199,6 +207,10 @@ pub struct Timeline {
     /// Each country's flag: a site path of an image (`/flags/aa.png`), by country code.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub flags: BTreeMap<String, String>,
+    /// The `redact` texts of items [`public_view`] took out, with their bars' widths: still
+    /// drawn as bars wherever another label holds them, never written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub withheld: Vec<(String, Option<u8>)>,
 }
 
 #[derive(Deserialize)]
@@ -228,6 +240,8 @@ struct RawTrack {
     #[serde(default)]
     lane: Option<String>,
     #[serde(default)]
+    access: Option<Access>,
+    #[serde(default)]
     event: Vec<Spanned<RawEvent>>,
     #[serde(default)]
     span: Vec<Spanned<RawSpan>>,
@@ -246,6 +260,8 @@ struct RawEvent {
     hide_month: bool,
     #[serde(default)]
     redact: Option<String>,
+    #[serde(default)]
+    access: Option<Access>,
 }
 
 #[derive(Deserialize)]
@@ -272,6 +288,8 @@ struct RawSpan {
     prominent: bool,
     #[serde(default)]
     slug: Option<String>,
+    #[serde(default)]
+    access: Option<Access>,
 }
 
 #[derive(Deserialize)]
@@ -294,6 +312,8 @@ struct RawGroup {
     redacted_width: Option<toml::Value>,
     #[serde(default)]
     slug: Option<String>,
+    #[serde(default)]
+    access: Option<Access>,
     #[serde(default)]
     span: Vec<Spanned<RawSpan>>,
 }
@@ -413,6 +433,7 @@ fn parse_at(file: &str, text: &str) -> Result<(Timeline, Vec<usize>), Problems> 
                 ),
             );
         }
+        let track_private = t.access.is_some_and(Access::is_private);
         timeline.tracks.push(Track {
             id: t.id.clone(),
             label: t.label.clone(),
@@ -421,6 +442,7 @@ fn parse_at(file: &str, text: &str) -> Result<(Timeline, Vec<usize>), Problems> 
             kind: Some(t.kind.clone()),
             lane: t.lane.clone(),
             group_label: t.group_label.clone(),
+            private: track_private,
         });
         let date = |at: usize,
                     what: &str,
@@ -481,7 +503,9 @@ fn parse_at(file: &str, text: &str) -> Result<(Timeline, Vec<usize>), Problems> 
                 );
             }
         };
-        let span_of = |raw: &Spanned<RawSpan>, push: &mut dyn FnMut(usize, String)| {
+        let span_of = |raw: &Spanned<RawSpan>,
+                       inside_private: bool,
+                       push: &mut dyn FnMut(usize, String)| {
             let at = raw.span().start;
             let r = raw.get_ref();
             slug(at, &r.slug, push);
@@ -535,6 +559,7 @@ fn parse_at(file: &str, text: &str) -> Result<(Timeline, Vec<usize>), Problems> 
                 area: r.area.clone(),
                 prominent: r.prominent,
                 slug: r.slug.clone(),
+                private: inside_private || r.access.is_some_and(Access::is_private),
             }
         };
         for e in &t.event {
@@ -554,11 +579,16 @@ fn parse_at(file: &str, text: &str) -> Result<(Timeline, Vec<usize>), Problems> 
                     href: r.href.clone(),
                     hide_month: r.hide_month,
                     redact: r.redact.clone(),
+                    private: track_private || r.access.is_some_and(Access::is_private),
                     ..Item::default()
                 });
             }
         }
-        let spans: Vec<Item> = t.span.iter().map(|s| span_of(s, &mut push)).collect();
+        let spans: Vec<Item> = t
+            .span
+            .iter()
+            .map(|s| span_of(s, track_private, &mut push))
+            .collect();
         ats.extend(t.span.iter().map(|s| s.span().start));
         timeline.items.extend(spans);
         for g in &t.group {
@@ -569,7 +599,12 @@ fn parse_at(file: &str, text: &str) -> Result<(Timeline, Vec<usize>), Problems> 
             let _ = &r.gap_label;
             let redacted_width = width(at, &r.redacted_width, &mut push);
             slug(at, &r.slug, &mut push);
-            let children: Vec<Item> = r.span.iter().map(|s| span_of(s, &mut push)).collect();
+            let private = track_private || r.access.is_some_and(Access::is_private);
+            let children: Vec<Item> = r
+                .span
+                .iter()
+                .map(|s| span_of(s, private, &mut push))
+                .collect();
             ats.push(at);
             ats.extend(r.span.iter().map(|s| s.span().start));
             timeline.items.push(Item {
@@ -586,6 +621,7 @@ fn parse_at(file: &str, text: &str) -> Result<(Timeline, Vec<usize>), Problems> 
                 children,
                 redacted_width,
                 slug: r.slug.clone(),
+                private,
                 ..Item::default()
             });
         }
@@ -863,14 +899,63 @@ pub(crate) fn all_items(t: &Timeline) -> impl Iterator<Item = &Item> {
 /// Every `redact` text in `t`, with its bar's width.
 pub(crate) fn hidden(t: &Timeline) -> Vec<(String, Option<u8>)> {
     let mut out: Vec<(String, Option<u8>)> = Vec::new();
-    for i in all_items(t) {
-        if let Some(r) = i.redact.as_deref().filter(|r| !r.is_empty()) {
-            if !out.iter().any(|(h, _)| h == r) {
-                out.push((r.to_owned(), i.redacted_width));
-            }
+    let texts = all_items(t)
+        .filter_map(|i| i.redact.as_deref().map(|r| (r, i.redacted_width)))
+        .chain(t.withheld.iter().map(|(r, w)| (r.as_str(), *w)));
+    for (r, w) in texts.filter(|(r, _)| !r.is_empty()) {
+        if !out.iter().any(|(h, _)| h == r) {
+            out.push((r.to_owned(), w));
         }
     }
     out
+}
+
+/// The timeline a public page may draw: `t` without its private tracks and private items (a
+/// private group with its spans), and without the flags only those used. Their `redact` texts
+/// stay hidden ([`Timeline::withheld`]), so a public label that holds one still draws a bar.
+/// Nothing else of a private item is in it: its label, dates, country, area or slug.
+pub fn public_view(t: &Timeline) -> Timeline {
+    let items: Vec<Item> = t
+        .items
+        .iter()
+        .filter(|i| !i.private)
+        .map(|i| Item {
+            children: i.children.iter().filter(|c| !c.private).cloned().collect(),
+            ..i.clone()
+        })
+        .collect();
+    let used: std::collections::BTreeSet<&str> = items
+        .iter()
+        .flat_map(|i| std::iter::once(i).chain(i.children.iter()))
+        .filter_map(|i| i.country.as_deref())
+        .collect();
+    Timeline {
+        tracks: t.tracks.iter().filter(|tr| !tr.private).cloned().collect(),
+        flags: t
+            .flags
+            .iter()
+            .filter(|(c, _)| used.contains(c.as_str()))
+            .map(|(c, p)| (c.clone(), p.clone()))
+            .collect(),
+        withheld: hidden(t),
+        items,
+    }
+}
+
+/// Whether `t` has anything private: a track or an item.
+pub fn has_private(t: &Timeline) -> bool {
+    t.tracks.iter().any(|tr| tr.private) || all_items(t).any(|i| i.private)
+}
+
+/// How a public page shows a private value with `public_view = "redact"`: the redaction bar
+/// alone, at its default width, with "redacted" for screen readers; no text, flag or width of
+/// its own.
+pub fn withheld_value() -> Covered {
+    Covered {
+        label: bar(None),
+        flag: None,
+        widths: Vec::new(),
+    }
 }
 
 /// The page rules for the bars' widths `t` sets (`redacted_width`), if any: `.tl-rw-N` is `N`
@@ -937,6 +1022,9 @@ pub struct Value {
     /// Whether any of its label is hidden: it has `redact` or `redacted_width`, or its label
     /// holds another item's `redact` text.
     pub redacted: bool,
+    /// Whether it is private (`access = "private"` on it, its group or its track): only a
+    /// private page may show it.
+    pub private: bool,
 }
 
 /// The value `track` in `t` shows on `date`, by the chart's rules (a span holds the months from
@@ -1025,6 +1113,7 @@ fn value(t: &Timeline, i: &Item, hidden: &[(String, Option<u8>)]) -> Value {
         country: i.country.clone(),
         slug: slug_with(i, hidden),
         redacted: is_redacted(i, hidden),
+        private: i.private,
     }
 }
 
@@ -1127,6 +1216,153 @@ toggle = "off"
         assert!(html.contains("<li hidden "));
         assert!(!html.contains("old flat"));
         assert!(html.contains("tl-redact"));
+    }
+
+    const ACCESS: &str = r#"
+[flags]
+AA = "/flags/aa.png"
+BB = "/flags/bb.png"
+
+[[track]]
+id = "places"
+label = "Places"
+kind = "spans"
+colour = "grey"
+
+  [[track.span]]
+  label = "Example City"
+  country = "AA"
+  from = "2010"
+  to = "2015"
+
+  [[track.span]]
+  label = "Hamlet Zeta"
+  redact = "Zeta"
+  country = "BB"
+  access = "private"
+  from = "2015"
+  to = "2018"
+
+  [[track.span]]
+  label = "Zeta Road"
+  from = "2018"
+
+[[track]]
+id = "names"
+label = "Names"
+kind = "groups"
+colour = "accent"
+
+  [[track.group]]
+  label = "Name Open"
+  from = "2010"
+
+    [[track.group.span]]
+    label = "Nick Quill"
+    access = "private"
+    from = "2012"
+    to = "2013"
+
+  [[track.group]]
+  label = "Name Shut"
+  access = "private"
+  from = "2000"
+  to = "2010"
+
+    [[track.group.span]]
+    label = "Nick Inner"
+    access = "public"
+    from = "2001"
+    to = "2002"
+
+[[track]]
+id = "moves"
+label = "Hidden Moves"
+kind = "events"
+colour = "orange"
+access = "private"
+
+  [[track.event]]
+  title = "Moved to Hollow Lane"
+  date = "2014-06"
+"#;
+
+    #[test]
+    fn a_public_view_holds_nothing_private() {
+        let t = parse("t.toml", ACCESS).expect("parses");
+        assert!(has_private(&t));
+        // A group's spans and a track's items take its access; private wins.
+        let inner = all_items(&t).find(|i| i.label == "Nick Inner").expect("x");
+        assert!(inner.private);
+        assert!(t.tracks.iter().any(|tr| tr.id == "moves" && tr.private));
+        let when = |s| When::parse(s).expect("a date");
+        let v = value_on(&t, "places", when("2016-01")).expect("a value");
+        assert!(v.private && v.redacted);
+        assert!(!value_on(&t, "places", when("2011")).expect("x").private);
+
+        let p = public_view(&t);
+        assert!(!has_private(&p));
+        let text = serde_json::to_string(&p).expect("json");
+        for needle in [
+            "Hamlet",
+            "Quill",
+            "Name Shut",
+            "Inner",
+            "Hollow",
+            "Hidden Moves",
+            "BB",
+        ] {
+            assert!(!text.contains(needle), "the public view holds {needle}");
+        }
+        assert_eq!(p.flags.keys().collect::<Vec<_>>(), ["AA"]);
+        assert_eq!(value_on(&p, "places", when("2016-01")), None);
+        // The group shows where its private span was.
+        assert_eq!(
+            value_on(&p, "names", when("2012-06")).map(|v| v.plain),
+            Some("Name Open".into())
+        );
+        // A public label holding a private item's redact text still draws it as a bar where
+        // every redact text is hidden (the chart, a value), as with the whole file. (The list
+        // hides each item's own.)
+        let html = render(&p, None, None, false);
+        assert!(
+            !html.contains("Hamlet") && !html.contains("Hollow"),
+            "{html}"
+        );
+        assert_eq!(
+            value_on(&p, "places", when("2019")).map(|v| v.plain),
+            Some("(redacted) Road".into())
+        );
+        let chart = crate::timeline_chart::draw(
+            &p,
+            None,
+            &crate::timeline_chart::Words {
+                label: None,
+                title: None,
+                years: "Years",
+                posts: "Posts",
+            },
+            0,
+            crate::timeline_chart::CONTENT_WIDTH,
+        );
+        for needle in ["Hamlet", "Zeta", "Quill", "Name Shut", "Hollow", "bb.png"] {
+            assert!(
+                !chart.0.contains(needle) && !chart.1.contains(needle),
+                "{needle}"
+            );
+        }
+        assert!(chart.0.contains("tl-redact"));
+        // The bar a public page draws for a private value has no text and no width of its own.
+        let w = withheld_value();
+        assert!(w.label.contains("tl-redact") && w.flag.is_none() && w.widths.is_empty());
+
+        for bad in ["access = \"members\"", "access = true"] {
+            let text = ACCESS.replacen("access = \"private\"", bad, 1);
+            assert_eq!(
+                parse("t.toml", &text).expect_err(bad).codes(),
+                ["web.blocks.timeline"]
+            );
+        }
     }
 
     #[test]

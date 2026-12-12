@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.2"
+summary = "Timeline access (W3): a track, event, span or group takes `access = \"public\" | \"private\"` (another value is `web.blocks.timeline`); an item is private when it, its group or its track is (`Item::private`, `Track::private`). `timeline::public_view` is the timeline without its private tracks and items and the flags only they used, their `redact` texts kept hidden (`Timeline::withheld`); `Value::private`, `timeline::withheld_value()` (the bar alone, for `public_view = \"redact\"`) and `timeline::has_private`. A timeline without `access` parses, draws and serialises as before."
+
+[[entry]]
 version = "0.5.1"
 summary = "A timeline span or group may set `slug` (`web.blocks.timeline`: it must be a slug, and two items of a track with different labels may not share one); `timeline::value_on(timeline, track, date)` gives the value a track shows on a date as `Value` (`display`: the `Covered` the meta block draws, `plain` with each hidden text `(redacted)`, `country`, `slug`, `redacted`), `timeline::values` every value of a track with a slug, by slug, `timeline::slug` an item's slug (its `slug`, else its label's as a tag's, none for a redacted item), and `timeline::line_on` the line of the item `value_on` answers; `covering` reads `value_on`. On a merged name lane with `group_label`, the band of a stretch with no common name in use gets the same second line a common name's band has, naming its group (`Legal name: …`, a redacted group as its bar). `content::article_with(entry, &[Meta], layout, &labels)` draws the meta block in the collection's `MetaLayout` (`<dl class=\"post-meta stacked\">` for `stacked`) with its `MetaLabels`; a place or name is a `MetaValue` (its `Covered` and an optional `href`), linked with its flag and bars inside the link. `content::posts_headed` and `meta_title` draw a place's or a name's page. Their styles are `META_CSS`, which `meta_css(collections)` gives only when a collection is stacked or has `meta_pages`, so a site with neither is served the same bytes; `article` is unchanged."
 
