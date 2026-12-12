@@ -1696,7 +1696,7 @@ on("#grant-approve", async () => {
   say("Grant " + (r.id || "") + ": kept");
   setTimeout(() => location.reload(), 1500);
 });
-on("#signout", async () => { await post("/_pigeon/console/signout"); location.assign("/_pigeon/gate/"); });
+on("#signout", async () => { const r = await post("/_pigeon/console/signout"); const g = r && r.gate; location.assign(typeof g === "string" && g.startsWith("/_pigeon/") ? g : "/_pigeon/gate/"); });
 window.addEventListener("hashchange", route);
 document.addEventListener("DOMContentLoaded", () => {
   route();

@@ -4235,7 +4235,7 @@ fn shard_objects(n: u32) -> BTreeMap<String, ShardObject> {
         .collect()
 }
 
-/// V3: a run of 32 shards (the most since 0.15.0) is split by the space's object, each shard
+/// V3: a run of 32 shards (the most since 0.16.0) is split by the space's object, each shard
 /// taken and stepped in an object of its own (its own SQLite: one row, its own), the index
 /// read and kept in the space's (so it holds every key), and the run's record summed from the
 /// shards' records by the space's object: done.
@@ -4287,7 +4287,7 @@ fn thirty_two_shards_each_step_in_an_object_of_their_own() {
 /// V3: Stop, Stop now and the watch reach each shard's object: the space's alarm wakes each
 /// running shard's (and asks again what a record says); Stop asks each to stop after the
 /// object in hand; Stop now ends each now; the run's record is then stopped. A run split
-/// before 0.15.0 (its shards in the space's object) still steps there.
+/// before 0.16.0 (its shards in the space's object) still steps there.
 #[test]
 fn stop_stop_now_and_the_watch_reach_each_shard_s_object() {
     let world = World::new(&source());
@@ -4338,7 +4338,7 @@ fn stop_stop_now_and_the_watch_reach_each_shard_s_object() {
     assert_eq!(world.status(SHARDED), Status::Stopped);
     assert_eq!(world.queued(SHARDED).status, "stopped");
 
-    // Split before 0.15.0: its shards are rows of the space's object, stepped there.
+    // Split before 0.16.0: its shards are rows of the space's object, stepped there.
     let old = World::new(&source());
     many(&old, 12, 4);
     old.queue(&j, &Budget::default());

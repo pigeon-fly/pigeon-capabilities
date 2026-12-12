@@ -5,8 +5,7 @@ compatibility_date = "2026-11-01"
 console = true
 
 [buckets]
-public = "home-a-public-site"
-gated = "home-a-gated-site"
+site = "home-a-site"
 data = "home-a-data"
 audit = "home-a-data-audit"
 

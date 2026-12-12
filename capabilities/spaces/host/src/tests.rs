@@ -251,13 +251,13 @@ fn its_declaration_checks() {
     assert!(problems.is_empty(), "{problems}");
 }
 
-/// The borrower with its buckets by role: its one site behind the gate, in the gated bucket.
+/// The borrower with its buckets by role: its one site, behind the gate, in the site bucket.
 fn by_role() -> (String, String) {
     let record = BORROWER
         .replace("worker = \"space\"", "worker = \"rough-pear\"")
         .replace(
             "bucket = \"space-site\"",
-            "bucket = \"rough-pear-gated-site\"\nbucket_override = true",
+            "bucket = \"rough-pear-site\"\nbucket_override = true",
         );
     let host = r#"
 runtime = "0.2.0"
@@ -266,8 +266,7 @@ compatibility_date = "2026-11-01"
 console = true
 
 [buckets]
-public = "rough-pear-public-site"
-gated = "rough-pear-gated-site"
+site = "rough-pear-site"
 data = "rough-pear-data"
 audit = "rough-pear-data-audit"
 
@@ -283,22 +282,26 @@ key = ""
 }
 
 #[test]
-fn a_gated_site_in_the_gated_bucket_loads() {
+fn a_site_behind_the_gate_lives_in_the_site_bucket() {
     let (record, host) = by_role();
     let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
     assert_eq!(s.settings.mail_bucket, "rough-pear-data");
+    assert_eq!(s.settings.site_bucket(), Some("rough-pear-site"));
+    // Served to anyone, it lives there too: privacy is by key, not bucket.
+    let public = record.replace("[[borrow]]", "[[borrow]]\nface = \"site\"");
+    if let Ok(r) = parse_record(&public) {
+        assert!(site_buckets(&r, &s.settings).is_empty());
+    }
 }
 
 #[test]
-fn a_site_is_refused_in_a_bucket_it_may_not_be_served_from() {
+fn a_site_is_refused_outside_the_site_bucket() {
     let (record, host) = by_role();
-    // Behind the gate, in the public bucket.
-    let public = record.replace("rough-pear-gated-site", "rough-pear-public-site");
-    let e = Space::load(&public, &host, &offer_(), &|_| None).expect_err("refused");
-    assert!(e.to_string().contains("gated bucket"), "{e}");
-    // In neither site bucket.
-    let data = record.replace("rough-pear-gated-site", "rough-pear-data");
-    assert!(Space::load(&data, &host, &offer_(), &|_| None).is_err());
+    let data = record.replace("rough-pear-site", "rough-pear-data");
+    let e = Space::load(&data, &host, &offer_(), &|_| None).expect_err("refused");
+    assert!(e.to_string().contains("lives in the site bucket"), "{e}");
+    let other = record.replace("rough-pear-site", "rough-pear-elsewhere");
+    assert!(Space::load(&other, &host, &offer_(), &|_| None).is_err());
 }
 
 #[test]
@@ -349,8 +352,8 @@ fn buckets_by_role_plan_every_bucket_the_lock_and_the_executor() {
     assert!(!p.stopped, "{:#?}", p.lines);
     let lines = changes(&p);
     for b in [
-        "rough-pear-public-site",
-        "rough-pear-gated-site",
+        "rough-pear-site",
+        "rough-pear-site",
         "rough-pear-data",
         "rough-pear-data-audit",
     ] {
@@ -425,7 +428,7 @@ fn buckets_by_role_plan_every_bucket_the_lock_and_the_executor() {
         });
     // Kept as a run keeps it: with the bucket it went to.
     done.manifest = Some(Manifest {
-        bucket: Some("rough-pear-gated-site".into()),
+        bucket: Some("rough-pear-site".into()),
         ..manifest()
     });
     let again = s
@@ -734,10 +737,6 @@ fn with_zone() -> (String, String) {
     let (record, host) = by_role();
     let record = record
         .replace(
-            "bucket = \"rough-pear-gated-site\"",
-            "bucket = \"rough-pear-public-site\"",
-        )
-        .replace(
             "addresses = [\"mail\"]",
             "addresses = []\ncatch_all = true\nforward_to = \"owner@example.org\"\nforward_scope = \"all\"",
         )
@@ -951,16 +950,12 @@ fn a_headless_space_serves_no_site_behind_the_gate() {
     let gated = record.replace("face = \"site\"", "face = \"gate\"");
     let e = Space::load(&gated, &host, &offer_(), &|_| None).expect_err("refused");
     assert!(e.to_string().contains("behind the gate"), "{e}");
-    // In the gated bucket, whatever its routes say.
+    // Its site in the site bucket, served to anyone: nothing behind the gate.
     let problems = headless_problems(
-        &pigeon_spaces::parse(&record.replace("rough-pear-public-site", "rough-pear-gated-site"))
-            .expect("record"),
+        &pigeon_spaces::parse(&record).expect("record"),
         &HostSettings::parse("host.toml", &host).expect("settings"),
     );
-    assert!(
-        problems.to_string().contains("behind the gate"),
-        "{problems}"
-    );
+    assert!(problems.is_empty(), "{problems}");
 }
 
 // buckets.hydrate, hosted (plan.md, B1).
@@ -1265,13 +1260,8 @@ fn a_space_that_imports_into_its_data_bucket_plans_no_bucket_of_its_own() {
     made.sort();
     assert_eq!(
         made,
-        [
-            "home-a-data",
-            "home-a-data-audit",
-            "home-a-gated-site",
-            "home-a-public-site"
-        ],
-        "the four by role and no fifth"
+        ["home-a-data", "home-a-data-audit", "home-a-site"],
+        "the three by role and no fourth"
     );
     assert!(
         p.lines.iter().all(|l| !l.contains("content")),
@@ -1364,7 +1354,7 @@ fn a_space_that_imports_plans_a_legacy_content_bucket_and_the_importer_once() {
             retention_days: None,
         });
     done.manifest = Some(Manifest {
-        bucket: Some("home-a-public-site".into()),
+        bucket: Some("home-a-site".into()),
         ..manifest()
     });
     let again = s
@@ -1442,7 +1432,8 @@ fn digest_of(record: &str, host: &str, offer: &Offer, account: &str) -> String {
 /// A space that does not select buckets.hydrate plans byte for byte as before B1: the digests
 /// below are these fixtures' plans made on the commit before it, and the runtime's offer
 /// carrying buckets.hydrate changes none of them. (Re-pinned with email.receive 0.1.1, whose
-/// declaration the offer carries.)
+/// declaration the offer carries; and with runtime 0.14's one site bucket, for the borrower's and
+/// the headless space's settings.)
 #[test]
 fn without_the_selection_a_lender_a_borrower_and_a_headless_space_plan_as_before() {
     let (borrower, borrower_host) = by_role();
@@ -1460,14 +1451,14 @@ fn without_the_selection_a_lender_a_borrower_and_a_headless_space_plan_as_before
             borrower.as_str(),
             borrower_host.as_str(),
             "00000000000000000000000000000001",
-            "v1:280db527a3485101f8f33c7dddfcf6f9e08af887f35981a59616a7e34b23ea2a",
+            "v1:f1a7c361bcbd0a57959b02065550f8e71605f1d5b89cab38b9776fe997f3b705",
         ),
         (
             "headless",
             headless.as_str(),
             headless_host.as_str(),
             "00000000000000000000000000000001",
-            "v1:fb84d36c085e493f568da0cea759b126764883a0fe2cce846c2532e8fa9ecd53",
+            "v1:150c6d36e402d2a6cb012e6a2e49d4fe851b528c4e4ccdd1e4b2d8464a5a6bfe",
         ),
     ] {
         for o in [offer_(), offer_with_import()] {
@@ -1695,6 +1686,308 @@ fn one_lender_table_loads_as_before() {
     let lender = Space::load(LENDER, LENDER_HOST, &offer_(), &|_| None).expect("lender");
     assert_eq!(lender.console_name().as_deref(), Some("example.test"));
     assert_eq!(lender.console_names(), ["example.test"]);
+}
+
+#[test]
+fn a_borrower_s_gate_is_its_lender_s() {
+    let (record, host) = by_role();
+    // Both at the default: nothing to say.
+    let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
+    assert!(gate_problems(&s.record, &s.settings).is_empty());
+    // Its own elsewhere while the lender's pin says the default.
+    let moved = format!("{host}\n[gate]\npath = \"/_pigeon/door/\"\n");
+    let e = Space::load(&record, &moved, &offer_(), &|_| None).expect_err("refused");
+    assert!(
+        e.to_string().contains("a borrower's gate is its lender's"),
+        "{e}"
+    );
+    assert!(e.to_string().contains("spaces.host.gate"), "{e}");
+    // The lender's pinned at the same path: held.
+    let both = moved.replace("key = \"\"", "key = \"\"\ngate = \"/_pigeon/door/\"");
+    Space::load(&record, &both, &offer_(), &|_| None).expect("loads");
+    // A lender pinned elsewhere, the borrower at the default: refused.
+    let theirs = host.replace("key = \"\"", "key = \"\"\ngate = \"/_pigeon/door/\"");
+    assert!(Space::load(&record, &theirs, &offer_(), &|_| None).is_err());
+}
+
+#[test]
+fn the_gate_s_path_is_never_one_of_the_worker_s_own() {
+    let (record, host) = by_role();
+    for bad in [
+        "/_pigeon/console/",
+        "/_pigeon/site/",
+        "/_pigeon/federation/x/",
+    ] {
+        let text = format!(
+            "{}\n[gate]\npath = \"{bad}\"\n",
+            host.replace("key = \"\"", &format!("key = \"\"\ngate = \"{bad}\""))
+        );
+        let e = Space::load(&record, &text, &offer_(), &|_| None).expect_err(bad);
+        assert!(
+            e.to_string().contains("under the Worker's own"),
+            "{bad}: {e}"
+        );
+    }
+}
+
+/// Settings shaped as the hosts' own (a lender with a console and a zone it lends under, a
+/// headless borrower), names changed to examples: they read with `[buckets] site` and `[gate]`.
+#[test]
+fn settings_shaped_as_the_hosts_read_with_the_site_bucket_and_the_gate() {
+    let lender = r#"
+runtime = "0.14.0"
+console = true
+federation = true
+console_name = "home-a.example.test"
+account = "00000000000000000000000000000001"
+compatibility_date = "2026-11-01"
+static_cache = "public, max-age=3600"
+
+[buckets]
+site = "home-a-site"
+data = "home-a-data"
+audit = "home-a-data-audit"
+
+[audit]
+
+[gate]
+unsigned = "redirect"
+
+[lender]
+space = "registry-a"
+name = "home-a.example-registry.test"
+for = ["site", "mail"]
+key = "bfklvi5CbTurWHNksEg-bLk-hfIH_t5MHI5xW77G3Lg"
+
+[registry]
+space = "registry-a"
+key = "bfklvi5CbTurWHNksEg-bLk-hfIH_t5MHI5xW77G3Lg"
+
+[leases]
+bucket = "home-a-data"
+key = "_pigeon/leases.json"
+
+[lend_key]
+bucket = "home-a-data"
+key = "_pigeon/lend-key.pub"
+
+[lend."tenant-b"]
+origin = "https://tenant-b.example-sub.workers.dev"
+forward_to = "${FORWARD_TO}"
+"#;
+    let s = HostSettings::parse("host.toml", lender).expect("the lender's");
+    assert_eq!(s.site_bucket(), Some("home-a-site"));
+    assert_eq!(s.gate().unsigned, pigeon_spaces::host::Unsigned::Redirect);
+    assert_eq!(s.gate().path, pigeon_web_routes::gate::PATH);
+    assert!(s.gate().site_link);
+    let headless = r#"
+runtime = "0.14.0"
+console = "headless"
+federation = true
+console_name = "tenant-b.example.test"
+approvers = ["owner:home-a@home-a.example.test"]
+account = "00000000000000000000000000000001"
+compatibility_date = "2026-11-01"
+
+[buckets]
+site = "tenant-b-site"
+data = "tenant-b-data"
+audit = "tenant-b-data-audit"
+
+[audit]
+
+[gate]
+unsigned = "refuse"
+
+[[lender]]
+space = "registry-a"
+name = "tenant-b.example-registry.test"
+for = ["site", "mail"]
+key = "bfklvi5CbTurWHNksEg-bLk-hfIH_t5MHI5xW77G3Lg"
+
+[[lender]]
+space = "home-a"
+name = "tenant-b.example.test"
+for = ["site", "mail"]
+key = "pnN7dSj7fwaR63t_hRd1qvkRsI7KdjrVN_n5rtFjP8Q"
+"#;
+    let s = HostSettings::parse("host.toml", headless).expect("the borrower's");
+    assert_eq!(s.gate().unsigned, pigeon_spaces::host::Unsigned::Refuse);
+    assert_eq!(s.lenders().len(), 2);
+    // As they are written now, with the pair: refused, saying what to write.
+    let old = headless.replace(
+        "site = \"tenant-b-site\"",
+        "public = \"tenant-b-public-site\"\ngated = \"tenant-b-gated-site\"",
+    );
+    let e = HostSettings::parse("host.toml", &old).expect_err("the old pair");
+    assert!(e.to_string().contains("site = \"<space>-site\""), "{e}");
+    // A registry without `[buckets]` reads as before.
+    let registry = r#"
+runtime = "0.14.0"
+console = "headless"
+federation = true
+approvers = ["owner:home-a@home-a.example.test"]
+account = "00000000000000000000000000000002"
+mail_bucket = "registry-a-mail"
+compatibility_date = "2026-11-01"
+
+[ledger]
+bucket = "registry-a-site"
+key = "_pigeon/ledger.json"
+
+[manifest]
+bucket = "registry-a-site"
+key = "_pigeon/site-manifest.json"
+
+[uploads]
+bucket = "registry-a-site"
+key = "_pigeon/uploads.json"
+"#;
+    let s = HostSettings::parse("host.toml", registry).expect("the registry's");
+    assert_eq!(s.site_bucket(), None);
+    assert_eq!(s.gate, None);
+}
+
+#[test]
+fn a_plan_names_the_paths_a_publish_makes_public() {
+    use crate::made_public_note;
+    use pigeon_web::publish::{Entry, Manifest};
+    let manifest = |keys: &[&str]| Manifest {
+        template: "site@1".into(),
+        version: "0.2.8".into(),
+        output: "sha256:00".into(),
+        objects: keys
+            .iter()
+            .map(|k| {
+                (
+                    (*k).to_owned(),
+                    Entry {
+                        sha256: "00".into(),
+                        size: 1,
+                        content_type: "text/html".into(),
+                        cache_control: "no-cache".into(),
+                    },
+                )
+            })
+            .collect(),
+        bucket: None,
+    };
+    let before = manifest(&["index.html", "_private/posts/a/index.html"]);
+    let same = manifest(&["index.html", "_private/posts/a/index.html"]);
+    assert_eq!(made_public_note(Some(&before), &same), None);
+    assert_eq!(made_public_note(None, &same), None);
+    let opened = manifest(&["index.html", "posts/a/index.html"]);
+    let note = made_public_note(Some(&before), &opened).expect("a note");
+    assert!(
+        note.starts_with("1 path that is private now becomes public"),
+        "{note}"
+    );
+    assert!(note.contains("posts/a/index.html"), "{note}");
+}
+
+/// The by-role borrower with its repository in Artifacts (plan.md A1).
+fn in_artifacts() -> (String, String) {
+    let (record, host) = by_role();
+    let record = record.replacen(
+        "\n[",
+        "\nrepo = { kind = \"artifacts\", namespace = \"rough-pear\", repo = \"rough-pear\" }\n\n[",
+        1,
+    );
+    (record, host)
+}
+
+#[test]
+fn a_space_in_artifacts_plans_its_repositories_queue_and_subscriptions_once() {
+    use pigeon_spaces_plan::artifacts::{SeenArtifacts, SeenQueue, SeenSubscription};
+    use pigeon_spaces_plan::host::HostStep;
+    let (record, host) = in_artifacts();
+    let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
+    // Nothing read of Artifacts: the plan stops, so nothing is made blind.
+    let mut r = read("00000000000000000000000000000001");
+    let p = s
+        .plan(
+            &r,
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    assert!(p.stopped, "{:#?}", p.lines);
+    // An empty account: everything is made, after the Worker, each its own subject.
+    r.account.artifacts = Some(SeenArtifacts::default());
+    let p = s
+        .plan(
+            &r,
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    assert!(!p.stopped, "{:#?}", p.lines);
+    let made: Vec<String> = p
+        .steps
+        .iter()
+        .filter_map(|s| match s {
+            HostStep::Artifacts(a) => Some(a.line()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(made.len(), 7, "{made:#?}");
+    assert_eq!(made[0], "make Artifacts namespace rough-pear");
+    assert!(made.contains(
+        &"fork Artifacts repository rough-pear/rough-pear as rough-pear/rough-pear-work".to_owned()
+    ));
+    let worker = p
+        .steps
+        .iter()
+        .position(|s| s.line().starts_with("upload Worker"))
+        .expect("the Worker");
+    let first = p
+        .steps
+        .iter()
+        .position(|s| matches!(s, HostStep::Artifacts(_)))
+        .expect("artifacts");
+    assert!(worker < first, "{:#?}", p.lines);
+    let addressed = p
+        .approval
+        .subjects
+        .0
+        .iter()
+        .filter(|s| s.to.tool_ref().to_string() == "cloud.cloudflare.artifacts")
+        .count();
+    assert_eq!(addressed, 7);
+    // Everything there: adopted as it is, nothing made, nothing to approve for it.
+    let all = |ns: &str, repo: &str| SeenSubscription {
+        id: format!("s-{repo}"),
+        namespace: ns.into(),
+        repo: repo.into(),
+        events: vec!["pushed".into()],
+    };
+    r.account.artifacts = Some(SeenArtifacts {
+        namespace: true,
+        repos: vec!["rough-pear".into(), "rough-pear-work".into()],
+        queue: Some(SeenQueue {
+            id: "q1".into(),
+            consumers: vec!["rough-pear".into()],
+        }),
+        subscriptions: vec![
+            all("rough-pear", "rough-pear"),
+            all("rough-pear", "rough-pear-work"),
+        ],
+    });
+    let p = s
+        .plan(
+            &r,
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    assert!(!p.stopped, "{:#?}", p.lines);
+    assert!(!p.steps.iter().any(|s| matches!(s, HostStep::Artifacts(_))));
 }
 
 /// S2, S5: a selection may read one of the space's `[buckets] imported` instead of an S3

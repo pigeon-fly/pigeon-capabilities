@@ -1617,10 +1617,10 @@ unless a phase says so.
 | V0: measure, and scan the bucket | `buckets.import` (start job: `scan`), `runtime/worker` (`import`), `web.console`, `runtime/cli` | **Timings:** `put_large` apart from `put` (as T4 did for `stage_large`). Per-run `idle_ms`: wall time minus effect time. Peak bytes held per alarm. Subrequests per alarm. **Scan:** a start job with `scan = true` lists the source and nothing else: no lookup, stage, head or put. It is approved like any start, because it reads the source with the space's secret. Its record holds the object count, the total bytes, a size histogram (under 1 MiB, 1–16 MiB, 16–256 MiB, 256 MiB–2 GiB, 2–6 GiB, over 6 GiB, each with count and bytes) and the bytes under each top-level prefix. About 1,600 `ListObjectsV2` calls for 1.6 million keys: minutes. **ETA:** the run's view estimates time left from the scan: small objects remaining at the run's objects/s, plus large bytes remaining at its large-object MB/s | a scan of `pigeon-fly-damp-jazz-data` gives 108,641 objects and 222.8 GB with its histogram; a running run shows time left, and `put_large` and `idle_ms` in its record |
 | V1: a window of objects per shard, with a lane for large ones | `buckets.import` (`machine`: `current` becomes a window), `runtime/worker` (`import::execute`) | The machine holds up to `WINDOW` objects in hand (8; set by the host, 1 keeps today's behaviour), each in its own phase, and asks for their effects in one batch. The host runs a batch's effects concurrently (`join_all`), each admitted against the memory budget and the subrequest count as now. Small objects keep flowing while a large one waits for memory: a waiting object holds its slot but not the window. **Order and checkpoints:** manifest lines are written in listing order, buffered until the objects before them are decided. The checkpoint's `after_key` is the last key with everything before it decided, so a resume re-asks at most a window's worth (all writes are idempotent). **Snapshot:** a snapshot of 0.4.2 (one `current`) resumes as a window of one; the new field defaults empty, so the change is additive | on the fake S3, a page of small objects with `WINDOW = 8` takes under a fifth of the wall time of `WINDOW = 1`, with identical manifest lines and verdicts; a large object waiting for memory does not stop the small ones behind it |
 | V2: smaller parts, sized per object | `runtime/worker` (`import::stage_parts`, `copy_parts`, `together`) | The part size is `max(8 MiB, ceil(size / 10,000))`, rounded up to a MiB: 8 MiB for objects up to about 80 GB, larger only where R2's 10,000-part limit needs it. R2's minimum is 5 MiB, except for the last part. A large object then holds 16 MiB, not 32 MiB, so the 64 MiB budget moves four at once. Raise `MEMORY_BUDGET` only after V0's peak-memory figure shows the room | four large objects are in flight at once in one alarm; the blobs equal 0.10.0's |
-| V3: shards on Durable Objects of their own | `runtime/worker` (`import`, `runtime.rs`), `buckets.import` (`MAX_SHARDS`) | Each shard steps in its own instance of the same `Importer` class, by name `<space>/<run>-s<i>`. So each has its own 128 MB, its own subrequests per alarm and its own CPU. **No new class:** the same binding (`IMPORTER`), so no migration and no change to the planner or the space's record. The space's instance (by the space's id, as now) stays the coordinator: it takes and admits starts (`admit_shard` unchanged), keeps run records and the shards' sums, fans out stop, and keeps **the index**. Shards ask it for `lookup` in batches (`LOOKUP_BATCH`, one RPC each), and send it each manifest part's index lines at `write`. A shard's own snapshot is in its own SQLite. Two shards may still both decide `upload` for the same bytes; the second put finds the blob, as now. `MAX_SHARDS` goes from 8 to 32 (a wider range accepted, so additive) | 8 shards on their own objects move at least 4 times the large-object bytes per hour of 4 shards in one object, on the same source; stop on the parent stops every shard object **Done in 0.15.0** (left: the 1.5 TB run's shard count) |
+| V3: shards on Durable Objects of their own | `runtime/worker` (`import`, `runtime.rs`), `buckets.import` (`MAX_SHARDS`) | Each shard steps in its own instance of the same `Importer` class, by name `<space>/<run>-s<i>`. So each has its own 128 MB, its own subrequests per alarm and its own CPU. **No new class:** the same binding (`IMPORTER`), so no migration and no change to the planner or the space's record. The space's instance (by the space's id, as now) stays the coordinator: it takes and admits starts (`admit_shard` unchanged), keeps run records and the shards' sums, fans out stop, and keeps **the index**. Shards ask it for `lookup` in batches (`LOOKUP_BATCH`, one RPC each), and send it each manifest part's index lines at `write`. A shard's own snapshot is in its own SQLite. Two shards may still both decide `upload` for the same bytes; the second put finds the blob, as now. `MAX_SHARDS` goes from 8 to 32 (a wider range accepted, so additive) | 8 shards on their own objects move at least 4 times the large-object bytes per hour of 4 shards in one object, on the same source; stop on the parent stops every shard object **Done in 0.16.0** (left: the 1.5 TB run's shard count) |
 | V4: large objects without the read-back | `buckets.s3` (sign `PUT`/`POST`), `runtime/worker` (`import::put`), settings; the owner's R2 token | T3's open item. With an R2 API token (Object Read & Write on the content bucket only) as two Worker secrets named in the space's settings, the put of a staged object is one server-side `CopyObject` (up to 5 GB) or `UploadPartCopy` per part (above), with the metadata replaced, then a `HEAD` as now. The bytes cross R2 once, not three times. Without the secrets, `put` stays as now. **Trust:** the SHA-256 is the stage's, checked as it was read from the source; the stage is create-only under the run's prefix. To confirm on a live bucket: that a copy works on an object written through the binding, and whether R2 checks a full-object SHA-256 on complete. **The stage cannot be the blob** (T3): its key is the SHA-256, known only after the whole read | with the token set, a 100 MiB object's put sends no part bytes through the Worker; `put_large` falls by the share V0 measures; blob and metadata equal 0.10.0's |
 | V5: less idle time | `runtime/worker` (`import`), planner (`limits.cpu_ms`) | Re-arm at once whenever a run has work. Write the run's record every few slices, or when its status changes, instead of every slice. With V3, each shard object's alarm only steps its own run. `SLICE_MS` goes from 20 s to 60 s once V0 shows CPU per alarm. Ask for `limits.cpu_ms` (up to 300,000) in the Worker's upload, since hashing at hundreds of MB per alarm nears 30 s of CPU. This is a planner change (see Versions) | `idle_ms` under 10% of shard wall time in a 1-hour run |
-| V6: objects over 2 GiB | `runtime/worker` (`import::stage_parts`, `copy_parts`), `buckets.import` (snapshot) | A stage and a put resumable across alarms. Kept in the run's snapshot: the multipart upload id, the parts done with their ETags, and the hash states. **SHA-256:** the midstate (eight words and the length), advanced with `sha2::compress256`; parts are multiples of 64 bytes, so there is no tail but the last. **BLAKE3:** each part's subtree chaining value (`blake3::hazmat`: parts are a power of two of 1 KiB chunks, aligned), merged at the end. Then `skip_over` may rise to R2's object limit (5 TiB); only V0's scan says whether the dataset needs it | on the fake S3, a 20 GiB object is staged across several alarms (one isolate restart forced between them) and its blob's SHA-256 and BLAKE3 equal a one-pass hash **Done in 0.15.0** (midstates kept in the Importer's SQLite beside the snapshot; BLAKE3 as its chaining stack) |
+| V6: objects over 2 GiB | `runtime/worker` (`import::stage_parts`, `copy_parts`), `buckets.import` (snapshot) | A stage and a put resumable across alarms. Kept in the run's snapshot: the multipart upload id, the parts done with their ETags, and the hash states. **SHA-256:** the midstate (eight words and the length), advanced with `sha2::compress256`; parts are multiples of 64 bytes, so there is no tail but the last. **BLAKE3:** each part's subtree chaining value (`blake3::hazmat`: parts are a power of two of 1 KiB chunks, aligned), merged at the end. Then `skip_over` may rise to R2's object limit (5 TiB); only V0's scan says whether the dataset needs it | on the fake S3, a 20 GiB object is staged across several alarms (one isolate restart forced between them) and its blob's SHA-256 and BLAKE3 equal a one-pass hash **Done in 0.16.0** (midstates kept in the Importer's SQLite beside the snapshot; BLAKE3 as its chaining stack) |
 | V7: balance by bytes | `runtime/worker` (`import`, the coordinator) | Only if V0's scan or V3's run shows a shard left alone with the biggest objects. Instead of the fixed split by key hash, the coordinator lists the source and leases batches of keys still to do (after its index lookup, so `unchanged` keys never leave it) to the shard objects as they finish the last. A resume is the lease table. It replaces T4's split inside V3's objects; the start job and approval are unchanged | in a 1-hour run, no shard object idles while another has more than one batch left |
 | V8: the procedure for 1.5 TB | docs, `web.console` (the form) | A scan (V0); a dry run limited to the largest prefix for 30 minutes; then one real start sized from the scan: `max_minutes` for the estimate times 2, `max_bytes` at the scan's total, `skip_over` from the histogram, and shards from V3's measurement. The form shows the scan beside the proposal | the 1.5 TB import is approved once and runs to the end |
 
@@ -1855,10 +1855,10 @@ short-lived minted tokens (`cloud.tokens`). The B2 source key stays two Worker s
 | Phase | Where | What | Done when |
 |---|---|---|---|
 | S1: the engine's fixes | `runtime/worker` (`import`), `buckets.import` | V9 to V12 (0.13.3: a repeatable manifest part, fair turns, a stage within an alarm, a lost alarm seen). Then V6 (a stage and a put resumable across alarms: upload id, parts and hash midstates in the snapshot) and V3 (a Durable Object per shard, `MAX_SHARDS` 32). They hold for any source, so they come first. | V9 to V12 as their rows say; V6's 20 GiB object across alarms with one isolate lost; V3's shards on their own objects **Done in 0.13.3 and 0.15.0** |
-| S2: hydrate from R2, tuned for R2 | `runtime/worker` (`import`), `buckets.import` (`SourceSpec::R2`), the planner (`limits.cpu_ms`) | A source of kind `r2`: a bucket of the space read through its binding, with no signing and no `fetch`. **Reads:** ranged `get`s hashed (SHA-256, BLAKE3), resumable (V6). **Writes without a stage:** the source is already in R2 and does not change under the run, so a blob is written by piping the source object's body into the data bucket's `put`, with `sha256` set so R2 checks the bytes. Its bytes never enter WebAssembly. Above 5 GiB the same is done as a multipart upload of piped ranges. The limits below change for an `r2` source only; a `s3` source keeps today's. | On the fake R2, a 6 GiB object becomes a blob without a stage, with metadata equal to a staged one's; small objects reach 30/s per shard on the fake's latency **Done in 0.15.0** (left: the rates measured live) |
+| S2: hydrate from R2, tuned for R2 | `runtime/worker` (`import`), `buckets.import` (`SourceSpec::R2`), the planner (`limits.cpu_ms`) | A source of kind `r2`: a bucket of the space read through its binding, with no signing and no `fetch`. **Reads:** ranged `get`s hashed (SHA-256, BLAKE3), resumable (V6). **Writes without a stage:** the source is already in R2 and does not change under the run, so a blob is written by piping the source object's body into the data bucket's `put`, with `sha256` set so R2 checks the bytes. Its bytes never enter WebAssembly. Above 5 GiB the same is done as a multipart upload of piped ranges. The limits below change for an `r2` source only; a `s3` source keeps today's. | On the fake R2, a 6 GiB object becomes a blob without a stage, with metadata equal to a staged one's; small objects reach 30/s per shard on the fake's latency **Done in 0.16.0** (left: the rates measured live) |
 | S3: `buckets.import` becomes `buckets.hydrate` | `capabilities/buckets/import` to `capabilities/buckets/hydrate`, `runtime`, `web.console`, `runtime/cli`, the spaces' records | The crate, component and capability id (`buckets.hydrate`, 0.5.0, **breaking**: a space's record names it). Its writes (`buckets.hydrate.start`), the console's labels and routes (`Hydrations`), the CLI (`pigeon hydrate start | restart | status`), and the run ids (`<date>-<account>-<space>-<bucket>-<tail>`, unchanged in form). The Durable Object class stays `Importer` and its binding `IMPORTER`: renaming it needs a Cloudflare class migration for no gain. Its SQLite (the index) is kept. **Migration:** each space that selects the capability changes `[capabilities."buckets.import"]` to `[capabilities."buckets.hydrate"]`, pin `^0.5`, in one proposal. The release that brings it reads only the new name. | `cargo xtask check` with no `buckets.import` left but in changelogs, `lineage.md` and `releases/`; a space's record with `buckets.hydrate` plans and runs as before. **Done in 0.14.0** (left: the record's rollout) |
 | S4: the new `buckets.import`, by Super Slurper | `capabilities/buckets/import` (new, 0.1.0), `cloud.tokens`, `runtime/worker` (the executor), `web.console`, `runtime/cli` | **The job:** the selection's source (account, endpoint, region, bucket, prefix) and the temporary bucket's name. **Approved once** (`buckets.import.start`). **The executor then:** (1) mints a token that creates that one bucket, and creates it; (2) mints the job's credentials: an R2 token for Object Read & Write on that bucket alone, lasting the job's approved time at most (a new kind in `cloud.tokens`, revoked when the job ends, swept after its expiry like any other); (3) creates the Super Slurper job (`POST /accounts/{id}/slurper/jobs`, `overwrite: false`, source `vendor: "s3"` with B2's endpoint and the space's source secrets, target `vendor: "r2"`); (4) keeps the job's id in the run's record. **While it runs:** each executor alarm (the 5-minute watch) reads `…/progress` (objects, transferred, skipped, failed), and `…/logs` for each skipped or failed key. **Stop** pauses the job (`…/pause`), **Abandon** aborts it. **At the end:** the run lists both buckets and compares keys and sizes (ETags differ: Super Slurper does not keep them). Its report holds the counts, every key missing, skipped or of another size, and the bucket's name for the hydrate. | On a fake Cloudflare API: an approved import creates the bucket, starts the job with credentials for that bucket only, follows its progress to `completed`, revokes the credentials, and reports a key that the logs said failed; a long name falls back as the rules say |
-| S5: the temporary bucket's life | the planner (`spaces.host`: `[buckets] imported`), `cloud.cloudflare`, `web.console` | To hydrate from it, the Worker binds the bucket: `[buckets] imported = ["<name>", …]` in `.pigeon/host.toml`, each bound `IMPORTED_<n>`, never served, through a normal proposal (a planning change). The hydrate's form offers each imported bucket as its source. **Removal**, once a hydrate of it is done and the owner chooses: a proposal sets an R2 lifecycle rule that expires every object after a day, then a later proposal unbinds and deletes the empty bucket. Until then it is a 1-to-1 copy of the source, kept at R2's storage price. | A bucket imported, bound, hydrated, emptied and removed, each by its own approval **Done in 0.15.0** (left: the hydrate form offering an imported bucket, `web.console`) |
+| S5: the temporary bucket's life | the planner (`spaces.host`: `[buckets] imported`), `cloud.cloudflare`, `web.console` | To hydrate from it, the Worker binds the bucket: `[buckets] imported = ["<name>", …]` in `.pigeon/host.toml`, each bound `IMPORTED_<n>`, never served, through a normal proposal (a planning change). The hydrate's form offers each imported bucket as its source. **Removal**, once a hydrate of it is done and the owner chooses: a proposal sets an R2 lifecycle rule that expires every object after a day, then a later proposal unbinds and deletes the empty bucket. Until then it is a 1-to-1 copy of the source, kept at R2's storage price. | A bucket imported, bound, hydrated, emptied and removed, each by its own approval **Done in 0.16.0** (left: the hydrate form offering an imported bucket, `web.console`) |
 | S6: the 1.5 TB procedure | docs, `web.console` | (1) A V0 scan of the source, for its size histogram. (2) `buckets.import`: one Super Slurper job, followed in the console. (3) The import's report checked: every key there, the same sizes. (4) Bind the bucket (S5). (5) `buckets.hydrate`: 16 to 32 shards (V3), no `skip_over` (V6), a 30-minute dry run first, then the real run. (6) The temporary bucket removed when the owner chooses. | The 1.5 TB dataset hydrated: every source key in a manifest, blobs and index complete |
 
 **Pigeon's limits, for an R2 source.** Today's limits were set for a slow S3 source in one
@@ -1896,9 +1896,9 @@ Durable Object. For `r2` (S2, with V3 and V6):
 1. **0.13.3**: V9 to V12, as planned (S1).
 2. **0.14.0**: S3, the rename (breaking), alone. Each space's record moves to `buckets.hydrate`
    in the same rollout.
-3. **0.15.0**: V6 and V3 (S1), S2, and S5's binding (a planning change, so it plans from itself
-   only).
-4. **0.16.0**: S4, the new `buckets.import`, with the live checks above done first by hand on a
+3. **0.16.0** (0.15.0 went to plan W and A): V6 and V3 (S1), S2, and S5's binding (a planning
+   change, so it plans from itself only).
+4. **0.17.0**: S4, the new `buckets.import`, with the live checks above done first by hand on a
    small bucket.
 5. **S6** on the 1.5 TB dataset.
 
@@ -2333,3 +2333,184 @@ name; at step 8 one name is dropped first and the registry's apex mail checked b
   table, as any request to that name. Before step 9, windy-glue runs 0.13.1 and its row's
   issuer moves to the new name. 0.13.1 also fetches the delegations on the first signed-in or
   proposer request when they were never fetched.
+
+## W: one site bucket, the gate as a setting, private access
+
+Decided 2026-12-12 with the owner. Each space serves its site from one bucket, `<space>-site`,
+in place of `<space>-public-site` and `<space>-gated-site`. Privacy comes from object keys,
+not from which bucket holds an object: private files live under `_private/` in the same
+bucket, and the Worker reads them only for a signed-in owner. The site template decides what
+is private from front matter and the site's own settings, as well as from the record's
+`[[access]]` paths.
+
+**Decided with the owner.**
+
+- **The gate is a host setting.** `[gate]` in `.pigeon/host.toml` gives its path (under
+  `/_pigeon/`, by default `/_pigeon/gate/`) and what an unsigned request gets.
+  - `unsigned = "refuse"` (the default) is today's obscure gate: an empty 404, never a
+    redirect. pigeon-fly and damp-jazz keep it.
+  - `unsigned = "redirect"` sends a request that needs a session to the gate and back.
+    windy-glue uses it.
+  - Names a lender answers but hasn't leased stay `refuse`, so "unknown" and "refused" still
+    can't be told apart.
+- **A private page without a session.** On a `redirect` space it goes to the gate. On a
+  `refuse` space it gets the site's 404 page with a sign-in link. Every 404 carries the link,
+  so a visitor can't tell whether the page exists.
+- **Private categories leak nothing.** A private tag makes its entries private. Without a
+  session, no public file names the tag.
+- **Private axes are set in config.** A whole timeline track or one value on it can be
+  private. Its value never reaches a public file. The entry stays public unless it is marked,
+  and `public_view` chooses between leaving the value out (`omit`, the default) and the
+  redaction bar (`redact`).
+- **The owner sees the whole site.** A signed-in owner reads `_private/<key>` first, then
+  `<key>`. Pages that list entries are also built in a private view that includes the private
+  entries.
+- **Sign-in on the apex.** The passkeys' RP ID is the console's name, so the apex can't run the
+  ceremony itself. The console's gate signs the owner in and hands the site host a one-use
+  ticket (60 s), which the site host exchanges for its own 12-hour cookie.
+
+| Phase | Where | What |
+|---|---|---|
+| W1: one bucket | `spaces.host`, `cloud.cloudflare`, `runtime/worker` (serve), `runtime/cli` (staging) | `[buckets] site` replaces `public` and `gated` (**breaking** for host settings). The `SITE` binding is the one site bucket, and `GATED` is gone. Every site read goes through one function that refuses `_pigeon/` always, and `_private/` without a session. The old buckets are deleted later, by a separate proposal. |
+| W2: the gate and private reading | `web.routes` (gate), `spaces.names` (lend), `runtime/worker` (gate, serve, console) | `[gate] path, unsigned, site_link`. The site session handoff (`/_pigeon/site/sign-in`, `…/ticket`, `…/session`, `…/sign-out`), with each session in the audit. `_private/` responses are `private, no-store` and skip the cache. |
+| W3: access in the template | `web` (front matter, `site.toml`), `web.templates.site`, `web.blocks` (timeline) | `access` in front matter, `tag_access` and `public_view` per collection, `access` on timeline tracks and values. The owner overlay, private assets (`site.private_asset`), the `site.access` conflict, and leak tests over every public file. |
+| W4: a flip to public is shown | `web::publish`, `runtime/cli`, `web.console` | The audience changes between the published manifest and the new one. `pigeon check` and `propose` print the pages that become public. |
+
+**Built (2026-12-12).**
+
+- web.routes 0.5.0: the gate's prefix, and site tickets and sessions.
+- spaces 0.10.0 and spaces.host 0.6.0: `[buckets] site` and `[gate]`, plus a plan note naming
+  the paths a publish makes public.
+- spaces.names 0.4.1, cloud.cloudflare 0.4.3, web.console 0.10.4.
+- web 0.5.2, web.blocks 0.5.2 and site 0.2.8: the access model.
+- In the runtime: `site_object` is the only way the site bucket is read, plus
+  `/_pigeon/site/*`.
+
+**Found while building.**
+
+- Old `[buckets] public` and `gated` are refused when settings are read, with a message that
+  says what to write. They are not accepted for a release.
+- On a site host that isn't a console name, sign-in goes through `/_pigeon/site/sign-in`,
+  because the passkey belongs to the console's name.
+- In `redirect` mode, every unsigned miss on a site redirects, since a private page might be
+  there. In `refuse` mode, every 404 carries the link.
+- A lender still refuses an unsigned request to a lent name rather than forwarding it. So a
+  borrower's `redirect` applies only on its own lease, its own zones, or with a session.
+- Site sessions are for the owner (a console session) only. `[[access]]` members are not
+  admitted yet.
+- Site tickets need the Worker secret `MINT_KEY`. Expired tickets that were never used are not
+  swept yet.
+- A headless console (damp-jazz) signs nobody in, so nobody reads its private pages.
+- A public page the browser cached before sign-in may still show after it, until the cache
+  expires.
+- A gate path moves for a lender and all its borrowers together (each borrower's
+  `[lender] gate`).
+- `omit` shows what the timeline shows without the private item (for example the public group
+  around a private span). Public timeline lists and charts drop private items.
+- Before this work, the timeline list hid only each item's own `redact` text, while the chart
+  hid every `redact` text in the file.
+- A static file is private when only private files name it (found by a text scan).
+  `site.private_asset` warns when a private entry names a static file a public one also names.
+
+**Released in 0.15.0**, with plan A, which plans from itself only.
+
+**Rollout.**
+
+1. Release the runtime.
+2. In each space's `host.toml`, set `[buckets] site = "<space>-site"` and remove `public` and
+   `gated`. Set `[gate]` (windy-glue `redirect`; the others keep the default).
+3. Propose, and the owner approves. windy-glue goes first, because `web.console` changed.
+4. Check the live site against the old bucket, object by object.
+5. A week later, a proposal deletes `<space>-public-site` and `<space>-gated-site`.
+
+## A: Cloudflare Artifacts as the git host of windy-glue and damp-jazz
+
+Decided 2026-12-12 with the owner. windy-glue's and damp-jazz's repositories move from GitHub
+to Artifacts in the spaces' Cloudflare account. Artifacts becomes their only git host.
+pigeon-capabilities and pigeon-fly stay on GitHub.
+
+- One namespace per space, named by its id, holds the canonical repo `<id>/<id>` and a work
+  fork `<id>/<id>-work`. The record says `repo = { kind = "artifacts", namespace = "<id>",
+  repo = "<id>" }`.
+- **Only the Worker moves the canonical main**, by fast-forward from the work fork when an
+  agent asks it to land a branch (`pigeon land <branch>`). Landing needs no passkey: it runs
+  under a standing grant. An agent fixes conflicts by merging or rebasing on the fork and
+  landing again. The owner's passkey still approves every deploy.
+- Agents get git tokens from the console with their proposer key:
+  - read tokens for either repo, up to 24 h;
+  - write tokens for the fork only, up to 1 h.
+  A canonical write token needs a proposal the owner approves; it's used once, to seed the
+  repo.
+- Every push arrives as `cf.artifacts.repo.pushed` on a Queue the Worker consumes, and becomes
+  an audit record. A main move with no landing raises a notice in the console. It is a flag,
+  not an approval.
+
+**Found while planning.**
+
+- Artifacts' REST `import` takes public HTTPS remotes only, and both repos are private on
+  GitHub. Seeding is a `git push --mirror` with a canonical write token.
+- Artifacts has no branch protection, so a write token can move any ref. That is why canonical
+  writes belong to the Worker alone.
+- Artifacts refuses a file over 32 MiB on push. windy-glue's largest blob is 1.4 MB and its
+  whole pack is 28 MiB.
+- The record type `Repo::Artifacts`, `git.core`'s packs and bundles, and
+  `git.changelog::wants_event` existed before this plan, unused.
+
+| Phase | Where | What |
+|---|---|---|
+| A1: namespaces, repos, events | `spaces.core`, `cloud.cloudflare`, `cloud.tokens` | `namespace == repo == id`. Plan the namespace, the repo, the work fork, the Queue and the event subscription, create-only. The minted token kinds the executor needs. |
+| A2: git through the console | `runtime/worker` (console), `runtime/cli` | `/_pigeon/console/git/token`, plus `pigeon git token`, `git clone` and `git credential` (a credential helper, so no token sits in `.git/config`). |
+| A3: seed and cut over | rollout | Freeze GitHub, mirror-push with a canonical write token, compare refs and trees, flip the record, archive the GitHub repo. damp-jazz first. |
+| A4: push events | `runtime/worker` (queue, scheduled) | An audit record per push; a notice for an unexplained main move; reconcile by `log`. |
+| A5: landing | `git.core` (`protocol`), `runtime/worker`, `runtime/cli` | Smart HTTP v1: upload-pack from the fork, then receive-pack to canonical with the old-value check. Fast-forward only; otherwise it answers `behind`. |
+
+**Built (2026-12-12), released in 0.15.0.**
+
+- spaces 0.10.0: the repository rule.
+- spaces.plan 0.9.0: the namespace, repos, fork, Queue and subscriptions, all create-only.
+- cloud.cloudflare 0.5.0: the REST client; repo tokens as an effect, never in an outcome.
+- cloud.tokens 0.1.7: the Artifacts and Queues groups, and the canonical write-token proposal.
+- git.core 0.1.1: `protocol`, tested against `git http-backend` captures.
+- transport 0.1.12.
+- The runtime's `console/git.rs`, `land.rs` and `pushes.rs`, plus the `queue` handler.
+- The CLI's `git` and `land`.
+
+**Found while building.**
+
+- The event subscription's `artifacts.repo` source shape is not in the API reference. The body
+  (`{type, namespace, repo_name}`) follows the guide's wording; check it live in A3.
+- Repo create, fork and import answers carry a token. It is scrubbed before anything is kept.
+- A token revoke can 404 for about a second after create.
+- Repo tokens are left to expire; the account tokens that mint them are revoked.
+- git reports a stale old value as `ng … failed to update ref`, and "cannot lock ref" on side
+  band 2. Both answer `behind`.
+- The plan puts the Artifacts steps after the Worker upload, so the queue consumer is
+  registered against a Worker that has the handler.
+- A landing holds the upload-pack answer and the pack together, so the cap is 32 MiB (the
+  isolate has 128 MB).
+- Not yet: the push notice is in the status read (`git`) and the audit, but not drawn on the
+  console page. Landings are issued to any proposer key, with no standing-grant check yet.
+- The executor's mint key and the owner's bootstrap key need the Artifacts Read and Edit and
+  Queues Read and Write permission groups. This applies only to a space whose record names
+  Artifacts, because only then are they asked for.
+
+**A3, with the owner.**
+
+1. Flip the record and apply the plan. It makes the namespace, both repos, the Queue and the
+   subscriptions.
+2. Run `pigeon git token --repo canonical --scope write --ttl 3600`. The owner approves it
+   with a passkey, and the CLI claims the token.
+3. `git push --mirror` from GitHub to canonical with that token. Then push main to the work
+   fork with a work write token.
+4. Compare refs and trees on both hosts, then archive the GitHub repo.
+
+**Later: immutable history.** This keeps what changed, not every whole
+version, in a locked bucket `<space>-history`:
+
+- Each approved site build writes its manifest and only the objects not held yet, by content
+  address.
+- Each push writes an incremental git bundle.
+- An R2 bucket lock holds everything, with old site objects thinned by a policy in the style of
+  `content.retention`.
+
+It builds on W1 and A4.

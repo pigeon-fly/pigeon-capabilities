@@ -255,12 +255,16 @@ fn every_value_a_public_post_shows_has_its_page_with_exactly_its_posts() {
                 .collect();
             expected.reverse();
             let file = format!("{dir}/{slug}/index.html");
+            // A value only private posts show has a page in the private view alone.
+            let privately = PRIVATE
+                .iter()
+                .any(|(_, date)| expected_slug(&t, track, date).as_deref() == Some(&slug));
             if expected.is_empty() {
                 assert!(
                     !out.files.contains_key(&file),
                     "{file}: no public post shows it"
                 );
-                assert!(!out.private.contains_key(&file), "{file}");
+                assert_eq!(out.private.contains_key(&file), privately, "{file}");
                 continue;
             }
             pages += 1;
@@ -279,16 +283,13 @@ fn every_value_a_public_post_shows_has_its_page_with_exactly_its_posts() {
     // Example City (two stints), Example Town, Example Port; the redacted group, Nick A (in
     // both groups), Nick B and Example Name.
     assert_eq!(pages, 7);
-    // Quiet Harbour and Nick C: only a private and an unlisted post show them.
-    assert!(
-        built
-            .notes
-            .iter()
-            .any(|p| p.code == "site.skipped"
-                && p.message.contains("place `Quiet Harbour` has no page")),
-        "{}",
-        built.notes
-    );
+    // Quiet Harbour and Nick C: only a private and an unlisted post show them, so their pages
+    // are private, listing the private post alone.
+    for file in ["places/quiet-harbour/index.html", "names/nick-c/index.html"] {
+        let page = &out.private[file].body;
+        assert_eq!(listed(page), ["private-b"], "{file}");
+        assert!(page.contains("noindex"), "{file}");
+    }
     // No feed for the pages.
     assert!(
         !out.files
@@ -374,7 +375,7 @@ fn private_and_unlisted_posts_are_on_no_page() {
     assert!(a.contains("<a href=\"/names/nick-a/\">Nick A</a>"), "{a}");
     let b = &out.private["blog/posts/private-b/index.html"].body;
     assert!(
-        b.contains("Quiet Harbour") && !b.contains("/places/quiet-harbour/"),
+        b.contains("<a href=\"/places/quiet-harbour/\">Quiet Harbour</a>"),
         "{b}"
     );
 

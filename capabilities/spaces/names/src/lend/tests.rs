@@ -791,3 +791,55 @@ fn a_copy_to_a_lent_name_is_handed_over_and_its_own_copy_followed() {
     );
     assert_eq!(c.len(), 1, "{c:?}");
 }
+
+#[test]
+fn a_lender_with_its_gate_elsewhere_answers_there_and_refuses_names_never_given() {
+    let l = leases();
+    let paths = gate::Paths::new("/_pigeon/door/").unwrap();
+    let at = |host: &str, method: &str, path: &str, cookie: &str| {
+        answer_at(&paths, &l, host, method, path, cookie, "", NOW)
+    };
+    for host in [GATED, SHOWN, "never-given.example.test"] {
+        for path in [
+            "/_pigeon/door/",
+            "/_pigeon/door/gate.js",
+            "/_pigeon/door/gate.css",
+        ] {
+            assert_eq!(at(host, "GET", path, ""), Answer::Gate, "{host}{path}");
+        }
+        // The default path is nothing there.
+        assert_ne!(at(host, "GET", gate::PATH, ""), Answer::Gate, "{host}");
+    }
+    // A name never given: the decoy's endpoints at the lender's path, refused elsewhere.
+    let unknown = "never-given.example.test";
+    assert_eq!(
+        at(unknown, "POST", "/_pigeon/door/challenge", ""),
+        Answer::Challenge
+    );
+    assert_eq!(
+        at(unknown, "POST", "/_pigeon/door/verify", ""),
+        Answer::NotSignedIn
+    );
+    assert_eq!(at(unknown, "POST", gate::CHALLENGE, ""), Answer::Refused);
+    assert_eq!(at(unknown, "GET", "/", &session()), Answer::Refused);
+    // A gate lease: its endpoints at the lender's path forwarded, the rest refused without a
+    // session, as under `refuse`, whatever the lender's own hosts do.
+    let p = proxy(at(GATED, "POST", "/_pigeon/door/verify?next=/a", ""));
+    assert!(p.gated && p.endpoint);
+    assert_eq!(p.path, "/_pigeon/door/verify?next=/a");
+    assert_eq!(at(GATED, "GET", "/a", ""), Answer::Refused);
+    assert!(!proxy(at(GATED, "GET", "/a", &session())).endpoint);
+    // The default prefix answers exactly as `answer_for`.
+    for (host, method, path) in [
+        (GATED, "POST", gate::CHALLENGE),
+        (unknown, "POST", gate::VERIFY),
+        (SHOWN, "GET", gate::PATH),
+        (GATED, "GET", "/"),
+    ] {
+        assert_eq!(
+            answer_at(&gate::Paths::default(), &l, host, method, path, "", "", NOW),
+            answer_for(&l, host, method, path, "", "", NOW),
+            "{host}{path}"
+        );
+    }
+}

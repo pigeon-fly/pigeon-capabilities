@@ -31,7 +31,7 @@ face = "site"
 
 [[site]]
 name = "main"
-bucket = "home-a-public-site"
+bucket = "home-a-site"
 bucket_override = true
 build = ".pigeon/site.toml"
 template = "site@1"

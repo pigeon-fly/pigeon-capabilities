@@ -3,7 +3,7 @@
 
 [[entry]]
 version = "0.5.1"
-summary = "Runtime 0.15.0's machine side (plan.md V3, S2). `MAX_SHARDS` is 32 (was 8): each shard steps in a Durable Object of its own, so a wider range is accepted. A source of kind `r2` (`SourceSpec::R2`, `R2Source`: `account`, `bucket`, `prefix`): a bucket of the space's own bound to its Worker (the host settings' `[buckets] imported`), read through its binding with no signing; its lines record its account and bucket as an S3 source's do. `check` holds its bucket and prefix to the same rules. Additive: a job, snapshot or run file written before reads and runs unchanged; the machine asks the same effects of either source."
+summary = "Runtime 0.16.0's machine side (plan.md V3, S2). `MAX_SHARDS` is 32 (was 8): each shard steps in a Durable Object of its own, so a wider range is accepted. A source of kind `r2` (`SourceSpec::R2`, `R2Source`: `account`, `bucket`, `prefix`): a bucket of the space's own bound to its Worker (the host settings' `[buckets] imported`), read through its binding with no signing; its lines record its account and bucket as an S3 source's do. `check` holds its bucket and prefix to the same rules. Additive: a job, snapshot or run file written before reads and runs unchanged; the machine asks the same effects of either source."
 
 [[entry]]
 version = "0.5.0"

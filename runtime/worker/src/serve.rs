@@ -10,18 +10,27 @@
 //!   lent name, and its workers.dev address, as a borrower's.
 //! - A borrower (a lent name, reached only through the lender, signed): the face is the gate
 //!   ([`decide_lent`]). Without a session every path is refused ([`refused`], the one empty
-//!   404) but the sign-in page at `/_pigeon/gate/` and the gate's endpoints under it; the mail
-//!   handover is the lender's own endpoint. With a session the table answers per path.
+//!   404), or under `unsigned = "redirect"` sent to sign in, but the sign-in page at the gate's
+//!   path (`/_pigeon/gate/` by default) and the gate's endpoints under it; the mail handover is
+//!   the lender's own endpoint. With a session the table answers per path.
 //!
 //! What every refusal sends is [`refused`], whatever the method: [`lender_page`],
 //! [`borrower_page`] and [`own_name`] say which answers are fixed pages and which those are.
 //!
-//! Files are stored as `pigeon build` lays them out: public files at their site path, private
-//! ones under `_private/` (not served yet), the runtime's own objects under `_pigeon/` (never
-//! served).
+//! Files are stored as `pigeon build` lays them out, in the one site bucket: public files at
+//! their site path, private ones under `_private/`, the runtime's own objects under `_pigeon/`
+//! (never served). Every site read goes through [`site_keys`]: with a session, `_private/<key>`
+//! first and then `<key>` (the owner sees the whole site); without one, `<key>` only.
+//!
+//! What a request that needs a session gets without one is the space's `[gate]` ([`GateRules`]):
+//! `refuse`, the one refusal on a gate's face and the site's 404 page (with a sign-in link,
+//! `site_link`) on a site's; or `redirect`, `302` to sign in with `next` the path asked for
+//! ([`Decision::SignIn`]). A site host that is not a console name signs in through the console
+//! (`web.routes::handoff`).
 
+use pigeon_spaces::host::{HostSettings, Unsigned};
 use pigeon_spaces_names::lend::Answer as Lent;
-use pigeon_web_routes::{Access, Answer, Compiled, gate, resolve};
+use pigeon_web_routes::{Access, Answer, Compiled, Host, gate, handoff, resolve};
 
 use crate::lend::{MAIL_PATH, bare};
 
@@ -30,10 +39,70 @@ pub use pigeon_web::serve::{Directory, NOT_FOUND_PAGE};
 /// What the Worker answers at `/_pigeon/version` (a lender's).
 pub const VERSION_PATH: &str = "/_pigeon/version";
 
+/// The space's `[gate]`, as the Worker answers by it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GateRules {
+    /// Where the sign-in page and its endpoints are.
+    pub paths: gate::Paths,
+    /// `unsigned = "redirect"`: a request that needs a session is sent to sign in.
+    pub redirect: bool,
+    /// Under `refuse`, the site's 404 page links to sign-in.
+    pub site_link: bool,
+}
+
+impl Default for GateRules {
+    fn default() -> Self {
+        GateRules {
+            paths: gate::Paths::default(),
+            redirect: false,
+            site_link: true,
+        }
+    }
+}
+
+impl GateRules {
+    /// The rules `settings` give (their path checked when they were read; a path that does not
+    /// hold is the default's).
+    pub fn of(settings: &HostSettings) -> GateRules {
+        let g = settings.gate();
+        GateRules {
+            paths: gate::Paths::new(&g.path).unwrap_or_default(),
+            redirect: g.unsigned == Unsigned::Redirect,
+            site_link: g.site_link,
+        }
+    }
+
+    /// Where a visitor goes to sign in from `path` (with its query): the gate's page on a
+    /// console's name, whose session is the gate's; the site's handoff elsewhere
+    /// (`handoff::SIGN_IN`), which signs in on the console's name.
+    pub fn sign_in(&self, console_host: bool, path: &str) -> String {
+        if console_host {
+            self.paths.sign_in(path)
+        } else {
+            handoff::sign_in(path)
+        }
+    }
+
+    /// The 404 page's sign-in link, the same on every 404 of the site: under `refuse` with
+    /// `site_link`; none under `redirect`, which sends the visitor to sign in instead.
+    pub fn link(&self, v: &Visitor, path: &str) -> Option<String> {
+        (self.site_link && !self.redirect).then(|| self.sign_in(v.console_host, path))
+    }
+}
+
+/// Who asks, as far as the site is concerned: decided before any read of the site.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Visitor {
+    /// Signed in: a console session on a console's name, a site session elsewhere.
+    pub session: bool,
+    /// The host is one of the console's names, whose session is the gate's.
+    pub console_host: bool,
+}
+
 /// What the Worker does for one request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
-    /// `web.routes::gate::page_for(method, path)`: the sign-in page at `gate::PATH`, or one
+    /// `web.routes::gate::page_for(method, path)`: the sign-in page at the gate's path, or one
     /// of its assets.
     Gate,
     /// The one refusal ([`refused`]): no session, and not the sign-in page.
@@ -48,26 +117,61 @@ pub enum Decision {
     Enrol,
     /// The lender hands over a message.
     Mail,
-    /// Read `key` from the site bucket. When it is missing and `index` is set, the path names
-    /// a directory: redirect to `index` (the path with a slash) if `index`'s file exists.
+    /// Read `key` from the site bucket, as [`site_keys`] says for the visitor. When it is
+    /// missing and `index` is set, the path names a directory: redirect to `index` (the path
+    /// with a slash) if `index`'s file exists; otherwise [`on_miss`].
     Object {
         key: String,
         index: Option<Directory>,
-        /// Served behind the gate or an `[[access]]` row: read from the gated bucket, never
-        /// the public one.
-        gated: bool,
     },
     Redirect {
         location: String,
         status: u16,
         cache: String,
     },
+    /// `unsigned = "redirect"`: `302` to `location`, to sign in and come back.
+    SignIn { location: String },
     /// The Worker's own: what it serves.
     Version,
-    /// 404, with the site's 404 page when `page`.
-    NotFound { page: bool },
+    /// 404, with the site's 404 page when `page`, carrying a link to `sign_in` when set.
+    NotFound { page: bool, sign_in: Option<String> },
     /// Only `GET` and `HEAD` are answered for the site.
     MethodNotAllowed,
+}
+
+/// The bucket keys a read of the site's `key` tries, in order: with a session `_private/<key>`
+/// then `<key>`; without one `<key>` alone. None for a key of the runtime's own (`_pigeon/`)
+/// or one already private (`_private/`): those are never asked for by a path.
+pub fn site_keys(key: &str, session: bool) -> Vec<String> {
+    if key.starts_with(HOST_PREFIX) || key.starts_with(pigeon_web::PRIVATE_PREFIX) || key.is_empty()
+    {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(2);
+    if session {
+        out.push(format!("{}{key}", pigeon_web::PRIVATE_PREFIX));
+    }
+    out.push(key.to_owned());
+    out
+}
+
+/// Where the runtime keeps its own objects in a bucket: never served.
+pub const HOST_PREFIX: &str = "_pigeon/";
+
+/// What a missing object answers: with a session the site's 404 page; without one as `[gate]`
+/// says, since what is missing in public may be there in private: `redirect` sends the visitor
+/// to sign in, `refuse` answers the 404 page with its link. The same whether or not a private
+/// object is there.
+pub fn on_miss(rules: &GateRules, v: &Visitor, path: &str) -> Decision {
+    if !v.session && rules.redirect {
+        return Decision::SignIn {
+            location: rules.sign_in(v.console_host, path),
+        };
+    }
+    Decision::NotFound {
+        page: true,
+        sign_in: rules.link(v, path),
+    }
 }
 
 /// Whether `host` is a workers.dev address: the preview, served as the primary zone.
@@ -106,9 +210,22 @@ pub fn lent(table: &Compiled, host: &str) -> bool {
     })
 }
 
-fn site(table: &Compiled, host: &str, path: &str, gated: bool) -> Decision {
+/// The site's decision for `path` (with its `?query`) on `host`, for visitor `v`. `lent`: a
+/// borrower's lent name, whose face is the gate and whose visitor is signed in (its 404 is a
+/// lent name's, never the Worker's version).
+fn site(
+    table: &Compiled,
+    host: &str,
+    path: &str,
+    v: &Visitor,
+    rules: &GateRules,
+    lent: bool,
+) -> Decision {
     let resolved = resolve(table, host, path);
-    let served = |page| Decision::NotFound { page };
+    let served = |page: bool| Decision::NotFound {
+        page,
+        sign_in: if page { rules.link(v, path) } else { None },
+    };
     match resolved.answer {
         Answer::Redirect {
             location,
@@ -120,24 +237,21 @@ fn site(table: &Compiled, host: &str, path: &str, gated: bool) -> Decision {
             cache,
         },
         Answer::Reserved { .. } => {
-            if !gated && bare(path) == VERSION_PATH {
+            if !lent && bare(path) == VERSION_PATH {
                 Decision::Version
             } else {
-                served(!gated)
+                served(!lent)
             }
         }
-        // No visitor sign-in yet: a private path answers as nothing there.
-        Answer::Serve { .. }
-            if !(resolved.access == Access::Public
-                || (gated && matches!(resolved.access, Access::Gate { .. }))) =>
-        {
-            served(true)
+        // A private path (behind the gate's face or an `[[access]]` row) without a session:
+        // as `[gate]` says, before anything is read.
+        Answer::Serve { .. } if resolved.access != Access::Public && !v.session => {
+            on_miss(rules, v, path)
         }
         Answer::Serve { path: rel, .. } => match pigeon_web::serve::object(&rel) {
             Some(o) => Decision::Object {
                 key: o.key,
                 index: o.index,
-                gated: resolved.access != Access::Public,
             },
             None => served(true),
         },
@@ -146,29 +260,39 @@ fn site(table: &Compiled, host: &str, path: &str, gated: bool) -> Decision {
 }
 
 /// A lender's decision for `method` on `host` at `path` (with its `?query`), against `table`
-/// whose primary zone is `primary`.
-pub fn decide(table: &Compiled, primary: &str, method: &str, host: &str, path: &str) -> Decision {
+/// whose primary zone is `primary`, for visitor `v`.
+pub fn decide(
+    table: &Compiled,
+    primary: &str,
+    method: &str,
+    host: &str,
+    path: &str,
+    v: &Visitor,
+    rules: &GateRules,
+) -> Decision {
     if method != "GET" && method != "HEAD" {
         return Decision::MethodNotAllowed;
     }
     let host = if is_preview(host) { primary } else { host };
-    site(table, host, path, false)
+    site(table, host, path, v, rules, false)
 }
 
 /// A borrower's decision for a signed request: `method` on the lent `host` at `path` (with its
-/// `?query`), `session` when the visitor is signed in.
+/// `?query`), `session` when the visitor is signed in. The lent name is a console's name: its
+/// session is the gate's.
 pub fn decide_lent(
     table: &Compiled,
     host: &str,
     method: &str,
     path: &str,
     session: bool,
+    rules: &GateRules,
 ) -> Decision {
     let post = method.eq_ignore_ascii_case("POST");
     if post && bare(path) == MAIL_PATH {
         return Decision::Mail;
     }
-    match gate::endpoint(method, path) {
+    match rules.paths.endpoint(method, path) {
         Some("challenge") => return Decision::Challenge,
         Some("verify") => return Decision::Verify,
         Some("enrol_options") => return Decision::EnrolOptions,
@@ -176,16 +300,43 @@ pub fn decide_lent(
         _ => {}
     }
     // The sign-in page and its assets are the same for everyone, signed in or not.
-    if gate::is_page(method, path) {
+    if rules.paths.is_page(method, path) {
         return Decision::Gate;
     }
+    let get = method.eq_ignore_ascii_case("GET") || method.eq_ignore_ascii_case("HEAD");
     if !session {
-        return Decision::Refused;
+        return if rules.redirect && get {
+            Decision::SignIn {
+                location: rules.paths.sign_in(path),
+            }
+        } else {
+            Decision::Refused
+        };
     }
-    if method != "GET" && method != "HEAD" {
+    if !get {
         return Decision::MethodNotAllowed;
     }
-    site(table, host, path, true)
+    let v = Visitor {
+        session: true,
+        console_host: true,
+    };
+    site(table, host, path, &v, rules, true)
+}
+
+/// The hosts a site session may be issued for (`web.routes::handoff`): the space's own routed
+/// hosts that serve a site, in its own zones (never a borrowed name, a workers.dev address or a
+/// name it lends), and not one of the console's names, whose session is the gate's.
+pub fn site_hosts(table: &Compiled, console_names: &[String]) -> Vec<String> {
+    table
+        .hosts
+        .iter()
+        .filter(|(h, kind)| {
+            matches!(kind, Host::Served { .. })
+                && own_host(table, h)
+                && !console_names.iter().any(|n| n.eq_ignore_ascii_case(h))
+        })
+        .map(|(h, _)| h.to_ascii_lowercase())
+        .collect()
 }
 
 /// A request to a lender's own name for its console: `/console`, and the Worker's own paths
@@ -232,22 +383,27 @@ pub fn not_found() -> gate::Page {
     refused()
 }
 
-/// The fixed page a lender sends for the lease table's answer `a` to `method` at `path`; none
-/// for a challenge (fresh each time) or a request forwarded.
-pub fn lender_page(a: &Lent, method: &str, path: &str) -> Option<gate::Page> {
+/// The fixed page a lender with its gate at `paths` sends for the lease table's answer `a` to
+/// `method` at `path`; none for a challenge (fresh each time) or a request forwarded.
+pub fn lender_page(a: &Lent, method: &str, path: &str, paths: &gate::Paths) -> Option<gate::Page> {
     match a {
-        Lent::Gate => Some(gate::page_for(method, path)),
+        Lent::Gate => Some(paths.page_for(method, path)),
         Lent::NotSignedIn => Some(gate::refused()),
         Lent::Refused => Some(refused()),
         Lent::Challenge | Lent::Proxy(_) => None,
     }
 }
 
-/// The fixed page a borrower sends for a decision the console did not answer; none for the
-/// site's.
-pub fn borrower_page(d: &Decision, method: &str, path: &str) -> Option<gate::Page> {
+/// The fixed page a borrower with its gate at `paths` sends for a decision the console did not
+/// answer; none for the site's (and for a redirect to sign in).
+pub fn borrower_page(
+    d: &Decision,
+    method: &str,
+    path: &str,
+    paths: &gate::Paths,
+) -> Option<gate::Page> {
     match d {
-        Decision::Gate => Some(gate::page_for(method, path)),
+        Decision::Gate => Some(paths.page_for(method, path)),
         // The gate's endpoints and the handover were the console's and the handover's to
         // answer; what reaches here is refused.
         Decision::Refused
@@ -272,10 +428,11 @@ pub enum OwnName {
     Console,
 }
 
-/// A lender's own name: `method` at `path` for a console, `headless` or not.
-pub fn own_name(method: &str, path: &str, headless: bool) -> OwnName {
-    if gate::is_page(method, path) {
-        OwnName::Page(gate::page_for(method, path))
+/// A lender's own name: `method` at `path` for a console, `headless` or not, its gate at
+/// `paths`.
+pub fn own_name(method: &str, path: &str, headless: bool, paths: &gate::Paths) -> OwnName {
+    if paths.is_page(method, path) {
+        OwnName::Page(paths.page_for(method, path))
     } else if headless && !headless_path(path) {
         OwnName::Refused
     } else {

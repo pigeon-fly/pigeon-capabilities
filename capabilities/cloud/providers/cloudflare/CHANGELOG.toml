@@ -2,10 +2,16 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.6.0"
+breaking = true
+summary = "Imported buckets and the importer's CPU (plan.md S2, S5; spaces.plan 0.10.0). `bindings_for` binds each of the step's imported buckets as `IMPORTED_<n>` (never one of the roles). `Account::upload_worker_migrating` takes `cpu_ms`, sent as `limits.cpu_ms` in the upload's metadata; `apply::cpu_ms_for` asks `IMPORTER_CPU_MS` (300000, five minutes) for a Worker with an importer. `Account::bucket_lifecycle`, `expire_bucket` (one rule, `pigeon-expire`, deleting every object a day after it was written) and `delete_bucket` (gone already is done), applied for `Step::ExpireBucket` and `Step::DeleteBucket`; the read reads the lifecycle of each `[buckets] expiring` bucket the account holds (`Reading::lifecycle`, `types::LifecycleRule`)."
+migration = "Callers of `Account::upload_worker_migrating` pass `cpu_ms` (`None` for the default) before `modules`."
+
+[[entry]]
 version = "0.5.0"
 breaking = true
-summary = "Imported buckets and the importer's CPU (plan.md S2, S5; spaces.plan 0.9.0). `bindings_for` binds each of the step's imported buckets as `IMPORTED_<n>` (never one of the roles). `Account::upload_worker_migrating` takes `cpu_ms`, sent as `limits.cpu_ms` in the upload's metadata; `apply::cpu_ms_for` asks `IMPORTER_CPU_MS` (300000, five minutes) for a Worker with an importer. `Account::bucket_lifecycle`, `expire_bucket` (one rule, `pigeon-expire`, deleting every object a day after it was written) and `delete_bucket` (gone already is done), applied for `Step::ExpireBucket` and `Step::DeleteBucket`; the read reads the lifecycle of each `[buckets] expiring` bucket the account holds (`Reading::lifecycle`, `types::LifecycleRule`)."
-migration = "Callers of `Account::upload_worker_migrating` pass `cpu_ms` (`None` for the default) before `modules`."
+summary = "One site bucket (spaces 0.10.0): `apply::bindings_for` binds the one site bucket as `SITE` and no `GATED` (settings name `[buckets] site`). `GATED` stays among `RUNTIME_NAMES`, so no selection takes the name. Artifacts and Queues (plan.md A1, A2, A4): `artifacts`, the namespace, repository, fork, git-token and log (`tip`) endpoints, Queues, their consumers and the push event subscription (`push_subscription_body`, its source's shape read from the guide, not yet in the API reference); `scrub_tokens`. The read reads a space's Artifacts parts (`read::read_artifacts`) into `Account::artifacts`; a run makes each `HostStep::Artifacts`; the executor's read and write tokens carry the groups they need. `Effect::RepoToken` and `Outcome::RepoToken`: a repository's git token made with its value kept by the runtime, never in an outcome. `machine::git`: `RepoTokens` and `MainTip`, each on an account token minted for it and revoked."
+migration = "A `match` on `Effect` adds `Effect::RepoToken { .. }`, and on `Outcome` adds `Outcome::RepoToken { .. }`."
 
 [[entry]]
 version = "0.4.3"

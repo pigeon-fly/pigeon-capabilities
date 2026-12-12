@@ -215,9 +215,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 .await
                 .map_err(internal)?;
         }
+        // The page goes to the gate's page after (`[gate] path`).
+        let gate = crate::serve::GateRules::of(&self.cfg.settings);
         Ok(Reply::Json {
             status: 200,
-            body: json!({"ok": true}),
+            body: json!({"ok": true, "gate": gate.paths.page()}),
             set_cookie: Some(cleared_cookie()),
         })
     }

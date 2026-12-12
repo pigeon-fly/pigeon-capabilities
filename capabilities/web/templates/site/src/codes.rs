@@ -17,6 +17,10 @@ pub const PRIVATE_LINK: Code = Code::new("site.private_link");
 pub const SKIPPED: Code = Code::new("site.skipped");
 /// The console variant cannot be built: no catalogue was given.
 pub const CONSOLE: Code = Code::new("site.console");
+/// An entry says `access = "public"` but one of its tags is private.
+pub const ACCESS: Code = Code::new("site.access");
+/// A static file a private page names is public, as a public page names it too (a warning).
+pub const PRIVATE_ASSET: Code = Code::new("site.private_asset");
 
 /// Every code, with its summary, for the declaration.
 pub const ALL: &[(Code, &str)] = &[
@@ -32,5 +36,13 @@ pub const ALL: &[(Code, &str)] = &[
     (
         CONSOLE,
         "The console variant has no catalogue to build from.",
+    ),
+    (
+        ACCESS,
+        "An entry says access = \"public\" but has a private tag.",
+    ),
+    (
+        PRIVATE_ASSET,
+        "A static file a private page names is public, as a public page names it too.",
     ),
 ];

@@ -57,6 +57,29 @@ The page signs in with a passkey; behind "Have an enrolment code?" it takes a on
 asks `ENROL_OPTIONS` for creation options, creates the passkey and posts it with the code to
 `ENROL`, then reloads with the session set. Every failure shows the same "Not signed in.".
 
+**The gate elsewhere.** A space may put its gate at another prefix under `/_pigeon/`
+(`[gate] path` in its host settings): `gate::Paths` answers the page, its assets and endpoints
+there (`Paths::default()` is `gate::PATH`, and the free functions are its). `prefix_problem`
+refuses a prefix outside `/_pigeon/`, over 64 characters, without its trailing slash, with words
+of anything but `a-z`, `0-9` and `-`, or under one of the Worker's own (`RESERVED`). The page
+and its script name everything relative to the page, so they are the same bytes at every
+prefix. `Paths::sign_in(next)` is the page with `?next=`; the script carries it to the
+verification and the enrolment, and the host goes there after (`next_param`, checked by
+`safe_next`: a path on this host, one leading `/`, no backslash, whitespace or control
+character, at most 2048 characters; anything else is `/`).
+
+**The owner on a public site (`handoff`).** A site host that is not one of the console's names
+has no gate session (the passkey's relying party is the console's name). Its owner signs in
+through the console: `handoff::SIGN_IN` (`/_pigeon/site/sign-in?next=`) sends to the console's
+gate, going on to the console's `TICKET` for the site's host (`to_console`); signed in there, the
+console sends back to the site's `SESSION` with a ticket (`to_site`), which the site trades once
+for its own session (`SESSION_COOKIE`, `__Host-pigeon-site`, `SameSite=Lax`, 12 hours) and goes
+to `next`. A ticket (`issue`, `open`) is signed with HMAC-SHA256 under a key the host derives from
+its secret (`ticket_key`), and names a random id (the host spends it once), the site's host, the
+person, `next` and its expiry (`TICKET_TTL_MS`, 60 s); `open` refuses it malformed, signed wrong,
+late or for another host. `with_link` puts the 404 page's sign-in link at `MARKER` (a hidden
+`<a data-pigeon-sign-in>`) or before `</body>`.
+
 `Compiled::digest()`: the compiled table's digest, taken as `web.routes.compiled`: what a
 plan's `upload_worker` names as `routes` and a Worker built with the table carries.
 

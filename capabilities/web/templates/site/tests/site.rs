@@ -685,3 +685,369 @@ fn an_unlisted_draft_is_refused() {
     let e = build(&listing_site(Some("unlisted = \"yes\"\n")), &options).expect_err("refused");
     assert!(e.has("web.front_matter"), "{e:?}");
 }
+
+/// The site's settings for the access fixture: a private tag (`foobar`) and how a public
+/// entry's meta row shows a private value (`view`).
+fn access_toml(view: &str) -> String {
+    format!(
+        "template = \"site@1\"\ntitle = \"Example\"\nscripts = false\n\n[collections.posts]\npath = \"content/posts\"\npermalink = \"/blog/posts/:slug/\"\nfeed = true\ntitle = \"Posts\"\ntag_pages = true\ntag_permalink = \"/blog/tags/:tag/\"\nmeta = [\"tags\", \"place\", \"name\"]\nmeta_tracks = {{ place = \"places\", name = \"names\" }}\nmeta_pages = {{ place = \"/places/:slug/\", name = \"/names/:slug/\" }}\npublic_view = \"{view}\"\n\n[collections.posts.tag_access]\nfoobar = \"private\"\n"
+    )
+}
+
+/// The access fixture's timeline: public items, and (with `private`) a private place, a
+/// private name inside a public group, and a private track.
+fn access_timeline(private: bool) -> String {
+    let mut t = String::from(
+        "[flags]\nAA = \"/flags/aa.png\"\nBB = \"/flags/bb.png\"\n\n[[track]]\nid = \"places\"\nlabel = \"Places\"\nkind = \"spans\"\ncolour = \"grey\"\n\n  [[track.span]]\n  label = \"Example City\"\n  country = \"AA\"\n  from = \"2019-01\"\n  to = \"2023-01\"\n\n  [[track.span]]\n  label = \"Example Town\"\n  from = \"2024-01\"\n",
+    );
+    if private {
+        t.push_str("\n  [[track.span]]\n  label = \"Vale Qorvin\"\n  country = \"BB\"\n  access = \"private\"\n  from = \"2023-01\"\n  to = \"2024-01\"\n");
+    }
+    t.push_str("\n[[track]]\nid = \"names\"\nlabel = \"Names\"\nkind = \"groups\"\ncolour = \"accent\"\n\n  [[track.group]]\n  label = \"Name Open\"\n  from = \"2019-01\"\n");
+    if private {
+        t.push_str("\n    [[track.group.span]]\n    label = \"Nick Juniper\"\n    access = \"private\"\n    from = \"2021-01\"\n    to = \"2022-01\"\n");
+        t.push_str("\n[[track]]\nid = \"moves\"\nlabel = \"Wyvern Moves\"\nkind = \"spans\"\ncolour = \"green\"\naccess = \"private\"\n\n  [[track.span]]\n  label = \"Ember Quay\"\n  from = \"2020-01\"\n  to = \"2021-01\"\n");
+    }
+    t
+}
+
+/// A site with every list an entry, a tag or a timeline value can be in, and (with `private`)
+/// a private post, a post private by its tag `foobar` (which also has a public tag), a private
+/// image, a chart and a gallery only the private post draws, and private timeline values.
+fn access_site(view: &str, private: bool) -> Repo {
+    let mut r = Repo::default();
+    r.files
+        .insert(".pigeon/site.toml".into(), access_toml(view));
+    r.files.insert(
+        "content/index.toml".into(),
+        "[[block]]\ntype = \"posts\"\ncollection = \"posts\"\ntitle = \"Posts\"\ngroup = \"year\"\nfilter = \"tags\"\n\n[[block]]\ntype = \"timeline\"\nstyle = \"chart\"\ntitle = \"Chart\"\nsource = \"content/timeline.toml\"\ncollection = \"posts\"\n\n[[block]]\ntype = \"timeline\"\ntitle = \"List\"\nsource = \"content/timeline.toml\"\ncollection = \"posts\"\n".into(),
+    );
+    r.files
+        .insert("content/timeline.toml".into(), access_timeline(private));
+    for s in [
+        "flags/aa.png",
+        "flags/bb.png",
+        "img/shared.jpg",
+        "img/open.jpg",
+    ] {
+        r.statics.insert(s.into());
+    }
+    r.files.insert(
+        "content/posts/2020-03-01-first.md".into(),
+        "+++\ntitle = \"First note\"\ndate = 2020-03-01\ntags = [\"field-notes\"]\nimage = \"/img/open.jpg\"\n+++\nA line, and ![a shared picture](/img/shared.jpg).\n".into(),
+    );
+    r.files.insert(
+        "content/posts/2021-06-01-second.md".into(),
+        "+++\ntitle = \"Second note\"\ndate = 2021-06-01\ntags = [\"field-notes\"]\n+++\nNamed while the private nick ran.\n".into(),
+    );
+    r.files.insert(
+        "content/posts/2023-05-01-third.md".into(),
+        "+++\ntitle = \"Third note\"\ndate = 2023-05-01\ntags = [\"field-notes\"]\n+++\nWritten where the private place is.\n".into(),
+    );
+    r.files.insert(
+        "content/posts/2024-02-01-fourth.md".into(),
+        "+++\ntitle = \"Fourth note\"\ndate = 2024-02-01\n+++\nIn Example Town.\n".into(),
+    );
+    if private {
+        r.statics.insert("img/plume.jpg".into());
+        r.statics.insert("img/plume-body.jpg".into());
+        r.files.insert(
+            "content/posts/2023-06-01-ostrich-plume.md".into(),
+            "+++\ntitle = \"Ostrich Plume\"\ndate = 2023-06-01\naccess = \"private\"\ntags = [\"field-notes\", \"moorland\"]\nimage = \"/img/plume.jpg\"\n+++\nMarmalade sky over the fold.\n\n![The plume](/img/plume-body.jpg) and ![shared](/img/shared.jpg)\n\n```chart\ntitle = \"Heron counts\"\nkind = \"dots\"\nx = \"day\"\ny = \"herons\"\ndata = \"\"\"\nday,herons\nd1,4.125\nd2,7.375\n\"\"\"\n```\n".into(),
+        );
+        r.files.insert(
+            "content/posts/2021-07-01-badger-fold.md".into(),
+            "+++\ntitle = \"Badger Fold\"\ndate = 2021-07-01\ntags = [\"foobar\", \"field-notes\"]\n+++\nQuillwort by the gate.\n".into(),
+        );
+    }
+    r
+}
+
+/// What nothing public may hold, in any letter case: the private tag, the private posts, the
+/// private image, the chart's values, and the private timeline values and track.
+const PRIVATE_NEEDLES: &[&str] = &[
+    "foobar",
+    "ostrich",
+    "plume",
+    "marmalade",
+    "heron",
+    "4.125",
+    "7.375",
+    "badger",
+    "quillwort",
+    "moorland",
+    "vale qorvin",
+    "vale-qorvin",
+    "qorvin",
+    "juniper",
+    "wyvern",
+    "ember",
+    "bb.png",
+];
+
+fn access_options() -> Options {
+    Options {
+        canonical: Some("https://example.test".into()),
+        commit: "abc1234".into(),
+        ..Options::default()
+    }
+}
+
+#[test]
+fn nothing_private_is_in_a_public_file_or_its_name() {
+    for view in ["omit", "redact"] {
+        let built = build(&access_site(view, true), &access_options()).expect("it builds");
+        let out = &built.output;
+        for (path, file) in &out.files {
+            let body = file.body.to_lowercase();
+            for needle in PRIVATE_NEEDLES {
+                assert!(
+                    !body.contains(needle),
+                    "{view}: the public file {path} holds `{needle}`"
+                );
+                assert!(
+                    !path.contains(needle),
+                    "{view}: a public file is named {path}"
+                );
+            }
+        }
+        // The statics anyone may fetch: none only private pages name.
+        for s in out
+            .statics
+            .iter()
+            .filter(|s| !out.private_statics.contains(*s))
+        {
+            assert!(!s.contains("plume"), "{view}: static/{s} is public");
+        }
+        assert_eq!(
+            out.private_statics.iter().collect::<Vec<_>>(),
+            ["flags/bb.png", "img/plume-body.jpg", "img/plume.jpg"],
+            "{view}"
+        );
+        // Laid out for the bucket, nothing private is at a public key.
+        let statics: std::collections::BTreeMap<String, Vec<u8>> = out
+            .statics
+            .iter()
+            .map(|s| (s.clone(), b"bytes".to_vec()))
+            .collect();
+        let (manifest, _) =
+            pigeon_web::publish::lay_out(out, &statics, "public, max-age=60").expect("laid out");
+        for key in manifest
+            .objects
+            .keys()
+            .filter(|k| !k.starts_with("_private/"))
+        {
+            for needle in PRIVATE_NEEDLES {
+                assert!(
+                    !key.contains(needle),
+                    "{view}: the bucket key {key} is public"
+                );
+            }
+        }
+        assert!(manifest.objects.contains_key("_private/img/plume.jpg"));
+
+        // Every post a public file links is a public page: no row is the overlay's alone.
+        for (path, file) in &out.files {
+            for slug in file
+                .body
+                .split("/blog/posts/")
+                .skip(1)
+                .filter_map(|s| s.split(['/', '"', '<']).next())
+                .filter(|s| !s.is_empty() && !s.ends_with(".xml"))
+            {
+                assert!(
+                    out.files
+                        .contains_key(&format!("blog/posts/{slug}/index.html")),
+                    "{view}: {path} links the post {slug}, which is not public"
+                );
+            }
+        }
+        // The shared picture is public, with a warning; the private ones are not.
+        assert!(
+            built
+                .notes
+                .iter()
+                .any(|p| p.code == "site.private_asset"
+                    && p.message.contains("static/img/shared.jpg")),
+            "{}",
+            built.notes
+        );
+        assert_eq!(
+            built
+                .notes
+                .iter()
+                .filter(|p| p.code == "site.private_asset")
+                .count(),
+            1,
+            "{}",
+            built.notes
+        );
+    }
+}
+
+#[test]
+fn without_redact_the_public_files_are_those_of_the_site_without_its_private_parts() {
+    let with = build(&access_site("omit", true), &access_options()).expect("it builds");
+    let without = build(&access_site("omit", false), &access_options()).expect("it builds");
+    for (path, file) in &with.output.files {
+        assert_eq!(
+            Some(&file.body),
+            without.output.files.get(path).map(|f| &f.body),
+            "{path}"
+        );
+    }
+    assert_eq!(
+        with.output.files.keys().collect::<Vec<_>>(),
+        without.output.files.keys().collect::<Vec<_>>()
+    );
+    assert!(without.output.private.is_empty());
+}
+
+#[test]
+fn the_private_view_overlays_every_list_and_holds_the_private_pages() {
+    let built = build(&access_site("redact", true), &access_options()).expect("it builds");
+    let out = &built.output;
+    // Pages only the private view has: the private posts, the private tag's page, the private
+    // value's page; noindex, with no canonical link.
+    for only in [
+        "blog/posts/ostrich-plume/index.html",
+        "blog/posts/badger-fold/index.html",
+        "blog/tags/foobar/index.html",
+        "blog/tags/moorland/index.html",
+        "places/vale-qorvin/index.html",
+        "names/nick-juniper/index.html",
+    ] {
+        assert!(!out.files.contains_key(only), "{only} is public");
+        let page = &out.private[only].body;
+        assert!(
+            page.contains("noindex") && !page.contains("rel=\"canonical\""),
+            "{only}"
+        );
+    }
+    let plume = &out.private["blog/posts/ostrich-plume/index.html"].body;
+    assert!(plume.contains("Marmalade sky") && plume.contains("<figure class=\"chart\""));
+    assert!(
+        plume.contains("<a href=\"/places/vale-qorvin/\">"),
+        "{plume}"
+    );
+    assert!(
+        plume.contains("<a href=\"/blog/tags/moorland/\">Moorland</a>"),
+        "{plume}"
+    );
+    let badger = &out.private["blog/posts/badger-fold/index.html"].body;
+    assert!(
+        badger.contains("<a href=\"/blog/tags/foobar/\">Foobar</a>"),
+        "{badger}"
+    );
+    assert!(
+        out.private["blog/tags/foobar/index.html"]
+            .body
+            .contains("/blog/posts/badger-fold/")
+    );
+    // The overlay: each list a signed-in reader sees names the private posts too, at the same
+    // path; its public twin does not.
+    for list in [
+        "index.html",
+        "blog/posts/index.html",
+        "blog/tags/field-notes/index.html",
+        "blog/posts/feed.xml",
+        "blog/posts/rss.xml",
+        "search.json",
+    ] {
+        let private = &out.private[list].body;
+        assert!(private.contains("/blog/posts/ostrich-plume/"), "{list}");
+        assert!(!out.files[list].body.contains("ostrich-plume"), "{list}");
+    }
+    assert!(
+        out.private["index.html"]
+            .body
+            .contains("/blog/tags/foobar/")
+    );
+    assert!(
+        out.private["search.json"]
+            .body
+            .contains("\"/blog/tags/foobar/\"")
+    );
+    assert_eq!(out.private["index.html"].cache_control, "private, no-store");
+    // The private view's home draws the private values in its timeline, from its own rules.
+    let home = &out.private["index.html"].body;
+    assert!(
+        home.contains("Wyvern Moves") && home.contains("Vale Qorvin"),
+        "{home}"
+    );
+    let css = home
+        .split("href=\"/page.")
+        .nth(1)
+        .and_then(|s| s.split('"').next())
+        .map(|s| format!("page.{s}"))
+        .expect("the home page's rules");
+    assert!(
+        out.private.contains_key(&css) && !out.files.contains_key(&css),
+        "{css}"
+    );
+    // A public post's meta row: the private value as a bar alone in the public view, its
+    // value and link in the private one.
+    let third = "blog/posts/third/index.html";
+    let public = &out.files[third].body;
+    assert!(
+        public.contains("<dt>Place</dt><dd><span class=\"tl-redact\" aria-hidden=\"true\"></span><span class=\"sr\">redacted</span></dd>"),
+        "{public}"
+    );
+    assert!(
+        out.private[third]
+            .body
+            .contains("<a href=\"/places/vale-qorvin/\">")
+    );
+    // Neither view's sitemap or robots names a private page.
+    assert!(!out.private.contains_key("sitemap.xml") && !out.private.contains_key("robots.txt"));
+    // A page no private thing changes has no private copy.
+    assert!(!out.private.contains_key("blog/posts/fourth/index.html"));
+    assert!(!out.private.contains_key("404.html"));
+
+    // Leaving the value out instead: the public row has no place at all.
+    let omit = build(&access_site("omit", true), &access_options()).expect("it builds");
+    let public = &omit.output.files[third].body;
+    assert!(
+        !public.contains("<dt>Place</dt>") && !public.contains("tl-redact"),
+        "{public}"
+    );
+}
+
+#[test]
+fn a_public_entry_with_a_private_tag_is_refused() {
+    let mut r = access_site("omit", true);
+    r.files.insert(
+        "content/posts/2022-01-01-open-door.md".into(),
+        "+++\ntitle = \"Open door\"\ndate = 2022-01-01\naccess = \"public\"\ntags = [\"foobar\"]\n+++\nA line.\n".into(),
+    );
+    let problems = build(&r, &access_options()).expect_err("refused");
+    let p = problems
+        .iter()
+        .find(|p| p.code == "site.access")
+        .unwrap_or_else(|| panic!("{problems}"));
+    assert!(
+        p.message.contains("content/posts/2022-01-01-open-door.md")
+            && p.message.contains("`foobar`"),
+        "{p:?}"
+    );
+    // `access = "private"` and a draft, or an unknown audience: the front matter is refused.
+    for bad in [
+        "access = \"private\"\ndraft = true\n",
+        "access = \"members\"\n",
+    ] {
+        r.files.insert(
+            "content/posts/2022-01-01-open-door.md".into(),
+            format!("+++\ntitle = \"Open door\"\ndate = 2022-01-01\n{bad}+++\nA line.\n"),
+        );
+        let e = build(&r, &access_options()).expect_err(bad);
+        assert!(e.has("web.front_matter"), "{e}");
+    }
+    // Private and unlisted: private wins, and it builds.
+    r.files.insert(
+        "content/posts/2022-01-01-open-door.md".into(),
+        "+++\ntitle = \"Open door\"\ndate = 2022-01-01\naccess = \"private\"\nunlisted = true\n+++\nA line.\n".into(),
+    );
+    let out = build(&r, &access_options()).expect("it builds").output;
+    assert!(out.private.contains_key("blog/posts/open-door/index.html"));
+    assert!(out.files.values().all(|f| !f.body.contains("open-door")));
+}

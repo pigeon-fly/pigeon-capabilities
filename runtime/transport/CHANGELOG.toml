@@ -1,8 +1,12 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
-version = "0.1.12"
+version = "0.1.13"
 summary = "Built with `buckets.hydrate` 0.5.1: a start form takes 1 to 32 shards (was 8), as the job's check now does."
+
+[[entry]]
+version = "0.1.12"
+summary = "Git through the console (plan.md A2, A5): `git` (the console's git paths, the token request and answer, `decide`: read tokens for either repository up to a day, write tokens for the work fork up to an hour, a canonical write token only through an approved proposal; `branch_ok`), `Keys` keeping repository tokens by id, and `Http::send_to` for hosts beside the API (the git remote). Built with cloud.cloudflare 0.5.0 and git.core 0.1.1."
 
 [[entry]]
 version = "0.1.11"

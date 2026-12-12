@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::account::{Account, Ledger};
+use crate::artifacts::{self, ArtifactsStep};
 use crate::codes;
 use crate::step::{Held, Step};
 
@@ -206,6 +207,9 @@ pub enum HostStep {
     /// The trust key is made: its id and public half, which another platform's `[[trust]]`
     /// row pins.
     TrustKeyMade { kid: String, public: String },
+    /// Make one of the space's Artifacts parts: its namespace, repositories, Queue, the Queue's
+    /// consumer or a subscription (plan.md A1). Only ever made: never replaced or removed.
+    Artifacts(ArtifactsStep),
 }
 
 impl HostStep {
@@ -215,7 +219,8 @@ impl HostStep {
             HostStep::Publish(_)
             | HostStep::Leases(_)
             | HostStep::LendKey { .. }
-            | HostStep::TrustKey { .. } => true,
+            | HostStep::TrustKey { .. }
+            | HostStep::Artifacts(_) => true,
             HostStep::Published { .. }
             | HostStep::LeasesWritten { .. }
             | HostStep::LendKeyMade { .. }
@@ -267,6 +272,7 @@ impl HostStep {
             HostStep::TrustKeyMade { kid, public } => {
                 format!("the trust key is made: kid {kid}, {public}")
             }
+            HostStep::Artifacts(a) => a.line(),
         }
     }
 
@@ -278,7 +284,8 @@ impl HostStep {
             HostStep::Publish(_)
             | HostStep::Leases(_)
             | HostStep::LendKey { .. }
-            | HostStep::TrustKey { .. } => "change",
+            | HostStep::TrustKey { .. }
+            | HostStep::Artifacts(_) => "change",
             HostStep::Published { .. }
             | HostStep::LeasesWritten { .. }
             | HostStep::LendKeyMade { .. }
@@ -735,6 +742,16 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
         });
     }
 
+    // The space's Artifacts (plan.md A1), once its Worker is there to consume the Queue.
+    if let Some(want) = artifacts::wanted(r, worker.as_deref()) {
+        for s in artifacts::steps(&want, account.artifacts.as_ref()) {
+            steps.push(match s {
+                artifacts::Planned::Make(a) => HostStep::Artifacts(a),
+                artifacts::Planned::Space(s) => HostStep::Space(s),
+            });
+        }
+    }
+
     // The stage.
     if let Some(stage) = m.stage {
         steps.retain(|s| match s {
@@ -832,6 +849,10 @@ fn approval(
                         &json!({ "worker": worker }),
                     )?
                     .observed("trust-key", "absent"),
+                ),
+                HostStep::Artifacts(a) => subjects.push(
+                    Subject::typed(Address::new(space, "cloud.cloudflare", "artifacts"), a)?
+                        .observed(a.observes(), "absent"),
                 ),
                 HostStep::Publish(p) => subjects.push(
                     Subject::typed(Address::new(space, "site", "publish"), p)?.observed(

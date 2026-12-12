@@ -72,6 +72,9 @@ pub const FEATURE_SECRET_REMOTE: &str = "secret_remote";
 /// `web.console::host::imports`' `RUN_RESTART` answered for a proposer key, as the console's
 /// Restart is for the owner (`pigeon hydrate restart`).
 pub const FEATURE_RESTART: &str = "restart";
+/// A space's git host in Artifacts (plan.md A2, A5): git tokens at [`crate::git::TOKEN_PATH`]
+/// and landings at [`crate::git::LAND_PATH`].
+pub const FEATURE_GIT: &str = "git";
 /// Every feature this build's console has, as its status lists them.
 pub const FEATURES: &[&str] = &[
     FEATURE_READ_AT,
@@ -81,6 +84,7 @@ pub const FEATURES: &[&str] = &[
     FEATURE_DELEGATED,
     FEATURE_SECRET_REMOTE,
     FEATURE_RESTART,
+    FEATURE_GIT,
 ];
 
 /// The file beside a release's bundle (`runtime/releases/<v>/compat.json`; never in the

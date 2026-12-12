@@ -142,6 +142,16 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   `[capabilities."buckets.hydrate"]` and `pin = "^0.5"`, options unchanged. The Importer class,
   its binding and its content index stay. Console "Hydrations", CLI `pigeon hydrate`
   (spaces.host 0.6.0, web.console 0.10.5, kit.machine 0.1.1).
+- 0.15.0 plans from itself only: one site bucket, the gate as a setting, private pages, and
+  Artifacts as a space's git host (plan.md W and A; breaking host settings). `[buckets] site`
+  replaces `public` and `gated`, which are refused with what to write; the record's `[[site]]
+  bucket` names it in the same proposal. `[gate] path, unsigned, site_link`; a signed-in owner
+  reads `_private/` first through a one-use ticket from the console (needs `MINT_KEY`). site
+  0.2.8's private entries, tags, timeline values and statics; a plan names the paths a publish
+  makes public. A record whose repository is in Artifacts plans its namespace, repositories,
+  Queue and push subscription; `pigeon git` and `pigeon land` (spaces 0.10.0, spaces.plan
+  0.9.0, spaces.host 0.7.0, cloud.cloudflare 0.5.0, cloud.tokens 0.1.7, web.routes 0.5.0,
+  web.console 0.10.6, git.core 0.1.1).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -192,3 +202,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.13.2 | `sha256:80dc8dcfc1fec98369e9f789743d1468ca55fcd0fa939ca0398e8592147d2453` |
 | 0.13.3 | `sha256:ab0b0999bb1acb81b9548cc897b4101610c05fbedae92cc369afcb7077d7e145` |
 | 0.14.0 | `sha256:faf1921f07c7d7e3e4953e4f7234d02707e392b21fb27af4b4c023c28241571e` |
+| 0.15.0 | `sha256:dbd735ff8679a538ec8c1e295db835b5b46186af6f5ab064bcf3bea8f9319814` |

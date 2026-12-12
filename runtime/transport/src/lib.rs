@@ -24,12 +24,28 @@ use pigeon_spaces_names::lend::{Lender, SECRET};
 use pigeon_spaces_plan::host::run::{check_staged, content_type};
 
 pub mod console;
+pub mod git;
 pub mod imports;
 
 /// Sends one request to Cloudflare's API with a token's value.
 #[allow(async_fn_in_trait)]
 pub trait Http {
     async fn send(&self, request: &Request, token: &str) -> Result<Response, String>;
+
+    /// One request to `url` on another host than the API's (a git remote, plan.md A5), with
+    /// `headers` and `body`; an answer of more than `max` bytes is refused. None reach one
+    /// unless they say so.
+    async fn send_to(
+        &self,
+        method: pigeon_cloud_cloudflare::Method,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Option<&[u8]>,
+        max: usize,
+    ) -> Result<Response, String> {
+        let _ = (method, headers, body, max);
+        Err(format!("{url}: this transport reaches the API alone"))
+    }
 }
 
 /// Objects in buckets, by bucket name.
@@ -62,6 +78,8 @@ pub struct Keys {
     pub parent: Option<String>,
     /// The tokens minted in this run, by id.
     minted: BTreeMap<String, String>,
+    /// The repositories' git tokens made in this run, by id (plan.md A2): for the caller.
+    repo: BTreeMap<String, String>,
 }
 
 impl std::fmt::Debug for Keys {
@@ -76,7 +94,13 @@ impl Keys {
             run,
             parent,
             minted: BTreeMap::new(),
+            repo: BTreeMap::new(),
         }
+    }
+
+    /// The git token made in this run as `id`, taken: once.
+    pub fn take_repo_token(&mut self, id: &str) -> Option<String> {
+        self.repo.remove(id)
     }
 
     fn value(&self, key: &Key) -> Result<Option<&str>, String> {
@@ -139,7 +163,36 @@ impl<H: Http, O: Objects, S: Staged> Runner<'_, H, O, S> {
 
     async fn answer_or(&mut self, effect: &Effect) -> Result<Outcome, String> {
         match effect {
-            Effect::Send { request, key } => Ok(Outcome::answer(&self.send(request, key).await?)),
+            Effect::Send { request, key } => {
+                let mut o = Outcome::answer(&self.send(request, key).await?);
+                // A repository's create or fork answers with a git token: never kept.
+                if request.path.contains("/artifacts/")
+                    && let Outcome::Answer { body, .. } = &mut o
+                {
+                    pigeon_cloud_cloudflare::artifacts::scrub_tokens(body);
+                }
+                Ok(o)
+            }
+            Effect::RepoToken {
+                namespace,
+                repo,
+                scope,
+                ttl_s,
+                key,
+            } => {
+                let call =
+                    Account::new(&self.account).create_repo_token(namespace, repo, *scope, *ttl_s);
+                let r = self.send(&call.request, key).await?;
+                let t = (call.read)(&r).map_err(|p| p.to_string())?;
+                self.keys
+                    .repo
+                    .insert(t.id.clone(), t.value.expose().to_owned());
+                Ok(Outcome::RepoToken {
+                    id: t.id,
+                    scope: t.scope,
+                    expires_at: t.expires_at,
+                })
+            }
             Effect::Get { bucket, key } => {
                 Ok(Outcome::object(self.objects.get(bucket, key).await?))
             }

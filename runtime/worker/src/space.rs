@@ -48,6 +48,9 @@ pub struct Served {
     /// The console, for a space whose settings run its executor (on or headless): a
     /// borrower's on its lent name, a lender's on its primary name.
     pub console: Option<crate::console::Config>,
+    /// The settings' `[gate]`: where the sign-in page is, and what a request that needs a
+    /// session gets without one.
+    pub gate: crate::serve::GateRules,
 }
 
 impl Served {
@@ -88,7 +91,9 @@ impl Served {
             )?),
             None => None,
         };
+        let gate = crate::serve::GateRules::of(&space.settings);
         Ok(Served {
+            gate,
             space,
             record_text,
             settings_text,
@@ -453,7 +458,7 @@ face = "site"
 
 [[site]]
 name = "main"
-bucket = "rough-pear-public-site"
+bucket = "rough-pear-site"
 bucket_override = true
 build = ".pigeon/site.toml"
 template = "site@1"
@@ -475,8 +480,7 @@ compatibility_date = "2026-11-01"
 console = true
 
 [buckets]
-public = "rough-pear-public-site"
-gated = "rough-pear-gated-site"
+site = "rough-pear-site"
 data = "rough-pear-data"
 audit = "rough-pear-data-audit"
 
@@ -522,19 +526,28 @@ key = ""
         ] {
             assert!(s.behind_lender(host), "{host}");
         }
+        let v = crate::serve::Visitor::default();
         assert!(matches!(
-            decide(&s.routes, s.primary(), "GET", "example-b.test", "/"),
-            Decision::Object { gated: false, .. }
+            decide(&s.routes, s.primary(), "GET", "example-b.test", "/", &v, &s.gate),
+            Decision::Object { ref key, .. } if key == "index.html"
         ));
         assert!(matches!(
-            decide(&s.routes, s.primary(), "GET", "www.example-b.test", "/a/?b=1"),
+            decide(&s.routes, s.primary(), "GET", "www.example-b.test", "/a/?b=1", &v, &s.gate),
             Decision::Redirect { ref location, status: 301, .. } if location == "https://example-b.test/a/?b=1"
         ));
 
         // A name under its zone that no route serves: the site's 404, as for a lender.
         assert!(!crate::serve::lent(&s.routes, "example-b.test"));
         assert!(matches!(
-            decide(&s.routes, s.primary(), "GET", "a.example-b.test", "/"),
+            decide(
+                &s.routes,
+                s.primary(),
+                "GET",
+                "a.example-b.test",
+                "/",
+                &v,
+                &s.gate
+            ),
             Decision::NotFound { .. }
         ));
 
@@ -711,8 +724,7 @@ compatibility_date = "2026-11-01"
 console = true
 
 [buckets]
-public = "rough-pear-public-site"
-gated = "rough-pear-gated-site"
+site = "rough-pear-site"
 data = "rough-pear-data"
 audit = "rough-pear-data-audit"
 
@@ -796,7 +808,6 @@ key = "{}"
                 "",
             )
             .replace("hosts = [\"example-b.test\"]", "hosts = [\"rough-pear.example.test\"]")
-            .replace("rough-pear-public-site\"", "rough-pear-gated-site\"")
             .replace("catch_all = true\n", "addresses = [\"mail\"]\n");
         let s = Served::read(&space_binding(&bare, ZONED_SETTINGS), None).expect("served");
         assert!(s.borrower());

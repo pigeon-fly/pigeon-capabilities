@@ -84,7 +84,7 @@ pub mod codes {
     pub const LENDER: Code = Code::new("spaces.host.lender");
     /// A lender's `[[lend]]` rows and the settings' `[lend]` do not agree.
     pub const LEND: Code = Code::new("spaces.host.lend");
-    /// A site is kept in a bucket it may not be served from.
+    /// A site is kept in a bucket other than the site bucket.
     pub const BUCKET: Code = Code::new("spaces.host.bucket");
     /// The record's federation rows and the settings' `federation` do not agree.
     pub const FEDERATION: Code = Code::new("spaces.host.federation");
@@ -96,6 +96,8 @@ pub mod codes {
     pub const REGISTRY: Code = Code::new("spaces.host.registry");
     /// The settings' `console_name` is not one of the space's names.
     pub const CONSOLE_NAME: Code = Code::new("spaces.host.console_name");
+    /// `[gate]` does not hold: its path, or a borrower's gate elsewhere than its lender's.
+    pub const GATE: Code = Code::new("spaces.host.gate");
 
     pub const ALL: &[(Code, &str)] = &[
         (
@@ -112,7 +114,7 @@ pub mod codes {
         ),
         (
             BUCKET,
-            "A site is kept in a bucket it may not be served from.",
+            "A site is kept in a bucket other than the site bucket.",
         ),
         (
             FEDERATION,
@@ -133,6 +135,10 @@ pub mod codes {
         (
             CONSOLE_NAME,
             "The settings' `console_name` is not one of the space's names.",
+        ),
+        (
+            GATE,
+            "`[gate]` does not hold: its path, or a borrower's gate elsewhere than its lender's.",
         ),
     ];
 }
@@ -552,6 +558,9 @@ impl Space {
         })?;
         let mut all = self.notes.clone();
         all.extend(notes);
+        if let Some(note) = site.and_then(|s| made_public_note(read.manifest.as_ref(), s)) {
+            all.push(note);
+        }
         let lending = match (&self.settings.leases, &self.settings.lend_key) {
             (Some(at), Some(key)) => {
                 let leases = self.leases(today)?.unwrap_or_default();
@@ -621,6 +630,46 @@ impl Space {
             copies: self.copies.clone(),
         })
     }
+}
+
+/// The most paths a made-public note names before it counts the rest.
+pub const MADE_PUBLIC_SHOWN: usize = 20;
+
+/// The note a plan carries when publishing `site` over `published` makes paths public that
+/// only a signed-in reader could read before: the console's card shows it above the approval.
+/// `None` when no path goes from private to public.
+pub fn made_public_note(published: Option<&Manifest>, site: &Manifest) -> Option<String> {
+    let changes = pigeon_web::publish::audience_changes(published, site);
+    let made = &changes.made_public;
+    if made.is_empty() {
+        return None;
+    }
+    let shown: Vec<&str> = made
+        .iter()
+        .take(MADE_PUBLIC_SHOWN)
+        .map(String::as_str)
+        .collect();
+    let rest = made.len() - shown.len();
+    let tail = if rest > 0 {
+        format!(", and {rest} more")
+    } else {
+        String::new()
+    };
+    Some(format!(
+        "{} {} now {}: {}{tail}",
+        made.len(),
+        if made.len() == 1 {
+            "path that is private"
+        } else {
+            "paths that are private"
+        },
+        if made.len() == 1 {
+            "becomes public"
+        } else {
+            "become public"
+        },
+        shown.join(", ")
+    ))
 }
 
 /// The console's page on a name that also serves a site.
@@ -743,6 +792,7 @@ pub fn validate(record: &Record, settings: &HostSettings) -> Problems {
     out.extend(registry_problems(record, settings));
     out.extend(console_name_problems(record, settings));
     out.extend(site_buckets(record, settings));
+    out.extend(gate_problems(record, settings));
     out.extend(federation_problems(record, settings));
     out.extend(headless_problems(record, settings));
     out.extend(hydrate_problems(record, settings));
@@ -932,26 +982,24 @@ pub fn headless_problems(record: &Record, settings: &HostSettings) -> Problems {
             ));
         }
     }
-    let gated = settings.buckets.as_ref().map(|b| b.gated.as_str());
     for site in &record.sites {
-        let behind = Some(site.bucket.as_str()) == gated
-            || record
-                .routes
-                .iter()
-                .filter(|r| r.site.as_deref() == Some(site.name.as_str()))
-                .any(|r| {
-                    r.hosts
-                        .iter()
-                        .any(|h| served(record, h, &r.path) != Served::Public)
-                });
+        let behind = record
+            .routes
+            .iter()
+            .filter(|r| r.site.as_deref() == Some(site.name.as_str()))
+            .any(|r| {
+                r.hosts
+                    .iter()
+                    .any(|h| served(record, h, &r.path) != Served::Public)
+            });
         if behind {
             out.push(Problem::error(
                 codes::SPACE,
                 format!(
                     "the console is headless: site {} is served behind the gate, which only a \
                      session on this console opens, and a headless console signs nobody in; \
-                     serve it to anyone (face = \"site\", the public bucket, no [[access]] \
-                     row) or turn the console on",
+                     serve it to anyone (face = \"site\", no [[access]] row) or turn the \
+                     console on",
                     site.name
                 ),
             ));
@@ -1075,10 +1123,10 @@ fn served(record: &Record, host: &str, path: &str) -> Served {
     if mixed { Served::Mixed } else { Served::Public }
 }
 
-/// With `[buckets]`: each site's bucket is the public or the gated one, and is what its routes
-/// serve it as. A site in the public bucket is served to anyone on every route; one in the
-/// gated bucket only behind the gate or an `[[access]]` row covering the whole route. One site
-/// per bucket.
+/// With `[buckets]`: a site lives in the site bucket, `[buckets] site` (runtime 0.14, plan.md
+/// W1), whatever its routes' access: what is private is kept under `_private/` and served only
+/// with a session, so a bucket says nothing of who may read it. One site per bucket, so one
+/// site with `[buckets]`.
 pub fn site_buckets(record: &Record, settings: &HostSettings) -> Problems {
     let mut out = Problems::new();
     let Some(b) = &settings.buckets else {
@@ -1087,18 +1135,13 @@ pub fn site_buckets(record: &Record, settings: &HostSettings) -> Problems {
     let mut err = |m: String| out.push(Problem::error(codes::BUCKET, m));
     let mut taken: Vec<&str> = Vec::new();
     for site in &record.sites {
-        let gated = if site.bucket == b.public {
-            false
-        } else if site.bucket == b.gated {
-            true
-        } else {
+        if site.bucket != b.site {
             err(format!(
-                "site {} is kept in `{}`: with [buckets] a site lives in the public bucket \
-                 (`{}`) or the gated one (`{}`)",
-                site.name, site.bucket, b.public, b.gated
+                "site {} is kept in `{}`: with [buckets] a site lives in the site bucket (`{}`)",
+                site.name, site.bucket, b.site
             ));
             continue;
-        };
+        }
         if taken.contains(&site.bucket.as_str()) {
             err(format!(
                 "site {} shares `{}` with another site: one site per bucket",
@@ -1106,39 +1149,39 @@ pub fn site_buckets(record: &Record, settings: &HostSettings) -> Problems {
             ));
         }
         taken.push(&site.bucket);
-        for r in record
-            .routes
-            .iter()
-            .filter(|r| r.site.as_deref() == Some(site.name.as_str()))
-        {
-            for host in &r.hosts {
-                match (gated, served(record, host, &r.path)) {
-                    (false, Served::Public) | (true, Served::Gated) => {}
-                    (false, how) => err(format!(
-                        "site {} is in the public bucket and {host}{} serves it {}: move it to \
-                         the gated bucket",
-                        site.name,
-                        r.path,
-                        if how == Served::Gated {
-                            "behind the gate"
-                        } else {
-                            "partly behind an [[access]] row"
-                        }
-                    )),
-                    (true, how) => err(format!(
-                        "site {} is in the gated bucket and {host}{} serves it {}: move it to \
-                         the public bucket, or put the route behind the gate",
-                        site.name,
-                        r.path,
-                        if how == Served::Public {
-                            "to anyone"
-                        } else {
-                            "partly to anyone"
-                        }
-                    )),
-                }
-            }
+    }
+    out
+}
+
+/// What is wrong with `[gate]`: its path under one of the Worker's own (`web.routes`'
+/// `gate::prefix_problem`); a borrower's gate elsewhere than its lenders', where each lender
+/// answers the sign-in page for the lent name (a lender's path is its `[lender] gate`, or the
+/// default when the pin does not say: the borrower's settings know no more of it).
+pub fn gate_problems(_record: &Record, settings: &HostSettings) -> Problems {
+    let mut out = Problems::new();
+    let gate = settings.gate();
+    if let Some(why) = pigeon_web_routes::gate::prefix_problem(&gate.path) {
+        out.push(Problem::error(codes::GATE, why));
+    }
+    for l in settings.lenders() {
+        let theirs = l.gate.as_deref().unwrap_or(pigeon_spaces::host::GATE_PATH);
+        if theirs != gate.path {
+            out.push(Problem::error(
+                codes::GATE,
+                format!(
+                    "[gate] path is `{}`, and {} answers the sign-in page for {} at `{theirs}`: \
+                     a borrower's gate is its lender's",
+                    gate.path, l.space, l.name
+                ),
+            ));
         }
+    }
+    if settings.headless() && gate.unsigned == pigeon_spaces::host::Unsigned::Redirect {
+        out.push(Problem::note(
+            codes::GATE,
+            "`unsigned = \"redirect\"` on a headless console: nobody signs in here, so a \
+             redirect leads only to a page that refuses",
+        ));
     }
     out
 }

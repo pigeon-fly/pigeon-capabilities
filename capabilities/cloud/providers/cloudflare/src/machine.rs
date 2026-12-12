@@ -16,6 +16,7 @@
 //! the runtime for one run and asked for by its SHA-256: [`Effect::PutSecret`]).
 
 pub mod executor;
+pub mod git;
 pub mod read;
 pub mod run;
 
@@ -107,6 +108,16 @@ pub enum Effect {
         sha256: String,
         key: Key,
     },
+    /// Make a git token for Artifacts repository `namespace`/`repo` (with `key`), living
+    /// `ttl_s` seconds: the runtime keeps its value by id, for its caller alone. Answered
+    /// [`Outcome::RepoToken`] (plan.md A2).
+    RepoToken {
+        namespace: String,
+        repo: String,
+        scope: crate::artifacts::Scope,
+        ttl_s: u64,
+        key: Key,
+    },
 }
 
 impl Effect {
@@ -168,6 +179,16 @@ impl Effect {
             Effect::PutSecret {
                 worker, name, key, ..
             } => json!({"effect": "put_secret", "worker": worker, "name": name, "key": key}),
+            Effect::RepoToken {
+                namespace,
+                repo,
+                scope,
+                ttl_s,
+                key,
+            } => json!({
+                "effect": "repo_token", "namespace": namespace, "repo": repo, "scope": scope,
+                "ttl_s": ttl_s, "key": key
+            }),
         }
     }
 }
@@ -201,6 +222,12 @@ pub enum Outcome {
     },
     /// A lending key's public half.
     Public { public: String },
+    /// A repository's git token, made: never its value.
+    RepoToken {
+        id: String,
+        scope: String,
+        expires_at: String,
+    },
     /// The effect could not be done (the network, a binding, a staged object's hash).
     Failed { message: String },
 }
