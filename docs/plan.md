@@ -2326,3 +2326,106 @@ name; at step 8 one name is dropped first and the registry's apex mail checked b
   table, as any request to that name. Before step 9, windy-glue runs 0.13.1 and its row's
   issuer moves to the new name. 0.13.1 also fetches the delegations on the first signed-in or
   proposer request when they were never fetched.
+
+## W: one site bucket, the gate as a setting, private access
+
+Decided 2026-12-12 with the owner. Each space serves its site from one bucket, `<space>-site`,
+in place of `<space>-public-site` and `<space>-gated-site`. Privacy comes from object keys,
+not from which bucket holds an object: private files live under `_private/` in the same
+bucket, and the Worker reads them only for a signed-in owner. The site template decides what
+is private from front matter and the site's own settings, as well as from the record's
+`[[access]]` paths.
+
+**Decided with the owner.**
+
+- **The gate is a host setting.** `[gate]` in `.pigeon/host.toml` gives its path (under
+  `/_pigeon/`, by default `/_pigeon/gate/`) and what an unsigned request gets.
+  - `unsigned = "refuse"` (the default) is today's obscure gate: an empty 404, never a
+    redirect. pigeon-fly and damp-jazz keep it.
+  - `unsigned = "redirect"` sends a request that needs a session to the gate and back.
+    windy-glue uses it.
+  - Names a lender answers but hasn't leased stay `refuse`, so "unknown" and "refused" still
+    can't be told apart.
+- **A private page without a session.** On a `redirect` space it goes to the gate. On a
+  `refuse` space it gets the site's 404 page with a sign-in link. Every 404 carries the link,
+  so a visitor can't tell whether the page exists.
+- **Private categories leak nothing.** A private tag makes its entries private. Without a
+  session, no public file names the tag.
+- **Private axes are set in config.** A whole timeline track or one value on it can be
+  private. Its value never reaches a public file. The entry stays public unless it is marked,
+  and `public_view` chooses between leaving the value out (`omit`, the default) and the
+  redaction bar (`redact`).
+- **The owner sees the whole site.** A signed-in owner reads `_private/<key>` first, then
+  `<key>`. Pages that list entries are also built in a private view that includes the private
+  entries.
+- **Sign-in on the apex.** The passkeys' RP ID is the console's name, so the apex can't run the
+  ceremony itself. The console's gate signs the owner in and hands the site host a one-use
+  ticket (60 s), which the site host exchanges for its own 12-hour cookie.
+
+| Phase | Where | What |
+|---|---|---|
+| W1: one bucket | `spaces.host`, `cloud.cloudflare`, `runtime/worker` (serve), `runtime/cli` (staging) | `[buckets] site` replaces `public` and `gated` (**breaking** for host settings). The `SITE` binding is the one site bucket, and `GATED` is gone. Every site read goes through one function that refuses `_pigeon/` always, and `_private/` without a session. The old buckets are deleted later, by a separate proposal. |
+| W2: the gate and private reading | `web.routes` (gate), `spaces.names` (lend), `runtime/worker` (gate, serve, console) | `[gate] path, unsigned, site_link`. The site session handoff (`/_pigeon/site/sign-in`, `…/ticket`, `…/session`, `…/sign-out`), with each session in the audit. `_private/` responses are `private, no-store` and skip the cache. |
+| W3: access in the template | `web` (front matter, `site.toml`), `web.templates.site`, `web.blocks` (timeline) | `access` in front matter, `tag_access` and `public_view` per collection, `access` on timeline tracks and values. The owner overlay, private assets (`site.private_asset`), the `site.access` conflict, and leak tests over every public file. |
+| W4: a flip to public is shown | `web::publish`, `runtime/cli`, `web.console` | The audience changes between the published manifest and the new one. `pigeon check` and `propose` print the pages that become public. |
+
+**Rollout.**
+
+1. Release the runtime.
+2. In each space's `host.toml`, set `[buckets] site = "<space>-site"` and remove `public` and
+   `gated`. Set `[gate]` (windy-glue `redirect`; the others keep the default).
+3. Propose, and the owner approves. windy-glue goes first, because `web.console` changed.
+4. Check the live site against the old bucket, object by object.
+5. A week later, a proposal deletes `<space>-public-site` and `<space>-gated-site`.
+
+## A: Cloudflare Artifacts as the git host of windy-glue and damp-jazz
+
+Decided 2026-12-12 with the owner. windy-glue's and damp-jazz's repositories move from GitHub
+to Artifacts in the spaces' Cloudflare account. Artifacts becomes their only git host.
+pigeon-capabilities and pigeon-fly stay on GitHub.
+
+- One namespace per space, named by its id, holds the canonical repo `<id>/<id>` and a work
+  fork `<id>/<id>-work`. The record says `repo = { kind = "artifacts", namespace = "<id>",
+  repo = "<id>" }`.
+- **Only the Worker moves the canonical main**, by fast-forward from the work fork when an
+  agent asks it to land a branch (`pigeon land <branch>`). Landing needs no passkey: it runs
+  under a standing grant. An agent fixes conflicts by merging or rebasing on the fork and
+  landing again. The owner's passkey still approves every deploy.
+- Agents get git tokens from the console with their proposer key:
+  - read tokens for either repo, up to 24 h;
+  - write tokens for the fork only, up to 1 h.
+  A canonical write token needs a proposal the owner approves; it's used once, to seed the
+  repo.
+- Every push arrives as `cf.artifacts.repo.pushed` on a Queue the Worker consumes, and becomes
+  an audit record. A main move with no landing raises a notice in the console. It is a flag,
+  not an approval.
+
+**Found while planning.**
+
+- Artifacts' REST `import` takes public HTTPS remotes only, and both repos are private on
+  GitHub. Seeding is a `git push --mirror` with a canonical write token.
+- Artifacts has no branch protection, so a write token can move any ref. That is why canonical
+  writes belong to the Worker alone.
+- Artifacts refuses a file over 32 MiB on push. windy-glue's largest blob is 1.4 MB and its
+  whole pack is 28 MiB.
+- The record type `Repo::Artifacts`, `git.core`'s packs and bundles, and
+  `git.changelog::wants_event` existed before this plan, unused.
+
+| Phase | Where | What |
+|---|---|---|
+| A1: namespaces, repos, events | `spaces.core`, `cloud.cloudflare`, `cloud.tokens` | `namespace == repo == id`. Plan the namespace, the repo, the work fork, the Queue and the event subscription, create-only. The minted token kinds the executor needs. |
+| A2: git through the console | `runtime/worker` (console), `runtime/cli` | `/_pigeon/console/git/token`, plus `pigeon git token`, `git clone` and `git credential` (a credential helper, so no token sits in `.git/config`). |
+| A3: seed and cut over | rollout | Freeze GitHub, mirror-push with a canonical write token, compare refs and trees, flip the record, archive the GitHub repo. damp-jazz first. |
+| A4: push events | `runtime/worker` (queue, scheduled) | An audit record per push; a notice for an unexplained main move; reconcile by `log`. |
+| A5: landing | `git.core` (`protocol`), `runtime/worker`, `runtime/cli` | Smart HTTP v1: upload-pack from the fork, then receive-pack to canonical with the old-value check. Fast-forward only; otherwise it answers `behind`. |
+
+**Later: immutable history (H2 of this plan's page).** This keeps what changed, not every whole
+version, in a locked bucket `<space>-history`:
+
+- Each approved site build writes its manifest and only the objects not held yet, by content
+  address.
+- Each push writes an incremental git bundle.
+- An R2 bucket lock holds everything, with old site objects thinned by a policy in the style of
+  `content.retention`.
+
+It builds on W1 and A4.
