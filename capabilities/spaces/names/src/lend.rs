@@ -504,7 +504,7 @@ impl Proxy {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer {
     /// `web.routes::gate::page_for(method, path)`, byte for byte: the sign-in page at
-    /// `gate::PATH`, or one of its assets.
+    /// `gate::PATH` (or the lender's `[gate] path`, [`answer_at`]), or one of its assets.
     Gate,
     /// A fresh `gate::challenge` for the host, as a borrower's would be.
     Challenge,
@@ -558,39 +558,66 @@ pub fn answer_for(
     authorization: &str,
     now_ms: i64,
 ) -> Answer {
+    answer_at(
+        &pigeon_web_routes::gate::Paths::default(),
+        leases,
+        host,
+        method,
+        path,
+        cookie,
+        authorization,
+        now_ms,
+    )
+}
+
+/// [`answer_for`] for a lender whose gate is at `paths` (`[gate] path`;
+/// [`LeaseTable::forward_at`]).
+#[allow(clippy::too_many_arguments)]
+pub fn answer_at(
+    paths: &pigeon_web_routes::gate::Paths,
+    leases: &Leases,
+    host: &str,
+    method: &str,
+    path: &str,
+    cookie: &str,
+    authorization: &str,
+    now_ms: i64,
+) -> Answer {
     let host = pigeon_web_routes::names::normal_host(host);
     let session = pigeon_web_routes::gate::has_session(cookie) || bearer(authorization);
-    let decoy = |path: &str| match pigeon_web_routes::gate::endpoint(method, path) {
+    let decoy = |path: &str| match paths.endpoint(method, path) {
         Some("challenge") => Answer::Challenge,
         Some(_) => Answer::NotSignedIn,
         None => Answer::Refused,
     };
-    let (path, drop_cookies, gated, endpoint) =
-        match leases.table.forward(&host, method, path, session, now_ms) {
-            Forwarding::Gate => return Answer::Gate,
-            Forwarding::GateDecoy { endpoint } => {
-                return match endpoint.as_str() {
-                    "challenge" => Answer::Challenge,
-                    _ => Answer::NotSignedIn,
-                };
-            }
-            // The own lease is the Worker's to serve in process ([`LeaseTable::is_own`]); one
-            // that asks here anyway gets the one refusal, never a forward.
-            Forwarding::Refused | Forwarding::Own => return Answer::Refused,
-            Forwarding::Forward {
-                path, drop_cookies, ..
-            } => {
-                let gated = leases
-                    .table
-                    .rows
-                    .get(&host)
-                    .is_some_and(|r| r.face.is_gate());
-                (path, drop_cookies, gated, false)
-            }
-            Forwarding::GateEndpoint {
-                path, drop_cookies, ..
-            } => (path, drop_cookies, true, true),
-        };
+    let (path, drop_cookies, gated, endpoint) = match leases
+        .table
+        .forward_at(paths, &host, method, path, session, now_ms)
+    {
+        Forwarding::Gate => return Answer::Gate,
+        Forwarding::GateDecoy { endpoint } => {
+            return match endpoint.as_str() {
+                "challenge" => Answer::Challenge,
+                _ => Answer::NotSignedIn,
+            };
+        }
+        // The own lease is the Worker's to serve in process ([`LeaseTable::is_own`]); one
+        // that asks here anyway gets the one refusal, never a forward.
+        Forwarding::Refused | Forwarding::Own => return Answer::Refused,
+        Forwarding::Forward {
+            path, drop_cookies, ..
+        } => {
+            let gated = leases
+                .table
+                .rows
+                .get(&host)
+                .is_some_and(|r| r.face.is_gate());
+            (path, drop_cookies, gated, false)
+        }
+        Forwarding::GateEndpoint {
+            path, drop_cookies, ..
+        } => (path, drop_cookies, true, true),
+    };
     match leases.origins.get(&host) {
         Some(o) => Answer::Proxy(Proxy {
             url: origin_url(&o.origin, &path),

@@ -2,9 +2,9 @@
 //! or a borrower as the space's settings say.
 //!
 //! Bindings (the upload's metadata): with `[buckets]`, each bucket by its role (`SITE` the
-//! public site and nothing else, `GATED` a site behind the gate, `DATA` mail under `mail/` and
-//! the host's objects under `_pigeon/`, `AUDIT` the audit records, and `CONTENT` what
-//! `buckets.import` copies in, only when `[buckets] content` names one: without it the
+//! site, public files at their path and private ones under `_private/`, `DATA` mail under
+//! `mail/` and the host's objects under `_pigeon/`, `AUDIT` the audit records, and `CONTENT`
+//! what `buckets.import` copies in, only when `[buckets] content` names one: without it the
 //! imports go into `DATA`, plan.md B10) and `EXECUTOR`, the executor's Durable Object, and
 //! `IMPORTER`, the importer's, for a space importing buckets; before it, `SITE` (the site bucket, the host's objects in it)
 //! and `MAIL` (the mail bucket). `PIGEON_SPACE` (the record and settings) and `FORWARD_TO`
@@ -26,6 +26,7 @@ use pigeon_spaces_names::MailForwarding;
 use pigeon_spaces_names::delegation::Delegation;
 use pigeon_spaces_names::lend::{self as names, Answer, Back, Leases, Lender, Signed};
 use pigeon_web_routes::gate::{self as routes_gate, Page};
+use pigeon_web_routes::handoff;
 use worker::{
     ByteStream, Conditional, Context, Env, Fetch, ForwardableEmailMessage, Headers, HttpMetadata,
     Method, Object, Range, Request, RequestInit, RequestRedirect, Response, Result, UploadedPart,
@@ -110,10 +111,10 @@ fn binding_of(s: &Served, name: &str) -> &'static str {
     }
 }
 
-/// The bucket a site is served from: the public one, or for a path behind the gate the gated
-/// one. The public path has no other bucket to read.
-fn site_bucket(env: &Env, s: &Served, gated: bool) -> Result<worker::Bucket> {
-    env.bucket(if gated && by_role(s) { "GATED" } else { "SITE" })
+/// The bucket a site is served from: `SITE`, with `[buckets]` or before it. Every read of it
+/// goes through [`site_object`].
+fn site_bucket(env: &Env) -> Result<worker::Bucket> {
+    env.bucket("SITE")
 }
 
 /// Where the host keeps its own objects: `DATA`, or before `[buckets]` `SITE`.
@@ -155,7 +156,7 @@ impl Stores {
             use pigeon_spaces::host::Role;
             for (role, name) in b.all() {
                 match role {
-                    Role::Public | Role::Gated => {
+                    Role::Site => {
                         named.push((name.to_owned(), R2::new(env.bucket(role.binding())?, "")))
                     }
                     Role::Audit => audit = Some(R2::new(env.bucket(role.binding())?, "")),
@@ -282,54 +283,69 @@ fn behind_lender(s: &Served, req: &Request) -> bool {
     s.behind_lender(&host)
 }
 
-/// The object at `key` as a response, honouring `If-None-Match`; none when it is missing.
-async fn object(
+/// The site's object at `key` as a response for a visitor with `session` or without, honouring
+/// `If-None-Match`; none when it is missing. The one way the site bucket is read: the keys
+/// [`serve::site_keys`] gives, in order (`_private/<key>` first with a session, never without
+/// one; never a `_pigeon/` key). What comes from `_private/`, and anything sent to a visitor with
+/// a session, is `private, no-store`. With `sign_in`, the page (a 404's) carries that link.
+async fn site_object(
     s: &Served,
     req: &Request,
     env: &Env,
     key: &str,
     status: u16,
-    gated: bool,
+    session: bool,
+    sign_in: Option<&str>,
 ) -> Result<Option<Response>> {
-    let bucket = site_bucket(env, s, gated)?;
+    let bucket = site_bucket(env)?;
     let etag = req.headers().get("if-none-match")?;
-    let mut get = bucket.get(key);
-    if let (Some(tag), 200) = (&etag, status) {
-        get = get.only_if(Conditional {
-            etag_does_not_match: Some(tag.trim_matches('"').to_owned()),
-            ..Default::default()
-        });
-    }
-    let Some(obj) = get.execute().await? else {
-        return Ok(None);
-    };
-    let headers = object_headers(s, &obj, key, behind_lender(s, req))?;
-    let head = req.method() == Method::Head;
-    match obj.body() {
-        // An object without a body answered a condition: not modified.
-        None => Ok(Some(
-            Response::empty()?.with_status(304).with_headers(headers),
-        )),
-        Some(_) if head => Ok(Some(
-            Response::empty()?.with_status(status).with_headers(headers),
-        )),
-        Some(body) => Ok(Some(
-            Response::from_body(body.response_body()?)?
+    for k in serve::site_keys(key, session) {
+        let mut get = bucket.get(&k);
+        if let (Some(tag), 200) = (&etag, status) {
+            get = get.only_if(Conditional {
+                etag_does_not_match: Some(tag.trim_matches('"').to_owned()),
+                ..Default::default()
+            });
+        }
+        let Some(obj) = get.execute().await? else {
+            continue;
+        };
+        let private = session || k.starts_with(pigeon_web::PRIVATE_PREFIX);
+        let headers = object_headers(s, &obj, key, private || behind_lender(s, req))?;
+        let head = req.method() == Method::Head;
+        return Ok(Some(match (obj.body(), sign_in) {
+            // An object without a body answered a condition: not modified.
+            (None, _) => Response::empty()?.with_status(304).with_headers(headers),
+            (Some(_), _) if head => Response::empty()?.with_status(status).with_headers(headers),
+            (Some(body), Some(href)) => {
+                let html = String::from_utf8_lossy(&body.bytes().await?).into_owned();
+                headers.delete("etag")?;
+                Response::ok(pigeon_web_routes::handoff::with_link(&html, href))?
+                    .with_status(status)
+                    .with_headers(headers)
+            }
+            (Some(body), None) => Response::from_body(body.response_body()?)?
                 .with_status(status)
                 .with_headers(headers),
-        )),
+        }));
     }
+    Ok(None)
 }
 
-/// The 404: a lent name's fixed one, or a lender's with the site's 404 page when `with_page`.
+/// The 404: a lent name's fixed one, or a lender's with the site's 404 page when `with_page`
+/// (read as any page is, for the visitor), with the sign-in link `sign_in`.
 async fn not_found(
     s: &Served,
     req: &Request,
     env: &Env,
     with_page: bool,
-    gated: bool,
+    sign_in: Option<&str>,
+    session: bool,
 ) -> Result<Response> {
-    if with_page && let Some(r) = object(s, req, env, serve::NOT_FOUND_PAGE, 404, gated).await? {
+    if with_page
+        && let Some(r) =
+            site_object(s, req, env, serve::NOT_FOUND_PAGE, 404, session, sign_in).await?
+    {
         return Ok(r);
     }
     if behind_lender(s, req) {
@@ -342,8 +358,14 @@ async fn not_found(
     Ok(Response::ok("Not found")?.with_status(404).with_headers(h))
 }
 
-/// What the site answers for a decision about it.
-async fn site(s: &Served, req: &Request, env: &Env, d: Decision) -> Result<Response> {
+/// What the site answers for a decision about it, for visitor `v` (decided before any read).
+async fn site(
+    s: &Served,
+    req: &Request,
+    env: &Env,
+    d: Decision,
+    v: &serve::Visitor,
+) -> Result<Response> {
     match d {
         Decision::MethodNotAllowed => {
             let h = Headers::new();
@@ -355,22 +377,41 @@ async fn site(s: &Served, req: &Request, env: &Env, d: Decision) -> Result<Respo
             status,
             cache,
         } => redirect(s, &location, status, &cache),
+        Decision::SignIn { location } => redirect(s, &location, 302, "no-store"),
         Decision::Version => Response::from_json(&serde_json::json!({
             "space": s.id(),
             "routes": s.routes_digest,
             "worker": env!("CARGO_PKG_VERSION"),
         })),
-        Decision::NotFound { page } => not_found(s, req, env, page, false).await,
-        Decision::Object { key, index, gated } => {
-            if let Some(r) = object(s, req, env, &key, 200, gated).await? {
+        Decision::NotFound { page, sign_in } => {
+            not_found(s, req, env, page, sign_in.as_deref(), v.session).await
+        }
+        Decision::Object { key, index } => {
+            if let Some(r) = site_object(s, req, env, &key, 200, v.session, None).await? {
                 return Ok(r);
             }
-            if let Some(dir) = index
-                && site_bucket(env, s, gated)?.head(&dir.key).await?.is_some()
-            {
-                return redirect(s, &dir.location, 301, "public, max-age=3600");
+            if let Some(dir) = index {
+                let bucket = site_bucket(env)?;
+                for k in serve::site_keys(&dir.key, v.session) {
+                    if bucket.head(&k).await?.is_some() {
+                        // Signed in, the directory may be a private one: kept by no cache.
+                        let cache = if v.session {
+                            "private, no-store"
+                        } else {
+                            "public, max-age=3600"
+                        };
+                        return redirect(s, &dir.location, 301, cache);
+                    }
+                }
             }
-            not_found(s, req, env, true, gated).await
+            let path = path_and_query(req)?;
+            match serve::on_miss(&s.gate, v, &path) {
+                Decision::SignIn { location } => redirect(s, &location, 302, "no-store"),
+                Decision::NotFound { page, sign_in } => {
+                    not_found(s, req, env, page, sign_in.as_deref(), v.session).await
+                }
+                _ => not_found(s, req, env, true, None, v.session).await,
+            }
         }
         // The gate's decisions are a borrower's, answered before the site.
         Decision::Gate
@@ -382,10 +423,20 @@ async fn site(s: &Served, req: &Request, env: &Env, d: Decision) -> Result<Respo
         | Decision::Mail => {
             let method = req.method().to_string();
             let path = req.path();
-            let p = serve::borrower_page(&d, &method, &path).unwrap_or_else(serve::refused);
+            let p = serve::borrower_page(&d, &method, &path, &s.gate.paths)
+                .unwrap_or_else(serve::refused);
             page(&p, method == "HEAD")
         }
     }
+}
+
+/// The request's path with its `?query`.
+fn path_and_query(req: &Request) -> Result<String> {
+    let url = req.url()?;
+    Ok(match url.query() {
+        Some(q) => format!("{}?{q}", url.path()),
+        None => url.path().to_owned(),
+    })
 }
 
 #[event(fetch)]
@@ -534,7 +585,7 @@ async fn lender(
         {
             return own_lease(req, env, s, cfg, &host, &path, ctx, arrived).await;
         }
-        return lent(req, env, &table, &host, &path, arrived).await;
+        return lent(req, env, &table, &host, &path, arrived, &s.gate.paths).await;
     }
     // The lender's own console, on each of its names (plan.md L4).
     if let Some(cfg) = &s.console
@@ -543,9 +594,102 @@ async fn lender(
     {
         return lender_console(req, env, s, cfg, &host, &path, ctx, arrived).await;
     }
+    // The site's session handoff, on a site host that is not a console name (plan.md W2).
+    if lend::bare(&path).starts_with(handoff::PREFIX) {
+        return site_handoff(req, env, s, &host, &path).await;
+    }
     let method = req.method().to_string();
-    let d = serve::decide(&s.routes, s.primary(), &method, &host, &path);
-    site(s, &req, env, d).await
+    // Who asks is decided first, from the cookie alone: no site object is read before it.
+    let v = visitor(env, s, &req, &host).await?;
+    let d = serve::decide(&s.routes, s.primary(), &method, &host, &path, &v, &s.gate);
+    site(s, &req, env, d, &v).await
+}
+
+/// Who asks for the site on `host`: signed in by the console's session on a console name, by
+/// a site session (`web.routes::handoff`) on the space's other hosts. Only a request with a
+/// cookie is looked up; a headless console, or none, signs nobody in.
+async fn visitor(env: &Env, s: &Served, req: &Request, host: &str) -> Result<serve::Visitor> {
+    let console_host = s.console.as_ref().is_some_and(|c| c.party(host).is_some());
+    let mut v = serve::Visitor {
+        session: false,
+        console_host,
+    };
+    let Some(cfg) = s.console.as_ref().filter(|c| !c.headless()) else {
+        return Ok(v);
+    };
+    let Some(cookie) = req.headers().get("cookie")? else {
+        return Ok(v);
+    };
+    let stores = Stores::of(env, s)?;
+    let console = console_of(cfg, env, &stores).on(host);
+    let now = now_ms();
+    v.session = if console_host {
+        match console::cookie_value(Some(&cookie)) {
+            Some(id) => console.session_of(id, now).await.is_some(),
+            None => false,
+        }
+    } else {
+        console
+            .site_session_of(Some(&cookie), host, now)
+            .await
+            .is_some()
+    };
+    Ok(v)
+}
+
+/// The handoff's paths on a site host (`web.routes::handoff`): sign-in sends the visitor to the
+/// console's gate; the session endpoint takes a ticket and sets the site session; sign-out ends
+/// it. Anything else under the prefix, or a host the space issues no site session for, is the
+/// site's 404.
+async fn site_handoff(
+    req: Request,
+    env: &Env,
+    s: &Served,
+    host: &str,
+    path: &str,
+) -> Result<Response> {
+    let v = serve::Visitor::default();
+    let nothing = |req: Request| async move {
+        let d = serve::Decision::NotFound {
+            page: true,
+            sign_in: None,
+        };
+        site(s, &req, env, d, &v).await
+    };
+    let Some(cfg) = s.console.as_ref().filter(|c| !c.headless()) else {
+        return nothing(req).await;
+    };
+    let names = cfg.names();
+    let host = pigeon_web_routes::names::normal_host(host);
+    if !serve::site_hosts(&s.routes, &names).contains(&host) {
+        return nothing(req).await;
+    }
+    let method = req.method().to_string().to_ascii_uppercase();
+    let get = method == "GET" || method == "HEAD";
+    let cookie = req.headers().get("cookie")?;
+    let stores = Stores::of(env, s)?;
+    let console = console_of(cfg, env, &stores).on(&host);
+    let kit = kit_env()?;
+    let answer = match lend::bare(path) {
+        handoff::SIGN_IN if get => {
+            let next = handoff::param(path, "next").unwrap_or_default();
+            console::site::Handoff::Go(handoff::to_console(&cfg.rp.id, &s.gate.paths, &host, &next))
+        }
+        handoff::SESSION if get => console.site_session(path, &host, &kit).await,
+        handoff::SIGN_OUT if get || method == "POST" => {
+            console.site_sign_out(cookie.as_deref()).await
+        }
+        _ => console::site::Handoff::Nothing,
+    };
+    match answer {
+        console::site::Handoff::Go(location) => redirect(s, &location, 302, "no-store"),
+        console::site::Handoff::Session { set_cookie, next } => {
+            let r = redirect(s, &next, 302, "no-store")?;
+            r.headers().set("set-cookie", &set_cookie)?;
+            Ok(r)
+        }
+        console::site::Handoff::Nothing => nothing(req).await,
+    }
 }
 
 /// A lent name, or one never given: the lease table answers. Every refusal and every gate
@@ -559,6 +703,7 @@ async fn lent(
     host: &str,
     path: &str,
     arrived: i64,
+    gate_paths: &routes_gate::Paths,
 ) -> Result<Response> {
     let cookie = req.headers().get("cookie")?.unwrap_or_default();
     let authorization = req.headers().get("authorization")?.unwrap_or_default();
@@ -571,7 +716,8 @@ async fn lent(
         _ => req.bytes().await.unwrap_or_default(),
     };
     let now = now_ms();
-    let p = match names::answer_for(
+    let p = match names::answer_at(
+        gate_paths,
         table,
         host,
         method.as_ref(),
@@ -587,8 +733,8 @@ async fn lent(
             return page(&routes_gate::json_page(&options), false);
         }
         a => {
-            let fixed =
-                serve::lender_page(&a, method.as_ref(), path).unwrap_or_else(serve::refused);
+            let fixed = serve::lender_page(&a, method.as_ref(), path, gate_paths)
+                .unwrap_or_else(serve::refused);
             if a.waits() {
                 floor(arrived).await;
             }
@@ -1206,9 +1352,11 @@ async fn console_answer(
         body,
     };
     // A headless console's passkeys are the decoy's: a fresh challenge, every verify and
-    // enrolment refused (`Passkeys for Console`). Signed in, the page goes to the console's.
-    let next = console_page.unwrap_or("/");
-    match routes_gate::endpoint(method, path) {
+    // enrolment refused (`Passkeys for Console`). Signed in, the page goes where the sign-in
+    // page was asked to go (its `?next=`, checked), else to the console's.
+    let next = routes_gate::next_param(path).unwrap_or_else(|| console_page.unwrap_or("/").into());
+    let next = next.as_str();
+    match s.gate.paths.endpoint(method, path) {
         Some("challenge") => {
             let options = console.challenge(&kit, host).await;
             return Ok(Answered::Yes(gate_json(&options, None)?));
@@ -1271,6 +1419,18 @@ async fn console_answer(
     }
     let owner = matches!(who, console::Who::Owner(_));
     let on_page = owner && Some(creq.bare()) == cfg.page;
+    // A ticket for a site host's session (plan.md W2): the owner's session here is the proof.
+    if let Some(r) = console
+        .site_ticket(
+            &who,
+            &creq,
+            &kit,
+            &serve::site_hosts(&s.routes, &cfg.names()),
+        )
+        .await
+    {
+        return Ok(Answered::Yes(reply(&r, method == "HEAD")?));
+    }
     // The trusted spaces are read for their view only, after the page.
     if owner && method == "GET" && creq.bare() == pigeon_web_console::host::PEERS {
         console.peers = console.peer_reads(&FetchWeb::of(env, s), &kit).await;
@@ -1347,7 +1507,7 @@ async fn lender_console(
         "GET" | "HEAD" => Vec::new(),
         _ => req.bytes().await.unwrap_or_default(),
     };
-    match serve::own_name(&method, path, cfg.headless()) {
+    match serve::own_name(&method, path, cfg.headless(), &s.gate.paths) {
         OwnName::Page(p) => return page(&p, method == "HEAD"),
         OwnName::Refused => return refuse(arrived).await,
         OwnName::Console => {}
@@ -1359,6 +1519,12 @@ async fn lender_console(
     .await?
     {
         Answered::Yes(r) => Ok(r),
+        // `unsigned = "redirect"`: a console path asked for without a session goes to sign in.
+        Answered::No { owner: false }
+            if s.gate.redirect && !cfg.headless() && matches!(method.as_str(), "GET" | "HEAD") =>
+        {
+            redirect(s, &s.gate.paths.sign_in(path), 302, "no-store")
+        }
         Answered::No { .. } | Answered::Refused => refuse(arrived).await,
     }
 }
@@ -1397,8 +1563,11 @@ async fn own_lease(
         Answered::Refused => return refuse(arrived).await,
         Answered::No { owner } => owner,
     };
-    let d = serve::decide_lent(&s.routes, &name, &method, path, session);
-    match serve::borrower_page(&d, &method, path) {
+    let d = serve::decide_lent(&s.routes, &name, &method, path, session, &s.gate);
+    if let Decision::SignIn { location } = &d {
+        return redirect(s, location, 302, "no-store");
+    }
+    match serve::borrower_page(&d, &method, path, &s.gate.paths) {
         Some(p) if p == serve::refused() => refuse(arrived).await,
         Some(p) => page(&p, method == "HEAD"),
         // No site is served on the own lease's name.
@@ -1433,7 +1602,7 @@ async fn borrower(mut req: Request, env: &Env, s: &Served, ctx: &Context) -> Res
     };
 
     let host = signed.host.clone();
-    if serve::decide_lent(&s.routes, &host, &method, &path, false) == Decision::Mail {
+    if serve::decide_lent(&s.routes, &host, &method, &path, false, &s.gate) == Decision::Mail {
         return handover(env, s, &signed, body).await;
     }
     let session = match console_answer(
@@ -1445,11 +1614,16 @@ async fn borrower(mut req: Request, env: &Env, s: &Served, ctx: &Context) -> Res
         Answered::Refused => return refuse_now(),
         Answered::No { owner } => owner,
     };
-    // Without a session: the sign-in page at its one path, everything else the one refusal.
-    let d = serve::decide_lent(&s.routes, &host, &method, &path, session);
-    match serve::borrower_page(&d, &method, &path) {
+    // Without a session: the sign-in page at its one path, everything else the one refusal (or,
+    // under `unsigned = "redirect"`, sent to sign in).
+    let d = serve::decide_lent(&s.routes, &host, &method, &path, session, &s.gate);
+    let v = serve::Visitor {
+        session,
+        console_host: true,
+    };
+    match serve::borrower_page(&d, &method, &path, &s.gate.paths) {
         Some(p) => page(&p, method == "HEAD"),
-        None => site(s, &req, env, d).await,
+        None => site(s, &req, env, d, &v).await,
     }
 }
 
@@ -2641,9 +2815,17 @@ impl crate::federation::Web for FetchWeb<'_> {
                     // The space's own lease is this Worker's console: nothing calls it from here.
                     return Err(format!("{url}: a call to the space's own name"));
                 }
-                lent(r, self.env, &table, &host, &path, now_ms())
-                    .await
-                    .map_err(e)?
+                lent(
+                    r,
+                    self.env,
+                    &table,
+                    &host,
+                    &path,
+                    now_ms(),
+                    &self.s.gate.paths,
+                )
+                .await
+                .map_err(e)?
             }
             None => Fetch::Request(r).send().await.map_err(e)?,
         };

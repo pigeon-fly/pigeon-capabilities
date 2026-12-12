@@ -16,8 +16,14 @@ same code, told apart by data.
 - A headless console (`console = "headless"`, `headless_problems`): each approver's platform
   trusted, each approver sharing `web.console.proposals` with the space (`[[share]]`, person
   `owner`, app `console`), and no site served behind the gate (a gated face, an `[[access]]`
-  row, the gated bucket), since a headless console signs nobody in. `Space::console_page` is
+  row), since a headless console signs nobody in. `Space::console_page` is
   the page's path when the settings serve it.
+- One site bucket (`site_buckets`, `spaces.host.bucket`): every `[[site]]` is published to
+  `[buckets] site`, one site per bucket, its private pages under `_private/`.
+- The gate (`gate_problems`, `spaces.host.gate`): `[gate] path` is a prefix
+  `web.routes::gate::prefix_problem` allows; a borrower's is its lender's (each `[lender]`
+  entry's `gate`, else `/_pigeon/gate/`), since the lender answers the sign-in page for the
+  name. A headless console with `unsigned = "redirect"` is noted: it signs nobody in.
 - `offer`, `resolve`: what the runtime carries (`site` and `email.receive`, inline; and
   `buckets.import`, inline, once the runtime passes its declaration: `LINKED_PARTS` meets its
   `buckets` and `buckets.s3`, as it meets site's `web`, `web.blocks` and `web.charts`).

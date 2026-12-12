@@ -23,8 +23,8 @@ client (docs/plan.md, H1). Depends on `spaces`, `spaces.names` and `spaces.plan`
   `seen` read for what it changes or removes (none for a step only the ledger takes; refused
   for an id not read, an adopted bucket gone, or a step not carried). A Worker's upload needs
   its modules: the host uploads it with `apply::worker_bindings` (`MAIL`, `SITE`,
-  `FORWARD_TO`), or with `[buckets]` `apply::bindings_for` (each bucket by its role: `SITE`,
-  `GATED`, `DATA`, `AUDIT`, and `CONTENT` when named; `FORWARD_TO`; the Durable Objects
+  `FORWARD_TO`), or with `[buckets]` `apply::bindings_for` (each bucket by its role: `SITE`
+  (the one site bucket), `DATA`, `AUDIT`, and `CONTENT` when named; `FORWARD_TO`; the Durable Objects
   `EXECUTOR` and, for a space importing buckets, `IMPORTER`). `apply::migration_for` makes
   each class once, in one migration to the last tag not reached yet (`v1`: `Executor`; `v2`:
   `Importer`), from the `migration_tag` the account read keeps.

@@ -21,8 +21,25 @@ anything unsigned and anything without a session; a refused federation call is t
 lender's refusals and gate endpoint answers wait for `MIN_REFUSAL_MS` (250 ms,
 `spaces.names::lend`) from the request's arrival, and it reads a request's body whatever the
 answer, so neither time nor an upload's progress tells a lease from a name never given. The
-sign-in page has one path, `/_pigeon/gate/`, answered alike on every name; after a passkey it
-goes to the console's page.
+sign-in page has one path, `/_pigeon/gate/` unless the settings' `[gate] path` puts it
+elsewhere under `/_pigeon/` (a borrower's is its lender's), answered alike on every name; after
+a passkey it goes to the page's `?next=` (a path on this host), else the console's page. Under
+`[gate] unsigned = "redirect"` a read that needs a session is sent there (`302`, with `next`)
+instead of refused; a lender still refuses a lent name it is not signed in for.
+
+The site is one bucket (`SITE`, `[buckets] site`): public files at their path, private ones
+under `_private/`, the runtime's own under `_pigeon/` (never served). Every read goes through
+`serve::site_keys`: without a session the public key alone, so `_private/` is never read; with
+one `_private/<key>` first, then `<key>`, answered `cache-control: private, no-store`. A miss,
+or an `[[access]]` path, without a session is the site's 404 page with a sign-in link (`refuse`,
+`[gate] site_link`) or a redirect to sign in (`redirect`), the same whether or not a private
+page is there. On a console's name the session is the gate's. On another site host the owner
+signs in through the console (`web.routes::handoff`, `console::site`): `/_pigeon/site/sign-in`
+sends to the console's gate, the console (its owner only, for the space's own site hosts) sends
+back a ticket signed with a key derived from `MINT_KEY`, good for 60 seconds, for that host,
+and spent once; `/_pigeon/site/session` trades it for a site session (`__Host-pigeon-site`, 12
+hours, kept under `_pigeon/console/site-sessions/`) and records it in the audit log;
+`/_pigeon/site/sign-out` ends it. Without `MINT_KEY` no ticket is issued.
 Proposals are approved only by the remote `approvers`, from their own platforms' consoles;
 a proposer's request or a federated call arms the executor's alarm. A console with a page
 refuses to approve, with a passkey here, a proposal that would make it headless: its

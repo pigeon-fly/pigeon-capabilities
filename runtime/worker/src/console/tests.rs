@@ -423,13 +423,14 @@ fn a_run_that_stopped_is_marked_failed_by_the_cron() {
     assert!(kept.outcome.unwrap().reason.unwrap().contains("stopped"));
 }
 
-/// The space with its buckets by role, on runtime 0.2: its site gated.
+/// The space with its buckets by role, on runtime 0.2: its site behind the gate, in the one site
+/// bucket.
 fn by_role() -> (String, String) {
     let record = RECORD
         .replace("worker = \"space\"", "worker = \"rough-pear\"")
         .replace(
             "bucket = \"space-site\"",
-            "bucket = \"rough-pear-gated-site\"\nbucket_override = true",
+            "bucket = \"rough-pear-site\"\nbucket_override = true",
         );
     let settings = r#"
 runtime = "0.2.0"
@@ -438,8 +439,7 @@ compatibility_date = "2026-11-01"
 console = true
 
 [buckets]
-public = "rough-pear-public-site"
-gated = "rough-pear-gated-site"
+site = "rough-pear-site"
 data = "rough-pear-data"
 audit = "rough-pear-data-audit"
 
@@ -461,12 +461,11 @@ fn the_alarm_runs_an_approved_proposal_on_buckets_by_role_and_audits_it() {
     let cfg =
         Config::new(&space, &record, &settings, None, "rough-pear.example.test").expect("config");
     let (data, mail, api) = (Memory::default(), Memory::default(), Api::default());
-    let (public, gated, audit) = (Memory::default(), Memory::default(), Memory::default());
+    let (site, audit) = (Memory::default(), Memory::default());
     let console = Console {
         mint_key: Some("parent".into()),
         buckets: vec![
-            ("rough-pear-public-site".into(), &public),
-            ("rough-pear-gated-site".into(), &gated),
+            ("rough-pear-site".into(), &site),
             ("rough-pear-data-audit".into(), &audit),
         ],
         audit: Some(&audit),
@@ -518,15 +517,14 @@ fn the_alarm_runs_an_approved_proposal_on_buckets_by_role_and_audits_it() {
 
     let said = block(console.alarm(&env(), &["00cc".to_owned()]));
     assert_eq!(said, ["proposal 00cc: Applied"], "{said:?}");
-    // The gated site in its bucket, nothing public; the host's objects in the data bucket.
+    // The site in the site bucket; the host's objects in the data bucket.
     assert_eq!(
-        gated.objects.borrow()["index.html"].0,
+        site.objects.borrow()["index.html"].0,
         b"<h1>hi</h1>".to_vec()
     );
-    assert!(public.objects.borrow().is_empty());
     assert!(data.objects.borrow().contains_key("_pigeon/ledger.json"));
     assert!(
-        !gated
+        !site
             .objects
             .borrow()
             .keys()
@@ -546,10 +544,10 @@ fn the_alarm_runs_an_approved_proposal_on_buckets_by_role_and_audits_it() {
         .iter()
         .map(|b| b["name"].as_str().unwrap())
         .collect();
-    for n in ["SITE", "GATED", "DATA", "AUDIT", "EXECUTOR", "PIGEON_SPACE"] {
+    for n in ["SITE", "DATA", "AUDIT", "EXECUTOR", "PIGEON_SPACE"] {
         assert!(names.contains(&n), "{names:?}");
     }
-    assert!(!names.contains(&"MAIL"));
+    assert!(!names.contains(&"MAIL") && !names.contains(&"GATED"));
     assert_eq!(
         meta["migrations"],
         json!({"new_tag": "v1", "new_sqlite_classes": ["Executor"]})
@@ -579,12 +577,11 @@ fn the_read_after_an_apply_uses_the_texts_it_applied() {
     let cfg =
         Config::new(&space, &record, &settings, None, "rough-pear.example.test").expect("config");
     let (data, mail, api) = (Memory::default(), Memory::default(), Api::default());
-    let (public, gated, audit) = (Memory::default(), Memory::default(), Memory::default());
+    let (site, audit) = (Memory::default(), Memory::default());
     let console = Console {
         mint_key: Some("parent".into()),
         buckets: vec![
-            ("rough-pear-public-site".into(), &public),
-            ("rough-pear-gated-site".into(), &gated),
+            ("rough-pear-site".into(), &site),
             ("rough-pear-data-audit".into(), &audit),
         ],
         audit: Some(&audit),

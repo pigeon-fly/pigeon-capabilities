@@ -50,6 +50,10 @@ pub struct HostSettings {
     /// The audit bucket's lock; with `[buckets]` only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit: Option<Audit>,
+    /// How the hosts answer a request that needs a session before sign-in ([`Gate`]); unset:
+    /// the gate at [`GATE_PATH`], refusing, the site's 404 page linking to sign-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate: Option<Gate>,
     /// The R2 bucket received mail is stored in.
     #[serde(default)]
     pub mail_bucket: String,
@@ -224,15 +228,16 @@ impl<'de> Deserialize<'de> for ConsoleMode {
 
 /// A space's buckets by what may be read from them; the Worker binds each under its role's
 /// name, so a path that may not read a bucket holds no handle on it (plan.md, "R3").
+///
+/// Runtime 0.14 keeps a site in one bucket (plan.md W1): `site`, in place of the `public` and
+/// `gated` pair. What is private is told by its key (`_private/`), not by its bucket. Settings
+/// that still name the pair are refused, with what to write instead.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, try_from = "BucketsText")]
 pub struct Buckets {
-    /// `SITE`: the public site's build and nothing else; the only bucket the public serving
-    /// path reads.
-    pub public: String,
-    /// `GATED`: a site served only behind the gate or an `[[access]]` row, read after the
-    /// session check.
-    pub gated: String,
+    /// `SITE`: the site's build, public files at their path and private ones under
+    /// `_private/`, and nothing else; the only bucket the serving path reads.
+    pub site: String,
     /// `DATA`: mail under [`MAIL_PREFIX`], the host's own objects under [`HOST_PREFIX`]: the
     /// ledger, manifests, uploads, the console's records and the stage. Never served.
     pub data: String,
@@ -249,6 +254,47 @@ pub struct Buckets {
     pub content: Option<String>,
 }
 
+/// `[buckets]` as written, before it is read as [`Buckets`]: the old pair is recognised so its
+/// refusal can say what to write instead.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BucketsText {
+    #[serde(default)]
+    site: Option<String>,
+    #[serde(default)]
+    public: Option<String>,
+    #[serde(default)]
+    gated: Option<String>,
+    data: String,
+    audit: String,
+    #[serde(default)]
+    content: Option<String>,
+}
+
+/// What [`Buckets`] says to settings that still name `public` and `gated`.
+pub const OLD_BUCKETS: &str = "[buckets] `public` and `gated` are one bucket since runtime \
+     0.14: write `site = \"<space>-site\"` in their place, and the same bucket as the \
+     record's [[site]] `bucket`. What is private is kept under `_private/` in it. The old \
+     buckets are left as they are; deleting them is a proposal of its own";
+
+impl TryFrom<BucketsText> for Buckets {
+    type Error = String;
+    fn try_from(t: BucketsText) -> Result<Self, String> {
+        if t.public.is_some() || t.gated.is_some() {
+            return Err(OLD_BUCKETS.to_owned());
+        }
+        let site = t
+            .site
+            .ok_or("[buckets] needs `site`: the bucket the site is kept and served from")?;
+        Ok(Buckets {
+            site,
+            data: t.data,
+            audit: t.audit,
+            content: t.content,
+        })
+    }
+}
+
 /// Where mail is kept in the data bucket.
 pub const MAIL_PREFIX: &str = "mail/";
 /// Where the host keeps its own objects in the data bucket (as in a site bucket before).
@@ -260,8 +306,7 @@ pub const TRUST_KEY_PUB: &str = "_pigeon/trust-key.pub";
 /// What a bucket is bound as in the Worker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Role {
-    Public,
-    Gated,
+    Site,
     Data,
     Audit,
     Content,
@@ -271,8 +316,7 @@ impl Role {
     /// The key in `[buckets]`.
     pub fn word(self) -> &'static str {
         match self {
-            Role::Public => "public",
-            Role::Gated => "gated",
+            Role::Site => "site",
             Role::Data => "data",
             Role::Audit => "audit",
             Role::Content => "content",
@@ -282,8 +326,7 @@ impl Role {
     /// The binding's name.
     pub fn binding(self) -> &'static str {
         match self {
-            Role::Public => "SITE",
-            Role::Gated => "GATED",
+            Role::Site => "SITE",
             Role::Data => "DATA",
             Role::Audit => "AUDIT",
             Role::Content => "CONTENT",
@@ -292,12 +335,11 @@ impl Role {
 }
 
 impl Buckets {
-    /// Each bucket with its role, in binding order: the four every host keeps, then the
+    /// Each bucket with its role, in binding order: the three every host keeps, then the
     /// content bucket when it is named.
     pub fn all(&self) -> Vec<(Role, &str)> {
         let mut v = vec![
-            (Role::Public, self.public.as_str()),
-            (Role::Gated, self.gated.as_str()),
+            (Role::Site, self.site.as_str()),
             (Role::Data, self.data.as_str()),
             (Role::Audit, self.audit.as_str()),
         ];
@@ -332,6 +374,58 @@ pub struct Audit {
     pub retention_days: Option<u32>,
 }
 
+/// Where the gate's sign-in page lives when `[gate] path` does not say (`web.routes`'
+/// `gate::PATH`).
+pub const GATE_PATH: &str = "/_pigeon/gate/";
+
+/// `[gate]`: how the space's hosts answer a request that needs a session before the visitor
+/// has one (plan.md W2).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gate {
+    /// The sign-in page's prefix, under `/_pigeon/` ([`GATE_PATH`] by default). A borrower's
+    /// is its lenders': the lender answers the page at its own.
+    #[serde(default = "gate_path")]
+    pub path: String,
+    /// What a request that needs a session gets without one ([`Unsigned`]).
+    #[serde(default)]
+    pub unsigned: Unsigned,
+    /// With `unsigned = "refuse"`: the site's 404 page links to sign-in. Default true.
+    #[serde(default = "yes")]
+    pub site_link: bool,
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Gate {
+            path: gate_path(),
+            unsigned: Unsigned::Refuse,
+            site_link: true,
+        }
+    }
+}
+
+fn gate_path() -> String {
+    GATE_PATH.to_owned()
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// What a request that needs a session (a console path, a private site path, a path of a host
+/// whose face is the gate) gets without one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unsigned {
+    /// The one empty 404, as for a name never given; a private site path the site's 404 page
+    /// (with a sign-in link when `site_link`). The default: nothing says a session would help.
+    #[default]
+    Refuse,
+    /// `302` to the gate's page with `next` the path and query asked for.
+    Redirect,
+}
+
 /// The lender, as a borrower pins it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -347,6 +441,11 @@ pub struct LenderPin {
     /// made it (then the Worker refuses every request).
     #[serde(default)]
     pub key: String,
+    /// The lender's gate path, when it is not [`GATE_PATH`]: the lender answers the sign-in
+    /// page at its own path for the lent name, so the borrower's `[gate] path` must be the
+    /// same (`spaces.host` checks it). Unset: the lender's is the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate: Option<String>,
 }
 
 impl LenderPin {
@@ -430,9 +529,19 @@ impl HostSettings {
         }
     }
 
+    /// The gate as the settings say, or its defaults ([`Gate`]).
+    pub fn gate(&self) -> Gate {
+        self.gate.clone().unwrap_or_default()
+    }
+
+    /// The bucket a site is kept and served from, with `[buckets]`.
+    pub fn site_bucket(&self) -> Option<&str> {
+        self.buckets.as_ref().map(|b| b.site.as_str())
+    }
+
     /// The buckets the host keeps beside its record's sites: the mail bucket, or each of
-    /// `[buckets]` that no site in `sites` holds (a public or gated bucket no site uses yet is
-    /// made empty, so a site can move in without a new binding).
+    /// `[buckets]` that no site in `sites` holds (a site bucket no site uses yet is made empty,
+    /// so a site can move in without a new binding).
     pub fn host_buckets<'a>(&self, sites: impl IntoIterator<Item = &'a str>) -> Vec<String> {
         let sites: Vec<&str> = sites.into_iter().collect();
         match &self.buckets {
@@ -664,6 +773,24 @@ impl HostSettings {
             && !crate::check::dns_name(n)
         {
             err(format!("`console_name` `{n}` is not a lowercase DNS name"));
+        }
+        if let Some(g) = &self.gate
+            && !(g.path.starts_with("/_pigeon/") && g.path.ends_with('/') && g.path.len() > 9)
+        {
+            err(format!(
+                "[gate] path `{}` is a prefix under /_pigeon/, ending with /",
+                g.path
+            ));
+        }
+        for l in &self.lender {
+            if let Some(p) = &l.gate
+                && !(p.starts_with("/_pigeon/") && p.ends_with('/') && p.len() > 9)
+            {
+                err(format!(
+                    "[lender] {} gate `{p}` is a prefix under /_pigeon/, ending with /",
+                    l.name
+                ));
+            }
         }
         if !self.bundle.is_empty() && self.runtime.is_empty() {
             err("`bundle` pins a runtime's bundle: `runtime` names its version".into());

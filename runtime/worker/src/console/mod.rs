@@ -46,6 +46,7 @@ pub mod proposals;
 pub mod run;
 pub mod runs;
 pub mod secrets;
+pub mod site;
 pub mod writes;
 
 use pigeon_cloud_cloudflare::machine::executor::Executor;

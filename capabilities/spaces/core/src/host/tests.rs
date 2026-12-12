@@ -91,8 +91,7 @@ compatibility_date = "2026-11-01"
 console = true
 
 [buckets]
-public = "rough-pear-public-site"
-gated = "rough-pear-gated-site"
+site = "rough-pear-site"
 data = "rough-pear-data"
 audit = "rough-pear-data-audit"
 
@@ -121,7 +120,8 @@ fn buckets_by_role_keep_the_host_s_objects_in_the_data_bucket() {
     assert_eq!(s.manifest.key, "_pigeon/site-manifest.json");
     assert_eq!(s.uploads.bucket, "rough-pear-data");
     assert_eq!(s.audit, Some(Audit::default()));
-    assert_eq!(b.role("rough-pear-gated-site"), Some(Role::Gated));
+    assert_eq!(b.role("rough-pear-site"), Some(Role::Site));
+    assert_eq!(s.site_bucket(), Some("rough-pear-site"));
     assert_eq!(
         b.role("rough-pear-data-audit").map(Role::binding),
         Some("AUDIT")
@@ -152,12 +152,9 @@ fn buckets_by_role_refuse_their_old_locations_and_a_bucket_twice() {
     );
     assert!(HostSettings::parse(PATH, &with_mail).is_err());
     let with_ledger =
-        format!("{BY_ROLE}\n[ledger]\nbucket = \"rough-pear-public-site\"\nkey = \"l.json\"\n");
+        format!("{BY_ROLE}\n[ledger]\nbucket = \"rough-pear-site\"\nkey = \"l.json\"\n");
     assert!(HostSettings::parse(PATH, &with_ledger).is_err());
-    let twice = BY_ROLE.replace(
-        "gated = \"rough-pear-gated-site\"",
-        "gated = \"rough-pear-public-site\"",
-    );
+    let twice = BY_ROLE.replace("data = \"rough-pear-data\"", "data = \"rough-pear-site\"");
     assert!(HostSettings::parse(PATH, &twice).is_err());
     let bad = BY_ROLE.replace("rough-pear-data-audit", "Rough_Audit");
     assert!(HostSettings::parse(PATH, &bad).is_err());
@@ -249,7 +246,7 @@ fn a_content_bucket_is_optional_and_without_it_the_data_bucket_is_the_content_bu
     // B10: the imports go into the data bucket, bound as `DATA`.
     assert_eq!(without.content_bucket(), Some("rough-pear-data"));
     assert_eq!(without.content_role(), Some(Role::Data));
-    assert_eq!(without.buckets.as_ref().map(|b| b.all().len()), Some(4));
+    assert_eq!(without.buckets.as_ref().map(|b| b.all().len()), Some(3));
     assert!(!without.to_toml().expect("toml").contains("content"));
 
     let with = BY_ROLE.replace(
@@ -267,7 +264,7 @@ fn a_content_bucket_is_optional_and_without_it_the_data_bucket_is_the_content_bu
     );
     // Made beside the others when no site holds it.
     assert!(
-        s.host_buckets(["rough-pear-gated-site"])
+        s.host_buckets(["rough-pear-site"])
             .contains(&"rough-pear-content".to_owned())
     );
     // Everything else follows from `data`, as before.
@@ -280,8 +277,8 @@ fn a_content_bucket_is_optional_and_without_it_the_data_bucket_is_the_content_bu
     let twice = with.replace("\"rough-pear-content\"", "\"rough-pear-data\"");
     let e = HostSettings::parse(PATH, &twice).expect_err("the data bucket twice");
     assert!(e.to_string().contains("Leave `content` out"), "{e}");
-    let gated = with.replace("\"rough-pear-content\"", "\"rough-pear-gated-site\"");
-    let e = HostSettings::parse(PATH, &gated).expect_err("the gated bucket twice");
+    let site = with.replace("\"rough-pear-content\"", "\"rough-pear-site\"");
+    let e = HostSettings::parse(PATH, &site).expect_err("the site bucket twice");
     assert!(e.to_string().contains("twice: one bucket, one role"), "{e}");
     let bad = with.replace("\"rough-pear-content\"", "\"Rough_Content\"");
     assert!(HostSettings::parse(PATH, &bad).is_err());
@@ -382,4 +379,73 @@ fn registry_console_name_and_lend_by_full_host() {
     assert!(HostSettings::parse(PATH, &no_key).is_ok());
     let bad_space = text.replace("space = \"home-a\"", "space = \"Home A\"");
     assert!(HostSettings::parse(PATH, &bad_space).is_err());
+}
+
+#[test]
+fn the_old_bucket_pair_is_refused_with_what_to_write() {
+    let old = BY_ROLE.replace(
+        "site = \"rough-pear-site\"",
+        "public = \"rough-pear-public-site\"\ngated = \"rough-pear-gated-site\"",
+    );
+    let e = HostSettings::parse(PATH, &old).expect_err("the old pair");
+    let e = e.to_string();
+    assert!(e.contains("one bucket since runtime 0.14"), "{e}");
+    assert!(e.contains("site = \"<space>-site\""), "{e}");
+    // One of the pair alone, or beside `site`, is refused the same.
+    let one = BY_ROLE.replace("site = ", "public = ");
+    assert!(HostSettings::parse(PATH, &one).is_err());
+    let both = BY_ROLE.replace(
+        "site = \"rough-pear-site\"",
+        "site = \"rough-pear-site\"\ngated = \"rough-pear-gated-site\"",
+    );
+    let e = HostSettings::parse(PATH, &both).expect_err("site and gated");
+    assert!(e.to_string().contains("one bucket since"), "{e}");
+    // `site` is needed.
+    let none = BY_ROLE.replace("site = \"rough-pear-site\"\n", "");
+    let e = HostSettings::parse(PATH, &none).expect_err("no site");
+    assert!(e.to_string().contains("needs `site`"), "{e}");
+}
+
+#[test]
+fn the_gate_defaults_to_refusing_at_its_path_with_a_link() {
+    let s = HostSettings::parse(PATH, BY_ROLE).expect("settings");
+    assert_eq!(s.gate, None);
+    let g = s.gate();
+    assert_eq!(g.path, GATE_PATH);
+    assert_eq!(g.unsigned, Unsigned::Refuse);
+    assert!(g.site_link);
+    assert!(!s.to_toml().expect("toml").contains("[gate]"));
+
+    let with = format!("{BY_ROLE}\n[gate]\nunsigned = \"redirect\"\n");
+    let s = HostSettings::parse(PATH, &with).expect("settings");
+    assert_eq!(s.gate().unsigned, Unsigned::Redirect);
+    assert_eq!(s.gate().path, GATE_PATH);
+    assert!(s.gate().site_link);
+    let again = HostSettings::parse(PATH, &s.to_toml().expect("toml")).expect("round trip");
+    assert_eq!(again, s);
+
+    let all = format!(
+        "{BY_ROLE}\n[gate]\npath = \"/_pigeon/door/\"\nunsigned = \"refuse\"\nsite_link = false\n"
+    );
+    let g = HostSettings::parse(PATH, &all).expect("settings").gate();
+    assert_eq!(
+        (g.path.as_str(), g.unsigned, g.site_link),
+        ("/_pigeon/door/", Unsigned::Refuse, false)
+    );
+    for bad in [
+        "unsigned = \"maybe\"",
+        "path = \"/gate/\"",
+        "path = \"/_pigeon/gate\"",
+        "path = \"/_pigeon/\"",
+        "sign_in = true",
+    ] {
+        let text = format!("{BY_ROLE}\n[gate]\n{bad}\n");
+        assert!(HostSettings::parse(PATH, &text).is_err(), "{bad}");
+    }
+    // A lender's gate, as a borrower pins it.
+    let pinned = BY_ROLE.replace("key = \"\"", "key = \"\"\ngate = \"/_pigeon/door/\"");
+    let s = HostSettings::parse(PATH, &pinned).expect("settings");
+    assert_eq!(s.lenders()[0].gate.as_deref(), Some("/_pigeon/door/"));
+    let bad = BY_ROLE.replace("key = \"\"", "key = \"\"\ngate = \"/door/\"");
+    assert!(HostSettings::parse(PATH, &bad).is_err());
 }

@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.6.0"
+breaking = true
+summary = "One site bucket (spaces 0.10.0). A `[[site]]`'s bucket must be `[buckets] site` (`spaces.host.bucket`), one site per bucket; a site behind the gate or an `[[access]]` row is published to it too, its private pages under `_private/`. The plan makes and binds `site`, `data` and `audit` (no `GATED`). `gate_problems` (`spaces.host.gate`): `[gate] path` holds `web.routes::gate::prefix_problem`, and a borrower's is its lender's (each `[lender]` entry's `gate`, else the default), since the lender answers the sign-in page for the name; a headless console with `unsigned = \"redirect\"` is noted (it signs nobody in)."
+migration = "A record whose `[[site]] bucket` was `[buckets] gated`, or anything but `[buckets] site`, now names the site bucket. Callers matching codes add `spaces.host.gate`."
+
+[[entry]]
 version = "0.5.1"
 summary = "Builds against spaces.names 0.4.0. A lease's origin and whether its borrower holds it are read for its own row, by its label and zone (`[lend.\"<label>.<zone>\"]`, then the label), not for the first row of its label: two zones may lend one label."
 
