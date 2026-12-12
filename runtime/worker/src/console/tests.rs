@@ -317,6 +317,7 @@ fn the_cron_reads_the_account_and_an_approved_proposal_is_applied() {
         approval: None,
         outcome: None,
         write: None,
+        git_token: None,
     };
     p.approval = Some(Approval {
         person: "owner".into(),
@@ -409,6 +410,7 @@ fn a_run_that_stopped_is_marked_failed_by_the_cron() {
         approval: None,
         outcome: None,
         write: None,
+        git_token: None,
     };
     block(put_json(&site, &at::proposal("00bb"), &p)).unwrap();
     let said = block(console.scheduled(&env()));
@@ -507,6 +509,7 @@ fn the_alarm_runs_an_approved_proposal_on_buckets_by_role_and_audits_it() {
         approval: None,
         outcome: None,
         write: None,
+        git_token: None,
     };
     p.approval = Some(Approval {
         person: "owner".into(),
@@ -624,6 +627,7 @@ fn the_read_after_an_apply_uses_the_texts_it_applied() {
         approval: None,
         outcome: None,
         write: None,
+        git_token: None,
     };
     p.approval = Some(Approval {
         person: "owner".into(),
@@ -669,6 +673,7 @@ fn a_decision_is_audited_without_values() {
         approval: None,
         outcome: None,
         write: None,
+        git_token: None,
     };
     let r = super::proposals::decision_record(&p, "wbp-1", "owner", false, NOW);
     let v = serde_json::to_value(&r).unwrap();
@@ -713,6 +718,7 @@ fn a_stopped_run_is_applied_after_the_worker_s_own_upload_and_says_how_far_a_pub
         approval: None,
         outcome: None,
         write: None,
+        git_token: None,
     };
     // One whose plan uploads the Worker, which carries its bundle; one whose plan does not.
     let up = running("00ee", vec!["upload a new version of Worker space".into()]);
@@ -887,6 +893,7 @@ fn a_proposer_reads_the_status_of_its_proposals_and_the_worker() {
             approval: None,
             outcome: None,
             write: None,
+            git_token: None,
         };
         block(put_json(&site, &at::proposal(id), &p)).unwrap();
     }
@@ -960,6 +967,7 @@ fn a_proposer_key_s_label_is_shown_beside_its_proposals() {
             approval: None,
             outcome: None,
             write: None,
+            git_token: None,
         };
         block(put_json(&site, &at::proposal(pid), &p)).unwrap();
     }
@@ -1227,6 +1235,7 @@ fn a_proposal_that_makes_the_console_headless_is_not_approved_here() {
         approval: None,
         outcome: None,
         write: None,
+        git_token: None,
     };
     block(put_json(
         &site,
@@ -1432,7 +1441,8 @@ fn the_status_lists_the_features_the_command_line_may_use() {
             "secret",
             "delegated",
             "secret_remote",
-            "restart"
+            "restart",
+            "git"
         ])
     );
 }
@@ -1461,6 +1471,7 @@ fn past(n: i64, status: Status) -> Proposal {
         approval: None,
         outcome: None,
         write: None,
+        git_token: None,
     }
 }
 
@@ -1746,6 +1757,7 @@ fn older_pages_and_settings_are_read_when_opened() {
 }
 
 mod clear_slot;
+mod git;
 mod names;
 mod runs;
 mod writes;

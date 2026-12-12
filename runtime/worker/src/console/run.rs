@@ -201,7 +201,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .map(|a| a.person.clone())
             .unwrap_or_default();
         let offer = self.offer_for(&p.inputs).await;
-        let outcome = if self.mint_key.is_none() {
+        let outcome = if p.git_token.is_some() {
+            // A git token's proposal applies nothing: its proposer claims the token.
+            self.run_git_token(&p, env.now_ms)
+        } else if self.mint_key.is_none() {
             let mut o = Outcome::started(env.now_ms);
             o.reason = Some(format!(
                 "no parent key: the owner puts {} into the Worker",

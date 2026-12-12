@@ -32,7 +32,9 @@ needs.
 - `proposal`: a proposal as the executor keeps it (`Proposal`: its inputs, the digest and
   lines planned on arrival, its `Status`, the owner's `Approval`, the run's `Outcome`), at most
   `MAX_PENDING` waiting for `PROPOSAL_TTL_MS`; the executor's `Lock` (one run at a time,
-  `LOCK_MS`); how long challenges, staged objects and history are kept.
+  `LOCK_MS`); how long challenges, staged objects and history are kept. A proposal may carry,
+  in place of a host plan, a capability write (`write`) or a canonical git write token
+  (`git_token`, `GitToken`: its repository, lifetime, and when its proposer claimed it, once).
 
 Tools (read): `needs`, `mint_body`, `parse_name`, `sweep`, `ceiling`.
 

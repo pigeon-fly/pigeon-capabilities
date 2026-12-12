@@ -53,6 +53,9 @@
 //!   bucket over R2's S3 API, with the keys the person gives in the environment, its snapshots
 //!   and content index kept in the OS's data folder, resumed within the space's pin
 //!   (`import`, plan.md B8).
+//! - `git token`, `git clone [dir]`, `git credential`: a space's git host in Artifacts
+//!   (plan.md A2, [`git`]): git tokens from its console with the proposer key, a write token
+//!   for the canonical repository only through the owner's passkey.
 //! - `proposer-key new [--label <text>]`: for a space with a console and `federation = true`
 //!   (headless, typically): a proposer key made here from the OS's randomness and printed
 //!   once, and the request (`web.console`'s `ProposerRequest`, only the key's hash) the owner
@@ -66,6 +69,7 @@
 //! replaces when unset), `CLOUDFLARE_ACCOUNT_ID` (for a `home` record whose settings name no
 //! account), `FORWARD_TO`, `PIGEON_PROPOSE_KEY`.
 
+mod git;
 mod http;
 mod import;
 mod site;
@@ -221,6 +225,10 @@ enum Command {
     /// [buckets] content names one), PIGEON_SOURCE_KEY_ID and PIGEON_SOURCE_SECRET for a
     /// bucket source.
     Import(Box<import::command::ImportArgs>),
+    /// A space's git host in Artifacts (plan.md A2): git tokens, a clone with the work fork
+    /// as `work`, and git's credential helper. Sent with the proposer key, as `propose`.
+    #[command(subcommand)]
+    Git(git::GitCommand),
 }
 
 #[derive(Subcommand)]
@@ -1907,6 +1915,7 @@ async fn main() -> Result<()> {
                  passkey when the browser asks."
             );
         }
+        Command::Git(cmd) => git::run(&root, cmd).await?,
         Command::Import(args) => {
             let import::command::ImportArgs { sub, start } = *args;
             match sub {
