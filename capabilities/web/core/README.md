@@ -25,7 +25,10 @@ Component `web`, layer 1 (Core).
   `row`, the default, or `stacked`), `meta_labels` (`MetaLabels`: `tags`, `place`, `name`;
   `of(item)` the label, `Category`, `Place` or `Name` when unset) and `meta_pages`
   (`MetaPages`: `place` and `name`, each a `SlugPermalink`; `path(item, slug)` a value's page,
-  such as `/places/example-city/`)), `parse_site`, `Permalink` (`/blog/posts/:slug/`),
+  such as `/places/example-city/`), `tag_access` (each tag's `Access`, `public` or `private`;
+  a key that is not a slug is `web.parse`) and `public_view` (`PublicView`: `omit`, the
+  default, or `redact`: how a public entry's meta row shows a private timeline value)),
+  `parse_site`, `Permalink` (`/blog/posts/:slug/`),
   `TagPermalink` (`/blog/tags/:tag/`), `SlugPermalink` (`/places/:slug/`).
 - `markdown`: `render(text, path)` (raw HTML shown as text, unsafe links dropped),
   `render_with(text, path, &LinkStyle)` (the same, a mark link's tile before a link's text and
@@ -41,12 +44,15 @@ Component `web`, layer 1 (Core).
 - `html`: `esc`, `esc_xml`, `href`, `safe_link`, `anchor`; `LinkStyle` (`external_arrow`,
   `marks`), `styled_anchor`, `mark_tile`, `LEAVES_SITE` (the `↗` and its screen-reader words).
 - `front`: `+++` TOML front matter (`draft`: not built; `unlisted`: built and public, but in no
-  list; either set to anything but `true` or `false`, or both set, is `web.front_matter`);
+  list; either set to anything but `true` or `false`, or both set, is `web.front_matter`;
+  `access`: `public` or `private` (`Access`), unset public; another value, or `access` with
+  `draft`, is `web.front_matter`; with `unlisted`, private wins);
   `date`: `Date` (`long()`: `2 January 2025`, `short()`:
   `2025 Jan 2`).
 - `model`: `Repo` in (with `images`: what the host read from the pictures under `static/`),
   `Entry` (`listed()`: false for an `unlisted` entry, the one test every list applies),
-  `File`, `Output` out (public and private files apart; `PRIVATE_PREFIX`).
+  `File`, `Output` out (public and private files apart; `PRIVATE_PREFIX`; `private_statics`,
+  the static files only private pages name, stored under the prefix too).
 - `image`: `facts(bytes) -> Option<ImageFacts>` (`width`, `height`, `gps`) from the first
   bytes (`HEAD`, 64 KiB) of a JPEG, PNG or WebP; `is_picture(path)`.
 - `shell`: `document(head, body)` (icons and theme colours in the head; `noindex` is
@@ -58,7 +64,11 @@ Component `web`, layer 1 (Core).
   deletes; `diff_to` for a bucket), `put_order` (pages after what they name, the home page
   last), `landed` (the manifest kept while a publish is under way, so a stopped run resumes
   by diff) with its progress `Landed` at `landed_key`, `static_content_type`. Moved from the
-  two hosts (H1).
+  two hosts (H1). `audiences(manifest)` gives each site path's `Audience` (`public` when its
+  key is there, a private copy under `_private/` or not; `private` when only that is), and
+  `audience_changes(old, new)` the paths a publish moves (`AudienceChanges`: `made_public`,
+  `made_private`, `new_public`, `removed`; a new private path is in none), for the CLI and the
+  console to show before a publish.
 - `serve`: the inverse, a served path as the object it reads: `object(rel)` (a page at its
   file, anything else at its path; a path that may be a directory, with its redirect; nothing
   private, reserved or outside the site), `decode`, `content_type` (the fallback),

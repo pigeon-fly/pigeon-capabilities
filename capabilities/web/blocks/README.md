@@ -208,6 +208,19 @@ Component `web.blocks`, layer 2 (Part).
   track that has a slug, by slug (the first in the file names it). `timeline::line_on(file,
   text, track, When)` gives the line of the item `value_on` answers, for a problem about it.
 
+  Access: a track, an event, a span or a group takes `access = "public"` (the default) or
+  `"private"` (another value is `web.blocks.timeline`). An item is private when it, its group
+  or its track says so: private wins, so a span inside a private group is private whatever it
+  says. `timeline::public_view(&Timeline)` is the timeline a public page draws: without the
+  private tracks and items (a private group with its spans; a public group keeps its public
+  spans) and without the flags only they used; their `redact` texts stay hidden
+  (`Timeline::withheld`), so a public label that holds one still draws a bar where every
+  `redact` text is drawn as one (the chart, a value). Nothing else of a private item is in it,
+  so a public list or chart cannot draw it. `Value::private` says a value is private;
+  `withheld_value()` is the bar alone (no text, flag or width of its own) a public entry's
+  meta row draws for one with `public_view = "redact"`; `has_private` whether a timeline has
+  anything private.
+
   The chart's rows, top to bottom: each `groups` track, each `spans` track (places: back-to-back
   spans of one area merged, the flag centred), the years (a year with no posts muted), and a
   2px tick per post of the block's `collection`. Events tracks and `off` tracks are not drawn.

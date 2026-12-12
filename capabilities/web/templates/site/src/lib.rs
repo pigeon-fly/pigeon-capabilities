@@ -4,8 +4,9 @@
 //!
 //! - [`build`]: the `public` variant. Pages, entries at their permalinks
 //!   (`/blog/posts/:slug/`), Atom and RSS feeds, the sitemap, `robots.txt`, the 404 page and
-//!   `search.json`. Pages under a private path (from the space's `[[access]]`, through
-//!   `web.routes`) are written apart, `noindex`, and named in no public file.
+//!   `search.json`. Private entries (`access = "private"`, a private tag, or a private path
+//!   from the space's `[[access]]`, through `web.routes`), private tags and private timeline
+//!   values are written apart, in a private view of the whole site, and named in no public file.
 //! - [`console`]: the `console` variant (`variant = "console"`). The console page of every
 //!   capability the space runs, from each one's `console.toml` and declaration (given as
 //!   `options.console.catalogue`), with its one runtime script. What it may read and write,

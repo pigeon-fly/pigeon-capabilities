@@ -462,6 +462,50 @@ pub struct Collection {
     /// items `meta` lists. Unset: the value is plain text.
     #[serde(default, skip_serializing_if = "MetaPages::is_empty")]
     pub meta_pages: MetaPages,
+    /// Each tag's audience, by tag: a `private` tag makes every entry that uses it private,
+    /// and its page is built only for the private view. Unset: public.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tag_access: BTreeMap<String, Access>,
+    /// How a public entry's meta row shows a private timeline value: `omit` (the default) or
+    /// `redact`.
+    #[serde(default, skip_serializing_if = "PublicView::is_omit")]
+    pub public_view: PublicView,
+}
+
+/// Who may read something: an entry (`access` in its front matter), a tag (`tag_access`) or a
+/// timeline track or value (`access`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Access {
+    /// Anyone: written to the public files.
+    #[default]
+    Public,
+    /// Only a signed-in reader: written to `Output::private` and named in no public file.
+    Private,
+}
+
+impl Access {
+    /// Whether it is [`Access::Private`].
+    pub fn is_private(self) -> bool {
+        self == Access::Private
+    }
+}
+
+/// How a public entry's meta row shows a timeline value that is private (`public_view`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PublicView {
+    /// The item is left out of the row.
+    #[default]
+    Omit,
+    /// The item is drawn as the timeline's redaction bar, with no text, flag or link.
+    Redact,
+}
+
+impl PublicView {
+    fn is_omit(&self) -> bool {
+        *self == PublicView::Omit
+    }
 }
 
 /// The items a collection's `meta` may list.
@@ -1046,6 +1090,17 @@ pub fn parse_site(
         }
         for (code, why, needle) in meta_problems(key, c) {
             out.push(Problem::error(code, why).at_file(FILE, line(needle), 0));
+        }
+        for tag in c.tag_access.keys().filter(|t| !is_slug(t)) {
+            out.push(
+                Problem::error(
+                    codes::PARSE,
+                    format!(
+                        "collection `{key}`: tag_access names `{tag}`, which is not a slug: use lowercase letters, digits and single dashes"
+                    ),
+                )
+                .at_file(FILE, line("tag_access"), 0),
+            );
         }
     }
     let mut folders: BTreeMap<&str, &str> = BTreeMap::new();
@@ -1693,6 +1748,41 @@ mod tests {
         assert!(TagPermalink::parse("/:tag/:tag/").is_err());
         assert!(TagPermalink::parse("/:slug/").is_err());
         assert!(TagPermalink::parse("blog/:tag").is_err());
+    }
+
+    #[test]
+    fn tag_access_and_public_view_are_checked() {
+        let head = "template = \"site@1\"\ntitle = \"x\"\n\n[collections.posts]\npath = \"content/posts\"\npermalink = \"/blog/posts/:slug/\"\n";
+        let plain = parse_site(head, CARRIED, &[Variant::Public]).expect("a site");
+        let c = &plain.collections["posts"];
+        assert!(c.tag_access.is_empty() && c.public_view == PublicView::Omit);
+        // Unset, nothing new is written back.
+        let back = toml::to_string(&plain).expect("written");
+        assert!(
+            !back.contains("tag_access") && !back.contains("public_view"),
+            "{back}"
+        );
+        let set = parse_site(
+            &format!(
+                "{head}public_view = \"redact\"\n\n[collections.posts.tag_access]\nfoobar = \"private\"\nopen-notes = \"public\"\n"
+            ),
+            CARRIED,
+            &[Variant::Public],
+        )
+        .expect("a site");
+        let c = &set.collections["posts"];
+        assert_eq!(c.public_view, PublicView::Redact);
+        assert_eq!(c.tag_access["foobar"], Access::Private);
+        assert!(!c.tag_access["open-notes"].is_private());
+        for bad in [
+            "public_view = \"blur\"\n",
+            "\n[collections.posts.tag_access]\nfoobar = \"members\"\n",
+            "\n[collections.posts.tag_access]\n\"Foo Bar\" = \"private\"\n",
+        ] {
+            let p =
+                parse_site(&format!("{head}{bad}"), CARRIED, &[Variant::Public]).expect_err(bad);
+            assert_eq!(p.codes(), ["web.parse"], "{bad}");
+        }
     }
 
     #[test]

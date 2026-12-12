@@ -145,8 +145,13 @@ pub struct Output {
     /// Private files by site path; the host stores each under [`PRIVATE_PREFIX`] and serves it
     /// only after the access check.
     pub private: BTreeMap<String, File>,
-    /// Paths under `static/` to serve as they are, at the same path.
+    /// Paths under `static/` to serve as they are, at the same path (those in
+    /// [`Output::private_statics`] under [`PRIVATE_PREFIX`]). The host reads the bytes of each.
     pub statics: Vec<String>,
+    /// Of [`Output::statics`], those only private pages name: the host stores each under
+    /// [`PRIVATE_PREFIX`], as it does a private file.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub private_statics: BTreeSet<String>,
     /// The template and its exact version, such as `site@1` and `0.1.0`.
     pub template: String,
     pub version: String,
@@ -155,15 +160,19 @@ pub struct Output {
 }
 
 impl Output {
-    /// The digest of the files as they are now (`v1:…`).
+    /// The digest of the files as they are now (`v1:…`). `private_statics` counts only when
+    /// there are some, so an output without them digests as before.
     pub fn compute_digest(&self) -> String {
-        let value = serde_json::json!({
+        let mut value = serde_json::json!({
             "files": self.files,
             "private": self.private,
             "statics": self.statics,
             "template": self.template,
             "version": self.version,
         });
+        if !self.private_statics.is_empty() {
+            value["private_statics"] = serde_json::json!(self.private_statics);
+        }
         Digest::of("web.output", &value).to_string()
     }
 
@@ -226,6 +235,11 @@ mod tests {
         assert!(first.starts_with("v1:"));
         o.files
             .insert("index.html".into(), File::public("x", File::HTML));
-        assert_ne!(o.compute_digest(), first);
+        let second = o.compute_digest();
+        assert_ne!(second, first);
+        o.statics.push("a.png".into());
+        let third = o.compute_digest();
+        o.private_statics.insert("a.png".into());
+        assert_ne!(o.compute_digest(), third);
     }
 }

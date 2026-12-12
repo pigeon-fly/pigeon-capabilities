@@ -13,6 +13,7 @@ use pigeon_kit::{Problem, Problems};
 use serde::{Deserialize, Serialize};
 
 use crate::codes;
+use crate::config::Access;
 use crate::date::Date;
 
 /// The front matter as written.
@@ -43,6 +44,11 @@ pub struct Front {
     /// read it. Not with `draft`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unlisted: bool,
+    /// Who may read it: `public` (the default) or `private` (only a signed-in reader; named in
+    /// no public file). Not with `draft`. With `unlisted`, private wins: a private entry is in
+    /// no public list anyway.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<Access>,
 }
 
 /// A parsed file: its front matter, its body, and the line the body starts on.
@@ -91,16 +97,22 @@ pub fn parse(file: &str, text: &str) -> Result<Parsed, Problems> {
             .at_file(file, line, 0),
         )
     })?;
-    if parsed.draft && parsed.unlisted {
+    for (key, set) in [
+        ("unlisted", parsed.unlisted),
+        ("access", parsed.access.is_some()),
+    ] {
+        if !(parsed.draft && set) {
+            continue;
+        }
         let line = front
             .lines()
-            .position(|l| l.trim_start().starts_with("unlisted"))
+            .position(|l| l.trim_start().starts_with(key))
             .map_or(0, |i| u32::try_from(i).unwrap_or(0) + 2);
         return Err(Problems::one(
             Problem::error(
                 codes::FRONT_MATTER,
                 format!(
-                    "{file}: front matter: `unlisted` and `draft` are both set: a draft is not built at all, so remove one"
+                    "{file}: front matter: `{key}` and `draft` are both set: a draft is not built at all, so remove one"
                 ),
             )
             .at_file(file, line, 0),
@@ -199,5 +211,30 @@ mod tests {
             both.iter().next().and_then(|p| p.at.clone()),
             Some(pigeon_kit::problem::Location::File { line: 4, .. })
         ));
+    }
+
+    #[test]
+    fn access() {
+        let read = |line: &str| parse("f.md", &format!("+++\ntitle = \"Hi\"\n{line}\n+++\n"));
+        assert_eq!(read("").expect("parses").front.access, None);
+        assert_eq!(
+            read("access = \"private\"").expect("parses").front.access,
+            Some(Access::Private)
+        );
+        assert_eq!(
+            read("access = \"public\"").expect("parses").front.access,
+            Some(Access::Public)
+        );
+        // Private and unlisted: allowed, private wins.
+        let both = read("access = \"private\"\nunlisted = true").expect("parses");
+        assert!(both.front.unlisted && both.front.access == Some(Access::Private));
+        for bad in ["access = \"members\"", "access = true"] {
+            assert_eq!(read(bad).expect_err(bad).codes(), ["web.front_matter"]);
+        }
+        for with_draft in ["access = \"private\"", "access = \"public\""] {
+            let e = read(&format!("draft = true\n{with_draft}")).expect_err(with_draft);
+            assert_eq!(e.codes(), ["web.front_matter"]);
+            assert!(e.to_string().contains("`access` and `draft`"), "{e}");
+        }
     }
 }
