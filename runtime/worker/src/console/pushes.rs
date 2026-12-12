@@ -164,7 +164,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 
     /// The newest notices of `main` moved by no landing.
-    pub async fn notices(&self) -> Result<Vec<Notice>, String> {
+    pub(crate) async fn notices(&self) -> Result<Vec<Notice>, String> {
         let mut listed = self.state.list(NOTICES).await?;
         listed.sort_by(|a, b| b.key.cmp(&a.key));
         let mut out = Vec::new();

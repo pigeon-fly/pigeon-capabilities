@@ -322,7 +322,7 @@ pub async fn run(root: &Path, cmd: GitCommand) -> Result<()> {
 
 /// `pigeon land <branch>`.
 pub async fn land(root: &Path, branch: String, origin: Option<&str>) -> Result<()> {
-    pigeon_runtime_transport::git::branch_ok(&branch).map_err(|e| anyhow!(e))?;
+    pigeon_runtime_transport::git::branch_ok(&branch).map_err(|p| anyhow!("{p}"))?;
     let (_, c) = git_console(root, origin).await?;
     let (status, body) = c.post_any(LAND_PATH, &LandAsk { branch }).await?;
     if !(200..300).contains(&status) {

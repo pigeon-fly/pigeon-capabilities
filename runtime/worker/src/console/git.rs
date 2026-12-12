@@ -91,7 +91,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             return self.claim_git_token(by, id, env).await;
         }
         let repo = ask.repo.name(canonical);
-        match decide(&ask).map_err(|e| Reply::error(422, e))? {
+        match decide(&ask).map_err(|p| Reply::error(422, p.to_string()))? {
             Decision::Issue { ttl_s } => {
                 let mut a = self
                     .issue_git_tokens(

@@ -4,6 +4,7 @@
 //! fast-forward ([`LAND_PATH`]).
 
 use pigeon_cloud_cloudflare::artifacts::Scope;
+use pigeon_kit::problem::{Code, Problem, Problems};
 use serde::{Deserialize, Serialize};
 
 /// Where a proposer asks for a git token ([`TokenAsk`] in, [`TokenAnswer`] out).
@@ -11,6 +12,13 @@ pub const TOKEN_PATH: &str = "/_pigeon/console/git/token";
 /// Where a proposer asks for a branch of the work fork to land on canonical `main`
 /// ([`LandAsk`] in, [`LandAnswer`] out).
 pub const LAND_PATH: &str = "/_pigeon/console/git/land";
+
+/// An ask a git route refuses.
+pub const REFUSED: Code = Code::new("runtime.git");
+
+fn refused(message: String) -> Problems {
+    Problems::one(Problem::error(REFUSED, message))
+}
 
 /// The longest a read token lives: a day.
 pub const READ_TTL_MAX_S: u64 = 24 * 60 * 60;
@@ -74,7 +82,7 @@ pub enum Decision {
 /// to a day, a write token for the work fork up to an hour, directly; a write token for the
 /// canonical repository, up to an hour, only through the owner's approval. Why not, when it
 /// is refused.
-pub fn decide(ask: &TokenAsk) -> Result<Decision, String> {
+pub fn decide(ask: &TokenAsk) -> Result<Decision, Problems> {
     let ttl_s = ask.ttl.unwrap_or(TTL_DEFAULT_S);
     let max = match ask.scope {
         Scope::Read => READ_TTL_MAX_S,
@@ -82,10 +90,10 @@ pub fn decide(ask: &TokenAsk) -> Result<Decision, String> {
     };
     let min = pigeon_cloud_cloudflare::artifacts::REPO_TOKEN_TTL_MIN_S;
     if !(min..=max).contains(&ttl_s) {
-        return Err(format!(
+        return Err(refused(format!(
             "a {} token lives {min} to {max} seconds, not {ttl_s}",
             ask.scope.as_str()
-        ));
+        )));
     }
     Ok(match (ask.repo, ask.scope) {
         (Which::Canonical, Scope::Write) => Decision::Propose { ttl_s },
@@ -151,7 +159,7 @@ pub struct LandAnswer {
 
 /// Whether `branch` is a branch name a landing takes: a ref under `refs/heads/` that git
 /// would take, never `main` itself.
-pub fn branch_ok(branch: &str) -> Result<(), String> {
+pub fn branch_ok(branch: &str) -> Result<(), Problems> {
     let bad = branch.is_empty()
         || branch.len() > 200
         || branch == pigeon_spaces_plan::artifacts::DEFAULT_BRANCH
@@ -166,7 +174,9 @@ pub fn branch_ok(branch: &str) -> Result<(), String> {
             .bytes()
             .any(|b| b <= b' ' || b == 0x7f || b"~^:?*[\\".contains(&b));
     if bad {
-        return Err(format!("{branch:?} is not a branch a landing takes"));
+        return Err(refused(format!(
+            "{branch:?} is not a branch a landing takes"
+        )));
     }
     Ok(())
 }

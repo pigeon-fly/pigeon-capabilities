@@ -137,7 +137,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         env: &Env,
     ) -> Result<Reply, Reply> {
         let LandAsk { branch } = parse(req.body)?;
-        branch_ok(&branch).map_err(|e| Reply::error(422, e))?;
+        branch_ok(&branch).map_err(|p| Reply::error(422, p.to_string()))?;
         let Some((namespace, canonical)) = artifacts_repo(&self.cfg.record) else {
             return Err(Reply::error(
                 409,
@@ -269,14 +269,14 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 
     /// The landing that moved `main` to `after`, if one did.
-    pub async fn landing(&self, after: &str) -> Result<Option<Landing>, String> {
+    pub(crate) async fn landing(&self, after: &str) -> Result<Option<Landing>, String> {
         Ok(get_json::<S, Landing>(self.state, &landing_key(after))
             .await?
             .map(|(l, _)| l))
     }
 
     /// `main` as last known.
-    pub async fn main_seen(&self) -> Result<Option<MainSeen>, String> {
+    pub(crate) async fn main_seen(&self) -> Result<Option<MainSeen>, String> {
         Ok(get_json::<S, MainSeen>(self.state, MAIN)
             .await?
             .map(|(m, _)| m))
