@@ -1,0 +1,50 @@
+{
+  "summary": "The body that mints a bucket token: object read and write on one R2 bucket, for a two-day job.",
+  "tool": "bucket_mint_body",
+  "input": {
+    "account": "00000000000000000000000000000001",
+    "bucket": "home-a-temp-photos-a-2026-12-04",
+    "groups": {
+      "success": true,
+      "result": [
+        {
+          "id": "g2",
+          "name": "Workers R2 Storage Write",
+          "scopes": [
+            "com.cloudflare.api.account"
+          ]
+        },
+        {
+          "id": "b1",
+          "name": "Workers R2 Storage Bucket Item Write",
+          "scopes": [
+            "com.cloudflare.edge.r2.bucket"
+          ]
+        }
+      ]
+    },
+    "space": "home-a",
+    "ttl_ms": 172800000
+  },
+  "expect": {
+    "exact": true,
+    "output": {
+      "name": "pigeon-r2:home-a:2026-12-04T10:00:00Z",
+      "not_before": "2026-12-04T10:00:00Z",
+      "expires_on": "2026-12-06T10:00:00Z",
+      "policies": [
+        {
+          "effect": "allow",
+          "permission_groups": [
+            {
+              "id": "b1"
+            }
+          ],
+          "resources": {
+            "com.cloudflare.edge.r2.bucket.00000000000000000000000000000001_default_home-a-temp-photos-a-2026-12-04": "*"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -7,6 +7,7 @@ use pigeon_kit::{Digest, Problem, Problems};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::bucket::{BUCKET_TTL_MAX_MS, parse_bucket};
 use crate::codes;
 use crate::mint::TTL_MAX_MS;
 
@@ -37,7 +38,7 @@ pub struct Minted {
     pub at_ms: i64,
 }
 
-fn space_ok(space: &str) -> bool {
+pub(crate) fn space_ok(space: &str) -> bool {
     !space.is_empty()
         && space.len() <= SPACE_MAX
         && space
@@ -67,7 +68,7 @@ pub fn name(space: &str, digest: &Digest, at_ms: i64) -> Result<String, Problems
 }
 
 /// Whether `t` has the shape `YYYY-MM-DDTHH:MM:SSZ`.
-fn is_time(t: &str) -> bool {
+pub(crate) fn is_time(t: &str) -> bool {
     t.len() == TIME_LEN
         && t.bytes().enumerate().all(|(i, b)| match i {
             4 | 7 => b == b'-',
@@ -137,15 +138,25 @@ fn expired(t: &Listed, now_ms: i64) -> bool {
             .is_some_and(|at| at <= now_ms)
 }
 
-/// The ids to revoke: tokens named by [`parse`] that have expired (status `expired`, or an
-/// `expires_on` at or before `now_ms`) or were minted [`TTL_MAX_MS`] or more ago, so none
-/// outlives the ceiling whatever its expiry says. A token of any other name is never in it.
+/// When a token pigeon minted was minted, and the longest it may live: a plan token
+/// ([`parse`], [`TTL_MAX_MS`]) or a bucket token ([`parse_bucket`], [`BUCKET_TTL_MAX_MS`]).
+/// `None` for a token of any other name.
+fn ours(name: &str) -> Option<(i64, i64)> {
+    parse(name)
+        .map(|m| (m.at_ms, TTL_MAX_MS))
+        .or_else(|| parse_bucket(name).map(|m| (m.at_ms, BUCKET_TTL_MAX_MS)))
+}
+
+/// The ids to revoke: tokens named by [`parse`] or [`parse_bucket`] that have expired (status
+/// `expired`, or an `expires_on` at or before `now_ms`) or were minted their kind's longest
+/// life or more ago ([`TTL_MAX_MS`], [`BUCKET_TTL_MAX_MS`]), so none outlives its ceiling
+/// whatever its expiry says. A token of any other name is never in it.
 pub fn sweep(tokens: &[Listed], now_ms: i64) -> Vec<String> {
     tokens
         .iter()
         .filter(|t| {
-            parse(&t.name)
-                .is_some_and(|m| expired(t, now_ms) || m.at_ms.saturating_add(TTL_MAX_MS) <= now_ms)
+            ours(&t.name)
+                .is_some_and(|(at, max)| expired(t, now_ms) || at.saturating_add(max) <= now_ms)
         })
         .map(|t| t.id.clone())
         .collect()
@@ -156,7 +167,7 @@ pub fn sweep(tokens: &[Listed], now_ms: i64) -> Vec<String> {
 pub struct Room {
     /// Tokens the account holds, of any name, less those [`sweep`] revokes.
     pub held: usize,
-    /// Pigeon's own among them.
+    /// Pigeon's own among them, plan and bucket tokens.
     pub minted: usize,
     /// The ceiling.
     pub ceiling: usize,
@@ -170,7 +181,7 @@ pub struct Room {
 pub fn ceiling(tokens: &[Listed], now_ms: i64, ceiling: usize) -> Result<Room, Problems> {
     let swept = sweep(tokens, now_ms);
     let held: Vec<&Listed> = tokens.iter().filter(|t| !swept.contains(&t.id)).collect();
-    let minted = held.iter().filter(|t| parse(&t.name).is_some()).count();
+    let minted = held.iter().filter(|t| ours(&t.name).is_some()).count();
     let room = Room {
         held: held.len(),
         minted,

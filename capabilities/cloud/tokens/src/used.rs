@@ -28,7 +28,7 @@ pub fn skewed(env: &Env) -> Env {
 pub struct TokenUse {
     pub id: String,
     pub name: String,
-    /// `read` or `write`.
+    /// `read`, `write` or `bucket` ([`crate::bucket::PURPOSE_BUCKET`]).
     pub purpose: String,
     #[serde(default)]
     pub expires_on: Option<String>,

@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.6"
+summary = "A bucket token (plan.md S4, `bucket`): R2 object read and write (`Workers R2 Storage Bucket Item Write`) on one bucket alone (`com.cloudflare.edge.r2.bucket.<account>_<jurisdiction>_<bucket>`), for a job that runs outside the executor (Super Slurper's target), for its approved time (1 minute to 7 days, `BUCKET_TTL_MAX_MS`): `bucket_mint_body` (and the tool of that name), named `pigeon-r2:<space>:<time>` (`bucket_name`, `parse_bucket`), purpose `bucket`. The sweep revokes one once expired or 7 days old, and the ceiling counts it as pigeon's own; a plan token's name and rules are unchanged, and a host that knows only plan tokens leaves a bucket token alone. `s3_credentials`: R2's S3 credentials of an API token (its id, and the SHA-256 of its value). `PermissionGroups::find_at` finds a group at any scope key. Additive."
+
+[[entry]]
 version = "0.1.5"
 summary = "`needs`: `disable_email_routing` needs Zone Settings Write and DNS Write on its zone, as `enable_email_routing` does."
 
