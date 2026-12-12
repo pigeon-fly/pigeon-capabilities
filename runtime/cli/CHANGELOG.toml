@@ -1,6 +1,12 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.15.0"
+breaking = true
+summary = "Runtime 0.15.0: `propose` and `check` stage one site bucket (public files at their path, private under `_private/`) and print the paths a publish makes public; `pigeon git token | clone | credential` and `pigeon land` (plan.md A2, A5). Reads `[buckets] site` and `[gate]`; old `[buckets] public`/`gated` are refused with what to write. Plans with spaces.host 0.7.0, so it plans from itself only."
+migration = "In `.pigeon/host.toml`, replace `[buckets] public` and `gated` with `site = \"<space>-site\"`, and point the record's `[[site]] bucket` at it, in the same proposal as the pin; the site is published into the new bucket and the old buckets stay until a later proposal deletes them. Optionally add `[gate]`."
+
+[[entry]]
 version = "0.14.0"
 summary = "Runtime 0.14.0: `pigeon import` is `pigeon hydrate` (`start`, `restart`, `status`, `stop`, a folder or `s3://` bucket, `--resume`; plan.md S3), over `buckets.hydrate` 0.5.0 (`buckets.import` renamed). `check`, `plan`, `propose` and `hydrate` refuse a record that still selects `buckets.import` with the migration (`[capabilities.\"buckets.hydrate\"]`, pin `^0.5`). Runs kept on this machine stay under `imports/<space>/` in the state folder and resume. Plans with spaces.host 0.6.0, so it plans from itself only."
 

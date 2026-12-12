@@ -1,6 +1,12 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.15.0"
+breaking = true
+summary = "Runtime 0.15.0: one site bucket, the gate as a setting, private pages, and Artifacts as a space's git host (plan.md W and A). W1: `[buckets] site` is the one site bucket, bound as `SITE` (no `GATED`); `site_object` is the only read of it, refusing `_pigeon/` always and `_private/` without a session. W2: `[gate] path`, `unsigned` (`refuse`, the default, or `redirect`) and `site_link`; `/_pigeon/site/sign-in`, `ticket`, `session` and `sign-out` hand a console session to a site host as a 12-hour `__Host-` cookie by a one-use 60-second ticket (needs `MINT_KEY`), audited; a signed-in owner reads `_private/<key>` first, `private, no-store`, before any cache. W3: site 0.2.8's private entries, tags, timeline values and statics; W4: a plan names the paths a publish makes public. A: a record whose repository is in Artifacts plans its namespace, canonical repository, work fork, Queue and push subscription; `/_pigeon/console/git/token` and `/git/land` (fast-forward by smart HTTP v1, a pack at most 32 MiB), the `queue` handler auditing each push with a notice for a main move no landing explains, and an hourly reconcile. Plans with spaces.host 0.7.0 (and spaces.plan 0.9.0, cloud.cloudflare 0.5.0), so it plans from itself only."
+migration = "In `.pigeon/host.toml`, replace `[buckets] public` and `gated` with `site = \"<space>-site\"`, and point the record's `[[site]] bucket` at it, in the same proposal as the pin; the site is published into the new bucket and the old buckets stay until a later proposal deletes them. Optionally add `[gate]`."
+
+[[entry]]
 version = "0.14.0"
 summary = "Runtime 0.14.0: `buckets.import` is `buckets.hydrate` 0.5.0 (plan.md S3, breaking for a space's record). The offer carries `buckets.hydrate` inline; the console's view is Hydrations (`#hydrations`) and runs `buckets.hydrate.start`; the federation pair, secrets and the `Importer` read the space's `buckets.hydrate` selection. The Durable Object keeps its class and binding (`Importer`, `IMPORTER`; no class migration) and its SQLite (the content index); a run's snapshot written as `buckets.import` resumes as `buckets.hydrate`'s. A record that still selects `buckets.import` (pin `^0.4`) does not load (`spaces.host.renamed`, naming the migration): it moves to `[capabilities.\"buckets.hydrate\"]`, pin `^0.5`, with this runtime. The shared read `imports` keeps its name."
 

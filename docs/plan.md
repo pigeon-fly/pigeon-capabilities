@@ -1896,9 +1896,9 @@ Durable Object. For `r2` (S2, with V3 and V6):
 1. **0.13.3**: V9 to V12, as planned (S1).
 2. **0.14.0**: S3, the rename (breaking), alone. Each space's record moves to `buckets.hydrate`
    in the same rollout.
-3. **0.15.0**: V6 and V3 (S1), S2, and S5's binding (a planning change, so it plans from itself
-   only).
-4. **0.16.0**: S4, the new `buckets.import`, with the live checks above done first by hand on a
+3. **0.16.0** (0.15.0 went to plan W and A): V6 and V3 (S1), S2, and S5's binding (a planning
+   change, so it plans from itself only).
+4. **0.17.0**: S4, the new `buckets.import`, with the live checks above done first by hand on a
    small bucket.
 5. **S6** on the 1.5 TB dataset.
 
@@ -2412,6 +2412,8 @@ is private from front matter and the site's own settings, as well as from the re
 - A static file is private when only private files name it (found by a text scan).
   `site.private_asset` warns when a private entry names a static file a public one also names.
 
+**Released in 0.15.0**, with plan A, which plans from itself only.
+
 **Rollout.**
 
 1. Release the runtime.
@@ -2461,6 +2463,46 @@ pigeon-capabilities and pigeon-fly stay on GitHub.
 | A3: seed and cut over | rollout | Freeze GitHub, mirror-push with a canonical write token, compare refs and trees, flip the record, archive the GitHub repo. damp-jazz first. |
 | A4: push events | `runtime/worker` (queue, scheduled) | An audit record per push; a notice for an unexplained main move; reconcile by `log`. |
 | A5: landing | `git.core` (`protocol`), `runtime/worker`, `runtime/cli` | Smart HTTP v1: upload-pack from the fork, then receive-pack to canonical with the old-value check. Fast-forward only; otherwise it answers `behind`. |
+
+**Built (2026-12-12), released in 0.15.0.**
+
+- spaces 0.10.0: the repository rule.
+- spaces.plan 0.9.0: the namespace, repos, fork, Queue and subscriptions, all create-only.
+- cloud.cloudflare 0.5.0: the REST client; repo tokens as an effect, never in an outcome.
+- cloud.tokens 0.1.7: the Artifacts and Queues groups, and the canonical write-token proposal.
+- git.core 0.1.1: `protocol`, tested against `git http-backend` captures.
+- transport 0.1.12.
+- The runtime's `console/git.rs`, `land.rs` and `pushes.rs`, plus the `queue` handler.
+- The CLI's `git` and `land`.
+
+**Found while building.**
+
+- The event subscription's `artifacts.repo` source shape is not in the API reference. The body
+  (`{type, namespace, repo_name}`) follows the guide's wording; check it live in A3.
+- Repo create, fork and import answers carry a token. It is scrubbed before anything is kept.
+- A token revoke can 404 for about a second after create.
+- Repo tokens are left to expire; the account tokens that mint them are revoked.
+- git reports a stale old value as `ng … failed to update ref`, and "cannot lock ref" on side
+  band 2. Both answer `behind`.
+- The plan puts the Artifacts steps after the Worker upload, so the queue consumer is
+  registered against a Worker that has the handler.
+- A landing holds the upload-pack answer and the pack together, so the cap is 32 MiB (the
+  isolate has 128 MB).
+- Not yet: the push notice is in the status read (`git`) and the audit, but not drawn on the
+  console page. Landings are issued to any proposer key, with no standing-grant check yet.
+- The executor's mint key and the owner's bootstrap key need the Artifacts Read and Edit and
+  Queues Read and Write permission groups. This applies only to a space whose record names
+  Artifacts, because only then are they asked for.
+
+**A3, with the owner.**
+
+1. Flip the record and apply the plan. It makes the namespace, both repos, the Queue and the
+   subscriptions.
+2. Run `pigeon git token --repo canonical --scope write --ttl 3600`. The owner approves it
+   with a passkey, and the CLI claims the token.
+3. `git push --mirror` from GitHub to canonical with that token. Then push main to the work
+   fork with a work write token.
+4. Compare refs and trees on both hosts, then archive the GitHub repo.
 
 **Later: immutable history.** This keeps what changed, not every whole
 version, in a locked bucket `<space>-history`:
