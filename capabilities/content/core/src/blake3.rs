@@ -278,6 +278,81 @@ impl Blake3 {
     }
 }
 
+/// A [`Blake3`] as it stands, to be taken up again in another process (plan.md V6: a large
+/// object hashed across alarms): the chunk being hashed (its chaining value, counter, the
+/// block held and how many blocks it compressed) and the stack of finished subtrees' chaining
+/// values. Exact: [`Blake3::restore`] continues as the hash would have.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Blake3State {
+    /// The chunk's chaining value, as 64 hex (eight words, little-endian).
+    pub cv: String,
+    /// The chunk's index.
+    pub counter: u64,
+    /// The block held, as hex (at most 64 bytes).
+    pub block: String,
+    pub blocks_compressed: u32,
+    /// The finished subtrees' chaining values, oldest first, each as 64 hex.
+    pub stack: Vec<String>,
+}
+
+fn words_hex(w: &[u32; 8]) -> String {
+    hex::encode(w.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>())
+}
+
+fn hex_words(s: &str) -> Result<[u32; 8], String> {
+    let b = hex::decode(s).map_err(|e| e.to_string())?;
+    if b.len() != 32 {
+        return Err("a chaining value is 32 bytes".into());
+    }
+    let mut w = [0u32; 8];
+    for (x, c) in w.iter_mut().zip(b.chunks_exact(4)) {
+        *x = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+    }
+    Ok(w)
+}
+
+impl Blake3 {
+    /// The hash as it stands, to be taken up again by [`Blake3::restore`].
+    pub fn state(&self) -> Blake3State {
+        Blake3State {
+            cv: words_hex(&self.chunk.cv),
+            counter: self.chunk.counter,
+            block: hex::encode(&self.chunk.block[..self.chunk.block_len]),
+            blocks_compressed: u32::try_from(self.chunk.blocks_compressed).unwrap_or(u32::MAX),
+            stack: self.stack.iter().map(words_hex).collect(),
+        }
+    }
+
+    /// The hash [`Blake3::state`] saved; refused when it does not read.
+    pub fn restore(s: &Blake3State) -> Result<Blake3, String> {
+        let held = hex::decode(&s.block).map_err(|e| e.to_string())?;
+        if held.len() > BLOCK_LEN {
+            return Err("a block is at most 64 bytes".into());
+        }
+        let blocks = usize::try_from(s.blocks_compressed).map_err(|e| e.to_string())?;
+        if blocks * BLOCK_LEN + held.len() > CHUNK_LEN {
+            return Err("a chunk is at most 1024 bytes".into());
+        }
+        let mut block = [0u8; BLOCK_LEN];
+        block[..held.len()].copy_from_slice(&held);
+        Ok(Blake3 {
+            chunk: ChunkState {
+                cv: hex_words(&s.cv)?,
+                counter: s.counter,
+                block,
+                block_len: held.len(),
+                blocks_compressed: blocks,
+            },
+            stack: s
+                .stack
+                .iter()
+                .map(|h| hex_words(h))
+                .collect::<Result<_, _>>()?,
+        })
+    }
+}
+
 /// The BLAKE3 of `bytes`, as 64 lowercase hex.
 pub fn blake3_hex(bytes: &[u8]) -> String {
     Blake3::new().update(bytes).hex()
@@ -440,6 +515,23 @@ mod tests {
     fn the_official_vectors_hash_whole() {
         for (len, want) in VECTORS {
             assert_eq!(blake3_hex(&input(*len)), *want, "length {len}");
+        }
+    }
+
+    #[test]
+    fn a_hash_saved_and_restored_anywhere_ends_as_one_in_one_pass() {
+        for (len, want) in VECTORS {
+            let bytes = input(*len);
+            for cut in [0, 1, 63, 64, 1023, 1024, 1025, 4096, *len / 2, *len] {
+                let cut = cut.min(*len);
+                let mut h = Blake3::new();
+                h.update(&bytes[..cut]);
+                let saved = serde_json::to_string(&h.state()).expect("saved");
+                let mut again =
+                    Blake3::restore(&serde_json::from_str(&saved).expect("read")).expect("restored");
+                again.update(&bytes[cut..]);
+                assert_eq!(again.hex(), *want, "length {len} cut at {cut}");
+            }
         }
     }
 
