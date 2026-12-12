@@ -1812,13 +1812,17 @@ key = "pnN7dSj7fwaR63t_hRd1qvkRsI7KdjrVN_n5rtFjP8Q"
     let s = HostSettings::parse("host.toml", headless).expect("the borrower's");
     assert_eq!(s.gate().unsigned, pigeon_spaces::host::Unsigned::Refuse);
     assert_eq!(s.lenders().len(), 2);
-    // As they are written now, with the pair: refused, saying what to write.
+    // As they are written now, with the pair: read as `site` = `public` for the step onto this
+    // runtime (0.15.1).
     let old = headless.replace(
         "site = \"tenant-b-site\"",
         "public = \"tenant-b-public-site\"\ngated = \"tenant-b-gated-site\"",
     );
-    let e = HostSettings::parse("host.toml", &old).expect_err("the old pair");
-    assert!(e.to_string().contains("site = \"<space>-site\""), "{e}");
+    let s = HostSettings::parse("host.toml", &old).expect("the old pair");
+    assert_eq!(
+        s.buckets.as_ref().expect("buckets").site,
+        "tenant-b-public-site"
+    );
     // A registry without `[buckets]` reads as before.
     let registry = r#"
 runtime = "0.14.0"
@@ -1986,4 +1990,20 @@ fn a_space_in_artifacts_plans_its_repositories_queue_and_subscriptions_once() {
         .expect("plan");
     assert!(!p.stopped, "{:#?}", p.lines);
     assert!(!p.steps.iter().any(|s| matches!(s, HostStep::Artifacts(_))));
+}
+
+#[test]
+fn settings_with_the_old_bucket_pair_plan_with_a_note() {
+    let (record, host) = by_role();
+    let host = host.replace(
+        "site = \"rough-pear-site\"",
+        "public = \"rough-pear-site\"\ngated = \"rough-pear-gated-site\"",
+    );
+    let s = Space::load(&record, &host, &offer_(), &|_| None).expect("loads");
+    assert!(
+        s.notes.iter().any(|n| n.contains("names the old pair")
+            && n.contains("`gated` (rough-pear-gated-site) is no longer bound")),
+        "{:#?}",
+        s.notes
+    );
 }

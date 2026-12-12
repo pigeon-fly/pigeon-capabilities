@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.15.1"
+summary = "Runtime 0.15.1: a space steps onto one site bucket from an older Worker (plan.md W1, found rolling out 0.15.0, which refused the old `[buckets] public`/`gated` pair that an older Worker's plan needs). Settings with the old pair and no `site` read as `site` = `public`, with a note (spaces 0.11.0, spaces.host 0.7.1). Step: pin 0.15.1 with the old settings and propose with the pigeon of the Worker that answers; once 0.15.1 answers, write `[buckets] site` (and `[gate]`) and propose with this pigeon. Plans with spaces.host 0.7.1, so it plans from itself only."
+
+[[entry]]
 version = "0.15.0"
 breaking = true
 summary = "Runtime 0.15.0: one site bucket, the gate as a setting, private pages, and Artifacts as a space's git host (plan.md W and A). W1: `[buckets] site` is the one site bucket, bound as `SITE` (no `GATED`); `site_object` is the only read of it, refusing `_pigeon/` always and `_private/` without a session. W2: `[gate] path`, `unsigned` (`refuse`, the default, or `redirect`) and `site_link`; `/_pigeon/site/sign-in`, `ticket`, `session` and `sign-out` hand a console session to a site host as a 12-hour `__Host-` cookie by a one-use 60-second ticket (needs `MINT_KEY`), audited; a signed-in owner reads `_private/<key>` first, `private, no-store`, before any cache. W3: site 0.2.8's private entries, tags, timeline values and statics; W4: a plan names the paths a publish makes public. A: a record whose repository is in Artifacts plans its namespace, canonical repository, work fork, Queue and push subscription; `/_pigeon/console/git/token` and `/git/land` (fast-forward by smart HTTP v1, a pack at most 32 MiB), the `queue` handler auditing each push with a notice for a main move no landing explains, and an hourly reconcile. Plans with spaces.host 0.7.0 (and spaces.plan 0.9.0, cloud.cloudflare 0.5.0), so it plans from itself only."

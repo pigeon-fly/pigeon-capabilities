@@ -382,18 +382,31 @@ fn registry_console_name_and_lend_by_full_host() {
 }
 
 #[test]
-fn the_old_bucket_pair_is_refused_with_what_to_write() {
+fn the_old_bucket_pair_reads_as_site_for_the_step_onto_this_runtime() {
     let old = BY_ROLE.replace(
         "site = \"rough-pear-site\"",
         "public = \"rough-pear-public-site\"\ngated = \"rough-pear-gated-site\"",
     );
-    let e = HostSettings::parse(PATH, &old).expect_err("the old pair");
-    let e = e.to_string();
-    assert!(e.contains("one bucket since runtime 0.14"), "{e}");
-    assert!(e.contains("site = \"<space>-site\""), "{e}");
-    // One of the pair alone, or beside `site`, is refused the same.
+    let s = HostSettings::parse(PATH, &old).expect("the old pair reads");
+    let b = s.buckets.as_ref().expect("buckets");
+    assert_eq!(b.site, "rough-pear-public-site");
+    assert_eq!(
+        b.former,
+        Some(FormerBuckets {
+            public: "rough-pear-public-site".into(),
+            gated: Some("rough-pear-gated-site".into()),
+        })
+    );
+    // `public` alone reads the same; `gated` alone is refused, saying what to write.
     let one = BY_ROLE.replace("site = ", "public = ");
-    assert!(HostSettings::parse(PATH, &one).is_err());
+    let s = HostSettings::parse(PATH, &one).expect("public alone");
+    assert_eq!(s.buckets.as_ref().expect("buckets").site, "rough-pear-site");
+    let gated = BY_ROLE.replace("site = ", "gated = ");
+    let e = HostSettings::parse(PATH, &gated).expect_err("gated alone");
+    assert!(e.to_string().contains("site = \"<space>-site\""), "{e}");
+    // The new form has no former pair.
+    let new = HostSettings::parse(PATH, BY_ROLE).expect("site");
+    assert_eq!(new.buckets.as_ref().expect("buckets").former, None);
     let both = BY_ROLE.replace(
         "site = \"rough-pear-site\"",
         "site = \"rough-pear-site\"\ngated = \"rough-pear-gated-site\"",

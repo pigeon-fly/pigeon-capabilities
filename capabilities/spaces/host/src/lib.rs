@@ -364,6 +364,18 @@ impl Space {
             return Err(problems);
         }
         notes.extend(problems.iter().map(|p| p.to_string()));
+        if let Some(f) = settings.buckets.as_ref().and_then(|b| b.former.as_ref()) {
+            notes.push(format!(
+                "[buckets] names the old pair: the site is kept and served from `public` ({}){}; \
+                 {}",
+                f.public,
+                f.gated
+                    .as_ref()
+                    .map(|g| format!(", and `gated` ({g}) is no longer bound"))
+                    .unwrap_or_default(),
+                pigeon_spaces::host::OLD_BUCKETS
+            ));
+        }
         for l in settings.lenders() {
             if l.key.trim().is_empty() {
                 notes.push(if settings.lenders().len() == 1 {

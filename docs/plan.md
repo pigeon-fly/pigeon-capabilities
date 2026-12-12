@@ -2414,7 +2414,19 @@ is private from front matter and the site's own settings, as well as from the re
 
 **Released in 0.15.0**, with plan A, which plans from itself only.
 
-**Rollout.**
+**Found rolling out 0.15.0 (2026-12-12): 0.15.1.** A proposal is planned by the Worker that
+answers, so a space steps onto a release that plans differently with the pigeon of its old
+Worker and settings that Worker reads. The old Worker refuses `[buckets] site` and `[gate]`,
+and 0.15.0 refused `public`/`gated`, so no step existed. 0.15.1 reads the old pair without
+`site` as `site` = `public`, with a note. The rollout is two proposals per space:
+
+1. Pin 0.15.1 with the old settings, proposed by the pigeon built at the Worker's runtime.
+2. Once 0.15.1 answers: `[buckets] site`, `[gate]`, and the record's `[[site]] bucket`,
+   proposed with this pigeon.
+
+0.15.0 is never pinned.
+
+**Rollout** (as amended by 0.15.1 above).
 
 1. Release the runtime.
 2. In each space's `host.toml`, set `[buckets] site = "<space>-site"` and remove `public` and

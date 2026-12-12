@@ -231,7 +231,9 @@ impl<'de> Deserialize<'de> for ConsoleMode {
 ///
 /// Runtime 0.14 keeps a site in one bucket (plan.md W1): `site`, in place of the `public` and
 /// `gated` pair. What is private is told by its key (`_private/`), not by its bucket. Settings
-/// that still name the pair are refused, with what to write instead.
+/// that still name the pair, without `site`, are read as `site` = `public` (runtime 0.15.1),
+/// so a space steps onto this runtime with settings its old Worker plans, then moves to `site`
+/// ([`Buckets::former`] says so, and the plan notes it). `site` beside either is refused.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, try_from = "BucketsText")]
 pub struct Buckets {
@@ -252,6 +254,17 @@ pub struct Buckets {
     /// [`HostSettings::content_bucket`] answers the bucket the imports use either way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+    /// Read from the old pair (`public`, and `gated` if named): `site` is `public`'s bucket,
+    /// and `gated`'s is no longer bound. Never written back.
+    #[serde(skip)]
+    pub former: Option<FormerBuckets>,
+}
+
+/// The old pair, as settings read for the step onto runtime 0.15.1 named it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormerBuckets {
+    pub public: String,
+    pub gated: Option<String>,
 }
 
 /// `[buckets]` as written, before it is read as [`Buckets`]: the old pair is recognised so its
@@ -271,26 +284,33 @@ struct BucketsText {
     content: Option<String>,
 }
 
-/// What [`Buckets`] says to settings that still name `public` and `gated`.
+/// What [`Buckets`] says to settings that name `site` beside `public` or `gated`, or `gated`
+/// alone; and, as a note, to settings read from the old pair.
 pub const OLD_BUCKETS: &str = "[buckets] `public` and `gated` are one bucket since runtime \
-     0.14: write `site = \"<space>-site\"` in their place, and the same bucket as the \
+     0.15: write `site = \"<space>-site\"` in their place, and the same bucket as the \
      record's [[site]] `bucket`. What is private is kept under `_private/` in it. The old \
      buckets are left as they are; deleting them is a proposal of its own";
 
 impl TryFrom<BucketsText> for Buckets {
     type Error = String;
     fn try_from(t: BucketsText) -> Result<Self, String> {
-        if t.public.is_some() || t.gated.is_some() {
-            return Err(OLD_BUCKETS.to_owned());
-        }
-        let site = t
-            .site
-            .ok_or("[buckets] needs `site`: the bucket the site is kept and served from")?;
+        let (site, former) = match (t.site, t.public, t.gated) {
+            (Some(site), None, None) => (site, None),
+            // The step onto this runtime: settings its old Worker plans (runtime 0.15.1).
+            (None, Some(public), gated) => (public.clone(), Some(FormerBuckets { public, gated })),
+            (None, None, None) => {
+                return Err(
+                    "[buckets] needs `site`: the bucket the site is kept and served from".into(),
+                );
+            }
+            _ => return Err(OLD_BUCKETS.to_owned()),
+        };
         Ok(Buckets {
             site,
             data: t.data,
             audit: t.audit,
             content: t.content,
+            former,
         })
     }
 }
