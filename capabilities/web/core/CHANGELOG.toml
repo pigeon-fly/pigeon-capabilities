@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.2"
+summary = "Access (W3): front matter takes `access = \"public\" | \"private\"` (`Access`; another value, or with `draft`, is `web.front_matter`; with `unlisted`, private wins). A collection takes `tag_access` (each tag's `Access`, by tag; a key that is not a slug is `web.parse`) and `public_view` (`PublicView`: `omit`, the default, or `redact`). `Output::private_statics`: of `statics`, those only private pages name, which `publish::lay_out` stores under `_private/` with `private, no-store`; it counts in the output's digest only when set. `publish::audiences` (each site path's `Audience` in a manifest) and `publish::audience_changes(old, new)` (`AudienceChanges`: `made_public`, `made_private`, `new_public`, `removed`), pure, for the CLI and the console. Every key is optional and unset serialises as before, so a site without them reads, builds and digests the same. Rust callers that build an `Output` by its fields add `private_statics` (or `..Output::default()`)."
+
+[[entry]]
 version = "0.5.1"
 summary = "Front matter takes `unlisted` (`true` or `false`; with `draft`, or not a boolean, is `web.front_matter`): the entry is built and public, but `Entry::listed` is false for it, the one test every list applies. `Head::follow`: with `noindex`, robots may still follow the page's links (`<meta name=\"robots\" content=\"noindex\">`, not `noindex, nofollow`), for an unlisted entry's page, which keeps its canonical link. A collection's `meta_layout` (`row`, the default, or `stacked`: `MetaLayout`), `meta_labels` (`MetaLabels`: each item's label, `of(item)` with `Category`, `Place`, `Name` when unset) and `meta_pages` (`MetaPages`: the page pattern of each `place` and `name` value; `MetaPages::path(item, slug)` a value's page), checked against `meta` (`web.parse`; a `tags` entry names `tag_permalink`); `SlugPermalink` (`/places/:slug/`, `:slug` once, `web.permalink`). Every key is optional and unset serialises as before, so a site without them reads and plans the same."
 

@@ -212,7 +212,7 @@ pub fn cpu_ms_for(step: &Step) -> Option<u32> {
 }
 
 /// What a space's Worker is uploaded with, by its settings: with `[buckets]`, each bucket under
-/// its role's binding (`SITE`, `GATED`, `DATA`, `AUDIT`, and `CONTENT` when named: without it
+/// its role's binding (`SITE`, `DATA`, `AUDIT`, and `CONTENT` when named: without it
 /// the imports use `DATA`, plan.md B10); without `[buckets]`,
 /// [`worker_bindings`]. Then the executor's Durable Object as `EXECUTOR` and the importer's as
 /// `IMPORTER` when the step carries them.

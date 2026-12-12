@@ -11,6 +11,9 @@ pub const TOMBSTONE: Code = Code::new("content.tombstone");
 /// A purge was asked before its tombstone's grace ended, or without a tombstone.
 pub const NOT_YET: Code = Code::new("content.not_yet");
 
+/// A hash's saved state does not read (plan.md V6).
+pub const STATE: Code = Code::new("content.state");
+
 /// Every own code, with its summary, for the declaration.
 pub const ALL: &[(Code, &str)] = &[
     (DIGEST, "A digest is not 64 lowercase hex digits."),
@@ -20,4 +23,5 @@ pub const ALL: &[(Code, &str)] = &[
         NOT_YET,
         "A purge was asked before its tombstone's grace ended.",
     ),
+    (STATE, "A hash's saved state does not read."),
 ];

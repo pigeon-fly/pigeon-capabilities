@@ -485,6 +485,8 @@ fn the_page_wears_the_platforms_look_and_approves_in_place() {
     assert!(body.find("<details class=\"switcher\">").unwrap() > right);
     assert!(!body.contains("settings-link"));
     assert!(body.contains("id=\"signout\""));
+    // Signed out, the page goes to the gate the answer names (`[gate] path`).
+    assert!(SCRIPT.contains("const g = r && r.gate;"));
     // One card waiting, its three last rows: the answers, the passkey's ask, and what came of it.
     assert!(body.contains("<h1 id=\"waiting\">Waiting for you</h1>"));
     assert!(body.contains("data-state=\"waiting\""));

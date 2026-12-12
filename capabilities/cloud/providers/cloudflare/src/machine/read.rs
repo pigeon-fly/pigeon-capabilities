@@ -7,6 +7,7 @@
 use pigeon_spaces::Record;
 use pigeon_spaces::host::{HostSettings, Location};
 use pigeon_spaces_host::Read;
+use pigeon_spaces_plan::artifacts::{SeenArtifacts, SeenQueue, SeenSubscription};
 use serde::{Deserialize, Serialize};
 
 use super::{Halt, Job, Key, Script};
@@ -123,8 +124,11 @@ pub fn read(
     }
     r.lent_mail(record);
     let Reading {
-        account: a, ids, ..
+        account: mut a,
+        ids,
+        ..
     } = r;
+    a.artifacts = read_artifacts(cx, &api, record, worker, key)?;
 
     let ledger = object(cx, &a.buckets, &settings.ledger)?.unwrap_or_default();
     let manifest = object(cx, &a.buckets, &settings.manifest)?;
@@ -160,4 +164,61 @@ pub fn read(
         ids,
         notes,
     })
+}
+
+/// A space's Artifacts parts, when its record keeps its repository there (plan.md A1): the
+/// namespace, both repositories, the Queue, its consumers and the subscriptions to it. None
+/// for any other record.
+pub fn read_artifacts(
+    cx: &mut Script<'_>,
+    api: &Account,
+    record: &Record,
+    worker: Option<&str>,
+    key: &Key,
+) -> Result<Option<SeenArtifacts>, Halt> {
+    let Some(want) = pigeon_spaces_plan::artifacts::wanted(record, worker) else {
+        return Ok(None);
+    };
+    let mut seen = SeenArtifacts {
+        namespace: cx.call(api.namespace(&want.namespace), key)?.is_some(),
+        ..SeenArtifacts::default()
+    };
+    if seen.namespace {
+        for repo in want.repos() {
+            if cx.call(api.repo(&want.namespace, repo), key)?.is_some() {
+                seen.repos.push(repo.to_owned());
+            }
+        }
+    }
+    let queue = cx
+        .all(api.queues_named(&want.queue), key)?
+        .into_iter()
+        .find(|q| q.queue_name == want.queue);
+    if let Some(q) = queue {
+        let consumers = cx
+            .call(api.consumers(&q.queue_id), key)?
+            .into_iter()
+            .filter(|c| c.kind.is_empty() || c.kind == "worker")
+            .filter_map(|c| c.script_name)
+            .collect();
+        seen.subscriptions = cx
+            .all(api.subscriptions(&q.queue_id), key)?
+            .into_iter()
+            .filter(|s| s.queue_id().is_none_or(|id| id == q.queue_id))
+            .filter_map(|s| {
+                let (namespace, repo) = s.repo_source()?;
+                Some(SeenSubscription {
+                    id: s.id,
+                    namespace,
+                    repo,
+                    events: s.events,
+                })
+            })
+            .collect();
+        seen.queue = Some(SeenQueue {
+            id: q.queue_id,
+            consumers,
+        });
+    }
+    Ok(Some(seen))
 }

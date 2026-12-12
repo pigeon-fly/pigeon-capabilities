@@ -2,8 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
-version = "0.10.6"
+version = "0.10.7"
 summary = "Imports (plan.md S4), `host::copies`, pure: the view of `buckets.import` runs (`#imports`, a run at `#imports/<run>`; `COPIES_VIEW`, `COPY_VIEW`): status, counts, failed and skipped keys (up to 20 shown), the comparison, the temporary bucket, and Stop, Resume and Abandon (`COPY_STOP`, `COPY_RESUME`, `COPY_ABANDON`, `may_stop`, `may_resume`, `may_abandon`); the start card `Copy a bucket into R2` (`start_card`, `CopyForm`, checked at `COPY_CHECK` and proposed as `buckets.import.start`); `COPY_STATUS` for the CLI. `View::copies` shows the top bar's Imports link and its view only where the runtime carries it. A done run says what follows (`next_step`): add its bucket to `[buckets] imported`, then hydrate from it. Hydrations (0.15.0's gaps): the start form offers the space's imported buckets as its source (`StartForm::imported`, sent only when chosen, and `imported_choices`, never sent; `Read from`, the selection's chosen; a trusted space's fixed form shows only the one chosen), and its shards field says 1 to 32 (`MAX_SHARDS`). Not breaking."
+
+[[entry]]
+version = "0.10.6"
+summary = "Sign out goes to the gate the host answers with (`{\"gate\": \"/_pigeon/…/\"}`), a path under `/_pigeon/` only; to `/_pigeon/gate/` otherwise, as before. Not breaking."
 
 [[entry]]
 version = "0.10.5"

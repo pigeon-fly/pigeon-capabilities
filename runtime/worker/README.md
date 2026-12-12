@@ -21,8 +21,25 @@ anything unsigned and anything without a session; a refused federation call is t
 lender's refusals and gate endpoint answers wait for `MIN_REFUSAL_MS` (250 ms,
 `spaces.names::lend`) from the request's arrival, and it reads a request's body whatever the
 answer, so neither time nor an upload's progress tells a lease from a name never given. The
-sign-in page has one path, `/_pigeon/gate/`, answered alike on every name; after a passkey it
-goes to the console's page.
+sign-in page has one path, `/_pigeon/gate/` unless the settings' `[gate] path` puts it
+elsewhere under `/_pigeon/` (a borrower's is its lender's), answered alike on every name; after
+a passkey it goes to the page's `?next=` (a path on this host), else the console's page. Under
+`[gate] unsigned = "redirect"` a read that needs a session is sent there (`302`, with `next`)
+instead of refused; a lender still refuses a lent name it is not signed in for.
+
+The site is one bucket (`SITE`, `[buckets] site`): public files at their path, private ones
+under `_private/`, the runtime's own under `_pigeon/` (never served). Every read goes through
+`serve::site_keys`: without a session the public key alone, so `_private/` is never read; with
+one `_private/<key>` first, then `<key>`, answered `cache-control: private, no-store`. A miss,
+or an `[[access]]` path, without a session is the site's 404 page with a sign-in link (`refuse`,
+`[gate] site_link`) or a redirect to sign in (`redirect`), the same whether or not a private
+page is there. On a console's name the session is the gate's. On another site host the owner
+signs in through the console (`web.routes::handoff`, `console::site`): `/_pigeon/site/sign-in`
+sends to the console's gate, the console (its owner only, for the space's own site hosts) sends
+back a ticket signed with a key derived from `MINT_KEY`, good for 60 seconds, for that host,
+and spent once; `/_pigeon/site/session` trades it for a site session (`__Host-pigeon-site`, 12
+hours, kept under `_pigeon/console/site-sessions/`) and records it in the audit log;
+`/_pigeon/site/sign-out` ends it. Without `MINT_KEY` no ticket is issued.
 Proposals are approved only by the remote `approvers`, from their own platforms' consoles;
 a proposer's request or a federated call arms the executor's alarm. A console with a page
 refuses to approve, with a passkey here, a proposal that would make it headless: its
@@ -45,6 +62,16 @@ executor's; otherwise the planning differs. `POST /_pigeon/console/plan` (a prop
 `inputs`, no digest) answers the same plan without keeping anything, for a proposer's key or
 the owner's session, so a newer command line can propose what this Worker plans. The status
 lists both under `features`.
+
+A space whose record keeps its repository in Artifacts (plan.md A) has a git host here, for a
+proposer key: `POST /_pigeon/console/git/token` makes a read token (either repository, up to a
+day) or a work-fork write token (up to an hour), each audited by id, never its value; a write
+token for the canonical repository is a proposal the owner approves with the passkey, claimed
+once by its proposer. `POST /_pigeon/console/git/land` lands a work-fork branch on canonical
+`main` by fast-forward over smart HTTP (`git.core::protocol`, the Worker's `fetch`), or answers
+`behind` with `main`'s tip. The Worker consumes the space's Queue of push events (`queue`):
+each push is audited, and a move of `main` that no landing explains is a notice in the status
+(`git`); the tend reads `main`'s tip by the REST log at most hourly for an event lost.
 
 The owner's page reads a fixed number of objects on its first load, whatever the history: the
 session, one listing of the proposals and their index (each entry's key, etag, order and
@@ -76,7 +103,7 @@ each proposal's `held` and the `grants`.
 ## The Importer
 
 A space that selects `buckets.hydrate` runs approved imports in its `Importer` Durable Object
-(`IMPORTER`, one per space by its id, and from 0.15.0 one more per shard of a split run,
+(`IMPORTER`, one per space by its id, and from 0.16.0 one more per shard of a split run,
 named `<space>/<shard run>`; `src/import/`, written against small traits and tested
 natively on fakes). An approved `buckets.hydrate.start` is kept by the executor at
 `_pigeon/console/runs/<run>.json` (`queued`), and the console orders the object to `/start`
@@ -103,12 +130,12 @@ settings still name `[buckets] content` uses that bucket, bound as `CONTENT`, in
   every minute, whichever is first (`KEEP_SLICES`, `KEEP_MS`): a running run's figures are
   at most about a minute old. A sharded run's sums are made after each alarm that kept a
   shard's record.
-- **Shards** (0.15.0, plan.md V3). Up to 32. Each shard of a run split from 0.15.0 steps in a
+- **Shards** (0.16.0, plan.md V3). Up to 32. Each shard of a run split from 0.16.0 steps in a
   Durable Object of its own, `<space>/<shard run>` of the same class; the space's object keeps
   the run's row and the content index, which the shards read and add to (`/lookup`,
   `/index`), and forwards Stop and Stop now to each shard's object. While the run is not over
   it orders each shard again every minute, so the executor's 5-minute `/wake` reaches them
-  all. A run split before 0.15.0 keeps stepping in the space's object; its restart is a new
+  all. A run split before 0.16.0 keeps stepping in the space's object; its restart is a new
   run, split apart.
 - **Resuming.** A
   snapshot is resumed by `decide_resume` within the selection's pin; one idle past 30 days is
@@ -121,7 +148,7 @@ settings still name `[buckets] content` uses that bucket, bound as `CONTENT`, in
   90 keys to a statement (100 bound parameters at most).
 - **The source.** `buckets.s3`'s signed `ListObjectsV2` and ranged `GET`s, sent by `fetch`,
   signed with the Worker secrets the selection names (`${SOURCE_KEY_ID}`, `${SOURCE_SECRET}`):
-  read for each event, never written, logged or kept in a snapshot. Or (0.15.0, plan.md S2)
+  read for each event, never written, logged or kept in a snapshot. Or (0.16.0, plan.md S2)
   an imported bucket, bound `IMPORTED_<n>`, listed and read through its binding: its objects
   are hashed once and their bodies piped into the content bucket's put with `sha256` set,
   never staged (above 5 GiB a multipart upload of piped parts of 64 MiB or more), with a
@@ -131,7 +158,7 @@ settings still name `[buckets] content` uses that bucket, bound as `CONTENT`, in
   `ingest/stage/<run>/<digest of its key>` in the content bucket while it is hashed, then copied part
   by part to its blob key, hashed again, and completed only if it hashes to its SHA-256. The
   stage is deleted after the put, at the next stage, or when the run ends. An object lost with
-  its isolate between `stage` and `put` is read again, and refused if it changed. From 0.15.0
+  its isolate between `stage` and `put` is read again, and refused if it changed. From 0.16.0
   (plan.md V6) a stage and a put of parts go on across alarms: the upload id, each part's ETag
   and the SHA-256 and BLAKE3 midstates of the bytes before the next part are kept in SQLite
   (`partials`, `parts`), and a turn hands over after 48 parts or the slice's time.
@@ -148,7 +175,7 @@ settings still name `[buckets] content` uses that bucket, bound as `CONTENT`, in
 Limits (check them on a live Worker): an isolate has 128 MB of memory, and a run holds at most
 one 16 MiB object and one 16 MiB part in flight; an alarm has 15 minutes of wall time and by
 default 30 s of CPU (`limits.cpu_ms`, up to 5 minutes, raises it: a Worker with an importer
-asks it from 0.15.0). A slice stays under both, and a `stage` or `put` of parts hands over
+asks it from 0.16.0). A slice stays under both, and a `stage` or `put` of parts hands over
 between parts, so an object has no size ceiling. A run's snapshot grows with the SHA-256 values it has
 seen; a run of millions of objects makes a snapshot of tens of MB, saved at every slice.
 
@@ -157,7 +184,7 @@ pinned by their digest in each host's `bundle`.
 
 ## Bucket imports
 
-A space that selects `buckets.import` (pin `^0.1`, runtime 0.16.0; plan.md S4) copies a source
+A space that selects `buckets.import` (pin `^0.1`, runtime 0.17.0; plan.md S4) copies a source
 bucket into a temporary R2 bucket with Super Slurper (`src/copy/`, tested natively on a fake
 Cloudflare API). An approved `buckets.import.start` is kept by the executor at
 `_pigeon/console/copies/<run>.json` (`queued`), and the request wakes the executor (`/wake`).

@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-runtime-worker"
 description = "The Worker every space runs: serving, mail, the console and its executor, lending, reading the space's record and settings as data; released once per version."
-version = "0.16.0"
+version = "0.17.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -20,6 +20,7 @@ pigeon-spaces-names.workspace = true
 pigeon-spaces-plan.workspace = true
 pigeon-cloud-cloudflare.workspace = true
 pigeon-cloud-tokens.workspace = true
+pigeon-git.workspace = true
 pigeon-approvals-audit.workspace = true
 pigeon-approvals.workspace = true
 pigeon-approvals-cards.workspace = true
@@ -52,7 +53,8 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = { version = "0.2", features = ["js"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-worker = "0.9"
+# `queue`: the space's Queue of its repositories' push events (plan.md A4).
+worker = { version = "0.9", features = ["queue"] }
 # The Durable Object macro expands to `wasm_bindgen` items.
 wasm-bindgen = "=0.2.130"
 

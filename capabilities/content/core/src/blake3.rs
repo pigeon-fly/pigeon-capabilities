@@ -325,7 +325,13 @@ impl Blake3 {
     }
 
     /// The hash [`Blake3::state`] saved; refused when it does not read.
-    pub fn restore(s: &Blake3State) -> Result<Blake3, String> {
+    pub fn restore(s: &Blake3State) -> Result<Blake3, pigeon_kit::Problems> {
+        Self::read(s).map_err(|why| {
+            pigeon_kit::Problems::one(pigeon_kit::Problem::error(crate::codes::STATE, why))
+        })
+    }
+
+    fn read(s: &Blake3State) -> Result<Blake3, String> {
         let held = hex::decode(&s.block).map_err(|e| e.to_string())?;
         if held.len() > BLOCK_LEN {
             return Err("a block is at most 64 bytes".into());

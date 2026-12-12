@@ -130,6 +130,38 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   each try); Stop now ends a stopping run without its objects in hand, here and across
   federation (web.console 0.10.3); one large object is staged or put at a time in an alarm.
   The Worker only; no planning crate changed.
+- 0.13.3 plans from 0.13.0: fixes found live on 0.13.2. A manifest part already written by a
+  lost isolate is indexed when it holds the same keys; a run stepped alone lets the others go
+  first in the next alarm; one object's copy past 12 minutes stops with `buckets.import.too_slow` for a
+  person to decide, and failed ranges are retried in place; an alarm that never ended is noted
+  (buckets.import 0.4.5, web.console 0.10.4). The Worker only; no planning crate changed.
+- 0.14.0 plans from itself only: `buckets.import` is renamed `buckets.hydrate` 0.5.0
+  (breaking). A record still naming `buckets.import` with a former pin is refused with
+  `spaces.host.renamed`; move it in two proposals: on 0.13.x, this runtime with the
+  `buckets.import` tables removed (no run under way), then on 0.14.0 the record with
+  `[capabilities."buckets.hydrate"]` and `pin = "^0.5"`, options unchanged. The Importer class,
+  its binding and its content index stay. Console "Hydrations", CLI `pigeon hydrate`
+  (spaces.host 0.6.0, web.console 0.10.5, kit.machine 0.1.1).
+- 0.15.0 plans from itself only: one site bucket, the gate as a setting, private pages, and
+  Artifacts as a space's git host (plan.md W and A; breaking host settings). `[buckets] site`
+  replaces `public` and `gated`, which are refused with what to write; the record's `[[site]]
+  bucket` names it in the same proposal. `[gate] path, unsigned, site_link`; a signed-in owner
+  reads `_private/` first through a one-use ticket from the console (needs `MINT_KEY`). site
+  0.2.8's private entries, tags, timeline values and statics; a plan names the paths a publish
+  makes public. A record whose repository is in Artifacts plans its namespace, repositories,
+  Queue and push subscription; `pigeon git` and `pigeon land` (spaces 0.10.0, spaces.plan
+  0.9.0, spaces.host 0.7.0, cloud.cloudflare 0.5.0, cloud.tokens 0.1.7, web.routes 0.5.0,
+  web.console 0.10.6, git.core 0.1.1).
+
+- 0.16.0 plans from itself only (spaces 0.11.0, spaces.plan 0.10.0, cloud.cloudflare 0.6.0):
+  `[buckets] imported` binds each named bucket as `IMPORTED_<n>`, never served, and removes one
+  in two proposals (`expiring`: a one-day lifecycle rule, then unbound and deleted); the Worker
+  is uploaded with `limits.cpu_ms` 300000. buckets.hydrate 0.5.1 reads an imported bucket
+  (option `imported`) through its binding, hashing each object once and piping its body into
+  the content bucket with `sha256` set, no stage, multipart above 5 GiB; an object's copy
+  resumes across alarms (its upload, parts and hash states kept in SQLite); a run split from
+  this release steps each shard in its own Durable Object, up to 32. Runs split before keep
+  stepping in the space's object (content 0.1.3).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -178,3 +210,7 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.13.0 | `sha256:61e0eff4a043ea0350b3187460b8aa6e520082ae9a56683b02d3aac57db6d5c6` |
 | 0.13.1 | `sha256:f89bb58c444b6939486833f82a8abd65da6b4640ad3326a5ac38b85a71055c00` |
 | 0.13.2 | `sha256:80dc8dcfc1fec98369e9f789743d1468ca55fcd0fa939ca0398e8592147d2453` |
+| 0.13.3 | `sha256:ab0b0999bb1acb81b9548cc897b4101610c05fbedae92cc369afcb7077d7e145` |
+| 0.14.0 | `sha256:faf1921f07c7d7e3e4953e4f7234d02707e392b21fb27af4b4c023c28241571e` |
+| 0.15.0 | `sha256:dbd735ff8679a538ec8c1e295db835b5b46186af6f5ab064bcf3bea8f9319814` |
+| 0.16.0 | `sha256:a90f37baa8af75756c67f35b6f5b271360fb0225102a65d73e65c94480f5ddd0` |

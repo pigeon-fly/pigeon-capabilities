@@ -1,12 +1,16 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.14"
+summary = "`copies` builds `buckets.import`'s job and `<space>:buckets.import.start` subject (plan.md S4) from the record's `buckets.import` options, falling back to `buckets.hydrate`'s source: the run id, the temporary bucket's name (`temp_bucket`, past the buckets already taken), the approved minutes (default 2 days), for `pigeon import start` and the console's card alike. Its source keys (`source_secrets`) are the Worker secrets its own `key_id` and `secret` options name, else `buckets.hydrate`'s, never one of the Worker's own; `buckets.hydrate`'s options are not its source when that selection reads an imported bucket. Feature `import` (`FEATURE_IMPORT`). `imports::start_job` reads a start form's `imported` (plan.md S5): one of the settings' `[buckets] imported`, as an `r2` source (`r2:<space>`), any other refused. Built with `buckets.import` 0.1.0 and `web.console` 0.10.7."
+
+[[entry]]
 version = "0.1.13"
-summary = "`copies` builds `buckets.import`'s job and `<space>:buckets.import.start` subject (plan.md S4) from the record's `buckets.import` options, falling back to `buckets.hydrate`'s source: the run id, the temporary bucket's name (`temp_bucket`, past the buckets already taken), the approved minutes (default 2 days), for `pigeon import start` and the console's card alike. Its source keys (`source_secrets`) are the Worker secrets its own `key_id` and `secret` options name, else `buckets.hydrate`'s, never one of the Worker's own; `buckets.hydrate`'s options are not its source when that selection reads an imported bucket. Feature `import` (`FEATURE_IMPORT`). `imports::start_job` reads a start form's `imported` (plan.md S5): one of the settings' `[buckets] imported`, as an `r2` source (`r2:<space>`), any other refused. Built with `buckets.import` 0.1.0 and `web.console` 0.10.6."
+summary = "Built with `buckets.hydrate` 0.5.1: a start form takes 1 to 32 shards (was 8), as the job's check now does."
 
 [[entry]]
 version = "0.1.12"
-summary = "Built with `buckets.hydrate` 0.5.1: a start form takes 1 to 32 shards (was 8), as the job's check now does."
+summary = "Git through the console (plan.md A2, A5): `git` (the console's git paths, the token request and answer, `decide`: read tokens for either repository up to a day, write tokens for the work fork up to an hour, a canonical write token only through an approved proposal; `branch_ok`), `Keys` keeping repository tokens by id, and `Http::send_to` for hosts beside the API (the git remote). Built with cloud.cloudflare 0.5.0 and git.core 0.1.1."
 
 [[entry]]
 version = "0.1.11"

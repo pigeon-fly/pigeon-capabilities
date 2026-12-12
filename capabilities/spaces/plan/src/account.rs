@@ -240,6 +240,10 @@ pub struct Account {
     /// being removed; only those are read).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expiring: Vec<String>,
+    /// The space's Artifacts namespace, repositories, Queue and subscriptions, when the record
+    /// keeps its repository in Artifacts and they were read (plan.md A1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifacts: Option<crate::artifacts::SeenArtifacts>,
 }
 
 /// What is absent answers as this.

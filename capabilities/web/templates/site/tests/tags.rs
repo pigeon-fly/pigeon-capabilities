@@ -194,7 +194,7 @@ fn a_tag_page_clashes_like_any_page() {
 }
 
 #[test]
-fn a_tag_only_private_entries_use_has_no_public_page() {
+fn a_tag_only_private_entries_use_has_only_a_private_page() {
     let mut r = repo();
     r.files.insert(
         "content/posts/2026-10-01-hidden.md".into(),
@@ -208,15 +208,12 @@ fn a_tag_only_private_entries_use_has_no_public_page() {
     let built = build(&r, &o).expect("it builds");
     let out = &built.output;
     assert!(!out.files.contains_key("blog/tags/members-only/index.html"));
-    assert!(
-        !out.private
-            .contains_key("blog/tags/members-only/index.html")
-    );
+    let page = &out.private["blog/tags/members-only/index.html"].body;
+    assert!(page.contains("Hidden note") && page.contains("noindex"));
     for (path, file) in &out.files {
         assert!(!file.body.contains("members-only"), "{path}");
         assert!(!file.body.contains("Hidden note"), "{path}");
     }
-    assert!(built.notes.has("site.skipped"));
 
     // Under a private path, tag pages are private and list private entries.
     o.private.push(SitePrivate {

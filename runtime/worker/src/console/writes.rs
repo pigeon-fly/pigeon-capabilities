@@ -513,6 +513,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             approval: None,
             outcome: None,
             write: Some(a),
+            git_token: None,
         };
         put_json(self.state, &at::proposal(&id), &p)
             .await

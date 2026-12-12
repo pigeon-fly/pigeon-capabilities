@@ -53,6 +53,11 @@
 //!   bucket over R2's S3 API, with the keys the person gives in the environment, its snapshots
 //!   and content index kept in the OS's data folder, resumed within the space's pin
 //!   (`hydrate`, plan.md B8).
+//! - `git token`, `git clone [dir]`, `git credential`: a space's git host in Artifacts
+//!   (plan.md A2, [`git`]): git tokens from its console with the proposer key, a write token
+//!   for the canonical repository only through the owner's passkey.
+//! - `land <branch>`: the work fork's branch landed on canonical `main` by fast-forward
+//!   (plan.md A5), or refused as behind `main`.
 //! - `proposer-key new [--label <text>]`: for a space with a console and `federation = true`
 //!   (headless, typically): a proposer key made here from the OS's randomness and printed
 //!   once, and the request (`web.console`'s `ProposerRequest`, only the key's hash) the owner
@@ -67,6 +72,7 @@
 //! account), `FORWARD_TO`, `PIGEON_PROPOSE_KEY`.
 
 mod copy;
+mod git;
 mod http;
 mod import;
 mod site;
@@ -228,6 +234,18 @@ enum Command {
     /// folder or an s3:// path is `pigeon hydrate`'s.
     #[command(subcommand)]
     Import(copy::CopyCommand),
+    /// A space's git host in Artifacts (plan.md A2): git tokens, a clone with the work fork
+    /// as `work`, and git's credential helper. Sent with the proposer key, as `propose`.
+    #[command(subcommand)]
+    Git(git::GitCommand),
+    /// Land BRANCH of the work fork on the canonical repository's main by fast-forward (plan.md
+    /// A5); `behind` (an error) names main's tip to rebase on. Sent with the proposer key.
+    Land {
+        branch: String,
+        /// Where the console answers (default: https://<the lent name>).
+        #[arg(long)]
+        origin: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1619,6 +1637,17 @@ async fn main() -> Result<()> {
                     b.manifest.objects.len(),
                     b.manifest.digest()
                 );
+                // Against the last `pigeon build` here, when there is one (check reads no
+                // account; `propose` compares with the live site).
+                let last = root.join("target/site/manifest.json");
+                if let Some(old) = std::fs::read(&last)
+                    .ok()
+                    .and_then(|b| serde_json::from_slice::<site::Manifest>(&b).ok())
+                {
+                    for line in site::made_public(Some(&old), &b.manifest, "target/site") {
+                        println!("  {line}");
+                    }
+                }
             }
             for n in &r.space.notes {
                 println!("  note: {n}");
@@ -1676,6 +1705,11 @@ async fn main() -> Result<()> {
             let s = snapshot_for(&c, &r).await?;
             let plan = plan_with(&b, &s.read, vec![])?;
             print_plan(&plan);
+            if let Some(new) = &b.inputs.site {
+                for line in site::made_public(s.read.manifest.as_ref(), new, "the live site") {
+                    println!("{line}");
+                }
+            }
             let mine = PlanView::of(PIGEON, Some(s.read_at_ms), &plan, &b.offer);
             if !dry && !worth_proposing(&mine) {
                 return Ok(());
@@ -1921,6 +1955,8 @@ async fn main() -> Result<()> {
                  passkey when the browser asks."
             );
         }
+        Command::Git(cmd) => git::run(&root, cmd).await?,
+        Command::Land { branch, origin } => git::land(&root, branch, origin.as_deref()).await?,
         Command::Hydrate(args) => {
             let import::command::ImportArgs { sub, start } = *args;
             match sub {
@@ -2819,7 +2855,7 @@ mod tests {
         let settings = pigeon_spaces::host::HostSettings::parse(
             pigeon_spaces::host::PATH,
             "runtime = \"0.8.1\"\nconsole = true\ncompatibility_date = \"2026-11-01\"\n\n\
-             [buckets]\npublic = \"home-b-site\"\ngated = \"home-b-gated\"\n\
+             [buckets]\nsite = \"home-b-site\"\n\
              data = \"home-b-data\"\naudit = \"home-b-audit\"\n",
         )
         .unwrap();

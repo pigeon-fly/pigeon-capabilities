@@ -254,6 +254,22 @@ impl LeaseTable {
         session: bool,
         now_ms: i64,
     ) -> Forwarding {
+        self.forward_at(&gate::Paths::default(), host, method, path, session, now_ms)
+    }
+
+    /// [`LeaseTable::forward`] for a lender whose gate is at `paths` (`[gate] path`): the
+    /// sign-in page and its endpoints are recognised there, on every name under the zone. A
+    /// name never given, or not leased, is answered as `refuse` whatever the lender's own hosts
+    /// do; a lease is forwarded and its borrower's `[gate]` decides, its gate at the same path.
+    pub fn forward_at(
+        &self,
+        paths: &gate::Paths,
+        host: &str,
+        method: &str,
+        path: &str,
+        session: bool,
+        now_ms: i64,
+    ) -> Forwarding {
         let host = normal_host(host);
         let path = if path.starts_with('/') {
             path.to_owned()
@@ -262,10 +278,10 @@ impl LeaseTable {
         };
         let bare = path.split(['?', '#']).next().unwrap_or("/");
         let method = method.to_ascii_uppercase();
-        if gate::is_page(&method, bare) {
+        if paths.is_page(&method, bare) {
             return Forwarding::Gate;
         }
-        let endpoint = gate::endpoint(&method, bare);
+        let endpoint = paths.endpoint(&method, bare);
         let row = self
             .rows
             .get(&host)

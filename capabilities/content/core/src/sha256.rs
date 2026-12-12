@@ -132,7 +132,13 @@ impl Sha256Hash {
     }
 
     /// The hash [`Sha256Hash::state`] saved; refused when it does not read.
-    pub fn restore(s: &Sha256State) -> Result<Sha256Hash, String> {
+    pub fn restore(s: &Sha256State) -> Result<Sha256Hash, pigeon_kit::Problems> {
+        Self::read(s).map_err(|why| {
+            pigeon_kit::Problems::one(pigeon_kit::Problem::error(crate::codes::STATE, why))
+        })
+    }
+
+    fn read(s: &Sha256State) -> Result<Sha256Hash, String> {
         let words = hex::decode(&s.h).map_err(|e| e.to_string())?;
         if words.len() != 32 {
             return Err("a SHA-256 state is 32 bytes".into());

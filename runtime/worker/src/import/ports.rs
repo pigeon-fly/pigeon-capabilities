@@ -60,7 +60,7 @@ pub struct RunRow {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub unkept: u32,
     /// A sharded run whose shards each step in an `Importer` object of their own (plan.md V3,
-    /// runtime 0.15.0): ordered through [`Objects`]. False for one taken before, whose shards
+    /// runtime 0.16.0): ordered through [`Objects`]. False for one taken before, whose shards
     /// step here as they did.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub apart: bool,
@@ -333,7 +333,7 @@ pub trait Objects {
     ) -> Result<serde_json::Value, String>;
 }
 
-/// No other object: every shard steps in this one, as before 0.15.0.
+/// No other object: every shard steps in this one, as before 0.16.0.
 pub struct NoObjects;
 
 impl Objects for NoObjects {

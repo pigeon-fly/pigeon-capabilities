@@ -750,8 +750,7 @@ console = true
 compatibility_date = "2026-11-01"
 
 [buckets]
-public = "a-public-site"
-gated = "a-gated-site"
+site = "a-site"
 data = "a-data"
 audit = "a-data-audit"
 "#,
@@ -759,7 +758,7 @@ audit = "a-data-audit"
         .expect("settings");
         let step: Step = serde_json::from_value(json!({
             "step": "upload_worker", "name": "worker-a", "module": "v1:00", "routes": "v1:00",
-            "buckets": ["a-gated-site"], "replaces": false,
+            "buckets": ["a-site"], "replaces": false,
             "executor": {"class": "Executor", "tag": "v1", "migrate": true}
         }))
         .expect("a step");
@@ -767,13 +766,18 @@ audit = "a-data-audit"
         assert_eq!(
             serde_json::to_value(&b).expect("json"),
             json!([
-                {"type": "r2_bucket", "name": "SITE", "bucket_name": "a-public-site"},
-                {"type": "r2_bucket", "name": "GATED", "bucket_name": "a-gated-site"},
+                {"type": "r2_bucket", "name": "SITE", "bucket_name": "a-site"},
                 {"type": "r2_bucket", "name": "DATA", "bucket_name": "a-data"},
                 {"type": "r2_bucket", "name": "AUDIT", "bucket_name": "a-data-audit"},
                 {"type": "durable_object_namespace", "name": "EXECUTOR", "class_name": "Executor"}
             ])
         );
+        // One site bucket (runtime 0.14): `SITE`, and no `GATED`.
+        assert!(b.iter().all(|x| {
+            !serde_json::to_string(x)
+                .unwrap_or_default()
+                .contains("GATED")
+        }));
         let m = crate::apply::migration_for(&step, &Seen::default()).expect("a migration");
         assert_eq!(m.old_tag, None);
         let c = Account::new(ACCOUNT)
@@ -803,7 +807,7 @@ audit = "a-data-audit"
         }))
         .expect("a step");
         assert!(crate::apply::migration_for(&at, &Seen::default()).is_none());
-        assert!(crate::apply::bindings_for(&settings, &at, None).len() == 5);
+        assert!(crate::apply::bindings_for(&settings, &at, None).len() == 4);
     }
 
     #[test]
@@ -816,8 +820,7 @@ console = true
 compatibility_date = "2026-11-01"
 
 [buckets]
-public = "a-public-site"
-gated = "a-gated-site"
+site = "a-site"
 data = "a-data"
 audit = "a-data-audit"
 content = "a-content"
@@ -827,7 +830,7 @@ content = "a-content"
         let step = |migrate: (bool, bool)| -> Step {
             serde_json::from_value(json!({
                 "step": "upload_worker", "name": "worker-a", "module": "v1:00", "routes": "v1:00",
-                "buckets": ["a-gated-site"], "replaces": false,
+                "buckets": ["a-site"], "replaces": false,
                 "executor": {"class": "Executor", "tag": "v1", "migrate": migrate.0},
                 "importer": {"class": "Importer", "tag": "v2", "migrate": migrate.1}
             }))
@@ -838,8 +841,7 @@ content = "a-content"
         assert_eq!(
             serde_json::to_value(&b).expect("json"),
             json!([
-                {"type": "r2_bucket", "name": "SITE", "bucket_name": "a-public-site"},
-                {"type": "r2_bucket", "name": "GATED", "bucket_name": "a-gated-site"},
+                {"type": "r2_bucket", "name": "SITE", "bucket_name": "a-site"},
                 {"type": "r2_bucket", "name": "DATA", "bucket_name": "a-data"},
                 {"type": "r2_bucket", "name": "AUDIT", "bucket_name": "a-data-audit"},
                 {"type": "r2_bucket", "name": "CONTENT", "bucket_name": "a-content"},
@@ -904,8 +906,7 @@ console = true
 compatibility_date = "2026-11-01"
 
 [buckets]
-public = "a-public-site"
-gated = "a-gated-site"
+site = "a-site"
 data = "a-data"
 audit = "a-data-audit"
 "#,
@@ -913,7 +914,7 @@ audit = "a-data-audit"
         .expect("settings");
         let step: Step = serde_json::from_value(json!({
             "step": "upload_worker", "name": "worker-a", "module": "v1:00", "routes": "v1:00",
-            "buckets": ["a-gated-site"], "replaces": false,
+            "buckets": ["a-site"], "replaces": false,
             "executor": {"class": "Executor", "tag": "v1", "migrate": true},
             "importer": {"class": "Importer", "tag": "v2", "migrate": true}
         }))
@@ -922,8 +923,7 @@ audit = "a-data-audit"
         assert_eq!(
             serde_json::to_value(&b).expect("json"),
             json!([
-                {"type": "r2_bucket", "name": "SITE", "bucket_name": "a-public-site"},
-                {"type": "r2_bucket", "name": "GATED", "bucket_name": "a-gated-site"},
+                {"type": "r2_bucket", "name": "SITE", "bucket_name": "a-site"},
                 {"type": "r2_bucket", "name": "DATA", "bucket_name": "a-data"},
                 {"type": "r2_bucket", "name": "AUDIT", "bucket_name": "a-data-audit"},
                 {"type": "durable_object_namespace", "name": "EXECUTOR", "class_name": "Executor"},
@@ -993,13 +993,12 @@ audit = "a-data-audit"
         let settings = pigeon_spaces::host::HostSettings::parse(
             pigeon_spaces::host::PATH,
             r#"
-runtime = "0.15.0"
+runtime = "0.16.0"
 console = true
 compatibility_date = "2026-11-01"
 
 [buckets]
-public = "a-public-site"
-gated = "a-gated-site"
+site = "a-site"
 data = "a-data"
 audit = "a-data-audit"
 imported = ["a-old-archive"]
@@ -1008,7 +1007,7 @@ imported = ["a-old-archive"]
         .expect("settings");
         let step: Step = serde_json::from_value(json!({
             "step": "upload_worker", "name": "worker-a", "module": "v1:00", "routes": "v1:00",
-            "buckets": ["a-gated-site"], "replaces": true,
+            "buckets": ["a-site"], "replaces": true,
             "executor": {"class": "Executor", "tag": "v1", "migrate": false},
             "importer": {"class": "Importer", "tag": "v2", "migrate": false},
             "imported": ["a-old-archive"]

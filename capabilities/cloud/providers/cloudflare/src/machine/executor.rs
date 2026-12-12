@@ -58,7 +58,7 @@ impl Executor {
     }
 
     /// The permission groups, once the account has room for another token.
-    fn groups(&self, cx: &mut Script<'_>) -> Result<PermissionGroups, Halt> {
+    pub(crate) fn groups(&self, cx: &mut Script<'_>) -> Result<PermissionGroups, Halt> {
         let api = Account::new(&self.account);
         let groups = PermissionGroups::parse(&cx.call(api.permission_groups(), &Key::Parent)?)?;
         let tokens = listed(&serde_json::Value::Array(
@@ -70,7 +70,7 @@ impl Executor {
 
     /// Mints a token for `needs`, recorded in `tokens` before it is used.
     #[allow(clippy::too_many_arguments)]
-    fn mint(
+    pub(crate) fn mint(
         &self,
         cx: &mut Script<'_>,
         groups: &PermissionGroups,
@@ -112,7 +112,7 @@ impl Executor {
     }
 
     /// Revokes the last token in `tokens`; a failure is left for the sweep and said in `log`.
-    fn revoke_last(
+    pub(crate) fn revoke_last(
         &self,
         cx: &mut Script<'_>,
         tokens: &mut [TokenUse],
@@ -199,7 +199,11 @@ impl Executor {
             Ok(ids) => ids,
             Err(p) => return Ok(Err(p)),
         };
-        let needs = Needs::read_for(&self.account, zones);
+        let mut needs = Needs::read_for(&self.account, zones);
+        // A space whose repository is in Artifacts reads its namespace, repositories and Queue.
+        if pigeon_spaces_plan::artifacts::wanted(&space.record, None).is_some() {
+            needs = needs.with_account(pigeon_cloud_tokens::READ_ARTIFACTS);
+        }
         let key = self.mint(
             cx,
             groups,
@@ -421,10 +425,17 @@ impl Execute {
         go!(check_approved(&self.approved, &fresh).map_err(Stop::Refused));
 
         let steps = space_changes(&fresh);
-        let needs = go!(
-            pigeon_cloud_tokens::needs(&steps, &e.account, &got.read.account.zones)
-                .map_err(Stop::Refused)
-        );
+        let mut needs =
+            go!(
+                pigeon_cloud_tokens::needs(&steps, &e.account, &got.read.account.zones)
+                    .map_err(Stop::Refused)
+            );
+        // The space's Artifacts parts are host steps: what each needs, at account scope.
+        for s in fresh.changes() {
+            if let pigeon_spaces_plan::host::HostStep::Artifacts(a) = s {
+                needs = needs.with_account(pigeon_cloud_tokens::artifacts_groups(a));
+            }
+        }
         // A plan that only publishes writes through the bindings: no token at all.
         let key = if needs.is_empty() {
             Key::None

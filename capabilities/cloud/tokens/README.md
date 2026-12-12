@@ -33,7 +33,9 @@ needs.
 - `proposal`: a proposal as the executor keeps it (`Proposal`: its inputs, the digest and
   lines planned on arrival, its `Status`, the owner's `Approval`, the run's `Outcome`), at most
   `MAX_PENDING` waiting for `PROPOSAL_TTL_MS`; the executor's `Lock` (one run at a time,
-  `LOCK_MS`); how long challenges, staged objects and history are kept.
+  `LOCK_MS`); how long challenges, staged objects and history are kept. A proposal may carry,
+  in place of a host plan, a capability write (`write`) or a canonical git write token
+  (`git_token`, `GitToken`: its repository, lifetime, and when its proposer claimed it, once).
 
 - `bucket` (plan.md S4): a bucket token, for a job that runs outside the executor (Super
   Slurper's target). `bucket_mint_body(account, bucket, jurisdiction, groups, space, ttl_ms,
@@ -61,6 +63,13 @@ Tools (read): `needs`, `mint_body`, `bucket_mint_body`, `parse_name`, `sweep`, `
 | `enable_email_routing`, `disable_email_routing` | — | Zone Settings Write, DNS Write |
 | `set_mail_rule`, `remove_mail_rule` | — | Email Routing Rules Write |
 | `add_destination`, `remove_destination` | Email Routing Addresses Write | — |
+
+| `artifacts` (a host step): namespace, repository, fork | Artifacts Edit | — |
+| `artifacts` (a host step): Queue, consumer, subscription | Queues Write | — |
+
+A space whose repository is in Artifacts also reads Artifacts Read and Queues Read
+(`READ_ARTIFACTS`); its git tokens are made on Artifacts Edit, `main`'s tip read on Artifacts
+Read (`cloud.cloudflare`'s `machine::git`).
 
 Re-planning reads Account Settings, Workers Scripts, Workers R2 Storage and Email Routing
 Addresses on the account, and Zone, DNS, Workers Routes, Zone Settings and Email Routing Rules

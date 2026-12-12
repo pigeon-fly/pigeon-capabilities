@@ -1,5 +1,5 @@
 //! The `Importer`: `buckets.hydrate`'s host in the Worker (plan.md B4), one Durable Object per
-//! space and one more per shard of a split run (0.15.0), bound as `IMPORTER`. `runtime` binds it to workers-rs; everything here is written
+//! space and one more per shard of a split run (0.16.0), bound as `IMPORTER`. `runtime` binds it to workers-rs; everything here is written
 //! against [`ports`] so it runs natively in tests.
 //!
 //! - **Where.** A run writes `blobs/`, `quarantine/` and `ingest/` (its files under
@@ -100,10 +100,10 @@
 //!   before an isolate was lost, and so before the snapshot, is found again with the same keys
 //!   and kept ([`Host::write`]). A run stepped alone (`deferred`) gives the next alarm to the
 //!   others (`RunRow::alone_ms`). One object's stage or put of parts is handed over within
-//!   [`STAGE_MAX_MS`] of a turn (0.15.0: no longer failed `too_slow`), and a failed range is read again in place
+//!   [`STAGE_MAX_MS`] of a turn (0.16.0: no longer failed `too_slow`), and a failed range is read again in place
 //!   ([`RANGE_RETRIES`]). An alarm that began and never ended is noted on the runs the next
 //!   one steps (`buckets.hydrate::codes::ALARM_LOST`).
-//! - **Across alarms** (plan.md V6, 0.15.0). A large object's stage and its put of parts are
+//! - **Across alarms** (plan.md V6, 0.16.0). A large object's stage and its put of parts are
 //!   resumable: the multipart upload id, the offset reached and the SHA-256 and BLAKE3
 //!   midstates of the bytes before it are kept in SQLite (`Db::put_partial`, a `Partial`),
 //!   each part's ETag beside them (`Db::put_part`). Each part is hashed as it is read, so the
@@ -112,15 +112,15 @@
 //!   after [`PARTS_PER_TURN`] parts, the slice's time or [`STAGE_MAX_MS`] (`LATER`): the
 //!   effect is asked again in a later slice and goes on from the last part kept, also after
 //!   a lost isolate. So one object may take many alarms and has no size ceiling.
-//! - **A Durable Object per shard** (plan.md V3, 0.15.0). A run split with objects
+//! - **A Durable Object per shard** (plan.md V3, 0.16.0). A run split with objects
 //!   (`RunRow::apart`) orders each shard to the object named `<space>/<shard run>`, which
 //!   steps it alone and asks the space's object for the index (`/lookup`, `/index`,
 //!   [`answer_space`]). The space's object keeps the parent's row, refreshes its record from
 //!   the shard records, forwards `/stop` and `/halt`, and while the parent is not over orders
 //!   each shard again every [`APART_WATCH_MS`] (`/start` queued, `/stop` stopping, `/wake`
 //!   running), so the executor's watch on the space's object reaches every shard. A run split
-//!   before 0.15.0 (not `apart`) keeps stepping its shards in the space's object.
-//! - **An imported bucket** (plan.md S2, S5, 0.15.0). A job reading `imported` reads one of
+//!   before 0.16.0 (not `apart`) keeps stepping its shards in the space's object.
+//! - **An imported bucket** (plan.md S2, S5, 0.16.0). A job reading `imported` reads one of
 //!   the space's `[buckets] imported`, bound as `IMPORTED_<n>` ([`ports::Imported`]): listed
 //!   and read in ranges through the binding, hashed once, and its body piped into the content
 //!   bucket's create-only put with `sha256` set, never staged; above [`PIPE_WHOLE_MAX`] in a
@@ -138,7 +138,7 @@
 //! and by default 30 s of CPU (`limits.cpu_ms` raises it to 5 minutes), which a slice of
 //! [`SLICE_MS`] stays well under, and a `stage` or `put` of parts hands over between parts
 //! (SHA-256 in WebAssembly is roughly 100 to 300 MB/s, so an object of more than a few GB
-//! could pass the CPU limit in one effect before 0.15.0); a SQLite value is at
+//! could pass the CPU limit in one effect before 0.16.0); a SQLite value is at
 //! most 2 MB, so a snapshot is kept in chunks; a statement binds at most 100 parameters, so
 //! the index is read in batches of [`LOOKUP_BATCH`].
 
@@ -233,7 +233,7 @@ pub const SLICE_EFFECTS: usize = 2_000;
 /// time; a large object waiting for memory holds one of the eight.
 pub const WINDOW: u32 = 8;
 /// The longest one turn of an object's stage or put of parts goes on (0.13.3): 12 minutes,
-/// under an alarm's 15, checked before each part. Since 0.15.0 (plan.md V6) the object then
+/// under an alarm's 15, checked before each part. Since 0.16.0 (plan.md V6) the object then
 /// gives its turn back and goes on in the next, as at a slice's end; before, it failed
 /// `buckets.hydrate::codes::TOO_SLOW` (seen live on 0.13.2, a source at 1 to 5 MB/s).
 pub const STAGE_MAX_MS: i64 = 12 * 60 * 1000;
@@ -319,8 +319,8 @@ impl Hashes {
     /// Both as [`Hashes::states`] kept them.
     fn restore(sha256: &Sha256State, blake3: &Blake3State) -> Result<Hashes, Problems> {
         Ok(Hashes {
-            sha256: Sha256Hash::restore(sha256).map_err(problem)?,
-            blake3: Blake3::restore(blake3).map_err(problem)?,
+            sha256: Sha256Hash::restore(sha256)?,
+            blake3: Blake3::restore(blake3)?,
         })
     }
 
@@ -692,7 +692,7 @@ pub struct Host<'a, D, S, C, F, K, O = NoObjects, I = NoImported> {
     /// the run decided again and the lines there, told to the run ([`Import::part_there`]).
     there: RefCell<Vec<PartThere>>,
     /// The space's other `Importer` objects (plan.md V3): with them, a sharded run's shards
-    /// each step in an object of their own; without, here, as before 0.15.0.
+    /// each step in an object of their own; without, here, as before 0.16.0.
     pub objects: Option<&'a O>,
     /// The space's imported buckets, through their bindings (plan.md S2).
     pub imported: Option<&'a I>,
@@ -3394,7 +3394,7 @@ where
             .upload_of(job, from, (key, part), (sha256, blake3, mime))
             .await?;
         let mut hasher = match &state {
-            Some(s) => Sha256Hash::restore(s).map_err(problem)?,
+            Some(s) => Sha256Hash::restore(s)?,
             None => Sha256Hash::default(),
         };
         let keep = |offset: u64, hasher: &Sha256Hash| {

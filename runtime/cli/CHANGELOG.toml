@@ -1,12 +1,18 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.0"
+summary = "Runtime 0.17.0: `pigeon import` is the bucket import again (`buckets.import` 0.1, plan.md S4): `start [--prefix] [--minutes] [--reason] [--yes]` proposes `buckets.import.start` from the record's options (checked, printed and confirmed as `hydrate start` is), `status [RUN]` reads the runs or one report (a done one with what follows: bind the bucket in `[buckets] imported`, then hydrate from it), `stop`, `resume` and `abandon RUN` ask the executor. Given a folder or an `s3://` bucket, as `pigeon import` took before 0.14.0, it says to use `pigeon hydrate` and exits 2. `pigeon hydrate start` proposes a hydration from an imported bucket when the selection's `imported` names one (an `r2` source)."
+
+[[entry]]
 version = "0.16.0"
-summary = "Runtime 0.16.0: `pigeon import` is the bucket import again (`buckets.import` 0.1, plan.md S4): `start [--prefix] [--minutes] [--reason] [--yes]` proposes `buckets.import.start` from the record's options (checked, printed and confirmed as `hydrate start` is), `status [RUN]` reads the runs or one report (a done one with what follows: bind the bucket in `[buckets] imported`, then hydrate from it), `stop`, `resume` and `abandon RUN` ask the executor. Given a folder or an `s3://` bucket, as `pigeon import` took before 0.14.0, it says to use `pigeon hydrate` and exits 2. `pigeon hydrate start` proposes a hydration from an imported bucket when the selection's `imported` names one (an `r2` source)."
+summary = "Runtime 0.16.0: `pigeon hydrate start --shards` takes 1 to 32 (each shard steps in a Durable Object of its own in the space). A selection reading an imported bucket (`imported`) runs in the space's Worker only: `pigeon hydrate` says so rather than reading it here. Plans with spaces.host 0.7.1, spaces.plan 0.10.0 and cloud.cloudflare 0.6.0 (imported buckets, their expiry and removal), so it plans from itself only."
 
 [[entry]]
 version = "0.15.0"
-summary = "Runtime 0.15.0: `pigeon hydrate start --shards` takes 1 to 32 (each shard steps in a Durable Object of its own in the space). A selection reading an imported bucket (`imported`) runs in the space's Worker only: `pigeon hydrate` says so rather than reading it here. Plans with spaces.host 0.6.1, spaces.plan 0.9.0 and cloud.cloudflare 0.5.0 (imported buckets, their expiry and removal), so it plans from itself only."
+breaking = true
+summary = "Runtime 0.15.0: `propose` and `check` stage one site bucket (public files at their path, private under `_private/`) and print the paths a publish makes public; `pigeon git token | clone | credential` and `pigeon land` (plan.md A2, A5). Reads `[buckets] site` and `[gate]`; old `[buckets] public`/`gated` are refused with what to write. Plans with spaces.host 0.7.0, so it plans from itself only."
+migration = "In `.pigeon/host.toml`, replace `[buckets] public` and `gated` with `site = \"<space>-site\"`, and point the record's `[[site]] bucket` at it, in the same proposal as the pin; the site is published into the new bucket and the old buckets stay until a later proposal deletes them. Optionally add `[gate]`."
 
 [[entry]]
 version = "0.14.0"

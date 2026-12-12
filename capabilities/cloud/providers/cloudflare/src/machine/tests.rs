@@ -283,6 +283,9 @@ impl World {
                     }
                 }
             }
+            Effect::RepoToken { .. } => Outcome::Failed {
+                message: "no git token here".into(),
+            },
             Effect::TrustKey { bucket, object, .. } => {
                 let public = format!("BA{}", "A".repeat(85));
                 self.objects.insert(

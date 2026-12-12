@@ -23,14 +23,23 @@ client (docs/plan.md, H1). Depends on `spaces`, `spaces.names` and `spaces.plan`
   `seen` read for what it changes or removes (none for a step only the ledger takes; refused
   for an id not read, an adopted bucket gone, or a step not carried). A Worker's upload needs
   its modules: the host uploads it with `apply::worker_bindings` (`MAIL`, `SITE`,
-  `FORWARD_TO`), or with `[buckets]` `apply::bindings_for` (each bucket by its role: `SITE`,
-  `GATED`, `DATA`, `AUDIT`, and `CONTENT` when named; `FORWARD_TO`; the Durable Objects
+  `FORWARD_TO`), or with `[buckets]` `apply::bindings_for` (each bucket by its role: `SITE`
+  (the one site bucket), `DATA`, `AUDIT`, and `CONTENT` when named; `FORWARD_TO`; the Durable Objects
   `EXECUTOR` and, for a space importing buckets, `IMPORTER`; each imported bucket as
   `IMPORTED_<n>`). A Worker with an importer is uploaded with `limits.cpu_ms` 300000
   (`apply::cpu_ms_for`). `expire_bucket` sets a lifecycle rule expiring every object after a
-  day and `delete_bucket` deletes a bucket (`ExpireBucket`, `DeleteBucket`, 0.5.0). `apply::migration_for` makes
+  day and `delete_bucket` deletes a bucket (`ExpireBucket`, `DeleteBucket`, 0.6.0). `apply::migration_for` makes
   each class once, in one migration to the last tag not reached yet (`v1`: `Executor`; `v2`:
   `Importer`), from the `migration_tag` the account read keeps.
+- `artifacts` (plan.md A1, A2, A4): Artifacts' namespaces, repositories, forks, git tokens
+  (`create_repo_token`, its value a `Token`) and `main`'s tip by the REST log (`tip`); Queues,
+  their consumers and the `pushed` event subscription (`push_subscription_body`: its source,
+  `{type: "artifacts.repo", namespace, repo_name}`, is read from the Artifacts guide and not
+  yet in the API reference). `scrub_tokens` drops the git token a create or fork answers
+  with. The read reads a space's parts (`read::read_artifacts`); a run makes each
+  `HostStep::Artifacts`. `machine::git`: `RepoTokens` (git tokens, `Effect::RepoToken`, their
+  values kept by the runtime by id and never in an outcome) and `MainTip`, each on an account
+  token minted for it and revoked.
 - Absence is an answer where it is one: a 404 reads as none for the workers.dev subdomain,
   Email Routing, objects, and a token already revoked.
 - Messages name the call as `METHOD path` with the account id replaced (`redact`).

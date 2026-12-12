@@ -54,7 +54,7 @@ fields `DELEGABLE`), `stop` (update).
 
 ## Selecting it
 
-A space enables it in its record, from runtime 0.16.0 (which carries it inline):
+A space enables it in its record, from runtime 0.17.0 (which carries it inline):
 
 ```toml
 [capabilities."buckets.import"]
@@ -82,7 +82,7 @@ source or key; never one of the Worker's own secrets. Without them a run fails b
 starts, naming what is missing. A read-only key on the source bucket is enough. A run that
 completes says what follows: add its bucket to `[buckets] imported`, then hydrate from it.
 
-The runtime half (runtime 0.16.0, `runtime/worker/src/copy/`): the approved `start` is kept by
+The runtime half (runtime 0.17.0, `runtime/worker/src/copy/`): the approved `start` is kept by
 the executor, whose alarm steps the run and wakes at least every 5 minutes while one is under
 way; the console's Imports view (`#imports`) lists the runs with their counts, failed and
 skipped keys, the temporary bucket, and Stop (pause), Resume and Abandon (abort); the CLI is

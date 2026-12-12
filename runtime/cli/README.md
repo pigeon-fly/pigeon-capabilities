@@ -23,6 +23,10 @@ pigeon: build, plan, propose, bootstrap and apply any space's repository.
 | `pigeon import start [--prefix P] [--minutes N] [--reason R] [--yes]` | Proposes a bucket import (`buckets.import.start`, plan.md S4) with the proposer key: Super Slurper copies the source the record's `buckets.import` (or `buckets.hydrate`) options name into a new temporary R2 bucket, `<space>-temp-<source>-<date>`, for the approved minutes; checked here, printed and confirmed as `hydrate start` is. The space's executor runs it once approved with the passkey. |
 | `pigeon import status [RUN]` | The space's newest import runs, or one run with its counts, failed and skipped keys and comparison, read from the console. |
 | `pigeon import stop RUN` / `resume RUN` / `abandon RUN` | Pauses the run's job, resumes it within its approved time, or aborts it (its tokens revoked; the temporary bucket is kept). |
+| `pigeon git token --repo canonical\|work --scope read\|write [--ttl S]` | A git token for the space's repository in Artifacts, from its console with the proposer key, printed once: a read token (up to a day) or a work-fork write token (up to an hour) at once; a canonical write token is proposed, waited for until the owner approves it with the passkey, and claimed once (for seeding). |
+| `pigeon git clone [DIR]` | Clones the canonical repository, adds the work fork as the remote `work`, and sets `pigeon git credential` as the clone's credential helper. |
+| `pigeon land BRANCH` | Lands the work fork's BRANCH on the canonical repository's `main` by fast-forward, through the console with the proposer key; `behind` names `main`'s tip to rebase on. |
+| `pigeon git credential get` | git's credential helper (with `credential.useHttpPath`): a read token for the canonical repository, a write token for the work fork. |
 
 The Worker comes from the release named by `runtime` in `.pigeon/host.toml`, checked against
 its pin (`bundle`); `--bundle DIR` (or `PIGEON_BUNDLE`) uses a local build, `--unpinned` allows
@@ -35,7 +39,7 @@ destination, never committed), `SITE_COMMIT`, `PIGEON_PROPOSE_KEY`.
 `hydrate` form runs one on this machine (a folder named `start` is given as `./start`). Before
 0.14.0 the command was `pigeon import` and the capability `buckets.import`: a record that still
 selects `[capabilities."buckets.import"]` is refused with the migration (rename it to
-`[capabilities."buckets.hydrate"]`, pin `^0.5`). From 0.16.0 `pigeon import` is the bucket
+`[capabilities."buckets.hydrate"]`, pin `^0.5`). From 0.17.0 `pigeon import` is the bucket
 import again (`buckets.import` 0.1, pin `^0.1`); given a folder or an `s3://` bucket as before,
 it says to use `pigeon hydrate`.
 

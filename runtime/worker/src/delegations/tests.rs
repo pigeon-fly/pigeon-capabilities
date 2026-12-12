@@ -65,7 +65,7 @@ face = "site"
 
 [[site]]
 name = "main"
-bucket = "rough-pear-public-site"
+bucket = "rough-pear-site"
 bucket_override = true
 build = ".pigeon/site.toml"
 template = "site@1"
@@ -97,8 +97,7 @@ compatibility_date = "2026-11-01"
 console = true
 
 [buckets]
-public = "rough-pear-public-site"
-gated = "rough-pear-gated-site"
+site = "rough-pear-site"
 data = "rough-pear-data"
 audit = "rough-pear-data-audit"
 
@@ -179,7 +178,7 @@ fn fixed(t: &Leases, host: &str, method: &str, path: &str) -> Option<gate::Page>
     match names::answer_for(t, host, method, path, "", "", NOW) {
         Answer::Proxy(_) => None,
         Answer::Challenge => Some(gate::json_page(&serde_json::json!("challenge"))),
-        a => Some(serve::lender_page(&a, method, path).unwrap()),
+        a => Some(serve::lender_page(&a, method, path, &gate::Paths::default()).unwrap()),
     }
 }
 
@@ -218,12 +217,12 @@ fn a_zone_lender_tells_its_own_lease_another_s_and_a_name_never_given_apart() {
     // As on a borrowed name: the sign-in page, and without a session the one refusal.
     for method in ["GET", "HEAD"] {
         assert_eq!(
-            serve::decide_lent(&s.routes, OWN, method, gate::PATH, false),
+            serve::decide_lent(&s.routes, OWN, method, gate::PATH, false, &s.gate),
             Decision::Gate
         );
-        let d = serve::decide_lent(&s.routes, OWN, method, "/", false);
+        let d = serve::decide_lent(&s.routes, OWN, method, "/", false, &s.gate);
         assert_eq!(
-            serve::borrower_page(&d, method, "/"),
+            serve::borrower_page(&d, method, "/", &s.gate.paths),
             Some(serve::refused())
         );
     }

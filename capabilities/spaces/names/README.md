@@ -55,7 +55,8 @@ Component `spaces.names`, layer 2 (Part). Depends on `spaces` (the record's `[[l
 - **Plan inputs**: `lender_plan` (per lending zone a wildcard `AAAA 100::` proxied record and a
   `*.zone/*` route on the lender's Worker; the `LeaseTable`), `borrower_plan` (each borrowed
   name as a `web.routes::Zone` with `borrowed_for`, and its `Limits`), `check_borrower`.
-  `LeaseTable::forward(host, method, path, now_ms)` is what the lender's Worker does;
+  `LeaseTable::forward(host, method, path, now_ms)` is what the lender's Worker does
+  (`forward_at` and `lend::answer_at` for a lender whose gate is at other `gate::Paths`);
   `plan::request_cookies` and `plan::set_cookie_passes` keep cookies apart.
 - **The gate**: a lease's `face` is the borrower's `[[borrow]]`'s, `gate` by default.
   `LeaseTable::forward(host, method, path, session, now_ms)` answers `Refused` (the lender

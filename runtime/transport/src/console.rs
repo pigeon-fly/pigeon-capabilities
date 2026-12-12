@@ -76,6 +76,9 @@ pub const FEATURE_RESTART: &str = "restart";
 /// `COPY_RESUME` and `COPY_ABANDON` answered for a proposer key, and `buckets.import.start`
 /// run by the executor (`pigeon import`).
 pub const FEATURE_IMPORT: &str = "import";
+/// A space's git host in Artifacts (plan.md A2, A5): git tokens at [`crate::git::TOKEN_PATH`]
+/// and landings at [`crate::git::LAND_PATH`].
+pub const FEATURE_GIT: &str = "git";
 /// Every feature this build's console has, as its status lists them.
 pub const FEATURES: &[&str] = &[
     FEATURE_READ_AT,
@@ -86,6 +89,7 @@ pub const FEATURES: &[&str] = &[
     FEATURE_SECRET_REMOTE,
     FEATURE_RESTART,
     FEATURE_IMPORT,
+    FEATURE_GIT,
 ];
 
 /// The file beside a release's bundle (`runtime/releases/<v>/compat.json`; never in the

@@ -38,14 +38,18 @@
 
 pub mod auth;
 pub mod domains;
+pub mod git;
 pub mod grants;
 pub mod imports;
 pub mod index;
+pub mod land;
 pub mod page;
 pub mod proposals;
+pub mod pushes;
 pub mod run;
 pub mod runs;
 pub mod secrets;
+pub mod site;
 pub mod writes;
 
 use pigeon_cloud_cloudflare::machine::executor::Executor;
@@ -445,6 +449,8 @@ pub fn proposer_path(path: &str) -> bool {
             | COPY_STOP
             | COPY_RESUME
             | COPY_ABANDON
+            | git::TOKEN_PATH
+            | land::LAND_PATH
     ) || grants::approve_delegated_id(path).is_some()
         || path
             .strip_prefix('/')
@@ -688,6 +694,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 self.copy_ask(Want::Abandon, req, id, Via::Session, env)
                     .await
             }
+            // A space's git host in Artifacts (plan.md A2, A5).
+            (git::TOKEN_PATH, _, true) => self.git_token(id, req, env).await,
+            (land::LAND_PATH, _, true) => self.git_land(id, req, env).await,
             _ => return None,
         };
         Some(r.unwrap_or_else(|r| r))

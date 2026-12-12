@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use pigeon_kit::{Problem, Problems};
 use pigeon_spaces_plan::Step;
 use pigeon_spaces_plan::account::SeenZone;
+use pigeon_spaces_plan::artifacts::ArtifactsStep;
 use serde::{Deserialize, Serialize};
 
 use crate::codes;
@@ -50,6 +51,14 @@ pub mod group {
     pub const MAIL_RULES_READ: &str = "Email Routing Rules Read";
     /// Setting and removing Email Routing rules.
     pub const MAIL_RULES_WRITE: &str = "Email Routing Rules Write";
+    /// Artifacts namespaces, repositories and their logs (plan.md A1).
+    pub const ARTIFACTS_READ: &str = "Artifacts Read";
+    /// Making namespaces, repositories, forks and repositories' git tokens.
+    pub const ARTIFACTS_EDIT: &str = "Artifacts Edit";
+    /// Queues, their consumers and event subscriptions.
+    pub const QUEUES_READ: &str = "Queues Read";
+    /// Making Queues, consumers and event subscriptions.
+    pub const QUEUES_WRITE: &str = "Queues Write";
 }
 
 use group::*;
@@ -190,6 +199,24 @@ pub fn step_groups(step: &Step) -> StepGroups<'_> {
     }
 }
 
+/// What re-planning also reads, at account scope, for a space whose repository is in
+/// Artifacts: its namespace and repositories, the Queue, its consumers and subscriptions.
+pub const READ_ARTIFACTS: &[&str] = &[ARTIFACTS_READ, QUEUES_READ];
+
+/// What making one of a space's Artifacts parts needs (`spaces.plan`'s [`ArtifactsStep`], a
+/// host step): Artifacts Edit for a namespace or repository, Queues Write for the Queue, its
+/// consumer and a subscription. Every one at account scope.
+pub fn artifacts_groups(step: &ArtifactsStep) -> &'static [&'static str] {
+    match step {
+        ArtifactsStep::Namespace { .. }
+        | ArtifactsStep::Repo { .. }
+        | ArtifactsStep::Fork { .. } => &[ARTIFACTS_EDIT],
+        ArtifactsStep::Queue { .. }
+        | ArtifactsStep::Consumer { .. }
+        | ArtifactsStep::Subscribe { .. } => &[QUEUES_WRITE],
+    }
+}
+
 /// The permission groups a token needs, by name: at account scope, and per zone id.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -221,6 +248,12 @@ impl Needs {
     /// The zones it touches, by id.
     pub fn zone_ids(&self) -> impl Iterator<Item = &str> {
         self.zones.keys().map(String::as_str)
+    }
+
+    /// The same, with `groups` at account scope too.
+    pub fn with_account(mut self, groups: &[&str]) -> Needs {
+        self.add_account(groups);
+        self
     }
 
     fn add_account(&mut self, groups: &[&str]) {

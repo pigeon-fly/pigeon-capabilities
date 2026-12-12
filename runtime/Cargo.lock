@@ -1058,7 +1058,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-cloudflare"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -1078,7 +1078,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-tokens"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -1147,6 +1147,18 @@ dependencies = [
  "pigeon-transfer",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "pigeon-git"
+version = "0.1.1"
+dependencies = [
+ "base64 0.22.1",
+ "miniz_oxide",
+ "pigeon-kit",
+ "serde",
+ "serde_json",
+ "sha1",
 ]
 
 [[package]]
@@ -1341,7 +1353,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1379,7 +1391,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-transport"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -1401,7 +1413,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -1423,6 +1435,7 @@ dependencies = [
  "pigeon-content-manifest",
  "pigeon-email",
  "pigeon-email-receive",
+ "pigeon-git",
  "pigeon-identity-oauth",
  "pigeon-identity-passkeys",
  "pigeon-kit",
@@ -1447,7 +1460,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-site"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "base64 0.22.1",
  "pigeon-kit",
@@ -1464,7 +1477,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "base64 0.22.1",
  "pigeon-kit",
@@ -1501,7 +1514,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-host"
-version = "0.6.2"
+version = "0.7.2"
 dependencies = [
  "pigeon-email-receive",
  "pigeon-kit",
@@ -1517,7 +1530,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-names"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -1532,7 +1545,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-plan"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "hex",
  "pigeon-identity-passkeys",
@@ -1572,7 +1585,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "hex",
  "pigeon-kit",
@@ -1585,7 +1598,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-blocks"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "pigeon-kit",
  "pigeon-web",
@@ -1607,7 +1620,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.10.6"
+version = "0.10.7"
 dependencies = [
  "hex",
  "pigeon-approvals",
@@ -1629,13 +1642,15 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-routes"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
+ "hmac",
  "pigeon-kit",
  "pigeon-web",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -2111,6 +2126,17 @@ dependencies = [
  "itoa",
  "ryu",
  "serde",
+]
+
+[[package]]
+name = "sha1"
+version = "0.10.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.2.17",
+ "digest",
 ]
 
 [[package]]

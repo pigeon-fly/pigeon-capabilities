@@ -235,7 +235,8 @@ pub fn static_content_type(key: &str) -> &'static str {
 
 /// `output` as bucket objects: the manifest and every object's bytes. `statics` holds the
 /// bytes of each of `output.statics`, by its path (the host reads them); they are served with
-/// `static_cache`.
+/// `static_cache`, and those in `output.private_statics` are stored under [`PRIVATE_PREFIX`]
+/// with `private, no-store`.
 pub fn lay_out(
     output: &Output,
     statics: &BTreeMap<String, Vec<u8>>,
@@ -282,10 +283,14 @@ pub fn lay_out(
             .get(path)
             .ok_or_else(|| problem(format!("static/{path} was not read")))?;
         add(
-            path.clone(),
+            Output::stored_path(path, output.private_statics.contains(path)),
             b.clone(),
             static_content_type(path),
-            static_cache,
+            if output.private_statics.contains(path) {
+                "private, no-store"
+            } else {
+                static_cache
+            },
         )?;
     }
     Ok((
@@ -298,6 +303,79 @@ pub fn lay_out(
         },
         bytes,
     ))
+}
+
+/// Who a site path is served to in a manifest: [`Audience::Public`] when its key is there (a
+/// signed-in reader may also have a private copy of it under [`PRIVATE_PREFIX`], the owner's
+/// overlay), [`Audience::Private`] when only its private key is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Audience {
+    Public,
+    Private,
+}
+
+/// Each site path a manifest serves (keys under [`HOST_PREFIX`] left out), with its audience.
+pub fn audiences(m: &Manifest) -> BTreeMap<String, Audience> {
+    let mut out = BTreeMap::new();
+    for k in m.objects.keys().filter(|k| !k.starts_with(HOST_PREFIX)) {
+        match k.strip_prefix(PRIVATE_PREFIX) {
+            Some(path) => {
+                out.entry(path.to_owned()).or_insert(Audience::Private);
+            }
+            None => {
+                out.insert(k.clone(), Audience::Public);
+            }
+        }
+    }
+    out
+}
+
+/// The site paths whose audience a publish changes, from the last manifest to the new one,
+/// each list in path order. A path new and private is in none: nobody could read it before,
+/// and only a signed-in reader can now.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudienceChanges {
+    /// Private before, public now: anyone can read what only a signed-in reader could.
+    pub made_public: Vec<String>,
+    /// Public before, private now.
+    pub made_private: Vec<String>,
+    /// Not served before, public now.
+    pub new_public: Vec<String>,
+    /// Served before (to either audience), not at all now.
+    pub removed: Vec<String>,
+}
+
+impl AudienceChanges {
+    /// Whether the publish changes no path's audience.
+    pub fn is_empty(&self) -> bool {
+        self.made_public.is_empty()
+            && self.made_private.is_empty()
+            && self.new_public.is_empty()
+            && self.removed.is_empty()
+    }
+}
+
+/// What a publish of `new` over `old` (none: a first publish) changes in who may read each site
+/// path ([`audiences`]). Pure: the host and the CLI show it, `made_public` first.
+pub fn audience_changes(old: Option<&Manifest>, new: &Manifest) -> AudienceChanges {
+    let before = old.map(audiences).unwrap_or_default();
+    let after = audiences(new);
+    let mut out = AudienceChanges::default();
+    for (path, now) in &after {
+        match (before.get(path), now) {
+            (Some(Audience::Private), Audience::Public) => out.made_public.push(path.clone()),
+            (Some(Audience::Public), Audience::Private) => out.made_private.push(path.clone()),
+            (None, Audience::Public) => out.new_public.push(path.clone()),
+            _ => {}
+        }
+    }
+    out.removed = before
+        .keys()
+        .filter(|p| !after.contains_key(*p))
+        .cloned()
+        .collect();
+    out
 }
 
 /// Where a key of a publish is written out locally: `private/…` for a private object,
@@ -494,6 +572,49 @@ mod tests {
     }
 
     #[test]
+    fn a_publish_lists_the_paths_whose_audience_changes() {
+        let m = |keys: &[&str]| Manifest {
+            objects: keys.iter().map(|k| ((*k).to_owned(), e("1"))).collect(),
+            ..Default::default()
+        };
+        let old = m(&[
+            "index.html",
+            "_private/index.html",
+            "_private/secret/index.html",
+            "open/index.html",
+            "gone/index.html",
+            "_private/gone-too/index.html",
+            "_private/img/a.png",
+            "_pigeon/site-manifest.json",
+        ]);
+        let new = m(&[
+            "index.html",
+            "secret/index.html",
+            "_private/open/index.html",
+            "_private/img/a.png",
+            "fresh/index.html",
+            "_private/fresh-private/index.html",
+            "_pigeon/other.json",
+        ]);
+        let c = audience_changes(Some(&old), &new);
+        assert_eq!(c.made_public, ["secret/index.html"]);
+        assert_eq!(c.made_private, ["open/index.html"]);
+        assert_eq!(c.new_public, ["fresh/index.html"]);
+        assert_eq!(c.removed, ["gone-too/index.html", "gone/index.html"]);
+        assert!(!c.is_empty());
+        // The overlay (a public key and its private copy) is public; a private copy going away
+        // leaves the path public.
+        assert_eq!(audiences(&old)["index.html"], Audience::Public);
+        assert!(audience_changes(Some(&new), &new).is_empty());
+        let first = audience_changes(None, &new);
+        assert_eq!(
+            first.new_public,
+            ["fresh/index.html", "index.html", "secret/index.html"]
+        );
+        assert!(first.made_public.is_empty() && first.removed.is_empty());
+    }
+
+    #[test]
     fn a_manifest_writes_only_the_sites_keys() {
         let ok = "0".repeat(64);
         let m = |k: &str| Manifest {
@@ -526,6 +647,7 @@ mod tests {
             files: BTreeMap::from([("index.html".into(), File::public("<p>hi</p>", "text/html"))]),
             private: BTreeMap::from([("notes.html".into(), File::private("n", "text/html"))]),
             statics: vec!["icon.svg".into()],
+            private_statics: Default::default(),
             template: "site@1".into(),
             version: "0.2.0".into(),
             digest: String::new(),
@@ -550,6 +672,16 @@ mod tests {
             lay_out(&output, &BTreeMap::new(), "x").is_err(),
             "a static unread"
         );
+        // A static only private pages name is stored under the private prefix.
+        let mut private = output.clone();
+        private.private_statics.insert("icon.svg".into());
+        let (m, bytes) = lay_out(&private.sealed(), &statics, "public, max-age=60").expect("laid");
+        assert!(!m.objects.contains_key("icon.svg"));
+        assert_eq!(
+            m.objects["_private/icon.svg"].cache_control,
+            "private, no-store"
+        );
+        assert_eq!(bytes["_private/icon.svg"], b"<svg/>");
         assert_eq!(local_path("_private/notes.html"), "private/notes.html");
         assert_eq!(local_path("index.html"), "public/index.html");
     }

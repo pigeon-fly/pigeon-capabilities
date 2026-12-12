@@ -134,7 +134,7 @@ type and needs a `backdrop`.
   `web.blocks`' README says (`web.blocks.timeline`).
 - **Entries** are `content/<folder>/<slug>.md` or `YYYY-MM-DD-<slug>.md` (the prefix must be the
   `date`), with TOML front matter (`title`, `description`, `date`, `updated`, `tags`,
-  `aliases`, `image`, `draft`, `unlisted`). Drafts are not built. A collection with a literal
+  `aliases`, `image`, `draft`, `unlisted`, `access`). Drafts are not built. A collection with a literal
   prefix (`/blog/posts/`) gets a list there unless a page takes the path.
 - **Unlisted entries** (`unlisted = true`, not with `draft`: `web.front_matter`) are built at
   their permalink with `<meta name="robots" content="noindex">` and their canonical link, and
@@ -142,7 +142,8 @@ type and needs a `backdrop`.
   `posts` block or its year groups, tag pages (a tag only unlisted entries use has no page), a
   timeline's posts, the feeds, the sitemap or `search.json` (`Entry::listed`). Unlisted is not
   private: the page is public and anyone with its link can read it and pass it on, so other
-  pages may link to it with no warning. For a page only you may read, use a private path (below).
+  pages may link to it with no warning. For a page only you may read, use `access = "private"`
+  (below). Both may be set: private wins.
   Taking the key off lists the entry everywhere at the same address.
 - **Charts and galleries**: an entry's Markdown, and a `prose` block's (a column's too, inline
   or read from its `source`), may hold ```` ```chart ```` and ```` ```gallery ```` fences, whose
@@ -198,9 +199,10 @@ type and needs a `backdrop`.
   `tag_permalink` with `:tag` the tag as written (`tag_permalink` is required with
   `tag_pages` and refused without it, `web.permalink`; a tag that is not a slug is refused,
   `site.entry`). Each lists the tag's entries; it is in the sitemap and `search.json`, has no
-  feed, and clashes like any page (`site.clash`). It is private when its path is (then listing
-  private entries too); a public tag page is made only for a tag a public entry uses, and a
-  public page's menu names only public tag pages.
+  feed, and clashes like any page (`site.clash`). A public tag page is made only for a tag a
+  public entry uses at a public path, and lists only public entries; a public page's menu
+  names only public tag pages. Every tag also has its page in the private view (below),
+  listing every entry; a private tag's page is only there.
 - **The meta row**: a collection's `meta` lists what a row after each entry's text shows, in
   order: `tags` (`Category`: each tag named as the tag menu names it, linked to its tag page
   when it has one; the row then holds the tags in place of the plain list), `place` and `name`
@@ -234,10 +236,10 @@ type and needs a `backdrop`.
   `<title>` and `search.json` entry read the value in plain words, each hidden text
   `(redacted)`, never the text. Like a tag page it is in the sitemap and `search.json`, has no
   feed and clashes like any page (`site.clash`); it is private when its path is (then listing
-  private entries too). A private entry's value makes only a private page: a page only private
-  entries show is not built at a public path (a `site.skipped` note). Unlisted entries are on
-  no page, but their meta block links as usual. A value links to its page only when the page
-  is built for that entry's audience: a public entry only to a public page. A redacted value
+  private entries too). A value only private entries show, or a private value, has its page in
+  the private view only (below). Unlisted entries are on no page, but their meta block links
+  as usual. A value links to its page only when the view drawing the entry has that page: in
+  the public view only to a public page. A redacted value
   needs a `slug` once a public, listed entry shows it, as its visible label is not its name;
   without one it is refused (`site.source`, at its line in the timeline file, never naming its
   hidden text). Any other value with no slug (a label with no letter or digit) has no page and
@@ -250,7 +252,7 @@ type and needs a `backdrop`.
   On a tag page the block's title is the collection's with a filter, else the tag's name.
 - **Generated**: `assets/site.css` (`web.charts`' and the galleries' styles, and the chrome's
   extra styles, only when some page uses them: a site with none builds as before, byte for
-  byte); each page's own rules (the hero's typing and its walks' colour, a timeline chart's positions, redaction bars' widths, a chart's or gallery's placing) beside it as
+  byte; the public one only when a public page does); each page's own rules (the hero's typing and its walks' colour, a timeline chart's positions, redaction bars' widths, a chart's or gallery's placing) beside it as
   `page.<digest>.css`, private with a private page; the blocks' scripts when a page uses them
   (only the timeline has one, and none with `scripts = false`), Atom
   `<prefix>feed.xml` and RSS `<prefix>rss.xml` per collection with `feed = true`,
@@ -263,24 +265,64 @@ type and needs a `backdrop`.
 sha256 over its file, a zero byte and the commit (`seed`). The same content at the same commit
 renders the same bytes; the host passes its commit.
 
-## Private pages
+## Access
 
 `build`'s options are what `web.routes`' `site_paths` answers: the canonical base URL and the
-site's private paths (from the space's `[[access]]`, never from the repository). A page or
-entry under a private path:
+site's private paths (from the space's `[[access]]`, never from the repository). An entry is
+private when any of these holds:
 
-- is written to `Output.private` (the host stores it under `_private/` and serves it after the
-  passkey check), `Cache-Control: private, no-store`, `noindex`, with no canonical link;
-- is never named in a public file: public pages list only public entries, and the feeds, the
-  sitemap, `search.json` and `robots.txt` hold only public pages (`robots.txt` names no
-  private path, not even to disallow it);
-- may list private entries itself (a private page is given every entry).
+- its front matter says `access = "private"` (`web.front_matter`: `public` or `private`, not
+  with `draft`; with `unlisted`, private wins);
+- one of its tags is private in its collection's `tag_access`;
+- its path is under a private path.
 
-A public page that links into a private path keeps the link, with a `site.private_link`
-warning. `tests/site.rs` checks that no public file holds a private post's title, slug or
-text, nor the private page's, nor a private post's chart or gallery (its values, caption,
-photos or rules: its page's own stylesheet is private with it). `assets/site.css` may take the
-charts' or galleries' styles for a private page alone; they hold no content.
+```toml
+[collections.posts]
+public_view = "omit"            # or "redact": how a public entry shows a private value
+
+[collections.posts.tag_access]
+foobar = "private"              # every entry tagged foobar is private
+```
+
+An entry that says `access = "public"` but has a private tag is refused (`site.access`, naming
+the entry and the tag). A page file under a private path is private. In the timeline a
+collection's meta row reads, a track, an event, a span or a group may say `access =
+"private"` (`web.blocks`' README).
+
+The site is drawn twice. **The public view** has only public pages: they list only public
+entries, name only tags a public entry uses (the tag menu, the meta row, feeds, `search.json`,
+the sitemap), and draw each timeline without its private tracks and values
+(`timeline::public_view`, the chart and the list alike). A public entry's meta row leaves a
+private value out, showing what the timeline shows without it (a public group whose private
+span it was, or nothing), or with `public_view = "redact"` draws the redaction bar alone, with
+no text, flag or link. Its files are `Output::files`, with `Cache-Control: public`.
+
+**The private view** is what a signed-in reader sees: every page, listing every entry, tag
+and value. Each of its files that is not byte for byte the public one goes to
+`Output::private` at the same path (`private, no-store`; the host stores it under `_private/`
+and serves it first after sign-in): the pages only it has (a private entry, a private tag's
+page, a private value's page; `noindex`, no canonical link), and the owner's overlay of each
+public page that lists more (the home page, collection lists, tag, place and name pages, the
+feeds, `search.json`, a public entry whose meta row shows a private value) with its own
+`page.<digest>.css`. `sitemap.xml` and `robots.txt` are the public view's alone (`robots.txt`
+names no private path, not even to disallow it); the feeds exist in both views or neither. The
+private view's `assets/site.css` holds the charts' and galleries' styles when a private page
+draws one.
+
+A static file (under `static/`) that only private files name goes to `Output::private_statics`
+(stored under `_private/`); one a public file names stays public, with a `site.private_asset`
+warning when a private entry or page names it in its own source. A static file nothing names
+stays public, as before: its path is not in any public file, but anyone who guesses it can
+fetch it. A public page that links into a private path, or to a private entry, keeps the
+link, with a `site.private_link` warning.
+
+`tests/site.rs` checks, with a fixture of a private tag `foobar`, a private post, a post private
+by its tag, a private image, a private chart, a private place, a private name in a public
+group and a private track, that no public file holds (in any letter case, in its body or its
+name, nor at any public bucket key) a private tag's name or slug, a private value or track, or
+a private post's title, slug, text, image path or chart values; that every post a public file
+links is a public page; and that, with `public_view = "omit"`, every public file is byte for
+byte that of the same site with its private parts taken out of the repository.
 
 A site mounted below the root (`https://example.test/notes`) has its root links written under
 the mount.

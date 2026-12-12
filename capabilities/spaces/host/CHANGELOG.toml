@@ -2,12 +2,18 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
-version = "0.6.2"
+version = "0.7.2"
 summary = "The new `buckets.import` (0.1, Super Slurper, plan.md S4) is not the former one, so `RENAMED` leaves a record that pins it (`^0.1`, `=0.1.0`) alone. Its selection's `key_id` and `secret` options, like `buckets.hydrate`'s, name a source key's Worker secrets and are never filled from the host's variables (`SECRET_SELECTIONS`)."
 
 [[entry]]
-version = "0.6.1"
-summary = "A hosted `buckets.hydrate` selection may read one of the space's `[buckets] imported` (plan.md S2, S5): the option `imported` names it, read through its binding with no key; the S3 options (`source`, `endpoint`, `region`, `bucket`, `key_id`, `secret`) are optional in the offer and `hydrate_problems` asks for all of them or `imported`, not both, and for `imported` to be in `[buckets] imported`. A source key's secret may not be named `IMPORTED_*`. `Space::plan` gives the planner the settings' imported and expiring buckets (spaces.plan 0.9.0). Additive: a selection of an S3 source loads, checks and plans as before."
+version = "0.7.1"
+summary = "A hosted `buckets.hydrate` selection may read one of the space's `[buckets] imported` (plan.md S2, S5): the option `imported` names it, read through its binding with no key; the S3 options (`source`, `endpoint`, `region`, `bucket`, `key_id`, `secret`) are optional in the offer and `hydrate_problems` asks for all of them or `imported`, not both, and for `imported` to be in `[buckets] imported`. A source key's secret may not be named `IMPORTED_*`. `Space::plan` gives the planner the settings' imported and expiring buckets (spaces.plan 0.10.0). Additive: a selection of an S3 source loads, checks and plans as before."
+
+[[entry]]
+version = "0.7.0"
+breaking = true
+summary = "One site bucket (spaces 0.10.0). A `[[site]]`'s bucket must be `[buckets] site` (`spaces.host.bucket`), one site per bucket; a site behind the gate or an `[[access]]` row is published to it too, its private pages under `_private/`. The plan makes and binds `site`, `data` and `audit` (no `GATED`). `gate_problems` (`spaces.host.gate`): `[gate] path` holds `web.routes::gate::prefix_problem`, and a borrower's is its lender's (each `[lender]` entry's `gate`, else the default), since the lender answers the sign-in page for the name; a headless console with `unsigned = \"redirect\"` is noted (it signs nobody in). A plan publishing a site that makes private paths public carries a note naming them (`made_public_note`), so the proposal's card shows it."
+migration = "A record whose `[[site]] bucket` was `[buckets] gated`, or anything but `[buckets] site`, now names the site bucket. Callers matching codes add `spaces.host.gate`."
 
 [[entry]]
 version = "0.6.0"
