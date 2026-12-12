@@ -13,7 +13,7 @@ expires_ms = 1796464800000
 uses_left = 3
 
 [[input.grant.allow]]
-address = "buckets.import.start"
+address = "buckets.hydrate.start"
 limits.provider = { equals = "digitalocean" }
 limits.connection = { equals = "conn-1" }
 limits.keys = { equals = ["example/takeout-2025-12-29/a.zip", "example/takeout-2025-12-29/b.zip"] }

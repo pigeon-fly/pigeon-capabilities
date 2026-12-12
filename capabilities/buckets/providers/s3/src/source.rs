@@ -1,5 +1,5 @@
 //! A run's source: one bucket of an S3-compatible account, under a prefix. Each provider binds
-//! its approved connection to one; `buckets.import` reads from it.
+//! its approved connection to one; `buckets.hydrate` reads from it.
 
 use pigeon_buckets::Listing;
 use pigeon_kit::{Problem, Problems};

@@ -363,7 +363,7 @@ impl JobSpec {
         Some(parent.to_owned())
     }
 
-    /// What is wrong with it (`buckets.import.job`, and the limits' own codes).
+    /// What is wrong with it (`buckets.hydrate.job`, and the limits' own codes).
     pub fn check(&self) -> Problems {
         let mut out = Problems::new();
         let mut bad = |at: &str, msg: &str| out.push(Problem::error(codes::JOB, msg).at_path(at));

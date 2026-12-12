@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.0"
+breaking = true
+summary = "`buckets.import` is renamed `buckets.hydrate` (plan.md S3): the crate (`pigeon-buckets-hydrate`, `capabilities/buckets/hydrate`), the component, its writes (`buckets.hydrate.start`, `buckets.hydrate.stop`) and its problem codes (`buckets.hydrate.job`, `.list`, `.state`). Its machine, job, snapshot (schema 3) and run files are unchanged. `FORMER_NAME` names the old one and `PIN` the pin a record gives this version; `Import` declares `FORMERLY`, so a run's snapshot written as `buckets.import` (0.4 and earlier) resumes as this one's (kit.machine 0.1.1). The name `buckets.import` is kept for the import by Super Slurper (plan.md S4)."
+migration = "A space's record moves its selection from `[capabilities.\"buckets.import\"]` to `[capabilities.\"buckets.hydrate\"]` (its options unchanged) with `pin = \"^0.5\"`, in the proposal that takes the runtime to 0.14.0; a record that still names `buckets.import` at a former version is refused (`spaces.host.renamed`). Proposals and grants name `<space>:buckets.hydrate.start`; one filed or made for `buckets.import.start` is made again. Rust callers use `pigeon_buckets_hydrate`."
+
+[[entry]]
 version = "0.4.4"
 summary = "A failed effect is asked again after a quarter of a second, then five (`BACKOFF_MS`, was two and ten): a source that fails each object's first read once (seen live) costs a quarter of a second an object. A failure also keeps the latest message of each problem code in the run's timings (`Timings::note`), for the space's own view. Not breaking."
 

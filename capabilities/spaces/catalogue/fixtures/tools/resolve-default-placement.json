@@ -29,7 +29,7 @@
         },
         {
           "declaration": {
-            "name": "buckets.import",
+            "name": "buckets.hydrate",
             "summary": "Import a bucket into a space",
             "version": "2.1.0",
             "serves": [
@@ -202,7 +202,7 @@
       },
       "capabilities": {
         "buckets": {},
-        "buckets.import": {
+        "buckets.hydrate": {
           "options": {
             "source": "backblaze",
             "bucket": "example-source-bucket"
@@ -231,7 +231,7 @@
           "name": "buckets"
         },
         {
-          "name": "buckets.import",
+          "name": "buckets.hydrate",
           "placement": "own_worker",
           "version": "2.1.0"
         },

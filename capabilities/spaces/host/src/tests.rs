@@ -963,12 +963,12 @@ fn a_headless_space_serves_no_site_behind_the_gate() {
     );
 }
 
-// buckets.import, hosted (plan.md, B1).
+// buckets.hydrate, hosted (plan.md, B1).
 
-const IMPORT_SPACE: &str = include_str!("../fixtures/import/space.toml");
-const IMPORT_HOST: &str = include_str!("../fixtures/import/host.toml");
+const IMPORT_SPACE: &str = include_str!("../fixtures/hydrate/space.toml");
+const IMPORT_HOST: &str = include_str!("../fixtures/hydrate/host.toml");
 
-/// The runtime's offer with buckets.import inline, from its own declaration.
+/// The runtime's offer with buckets.hydrate inline, from its own declaration.
 fn offer_with_import() -> Offer {
     offer(vec![
         Declaration::new(
@@ -977,18 +977,18 @@ fn offer_with_import() -> Offer {
             pigeon_kit::Version::new(0, 2, 0),
         ),
         pigeon_email_receive::declaration(),
-        pigeon_buckets_import::declaration(),
+        pigeon_buckets_hydrate::declaration(),
     ])
 }
 
-/// The fixture's record, buckets.import pinned at its declaration's own version.
+/// The fixture's record, buckets.hydrate pinned at its declaration's own version.
 fn import_space() -> String {
-    let v = pigeon_buckets_import::declaration().version;
+    let v = pigeon_buckets_hydrate::declaration().version;
     let mut out = String::new();
     let mut in_import = false;
     for line in IMPORT_SPACE.lines() {
         if line.starts_with('[') {
-            in_import = line == "[capabilities.\"buckets.import\"]";
+            in_import = line == "[capabilities.\"buckets.hydrate\"]";
         }
         if in_import && line.starts_with("pin = ") {
             out.push_str(&format!("pin = \"^{}.{}\"\n", v.major, v.minor));
@@ -1037,10 +1037,10 @@ fn upload(p: &HostPlan) -> pigeon_spaces_plan::Step {
 }
 
 #[test]
-fn the_offer_carries_buckets_import_inline_with_the_host_s_options() {
+fn the_offer_carries_buckets_hydrate_inline_with_the_host_s_options() {
     let o = offer_with_import();
-    let d = pigeon_buckets_import::declaration();
-    let found = o.find(IMPORT);
+    let d = pigeon_buckets_hydrate::declaration();
+    let found = o.find(HYDRATE);
     let e = found.first().expect("carried");
     assert_eq!(e.declaration.version, d.version);
     assert!(
@@ -1081,14 +1081,14 @@ fn the_offer_carries_buckets_import_inline_with_the_host_s_options() {
 }
 
 #[test]
-fn a_selection_of_buckets_import_checks_against_the_offer_and_keeps_its_secrets_named() {
+fn a_selection_of_buckets_hydrate_checks_against_the_offer_and_keeps_its_secrets_named() {
     let s = Space::load(&import_space(), IMPORT_HOST, &offer_with_import(), &leaky).expect("loads");
-    let options = &s.record.selection(IMPORT).expect("selected").options;
+    let options = &s.record.selection(HYDRATE).expect("selected").options;
     // Named, never filled from the host's variables.
     assert_eq!(options["key_id"], "${SOURCE_KEY_ID}");
     assert_eq!(options["secret"], "${SOURCE_SECRET}");
     assert_eq!(
-        import_secrets(&s.record),
+        hydrate_secrets(&s.record),
         [
             ("key_id", "SOURCE_KEY_ID".to_owned()),
             ("secret", "SOURCE_SECRET".to_owned())
@@ -1098,9 +1098,9 @@ fn a_selection_of_buckets_import_checks_against_the_offer_and_keeps_its_secrets_
     let e = resolved
         .entries
         .iter()
-        .find(|e| e.name == IMPORT)
+        .find(|e| e.name == HYDRATE)
         .expect("an entry");
-    assert_eq!(e.version, pigeon_buckets_import::declaration().version);
+    assert_eq!(e.version, pigeon_buckets_hydrate::declaration().version);
     assert_eq!(e.placement, pigeon_kit::declare::Placement::Inline);
     assert_eq!(e.options["bucket"], "home-a-photos");
     assert_eq!(e.options["prefix"], "2024/");
@@ -1126,7 +1126,7 @@ fn a_selection_of_buckets_import_checks_against_the_offer_and_keeps_its_secrets_
 }
 
 #[test]
-fn a_selection_of_buckets_import_needs_buckets_a_console_and_its_own_secrets() {
+fn a_selection_of_buckets_hydrate_needs_buckets_a_console_and_its_own_secrets() {
     let refused = |record: &str, host: &str, says: &str| {
         let e = Space::load(record, host, &offer_with_import(), &|_| None).expect_err(says);
         assert!(e.to_string().contains(says), "{says}: {e}");
@@ -1162,7 +1162,7 @@ fn a_selection_of_buckets_import_needs_buckets_a_console_and_its_own_secrets() {
     refused(&theirs, IMPORT_HOST, "which the Worker holds for itself");
     // The content bucket alone is the host's to keep: no selection needed.
     let without = import_space()
-        .split("[capabilities.\"buckets.import\"]")
+        .split("[capabilities.\"buckets.hydrate\"]")
         .next()
         .expect("head")
         .to_owned()
@@ -1172,6 +1172,68 @@ fn a_selection_of_buckets_import_needs_buckets_a_console_and_its_own_secrets() {
             .expect("zone")
             .as_str();
     Space::load(&without, IMPORT_HOST, &offer_with_import(), &|_| None).expect("loads");
+}
+
+/// plan.md S3: a record that still selects buckets.hydrate under its former name, pinned as
+/// it was (^0.4), is refused with the migration; renamed and pinned ^0.5 it loads and resolves.
+#[test]
+fn a_record_that_selects_the_former_name_is_refused_with_the_migration() {
+    let (former, _, now, pin) = RENAMED[0];
+    assert_eq!(former, pigeon_buckets_hydrate::FORMER_NAME);
+    assert_eq!(now, pigeon_buckets_hydrate::NAME);
+    assert_eq!(pin, pigeon_buckets_hydrate::PIN);
+    let v = pigeon_buckets_hydrate::declaration().version;
+    assert!(pigeon_kit::Requirement::parse(pin).unwrap().matches(&v));
+
+    let old = import_space()
+        .replace(&format!("\"{now}\""), &format!("\"{former}\""))
+        .replace(
+            &format!("pin = \"^{}.{}\"", v.major, v.minor),
+            "pin = \"^0.4\"",
+        );
+    assert!(
+        old.contains("[capabilities.\"buckets.import\".options]"),
+        "{old}"
+    );
+    let e = Space::load(&old, IMPORT_HOST, &offer_with_import(), &|_| None)
+        .expect_err("the former name is refused");
+    assert_eq!(e.codes(), ["spaces.host.renamed"], "{e}");
+    assert!(
+        e.to_string().contains(
+            "buckets.import is now buckets.hydrate: rename [capabilities.\"buckets.import\"] \
+             (and its options) to [capabilities.\"buckets.hydrate\"] with pin = \"^0.5\""
+        ),
+        "{e}"
+    );
+    // Unpinned, it is the former capability too.
+    let unpinned = old.replace("pin = \"^0.4\"\n", "");
+    let e =
+        Space::load(&unpinned, IMPORT_HOST, &offer_with_import(), &|_| None).expect_err("unpinned");
+    assert_eq!(e.codes(), ["spaces.host.renamed"], "{e}");
+    // A pin that allows none of its versions names whatever carries the name now: not this
+    // check's (here, the catalogue's: this host does not carry it).
+    let later = old.replace("pin = \"^0.4\"", "pin = \"^0.1\"");
+    let s = Space::load(&later, IMPORT_HOST, &offer_with_import(), &|_| None)
+        .expect("not the former capability");
+    assert!(
+        s.resolve()
+            .unwrap_err()
+            .to_string()
+            .contains("does not carry buckets.import")
+    );
+
+    let s = Space::load(&import_space(), IMPORT_HOST, &offer_with_import(), &|_| {
+        None
+    })
+    .expect("the new name loads");
+    assert_eq!(
+        s.resolve()
+            .expect("resolves")
+            .entry(now)
+            .expect("entry")
+            .version,
+        v
+    );
 }
 
 #[test]
@@ -1255,7 +1317,7 @@ fn a_space_that_imports_plans_a_legacy_content_bucket_and_the_importer_once() {
         unreachable!()
     };
     assert!(
-        inline.iter().any(|i| i.starts_with("buckets.import@")),
+        inline.iter().any(|i| i.starts_with("buckets.hydrate@")),
         "{inline:?}"
     );
     assert!(
@@ -1371,9 +1433,9 @@ fn digest_of(record: &str, host: &str, offer: &Offer, account: &str) -> String {
     .digest
 }
 
-/// A space that does not select buckets.import plans byte for byte as before B1: the digests
+/// A space that does not select buckets.hydrate plans byte for byte as before B1: the digests
 /// below are these fixtures' plans made on the commit before it, and the runtime's offer
-/// carrying buckets.import changes none of them. (Re-pinned with email.receive 0.1.1, whose
+/// carrying buckets.hydrate changes none of them. (Re-pinned with email.receive 0.1.1, whose
 /// declaration the offer carries.)
 #[test]
 fn without_the_selection_a_lender_a_borrower_and_a_headless_space_plan_as_before() {
@@ -1423,7 +1485,7 @@ fn a_release_naming_a_capability_this_build_lacks_is_planned_without_it() {
         pigeon_email_receive::declaration(),
     ]);
     let release: std::collections::BTreeMap<String, String> = [
-        ("buckets.import".to_owned(), "0.4.0".to_owned()),
+        ("buckets.hydrate".to_owned(), "0.5.0".to_owned()),
         ("site".to_owned(), "0.2.5".to_owned()),
     ]
     .into_iter()
@@ -1434,7 +1496,7 @@ fn a_release_naming_a_capability_this_build_lacks_is_planned_without_it() {
         .iter()
         .map(|e| e.declaration.name.as_str())
         .collect();
-    assert!(!names.contains(&"buckets.import"), "{names:?}");
+    assert!(!names.contains(&"buckets.hydrate"), "{names:?}");
     let site = planned
         .entries
         .iter()
@@ -1455,7 +1517,7 @@ fn a_release_naming_a_capability_this_build_lacks_is_planned_without_it() {
     assert!(
         refused
             .to_string()
-            .contains("does not carry buckets.import"),
+            .contains("does not carry buckets.hydrate"),
         "{refused}"
     );
     let carrying = offer_as(&offer_with_import(), &release).unwrap();

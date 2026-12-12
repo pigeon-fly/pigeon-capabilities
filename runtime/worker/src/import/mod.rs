@@ -1,4 +1,4 @@
-//! The `Importer`: `buckets.import`'s host in the Worker (plan.md B4), one Durable Object per
+//! The `Importer`: `buckets.hydrate`'s host in the Worker (plan.md B4), one Durable Object per
 //! space, bound as `IMPORTER`. `runtime` binds it to workers-rs; everything here is written
 //! against [`ports`] so it runs natively in tests.
 //!
@@ -58,7 +58,7 @@
 //!   The slice measures the time any of the run's effects is under way, once however many
 //!   are (`Import::busy`), and idle time is the run's wall time less that.
 //! - **Resuming.** A run's snapshot is resumed by `decide_resume` within the selection's pin;
-//!   one idle past `buckets.import::MAX_IDLE_MS` is kept `idle` until the owner starts it
+//!   one idle past `buckets.hydrate::MAX_IDLE_MS` is kept `idle` until the owner starts it
 //!   again.
 //! - **Effects.** `list` (`buckets.s3`'s signed `ListObjectsV2`, sent by `fetch`), `lookup`
 //!   (the index in SQLite), `stage` (read with ranged `GET`s, hashed with SHA-256 and BLAKE3:
@@ -123,7 +123,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use futures_util::future::{FutureExt, join};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use pigeon_buckets::Keys;
-use pigeon_buckets_import::{
+use pigeon_buckets_hydrate::{
     Answer, Answered, Ask, Effect, Import, JobSpec, MAX_IDLE_MS, Outcome, SourceSpec,
 };
 use pigeon_content::{Blake3, Kind, Known, Metrics, Verdict, simhash, sniff, valid_sha256};
@@ -143,7 +143,7 @@ use ports::{Clock, Content, Db, Fetch, RunRow};
 use s3::S3;
 use together::{Counted, Together};
 
-pub use pigeon_buckets_import::SINGLE_MAX;
+pub use pigeon_buckets_hydrate::SINGLE_MAX;
 
 /// The smallest part a large object (one of [`SINGLE_MAX`] or more) is staged and put in
 /// (plan.md V2): 8 MiB, over R2's 5 MiB minimum for every part but the last.
@@ -247,7 +247,7 @@ pub fn stage_key(run: &str, key: &str) -> String {
     format!("{STAGE}{run}/{}", &d[..32])
 }
 
-/// The space's selection of `buckets.import`: its pin and its options (the source it reads;
+/// The space's selection of `buckets.hydrate`: its pin and its options (the source it reads;
 /// the secrets' names are not here, only their values, as [`Host::keys`]).
 #[derive(Clone, Debug, Default)]
 pub struct Selected {
@@ -428,7 +428,7 @@ enum Did {
 pub struct Host<'a, D, S, C, F, K> {
     /// The space's id: a job writing elsewhere is refused.
     pub space: &'a str,
-    /// The space's selection of `buckets.import`; none when it selects none.
+    /// The space's selection of `buckets.hydrate`; none when it selects none.
     pub selected: Option<&'a Selected>,
     /// The name of the space's content bucket, which jobs write to: its data bucket, or
     /// `[buckets] content` when the settings name one (`HostSettings::content_bucket`, B10).
@@ -583,7 +583,7 @@ where
             ));
         }
         let Some(sel) = self.selected else {
-            return Err(format!("{} does not select buckets.import", self.space));
+            return Err(format!("{} does not select buckets.hydrate", self.space));
         };
         let SourceSpec::S3(src) = &job.source else {
             return Err("a hosted import reads an S3 bucket, not a local folder".into());
@@ -1025,7 +1025,7 @@ where
                 return Ok(None);
             }
             Resume::Drain { version } => Err(problem(format!(
-                "it drains on buckets.import {version}, which this Worker does not carry"
+                "it drains on buckets.hydrate {version}, which this Worker does not carry"
             ))),
             Resume::Corrupt(p) | Resume::Stranded(p) => Err(p),
         };
@@ -1681,8 +1681,8 @@ where
             }
         }
         if let Some(t) = timings.as_mut() {
-            t.objects_per_s = pigeon_buckets_import::steady(t.objects_per_s);
-            t.bytes_per_s = pigeon_buckets_import::steady(t.bytes_per_s);
+            t.objects_per_s = pigeon_buckets_hydrate::steady(t.objects_per_s);
+            t.bytes_per_s = pigeon_buckets_hydrate::steady(t.bytes_per_s);
         }
         let status = together_status(&statuses);
         if row.status != Status::Abandoned {
@@ -2606,14 +2606,14 @@ fn kept_key(row: &RunRow) -> String {
 /// The run ids of `count` shards of `parent`.
 fn shard_ids(parent: &str, count: u32) -> Vec<String> {
     (0..count)
-        .map(|i| pigeon_buckets_import::shard_run(parent, i))
+        .map(|i| pigeon_buckets_hydrate::shard_run(parent, i))
         .collect()
 }
 
 /// Shard `index`'s part of an approved budget split between `count` shards: bytes and writes
-/// by `buckets.import::split` (adding up to the approved), the full minutes.
+/// by `buckets.hydrate::split` (adding up to the approved), the full minutes.
 pub fn split_budget(b: &RunBudget, count: u32, index: u32) -> RunBudget {
-    let part = |v: Option<u64>| v.map(|v| pigeon_buckets_import::split(v, count, index));
+    let part = |v: Option<u64>| v.map(|v| pigeon_buckets_hydrate::split(v, count, index));
     RunBudget {
         writes: part(b.writes),
         bytes: part(b.bytes),

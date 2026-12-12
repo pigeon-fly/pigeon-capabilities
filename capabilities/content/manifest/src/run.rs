@@ -496,7 +496,7 @@ pub struct Status {
     pub eta_s: Option<u64>,
     pub last_error: Option<String>,
     /// Where the host's time went: its own shape, kept as it is ([`Timings`] for
-    /// `buckets.import`'s, read with [`Timings::of`]).
+    /// `buckets.hydrate`'s, read with [`Timings::of`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timings: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

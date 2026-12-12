@@ -1,4 +1,4 @@
-//! Bucket imports in the console (plan.md B5): the space's runs of `buckets.import`, what each
+//! Bucket imports in the console (plan.md B5): the space's runs of `buckets.hydrate`, what each
 //! has done, and what the owner may do to one.
 //!
 //! A run is kept by the host at `_pigeon/console/runs/<run>.json` (its status, its progress, a
@@ -11,16 +11,16 @@
 //! - **Stop** ([`RUN_STOP`], `{run}`): the owner's session is enough, since a stop only
 //!   narrows; only a run [`may_stop`] (queued or running).
 //! - **Abandon** ([`RUN_ABANDON`]): the session too; only a run [`may_continue`] (stopped, or
-//!   idle past `buckets.import`'s `MAX_IDLE_MS`, open question 16).
+//!   idle past `buckets.hydrate`'s `MAX_IDLE_MS`, open question 16).
 //! - **Restart** ([`RUN_RESTART`]) and **Start** (the form, checked at [`RUN_CHECK`]): each is
-//!   proposed as a `buckets.import.start` write, which the owner approves with the passkey.
+//!   proposed as a `buckets.hydrate.start` write, which the owner approves with the passkey.
 //!
-//! **One view for every space** (plan.md I1): the top bar's Imports view has a tab for this
-//! space (`#imports`, when it selects `buckets.import`) and one for each trusted space that
-//! shares its imports (`#imports/@<space>`, a run of it at `#imports/@<space>/<run>`;
-//! [`shared::tabs`], [`shared::peer_tab`], [`shared::peer_run`]). `#imports` opens the first
+//! **One view for every space** (plan.md I1): the top bar's Hydrations view has a tab for this
+//! space (`#hydrations`, when it selects `buckets.hydrate`) and one for each trusted space that
+//! shares its imports (`#hydrations/@<space>`, a run of it at `#hydrations/@<space>/<run>`;
+//! [`shared::tabs`], [`shared::peer_tab`], [`shared::peer_run`]). `#hydrations` opens the first
 //! trusted space's tab when this space selects nothing. A run of this space stays at
-//! `#imports/<run>` (a run id never begins with `@`).
+//! `#hydrations/<run>` (a run id never begins with `@`).
 //!
 //! **Shards** (plan.md T4): a run started with `shards` is listed once, its figures its
 //! shards' summed ([`sum_status`]; `RunHead::shards`), and its view lists the shards beneath it
@@ -58,7 +58,7 @@ pub const RUN_HALT: &str = "/_pigeon/console/runs/halt";
 pub const RUN_ABANDON: &str = "/_pigeon/console/runs/abandon";
 /// `{run}`: propose a run continuing a stopped or idle one from its checkpoint.
 pub const RUN_RESTART: &str = "/_pigeon/console/runs/restart";
-/// [`StartForm`]: the job it makes, checked by `buckets.import`'s `check`, and its subject.
+/// [`StartForm`]: the job it makes, checked by `buckets.hydrate`'s `check`, and its subject.
 pub const RUN_CHECK: &str = "/_pigeon/console/runs/check";
 
 /// How many runs a page shows, and how many are read at most (the most recently kept).
@@ -166,7 +166,7 @@ pub struct StartForm {
 }
 
 impl StartForm {
-    /// The form filled from a `buckets.import` selection's options (`source`, `endpoint`,
+    /// The form filled from a `buckets.hydrate` selection's options (`source`, `endpoint`,
     /// `region`, `bucket`, `prefix`), for 60 minutes.
     pub fn from_options(options: &serde_json::Map<String, Value>) -> StartForm {
         let s = |k: &str| {
@@ -342,7 +342,7 @@ pub fn scan_for<'k>(of: &RunHead<'_>, kept: &[RunHead<'k>]) -> Option<&'k Scan> 
 /// `r` with the time it has left (plan.md V0), while it moves and is not itself a scan: from
 /// the latest scan of its source among the runs `kept` ([`scan_for`]) and its timings
 /// ([`Scan::eta_s`]). Without such a scan, or a pace for what is left, the time left is the
-/// status file's, as before (none for `buckets.import`): never a guess.
+/// status file's, as before (none for `buckets.hydrate`): never a guess.
 pub fn with_eta(r: &mut RunRow<'_>, kept: &[RunHead<'_>]) {
     if r.head.scanning || !moving(r.head.status) {
         return;
@@ -774,7 +774,7 @@ fn run_tr(r: &RunRow<'_>) -> String {
             .unwrap_or_default(),
     };
     let mut out = format!(
-        "<tr data-run=\"{run}\"><td><a href=\"#imports/{run}\"><code>{run}</code></a>{dry}{shards}</td>\
+        "<tr data-run=\"{run}\"><td><a href=\"#hydrations/{run}\"><code>{run}</code></a>{dry}{shards}</td>\
          <td><span class=\"tag run-{status}\">{status}</span></td><td><code>{source}</code></td>\
          <td>{when}</td><td>{progress}<div class=\"counters meta\">{counters}</div></td>\
          <td>{pace}</td><td>{acts}</td></tr>",
@@ -833,7 +833,7 @@ pub fn shards_section(shards: &[RunRow<'_>]) -> String {
             .map(|c| counters_inline(c, s.dry_run))
             .unwrap_or_default();
         h.push_str(&format!(
-            "<tr data-run=\"{run}\"><td><a href=\"#imports/{run}\"><code>{run}</code></a></td>\
+            "<tr data-run=\"{run}\"><td><a href=\"#hydrations/{run}\"><code>{run}</code></a></td>\
              <td><span class=\"tag run-{status}\">{status}</span></td><td>{progress}\
              <div class=\"counters meta\">{counters}</div></td><td>{pace}</td></tr>",
             run = esc(s.run),
@@ -932,7 +932,7 @@ fn fields(f: &StartForm, source_fixed: bool) -> String {
 /// limits; Check shows what `check` answers, then Propose files it for the passkey.
 pub fn start_form(f: &StartForm) -> String {
     format!(
-        "<section class=\"card\" id=\"run-start\"><p class=\"label\">Start</p><h2>Import a bucket</h2>\
+        "<section class=\"card\" id=\"run-start\"><p class=\"label\">Start</p><h2>Hydrate from a bucket</h2>\
          <p class=\"meta\">The source's key is the Worker's secret, named by the settings: never \
          entered here. A start is proposed, then approved with your passkey.</p>\
          <div class=\"fields\">{}</div>\
@@ -943,18 +943,18 @@ pub fn start_form(f: &StartForm) -> String {
     )
 }
 
-/// The runs (one page, newest first) and, when the space selects `buckets.import`, the start
+/// The runs (one page, newest first) and, when the space selects `buckets.hydrate`, the start
 /// form. `content` says whether the content bucket is bound: without it no counters are read.
 pub fn runs_section(p: &Paged<RunRow<'_>>, form: Option<&StartForm>, content: bool) -> String {
     let mut h = String::from(
-        "<section class=\"card\"><p class=\"label\">Imports</p><div class=\"title-row\"><h2>Runs</h2>",
+        "<section class=\"card\"><p class=\"label\">Hydrations</p><div class=\"title-row\"><h2>Runs</h2>",
     );
     h.push_str(&format!(
         "<span class=\"meta range\">{}</span></div>",
         esc(&p.range().map(|r| format!("{r} runs")).unwrap_or_default())
     ));
     if p.items.is_empty() {
-        h.push_str("<p class=\"empty\">No import has run here.</p>");
+        h.push_str("<p class=\"empty\">No hydration has run here.</p>");
     } else {
         h.push_str(
             "<div class=\"scroll\"><table class=\"runs\"><thead><tr><th>Run</th><th>Status</th><th>Source</th>\
@@ -1104,7 +1104,7 @@ fn short_sha(s: &str) -> String {
 pub fn run_section(r: &RunRow<'_>, report: Option<&Report>) -> String {
     let h = &r.head;
     let mut out = format!(
-        "<p><a href=\"#imports\">&larr; Runs</a></p><section class=\"card\"><p class=\"label\">Run</p>\
+        "<p><a href=\"#hydrations\">&larr; Runs</a></p><section class=\"card\"><p class=\"label\">Run</p>\
          <div class=\"title-row\"><h2><code>{run}</code></h2><span class=\"tag run-{status}\">{status}</span></div><dl>\
          <dt>Source</dt><dd><code>{source}</code>{dry}</dd>\
          <dt>Approved by</dt><dd>{by}</dd><dt>Started</dt><dd>{when}</dd>",
@@ -1129,14 +1129,14 @@ pub fn run_section(r: &RunRow<'_>, report: Option<&Report>) -> String {
     }
     if let Some(p) = h.parent {
         out.push_str(&format!(
-            "<dt>Shard of</dt><dd><a href=\"#imports/{p}\"><code>{p}</code></a>: stopped, \
+            "<dt>Shard of</dt><dd><a href=\"#hydrations/{p}\"><code>{p}</code></a>: stopped, \
              restarted and abandoned with it</dd>",
             p = esc(p)
         ));
     }
     if let Some(c) = h.continues {
         out.push_str(&format!(
-            "<dt>Continues</dt><dd><a href=\"#imports/{c}\"><code>{c}</code></a></dd>",
+            "<dt>Continues</dt><dd><a href=\"#hydrations/{c}\"><code>{c}</code></a></dd>",
             c = esc(c)
         ));
     }
@@ -1402,7 +1402,7 @@ mod tests {
             Some(&f),
             false,
         );
-        assert!(none.contains("No import has run here") && none.contains("id=\"run-start\""));
+        assert!(none.contains("No hydration has run here") && none.contains("id=\"run-start\""));
         assert!(none.contains("not bound"));
     }
 
@@ -1549,7 +1549,7 @@ mod tests {
             html.contains("<h3>Shards <span class=\"n\">1</span>"),
             "{html}"
         );
-        assert!(html.contains("href=\"#imports/p-s0\""), "{html}");
+        assert!(html.contains("href=\"#hydrations/p-s0\""), "{html}");
         assert!(html.contains("data-run-restart"), "{html}");
         let html = run_section(&row(s0, Some(&a), None), None);
         assert!(

@@ -64,7 +64,7 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), String> {
     w().map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// A run's record, as `pigeon import status` lists it. Never a secret.
+/// A run's record, as `pigeon hydrate status` lists it. Never a secret.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RunRecord {
     pub run: String,
@@ -82,7 +82,7 @@ pub struct RunRecord {
     pub prefix: String,
     pub created_ms: i64,
     pub updated_ms: i64,
-    /// The version of `buckets.import` that last stepped it.
+    /// The version of `buckets.hydrate` that last stepped it.
     #[serde(default)]
     pub version: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -142,7 +142,7 @@ impl RunDir {
         write_whole(&self.dir.join("run.json"), &text)
     }
 
-    pub fn put_job(&self, job: &pigeon_buckets_import::JobSpec) -> Result<(), String> {
+    pub fn put_job(&self, job: &pigeon_buckets_hydrate::JobSpec) -> Result<(), String> {
         let text = serde_json::to_vec_pretty(job).map_err(|e| e.to_string())?;
         write_whole(&self.dir.join("job.json"), &text)
     }
@@ -398,7 +398,7 @@ pub fn watch_eof(
             }
         }
         flag.store(true, Ordering::SeqCst);
-        eprintln!("stopping after the object in hand: `pigeon import --resume` continues it");
+        eprintln!("stopping after the object in hand: `pigeon hydrate --resume` continues it");
     })
 }
 

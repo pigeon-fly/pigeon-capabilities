@@ -1,6 +1,6 @@
 summary = "A grant is checked before the person approves it, against the writes the host carries, and shown in words."
 tool = "validate"
-input.current = { writes = [{ tool = "buckets.import.start", write = { name = "start", effects = ["create"], delegable = ["provider", "connection", "keys", "dry_run", "max_live_bytes", "cost_usd"] } }] }
+input.current = { writes = [{ tool = "buckets.hydrate.start", write = { name = "start", effects = ["create"], delegable = ["provider", "connection", "keys", "dry_run", "max_live_bytes", "cost_usd"] } }] }
 [input.grant]
 id = "grant-1"
 person = "person-b"
@@ -11,14 +11,14 @@ expires_ms = 1796464800000
 uses_left = 3
 
 [[input.grant.allow]]
-address = "buckets.import.*"
+address = "buckets.hydrate.*"
 limits.max_live_bytes = { max = "500 GB", per_day = true }
 limits.cost_usd = { max = 50 }
 
 [expect]
 output = { ok = true, lines = [
   "Let ai-agent:executor approve, for the owner of home-a, without you:",
-  "- buckets.import.*, with `cost_usd` at most 50; `max_live_bytes` at most 500000000000 a day",
+  "- buckets.hydrate.*, with `cost_usd` at most 50; `max_live_bytes` at most 500000000000 a day",
   "It never approves its own proposals. Each waits 15 min before it runs; you can stop it until then. You are told of each.",
   "At most 3 approval(s), until 2026-12-05T10:00:00Z. Revoke any time.",
   "Never, whatever this grant says: anything that overwrites, deletes, purges or shortens retention, or revokes access, keys or members; anything that carries a secret; a change to the policy, to grants or delegations, to identity, membership or passkeys, or to trust between spaces; a landing that touches the policy, the agent settings or what the gate runs; anything another party must approve too; publishing or sharing, unless the grant names it. Those wait for you.",

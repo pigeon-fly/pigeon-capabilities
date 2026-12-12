@@ -1,5 +1,5 @@
 {
-  "summary": "buckets.import needs buckets on beside it.",
+  "summary": "buckets.hydrate needs buckets on beside it.",
   "tool": "resolve",
   "input": {
     "offer": {
@@ -29,7 +29,7 @@
         },
         {
           "declaration": {
-            "name": "buckets.import",
+            "name": "buckets.hydrate",
             "summary": "Import a bucket into a space",
             "version": "2.1.0",
             "serves": [
@@ -201,7 +201,7 @@
         "kind": "linked"
       },
       "capabilities": {
-        "buckets.import": {
+        "buckets.hydrate": {
           "pin": "^2",
           "placement": "own_worker",
           "options": {

@@ -1,5 +1,5 @@
 //! The `Importer` on fakes: SQLite, the content bucket (the data bucket since B10) and the
-//! source's S3 API in memory. Every `buckets.import` transcript replays through the host; a run cut into slices of one
+//! source's S3 API in memory. Every `buckets.hydrate` transcript replays through the host; a run cut into slices of one
 //! batch (its staged object lost between them) ends as one run in one slice does; a stopped run
 //! is continued after its last key; a second run over the same source leaves every object
 //! unchanged; and the source's secret is never stored.
@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 
 use pigeon_buckets::{Keys, Object};
-use pigeon_buckets_import::{Budget, JobSpec};
+use pigeon_buckets_hydrate::{Budget, JobSpec};
 use pigeon_content::{Head, Known, blob_key};
 use pigeon_content_manifest::{Checkpoint, ManifestLine, Resume as Continue, Timings};
 use pigeon_kit::fixtures::{Transcript, contains};
@@ -601,7 +601,7 @@ impl World {
                 secret_access_key: SECRET.into(),
             },
             selected: Selected {
-                pin: Some(Requirement::parse("^0.4").unwrap()),
+                pin: Some(Requirement::parse("^0.5").unwrap()),
                 options,
             },
             trace: Trace::default(),
@@ -1041,7 +1041,7 @@ fn replay(name: &str, text: &str) {
 fn every_transcript_replays_through_the_host() {
     let dir = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../capabilities/buckets/import/fixtures/runs"
+        "/../../capabilities/buckets/hydrate/fixtures/runs"
     );
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
@@ -1075,7 +1075,7 @@ fn job(run: &str) -> JobSpec {
         run: run.into(),
         space: SPACE.into(),
         source: SourceSpec::S3(source()),
-        dest: pigeon_buckets_import::DestSpec {
+        dest: pigeon_buckets_hydrate::DestSpec {
             endpoint: "https://00000000000000000000000000000001.r2.cloudflarestorage.com".into(),
             bucket: CONTENT_BUCKET.into(),
         },
@@ -1543,7 +1543,7 @@ fn an_idle_run_waits_until_it_is_started_again() {
     }
     world
         .clock
-        .advance(i64::try_from(pigeon_buckets_import::MAX_IDLE_MS).unwrap() + 1);
+        .advance(i64::try_from(pigeon_buckets_hydrate::MAX_IDLE_MS).unwrap() + 1);
     block(host.alarm()).unwrap();
     assert_eq!(world.status("run-1"), Status::Idle);
     assert_eq!(world.queued("run-1").status, "idle");
@@ -1847,7 +1847,7 @@ fn a_zip_held_whole_is_reopened_and_then_left_unchanged() {
     assert!(world.lines("run-1").iter().all(|l| l.member.is_none()));
     // Reopened, its members are walked; the zip is a duplicate, not written again.
     let mut j = job("run-2");
-    j.reopen_kept_archives = pigeon_buckets_import::ReopenKeptArchives::Incomplete;
+    j.reopen_kept_archives = pigeon_buckets_hydrate::ReopenKeptArchives::Incomplete;
     world.queue(&j, &Budget::default());
     block(host.start("run-2")).unwrap();
     world.drive(&host, "run-2");
@@ -2498,7 +2498,7 @@ fn four_shards_read_what_one_run_reads_in_less_than_half_the_wall_time() {
         assert_eq!(q.parent.as_deref(), Some(SHARDED));
         assert_eq!(q.status, "done");
         for l in four.lines(id) {
-            assert_eq!(pigeon_buckets_import::shard_of(&l.origin.key, 4), i as u32);
+            assert_eq!(pigeon_buckets_hydrate::shard_of(&l.origin.key, 4), i as u32);
         }
     }
     let p = four.queued(SHARDED);
@@ -3132,7 +3132,7 @@ fn a_large_object_waiting_for_memory_does_not_stop_the_small_ones_behind_it() {
 #[test]
 fn a_run_recorded_with_one_object_in_hand_resumes_and_widens() {
     let text = include_str!(
-        "../../../../capabilities/buckets/import/fixtures/snapshots/0.4.2/heading.snap"
+        "../../../../capabilities/buckets/hydrate/fixtures/snapshots/0.4.2/heading.snap"
     );
     let snapshot: pigeon_kit::Snapshot = serde_json::from_str(text).unwrap();
     let job: JobSpec = serde_json::from_value(snapshot.state["job"].clone()).unwrap();

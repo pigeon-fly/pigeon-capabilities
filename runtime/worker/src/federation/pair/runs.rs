@@ -8,11 +8,11 @@
 //! is refused.
 //!
 //! With a selection (plan.md I0, I1), home-b's read also shares it without its keys, so
-//! home-a's Imports view has home-b's tab with the form filled from it; proposed from that
+//! home-a's Hydrations view has home-b's tab with the form filled from it; proposed from that
 //! form, the start is the one F3's typed form files for the same fields.
 
 use pigeon_approvals_audit::{Kind, Record};
-use pigeon_buckets_import::JobSpec;
+use pigeon_buckets_hydrate::JobSpec;
 use pigeon_web_console::host::imports::StartForm;
 use pigeon_web_console::host::imports::manifest::{
     self, Checkpoint, Counters, RunState, Status as RunFile,
@@ -536,11 +536,11 @@ fn an_approver_starts_a_run_from_the_form_and_continues_a_stopped_one_from_its_c
 
 /// home-b's selection, as damp-jazz's: the source, and its keys by `${…}` name.
 const SELECTION: &str = r#"
-[capabilities."buckets.import"]
-pin = "^0.4"
+[capabilities."buckets.hydrate"]
+pin = "^0.5"
 placement = "inline"
 
-[capabilities."buckets.import".options]
+[capabilities."buckets.hydrate".options]
 source = "backblaze:home-b"
 endpoint = "https://s3.example.test"
 region = "us-west-004"
@@ -550,7 +550,7 @@ key_id = "${SOURCE_KEY_ID}"
 secret = "${SOURCE_SECRET}"
 "#;
 
-/// home-b, headless, sharing its runs with home-a's owner and selecting `buckets.import`.
+/// home-b, headless, sharing its runs with home-a's owner and selecting `buckets.hydrate`.
 fn home_b_selecting() -> Config {
     let shared = record(
         "home-b",
@@ -589,7 +589,7 @@ fn an_approver_s_imports_view_has_the_space_s_tab_with_its_selection_and_runs() 
         assert_eq!(
             shared.selection,
             Some(SharedSelection {
-                pin: Some("^0.4".into()),
+                pin: Some("^0.5".into()),
                 account: "backblaze:home-b".into(),
                 endpoint: "https://s3.example.test".into(),
                 region: "us-west-004".into(),
@@ -614,7 +614,7 @@ fn an_approver_s_imports_view_has_the_space_s_tab_with_its_selection_and_runs() 
             assert!(!text.contains(never), "{never} in {text}");
         }
 
-        // What the page reads for `#imports`: home-b's tab first (home-a has none of its own),
+        // What the page reads for `#hydrations`: home-b's tab first (home-a has none of its own),
         // its selection read only, its runs, and the form filled from the selection.
         let (_, v) = json_of(&pigeon_web_console::host::peers_view(
             &reads,
@@ -628,8 +628,8 @@ fn an_approver_s_imports_view_has_the_space_s_tab_with_its_selection_and_runs() 
             html.contains("<dt>Bucket</dt><dd><code>photos-b</code></dd>"),
             "{html}"
         );
-        assert!(html.contains("<dt>Imports into</dt><dd><code>home-b-data</code></dd>"));
-        assert!(html.contains("href=\"#imports/@home-b/r-run\""));
+        assert!(html.contains("<dt>Hydrates into</dt><dd><code>home-b-data</code></dd>"));
+        assert!(html.contains("href=\"#hydrations/@home-b/r-run\""));
         assert!(html.contains(
             "value=\"backblaze:home-b\" autocomplete=\"off\" spellcheck=\"false\" readonly>"
         ));
@@ -688,7 +688,7 @@ fn a_start_proposed_from_the_filled_form_is_the_one_the_typed_form_files() {
             let mut subject = w.bundle.0[0].clone();
             assert_eq!(
                 subject.to,
-                Address::new("home-b", pigeon_buckets_import::NAME, "start")
+                Address::new("home-b", pigeon_buckets_hydrate::NAME, "start")
             );
             assert_eq!(subject.change["run"], proposed["run"]);
             subject.change["run"] = json!("");

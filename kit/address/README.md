@@ -27,4 +27,4 @@ digests are as before; `kit/change`'s golden digests hold one subject on another
 
 ## Deferred
 
-- Address patterns (`buckets.import.*`) for grants and policy: P1 (`approvals/grants`).
+- Address patterns (`buckets.hydrate.*`) for grants and policy: P1 (`approvals/grants`).

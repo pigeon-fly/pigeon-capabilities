@@ -1,4 +1,4 @@
-//! `buckets.import`: copies a bucket's objects into the space (design.md, "Domains and roles"
+//! `buckets.hydrate`: hydrates the space from a bucket's objects (design.md, "Domains and roles"
 //! and "Goal tree").
 //!
 //! - [`JobSpec`]: the run's job (`job.json`, never a secret), which objects it takes
@@ -45,7 +45,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// The component's name.
-pub const NAME: &str = "buckets.import";
+pub const NAME: &str = "buckets.hydrate";
+
+/// Its name before 0.5.0. A space's record that still selects it is refused with the
+/// migration (`spaces.host`), and a run's snapshot written under it resumes as this one's
+/// (`Machine::FORMERLY`). A later `buckets.import` is another capability: the importer by
+/// Super Slurper (plan.md S4).
+pub const FORMER_NAME: &str = "buckets.import";
+
+/// The pin a space's record gives this version's selection, in place of the former name's.
+pub const PIN: &str = "^0.5";
 
 /// The fields of `start`'s job a delegation grant may bound (`approvals.grants`): where it
 /// reads, which keys, live or dry, and its budget (time, bytes, writes). A grant that names
@@ -70,12 +79,12 @@ pub const DELEGABLE: &[&str] = &[
 /// it: 30 days (design.md, open question 16).
 pub const MAX_IDLE_MS: u64 = 30 * 24 * 3_600_000;
 
-/// What `buckets.import` is: its machine, tools, write and problem codes.
+/// What `buckets.hydrate` is: its machine, tools, write and problem codes.
 pub fn declaration() -> Declaration {
     let obj = |required: &[&str]| json!({ "type": "object", "required": required });
     let mut d = Declaration::new(
         NAME,
-        "Copies a bucket's objects into the space: list, look up, stage, decide, upload, verify and record, resumable across versions.",
+        "Hydrates the space from a bucket: list, look up, stage, decide, upload, verify and record its objects as blobs, manifests and the content index, resumable across versions.",
         pigeon_kit::version!(),
     )
     .depends("buckets", "^0.1")
@@ -123,7 +132,7 @@ pub fn declaration() -> Declaration {
     .tool(
         tool("start")
             .write()
-            .describe("Start an import of a bucket into the space.")
+            .describe("Start hydrating the space from a bucket.")
             .input(obj(&["job"])),
     )
     .tool(
@@ -134,7 +143,7 @@ pub fn declaration() -> Declaration {
     )
     .write(
         write("start")
-            .summary("Copy a bucket's objects into the space, within the approved time")
+            .summary("Hydrate the space from a bucket's objects, within the approved time")
             .effects(&[Does::Create, Does::Spend])
             .delegable(DELEGABLE),
     )
@@ -149,7 +158,7 @@ pub fn declaration() -> Declaration {
     d
 }
 
-/// `buckets.import`'s tools.
+/// `buckets.hydrate`'s tools.
 pub struct Tools;
 
 #[derive(Deserialize)]
@@ -170,7 +179,7 @@ pub struct StopSpec {
 }
 
 impl StopSpec {
-    /// What is wrong with it (`buckets.import.job`).
+    /// What is wrong with it (`buckets.hydrate.job`).
     pub fn check(&self) -> Problems {
         let mut out = Problems::new();
         if self.space.is_empty() {

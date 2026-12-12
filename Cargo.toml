@@ -129,7 +129,7 @@ pigeon-buckets-backblaze = { path = "capabilities/buckets/providers/backblaze" }
 pigeon-buckets-scaleway = { path = "capabilities/buckets/providers/scaleway" }
 pigeon-buckets-digitalocean = { path = "capabilities/buckets/providers/digitalocean" }
 # A job, never a dependency: spaces.host's tests read its declaration, as the runtime offers it.
-pigeon-buckets-import = { path = "capabilities/buckets/import" }
+pigeon-buckets-hydrate = { path = "capabilities/buckets/hydrate" }
 
 # Capabilities that other capabilities use (phase 7c: a space's life).
 pigeon-spaces-plan = { path = "capabilities/spaces/plan" }

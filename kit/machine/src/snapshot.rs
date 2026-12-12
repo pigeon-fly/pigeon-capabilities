@@ -136,11 +136,17 @@ pub fn no_migration(schema: u32) -> Problems {
 /// Brings a snapshot to `M::SNAPSHOT_SCHEMA`: checks the digest and the component, then calls
 /// `M::migrate` once per schema, each step moving exactly one schema forward.
 ///
-/// Refuses (`snapshot.schema`) a schema newer than `M`'s, and an older one from another major
-/// that `M::RESUMES` does not cover.
+/// A snapshot written under one of `M::FORMERLY` is taken as `M`'s own, its component renamed
+/// and its digest sealed again. Refuses (`snapshot.schema`) a schema newer than `M`'s, and an
+/// older one from another major that `M::RESUMES` does not cover.
 pub fn migrate_chain<M: Machine>(snapshot: Snapshot) -> Result<Snapshot, Problems> {
     snapshot.verify()?;
     let d = M::declaration();
+    let mut snapshot = snapshot;
+    if snapshot.component != d.name && M::FORMERLY.contains(&snapshot.component.as_str()) {
+        snapshot.component = d.name.clone();
+        snapshot = snapshot.sealed();
+    }
     if snapshot.component != d.name {
         return Err(Problems::one(Problem::error(
             codes::snapshot::COMPONENT,

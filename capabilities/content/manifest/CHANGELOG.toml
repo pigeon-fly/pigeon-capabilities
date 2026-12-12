@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.5"
+summary = "Docs and tests name `buckets.hydrate` (`buckets.import` until 0.14.0, plan.md S3). No change otherwise."
+
+[[entry]]
 version = "0.1.4"
 summary = "`Timings::messages`: the latest message of each problem code, with any URL's query left out and cut to `MESSAGE_MAX` (300) characters (`kept_message`); carried to a run that continues it and left out by `Timings::shared`, so it never crosses to another platform. A record without it reads as before. Additive."
 

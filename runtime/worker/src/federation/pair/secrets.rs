@@ -36,10 +36,10 @@ tools = ["web.console.proposals", "web.console.secrets"]
 
 /// The selection that names the slots, as damp-jazz's will.
 const SELECTION: &str = r#"
-[capabilities."buckets.import"]
+[capabilities."buckets.hydrate"]
 placement = "inline"
 
-[capabilities."buckets.import".options]
+[capabilities."buckets.hydrate".options]
 key_id = "${SOURCE_KEY_ID}"
 secret = "${SOURCE_SECRET}"
 "#;
@@ -222,7 +222,7 @@ async fn approve(
 
 fn target(id: &str, hash: &str) -> Value {
     json!({"platform": "home-b.example.test", "space": "home-b", "id": id,
-        "capability": "buckets.import", "slot": "SOURCE_SECRET", "hash": hash})
+        "capability": "buckets.hydrate", "slot": "SOURCE_SECRET", "hash": hash})
 }
 
 /// An approval assertion signed with home-a's trust key, as its console would sign one.
@@ -308,7 +308,7 @@ fn a_headless_space_s_secret_is_approved_by_its_approver_and_the_value_stays_on_
         let (status, proposed) = cli(
             &b,
             SECRET_PROPOSE,
-            json!({"capability": "buckets.import", "slot": "SOURCE_SECRET", "hash": hash}),
+            json!({"capability": "buckets.hydrate", "slot": "SOURCE_SECRET", "hash": hash}),
         )
         .await;
         assert_eq!(status, 200, "{proposed}");
@@ -380,7 +380,7 @@ fn a_headless_space_s_secret_is_approved_by_its_approver_and_the_value_stays_on_
         let audit = all_text(&b_audit);
         assert!(
             audit.contains(
-                "secret SOURCE_SECRET of buckets.import approved by owner@home-a.example.test"
+                "secret SOURCE_SECRET of buckets.hydrate approved by owner@home-a.example.test"
             ),
             "{audit}"
         );
@@ -388,7 +388,7 @@ fn a_headless_space_s_secret_is_approved_by_its_approver_and_the_value_stays_on_
 
         // home-a's owner clears the slot, signed in: deleted on its own token, audited.
         let clear = json!({"platform": "home-b.example.test", "space": "home-b",
-            "capability": "buckets.import", "slot": "SOURCE_SECRET"});
+            "capability": "buckets.hydrate", "slot": "SOURCE_SECRET"});
         let (status, cleared) = ask(&a, &owner, &web, REMOTE_SECRET_CLEAR, &clear, 40).await;
         assert_eq!(status, 200, "{cleared}");
         assert_eq!(cleared["status"], "cleared");
@@ -412,7 +412,7 @@ fn a_headless_space_s_secret_is_approved_by_its_approver_and_the_value_stays_on_
         let audit = all_text(&b_audit);
         assert!(
             audit.contains(
-                "secret SOURCE_SECRET of buckets.import cleared by owner@home-a.example.test"
+                "secret SOURCE_SECRET of buckets.hydrate cleared by owner@home-a.example.test"
             ),
             "{audit}"
         );
@@ -462,7 +462,7 @@ fn each_path_takes_only_its_own_and_an_approval_counts_when_it_was_given() {
         let hash = pigeon_identity_passkeys::value_hash(VALUE);
         let wait = |id: &str, created_ms: i64| SecretWaiting {
             id: id.into(),
-            capability: "buckets.import".into(),
+            capability: "buckets.hydrate".into(),
             slot: "SOURCE_SECRET".into(),
             hash: hash.clone(),
             by: "cli-key".into(),
@@ -474,7 +474,7 @@ fn each_path_takes_only_its_own_and_an_approval_counts_when_it_was_given() {
         put_json(&b_state, &hs::at::waiting("00bb"), &wait("00bb", NOW))
             .await
             .unwrap();
-        let digest = hs::approval_digest("home-b", "buckets.import", "SOURCE_SECRET", &hash);
+        let digest = hs::approval_digest("home-b", "buckets.hydrate", "SOURCE_SECRET", &hash);
         let mut n = 0u8;
         let mut at = |now_ms: i64| {
             n += 1;
@@ -502,14 +502,14 @@ fn each_path_takes_only_its_own_and_an_approval_counts_when_it_was_given() {
         // the clear's path clears nothing.
         let body = signed("00bb", &digest, false, at(NOW));
         assert_eq!(at_b(&b, FEDERATION_SECRET, &body, NOW).await, Some(409));
-        let clear = hs::clear_digest("home-b", "buckets.import", "SOURCE_SECRET");
+        let clear = hs::clear_digest("home-b", "buckets.hydrate", "SOURCE_SECRET");
         let body = signed("SOURCE_SECRET", &clear, true, at(NOW));
         assert_eq!(
             at_b(&b, FEDERATION_SECRET_CLEAR, &body, NOW).await,
             Some(409)
         );
         // A clear for another space's slot names none here.
-        let elsewhere = hs::clear_digest("home-c", "buckets.import", "SOURCE_SECRET");
+        let elsewhere = hs::clear_digest("home-c", "buckets.hydrate", "SOURCE_SECRET");
         let body = signed("SOURCE_SECRET", &elsewhere, false, at(NOW));
         assert_eq!(
             at_b(&b, FEDERATION_SECRET_CLEAR, &body, NOW).await,
@@ -571,15 +571,15 @@ fn a_secret_from_a_space_that_is_not_an_approver_is_refused() {
         let (status, proposed) = cli(
             &b,
             SECRET_PROPOSE,
-            json!({"capability": "buckets.import", "slot": "SOURCE_SECRET", "hash": hash}),
+            json!({"capability": "buckets.hydrate", "slot": "SOURCE_SECRET", "hash": hash}),
         )
         .await;
         assert_eq!(status, 200, "{proposed}");
         let id = proposed["id"].as_str().unwrap();
-        let digest = hs::approval_digest("home-b", "buckets.import", "SOURCE_SECRET", &hash);
+        let digest = hs::approval_digest("home-b", "buckets.hydrate", "SOURCE_SECRET", &hash);
         let body = signed(id, &digest, true, env(1));
         assert_eq!(at_b(&b, FEDERATION_SECRET, &body, NOW).await, None);
-        let clear = hs::clear_digest("home-b", "buckets.import", "SOURCE_SECRET");
+        let clear = hs::clear_digest("home-b", "buckets.hydrate", "SOURCE_SECRET");
         let body = signed("SOURCE_SECRET", &clear, false, env(2));
         assert_eq!(at_b(&b, FEDERATION_SECRET_CLEAR, &body, NOW).await, None);
         let (w, _) = get_json::<_, SecretWaiting>(&b_state, &hs::at::waiting(id))

@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.10.4"
+summary = "Hydrations (plan.md S3): the top bar's view is Hydrations (`#hydrations`, a run at `#hydrations/<run>`, a trusted space's tab at `#hydrations/@<space>`, were `#imports`), its start card `Hydrate from a bucket`, and it reads the space's `buckets.hydrate` selection (`buckets.import` renamed). Proposals name `buckets.hydrate.start`. The shared read keeps its name (`imports`, `web.console.imports` in a record's `[[share]]` rows), so a peer on 0.13 still reads it."
+
+[[entry]]
 version = "0.10.3"
 summary = "Stop now (`RUN_HALT`, `may_halt`): a stopping run, its objects in hand not yet ended, is offered Stop now beside nothing else, here (`data-run-halt`) and on an approver's console for a trusted space's run (`RunCall::Halt`, `FEDERATION_RUN_HALT`, `REMOTE_RUN_HALT`, `data-remote-run-halt`; its digest names the call, as each does). The session is enough: it only narrows a stop already asked. Not breaking."
 
