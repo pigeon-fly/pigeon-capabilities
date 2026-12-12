@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.16.0"
+summary = "Runtime 0.16.0: `pigeon import` is the bucket import again (`buckets.import` 0.1, plan.md S4): `start [--prefix] [--minutes] [--reason] [--yes]` proposes `buckets.import.start` from the record's options (checked, printed and confirmed as `hydrate start` is), `status [RUN]` reads the runs or one report, `stop`, `resume` and `abandon RUN` ask the executor. Given a folder or an `s3://` bucket, as `pigeon import` took before 0.14.0, it says to use `pigeon hydrate` and exits 2."
+
+[[entry]]
 version = "0.14.0"
 summary = "Runtime 0.14.0: `pigeon import` is `pigeon hydrate` (`start`, `restart`, `status`, `stop`, a folder or `s3://` bucket, `--resume`; plan.md S3), over `buckets.hydrate` 0.5.0 (`buckets.import` renamed). `check`, `plan`, `propose` and `hydrate` refuse a record that still selects `buckets.import` with the migration (`[capabilities.\"buckets.hydrate\"]`, pin `^0.5`). Runs kept on this machine stay under `imports/<space>/` in the state folder and resume. Plans with spaces.host 0.6.0, so it plans from itself only."
 

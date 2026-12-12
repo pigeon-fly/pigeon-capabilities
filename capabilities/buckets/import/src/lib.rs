@@ -39,6 +39,7 @@ pub use name::{sanitize, temp_bucket, temp_prefix, valid_bucket};
 
 use std::collections::BTreeMap;
 
+use pigeon_kit::OptionSpec;
 use pigeon_kit::address::Address;
 use pigeon_kit::change::Subject;
 use pigeon_kit::declare::{Effect as Does, MachineSpec, code, write};
@@ -67,7 +68,58 @@ pub const DELEGABLE: &[&str] = &[
 /// 30 days.
 pub const MAX_IDLE_MS: u64 = 30 * 24 * 3_600_000;
 
-/// What `buckets.import` is: its machine, tools, writes and problem codes.
+/// The options a space's selection may set (`[capabilities."buckets.import".options]`): where
+/// a start copies from and for how long. Each source option it leaves unset is the
+/// `buckets.hydrate` selection's of the same name, and the source's keys are always that
+/// selection's `key_id` and `secret` slots: the source is the one the space hydrates from.
+pub fn options() -> Vec<OptionSpec> {
+    vec![
+        OptionSpec::string("source")
+            .label("Source")
+            .hint(
+                "The source's storage account, such as backblaze:home-a. Unset: buckets.hydrate's.",
+            )
+            .pattern(r"[a-z][a-z0-9-]{0,31}:[A-Za-z0-9._-]{1,128}")
+            .mono()
+            .optional(),
+        OptionSpec::string("endpoint")
+            .label("Endpoint")
+            .hint("The source's S3 endpoint, https:// and a host. Unset: buckets.hydrate's.")
+            .pattern(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?")
+            .max_len(253)
+            .mono()
+            .optional(),
+        OptionSpec::string("region")
+            .label("Region")
+            .hint("The source's region, such as eu-central-003. Unset: buckets.hydrate's.")
+            .pattern(r"[a-z0-9-]{1,64}")
+            .mono()
+            .optional(),
+        OptionSpec::string("bucket")
+            .label("Bucket")
+            .hint("The bucket copied from. Unset: buckets.hydrate's.")
+            .pattern(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
+            .mono()
+            .optional(),
+        OptionSpec::string("prefix")
+            .label("Prefix")
+            .hint("Only keys under this prefix. Unset: buckets.hydrate's, else the whole bucket.")
+            .max_len(1024)
+            .mono()
+            .optional(),
+        OptionSpec::count("max_minutes")
+            .label("Approved minutes")
+            .hint("How long a start is approved for, at most 7 days (10080). Unset: 2 days.")
+            .min(1)
+            .max(MAX_MINUTES)
+            .optional(),
+    ]
+}
+
+/// The approved minutes of a start whose selection sets none: 2 days.
+pub const DEFAULT_MINUTES: u64 = 2 * 24 * 60;
+
+/// What `buckets.import` is: its machine, tools, writes, options and problem codes.
 pub fn declaration() -> Declaration {
     let obj = |required: &[&str]| json!({ "type": "object", "required": required });
     let mut d = Declaration::new(
@@ -135,6 +187,9 @@ pub fn declaration() -> Declaration {
             .summary("Pause a run's job")
             .effects(&[Does::Update]),
     );
+    for spec in options() {
+        d = d.option(spec);
+    }
     for (c, summary) in codes::ALL {
         d = d.problem(code(c.clone()).summary(*summary));
     }

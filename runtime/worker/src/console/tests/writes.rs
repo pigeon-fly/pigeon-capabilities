@@ -572,3 +572,72 @@ fn a_proposal_kept_before_writes_still_reads() {
 }
 
 mod delegated;
+
+/// A `buckets.import` start (S4): proposed, approved with the passkey, and kept by the alarm
+/// for the executor's own driver: no `Importer` order, the executor woken.
+#[test]
+fn an_approved_import_start_is_kept_for_the_executor() {
+    use crate::copy::{Kept, copy_key};
+    let cfg = config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let console = Console::new(&cfg, &site, &mail, &api);
+    let owner = Owner::enrol(&site);
+    let job = pigeon_buckets_import::JobSpec {
+        space: "rough-pear".into(),
+        run: "20261213-import-photos-a-0a1b2c".into(),
+        source: pigeon_buckets_import::SourceSpec {
+            account: "backblaze:home-a".into(),
+            endpoint: "https://s3.us-west-004.example.test".into(),
+            region: Some("us-west-004".into()),
+            bucket: "photos-a".into(),
+            prefix: None,
+        },
+        bucket: "rough-pear-temp-photos-a-2026-12-13".into(),
+        max_minutes: 60,
+    };
+    let subject = pigeon_runtime_transport::copies::start_subject(&job).unwrap();
+    let (status, answer) = propose(&console, subject.clone());
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["write"], "buckets.import.start");
+    let id = answer["id"].as_str().unwrap().to_owned();
+    let (status, answer) = owner.approve(&console, &id, 1, &env());
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(console.take_queued(), vec![id.clone()]);
+
+    let said = block(console.alarm(&at_min(1), std::slice::from_ref(&id)));
+    assert!(
+        said.iter().any(|l| l == &format!("proposal {id}: Applied")),
+        "{said:?}"
+    );
+    assert!(
+        console.take_orders().is_empty(),
+        "the Importer is not ordered"
+    );
+    assert!(console.take_wake_copies(), "the executor's driver is woken");
+    assert!(runs(&site).is_empty());
+    let (k, _) = block(get_json::<_, Kept>(&site, &copy_key(&job.run)))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (k.status.as_str(), k.proposal.as_str()),
+        ("queued", id.as_str())
+    );
+    assert_eq!(k.job, job);
+    assert_eq!(k.approved_by, "owner");
+    assert_eq!(k.subject, subject.digest().to_string());
+    assert_eq!(k.wake_ms, Some(NOW + 60_000));
+    let o = kept(&site, &id).outcome.unwrap();
+    assert_eq!(
+        o.reason.as_deref(),
+        Some("queued for Executor: run 20261213-import-photos-a-0a1b2c")
+    );
+
+    // A start for another space's bucket is refused when proposed.
+    let mut other = job.clone();
+    other.bucket = "rough-pear-content".into();
+    let (status, answer) = propose(
+        &console,
+        pigeon_runtime_transport::copies::start_subject(&other).unwrap(),
+    );
+    assert_ne!(status, 200, "{answer}");
+}

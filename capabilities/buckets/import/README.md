@@ -52,6 +52,51 @@ manifests and index. The temporary bucket is not the data bucket.
 Tools (read): `temp_bucket`, `check`, `compare`. Writes: `start` (create, spend; delegable
 fields `DELEGABLE`), `stop` (update).
 
+## Selecting it
+
+A space enables it in its record, from runtime 0.16.0 (which carries it inline):
+
+```toml
+[capabilities."buckets.import"]
+pin = "^0.1"
+
+[capabilities."buckets.import".options]
+source = "backblaze:home-a"        # whose keys (a label)
+endpoint = "https://s3.eu-central-003.example.test"
+region = "eu-central-003"
+bucket = "photos-a"
+prefix = "2024/"                   # optional: only keys under it
+max_minutes = 2880                 # optional: the default approved time (1 to 10080)
+```
+
+Options (`options()`, all optional): `source`, `endpoint`, `region`, `bucket`, `prefix`, as
+`buckets.hydrate`'s; `max_minutes` (default 2 days, `DEFAULT_MINUTES`). A space that names no
+source here uses `buckets.hydrate`'s options, so one source serves both stages. The source's
+keys are the ones `buckets.hydrate` uses: the Worker secrets its selection's `key_id` and
+`secret` options name (such as `"${SOURCE_KEY_ID}"` and `"${SOURCE_SECRET}"`), set by the
+owner. So a space that imports also selects `buckets.hydrate` with those two options (as S5's
+hydrate needs anyway); without them a run fails before its job starts, naming what is
+missing. A read-only key on the source bucket is enough.
+
+The runtime half (runtime 0.16.0, `runtime/worker/src/copy/`): the approved `start` is kept by
+the executor, whose alarm steps the run and wakes at least every 5 minutes while one is under
+way; the console's Imports view (`#imports`) lists the runs with their counts, failed and
+skipped keys, the temporary bucket, and Stop (pause), Resume and Abandon (abort); the CLI is
+`pigeon import start | status | stop | resume | abandon`. Runs are this space's only: they are
+not shared across federation.
+
+### What the owner grants `MINT_KEY`
+
+The executor mints every token from the space's parent key (`MINT_KEY`), as for its plans, and
+revokes each when done. For imports that key must:
+
+- create API tokens (`API Tokens Write`, or a token made with "Create additional tokens");
+- be able to grant, at the account: `Workers R2 Storage Write` and `Workers R2 Storage Read`
+  (the executor's own 15-minute token: create the bucket, Super Slurper's job, its progress
+  and logs);
+- be able to grant, on a bucket: `Workers R2 Storage Bucket Item Write` (the job's target
+  credentials, for the approved time, and a 30-minute token to list the bucket after).
+
 ## Limits
 
 - One Super Slurper job per run; the account's concurrent job limit is waited for.
@@ -64,12 +109,14 @@ fields `DELEGABLE`), `stop` (update).
 
 - That Super Slurper takes Backblaze B2 as vendor `s3` with B2's S3 endpoint. Cloudflare lists
   B2 as tested; the API names only `s3`, `gcs` and `r2`.
-- Which permission groups the slurper endpoints need (the executor's own token), and that
+- That the slurper endpoints take `Workers R2 Storage Write` (the executor's own token), and that
   the bucket token's group (`Workers R2 Storage Bucket Item Write`) is listed at scope
   `com.cloudflare.edge.r2.bucket`.
 - Whether the target bucket must exist first. The run creates it before the job either way.
 - Whether `Content-Type` and custom metadata come through unchanged (Cloudflare says custom
   metadata does; it says nothing of `Content-Type`). The comparison checks keys and sizes only.
+- That a job created but not answered (its isolate lost) is not left running twice: the run
+  asks again with `overwrite: false`, so a second job copies nothing already there.
 - What the logs' `offset` counts (taken as entries read, oldest first), whether `objects` in
   the progress is final before the job completes, and the shape of a job id.
 - Whether a source `pathPrefix` keeps the prefix in the copied keys (taken as yes: keys are
@@ -77,6 +124,4 @@ fields `DELEGABLE`), `stop` (update).
 
 ## Deferred
 
-- The executor's effects (Cloudflare calls, the token's value from mint to start, the
-  5-minute watch), the console and the CLI: plan.md S4's runtime half.
 - Binding, hydrating and removing the temporary bucket: plan.md S5.

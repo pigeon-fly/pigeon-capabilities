@@ -72,6 +72,10 @@ pub const FEATURE_SECRET_REMOTE: &str = "secret_remote";
 /// `web.console::host::imports`' `RUN_RESTART` answered for a proposer key, as the console's
 /// Restart is for the owner (`pigeon hydrate restart`).
 pub const FEATURE_RESTART: &str = "restart";
+/// Bucket imports (plan.md S4): `web.console::host::copies`' `COPY_STATUS`, `COPY_STOP`,
+/// `COPY_RESUME` and `COPY_ABANDON` answered for a proposer key, and `buckets.import.start`
+/// run by the executor (`pigeon import`).
+pub const FEATURE_IMPORT: &str = "import";
 /// Every feature this build's console has, as its status lists them.
 pub const FEATURES: &[&str] = &[
     FEATURE_READ_AT,
@@ -81,6 +85,7 @@ pub const FEATURES: &[&str] = &[
     FEATURE_DELEGATED,
     FEATURE_SECRET_REMOTE,
     FEATURE_RESTART,
+    FEATURE_IMPORT,
 ];
 
 /// The file beside a release's bundle (`runtime/releases/<v>/compat.json`; never in the

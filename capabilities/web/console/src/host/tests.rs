@@ -74,6 +74,7 @@ fn view<'a>(
         },
         peers: false,
         imports: false,
+        copies: false,
     }
 }
 
@@ -765,4 +766,22 @@ fn a_proposer_key_s_label_names_its_proposals() {
         body.contains("by claude &lt;bot&gt; (dea7f4ebe1e6); waits until"),
         "{body}"
     );
+}
+
+#[test]
+fn the_imports_view_is_linked_only_where_it_is_carried() {
+    let without = page(&view(vec![], vec![], 0)).body();
+    assert!(!without.contains("id=\"view-imports\"") && !without.contains("<main id=\"imports\""));
+    let mut v = view(vec![], vec![], 0);
+    v.copies = true;
+    let with = page(&v).body();
+    assert!(
+        with.contains(
+            "<a id=\"view-imports\" href=\"#imports\" aria-current=\"false\">Imports</a>"
+        )
+    );
+    assert!(with.contains("<main id=\"imports\" hidden aria-label=\"Imports\">"));
+    assert!(with.contains("id=\"imports-body\""));
+    // Hydrations keep their own tab and name.
+    assert!(with.contains(">Hydrations</a>"));
 }

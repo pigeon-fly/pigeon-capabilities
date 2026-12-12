@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.10.6"
+summary = "Imports (plan.md S4), `host::copies`, pure: the view of `buckets.import` runs (`#imports`, a run at `#imports/<run>`; `COPIES_VIEW`, `COPY_VIEW`): status, counts, failed and skipped keys (up to 20 shown), the comparison, the temporary bucket, and Stop, Resume and Abandon (`COPY_STOP`, `COPY_RESUME`, `COPY_ABANDON`, `may_stop`, `may_resume`, `may_abandon`); the start card `Copy a bucket into R2` (`start_card`, `CopyForm`, checked at `COPY_CHECK` and proposed as `buckets.import.start`); `COPY_STATUS` for the CLI. `View::copies` shows the top bar's Imports link and its view only where the runtime carries it. Hydrations are unchanged. Not breaking."
+
+[[entry]]
 version = "0.10.5"
 summary = "Hydrations (plan.md S3): the top bar's view is Hydrations (`#hydrations`, a run at `#hydrations/<run>`, a trusted space's tab at `#hydrations/@<space>`, were `#imports`), its start card `Hydrate from a bucket`, and it reads the space's `buckets.hydrate` selection (`buckets.import` renamed). Proposals name `buckets.hydrate.start`. The shared read keeps its name (`imports`, `web.console.imports` in a record's `[[share]]` rows), so a peer on 0.13 still reads it."
 

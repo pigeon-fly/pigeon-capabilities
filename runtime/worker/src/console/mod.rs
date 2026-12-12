@@ -59,8 +59,13 @@ use pigeon_spaces_plan::host::proposal::Inputs;
 use pigeon_web_routes::gate;
 use serde::Deserialize;
 
+use crate::copy::Want;
 use crate::keys;
 use crate::store::Store;
+use pigeon_approvals::record::Via;
+use pigeon_web_console::host::copies::{
+    COPY_ABANDON, COPY_CHECK, COPY_RESUME, COPY_STATUS, COPY_STOP,
+};
 
 pub use pigeon_cloud_tokens::proposal::{MAX_PENDING, PROPOSAL_TTL_MS};
 pub use pigeon_web_console::host::{
@@ -232,6 +237,9 @@ pub struct Console<'a, S, H> {
     pub queued: std::cell::RefCell<Vec<String>>,
     /// Whether this request asked the executor to read the account now.
     pub read_now: std::cell::Cell<bool>,
+    /// Whether this request asked something of an import (`crate::copy`): the executor is
+    /// woken to do it now.
+    pub wake_copies: std::cell::Cell<bool>,
     /// Orders for the `Importer` made by this request or alarm, for its maker to send
     /// ([`imports`]).
     pub imports: std::cell::RefCell<Vec<imports::Order>>,
@@ -275,6 +283,7 @@ impl<'a, S, H> Console<'a, S, H> {
             audit: None,
             queued: Default::default(),
             read_now: Default::default(),
+            wake_copies: Default::default(),
             imports: Default::default(),
             content: None,
             http,
@@ -432,6 +441,10 @@ pub fn proposer_path(path: &str) -> bool {
             | secrets::SECRET_PROPOSE
             | secrets::SECRET_PUT
             | runs::RUN_RESTART
+            | COPY_STATUS
+            | COPY_STOP
+            | COPY_RESUME
+            | COPY_ABANDON
     ) || grants::approve_delegated_id(path).is_some()
         || path
             .strip_prefix('/')
@@ -600,6 +613,26 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     (runs::RUN_CHECK, _, true) => {
                         Some(self.run_check(req, env).await.unwrap_or_else(|r| r))
                     }
+                    // Imports (plan.md S4): stopping, resuming within the approved time and
+                    // abandoning take the session; a start is proposed, for the passkey.
+                    (COPY_STOP, _, true) => Some(
+                        self.copy_ask(Want::Stop, req, &session.person, Via::Session, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
+                    (COPY_RESUME, _, true) => Some(
+                        self.copy_ask(Want::Resume, req, &session.person, Via::Session, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
+                    (COPY_ABANDON, _, true) => Some(
+                        self.copy_ask(Want::Abandon, req, &session.person, Via::Session, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
+                    (COPY_CHECK, _, true) => {
+                        Some(self.copy_check(req, env).await.unwrap_or_else(|r| r))
+                    }
                     ("/_pigeon/console/signout", _, true) => {
                         Some(self.sign_out(req).await.unwrap_or_else(|r| r))
                     }
@@ -643,6 +676,18 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             // A stopped run's continuation, proposed (plan.md I2): it reads the run's job and
             // checkpoint here, which a proposer can't, and files it as any proposer's write.
             (runs::RUN_RESTART, _, true) => self.run_restart(id, req, env).await,
+            // Imports (plan.md S4), for `pigeon import`: read, and stopped, resumed within the
+            // approved time or abandoned as the owner's session may.
+            (COPY_STATUS, _, true) => self.copy_status(req).await,
+            (COPY_STOP, _, true) => self.copy_ask(Want::Stop, req, id, Via::Session, env).await,
+            (COPY_RESUME, _, true) => {
+                self.copy_ask(Want::Resume, req, id, Via::Session, env)
+                    .await
+            }
+            (COPY_ABANDON, _, true) => {
+                self.copy_ask(Want::Abandon, req, id, Via::Session, env)
+                    .await
+            }
             _ => return None,
         };
         Some(r.unwrap_or_else(|r| r))

@@ -1034,6 +1034,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-buckets-import"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "pigeon-buckets-s3"
 version = "0.1.1"
 dependencies = [
@@ -1331,7 +1341,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.14.0"
+version = "0.16.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1339,6 +1349,7 @@ dependencies = [
  "hex",
  "pigeon-buckets",
  "pigeon-buckets-hydrate",
+ "pigeon-buckets-import",
  "pigeon-buckets-s3",
  "pigeon-cloud-cloudflare",
  "pigeon-cloud-tokens",
@@ -1368,11 +1379,12 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-transport"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "base64 0.22.1",
  "hex",
  "pigeon-buckets-hydrate",
+ "pigeon-buckets-import",
  "pigeon-cloud-cloudflare",
  "pigeon-identity-oauth",
  "pigeon-kit",
@@ -1389,7 +1401,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.14.0"
+version = "0.16.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -1402,6 +1414,7 @@ dependencies = [
  "pigeon-approvals-grants",
  "pigeon-buckets",
  "pigeon-buckets-hydrate",
+ "pigeon-buckets-import",
  "pigeon-buckets-s3",
  "pigeon-cloud-cloudflare",
  "pigeon-cloud-tokens",
@@ -1594,7 +1607,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.10.5"
+version = "0.10.6"
 dependencies = [
  "hex",
  "pigeon-approvals",

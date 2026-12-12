@@ -1318,6 +1318,10 @@ async fn console_answer(
         if console.take_read_now() {
             tell_executor(env, s, "read", None).await;
         }
+        // An import asked to stop, resume or be abandoned: done by the executor now.
+        if console.take_wake_copies() {
+            tell_executor(env, s, "wake", None).await;
+        }
         // A run stopped (or started): the importer's object is told after the answer.
         orders_later(ctx, env, s, console.take_orders());
         if on_page || (cfg.headless() && (200..300).contains(&r.status())) {
@@ -1661,6 +1665,11 @@ impl worker::DurableObject for Executor {
                 self.arm((READ_AGAIN_MS - since).max(0)).await?;
                 Response::ok("reading")
             }
+            // An import was asked something (plan.md S4): its alarm now.
+            ("/wake", _) => {
+                self.arm(0).await?;
+                Response::ok("woken")
+            }
             // Only when no alarm is set: one that is set rearms itself when it runs.
             ("/arm", _) => {
                 if self.state.storage().get_alarm().await?.is_none() {
@@ -1725,6 +1734,21 @@ impl worker::DurableObject for Executor {
                 }
                 Err(e) => worker::console_log!("executor: the runs were not read: {e}"),
             }
+        }
+        // Bucket imports (plan.md S4): each run under way stepped when its time comes; the
+        // alarm wakes for the soonest, and at least every `IMPORT_WATCH_MS` while one copies.
+        let (keys, missing) = source_keys(&self.env, &s);
+        let tick = console
+            .copies(&kit, &SourceFetch, keys.as_ref(), &missing)
+            .await;
+        for line in &tick.said {
+            worker::console_log!("executor: {line}");
+        }
+        if let Some(w) = tick.wake_ms {
+            next = next.min(w.max(now_ms()));
+        }
+        if tick.under_way {
+            next = next.min(now_ms() + IMPORT_WATCH_MS);
         }
         if s.space.settings.registry.is_some() {
             let kept = crate::delegations::read(&stores.state)
@@ -2435,6 +2459,41 @@ impl crate::import::ports::Fetch for SourceFetch {
     async fn pause(&self, ms: u64) {
         worker::Delay::from(std::time::Duration::from_millis(ms)).await;
     }
+}
+
+impl crate::copy::Fetch for SourceFetch {
+    async fn send(
+        &self,
+        req: &pigeon_buckets_s3::Request,
+    ) -> std::result::Result<(u16, Vec<u8>), String> {
+        crate::import::ports::Fetch::send(self, req).await
+    }
+}
+
+/// The source's keys a bucket import's listing and job take: the Worker secrets the
+/// `buckets.hydrate` selection names (`key_id`, `secret`), and the ones not set, named.
+fn source_keys(env: &Env, s: &Served) -> (Option<pigeon_buckets::Keys>, String) {
+    let (mut key_id, mut secret_key, mut missing) = (None, None, Vec::new());
+    for (option, name) in pigeon_spaces_host::hydrate_secrets(&s.space.record) {
+        let value = secret(env, &name);
+        if value.is_none() {
+            missing.push(format!("${{{name}}}"));
+        }
+        match option {
+            "key_id" => key_id = value,
+            _ => secret_key = value,
+        }
+    }
+    if missing.is_empty() && (key_id.is_none() || secret_key.is_none()) {
+        missing.push("the buckets.hydrate selection's key_id and secret options".into());
+    }
+    let keys = key_id
+        .zip(secret_key)
+        .map(|(access_key_id, secret_access_key)| pigeon_buckets::Keys {
+            access_key_id,
+            secret_access_key,
+        });
+    (keys, missing.join(", "))
 }
 
 /// The Worker's clock, and its randomness, for the importer's machines.

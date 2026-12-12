@@ -66,6 +66,7 @@
 //! replaces when unset), `CLOUDFLARE_ACCOUNT_ID` (for a `home` record whose settings name no
 //! account), `FORWARD_TO`, `PIGEON_PROPOSE_KEY`.
 
+mod copy;
 mod http;
 mod import;
 mod site;
@@ -221,6 +222,12 @@ enum Command {
     /// [buckets] content names one), PIGEON_SOURCE_KEY_ID and PIGEON_SOURCE_SECRET for a
     /// bucket source.
     Hydrate(Box<import::command::ImportArgs>),
+    /// Copies a bucket into a new temporary R2 bucket of the space with Cloudflare's Super
+    /// Slurper (`buckets.import`, plan.md S4), run by the space's executor once its approver
+    /// approves the start with the passkey; through the console with the proposer key. A
+    /// folder or an s3:// path is `pigeon hydrate`'s.
+    #[command(subcommand)]
+    Import(copy::CopyCommand),
 }
 
 #[derive(Subcommand)]
@@ -293,12 +300,14 @@ fn find_root(given: Option<PathBuf>) -> Result<PathBuf> {
 }
 
 /// What the runtime carries: `site` and `email.receive` inline in the space's Worker, and
-/// `buckets.hydrate`, run by the space's `Importer` Durable Object (and by `pigeon hydrate`).
+/// `buckets.hydrate`, run by the space's `Importer` Durable Object (and by `pigeon hydrate`),
+/// and `buckets.import`, run by its executor (`pigeon import`).
 pub fn offer() -> Offer {
     pigeon_spaces_host::offer(vec![
         pigeon_site::declaration(),
         pigeon_email_receive::declaration(),
         pigeon_buckets_hydrate::declaration(),
+        pigeon_buckets_import::declaration(),
     ])
 }
 
@@ -1584,6 +1593,11 @@ fn refusal_text(status: u16, answer: &Value, mine: &PlanView) -> String {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // `import` was the former engine's (now `hydrate`): its arguments are pointed there.
+    if let Some(h) = copy::hint(&std::env::args().collect::<Vec<_>>()) {
+        eprintln!("{h}");
+        std::process::exit(2);
+    }
     let cli = Cli::parse();
     let root = find_root(cli.root)?;
     match cli.command {
@@ -1924,6 +1938,7 @@ async fn main() -> Result<()> {
                 }
             }
         }
+        Command::Import(cmd) => copy::run(&root, cmd).await?,
         Command::ReleaseJson => {
             print!("{}", release().text());
         }
@@ -2947,6 +2962,12 @@ mod tests {
         assert!(a.sub.is_none() && a.start.from.as_deref() == Some("./start"));
         let a = parse(&["pigeon", "hydrate", "s3://photos-a/2024/"]);
         assert!(a.sub.is_none() && a.start.from.as_deref() == Some("s3://photos-a/2024/"));
-        assert!(super::Cli::try_parse_from(["pigeon", "import", "start"]).is_err());
+        // `import` is the bucket copy's again (plan.md S4).
+        assert!(matches!(
+            super::Cli::try_parse_from(["pigeon", "import", "start"])
+                .unwrap()
+                .command,
+            super::Command::Import(super::copy::CopyCommand::Start { .. })
+        ));
     }
 }

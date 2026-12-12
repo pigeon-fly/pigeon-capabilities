@@ -185,6 +185,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             },
             peers: self.federates(),
             imports: self.selects_imports(),
+            copies: self.selects_copies(),
         });
         self.mark("render");
         Ok(page)
@@ -320,6 +321,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             super::secrets::SETTINGS_SECRETS => self.secrets_view(now).await?,
             super::runs::RUNS_VIEW => self.runs_view(req).await?,
             super::runs::RUN_VIEW => self.run_view(req).await?,
+            host::copies::COPIES_VIEW => self.copies_view().await?,
+            host::copies::COPY_VIEW => self.copy_view(req).await?,
             super::grants::SETTINGS_GRANTS => self.grants_view(now).await?,
             _ => Reply::error(404, "no such view"),
         };
