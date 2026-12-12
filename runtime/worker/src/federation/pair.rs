@@ -66,8 +66,7 @@ console = true
 federation = true
 
 [buckets]
-public = "{me}-public-site"
-gated = "{me}-gated-site"
+site = "{me}-site"
 data = "{me}-data"
 audit = "{me}-data-audit"
 

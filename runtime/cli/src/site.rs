@@ -2,8 +2,8 @@
 //! manifest.
 //!
 //! Layout in the bucket: public files at their site path (`index.html`, `story/photo.webp`),
-//! private files under `_private/` (not served yet), the runtime's own objects under
-//! `_pigeon/` (never part of a publish).
+//! private files under `_private/` (served only to a signed-in owner), the runtime's own
+//! objects under `_pigeon/` (never part of a publish, never served).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

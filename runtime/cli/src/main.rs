@@ -2804,7 +2804,7 @@ mod tests {
         let settings = pigeon_spaces::host::HostSettings::parse(
             pigeon_spaces::host::PATH,
             "runtime = \"0.8.1\"\nconsole = true\ncompatibility_date = \"2026-11-01\"\n\n\
-             [buckets]\npublic = \"home-b-site\"\ngated = \"home-b-gated\"\n\
+             [buckets]\nsite = \"home-b-site\"\n\
              data = \"home-b-data\"\naudit = \"home-b-audit\"\n",
         )
         .unwrap();

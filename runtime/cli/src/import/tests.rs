@@ -1536,7 +1536,7 @@ fn a_job_is_admitted_only_into_this_space_s_content_bucket() {
     );
     let e = admit(SPACE, None, Some(CONTENT_BUCKET), &job).unwrap_err();
     assert!(e.contains("does not select"), "{e}");
-    let e = admit(SPACE, Some(&sel), Some("home-a-public-site"), &job).unwrap_err();
+    let e = admit(SPACE, Some(&sel), Some("home-a-site"), &job).unwrap_err();
     assert!(e.contains("content bucket"), "{e}");
     let e = admit("home-b", Some(&sel), Some(CONTENT_BUCKET), &job).unwrap_err();
     assert!(e.contains("not home-b"), "{e}");
@@ -1555,7 +1555,7 @@ fn a_job_is_admitted_only_into_this_space_s_content_bucket() {
         pigeon_spaces::host::PATH,
         &format!(
             "runtime = \"0.6.0\"\nconsole = true\ncompatibility_date = \"2026-11-01\"\n\n\
-             [buckets]\npublic = \"home-a-public-site\"\ngated = \"home-a-gated-site\"\n\
+             [buckets]\nsite = \"home-a-site\"\n\
              data = \"{CONTENT_BUCKET}\"\naudit = \"home-a-data-audit\"\n"
         ),
     )

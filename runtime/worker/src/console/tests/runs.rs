@@ -47,8 +47,7 @@ fn import_config() -> Config {
         .unwrap(),
     );
     cfg.settings.buckets = Some(pigeon_spaces::host::Buckets {
-        public: "space-site".into(),
-        gated: "space-gated".into(),
+        site: "space-site".into(),
         data: "space-data".into(),
         audit: "space-audit".into(),
         content: Some("rough-pear-content".into()),

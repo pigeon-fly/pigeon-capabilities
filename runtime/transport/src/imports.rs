@@ -125,8 +125,8 @@ mod tests {
             "host.toml",
             &format!(
                 "runtime = \"0.8.1\"\naccount = \"{ACCOUNT}\"\n\
-                 compatibility_date = \"2026-11-01\"\n[buckets]\npublic = \"home-a-site\"\n\
-                 gated = \"home-a-gated\"\ndata = \"home-a-data\"\naudit = \"home-a-audit\"\n"
+                 compatibility_date = \"2026-11-01\"\n[buckets]\nsite = \"home-a-site\"\n\
+                 data = \"home-a-data\"\naudit = \"home-a-audit\"\n"
             ),
         )
         .expect("settings");
