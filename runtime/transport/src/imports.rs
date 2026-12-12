@@ -253,7 +253,8 @@ mod tests {
         assert_eq!(one.shards, None);
         assert_eq!(plain.digest(), at(None).unwrap().2.digest());
         assert_ne!(plain.digest(), subject.digest());
-        assert!(at(Some(9)).is_err());
+        assert!(at(Some(32)).is_ok());
+        assert!(at(Some(33)).is_err());
     }
 
     /// A scan is part of the job, so of its subject (plan.md V0); a form without it keeps its

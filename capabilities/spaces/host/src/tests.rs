@@ -1058,7 +1058,7 @@ fn the_offer_carries_buckets_hydrate_inline_with_the_host_s_options() {
     assert_eq!(
         names,
         [
-            "source", "endpoint", "region", "bucket", "prefix", "key_id", "secret"
+            "source", "endpoint", "region", "bucket", "imported", "prefix", "key_id", "secret"
         ]
     );
     // Without it, the offer is as before.
@@ -1114,7 +1114,9 @@ fn a_selection_of_buckets_hydrate_checks_against_the_offer_and_keeps_its_secrets
     let unknown = import_space().replace("prefix = \"2024/\"", "colour = \"blue\"");
     assert!(load(&unknown).is_err());
     let missing = import_space().replace("bucket = \"home-a-photos\"\n", "");
-    assert!(load(&missing).is_err());
+    let e =
+        Space::load(&missing, IMPORT_HOST, &offer_with_import(), &|_| None).expect_err("missing");
+    assert!(e.to_string().contains("needs bucket"), "{e}");
     // A host that does not carry it.
     let s = Space::load(&import_space(), IMPORT_HOST, &offer_(), &|_| None).expect("loads");
     assert!(s.resolve().is_err());
@@ -1813,7 +1815,7 @@ key = "pnN7dSj7fwaR63t_hRd1qvkRsI7KdjrVN_n5rtFjP8Q"
     assert_eq!(s.gate().unsigned, pigeon_spaces::host::Unsigned::Refuse);
     assert_eq!(s.lenders().len(), 2);
     // As they are written now, with the pair: read as `site` = `public` for the step onto this
-    // runtime (0.15.1).
+    // runtime (0.16.1).
     let old = headless.replace(
         "site = \"tenant-b-site\"",
         "public = \"tenant-b-public-site\"\ngated = \"tenant-b-gated-site\"",
@@ -2006,4 +2008,76 @@ fn settings_with_the_old_bucket_pair_plan_with_a_note() {
         "{:#?}",
         s.notes
     );
+}
+
+/// S2, S5: a selection may read one of the space's `[buckets] imported` instead of an S3
+/// source: no key, no endpoint. Its plan binds the bucket to the Worker (`IMPORTED_0` at the
+/// runtime) and never makes it. A bucket the settings do not import, both sources at once, or
+/// `IMPORTED_` as a secret's name, is refused.
+#[test]
+fn a_selection_may_read_an_imported_bucket() {
+    let host = IMPORT_HOST.replace(
+        "audit = \"home-a-data-audit\"\n",
+        "audit = \"home-a-data-audit\"\nimported = [\"home-a-old-photos\"]\n",
+    );
+    let mut r2 = String::new();
+    let mut options = false;
+    for line in import_space().lines() {
+        if line.starts_with('[') {
+            options = line == "[capabilities.\"buckets.hydrate\".options]";
+        }
+        let s3 = [
+            "source =",
+            "endpoint =",
+            "region =",
+            "bucket =",
+            "key_id =",
+            "secret =",
+        ];
+        if options && s3.iter().any(|k| line.starts_with(k)) {
+            continue;
+        }
+        r2.push_str(line);
+        r2.push('\n');
+        if line == "[capabilities.\"buckets.hydrate\".options]" {
+            r2.push_str("imported = \"home-a-old-photos\"\n");
+        }
+    }
+    let s = Space::load(&r2, &host, &offer_with_import(), &|_| None).expect("loads");
+    assert!(hydrate_secrets(&s.record).is_empty());
+    s.resolve().expect("resolves");
+    let account = "00000000000000000000000000000001";
+    let mut read = import_read(account);
+    read.account.buckets.push("home-a-old-photos".into());
+    let p = s
+        .plan(
+            &read,
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    let pigeon_spaces_plan::Step::UploadWorker { imported, .. } = upload(&p) else {
+        unreachable!()
+    };
+    assert_eq!(imported, ["home-a-old-photos"]);
+    assert!(
+        !changes(&p)
+            .iter()
+            .any(|l| l.contains("create bucket home-a-old-photos"))
+    );
+
+    let refused = |record: &str, host: &str, says: &str| {
+        let e = Space::load(record, host, &offer_with_import(), &|_| None).expect_err(says);
+        assert!(e.to_string().contains(says), "{e}");
+    };
+    refused(&r2, IMPORT_HOST, "need it in [buckets] imported");
+    let both = r2.replace(
+        "imported = \"home-a-old-photos\"\n",
+        "imported = \"home-a-old-photos\"\nbucket = \"home-a-photos\"\n",
+    );
+    refused(&both, &host, "not both: leave bucket out");
+    let reserved = import_space().replace("${SOURCE_SECRET}", "${IMPORTED_KEY}");
+    refused(&reserved, IMPORT_HOST, "which the Worker holds for itself");
 }

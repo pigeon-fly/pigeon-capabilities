@@ -439,6 +439,13 @@ impl Running<'_> {
             if let Step::CreateBucket { name, .. } = s {
                 self.read.account.buckets.push(name.clone());
             }
+            if let Step::ExpireBucket { name } = s {
+                self.read.account.expiring.push(name.clone());
+            }
+            if let Step::DeleteBucket { name } = s {
+                self.read.account.buckets.retain(|b| b != name);
+                self.read.account.expiring.retain(|b| b != name);
+            }
             if let Step::LockBucket {
                 name,
                 retention_days,
@@ -484,6 +491,7 @@ impl Running<'_> {
             &bindings,
             KEEP_SECRETS,
             migration.as_ref(),
+            crate::apply::cpu_ms_for(s),
             vec![],
         )?;
         let crate::Call { request, read } = call;

@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.10.0"
+breaking = true
+summary = "Imported buckets (plan.md S5, spaces 0.11.0). `Step::UploadWorker` gains `imported`, the buckets the space imports from, bound as `IMPORTED_<n>` and never served (the host's to set, from `host::Made::imports`, `host::Imports`). `host::make` plans each imported bucket `ok` when the account holds it and stops the plan when it does not (never made); an imported bucket being removed goes in two proposals: still bound and in `expiring`, `Step::ExpireBucket` (a lifecycle rule deleting every object a day after it was written; observes `lifecycle:<bucket>`); then no longer bound, `Step::DeleteBucket` after the Worker's upload, once `Account::expiring` shows the rule (else the plan stops), and `ok` once the bucket is gone. Both are destructive (`Effect::Delete`). `Account::expiring` and `state(\"lifecycle:<bucket>\")` (`expire`, `none`, `absent`). Without `[buckets] imported` plans are as before."
+migration = "A `match` on `Step` adds `ExpireBucket` and `DeleteBucket`; a pattern on `Step::UploadWorker` without `..` adds `imported`; Rust callers building `host::Made` add `imports: Default::default()`."
+
+[[entry]]
 version = "0.9.0"
 breaking = true
 summary = "A space's git host in Artifacts (plan.md A1, `artifacts`): a record whose `repo` is Artifacts plans, after its Worker, the namespace, the canonical repository (default branch `main`), the work fork `<id>-work`, the Queue `<id>-artifacts-events`, the space's Worker as its consumer and one `pushed` event subscription per repository, each a new `HostStep::Artifacts(ArtifactsStep)` (a change, approved as `cloud.cloudflare.artifacts`, observed absent). Create-only: what the read found (`Account::artifacts`, `SeenArtifacts`) is `ok` and never replaced; no plan removes any of it; nothing read stops the plan. Every other record plans exactly as before."

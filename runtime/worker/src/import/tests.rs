@@ -18,7 +18,7 @@ use pigeon_kit::fixtures::{Transcript, contains};
 use pigeon_kit::{Env, Problems};
 use serde_json::{Value, json};
 
-use super::ports::{Clock, Content, Db, Fetch, RunRow};
+use super::ports::{Clock, Content, Db, Fetch, Imported, NoImported, Objects, RunRow};
 use super::*;
 use crate::console::writes::RunBudget;
 use crate::store::memory::Memory;
@@ -82,6 +82,10 @@ struct MemDb {
     index: RefCell<BTreeMap<(String, String, String), Known>>,
     /// When the last alarm began and ended.
     alarms: Cell<(Option<i64>, Option<i64>)>,
+    /// What large objects' stages and puts have done so far, and their parts (plan.md V6).
+    partials: RefCell<BTreeMap<(String, String), String>>,
+    parts: RefCell<BTreeMap<(String, String), BTreeMap<u16, String>>>,
+    shard_object: Cell<bool>,
 }
 
 impl Db for MemDb {
@@ -152,6 +156,65 @@ impl Db for MemDb {
     fn alarm_ended(&self, now_ms: i64) -> Result<(), String> {
         let (began, _) = self.alarms.get();
         self.alarms.set((began, Some(now_ms)));
+        Ok(())
+    }
+
+    fn partial(&self, run: &str, slot: &str) -> Result<Option<String>, String> {
+        Ok(self
+            .partials
+            .borrow()
+            .get(&(run.into(), slot.into()))
+            .cloned())
+    }
+
+    fn put_partial(&self, run: &str, slot: &str, state: Option<&str>) -> Result<(), String> {
+        let at = (run.to_owned(), slot.to_owned());
+        match state {
+            Some(s) => {
+                self.partials.borrow_mut().insert(at, s.to_owned());
+            }
+            None => {
+                self.partials.borrow_mut().remove(&at);
+                self.parts.borrow_mut().remove(&at);
+            }
+        }
+        Ok(())
+    }
+
+    fn partials(&self, run: &str) -> Result<Vec<String>, String> {
+        Ok(self
+            .partials
+            .borrow()
+            .keys()
+            .filter(|(r, _)| r == run)
+            .map(|(_, s)| s.clone())
+            .collect())
+    }
+
+    fn put_part(&self, run: &str, slot: &str, number: u16, etag: &str) -> Result<(), String> {
+        self.parts
+            .borrow_mut()
+            .entry((run.into(), slot.into()))
+            .or_default()
+            .insert(number, etag.into());
+        Ok(())
+    }
+
+    fn parts(&self, run: &str, slot: &str) -> Result<Vec<(u16, String)>, String> {
+        Ok(self
+            .parts
+            .borrow()
+            .get(&(run.into(), slot.into()))
+            .map(|p| p.iter().map(|(n, e)| (*n, e.clone())).collect())
+            .unwrap_or_default())
+    }
+
+    fn is_shard_object(&self) -> Result<bool, String> {
+        Ok(self.shard_object.get())
+    }
+
+    fn mark_shard_object(&self) -> Result<(), String> {
+        self.shard_object.set(true);
         Ok(())
     }
 }
@@ -642,9 +705,18 @@ impl World {
         &'a self,
         scratch: &'a Scratch,
     ) -> Host<'a, MemDb, Memory, MemContent, FakeS3, TestClock> {
+        self.host_on(&self.db, scratch)
+    }
+
+    /// A host over `db` and `scratch`: the space's object's, or another's (plan.md V3).
+    fn host_on<'a>(
+        &'a self,
+        db: &'a MemDb,
+        scratch: &'a Scratch,
+    ) -> Host<'a, MemDb, Memory, MemContent, FakeS3, TestClock> {
         let mut h = Host::new(
             SPACE,
-            &self.db,
+            db,
             &self.state,
             &self.content,
             &self.s3,
@@ -703,7 +775,11 @@ impl World {
     }
 
     /// Runs the alarm until `run` ends, at each time it asks for.
-    fn drive(&self, host: &Host<'_, MemDb, Memory, MemContent, FakeS3, TestClock>, run: &str) {
+    fn drive<O: Objects, I: Imported>(
+        &self,
+        host: &Host<'_, MemDb, Memory, MemContent, FakeS3, TestClock, O, I>,
+        run: &str,
+    ) {
         for _ in 0..1000 {
             let next = block(host.alarm()).unwrap();
             if !matches!(self.status(run), Status::Running) {
@@ -2325,10 +2401,12 @@ fn a_stage_in_the_old_parts_is_put_in_the_new() {
     assert!(world.content.keys(STAGE).is_empty());
 }
 
-/// T3: a part that fails to go up, or a range that fails to read while a part goes up,
-/// aborts the stage's multipart upload: nothing is left staged or held.
+/// T3, V6: a part that fails to go up, or a range that fails to read while a part goes up,
+/// fails the stage but keeps what it had done (the parts before it, the hashes' midstates), so
+/// the machine's try again goes on from there; the object let go of, its upload is aborted and
+/// nothing is left staged or held.
 #[test]
-fn a_failure_while_staging_in_overlap_aborts_the_stage() {
+fn a_failure_while_staging_in_overlap_is_tried_again_from_where_it_was() {
     let key = format!("{PREFIX}f.bin");
     for fault in ["upload", "read"] {
         let world = World::new(&source());
@@ -2345,23 +2423,26 @@ fn a_failure_while_staging_in_overlap_aborts_the_stage() {
             _ => assert!(text.contains("InternalError"), "{text}"),
         }
         assert_eq!(world.content.serial.get(), 1, "{fault}: one stage started");
-        assert!(
-            world.content.uploads.borrow().is_empty(),
-            "{fault}: aborted"
-        );
+        assert_eq!(world.content.uploads.borrow().len(), 1, "{fault}: kept");
+        assert_eq!(world.db.partials.borrow().len(), 1, "{fault}");
+        // Tried again, it goes on: one stage, the same bytes.
+        world.content.fail_stage_part.set(None);
+        world.s3.fail_from.set(None);
+        let m = block(host.stage(&job("run-1"), &key, 3 * 1024, false, NOW)).unwrap();
+        assert_eq!(m.sha256, sha256_hex(&large(3 * 1024, 2)), "{fault}");
+        assert_eq!(world.content.serial.get(), 1, "{fault}: the same stage");
+        // Let go of, nothing is left.
+        block(host.drop_stage("run-1"));
+        assert!(world.content.uploads.borrow().is_empty(), "{fault}");
         assert!(world.content.keys(STAGE).is_empty(), "{fault}: no stage");
-        assert!(world.content.completed.borrow().is_empty());
+        assert!(world.db.partials.borrow().is_empty(), "{fault}");
         assert!(
             world.scratch.borrow().get("run-1").is_none(),
             "nothing held"
         );
-        assert_eq!(world.content.flight.now.get(), 0, "{fault}: all settled");
     }
 }
 
-/// T3: the blob is written from the stage only when the stage hashes to the SHA-256 the
-/// object was staged with: a stage changed after it was written is refused, its upload
-/// aborted, and no blob is kept.
 #[test]
 fn a_stage_that_does_not_hash_to_its_sha256_is_not_put() {
     let world = World::new(&source());
@@ -3729,15 +3810,16 @@ fn ranges_of(world: &World, key: &str) -> Vec<u64> {
         .collect()
 }
 
-/// V11: a source this slow (each request ten seconds, so a part every ten seconds) does not
-/// stage an object of a hundred parts in 12 minutes: the stage is given up before a part at
-/// 12 minutes, its upload aborted, the object failed `too_slow` once (asked of a person, never
-/// again), and the run goes on to the end with it among its failures.
+/// V6 (once V11's `too_slow`): a source this slow (each request ten seconds, so a part every
+/// ten seconds) stages an object of a hundred parts over many slices, each turn giving the
+/// slice back at its end; the object is staged and put whole, each part read once (but the
+/// one held past a turn's end), and the run ends with nothing failed and nothing left staged.
 #[test]
-fn an_object_too_slow_to_stage_in_an_alarm_fails_once_and_the_run_goes_on() {
+fn an_object_too_slow_for_an_alarm_goes_on_across_alarms() {
     let world = World::new(&source());
     let big = format!("{PREFIX}big.bin");
-    world.s3.put(&big, &large(100 * 512, 3));
+    let bytes = large(100 * 512, 3);
+    world.s3.put(&big, &bytes);
     world.s3.put(&format!("{PREFIX}small.txt"), b"small\n");
     slow(&world, 10_000);
     world.queue(&job("run-1"), &Budget::default());
@@ -3746,29 +3828,18 @@ fn an_object_too_slow_to_stage_in_an_alarm_fails_once_and_the_run_goes_on() {
     world.drive(&host, "run-1");
     assert_eq!(world.status("run-1"), Status::Done);
     let r = report(&world, "run-1");
-    assert_eq!(r["counters"]["failed"], 1, "{r}");
-    assert_eq!(r["counters"]["uploaded"], 1, "{r}");
-    let failed = &r["failures"][0];
-    assert_eq!(failed["origin"]["key"], json!(big));
-    assert!(
-        failed["error"]
-            .as_str()
-            .unwrap()
-            .starts_with("buckets.hydrate.too_slow: "),
-        "{failed}"
-    );
-    let t = &r["timings"];
-    assert_eq!(t["problems"]["buckets.hydrate.too_slow"], 1, "{t}");
-    assert_eq!(t["effects"]["stage"]["failed"], 1, "{t}");
-    assert!(t["effects"]["stage"].get("retries").is_none(), "{t}");
-    // Given up at 12 minutes: 72 parts of ten seconds, read once each.
+    assert_eq!(r["counters"]["failed"], 0, "{r}");
+    assert_eq!(r["counters"]["uploaded"], 2, "{r}");
+    let blob = blob_key(&sha256_hex(&bytes)).unwrap();
+    assert_eq!(world.content.objects.borrow()[&blob].bytes, bytes);
     let reads = ranges_of(&world, &big);
-    assert!((70..=76).contains(&reads.len()), "{} reads", reads.len());
+    assert!((100..=120).contains(&reads.len()), "{} reads", reads.len());
+    // Its time is the sum of its turns: about a thousand seconds at a part every ten.
+    let t = &r["timings"]["effects"]["stage_large"];
+    assert!(t["ms"].as_u64().unwrap() >= 900_000, "{t}");
     assert!(world.content.keys(STAGE).is_empty());
-    assert!(
-        world.content.uploads.borrow().is_empty(),
-        "the upload aborted"
-    );
+    assert!(world.content.uploads.borrow().is_empty());
+    assert!(world.db.partials.borrow().is_empty());
 }
 
 /// V11: a range that fails twice (`503 SlowDown`) and then answers is read again in place,
@@ -3833,4 +3904,452 @@ fn an_alarm_that_never_ended_is_noted_on_the_runs_the_next_one_steps() {
     // And the run's view says so, with the time.
     let text = pigeon_web_console::host::imports::retries_text(&t).unwrap();
     assert!(text.contains("never ended"), "{text}");
+}
+
+// Large objects across alarms (plan.md V6).
+
+/// A host whose object of a part or more is read 128 bytes first, in parts of 64.
+fn tiny<'a>(
+    world: &'a World,
+    scratch: &'a Scratch,
+) -> Host<'a, MemDb, Memory, MemContent, FakeS3, TestClock> {
+    let mut h = world.host_with(scratch);
+    h.chunk = 128;
+    h.part_of = |_| 64;
+    h
+}
+
+/// V6: an object of 20 GiB, which is 2,560 parts of 8 MiB, here 2,560 parts of 64 bytes, is
+/// staged and put over many alarms, each in an isolate of its own (nothing held from the
+/// last), each turn of 48 parts; its stage and its blob's upload are each started once and
+/// gone on with, and its SHA-256 and BLAKE3, kept as midstates between alarms, are those of
+/// the bytes hashed in one pass.
+#[test]
+fn a_20_gib_object_goes_on_across_alarms_and_lost_isolates_to_the_hashes_of_one_pass() {
+    let world = World::new(&source());
+    let key = format!("{PREFIX}huge.bin");
+    let bytes = large(2560 * 64, 6);
+    world.s3.put(&key, &bytes);
+    world.queue(&job("run-1"), &Budget::default());
+    block(tiny(&world, &world.scratch).start("run-1")).unwrap();
+    let mut alarms = 0;
+    for _ in 0..1000 {
+        let scratch = Scratch::default();
+        let host = tiny(&world, &scratch);
+        let next = block(host.alarm()).unwrap();
+        alarms += 1;
+        if world.status("run-1") != Status::Running {
+            break;
+        }
+        world.clock.0.set(world.clock.0.get().max(next));
+    }
+    assert_eq!(
+        world.status("run-1"),
+        Status::Done,
+        "{:?}",
+        world.queued("run-1")
+    );
+    // 54 turns to stage it and 54 to put it, the put begun in the stage's last alarm.
+    assert!(alarms >= 100, "{alarms} alarms");
+    let sha = sha256_hex(&bytes);
+    let mut b3 = pigeon_content::Blake3::new();
+    b3.update(&bytes);
+    let blob = blob_key(&sha).unwrap();
+    let o = world.content.objects.borrow()[&blob].clone();
+    assert_eq!(o.bytes, bytes);
+    assert_eq!(o.sha256.as_deref(), Some(sha.as_str()));
+    assert_eq!(o.blake3.as_deref(), Some(b3.hex().as_str()));
+    assert_eq!(world.content.serial.get(), 2, "one stage, one blob upload");
+    assert_eq!(world.content.completed.borrow()[1].1.len(), 2560);
+    let r = report(&world, "run-1");
+    assert_eq!(r["counters"]["uploaded"], 1, "{r}");
+    assert_eq!(r["counters"]["failed"], 0, "{r}");
+    assert!(world.content.keys(STAGE).is_empty());
+    assert!(world.content.uploads.borrow().is_empty());
+    assert!(world.db.partials.borrow().is_empty());
+    assert!(world.db.parts.borrow().is_empty());
+}
+
+// An imported bucket's objects (plan.md S2).
+
+const IMPORTED: &str = "example-imported";
+
+/// The space's imported bucket in memory: each object with its ETag. A copy pipes into the
+/// content bucket, its SHA-256 checked as R2 checks it; each read, copy and piped part counted.
+struct FakeR2<'w> {
+    content: &'w MemContent,
+    objects: RefCell<BTreeMap<String, (Vec<u8>, String)>>,
+    reads: Cell<u32>,
+    copies: Cell<u32>,
+    piped: Cell<u32>,
+}
+
+impl<'w> FakeR2<'w> {
+    fn new(content: &'w MemContent) -> FakeR2<'w> {
+        FakeR2 {
+            content,
+            objects: RefCell::default(),
+            reads: Cell::new(0),
+            copies: Cell::new(0),
+            piped: Cell::new(0),
+        }
+    }
+
+    fn put(&self, key: &str, bytes: &[u8]) {
+        let etag = sha256_hex(bytes)[..32].to_owned();
+        self.objects
+            .borrow_mut()
+            .insert(key.into(), (bytes.to_vec(), etag));
+    }
+
+    fn at(&self, key: &str, etag: Option<&str>) -> Result<(Vec<u8>, String), String> {
+        let o = self.objects.borrow();
+        let (b, e) = o.get(key).ok_or("NoSuchKey")?;
+        if etag.is_some_and(|want| want != e) {
+            return Err("PreconditionFailed".into());
+        }
+        Ok((b.clone(), e.clone()))
+    }
+}
+
+impl Imported for FakeR2<'_> {
+    fn has(&self, bucket: &str) -> bool {
+        bucket == IMPORTED
+    }
+
+    async fn list(
+        &self,
+        bucket: &str,
+        prefix: &str,
+        after: Option<&str>,
+        cursor: Option<&str>,
+        max: u32,
+    ) -> Result<(Vec<Object>, Option<String>), String> {
+        assert_eq!(bucket, IMPORTED);
+        let from = cursor.or(after);
+        let objects: Vec<Object> = self
+            .objects
+            .borrow()
+            .iter()
+            .filter(|(k, _)| k.starts_with(prefix) && from.is_none_or(|f| k.as_str() > f))
+            .take(max as usize)
+            .map(|(k, (b, e))| Object {
+                key: k.clone(),
+                size: b.len() as u64,
+                etag: e.clone(),
+                last_modified: "2026-12-01T00:00:00.000Z".into(),
+            })
+            .collect();
+        let next = (objects.len() == max as usize).then(|| objects.last().unwrap().key.clone());
+        Ok((objects, next))
+    }
+
+    async fn read(
+        &self,
+        _: &str,
+        key: &str,
+        etag: Option<&str>,
+        offset: u64,
+        length: u64,
+    ) -> Result<Option<(Vec<u8>, String)>, String> {
+        self.reads.set(self.reads.get() + 1);
+        let (b, e) = self.at(key, etag)?;
+        if offset > 0 && offset >= b.len() as u64 {
+            return Ok(None);
+        }
+        let to = (offset + length).min(b.len() as u64) as usize;
+        Ok(Some((b[offset as usize..to].to_vec(), e)))
+    }
+
+    async fn copy(
+        &self,
+        _: &str,
+        key: &str,
+        etag: &str,
+        to: &str,
+        content_type: &str,
+        sha256: &str,
+        blake3: Option<&str>,
+    ) -> Result<bool, String> {
+        self.copies.set(self.copies.get() + 1);
+        let (b, _) = self.at(key, Some(etag))?;
+        self.content
+            .create(to, b, content_type, Some(sha256), blake3)
+            .await
+    }
+
+    async fn copy_part(
+        &self,
+        _: &str,
+        key: &str,
+        etag: &str,
+        offset: u64,
+        length: u64,
+        to: &str,
+        upload: &str,
+        number: u16,
+    ) -> Result<String, String> {
+        self.piped.set(self.piped.get() + 1);
+        let (b, _) = self.at(key, Some(etag))?;
+        let end = (offset + length).min(b.len() as u64) as usize;
+        self.content
+            .upload_part(to, upload, number, b[offset as usize..end].to_vec())
+            .await
+    }
+}
+
+/// [`job`], reading the imported bucket.
+fn r2_job(run: &str) -> JobSpec {
+    let mut j = job(run);
+    j.source = SourceSpec::R2(R2Source {
+        account: format!("r2:{SPACE}"),
+        bucket: IMPORTED.into(),
+        prefix: PREFIX.into(),
+    });
+    j
+}
+
+/// S2: a run reading an imported bucket hashes each object once through the binding and
+/// writes its blob with no stage: a small one from memory, a larger one piped whole (R2
+/// checking its SHA-256), one past the largest whole put piped in parts, over several turns
+/// (V6). Nothing is written under the stage's prefix, and the S3 source is never asked.
+/// A space that binds no imported bucket refuses the job.
+#[test]
+fn an_imported_bucket_s_objects_are_piped_into_blobs_without_a_stage() {
+    let mut world = World::new(&source());
+    world
+        .selected
+        .options
+        .insert("imported".into(), json!(IMPORTED));
+    let r2 = FakeR2::new(&world.content);
+    let small = b"small\n".to_vec();
+    let mid = large(3 * 1024, 4);
+    let big = large(10 * 1024, 5);
+    r2.put(&format!("{PREFIX}a.txt"), &small);
+    r2.put(&format!("{PREFIX}b.bin"), &mid);
+    r2.put(&format!("{PREFIX}c.bin"), &big);
+    r2.put("other/d.txt", b"not taken");
+    assert!(world.host().admit(&r2_job("run-1")).is_err(), "not bound");
+    world.queue(&r2_job("run-1"), &Budget::default());
+    let mut host = small_parts(&world, &world.scratch).with(None::<&NoObjects>, Some(&r2));
+    host.pipe_whole_max = 4096;
+    host.pipe_part = 1024;
+    host.parts_per_turn = 3;
+    assert_eq!(host.admit(&r2_job("run-1")), Ok(()));
+    block(host.start("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    assert_eq!(
+        world.status("run-1"),
+        Status::Done,
+        "{:?}",
+        world.queued("run-1")
+    );
+    let r = report(&world, "run-1");
+    assert_eq!(r["counters"]["uploaded"], 3, "{r}");
+    assert_eq!(r["counters"]["failed"], 0, "{r}");
+    for bytes in [&small, &mid, &big] {
+        let sha = sha256_hex(bytes);
+        let mut b3 = pigeon_content::Blake3::new();
+        b3.update(bytes);
+        let o = world.content.objects.borrow()[&blob_key(&sha).unwrap()].clone();
+        assert_eq!(&o.bytes, bytes);
+        assert_eq!(o.sha256.as_deref(), Some(sha.as_str()));
+        assert_eq!(o.blake3.as_deref(), Some(b3.hex().as_str()));
+    }
+    assert_eq!(r2.copies.get(), 1, "the middle one piped whole");
+    assert_eq!(r2.piped.get(), 10, "the large one in ten parts");
+    let completed = world.content.completed.borrow().clone();
+    assert_eq!(completed.len(), 1, "{completed:?}");
+    assert_eq!(completed[0].1, vec![1024; 10]);
+    assert_eq!(world.content.serial.get(), 1, "no stage");
+    assert!(world.content.keys(STAGE).is_empty());
+    assert!(
+        world.s3.sent.borrow().is_empty(),
+        "the S3 source never asked"
+    );
+    assert!(world.db.partials.borrow().is_empty());
+}
+
+// Shards in objects of their own (plan.md V3).
+
+/// The orders the space's object gives the shards' objects, and the space's index, which
+/// each shard's reads and keeps through it.
+struct FakeObjects<'w> {
+    space: &'w MemDb,
+    orders: RefCell<Vec<(String, String)>>,
+}
+
+impl Objects for FakeObjects<'_> {
+    async fn shard(&self, run: &str, path: &str) -> Result<String, String> {
+        self.orders.borrow_mut().push((run.into(), path.into()));
+        Ok("told".into())
+    }
+
+    async fn space(&self, path: &str, body: &Value) -> Result<Value, String> {
+        answer_space(self.space, path, body)
+    }
+}
+
+/// A shard's object: its own SQLite and isolate.
+#[derive(Default)]
+struct ShardObject {
+    db: MemDb,
+    scratch: Scratch,
+}
+
+type Apart<'a> =
+    Host<'a, MemDb, Memory, MemContent, FakeS3, TestClock, FakeObjects<'a>, NoImported>;
+
+impl World {
+    /// The host of a shard's object, as an order marks it.
+    fn shard_host<'a>(&'a self, o: &'a ShardObject, objects: &'a FakeObjects<'a>) -> Apart<'a> {
+        o.db.mark_shard_object().unwrap();
+        self.host_on(&o.db, &o.scratch)
+            .with(Some(objects), None::<&NoImported>)
+    }
+
+    /// Gives each order the space's object gave to its shard's object.
+    fn deliver<'a>(
+        &'a self,
+        objects: &'a FakeObjects<'a>,
+        shards: &'a BTreeMap<String, ShardObject>,
+    ) -> Vec<(String, String)> {
+        let orders = std::mem::take(&mut *objects.orders.borrow_mut());
+        for (run, path) in &orders {
+            let host = self.shard_host(&shards[run], objects);
+            match path.as_str() {
+                "/start" => block(host.start(run)).map(|_| ()).unwrap(),
+                "/stop" => block(host.stop(run)).map(|_| ()).unwrap(),
+                "/halt" => block(host.halt(run)).map(|_| ()).unwrap(),
+                _ => {}
+            }
+        }
+        orders
+    }
+}
+
+fn shard_objects(n: u32) -> BTreeMap<String, ShardObject> {
+    shard_ids(n)
+        .into_iter()
+        .map(|s| (s, ShardObject::default()))
+        .collect()
+}
+
+/// V3: a run of 32 shards (the most since 0.16.0) is split by the space's object, each shard
+/// taken and stepped in an object of its own (its own SQLite: one row, its own), the index
+/// read and kept in the space's (so it holds every key), and the run's record summed from the
+/// shards' records by the space's object: done.
+#[test]
+fn thirty_two_shards_each_step_in_an_object_of_their_own() {
+    let world = World::new(&source());
+    many(&world, 64, 1000);
+    let mut j = job(SHARDED);
+    j.shards = Some(32);
+    world.queue(&j, &Budget::default());
+    let objects = FakeObjects {
+        space: &world.db,
+        orders: RefCell::default(),
+    };
+    let space = world.host().with(Some(&objects), None::<&NoImported>);
+    block(space.start(SHARDED)).unwrap();
+    let row = world.db.row(SHARDED).unwrap().unwrap();
+    assert!(row.apart);
+    assert_eq!(world.db.rows().unwrap().len(), 1, "no shard steps here");
+    let shards = shard_objects(32);
+    let orders = world.deliver(&objects, &shards);
+    assert_eq!(orders.len(), 32);
+    assert!(orders.iter().all(|(_, p)| p == "/start"));
+    for (id, o) in &shards {
+        let host = world.shard_host(o, &objects);
+        for _ in 0..100 {
+            let next = block(host.alarm()).unwrap();
+            if o.db.row(id).unwrap().unwrap().status != Status::Running {
+                break;
+            }
+            world.clock.0.set(world.clock.0.get().max(next));
+        }
+        let rows = o.db.rows().unwrap();
+        assert_eq!(rows.len(), 1, "{id}");
+        assert_eq!((&rows[0].run, rows[0].status), (id, Status::Done));
+        assert!(
+            o.db.index.borrow().is_empty(),
+            "{id}: the index is the space's"
+        );
+    }
+    block(space.alarm()).unwrap();
+    assert_eq!(world.status(SHARDED), Status::Done);
+    assert_eq!(world.queued(SHARDED).status, "done");
+    assert_eq!(world.queued(SHARDED).progress.unwrap().done, 64);
+    assert_eq!(verdicts(&world, &shard_ids(32)).len(), 64);
+    assert_eq!(world.db.index.borrow().len(), 64);
+}
+
+/// V3: Stop, Stop now and the watch reach each shard's object: the space's alarm wakes each
+/// running shard's (and asks again what a record says); Stop asks each to stop after the
+/// object in hand; Stop now ends each now; the run's record is then stopped. A run split
+/// before 0.16.0 (its shards in the space's object) still steps there.
+#[test]
+fn stop_stop_now_and_the_watch_reach_each_shard_s_object() {
+    let world = World::new(&source());
+    many(&world, 40, 4);
+    slow(&world, 100);
+    let mut j = job(SHARDED);
+    j.shards = Some(4);
+    world.queue(&j, &Budget::default());
+    let objects = FakeObjects {
+        space: &world.db,
+        orders: RefCell::default(),
+    };
+    let mut space = world.host().with(Some(&objects), None::<&NoImported>);
+    space.slice_ms = 1_500;
+    block(space.start(SHARDED)).unwrap();
+    let shards = shard_objects(4);
+    world.deliver(&objects, &shards);
+    for o in shards.values() {
+        let mut host = world.shard_host(o, &objects);
+        host.slice_ms = 1_500;
+        block(host.alarm()).unwrap();
+    }
+    let now = world.clock.0.get();
+    let next = block(space.alarm()).unwrap();
+    assert!(next <= now + APART_WATCH_MS);
+    let woken = world.deliver(&objects, &shards);
+    assert_eq!(woken.len(), 4);
+    assert!(woken.iter().all(|(_, p)| p == "/wake"), "{woken:?}");
+
+    block(space.stop(SHARDED)).unwrap();
+    let stops = world.deliver(&objects, &shards);
+    assert!(stops.iter().all(|(_, p)| p == "/stop"), "{stops:?}");
+    for (id, o) in &shards {
+        assert!(o.db.stop_asked(id).unwrap(), "{id}");
+        assert_eq!(world.queued_shard(id).status, "stopping");
+    }
+    block(space.halt(SHARDED)).unwrap();
+    let halts = world.deliver(&objects, &shards);
+    assert_eq!(halts.iter().filter(|(_, p)| p == "/halt").count(), 4);
+    for (id, o) in &shards {
+        assert_eq!(
+            o.db.row(id).unwrap().unwrap().status,
+            Status::Stopped,
+            "{id}"
+        );
+    }
+    block(space.alarm()).unwrap();
+    assert_eq!(world.status(SHARDED), Status::Stopped);
+    assert_eq!(world.queued(SHARDED).status, "stopped");
+
+    // Split before 0.16.0: its shards are rows of the space's object, stepped there.
+    let old = World::new(&source());
+    many(&old, 12, 4);
+    old.queue(&j, &Budget::default());
+    block(old.host().start(SHARDED)).unwrap();
+    assert!(!old.db.row(SHARDED).unwrap().unwrap().apart);
+    let objects = FakeObjects {
+        space: &old.db,
+        orders: RefCell::default(),
+    };
+    let space = old.host().with(Some(&objects), None::<&NoImported>);
+    old.drive(&space, SHARDED);
+    assert_eq!(old.status(SHARDED), Status::Done);
+    assert!(objects.orders.borrow().is_empty());
 }

@@ -462,3 +462,39 @@ fn the_gate_defaults_to_refusing_at_its_path_with_a_link() {
     let bad = BY_ROLE.replace("key = \"\"", "key = \"\"\ngate = \"/door/\"");
     assert!(HostSettings::parse(PATH, &bad).is_err());
 }
+
+/// S5: `[buckets] imported` names buckets the space imports from, bound as `IMPORTED_<n>` in
+/// order; `expiring` those being removed. Each a bucket's name, never a role's bucket, never
+/// twice; both read and write back as they were, and without them nothing changes.
+#[test]
+fn imported_buckets_are_named_apart_from_the_roles() {
+    let with = BY_ROLE.replace(
+        "audit = \"rough-pear-data-audit\"",
+        "audit = \"rough-pear-data-audit\"\nimported = [\"old-archive\", \"old-photos\"]\nexpiring = [\"old-photos\"]",
+    );
+    let s = HostSettings::parse(PATH, &with).expect("settings");
+    let b = s.buckets.as_ref().expect("buckets");
+    assert_eq!(b.imported, ["old-archive", "old-photos"]);
+    assert_eq!(b.expiring, ["old-photos"]);
+    assert_eq!(crate::host::imported_binding(1), "IMPORTED_1");
+    // Not a role's: never served, never made.
+    assert_eq!(b.role("old-archive"), None);
+    assert!(!s.host_buckets([]).contains(&"old-archive".to_owned()));
+    let again = HostSettings::parse(PATH, &s.to_toml().expect("toml")).expect("round trip");
+    assert_eq!(again, s);
+    let without = HostSettings::parse(PATH, BY_ROLE).expect("settings");
+    assert!(without.buckets.as_ref().unwrap().imported.is_empty());
+
+    for (bad, says) in [
+        ("[\"rough-pear-data\"]", "names the data bucket"),
+        ("[\"Not_A_Bucket\"]", "is not an R2 bucket name"),
+        (
+            "[\"old-archive\", \"old-archive\"]",
+            "names `old-archive` twice",
+        ),
+    ] {
+        let t = with.replace("[\"old-archive\", \"old-photos\"]", bad);
+        let e = HostSettings::parse(PATH, &t).expect_err(bad);
+        assert!(e.to_string().contains(says), "{e}");
+    }
+}

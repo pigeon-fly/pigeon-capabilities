@@ -64,6 +64,8 @@ pub fn calls(
             retention_days,
             ..
         } => one(account.lock_bucket(name, *retention_days)),
+        Step::ExpireBucket { name } => one(account.expire_bucket(name)),
+        Step::DeleteBucket { name } => one(account.delete_bucket(name)),
         Step::UploadWorker { name, .. } => Err(invalid(format!(
             "Worker {name}'s upload needs its modules: the host uploads it"
         ))),
@@ -195,6 +197,20 @@ pub const EXECUTOR_BINDING: &str = "EXECUTOR";
 /// The binding a Worker's importer object is bound as (`buckets.hydrate`'s runs; plan.md, B1).
 pub const IMPORTER_BINDING: &str = "IMPORTER";
 
+/// The CPU each invocation of a Worker with an importer may take (`limits.cpu_ms`, plan.md
+/// S2): 5 minutes, Cloudflare's most, for its alarms' hashing; 30 s by default.
+pub const IMPORTER_CPU_MS: u32 = 300_000;
+
+/// The CPU `step`'s upload asks for: [`IMPORTER_CPU_MS`] for a Worker with an importer.
+pub fn cpu_ms_for(step: &Step) -> Option<u32> {
+    match step {
+        Step::UploadWorker {
+            importer: Some(_), ..
+        } => Some(IMPORTER_CPU_MS),
+        _ => None,
+    }
+}
+
 /// What a space's Worker is uploaded with, by its settings: with `[buckets]`, each bucket under
 /// its role's binding (`SITE`, `DATA`, `AUDIT`, and `CONTENT` when named: without it
 /// the imports use `DATA`, plan.md B10); without `[buckets]`,
@@ -226,9 +242,19 @@ pub fn bindings_for(
         }
     };
     if let Step::UploadWorker {
-        executor, importer, ..
+        executor,
+        importer,
+        imported,
+        ..
     } = step
     {
+        // The buckets the space imports from (plan.md S5), as `IMPORTED_<n>`: never served.
+        for (n, bucket) in imported.iter().enumerate() {
+            bindings.push(Binding::R2Bucket {
+                name: pigeon_spaces::host::imported_binding(n),
+                bucket_name: bucket.clone(),
+            });
+        }
         for (binding, x) in [
             (EXECUTOR_BINDING, executor.as_ref()),
             (IMPORTER_BINDING, importer.as_deref()),

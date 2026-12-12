@@ -573,6 +573,7 @@ impl World {
                 how.set(&mut host);
                 block(host.drive(run)).unwrap()
             }
+            SourceSpec::R2(_) => unreachable!("the CLI reads no imported bucket"),
         }
     }
 

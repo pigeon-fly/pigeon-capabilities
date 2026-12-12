@@ -1,8 +1,12 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
-version = "0.15.1"
-summary = "Runtime 0.15.1: reads settings with the old `[buckets]` pair as `site` = `public`, with a note (spaces 0.11.0, spaces.host 0.7.1). Plans from itself only."
+version = "0.16.1"
+summary = "Runtime 0.16.1: reads settings with the old `[buckets]` pair as `site` = `public`, with a note (spaces 0.12.0, spaces.host 0.7.2). Plans from itself only."
+
+[[entry]]
+version = "0.16.0"
+summary = "Runtime 0.16.0: `pigeon hydrate start --shards` takes 1 to 32 (each shard steps in a Durable Object of its own in the space). A selection reading an imported bucket (`imported`) runs in the space's Worker only: `pigeon hydrate` says so rather than reading it here. Plans with spaces.host 0.7.1, spaces.plan 0.10.0 and cloud.cloudflare 0.6.0 (imported buckets, their expiry and removal), so it plans from itself only."
 
 [[entry]]
 version = "0.15.0"

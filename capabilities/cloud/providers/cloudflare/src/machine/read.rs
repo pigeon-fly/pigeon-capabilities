@@ -94,6 +94,18 @@ pub fn read(
         let rules = cx.call(api.bucket_lock(audit), key)?;
         r.lock(audit, rules);
     }
+    // The lifecycle of each imported bucket being removed (plan.md S5), once it is there.
+    let expiring = settings
+        .buckets
+        .as_ref()
+        .map(|b| b.expiring.clone())
+        .unwrap_or_default();
+    for bucket in expiring {
+        if r.account.buckets.contains(&bucket) {
+            let rules = cx.call(api.bucket_lifecycle(&bucket), key)?;
+            r.lifecycle(&bucket, &rules);
+        }
+    }
     if zoned {
         r.domains(record, cx.call(api.domains(), key)?);
         for (name, id) in r.zones.clone() {

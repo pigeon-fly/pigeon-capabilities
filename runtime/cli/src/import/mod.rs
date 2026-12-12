@@ -518,6 +518,7 @@ where
                 }
                 let prefix = match &job.source {
                     SourceSpec::S3(s) => s.prefix.as_str(),
+                    SourceSpec::R2(s) => s.prefix.as_str(),
                     SourceSpec::Local { .. } => self.prefix.as_str(),
                 };
                 let (objects, next) = self

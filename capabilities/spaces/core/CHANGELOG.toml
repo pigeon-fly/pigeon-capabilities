@@ -2,10 +2,16 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
-version = "0.11.0"
+version = "0.12.0"
 breaking = true
 summary = "The step onto one site bucket (plan.md W1, found rolling out 0.15.0): `[buckets]` with the old pair and no `site` reads as `site` = `public` (`Buckets::former`, `FormerBuckets`), so a space's Worker can step onto this runtime with settings its old Worker plans and then move to `site`. `site` beside `public` or `gated`, and `gated` alone, are still refused with what to write (`OLD_BUCKETS`)."
 migration = "Rust callers that build `Buckets` set `former: None`."
+
+[[entry]]
+version = "0.11.0"
+breaking = true
+summary = "Imported buckets (plan.md S5): `[buckets] imported`, buckets the space imports from, the account's already, bound as `IMPORTED_<n>` in order (`host::imported_binding`) and never served; `[buckets] expiring`, imported buckets being removed in two proposals (an expiry rule, then unbound and deleted). Each a bucket's name, never a role's bucket, never twice. Without them the settings read, write and plan as before."
+migration = "Rust callers building `Buckets` add `imported: Vec::new(), expiring: Vec::new()`."
 
 [[entry]]
 version = "0.10.0"

@@ -53,7 +53,8 @@ same code, told apart by data.
   executor runs approved starts; the `Importer` object, `IMPORTER_CLASS`, rides beside its
   `Executor`), and two secret names of its own, none the Worker's (`RESERVED_SECRETS`,
   `PIGEON_*`). Its plan binds the object as `IMPORTER`, migration `v2` sent once, and adds no
-  bucket and no binding; a legacy `[buckets] content` is made and bound as `CONTENT`. Without the selection a space plans
+  bucket and no binding. A selection may read one of `[buckets] imported` instead of an S3
+  source (`imported`, 0.6.1: no S3 options and no secrets beside it); a legacy `[buckets] content` is made and bound as `CONTENT`. Without the selection a space plans
   exactly as before (the digests of a lender, a borrower and a headless space are tested).
 - `Space::routes`, `Space::leases`, `Space::plan`; `Read`, what was read before a plan.
 

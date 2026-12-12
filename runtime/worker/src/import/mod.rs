@@ -1,5 +1,5 @@
 //! The `Importer`: `buckets.hydrate`'s host in the Worker (plan.md B4), one Durable Object per
-//! space, bound as `IMPORTER`. `runtime` binds it to workers-rs; everything here is written
+//! space and one more per shard of a split run (0.16.0), bound as `IMPORTER`. `runtime` binds it to workers-rs; everything here is written
 //! against [`ports`] so it runs natively in tests.
 //!
 //! - **Where.** A run writes `blobs/`, `quarantine/` and `ingest/` (its files under
@@ -99,10 +99,34 @@
 //! - **Found live on 0.13.2** (release 0.13.3, plan.md V9 to V12). A manifest part written
 //!   before an isolate was lost, and so before the snapshot, is found again with the same keys
 //!   and kept ([`Host::write`]). A run stepped alone (`deferred`) gives the next alarm to the
-//!   others (`RunRow::alone_ms`). One object's stage or put of parts ends within
-//!   [`STAGE_MAX_MS`] or fails `too_slow`, and a failed range is read again in place
+//!   others (`RunRow::alone_ms`). One object's stage or put of parts is handed over within
+//!   [`STAGE_MAX_MS`] of a turn (0.16.0: no longer failed `too_slow`), and a failed range is read again in place
 //!   ([`RANGE_RETRIES`]). An alarm that began and never ended is noted on the runs the next
 //!   one steps (`buckets.hydrate::codes::ALARM_LOST`).
+//! - **Across alarms** (plan.md V6, 0.16.0). A large object's stage and its put of parts are
+//!   resumable: the multipart upload id, the offset reached and the SHA-256 and BLAKE3
+//!   midstates of the bytes before it are kept in SQLite (`Db::put_partial`, a `Partial`),
+//!   each part's ETag beside them (`Db::put_part`). Each part is hashed as it is read, so the
+//!   midstate is always that of the bytes before the next part (`content::Sha256Hash` over
+//!   SHA-256's compression function, `content::Blake3`'s chaining stack). A turn hands over
+//!   after [`PARTS_PER_TURN`] parts, the slice's time or [`STAGE_MAX_MS`] (`LATER`): the
+//!   effect is asked again in a later slice and goes on from the last part kept, also after
+//!   a lost isolate. So one object may take many alarms and has no size ceiling.
+//! - **A Durable Object per shard** (plan.md V3, 0.16.0). A run split with objects
+//!   (`RunRow::apart`) orders each shard to the object named `<space>/<shard run>`, which
+//!   steps it alone and asks the space's object for the index (`/lookup`, `/index`,
+//!   [`answer_space`]). The space's object keeps the parent's row, refreshes its record from
+//!   the shard records, forwards `/stop` and `/halt`, and while the parent is not over orders
+//!   each shard again every [`APART_WATCH_MS`] (`/start` queued, `/stop` stopping, `/wake`
+//!   running), so the executor's watch on the space's object reaches every shard. A run split
+//!   before 0.16.0 (not `apart`) keeps stepping its shards in the space's object.
+//! - **An imported bucket** (plan.md S2, S5, 0.16.0). A job reading `imported` reads one of
+//!   the space's `[buckets] imported`, bound as `IMPORTED_<n>` ([`ports::Imported`]): listed
+//!   and read in ranges through the binding, hashed once, and its body piped into the content
+//!   bucket's create-only put with `sha256` set, never staged; above [`PIPE_WHOLE_MAX`] in a
+//!   multipart upload of piped parts of [`PIPE_PART`] or more. Such a run is tuned for R2
+//!   ([`R2_TUNED`]: a window of [`R2_WINDOW`], slices of [`R2_SLICE_MS`], two large objects at
+//!   once).
 //!
 //! Limits that shape it (Cloudflare's, as of this writing; check them on a live Worker):
 //! a Worker isolate has 128 MB of memory, so an object of up to 16 MiB is held whole, or, for
@@ -112,9 +136,9 @@
 //! alarm's memory budget, whatever the window; a Durable Object alarm has 15 minutes of wall
 //! time
 //! and by default 30 s of CPU (`limits.cpu_ms` raises it to 5 minutes), which a slice of
-//! [`SLICE_MS`] stays well under, except that one `stage` or `put` is not cut: SHA-256 in
-//! WebAssembly is roughly 100 to 300 MB/s, so an object of more than a few GB can pass the
-//! CPU limit in one effect (deferred: a stage resumable across alarms); a SQLite value is at
+//! [`SLICE_MS`] stays well under, and a `stage` or `put` of parts hands over between parts
+//! (SHA-256 in WebAssembly is roughly 100 to 300 MB/s, so an object of more than a few GB
+//! could pass the CPU limit in one effect before 0.16.0); a SQLite value is at
 //! most 2 MB, so a snapshot is kept in chunks; a statement binds at most 100 parameters, so
 //! the index is read in batches of [`LOOKUP_BATCH`].
 
@@ -131,14 +155,18 @@ use futures_util::future::{FutureExt, join};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use pigeon_buckets::Keys;
 use pigeon_buckets_hydrate::{
-    Answer, Answered, Ask, Effect, Import, JobSpec, MAX_IDLE_MS, Outcome, SourceSpec,
+    Answer, Answered, Ask, Effect, Import, JobSpec, MAX_IDLE_MS, Outcome, R2Source, SourceSpec,
 };
-use pigeon_content::{Blake3, Kind, Known, Metrics, Verdict, simhash, sniff, valid_sha256};
+use pigeon_content::{
+    Blake3, Blake3State, Kind, Known, Metrics, Sha256Hash, Sha256State, Verdict, simhash, sniff,
+    valid_sha256,
+};
 use pigeon_content_archive::Directory;
 use pigeon_content_manifest::{ManifestLine, Report, RunState, Scan, Timings};
 use pigeon_kit::machine::{Common, Offered, Progress, Reply, Resume, decide_resume};
 use pigeon_kit::problem::Code;
 use pigeon_kit::{Problem, Problems, Requirement, Run, Snapshot, Step};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -146,7 +174,7 @@ use crate::console::imports::Status;
 use crate::console::writes::import_start::Queued;
 use crate::console::writes::{RUNS, RunBudget, SHARDS, run_key, shard_key};
 use crate::store::{Store, get_json, put_json, update};
-use ports::{Clock, Content, Db, Fetch, RunRow};
+use ports::{Clock, Content, Db, Fetch, Imported, NoImported, NoObjects, Objects, RunRow};
 use s3::S3;
 use together::{Counted, Together};
 
@@ -176,6 +204,21 @@ pub fn part_size(size: u64) -> u64 {
 /// The longest an alarm steps runs, in wall time: well under the alarm's 15 minutes and,
 /// with I/O waiting most of it, under its default 30 s of CPU.
 pub const SLICE_MS: i64 = 20_000;
+/// The same for a run reading an imported bucket (plan.md S2): R2 answers in milliseconds and
+/// hashing is the work, under the 5 minutes of CPU the Worker asks (`limits.cpu_ms`).
+pub const R2_SLICE_MS: i64 = 60_000;
+/// How many objects a run reading an imported bucket holds undecided at once (plan.md S2).
+pub const R2_WINDOW: u32 = 32;
+/// The most parts one turn of a large object's stage or put does before it gives the slice
+/// back (plan.md V6): the object then goes on in the next turn, in this alarm or the next.
+/// About a hundred subrequests at two a part, so a turn fits beside the others' in an alarm.
+pub const PARTS_PER_TURN: u64 = 48;
+/// The part an imported bucket's large object is piped in when it is written in parts
+/// (plan.md S2): 64 MiB, its bytes never in WebAssembly.
+pub const PIPE_PART: u64 = 64 << 20;
+/// The largest object of an imported bucket written in one piped put: R2's limit for one
+/// upload (5 GiB less 5 MiB). Larger ones are piped in parts of [`PIPE_PART`].
+pub const PIPE_WHOLE_MAX: u64 = (5 << 30) - (5 << 20);
 /// A running run's record is kept with its figures every this many slices
 /// ([`Host::keep_slices`]), or after [`KEEP_MS`], whichever comes first; at once when its status
 /// changes (plan.md V5).
@@ -189,11 +232,14 @@ pub const SLICE_EFFECTS: usize = 2_000;
 /// objects are round trips to the source and R2, so eight at once take about an eighth of the
 /// time; a large object waiting for memory holds one of the eight.
 pub const WINDOW: u32 = 8;
-/// The longest one object's stage or put of parts goes on (0.13.3): 12 minutes, under an
-/// alarm's 15, checked before each part. Past it the upload is aborted and the object fails
-/// `buckets.hydrate::codes::TOO_SLOW`, asked of a person: the run does not ask it again, and
-/// the alarm is not cut off with it in hand (seen live on 0.13.2, a source at 1 to 5 MB/s).
+/// The longest one turn of an object's stage or put of parts goes on (0.13.3): 12 minutes,
+/// under an alarm's 15, checked before each part. Since 0.16.0 (plan.md V6) the object then
+/// gives its turn back and goes on in the next, as at a slice's end; before, it failed
+/// `buckets.hydrate::codes::TOO_SLOW` (seen live on 0.13.2, a source at 1 to 5 MB/s).
 pub const STAGE_MAX_MS: i64 = 12 * 60 * 1000;
+/// How often the space's object looks at a run whose shards step apart (plan.md V3): their
+/// records summed, an order each lost asked again, and each shard's object woken.
+pub const APART_WATCH_MS: i64 = 60_000;
 /// How many times a ranged read of a large object after its first is tried again in place
 /// (0.13.3), paused as the machine pauses a failed effect (`buckets.hydrate::BACKOFF_MS`), so a
 /// `503 SlowDown` or a lost connection does not start the object again.
@@ -214,25 +260,20 @@ pub const BLAKE3_META: &str = "blake3";
 
 /// What the `Importer` refuses or fails with.
 pub const IMPORT: Code = Code::new("runtime.import");
+/// A large object's stage or put that gave its turn back, to go on in the next (plan.md V6):
+/// not a failure, never told the machine, which asks the same effect again.
+pub const LATER: Code = Code::new("runtime.import.later");
+
+fn later() -> Problems {
+    Problems::one(Problem::note(LATER, "goes on in the next turn"))
+}
+
+fn is_later(p: &Problems) -> bool {
+    p.0.iter().any(|x| x.code == LATER)
+}
 
 fn problem(message: impl Into<String>) -> Problems {
     Problems::one(Problem::error(IMPORT, message))
-}
-
-/// The problem of an object not staged or put within [`STAGE_MAX_MS`]: for a person, so the
-/// run does not ask it again (0.13.3).
-fn too_slow(what: &str, key: &str, size: u64, ms: i64) -> Problems {
-    Problems::one(
-        Problem::error(
-            pigeon_buckets_hydrate::codes::TOO_SLOW,
-            format!(
-                "{key} ({size} bytes) was not {what} within {} min: left for a run that \
-                 stages across alarms",
-                ms / 60_000
-            ),
-        )
-        .ask_person(),
-    )
 }
 
 /// Notes on a run's timings that the host's last alarm, begun at `began_ms`, never ended
@@ -261,10 +302,11 @@ fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-/// SHA-256 and BLAKE3 at once, over the bytes as they are read.
+/// SHA-256 and BLAKE3 at once, over the bytes as they are read; both can be saved between
+/// alarms (plan.md V6).
 #[derive(Clone, Default)]
 struct Hashes {
-    sha256: Sha256,
+    sha256: Sha256Hash,
     blake3: Blake3,
 }
 
@@ -274,11 +316,23 @@ impl Hashes {
         self.blake3.update(bytes);
     }
 
+    /// Both as [`Hashes::states`] kept them.
+    fn restore(sha256: &Sha256State, blake3: &Blake3State) -> Result<Hashes, Problems> {
+        Ok(Hashes {
+            sha256: Sha256Hash::restore(sha256)?,
+            blake3: Blake3::restore(blake3)?,
+        })
+    }
+
+    fn states(&self) -> (Sha256State, Blake3State) {
+        (self.sha256.state(), self.blake3.state())
+    }
+
     /// The metrics of `size` bytes so hashed, of `mime` and `kind`.
     fn metrics(self, size: u64, mime: String, kind: Kind) -> Metrics {
         Metrics {
             size,
-            sha256: hex::encode(self.sha256.finalize()),
+            sha256: self.sha256.hex(),
             blake3: Some(self.blake3.hex()),
             simhash: None,
             mime,
@@ -329,6 +383,14 @@ pub enum Staged {
     /// it nor opens it (a zip over [`SINGLE_MAX`] is not opened), so its bytes are not kept;
     /// a `put` or `open` of it is refused.
     Read { from: String, metrics: Metrics },
+    /// Larger, from an imported bucket (plan.md S2): read in ranges and hashed, held nowhere,
+    /// since its put pipes the source itself; `etag` is the object read, which the put holds
+    /// the source to.
+    Bound {
+        from: String,
+        etag: String,
+        metrics: Metrics,
+    },
     /// A zip being walked ([`Ask::Open`]), in memory with its directory, at [`zip_slot`]
     /// while its members are staged one at a time beside it.
     Zip {
@@ -345,6 +407,7 @@ impl Staged {
             Staged::Memory { from, .. }
             | Staged::Parts { from, .. }
             | Staged::Read { from, .. }
+            | Staged::Bound { from, .. }
             | Staged::Zip { from, .. } => from,
         }
     }
@@ -354,10 +417,95 @@ impl Staged {
             Staged::Memory { metrics, .. }
             | Staged::Parts { metrics, .. }
             | Staged::Read { metrics, .. }
+            | Staged::Bound { metrics, .. }
             | Staged::Zip { metrics, .. } => metrics,
         }
     }
 }
+
+/// What a large object's stage or put has done so far (plan.md V6), kept in the object's
+/// SQLite after each part (`Db::put_partial`; the parts uploaded by `Db::put_part`), so one
+/// object takes as many turns and alarms as it needs, and a lost isolate loses at most the
+/// part under way. A stage's hashes are kept as their midstates (`content::Sha256State`,
+/// `Blake3State`), over exactly the bytes uploaded or read so far.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+enum Partial {
+    /// Being read in parts of `part` and hashed: into a stage (its key and multipart upload),
+    /// or, in a dry run or from an imported bucket, held nowhere.
+    Stage {
+        part: u64,
+        /// The bytes read, hashed (and staged) so far: a whole number of parts.
+        offset: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stage: Option<(String, String)>,
+        sha256: Sha256State,
+        blake3: Blake3State,
+        mime: String,
+        kind: Kind,
+        /// An imported bucket's object: the ETag it is read at.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        etag: Option<String>,
+        /// The time its earlier turns took.
+        #[serde(default)]
+        ms: u64,
+    },
+    /// Read and hashed: what its put takes, staged at `stage`, or from an imported bucket at
+    /// `etag`, or neither in a dry run.
+    Staged {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stage: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        etag: Option<String>,
+        metrics: Metrics,
+        /// The time its stage's turns took before its last.
+        #[serde(default)]
+        ms: u64,
+    },
+    /// Being put to `key` in parts of `part` through multipart upload `upload`: from the stage,
+    /// its bytes hashed again on the way (`sha256`), or piped from an imported bucket.
+    Put {
+        key: String,
+        upload: String,
+        part: u64,
+        offset: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sha256: Option<Sha256State>,
+        #[serde(default)]
+        ms: u64,
+    },
+}
+
+/// The slot of an object's put among its partials (its stage's is the key).
+fn put_slot(name: &str) -> String {
+    format!("{name}\0put")
+}
+
+/// What a source is read through: S3, or an imported bucket's binding.
+enum Src<'j> {
+    S3(&'j pigeon_buckets_s3::Source),
+    R2(&'j R2Source),
+}
+
+/// How the slice treats a run, by its source: an S3 source's limits, or an imported bucket's
+/// (plan.md S2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tuned {
+    /// Objects undecided at once: [`WINDOW`], [`R2_WINDOW`].
+    pub window: u32,
+    /// Its slice: [`SLICE_MS`], [`R2_SLICE_MS`].
+    pub slice_ms: i64,
+    /// Large objects staged or put at once: [`together::LARGE_AT_ONCE`],
+    /// [`together::R2_LARGE_AT_ONCE`].
+    pub large_at_once: u32,
+}
+
+/// An imported bucket's limits (plan.md S2).
+pub const R2_TUNED: Tuned = Tuned {
+    window: R2_WINDOW,
+    slice_ms: R2_SLICE_MS,
+    large_at_once: together::R2_LARGE_AT_ONCE,
+};
 
 /// Where run `run` holds what it staged of `name` (an object's key, or a member's
 /// [`member_from`]): apart by run (a run id has no `/`), so the objects of a window
@@ -476,10 +624,13 @@ enum Did {
     Answer(Outcome),
     /// Step it with this at `wake_ms`, in a later alarm.
     Sleep(Outcome, i64),
+    /// Nothing to step it with: a large object gave its turn back (plan.md V6), and its effect
+    /// is asked again.
+    Later,
 }
 
 /// The `Importer` for one event: the space, its object's storage and the buckets.
-pub struct Host<'a, D, S, C, F, K> {
+pub struct Host<'a, D, S, C, F, K, O = NoObjects, I = NoImported> {
     /// The space's id: a job writing elsewhere is refused.
     pub space: &'a str,
     /// The space's selection of `buckets.hydrate`; none when it selects none.
@@ -540,6 +691,25 @@ pub struct Host<'a, D, S, C, F, K> {
     /// Manifest parts found already written with the same keys (0.13.3), by run: the lines
     /// the run decided again and the lines there, told to the run ([`Import::part_there`]).
     there: RefCell<Vec<PartThere>>,
+    /// The space's other `Importer` objects (plan.md V3): with them, a sharded run's shards
+    /// each step in an object of their own; without, here, as before 0.16.0.
+    pub objects: Option<&'a O>,
+    /// The space's imported buckets, through their bindings (plan.md S2).
+    pub imported: Option<&'a I>,
+    /// An imported bucket's limits: [`R2_TUNED`].
+    pub r2: Tuned,
+    /// The most parts one turn of a large object's stage or put does: [`PARTS_PER_TURN`].
+    pub parts_per_turn: u64,
+    /// An imported bucket's piped parts ([`PIPE_PART`]) and largest whole put
+    /// ([`PIPE_WHOLE_MAX`]).
+    pub pipe_part: u64,
+    pub pipe_whole_max: u64,
+    /// When the alarm's slices began: a large object's turn gives the slice back at its run's
+    /// slice end (plan.md V6).
+    slice_began: Cell<i64>,
+    /// The time earlier turns of an object's stage or put took, by [`held_key`], given to its
+    /// timing when it ends.
+    carried: RefCell<BTreeMap<String, u64>>,
 }
 
 /// A manifest part found already written with the same keys: its run, the lines asked to be
@@ -554,7 +724,8 @@ where
     F: Fetch,
     K: Clock,
 {
-    /// A host with the default slice and part sizes.
+    /// A host with the default slice and part sizes, every shard stepped here and no imported
+    /// bucket ([`Host::with`] gives it both).
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         space: &'a str,
@@ -594,16 +765,86 @@ where
             kept: RefCell::new(None),
             lost: None,
             there: RefCell::default(),
+            objects: None,
+            imported: None,
+            r2: R2_TUNED,
+            parts_per_turn: PARTS_PER_TURN,
+            pipe_part: PIPE_PART,
+            pipe_whole_max: PIPE_WHOLE_MAX,
+            slice_began: Cell::new(i64::MAX / 2),
+            carried: RefCell::default(),
+        }
+    }
+}
+
+impl<'a, D, S, C, F, K, O, I> Host<'a, D, S, C, F, K, O, I>
+where
+    D: Db,
+    S: Store,
+    C: Content,
+    F: Fetch,
+    K: Clock,
+    O: Objects,
+    I: Imported,
+{
+    /// This host with the space's other objects (plan.md V3) and its imported buckets
+    /// (plan.md S2).
+    pub fn with<O2: Objects, I2: Imported>(
+        self,
+        objects: Option<&'a O2>,
+        imported: Option<&'a I2>,
+    ) -> Host<'a, D, S, C, F, K, O2, I2> {
+        Host {
+            space: self.space,
+            selected: self.selected,
+            content_bucket: self.content_bucket,
+            db: self.db,
+            state: self.state,
+            content: self.content,
+            fetch: self.fetch,
+            clock: self.clock,
+            keys: self.keys,
+            missing: self.missing,
+            scratch: self.scratch,
+            chunk: self.chunk,
+            part_of: self.part_of,
+            slice_ms: self.slice_ms,
+            slice_effects: self.slice_effects,
+            keep_slices: self.keep_slices,
+            trace: self.trace,
+            fault: self.fault,
+            memory: self.memory,
+            subrequests: self.subrequests,
+            at_once: self.at_once,
+            large_at_once: self.large_at_once,
+            window: self.window,
+            measure: self.measure,
+            stage_max_ms: self.stage_max_ms,
+            kept: self.kept,
+            lost: self.lost,
+            there: self.there,
+            objects,
+            imported,
+            r2: self.r2,
+            parts_per_turn: self.parts_per_turn,
+            pipe_part: self.pipe_part,
+            pipe_whole_max: self.pipe_whole_max,
+            slice_began: self.slice_began,
+            carried: self.carried,
         }
     }
 
-    /// This host with its buckets and source counted, for the runs of one alarm.
-    fn counted<'b, S2, C2, F2>(
+    /// This host with its buckets, source and other objects counted, for the runs of one
+    /// alarm.
+    #[allow(clippy::type_complexity)]
+    fn counted<'b, S2, C2, F2, O2, I2>(
         &'b self,
         state: &'b S2,
         content: &'b C2,
         fetch: &'b F2,
-    ) -> Host<'b, D, S2, C2, F2, K> {
+        objects: Option<&'b O2>,
+        imported: Option<&'b I2>,
+    ) -> Host<'b, D, S2, C2, F2, K, O2, I2> {
         Host {
             space: self.space,
             selected: self.selected,
@@ -633,7 +874,35 @@ where
             kept: RefCell::new(None),
             lost: self.lost,
             there: RefCell::default(),
+            objects,
+            imported,
+            r2: self.r2,
+            parts_per_turn: self.parts_per_turn,
+            pipe_part: self.pipe_part,
+            pipe_whole_max: self.pipe_whole_max,
+            slice_began: Cell::new(i64::MAX / 2),
+            carried: RefCell::default(),
         }
+    }
+
+    /// The limits of `job`'s run: an imported bucket's ([`Host::r2`]), else this host's.
+    fn tuned(&self, job: &JobSpec) -> Tuned {
+        match job.source {
+            SourceSpec::R2(_) => self.r2,
+            _ => Tuned {
+                window: self.window,
+                slice_ms: self.slice_ms,
+                large_at_once: self.large_at_once,
+            },
+        }
+    }
+
+    /// Whether this object steps one shard of a run apart (plan.md V3).
+    fn shard_object(&self) -> bool {
+        self.db.is_shard_object().unwrap_or_else(|e| {
+            crate::log(&format!("import: {e}"));
+            false
+        })
     }
 
     /// Whether the space may run `job` here: a run id that names its keys, this space's content
@@ -657,10 +926,43 @@ where
         let Some(sel) = self.selected else {
             return Err(format!("{} does not select buckets.hydrate", self.space));
         };
-        let SourceSpec::S3(src) = &job.source else {
-            return Err("a hosted import reads an S3 bucket, not a local folder".into());
-        };
         let opt = |name: &str| sel.options.get(name).and_then(Value::as_str);
+        let src = match &job.source {
+            SourceSpec::S3(src) => src,
+            // An imported bucket (plan.md S2): bound to the Worker, and the one the selection
+            // names.
+            SourceSpec::R2(src) => {
+                if !self.imported.is_some_and(|i| i.has(&src.bucket)) {
+                    return Err(format!(
+                        "{} is not one of the space's imported buckets ([buckets] imported)",
+                        src.bucket
+                    ));
+                }
+                match opt("imported") {
+                    Some(want) if want == src.bucket => {}
+                    Some(want) => {
+                        return Err(format!(
+                            "the job reads {}; the space's selection names {want}",
+                            src.bucket
+                        ));
+                    }
+                    None => {
+                        return Err("the space's selection names no imported bucket".into());
+                    }
+                }
+                if let Some(prefix) = opt("prefix")
+                    && !src.prefix.starts_with(prefix)
+                {
+                    return Err(format!(
+                        "the job's prefix is not within the selection's ({prefix})"
+                    ));
+                }
+                return self.admit_dest(job);
+            }
+            SourceSpec::Local { .. } => {
+                return Err("a hosted import reads a bucket, not a local folder".into());
+            }
+        };
         for (name, have) in [
             ("source", src.account.as_str()),
             ("endpoint", src.endpoint.as_str()),
@@ -682,6 +984,11 @@ where
                 "the job's prefix is not within the selection's ({prefix})"
             ));
         }
+        self.admit_dest(job)
+    }
+
+    /// Whether `job` writes to the space's content bucket.
+    fn admit_dest(&self, job: &JobSpec) -> Result<(), String> {
         match self.content_bucket {
             Some(b) if b == job.dest.bucket => Ok(()),
             Some(b) => Err(format!(
@@ -697,6 +1004,14 @@ where
         if let Some(row) = self.db.row(run)?
             && row.shards > 1
         {
+            if row.apart {
+                // Each shard's object starts its own again (plan.md V3).
+                for shard in shard_ids(run, row.shards) {
+                    self.order(&shard, "/start").await;
+                }
+                self.refresh(run).await;
+                return Ok(format!("run {run}'s shards were told to start again"));
+            }
             for shard in shard_ids(run, row.shards) {
                 if let Some(mut r) = self.db.row(&shard)?
                     && r.status == Status::Idle
@@ -724,7 +1039,8 @@ where
             }
             return Ok(format!("run {run} is {}", row.status.word()));
         }
-        let Some((q, etag)) = get_json::<S, Queued>(self.state, &run_key(run)).await? else {
+        let Some((q, etag)) = get_json::<S, Queued>(self.state, &self.record_key(run)).await?
+        else {
             return Err(format!("no run {run} is kept"));
         };
         self.take(q, Some(etag), false).await
@@ -745,7 +1061,8 @@ where
             }
             Some(row) => Ok(format!("run {run} is {}", row.status.word())),
             None => {
-                let Some((q, etag)) = get_json::<S, Queued>(self.state, &run_key(run)).await?
+                let Some((q, etag)) =
+                    get_json::<S, Queued>(self.state, &self.record_key(run)).await?
                 else {
                     return Err(format!("no run {run} is kept"));
                 };
@@ -765,6 +1082,14 @@ where
         let Some(row) = self.db.row(run)? else {
             return self.stop(run).await;
         };
+        if row.shards > 1 && row.apart {
+            self.stop_shards(&row).await?;
+            for shard in shard_ids(run, row.shards) {
+                self.order(&shard, "/halt").await;
+            }
+            self.refresh(run).await;
+            return Ok(format!("run {run}'s shards were told to stop now"));
+        }
         if row.shards > 1 {
             self.stop_shards(&row).await?;
             let mut n = 0;
@@ -784,6 +1109,28 @@ where
             return Ok(format!("run {run} stopped now"));
         }
         Ok(format!("run {run} is {}", row.status.word()))
+    }
+
+    /// Where `run`'s record is kept, for an order: at `shard_key` in a shard's object (plan.md
+    /// V3), else at `run_key`.
+    fn record_key(&self, run: &str) -> String {
+        if self.shard_object() {
+            shard_key(run)
+        } else {
+            run_key(run)
+        }
+    }
+
+    /// Gives the object of shard `shard` an order (plan.md V3); a failure is logged: the
+    /// space's object asks again at its next look ([`Host::refresh_or`]).
+    async fn order(&self, shard: &str, path: &str) {
+        let Some(o) = self.objects else {
+            return;
+        };
+        match o.shard(shard, path).await {
+            Ok(said) => crate::log(&format!("import {shard}: {path}: {said}")),
+            Err(e) => crate::log(&format!("import {shard}: {path} was not told: {e}")),
+        }
     }
 
     /// Keeps one running run `stopped` now: [`Host::halt`].
@@ -902,6 +1249,10 @@ where
     /// `stopping`. A record whose etag is the one last seen is not read again; the others are
     /// read all at once, then taken in turn.
     pub async fn pick_up(&self) -> Result<(), String> {
+        // A shard's object takes only the orders the space's gives it (plan.md V3).
+        if self.shard_object() {
+            return Ok(());
+        }
         // Both prefixes listed at once (plan.md V5).
         let (runs, shards) = join(self.state.list(RUNS), self.state.list(SHARDS)).await;
         let listed: Vec<(&str, crate::store::Listed)> = (runs?.into_iter().map(|l| (RUNS, l)))
@@ -917,6 +1268,13 @@ where
             else {
                 continue;
             };
+            // A shard stepping in an object of its own is that object's (plan.md V3).
+            if *prefix == SHARDS
+                && let Some(parent) = parent_of(run)
+                && self.db.row(parent)?.is_some_and(|r| r.apart)
+            {
+                continue;
+            }
             let row = self.db.row(run)?;
             if row
                 .as_ref()
@@ -989,7 +1347,15 @@ where
                 pigeon_kit::env::format_time(at)
             ));
         }
-        let mut host = self.counted(&state, &content, &fetch);
+        let objects = self.objects.map(|o| Counted::new(o, &t.sent));
+        let imported = self.imported.map(|i| Counted::new(i, &t.sent));
+        let mut host = self.counted(
+            &state,
+            &content,
+            &fetch,
+            objects.as_ref(),
+            imported.as_ref(),
+        );
         host.lost = lost;
         let next = host.step_due(&t).await;
         if let Err(e) = self.db.alarm_ended(self.clock.now_ms()) {
@@ -1012,7 +1378,7 @@ where
             crate::log(&format!("import: kept runs not read: {e}"));
         }
         let start = self.clock.now_ms();
-        let deadline = start + self.slice_ms;
+        self.slice_began.set(start);
         let mut due: Vec<RunRow> = self
             .db
             .rows()?
@@ -1048,7 +1414,7 @@ where
             futures_util::future::join_all(due.into_iter().map(|row| async move {
                 let run = row.run.clone();
                 let parent = row.parent.clone();
-                let kept = match self.slice(row, deadline, t).await {
+                let kept = match self.slice(row, start, t).await {
                     Ok(kept) => kept,
                     Err(e) => {
                         crate::log(&format!("import {run}: {e}"));
@@ -1066,13 +1432,31 @@ where
             self.refresh(p).await;
         }
         *self.kept.borrow_mut() = None;
-        let now = self.clock.now_ms();
-        let next = self
+        // The runs whose shards step apart (plan.md V3): summed, and each shard's object told
+        // again what its record says and woken.
+        let apart: Vec<String> = self
             .db
             .rows()?
+            .into_iter()
+            .filter(|r| r.apart && r.status == Status::Running)
+            .map(|r| r.run)
+            .collect();
+        for p in &apart {
+            if let Err(e) = self.refresh_or(p, true).await {
+                crate::log(&format!("import {p}: its shards were not summed: {e}"));
+            }
+        }
+        let now = self.clock.now_ms();
+        let rows = self.db.rows()?;
+        let next = rows
             .iter()
             .filter(|r| r.steps())
             .map(|r| r.wake_ms.unwrap_or(now).max(now))
+            .chain(
+                rows.iter()
+                    .filter(|r| r.apart && r.status == Status::Running)
+                    .map(|_| now + APART_WATCH_MS),
+            )
             .min();
         Ok(next.unwrap_or(now + SWEEP_MS))
     }
@@ -1173,12 +1557,15 @@ where
     /// Steps one run until it ends, sleeps, or the slice is spent. Whether its record was
     /// kept: when its status changed, and for a running run every [`Host::keep_slices`] slices
     /// or [`KEEP_MS`], or when it goes to sleep; its snapshot is saved every slice.
-    async fn slice(&self, mut row: RunRow, deadline: i64, t: &Together) -> Result<bool, String> {
+    async fn slice(&self, mut row: RunRow, start: i64, t: &Together) -> Result<bool, String> {
         let Some(mut run) = self.load(&mut row).await? else {
             // Failed or idle: kept so.
             return Ok(true);
         };
-        run.machine.set_width(self.window);
+        // Its source's limits (plan.md S2).
+        let tuned = self.tuned(&run.machine.job);
+        let deadline = start + tuned.slice_ms;
+        run.machine.set_width(tuned.window);
         if let Some(at) = self.lost {
             note_alarm_lost(&mut run.machine.timings, at);
         }
@@ -1309,7 +1696,7 @@ where
                         .any(|e| matches!(e, Effect::Ask(a) if self.is_large(a)));
                     if large
                         && !t
-                            .take_large(self.large_at_once, || self.clock.now_ms() >= deadline)
+                            .take_large(tuned.large_at_once, || self.clock.now_ms() >= deadline)
                             .await
                     {
                         t.sent_for(est);
@@ -1343,6 +1730,9 @@ where
                     t.sent_for(est);
                     match did {
                         Did::Answer(o) => outcome = Some(o),
+                        // A large object's turn given back (plan.md V6): asked again in the
+                        // next slice.
+                        Did::Later => break None,
                         Did::Sleep(o, wake) => {
                             row.answer = serde_json::to_string(&o).ok();
                             row.wake_ms = Some(wake);
@@ -1466,7 +1856,12 @@ where
                     };
                     let now = self.clock.now_ms();
                     busy.end(now);
-                    let ms = u64::try_from(now.saturating_sub(at)).unwrap_or(0);
+                    if matches!(&done, Err(p) if is_later(p)) {
+                        return Did::Later;
+                    }
+                    let ms = u64::try_from(now.saturating_sub(at))
+                        .unwrap_or(0)
+                        .saturating_add(self.carried_of(&run.machine.job.run, ask));
                     let bytes = done.as_ref().map_or(0, |(_, n)| *n);
                     run.machine.timed(self.timed_as(ask, bytes), ms, bytes);
                     self.tell_parts_there(run);
@@ -1524,7 +1919,9 @@ where
             let large = self.is_large(&ask);
             if large
                 && !t
-                    .take_large(self.large_at_once, || self.clock.now_ms() >= deadline)
+                    .take_large(self.tuned(job).large_at_once, || {
+                        self.clock.now_ms() >= deadline
+                    })
                     .await
             {
                 t.sent_for(est);
@@ -1569,6 +1966,15 @@ where
             }
             t.observe(self.held_all());
             t.sent_for(est);
+            // A large object's turn given back (plan.md V6): asked again in the next slice.
+            if matches!(&done, Err(p) if is_later(p)) {
+                return Flown {
+                    ask,
+                    done: None,
+                    ms,
+                };
+            }
+            let ms = ms.saturating_add(self.carried_of(&job.run, &ask));
             Flown {
                 ask,
                 done: Some(done),
@@ -1653,6 +2059,8 @@ where
         let mut row = RunRow::running(&parent, self.clock.now_ms());
         row.etag = etag;
         row.shards = n;
+        // Each shard in an object of its own (plan.md V3), when the space has them.
+        row.apart = self.objects.is_some() && !self.shard_object();
         if let Err(why) = admitted {
             row.status = Status::Failed;
             row.error = Some(why.clone());
@@ -1669,6 +2077,10 @@ where
         self.db.put_row(&row)?;
         self.keep(&parent, Status::Running, None, None).await;
         for (s, _) in shards {
+            if row.apart {
+                self.order(&s.run, "/start").await;
+                continue;
+            }
             let said = self.take_one(s, None, stopping).await?;
             crate::log(&format!("import: {said}"));
         }
@@ -1744,6 +2156,9 @@ where
             if let Err(e) = r {
                 crate::log(&format!("import {shard}: its stop was not kept: {e}"));
             }
+            if row.apart {
+                self.order(&shard, "/stop").await;
+            }
         }
         Ok(())
     }
@@ -1755,12 +2170,15 @@ where
     /// owner abandoned stays so. Logged when it is not kept: the next alarm that keeps a
     /// shard's record sums them again.
     pub async fn refresh(&self, parent: &str) {
-        if let Err(e) = self.refresh_or(parent).await {
+        if let Err(e) = self.refresh_or(parent, false).await {
             crate::log(&format!("import {parent}: its shards were not summed: {e}"));
         }
     }
 
-    async fn refresh_or(&self, parent: &str) -> Result<(), String> {
+    /// With `watch`, each shard stepping in an object of its own (plan.md V3) is told again
+    /// what its record says (`/start` while queued, `/stop` while stopping) or woken while it
+    /// runs (`/wake`): an order lost is not lost, and an alarm lost is set again.
+    async fn refresh_or(&self, parent: &str, watch: bool) -> Result<(), String> {
         let Some(mut row) = self.db.row(parent)? else {
             return Ok(());
         };
@@ -1791,10 +2209,23 @@ where
         for (shard, kept) in ids.into_iter().zip(records) {
             let kept = kept?;
             let in_db = self.db.row(&shard)?.map(|r| r.status);
+            // A shard stepping apart: as its record says (plan.md V3).
+            let recorded = kept.as_ref().and_then(|q| Status::from_word(&q.status));
             let status = match &kept {
                 Some(q) if q.status == Status::Abandoned.word() => Status::Abandoned,
-                _ => in_db.unwrap_or(Status::Queued),
+                _ => in_db.or(recorded).unwrap_or(Status::Queued),
             };
+            if watch && row.apart {
+                let path = match status {
+                    Status::Queued => Some("/start"),
+                    Status::Stopping => Some("/stop"),
+                    Status::Running => Some("/wake"),
+                    _ => None,
+                };
+                if let Some(path) = path {
+                    self.order(&shard, path).await;
+                }
+            }
             statuses.push(status);
             if let Some(q) = kept {
                 done += q.progress.as_ref().map_or(0, |p| p.done);
@@ -1909,6 +2340,10 @@ where
                         .any(|k| scratch.get(k).is_some_and(|s| s.from() == from));
                     return (if held { 0 } else { self.chunk }, from);
                 }
+                // An imported bucket's is piped (plan.md S2): none held.
+                Ask::Put { from, .. } if matches!(job.source, SourceSpec::R2(_)) => {
+                    return (0, from);
+                }
                 Ask::Put { from, size, .. } if *size >= self.chunk => return (parts(*size), from),
                 _ => {}
             }
@@ -1935,11 +2370,12 @@ where
     /// if the isolate lost it). Parts are the object's own ([`Host::part_of`], plan.md V2).
     /// The index is SQLite: none.
     pub fn subrequests_of(&self, job: &JobSpec, effects: &[Effect]) -> u32 {
-        let parts = |size: u64| {
-            u32::try_from(size / (self.part_of)(size).max(1))
-                .unwrap_or(u32::MAX)
-                .saturating_add(1)
+        // One turn's parts at most (plan.md V6).
+        let turn = |n: u64| {
+            u32::try_from(n.min(self.parts_per_turn).saturating_add(1)).unwrap_or(u32::MAX)
         };
+        let parts = |size: u64| turn(size / (self.part_of)(size).max(1));
+        let r2 = matches!(job.source, SourceSpec::R2(_));
         effects
             .iter()
             .map(|e| match e {
@@ -1952,20 +2388,22 @@ where
                         member: Some(_), ..
                     } => 2,
                     Ask::Stage { size, .. } if *size < self.chunk => 1,
-                    Ask::Stage { size, .. } if job.dry_run => parts(*size).saturating_add(1),
+                    Ask::Stage { size, .. } if job.dry_run || r2 => parts(*size).saturating_add(1),
                     Ask::Stage { size, .. } => parts(*size).saturating_mul(2).saturating_add(4),
                     Ask::Put { size, .. } if *size < self.chunk => 4,
+                    Ask::Put { size, .. } if r2 && *size <= self.pipe_whole_max => 4,
+                    Ask::Put { size, .. } if r2 => turn(size / self.pipe_part.max(1))
+                        .saturating_mul(2)
+                        .saturating_add(6),
                     Ask::Put { size, .. } => parts(*size).saturating_mul(3).saturating_add(6),
                 },
             })
             .fold(0u32, u32::saturating_add)
     }
 
-    fn source<'j>(&self, job: &'j JobSpec) -> Result<&'j pigeon_buckets_s3::Source, Problems> {
-        match &job.source {
-            SourceSpec::S3(s) => Ok(s),
-            SourceSpec::Local { .. } => Err(problem("a hosted import reads an S3 bucket")),
-        }
+    /// The space's object, when this one steps a shard apart (plan.md V3).
+    fn space_object(&self) -> Option<&'a O> {
+        self.objects.filter(|_| self.shard_object())
     }
 
     fn s3(&self) -> S3<'_, F> {
@@ -1988,7 +2426,33 @@ where
                 token,
                 max_keys,
             } => {
-                let src = self.source(job)?;
+                let src = match self.src(job)? {
+                    Src::S3(s) => s,
+                    Src::R2(s) => {
+                        if (account, bucket, prefix) != (&s.account, &s.bucket, &s.prefix) {
+                            return Err(problem("a listing of another source than the job's"));
+                        }
+                        let (objects, next) = self
+                            .imported()?
+                            .list(
+                                bucket,
+                                prefix,
+                                after.as_deref(),
+                                token.as_deref(),
+                                *max_keys,
+                            )
+                            .await
+                            .map_err(problem)?;
+                        // Its bytes as a listing's: about its keys and ETags.
+                        let read = objects
+                            .iter()
+                            .map(|o: &pigeon_buckets::Object| {
+                                (o.key.len() + o.etag.len() + 64) as u64
+                            })
+                            .sum();
+                        return Ok((Some(Answer::Listed { objects, next }), read));
+                    }
+                };
                 if (account, bucket, prefix) != (&src.account, &src.bucket, &src.prefix) {
                     return Err(problem("a listing of another source than the job's"));
                 }
@@ -2009,6 +2473,13 @@ where
                 bucket,
                 keys,
             } => {
+                // A shard's object reads the space's index (plan.md V3).
+                if let Some(o) = self.space_object() {
+                    let asked = json!({ "account": account, "bucket": bucket, "keys": keys });
+                    let v = o.space("/lookup", &asked).await.map_err(problem)?;
+                    let known = serde_json::from_value(v).map_err(|e| problem(e.to_string()))?;
+                    return Ok((Some(Answer::Known { known }), 0));
+                }
                 let mut known = BTreeMap::new();
                 for batch in keys.chunks(LOOKUP_BATCH) {
                     known.extend(self.db.lookup(account, bucket, batch).map_err(problem)?);
@@ -2130,6 +2601,16 @@ where
         for held in gone {
             self.drop_staged(run, held).await;
         }
+        // And what large objects' stages and puts had done so far (plan.md V6).
+        let slots = self.db.partials(run).unwrap_or_else(|e| {
+            crate::log(&format!("import {run}: {e}"));
+            Vec::new()
+        });
+        for slot in slots {
+            if which(slot.split('\0').next().unwrap_or(&slot)) {
+                self.forget(run, &slot).await;
+            }
+        }
     }
 
     /// Lets go of one entry `name` of `run` (and its stage).
@@ -2149,15 +2630,173 @@ where
         }
     }
 
+    /// What `job` reads its objects from: an S3 bucket, or an imported bucket (plan.md S2).
+    fn src<'j>(&self, job: &'j JobSpec) -> Result<Src<'j>, Problems> {
+        match &job.source {
+            SourceSpec::S3(s) => Ok(Src::S3(s)),
+            SourceSpec::R2(s) => Ok(Src::R2(s)),
+            SourceSpec::Local { .. } => Err(problem("a hosted import reads a bucket")),
+        }
+    }
+
+    /// The space's imported buckets, or why there are none.
+    fn imported(&self) -> Result<&'a I, Problems> {
+        self.imported
+            .ok_or_else(|| problem("the Worker binds no imported bucket"))
+    }
+
+    /// `want` bytes of `key` from `at` (fewer at its end, none past it), and, from an imported
+    /// bucket, the ETag read (held to `etag` when given: an object changed since is refused).
+    /// With `again`, a failed read is tried again in place, up to [`RANGE_RETRIES`] times,
+    /// paused as the machine pauses a failed effect (0.13.3), unless the turn that `began` is
+    /// past [`Host::stage_max_ms`].
+    #[allow(clippy::too_many_arguments)]
+    async fn read_range(
+        &self,
+        src: &Src<'_>,
+        key: &str,
+        etag: Option<&str>,
+        at: u64,
+        want: u64,
+        began: i64,
+        again: bool,
+    ) -> Result<(Vec<u8>, Option<String>), Problems> {
+        if want == 0 {
+            return Ok((Vec::new(), etag.map(str::to_owned)));
+        }
+        let env = self.clock.env();
+        let mut tries = 0;
+        loop {
+            let got = match src {
+                Src::S3(s) => self
+                    .s3()
+                    .read(&env, s, key, at, want)
+                    .await
+                    .map(|b| (b.unwrap_or_default(), None)),
+                Src::R2(s) => match self.imported() {
+                    Ok(i) => i
+                        .read(&s.bucket, key, etag, at, want)
+                        .await
+                        .map(|g| match g {
+                            Some((b, e)) => (b, Some(e)),
+                            None => (Vec::new(), etag.map(str::to_owned)),
+                        })
+                        .map_err(problem),
+                    Err(p) => Err(p),
+                },
+            };
+            match got {
+                Ok(g) => return Ok(g),
+                Err(p) if again && tries < RANGE_RETRIES && !self.late(began) => {
+                    let pauses = pigeon_buckets_hydrate::BACKOFF_MS;
+                    let ms = pauses[tries.min(pauses.len() - 1)];
+                    crate::log(&format!(
+                        "import: a range of {key} at {at} is read again in {ms} ms: {p}"
+                    ));
+                    self.fetch.pause(ms).await;
+                    tries += 1;
+                }
+                Err(p) => return Err(p),
+            }
+        }
+    }
+
+    /// What `run`'s stage or put at `slot` has done so far (plan.md V6).
+    fn partial(&self, run: &str, slot: &str) -> Result<Option<Partial>, Problems> {
+        let Some(text) = self.db.partial(run, slot).map_err(problem)? else {
+            return Ok(None);
+        };
+        match serde_json::from_str(&text) {
+            Ok(p) => Ok(Some(p)),
+            Err(e) => {
+                // One that does not read is started again.
+                crate::log(&format!("import {run}: a partial does not read: {e}"));
+                Ok(None)
+            }
+        }
+    }
+
+    fn put_partial(&self, run: &str, slot: &str, p: &Partial) -> Result<(), Problems> {
+        let text = serde_json::to_string(p).map_err(|e| problem(e.to_string()))?;
+        self.db.put_partial(run, slot, Some(&text)).map_err(problem)
+    }
+
+    /// Forgets what `run` had done at `slot`: its multipart upload aborted, its stage deleted.
+    async fn forget(&self, run: &str, slot: &str) {
+        let gone = match self.partial(run, slot) {
+            Ok(Some(Partial::Stage {
+                stage: Some((key, upload)),
+                ..
+            }))
+            | Ok(Some(Partial::Put { key, upload, .. })) => {
+                self.content.abort_multipart(&key, &upload).await
+            }
+            Ok(Some(Partial::Staged {
+                stage: Some(key), ..
+            })) => self.content.delete(&key).await,
+            _ => Ok(()),
+        };
+        if let Err(e) = gone {
+            crate::log(&format!(
+                "import {run}: a stage or upload was not let go of: {e}"
+            ));
+        }
+        if let Err(e) = self.db.put_partial(run, slot, None) {
+            crate::log(&format!("import {run}: {e}"));
+        }
+    }
+
+    /// Keeps the time earlier turns of the object at `slot` took, for its timing.
+    fn carry(&self, slot: &str, ms: u64) {
+        if ms > 0 {
+            self.carried.borrow_mut().insert(slot.to_owned(), ms);
+        }
+    }
+
+    /// The time earlier turns of `ask`'s object took (plan.md V6), given once.
+    fn carried_of(&self, run: &str, ask: &Ask) -> u64 {
+        let key = match ask {
+            Ask::Stage {
+                key, member: None, ..
+            } => key,
+            Ask::Put {
+                from, member: None, ..
+            } => from,
+            _ => return 0,
+        };
+        self.carried
+            .borrow_mut()
+            .remove(&held_key(run, key))
+            .unwrap_or(0)
+    }
+
+    /// Whether a large object's turn that `began`, `parts` parts in, gives the slice back
+    /// (plan.md V6): at [`Host::parts_per_turn`], at its run's slice end, or past
+    /// [`Host::stage_max_ms`]. A turn does one part at least.
+    fn turn_over(&self, job: &JobSpec, parts: u64, began: i64) -> bool {
+        let end = self
+            .slice_began
+            .get()
+            .saturating_add(self.tuned(job).slice_ms);
+        parts >= 1
+            && (parts >= self.parts_per_turn || self.clock.now_ms() >= end || self.late(began))
+    }
+
     /// Reads `key` from the source and hashes it (SHA-256 and BLAKE3): in memory up to
-    /// [`Host::chunk`], else into parts at its [`stage_key`], of [`Host::part_of`] `size` (its
-    /// listed size: so the parts are the same whenever it is staged again). With `print`, a
-    /// text held in memory gets its SimHash too (one staged in parts does not: it is never
-    /// held whole).
+    /// [`Host::chunk`], else in parts of [`Host::part_of`] `size` (its listed size: so the
+    /// parts are the same whenever it is staged again), into a multipart upload at its
+    /// [`stage_key`] ([`Host::stage_on`]). With `print`, a text held in memory gets its
+    /// SimHash too (one staged in parts does not: it is never held whole).
+    ///
+    /// A large object goes on across turns and alarms (plan.md V6): what it has done is kept
+    /// after each part, and a stage asked again goes on from there; one read and hashed
+    /// already is taken as it is, without reading the source again.
     ///
     /// A dry run reads a larger object in ranges and hashes it without staging it
     /// ([`Staged::Read`]): it never puts or opens one, and the metrics are the same, so the
-    /// machine answers as it would have, and nothing is written under [`STAGE`].
+    /// machine answers as it would have, and nothing is written under [`STAGE`]. An imported
+    /// bucket's larger object is not staged either ([`Staged::Bound`]): its put pipes the
+    /// source (plan.md S2).
     async fn stage(
         &self,
         job: &JobSpec,
@@ -2168,18 +2807,31 @@ where
     ) -> Result<Metrics, Problems> {
         let run = &job.run;
         let slot = held_key(run, key);
+        let src = self.src(job)?;
+        match self.partial(run, key)? {
+            Some(Partial::Staged {
+                stage,
+                etag,
+                metrics,
+                ..
+            }) => {
+                let held = staged_from(key, stage, etag, metrics.clone());
+                self.scratch.borrow_mut().insert(slot, held);
+                return Ok(metrics);
+            }
+            Some(p @ Partial::Stage { .. }) => {
+                return self.stage_on(job, &src, key, p, Vec::new(), began).await;
+            }
+            Some(Partial::Put { .. }) | None => {}
+        }
         self.drop_entry(run, &slot).await;
-        let src = self.source(job)?;
-        let s3 = self.s3();
-        let env = self.clock.env();
-        let first = s3
-            .read(&env, src, key, 0, self.chunk)
-            .await?
-            .unwrap_or_default();
-        let mut hasher = Hashes::default();
-        hasher.update(&first);
+        let (first, etag) = self
+            .read_range(&src, key, None, 0, self.chunk, began, false)
+            .await?;
         let (mime, kind) = sniff(&first[..first.len().min(pigeon_content::SNIFF_BYTES)]);
         if (first.len() as u64) < self.chunk {
+            let mut hasher = Hashes::default();
+            hasher.update(&first);
             let mut metrics = hasher.metrics(first.len() as u64, mime, kind);
             if print {
                 metrics.simhash = fingerprint(kind, &first);
@@ -2195,129 +2847,81 @@ where
             return Ok(metrics);
         }
         let part = (self.part_of)(size).max(1);
-        if job.dry_run {
-            let (size, _) = self
-                .stage_parts(src, (key, size), part, None, first, &mut hasher, began)
-                .await?;
-            let metrics = hasher.metrics(size, mime, kind);
-            self.scratch.borrow_mut().insert(
-                slot,
-                Staged::Read {
-                    from: key.to_owned(),
-                    metrics: metrics.clone(),
-                },
-            );
-            return Ok(metrics);
-        }
-        let stage = stage_key(run, key);
-        let upload = self
-            .content
-            .start_multipart(&stage, "application/octet-stream", None, None)
-            .await
-            .map_err(problem)?;
-        let parts = self
-            .stage_parts(
-                src,
-                (key, size),
-                part,
-                Some((&stage, &upload)),
-                first,
-                &mut hasher,
-                began,
-            )
-            .await;
-        let (size, parts) = match parts {
-            Ok(p) => p,
-            Err(e) => {
-                if let Err(x) = self.content.abort_multipart(&stage, &upload).await {
-                    crate::log(&format!("import {run}: stage not aborted: {x}"));
-                }
-                return Err(e);
-            }
+        let stage = if job.dry_run || matches!(src, Src::R2(_)) {
+            None
+        } else {
+            let at = stage_key(run, key);
+            let upload = self
+                .content
+                .start_multipart(&at, "application/octet-stream", None, None)
+                .await
+                .map_err(problem)?;
+            Some((at, upload))
         };
-        self.content
-            .complete_multipart(&stage, &upload, parts)
-            .await
-            .map_err(problem)?;
-        let metrics = hasher.metrics(size, mime, kind);
-        self.scratch.borrow_mut().insert(
-            slot,
-            Staged::Parts {
-                from: key.to_owned(),
-                key: stage,
-                metrics: metrics.clone(),
-            },
-        );
-        Ok(metrics)
+        let (sha256, blake3) = Hashes::default().states();
+        let p = Partial::Stage {
+            part,
+            offset: 0,
+            stage,
+            sha256,
+            blake3,
+            mime,
+            kind,
+            etag,
+            ms: 0,
+        };
+        self.put_partial(run, key, &p)?;
+        self.stage_on(job, &src, key, p, first, began).await
     }
 
-    /// Reads the rest of `key` after `first` (a whole [`Host::chunk`], already hashed) and
-    /// cuts it into parts of `part` bytes, the last shorter, hashing each range in order as it
-    /// is read: with `into`, a stage and its upload, each part is uploaded while the range
-    /// that makes up the next is read (plan.md T3: two parts in hand at most, the one going
-    /// up and the one coming down; `first` is two 8 MiB parts, plan.md V2); without (a dry
-    /// run), it is dropped once hashed. A read shorter than asked is the object's last. Both
-    /// futures are awaited to the end before a failure is answered, so the caller's abort
-    /// comes after the last part. Answers the size and the parts uploaded.
-    ///
-    /// Two limits (0.13.3): before each part, the time since `began` (the stage's, or its
-    /// put's): at [`Host::stage_max_ms`] it is given up as too slow ([`too_slow`]); and a range
-    /// that fails is tried again in place, up to [`RANGE_RETRIES`] times, paused as the
-    /// machine pauses a failed effect, so the object is not started again for it.
-    #[allow(clippy::too_many_arguments)]
-    async fn stage_parts(
+    /// Goes on with stage `p` of `key` (plan.md V6): reads from its offset (after `held`, read
+    /// already) in parts of its part size, the last shorter, each part hashed then uploaded
+    /// while the range that makes up the next is read (plan.md T3: two parts in hand at most);
+    /// without a stage (a dry run, an imported bucket) dropped once hashed. A read shorter than
+    /// asked is the object's last. What it has done is kept after each part: the offset, the
+    /// hashes' midstates over exactly the bytes before it, and the part's etag
+    /// (`Db::put_part`). At [`Host::turn_over`] it gives the slice back ([`LATER`]); the
+    /// bytes read past its offset are read again in its next turn. A failure keeps what it
+    /// had done: the machine's try again goes on from there.
+    async fn stage_on(
         &self,
-        src: &pigeon_buckets_s3::Source,
-        (key, listed): (&str, u64),
-        part: u64,
-        into: Option<(&str, &str)>,
-        first: Vec<u8>,
-        hasher: &mut Hashes,
+        job: &JobSpec,
+        src: &Src<'_>,
+        key: &str,
+        p: Partial,
+        mut held: Vec<u8>,
         began: i64,
-    ) -> Result<(u64, Vec<(u16, String)>), Problems> {
-        let s3 = self.s3();
-        let env = self.clock.env();
-        let read = |at: u64, want: u64| {
-            let env = &env;
-            let s3 = &s3;
-            async move {
-                if want == 0 {
-                    return Ok(None);
-                }
-                let mut tries = 0;
-                loop {
-                    match s3.read(env, src, key, at, want).await {
-                        Ok(b) => return Ok(Some((want, b.unwrap_or_default()))),
-                        Err(p) if tries < RANGE_RETRIES && !self.late(began) => {
-                            let pauses = pigeon_buckets_hydrate::BACKOFF_MS;
-                            let ms = pauses[tries.min(pauses.len() - 1)];
-                            crate::log(&format!(
-                                "import: a range of {key} at {at} is read again in {ms} ms: {p}"
-                            ));
-                            self.fetch.pause(ms).await;
-                            tries += 1;
-                        }
-                        Err(p) => return Err(p),
-                    }
-                }
-            }
+    ) -> Result<Metrics, Problems> {
+        let Partial::Stage {
+            part,
+            mut offset,
+            stage,
+            sha256,
+            blake3,
+            mime,
+            kind,
+            etag,
+            ms: earlier,
+        } = p
+        else {
+            return Err(problem("not a stage under way"));
         };
-        let mut parts = Vec::new();
-        let mut size = first.len() as u64;
-        let mut more = size >= self.chunk;
-        let mut held = first;
-        let mut number = 0u16;
-        loop {
-            if self.late(began) {
-                return Err(too_slow("staged", key, listed, self.stage_max_ms));
-            }
-            // A part larger than the first read: filled before it goes up.
+        let run = &job.run;
+        let part = part.max(1);
+        let mut hasher = Hashes::restore(&sha256, &blake3)?;
+        let mut number = u16::try_from(offset / part)
+            .map_err(|_| problem(format!("more than {PARTS_MAX} parts")))?;
+        let mut read = offset + held.len() as u64;
+        let mut more = true;
+        let mut turn = 0u64;
+        let done = loop {
+            // A part larger than what is held: filled before it goes up.
             while more && (held.len() as u64) < part {
-                let Some((want, b)) = read(size, part - held.len() as u64).await? else {
-                    break;
-                };
-                hasher.update(&b);
-                size += b.len() as u64;
+                let want = part - held.len() as u64;
+                let (b, _) = self
+                    .read_range(src, key, etag.as_deref(), read, want, began, true)
+                    .await?;
+                read += b.len() as u64;
                 more = b.len() as u64 == want;
                 if b.is_empty() {
                     break;
@@ -2325,11 +2929,11 @@ where
                 held.extend_from_slice(&b);
             }
             if held.is_empty() {
-                break;
+                break true;
             }
             let rest = match usize::try_from(part) {
-                Ok(p) if held.len() > p => {
-                    let rest = held.split_off(p);
+                Ok(n) if held.len() > n => {
+                    let rest = held.split_off(n);
                     held.shrink_to_fit();
                     rest
                 }
@@ -2340,17 +2944,22 @@ where
                 .checked_add(1)
                 .filter(|n| u64::from(*n) <= PARTS_MAX)
                 .ok_or_else(|| problem(format!("more than {PARTS_MAX} parts")))?;
-            let want = if more {
+            hasher.update(&body);
+            let n = body.len() as u64;
+            turn += 1;
+            let over = (more || !held.is_empty()) && self.turn_over(job, turn, began);
+            let want = if more && !over {
                 part.saturating_sub(held.len() as u64)
             } else {
                 0
             };
-            let next = read(size, want);
-            let next = match into {
-                Some((stage, upload)) => {
+            let next = self.read_range(src, key, etag.as_deref(), read, want, began, true);
+            let next = match &stage {
+                Some((at, upload)) => {
                     let (sent, next) =
-                        join(self.content.upload_part(stage, upload, number, body), next).await;
-                    parts.push((number, sent.map_err(problem)?));
+                        join(self.content.upload_part(at, upload, number, body), next).await;
+                    let e = sent.map_err(problem)?;
+                    self.db.put_part(run, key, number, &e).map_err(problem)?;
                     next?
                 }
                 None => {
@@ -2358,22 +2967,64 @@ where
                     next.await?
                 }
             };
-            if let Some((want, b)) = next {
-                // Hashed after the ranges before it, so in order.
-                hasher.update(&b);
-                size += b.len() as u64;
-                more = b.len() as u64 == want;
-                if held.is_empty() {
-                    held = b;
-                } else {
-                    held.extend_from_slice(&b);
-                }
+            offset += n;
+            let (sha256, blake3) = hasher.states();
+            let spent = u64::try_from(self.clock.now_ms().saturating_sub(began)).unwrap_or(0);
+            self.put_partial(
+                run,
+                key,
+                &Partial::Stage {
+                    part,
+                    offset,
+                    stage: stage.clone(),
+                    sha256,
+                    blake3,
+                    mime: mime.clone(),
+                    kind,
+                    etag: etag.clone(),
+                    ms: earlier.saturating_add(spent),
+                },
+            )?;
+            if over {
+                break false;
             }
+            if want > 0 {
+                let (b, _) = next;
+                read += b.len() as u64;
+                more = b.len() as u64 == want;
+                held.extend_from_slice(&b);
+            }
+        };
+        if !done {
+            return Err(later());
         }
-        Ok((size, parts))
+        if let Some((at, upload)) = &stage {
+            let parts = self.db.parts(run, key).map_err(problem)?;
+            self.content
+                .complete_multipart(at, upload, parts)
+                .await
+                .map_err(problem)?;
+        }
+        let metrics = hasher.metrics(offset, mime, kind);
+        let stage = stage.map(|(at, _)| at);
+        self.put_partial(
+            run,
+            key,
+            &Partial::Staged {
+                stage: stage.clone(),
+                etag: etag.clone(),
+                metrics: metrics.clone(),
+                ms: earlier,
+            },
+        )?;
+        let slot = held_key(run, key);
+        self.carry(&slot, earlier);
+        let held = staged_from(key, stage, etag, metrics.clone());
+        self.scratch.borrow_mut().insert(slot, held);
+        Ok(metrics)
     }
 
-    /// Whether an object's stage or put that began at `began` is past [`Host::stage_max_ms`].
+    /// Whether an object's turn that began at `began` is past [`Host::stage_max_ms`].
     fn late(&self, began: i64) -> bool {
         self.clock.now_ms().saturating_sub(began) >= self.stage_max_ms
     }
@@ -2568,7 +3219,11 @@ where
     }
 
     /// Writes the staged object to `key`, create-only, carrying its SHA-256 and BLAKE3, and
-    /// checks it there. A `blake3` asked for must be the staged object's.
+    /// checks it there. A `blake3` asked for must be the staged object's. An object staged in
+    /// parts is copied in parts ([`Host::copy_parts`]); an imported bucket's large object is
+    /// piped from the source (plan.md S2): whole up to [`Host::pipe_whole_max`], R2 checking
+    /// its bytes against the SHA-256, else in parts ([`Host::pipe_parts`]). Both go on across
+    /// turns and alarms (plan.md V6).
     async fn put(
         &self,
         job: &JobSpec,
@@ -2591,6 +3246,12 @@ where
             )));
         }
         let b3 = b3.as_deref().or(blake3);
+        if staged.metrics().size != size {
+            return Err(problem(format!(
+                "{from} is {} bytes, not {size}",
+                staged.metrics().size
+            )));
+        }
         match staged {
             Staged::Read { .. } => {
                 return Err(problem(format!(
@@ -2619,21 +3280,49 @@ where
                 ref metrics,
                 ..
             } => {
-                if metrics.size != size {
-                    return Err(problem(format!(
-                        "{from} is {} bytes, not {size}",
-                        metrics.size
-                    )));
-                }
                 if self.content.head(key).await.map_err(problem)?.is_some() {
+                    self.forget(&job.run, &put_slot(from)).await;
                     return self.already(key, size, sha256, b3).await;
                 }
-                self.copy_parts(&stage, key, size, (sha256, b3), &metrics.mime, began)
-                    .await
-                    .map_err(|e| match e {
-                        Copied::TooSlow => too_slow("put", from, size, self.stage_max_ms),
-                        Copied::Failed(p) => p,
-                    })?;
+                self.copy_parts(
+                    job,
+                    from,
+                    &stage,
+                    key,
+                    size,
+                    (sha256, b3),
+                    &metrics.mime,
+                    began,
+                )
+                .await?;
+            }
+            Staged::Bound {
+                ref etag,
+                ref metrics,
+                ..
+            } => {
+                let Src::R2(src) = self.src(job)? else {
+                    return Err(problem(
+                        "an object bound to an imported bucket, read from S3",
+                    ));
+                };
+                if size <= self.pipe_whole_max {
+                    let made = self
+                        .imported()?
+                        .copy(&src.bucket, from, etag, key, &metrics.mime, sha256, b3)
+                        .await
+                        .map_err(problem)?;
+                    if !made {
+                        return self.already(key, size, sha256, b3).await;
+                    }
+                } else {
+                    if self.content.head(key).await.map_err(problem)?.is_some() {
+                        self.forget(&job.run, &put_slot(from)).await;
+                        return self.already(key, size, sha256, b3).await;
+                    }
+                    let to = (key, size, (sha256, b3), metrics.mime.as_str());
+                    self.pipe_parts(job, src, (from, etag), to, began).await?;
+                }
             }
         }
         self.already(key, size, sha256, b3).await?;
@@ -2648,30 +3337,84 @@ where
         Ok(())
     }
 
+    /// The multipart upload to `key` that `job`'s put of `from` goes on with (plan.md V6), in
+    /// parts of `part`, and how far it had come: the one under way, else a new one.
+    async fn upload_of(
+        &self,
+        job: &JobSpec,
+        from: &str,
+        (key, part): (&str, u64),
+        (sha256, blake3, mime): (&str, Option<&str>, &str),
+    ) -> Result<(String, u64, Option<Sha256State>, u64), Problems> {
+        let slot = put_slot(from);
+        match self.partial(&job.run, &slot)? {
+            Some(Partial::Put {
+                key: k,
+                upload,
+                part: p,
+                offset,
+                sha256,
+                ms,
+            }) if k == key && p == part => return Ok((upload, offset, sha256, ms)),
+            Some(_) => self.forget(&job.run, &slot).await,
+            None => {}
+        }
+        let upload = self
+            .content
+            .start_multipart(key, mime, Some(sha256), blake3)
+            .await
+            .map_err(problem)?;
+        Ok((upload, 0, None, 0))
+    }
+
     /// Copies the stage at `stage` to `key` part by part ([`Host::part_of`] `size`, plan.md
     /// V2), hashing on the way; completed only when the bytes are `sha256`'s. Part *n* goes up
     /// while part *n+1* of the stage is read (plan.md T3: two parts in hand at most). The
     /// content bucket is bound to the Worker as R2, which has no copy: the bytes cross the
-    /// network again (see plan.md, "Found on the way (T3)"). Given up before a part once
-    /// [`Host::stage_max_ms`] has passed since `began` (0.13.3), the upload aborted.
+    /// network again (see plan.md, "Found on the way (T3)"). It goes on across turns (plan.md
+    /// V6): the upload, its offset and the hash's midstate kept after each part, and the slice
+    /// given back at [`Host::turn_over`]. An upload whose bytes do not hash to `sha256` is
+    /// aborted; one that failed otherwise is kept for the machine's try again.
+    #[allow(clippy::too_many_arguments)]
     async fn copy_parts(
         &self,
+        job: &JobSpec,
+        from: &str,
         stage: &str,
         key: &str,
         size: u64,
         (sha256, blake3): (&str, Option<&str>),
         mime: &str,
         began: i64,
-    ) -> Result<(), Copied> {
-        let upload = self
-            .content
-            .start_multipart(key, mime, Some(sha256), blake3)
-            .await
-            .map_err(|e| Copied::Failed(problem(e)))?;
-        let slow = Cell::new(false);
-        let mut hasher = Sha256::new();
-        let mut parts = Vec::new();
+    ) -> Result<(), Problems> {
+        let run = &job.run;
+        let slot = put_slot(from);
         let part = (self.part_of)(size).max(1);
+        let (upload, mut offset, state, earlier) = self
+            .upload_of(job, from, (key, part), (sha256, blake3, mime))
+            .await?;
+        let mut hasher = match &state {
+            Some(s) => Sha256Hash::restore(s)?,
+            None => Sha256Hash::default(),
+        };
+        let keep = |offset: u64, hasher: &Sha256Hash| {
+            let spent = u64::try_from(self.clock.now_ms().saturating_sub(began)).unwrap_or(0);
+            self.put_partial(
+                run,
+                &slot,
+                &Partial::Put {
+                    key: key.to_owned(),
+                    upload: upload.clone(),
+                    part,
+                    offset,
+                    sha256: Some(hasher.state()),
+                    ms: earlier.saturating_add(spent),
+                },
+            )
+        };
+        if state.is_none() {
+            keep(0, &hasher)?;
+        }
         let read = |offset: u64| async move {
             let len = part.min(size - offset);
             let bytes = self.content.read(stage, offset, len).await?;
@@ -2680,55 +3423,115 @@ where
             }
             Ok(bytes)
         };
-        let copied: Result<(), String> = async {
-            let mut held = if size > 0 { Some(read(0).await?) } else { None };
-            let mut offset = 0u64;
-            let mut number = 1u16;
-            while let Some(bytes) = held.take() {
-                if self.late(began) {
-                    slow.set(true);
-                    return Err(format!("{key} was not put in time"));
+        let mut held = if offset < size {
+            Some(read(offset).await.map_err(problem)?)
+        } else {
+            None
+        };
+        let mut turn = 0u64;
+        while let Some(bytes) = held.take() {
+            hasher.update(&bytes);
+            let number = u16::try_from(offset / part + 1)
+                .map_err(|_| problem(format!("more than {PARTS_MAX} parts")))?;
+            let end = offset + bytes.len() as u64;
+            turn += 1;
+            let over = end < size && self.turn_over(job, turn, began);
+            let next = async {
+                if end < size && !over {
+                    read(end).await.map(Some)
+                } else {
+                    Ok(None)
                 }
-                hasher.update(&bytes);
-                let end = offset + bytes.len() as u64;
-                let next = async {
-                    if end < size {
-                        read(end).await.map(Some)
-                    } else {
-                        Ok(None)
-                    }
-                };
-                let (sent, next) =
-                    join(self.content.upload_part(key, &upload, number, bytes), next).await;
-                parts.push((number, sent?));
-                held = next?;
-                offset = end;
-                number = number.saturating_add(1);
+            };
+            let (sent, next) =
+                join(self.content.upload_part(key, &upload, number, bytes), next).await;
+            let e = sent.map_err(problem)?;
+            self.db.put_part(run, &slot, number, &e).map_err(problem)?;
+            offset = end;
+            keep(offset, &hasher)?;
+            if over {
+                return Err(later());
             }
-            Ok(())
+            held = next.map_err(problem)?;
         }
-        .await;
-        let whole = copied.and_then(|_| {
-            if hex::encode(hasher.finalize()) == sha256 {
-                Ok(())
-            } else {
-                Err(format!("the stage of {key} does not hash to its SHA-256"))
-            }
-        });
-        if let Err(e) = whole {
-            if let Err(x) = self.content.abort_multipart(key, &upload).await {
-                crate::log(&format!("import: upload to {key} not aborted: {x}"));
-            }
-            return Err(if slow.get() {
-                Copied::TooSlow
-            } else {
-                Copied::Failed(problem(e))
-            });
+        if hasher.hex() != sha256 {
+            self.forget(run, &slot).await;
+            return Err(problem(format!(
+                "the stage of {key} does not hash to its SHA-256"
+            )));
         }
+        let parts = self.db.parts(run, &slot).map_err(problem)?;
         self.content
             .complete_multipart(key, &upload, parts)
             .await
-            .map_err(|e| Copied::Failed(problem(e)))
+            .map_err(problem)?;
+        self.db.put_partial(run, &slot, None).map_err(problem)?;
+        self.carry(&held_key(run, from), earlier);
+        Ok(())
+    }
+
+    /// Pipes imported object `from` (still at `etag`) into `key` in parts of
+    /// [`Host::pipe_part`] (plan.md S2), each read from the source by its binding and written
+    /// as it comes, its bytes never in WebAssembly; R2 checks no part, so the object is held
+    /// to the ETag it was hashed at. Goes on across turns as [`Host::copy_parts`] does.
+    async fn pipe_parts(
+        &self,
+        job: &JobSpec,
+        src: &R2Source,
+        (from, etag): (&str, &str),
+        (key, size, (sha256, blake3), mime): (&str, u64, (&str, Option<&str>), &str),
+        began: i64,
+    ) -> Result<(), Problems> {
+        let run = &job.run;
+        let slot = put_slot(from);
+        let part = self.pipe_part.max((self.part_of)(size)).max(1);
+        let imported = self.imported()?;
+        let (upload, mut offset, state, earlier) = self
+            .upload_of(job, from, (key, part), (sha256, blake3, mime))
+            .await?;
+        let keep = |offset: u64| {
+            let spent = u64::try_from(self.clock.now_ms().saturating_sub(began)).unwrap_or(0);
+            self.put_partial(
+                run,
+                &slot,
+                &Partial::Put {
+                    key: key.to_owned(),
+                    upload: upload.clone(),
+                    part,
+                    offset,
+                    sha256: None,
+                    ms: earlier.saturating_add(spent),
+                },
+            )
+        };
+        if state.is_none() && offset == 0 {
+            keep(0)?;
+        }
+        let mut turn = 0u64;
+        while offset < size {
+            if self.turn_over(job, turn, began) {
+                return Err(later());
+            }
+            let len = part.min(size - offset);
+            let number = u16::try_from(offset / part + 1)
+                .map_err(|_| problem(format!("more than {PARTS_MAX} parts")))?;
+            let e = imported
+                .copy_part(&src.bucket, from, etag, offset, len, key, &upload, number)
+                .await
+                .map_err(problem)?;
+            self.db.put_part(run, &slot, number, &e).map_err(problem)?;
+            offset += len;
+            turn += 1;
+            keep(offset)?;
+        }
+        let parts = self.db.parts(run, &slot).map_err(problem)?;
+        self.content
+            .complete_multipart(key, &upload, parts)
+            .await
+            .map_err(problem)?;
+        self.db.put_partial(run, &slot, None).map_err(problem)?;
+        self.carry(&held_key(run, from), earlier);
+        Ok(())
     }
 
     /// Writes a manifest part, create-only (the same bytes again is done), and indexes its
@@ -2782,6 +3585,7 @@ where
             Some(l) => l,
             None => parse(body)?,
         };
+        let mut entries = Vec::new();
         for l in lines {
             let holds = matches!(
                 l.verdict,
@@ -2805,19 +3609,91 @@ where
                 kind: l.kind,
                 flags,
             };
+            entries.push(Indexed {
+                account: l.origin.account,
+                bucket: l.origin.bucket,
+                key: l.origin.key,
+                known,
+            });
+        }
+        // A shard's object keeps them in the space's index (plan.md V3).
+        if let Some(o) = self.space_object() {
+            if !entries.is_empty() {
+                o.space("/index", &json!({ "entries": entries }))
+                    .await
+                    .map_err(problem)?;
+            }
+            return Ok(());
+        }
+        for e in entries {
             self.db
-                .index(&l.origin.account, &l.origin.bucket, &l.origin.key, &known)
+                .index(&e.account, &e.bucket, &e.key, &e.known)
                 .map_err(problem)?;
         }
         Ok(())
     }
 }
 
-/// Why a put's copy of parts did not end.
-enum Copied {
-    /// Past [`Host::stage_max_ms`] (0.13.3).
-    TooSlow,
-    Failed(Problems),
+/// What is held of `key` once it is read and hashed in parts: its stage, or (from an imported
+/// bucket) the ETag it was read at, or (in a dry run) neither.
+fn staged_from(key: &str, stage: Option<String>, etag: Option<String>, metrics: Metrics) -> Staged {
+    let from = key.to_owned();
+    match (stage, etag) {
+        (Some(key), _) => Staged::Parts { from, key, metrics },
+        (None, Some(etag)) => Staged::Bound {
+            from,
+            etag,
+            metrics,
+        },
+        (None, None) => Staged::Read { from, metrics },
+    }
+}
+
+/// The parent of shard run `run` (`<parent>-s<n>`, `buckets.hydrate::shard_run`).
+fn parent_of(run: &str) -> Option<&str> {
+    run.rsplit_once("-s")
+        .filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .map(|(p, _)| p)
+}
+
+/// The space's object's answer to a shard's (plan.md V3): `/lookup` reads the content index
+/// for `{account, bucket, keys}`, `/index` keeps `{entries: [{account, bucket, key, known}]}`
+/// in it. One index serves every shard, as it did when they stepped in one object.
+pub fn answer_space<D: Db>(db: &D, path: &str, body: &Value) -> Result<Value, String> {
+    #[derive(Deserialize)]
+    struct Lookup {
+        account: String,
+        bucket: String,
+        keys: Vec<String>,
+    }
+    match path {
+        "/lookup" => {
+            let l: Lookup = serde_json::from_value(body.clone()).map_err(|e| e.to_string())?;
+            let mut known = BTreeMap::new();
+            for batch in l.keys.chunks(LOOKUP_BATCH) {
+                known.extend(db.lookup(&l.account, &l.bucket, batch)?);
+            }
+            serde_json::to_value(known).map_err(|e| e.to_string())
+        }
+        "/index" => {
+            let entries: Vec<Indexed> =
+                serde_json::from_value(body["entries"].clone()).map_err(|e| e.to_string())?;
+            for e in &entries {
+                db.index(&e.account, &e.bucket, &e.key, &e.known)?;
+            }
+            Ok(json!({ "indexed": entries.len() }))
+        }
+        _ => Err(format!("the space's object answers no {path}")),
+    }
+}
+
+/// A source object's line kept in the content index.
+#[derive(Serialize, Deserialize)]
+struct Indexed {
+    account: String,
+    bucket: String,
+    key: String,
+    known: Known,
 }
 
 /// Where the run of `row` is kept: at `shard_key` for a shard of a sharded run.
@@ -2852,7 +3728,7 @@ pub fn split_budget(b: &RunBudget, count: u32, index: u32) -> RunBudget {
 fn in_memory(s: &Staged) -> u64 {
     match s {
         Staged::Memory { bytes, .. } | Staged::Zip { bytes, .. } => bytes.len() as u64,
-        Staged::Parts { .. } | Staged::Read { .. } => 0,
+        Staged::Parts { .. } | Staged::Read { .. } | Staged::Bound { .. } => 0,
     }
 }
 

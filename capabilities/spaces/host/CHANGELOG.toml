@@ -2,8 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.7.2"
+summary = "Settings read from the old bucket pair (spaces 0.12.0) load with a note naming the bucket the site is served from, the `gated` bucket no longer bound, and what to write."
+
+[[entry]]
 version = "0.7.1"
-summary = "Settings read from the old bucket pair (spaces 0.11.0) load with a note naming the bucket the site is served from, the `gated` bucket no longer bound, and what to write."
+summary = "A hosted `buckets.hydrate` selection may read one of the space's `[buckets] imported` (plan.md S2, S5): the option `imported` names it, read through its binding with no key; the S3 options (`source`, `endpoint`, `region`, `bucket`, `key_id`, `secret`) are optional in the offer and `hydrate_problems` asks for all of them or `imported`, not both, and for `imported` to be in `[buckets] imported`. A source key's secret may not be named `IMPORTED_*`. `Space::plan` gives the planner the settings' imported and expiring buckets (spaces.plan 0.10.0). Additive: a selection of an S3 source loads, checks and plans as before."
 
 [[entry]]
 version = "0.7.0"

@@ -236,6 +236,10 @@ pub struct Account {
     /// The account's forward destination addresses.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub destinations: Vec<SeenDestination>,
+    /// The buckets read whose lifecycle expires every object (plan.md S5: imported buckets
+    /// being removed; only those are read).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expiring: Vec<String>,
     /// The space's Artifacts namespace, repositories, Queue and subscriptions, when the record
     /// keeps its repository in Artifacts and they were read (plan.md A1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -244,6 +248,8 @@ pub struct Account {
 
 /// What is absent answers as this.
 pub const ABSENT: &str = "absent";
+/// A bucket whose lifecycle expires every object (`lifecycle:<bucket>`, plan.md S5).
+pub const EXPIRE: &str = "expire";
 
 impl Account {
     pub fn worker(&self, name: &str) -> Option<&SeenWorker> {
@@ -390,6 +396,16 @@ impl Account {
                 Some(_) => "none".into(),
                 None => absent(),
             },
+            // An imported bucket being removed (plan.md S5): `expire` once its rule is seen.
+            "lifecycle" => {
+                if !self.buckets.iter().any(|b| b == name) {
+                    absent()
+                } else if self.expiring.iter().any(|b| b == name) {
+                    EXPIRE.into()
+                } else {
+                    "none".into()
+                }
+            }
             "bucket" => {
                 if self.buckets.iter().any(|b| b == name) {
                     "present".into()
@@ -540,6 +556,8 @@ impl Ledger {
             S::CreateBucket { name, .. } => add(&mut l.buckets, name),
             // A lock is a setting of a bucket pigeon made: the ledger already holds it.
             S::LockBucket { .. } => {}
+            // An imported bucket is the account's, never pigeon's (plan.md S5).
+            S::ExpireBucket { .. } | S::DeleteBucket { .. } => {}
             S::EnableWorkersDev { name } => add(&mut l.workers_dev, name),
             S::DisableWorkersDev { name } => drop(&mut l.workers_dev, name),
             S::AttachDomain { hostname, .. } => add(&mut l.domains, hostname),

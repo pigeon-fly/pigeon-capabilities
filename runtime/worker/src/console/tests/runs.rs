@@ -52,6 +52,8 @@ fn import_config() -> Config {
         audit: "space-audit".into(),
         content: Some("rough-pear-content".into()),
         former: None,
+        imported: Vec::new(),
+        expiring: Vec::new(),
     });
     cfg
 }

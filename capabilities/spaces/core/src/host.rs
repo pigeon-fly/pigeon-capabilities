@@ -231,7 +231,7 @@ impl<'de> Deserialize<'de> for ConsoleMode {
 ///
 /// Runtime 0.14 keeps a site in one bucket (plan.md W1): `site`, in place of the `public` and
 /// `gated` pair. What is private is told by its key (`_private/`), not by its bucket. Settings
-/// that still name the pair, without `site`, are read as `site` = `public` (runtime 0.15.1),
+/// that still name the pair, without `site`, are read as `site` = `public` (runtime 0.16.1),
 /// so a space steps onto this runtime with settings its old Worker plans, then moves to `site`
 /// ([`Buckets::former`] says so, and the plan notes it). `site` beside either is refused.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -254,17 +254,34 @@ pub struct Buckets {
     /// [`HostSettings::content_bucket`] answers the bucket the imports use either way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+    /// Buckets the space imports from (plan.md S5): the account's already, each bound to the
+    /// Worker as `IMPORTED_<n>` in this order ([`imported_binding`]) and never served;
+    /// `buckets.hydrate`'s `imported` option names one. A plan never makes one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub imported: Vec<String>,
+    /// Imported buckets being removed (plan.md S5), in two proposals: one that keeps a bucket
+    /// in `imported` and names it here gives it a lifecycle rule that expires every object
+    /// after a day; one that then takes it out of `imported` (still named here) unbinds it and,
+    /// once the rule is seen, deletes the bucket. Named here and gone from the account, it is
+    /// done, and may be left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expiring: Vec<String>,
     /// Read from the old pair (`public`, and `gated` if named): `site` is `public`'s bucket,
     /// and `gated`'s is no longer bound. Never written back.
     #[serde(skip)]
     pub former: Option<FormerBuckets>,
 }
 
-/// The old pair, as settings read for the step onto runtime 0.15.1 named it.
+/// The old pair, as settings read for the step onto runtime 0.16.1 named it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FormerBuckets {
     pub public: String,
     pub gated: Option<String>,
+}
+
+/// The binding of the `n`th imported bucket (plan.md S5).
+pub fn imported_binding(n: usize) -> String {
+    format!("IMPORTED_{n}")
 }
 
 /// `[buckets]` as written, before it is read as [`Buckets`]: the old pair is recognised so its
@@ -282,6 +299,10 @@ struct BucketsText {
     audit: String,
     #[serde(default)]
     content: Option<String>,
+    #[serde(default)]
+    imported: Vec<String>,
+    #[serde(default)]
+    expiring: Vec<String>,
 }
 
 /// What [`Buckets`] says to settings that name `site` beside `public` or `gated`, or `gated`
@@ -296,7 +317,7 @@ impl TryFrom<BucketsText> for Buckets {
     fn try_from(t: BucketsText) -> Result<Self, String> {
         let (site, former) = match (t.site, t.public, t.gated) {
             (Some(site), None, None) => (site, None),
-            // The step onto this runtime: settings its old Worker plans (runtime 0.15.1).
+            // The step onto this runtime: settings its old Worker plans (runtime 0.16.1).
             (None, Some(public), gated) => (public.clone(), Some(FormerBuckets { public, gated })),
             (None, None, None) => {
                 return Err(
@@ -311,6 +332,8 @@ impl TryFrom<BucketsText> for Buckets {
             audit: t.audit,
             content: t.content,
             former,
+            imported: t.imported,
+            expiring: t.expiring,
         })
     }
 }
@@ -732,6 +755,23 @@ impl HostSettings {
                         err(format!(
                             "[buckets] names `{name}` twice: one bucket, one role"
                         ));
+                    }
+                }
+                for (what, list) in [("imported", &b.imported), ("expiring", &b.expiring)] {
+                    for (i, name) in list.iter().enumerate() {
+                        if !is_bucket_name(name) {
+                            err(format!(
+                                "[buckets] {what} `{name}` is not an R2 bucket name"
+                            ));
+                        } else if let Some(role) = b.role(name) {
+                            err(format!(
+                                "[buckets] {what} names the {} bucket `{name}`: one bucket, one \
+                                 role",
+                                role.word()
+                            ));
+                        } else if list[..i].contains(name) {
+                            err(format!("[buckets] {what} names `{name}` twice"));
+                        }
                     }
                 }
                 if self.mail_bucket != b.data {

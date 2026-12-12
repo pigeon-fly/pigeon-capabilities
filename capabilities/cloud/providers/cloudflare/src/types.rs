@@ -67,6 +67,61 @@ impl LockCondition {
     }
 }
 
+/// One rule of an R2 bucket's object lifecycle, as the API reads and writes it (plan.md S5:
+/// an imported bucket being removed).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LifecycleRule {
+    pub id: String,
+    pub enabled: bool,
+    #[serde(default)]
+    pub conditions: LifecycleConditions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_objects_transition: Option<DeleteTransition>,
+}
+
+/// The keys a lifecycle rule covers: those under `prefix`, every key when empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LifecycleConditions {
+    #[serde(default)]
+    pub prefix: String,
+}
+
+/// When a lifecycle rule deletes an object.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeleteTransition {
+    pub condition: Expiry,
+}
+
+/// An object's age past which it is deleted (`type` `Age`, in seconds), or a date.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Expiry {
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_age: Option<u64>,
+}
+
+impl LifecycleRule {
+    /// Whether it deletes every object of the bucket by its age.
+    pub fn expires_all(&self) -> bool {
+        self.enabled
+            && self.conditions.prefix.is_empty()
+            && self
+                .delete_objects_transition
+                .as_ref()
+                .is_some_and(|t| t.condition.kind == "Age" && t.condition.max_age.is_some())
+    }
+}
+
+/// A bucket's lifecycle rules.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub(crate) struct LifecycleRules {
+    #[serde(default)]
+    pub rules: Vec<LifecycleRule>,
+}
+
 /// A bucket's lock rules.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub(crate) struct LockRules {
