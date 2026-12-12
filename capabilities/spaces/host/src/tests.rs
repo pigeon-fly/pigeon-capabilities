@@ -1779,3 +1779,40 @@ key = "_pigeon/uploads.json"
     assert_eq!(s.site_bucket(), None);
     assert_eq!(s.gate, None);
 }
+
+#[test]
+fn a_plan_names_the_paths_a_publish_makes_public() {
+    use crate::made_public_note;
+    use pigeon_web::publish::{Entry, Manifest};
+    let manifest = |keys: &[&str]| Manifest {
+        template: "site@1".into(),
+        version: "0.2.8".into(),
+        output: "sha256:00".into(),
+        objects: keys
+            .iter()
+            .map(|k| {
+                (
+                    (*k).to_owned(),
+                    Entry {
+                        sha256: "00".into(),
+                        size: 1,
+                        content_type: "text/html".into(),
+                        cache_control: "no-cache".into(),
+                    },
+                )
+            })
+            .collect(),
+        bucket: None,
+    };
+    let before = manifest(&["index.html", "_private/posts/a/index.html"]);
+    let same = manifest(&["index.html", "_private/posts/a/index.html"]);
+    assert_eq!(made_public_note(Some(&before), &same), None);
+    assert_eq!(made_public_note(None, &same), None);
+    let opened = manifest(&["index.html", "posts/a/index.html"]);
+    let note = made_public_note(Some(&before), &opened).expect("a note");
+    assert!(
+        note.starts_with("1 path that is private now becomes public"),
+        "{note}"
+    );
+    assert!(note.contains("posts/a/index.html"), "{note}");
+}

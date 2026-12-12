@@ -522,6 +522,9 @@ impl Space {
         })?;
         let mut all = self.notes.clone();
         all.extend(notes);
+        if let Some(note) = site.and_then(|s| made_public_note(read.manifest.as_ref(), s)) {
+            all.push(note);
+        }
         let lending = match (&self.settings.leases, &self.settings.lend_key) {
             (Some(at), Some(key)) => {
                 let leases = self.leases(today)?.unwrap_or_default();
@@ -582,6 +585,46 @@ impl Space {
             copies: self.copies.clone(),
         })
     }
+}
+
+/// The most paths a made-public note names before it counts the rest.
+pub const MADE_PUBLIC_SHOWN: usize = 20;
+
+/// The note a plan carries when publishing `site` over `published` makes paths public that
+/// only a signed-in reader could read before: the console's card shows it above the approval.
+/// `None` when no path goes from private to public.
+pub fn made_public_note(published: Option<&Manifest>, site: &Manifest) -> Option<String> {
+    let changes = pigeon_web::publish::audience_changes(published, site);
+    let made = &changes.made_public;
+    if made.is_empty() {
+        return None;
+    }
+    let shown: Vec<&str> = made
+        .iter()
+        .take(MADE_PUBLIC_SHOWN)
+        .map(String::as_str)
+        .collect();
+    let rest = made.len() - shown.len();
+    let tail = if rest > 0 {
+        format!(", and {rest} more")
+    } else {
+        String::new()
+    };
+    Some(format!(
+        "{} {} now {}: {}{tail}",
+        made.len(),
+        if made.len() == 1 {
+            "path that is private"
+        } else {
+            "paths that are private"
+        },
+        if made.len() == 1 {
+            "becomes public"
+        } else {
+            "become public"
+        },
+        shown.join(", ")
+    ))
 }
 
 /// The console's page on a name that also serves a site.
