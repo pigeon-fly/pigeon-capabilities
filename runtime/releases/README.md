@@ -222,6 +222,9 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 - 0.17.14 plans from 0.17.1 and itself (no planning crate changed): an import's comparison
   places a key R2 lists after a longer one it begins, or compares it against the keys counted
   missing; one it cannot place is counted unplaced (buckets.import 0.1.6).
+- 0.17.15 plans from 0.17.1 and itself (no planning crate changed): a split hydrate run is
+  summed on the executor's watch too, so it ends `done` once its shards have, whether or not
+  the space object's alarm comes.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -289,3 +292,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.17.12 | `sha256:4698e7ae60126df187a8c745e45ede8b21f7f30657f6884573eb54af636b5d34` |
 | 0.17.13 | `sha256:1377fe05fd18f260c6fe5fe601735f2254f82256bcccaa88adf792a8eace4f1c` |
 | 0.17.14 | `sha256:b95da9e823a3dedc50382fee1d112bb9f7636d27cc906774985e2e27376c13e7` |
+| 0.17.15 | `sha256:94566be08ef60d4c09f77802c7e2afb30eec28a69de029c6cbad4ed121b66b44` |
