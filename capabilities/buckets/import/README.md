@@ -35,8 +35,8 @@ manifests and index. The temporary bucket is not the data bucket.
   for the time left of the approved time) → `start_job` (the host prechecks the target's
   credentials with Super Slurper's connectivity precheck, again for about 30 s as they are
   new, then the source's; then builds the body with the space's source keys and the token's
-  S3 credentials, `cloud.tokens::s3_credentials`; `busy` waits 5 minutes and asks again; `remint` when the host lost the token's value) → `poll`
-  every 5 minutes (`sleep`, with `progress`), reading `logs` whenever the counts name more
+  S3 credentials, `cloud.tokens::s3_credentials`; `busy` waits 5 minutes and asks again;
+  `remint` when the host lost the token's value) → `poll` every 5 minutes (`sleep`, with `progress`), reading `logs` whenever the counts name more
   failed or skipped objects than the logs did, and to their end once the job ends → `revoke`
   → `list` both buckets a page at a time and merge them in key order (`Merge`) → `Report`.
   **Stop** pauses the job (`Paused`), to `restart` (resume) or `abandon` (abort). A job not
