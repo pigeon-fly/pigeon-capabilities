@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.6"
+summary = "Runtime 0.17.6: built with transport 0.1.17 (an Artifacts request refused with HTTP 401 with a minted token is tried again for about 30 s; the command line pauses with tokio). No planning crate changed: plans from 0.17.1 and itself."
+
+[[entry]]
 version = "0.17.5"
 summary = "Runtime 0.17.5: `pigeon status` prints `the last read failed N s ago: <reason>` from the Worker's `read_failed`, and `plan`/`propose` waiting for a read asked for end with that reason when the read fails. No planning crate changed: plans from 0.17.1 and itself."
 

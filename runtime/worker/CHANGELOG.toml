@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.6"
+summary = "Runtime 0.17.6: the executor tries an Artifacts request refused with HTTP 401 again for about 30 s with the token it minted (transport 0.1.17; the Worker pauses with `Delay`). Found at damp-jazz's cutover: every read of its Artifacts failed with `401: 10000 Authentication error`. No planning crate changed: plans from 0.17.1 and itself."
+
+[[entry]]
 version = "0.17.5"
 summary = "Runtime 0.17.5: a failed read of the account says why in the status (`read_failed`: when and the reason, kept at `_pigeon/console/read-failed.json` until a read succeeds), not only in the Worker's log (found at damp-jazz's cutover: the read asked for Artifacts failed and its reason could not be seen). Mints Queues' write group under `Queues Edit` as well (cloud.tokens 0.1.10). No planning crate changed: plans from 0.17.1 and itself."
 

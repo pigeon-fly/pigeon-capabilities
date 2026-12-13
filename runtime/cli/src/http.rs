@@ -73,6 +73,10 @@ impl Http for Api {
             .to_vec();
         Ok(Response { status, body })
     }
+
+    async fn pause(&self, ms: u64) {
+        tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+    }
 }
 
 /// A space's console, on its origin (through the lender for a lent name).

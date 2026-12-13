@@ -3384,6 +3384,10 @@ impl pigeon_runtime_transport::Http for FetchHttp {
         }
         Ok(cf::Response { status, body })
     }
+
+    async fn pause(&self, ms: u64) {
+        worker::Delay::from(std::time::Duration::from_millis(ms)).await;
+    }
 }
 
 /// Another platform's federation endpoints through the runtime's `fetch`.

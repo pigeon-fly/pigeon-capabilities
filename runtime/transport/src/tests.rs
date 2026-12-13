@@ -437,3 +437,93 @@ fn a_staged_object_for_an_unbound_bucket_is_put_through_the_api_with_the_runs_to
     let o = pollster::block_on(r.answer(&put("0".repeat(64))));
     assert!(matches!(o, Outcome::Failed { .. }), "{o:?}");
 }
+
+/// Answers a token's mint, then refuses `refusals` requests with HTTP 401 before it answers
+/// 200, keeping the paths sent and the pauses waited.
+struct Flaky {
+    refusals: RefCell<usize>,
+    sent: RefCell<Vec<String>>,
+    paused: RefCell<Vec<u64>>,
+}
+
+impl Flaky {
+    fn new(refusals: usize) -> Self {
+        Flaky {
+            refusals: RefCell::new(refusals),
+            sent: RefCell::default(),
+            paused: RefCell::default(),
+        }
+    }
+}
+
+impl Http for Flaky {
+    async fn send(&self, request: &Request, _: &str) -> Result<Response, String> {
+        self.sent.borrow_mut().push(request.what());
+        if request.path.ends_with("/tokens") {
+            return Ok(ok(request));
+        }
+        let mut left = self.refusals.borrow_mut();
+        if *left > 0 {
+            *left -= 1;
+            let body = json!({"success": false, "errors": [{"code": 10000, "message": "Authentication error"}]});
+            return Ok(Response::new(401, body.to_string()));
+        }
+        Ok(Response::new(
+            200,
+            json!({"success": true, "result": {"name": "home-a"}}).to_string(),
+        ))
+    }
+
+    async fn pause(&self, ms: u64) {
+        self.paused.borrow_mut().push(ms);
+    }
+}
+
+fn send_minted(http: &Flaky, path: &str) -> Outcome {
+    let (objects, staged) = (Buckets::default(), Memory::default());
+    let mut r = Runner {
+        account: "0".repeat(32),
+        http,
+        objects: &objects,
+        staged: &staged,
+        keys: Keys::new(None, Some("parent-key".into())),
+        seed: None,
+    };
+    pollster::block_on(r.answer(&Effect::Mint { body: json!({}) }));
+    pollster::block_on(r.answer(&Effect::Send {
+        request: Request::new(Method::Get, path, Body::None),
+        key: Key::Minted("t1".into()),
+    }))
+}
+
+const NAMESPACE: &str = "/accounts/0/artifacts/namespaces/home-a";
+
+#[test]
+fn artifacts_refusing_a_token_just_minted_is_asked_again_until_it_takes_it() {
+    let http = Flaky::new(2);
+    let o = send_minted(&http, NAMESPACE);
+    assert!(matches!(o, Outcome::Answer { status: 200, .. }), "{o:?}");
+    assert_eq!(http.sent.borrow().len(), 1 + 3);
+    assert_eq!(*http.paused.borrow(), vec![1_000, 2_000]);
+}
+
+#[test]
+fn artifacts_refusing_a_minted_token_for_half_a_minute_fails_saying_so() {
+    let http = Flaky::new(usize::MAX);
+    let o = send_minted(&http, NAMESPACE);
+    let Outcome::Failed { message } = &o else {
+        panic!("{o:?}")
+    };
+    assert!(message.contains("HTTP 401 for 30 s"), "{message}");
+    assert!(message.contains("6 tries"), "{message}");
+    assert_eq!(http.sent.borrow().len(), 1 + 6);
+}
+
+#[test]
+fn a_401_from_anything_but_artifacts_is_not_asked_again() {
+    let http = Flaky::new(1);
+    let o = send_minted(&http, "/accounts/0/workers/scripts");
+    assert!(matches!(o, Outcome::Answer { status: 401, .. }), "{o:?}");
+    assert_eq!(http.sent.borrow().len(), 2);
+    assert!(http.paused.borrow().is_empty());
+}

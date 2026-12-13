@@ -47,7 +47,18 @@ pub trait Http {
         let _ = (method, headers, body, max);
         Err(format!("{url}: this transport reaches the API alone"))
     }
+
+    /// Waits `ms` milliseconds, between tries of a request (see [`ARTIFACTS_401_WAITS_MS`]).
+    /// The default waits not at all.
+    async fn pause(&self, ms: u64) {
+        let _ = ms;
+    }
 }
+
+/// The waits before trying an Artifacts request again that a token minted in this run was
+/// refused with HTTP 401: about 30 s in all. Artifacts (in beta, December 2026) refuses a token
+/// in its first moments that it takes a few seconds later; Workers and R2 take it at once.
+pub const ARTIFACTS_401_WAITS_MS: &[u64] = &[1_000, 2_000, 4_000, 8_000, 15_000];
 
 /// Objects in buckets, by bucket name.
 #[allow(async_fn_in_trait)]
@@ -148,10 +159,33 @@ fn failed(message: impl Into<String>) -> Outcome {
 
 impl<H: Http, O: Objects, S: Staged> Runner<'_, H, O, S> {
     async fn send(&self, request: &Request, key: &Key) -> Result<Response, String> {
-        match self.keys.value(key)? {
-            Some(token) => self.http.send(request, token).await,
-            None => Err(format!("{} needs a key", request.what())),
+        let Some(token) = self.keys.value(key)? else {
+            return Err(format!("{} needs a key", request.what()));
+        };
+        let mut r = self.http.send(request, token).await?;
+        // A token just minted can be refused by Artifacts for a few seconds: tried again.
+        if !(matches!(key, Key::Minted(_)) && request.path.contains("/artifacts/")) {
+            return Ok(r);
         }
+        let mut waited = 0;
+        for &ms in ARTIFACTS_401_WAITS_MS {
+            if r.status != 401 {
+                return Ok(r);
+            }
+            self.http.pause(ms).await;
+            waited += ms;
+            r = self.http.send(request, token).await?;
+        }
+        if r.status == 401 {
+            return Err(format!(
+                "{}: HTTP 401 for {} s after the token was minted ({} tries): Artifacts did not \
+                 take the minted token",
+                request.what(),
+                waited / 1000,
+                ARTIFACTS_401_WAITS_MS.len() + 1
+            ));
+        }
+        Ok(r)
     }
 
     /// The outcome of one effect.
