@@ -1343,17 +1343,32 @@ async fn set_secret(
 async fn snapshot_for(c: &Console, r: &Repo) -> Result<Snapshot> {
     let s = snapshot(c).await?;
     let missing = missing_zones(r, &s);
-    if missing.is_empty() {
+    let artifacts = artifacts_unread(r, &s);
+    if missing.is_empty() && !artifacts {
         return Ok(s);
     }
-    println!(
-        "the account's read has no zone {}: asking the executor to look for it",
-        missing.join(", ")
-    );
+    if !missing.is_empty() {
+        println!(
+            "the account's read has no zone {}: asking the executor to look for it",
+            missing.join(", ")
+        );
+    }
+    if artifacts {
+        worker_with(
+            c,
+            pigeon_runtime_transport::console::FEATURE_READ_ARTIFACTS,
+            "a read of the space's Artifacts before the record names them",
+        )
+        .await?;
+        println!(
+            "the account's read has no Artifacts: asking the executor to read the space's \
+             namespace and Queue (its key needs the Artifacts Read and Queues Read groups)"
+        );
+    }
     let _: Value = c
         .post(
             pigeon_runtime_transport::console::READ_PATH,
-            &json!({ "zones": missing }),
+            &json!({ "zones": missing, "artifacts": artifacts }),
         )
         .await?;
     let started = std::time::Instant::now();
@@ -1386,6 +1401,15 @@ fn missing_zones(r: &Repo, s: &Snapshot) -> Vec<String> {
         .map(|z| z.name.to_ascii_lowercase())
         .filter(|n| !s.read.account.zones.iter().any(|z| z.name == *n))
         .collect()
+}
+
+/// Whether the record keeps its repository in Artifacts and the read holds nothing of them (a
+/// proposal moving the repository there, plan.md A3).
+fn artifacts_unread(r: &Repo, s: &Snapshot) -> bool {
+    matches!(
+        r.space.record.repo,
+        Some(pigeon_spaces::Repo::Artifacts { .. })
+    ) && s.read.account.artifacts.is_none()
 }
 
 async fn snapshot(c: &Console) -> Result<Snapshot> {

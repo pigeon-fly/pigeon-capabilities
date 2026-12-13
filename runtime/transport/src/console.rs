@@ -79,6 +79,9 @@ pub const FEATURE_IMPORT: &str = "import";
 /// A space's git host in Artifacts (plan.md A2, A5): git tokens at [`crate::git::TOKEN_PATH`]
 /// and landings at [`crate::git::LAND_PATH`].
 pub const FEATURE_GIT: &str = "git";
+/// A read asked at [`READ_PATH`] with `artifacts` reads the space's Artifacts as the record's
+/// own, so a proposal moving the repository there can be planned (plan.md A3).
+pub const FEATURE_READ_ARTIFACTS: &str = "read_artifacts";
 /// Every feature this build's console has, as its status lists them.
 pub const FEATURES: &[&str] = &[
     FEATURE_READ_AT,
@@ -90,6 +93,7 @@ pub const FEATURES: &[&str] = &[
     FEATURE_RESTART,
     FEATURE_IMPORT,
     FEATURE_GIT,
+    FEATURE_READ_ARTIFACTS,
 ];
 
 /// The file beside a release's bundle (`runtime/releases/<v>/compat.json`; never in the

@@ -886,6 +886,7 @@ fn a_snapshot_reads_on_a_read_token_and_revokes_it() {
             record: RECORD.into(),
             settings: SETTINGS.into(),
             also_zones: vec![],
+            also_artifacts: false,
         },
         &mut |e| w.answer(e),
     )
@@ -1059,6 +1060,7 @@ fn zone_read(record: &str, also_zones: Vec<String>) {
             record: record.into(),
             settings: ZONED_SETTINGS.into(),
             also_zones,
+            also_artifacts: false,
         },
         &mut |e| {
             if let Effect::Mint { body } = e {
@@ -1274,4 +1276,94 @@ fn the_runtime_s_own_secrets_are_never_put() {
     .unwrap();
     assert_eq!(out.status, Status::Refused);
     assert!(w.transcript.is_empty());
+}
+
+/// A snapshot asked to read Artifacts (plan.md A3) reads the space's namespace and Queue as
+/// the record's own though the record keeps its repository on GitHub, on a read token that
+/// carries the Artifacts groups; the read holds them, so a proposal that moves the repository
+/// to Artifacts can be planned against it.
+#[test]
+fn a_snapshot_asked_for_artifacts_reads_them_for_a_record_not_yet_there() {
+    assert!(!RECORD.contains("kind = \"artifacts\""));
+    let mut w = World::before();
+    // An account whose groups include Artifacts' and Queues'.
+    let mut all = groups();
+    for (i, n) in [
+        group::ARTIFACTS_READ,
+        group::ARTIFACTS_EDIT,
+        group::QUEUES_READ,
+        group::QUEUES_WRITE,
+    ]
+    .iter()
+    .enumerate()
+    {
+        all.as_array_mut().unwrap().push(json!({
+            "id": format!("{:032x}", 100 + i), "name": n, "scopes": ["com.cloudflare.api.account"]
+        }));
+    }
+    w.answers.insert(
+        format!("GET /accounts/{ACCOUNT}/tokens/permission_groups"),
+        ok(all),
+    );
+    let mut minted: Vec<Value> = Vec::new();
+    let mut paths: Vec<String> = Vec::new();
+    let snap = drive(
+        Snapshot {
+            executor: executor(),
+            record: RECORD.into(),
+            settings: SETTINGS.into(),
+            also_zones: vec![],
+            also_artifacts: true,
+        },
+        &mut |e| {
+            match e {
+                Effect::Mint { body } => minted.push(body.clone()),
+                Effect::Send { request, .. } => {
+                    paths.push(request.path.clone());
+                    if request.path.contains("/queues?") {
+                        return ok(json!([]));
+                    }
+                }
+                _ => {}
+            }
+            w.answer(e)
+        },
+    )
+    .result
+    .unwrap();
+    let read = snap
+        .read
+        .unwrap_or_else(|| panic!("the read: {:?} {:#?}", snap.reason, paths));
+    let seen = read.account.artifacts.expect("Artifacts were read");
+    assert!(!seen.namespace && seen.repos.is_empty(), "{seen:?}");
+    assert!(
+        paths
+            .iter()
+            .any(|p| p.ends_with("/artifacts/namespaces/rough-pear")),
+        "{paths:#?}"
+    );
+    assert!(
+        minted.iter().any(|b| {
+            let t = b.to_string();
+            // Artifacts Read and Queues Read, by the ids given above.
+            t.contains(&format!("{:032x}", 100)) && t.contains(&format!("{:032x}", 102))
+        }),
+        "{minted:#?}"
+    );
+
+    // Not asked: nothing of Artifacts is read.
+    let mut w = World::before();
+    let snap = drive(
+        Snapshot {
+            executor: executor(),
+            record: RECORD.into(),
+            settings: SETTINGS.into(),
+            also_zones: vec![],
+            also_artifacts: false,
+        },
+        &mut |e| w.answer(e),
+    )
+    .result
+    .unwrap();
+    assert_eq!(snap.read.expect("the read").account.artifacts, None);
 }

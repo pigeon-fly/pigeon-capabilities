@@ -226,9 +226,25 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     pub(super) async fn ask_zones(&self, req: &Req<'_>, env: &Env) -> Result<Reply, Reply> {
         #[derive(Deserialize)]
         struct Ask {
+            #[serde(default)]
             zones: Vec<String>,
+            /// Read the space's Artifacts as the record's own (plan.md A3).
+            #[serde(default)]
+            artifacts: bool,
         }
         let ask: Ask = parse(req.body)?;
+        if ask.artifacts {
+            put_json(self.state, keys::ARTIFACTS_ASKED, &env.now_ms)
+                .await
+                .map_err(internal)?;
+            if ask.zones.is_empty() {
+                self.read_now.set(true);
+                return Ok(Reply::json(
+                    202,
+                    json!({"ok": true, "reading": [], "artifacts": true}),
+                ));
+            }
+        }
         let mut names = Vec::new();
         for z in ask.zones {
             let z = z.trim().trim_end_matches('.').to_ascii_lowercase();
@@ -260,7 +276,17 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .await
             .map_err(internal)?;
         self.read_now.set(true);
-        Ok(Reply::json(202, json!({"ok": true, "reading": names})))
+        Ok(Reply::json(
+            202,
+            json!({"ok": true, "reading": names, "artifacts": ask.artifacts}),
+        ))
+    }
+
+    /// Whether a proposal asked within the last day to read the space's Artifacts.
+    pub(crate) async fn artifacts_asked(&self, now_ms: i64) -> Result<bool, String> {
+        Ok(get_json::<S, i64>(self.state, keys::ARTIFACTS_ASKED)
+            .await?
+            .is_some_and(|(at, _)| now_ms - at < PROPOSAL_TTL_MS))
     }
 
     /// The zones asked for within the last day.

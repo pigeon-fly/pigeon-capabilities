@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.4"
+summary = "Runtime 0.17.4: `plan` and `propose` for a record that keeps its repository in Artifacts, against a read holding none, ask the Worker to read them (feature `read_artifacts`, else it says to propose 0.17.4 first) and wait for the read, as for a zone not yet read. No planning crate changed: plans from 0.17.1 and itself."
+
+[[entry]]
 version = "0.17.3"
 summary = "Runtime 0.17.3 (the Worker reads the account again after a failed run). No planning crate changed: plans from 0.17.1 and itself."
 

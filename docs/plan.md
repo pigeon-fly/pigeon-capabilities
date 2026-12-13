@@ -2527,6 +2527,13 @@ pigeon-capabilities and pigeon-fly stay on GitHub.
   Queues Read and Write permission groups. This applies only to a space whose record names
   Artifacts, because only then are they asked for.
 
+**Found starting A3 (2026-12-13): 0.17.4.** The first proposal naming Artifacts could not be
+planned: the plan stops when the record names Artifacts and the read holds none, and the
+executor's snapshot read Artifacts only for the record its Worker serves, which still names
+GitHub. 0.17.4 lets the command line ask for the read (`READ_PATH` with `artifacts`), as it
+asks for a zone not yet read. So the cutover is: pin 0.17.4 with the record unchanged, then flip
+the record.
+
 **A3, with the owner.**
 
 1. Flip the record and apply the plan. It makes the namespace, both repos, the Queue and the

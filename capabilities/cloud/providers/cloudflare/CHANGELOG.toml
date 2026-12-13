@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.8.0"
+breaking = true
+summary = "`executor::Snapshot::also_artifacts`: the snapshot reads the space's Artifacts (namespace and repository `<id>`, the work fork, the Queue and its subscriptions) as the record's own though the record keeps its repository elsewhere, on a read token carrying Artifacts Read and Queues Read, so a proposal that moves the repository to Artifacts can be planned (plan.md A3: a record naming Artifacts with nothing read stops the plan, and the snapshot read only what the served record named)."
+migration = "Build `Snapshot` with `also_artifacts` (`false` keeps the read before)."
+
+[[entry]]
 version = "0.7.0"
 breaking = true
 summary = "A publish to a bucket the Worker running the executor does not bind goes through the API (found rolling out 0.17.1: a site moving to a new bucket failed with `the Worker has no binding for bucket`, the Worker that binds it being uploaded after the publish). `Executor::bound` names the buckets the running Worker binds (none: every bucket); `executor::unbound` lists the plan's publish buckets it does not name, and the run's write token then carries `Workers R2 Storage Write`. `RunPlan::unbound`: those buckets, written with `Effect::PutStagedApi` (the staged bytes put by the runtime through `PUT /r2/buckets/{bucket}/objects/{key}` with the run's token) and their deletes sent as calls."

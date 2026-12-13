@@ -247,6 +247,11 @@ pub struct Snapshot {
     /// a proposal that adds a zone can be planned against it. At most [`MAX_ALSO_ZONES`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub also_zones: Vec<String>,
+    /// Read the space's Artifacts (namespace `<id>`, repository `<id>`) and its Queue as the
+    /// record's own, though the record still keeps its repository elsewhere: so a proposal that
+    /// moves it to Artifacts can be planned against the read (plan.md A3).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub also_artifacts: bool,
 }
 
 /// How many zones beyond the record's one read looks for.
@@ -280,6 +285,18 @@ impl Snapshot {
                     face: Default::default(),
                 });
             }
+        }
+        if self.also_artifacts
+            && !matches!(
+                space.record.repo,
+                Some(pigeon_spaces::Repo::Artifacts { .. })
+            )
+        {
+            let id = space.record.id.clone();
+            space.record.repo = Some(pigeon_spaces::Repo::Artifacts {
+                namespace: id.clone(),
+                repo: id,
+            });
         }
         let groups = e.groups(cx)?;
         let digest = Digest::of(&format!("{}.snapshot", e.space), &json!({"at": e.now_ms}));

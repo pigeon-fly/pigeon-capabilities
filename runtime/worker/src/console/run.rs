@@ -299,6 +299,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 Vec::new()
             }
         };
+        let also_artifacts = self.artifacts_asked(env.now_ms).await.unwrap_or_else(|e| {
+            crate::log(&format!(
+                "whether Artifacts were asked for does not read: {e}"
+            ));
+            false
+        });
         let buckets = self.buckets();
         let staged = Staged(self.state);
         let mut runner = self.runner(&buckets, &staged);
@@ -308,6 +314,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 record: record.to_owned(),
                 settings: settings.to_owned(),
                 also_zones,
+                also_artifacts,
             })
             .await;
         let snapped = match ended.result {

@@ -15,3 +15,5 @@ pub const LOCK_FREE: &str = Lock::FREE;
 /// The zones a proposal asked the executor to look for, with when each was asked: read as the
 /// record's own until the record names them or a day passes (`console/proposals.rs`).
 pub const ZONES_ASKED: &str = "_pigeon/console/zones-asked.json";
+/// When a proposal last asked the executor to read the space's Artifacts (plan.md A3).
+pub const ARTIFACTS_ASKED: &str = "_pigeon/console/artifacts-asked.json";

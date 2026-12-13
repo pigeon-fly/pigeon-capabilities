@@ -1100,6 +1100,45 @@ fn a_proposer_key_s_label_is_shown_beside_its_proposals() {
     );
 }
 
+/// The command line asks for a read of the space's Artifacts before the record names them
+/// (plan.md A3): kept a day, and the executor told to read now; the snapshot job then reads
+/// them as the record's own (cloud.cloudflare's `also_artifacts`).
+#[test]
+fn a_proposer_asks_the_executor_to_read_the_spaces_artifacts() {
+    let cfg = config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let console = Console::new(&cfg, &site, &mail, &api);
+    assert!(!block(console.artifacts_asked(NOW)).unwrap());
+    let req = Req {
+        method: "POST",
+        path: pigeon_runtime_transport::console::READ_PATH,
+        cookie: None,
+        authorization: None,
+        origin: None,
+        body: br#"{"artifacts": true}"#,
+    };
+    let who = Who::Proposer { id: "cli".into() };
+    let r = block(console.route(&who, &req, &env()));
+    let Some(Reply::Json {
+        status: 202, body, ..
+    }) = r
+    else {
+        panic!("{r:?}");
+    };
+    assert_eq!(body["artifacts"], json!(true));
+    assert!(console.take_read_now());
+    assert!(block(console.artifacts_asked(NOW)).unwrap());
+    // A day later it is no longer read for.
+    assert!(!block(console.artifacts_asked(NOW + PROPOSAL_TTL_MS)).unwrap());
+    // Neither zones nor Artifacts: refused.
+    let empty = Req {
+        body: br#"{}"#,
+        ..req
+    };
+    let r = block(console.route(&who, &empty, &env()));
+    assert!(matches!(r, Some(Reply::Json { status: 422, .. })), "{r:?}");
+}
+
 /// The command line asks for a zone the record does not name yet: kept a day, newest first,
 /// and the executor told to read now; a name that is no zone's is refused.
 #[test]
@@ -1521,7 +1560,8 @@ fn the_status_lists_the_features_the_command_line_may_use() {
             "secret_remote",
             "restart",
             "import",
-            "git"
+            "git",
+            "read_artifacts"
         ])
     );
 }

@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.16"
+summary = "`console::FEATURE_READ_ARTIFACTS` (`read_artifacts`): a read asked at `READ_PATH` with `artifacts` reads the space's Artifacts. Built with cloud.cloudflare 0.8.0."
+
+[[entry]]
 version = "0.1.15"
 summary = "Answers `Effect::PutStagedApi`: the staged bytes, checked against their hash, put through the R2 object API with the key the effect names, never through a binding. Built with cloud.cloudflare 0.7.0."
 

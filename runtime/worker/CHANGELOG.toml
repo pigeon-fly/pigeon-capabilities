@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.4"
+summary = "Runtime 0.17.4: a proposal moving a space's repository to Artifacts can be planned (found starting damp-jazz's cutover, plan.md A3: the plan stopped, `the account's Artifacts and Queues were not read`, since the executor read Artifacts only for a served record naming them). `READ_PATH` takes `artifacts: true` (zones optional): kept a day at `_pigeon/console/artifacts-asked.json`, the executor reads now and its snapshots read the space's Artifacts as the record's own (cloud.cloudflare 0.8.0's `also_artifacts`). Feature `read_artifacts`. No planning crate changed: plans from 0.17.1 and itself."
+
+[[entry]]
 version = "0.17.3"
 summary = "Runtime 0.17.3: a failed run reads the account again (found at windy-glue's step 2: the run made `windy-glue-site` and failed, the snapshot kept the read from before it, and the next proposal, planned against that, was refused at its run as `the plan changed since it was made` until the hourly read). The read uses this Worker's texts, as the run's upload goes last. Carries 0.17.2's publish through the R2 API. No planning crate changed: plans from 0.17.1 and itself."
 
