@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.15"
+summary = "Runtime 0.17.15: a split hydrate run is summed on the executor's watch too (`/wake` to the space's importer object, every 5 minutes while a run is under way), so it ends `done` once its shards have, whether or not the space object's alarm comes. Found at damp-jazz's hydrate of its imported bucket: the run stood `running`, 0 objects, for an hour after its 8 shards were done, until a Stop summed it. No planning crate changed: plans from 0.17.1 and itself."
+
+[[entry]]
 version = "0.17.14"
 summary = "Runtime 0.17.14: an import's comparison places a key R2 lists after a later one (`a.docx` after `a.docx-DJ-F.docx`), or compares it against the keys counted missing, instead of failing; one it cannot place is counted unplaced and the copy is not called complete (buckets.import 0.1.6). Found at damp-jazz's comparison. No planning crate changed: plans from 0.17.1 and itself."
 

@@ -2178,19 +2178,37 @@ impl worker::DurableObject for Importer {
         // The executor's watch while a run is under way (0.13.2): an alarm only when none is
         // set, the one lost after an isolate failed on each of its tries. One that is set
         // (a slice's next, a sleep's end) is left as it is.
-        if path == "/wake" {
-            if self.state.storage().get_alarm().await?.is_none() {
+        let woken = if path == "/wake" {
+            let none = self.state.storage().get_alarm().await?.is_none();
+            if none {
                 worker::console_log!("importer: woken, no alarm was set ({})", order.run);
                 self.state.storage().set_alarm(0).await?;
-                return Response::ok("woken");
             }
-            return Response::ok("awake");
-        }
+            Some(if none { "woken" } else { "awake" })
+        } else {
+            None
+        };
         let p = match self.parts() {
             Ok(p) => p,
+            Err(e) if woken.is_some() => {
+                worker::console_log!("importer: {e}");
+                return Response::ok(woken.unwrap_or_default());
+            }
             Err(e) => return Response::error(e, 503),
         };
         let host = import_host!(self, db, p);
+        // The space's object sums its split runs on the watch too (0.17.15): a run whose
+        // shards all ended is kept so within a watch, whether or not its alarm comes.
+        if let Some(said) = woken {
+            return match host.watch_apart().await {
+                Ok(0) => Response::ok(said),
+                Ok(n) => Response::ok(format!("{said}; {n} split run(s) summed")),
+                Err(e) => {
+                    worker::console_log!("importer: the split runs were not summed: {e}");
+                    Response::ok(said)
+                }
+            };
+        }
         let said = match path.as_str() {
             "/start" => host.start(&order.run).await,
             "/stop" => host.stop(&order.run).await,

@@ -1432,20 +1432,7 @@ where
             self.refresh(p).await;
         }
         *self.kept.borrow_mut() = None;
-        // The runs whose shards step apart (plan.md V3): summed, and each shard's object told
-        // again what its record says and woken.
-        let apart: Vec<String> = self
-            .db
-            .rows()?
-            .into_iter()
-            .filter(|r| r.apart && r.status == Status::Running)
-            .map(|r| r.run)
-            .collect();
-        for p in &apart {
-            if let Err(e) = self.refresh_or(p, true).await {
-                crate::log(&format!("import {p}: its shards were not summed: {e}"));
-            }
-        }
+        self.watch_apart().await?;
         let now = self.clock.now_ms();
         let rows = self.db.rows()?;
         let next = rows
@@ -1459,6 +1446,26 @@ where
             )
             .min();
         Ok(next.unwrap_or(now + SWEEP_MS))
+    }
+
+    /// The runs whose shards step apart (plan.md V3): summed, and each shard's object told
+    /// again what its record says and woken. From the alarm, and since 0.17.15 from the
+    /// executor's watch (`/wake`) too: a run whose space object's alarm never came to it
+    /// (seen live on 0.17.14) is still summed, and ends once its shards have, without a Stop.
+    pub async fn watch_apart(&self) -> Result<usize, String> {
+        let apart: Vec<String> = self
+            .db
+            .rows()?
+            .into_iter()
+            .filter(|r| r.apart && r.status == Status::Running)
+            .map(|r| r.run)
+            .collect();
+        for p in &apart {
+            if let Err(e) = self.refresh_or(p, true).await {
+                crate::log(&format!("import {p}: its shards were not summed: {e}"));
+            }
+        }
+        Ok(apart.len())
     }
 
     /// Fails a run with `why`.

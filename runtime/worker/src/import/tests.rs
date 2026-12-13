@@ -4284,6 +4284,51 @@ fn thirty_two_shards_each_step_in_an_object_of_their_own() {
     assert_eq!(world.db.index.borrow().len(), 64);
 }
 
+/// 0.17.15: a split run whose space object's alarm never comes once its shards are stepping
+/// (seen live on 0.17.14: the run stood `running`, 0 objects, until a Stop) is summed by the
+/// executor's watch (`/wake`, [`Host::watch_apart`]) and ends `done` once its shards have.
+#[test]
+fn a_split_run_is_summed_and_ends_on_the_watch_without_its_alarm() {
+    let world = World::new(&source());
+    many(&world, 24, 1000);
+    let mut j = job(SHARDED);
+    j.shards = Some(4);
+    world.queue(&j, &Budget::default());
+    let objects = FakeObjects {
+        space: &world.db,
+        orders: RefCell::default(),
+    };
+    let space = world.host().with(Some(&objects), None::<&NoImported>);
+    block(space.start(SHARDED)).unwrap();
+    let shards = shard_objects(4);
+    world.deliver(&objects, &shards);
+    for (id, o) in &shards {
+        let host = world.shard_host(o, &objects);
+        for _ in 0..100 {
+            let next = block(host.alarm()).unwrap();
+            if o.db.row(id).unwrap().unwrap().status != Status::Running {
+                break;
+            }
+            world.clock.0.set(world.clock.0.get().max(next));
+        }
+        assert_eq!(o.db.row(id).unwrap().unwrap().status, Status::Done, "{id}");
+    }
+    assert_eq!(
+        world.queued(SHARDED).status,
+        "running",
+        "no alarm has summed it"
+    );
+    assert_eq!(block(space.watch_apart()).unwrap(), 1);
+    assert_eq!(world.status(SHARDED), Status::Done);
+    assert_eq!(world.queued(SHARDED).status, "done");
+    assert_eq!(world.queued(SHARDED).progress.unwrap().done, 24);
+    assert_eq!(
+        block(space.watch_apart()).unwrap(),
+        0,
+        "an ended run is not watched"
+    );
+}
+
 /// V3: Stop, Stop now and the watch reach each shard's object: the space's alarm wakes each
 /// running shard's (and asks again what a record says); Stop asks each to stop after the
 /// object in hand; Stop now ends each now; the run's record is then stopped. A run split

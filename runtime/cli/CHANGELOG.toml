@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.15"
+summary = "Runtime 0.17.15's CLI: no change of its own; it writes 0.17.15's release.json."
+
+[[entry]]
 version = "0.17.14"
 summary = "Runtime 0.17.14: `pigeon import status <run>` says how many keys were reordered or unplaced, and lists the unplaced. No planning crate changed: plans from 0.17.1 and itself."
 

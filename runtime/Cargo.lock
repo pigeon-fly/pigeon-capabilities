@@ -1353,7 +1353,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.17.14"
+version = "0.17.15"
 dependencies = [
  "anyhow",
  "clap",
@@ -1413,7 +1413,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.17.14"
+version = "0.17.15"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
