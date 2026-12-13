@@ -190,6 +190,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   the space's Artifacts (`READ_PATH` with `artifacts`, feature `read_artifacts`) when the record
   names them and the read holds none, as for a zone not yet read (cloud.cloudflare 0.8.0,
   transport 0.1.16). Step through it: pin 0.17.4 with the record unchanged, then flip `repo`.
+- 0.17.5 plans from 0.17.1 and itself (no planning crate changed): a failed read of the account
+  says why in the status (`read_failed`), and `pigeon status` prints it; before, the reason was
+  only in the Worker's log. Queues' write group is minted as `Queues Edit` too (cloud.tokens
+  0.1.10).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -247,3 +251,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.17.2 | `sha256:e68f757eb8d1a2cf9a0a8389df61778e4cac523d22b4ec2452caf0b0e471c3c9` |
 | 0.17.3 | `sha256:0006da121bc2e34140626a07b0594b32ace30d92b9a528aee72b2b2b2ea3a7e2` |
 | 0.17.4 | `sha256:f80b7cf200affbd2733a160f0c58a715cc05393cb5ded91cf11a4ef53ea5adc9` |
+| 0.17.5 | `sha256:3ed849fe56d91afcd5811e18ad94b2a0d99ea929793b2e558c4cfa1b8f3a83d9` |
