@@ -202,6 +202,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 - 0.17.8 plans from 0.17.1 and itself (no planning crate changed): carries buckets.import
   0.1.1, whose run tries a failed Super Slurper job start again with a new token and then fails
   with the start's own error; before, it reported `the job's credentials were lost 3 times`.
+- 0.17.9 plans from 0.17.1 and itself (no planning crate changed): the executor prechecks a
+  Super Slurper job's target credentials (again for about 30 s, as they are new) and then its
+  source's before creating the job, and quotes Super Slurper's answer when it refuses
+  (buckets.import 0.1.2).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -263,3 +267,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.17.6 | `sha256:f6293a154bbbc457d37b58f31eb0462c08f6bac87ab19cb124ea5ac77052a7d9` |
 | 0.17.7 | `sha256:e68e6f5985697daeac8ba1ccfaa31bd72381f0dd0e6837065e69c36cec0de79e` |
 | 0.17.8 | `sha256:72d23effbdab55d20883435844670a65f37ec29706e6cb1d69679eb6c61e1658` |
+| 0.17.9 | `sha256:43ab50ed0e1122a151058bc156b114975c41c7f3db87591444ddb15f0a00ec66` |
