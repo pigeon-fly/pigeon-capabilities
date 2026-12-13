@@ -206,6 +206,9 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   Super Slurper job's target credentials (again for about 30 s, as they are new) and then its
   source's before creating the job, and quotes Super Slurper's answer when it refuses
   (buckets.import 0.1.2).
+- 0.17.10 plans from 0.17.1 and itself (no planning crate changed): a Super Slurper source
+  refused with its endpoint as named is prechecked again with its bucket in the endpoint's
+  host, as Backblaze B2 needs, and the job is created with the form taken (buckets.import 0.1.3).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -268,3 +271,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.17.7 | `sha256:e68e6f5985697daeac8ba1ccfaa31bd72381f0dd0e6837065e69c36cec0de79e` |
 | 0.17.8 | `sha256:72d23effbdab55d20883435844670a65f37ec29706e6cb1d69679eb6c61e1658` |
 | 0.17.9 | `sha256:43ab50ed0e1122a151058bc156b114975c41c7f3db87591444ddb15f0a00ec66` |
+| 0.17.10 | `sha256:650d7f33a20dd4590ad3eb79e154c07d613c7c4922b6572ffa34e8d3f1b16c54` |
