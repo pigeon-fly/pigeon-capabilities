@@ -623,6 +623,11 @@ impl Space {
                 .record
                 .selection(HYDRATE)
                 .map(|_| IMPORTER_CLASS.to_owned()),
+            tidy: self
+                .record
+                .selection(HYDRATE)
+                .and(self.settings.content_bucket())
+                .map(str::to_owned),
             imports: self
                 .settings
                 .buckets

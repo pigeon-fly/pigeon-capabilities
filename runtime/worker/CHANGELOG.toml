@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.18.0"
+summary = "Runtime 0.18.0: a hydrating space's content bucket is kept tidy by its plan (spaces.plan 0.11.0, cloud.cloudflare 0.9.0): two lifecycle rules beside the bucket's others, kept as they are, abort multipart uploads left unfinished and delete `ingest/stage/` after 3 days. A run's stages are its own and a restart is a new run, so only a run idle mid-object for 3 days loses one, and that object is read again. A planning change: plans from 0.18.0 only."
+
+[[entry]]
 version = "0.17.15"
 summary = "Runtime 0.17.15: a split hydrate run is summed on the executor's watch too (`/wake` to the space's importer object, every 5 minutes while a run is under way), so it ends `done` once its shards have, whether or not the space object's alarm comes. Found at damp-jazz's hydrate of its imported bucket: the run stood `running`, 0 objects, for an hour after its 8 shards were done, until a Stop summed it. No planning crate changed: plans from 0.17.1 and itself."
 

@@ -66,6 +66,7 @@ pub fn unsupported(carries: Carries, step: &Step) -> bool {
             | Step::LockBucket { .. }
             | Step::ExpireBucket { .. }
             | Step::DeleteBucket { .. }
+            | Step::TidyBucket { .. }
             | Step::UploadWorker { .. }
             | Step::EnableWorkersDev { .. }
             | Step::DisableWorkersDev { .. }
@@ -112,6 +113,7 @@ pub fn stage_of(step: &Step) -> Stage {
         | Step::LockBucket { .. }
         | Step::ExpireBucket { .. }
         | Step::DeleteBucket { .. }
+        | Step::TidyBucket { .. }
         | Step::UploadWorker { .. }
         | Step::UploadCapabilityWorker { .. }
         | Step::EnableWorkersDev { .. }
@@ -429,6 +431,9 @@ pub struct Made<'a> {
     /// The Durable Object class `buckets.hydrate`'s runs step in, when the space selects it;
     /// only beside an executor.
     pub importer: Option<String>,
+    /// The bucket `buckets.hydrate` writes to, kept tidy (0.18.0, [`Step::TidyBucket`]): the
+    /// content bucket of a space that selects it; none otherwise.
+    pub tidy: Option<String>,
     /// The site's build, when the record has a site.
     pub site: Option<&'a Manifest>,
     /// The built Worker bundle's digest.
@@ -555,6 +560,21 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
                 replaces: now != "none" && now != crate::account::ABSENT,
             }
         }));
+    }
+
+    // A hydrating space's content bucket (0.18.0): pigeon's tidy rules in its lifecycle, so
+    // what a run cut off leaves (multipart uploads unfinished, stages) goes in a few days.
+    if let Some(name) = &m.tidy {
+        extra.push(HostStep::Space(
+            if account.state(&format!("tidy:{name}")) == crate::account::TIDY {
+                Step::Ok {
+                    what: "bucket tidiness".into(),
+                    name: name.clone(),
+                }
+            } else {
+                Step::TidyBucket { name: name.clone() }
+            },
+        ));
     }
 
     // The buckets the space imports from (plan.md S5): the account's already, bound and never

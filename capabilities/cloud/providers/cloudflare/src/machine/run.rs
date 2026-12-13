@@ -471,6 +471,9 @@ impl Running<'_> {
             if let Step::ExpireBucket { name } = s {
                 self.read.account.expiring.push(name.clone());
             }
+            if let Step::TidyBucket { name } = s {
+                self.read.account.tidy.push(name.clone());
+            }
             if let Step::DeleteBucket { name } = s {
                 self.read.account.buckets.retain(|b| b != name);
                 self.read.account.expiring.retain(|b| b != name);

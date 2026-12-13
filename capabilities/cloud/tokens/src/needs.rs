@@ -162,6 +162,7 @@ pub fn step_groups(step: &Step) -> StepGroups<'_> {
         Step::CreateBucket { .. }
         | Step::LockBucket { .. }
         | Step::ExpireBucket { .. }
+        | Step::TidyBucket { .. }
         | Step::DeleteBucket { .. } => account(&[R2_WRITE]),
         Step::UploadWorker { .. }
         | Step::UploadCapabilityWorker { .. }

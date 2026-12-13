@@ -240,11 +240,30 @@ pub struct Account {
     /// being removed; only those are read).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expiring: Vec<String>,
+    /// The content buckets read whose lifecycle holds pigeon's tidy rules as they should be
+    /// (0.18.0, [`crate::Step::TidyBucket`]; only a hydrating space's content bucket is read).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tidy: Vec<String>,
+    /// The other lifecycle rules of each content bucket read, as the provider answered them:
+    /// written back as they are beside pigeon's (a provider's write replaces every rule).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lifecycles: Vec<SeenRules>,
     /// The space's Artifacts namespace, repositories, Queue and subscriptions, when the record
     /// keeps its repository in Artifacts and they were read (plan.md A1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifacts: Option<crate::artifacts::SeenArtifacts>,
 }
+
+/// A bucket's lifecycle rules that are not pigeon's, as read (0.18.0).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeenRules {
+    pub bucket: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub others: Vec<serde_json::Value>,
+}
+
+/// A content bucket whose lifecycle holds pigeon's tidy rules (`tidy:<bucket>`, 0.18.0).
+pub const TIDY: &str = "tidy";
 
 /// What is absent answers as this.
 pub const ABSENT: &str = "absent";
@@ -406,6 +425,16 @@ impl Account {
                     "none".into()
                 }
             }
+            // A hydrating space's content bucket (0.18.0): `tidy` once pigeon's rules are seen.
+            "tidy" => {
+                if !self.buckets.iter().any(|b| b == name) {
+                    absent()
+                } else if self.tidy.iter().any(|b| b == name) {
+                    TIDY.into()
+                } else {
+                    "none".into()
+                }
+            }
             "bucket" => {
                 if self.buckets.iter().any(|b| b == name) {
                     "present".into()
@@ -558,6 +587,8 @@ impl Ledger {
             S::LockBucket { .. } => {}
             // An imported bucket is the account's, never pigeon's (plan.md S5).
             S::ExpireBucket { .. } | S::DeleteBucket { .. } => {}
+            // A bucket's lifecycle is a setting of it, as its lock is.
+            S::TidyBucket { .. } => {}
             S::EnableWorkersDev { name } => add(&mut l.workers_dev, name),
             S::DisableWorkersDev { name } => drop(&mut l.workers_dev, name),
             S::AttachDomain { hostname, .. } => add(&mut l.domains, hostname),

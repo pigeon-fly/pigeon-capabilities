@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.7.4"
+summary = "A space that selects `buckets.hydrate` names its content bucket to keep tidy (`host::Made::tidy`, spaces.plan 0.11.0): its plan sets pigeon's two lifecycle rules there once, beside the bucket's others."
+
+[[entry]]
 version = "0.7.3"
 summary = "Settings read from the old bucket pair (spaces 0.12.0) load with a note naming the bucket the site is served from, the `gated` bucket no longer bound, and what to write."
 

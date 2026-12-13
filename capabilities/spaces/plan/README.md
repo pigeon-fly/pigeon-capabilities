@@ -24,7 +24,10 @@ site's manifest) and `identity.passkeys`.
   only beside an executor). `[buckets] imported` (`Made::imports`, 0.9.0) are bound on the
   upload (`UploadWorker::imported`) and never made: one the account lacks stops the plan. One
   being removed goes in two proposals: `ExpireBucket` (a lifecycle rule expiring every object
-  after a day) while it is still bound, then, once unbound, `DeleteBucket` after the upload. Tags are made in order, each holding the classes before it
+  after a day) while it is still bound, then, once unbound, `DeleteBucket` after the upload.
+  A space that hydrates (`Made::tidy`, 0.11.0) keeps its content bucket tidy: `TidyBucket`
+  sets two lifecycle rules there beside the bucket's others (unfinished multipart uploads
+  aborted, `ingest/stage/` deleted, after `TIDY_DAYS`), `ok` once `Account::tidy` shows them. Tags are made in order, each holding the classes before it
   (`at_least`), so each class is made once, read back from the Worker's `migration_tag`.
   Cut to a `Stage` (`preview`, `domains`, `mail`; none is every step). A step the host does
   not carry stops it (`Carries::Lender`: no capability Worker, OAuth client or relying party;

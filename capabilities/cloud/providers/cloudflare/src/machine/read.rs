@@ -6,7 +6,7 @@
 
 use pigeon_spaces::Record;
 use pigeon_spaces::host::{HostSettings, Location};
-use pigeon_spaces_host::Read;
+use pigeon_spaces_host::{HYDRATE, Read};
 use pigeon_spaces_plan::artifacts::{SeenArtifacts, SeenQueue, SeenSubscription};
 use serde::{Deserialize, Serialize};
 
@@ -105,6 +105,14 @@ pub fn read(
             let rules = cx.call(api.bucket_lifecycle(&bucket), key)?;
             r.lifecycle(&bucket, &rules);
         }
+    }
+    // A hydrating space's content bucket (0.18.0): its lifecycle, for pigeon's tidy rules.
+    if record.selection(HYDRATE).is_some()
+        && let Some(content) = settings.content_bucket()
+        && r.account.buckets.iter().any(|b| b == content)
+    {
+        let rules = cx.call(api.bucket_lifecycle_raw(content), key)?;
+        r.tidy_lifecycle(content, rules);
     }
     if zoned {
         r.domains(record, cx.call(api.domains(), key)?);

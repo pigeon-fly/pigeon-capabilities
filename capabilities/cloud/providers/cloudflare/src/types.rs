@@ -78,6 +78,9 @@ pub struct LifecycleRule {
     pub conditions: LifecycleConditions,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delete_objects_transition: Option<DeleteTransition>,
+    /// When a multipart upload left unfinished is aborted (0.18.0: pigeon's tidy rule).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub abort_multipart_uploads_transition: Option<DeleteTransition>,
 }
 
 /// The keys a lifecycle rule covers: those under `prefix`, every key when empty.
@@ -120,6 +123,53 @@ impl LifecycleRule {
 pub(crate) struct LifecycleRules {
     #[serde(default)]
     pub rules: Vec<LifecycleRule>,
+}
+
+/// A bucket's lifecycle rules as the API answers them, every field kept (0.18.0): the
+/// owner's are written back as they were read.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub(crate) struct RawLifecycleRules {
+    #[serde(default)]
+    pub rules: Vec<serde_json::Value>,
+}
+
+impl LifecycleRule {
+    /// A rule over the keys under `prefix`: each object deleted `days` after it was written.
+    pub fn delete_after(id: &str, prefix: &str, days: u64) -> Self {
+        LifecycleRule {
+            id: id.into(),
+            enabled: true,
+            conditions: LifecycleConditions {
+                prefix: prefix.into(),
+            },
+            delete_objects_transition: Some(DeleteTransition::age(days)),
+            abort_multipart_uploads_transition: None,
+        }
+    }
+
+    /// A rule over every key: each multipart upload left unfinished aborted `days` after it
+    /// began.
+    pub fn abort_after(id: &str, days: u64) -> Self {
+        LifecycleRule {
+            id: id.into(),
+            enabled: true,
+            conditions: LifecycleConditions::default(),
+            delete_objects_transition: None,
+            abort_multipart_uploads_transition: Some(DeleteTransition::age(days)),
+        }
+    }
+}
+
+impl DeleteTransition {
+    /// An age of `days`, in seconds.
+    pub fn age(days: u64) -> Self {
+        DeleteTransition {
+            condition: Expiry {
+                kind: "Age".into(),
+                max_age: Some(days * 86_400),
+            },
+        }
+    }
 }
 
 /// A bucket's lock rules.

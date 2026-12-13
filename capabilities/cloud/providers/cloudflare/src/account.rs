@@ -14,6 +14,28 @@ pub const KEEP_SECRETS: &[&str] = &["secret_text"];
 /// The id of the one lifecycle rule pigeon writes (plan.md S5).
 pub const EXPIRE_RULE: &str = "pigeon-expire";
 
+/// The ids of pigeon's tidy rules in a hydrating space's content bucket (0.18.0): unfinished
+/// multipart uploads aborted, and stages deleted, after `spaces.plan`'s `TIDY_DAYS`.
+pub const ABORT_RULE: &str = "pigeon-abort-unfinished-uploads";
+pub const STAGE_RULE: &str = "pigeon-delete-stages";
+
+/// Pigeon's two tidy rules, as written and as a read must find them.
+pub fn tidy_rules() -> [LifecycleRule; 2] {
+    use pigeon_spaces_plan::step::{STAGE_PREFIX, TIDY_DAYS};
+    [
+        LifecycleRule::abort_after(ABORT_RULE, TIDY_DAYS),
+        LifecycleRule::delete_after(STAGE_RULE, STAGE_PREFIX, TIDY_DAYS),
+    ]
+}
+
+/// Whether a rule read is one of pigeon's tidy rules (by its id).
+pub fn is_tidy_rule(rule: &Value) -> bool {
+    matches!(
+        rule.get("id").and_then(Value::as_str),
+        Some(ABORT_RULE | STAGE_RULE)
+    )
+}
+
 /// The id of the one lock rule pigeon writes.
 pub const LOCK_RULE: &str = "pigeon";
 
@@ -396,6 +418,28 @@ impl Account {
             .map(|r| r.map(|r| r.rules).unwrap_or_default())
     }
 
+    /// A bucket's object lifecycle rules as answered, every field kept (0.18.0).
+    pub fn bucket_lifecycle_raw(&self, bucket: &str) -> Call<Vec<Value>> {
+        optional::<RawLifecycleRules>(req(Method::Get, self.lifecycle_path(bucket), Body::None))
+            .map(|r| r.map(|r| r.rules).unwrap_or_default())
+    }
+
+    /// Sets a bucket's lifecycle to `others` (the rules read that are not pigeon's, as they
+    /// were) and pigeon's two tidy rules (0.18.0, `Step::TidyBucket`).
+    pub fn tidy_bucket(&self, bucket: &str, others: &[Value]) -> Call<()> {
+        let mut rules: Vec<Value> = others
+            .iter()
+            .filter(|r| !is_tidy_rule(r))
+            .cloned()
+            .collect();
+        rules.extend(tidy_rules().iter().map(|r| json!(r)));
+        done(req(
+            Method::Put,
+            self.lifecycle_path(bucket),
+            Body::Json(json!({ "rules": rules })),
+        ))
+    }
+
     /// Sets a bucket's lifecycle to one rule over every key: each object deleted a day after
     /// it was written (plan.md S5: an imported bucket being removed). It replaces any rule
     /// the bucket had.
@@ -404,12 +448,8 @@ impl Account {
             id: EXPIRE_RULE.into(),
             enabled: true,
             conditions: LifecycleConditions::default(),
-            delete_objects_transition: Some(DeleteTransition {
-                condition: Expiry {
-                    kind: "Age".into(),
-                    max_age: Some(86_400),
-                },
-            }),
+            delete_objects_transition: Some(DeleteTransition::age(1)),
+            abort_multipart_uploads_transition: None,
         };
         done(req(
             Method::Put,

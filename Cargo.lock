@@ -562,7 +562,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-cloudflare"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "base64",
  "hex",
@@ -604,7 +604,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-tokens"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -1186,7 +1186,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-host"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "pigeon-buckets-hydrate",
  "pigeon-buckets-import",
@@ -1223,7 +1223,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-plan"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "hex",
  "pigeon-approvals",

@@ -1051,6 +1051,68 @@ imported = ["a-old-archive"]
         assert_eq!(crate::apply::cpu_ms_for(&plain), None);
     }
 
+    /// 0.18.0: a hydrating space's content bucket gets pigeon's two tidy rules beside the
+    /// owner's, which are written back exactly as read (fields pigeon does not know kept), and
+    /// an older pigeon tidy rule is replaced; read back, the bucket is `tidy`, and a rule of
+    /// the same id that differs is not.
+    #[test]
+    fn a_content_bucket_is_tidied_beside_the_owner_s_rules() {
+        let owner = json!({
+            "id": "Default Multipart Abort Rule", "enabled": true, "conditions": {"prefix": ""},
+            "abortMultipartUploadsTransition": {"condition": {"type": "Age", "maxAge": 604_800}},
+            "storageClassTransitions": [{"condition": {"type": "Age", "maxAge": 2_592_000},
+                                         "storageClass": "InfrequentAccess"}]
+        });
+        let old = json!({
+            "id": "pigeon-delete-stages", "enabled": true, "conditions": {"prefix": "ingest/stage/"},
+            "deleteObjectsTransition": {"condition": {"type": "Age", "maxAge": 86_400}}
+        });
+        let raw = |v: serde_json::Value| -> Vec<serde_json::Value> {
+            (Account::new(ACCOUNT).bucket_lifecycle_raw("a").read)(&ok(json!({"rules": v})))
+                .expect("rules")
+        };
+        let mut r = crate::seen::Reading::new(ACCOUNT, None);
+        r.buckets(vec!["home-a-data".into()]);
+        r.tidy_lifecycle("home-a-data", raw(json!([owner.clone(), old])));
+        assert_eq!(r.account.state("tidy:home-a-data"), "none");
+        let step: Step =
+            serde_json::from_value(json!({"step": "tidy_bucket", "name": "home-a-data"}))
+                .expect("a step");
+        assert_eq!(step.effects(), [pigeon_kit::declare::Effect::Delete]);
+        let c = calls(&Account::new(ACCOUNT), &r.account, &Ids::default(), &step).expect("calls");
+        assert_eq!(
+            paths(&c),
+            [format!(
+                "Put /accounts/{ACCOUNT}/r2/buckets/home-a-data/lifecycle"
+            )]
+        );
+        let Body::Json(body) = &c[0].request.body else {
+            panic!("json");
+        };
+        assert_eq!(
+            body,
+            &json!({"rules": [
+                owner,
+                {"id": "pigeon-abort-unfinished-uploads", "enabled": true,
+                 "conditions": {"prefix": ""},
+                 "abortMultipartUploadsTransition": {"condition": {"type": "Age", "maxAge": 259_200}}},
+                {"id": "pigeon-delete-stages", "enabled": true,
+                 "conditions": {"prefix": "ingest/stage/"},
+                 "deleteObjectsTransition": {"condition": {"type": "Age", "maxAge": 259_200}}}
+            ]})
+        );
+        let mut again = crate::seen::Reading::new(ACCOUNT, None);
+        again.buckets(vec!["home-a-data".into()]);
+        again.tidy_lifecycle("home-a-data", raw(body["rules"].clone()));
+        assert_eq!(again.account.state("tidy:home-a-data"), "tidy");
+        assert_eq!(again.account.state("tidy:home-a-other"), "absent");
+        assert_eq!(
+            again.account.lifecycles[0].others.len(),
+            1,
+            "the owner's alone"
+        );
+    }
+
     /// S5: an imported bucket being removed gets one lifecycle rule expiring every object
     /// after a day, read back as `expire`; then the bucket is deleted (gone already is done).
     #[test]

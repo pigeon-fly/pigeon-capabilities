@@ -65,6 +65,13 @@ pub fn calls(
             ..
         } => one(account.lock_bucket(name, *retention_days)),
         Step::ExpireBucket { name } => one(account.expire_bucket(name)),
+        Step::TidyBucket { name } => one(account.tidy_bucket(
+            name,
+            seen.lifecycles
+                .iter()
+                .find(|r| r.bucket == *name)
+                .map_or(&[][..], |r| &r.others[..]),
+        )),
         Step::DeleteBucket { name } => one(account.delete_bucket(name)),
         Step::UploadWorker { name, .. } => Err(invalid(format!(
             "Worker {name}'s upload needs its modules: the host uploads it"

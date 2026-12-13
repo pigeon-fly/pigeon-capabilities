@@ -200,6 +200,30 @@ impl Reading {
         }
     }
 
+    /// A hydrating space's content bucket's lifecycle rules, as answered (0.18.0): tidy when
+    /// pigeon's two rules are there as written; the others kept to write back beside them.
+    pub fn tidy_lifecycle(&mut self, bucket: &str, rules: Vec<serde_json::Value>) {
+        let want = crate::account::tidy_rules();
+        let found = |id: &str| {
+            rules
+                .iter()
+                .find(|r| r.get("id").and_then(serde_json::Value::as_str) == Some(id))
+                .and_then(|r| serde_json::from_value::<crate::types::LifecycleRule>(r.clone()).ok())
+        };
+        if want.iter().all(|w| found(&w.id).as_ref() == Some(w)) {
+            self.account.tidy.push(bucket.to_owned());
+        }
+        self.account
+            .lifecycles
+            .push(pigeon_spaces_plan::account::SeenRules {
+                bucket: bucket.to_owned(),
+                others: rules
+                    .into_iter()
+                    .filter(|r| !crate::account::is_tidy_rule(r))
+                    .collect(),
+            });
+    }
+
     /// The account's buckets.
     pub fn buckets(&mut self, mut names: Vec<String>) {
         names.sort();

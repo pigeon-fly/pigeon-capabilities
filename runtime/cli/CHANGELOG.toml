@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.18.0"
+summary = "Runtime 0.18.0's CLI: its plans keep a hydrating space's content bucket tidy (`tidy bucket <name>: …`, spaces.plan 0.11.0)."
+
+[[entry]]
 version = "0.17.15"
 summary = "Runtime 0.17.15's CLI: no change of its own; it writes 0.17.15's release.json."
 

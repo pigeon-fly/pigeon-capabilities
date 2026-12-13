@@ -28,7 +28,10 @@ client (docs/plan.md, H1). Depends on `spaces`, `spaces.names` and `spaces.plan`
   `EXECUTOR` and, for a space importing buckets, `IMPORTER`; each imported bucket as
   `IMPORTED_<n>`). A Worker with an importer is uploaded with `limits.cpu_ms` 300000
   (`apply::cpu_ms_for`). `expire_bucket` sets a lifecycle rule expiring every object after a
-  day and `delete_bucket` deletes a bucket (`ExpireBucket`, `DeleteBucket`, 0.6.0). `apply::migration_for` makes
+  day and `delete_bucket` deletes a bucket (`ExpireBucket`, `DeleteBucket`, 0.6.0).
+  `tidy_bucket` writes a hydrating space's content bucket's lifecycle: its other rules as read
+  (`bucket_lifecycle_raw`, every field kept) and pigeon's two tidy rules (`tidy_rules`,
+  `TidyBucket`, 0.9.0); the read reads that bucket's lifecycle (`Reading::tidy_lifecycle`). `apply::migration_for` makes
   each class once, in one migration to the last tag not reached yet (`v1`: `Executor`; `v2`:
   `Importer`), from the `migration_tag` the account read keeps.
 - `artifacts` (plan.md A1, A2, A4): Artifacts' namespaces, repositories, forks, git tokens

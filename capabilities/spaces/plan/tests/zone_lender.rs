@@ -273,6 +273,7 @@ impl World {
             lock: None,
             executor: None,
             importer: None,
+            tidy: None,
             imports: Default::default(),
             site: self.record.sites.first().map(|_| &site),
             bundle: Some("bundle-1".into()),

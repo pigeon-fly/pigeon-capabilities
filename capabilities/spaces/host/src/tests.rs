@@ -415,6 +415,9 @@ fn buckets_by_role_plan_every_bucket_the_lock_and_the_executor() {
                         });
                     done.uploads.bundles.insert(name.clone(), "bundle-1".into());
                 }
+                pigeon_spaces_plan::Step::TidyBucket { name } => {
+                    done.account.tidy.push(name.clone())
+                }
                 _ => {}
             }
         }
@@ -1380,6 +1383,17 @@ fn a_space_that_imports_plans_a_legacy_content_bucket_and_the_importer_once() {
             .position(|l| l == "create bucket home-a-content")
             < p.lines.iter().position(|l| l.starts_with("upload Worker"))
     );
+    // Its content bucket kept tidy (0.18.0), once made.
+    assert!(
+        p.lines
+            .iter()
+            .position(|l| l == "create bucket home-a-content")
+            < p.lines
+                .iter()
+                .position(|l| l.starts_with("tidy bucket home-a-content: ")),
+        "{:#?}",
+        p.lines
+    );
 
     // Applied: the buckets made, the lock read, the Worker at v2 with the same bundle.
     let mut done = import_read(account);
@@ -1399,6 +1413,9 @@ fn a_space_that_imports_plans_a_legacy_content_bucket_and_the_importer_once() {
                             migration_tag: Some("v2".into()),
                         });
                     done.uploads.bundles.insert(name.clone(), "bundle-1".into());
+                }
+                pigeon_spaces_plan::Step::TidyBucket { name } => {
+                    done.account.tidy.push(name.clone())
                 }
                 _ => {}
             }

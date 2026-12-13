@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.9.0"
+breaking = true
+summary = "Tidy content buckets (spaces.plan 0.11.0). `Step::TidyBucket` is applied by `Account::tidy_bucket`: one lifecycle write of the bucket's other rules as they were read (every field, `bucket_lifecycle_raw`) and pigeon's two (`ABORT_RULE`, `STAGE_RULE`: `tidy_rules`), an older pigeon rule of the same id replaced. The read reads the lifecycle of a hydrating space's content bucket once the account holds it (`Reading::tidy_lifecycle`): `tidy` when both rules are there as written. `types::LifecycleRule` gains `abort_multipart_uploads_transition`, `delete_after` and `abort_after`; `DeleteTransition::age`."
+migration = "A `types::LifecycleRule` built field by field adds `abort_multipart_uploads_transition: None`."
+
+[[entry]]
 version = "0.8.0"
 breaking = true
 summary = "`executor::Snapshot::also_artifacts`: the snapshot reads the space's Artifacts (namespace and repository `<id>`, the work fork, the Queue and its subscriptions) as the record's own though the record keeps its repository elsewhere, on a read token carrying Artifacts Read and Queues Read, so a proposal that moves the repository to Artifacts can be planned (plan.md A3: a record naming Artifacts with nothing read stops the plan, and the snapshot read only what the served record named)."

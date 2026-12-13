@@ -10,6 +10,12 @@ use serde::{Deserialize, Serialize};
 /// The console's bundle in the space's Worker: `site`'s `console` variant at the pin.
 pub use pigeon_web_console::plan::Bundle;
 
+/// How many days pigeon's tidy rules wait ([`Step::TidyBucket`]): a run stopped and restarted
+/// within them finds its large object's stage and upload as it left them.
+pub const TIDY_DAYS: u64 = 3;
+/// The key prefix large objects are staged under while a run hydrates them (`ingest/stage/`).
+pub const STAGE_PREFIX: &str = "ingest/stage/";
+
 /// One step, in the order the host applies them. A plan holds a few, so the upload's size is
 /// left as it is.
 #[allow(clippy::large_enum_variant)]
@@ -92,6 +98,11 @@ pub enum Step {
     /// the second proposal. R2 deletes only an empty bucket: one not yet empty is refused, and
     /// a later plan asks again.
     DeleteBucket { name: String },
+    /// Keep the content bucket of a space that hydrates tidy (0.18.0): pigeon's two lifecycle
+    /// rules in it, beside any other the bucket has (kept as they are): multipart uploads left
+    /// unfinished are aborted, and objects under `ingest/stage/` deleted, after
+    /// [`TIDY_DAYS`] days. A run cut off leaves both behind (seen at damp-jazz: 253 GB).
+    TidyBucket { name: String },
     /// Set an R2 bucket's lock rule: no object in it overwritten or deleted before
     /// `retention_days`, or, without it, ever. `replaces` when the bucket had another rule.
     LockBucket {
@@ -277,6 +288,7 @@ impl Step {
             Step::LockBucket { .. } => "lock_bucket",
             Step::ExpireBucket { .. } => "expire_bucket",
             Step::DeleteBucket { .. } => "delete_bucket",
+            Step::TidyBucket { .. } => "tidy_bucket",
             Step::UploadWorker { .. } => "upload_worker",
             Step::UploadCapabilityWorker { .. } => "upload_capability_worker",
             Step::EnableWorkersDev { .. } => "enable_workers_dev",
@@ -333,6 +345,7 @@ impl Step {
             // An expiry deletes every object in a day.
             Step::ExpireBucket { .. }
             | Step::DeleteBucket { .. }
+            | Step::TidyBucket { .. }
             | Step::DisableWorkersDev { .. }
             | Step::DetachDomain { .. }
             | Step::RemoveDns { .. }
@@ -397,6 +410,7 @@ impl Step {
             Step::LockBucket { name, .. } => vec![k("lock", name)],
             Step::ExpireBucket { name } => vec![k("lifecycle", name)],
             Step::DeleteBucket { name } => vec![k("bucket", name), k("lifecycle", name)],
+            Step::TidyBucket { name } => vec![k("tidy", name)],
             Step::UploadWorker { name, .. } | Step::UploadCapabilityWorker { name, .. } => {
                 vec![k("worker", name)]
             }
@@ -470,6 +484,10 @@ impl Step {
             Step::DeleteBucket { name } => {
                 format!("delete imported bucket {name}, no longer bound and its objects expired")
             }
+            Step::TidyBucket { name } => format!(
+                "tidy bucket {name}: unfinished uploads aborted and ingest/stage/ \
+                 deleted after {TIDY_DAYS} days (its other lifecycle rules kept)"
+            ),
             Step::UploadWorker {
                 name,
                 replaces,

@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.11.0"
+breaking = true
+summary = "Tidy content buckets (0.18.0). `Step::TidyBucket { name }` keeps a hydrating space's content bucket tidy: pigeon's two lifecycle rules in it beside the bucket's others, kept as they are (multipart uploads left unfinished aborted, and objects under `ingest/stage/` deleted, after `step::TIDY_DAYS`, 3 days); destructive (`Effect::Delete`), observes `tidy:<bucket>`. `host::Made::tidy` names the bucket (the host's to set: the content bucket of a space that selects `buckets.hydrate`); `host::make` plans `ok` once `Account::tidy` holds it, else the step, after the bucket's creation. `Account::tidy`, `Account::lifecycles` (`SeenRules`: a bucket's other rules as read, to write back) and `state(\"tidy:<bucket>\")` (`tidy`, `none`, `absent`); `step::STAGE_PREFIX`. Found at damp-jazz: runs cut off left 253 GB of unfinished uploads and stages in its data bucket."
+migration = "A `match` on `Step` adds `TidyBucket`; Rust callers building `host::Made` add `tidy: None` (or the bucket to keep tidy)."
+
+[[entry]]
 version = "0.10.0"
 breaking = true
 summary = "Imported buckets (plan.md S5, spaces 0.11.0). `Step::UploadWorker` gains `imported`, the buckets the space imports from, bound as `IMPORTED_<n>` and never served (the host's to set, from `host::Made::imports`, `host::Imports`). `host::make` plans each imported bucket `ok` when the account holds it and stops the plan when it does not (never made); an imported bucket being removed goes in two proposals: still bound and in `expiring`, `Step::ExpireBucket` (a lifecycle rule deleting every object a day after it was written; observes `lifecycle:<bucket>`); then no longer bound, `Step::DeleteBucket` after the Worker's upload, once `Account::expiring` shows the rule (else the plan stops), and `ok` once the bucket is gone. Both are destructive (`Effect::Delete`). `Account::expiring` and `state(\"lifecycle:<bucket>\")` (`expire`, `none`, `absent`). Without `[buckets] imported` plans are as before."
