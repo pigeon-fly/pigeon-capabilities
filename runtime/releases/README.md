@@ -197,6 +197,8 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 - 0.17.6 plans from 0.17.1 and itself (no planning crate changed): the executor tries an
   Artifacts request refused with HTTP 401 again for about 30 s with the token it just minted
   (transport 0.1.17); Artifacts, in beta, refused such a token used at once.
+- 0.17.7 plans from 0.17.1 and itself (no planning crate changed): Artifacts' write group is
+  minted as `Artifacts Write` too, as the account names it (cloud.tokens 0.1.11).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -256,3 +258,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.17.4 | `sha256:f80b7cf200affbd2733a160f0c58a715cc05393cb5ded91cf11a4ef53ea5adc9` |
 | 0.17.5 | `sha256:3ed849fe56d91afcd5811e18ad94b2a0d99ea929793b2e558c4cfa1b8f3a83d9` |
 | 0.17.6 | `sha256:f6293a154bbbc457d37b58f31eb0462c08f6bac87ab19cb124ea5ac77052a7d9` |
+| 0.17.7 | `sha256:e68e6f5985697daeac8ba1ccfaa31bd72381f0dd0e6837065e69c36cec0de79e` |
