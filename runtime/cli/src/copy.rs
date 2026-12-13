@@ -177,9 +177,25 @@ pub fn report_text(report: &Value) -> String {
              another size\n",
             c["source_objects"], c["target_objects"], c["missing"], c["extra"], c["size_differs"]
         ));
-        if let Some(n) = c["repeated"].as_u64().filter(|n| *n > 0) {
+        for (field, said) in [
+            ("repeated", "keys listed again while held, read once"),
+            (
+                "reordered",
+                "keys listed after a later key, compared in their place",
+            ),
+            (
+                "unplaced",
+                "keys listed after a later key that could not be placed",
+            ),
+        ] {
+            if let Some(n) = c[field].as_u64().filter(|n| *n > 0) {
+                out.push_str(&format!("  {field}: {n} {said}\n"));
+            }
+        }
+        for k in c["unplaced_keys"].as_array().into_iter().flatten().take(20) {
             out.push_str(&format!(
-                "  repeated: {n} keys listed again at a page's start, read once\n"
+                "  unplaced: {}\n",
+                k["key"].as_str().unwrap_or("?")
             ));
         }
     }
@@ -399,5 +415,15 @@ mod tests {
             report_text(&done)
         );
         assert!(report_text(&Value::Null).contains("no report yet"));
+        let reordered = json!({"comparison": {"source_objects": 2, "target_objects": 2,
+            "missing": 0, "extra": 0, "size_differs": 0, "reordered": 1, "unplaced": 1,
+            "unplaced_keys": [{"key": "d/a.docx", "size": 2}]}});
+        let t = report_text(&reordered);
+        assert!(
+            t.contains("  reordered: 1 keys listed after a later key"),
+            "{t}"
+        );
+        assert!(t.contains("  unplaced: d/a.docx"), "{t}");
+        assert!(!t.contains("repeated"), "{t}");
     }
 }

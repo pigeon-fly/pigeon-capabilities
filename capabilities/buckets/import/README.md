@@ -38,7 +38,9 @@ manifests and index. The temporary bucket is not the data bucket.
   S3 credentials, `cloud.tokens::s3_credentials`; `busy` waits 5 minutes and asks again;
   `remint` when the host lost the token's value) → `poll` every 5 minutes (`sleep`, with `progress`), reading `logs` whenever the counts name more
   failed or skipped objects than the logs did, and to their end once the job ends → `revoke`
-  → `list` both buckets a page at a time and merge them in key order (`Merge`) → `Report`.
+  → `list` both buckets a page at a time and merge them in key order (`Merge`; a key R2
+  lists after a longer one it begins is put in its place, or compared against the keys
+  counted missing; one that cannot be is counted `unplaced`) → `Report`.
   **Stop** pauses the job (`Paused`), to `restart` (resume) or `abandon` (abort). A job not
   completed in its approved time is aborted (`buckets.import.time`), one aborted elsewhere
   fails the run (`buckets.import.aborted`). Every token minted is revoked before the run ends;

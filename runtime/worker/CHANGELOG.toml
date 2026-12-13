@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.14"
+summary = "Runtime 0.17.14: an import's comparison places a key R2 lists after a later one (`a.docx` after `a.docx-DJ-F.docx`), or compares it against the keys counted missing, instead of failing; one it cannot place is counted unplaced and the copy is not called complete (buckets.import 0.1.6). Found at damp-jazz's comparison. No planning crate changed: plans from 0.17.1 and itself."
+
+[[entry]]
 version = "0.17.13"
 summary = "Runtime 0.17.13: an import's comparison reads keys a listing answers again at a page's start once, and counts them; it refuses a key that goes back within a page naming both keys (buckets.import 0.1.5). Found at damp-jazz's comparison: R2's listing out of order at a page's start after 36,000 keys alike. No planning crate changed: plans from 0.17.1 and itself."
 

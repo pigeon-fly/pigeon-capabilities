@@ -51,9 +51,21 @@ pub struct Comparison {
     pub extra_keys: Vec<Listed>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub size_keys: Vec<SizeDiffers>,
-    /// Keys a listing answered again at a page's start (already read: not counted twice).
+    /// Keys a listing answered again while still held (read once: not counted twice).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub repeated: u64,
+    /// Keys a listing answered after a later key (R2 lists `a.docx-1.docx` before `a.docx`):
+    /// put in their place, or, once the comparison had gone past them, taken from the other
+    /// side's missing or extra keys and compared there.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub reordered: u64,
+    /// Keys answered after a later key that could not be placed: the comparison had gone past
+    /// them and the other side's keys did not name them (a key read twice, or past the lists'
+    /// [`KEYS_MAX`]). Counted, never compared: the two are not called the same while any is.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unplaced: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unplaced_keys: Vec<Listed>,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -63,7 +75,41 @@ fn is_zero(n: &u64) -> bool {
 impl Comparison {
     /// Whether every source object is in the target, of its size, and nothing else is.
     pub fn same(&self) -> bool {
-        self.missing == 0 && self.extra == 0 && self.size_differs == 0
+        self.missing == 0 && self.extra == 0 && self.size_differs == 0 && self.unplaced == 0
+    }
+
+    /// A target key the comparison had counted missing, answered late: compared now. False
+    /// when the missing keys do not name it.
+    fn found_target(&mut self, t: &Listed) -> bool {
+        let Some(i) = self.missing_keys.iter().position(|m| m.key == t.key) else {
+            return false;
+        };
+        let s = self.missing_keys.remove(i);
+        self.missing -= 1;
+        self.source_objects -= 1;
+        self.source_bytes = self.source_bytes.saturating_sub(s.size);
+        self.both(s, t.clone());
+        true
+    }
+
+    /// A source key the comparison had counted extra in the target, answered late.
+    fn found_source(&mut self, s: &Listed) -> bool {
+        let Some(i) = self.extra_keys.iter().position(|e| e.key == s.key) else {
+            return false;
+        };
+        let t = self.extra_keys.remove(i);
+        self.extra -= 1;
+        self.target_objects -= 1;
+        self.target_bytes = self.target_bytes.saturating_sub(t.size);
+        self.both(s.clone(), t);
+        true
+    }
+
+    fn unplaced(&mut self, o: Listed) {
+        self.unplaced += 1;
+        if self.unplaced_keys.len() < KEYS_MAX {
+            self.unplaced_keys.push(o);
+        }
     }
 
     fn source(&mut self, o: &Listed) {
@@ -137,13 +183,17 @@ pub struct Reading {
     pub last: Option<String>,
 }
 
-/// The two listings merged in key order as their pages come (S3 and R2 both list in UTF-8
-/// byte order, which is `String`'s), so a comparison holds at most a page of each.
+/// The two listings merged in key order as their pages come (S3 lists in UTF-8 byte order,
+/// which is `String`'s; R2 nearly: it may answer a key after a longer one it begins), so a
+/// comparison holds at most a page of each.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Merge {
     pub source: Reading,
     pub target: Reading,
     pub found: Comparison,
+    /// The last key compared (missing, extra or in both): keys at or before it are decided.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compared: Option<String>,
 }
 
 impl Merge {
@@ -159,44 +209,34 @@ impl Merge {
     }
 
     /// Takes a page of `side` (`next`: its continuation, none on the last page) and compares
-    /// all it can. Keys at the page's start that do not go on after the last key read are
-    /// repeats (a listing that starts its next page at or before the last key it answered):
-    /// skipped and counted (`repeated`). Refused (`buckets.import.list`): a key that goes back
-    /// after a new one in the same page, naming both; and a page of repeats only, answered
-    /// with the continuation it was asked with (the listing would never go on).
+    /// all it can. A key that does not go on after the last key read on its side is late: read
+    /// once if still held (`repeated`); put in its place if the comparison has not reached it;
+    /// else compared against the other side's missing or extra keys that name it
+    /// (`reordered`), or counted `unplaced`. Refused (`buckets.import.list`): a page with no
+    /// key past the last read, answered with the continuation it was asked with (the listing
+    /// would never go on).
     pub fn page(
         &mut self,
         side: Side,
         objects: Vec<Listed>,
         next: Option<String>,
     ) -> Result<(), Problems> {
-        let r = match side {
-            Side::Source => &mut self.source,
-            Side::Target => &mut self.target,
-        };
-        let (asked_with, any) = (r.next.clone(), !objects.is_empty());
+        let (asked_with, any) = (self.reading(side).next.clone(), !objects.is_empty());
         let mut went_on = false;
         for o in objects {
-            if let Some(l) = r.last.as_ref().filter(|l| o.key <= **l) {
-                if !went_on {
-                    self.found.repeated += 1;
-                    continue;
-                }
-                return Err(Problems::one(
-                    Problem::error(
-                        codes::LIST,
-                        format!(
-                            "the {side:?} listing is out of order at `{}`, after `{l}`",
-                            o.key
-                        ),
-                    )
-                    .with("key", o.key.as_str())
-                    .with("after", l.as_str()),
-                ));
+            let late = self
+                .reading(side)
+                .last
+                .as_ref()
+                .is_some_and(|l| o.key <= *l);
+            if !late {
+                went_on = true;
+                let r = self.reading(side);
+                r.last = Some(o.key.clone());
+                r.held.push_back(o);
+                continue;
             }
-            went_on = true;
-            r.last = Some(o.key.clone());
-            r.held.push_back(o);
+            self.late(side, o);
         }
         if any && !went_on && next.is_some() && next == asked_with {
             return Err(Problems::one(Problem::error(
@@ -207,10 +247,43 @@ impl Merge {
                 ),
             )));
         }
+        let r = self.reading(side);
         r.done = next.is_none();
         r.next = next;
         self.advance();
         Ok(())
+    }
+
+    fn reading(&mut self, side: Side) -> &mut Reading {
+        match side {
+            Side::Source => &mut self.source,
+            Side::Target => &mut self.target,
+        }
+    }
+
+    /// A key answered after a later one on its side.
+    fn late(&mut self, side: Side, o: Listed) {
+        let decided = self.compared.as_ref().is_some_and(|c| o.key <= *c);
+        let r = self.reading(side);
+        let at = r.held.partition_point(|h| h.key < o.key);
+        if r.held.get(at).is_some_and(|h| h.key == o.key) {
+            self.found.repeated += 1;
+            return;
+        }
+        if !decided {
+            r.held.insert(at, o);
+            self.found.reordered += 1;
+            return;
+        }
+        let placed = match side {
+            Side::Target => self.found.found_target(&o),
+            Side::Source => self.found.found_source(&o),
+        };
+        if placed {
+            self.found.reordered += 1;
+        } else {
+            self.found.unplaced(o);
+        }
     }
 
     /// Compares while both have objects held, or one is done.
@@ -222,25 +295,30 @@ impl Merge {
                 (Some(s), Some(t)) => {
                     if s.key < t.key {
                         if let Some(s) = self.source.held.pop_front() {
+                            self.compared = Some(s.key.clone());
                             self.found.missing(s);
                         }
                     } else if s.key > t.key {
                         if let Some(t) = self.target.held.pop_front() {
+                            self.compared = Some(t.key.clone());
                             self.found.extra(t);
                         }
                     } else if let (Some(s), Some(t)) =
                         (self.source.held.pop_front(), self.target.held.pop_front())
                     {
+                        self.compared = Some(s.key.clone());
                         self.found.both(s, t);
                     }
                 }
                 (Some(_), None) if self.target.done => {
                     if let Some(s) = self.source.held.pop_front() {
+                        self.compared = Some(s.key.clone());
                         self.found.missing(s);
                     }
                 }
                 (None, Some(_)) if self.source.done => {
                     if let Some(t) = self.target.held.pop_front() {
+                        self.compared = Some(t.key.clone());
                         self.found.extra(t);
                     }
                 }
@@ -366,51 +444,81 @@ mod tests {
         }
     }
 
+    /// Seen live (damp-jazz's comparison, December 2026): R2 listed
+    /// `docx/._WRITE UP  IQ Balance Wellness.docx-DJ-F.docx` before
+    /// `docx/._WRITE UP  IQ Balance Wellness.docx`, which byte order puts first, as B2 does.
     #[test]
-    fn a_key_that_goes_back_within_a_page_is_refused_naming_both() {
-        let mut m = Merge::default();
-        m.page(Side::Source, vec![l("b", 1)], Some("t".into()))
-            .expect("first");
-        let e = m
-            .page(Side::Source, vec![l("c", 1), l("a", 1)], None)
-            .expect_err("refused");
-        assert_eq!(e.codes(), ["buckets.import.list"]);
-        let said = &e.iter().next().expect("one").message;
-        assert_eq!(said, "the Source listing is out of order at `a`, after `c`");
-        let mut m = Merge::default();
-        let e = m
-            .page(Side::Target, vec![l("a", 1), l("a", 1)], None)
-            .expect_err("a key twice");
-        assert_eq!(e.codes(), ["buckets.import.list"]);
-    }
-
-    /// Seen live (damp-jazz's comparison, December 2026, R2): a page that starts at or before
-    /// the last key the previous page answered. Its repeats are read once and counted.
-    #[test]
-    fn keys_a_page_answers_again_at_its_start_are_read_once() {
-        let keys = map(&[("a", 1), ("b", 2), ("c", 3), ("d", 4)]);
+    fn a_key_r2_lists_after_a_longer_one_it_begins_is_put_in_its_place() {
+        let (short, long) = ("d/a.docx", "d/a.docx-DJ-F.docx");
+        let keys = map(&[("c", 1), (short, 2), (long, 3), ("e", 4)]);
         let mut m = Merge::default();
         m.page(
             Side::Source,
-            vec![l("a", 1), l("b", 2), l("c", 3), l("d", 4)],
+            vec![l("c", 1), l(short, 2), l(long, 3), l("e", 4)],
             None,
         )
         .expect("source");
+        m.page(
+            Side::Target,
+            vec![l("c", 1), l(long, 3), l(short, 2)],
+            Some("t1".into()),
+        )
+        .expect("target, out of order");
+        m.page(Side::Target, vec![l("e", 4)], None)
+            .expect("its end");
+        let mut want = compare(&keys, &keys);
+        want.reordered = 1;
+        assert_eq!(m.found, want);
+        assert!(m.found.same());
+    }
+
+    /// The same at a page's end and the next page's start, once the comparison has gone past
+    /// the key: it is taken from the missing keys and compared there.
+    #[test]
+    fn a_key_answered_after_the_comparison_went_past_it_is_taken_from_the_missing() {
+        let (short, long) = ("d/a.docx", "d/a.docx-DJ-F.docx");
+        let mut m = Merge::default();
+        m.page(
+            Side::Source,
+            vec![l(short, 2), l(long, 3)],
+            Some("s1".into()),
+        )
+        .expect("source");
+        m.page(Side::Target, vec![l(long, 3)], Some("t1".into()))
+            .expect("target, the long first");
+        // `short` is counted missing, `long` compared: the comparison went past both.
+        assert_eq!((m.found.missing, m.found.same), (1, 1));
+        m.page(Side::Source, vec![], None).expect("source done");
+        m.page(Side::Target, vec![l(short, 5)], None)
+            .expect("the short one, late");
+        assert_eq!(m.found.missing, 0);
+        assert_eq!(m.found.size_differs, 1, "compared, of another size");
+        assert_eq!(m.found.size_keys[0].key, short);
+        assert_eq!(m.found.reordered, 1);
+        assert_eq!((m.found.source_objects, m.found.target_objects), (2, 2));
+        assert_eq!(m.found.source_bytes, 5);
+        assert_eq!(m.found.target_bytes, 8);
+    }
+
+    /// A key answered again: read once while held; once compared, it cannot be told from a
+    /// key never placed, and keeps the two from being called the same.
+    #[test]
+    fn a_key_answered_again_is_read_once_or_counted_unplaced() {
+        let mut m = Merge::default();
         m.page(Side::Target, vec![l("a", 1), l("b", 2)], Some("t1".into()))
             .expect("first");
         m.page(Side::Target, vec![l("b", 2), l("c", 3)], Some("t2".into()))
-            .expect("again from b");
-        m.page(
-            Side::Target,
-            vec![l("a", 1), l("b", 2), l("c", 3), l("d", 4)],
-            None,
-        )
-        .expect("again from the start");
-        let mut want = compare(&keys, &keys);
-        want.repeated = 4;
-        assert_eq!(m.found, want);
-        assert!(m.found.same());
-        assert_eq!(m.wants(), None);
+            .expect("b again, held");
+        assert_eq!(m.found.repeated, 1);
+        assert_eq!(m.target.held.len(), 3);
+        m.page(Side::Source, vec![l("a", 1), l("b", 2), l("c", 3)], None)
+            .expect("source");
+        m.page(Side::Target, vec![l("a", 1)], None)
+            .expect("a again, compared");
+        assert_eq!(m.found.same, 3);
+        assert_eq!(m.found.unplaced, 1);
+        assert_eq!(m.found.unplaced_keys, [l("a", 1)]);
+        assert!(!m.found.same());
     }
 
     #[test]

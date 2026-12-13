@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.6"
+summary = "`Merge::page` takes a key answered after a later one on its side (R2 lists `a.docx-DJ-F.docx` before `a.docx`, which byte order and B2 put first): read once if still held (`repeated`); put in its place if the comparison has not reached it (`Merge::compared`, the last key decided); else taken from the other side's missing or extra keys and compared there (`reordered`); else counted `unplaced`, listed, and the two are not called `same()`. A key that goes back within a page is no longer refused. Found at damp-jazz's comparison: R2 listed `docx/._WRITE UP  IQ Balance Wellness.docx` after `…docx-DJ-F.docx`, after 36,000 keys alike."
+
+[[entry]]
 version = "0.1.5"
 summary = "`Merge::page`: keys at a page's start that do not go on after the last key read are repeats, read once and counted (`Comparison::repeated`); a key that goes back after a new one in the same page is refused naming both (`… out of order at `a`, after `c``); a page of repeats only, answered with the continuation it was asked with, is refused (the listing would never go on). Found at damp-jazz's comparison: R2's listing answered a key at a page's start that did not go on after the last one, after 36,000 keys alike."
 

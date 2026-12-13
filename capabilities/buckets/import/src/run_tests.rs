@@ -673,7 +673,7 @@ fn a_lost_token_is_minted_again_and_both_are_revoked() {
 }
 
 #[test]
-fn a_listing_out_of_order_fails_the_comparison() {
+fn a_listing_answered_out_of_order_is_compared_in_order() {
     let mut fake = Fake::new();
     fake.polls = vec![(Status::Completed, 0, 0, 0, 0)];
     let mut m = Import::new(job());
@@ -691,7 +691,11 @@ fn a_listing_out_of_order_fails_the_comparison() {
             Step::Wait => panic!("waits"),
         }
     };
-    assert_eq!(r.problems.codes(), ["buckets.import.list"]);
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    let c = r.comparison.expect("compared");
+    assert_eq!((c.source_objects, c.missing), (3, 3));
+    // Pages of two keys, each reversed: the first page's second key is late.
+    assert_eq!(c.reordered, 1);
 }
 
 /// Seen live (damp-jazz, December 2026): the job copied every object, then the target's
