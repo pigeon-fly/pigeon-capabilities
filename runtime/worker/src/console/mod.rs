@@ -68,7 +68,7 @@ use crate::keys;
 use crate::store::Store;
 use pigeon_approvals::record::Via;
 use pigeon_web_console::host::copies::{
-    COPY_ABANDON, COPY_CHECK, COPY_RESUME, COPY_STATUS, COPY_STOP,
+    COPY_ABANDON, COPY_CHECK, COPY_COMPARE, COPY_RESUME, COPY_STATUS, COPY_STOP,
 };
 
 pub use pigeon_cloud_tokens::proposal::{MAX_PENDING, PROPOSAL_TTL_MS};
@@ -450,6 +450,7 @@ pub fn proposer_path(path: &str) -> bool {
             | COPY_STOP
             | COPY_RESUME
             | COPY_ABANDON
+            | COPY_COMPARE
             | git::TOKEN_PATH
             | land::LAND_PATH
     ) || grants::approve_delegated_id(path).is_some()
@@ -637,6 +638,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                             .await
                             .unwrap_or_else(|r| r),
                     ),
+                    (COPY_COMPARE, _, true) => Some(
+                        self.copy_ask(Want::Compare, req, &session.person, Via::Session, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
                     (COPY_CHECK, _, true) => {
                         Some(self.copy_check(req, env).await.unwrap_or_else(|r| r))
                     }
@@ -693,6 +699,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             }
             (COPY_ABANDON, _, true) => {
                 self.copy_ask(Want::Abandon, req, id, Via::Session, env)
+                    .await
+            }
+            (COPY_COMPARE, _, true) => {
+                self.copy_ask(Want::Compare, req, id, Via::Session, env)
                     .await
             }
             // A space's git host in Artifacts (plan.md A2, A5).

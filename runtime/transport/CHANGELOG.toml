@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.18"
+summary = "`console::FEATURE_IMPORT_COMPARE` (`import_compare`): an ended import's buckets compared again at `COPY_COMPARE` (`pigeon import compare`)."
+
+[[entry]]
 version = "0.1.17"
 summary = "An Artifacts request that a token minted in this run is refused with HTTP 401 is tried again after 1, 2, 4, 8 and 15 s (`ARTIFACTS_401_WAITS_MS`), and fails saying the 401 lasted that long; `Http::pause` waits between tries (none by default). Found at damp-jazz's cutover: Artifacts (in beta) refused the executor's token used at once after its mint, and took a new token of the same kind used a few seconds later."
 

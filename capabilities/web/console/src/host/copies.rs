@@ -14,11 +14,14 @@
 //!   session is enough: it does no more than the approval said. Only a run [`may_resume`].
 //! - **Abandon** ([`COPY_ABANDON`]): the job is aborted and its tokens revoked; the temporary
 //!   bucket and what it holds are kept. The session is enough. Only a run [`may_abandon`].
+//! - **Compare again** ([`COPY_COMPARE`]): a run that ended after its job completed lists and
+//!   compares the two buckets anew (a listing that failed is why it is asked). The session is
+//!   enough: it reads, and copies nothing. Only a run [`may_compare`], whose job completed.
 //! - **Start** (the card "Copy a bucket into R2", checked at [`COPY_CHECK`]): proposed as a
 //!   `buckets.import.start` write, which the owner approves with the passkey.
 //!
-//! A proposer key may read the runs ([`COPY_STATUS`]) and ask the same three (`pigeon import
-//! stop | resume | abandon`). Runs are this space's alone: they are not shared across
+//! A proposer key may read the runs ([`COPY_STATUS`]) and ask the same (`pigeon import
+//! stop | resume | abandon | compare`). Runs are this space's alone: they are not shared across
 //! federation.
 
 use serde::{Deserialize, Serialize};
@@ -36,6 +39,8 @@ pub const COPY_STOP: &str = "/_pigeon/console/imports/stop";
 pub const COPY_RESUME: &str = "/_pigeon/console/imports/resume";
 /// `{run}`: abort a run's job and end it.
 pub const COPY_ABANDON: &str = "/_pigeon/console/imports/abandon";
+/// `{run}`: compare an ended run's two buckets again.
+pub const COPY_COMPARE: &str = "/_pigeon/console/imports/compare";
 /// [`CopyForm`]: the job it makes and its subject, for the page to propose.
 pub const COPY_CHECK: &str = "/_pigeon/console/imports/check";
 /// `{run?}`: the runs as data (one, with its report, when `run` is given): `pigeon import
@@ -65,12 +70,18 @@ pub fn may_abandon(status: &str) -> bool {
     !matches!(status, "closing" | "done" | "failed" | "aborted")
 }
 
+/// Whether a run kept with `status` may be compared again: ended, done or failed. The host
+/// also asks whether its job completed.
+pub fn may_compare(status: &str) -> bool {
+    matches!(status, "done" | "failed")
+}
+
 /// Whether a run kept with `status` is under way: its executor steps it.
 pub fn under_way(status: &str) -> bool {
     !matches!(status, "paused" | "done" | "failed" | "aborted")
 }
 
-/// What [`COPY_STOP`], [`COPY_RESUME`] and [`COPY_ABANDON`] are sent.
+/// What [`COPY_STOP`], [`COPY_RESUME`], [`COPY_ABANDON`] and [`COPY_COMPARE`] are sent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CopyAsk {
@@ -191,7 +202,8 @@ fn counts_text(r: &CopyRow<'_>) -> String {
     )
 }
 
-/// The Stop, Resume and Abandon buttons a run's status allows (none once asked).
+/// The Stop, Resume, Abandon and Compare again buttons a run's status allows (none once
+/// asked). Compare again only for a run whose job dealt with every object it found.
 pub fn actions(r: &CopyRow<'_>) -> String {
     if r.asked.is_some() {
         return String::new();
@@ -211,6 +223,11 @@ pub fn actions(r: &CopyRow<'_>) -> String {
     if may_abandon(r.status) {
         h.push_str(&format!(
             "<button type=\"button\" class=\"btn\" data-copy-abandon=\"{run}\">Abandon</button>"
+        ));
+    }
+    if may_compare(r.status) && r.objects > 0 && r.transferred + r.skipped + r.failed >= r.objects {
+        h.push_str(&format!(
+            "<button type=\"button\" class=\"btn\" data-copy-compare=\"{run}\">Compare again</button>"
         ));
     }
     h
@@ -478,8 +495,18 @@ mod tests {
         let paused = actions(&row("paused"));
         assert!(paused.contains("data-copy-resume") && paused.contains("data-copy-abandon"));
         assert!(!paused.contains("data-copy-stop"));
+        // An object not dealt with: the job did not complete; nothing to offer.
         for ended in ["done", "failed", "aborted", "closing"] {
-            assert_eq!(actions(&row(ended)), "", "{ended}");
+            let partial = CopyRow {
+                transferred: 1,
+                ..row(ended)
+            };
+            assert_eq!(actions(&partial), "", "{ended}");
+        }
+        // Every object dealt with: an ended run may be compared again.
+        for (status, offered) in [("done", true), ("failed", true), ("aborted", false)] {
+            let h = actions(&row(status));
+            assert_eq!(h.contains("data-copy-compare"), offered, "{status}: {h}");
         }
         let asked = CopyRow {
             asked: Some("stop"),
@@ -530,6 +557,8 @@ mod tests {
         assert!(h.contains("3 in the source, 2 in the temporary bucket: 1 missing"));
         assert!(h.contains("<code>tok-1</code> revoked"));
         assert!(h.contains("no: see below"));
-        assert!(!h.contains("data-copy-"));
+        // Ended: only compared again.
+        assert!(h.contains("data-copy-compare=\""), "{h}");
+        assert!(!h.contains("data-copy-stop") && !h.contains("data-copy-abandon"));
     }
 }

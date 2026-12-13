@@ -1594,6 +1594,7 @@ fn the_status_lists_the_features_the_command_line_may_use() {
             "secret_remote",
             "restart",
             "import",
+            "import_compare",
             "git",
             "read_artifacts"
         ])

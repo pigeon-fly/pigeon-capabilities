@@ -694,6 +694,76 @@ fn a_listing_out_of_order_fails_the_comparison() {
     assert_eq!(r.problems.codes(), ["buckets.import.list"]);
 }
 
+/// Seen live (damp-jazz, December 2026): the job copied every object, then the target's
+/// listing kept failing (a bucket token R2 did not take yet) and the run ended failed. Compared
+/// again, it lists both buckets anew and ends done, copying nothing.
+#[test]
+fn a_comparison_that_failed_is_asked_again_and_copies_nothing() {
+    let mut fake = Fake::new();
+    copied(&mut fake);
+    fake.failing.insert("list", ATTEMPTS);
+    let mut m = Import::new(job());
+    let r = drive(&mut m, &mut fake).expect("ended");
+    assert_eq!(r.ending, Ending::Failed);
+    assert!(r.comparison.as_ref().is_none_or(|c| c.source_objects == 0));
+    assert!(m.may_compare_again());
+    let calls = fake.calls.len();
+    let revoked = fake.revoked.clone();
+
+    // A day later: past the approved time, which a comparison does not need.
+    fake.now_ms += 24 * 3_600_000;
+    assert!(m.compare_again());
+    assert_eq!(m.phase, Phase::Comparing);
+    let r = drive(&mut m, &mut fake).expect("ended");
+    assert_eq!(r.ending, Ending::Done, "{:?}", r.problems);
+    assert!(!r.problems.has_errors(), "{:?}", r.problems);
+    let c = r.comparison.as_ref().expect("compared");
+    assert_eq!((c.source_objects, c.missing), (3, 1));
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.starts_with("compared again after: list failed")),
+        "{:?}",
+        r.notes
+    );
+    assert!(r.ended_ms > r.started_ms);
+    // Only listings: no bucket, token, job or revoke.
+    assert!(
+        fake.calls[calls..].iter().all(|c| c == "list"),
+        "{:?}",
+        &fake.calls[calls..]
+    );
+    assert_eq!(fake.revoked, revoked);
+    // Done, it may be compared again (the bucket may have changed since).
+    assert!(m.may_compare_again());
+}
+
+#[test]
+fn only_a_run_whose_job_completed_is_compared_again() {
+    // Its job never started.
+    let mut fake = Fake::new();
+    fake.failing.insert("start_job", ATTEMPTS);
+    let mut m = Import::new(job());
+    drive(&mut m, &mut fake).expect("ended");
+    assert!(!m.compare_again());
+    assert_eq!(m.phase, Phase::Failed);
+
+    // Still copying.
+    let mut fake = Fake::new();
+    fake.polls = vec![(Status::Running, 3, 1, 0, 0)];
+    let mut m = Import::new(job());
+    for _ in 0..8 {
+        if let Step::Do(e) = m.step(&fake.env(), None) {
+            let o = fake.answer(&e);
+            let _ = m.step(&fake.env(), Some(o));
+        }
+    }
+    assert_eq!(m.phase, Phase::Copying);
+    let before = m.clone();
+    assert!(!m.compare_again());
+    assert_eq!(m, before);
+}
+
 #[test]
 fn too_little_time_left_to_mint_fails() {
     let mut fake = Fake::new();

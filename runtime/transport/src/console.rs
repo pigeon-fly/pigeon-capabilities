@@ -76,6 +76,9 @@ pub const FEATURE_RESTART: &str = "restart";
 /// `COPY_RESUME` and `COPY_ABANDON` answered for a proposer key, and `buckets.import.start`
 /// run by the executor (`pigeon import`).
 pub const FEATURE_IMPORT: &str = "import";
+/// `web.console::host::copies`' `COPY_COMPARE`: an ended import's buckets compared again
+/// (`pigeon import compare`).
+pub const FEATURE_IMPORT_COMPARE: &str = "import_compare";
 /// A space's git host in Artifacts (plan.md A2, A5): git tokens at [`crate::git::TOKEN_PATH`]
 /// and landings at [`crate::git::LAND_PATH`].
 pub const FEATURE_GIT: &str = "git";
@@ -92,6 +95,7 @@ pub const FEATURES: &[&str] = &[
     FEATURE_SECRET_REMOTE,
     FEATURE_RESTART,
     FEATURE_IMPORT,
+    FEATURE_IMPORT_COMPARE,
     FEATURE_GIT,
     FEATURE_READ_ARTIFACTS,
 ];

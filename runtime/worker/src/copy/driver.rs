@@ -10,7 +10,8 @@
 //!   Every token is recorded (`purpose` `write` or `bucket`), never its value.
 //! - **The source** listed over its S3 API with the space's source keys (the `buckets.hydrate`
 //!   selection's slots), **the temporary bucket** over R2's S3 API with a bucket token of its
-//!   own minted for the listing, revoked when the alarm ends.
+//!   own minted for the listing, revoked when the alarm ends; refused (401, 403) before it has
+//!   listed once, it is asked again for about 30 s ([`LIST_REFUSED_WAITS_MS`]).
 //! - **Waits**: a machine's pause (5 minutes between polls, a busy account, a retry) ends the
 //!   run's turn and sets when it is stepped next; the alarm wakes by the soonest. An owner's
 //!   ask cuts a pause short.
@@ -112,6 +113,11 @@ fn said(what: &str, r: &Response) -> String {
 /// as a token can take a few seconds to be taken everywhere.
 pub const TARGET_PRECHECK_WAITS_MS: &[u64] = &[1_000, 2_000, 4_000, 8_000, 15_000];
 
+/// The waits before listing the temporary bucket again when R2 refuses (401 or 403) a listing
+/// token minted in this alarm, before it has listed once: about 30 s in all, as a token can
+/// take a few seconds to be taken everywhere.
+pub const LIST_REFUSED_WAITS_MS: &[u64] = &[1_000, 2_000, 4_000, 8_000, 15_000];
+
 /// What answers a run's effects in one alarm.
 struct Cf<'a, H, F> {
     http: &'a H,
@@ -127,6 +133,8 @@ struct Cf<'a, H, F> {
     api: Option<(String, String)>,
     /// The listing tokens, by bucket: id and value.
     listers: BTreeMap<String, (String, String)>,
+    /// The buckets a listing token has listed: a refusal then is not its newness.
+    listed: std::collections::BTreeSet<String>,
     /// Bucket tokens' values minted in this alarm, by id.
     values: BTreeMap<String, String>,
     /// Tokens minted, to record.
@@ -382,10 +390,40 @@ impl<H: Http, F: Fetch> Cf<'_, H, F> {
             EMPTY_SHA256,
             &keys,
         );
-        let (status, body) = self.fetch.send(&req).await?;
+        // The temporary bucket's token, just minted, may be refused for a few seconds: asked
+        // again after each of [`LIST_REFUSED_WAITS_MS`] until it lists once.
+        let fresh = side == Side::Target && !self.listed.contains(bucket);
+        let waits: &[u64] = if fresh { LIST_REFUSED_WAITS_MS } else { &[] };
+        let (mut waited, mut tries) = (0, 0);
+        let (status, body) = loop {
+            tries += 1;
+            let (status, body) = self.fetch.send(&req).await?;
+            if !matches!(status, 401 | 403) {
+                break (status, body);
+            }
+            match waits.get(tries - 1) {
+                Some(&ms) => {
+                    self.http.pause(ms).await;
+                    waited += ms;
+                }
+                None => {
+                    let mut e = parse_error(status, &String::from_utf8_lossy(&body));
+                    if waited > 0 {
+                        e.push_str(&format!(
+                            " (the listing token, just minted, refused for {} s, {tries} tries)",
+                            waited / 1000
+                        ));
+                    }
+                    return Err(e);
+                }
+            }
+        };
         let text = String::from_utf8_lossy(&body);
         if !(200..300).contains(&status) {
             return Err(parse_error(status, &text));
+        }
+        if side == Side::Target {
+            self.listed.insert(bucket.to_owned());
         }
         let l = pigeon_buckets_s3::parse_list_objects(&text).map_err(|p| p.to_string())?;
         Ok((
@@ -599,6 +637,7 @@ impl<H: Http, F: Fetch> Cf<'_, H, F> {
     async fn close(&mut self) -> Vec<String> {
         let mut said = Vec::new();
         let mut ids: Vec<String> = self.api.take().map(|(id, _)| id).into_iter().collect();
+        self.listed.clear();
         ids.extend(
             std::mem::take(&mut self.listers)
                 .into_values()
@@ -663,6 +702,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             groups: None,
             api: None,
             listers: BTreeMap::new(),
+            listed: std::collections::BTreeSet::new(),
             values: BTreeMap::new(),
             used: Vec::new(),
             revoked: Vec::new(),
@@ -740,6 +780,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 Want::Stop => m.stop(),
                 Want::Resume => m.restart(),
                 Want::Abandon => m.abandon(),
+                Want::Compare => {
+                    // An ended run whose job completed lists again; any other, nothing.
+                    m.compare_again();
+                }
             }
         }
         // A pause is over (its time came, or the owner asked something): answered done.
@@ -829,7 +873,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             kept.ends_ms = ends;
             kept.job_id = job_id.clone();
             kept.updated_ms = Some(now);
-            if error.is_some() {
+            // Compared again, its former error is the new run's to say, or none.
+            if error.is_some() || asked.as_ref().is_some_and(|a| a.want == Want::Compare) {
                 kept.error = error.clone();
             }
             kept.complete = complete;

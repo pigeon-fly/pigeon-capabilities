@@ -9,6 +9,8 @@
 //! - `stop <run>`, `resume <run>`, `abandon <run>`: asked of the run, done by the executor
 //!   at once (stop pauses the job; resume goes on within the approved time; abandon aborts it
 //!   and revokes its tokens, keeping the temporary bucket).
+//! - `compare <run>`: a run that ended after its job completed lists and compares the two
+//!   buckets again, copying nothing (a comparison that failed, or a bucket changed since).
 //!
 //! `import` was `buckets.import`'s former engine, now `pigeon hydrate`: a folder, an
 //! `s3://` path or that command's flags after `import` are answered with that hint ([`hint`]).
@@ -19,9 +21,12 @@ use anyhow::{Result, anyhow, bail};
 use clap::Subcommand;
 use pigeon_buckets_import::JobSpec;
 use pigeon_kit::Env;
-use pigeon_runtime_transport::console::{FEATURE_IMPORT, WRITE_PATH, WriteSubmission};
+use pigeon_runtime_transport::console::{
+    FEATURE_IMPORT, FEATURE_IMPORT_COMPARE, WRITE_PATH, WriteSubmission,
+};
 use pigeon_web_console::host::copies::{
-    COPY_ABANDON, COPY_RESUME, COPY_STATUS, COPY_STOP, CopyAsk, CopyForm, CopyStatusAsk,
+    COPY_ABANDON, COPY_COMPARE, COPY_RESUME, COPY_STATUS, COPY_STOP, CopyAsk, CopyForm,
+    CopyStatusAsk,
 };
 use serde_json::Value;
 
@@ -31,7 +36,9 @@ use crate::{
 };
 
 /// The subcommands `pigeon import` takes.
-pub const SUBCOMMANDS: &[&str] = &["start", "status", "stop", "resume", "abandon", "help"];
+pub const SUBCOMMANDS: &[&str] = &[
+    "start", "status", "stop", "resume", "abandon", "compare", "help",
+];
 
 #[derive(Subcommand, Clone, Debug)]
 pub enum CopyCommand {
@@ -78,6 +85,12 @@ pub enum CopyCommand {
         #[arg(long)]
         origin: Option<String>,
     },
+    /// Compare ended run <RUN>'s two buckets again (its job completed); copies nothing.
+    Compare {
+        run: String,
+        #[arg(long)]
+        origin: Option<String>,
+    },
 }
 
 /// What `pigeon import <args>` answers when `args` are the former import's (`pigeon hydrate`'s):
@@ -104,7 +117,7 @@ pub fn hint(args: &[String]) -> Option<String> {
     let rest = args[at + 1..].join(" ");
     Some(format!(
         "`pigeon import` copies a bucket into R2 with Super Slurper: start | status | stop | \
-         resume | abandon.\nA folder, an s3:// path or a run here is `pigeon hydrate`'s now: did \
+         resume | abandon | compare.\nA folder, an s3:// path or a run here is `pigeon hydrate`'s now: did \
          you mean `pigeon hydrate {rest}`?"
     ))
 }
@@ -228,10 +241,15 @@ pub async fn run(root: &Path, cmd: CopyCommand) -> Result<()> {
         | CopyCommand::Status { origin, .. }
         | CopyCommand::Stop { origin, .. }
         | CopyCommand::Resume { origin, .. }
-        | CopyCommand::Abandon { origin, .. } => origin.clone(),
+        | CopyCommand::Abandon { origin, .. }
+        | CopyCommand::Compare { origin, .. } => origin.clone(),
     };
     let c = console_at(&r, origin.as_deref())?;
-    worker_with(&c, FEATURE_IMPORT, "bucket imports").await?;
+    if matches!(cmd, CopyCommand::Compare { .. }) {
+        worker_with(&c, FEATURE_IMPORT_COMPARE, "an import compared again").await?;
+    } else {
+        worker_with(&c, FEATURE_IMPORT, "bucket imports").await?;
+    }
     match cmd {
         CopyCommand::Start {
             prefix,
@@ -295,6 +313,7 @@ pub async fn run(root: &Path, cmd: CopyCommand) -> Result<()> {
         CopyCommand::Stop { run, .. } => ask(&c, COPY_STOP, run).await?,
         CopyCommand::Resume { run, .. } => ask(&c, COPY_RESUME, run).await?,
         CopyCommand::Abandon { run, .. } => ask(&c, COPY_ABANDON, run).await?,
+        CopyCommand::Compare { run, .. } => ask(&c, COPY_COMPARE, run).await?,
     }
     Ok(())
 }

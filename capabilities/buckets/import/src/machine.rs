@@ -25,7 +25,9 @@
 //!
 //! **Comparing.** The source (under the job's prefix) and the temporary bucket (whole) are
 //! listed a page at a time and merged in key order ([`Merge`]): every key missing, extra or
-//! of another size. ETags are not compared.
+//! of another size. ETags are not compared. A run that ended after its job completed may be
+//! compared again ([`Import::compare_again`]): a listing that failed does not copy anything
+//! again.
 //!
 //! Effects are derived from the state ([`Import::next`]), so a retry, a resume or a pause's
 //! end asks again exactly what the state still needs. The token's value is never in the
@@ -450,6 +452,43 @@ impl Import {
         if !self.phase.ended() && self.phase != Phase::Closing {
             self.abandoning = true;
         }
+    }
+
+    /// Whether the buckets may be compared again: the run ended, done or failed, after its
+    /// job completed (its tokens revoked, nothing left to copy).
+    pub fn may_compare_again(&self) -> bool {
+        matches!(self.phase, Phase::Done | Phase::Failed)
+            && self
+                .progress
+                .as_ref()
+                .is_some_and(|p| p.status == slurper::Status::Completed)
+            && self.closing.is_empty()
+    }
+
+    /// Compare again: an ended run whose job completed ([`Import::may_compare_again`]) lists
+    /// and compares the two buckets anew, from the first page, and ends with a new report. Its
+    /// errors are dropped, each noted (a listing that failed is why it is asked); its
+    /// warnings are kept. Copies nothing, and needs no approved time. False, and nothing
+    /// changed, for any other run.
+    pub fn compare_again(&mut self) -> bool {
+        if !self.may_compare_again() {
+            return false;
+        }
+        let (errors, kept): (Vec<Problem>, Vec<Problem>) = std::mem::take(&mut self.problems)
+            .0
+            .into_iter()
+            .partition(Problem::is_error);
+        self.problems.extend(kept);
+        for p in errors {
+            self.note(format!("compared again after: {}", p.message));
+        }
+        self.phase = Phase::Comparing;
+        self.merge = None;
+        self.ended_ms = None;
+        self.close_to = None;
+        self.attempt = 0;
+        self.asked.clear();
+        true
     }
 
     /// When the approved time ends.

@@ -10,8 +10,9 @@
 //!   under way), and the report once it ends ([`report_key`]). Saved after each effect, so a run
 //!   whose isolate is lost goes on from its last effect on the next alarm.
 //! - **Asked** from the console's Imports view or `pigeon import` (a proposer key): stop
-//!   (pause the job), resume (within the approved time) and abandon (abort it, revoke its
-//!   tokens). Kept on the record ([`Asked`]) and done by the next alarm, which the request wakes.
+//!   (pause the job), resume (within the approved time), abandon (abort it, revoke its
+//!   tokens) and, once ended after its job completed, compare (list and compare the two
+//!   buckets again, copying nothing). Kept on the record ([`Asked`]) and done by the next alarm, which the request wakes.
 //! - **Shown** in the console's Imports view (`web.console::host::copies`) and read as data at
 //!   `COPY_STATUS`. This space's alone: not shared across federation.
 
@@ -23,10 +24,11 @@ mod tests;
 use pigeon_approvals::executor::Order;
 use pigeon_approvals::record::Via;
 use pigeon_approvals_audit::{Kind, Record};
-use pigeon_buckets_import::{Ending, JobSpec, NAME, Phase, Report};
+use pigeon_buckets_import::{Ending, Import, JobSpec, NAME, Phase, Report};
 use pigeon_kit::Env;
 use pigeon_kit::address::{Address, SpaceRef};
 use pigeon_kit::change::Subject;
+use pigeon_kit::machine::Machine;
 use pigeon_kit::problem::{Problem, Problems};
 use pigeon_runtime_transport::Http;
 use pigeon_web_console::host::copies::{
@@ -70,6 +72,8 @@ pub enum Want {
     Stop,
     Resume,
     Abandon,
+    /// List and compare an ended run's two buckets again.
+    Compare,
 }
 
 impl Want {
@@ -78,6 +82,7 @@ impl Want {
             Want::Stop => "stop",
             Want::Resume => "resume",
             Want::Abandon => "abandon",
+            Want::Compare => "compare",
         }
     }
 }
@@ -144,9 +149,13 @@ impl Kept {
         matches!(self.status.as_str(), "done" | "failed" | "aborted")
     }
 
-    /// Whether the executor steps it: not ended, and not paused with nothing asked.
+    /// Whether the executor steps it: not ended, and not paused with nothing asked; or ended
+    /// and asked to compare again.
     pub fn under_way(&self) -> bool {
-        !self.ended() && (self.status != "paused" || self.asked.is_some())
+        if self.ended() {
+            return self.asked.as_ref().is_some_and(|a| a.want == Want::Compare);
+        }
+        self.status != "paused" || self.asked.is_some()
     }
 
     /// Its row in the console's views.
@@ -464,9 +473,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         ))
     }
 
-    /// Asks run `{run}` to stop, resume or be abandoned, for `person` signed in `via`: kept on
-    /// the run for the executor, which this request wakes; audited once. Asked again before
-    /// the executor has done it, it answers as before.
+    /// Asks run `{run}` to stop, resume, be abandoned or compare again, for `person` signed in
+    /// `via`: kept on the run for the executor, which this request wakes; audited once. Asked
+    /// again before the executor has done it, it answers as before. Compare only for a run
+    /// whose machine says it may ([`Import::may_compare_again`]): ended after its job
+    /// completed.
     pub async fn copy_ask(
         &self,
         want: Want,
@@ -477,6 +488,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     ) -> Result<Reply, Reply> {
         let ask: CopyAsk = Reply::parse(req.body)?;
         bad_run(&ask.run)?;
+        // Whether its job completed is the machine's to say.
+        let comparable = want == Want::Compare
+            && get_json::<S, driver::Held>(self.state, &state_key(&ask.run))
+                .await
+                .map_err(internal)?
+                .and_then(|(h, _)| Import::load(h.machine).ok())
+                .is_some_and(|m| m.may_compare_again());
         let (mut asked, mut refused) = (false, None);
         let kept = update(self.state, &copy_key(&ask.run), |k: &mut Kept| {
             (asked, refused) = (false, None);
@@ -487,10 +505,14 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 Want::Stop => view::may_stop(&k.status),
                 Want::Resume => view::may_resume(&k.status),
                 Want::Abandon => view::may_abandon(&k.status),
+                Want::Compare => view::may_compare(&k.status) && comparable,
             };
             if !may || k.asked.is_some() {
                 refused = Some(match &k.asked {
                     Some(a) => format!("{} ({} asked)", k.status, a.want.word()),
+                    None if want == Want::Compare && view::may_compare(&k.status) => {
+                        format!("{}, its job not completed", k.status)
+                    }
                     None => k.status.clone(),
                 });
                 return Ok(false);
@@ -539,6 +561,7 @@ pub fn ask_record(space: &str, k: &Kept, want: Want, person: &str, via: Via, at_
         Want::Stop => (Kind::Stopped, "stop", "stopped"),
         Want::Resume => (Kind::Run, "start", "resumed"),
         Want::Abandon => (Kind::Ended, "start", "abandoned"),
+        Want::Compare => (Kind::Run, "start", "asked to compare again"),
     };
     let mut r = Record::new(
         kind,

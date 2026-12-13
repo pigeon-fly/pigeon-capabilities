@@ -1732,7 +1732,7 @@ on("#copy-propose", async () => {
   $("#copy-propose").disabled = true;
   say("Proposal " + r.id + " waits for your passkey under Proposals.");
 });
-for (const [what, path] of [["stop", "stop"], ["resume", "resume"], ["abandon", "abandon"]]) {
+for (const [what, path] of [["stop", "stop"], ["resume", "resume"], ["abandon", "abandon"], ["compare", "compare"]]) {
   on("[data-copy-" + what + "]", async el => {
     const r = await post("/_pigeon/console/imports/" + path, { run: el.getAttribute("data-copy-" + what) });
     say("Import " + r.run + ": " + what + " asked");

@@ -43,7 +43,9 @@ manifests and index. The temporary bucket is not the data bucket.
   completed in its approved time is aborted (`buckets.import.time`), one aborted elsewhere
   fails the run (`buckets.import.aborted`). Every token minted is revoked before the run ends;
   one that cannot be is left to the sweep (`buckets.import.revoke`, a warning). The token's
-  value is never in the run's state.
+  value is never in the run's state. **Compare again** (`compare_again`): a run that ended,
+  done or failed, after its job completed lists both buckets anew and ends with a new report,
+  copying nothing; its errors are noted, not kept.
 - **Report**: the counts, every key failed or skipped (up to 10,000 each, with the reason),
   the comparison (every key missing, extra or of another size, up to 10,000 each; ETags are
   not compared, Super Slurper does not keep them), job errors, problems, the tokens and
@@ -86,8 +88,10 @@ completes says what follows: add its bucket to `[buckets] imported`, then hydrat
 The runtime half (runtime 0.17.0, `runtime/worker/src/copy/`): the approved `start` is kept by
 the executor, whose alarm steps the run and wakes at least every 5 minutes while one is under
 way; the console's Imports view (`#imports`) lists the runs with their counts, failed and
-skipped keys, the temporary bucket, and Stop (pause), Resume and Abandon (abort); the CLI is
-`pigeon import start | status | stop | resume | abandon`. Runs are this space's only: they are
+skipped keys, the temporary bucket, and Stop (pause), Resume, Abandon (abort) and Compare
+again; the CLI is `pigeon import start | status | stop | resume | abandon | compare`. The
+temporary bucket's listing token, minted for the comparison, is asked again for about 30 s
+when R2 refuses it before it has listed once (runtime 0.17.11). Runs are this space's only: they are
 not shared across federation.
 
 ### What the owner grants `MINT_KEY`

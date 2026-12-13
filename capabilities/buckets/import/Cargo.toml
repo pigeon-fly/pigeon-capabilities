@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-buckets-import"
 description = "Copies a source bucket 1-to-1 into a temporary R2 bucket of the space with Cloudflare's Super Slurper, then compares the two."
-version = "0.1.3"
+version = "0.1.4"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

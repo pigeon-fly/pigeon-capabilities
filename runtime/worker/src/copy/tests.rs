@@ -16,7 +16,7 @@ use pigeon_spaces_host::Space;
 use pigeon_web_console::host::Who;
 use pigeon_web_console::host::at;
 use pigeon_web_console::host::copies::{
-    COPIES_VIEW, COPY_ABANDON, COPY_CHECK, COPY_RESUME, COPY_STATUS, COPY_STOP,
+    COPIES_VIEW, COPY_ABANDON, COPY_CHECK, COPY_COMPARE, COPY_RESUME, COPY_STATUS, COPY_STOP,
 };
 use serde_json::{Value, json};
 
@@ -294,13 +294,23 @@ struct S3 {
     target: RefCell<BTreeMap<String, u64>>,
     /// Each request's host.
     hosts: RefCell<Vec<String>>,
+    /// How many of the temporary bucket's listings R2 refuses (401) first.
+    target_refusals: Cell<u32>,
 }
 
 impl Fetch for S3 {
     async fn send(&self, req: &pigeon_buckets_s3::Request) -> Result<(u16, Vec<u8>), String> {
         let host = req.url.split('/').nth(2).unwrap_or_default().to_owned();
         self.hosts.borrow_mut().push(host.clone());
-        let objects = if host.ends_with("r2.cloudflarestorage.com") {
+        let r2 = host.ends_with("r2.cloudflarestorage.com");
+        if r2 && self.target_refusals.get() > 0 {
+            self.target_refusals.set(self.target_refusals.get() - 1);
+            return Ok((
+                401,
+                b"<Error><Code>Unauthorized</Code><Message>Unauthorized</Message></Error>".to_vec(),
+            ));
+        }
+        let objects = if r2 {
             self.target.borrow().clone()
         } else {
             self.source.borrow().clone()
@@ -901,4 +911,108 @@ fn a_source_refused_with_its_bucket_apart_is_tried_with_the_bucket_in_its_host()
         "https://photos-a.s3.eu-central-003.example.test"
     );
     assert_eq!(created[0]["source"]["bucket"], "photos-a");
+}
+
+/// Seen live (damp-jazz, December 2026): every object copied, then R2 refused the temporary
+/// bucket's listing token, minted a moment before. Listed again after a pause, it is taken.
+#[test]
+fn a_listing_token_just_minted_is_asked_again_until_r2_takes_it() {
+    let w = World::new();
+    w.s3.target_refusals.set(2);
+    w.cloud.polls.replace(vec![("completed", 3, 3, 0, 0)]);
+    w.copied();
+    queue(&w.state);
+    let t = w.alarm(0);
+    assert_eq!(w.kept().status, "done", "{:?}", t.said);
+    assert_eq!(w.kept().complete, Some(true));
+    assert_eq!(*w.cloud.paused.borrow(), vec![1_000, 2_000]);
+    w.all_revoked();
+}
+
+/// The same, refused for good: the run fails saying so; compared again once R2 takes a token,
+/// it lists both buckets anew and ends done, copying nothing.
+#[test]
+fn a_comparison_that_failed_is_compared_again_when_asked() {
+    let w = World::new();
+    w.s3.target_refusals.set(u32::MAX);
+    w.cloud.polls.replace(vec![("completed", 3, 3, 0, 0)]);
+    w.copied();
+    queue(&w.state);
+    // Asked of a run under way: refused.
+    w.alarm(0);
+    let mut min = 1;
+    while !w.kept().ended() {
+        assert!(min < 30, "the run did not end");
+        w.alarm(min);
+        min += 1;
+    }
+    let k = w.kept();
+    assert_eq!(k.status, "failed");
+    let error = k.error.clone().unwrap_or_default();
+    assert!(error.contains("401"), "{error}");
+    assert!(error.contains("just minted, refused for 30 s"), "{error}");
+    w.all_revoked();
+    let created = w.cloud.created.borrow().len();
+    let buckets = w.cloud.buckets.borrow().clone();
+
+    w.s3.target_refusals.set(0);
+    let (status, body) = w.ask(COPY_COMPARE, &cli());
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["asked"], "compare");
+    assert!(
+        w.kept().under_way(),
+        "an ended run asked to compare is stepped"
+    );
+    let t = w.alarm(min + 60);
+    let k = w.kept();
+    assert_eq!(k.status, "done", "{:?}", t.said);
+    assert_eq!(k.complete, Some(true));
+    assert_eq!(k.error, None);
+    assert!(k.asked.is_none());
+    assert!(!t.under_way);
+    let r = w.report().unwrap();
+    assert!(r.complete(), "{r:?}");
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.starts_with("compared again after:")),
+        "{:?}",
+        r.notes
+    );
+    // Nothing copied again: no bucket made, no job created; every token revoked.
+    assert_eq!(w.cloud.created.borrow().len(), created);
+    assert_eq!(*w.cloud.buckets.borrow(), buckets);
+    w.all_revoked();
+    // Not stepped again.
+    let calls = w.s3.hosts.borrow().len();
+    w.alarm(min + 90);
+    assert_eq!(w.s3.hosts.borrow().len(), calls);
+}
+
+#[test]
+fn only_an_ended_run_whose_job_completed_is_compared_again() {
+    // Copying: refused.
+    let w = World::new();
+    w.cloud.polls.replace(vec![("running", 3, 1, 0, 0)]);
+    queue(&w.state);
+    w.alarm(0);
+    let (status, body) = w.ask(COPY_COMPARE, &cli());
+    assert_eq!(status, 409, "{body}");
+    // Abandoned before its job completed: refused, saying why.
+    w.ask(COPY_ABANDON, &cli());
+    w.alarm(1);
+    assert_eq!(w.kept().status, "aborted");
+    let (status, _) = w.ask(COPY_COMPARE, &cli());
+    assert_eq!(status, 409);
+
+    let w = World::new();
+    w.cloud.source_refused.set(true);
+    queue(&w.state);
+    for m in 0..5 {
+        w.alarm(m);
+    }
+    assert_eq!(w.kept().status, "failed");
+    let (status, body) = w.ask(COPY_COMPARE, &cli());
+    assert_eq!(status, 409, "{body}");
+    assert!(body.to_string().contains("its job not completed"), "{body}");
 }
