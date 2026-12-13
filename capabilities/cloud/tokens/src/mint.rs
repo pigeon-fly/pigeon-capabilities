@@ -45,9 +45,16 @@ impl PermissionGroups {
             })
     }
 
-    /// The group named `name` at `scope`. Names repeat across scopes, so both must match.
+    /// The group named `name` at `scope`. Names repeat across scopes, so both must match. A
+    /// name the API may spell otherwise ([`ALIASES`]) is found under its other spelling too.
     pub fn find(&self, name: &str, scope: Scope) -> Option<&Group> {
-        self.find_at(name, scope.key())
+        self.find_at(name, scope.key()).or_else(|| {
+            ALIASES
+                .iter()
+                .filter(|(n, _)| *n == name)
+                .flat_map(|(_, also)| also.iter())
+                .find_map(|a| self.find_at(a, scope.key()))
+        })
     }
 
     /// The group named `name` at the scope key `scope` (such as a bucket's,
@@ -102,6 +109,10 @@ impl PermissionGroups {
         ids
     }
 }
+
+/// Permission groups the API may name otherwise than this crate does: the dashboard and the
+/// permissions reference call Queues' write group `Queues Edit` (plan.md A3, unconfirmed live).
+pub const ALIASES: &[(&str, &[&str])] = &[(crate::needs::group::QUEUES_WRITE, &["Queues Edit"])];
 
 /// Whole seconds: the API's times are to the second.
 fn seconds(ms: i64) -> i64 {
@@ -180,4 +191,20 @@ pub fn mint_body(
 
 fn policy(ids: Vec<Value>, resources: Value) -> Value {
     json!({ "effect": "allow", "permission_groups": ids, "resources": resources })
+}
+
+#[cfg(test)]
+mod alias_tests {
+    use super::*;
+
+    #[test]
+    fn queues_write_is_found_as_queues_edit() {
+        let groups = PermissionGroups::parse(&json!([
+            {"id": "q1", "name": "Queues Edit", "scopes": ["com.cloudflare.api.account"]}
+        ]))
+        .unwrap();
+        let g = groups.find(crate::needs::group::QUEUES_WRITE, Scope::Account);
+        assert_eq!(g.map(|g| g.id.as_str()), Some("q1"));
+        assert!(groups.find("Queues Read", Scope::Account).is_none());
+    }
 }

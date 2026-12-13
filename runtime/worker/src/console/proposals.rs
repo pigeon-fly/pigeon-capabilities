@@ -166,6 +166,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             "features": FEATURES,
             "routes": self.cfg.routes,
             "read_at_ms": read_at_ms,
+            "read_failed": self.last_read_failed().await,
             "proposals": proposals,
             "secrets": secrets,
             "runs": runs,

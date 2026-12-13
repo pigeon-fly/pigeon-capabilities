@@ -1001,6 +1001,16 @@ fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -
         )),
         None => out.push_str("the account has not been read yet\n"),
     }
+    if let (Some(at), Some(reason)) = (
+        st["read_failed"]["at_ms"].as_i64(),
+        st["read_failed"]["reason"].as_str(),
+    ) {
+        out.push_str(&format!(
+            "the last read failed {} s ago: {}\n",
+            (now_ms - at).max(0) / 1000,
+            reason.trim()
+        ));
+    }
     // A zone lender (plan.md L4): the registry's delegations, then each lease's last message.
     if let Some(d) = st.get("delegations").filter(|d| d.is_object()) {
         let n = d["in_force"].as_u64().unwrap_or_default();
@@ -1380,6 +1390,13 @@ async fn snapshot_for(c: &Console, r: &Repo) -> Result<Snapshot> {
             return Ok(fresh);
         }
         if started.elapsed() > READ_WAIT {
+            let st: Value = c
+                .get(pigeon_runtime_transport::console::STATUS_PATH)
+                .await
+                .unwrap_or_default();
+            if let Some(reason) = st["read_failed"]["reason"].as_str() {
+                bail!("the executor's read failed: {}", reason.trim());
+            }
             bail!(
                 "the executor has not read the account again within {} s: try again shortly",
                 READ_WAIT.as_secs()
@@ -2710,6 +2727,27 @@ mod tests {
     }
 
     /// `pigeon status` says whether the Worker that answers is the one pinned, and each
+    /// A read that failed is said under the read's age, with its reason.
+    #[test]
+    fn status_says_why_the_last_read_failed() {
+        let st = serde_json::json!({
+            "space": "rough-pear",
+            "worker": "0.17.5",
+            "routes": "v1:aa",
+            "read_at_ms": 40_000,
+            "read_failed": {"at_ms": 90_000, "reason": "error[cloud.tokens.group]: no `Artifacts Read` permission group\n"},
+            "proposals": [],
+        });
+        let t = super::status_text(&st, "0.17.5", "v1:aa", 100_000);
+        assert!(
+            t.contains(
+                "the account was read 60 s ago\nthe last read failed 10 s ago: \
+                 error[cloud.tokens.group]: no `Artifacts Read` permission group\n"
+            ),
+            "{t}"
+        );
+    }
+
     /// proposal's state with its changes, the unchanged lines counted by their kind.
     #[test]
     fn status_reads_against_the_pins() {

@@ -1139,6 +1139,40 @@ fn a_proposer_asks_the_executor_to_read_the_spaces_artifacts() {
     assert!(matches!(r, Some(Reply::Json { status: 422, .. })), "{r:?}");
 }
 
+/// A read that fails says why in the status (`read_failed`) until one succeeds: here, Artifacts
+/// asked for on an account whose permission groups hold none (found at damp-jazz's cutover,
+/// where the reason was only in the Worker's log).
+#[test]
+fn a_failed_read_says_why_in_the_status_until_one_succeeds() {
+    let cfg = config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let console = Console {
+        mint_key: Some("parent".into()),
+        ..Console::new(&cfg, &site, &mail, &api)
+    };
+    let status = |console: &Console<'_, Memory, Api>| {
+        let mut req = post(&cfg, STATUS, b"");
+        req.method = "GET";
+        match block(console.route(&Who::Proposer { id: "cli".into() }, &req, &env())) {
+            Some(Reply::Json { body, .. }) => body,
+            r => panic!("{r:?}"),
+        }
+    };
+    block(put_json(&site, keys::ARTIFACTS_ASKED, &NOW)).unwrap();
+    block(console.refresh(&env()));
+    let st = status(&console);
+    let reason = st["read_failed"]["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("Artifacts Read"), "{st:#}");
+    assert_eq!(st["read_failed"]["at_ms"], json!(NOW));
+
+    // Not asked any more: the read succeeds and the failure is gone.
+    block(site.delete(keys::ARTIFACTS_ASKED)).unwrap();
+    block(console.refresh(&env()));
+    let st = status(&console);
+    assert!(st["read_failed"].is_null(), "{st:#}");
+    assert_eq!(st["read_at_ms"], json!(NOW));
+}
+
 /// The command line asks for a zone the record does not name yet: kept a day, newest first,
 /// and the executor told to read now; a name that is no zone's is refused.
 #[test]

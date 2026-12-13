@@ -17,3 +17,5 @@ pub const LOCK_FREE: &str = Lock::FREE;
 pub const ZONES_ASKED: &str = "_pigeon/console/zones-asked.json";
 /// When a proposal last asked the executor to read the space's Artifacts (plan.md A3).
 pub const ARTIFACTS_ASKED: &str = "_pigeon/console/artifacts-asked.json";
+/// Why the executor's last read of the account failed, and when; gone once a read succeeds.
+pub const READ_FAILED: &str = "_pigeon/console/read-failed.json";

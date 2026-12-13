@@ -26,6 +26,13 @@ fn seed() -> Result<[u8; 32], String> {
     Ok(s)
 }
 
+/// Why the executor's last read of the account failed (`keys::READ_FAILED`).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ReadFailed {
+    pub at_ms: i64,
+    pub reason: String,
+}
+
 /// The Worker's buckets, for the executor: the console's state bucket (the ledger's), the
 /// mail bucket before `[buckets]`, and every other bucket bound, by name.
 pub struct Buckets<'a, S> {
@@ -320,7 +327,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let snapped = match ended.result {
             Ok(s) => s,
             Err(p) => {
-                crate::log(&format!("the account was not read: {p}"));
+                self.read_failed(env.now_ms, &p.to_string()).await;
                 return;
             }
         };
@@ -336,14 +343,40 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 };
                 match put_json(self.state, keys::SNAPSHOT, &s).await {
                     Err(e) => crate::log(&format!("snapshot not kept: {e}")),
-                    Ok(()) => self.keep_read_at(env.now_ms).await,
+                    Ok(()) => {
+                        self.keep_read_at(env.now_ms).await;
+                        if let Err(e) = self.state.delete(keys::READ_FAILED).await {
+                            crate::log(&format!("the last read's failure was not cleared: {e}"));
+                        }
+                    }
                 }
             }
-            None => crate::log(&format!(
-                "the account was not read: {}",
-                snapped.reason.unwrap_or_default()
-            )),
+            None => {
+                self.read_failed(env.now_ms, &snapped.reason.unwrap_or_default())
+                    .await
+            }
         }
+    }
+
+    /// Keeps why a read failed, for the status (`read_failed`), and logs it.
+    async fn read_failed(&self, now_ms: i64, reason: &str) {
+        crate::log(&format!("the account was not read: {reason}"));
+        let kept = ReadFailed {
+            at_ms: now_ms,
+            reason: reason.to_owned(),
+        };
+        if let Err(e) = put_json(self.state, keys::READ_FAILED, &kept).await {
+            crate::log(&format!("the read's failure was not kept: {e}"));
+        }
+    }
+
+    /// Why the last read failed, when it did and none has succeeded since.
+    pub async fn last_read_failed(&self) -> Option<ReadFailed> {
+        get_json::<S, ReadFailed>(self.state, keys::READ_FAILED)
+            .await
+            .ok()
+            .flatten()
+            .map(|(f, _)| f)
     }
 
     /// The executor's object's alarm (runtime 0.2): one at a time by construction, so no lock.
