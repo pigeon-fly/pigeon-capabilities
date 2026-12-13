@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.9"
+summary = "Runtime 0.17.9: built with buckets.import 0.1.2 (Super Slurper's prechecks and bare answers). No planning crate changed: plans from 0.17.1 and itself."
+
+[[entry]]
 version = "0.17.8"
 summary = "Runtime 0.17.8: built with buckets.import 0.1.1 (a failed job start says why). No planning crate changed: plans from 0.17.1 and itself."
 

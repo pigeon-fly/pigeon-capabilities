@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "`slurper::Call::precheck` (`PUT /accounts/{account}/slurper/{source|target}/connectivity-precheck`, `PrecheckSide`) answered `Connectivity` (`connectivityStatus`: `success` or `error`). `Envelope::read` takes Super Slurper's bare answers too (its list of jobs answers `[]`, without the envelope, seen December 2026)."
+
+[[entry]]
 version = "0.1.1"
 summary = "A job's start that fails is tried again after its pause with a new token, and after `ATTEMPTS` failures the run fails with the start's own error (`start_failures`, counted apart from `attempt`, which a mint's answer resets); each failure is noted (`start_job failed: …`). Before, the pause lost the token's value on the Worker, the run minted again, and after `MINTS_MAX` it failed with `the job's credentials were lost 3 times`, never saying why the start failed (seen live at damp-jazz's first import)."
 

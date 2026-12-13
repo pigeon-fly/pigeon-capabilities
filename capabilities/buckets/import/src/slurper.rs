@@ -136,6 +136,20 @@ impl Call {
         Call::at(Method::Put, account, Some(job), "/abort")
     }
 
+    /// `PUT /accounts/{account}/slurper/{side}/connectivity-precheck`, with the side's body (a
+    /// [`Target`], or a [`Source`]): answered [`Connectivity`]. Whether Super Slurper can use
+    /// the side's credentials, before a job is created with them.
+    pub fn precheck(account: &str, side: PrecheckSide) -> Result<Call, Problems> {
+        segments(account, None)?;
+        Ok(Call {
+            method: Method::Put,
+            path: format!(
+                "/accounts/{account}/slurper/{}/connectivity-precheck",
+                side.as_str()
+            ),
+        })
+    }
+
     /// The full URL.
     pub fn url(&self) -> String {
         format!("{API}{}", self.path)
@@ -338,7 +352,38 @@ pub struct ApiError {
     pub message: String,
 }
 
-/// Every answer's envelope.
+/// The side of a job a precheck tries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrecheckSide {
+    Source,
+    Target,
+}
+
+impl PrecheckSide {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PrecheckSide::Source => "source",
+            PrecheckSide::Target => "target",
+        }
+    }
+}
+
+/// A precheck's answer: `success` or `error`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Connectivity {
+    #[serde(default)]
+    pub connectivity_status: String,
+}
+
+impl Connectivity {
+    pub fn ok(&self) -> bool {
+        self.connectivity_status == "success"
+    }
+}
+
+/// Every answer's envelope. Super Slurper answers some reads bare (a list of jobs as `[]`,
+/// seen December 2026): [`Envelope::read`] takes those too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Envelope<T> {
     #[serde(default)]
@@ -358,6 +403,12 @@ fn none<T>() -> Option<T> {
 impl<T: serde::de::DeserializeOwned> Envelope<T> {
     /// An answer read: its `result` when it succeeded, else its errors as problems.
     pub fn read(value: &Value) -> Result<T, Problems> {
+        let enveloped = value
+            .as_object()
+            .is_some_and(|o| o.contains_key("success") || o.contains_key("errors"));
+        if !enveloped && let Ok(bare) = serde_json::from_value::<T>(value.clone()) {
+            return Ok(bare);
+        }
         let e: Envelope<T> = serde_json::from_value(value.clone()).map_err(|e| {
             Problems::one(Problem::error(
                 codes::SLURPER,
@@ -568,6 +619,38 @@ mod tests {
             access_key_id: id.into(),
             secret_access_key: "s".into(),
         }
+    }
+
+    #[test]
+    fn a_precheck_tries_one_side() {
+        let c = Call::precheck(ACCOUNT, PrecheckSide::Target).expect("a call");
+        assert_eq!(c.method, Method::Put);
+        assert_eq!(
+            c.path,
+            format!("/accounts/{ACCOUNT}/slurper/target/connectivity-precheck")
+        );
+        let c = Call::precheck(ACCOUNT, PrecheckSide::Source).expect("a call");
+        assert!(c.path.ends_with("/slurper/source/connectivity-precheck"));
+        assert!(Call::precheck("nope", PrecheckSide::Source).is_err());
+        let ok: Connectivity =
+            Envelope::read(&json!({"success": true, "result": {"connectivityStatus": "success"}}))
+                .expect("reads");
+        assert!(ok.ok());
+        let no: Connectivity =
+            Envelope::read(&json!({"connectivityStatus": "error"})).expect("reads");
+        assert!(!no.ok());
+    }
+
+    #[test]
+    fn a_bare_answer_reads_and_a_refusal_says_why() {
+        let jobs: Vec<Value> = Envelope::read(&json!([])).expect("a bare list reads");
+        assert!(jobs.is_empty());
+        let e = Envelope::<Created>::read(&json!({"success": false, "errors": [{"code": 10000, "message": "Authentication error"}]}))
+            .expect_err("refused");
+        assert!(
+            e.to_string().contains("Authentication error (10000)"),
+            "{e}"
+        );
     }
 
     #[test]

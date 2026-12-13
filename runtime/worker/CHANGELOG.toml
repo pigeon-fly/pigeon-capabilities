@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.9"
+summary = "Runtime 0.17.9: before a Super Slurper job is created, the executor prechecks the target's credentials (just minted: tried again after 1, 2, 4, 8 and 15 s) and then the source's, and a refusal says which side and quotes Super Slurper's answer; an answer without the envelope's errors is quoted as its body (cut to 400 characters). Found at damp-jazz's first import: the job's creation answered HTTP 403 with no error that could be read. Carries buckets.import 0.1.2. No planning crate changed: plans from 0.17.1 and itself."
+
+[[entry]]
 version = "0.17.8"
 summary = "Runtime 0.17.8: carries buckets.import 0.1.1: an import whose Super Slurper job cannot be created fails with the creation's error, not `the job's credentials were lost 3 times`. No planning crate changed: plans from 0.17.1 and itself."
 

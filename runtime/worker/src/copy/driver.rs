@@ -97,8 +97,20 @@ fn said(what: &str, r: &Response) -> String {
             )
         })
         .collect();
+    if errors.is_empty() {
+        // Super Slurper answers some refusals without the envelope's errors: its body, cut.
+        let body = String::from_utf8_lossy(&r.body);
+        let body: String = body.trim().chars().take(400).collect();
+        if !body.is_empty() {
+            return format!("{what}: HTTP {}: {body}", r.status);
+        }
+    }
     format!("{what}: HTTP {} {}", r.status, errors.join("; "))
 }
+
+/// The waits between prechecks of the target's credentials, just minted: about 30 s in all,
+/// as a token can take a few seconds to be taken everywhere.
+pub const TARGET_PRECHECK_WAITS_MS: &[u64] = &[1_000, 2_000, 4_000, 8_000, 15_000];
 
 /// What answers a run's effects in one alarm.
 struct Cf<'a, H, F> {
@@ -210,6 +222,59 @@ impl<H: Http, F: Fetch> Cf<'_, H, F> {
         .map_err(|p| p.to_string())?;
         self.mint(&body, pigeon_cloud_tokens::PURPOSE_BUCKET, &k.proposal)
             .await
+    }
+
+    /// Super Slurper's connectivity precheck of one side of a job (`side`, the target's or the
+    /// source's part of its body): Ok when it can use the side's credentials. The target's,
+    /// just minted, is tried again for about 30 s ([`TARGET_PRECHECK_WAITS_MS`]).
+    async fn precheck<B: Serialize>(
+        &mut self,
+        k: &Kept,
+        side: &B,
+        target: bool,
+    ) -> Result<(), String> {
+        let which = if target {
+            slurper::PrecheckSide::Target
+        } else {
+            slurper::PrecheckSide::Source
+        };
+        let what = format!("the {}'s precheck", which.as_str());
+        let body = serde_json::to_value(side).map_err(|e| format!("{what}'s body: {e}"))?;
+        let waits: &[u64] = if target {
+            TARGET_PRECHECK_WAITS_MS
+        } else {
+            &[]
+        };
+        let mut waited = 0;
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            let r = self
+                .slurper(
+                    k,
+                    slurper::Call::precheck(&self.account.clone(), which),
+                    Body::Json(body.clone()),
+                )
+                .await?;
+            let checked = (200..300).contains(&r.status)
+                && Envelope::<slurper::Connectivity>::read(&json_of(&r)).is_ok_and(|c| c.ok());
+            if checked {
+                return Ok(());
+            }
+            match waits.get(tries - 1) {
+                Some(&ms) => {
+                    self.http.pause(ms).await;
+                    waited += ms;
+                }
+                None => {
+                    let mut said = said(&what, &r);
+                    if waited > 0 {
+                        said.push_str(&format!(" (after {} s, {tries} tries)", waited / 1000));
+                    }
+                    return Err(said);
+                }
+            }
+        }
     }
 
     async fn send_api(&mut self, k: &Kept, req: &Request) -> Result<Response, String> {
@@ -401,6 +466,13 @@ impl<H: Http, F: Fetch> Cf<'_, H, F> {
                     Ok(j) => j,
                     Err(p) => return Outcome::Reply(Done::Failed { problems: p }),
                 };
+                // Each side's credentials tried first, so a refusal says which (plan.md S4).
+                if let Err(e) = self.precheck(k, &job.target, true).await {
+                    return failed(e);
+                }
+                if let Err(e) = self.precheck(k, &job.source, false).await {
+                    return failed(e);
+                }
                 let body = match serde_json::to_value(&job) {
                     Ok(b) => b,
                     Err(e) => return failed(format!("the job's body: {e}")),

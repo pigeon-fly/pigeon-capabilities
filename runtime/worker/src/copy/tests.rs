@@ -141,6 +141,11 @@ struct Cloud {
     calls: RefCell<Vec<(String, String)>>,
     /// A call that loses the isolate once: before it is done, or after.
     die: RefCell<Option<(&'static str, bool)>>,
+    /// How many target prechecks answer `error` first; whether the source's does, always.
+    target_refusals: Cell<u32>,
+    source_refused: Cell<bool>,
+    /// The pauses waited, in ms.
+    paused: RefCell<Vec<u64>>,
 }
 
 fn groups() -> Value {
@@ -188,6 +193,19 @@ impl Cloud {
                 }
                 self.buckets.borrow_mut().push(name);
                 ok(json!({}))
+            }
+            "PUT /slurper/target/connectivity-precheck" => {
+                if self.target_refusals.get() > 0 {
+                    self.target_refusals.set(self.target_refusals.get() - 1);
+                    return ok(json!({"connectivityStatus": "error"}));
+                }
+                ok(json!({"connectivityStatus": "success"}))
+            }
+            "PUT /slurper/source/connectivity-precheck" => {
+                if self.source_refused.get() {
+                    return Response::new(403, "{\"error\":\"the source refused the key\"}");
+                }
+                ok(json!({"connectivityStatus": "success"}))
             }
             "POST /slurper/jobs" => {
                 if self.busy.get() > 0 {
@@ -249,6 +267,10 @@ impl pigeon_runtime_transport::Http for Cloud {
             panic!("the isolate is lost during {what}");
         }
         Ok(self.answer(&what, r))
+    }
+
+    async fn pause(&self, ms: u64) {
+        self.paused.borrow_mut().push(ms);
     }
 }
 
@@ -794,4 +816,59 @@ fn a_start_is_checked_against_the_space() {
     j.space = "home-b".into();
     j.bucket = "home-b-temp-photos-a".into();
     assert!(check("rough-pear", &subject(&j)).is_err());
+}
+
+#[test]
+fn new_target_credentials_are_prechecked_again_until_super_slurper_takes_them() {
+    let w = World::new();
+    w.cloud.target_refusals.set(2);
+    w.cloud.polls.replace(vec![("completed", 3, 3, 0, 0)]);
+    w.copied();
+    queue(&w.state);
+    let t = w.alarm(0);
+    assert_eq!(w.kept().status, "done", "{:?}", t.said);
+    assert_eq!(*w.cloud.paused.borrow(), vec![1_000, 2_000]);
+    let calls = w.cloud.calls.borrow();
+    let at = |c: &str| calls.iter().position(|(w, _)| w == c);
+    let (target, source, create) = (
+        at("PUT /slurper/target/connectivity-precheck").expect("target"),
+        at("PUT /slurper/source/connectivity-precheck").expect("source"),
+        at("POST /slurper/jobs").expect("create"),
+    );
+    assert!(target < source && source < create);
+}
+
+#[test]
+fn credentials_super_slurper_cannot_use_fail_the_run_saying_which() {
+    // The target's, refused for half a minute, on each of the run's tries.
+    let w = World::new();
+    w.cloud.target_refusals.set(u32::MAX);
+    queue(&w.state);
+    for m in 0..3 {
+        w.alarm(m);
+    }
+    let k = w.kept();
+    assert_eq!(k.status, "failed", "{k:?}");
+    let e = k.error.unwrap_or_default();
+    assert!(e.contains("the target's precheck"), "{e}");
+    assert!(e.contains("after 30 s, 6 tries"), "{e}");
+    assert!(w.cloud.created.borrow().is_empty());
+    w.all_revoked();
+
+    // The source's: its own answer, quoted.
+    let w = World::new();
+    w.cloud.source_refused.set(true);
+    queue(&w.state);
+    for m in 0..3 {
+        w.alarm(m);
+    }
+    let k = w.kept();
+    assert_eq!(k.status, "failed", "{k:?}");
+    let e = k.error.unwrap_or_default();
+    assert!(
+        e.contains("the source's precheck: HTTP 403: {\"error\":\"the source refused the key\"}"),
+        "{e}"
+    );
+    assert!(w.cloud.created.borrow().is_empty());
+    w.all_revoked();
 }
