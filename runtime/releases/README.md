@@ -225,6 +225,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 - 0.17.15 plans from 0.17.1 and itself (no planning crate changed): a split hydrate run is
   summed on the executor's watch too, so it ends `done` once its shards have, whether or not
   the space object's alarm comes.
+- 0.18.0 plans from itself only (spaces.plan 0.11.0, cloud.cloudflare 0.9.0): a hydrating
+  space's plan keeps its content bucket tidy, with two lifecycle rules beside the bucket's
+  others (kept as they are) that abort unfinished multipart uploads and delete `ingest/stage/`
+  after 3 days.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -293,3 +297,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.17.13 | `sha256:1377fe05fd18f260c6fe5fe601735f2254f82256bcccaa88adf792a8eace4f1c` |
 | 0.17.14 | `sha256:b95da9e823a3dedc50382fee1d112bb9f7636d27cc906774985e2e27376c13e7` |
 | 0.17.15 | `sha256:94566be08ef60d4c09f77802c7e2afb30eec28a69de029c6cbad4ed121b66b44` |
+| 0.18.0 | `sha256:8d883c6fb97fdea5b2634bf6239071cbf52bd4f7cd4fff6e77cbe0253eb2c748` |
