@@ -2440,6 +2440,13 @@ since it was made": the failed step 2 had made `windy-glue-site`, and a failed r
 the account again, so proposals were planned against the read from before it until the hourly
 read. 0.17.3 reads the account after a failed run as after an applied one. Step through 0.17.3.
 
+**Rolled out (2026-12-12 and 13).** windy-glue, pigeon-fly and damp-jazz answer 0.17.3. windy-glue
+and damp-jazz took both steps: windy-glue serves `windy-glue-site` with `[gate] unsigned =
+"redirect"`, and damp-jazz has `damp-jazz-site` (empty) with the default `refuse` and
+`buckets.hydrate` back on. pigeon-fly had no `[buckets]` (its site was in `pigeon-fly-site`
+already), so it took one step. Left: on or after 2026-12-19, one proposal per space deletes
+`<space>-public-site` and `<space>-gated-site`.
+
 **Rollout** (as amended by 0.17.1 above).
 
 1. Release the runtime.
