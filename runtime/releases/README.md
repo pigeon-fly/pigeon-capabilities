@@ -216,6 +216,9 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 - 0.17.12 plans from 0.17.1 and itself (no planning crate changed): an import's comparison is
   saved before every 20 listing pages and listed at most 50 pages an alarm, so an alarm cut
   short goes on from the last page saved.
+- 0.17.13 plans from 0.17.1 and itself (no planning crate changed): an import's comparison
+  reads keys a listing answers again at a page's start once, and counts them; a key that goes
+  back within a page is refused naming both (buckets.import 0.1.5).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -281,3 +284,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.17.10 | `sha256:650d7f33a20dd4590ad3eb79e154c07d613c7c4922b6572ffa34e8d3f1b16c54` |
 | 0.17.11 | `sha256:aeb2c843d04bbf5ed719ce21eb80179104488751748f20493a5d72e93ca0dc54` |
 | 0.17.12 | `sha256:4698e7ae60126df187a8c745e45ede8b21f7f30657f6884573eb54af636b5d34` |
+| 0.17.13 | `sha256:1377fe05fd18f260c6fe5fe601735f2254f82256bcccaa88adf792a8eace4f1c` |
