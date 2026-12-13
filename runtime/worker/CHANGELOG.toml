@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.12"
+summary = "Runtime 0.17.12: an import's comparison is saved before every 20 listing pages (`LIST_SAVE_EVERY`), and one alarm lists at most 50 pages of a run (`LIST_PAGES_MAX`), then wakes at once for the rest: an alarm cut short goes on from the last page saved, not the first. Found at damp-jazz's comparison asked again: two buckets of 108,555 objects (about 220 pages) listed in one alarm, which never ended it. No planning crate changed: plans from 0.17.1 and itself."
+
+[[entry]]
 version = "0.17.11"
 summary = "Runtime 0.17.11: the temporary bucket's listing token, minted for the comparison, is asked again after 1, 2, 4, 8 and 15 s when R2 refuses it (401 or 403) before it has listed once, and fails saying it was refused that long. An import that ended after its job completed may be compared again (`COPY_COMPARE`, the session or a proposer key, audited; the console's Compare again, `pigeon import compare`): the executor lists both buckets anew and ends it with a new report, copying nothing. Found at damp-jazz's fourth import: every object copied, then R2 answered the new listing token 401 and the run ended failed. Carries buckets.import 0.1.4, web.console 0.10.8 and runtime.transport 0.1.18. No planning crate changed: plans from 0.17.1 and itself."
 

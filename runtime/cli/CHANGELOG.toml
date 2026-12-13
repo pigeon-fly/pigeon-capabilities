@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.12"
+summary = "Runtime 0.17.12: built with the Worker's comparison saved as it goes. No planning crate changed: plans from 0.17.1 and itself."
+
+[[entry]]
 version = "0.17.11"
 summary = "Runtime 0.17.11: `pigeon import compare <run>` compares an ended import's buckets again (a Worker of 0.17.11 or later). No planning crate changed: plans from 0.17.1 and itself."
 

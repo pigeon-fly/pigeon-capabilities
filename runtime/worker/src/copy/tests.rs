@@ -296,12 +296,23 @@ struct S3 {
     hosts: RefCell<Vec<String>>,
     /// How many of the temporary bucket's listings R2 refuses (401) first.
     target_refusals: Cell<u32>,
+    /// Keys a listing page answers (none: all of them).
+    page: Cell<Option<usize>>,
+    /// The request (counted from 1, all alarms) during which the isolate is lost.
+    die_at: Cell<Option<usize>>,
 }
 
 impl Fetch for S3 {
     async fn send(&self, req: &pigeon_buckets_s3::Request) -> Result<(u16, Vec<u8>), String> {
         let host = req.url.split('/').nth(2).unwrap_or_default().to_owned();
         self.hosts.borrow_mut().push(host.clone());
+        if self.die_at.get() == Some(self.hosts.borrow().len()) {
+            self.die_at.set(None);
+            panic!(
+                "the isolate is lost during listing {}",
+                self.hosts.borrow().len()
+            );
+        }
         let r2 = host.ends_with("r2.cloudflarestorage.com");
         if r2 && self.target_refusals.get() > 0 {
             self.target_refusals.set(self.target_refusals.get() - 1);
@@ -315,8 +326,25 @@ impl Fetch for S3 {
         } else {
             self.source.borrow().clone()
         };
-        let mut xml = String::from("<ListBucketResult><IsTruncated>false</IsTruncated>");
-        for (k, s) in objects {
+        // Paged: the continuation is `i<index>` of the next key.
+        let from: usize = req
+            .url
+            .split("continuation-token=i")
+            .nth(1)
+            .and_then(|t| t.split('&').next())
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0);
+        let take = self.page.get().unwrap_or(usize::MAX);
+        let all: Vec<(String, u64)> = objects.into_iter().collect();
+        let end = from.saturating_add(take).min(all.len());
+        let mut xml = match end < all.len() {
+            true => format!(
+                "<ListBucketResult><IsTruncated>true</IsTruncated>\
+                 <NextContinuationToken>i{end}</NextContinuationToken>"
+            ),
+            false => String::from("<ListBucketResult><IsTruncated>false</IsTruncated>"),
+        };
+        for (k, s) in &all[from.min(end)..end] {
             xml.push_str(&format!(
                 "<Contents><Key>{k}</Key><Size>{s}</Size><ETag>\"e\"</ETag></Contents>"
             ));
@@ -1015,4 +1043,68 @@ fn only_an_ended_run_whose_job_completed_is_compared_again() {
     let (status, body) = w.ask(COPY_COMPARE, &cli());
     assert_eq!(status, 409, "{body}");
     assert!(body.to_string().contains("its job not completed"), "{body}");
+}
+
+/// A source of `n` keys, listed one key a page: `n` pages a side.
+fn paged(w: &World, n: usize) {
+    let mut source = w.s3.source.borrow_mut();
+    source.clear();
+    for i in 0..n {
+        source.insert(format!("k/{i:04}"), i as u64 + 1);
+    }
+    w.s3.page.set(Some(1));
+}
+
+/// A comparison longer than an alarm's pages goes on at the next alarm, at once.
+#[test]
+fn a_long_comparison_goes_on_over_several_alarms() {
+    let w = World::new();
+    paged(&w, 40);
+    w.cloud.polls.replace(vec![("completed", 40, 40, 0, 0)]);
+    w.copied();
+    queue(&w.state);
+    let t = w.alarm(0);
+    assert_eq!(w.kept().status, "comparing", "{:?}", t.said);
+    assert_eq!(t.wake_ms, Some(NOW), "the rest at once");
+    assert!(t.under_way);
+    assert_eq!(w.s3.hosts.borrow().len(), driver::LIST_PAGES_MAX);
+    let t = w.alarm(0);
+    let k = w.kept();
+    assert_eq!(k.status, "done", "{:?}", t.said);
+    assert_eq!(k.complete, Some(true));
+    assert_eq!(t.wake_ms, None);
+    // Every page listed once: 41 a side (the last one empty-handed is not asked).
+    assert_eq!(w.s3.hosts.borrow().len(), 80);
+    let c = w.report().unwrap().comparison.unwrap();
+    assert_eq!((c.source_objects, c.target_objects), (40, 40));
+    w.all_revoked();
+}
+
+/// An alarm cut short while comparing goes on from the last page saved, not the first.
+#[test]
+fn a_comparison_cut_short_goes_on_from_its_last_saved_page() {
+    let w = World::new();
+    paged(&w, 40);
+    w.cloud.polls.replace(vec![("completed", 40, 40, 0, 0)]);
+    w.copied();
+    queue(&w.state);
+    // Lost during the 45th page: the last saved before the 41st.
+    w.s3.die_at.set(Some(45));
+    w.alarm_lost(0);
+    assert_eq!(
+        w.kept().status,
+        "queued",
+        "the record is written as the alarm ends"
+    );
+    let mut min = 1;
+    while w.kept().status != "done" {
+        assert!(min < 10, "{}", w.kept().status);
+        w.alarm(min);
+        min += 1;
+    }
+    assert_eq!(w.kept().complete, Some(true));
+    // 45 pages before the loss, then from the 41st again: 40 more.
+    assert_eq!(w.s3.hosts.borrow().len(), 45 + 40);
+    let c = w.report().unwrap().comparison.unwrap();
+    assert_eq!((c.source_objects, c.target_objects, c.missing), (40, 40, 0));
 }

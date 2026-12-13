@@ -15,9 +15,11 @@
 //! - **Waits**: a machine's pause (5 minutes between polls, a busy account, a retry) ends the
 //!   run's turn and sets when it is stepped next; the alarm wakes by the soonest. An owner's
 //!   ask cuts a pause short.
-//! - **Resumable**: the machine is saved after every effect but a listing page (a page is
-//!   asked again from the last saved one); a bucket's creation is marked before it is asked,
-//!   so one asked again after a lost isolate takes the bucket it made.
+//! - **Resumable**: the machine is saved after every effect but a listing page, and before
+//!   every [`LIST_SAVE_EVERY`] pages (a page is asked again from the last saved one); one
+//!   alarm lists at most [`LIST_PAGES_MAX`] pages of a run, then wakes at once for the rest. A
+//!   bucket's creation is marked before it is asked, so one asked again after a lost isolate
+//!   takes the bucket it made.
 
 use std::collections::BTreeMap;
 
@@ -51,6 +53,12 @@ pub trait Fetch {
 
 /// The most effects one run is answered in one alarm; past it, it goes on at the next.
 pub const STEPS_MAX: usize = 400;
+/// The listing pages one run is answered in one alarm; past it, it goes on at the next, at
+/// once. A comparison of 100,000 objects a side is about 200 pages.
+pub const LIST_PAGES_MAX: usize = 50;
+/// A comparison is saved before every this many listing pages, so an alarm cut short (its
+/// isolate lost, its time spent) goes on from the last page saved, not from the first.
+pub const LIST_SAVE_EVERY: usize = 20;
 /// How long the alarm's account token lives.
 pub const API_TTL_MS: i64 = 15 * 60_000;
 /// How long a listing's bucket token lives.
@@ -791,6 +799,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let mut wake = None;
         let mut report: Option<Report> = None;
         let mut steps = 0;
+        let mut lists = 0;
         loop {
             if steps >= STEPS_MAX {
                 wake = Some(env.now_ms);
@@ -807,9 +816,21 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                         .as_ref()
                         .is_some_and(|a| pending.as_deref() == Some(a.name()));
                     // Saved with its effects asked, before they are done: a lost isolate asks
-                    // them again. A bucket's creation is marked; a listing page is not saved
-                    // (it is asked again from the last page saved).
-                    if !matches!(ask, Some(Ask::List { .. })) {
+                    // them again. A bucket's creation is marked; a listing page is saved only
+                    // before every `LIST_SAVE_EVERY` pages (it is asked again from the last
+                    // page saved), and an alarm asks at most `LIST_PAGES_MAX`: the page under
+                    // way is saved asked below, and asked at the next alarm, at once.
+                    if matches!(ask, Some(Ask::List { .. })) {
+                        if lists >= LIST_PAGES_MAX {
+                            wake = Some(env.now_ms);
+                            break;
+                        }
+                        if lists % LIST_SAVE_EVERY == 0 {
+                            pending = None;
+                            self.hold(&k.run, &m, &pending).await?;
+                        }
+                        lists += 1;
+                    } else {
                         pending = match &ask {
                             Some(a @ Ask::CreateBucket { .. }) => Some(a.name().to_owned()),
                             _ => None,
