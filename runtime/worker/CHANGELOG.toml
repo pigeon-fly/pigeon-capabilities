@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.13"
+summary = "Runtime 0.17.13: an import's comparison reads keys a listing answers again at a page's start once, and counts them; it refuses a key that goes back within a page naming both keys (buckets.import 0.1.5). Found at damp-jazz's comparison: R2's listing out of order at a page's start after 36,000 keys alike. No planning crate changed: plans from 0.17.1 and itself."
+
+[[entry]]
 version = "0.17.12"
 summary = "Runtime 0.17.12: an import's comparison is saved before every 20 listing pages (`LIST_SAVE_EVERY`), and one alarm lists at most 50 pages of a run (`LIST_PAGES_MAX`), then wakes at once for the rest: an alarm cut short goes on from the last page saved, not the first. Found at damp-jazz's comparison asked again: two buckets of 108,555 objects (about 220 pages) listed in one alarm, which never ended it. No planning crate changed: plans from 0.17.1 and itself."
 

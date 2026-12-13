@@ -1266,7 +1266,7 @@ fn a_pin_of_the_new_buckets_import_is_not_the_former_one() {
             &s[at..]
         )
     };
-    for pin in ["^0.1", "=0.1.4"] {
+    for pin in ["^0.1", "=0.1.5"] {
         let r = record(pin);
         let s = Space::load(&r, IMPORT_HOST, &offered, &|_| None)
             .unwrap_or_else(|e| panic!("{pin}: {e}"));

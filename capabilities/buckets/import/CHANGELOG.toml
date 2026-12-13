@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.5"
+summary = "`Merge::page`: keys at a page's start that do not go on after the last key read are repeats, read once and counted (`Comparison::repeated`); a key that goes back after a new one in the same page is refused naming both (`… out of order at `a`, after `c``); a page of repeats only, answered with the continuation it was asked with, is refused (the listing would never go on). Found at damp-jazz's comparison: R2's listing answered a key at a page's start that did not go on after the last one, after 36,000 keys alike."
+
+[[entry]]
 version = "0.1.4"
 summary = "`Import::compare_again` and `may_compare_again`: a run that ended, done or failed, after its job completed goes back to comparing, listing both buckets anew from the first page, and ends with a new report; its errors are dropped and each noted (`compared again after: …`), its warnings kept; it copies nothing and needs no approved time. Found at damp-jazz's fourth import: every object copied, then the target's listing failed and the run ended failed."
 

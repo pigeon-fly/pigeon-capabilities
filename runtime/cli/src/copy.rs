@@ -177,6 +177,11 @@ pub fn report_text(report: &Value) -> String {
              another size\n",
             c["source_objects"], c["target_objects"], c["missing"], c["extra"], c["size_differs"]
         ));
+        if let Some(n) = c["repeated"].as_u64().filter(|n| *n > 0) {
+            out.push_str(&format!(
+                "  repeated: {n} keys listed again at a page's start, read once\n"
+            ));
+        }
     }
     for (what, k) in [("failed", "failed_keys"), ("skipped", "skipped_keys")] {
         for n in report[k].as_array().into_iter().flatten().take(20) {

@@ -480,7 +480,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-import"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "pigeon-kit",
  "pigeon-kit-testing",

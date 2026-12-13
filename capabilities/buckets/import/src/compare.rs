@@ -51,6 +51,13 @@ pub struct Comparison {
     pub extra_keys: Vec<Listed>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub size_keys: Vec<SizeDiffers>,
+    /// Keys a listing answered again at a page's start (already read: not counted twice).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub repeated: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 impl Comparison {
@@ -152,7 +159,11 @@ impl Merge {
     }
 
     /// Takes a page of `side` (`next`: its continuation, none on the last page) and compares
-    /// all it can. Refused (`buckets.import.list`): a page whose keys do not ascend.
+    /// all it can. Keys at the page's start that do not go on after the last key read are
+    /// repeats (a listing that starts its next page at or before the last key it answered):
+    /// skipped and counted (`repeated`). Refused (`buckets.import.list`): a key that goes back
+    /// after a new one in the same page, naming both; and a page of repeats only, answered
+    /// with the continuation it was asked with (the listing would never go on).
     pub fn page(
         &mut self,
         side: Side,
@@ -163,18 +174,38 @@ impl Merge {
             Side::Source => &mut self.source,
             Side::Target => &mut self.target,
         };
+        let (asked_with, any) = (r.next.clone(), !objects.is_empty());
+        let mut went_on = false;
         for o in objects {
-            if r.last.as_ref().is_some_and(|l| o.key <= *l) {
+            if let Some(l) = r.last.as_ref().filter(|l| o.key <= **l) {
+                if !went_on {
+                    self.found.repeated += 1;
+                    continue;
+                }
                 return Err(Problems::one(
                     Problem::error(
                         codes::LIST,
-                        format!("the {side:?} listing is out of order at `{}`", o.key),
+                        format!(
+                            "the {side:?} listing is out of order at `{}`, after `{l}`",
+                            o.key
+                        ),
                     )
-                    .with("key", o.key.as_str()),
+                    .with("key", o.key.as_str())
+                    .with("after", l.as_str()),
                 ));
             }
+            went_on = true;
             r.last = Some(o.key.clone());
             r.held.push_back(o);
+        }
+        if any && !went_on && next.is_some() && next == asked_with {
+            return Err(Problems::one(Problem::error(
+                codes::LIST,
+                format!(
+                    "the {side:?} listing answered the same page again, with the same \
+                     continuation: it would never go on"
+                ),
+            )));
         }
         r.done = next.is_none();
         r.next = next;
@@ -336,19 +367,68 @@ mod tests {
     }
 
     #[test]
-    fn a_page_out_of_order_is_refused() {
+    fn a_key_that_goes_back_within_a_page_is_refused_naming_both() {
         let mut m = Merge::default();
         m.page(Side::Source, vec![l("b", 1)], Some("t".into()))
             .expect("first");
         let e = m
-            .page(Side::Source, vec![l("a", 1)], None)
+            .page(Side::Source, vec![l("c", 1), l("a", 1)], None)
             .expect_err("refused");
         assert_eq!(e.codes(), ["buckets.import.list"]);
+        let said = &e.iter().next().expect("one").message;
+        assert_eq!(said, "the Source listing is out of order at `a`, after `c`");
         let mut m = Merge::default();
         let e = m
             .page(Side::Target, vec![l("a", 1), l("a", 1)], None)
             .expect_err("a key twice");
         assert_eq!(e.codes(), ["buckets.import.list"]);
+    }
+
+    /// Seen live (damp-jazz's comparison, December 2026, R2): a page that starts at or before
+    /// the last key the previous page answered. Its repeats are read once and counted.
+    #[test]
+    fn keys_a_page_answers_again_at_its_start_are_read_once() {
+        let keys = map(&[("a", 1), ("b", 2), ("c", 3), ("d", 4)]);
+        let mut m = Merge::default();
+        m.page(
+            Side::Source,
+            vec![l("a", 1), l("b", 2), l("c", 3), l("d", 4)],
+            None,
+        )
+        .expect("source");
+        m.page(Side::Target, vec![l("a", 1), l("b", 2)], Some("t1".into()))
+            .expect("first");
+        m.page(Side::Target, vec![l("b", 2), l("c", 3)], Some("t2".into()))
+            .expect("again from b");
+        m.page(
+            Side::Target,
+            vec![l("a", 1), l("b", 2), l("c", 3), l("d", 4)],
+            None,
+        )
+        .expect("again from the start");
+        let mut want = compare(&keys, &keys);
+        want.repeated = 4;
+        assert_eq!(m.found, want);
+        assert!(m.found.same());
+        assert_eq!(m.wants(), None);
+    }
+
+    #[test]
+    fn a_page_of_repeats_with_the_continuation_it_was_asked_with_is_refused() {
+        let mut m = Merge::default();
+        m.page(Side::Target, vec![l("a", 1), l("b", 1)], Some("t1".into()))
+            .expect("first");
+        let e = m
+            .page(Side::Target, vec![l("a", 1), l("b", 1)], Some("t1".into()))
+            .expect_err("never goes on");
+        assert_eq!(e.codes(), ["buckets.import.list"]);
+        // Repeats only, but a new continuation: it goes on.
+        let mut m = Merge::default();
+        m.page(Side::Target, vec![l("a", 1)], Some("t1".into()))
+            .expect("first");
+        m.page(Side::Target, vec![l("a", 1)], Some("t2".into()))
+            .expect("goes on");
+        assert_eq!(m.found.repeated, 1);
     }
 
     #[test]
