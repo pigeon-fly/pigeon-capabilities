@@ -219,6 +219,9 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 - 0.17.13 plans from 0.17.1 and itself (no planning crate changed): an import's comparison
   reads keys a listing answers again at a page's start once, and counts them; a key that goes
   back within a page is refused naming both (buckets.import 0.1.5).
+- 0.17.14 plans from 0.17.1 and itself (no planning crate changed): an import's comparison
+  places a key R2 lists after a longer one it begins, or compares it against the keys counted
+  missing; one it cannot place is counted unplaced (buckets.import 0.1.6).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -285,3 +288,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.17.11 | `sha256:aeb2c843d04bbf5ed719ce21eb80179104488751748f20493a5d72e93ca0dc54` |
 | 0.17.12 | `sha256:4698e7ae60126df187a8c745e45ede8b21f7f30657f6884573eb54af636b5d34` |
 | 0.17.13 | `sha256:1377fe05fd18f260c6fe5fe601735f2254f82256bcccaa88adf792a8eace4f1c` |
+| 0.17.14 | `sha256:b95da9e823a3dedc50382fee1d112bb9f7636d27cc906774985e2e27376c13e7` |
