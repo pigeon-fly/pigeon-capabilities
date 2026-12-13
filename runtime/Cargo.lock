@@ -1078,7 +1078,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-tokens"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "pigeon-approvals",
  "pigeon-kit",
@@ -1353,7 +1353,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.17.6"
+version = "0.17.7"
 dependencies = [
  "anyhow",
  "clap",
@@ -1413,7 +1413,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.17.6"
+version = "0.17.7"
 dependencies = [
  "base64 0.22.1",
  "futures-util",

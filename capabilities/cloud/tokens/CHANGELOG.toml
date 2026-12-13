@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.11"
+summary = "`mint::ALIASES`: `Artifacts Edit` is found as `Artifacts Write`, as the account names it (found at damp-jazz's cutover: a run needing it failed to mint, `no Artifacts Edit permission group`)."
+
+[[entry]]
 version = "0.1.10"
 summary = "`mint::ALIASES`: `PermissionGroups::find` finds a group under another spelling the API may use: `Queues Write` as `Queues Edit`, as the dashboard and the permissions reference name it (plan.md A3, unconfirmed live)."
 

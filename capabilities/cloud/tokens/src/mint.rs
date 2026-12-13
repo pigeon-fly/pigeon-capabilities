@@ -112,7 +112,11 @@ impl PermissionGroups {
 
 /// Permission groups the API may name otherwise than this crate does: the dashboard and the
 /// permissions reference call Queues' write group `Queues Edit` (plan.md A3, unconfirmed live).
-pub const ALIASES: &[(&str, &[&str])] = &[(crate::needs::group::QUEUES_WRITE, &["Queues Edit"])];
+pub const ALIASES: &[(&str, &[&str])] = &[
+    (crate::needs::group::QUEUES_WRITE, &["Queues Edit"]),
+    // The account names it so (December 2026), though the Artifacts docs say Edit.
+    (crate::needs::group::ARTIFACTS_EDIT, &["Artifacts Write"]),
+];
 
 /// Whole seconds: the API's times are to the second.
 fn seconds(ms: i64) -> i64 {
@@ -206,5 +210,16 @@ mod alias_tests {
         let g = groups.find(crate::needs::group::QUEUES_WRITE, Scope::Account);
         assert_eq!(g.map(|g| g.id.as_str()), Some("q1"));
         assert!(groups.find("Queues Read", Scope::Account).is_none());
+    }
+
+    #[test]
+    fn artifacts_edit_is_found_as_artifacts_write() {
+        let groups = PermissionGroups::parse(&json!([
+            {"id": "a1", "name": "Artifacts Read", "scopes": ["com.cloudflare.api.account"]},
+            {"id": "a2", "name": "Artifacts Write", "scopes": ["com.cloudflare.api.account"]}
+        ]))
+        .unwrap();
+        let g = groups.find(crate::needs::group::ARTIFACTS_EDIT, Scope::Account);
+        assert_eq!(g.map(|g| g.id.as_str()), Some("a2"));
     }
 }

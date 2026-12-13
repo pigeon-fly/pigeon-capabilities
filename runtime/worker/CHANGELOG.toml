@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.7"
+summary = "Runtime 0.17.7: mints Artifacts' write group under `Artifacts Write`, as the account names it (cloud.tokens 0.1.11). Found at damp-jazz's cutover: its run failed to mint, `no Artifacts Edit permission group`. No planning crate changed: plans from 0.17.1 and itself."
+
+[[entry]]
 version = "0.17.6"
 summary = "Runtime 0.17.6: the executor tries an Artifacts request refused with HTTP 401 again for about 30 s with the token it minted (transport 0.1.17; the Worker pauses with `Delay`). Found at damp-jazz's cutover: every read of its Artifacts failed with `401: 10000 Authentication error`. No planning crate changed: plans from 0.17.1 and itself."
 
