@@ -209,6 +209,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 - 0.17.10 plans from 0.17.1 and itself (no planning crate changed): a Super Slurper source
   refused with its endpoint as named is prechecked again with its bucket in the endpoint's
   host, as Backblaze B2 needs, and the job is created with the form taken (buckets.import 0.1.3).
+- 0.17.11 plans from 0.17.1 and itself (no planning crate changed): the temporary bucket's
+  listing token, refused by R2 before it has listed once, is asked again for about 30 s; an
+  import that ended after its job completed may be compared again (`pigeon import compare`,
+  the console's Compare again), copying nothing (buckets.import 0.1.4).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -272,3 +276,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.17.8 | `sha256:72d23effbdab55d20883435844670a65f37ec29706e6cb1d69679eb6c61e1658` |
 | 0.17.9 | `sha256:43ab50ed0e1122a151058bc156b114975c41c7f3db87591444ddb15f0a00ec66` |
 | 0.17.10 | `sha256:650d7f33a20dd4590ad3eb79e154c07d613c7c4922b6572ffa34e8d3f1b16c54` |
+| 0.17.11 | `sha256:aeb2c843d04bbf5ed719ce21eb80179104488751748f20493a5d72e93ca0dc54` |
