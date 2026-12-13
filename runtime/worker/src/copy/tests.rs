@@ -144,6 +144,9 @@ struct Cloud {
     /// How many target prechecks answer `error` first; whether the source's does, always.
     target_refusals: Cell<u32>,
     source_refused: Cell<bool>,
+    /// Whether the source's precheck takes only the bucket in the endpoint's host, as Super
+    /// Slurper does for Backblaze B2.
+    source_bucket_in_host: Cell<bool>,
     /// The pauses waited, in ms.
     paused: RefCell<Vec<u64>>,
 }
@@ -204,6 +207,16 @@ impl Cloud {
             "PUT /slurper/source/connectivity-precheck" => {
                 if self.source_refused.get() {
                     return Response::new(403, "{\"error\":\"the source refused the key\"}");
+                }
+                let endpoint = match &r.body {
+                    Body::Json(b) => b["endpoint"].as_str().unwrap_or_default().to_owned(),
+                    _ => String::new(),
+                };
+                if self.source_bucket_in_host.get() && !endpoint.starts_with("https://photos-a.") {
+                    return Response::new(
+                        403,
+                        "{\"connectivityStatus\":\"error\",\"reason\":\"Preconnectivity failed\"}",
+                    );
                 }
                 ok(json!({"connectivityStatus": "success"}))
             }
@@ -871,4 +884,21 @@ fn credentials_super_slurper_cannot_use_fail_the_run_saying_which() {
     );
     assert!(w.cloud.created.borrow().is_empty());
     w.all_revoked();
+}
+
+#[test]
+fn a_source_refused_with_its_bucket_apart_is_tried_with_the_bucket_in_its_host() {
+    let w = World::new();
+    w.cloud.source_bucket_in_host.set(true);
+    w.cloud.polls.replace(vec![("completed", 3, 3, 0, 0)]);
+    w.copied();
+    queue(&w.state);
+    let t = w.alarm(0);
+    assert_eq!(w.kept().status, "done", "{:?}", t.said);
+    let created = w.cloud.created.borrow();
+    assert_eq!(
+        created[0]["source"]["endpoint"],
+        "https://photos-a.s3.eu-central-003.example.test"
+    );
+    assert_eq!(created[0]["source"]["bucket"], "photos-a");
 }

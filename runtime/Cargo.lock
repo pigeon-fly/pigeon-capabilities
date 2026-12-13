@@ -1035,7 +1035,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-import"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "pigeon-kit",
  "serde",
@@ -1353,7 +1353,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.17.9"
+version = "0.17.10"
 dependencies = [
  "anyhow",
  "clap",
@@ -1413,7 +1413,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.17.9"
+version = "0.17.10"
 dependencies = [
  "base64 0.22.1",
  "futures-util",

@@ -206,11 +206,39 @@ pub enum Jurisdiction {
 #[serde(rename_all = "lowercase")]
 pub enum Vendor {
     /// Amazon S3 or any S3-compatible store, by its `endpoint`. Backblaze B2 is taken as this
-    /// with B2's S3 endpoint (`https://s3.<region>.backblazeb2.com`): Cloudflare lists B2 as
-    /// tested, but the API names no vendor of its own for it. Unconfirmed live.
+    /// with B2's S3 endpoint: Super Slurper's precheck refuses B2's
+    /// `https://s3.<region>.backblazeb2.com` and takes the bucket in the host,
+    /// `https://<bucket>.s3.<region>.backblazeb2.com` ([`Source::bucket_in_host`]; seen live,
+    /// December 2026).
     S3,
     Gcs,
     R2,
+}
+
+impl Source {
+    /// The same S3 source with its bucket in its endpoint's host
+    /// (`https://<bucket>.<host>…`), which Super Slurper takes for Backblaze B2 where it
+    /// refuses the bucket apart. None for another vendor, no endpoint, an endpoint whose host
+    /// already starts with the bucket, or one that is not `https://`.
+    pub fn bucket_in_host(&self) -> Option<Source> {
+        let Source::S3 {
+            bucket,
+            endpoint: Some(endpoint),
+            ..
+        } = self
+        else {
+            return None;
+        };
+        let rest = endpoint.strip_prefix("https://")?;
+        if rest.is_empty() || bucket.is_empty() || rest.starts_with(&format!("{bucket}.")) {
+            return None;
+        }
+        let mut s = self.clone();
+        if let Source::S3 { endpoint, .. } = &mut s {
+            *endpoint = Some(format!("https://{bucket}.{rest}"));
+        }
+        Some(s)
+    }
 }
 
 /// A job's source, as the create body sends it. On the wire: `{"vendor": "s3" | "gcs" | "r2",
@@ -619,6 +647,35 @@ mod tests {
             access_key_id: id.into(),
             secret_access_key: "s".into(),
         }
+    }
+
+    #[test]
+    fn a_source_takes_its_bucket_into_its_host() {
+        let s3 = |endpoint: Option<&str>| Source::S3 {
+            bucket: "photos-a".into(),
+            endpoint: endpoint.map(str::to_owned),
+            region: Some("eu-central-003".into()),
+            path_prefix: None,
+            keys: None,
+            secret: secret("k"),
+        };
+        let b = s3(Some("https://s3.eu-central-003.example.test"))
+            .bucket_in_host()
+            .expect("moved");
+        let Source::S3 {
+            endpoint, bucket, ..
+        } = &b
+        else {
+            panic!("{b:?}")
+        };
+        assert_eq!(
+            endpoint.as_deref(),
+            Some("https://photos-a.s3.eu-central-003.example.test")
+        );
+        assert_eq!(bucket, "photos-a");
+        assert_eq!(b.bucket_in_host(), None);
+        assert_eq!(s3(None).bucket_in_host(), None);
+        assert_eq!(s3(Some("http://s3.example.test")).bucket_in_host(), None);
     }
 
     #[test]

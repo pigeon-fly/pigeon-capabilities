@@ -112,8 +112,12 @@ revokes each when done. For imports that key must:
 
 ## Unconfirmed (to check live before S4 runs, plan.md S)
 
-- That Super Slurper takes Backblaze B2 as vendor `s3` with B2's S3 endpoint. Cloudflare lists
-  B2 as tested; the API names only `s3`, `gcs` and `r2`.
+- Confirmed (December 2026): Super Slurper takes Backblaze B2 as vendor `s3` only with the
+  bucket in the endpoint's host (`https://<bucket>.s3.<region>.backblazeb2.com`); with
+  `https://s3.<region>.backblazeb2.com` its precheck answers `Preconnectivity failed, check
+  source tokens`. The run tries the bucket-in-host form when the named one is refused.
+- Confirmed: the slurper endpoints take a token minted from an account-owned key with `Workers
+  R2 Storage Write` and `Read`, and its answers are not always enveloped (a list of jobs is `[]`).
 - That the slurper endpoints take `Workers R2 Storage Write` (the executor's own token), and that
   the bucket token's group (`Workers R2 Storage Bucket Item Write`) is listed at scope
   `com.cloudflare.edge.r2.bucket`.

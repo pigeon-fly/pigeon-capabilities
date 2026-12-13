@@ -470,8 +470,17 @@ impl<H: Http, F: Fetch> Cf<'_, H, F> {
                 if let Err(e) = self.precheck(k, &job.target, true).await {
                     return failed(e);
                 }
+                // Refused with the endpoint as named, the source is tried with its bucket in the
+                // endpoint's host, as Super Slurper takes Backblaze B2 (seen live).
+                let mut job = job;
                 if let Err(e) = self.precheck(k, &job.source, false).await {
-                    return failed(e);
+                    let Some(moved) = job.source.bucket_in_host() else {
+                        return failed(e);
+                    };
+                    if self.precheck(k, &moved, false).await.is_err() {
+                        return failed(e);
+                    }
+                    job.source = moved;
                 }
                 let body = match serde_json::to_value(&job) {
                     Ok(b) => b,
