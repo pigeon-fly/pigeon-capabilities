@@ -199,6 +199,9 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   (transport 0.1.17); Artifacts, in beta, refused such a token used at once.
 - 0.17.7 plans from 0.17.1 and itself (no planning crate changed): Artifacts' write group is
   minted as `Artifacts Write` too, as the account names it (cloud.tokens 0.1.11).
+- 0.17.8 plans from 0.17.1 and itself (no planning crate changed): carries buckets.import
+  0.1.1, whose run tries a failed Super Slurper job start again with a new token and then fails
+  with the start's own error; before, it reported `the job's credentials were lost 3 times`.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -259,3 +262,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.17.5 | `sha256:3ed849fe56d91afcd5811e18ad94b2a0d99ea929793b2e558c4cfa1b8f3a83d9` |
 | 0.17.6 | `sha256:f6293a154bbbc457d37b58f31eb0462c08f6bac87ab19cb124ea5ac77052a7d9` |
 | 0.17.7 | `sha256:e68e6f5985697daeac8ba1ccfaa31bd72381f0dd0e6837065e69c36cec0de79e` |
+| 0.17.8 | `sha256:72d23effbdab55d20883435844670a65f37ec29706e6cb1d69679eb6c61e1658` |
