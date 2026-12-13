@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.8"
+summary = "Runtime 0.17.8: carries buckets.import 0.1.1: an import whose Super Slurper job cannot be created fails with the creation's error, not `the job's credentials were lost 3 times`. No planning crate changed: plans from 0.17.1 and itself."
+
+[[entry]]
 version = "0.17.7"
 summary = "Runtime 0.17.7: mints Artifacts' write group under `Artifacts Write`, as the account names it (cloud.tokens 0.1.11). Found at damp-jazz's cutover: its run failed to mint, `no Artifacts Edit permission group`. No planning crate changed: plans from 0.17.1 and itself."
 

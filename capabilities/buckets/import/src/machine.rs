@@ -372,6 +372,9 @@ pub struct Import {
     pub poll_failures: u32,
     #[serde(default)]
     pub mints: u32,
+    /// The job's starts that failed.
+    #[serde(default)]
+    pub start_failures: u32,
     #[serde(default)]
     pub stopping: bool,
     #[serde(default)]
@@ -412,6 +415,7 @@ impl Import {
             attempt: 0,
             poll_failures: 0,
             mints: 0,
+            start_failures: 0,
             stopping: false,
             restarting: false,
             abandoning: false,
@@ -752,6 +756,25 @@ impl Import {
 
     /// An effect failed: asked again after a pause, then given up on as the phase says.
     fn failed(&mut self, env: &Env, asked: &[Effect], problems: Problems) -> Next {
+        // A failed start is tried again with a new token: the host holds a token's value only
+        // until its turn ends, and the pause ends it. Counted apart from `attempt`, which a
+        // mint's answer resets.
+        if self.phase == Phase::StartingJob {
+            self.start_failures += 1;
+            let said = problems
+                .iter()
+                .map(|p| p.message.as_str())
+                .collect::<Vec<_>>()
+                .join("; ");
+            self.note(format!("start_job failed: {said}"));
+            if self.start_failures >= ATTEMPTS {
+                self.attempt = 0;
+                return self.fail(env, problems);
+            }
+            self.token = None;
+            let i = usize::try_from(self.start_failures - 1).unwrap_or(0);
+            return self.sleep(BACKOFF_MS[i.min(BACKOFF_MS.len() - 1)]);
+        }
         self.attempt += 1;
         if self.attempt < ATTEMPTS {
             let i = usize::try_from(self.attempt - 1).unwrap_or(0);

@@ -33,6 +33,10 @@ struct Fake {
     /// Every effect asked, by name, in order.
     calls: Vec<String>,
     started_with: Option<String>,
+    /// Whether a pause loses the tokens' values, as the Worker does (its turn ends with it).
+    forgets: bool,
+    /// The tokens whose values are held.
+    held: BTreeSet<String>,
 }
 
 fn failed(what: &str) -> Outcome {
@@ -70,6 +74,9 @@ impl Fake {
                 Effect::Common(Common::Sleep { ms }) => {
                     self.calls.push("sleep".into());
                     self.now_ms += i64::try_from(*ms).unwrap_or(0);
+                    if self.forgets {
+                        self.held.clear();
+                    }
                 }
                 Effect::Common(c) => self.calls.push(c.kind().into()),
                 Effect::Ask(a) => {
@@ -99,6 +106,7 @@ impl Fake {
             Ask::Mint { .. } => {
                 let id = format!("tok-{}", self.minted.len() + 1);
                 self.minted.push(id.clone());
+                self.held.insert(id.clone());
                 Outcome::Answer(Answer::Minted {
                     token: id,
                     expires_on: None,
@@ -111,6 +119,9 @@ impl Fake {
                 }
                 if self.remint > 0 {
                     self.remint -= 1;
+                    return Outcome::Answer(Answer::Remint);
+                }
+                if self.forgets && !self.held.contains(token) {
                     return Outcome::Answer(Answer::Remint);
                 }
                 self.started_with = Some(token.clone());
@@ -587,8 +598,48 @@ fn a_start_that_keeps_failing_fails_and_revokes() {
     let r = drive(&mut Import::new(job()), &mut fake).expect("ended");
     assert_eq!(r.ending, Ending::Failed);
     assert_eq!(fake.ran("start_job"), ATTEMPTS as usize);
-    assert_eq!(fake.revoked, ["tok-1"]);
+    // Each try after a pause has a token of its own: the host held the last one's value
+    // only until the pause.
+    assert_eq!(fake.revoked, ["tok-1", "tok-2", "tok-3"]);
     assert_eq!(fake.ran("abort"), 0);
+}
+
+/// Seen live (damp-jazz, December 2026): the job's creation failed, the pause before trying
+/// again lost the token's value, and the run reported credentials lost three times, never
+/// the creation's error.
+#[test]
+fn a_start_that_keeps_failing_on_the_worker_says_why() {
+    let mut fake = Fake::new();
+    fake.forgets = true;
+    fake.failing.insert("start_job", u32::MAX);
+    let r = drive(&mut Import::new(job()), &mut fake).expect("ended");
+    assert_eq!(r.ending, Ending::Failed);
+    let said: Vec<_> = r.problems.iter().map(|p| p.message.clone()).collect();
+    assert!(
+        said.iter().any(|m| m.contains("start_job failed")),
+        "{said:?}"
+    );
+    assert!(!said.iter().any(|m| m.contains("lost")), "{said:?}");
+    assert_eq!(fake.ran("start_job"), ATTEMPTS as usize);
+    assert_eq!(fake.minted.len(), ATTEMPTS as usize);
+    assert_eq!(fake.revoked.len(), ATTEMPTS as usize);
+    assert!(
+        r.notes.iter().any(|n| n.contains("start_job failed")),
+        "{:?}",
+        r.notes
+    );
+}
+
+#[test]
+fn a_start_that_fails_once_on_the_worker_starts_with_a_new_token() {
+    let mut fake = Fake::new();
+    copied(&mut fake);
+    fake.forgets = true;
+    fake.failing.insert("start_job", 1);
+    let r = drive(&mut Import::new(job()), &mut fake).expect("ended");
+    assert_eq!(r.ending, Ending::Done);
+    assert_eq!(fake.started_with.as_deref(), Some("tok-2"));
+    assert_eq!(fake.revoked, ["tok-1", "tok-2"]);
 }
 
 #[test]

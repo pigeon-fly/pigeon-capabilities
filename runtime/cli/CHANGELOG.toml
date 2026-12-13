@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.17.8"
+summary = "Runtime 0.17.8: built with buckets.import 0.1.1 (a failed job start says why). No planning crate changed: plans from 0.17.1 and itself."
+
+[[entry]]
 version = "0.17.7"
 summary = "Runtime 0.17.7: built with cloud.tokens 0.1.11 (`Artifacts Edit` is found as `Artifacts Write`, for `pigeon git token` and the runs it plans). No planning crate changed: plans from 0.17.1 and itself."
 
