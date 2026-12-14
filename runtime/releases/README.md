@@ -234,10 +234,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   human-readable times (web.console 0.11.0), and site 0.2.9 (`[analytics]`, Cloudflare Web
   Analytics on public pages only). spaces 0.13.0 and spaces.host 0.8.0 add settings that reach
   no plan step, and web 0.5.3 changes `publish` only for a site with `[analytics]`. The 0.18.0
-  and 0.18.1 `pigeon` planned pigeon-fly against one snapshot: no changes, the same approval
-  bundle, and the same digest once the 0.18.0 `pigeon` was built with site's version set to
-  0.2.9 (as for 0.7.1, the manifest names it; the files are the same). windy-glue and damp-jazz
-  were not planned here.
+  and 0.18.1 `pigeon` planned windy-glue (f5bd3f9, pinning 0.17.10), pigeon-fly and damp-jazz
+  (94a7398) against one snapshot each: no changes and the same digest, pigeon-fly's once the
+  0.18.0 `pigeon` was built with site's version set to 0.2.9 (as for 0.7.1, the manifest names
+  it; the files are the same).
 
 | Version | Bundle digest (modules only) |
 |---|---|
