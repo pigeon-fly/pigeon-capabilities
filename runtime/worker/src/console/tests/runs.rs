@@ -277,7 +277,8 @@ fn the_runs_are_listed_newest_first_with_their_files_and_shown_one_by_one() {
     let at = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} in {html}"));
     assert!(at("#hydrations/run-run") < at("#hydrations/run-stopped"));
     assert!(at("#hydrations/run-stopped") < at("#hydrations/run-done"));
-    assert!(html.contains("120/4000 objects (copying)"), "{html}");
+    // Its progress in numbers; its label, a time as the host wrote it, is not shown.
+    assert!(html.contains("120 of 4,000 objects<"), "{html}");
     assert!(html.contains("4.2 MB/s, 12 min left"), "{html}");
     assert!(html.contains("listed <b>40 (40.0 KB)</b>"), "{html}");
     assert!(html.contains("data-run-stop=\"run-run\""));
@@ -291,6 +292,33 @@ fn the_runs_are_listed_newest_first_with_their_files_and_shown_one_by_one() {
     assert_eq!(b.content.asked("list"), 0);
     assert_eq!(b.content.asked("get"), 3);
     assert_eq!(b.site.asked("list"), 1);
+
+    // The page: the run that moves under Running now, in numbers, with Stop after this batch
+    // and Stop now; the stopped and the done one in Past activity; New run's form filled from
+    // the selection.
+    let page = match block(console.route(&owner(), &owner_get(console.cfg, PAGE, ""), &env())) {
+        Some(Reply::Html { body, .. }) => body,
+        other => panic!("{other:?}"),
+    };
+    let running = &page
+        [page.find("<section id=\"running\"").unwrap()..page.find("<section id=\"past\"").unwrap()];
+    let past = &page
+        [page.find("<section id=\"past\"").unwrap()..page.find("<main id=\"settings\"").unwrap()];
+    assert!(running.contains("data-run=\"run-run\"") && !past.contains("data-run=\"run-run\""));
+    assert!(
+        running.contains("<p class=\"label\">Checked so far</p>"),
+        "{running}"
+    );
+    assert!(running.contains("data-run-stop=\"run-run\">Stop after this batch"));
+    assert!(running.contains("data-run-halt=\"run-run\" data-stop-first"));
+    for ended in ["run-stopped", "run-done"] {
+        let run = format!("data-run=\"{ended}\"");
+        assert!(past.contains(&run) && !running.contains(&run), "{ended}");
+    }
+    assert!(past.contains("data-run-restart=\"run-stopped\""));
+    assert!(
+        running.contains("data-new-kind=\"hydration\"") && running.contains("value=\"photos-a\"")
+    );
 
     // A run's view: its checkpoint's counters; the report once it ended.
     let (_, j) = view_of(&console, &format!("{RUN_VIEW}?run=run-stopped"));
@@ -313,7 +341,7 @@ fn the_runs_are_listed_newest_first_with_their_files_and_shown_one_by_one() {
     let bare = Console::new(&cfg, &b.site, &b.mail, &b.api);
     let (_, j) = view_of(&bare, RUNS_VIEW);
     let html = j["html"].as_str().unwrap();
-    assert!(html.contains("120/4000 objects") && !html.contains("listed <b>"));
+    assert!(html.contains("120 of 4,000 objects") && !html.contains("listed <b>"));
     assert!(html.contains("not bound"));
 }
 

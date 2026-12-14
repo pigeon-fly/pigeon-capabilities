@@ -1751,17 +1751,19 @@ fn the_first_load_reads_a_fixed_number_of_objects_whatever_the_history() {
     // written.
     let body = first_load(&console, &cookie);
     let backfill = ops(&site, &mail);
-    assert_eq!(backfill, 1 + 2 + 40 + 1 + 3 + 5);
+    assert_eq!(backfill, 1 + 2 + 40 + 1 + 3 + 10);
     assert_eq!(body.matches("data-state=\"waiting\"").count(), 3);
-    assert_eq!(body.matches("data-state=\"closed\"").count(), 5);
-    assert!(body.contains("1\u{2013}5 of 37 decided") && body.contains("Page 1 of 8"));
+    assert_eq!(body.matches("class=\"item past-item\"").count(), 10);
+    assert_eq!(body.matches("data-state=\"closed\"").count(), 10);
+    assert!(body.contains("data-past-older=\"1\">Show older"));
 
-    // After: the session, one listing and the index, the three waiting and five decided.
+    // After: the session, one listing and the index, the three waiting and the first page of
+    // Past activity (ten decided).
     let console = Console::new(&cfg, &site, &mail, &api);
     first_load(&console, &cookie);
     let timing = console.server_timing();
     let after = ops(&site, &mail);
-    assert_eq!(after, 1 + 2 + 3 + 5);
+    assert_eq!(after, 1 + 2 + 3 + 10);
     for phase in [
         "session;dur=",
         "index;dur=",
@@ -1770,7 +1772,7 @@ fn the_first_load_reads_a_fixed_number_of_objects_whatever_the_history() {
     ] {
         assert!(timing.contains(phase), "{timing}");
     }
-    assert!(timing.contains("r2;desc=\"11 ops\""), "{timing}");
+    assert!(timing.contains("r2;desc=\"16 ops\""), "{timing}");
     assert!(timing.contains("mended;desc=\"0\""), "{timing}");
 
     // Twice the history: the same.
@@ -1804,8 +1806,12 @@ fn the_first_load_reads_a_fixed_number_of_objects_whatever_the_history() {
     .unwrap();
     ops(&site, &mail);
     let body = first_load(&console, &cookie);
-    assert_eq!(ops(&site, &mail), after + 1 + 1 - 1);
+    // Read again for the index, and once more as being applied (under Running now).
+    assert_eq!(ops(&site, &mail), after + 1 + 1 - 1 + 1);
     assert_eq!(body.matches("data-state=\"waiting\"").count(), 2);
+    let running = &body
+        [body.find("<section id=\"running\"").unwrap()..body.find("<section id=\"past\"").unwrap()];
+    assert!(running.contains("Proposal <code>0002</code>"), "{running}");
     eprintln!(
         "first load, 40 proposals, 60 tokens, 2000 messages: {before} reads before, {backfill} \
          once (the index's backfill), {after} after; {timing}"
@@ -1819,7 +1825,7 @@ fn owner_get<'a>(cfg: &'a Config, path: &'a str, cookie: &'a str) -> Req<'a> {
     r
 }
 
-/// Decided's older pages, the trusted spaces and Settings are read when opened, each its own
+/// Past activity's older pages, the trusted spaces and Settings are read when opened, each its own
 /// `GET` for the owner alone, with what the page showed before.
 #[test]
 fn older_pages_and_settings_are_read_when_opened() {
@@ -1839,24 +1845,21 @@ fn older_pages_and_settings_are_read_when_opened() {
     };
     let html = |path: &str| view(path).1["html"].as_str().unwrap_or("").to_owned();
 
-    // Decided, page 2 of 8: five cards, read five objects (and the listing and index).
+    // Past activity, page 2 of 4: ten items, read ten objects (and the listing and index).
     ops(&site, &mail);
-    let (status, page2) = view("/_pigeon/console/view/decided?page=2");
+    let (status, page2) = view("/_pigeon/console/view/past?page=2");
     assert_eq!(status, 200);
     assert_eq!(
-        (page2["page"].as_u64(), page2["pages"].as_u64()),
-        (Some(1), Some(8))
+        (page2["page"].as_u64(), page2["more"].as_bool()),
+        (Some(1), Some(true))
     );
-    assert_eq!(page2["range"], "6\u{2013}10 of 37 decided");
-    assert!(
-        page2["html"]
-            .as_str()
-            .unwrap()
-            .contains("Proposal <code>0009</code>")
-    );
+    let h = page2["html"].as_str().unwrap();
+    assert_eq!(h.matches("class=\"item past-item\"").count(), 10);
+    assert!(h.contains("Proposal <code>0010</code>"), "{h}");
     ops(&site, &mail);
-    view("/_pigeon/console/view/decided?page=8");
-    assert_eq!(ops(&site, &mail), 2 + 2, "the last page holds two");
+    let (_, last) = view("/_pigeon/console/view/past?page=4");
+    assert_eq!(last["more"], false);
+    assert_eq!(ops(&site, &mail), 2 + 7, "the last page holds seven");
 
     // This space: when the account was read, from the snapshot once, then on its own.
     let space = html(host::SETTINGS_SPACE);

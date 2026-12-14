@@ -35,7 +35,7 @@ use pigeon_kit::Digest;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{KEY, esc, time};
+use super::{KEY, esc, times};
 use crate::writes::Slot;
 
 /// The owner's ceremony on the page: `{capability, slot, hash}` gets the passkey's options.
@@ -360,7 +360,7 @@ pub fn secrets_section(slots: &[SlotView<'_>], waiting: &[SecretWaiting], now_ms
                 Some(set) => format!(
                     "set <span class=\"meta\">{} by {}</span> \
                      <button type=\"button\" class=\"btn btn-quiet\" data-secret-clear>Clear</button>",
-                    esc(&time(set.set_ms)),
+                    times::in_text(set.set_ms, now_ms),
                     esc(&set.by)
                 ),
                 None => "not set".to_owned(),
@@ -387,14 +387,14 @@ pub fn secrets_section(slots: &[SlotView<'_>], waiting: &[SecretWaiting], now_ms
         h.push_str("<h3>From the command line</h3><ul>");
         for w in open {
             h.push_str(&format!(
-                "<li><code>{}</code> for <code>{}</code>, proposed {} by <code>{}</code>; waits \
-                 until {}. <button type=\"button\" class=\"btn btn-primary\" \
+                "<li><code>{}</code> for <code>{}</code>, proposed {} by <code>{}</code>; expires \
+                 {}. <button type=\"button\" class=\"btn btn-primary\" \
                  data-secret-approve=\"{}\">{KEY}Approve with passkey</button></li>",
                 esc(&w.slot),
                 esc(&w.capability),
-                esc(&time(w.created_ms)),
+                times::in_text(w.created_ms, now_ms),
                 esc(&w.by),
-                esc(&time(w.expires_ms)),
+                times::until_in_text(w.expires_ms, now_ms),
                 esc(&w.id),
             ));
         }
@@ -408,7 +408,7 @@ pub fn secrets_section(slots: &[SlotView<'_>], waiting: &[SecretWaiting], now_ms
 /// (signed in: it only narrows); each hash waiting for an approver, with the first characters
 /// of its hash, to compare with what the command line printed, and Approve with passkey.
 /// The space there decides whether this one may.
-pub fn peer_secrets(p: &super::federation::PeerRead) -> String {
+pub fn peer_secrets(p: &super::federation::PeerRead, now_ms: i64) -> String {
     let Some(s) = &p.secrets else {
         return String::new();
     };
@@ -427,7 +427,7 @@ pub fn peer_secrets(p: &super::federation::PeerRead) -> String {
                 (true, Some(at)) => format!(
                     "set {} by {} <button type=\"button\" class=\"btn btn-quiet\" data-remote-secret-clear {data} \
                      data-capability=\"{}\" data-slot=\"{}\">Clear</button>",
-                    esc(&time(at)),
+                    times::in_text(at, now_ms),
                     esc(x.by.as_deref().unwrap_or("")),
                     esc(&x.capability),
                     esc(&x.slot),
@@ -446,14 +446,14 @@ pub fn peer_secrets(p: &super::federation::PeerRead) -> String {
     for w in s.waiting.iter().filter(|w| w.status == "waiting") {
         h.push_str(&format!(
             "<p><code>{slot}</code> of <code>{cap}</code> from the command line (key <code>{by}</code>), \
-             hash <code>{short}&hellip;</code>; waits until {until}. \
+             hash <code>{short}&hellip;</code>; expires {until}. \
              <button type=\"button\" class=\"btn btn-primary\" data-remote-secret-approve {data} \
              data-id=\"{id}\" data-capability=\"{cap}\" data-slot=\"{slot}\" data-hash=\"{hash}\">{KEY}Approve with passkey</button></p>",
             slot = esc(&w.slot),
             cap = esc(&w.capability),
             by = esc(&w.by),
             short = esc(&w.hash.chars().take(12).collect::<String>()),
-            until = esc(&time(w.expires_ms)),
+            until = times::until_in_text(w.expires_ms, now_ms),
             id = esc(&w.id),
             hash = esc(&w.hash),
         ));
@@ -614,7 +614,7 @@ mod tests {
             errors: vec![],
             tools: vec![],
         };
-        assert_eq!(peer_secrets(&p), "");
+        assert_eq!(peer_secrets(&p, 0), "");
         p.secrets = Some(SharedSecrets {
             slots: vec![
                 SharedSlot {
@@ -634,7 +634,7 @@ mod tests {
             ],
             waiting: shared_secrets(&[], &[waiting("00aa", 0)], 1).waiting,
         });
-        let h = peer_secrets(&p);
+        let h = peer_secrets(&p, 0);
         assert!(h.contains("data-remote-secret-clear"));
         assert_eq!(h.matches("data-remote-secret-clear").count(), 1);
         assert!(h.contains("data-remote-secret-approve") && h.contains("data-id=\"00aa\""));

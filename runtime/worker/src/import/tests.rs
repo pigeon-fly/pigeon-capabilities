@@ -1553,7 +1553,7 @@ fn each_effect_is_timed_and_its_figures_reach_the_record_the_report_and_the_shar
         assert!(!text.contains(never), "{never} in {text}");
     }
     // The run's view: its time by effect, bytes read and the pace.
-    let html = pigeon_web_console::host::imports::run_section(&row, None);
+    let html = pigeon_web_console::host::imports::run_section(&row, None, 0);
     assert!(html.contains("Where the time goes"), "{html}");
     assert!(html.contains("<code>stage</code></td><td>5</td>"), "{html}");
     assert!(

@@ -8,7 +8,7 @@
 //! is refused.
 //!
 //! With a selection (plan.md I0, I1), home-b's read also shares it without its keys, so
-//! home-a's Hydrations view has home-b's tab with the form filled from it; proposed from that
+//! home-a's New run has home-b's form filled from it; proposed from that
 //! form, the start is the one F3's typed form files for the same fields.
 
 use pigeon_approvals_audit::{Kind, Record};
@@ -20,7 +20,7 @@ use pigeon_web_console::host::imports::manifest::{
 use pigeon_web_console::host::imports::shared::{
     FEDERATION_RUN_ABANDON, FEDERATION_RUN_STOP, REMOTE_RUN_ABANDON, REMOTE_RUN_CHECK,
     REMOTE_RUN_RESTART, REMOTE_RUN_START, REMOTE_RUN_STOP, RunAssertion, RunCall, SharedSelection,
-    peer_tab, run_digest,
+    run_digest,
 };
 
 use super::writes::{approve, job, kept, runs, target};
@@ -290,9 +290,10 @@ fn an_approver_reads_a_headless_space_s_runs_and_stops_and_abandons_them() {
         ] {
             assert!(!text.contains(never), "{never} in {text}");
         }
-        let page = peer_tab(&reads[0]);
-        assert_eq!(page.matches("data-remote-run-stop").count(), 2);
-        assert_eq!(page.matches("data-remote-run-abandon").count(), 1);
+        let (running, past) = pigeon_web_console::host::timeline::peer_items(&reads[0], NOW);
+        let past: String = past.into_iter().map(|(_, h)| h).collect();
+        assert_eq!(running.matches("data-remote-run-stop").count(), 2);
+        assert_eq!(past.matches("data-remote-run-abandon").count(), 1);
 
         // Stopped from home-a's console, signed in: the Importer is ordered once, and home-b
         // audits it as home-a's owner, remotely and without a passkey.
@@ -614,28 +615,34 @@ fn an_approver_s_imports_view_has_the_space_s_tab_with_its_selection_and_runs() 
             assert!(!text.contains(never), "{never} in {text}");
         }
 
-        // What the page reads for `#hydrations`: home-b's tab first (home-a has none of its own),
-        // its selection read only, its runs, and the form filled from the selection.
-        let (_, v) = json_of(&pigeon_web_console::host::peers_view(
-            &reads,
-            a.selects_imports(),
-        ));
-        assert_eq!(v["tabs"], "", "one tab needs no bar");
-        let tab = &v["imports"][0];
-        assert_eq!(tab["space"], "home-b");
-        let html = tab["html"].as_str().unwrap();
-        assert!(
-            html.contains("<dt>Bucket</dt><dd><code>photos-b</code></dd>"),
-            "{html}"
+        // What the page reads of it: its runs on the timeline (those that move under Running
+        // now), each run's whole view for an old link, and New run's form filled from its
+        // selection, the source read only.
+        let (_, v) = json_of(&pigeon_web_console::host::peers_view(&reads, NOW));
+        let running = v["running"].as_str().unwrap();
+        assert_eq!(
+            running.matches("data-remote-run-stop").count(),
+            2,
+            "{running}"
         );
-        assert!(html.contains("<dt>Hydrates into</dt><dd><code>home-b-data</code></dd>"));
-        assert!(html.contains("href=\"#hydrations/@home-b/r-run\""));
-        assert!(html.contains(
-            "value=\"backblaze:home-b\" autocomplete=\"off\" spellcheck=\"false\" readonly>"
-        ));
-        assert_eq!(html.matches("data-remote-run-stop").count(), 2);
+        assert!(
+            v["past"]
+                .as_str()
+                .unwrap()
+                .contains("data-run=\"r-stopped\"")
+        );
+        let forms = v["forms"].as_str().unwrap();
+        assert!(forms.contains("data-new-kind=\"hydration\" data-new-space=\"home-b\""));
+        assert!(
+            forms.contains(
+                "value=\"backblaze:home-b\" autocomplete=\"off\" spellcheck=\"false\" readonly>"
+            ),
+            "{forms}"
+        );
+        assert!(forms.contains("photos-b"), "{forms}");
+        let tab = &v["runs"]["home-b"];
         for run in ["r-run", "r-busy", "r-stopped"] {
-            assert!(tab["runs"][run].is_string(), "{run}");
+            assert!(tab[run].is_string(), "{run}");
         }
     });
 }

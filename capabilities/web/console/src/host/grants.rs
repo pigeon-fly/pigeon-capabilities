@@ -17,7 +17,7 @@
 //!   `{grant, reason}`; held for the grant's hold before the executor checks it again and runs
 //!   it.
 
-use super::{esc, time};
+use super::esc;
 
 /// The owner, signed in: `{grant | preset, keys}` gets the card and the passkey's options.
 pub const GRANT_BEGIN: &str = "/_pigeon/console/grants/begin";
@@ -72,10 +72,10 @@ pub fn held_words(h: &HeldView<'_>) -> String {
 
 /// A held approval on its card: who approved it for the person, under which grant, why, when
 /// it runs, and Stop.
-pub fn held_html(id: &str, h: &HeldView<'_>) -> String {
+pub fn held_html(id: &str, h: &HeldView<'_>, now_ms: i64) -> String {
     format!(
         "<div class=\"foot held\" role=\"status\"><span><b>{}</b>{}<span class=\"sub\">It \
-         runs at {} unless you stop it.</span></span><span class=\"acts\"><button type=\"button\" \
+         runs {} unless you stop it.</span></span><span class=\"acts\"><button type=\"button\" \
          class=\"btn\" data-stop=\"{}\">Stop</button></span></div>\n",
         esc(&format!(
             "Approved for you by {} under grant {}",
@@ -86,7 +86,7 @@ pub fn held_html(id: &str, h: &HeldView<'_>) -> String {
         } else {
             format!(": {}", esc(h.reason))
         },
-        esc(&format!("{} (in {} min)", time(h.until_ms), h.runs_in_min)),
+        super::times::until_in_text(h.until_ms, now_ms),
         esc(id),
     )
 }
@@ -110,7 +110,7 @@ pub struct GrantView<'a> {
 /// Settings' Grants: each grant's card with Revoke while it stands, and a field to make,
 /// renew or widen one (its JSON, or a preset's) that is read back as a card before the
 /// passkey.
-pub fn grants_section(grants: &[GrantView<'_>]) -> String {
+pub fn grants_section(grants: &[GrantView<'_>], now_ms: i64) -> String {
     let mut h = String::from(
         "<section class=\"card\"><p class=\"label\">Delegation</p><h2>Grants</h2>\
          <p class=\"meta\">A grant lets a delegate's proposer key approve for you, within its \
@@ -123,16 +123,19 @@ pub fn grants_section(grants: &[GrantView<'_>]) -> String {
     }
     for g in grants {
         let state = match (g.revoked_ms, g.expired) {
-            (Some(at), _) => format!("revoked {}", time(at)),
+            (Some(at), _) => format!("revoked {}", super::times::in_text(at, now_ms)),
             (None, true) => "expired".to_owned(),
-            (None, false) => format!("until {}, {} use(s) left", time(g.expires_ms), g.uses_left),
+            (None, false) => format!(
+                "expires {}, {} use(s) left",
+                super::times::until_in_text(g.expires_ms, now_ms),
+                g.uses_left
+            ),
         };
         h.push_str(&format!(
             "<article class=\"grant\" data-grant=\"{id}\"><h3>Grant <code>{id}</code> for \
              <code>{d}</code></h3><p class=\"meta\">{state}</p><ul>",
             id = esc(g.id),
             d = esc(g.delegate),
-            state = esc(&state),
         ));
         for l in g.lines {
             h.push_str(&format!("<li>{}</li>", esc(l)));
@@ -205,7 +208,7 @@ mod tests {
             revoked_ms: Some(0),
             ..live.clone()
         };
-        let h = grants_section(&[live, gone]);
+        let h = grants_section(&[live, gone], 0);
         assert!(h.contains("data-grant-revoke=\"grant-1\""));
         assert!(!h.contains("data-grant-revoke=\"grant-2\""));
         assert!(h.contains("<code>0123456789ab</code> as <code>ai-agent:executor</code>"));
@@ -216,8 +219,8 @@ mod tests {
             until_ms: 0,
             runs_in_min: 12,
         };
-        assert!(held_html("00ab", &held).contains("data-stop=\"00ab\""));
-        assert!(held_html("00ab", &held).contains("&lt;b&gt;"));
+        assert!(held_html("00ab", &held, 0).contains("data-stop=\"00ab\""));
+        assert!(held_html("00ab", &held, 0).contains("&lt;b&gt;"));
         assert_eq!(
             held_words(&held),
             "approved for you by ai-agent:executor under grant grant-1; runs in 12 min"

@@ -3,27 +3,41 @@
 //! policy `script-src 'self'`). The first passkey is enrolled from the gate page
 //! (`web.routes::gate`). Every value is escaped.
 //!
-//! **What a load reads.** The first load reads a fixed number of objects, whatever the history:
-//! the session, one listing of the proposals and their index ([`super::index`]), the
-//! proposals that wait (at most `MAX_PENDING`) and the first page of Decided
-//! (`host::DECIDED_PAGE`), read [`index::PARALLEL`] at a time. The rest is read when it is
-//! opened, from the views under `host::VIEW`: an older page of Decided, the trusted spaces
-//! (each peer at once, its reads at once, its token kept until near its end), and each section
-//! of Settings. Stored mail is counted to one page of a listing, and when the account was read
+//! **What a load reads.** The first load reads a bounded number of objects, whatever the
+//! proposals' history (the imports kept are each read, as the Imports view read them): the session, one listing of the proposals and their index ([`super::index`]); where
+//! the space selects `buckets.hydrate`, one listing of the runs and the most recent
+//! `RUNS_SHOWN` of them; where it selects `buckets.import`, the imports kept; then the
+//! proposals that wait (at most `MAX_PENDING`) and those being applied, each run that moves
+//! with its `status.json` and its shards, and the first page of Past activity
+//! (`host::PAST_PAGE` items: proposals decided, runs ended with their `status.json`), read
+//! [`index::PARALLEL`] at a time. The rest is read when it is opened, from the views under
+//! `host::VIEW`: an older page of Past activity, a run's whole view, the trusted spaces (each
+//! peer at once, its reads at once, its token kept until near its end), and each section of
+//! Settings. Stored mail is counted to one page of a listing, and when the account was read
 //! is its own object (`host::at::READ_AT`), not the snapshot.
 
+use std::cmp::Reverse;
+use std::collections::HashMap;
+
+use crate::copy::Kept;
 use crate::keys;
-use futures_util::future::join;
+use futures_util::future::{join, join3};
+use futures_util::stream::{self, StreamExt as _};
 use pigeon_cloud_tokens::proposal::Proposal;
+use pigeon_cloud_tokens::proposal::Status;
 use pigeon_cloud_tokens::used::TokenUse;
 use pigeon_kit::Env;
 use pigeon_runtime_transport::Http;
 use serde::Deserialize;
 
+use pigeon_web_console::host::imports::{self as view, RunHead, manifest};
+use pigeon_web_console::host::timeline::{self, NewRun, Past, PastItem, Running};
 use pigeon_web_console::host::{self, Paged, at};
 
 use super::auth::SessionRecord;
 use super::index::{self, Entry, ProposalHead, TokenHead};
+use super::runs::head;
+use super::writes::import_start::Queued;
 use super::{Console, Reply, Req, internal};
 use crate::store::{Store, get_json, put_json};
 
@@ -102,6 +116,97 @@ fn page_of<'e>(entries: &[&'e Entry], page: usize, size: usize) -> Vec<&'e Entry
         .collect()
 }
 
+/// Whether a proposal is being applied: approved and queued, or running.
+fn is_applying(e: &Entry) -> bool {
+    matches!(e.status, Some(Status::Approved | Status::Running))
+}
+
+/// What the timeline is drawn from, read once ([`Console::activity`]).
+pub struct Activity {
+    /// The proposals' index, newest first.
+    pub entries: Vec<Entry>,
+    /// The runs kept, newest first (the most recent `RUNS_SHOWN`).
+    pub runs: Vec<Queued>,
+    /// The imports kept, newest first.
+    pub copies: Vec<Kept>,
+}
+
+/// An item of Past activity, as read from [`Activity`].
+#[derive(Clone, Copy)]
+enum Slot<'a> {
+    Proposal(&'a Entry),
+    Run(&'a Queued),
+    Copy(&'a Kept),
+}
+
+impl Activity {
+    /// Past activity, newest first: the proposals decided (by when they were made), the runs
+    /// that no longer move and the imports ended (by when they last moved).
+    fn past(&self, now_ms: i64) -> Vec<(i64, Slot<'_>)> {
+        let mut out: Vec<(i64, Slot<'_>)> = Vec::new();
+        for e in &self.entries {
+            if !e.open(now_ms) && !is_applying(e) {
+                out.push((e.at_ms, Slot::Proposal(e)));
+            }
+        }
+        for q in &self.runs {
+            if !view::moving(&q.status) {
+                out.push((q.updated_ms.unwrap_or(q.queued_ms), Slot::Run(q)));
+            }
+        }
+        for k in &self.copies {
+            if k.ended() {
+                out.push((k.updated_ms.unwrap_or(k.queued_ms), Slot::Copy(k)));
+            }
+        }
+        out.sort_by_key(|(at, _)| Reverse(*at));
+        out
+    }
+}
+
+/// What a page of Past activity read ([`Console::past_read`]).
+struct PastRead {
+    /// Each proposal's key, the proposal, and who proposed it in words.
+    keys: Vec<String>,
+    proposals: Vec<Proposal>,
+    by: Vec<String>,
+    /// Each run's `status.json`, by run.
+    files: HashMap<String, Option<manifest::Status>>,
+}
+
+impl PastRead {
+    /// `slots` as Past activity's items; a proposal not read is left out.
+    fn items<'a>(
+        &'a self,
+        slots: &[(i64, Slot<'a>)],
+        kept: &[RunHead<'_>],
+        now_ms: i64,
+    ) -> Vec<PastItem<'a>> {
+        slots
+            .iter()
+            .filter_map(|(at_ms, s)| {
+                let item = match s {
+                    Slot::Proposal(e) => {
+                        let i = self.keys.iter().position(|k| *k == e.key)?;
+                        Past::Proposal(proposal_view(&self.proposals[i], &self.by[i], now_ms))
+                    }
+                    Slot::Run(q) => {
+                        let st = self.files.get(&q.run).and_then(Option::as_ref);
+                        let mut r = view::row(head(q), st, None);
+                        view::with_eta(&mut r, kept);
+                        Past::Run(Box::new(r))
+                    }
+                    Slot::Copy(k) => Past::Copy(k.row()),
+                };
+                Some(PastItem {
+                    at_ms: *at_ms,
+                    item,
+                })
+            })
+            .collect()
+    }
+}
+
 impl<S: Store, H: Http> Console<'_, S, H> {
     /// How many messages the mail bucket holds, counted to [`MAIL_COUNTED`], and whether
     /// there are more.
@@ -153,46 +258,188 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .collect()
     }
 
-    /// The console's page: what waits here and the first page of Decided.
+    /// What the timeline is drawn from: the proposals' index, the runs kept (where the space
+    /// selects `buckets.hydrate`) and the imports kept (where it selects `buckets.import`),
+    /// read together.
+    pub async fn activity(&self) -> Result<Activity, String> {
+        let runs = async {
+            if self.selects_imports() {
+                self.runs().await.map(|(r, _)| r)
+            } else {
+                Ok(Vec::new())
+            }
+        };
+        let copies = async {
+            if self.selects_copies() {
+                self.copies_kept().await
+            } else {
+                Ok(Vec::new())
+            }
+        };
+        let (entries, runs, copies) = join3(self.proposal_index(), runs, copies).await;
+        Ok(Activity {
+            entries: entries?,
+            runs: runs?,
+            copies: copies?,
+        })
+    }
+
+    /// What a page of Past activity shows of `slots`: their proposals, who proposed them, and
+    /// their runs' status files.
+    async fn past_read(&self, slots: &[(i64, Slot<'_>)]) -> Result<PastRead, String> {
+        let entries: Vec<&Entry> = slots
+            .iter()
+            .filter_map(|(_, s)| match s {
+                Slot::Proposal(e) => Some(*e),
+                _ => None,
+            })
+            .collect();
+        let runs: Vec<&Queued> = slots
+            .iter()
+            .filter_map(|(_, s)| match s {
+                Slot::Run(q) => Some(*q),
+                _ => None,
+            })
+            .collect();
+        let (got, files) = join(
+            index::values::<S, Proposal>(self.state, &keys_of(&entries)),
+            stream::iter(&runs)
+                .map(|q| async move { (q.run.clone(), self.status_of(q).await) })
+                .buffered(index::PARALLEL)
+                .collect::<Vec<_>>(),
+        )
+        .await;
+        let (keys, proposals): (Vec<String>, Vec<Proposal>) = got?.into_iter().unzip();
+        let by = self.by_words(&proposals).await;
+        Ok(PastRead {
+            keys,
+            proposals,
+            by,
+            files: files.into_iter().collect(),
+        })
+    }
+
+    /// The console's page: the timeline (what waits here, what runs now, and the first page of
+    /// Past activity) and New run.
     pub(super) async fn page(&self, env: &Env) -> Result<Reply, Reply> {
         let now = env.now_ms;
-        let entries = self.proposal_index().await.map_err(internal)?;
+        let act = self.activity().await.map_err(internal)?;
         self.mark("index");
-        let waiting: Vec<&Entry> = entries.iter().filter(|e| e.open(now)).collect();
-        let decided: Vec<&Entry> = entries.iter().filter(|e| !e.open(now)).collect();
-        let first = page_of(&decided, 0, host::DECIDED_PAGE);
-        let (w, d) = join(self.proposals_at(&waiting), self.proposals_at(&first)).await;
-        let (w, d) = (w.map_err(internal)?, d.map_err(internal)?);
-        let (wb, db) = (self.by_words(&w).await, self.by_words(&d).await);
+        let waiting: Vec<&Entry> = act.entries.iter().filter(|e| e.open(now)).collect();
+        let applying: Vec<&Entry> = act.entries.iter().filter(|e| is_applying(e)).collect();
+        let slots = act.past(now);
+        let first = &slots[..slots.len().min(host::PAST_PAGE)];
+        let moving: Vec<&Queued> = act
+            .runs
+            .iter()
+            .filter(|q| view::moving(&q.status))
+            .collect();
+        let ((w, a), (past, moved)) = join(
+            join(self.proposals_at(&waiting), self.proposals_at(&applying)),
+            join(
+                self.past_read(first),
+                stream::iter(&moving)
+                    .map(|q| join(self.status_of(q), self.shards_of(q)))
+                    .buffered(index::PARALLEL)
+                    .collect::<Vec<_>>(),
+            ),
+        )
+        .await;
+        let (w, a, past) = (
+            w.map_err(internal)?,
+            a.map_err(internal)?,
+            past.map_err(internal)?,
+        );
+        let (wb, ab) = (self.by_words(&w).await, self.by_words(&a).await);
         self.mark("proposals");
+        let kept: Vec<RunHead<'_>> = act.runs.iter().map(head).collect();
+        let runs = moving
+            .iter()
+            .zip(&moved)
+            .map(|(q, (st, shards))| {
+                let mut r = view::row(head(q), st.as_ref(), None);
+                r.shards = shards
+                    .iter()
+                    .map(|(s, st)| view::row(head(s), st.as_ref(), None))
+                    .collect();
+                view::with_eta(&mut r, &kept);
+                r
+            })
+            .collect();
+        let source = self
+            .selects_copies()
+            .then(|| pigeon_runtime_transport::copies::source_view(&self.cfg.record));
         let page = host::page(&host::View {
             space: &self.cfg.space,
             name: &self.rp.id,
+            now_ms: now,
             waiting: w
                 .iter()
                 .zip(&wb)
                 .map(|(p, b)| proposal_view(p, b, now))
                 .collect(),
-            decided: Paged {
-                items: d
+            running: Running {
+                proposals: a
                     .iter()
-                    .zip(&db)
+                    .zip(&ab)
                     .map(|(p, b)| proposal_view(p, b, now))
                     .collect(),
+                runs,
+                copies: act
+                    .copies
+                    .iter()
+                    .filter(|k| !k.ended())
+                    .map(Kept::row)
+                    .collect(),
+            },
+            past: Paged {
+                items: past.items(first, &kept, now),
                 page: 0,
-                total: decided.len(),
-                size: host::DECIDED_PAGE,
+                total: slots.len(),
+                size: host::PAST_PAGE,
             },
             peers: self.federates(),
-            imports: self.selects_imports(),
-            copies: self.selects_copies(),
+            new_run: NewRun {
+                hydrate: self.start_defaults(),
+                // The newest run's large-object read rate guides `skip_over` (0.13.3).
+                rate: act
+                    .runs
+                    .iter()
+                    .find_map(|q| q.timings.as_ref().and_then(view::large_read_rate)),
+                import: source.as_ref().map(|s| match s {
+                    Ok(s) => Ok(s),
+                    Err(e) => Err(e.as_str()),
+                }),
+            },
         });
         self.mark("render");
         Ok(page)
     }
 
-    /// Whether this space selects `buckets.hydrate`: its Hydrations view then has a tab of its own
-    /// (plan.md I1).
+    /// A page of Past activity (`host::PAST`, `?page=N` from 1).
+    async fn past_view(&self, n: usize, now: i64) -> Result<Reply, Reply> {
+        let act = self.activity().await.map_err(internal)?;
+        let slots = act.past(now);
+        let pages = slots.len().div_ceil(host::PAST_PAGE).max(1);
+        let n = n.min(pages - 1);
+        let shown = &slots
+            [(n * host::PAST_PAGE).min(slots.len())..((n + 1) * host::PAST_PAGE).min(slots.len())];
+        let read = self.past_read(shown).await.map_err(internal)?;
+        let kept: Vec<RunHead<'_>> = act.runs.iter().map(head).collect();
+        Ok(timeline::past_view(
+            &self.cfg.space,
+            &Paged {
+                items: read.items(shown, &kept, now),
+                page: n,
+                total: slots.len(),
+                size: host::PAST_PAGE,
+            },
+            now,
+        ))
+    }
+
+    /// Whether this space selects `buckets.hydrate`: its hydrations are then on the timeline,
+    /// and New run offers one (plan.md I1).
     pub fn selects_imports(&self) -> bool {
         self.cfg
             .record
@@ -206,7 +453,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             && !pigeon_web_console::host::federation::peers(&self.cfg.record).is_empty()
     }
 
-    /// What the page reads after its first load (`host::VIEW`): a page of Decided, the
+    /// What the page reads after its first load (`host::VIEW`): a page of Past activity, the
     /// trusted spaces (read before this, by the Worker: [`Console::peer_reads`]), or a
     /// section of Settings.
     pub(super) async fn view(
@@ -218,29 +465,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let now = env.now_ms;
         let n = host::page_number(req.path);
         let r = match req.bare() {
-            host::DECIDED => {
-                let entries = self.proposal_index().await.map_err(internal)?;
-                let decided: Vec<&Entry> = entries.iter().filter(|e| !e.open(now)).collect();
-                let ps = self
-                    .proposals_at(&page_of(&decided, n, host::DECIDED_PAGE))
-                    .await
-                    .map_err(internal)?;
-                let by = self.by_words(&ps).await;
-                host::decided_view(
-                    &self.cfg.space,
-                    &Paged {
-                        items: ps
-                            .iter()
-                            .zip(&by)
-                            .map(|(p, b)| proposal_view(p, b, now))
-                            .collect(),
-                        page: n,
-                        total: decided.len(),
-                        size: host::DECIDED_PAGE,
-                    },
-                )
-            }
-            host::PEERS => host::peers_view(&self.peers, self.selects_imports()),
+            host::PAST => self.past_view(n, now).await?,
+            host::PEERS => host::peers_view(&self.peers, now),
             host::SETTINGS_SPACE => {
                 let (read, mail) = join(self.account_read_ms(), self.mail_count()).await;
                 let site = self
@@ -263,6 +489,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                             "on"
                         },
                         site: site.as_deref(),
+                        now_ms: now,
                     }),
                     None,
                 )
@@ -270,7 +497,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             host::SETTINGS_PASSKEYS => {
                 let keys = self.passkeys().await.map_err(internal)?;
                 host::section(
-                    host::passkeys_section_on(&keys, &session.credential, &self.other_names()),
+                    host::passkeys_section_on(&keys, &session.credential, &self.other_names(), now),
                     Some(keys.len()),
                 )
             }
@@ -302,27 +529,30 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     })
                     .collect();
                 host::section(
-                    host::tokens_section(&Paged {
-                        items: views,
-                        page: n,
-                        total: shown.len(),
-                        size: host::TOKENS_PAGE,
-                    }),
+                    host::tokens_section(
+                        &Paged {
+                            items: views,
+                            page: n,
+                            total: shown.len(),
+                            size: host::TOKENS_PAGE,
+                        },
+                        now,
+                    ),
                     Some(entries.len()),
                 )
             }
             host::SETTINGS_PROPOSERS => {
                 let ps = self.proposers().await.map_err(internal)?;
                 host::section(
-                    host::proposers_section(&ps, "pigeon propose"),
+                    host::proposers_section(&self.cfg.space, &ps, "pigeon propose", now),
                     Some(ps.iter().filter(|(_, p)| !p.revoked).count()),
                 )
             }
             super::secrets::SETTINGS_SECRETS => self.secrets_view(now).await?,
-            super::runs::RUNS_VIEW => self.runs_view(req).await?,
-            super::runs::RUN_VIEW => self.run_view(req).await?,
+            super::runs::RUNS_VIEW => self.runs_view(req, now).await?,
+            super::runs::RUN_VIEW => self.run_view(req, now).await?,
             host::copies::COPIES_VIEW => self.copies_view().await?,
-            host::copies::COPY_VIEW => self.copy_view(req).await?,
+            host::copies::COPY_VIEW => self.copy_view(req, now).await?,
             super::grants::SETTINGS_GRANTS => self.grants_view(now).await?,
             _ => Reply::error(404, "no such view"),
         };

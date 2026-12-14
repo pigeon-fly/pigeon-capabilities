@@ -1261,7 +1261,7 @@ fn headless_wait(
 ) -> String {
     format!(
         "secret {slot} of {capability} ({id}) waits for an approver's passkey ({}): approve it on \
-         their console, Settings › Trusted spaces › {space}, within {minutes} min; its hash \
+         their console, Settings › Secrets › {space}, within {minutes} min; its hash \
          begins {}",
         approvers.join(", "),
         hash.chars().take(12).collect::<String>()
@@ -2673,7 +2673,7 @@ mod tests {
         );
         assert!(t.contains("owner:home-a@home-a.example.test"), "{t}");
         assert!(
-            t.contains("Trusted spaces › home-b") && t.contains(&hash[..12]),
+            t.contains("Settings › Secrets › home-b") && t.contains(&hash[..12]),
             "{t}"
         );
         assert!(!t.contains(&hash) && !t.contains("value-of-the-example-key"));

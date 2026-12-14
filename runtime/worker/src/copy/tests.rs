@@ -623,7 +623,7 @@ fn a_run_reports_the_keys_that_failed_or_differ() {
         origin: None,
         body: b"",
     };
-    let Ok(Reply::Json { body, .. }) = block(w.console().copy_view(&req)) else {
+    let Ok(Reply::Json { body, .. }) = block(w.console().copy_view(&req, 0)) else {
         panic!("no view");
     };
     let html = body["html"].as_str().unwrap();

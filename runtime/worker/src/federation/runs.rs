@@ -264,7 +264,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 if call == RunCall::Check {
                     let run = v["run"].as_str().unwrap_or_default().to_owned();
                     let dry = v["dry_run"].as_bool().unwrap_or(false);
-                    v["html"] = json!(check_section(&run, &v["check"], dry));
+                    v["html"] = json!(check_section(&run, &v["check"], dry, env.now_ms));
                 }
                 Ok(Reply::json(200, v))
             }

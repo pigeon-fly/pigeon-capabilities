@@ -560,10 +560,10 @@ mod tests {
     fn the_page_offers_the_other_names() {
         let keys = [stored("cred-a", "owner", &key(5))];
         assert_eq!(
-            super::super::passkeys_section_on(&keys, "cred-a", &[]),
-            super::super::passkeys_section(&keys, "cred-a")
+            super::super::passkeys_section_on(&keys, "cred-a", &[], 0),
+            super::super::passkeys_section(&keys, "cred-a", 0)
         );
-        let h = super::super::passkeys_section_on(&keys, "cred-a", &[Y.into()]);
+        let h = super::super::passkeys_section_on(&keys, "cred-a", &[Y.into()], 0);
         assert!(h.contains(&format!("data-passkey-domain=\"{Y}\"")));
         assert!(h.contains("<th>Name</th>") && h.contains(&format!("<td>{X}</td>")));
         assert!(h.contains("id=\"passkey-domain-code\""));
