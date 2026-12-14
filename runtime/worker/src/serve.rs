@@ -339,17 +339,79 @@ pub fn site_hosts(table: &Compiled, console_names: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// A request to a lender's own name for its console: `/console`, and the Worker's own paths
-/// (`/_pigeon/`: the gate's, the console's, federation's). Everything else is the site's.
-pub fn lender_console_path(path: &str) -> bool {
+/// A request to a lender's own name for its console, whose page is at `page` (none for a
+/// headless console: `/console/`, as before `console_path`): the page, with or without its
+/// last slash, and what is under it, and the Worker's own paths (`/_pigeon/`: the gate's, the
+/// console's, federation's). Everything else is the site's: with the page at `/_pigeon/` or
+/// elsewhere, `/console` and `/console/` too.
+pub fn lender_console_path(path: &str, page: Option<&str>) -> bool {
     let bare = bare(path);
-    bare == "/console" || bare.starts_with("/console/") || bare.starts_with("/_pigeon/")
+    let page = page.unwrap_or(pigeon_spaces_host::CONSOLE_PAGE);
+    let slashless = page.trim_end_matches('/');
+    bare.starts_with(WORKER_PATH) || bare.starts_with(page) || bare == slashless
 }
 
-/// The console's page on the space's own lease (plan.md L4): `/`, since no route serves a
-/// site on that name (as on a borrower's lent name, plan.md E3); none for a headless console.
-pub fn own_lease_page(page: Option<&'static str>) -> Option<&'static str> {
-    page.map(|_| pigeon_spaces_host::ROOT_PAGE)
+/// The Worker's own paths, on every name.
+pub const WORKER_PATH: &str = "/_pigeon/";
+
+/// The console's page on the space's own lease (plan.md L4): the settings' `console_path`
+/// (`configured`) when set, else `/`, since no route serves a site on that name (as on a
+/// borrower's lent name, plan.md E3); none for a headless console (`page` none).
+pub fn own_lease_page<'a>(page: Option<&'a str>, configured: Option<&'a str>) -> Option<&'a str> {
+    page.map(|_| configured.unwrap_or(pigeon_spaces_host::ROOT_PAGE))
+}
+
+/// Federation's endpoints: a name that moved still answers them, so a peer that pinned it
+/// keeps reaching the space until it pins the new one.
+pub const FEDERATION_PATH: &str = "/_pigeon/federation/";
+
+/// How long a moved name's `301` may be kept: as a permanent redirect of the route table.
+pub const MOVED_CACHE: &str = "public, max-age=3600";
+
+/// A name of the space that moved (`[[moved]]`), as the Worker answers it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MovedName {
+    /// The host that moved, lowercase.
+    pub from: String,
+    /// `https://` and the host it moved to.
+    pub to: String,
+    /// The console's page on `to`, when `to` is one of the console's names and it serves one:
+    /// where a request for the old page goes.
+    pub page: Option<String>,
+    /// The console's page on `from` before it moved, besides `/console/`: `/` on the space's
+    /// own lease.
+    pub old_page: Option<String>,
+}
+
+/// Where a request for `path` (with its `?query`) on `host` goes when `host` moved: `to` with
+/// the same path and query; the old console page (`/console`, `/console/`, or `old_page`) to
+/// the console's page on `to`. None for a host that did not move, and for federation's
+/// endpoints, which the moved name still answers.
+pub fn moved(names: &[MovedName], host: &str, path: &str) -> Option<String> {
+    let host = pigeon_web_routes::names::normal_host(host);
+    let m = names.iter().find(|m| m.from == host)?;
+    let bare = bare(path);
+    if bare.starts_with(FEDERATION_PATH) {
+        return None;
+    }
+    let query = path.split_once('?').map(|(_, q)| q);
+    if let Some(page) = &m.page {
+        let old = bare == "/console"
+            || bare == pigeon_spaces_host::CONSOLE_PAGE
+            || m.old_page.as_deref() == Some(bare);
+        if old {
+            return Some(match query {
+                Some(q) => format!("{}{page}?{q}", m.to),
+                None => format!("{}{page}", m.to),
+            });
+        }
+    }
+    let path = if path.starts_with('/') {
+        path.to_owned()
+    } else {
+        format!("/{path}")
+    };
+    Some(format!("{}{path}", m.to))
 }
 
 /// The content type of a key, when the object carries none.

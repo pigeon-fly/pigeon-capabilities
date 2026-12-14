@@ -451,3 +451,96 @@ fn every_console_name_is_an_audience() {
         format!("https://{X}")
     );
 }
+
+/// home-a's console on its zone's apex (spaces.host's fixture): the apex is a relying party
+/// like every console name, beside its own lease's.
+const APEX: &str = "example.test";
+const LEASE: &str = "home-a.example.test";
+
+fn apex() -> Config {
+    let record = include_str!("../../../../../capabilities/spaces/host/fixtures/home-a/space.toml");
+    let settings = format!(
+        "account = \"00000000000000000000000000000001\"\n{}",
+        include_str!("../../../../../capabilities/spaces/host/fixtures/home-a/host.toml")
+    );
+    let space = Space::load(record, &settings, &crate::space::offer(), &|_| None).expect("space");
+    let name = space.console_name().expect("a console name");
+    Config::new(&space, record, &settings, None, &name).expect("config")
+}
+
+#[test]
+fn the_apex_is_a_relying_party_and_signs_in_with_its_own_passkeys() {
+    let cfg = apex();
+    assert_eq!(cfg.names(), [APEX, LEASE]);
+    assert_eq!(cfg.origin(), "https://example.test");
+    assert_eq!(cfg.page.as_deref(), Some("/_pigeon/"));
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    *site.now_ms.borrow_mut() = NOW;
+    let k = Key::new("cred-apex", APEX, 8);
+    k.keep(&site);
+    let c = Console::new(&cfg, &site, &mail, &api).on(APEX);
+    assert_eq!(c.rp.id, APEX);
+    let options = block(c.challenge(&env(), APEX));
+    assert_eq!(options["rpId"], APEX);
+    assert!(matches!(
+        block(c.verify(&env(), APEX, k.get(&options).to_string().as_bytes())),
+        Verdict::SignedIn { .. }
+    ));
+    // An assertion for RP ID example.test made on a tenant's name: refused, though the
+    // tenant's name is under the apex.
+    let options = block(c.challenge(&env(), APEX));
+    let tenant = k.get_on(&options, "https://home-b.example.test");
+    assert!(matches!(
+        block(c.verify(&env(), APEX, tenant.to_string().as_bytes())),
+        Verdict::Refused
+    ));
+    // Nor on the own lease's name, another party.
+    let lease = Console::new(&cfg, &site, &mail, &api).on(LEASE);
+    let options = block(lease.challenge(&env(), LEASE));
+    assert!(matches!(
+        block(lease.verify(&env(), LEASE, k.get(&options).to_string().as_bytes())),
+        Verdict::Refused
+    ));
+}
+
+/// The owner, signed in on the own lease's name where the console was, approves a passkey on
+/// the apex (an L4a grant); the apex then signs in with it.
+#[test]
+fn a_passkey_on_the_apex_is_approved_with_one_on_the_old_console_name() {
+    let cfg = apex();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    *site.now_ms.borrow_mut() = NOW;
+    state_made(&site);
+    let old = Key::new("cred-lease", LEASE, 5);
+    old.keep(&site);
+    let who = Who::Owner(owner_session());
+    let x = Console::new(&cfg, &site, &mail, &api).on(LEASE);
+    let xo = format!("https://{LEASE}");
+    let ask = |path: &'static str, body: Value| {
+        let bytes = body.to_string().into_bytes();
+        json_of(block(x.route(&who, &posted(path, &bytes, &xo), &env())))
+    };
+    let (status, options) = ask(domains::DOMAIN_BEGIN, json!({"rp_id": APEX}));
+    assert_eq!(status, 200, "{options}");
+    let (status, granted) = ask(
+        domains::DOMAIN_FINISH,
+        json!({"rp_id": APEX, "assertion": old.get(&options)}),
+    );
+    assert_eq!(status, 200, "{granted}");
+    let code = granted["code"].as_str().unwrap().to_owned();
+    let y = Console::new(&cfg, &site, &mail, &api).on(APEX);
+    let options = block(y.enrol_options(&env(), json!({"code": code}).to_string().as_bytes()))
+        .expect("creation options on the apex");
+    assert_eq!(options["rp"]["id"], APEX);
+    let k = Key::new("cred-apex", APEX, 6);
+    let body = json!({"code": code, "registration": k.create(&options)}).to_string();
+    assert!(matches!(
+        block(y.enrol(&env(), body.as_bytes())),
+        Verdict::SignedIn { .. }
+    ));
+    let c = block(y.challenge(&env(), APEX));
+    assert!(matches!(
+        block(y.verify(&env(), APEX, k.get(&c).to_string().as_bytes())),
+        Verdict::SignedIn { .. }
+    ));
+}

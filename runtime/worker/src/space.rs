@@ -53,6 +53,8 @@ pub struct Served {
     /// The settings' `[gate]`: where the sign-in page is, and what a request that needs a
     /// session gets without one.
     pub gate: crate::serve::GateRules,
+    /// The names that moved (`[[moved]]`): answered `301` before anything else.
+    pub moved: Vec<crate::serve::MovedName>,
 }
 
 impl Served {
@@ -94,8 +96,10 @@ impl Served {
             None => None,
         };
         let gate = crate::serve::GateRules::of(&space.settings);
+        let moved = moved_names(&space, console.as_ref());
         Ok(Served {
             gate,
+            moved,
             space,
             record_text,
             settings_text,
@@ -270,6 +274,41 @@ pub fn served(binding: Option<String>, forward_to: Option<String>) -> Result<Rc<
     Ok(s)
 }
 
+/// The space's `[[moved]]` rows as the Worker answers them: a move to one of the console's
+/// names takes the old console page (on the space's own lease, `/`) to the console's page.
+fn moved_names(
+    space: &Space,
+    console: Option<&crate::console::Config>,
+) -> Vec<crate::serve::MovedName> {
+    let own_lease: Vec<String> = space
+        .record
+        .lend
+        .iter()
+        .filter(|l| l.own_lease(&space.record.id))
+        .filter_map(|l| space.record.lent_host(l))
+        .collect();
+    space
+        .settings
+        .moved
+        .iter()
+        .filter_map(|m| {
+            let to = m.to_host()?;
+            let from = m.from.trim_end_matches('.').to_ascii_lowercase();
+            let page = console
+                .filter(|c| c.party(&to).is_some())
+                .and_then(|c| c.page.clone());
+            let old_page = (page.is_some() && own_lease.contains(&from))
+                .then(|| pigeon_spaces_host::ROOT_PAGE.to_owned());
+            Some(crate::serve::MovedName {
+                from,
+                to: format!("https://{to}"),
+                page,
+                old_page,
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -403,7 +442,7 @@ tools = [\"web.console.proposals\"]
         let on = Served::read(&space_binding(LENDER, SETTINGS), None).expect("served");
         let cfg = on.console.as_ref().expect("a console");
         assert!(!cfg.headless());
-        assert_eq!(cfg.page, Some(pigeon_spaces_host::CONSOLE_PAGE));
+        assert_eq!(cfg.page.as_deref(), Some(pigeon_spaces_host::CONSOLE_PAGE));
     }
 
     #[test]
@@ -417,7 +456,7 @@ tools = [\"web.console.proposals\"]
             "/_pigeon/gate/gate.js",
             "/_pigeon/federation/token",
         ] {
-            assert!(lender_console_path(p), "{p}");
+            assert!(lender_console_path(p, Some("/console/")), "{p}");
         }
         for p in [
             "/",
@@ -426,7 +465,7 @@ tools = [\"web.console.proposals\"]
             "/index.html",
             "/_pigeonx",
         ] {
-            assert!(!lender_console_path(p), "{p}");
+            assert!(!lender_console_path(p, Some("/console/")), "{p}");
         }
     }
 

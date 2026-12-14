@@ -2466,6 +2466,68 @@ mod tests {
         assert!(t.issues_as("https://blue-fig.example.test"));
     }
 
+    /// home-a (spaces.host's fixture): its console on its zone's apex, the own lease's name
+    /// another console name.
+    fn home_a() -> super::Repo {
+        let record_text =
+            include_str!("../../../capabilities/spaces/host/fixtures/home-a/space.toml").to_owned();
+        let settings_text = format!(
+            "account = \"00000000000000000000000000000001\"\n{}",
+            include_str!("../../../capabilities/spaces/host/fixtures/home-a/host.toml")
+        );
+        let space =
+            pigeon_spaces_host::Space::load(&record_text, &settings_text, &super::offer(), &|_| {
+                None
+            })
+            .expect("loads");
+        super::Repo {
+            root: std::path::PathBuf::from("."),
+            record_text,
+            settings_text,
+            space,
+        }
+    }
+
+    /// On the apex, `trust-key --aliases` lists the space's other names (the own lease's,
+    /// where the console was), so a peer that pinned it keeps verifying; `status` reaches the
+    /// apex and names it; the approval is asked at the page under /_pigeon/.
+    #[test]
+    fn on_the_apex_the_trust_row_aliases_the_other_names_and_status_names_the_apex() {
+        let r = home_a();
+        assert_eq!(super::console_name(&r).as_deref(), Some("example.test"));
+        assert_eq!(super::other_console_names(&r), ["home-a.example.test"]);
+        let public = pigeon_identity_oauth::exchange::public_key(&[7; 32]).unwrap();
+        let row = super::trust_row(
+            "example.test",
+            "home-a",
+            &public,
+            &super::other_console_names(&r),
+        );
+        assert!(row.contains("issuer = \"https://example.test\"\n"), "{row}");
+        assert!(
+            row.contains("aliases = [\"https://home-a.example.test\"]\n"),
+            "{row}"
+        );
+        let c = super::console_at(&r, None).unwrap();
+        assert_eq!(c.origin(), "https://example.test");
+        assert_eq!(
+            super::console_line(c.origin(), super::console_name(&r).as_deref()),
+            "console at https://example.test\n"
+        );
+        assert_eq!(
+            super::console_line(
+                "https://home-a.example.test",
+                super::console_name(&r).as_deref()
+            ),
+            "console at https://home-a.example.test (the console name is example.test)\n"
+        );
+        assert!(
+            super::waits_for(&r, &c).ends_with("at https://example.test/_pigeon/"),
+            "{}",
+            super::waits_for(&r, &c)
+        );
+    }
+
     /// `status` names the console it reached, and the console name when that is another.
     #[test]
     fn status_names_the_console() {

@@ -237,7 +237,7 @@ fn a_planner_proposes_an_executor_approves_and_after_the_hold_it_runs_once() {
     );
     let page = match block(console.route(
         &Who::Owner(owner_session()),
-        &owner_get(&w.cfg, w.cfg.page.unwrap(), ""),
+        &owner_get(&w.cfg, w.cfg.page.as_deref().unwrap(), ""),
         &at_min(1),
     )) {
         Some(Reply::Html { body, .. }) => body,

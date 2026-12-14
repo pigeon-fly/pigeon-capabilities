@@ -628,3 +628,229 @@ fn a_gate_elsewhere_answers_only_at_its_own_path() {
         gate::Paths::default().page_for("GET", "/_pigeon/gate/")
     );
 }
+
+/// home-a (spaces.host's fixture): its console on its zone's apex at `/_pigeon/`, its site at
+/// every other path, a private part under `/notes/`, its own lease's name moved to the apex.
+fn home_a() -> Served {
+    let record = format!(
+        "{}\n[[access]]\nhosts = [\"example.test\"]\npath = \"/notes/\"\nallow = [\"members\"]\n",
+        include_str!("../../../../capabilities/spaces/host/fixtures/home-a/space.toml")
+    );
+    let settings = format!(
+        "account = \"00000000000000000000000000000001\"\n{}",
+        include_str!("../../../../capabilities/spaces/host/fixtures/home-a/host.toml")
+    );
+    Served::read(&space_binding(&record, &settings), None).expect("served")
+}
+
+#[test]
+fn a_moved_name_answers_301_to_where_it_moved_first() {
+    let s = home_a();
+    assert_eq!(
+        s.moved,
+        [MovedName {
+            from: "home-a.example.test".into(),
+            to: "https://example.test".into(),
+            page: Some("/_pigeon/".into()),
+            old_page: Some("/".into()),
+        }]
+    );
+    let to = |path: &str| moved(&s.moved, "Home-A.example.test", path);
+    // Path and query kept.
+    assert_eq!(
+        to("/a/b.html?x=1&y=2").as_deref(),
+        Some("https://example.test/a/b.html?x=1&y=2")
+    );
+    assert_eq!(
+        to("/_pigeon/gate/").as_deref(),
+        Some("https://example.test/_pigeon/gate/")
+    );
+    // The old console page, here `/` on the own lease, goes to the console's page.
+    for old in ["/", "/console", "/console/"] {
+        assert_eq!(
+            to(old).as_deref(),
+            Some("https://example.test/_pigeon/"),
+            "{old}"
+        );
+    }
+    assert_eq!(
+        to("/?next=%2F").as_deref(),
+        Some("https://example.test/_pigeon/?next=%2F")
+    );
+    // Federation's endpoints still answer on the old name.
+    assert_eq!(to("/_pigeon/federation/token"), None);
+    // Names that did not move.
+    assert_eq!(moved(&s.moved, "example.test", "/"), None);
+    assert_eq!(moved(&s.moved, "home-b.example.test", "/"), None);
+    // A move to a zone that is not a console name keeps every path, `/console/` too.
+    let plain = [MovedName {
+        from: "old.example.test".into(),
+        to: "https://example.test".into(),
+        page: None,
+        old_page: None,
+    }];
+    assert_eq!(
+        moved(&plain, "old.example.test", "/console/").as_deref(),
+        Some("https://example.test/console/")
+    );
+}
+
+/// On the apex the console's page is `/_pigeon/`; `/console` and `/console/` are the site's.
+#[test]
+fn with_the_page_at_pigeon_console_is_the_site_s() {
+    let s = home_a();
+    let cfg = s.console.as_ref().expect("a console");
+    let page = cfg.page.as_deref();
+    assert_eq!(page, Some("/_pigeon/"));
+    for p in [
+        "/_pigeon/",
+        "/_pigeon",
+        "/_pigeon/?x=1",
+        "/_pigeon/gate/",
+        "/_pigeon/console/view/space",
+    ] {
+        assert!(lender_console_path(p, page), "{p}");
+    }
+    for p in ["/console", "/console/", "/console/a", "/", "/notes/"] {
+        assert!(!lender_console_path(p, page), "{p}");
+    }
+    // The site answers them.
+    let v = Visitor {
+        session: false,
+        console_host: true,
+    };
+    assert!(matches!(
+        decide(
+            &s.routes,
+            s.primary(),
+            "GET",
+            "example.test",
+            "/console/",
+            &v,
+            &s.gate
+        ),
+        Decision::Object { .. }
+    ));
+    // The owner's page and its redirect.
+    use crate::console::{PageAnswer, page_answer};
+    assert_eq!(
+        page_answer("/_pigeon/", "/_pigeon/", true),
+        Some(PageAnswer::Page)
+    );
+    assert_eq!(
+        page_answer("/_pigeon/", "/_pigeon", true),
+        Some(PageAnswer::Redirect)
+    );
+    assert_eq!(
+        page_answer("/admin/", "/admin", true),
+        Some(PageAnswer::Redirect)
+    );
+    assert_eq!(page_answer("/", "/", true), Some(PageAnswer::Page));
+    // A page elsewhere takes its own path, and `/console` is the site's there too.
+    assert!(lender_console_path("/admin", Some("/admin/")));
+    assert!(lender_console_path("/admin/x", Some("/admin/")));
+    assert!(!lender_console_path("/console/", Some("/admin/")));
+    // Before `console_path`, as it was.
+    assert!(lender_console_path("/console", None));
+    assert!(lender_console_path("/console/", Some("/console/")));
+    // On the own lease: the configured page.
+    assert_eq!(own_lease_page(page, Some("/_pigeon/")), Some("/_pigeon/"));
+    assert_eq!(own_lease_page(page, None), Some("/"));
+}
+
+/// On a console host that serves the site the console's session is the site's: no handoff,
+/// the private part read with it, sign-in at the gate's page.
+#[test]
+fn on_a_console_host_the_console_s_session_is_the_site_s() {
+    let s = home_a();
+    let cfg = s.console.as_ref().expect("a console");
+    assert!(cfg.party("example.test").is_some());
+    assert!(
+        !site_hosts(&s.routes, &cfg.names()).contains(&"example.test".to_owned()),
+        "no site session handoff on a console name"
+    );
+    let signed = Visitor {
+        session: true,
+        console_host: true,
+    };
+    match decide(
+        &s.routes,
+        s.primary(),
+        "GET",
+        "example.test",
+        "/notes/a.html",
+        &signed,
+        &s.gate,
+    ) {
+        Decision::Object { key, .. } => {
+            assert_eq!(site_keys(&key, true)[0], "_private/notes/a.html");
+        }
+        d => panic!("{d:?}"),
+    }
+    let not = Visitor {
+        session: false,
+        console_host: true,
+    };
+    match decide(
+        &s.routes,
+        s.primary(),
+        "GET",
+        "example.test",
+        "/notes/a.html",
+        &not,
+        &s.gate,
+    ) {
+        Decision::NotFound {
+            sign_in: Some(link),
+            ..
+        } => {
+            assert!(
+                link.starts_with(s.gate.paths.sign_in("/").split('?').next().unwrap()),
+                "{link}"
+            );
+            assert!(!link.starts_with(handoff::PREFIX), "{link}");
+        }
+        d => panic!("{d:?}"),
+    }
+}
+
+/// The console's cookie is `__Host-` (no `Domain`, so never sent to a tenant's name under
+/// the apex), and a tenant's `Set-Cookie` with a `Domain` never reaches the visitor.
+#[test]
+fn console_cookies_are_host_only_and_a_tenant_s_domain_cookie_is_dropped() {
+    for c in [
+        gate::session_cookie("s1", 60),
+        gate::cleared_cookie(),
+        pigeon_web_console::host::session_cookie("s1"),
+    ] {
+        assert!(c.starts_with("__Host-"), "{c}");
+        assert!(c.contains("Path=/") && c.contains("Secure"), "{c}");
+        assert!(!c.to_ascii_lowercase().contains("domain"), "{c}");
+    }
+    let from_tenant = [
+        ("set-cookie".to_owned(), "t=1; Path=/; Secure".to_owned()),
+        (
+            "set-cookie".to_owned(),
+            "wide=1; Domain=example.test; Path=/".to_owned(),
+        ),
+        (
+            "set-cookie".to_owned(),
+            "wide=2; path=/; domain=.example.test".to_owned(),
+        ),
+        ("content-type".to_owned(), "text/html".to_owned()),
+    ];
+    let back = names::response_headers(
+        &from_tenant,
+        "https://home-b.example-sub.workers.dev",
+        "home-b.example.test",
+    );
+    let cookies: Vec<&str> = back
+        .iter()
+        .filter(|(k, _)| k == "set-cookie")
+        .map(|(_, v)| v.as_str())
+        .collect();
+    assert_eq!(cookies, ["t=1; Path=/; Secure"]);
+    assert!(!pigeon_spaces_names::plan::set_cookie_passes(
+        "wide=1; Domain=example.test"
+    ));
+}
