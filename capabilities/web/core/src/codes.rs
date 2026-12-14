@@ -24,6 +24,9 @@ pub const TEXT: Code = Code::new("web.text");
 /// A publish would write a key it may not, or lacks a file's bytes.
 pub const PUBLISH: Code = Code::new("web.publish");
 
+/// `[analytics]` is wrong: no service, a token that is not one, or on the console variant.
+pub const ANALYTICS: Code = Code::new("web.analytics");
+
 /// Every code, for the declaration.
 pub const ALL: &[(Code, &str)] = &[
     (
@@ -51,4 +54,8 @@ pub const ALL: &[(Code, &str)] = &[
     ),
     (EMPTY, "Required text is empty."),
     (TEXT, "A file is not UTF-8 text."),
+    (
+        ANALYTICS,
+        "Analytics names no service, a bad token, or is on the console.",
+    ),
 ];

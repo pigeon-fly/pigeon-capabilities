@@ -28,8 +28,8 @@ use pigeon_web::html::{LinkStyle, esc, external};
 use pigeon_web::model::{dir_path, file_of, newest_first};
 use pigeon_web::shell::{BASE_CSS, Head, document, theme_colours, theme_css};
 use pigeon_web::{
-    Access, ArticleAlign, Backdrop, Collection, Entry, File, Output, Permalink, PublicView, Repo,
-    SiteConfig, SiteName, TagPermalink, Variant, front,
+    Access, ArticleAlign, Backdrop, Collection, Entry, File, Output, OutsideOrigins, Permalink,
+    PublicView, Repo, SiteConfig, SiteName, TagPermalink, Variant, front,
 };
 use pigeon_web_blocks::content::{
     Context, DateFormat, Meta, MetaValue, PostsFilter, PostsGroup, TagPages, article, article_with,
@@ -101,6 +101,11 @@ pub struct Built {
     pub output: Output,
     /// Warnings and notes: private links, things left out.
     pub notes: Problems,
+    /// What the public pages load from outside the site, by CSP directive: with
+    /// `[analytics] cloudflare`, its beacon's script origin and the origin it reports to,
+    /// which the host's `csp` must allow. Empty, and not serialised, without analytics.
+    #[serde(skip_serializing_if = "OutsideOrigins::is_empty")]
+    pub origins: OutsideOrigins,
 }
 
 /// One page to write.
@@ -461,7 +466,11 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
     let config = config(repo)?;
     if config.variant == Variant::Console {
         let (output, notes) = console::build(repo, &config, options.console.as_ref())?;
-        return Ok(Built { output, notes });
+        return Ok(Built {
+            output,
+            notes,
+            origins: OutsideOrigins::default(),
+        });
     }
     let mut out = Problems::new();
     let base = options
@@ -785,6 +794,12 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
         })
         .collect();
 
+    // The pages that carry the analytics beacon: every public page but an alias.
+    let beacon_files: BTreeSet<String> = public_pages
+        .iter()
+        .filter(|p| !p.private && !p.noindex)
+        .map(|p| file_of(&p.path))
+        .collect();
     let public_files = write(
         repo,
         &site,
@@ -828,6 +843,27 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
                 .insert(path, File::private(f.body, &f.content_type));
         }
     }
+    // Analytics: the beacon at the end of each public page's body, once the private view is
+    // compared with the public one, so no private file, the 404 page or the console has it.
+    if let Some(cf) = config.cloudflare() {
+        let tag = cf.tag();
+        for path in &beacon_files {
+            if let Some(f) = output.files.get_mut(path) {
+                if let Some(at) = f.body.rfind("</body>") {
+                    f.body.insert_str(at, &tag);
+                }
+            }
+        }
+        let origins = config.outside_origins();
+        out.push(Problem::note(
+            codes::ANALYTICS,
+            format!(
+                "the public pages load Cloudflare's beacon: the host's csp must allow {} in script-src and {} in connect-src",
+                origins.script.join(" "),
+                origins.connect.join(" ")
+            ),
+        ));
+    }
     // A static file only private files name is private too; one a public file names stays
     // public, with a warning when a private page's own content names it.
     for s in &repo.statics {
@@ -857,6 +893,7 @@ pub fn build(repo: &Repo, options: &Options) -> Result<Built, Problems> {
     Ok(Built {
         output: output.sealed(),
         notes: out,
+        origins: config.outside_origins(),
     })
 }
 

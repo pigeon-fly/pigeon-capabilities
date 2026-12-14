@@ -19,7 +19,12 @@ Component `web`, layer 1 (Core).
   `end` (each column's items, in order, of `FOOTER_ITEMS`: `powered`, `line`, `feeds`,
   `links`, `credit`) and `separator` (each column one line, joined by it); `credit_short`
   (the credit's first words, pressed to show the rest)), `mark_links` (`[[mark_links]]` of `href`
-  and `image`, a site path), `scripts`, `[collections.*]` (with `tag_pages` and
+  and `image`, a site path), `scripts`, `analytics` (`Analytics`: `cloudflare = { token }`,
+  `Cloudflare`, the token 16 to 64 letters and digits (`is_beacon_token`), `tag()` the
+  beacon's escaped `<script>`; no service, a bad token, or on the console variant is
+  `web.analytics`; `SiteConfig::outside_origins()` is an `OutsideOrigins` (`script`,
+  `connect`) a host's csp must allow: `CLOUDFLARE_SCRIPT_ORIGIN` and
+  `CLOUDFLARE_CONNECT_ORIGIN` with the beacon, both empty without), `[collections.*]` (with `tag_pages` and
   `tag_permalink`, and `meta`, of `tags`, `place` and `name`, with `meta_tracks`
   (`MetaTracks`: `place` and `name`, each a timeline track's id), `meta_layout` (`MetaLayout`:
   `row`, the default, or `stacked`), `meta_labels` (`MetaLabels`: `tags`, `place`, `name`;

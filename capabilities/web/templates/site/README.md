@@ -259,6 +259,33 @@ type and needs a `backdrop`.
   `sitemap.xml`, `robots.txt`, `404.html`, `search.json`, and a `noindex` page at each alias
   that links on. A static file at a generated path is refused (`site.clash`).
 
+## Analytics
+
+```toml
+[analytics]
+cloudflare = { token = "0123456789abcdef0123456789abcdef" }   # Cloudflare Web Analytics
+```
+
+With `[analytics] cloudflare`, every public page (pages, entries, collection lists, tag, place
+and name pages, the home page) ends its body with Cloudflare's beacon:
+
+```html
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "…"}'></script>
+```
+
+Never a private file (the private view's pages and its overlays of public ones), an alias's
+`noindex` page, the 404 page or the console variant (where `[analytics]` is refused). The token
+is 16 to 64 letters and digits, and is escaped all the same; another, a missing service or a
+service other than `cloudflare` is refused (`web.analytics`, `web.parse`). A site without
+`[analytics]` builds the same files, byte for byte.
+
+The beacon loads a script from `https://static.cloudflareinsights.com` and reports to
+`https://cloudflareinsights.com`, so the host's `csp` must allow the first in `script-src` and
+the second in `connect-src`. The build says so: its answer carries `origins` (`script` and
+`connect`, each a list of origins; left out without analytics, as is `Built::origins` empty),
+with a `site.analytics` note. `web`'s `SiteConfig::outside_origins()` gives the same from
+`.pigeon/site.toml` alone, for a check that does not build the site.
+
 ## Seeds
 
 `Options.commit`, the commit being built, seeds what a page draws at random: a page's seed is

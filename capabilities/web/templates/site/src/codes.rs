@@ -21,6 +21,9 @@ pub const CONSOLE: Code = Code::new("site.console");
 pub const ACCESS: Code = Code::new("site.access");
 /// A static file a private page names is public, as a public page names it too (a warning).
 pub const PRIVATE_ASSET: Code = Code::new("site.private_asset");
+/// A note: the public pages load analytics from outside the site, and what the host's csp
+/// must allow for it.
+pub const ANALYTICS: Code = Code::new("site.analytics");
 
 /// Every code, with its summary, for the declaration.
 pub const ALL: &[(Code, &str)] = &[
@@ -44,5 +47,9 @@ pub const ALL: &[(Code, &str)] = &[
     (
         PRIVATE_ASSET,
         "A static file a private page names is public, as a public page names it too.",
+    ),
+    (
+        ANALYTICS,
+        "The public pages load analytics, which the host's csp must allow.",
     ),
 ];

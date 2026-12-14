@@ -1,0 +1,22 @@
+summary = "A site with Cloudflare's beacon: the build answers the origins the host's csp must allow, with a note; tests/analytics.rs checks the beacon is on every public page and on no private or 404 page."
+tool = "build"
+
+input.options.canonical = "https://example.test"
+
+input.repo.files.".pigeon/site.toml" = '''
+template = "site@1"
+title = "Example"
+
+[analytics]
+cloudflare = { token = "0123456789abcdef0123456789abcdef" }
+'''
+
+input.repo.files."content/index.toml" = '''
+[[block]]
+type = "prose"
+markdown = "Hello."
+'''
+
+[expect]
+output.origins.script = ["https://static.cloudflareinsights.com"]
+output.origins.connect = ["https://cloudflareinsights.com"]

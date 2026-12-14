@@ -1,5 +1,5 @@
 //! `.pigeon/site.toml`: the template a site pins, its variant, its name and look, its nav and
-//! footer, whether its blocks may run scripts, and its collections (design.md, "How a
+//! footer, whether its blocks may run scripts, its analytics, and its collections (design.md, "How a
 //! repository describes itself"). Unknown keys are refused, with their line.
 //!
 //! ```toml
@@ -420,6 +420,66 @@ pub enum FooterLayout {
     Split,
 }
 
+/// The site's analytics (`[analytics]`): a beacon on every public page, never on a private
+/// one, the 404 page or the console.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Analytics {
+    /// Cloudflare's Web Analytics beacon (`cloudflare = { token = "…" }`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloudflare: Option<Cloudflare>,
+}
+
+/// Cloudflare's Web Analytics: the site's token, from the Web Analytics page of the account.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cloudflare {
+    /// Letters and digits, 16 to 64 of them ([`is_beacon_token`]).
+    pub token: String,
+}
+
+/// Where Cloudflare's beacon script is loaded from (the page's `script-src` must allow it).
+pub const CLOUDFLARE_SCRIPT_ORIGIN: &str = "https://static.cloudflareinsights.com";
+/// Where Cloudflare's beacon reports to (the page's `connect-src` must allow it).
+pub const CLOUDFLARE_CONNECT_ORIGIN: &str = "https://cloudflareinsights.com";
+/// The beacon script itself.
+pub const CLOUDFLARE_BEACON: &str = "https://static.cloudflareinsights.com/beacon.min.js";
+
+/// Whether `s` is a beacon token: 16 to 64 ASCII letters and digits.
+pub fn is_beacon_token(s: &str) -> bool {
+    (16..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+impl Cloudflare {
+    /// The beacon's tag, for the end of a public page's body. The token is checked
+    /// ([`is_beacon_token`]) and escaped all the same.
+    pub fn tag(&self) -> String {
+        format!(
+            "<script defer src=\"{CLOUDFLARE_BEACON}\" data-cf-beacon='{{\"token\": \"{}\"}}'></script>\n",
+            crate::html::esc(&self.token)
+        )
+    }
+}
+
+/// The origins outside the site that its public pages load scripts from and connect to, by the
+/// CSP directive that must allow them. Both empty for a site without `[analytics]`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutsideOrigins {
+    /// For `script-src`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub script: Vec<String>,
+    /// For `connect-src`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connect: Vec<String>,
+}
+
+impl OutsideOrigins {
+    /// Whether the pages load nothing from outside the site.
+    pub fn is_empty(&self) -> bool {
+        self.script.is_empty() && self.connect.is_empty()
+    }
+}
+
 /// A collection: a folder of Markdown entries with a permalink pattern.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -671,6 +731,9 @@ pub struct SiteConfig {
     /// fallback.
     #[serde(default = "yes")]
     pub scripts: bool,
+    /// Analytics on the public pages (`[analytics]`). Unset: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analytics: Option<Analytics>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub collections: BTreeMap<String, Collection>,
 }
@@ -687,6 +750,23 @@ impl SiteConfig {
     /// The pinned template.
     pub fn template_ref(&self) -> Option<TemplateRef> {
         TemplateRef::parse(&self.template)
+    }
+
+    /// Cloudflare's beacon, when `[analytics]` sets it.
+    pub fn cloudflare(&self) -> Option<&Cloudflare> {
+        self.analytics.as_ref()?.cloudflare.as_ref()
+    }
+
+    /// What the public pages load from outside the site: with Cloudflare's beacon, its script
+    /// origin and the origin it reports to. A host's `csp` must allow them.
+    pub fn outside_origins(&self) -> OutsideOrigins {
+        match (self.variant, self.cloudflare()) {
+            (Variant::Public, Some(_)) => OutsideOrigins {
+                script: vec![CLOUDFLARE_SCRIPT_ORIGIN.into()],
+                connect: vec![CLOUDFLARE_CONNECT_ORIGIN.into()],
+            },
+            _ => OutsideOrigins::default(),
+        }
     }
 }
 
@@ -977,6 +1057,34 @@ pub fn parse_site(
         let feeds = config.collections.values().any(|c| c.feed);
         for (why, key) in footer_problems(f, feeds) {
             out.push(Problem::error(codes::PARSE, why).at_file(FILE, line(key), 0));
+        }
+    }
+    if let Some(a) = &config.analytics {
+        if config.variant == Variant::Console {
+            out.push(
+                Problem::error(
+                    codes::ANALYTICS,
+                    "analytics is for a public site: the console variant draws no beacon",
+                )
+                .at_file(FILE, line("[analytics]"), 0),
+            );
+        }
+        match &a.cloudflare {
+            None => out.push(
+                Problem::error(
+                    codes::ANALYTICS,
+                    "analytics names no service: set analytics.cloudflare = { token = \"…\" }",
+                )
+                .at_file(FILE, line("[analytics]"), 0),
+            ),
+            Some(c) if !is_beacon_token(&c.token) => out.push(
+                Problem::error(
+                    codes::ANALYTICS,
+                    "analytics.cloudflare.token is not a Web Analytics token: 16 to 64 letters and digits",
+                )
+                .at_file(FILE, line("token"), 0),
+            ),
+            Some(_) => {}
         }
     }
     if config.theme.backdrop_end.is_some() && config.theme.backdrop == Backdrop::None {
@@ -1720,6 +1828,64 @@ mod tests {
         )
         .expect_err("refused");
         assert_eq!(p.codes(), ["web.parse"]);
+    }
+
+    #[test]
+    fn analytics_is_checked() {
+        let site = |extra: &str, variants: &[Variant]| {
+            parse_site(
+                &format!("template = \"site@1\"\ntitle = \"x\"\n{extra}"),
+                CARRIED,
+                variants,
+            )
+        };
+        let public = [Variant::Public];
+        let c = site(
+            "\n[analytics]\ncloudflare = { token = \"0123456789abcdefABCDEF0123456789\" }\n",
+            &public,
+        )
+        .expect("a good token");
+        assert_eq!(
+            c.cloudflare().map(Cloudflare::tag).as_deref(),
+            Some(
+                "<script defer src=\"https://static.cloudflareinsights.com/beacon.min.js\" data-cf-beacon='{\"token\": \"0123456789abcdefABCDEF0123456789\"}'></script>\n"
+            )
+        );
+        let origins = c.outside_origins();
+        assert_eq!(origins.script, [CLOUDFLARE_SCRIPT_ORIGIN]);
+        assert_eq!(origins.connect, [CLOUDFLARE_CONNECT_ORIGIN]);
+        // Without `[analytics]`: nothing from outside, and nothing serialised.
+        let plain = site("", &public).expect("plain");
+        assert!(plain.outside_origins().is_empty());
+        assert!(
+            !serde_json::to_string(&plain)
+                .expect("json")
+                .contains("analytics")
+        );
+        for (extra, why) in [
+            (
+                "\n[analytics]\ncloudflare = { token = \"short\" }\n",
+                "not a Web Analytics token",
+            ),
+            (
+                "\n[analytics]\ncloudflare = { token = \"0123456789abcdef'><script>\" }\n",
+                "not a Web Analytics token",
+            ),
+            ("\n[analytics]\n", "names no service"),
+        ] {
+            let p = site(extra, &public).expect_err(extra);
+            assert_eq!(p.codes(), ["web.analytics"], "{p}");
+            assert!(p.to_string().contains(why), "{p}");
+        }
+        let p = site(
+            "variant = \"console\"\n[analytics]\ncloudflare = { token = \"0123456789abcdef\" }\n",
+            &[Variant::Public, Variant::Console],
+        )
+        .expect_err("the console");
+        assert_eq!(p.codes(), ["web.analytics"], "{p}");
+        let p =
+            site("\n[analytics]\ngoogle = { id = \"x\" }\n", &public).expect_err("unknown service");
+        assert_eq!(p.codes(), ["web.parse"], "{p}");
     }
 
     #[test]

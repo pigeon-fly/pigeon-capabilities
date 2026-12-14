@@ -1,0 +1,19 @@
+summary = "A Cloudflare beacon token that is not 16 to 64 letters and digits is refused."
+tool = "build"
+
+input.repo.files.".pigeon/site.toml" = '''
+template = "site@1"
+title = "Example"
+
+[analytics]
+cloudflare = { token = "abc'></script><script>alert(1)</script>" }
+'''
+
+input.repo.files."content/index.toml" = '''
+[[block]]
+type = "prose"
+markdown = "Hello."
+'''
+
+[expect]
+problems = ["web.analytics"]

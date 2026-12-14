@@ -22,9 +22,10 @@ pub mod serve;
 pub mod shell;
 
 pub use config::{
-    Access, ArticleAlign, Backdrop, Collection, Density, Font, Footer, FooterLayout, FooterStyle,
-    Link, MarkLink, MetaLabels, MetaLayout, MetaPages, Permalink, PublicView, SiteConfig, SiteName,
-    SlugPermalink, TagPermalink, TemplateRef, Theme, Variant,
+    Access, Analytics, ArticleAlign, Backdrop, Cloudflare, Collection, Density, Font, Footer,
+    FooterLayout, FooterStyle, Link, MarkLink, MetaLabels, MetaLayout, MetaPages, OutsideOrigins,
+    Permalink, PublicView, SiteConfig, SiteName, SlugPermalink, TagPermalink, TemplateRef, Theme,
+    Variant,
 };
 pub use date::Date;
 pub use image::ImageFacts;

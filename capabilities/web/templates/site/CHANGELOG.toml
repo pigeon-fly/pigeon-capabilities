@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.2.9"
+summary = "Analytics (web 0.5.3): with `[analytics] cloudflare = { token = \"…\" }`, every public page (pages, entries, lists, tag, place and name pages, the home page) ends its body with Cloudflare's beacon; no private file, alias page, 404 page or console has it, as it is added once the private view is compared with the public one. The build's answer carries `origins` (`Built::origins`: `script` and `connect`, the origins the host's csp must allow) with a `site.analytics` note. A site without `[analytics]` builds the same files, byte for byte, and its answer has no `origins`."
+
+[[entry]]
 version = "0.2.8"
 summary = "The access model (W3, web 0.5.2, blocks 0.5.2): an entry is private by `access = \"private\"`, by a tag its collection's `tag_access` makes private, or by its path; `access = \"public\"` with a private tag is refused (`site.access`). The site is drawn in two views. The public view lists only public entries, names only public tags, and draws each timeline without its private tracks and values; a public entry's meta row leaves a private value out (showing what the timeline shows without it) or, with `public_view = \"redact\"`, draws the bar alone. The private view lists everything; each of its files that differs from the public one goes to `Output.private` at the same path: the pages only it has (private entries, every private tag's and private value's page, which before had no page) and the owner's overlay of the lists, feeds and search index. A static file only private files name is private (`Output.private_statics`); one a public file names stays public, with `site.private_asset` when a private entry names it. The public `assets/site.css` takes the charts' and galleries' styles only when a public page draws one. A site with nothing private builds the same files, byte for byte."
 

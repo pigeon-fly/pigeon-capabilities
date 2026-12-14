@@ -1,0 +1,12 @@
+summary = "A Cloudflare beacon token that is not 16 to 64 letters and digits is refused."
+tool = "site_toml"
+input.text = '''
+template = "site@1"
+title = "x"
+
+[analytics]
+cloudflare = { token = "abc\"><script>" }
+'''
+
+[expect]
+problems = ["web.analytics"]

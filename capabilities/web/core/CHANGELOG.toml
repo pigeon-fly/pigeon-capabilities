@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.3"
+summary = "Analytics: `.pigeon/site.toml` takes `[analytics] cloudflare = { token = \"…\" }` (`Analytics`, `Cloudflare`; `tag()` is the beacon's `<script>`, the token escaped). The token is 16 to 64 letters and digits (`is_beacon_token`); a bad one, `[analytics]` naming no service, or on the console variant is `web.analytics`, and another service is `web.parse`. `SiteConfig::outside_origins()` (`OutsideOrigins`: `script`, `connect`) names what the public pages load from outside the site, `CLOUDFLARE_SCRIPT_ORIGIN` and `CLOUDFLARE_CONNECT_ORIGIN` with the beacon, for a host's csp check. The key is optional and unset serialises as before, so a site without it reads and plans the same."
+
+[[entry]]
 version = "0.5.2"
 summary = "Access (W3): front matter takes `access = \"public\" | \"private\"` (`Access`; another value, or with `draft`, is `web.front_matter`; with `unlisted`, private wins). A collection takes `tag_access` (each tag's `Access`, by tag; a key that is not a slug is `web.parse`) and `public_view` (`PublicView`: `omit`, the default, or `redact`). `Output::private_statics`: of `statics`, those only private pages name, which `publish::lay_out` stores under `_private/` with `private, no-store`; it counts in the output's digest only when set. `publish::audiences` (each site path's `Audience` in a manifest) and `publish::audience_changes(old, new)` (`AudienceChanges`: `made_public`, `made_private`, `new_public`, `removed`), pure, for the CLI and the console. Every key is optional and unset serialises as before, so a site without them reads, builds and digests the same. Rust callers that build an `Output` by its fields add `private_statics` (or `..Output::default()`)."
 
