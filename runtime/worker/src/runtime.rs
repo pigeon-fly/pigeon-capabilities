@@ -575,6 +575,11 @@ async fn lender(
         Some(q) => format!("{}?{q}", url.path()),
         None => url.path().to_owned(),
     };
+    // A name that moved (`[[moved]]`) answers `301` first, before the lease table; federation's
+    // endpoints still answer there.
+    if let Some(location) = serve::moved(&s.moved, &host, &path) {
+        return redirect(s, &location, 301, serve::MOVED_CACHE);
+    }
     // A name under an own zone that no route serves, for a space that lends (plan.md L4):
     // its own lease, served here; another space's lease, forwarded; or a name never given. A
     // borrower with a zone that lends nothing answers it with the site's 404.
@@ -590,7 +595,7 @@ async fn lender(
     // The lender's own console, on each of its names (plan.md L4).
     if let Some(cfg) = &s.console
         && cfg.party(&host).is_some()
-        && serve::lender_console_path(&path)
+        && serve::lender_console_path(&path, cfg.page.as_deref())
     {
         return lender_console(req, env, s, cfg, &host, &path, ctx, arrived).await;
     }
@@ -1332,12 +1337,12 @@ enum Answered {
 /// path that reaches a console name (a lent name verified against its lender, the own lease
 /// served in-process) calls this with that name.
 #[allow(clippy::too_many_arguments)]
-async fn console_answer(
+async fn console_answer<'c>(
     env: &Env,
     s: &Served,
-    cfg: &console::Config,
+    cfg: &'c console::Config,
     host: &str,
-    console_page: Option<&'static str>,
+    console_page: Option<&'c str>,
     method: &str,
     path: &str,
     body: &[u8],
@@ -1428,7 +1433,7 @@ async fn console_answer(
         }
     }
     let owner = matches!(who, console::Who::Owner(_));
-    let on_page = owner && Some(creq.bare()) == cfg.page;
+    let on_page = owner && Some(creq.bare()) == cfg.page.as_deref();
     // A ticket for a site host's session (plan.md W2): the owner's session here is the proof.
     if let Some(r) = console
         .site_ticket(
@@ -1528,7 +1533,16 @@ async fn lender_console(
     }
     let name = cfg.party(host).map_or(&cfg.rp, |p| p).id.clone();
     match console_answer(
-        env, s, cfg, &name, cfg.page, &method, path, &body, &header, ctx,
+        env,
+        s,
+        cfg,
+        &name,
+        cfg.page.as_deref(),
+        &method,
+        path,
+        &body,
+        &header,
+        ctx,
     )
     .await?
     {
@@ -1567,7 +1581,8 @@ async fn own_lease(
         _ => req.bytes().await.unwrap_or_default(),
     };
     let name = cfg.party(host).map_or(&cfg.rp, |p| p).id.clone();
-    let page_path = serve::own_lease_page(cfg.page);
+    let page_path =
+        serve::own_lease_page(cfg.page.as_deref(), cfg.settings.console_path.as_deref());
     let session = match console_answer(
         env, s, cfg, &name, page_path, &method, path, &body, &header, ctx,
     )
@@ -1620,7 +1635,16 @@ async fn borrower(mut req: Request, env: &Env, s: &Served, ctx: &Context) -> Res
         return handover(env, s, &signed, body).await;
     }
     let session = match console_answer(
-        env, s, cfg, &host, cfg.page, &method, &path, &body, &header, ctx,
+        env,
+        s,
+        cfg,
+        &host,
+        cfg.page.as_deref(),
+        &method,
+        &path,
+        &body,
+        &header,
+        ctx,
     )
     .await?
     {

@@ -941,7 +941,7 @@ fn the_owner_s_page_is_where_the_config_says_and_the_old_path_redirects() {
     // Only a GET.
     assert_eq!(page_answer("/", "/", false), None);
     // The config takes the space's: the record above routes its site on the lent name.
-    assert_eq!(config().page, Some(PAGE));
+    assert_eq!(config().page.as_deref(), Some(PAGE));
 }
 
 /// The command line sees a proposal through on its proposer key: the Worker that answers (its

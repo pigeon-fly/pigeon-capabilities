@@ -211,9 +211,9 @@ fn a_zone_lender_tells_its_own_lease_another_s_and_a_name_never_given_apart() {
     assert!(!t.origins.contains_key(OWN), "never forwarded");
     let cfg = s.console.as_ref().expect("a console");
     assert_eq!(cfg.party(OWN).expect("a console name").id, OWN);
-    assert_eq!(cfg.page, Some("/"));
-    assert_eq!(serve::own_lease_page(cfg.page), Some("/"));
-    assert_eq!(serve::own_lease_page(None), None);
+    assert_eq!(cfg.page.as_deref(), Some("/"));
+    assert_eq!(serve::own_lease_page(cfg.page.as_deref(), None), Some("/"));
+    assert_eq!(serve::own_lease_page(None, None), None);
     // As on a borrowed name: the sign-in page, and without a session the one refusal.
     for method in ["GET", "HEAD"] {
         assert_eq!(

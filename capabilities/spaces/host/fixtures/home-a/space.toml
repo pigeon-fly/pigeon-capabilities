@@ -1,0 +1,45 @@
+# A space that owns its zone and lends its first-level names (plan.md L1), its console on the
+# zone's apex beside its site: home-b borrows home-b.example.test; home-a's own lease,
+# home-a.example.test, where its console was, now moves to the apex (`[[moved]]` in host.toml).
+id = "home-a"
+title = "Home A"
+account = { kind = "home" }
+worker = "home-a"
+worker_override = true
+
+[capabilities.site]
+pin = "^0.2"
+placement = "inline"
+
+[[zone]]
+name = "example.test"
+primary = true
+face = "site"
+
+[[site]]
+name = "main"
+bucket = "home-a-site"
+bucket_override = true
+build = ".pigeon/site.toml"
+template = "site@1"
+
+[[route]]
+hosts = ["example.test"]
+path = "/"
+site = "main"
+
+[[route]]
+hosts = ["www.example.test"]
+redirect = { to = "https://example.test", keep_path = true, status = 301 }
+
+[[lend]]
+name = "home-a"
+to = "home-a"
+for = ["site", "mail"]
+registry = "tenant-a"
+
+[[lend]]
+name = "home-b"
+to = "home-b"
+for = ["site", "mail"]
+registry = "tenant-a"

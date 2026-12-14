@@ -1697,9 +1697,20 @@ fn the_console_name_is_one_of_the_space_s_names() {
         ["rough-pear.example-b.test", "rough-pear.example.test"]
     );
     assert!(load(named("rough-pear.example.test")).is_ok());
-    // Not a name of the space: the zone's apex, a name it lends to another, a stranger.
+    // The apex of one of its zones is one of its names: listed first, the others after it.
+    let s = load(named("example-b.test")).expect("the zone's apex");
+    assert_eq!(
+        s.console_names(),
+        [
+            "example-b.test",
+            "rough-pear.example.test",
+            "rough-pear.example-b.test"
+        ]
+    );
+    // Not a name of the space: a zone it does not name, a name it lends to another, a
+    // stranger.
     for n in [
-        "example-b.test",
+        "example-c.test",
         "soft-plum.example-b.test",
         "blue-fig.example.test",
     ] {
@@ -2155,4 +2166,369 @@ fn a_selection_may_read_an_imported_bucket() {
     refused(&both, &host, "not both: leave bucket out");
     let reserved = import_space().replace("${SOURCE_SECRET}", "${IMPORTED_KEY}");
     refused(&reserved, IMPORT_HOST, "which the Worker holds for itself");
+}
+
+const HOME_A: &str = include_str!("../fixtures/home-a/space.toml");
+const HOME_A_HOST: &str = include_str!("../fixtures/home-a/host.toml");
+
+/// The fixture's settings without the console's new keys: its console on its own lease, as
+/// before the console moved to the apex.
+fn home_a_before() -> String {
+    HOME_A_HOST
+        .replace(
+            "[[moved]]\nfrom = \"home-a.example.test\"\nto = \"https://example.test\"\n",
+            "",
+        )
+        .lines()
+        .filter(|l| {
+            !l.starts_with("console_path")
+                && !l.starts_with("console_host_scripts")
+                && !l.starts_with("csp")
+        })
+        .map(|l| format!("{l}\n"))
+        .collect::<String>()
+        .replace(
+            "console_name = \"example.test\"",
+            "console_name = \"home-a.example.test\"",
+        )
+}
+
+fn home_a_with(host: &str) -> Result<Space, Problems> {
+    Space::load(HOME_A, host, &offer_(), &|_| None)
+}
+
+/// The errors `validate` finds for the fixture's record with `host`, by code.
+fn home_a_errors(record: &str, host: &str) -> Vec<(String, String)> {
+    let settings = HostSettings::parse(PATH, host).expect("settings read");
+    validate(&parse_record(record).expect("record reads"), &settings)
+        .iter()
+        .filter(|p| p.is_error())
+        .map(|p| (p.code.as_str().to_owned(), p.message.clone()))
+        .collect()
+}
+
+fn refused_as(errors: &[(String, String)], code: &pigeon_kit::Code, says: &str) -> bool {
+    errors
+        .iter()
+        .any(|(c, m)| c == code.as_str() && m.contains(says))
+}
+
+/// home-a: its console, gate and passkeys on its zone's apex, the page under /_pigeon/, its
+/// site at every other path; its own lease's name moved to the apex.
+#[test]
+fn home_a_s_console_is_on_its_zone_s_apex_beside_its_site() {
+    let s = home_a_with(HOME_A_HOST).expect("loads");
+    assert_eq!(s.console_name().as_deref(), Some("example.test"));
+    assert_eq!(s.console_names(), ["example.test", "home-a.example.test"]);
+    assert_eq!(s.console_page(), "/_pigeon/");
+    assert_eq!(s.console_hosts(), ["example.test"]);
+    assert!(
+        s.notes.iter().any(
+            |n| n.contains("https://static.cloudflareinsights.com shares the console's origin")
+        ),
+        "{:?}",
+        s.notes
+    );
+    assert_eq!(s.settings.moved.len(), 1);
+    // Before: the console on the own lease, at `/console/` (and the lease serves no site).
+    let before = home_a_with(&home_a_before()).expect("loads");
+    assert_eq!(
+        before.console_name().as_deref(),
+        Some("home-a.example.test")
+    );
+    assert_eq!(before.console_page(), CONSOLE_PAGE);
+    assert!(before.console_hosts().is_empty());
+}
+
+/// Where the console is and what it moved from changes no step of a plan: the steps and the
+/// approval's bundle are the same with and without the new keys.
+#[test]
+fn the_console_s_path_and_moved_names_reach_no_plan_step() {
+    let plan = |host: &str| {
+        home_a_with(host)
+            .expect("loads")
+            .plan(
+                &read("00000000000000000000000000000001"),
+                Some(&manifest()),
+                Some("bundle-1".into()),
+                Day(20_791),
+                vec![],
+            )
+            .expect("plan")
+    };
+    let (a, b) = (plan(HOME_A_HOST), plan(&home_a_before()));
+    assert_eq!(
+        serde_json::to_value(&a.steps).unwrap(),
+        serde_json::to_value(&b.steps).unwrap()
+    );
+    assert_eq!(a.approval.bundle, b.approval.bundle);
+}
+
+#[test]
+fn a_console_name_on_a_zone_the_record_does_not_name_is_refused() {
+    let host = HOME_A_HOST.replace(
+        "console_name = \"example.test\"",
+        "console_name = \"example-c.test\"",
+    );
+    let e = home_a_errors(HOME_A, &host);
+    assert!(
+        refused_as(&e, &codes::CONSOLE_NAME, "not one of the space's names"),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn the_console_s_path_is_the_worker_s_own_or_outside_it() {
+    let with = |p: &str| {
+        HOME_A_HOST.replace(
+            "console_path = \"/_pigeon/\"",
+            &format!("console_path = \"{p}\""),
+        )
+    };
+    for p in ["/_pigeon/", "/admin/", "/a/b/"] {
+        assert!(home_a_with(&with(p)).is_ok(), "{p}");
+    }
+    for (p, says) in [
+        ("/_pigeon", "starts and ends with `/`"),
+        ("admin/", "starts and ends with `/`"),
+        ("/a?b/", "a path alone"),
+        ("/a#b/", "a path alone"),
+        ("/a//b/", "a path alone"),
+        ("/a b/", "a path alone"),
+        ("/a/../", "no `.` or `..`"),
+        ("/_pigeon/console/", "inside /_pigeon/"),
+        ("/_pigeon/gate/", "inside /_pigeon/"),
+    ] {
+        let e = home_a_errors(HOME_A, &with(p));
+        assert!(refused_as(&e, &codes::CONSOLE_PATH, says), "{p}: {e:?}");
+    }
+    // `/` only on a name that serves no site.
+    let e = home_a_errors(HOME_A, &with("/"));
+    assert!(
+        refused_as(&e, &codes::CONSOLE_PATH, "only on a name that serves"),
+        "{e:?}"
+    );
+    let e = home_a_errors(
+        HOME_A,
+        &home_a_before().replace("console = true", "console = true\nconsole_path = \"/\""),
+    );
+    assert!(e.is_empty(), "the own lease serves no site: {e:?}");
+    // A page needs a console that serves one.
+    let off = with("/admin/").replace("console = true", "console = false");
+    let e = home_a_errors(HOME_A, &off);
+    assert!(refused_as(&e, &codes::CONSOLE_PATH, "serve none"), "{e:?}");
+}
+
+#[test]
+fn a_site_route_on_a_console_host_keeps_out_of_the_worker_s_and_the_console_s_paths() {
+    let route = |path: &str| {
+        format!(
+            "{HOME_A}\n[[route]]\nhosts = [\"example.test\"]\npath = \"{path}\"\nsite = \"main\"\n"
+        )
+    };
+    for path in ["/_pigeon/", "/_pigeon/blog/"] {
+        let e = home_a_errors(&route(path), HOME_A_HOST);
+        assert!(
+            refused_as(&e, &codes::CONSOLE_PATH, "everything under /_pigeon/"),
+            "{path}: {e:?}"
+        );
+    }
+    let admin = HOME_A_HOST.replace("console_path = \"/_pigeon/\"", "console_path = \"/admin/\"");
+    for path in ["/admin/", "/admin/old/"] {
+        let e = home_a_errors(&route(path), &admin);
+        assert!(
+            refused_as(&e, &codes::CONSOLE_PATH, "is the console's page"),
+            "{path}: {e:?}"
+        );
+    }
+    // Under `/_pigeon/` the site keeps `/console/`.
+    let e = home_a_errors(&route("/console/"), HOME_A_HOST);
+    assert!(
+        !e.iter().any(|(c, _)| c == codes::CONSOLE_PATH.as_str()),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn a_console_host_s_csp_lets_in_only_the_scripts_it_names() {
+    let csp = |c: &str| {
+        let line = HOME_A_HOST
+            .lines()
+            .find(|l| l.starts_with("csp = "))
+            .unwrap()
+            .to_owned();
+        HOME_A_HOST.replace(&line, &format!("csp = \"{c}\""))
+    };
+    let not_named = HOME_A_HOST.replace(
+        "console_host_scripts = [\"https://static.cloudflareinsights.com\"]\n",
+        "",
+    );
+    let e = home_a_errors(HOME_A, &not_named);
+    assert!(
+        refused_as(
+            &e,
+            &codes::CONSOLE_HOST,
+            "script-src lists https://static.cloudflareinsights.com"
+        ),
+        "{e:?}"
+    );
+    assert!(
+        refused_as(
+            &e,
+            &codes::CONSOLE_HOST,
+            "connect-src lists https://cloudflareinsights.com"
+        ),
+        "{e:?}"
+    );
+    for (c, says) in [
+        (
+            "script-src 'self' 'unsafe-inline'",
+            "script-src lists 'unsafe-inline'",
+        ),
+        (
+            "script-src 'self' https://cdn.example.test",
+            "lists https://cdn.example.test",
+        ),
+        (
+            "script-src-elem https://cdn.example.test",
+            "script-src-elem lists",
+        ),
+        (
+            "default-src 'self' https://cdn.example.test",
+            "default-src lists",
+        ),
+        (
+            "script-src 'self'; connect-src https://api.example.test",
+            "connect-src lists",
+        ),
+        ("script-src 'self'; connect-src *", "connect-src lists *"),
+    ] {
+        let e = home_a_errors(HOME_A, &csp(c));
+        assert!(refused_as(&e, &codes::CONSOLE_HOST, says), "{c}: {e:?}");
+    }
+    for c in [
+        "",
+        "default-src 'none'",
+        "script-src 'self' https://static.cloudflareinsights.com/",
+        "default-src 'self'; script-src https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com https://static.cloudflareinsights.com",
+    ] {
+        let e = home_a_errors(HOME_A, &csp(c));
+        assert!(e.is_empty(), "{c}: {e:?}");
+    }
+    let bad = HOME_A_HOST.replace(
+        "[\"https://static.cloudflareinsights.com\"]",
+        "[\"static.cloudflareinsights.com\"]",
+    );
+    let e = home_a_errors(HOME_A, &bad);
+    assert!(
+        refused_as(
+            &e,
+            &codes::CONSOLE_HOST,
+            "https:// and a lowercase host only"
+        ),
+        "{e:?}"
+    );
+    // What the site itself loads is named too.
+    let s = parse_record(HOME_A).unwrap();
+    let settings = HostSettings::parse(PATH, HOME_A_HOST).unwrap();
+    let named = [
+        "https://static.cloudflareinsights.com",
+        "https://cloudflareinsights.com",
+    ];
+    assert!(!console_host_csp_problems(&s, &settings, &named).has_errors());
+    let e = console_host_csp_problems(&s, &settings, &["https://cdn.example.test"]);
+    assert!(
+        e.to_string()
+            .contains("the site loads https://cdn.example.test"),
+        "{e}"
+    );
+    // A space whose console shares no name with its site is not asked: the console on its
+    // own lease, or no console.
+    let apart = csp("script-src https://cdn.example.test")
+        .replace(
+            "console_name = \"example.test\"",
+            "console_name = \"home-a.example.test\"",
+        )
+        .replace(
+            "[[moved]]\nfrom = \"home-a.example.test\"\nto = \"https://example.test\"\n",
+            "",
+        )
+        .replace("console_path = \"/_pigeon/\"\n", "");
+    let e = home_a_errors(HOME_A, &apart);
+    assert!(e.is_empty(), "{e:?}");
+    let s = home_a_with(&apart).expect("loads");
+    assert!(
+        s.notes.iter().any(|n| n.contains("are not needed")),
+        "{:?}",
+        s.notes
+    );
+}
+
+#[test]
+fn a_moved_name_is_the_space_s_own_and_moves_to_its_console_or_zone() {
+    let moved = |from: &str, to: &str| {
+        HOME_A_HOST.replace(
+            "[[moved]]\nfrom = \"home-a.example.test\"\nto = \"https://example.test\"\n",
+            &format!("[[moved]]\nfrom = \"{from}\"\nto = \"{to}\"\n"),
+        )
+    };
+    for (from, to) in [
+        ("home-a.example.test", "https://example.test"),
+        ("old.example.test", "https://example.test/"),
+        ("www.example.test", "https://example.test"),
+    ] {
+        let e = home_a_errors(HOME_A, &moved(from, to));
+        assert!(e.is_empty(), "{from} -> {to}: {e:?}");
+    }
+    for (from, to, says) in [
+        (
+            "home-b.example.test",
+            "https://example.test",
+            "lent to another space",
+        ),
+        (
+            "example-c.test",
+            "https://example.test",
+            "not one of the space's names",
+        ),
+        ("example.test", "https://example.test", "the console's name"),
+        (
+            "home-a.example.test",
+            "https://example.test/blog/",
+            "https:// and a host only",
+        ),
+        (
+            "home-a.example.test",
+            "http://example.test",
+            "https:// and a host only",
+        ),
+        (
+            "home-a.example.test",
+            "https://example-c.test",
+            "neither the console's name",
+        ),
+        (
+            "home-a.example.test",
+            "https://home-a.example.test",
+            "moves to itself",
+        ),
+    ] {
+        let e = home_a_errors(HOME_A, &moved(from, to));
+        assert!(refused_as(&e, &codes::MOVED, says), "{from} -> {to}: {e:?}");
+    }
+    let twice = format!(
+        "{HOME_A_HOST}\n[[moved]]\nfrom = \"Home-A.example.test\"\nto = \"https://example.test\"\n"
+    );
+    let e = home_a_errors(HOME_A, &twice);
+    assert!(refused_as(&e, &codes::MOVED, "moved twice"), "{e:?}");
+    // A name it borrows is its lender's to answer.
+    let (record, host) = zone_lender();
+    let host = format!(
+        "{host}\n[[moved]]\nfrom = \"rough-pear.example.test\"\nto = \"https://example-b.test\"\n"
+    );
+    let e = home_a_errors(&record, &host);
+    assert!(
+        refused_as(&e, &codes::MOVED, "a name the space borrows"),
+        "{e:?}"
+    );
 }

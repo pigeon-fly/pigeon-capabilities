@@ -6,8 +6,8 @@
 //! 404) for every path but the sign-in page at `gate::PATH` (`/_pigeon/gate/`), a fresh
 //! challenge of the same shape, and `gate::refused()` for every failed verify or enrolment.
 //! Worker secrets a selection names are entered with the passkey ([`secrets`]).
-//! Signed in, the page goes to [`Config::page`] (`/console/`, or `/` on a lent name that serves
-//! no site).
+//! Signed in, the page goes to [`Config::page`] (the settings' `console_path`, else `/console/`,
+//! or `/` on a lent name that serves no site).
 //! Only three things are let past without a session, each with its own secret: the gate's
 //! enrolment with a one-time code (the first passkey, `gate::ENROL_OPTIONS` and `gate::ENROL`,
 //! [`auth`]), a proposer key (the command line's `propose`), and the gate's sign-in itself.
@@ -100,10 +100,11 @@ pub struct Config {
     /// plan.md L4): [`Config::rp`] first. A request is answered with its host's
     /// ([`Config::party`]); a session, a passkey and a challenge belong to one.
     pub parties: Vec<RelyingParty>,
-    /// The path of the console's page: `/console/`, or `/` on a lent name that serves no
-    /// site (spaces.host's `console_page`, plan.md E3). None for a headless console: no page,
-    /// no sign-in, no owner's routes; proposals approved only from other platforms.
-    pub page: Option<&'static str>,
+    /// The path of the console's page: the settings' `console_path`, else `/console/`, or `/`
+    /// on a lent name that serves no site (spaces.host's `console_page`, plan.md E3). None for
+    /// a headless console: no page, no sign-in, no owner's routes; proposals approved only
+    /// from other platforms.
+    pub page: Option<String>,
     /// The route table's digest (`/_pigeon/version`'s `routes`), for the status read.
     pub routes: String,
 }
@@ -147,7 +148,7 @@ impl Config {
             page: space
                 .settings
                 .serves_console_page()
-                .then(|| space.console_page()),
+                .then(|| space.console_page().to_owned()),
             routes: space
                 .routes()
                 .and_then(|r| r.digest())
@@ -263,7 +264,7 @@ pub struct Console<'a, S, H> {
     pub lend_key: Option<String>,
     /// The path of the console's page on the name this request is for: [`Config::page`], or
     /// `/` on the own lease's name, which serves no site (plan.md L4, as E3 on a lent name).
-    pub page: Option<&'static str>,
+    pub page: Option<&'a str>,
     /// What the owner's page shows from the trusted spaces of other platforms, read before it
     /// is rendered ([`Console::peer_reads`]).
     pub peers: Vec<pigeon_web_console::host::federation::PeerRead>,
@@ -296,7 +297,7 @@ impl<'a, S, H> Console<'a, S, H> {
             enrol: None,
             trust_key: None,
             lend_key: None,
-            page: cfg.page,
+            page: cfg.page.as_deref(),
             peers: Vec::new(),
             clock: None,
             timing: Default::default(),
@@ -410,7 +411,8 @@ fn parse<T: for<'de> Deserialize<'de>>(body: &[u8]) -> Result<T, Reply> {
 pub enum PageAnswer {
     /// The page itself.
     Page,
-    /// A redirect to the page: from `/console` and, when the page is elsewhere, `/console/`.
+    /// A redirect to the page: from the page without its last slash, and from `/console` and
+    /// `/console/` when they reach the console (the page's path before `console_path`).
     Redirect,
 }
 
@@ -419,9 +421,10 @@ pub fn page_answer(page: &str, path: &str, get: bool) -> Option<PageAnswer> {
     if !get {
         return None;
     }
+    let slashless = page.strip_suffix('/').filter(|p| !p.is_empty());
     if path == page {
         Some(PageAnswer::Page)
-    } else if path == "/console" || path == PAGE {
+    } else if Some(path) == slashless || path == "/console" || path == PAGE {
         Some(PageAnswer::Redirect)
     } else {
         None

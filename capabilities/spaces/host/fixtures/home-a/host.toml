@@ -1,0 +1,36 @@
+# The host settings of fixtures/home-a/space.toml: the console on the zone's apex with its
+# page under /_pigeon/, the site there loading Cloudflare's beacon, and the own lease's name,
+# where the console was, moved to the apex.
+runtime = "0.18.0"
+compatibility_date = "2026-11-01"
+console = true
+console_name = "example.test"
+console_path = "/_pigeon/"
+console_host_scripts = ["https://static.cloudflareinsights.com"]
+csp = "default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+[buckets]
+site = "home-a-site"
+data = "home-a-data"
+audit = "home-a-data-audit"
+
+[audit]
+
+[leases]
+bucket = "home-a-data"
+key = "_pigeon/leases.json"
+
+[lend_key]
+bucket = "home-a-data"
+key = "_pigeon/lend-key.pub"
+
+[registry]
+space = "tenant-a"
+key = ""
+
+[lend."home-b"]
+origin = "https://home-b.example-sub.workers.dev"
+
+[[moved]]
+from = "home-a.example.test"
+to = "https://example.test"

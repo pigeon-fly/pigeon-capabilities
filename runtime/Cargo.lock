@@ -1477,7 +1477,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.22.1",
  "pigeon-kit",
@@ -1514,7 +1514,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-host"
-version = "0.7.4"
+version = "0.8.0"
 dependencies = [
  "pigeon-email-receive",
  "pigeon-kit",

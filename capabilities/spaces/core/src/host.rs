@@ -81,10 +81,21 @@ pub struct HostSettings {
     #[serde(default, skip_serializing_if = "ConsoleMode::is_off")]
     pub console: ConsoleMode,
     /// The name the console is on, and the federation identity (`https://<console_name>`): one
-    /// of the space's names, a borrowed one or its own lease's. Unset: a borrower's first
+    /// of the space's names, a borrowed one, its own lease's or the apex of one of its zones.
+    /// Unset: a borrower's first
     /// lent name, else the primary zone's apex (`spaces.host`'s `Space::console_name`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub console_name: Option<String>,
+    /// The console page's path: `/_pigeon/`, or a path outside `/_pigeon/` (`spaces.host`
+    /// checks it). Unset: `/console/`, or `/` on a lent name that serves no site
+    /// (`spaces.host`'s `Space::console_page`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub console_path: Option<String>,
+    /// Outside script origins (`https://` and a host) a site served on one of the console's
+    /// names may load: its `csp` lists no other in `script-src` or `connect-src`, since a
+    /// script there shares the console's origin (`spaces.host` checks it).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub console_host_scripts: Vec<String>,
     /// The space federates across platforms (plan.md, "Owned through federation"): its Worker
     /// holds the trust key it signs assertions with (the secret `TRUST_KEY`, ES256), whose
     /// public half is kept at [`TRUST_KEY_PUB`] ([`HostSettings::trust_key`]) for the other
@@ -121,6 +132,38 @@ pub struct HostSettings {
     /// label; [`HostSettings::lease_host`] reads the full host first.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub lend: BTreeMap<String, LeaseHost>,
+    /// Names the space keeps that answer `301` to where they moved (`[[moved]]`), before
+    /// anything else the Worker serves; `spaces.host` checks each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved: Vec<Moved>,
+}
+
+/// `[[moved]]`: a name of the space that now redirects, path and query kept, to another.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Moved {
+    /// The host that moved: the space's own lease's, or a host in one of its own zones.
+    pub from: String,
+    /// Where it moved: `https://` and a host, the console's name or one of the space's zones.
+    pub to: String,
+}
+
+impl Moved {
+    /// The host `to` names, lowercase; none when `to` is not `https://` and a host alone.
+    pub fn to_host(&self) -> Option<String> {
+        let rest = self.to.strip_prefix("https://")?;
+        let rest = rest.strip_suffix('/').unwrap_or(rest);
+        let ok = !rest.is_empty()
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'));
+        ok.then(|| rest.to_ascii_lowercase())
+    }
+
+    /// The origin requests go to: `https://` and [`Moved::to_host`].
+    pub fn to_origin(&self) -> Option<String> {
+        self.to_host().map(|h| format!("https://{h}"))
+    }
 }
 
 /// `[lender]`, one table, or `[[lender]]`, a list of them.
