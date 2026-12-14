@@ -229,6 +229,15 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   space's plan keeps its content bucket tidy, with two lifecycle rules beside the bucket's
   others (kept as they are) that abort unfinished multipart uploads and delete `ingest/stage/`
   after 3 days.
+- 0.18.1 plans from 0.18.0 and itself: the console on the zone's apex (`console_path`,
+  `[[moved]]`, every console name a passkey relying party), Proposals as one timeline with
+  human-readable times (web.console 0.11.0), and site 0.2.9 (`[analytics]`, Cloudflare Web
+  Analytics on public pages only). spaces 0.13.0 and spaces.host 0.8.0 add settings that reach
+  no plan step, and web 0.5.3 changes `publish` only for a site with `[analytics]`. The 0.18.0
+  and 0.18.1 `pigeon` planned pigeon-fly against one snapshot: no changes, the same approval
+  bundle, and the same digest once the 0.18.0 `pigeon` was built with site's version set to
+  0.2.9 (as for 0.7.1, the manifest names it; the files are the same). windy-glue and damp-jazz
+  were not planned here.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -298,3 +307,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.17.14 | `sha256:b95da9e823a3dedc50382fee1d112bb9f7636d27cc906774985e2e27376c13e7` |
 | 0.17.15 | `sha256:94566be08ef60d4c09f77802c7e2afb30eec28a69de029c6cbad4ed121b66b44` |
 | 0.18.0 | `sha256:8d883c6fb97fdea5b2634bf6239071cbf52bd4f7cd4fff6e77cbe0253eb2c748` |
+| 0.18.1 | `sha256:beb4f47fe4e4c550e50d02e0336dbe8bf8e77d610e3b8751c565271d9f242648` |
