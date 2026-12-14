@@ -21,6 +21,9 @@ pub struct Built {
     pub manifest: Manifest,
     pub bytes: BTreeMap<String, Vec<u8>>,
     pub notes: pigeon_kit::Problems,
+    /// The outside origins its pages load (`site`'s answer: the analytics beacon's), which the
+    /// host's `csp` must allow and, on a console host, `console_host_scripts` must name.
+    pub origins: Vec<String>,
 }
 
 impl Built {
@@ -142,10 +145,18 @@ pub fn build(
             "the site ships {js}, but its Worker allows no script: set `scripts = false` in .pigeon/site.toml"
         );
     }
+    let origins = built
+        .origins
+        .script
+        .iter()
+        .chain(&built.origins.connect)
+        .cloned()
+        .collect();
     lay_out(root, &built.output, static_cache).map(|(manifest, bytes)| Built {
         manifest,
         bytes,
         notes: built.notes,
+        origins,
     })
 }
 

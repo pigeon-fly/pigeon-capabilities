@@ -792,7 +792,9 @@ pub fn console_names(record: &Record, settings: &HostSettings) -> Vec<String> {
 /// the site on, lowercase. There the console's session is the site's, and what the site loads
 /// runs on the console's origin.
 pub fn console_hosts(record: &Record, settings: &HostSettings) -> Vec<String> {
-    if !settings.runs_executor() {
+    // A headless console has no page, no sign-in and no session: nothing of it shares the
+    // site's origin.
+    if !settings.serves_console_page() {
         return Vec::new();
     }
     console_names(record, settings)

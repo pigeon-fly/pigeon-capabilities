@@ -2240,6 +2240,21 @@ fn home_a_s_console_is_on_its_zone_s_apex_beside_its_site() {
     assert!(before.console_hosts().is_empty());
 }
 
+/// A headless console has no page, no sign-in and no session, so its site's outside scripts
+/// share no console's origin: an analytics beacon in its `csp` needs no `console_host_scripts`.
+#[test]
+fn a_headless_console_s_site_may_load_outside_scripts() {
+    let s = home_a_with(HOME_A_HOST).expect("loads");
+    let mut settings = s.settings.clone();
+    settings.console = pigeon_spaces::host::ConsoleMode::Headless;
+    settings.console_name = None;
+    settings.console_path = None;
+    settings.console_host_scripts.clear();
+    assert!(console_hosts(&s.record, &settings).is_empty());
+    let problems = console_host_problems(&s.record, &settings);
+    assert!(problems.is_empty(), "{problems}");
+}
+
 /// Where the console is and what it moved from changes no step of a plan: the steps and the
 /// approval's bundle are the same with and without the new keys.
 #[test]

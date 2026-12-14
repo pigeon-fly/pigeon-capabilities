@@ -386,14 +386,22 @@ fn build_site(r: &Repo) -> Result<Option<site::Built>> {
     };
     let table = r.space.routes().map_err(|p| anyhow!("{p}"))?;
     let commit = site_commit(&r.root)?;
-    site::build(
+    let built = site::build(
         &r.root,
         &table,
         &site.name,
         &settings(r).static_cache,
         &commit,
-    )
-    .map(Some)
+    )?;
+    // On a console host the site shares the console's origin: each outside origin its pages
+    // load must be one `console_host_scripts` names (plan.md Z).
+    let origins: Vec<&str> = built.origins.iter().map(String::as_str).collect();
+    let problems =
+        pigeon_spaces_host::console_host_csp_problems(&r.space.record, settings(r), &origins);
+    if problems.has_errors() {
+        bail!("the site's outside scripts on the console's host:\n{problems}");
+    }
+    Ok(Some(built))
 }
 
 /// The commit that last changed the site's files (`SITE_COMMIT` when set), short; `local`
