@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.8.0"
+breaking = true
+summary = "The console on the zone's apex (spaces 0.13.0). `console_name` may be the apex of one of the record's `[[zone]]` rows; `console_names()` lists it first (and the free `console_names`, `console_hosts`: the console's names that serve the site). `Space::console_page()` returns the settings' `console_path` when set, else `/console/` or `/` as before. New problems: `spaces.host.console_path` (`console_path` starts and ends with `/`, holds no query, fragment, `..`, `//` or whitespace, is `/_pigeon/` exactly or outside it, `/` only where no console name serves the site, needs `console = true`; a site route on a console host under `/_pigeon/` or at a `console_path` outside it), `spaces.host.console_host` (on a console host the `csp`'s script sources are `'self'`, `'none'` and the origins `console_host_scripts` names, its `connect-src` also each named script's reporting origin, `SCRIPT_CONNECTS`; each named origin noted) and `spaces.host.moved` (`from` the own lease's host or a host in the space's zones, never borrowed, lent to another, the console's name or twice; `to` `https://` and the console's name or a zone's). Spaces without the new keys check and plan as before; a console host whose `csp` already lists an outside script is refused until `console_host_scripts` names it."
+migration = "`Space::console_page()` returns `&str` borrowed from the space, not `&'static str`: callers that kept it keep a `String`."
+
+[[entry]]
 version = "0.7.4"
 summary = "A space that selects `buckets.hydrate` names its content bucket to keep tidy (`host::Made::tidy`, spaces.plan 0.11.0): its plan sets pigeon's two lifecycle rules there once, beside the bucket's others."
 

@@ -498,3 +498,57 @@ fn imported_buckets_are_named_apart_from_the_roles() {
         assert!(e.to_string().contains(says), "{e}");
     }
 }
+
+/// The console on the zone's apex (`console_path`, `console_host_scripts`, `[[moved]]`): read,
+/// written and read back alike; settings without them write exactly as they did.
+#[test]
+fn the_console_s_path_its_host_s_scripts_and_moved_names_round_trip() {
+    for text in [BORROWER, LENDER, TWO_LENDERS] {
+        let s = HostSettings::parse(PATH, text).expect("reads");
+        assert!(s.console_path.is_none() && s.console_host_scripts.is_empty());
+        assert!(s.moved.is_empty());
+        let out = s.to_toml().expect("toml");
+        assert!(
+            !out.contains("console_path")
+                && !out.contains("console_host_scripts")
+                && !out.contains("moved"),
+            "{out}"
+        );
+    }
+    let text = format!(
+        "console = true\nconsole_name = \"example.test\"\nconsole_path = \"/_pigeon/\"\n\
+         console_host_scripts = [\"https://static.cloudflareinsights.com\"]\n{LENDER}\n\
+         [[moved]]\nfrom = \"home-a.example.test\"\nto = \"https://example.test\"\n"
+    );
+    let s = HostSettings::parse(PATH, &text).expect("reads");
+    assert_eq!(s.console_path.as_deref(), Some("/_pigeon/"));
+    assert_eq!(
+        s.console_host_scripts,
+        ["https://static.cloudflareinsights.com"]
+    );
+    assert_eq!(s.moved.len(), 1);
+    assert_eq!(s.moved[0].to_host().as_deref(), Some("example.test"));
+    assert_eq!(
+        s.moved[0].to_origin().as_deref(),
+        Some("https://example.test")
+    );
+    let again = HostSettings::parse(PATH, &s.to_toml().expect("toml")).expect("round trip");
+    assert_eq!(again, s);
+    let unknown = text.replace(
+        "to = \"https://example.test\"",
+        "to = \"https://example.test\"\nkeep = true",
+    );
+    assert!(HostSettings::parse(PATH, &unknown).is_err());
+    for to in [
+        "http://example.test",
+        "https://example.test/a",
+        "https://",
+        "example.test",
+    ] {
+        let m = Moved {
+            from: "home-a.example.test".into(),
+            to: to.into(),
+        };
+        assert!(m.to_host().is_none(), "{to}");
+    }
+}

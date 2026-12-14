@@ -98,6 +98,14 @@ pub mod codes {
     pub const CONSOLE_NAME: Code = Code::new("spaces.host.console_name");
     /// `[gate]` does not hold: its path, or a borrower's gate elsewhere than its lender's.
     pub const GATE: Code = Code::new("spaces.host.gate");
+    /// `console_path` does not hold, or a site route takes a path the Worker or the console
+    /// answers on one of the console's names.
+    pub const CONSOLE_PATH: Code = Code::new("spaces.host.console_path");
+    /// On a name the console shares with the site, the `csp` lets in a script origin
+    /// `console_host_scripts` does not name.
+    pub const CONSOLE_HOST: Code = Code::new("spaces.host.console_host");
+    /// A `[[moved]]` row does not hold.
+    pub const MOVED: Code = Code::new("spaces.host.moved");
 
     pub const ALL: &[(Code, &str)] = &[
         (
@@ -140,6 +148,17 @@ pub mod codes {
             GATE,
             "`[gate]` does not hold: its path, or a borrower's gate elsewhere than its lender's.",
         ),
+        (
+            CONSOLE_PATH,
+            "`console_path` does not hold, or a site route takes a path the Worker or the \
+             console answers on one of the console's names.",
+        ),
+        (
+            CONSOLE_HOST,
+            "On a name the console shares with the site, the `csp` lets in a script origin \
+             `console_host_scripts` does not name.",
+        ),
+        (MOVED, "A `[[moved]]` row does not hold."),
     ];
 }
 
@@ -501,11 +520,15 @@ impl Space {
         self.record.selection(RECEIVE).map(|s| s.options.clone())
     }
 
-    /// The path of the console's page (plan.md E3): `/` on a borrower's lent name when no
-    /// route serves a site there (the name is then the console's alone, as when the space's
-    /// site is on a zone of its own); `/console/` otherwise. Served only when the settings
-    /// serve the page (`serves_console_page`): a headless console has none.
-    pub fn console_page(&self) -> &'static str {
+    /// The path of the console's page (plan.md E3): the settings' `console_path` when set;
+    /// else `/` on a borrower's lent name when no route serves a site there (the name is then
+    /// the console's alone, as when the space's site is on a zone of its own); `/console/`
+    /// otherwise. Served only when the settings serve the page (`serves_console_page`): a
+    /// headless console has none.
+    pub fn console_page(&self) -> &str {
+        if let Some(p) = &self.settings.console_path {
+            return p;
+        }
         match self.settings.lenders().first() {
             Some(l)
                 if !self
@@ -528,15 +551,15 @@ impl Space {
     }
 
     /// Every name the console answers on, each its own passkey RP ID: [`Space::console_name`]
-    /// first, then the other names the space borrows and its own lease's host.
+    /// first (a borrowed name, its own lease's host, or the apex of one of its zones), then
+    /// the other names the space borrows and its own lease's host.
     pub fn console_names(&self) -> Vec<String> {
-        let mut out: Vec<String> = self.console_name().into_iter().collect();
-        for n in names_of(&self.record) {
-            if !out.contains(&n) {
-                out.push(n);
-            }
-        }
-        out
+        console_names(&self.record, &self.settings)
+    }
+
+    /// The console's names that also serve the site ([`console_hosts`]).
+    pub fn console_hosts(&self) -> Vec<String> {
+        console_hosts(&self.record, &self.settings)
     }
 
     /// The site the record serves, if it has one: the runtime serves one.
@@ -754,6 +777,38 @@ fn names_of(record: &Record) -> Vec<String> {
     out
 }
 
+/// [`Space::console_names`] for a record and its settings.
+pub fn console_names(record: &Record, settings: &HostSettings) -> Vec<String> {
+    let mut out: Vec<String> = console_name(record, settings).into_iter().collect();
+    for n in names_of(record) {
+        if !out.contains(&n) {
+            out.push(n);
+        }
+    }
+    out
+}
+
+/// The console hosts: the console's names (a console runs) that a route switched on serves
+/// the site on, lowercase. There the console's session is the site's, and what the site loads
+/// runs on the console's origin.
+pub fn console_hosts(record: &Record, settings: &HostSettings) -> Vec<String> {
+    if !settings.runs_executor() {
+        return Vec::new();
+    }
+    console_names(record, settings)
+        .into_iter()
+        .filter(|n| site_routes(record).any(|r| r.hosts.iter().any(|h| h.eq_ignore_ascii_case(n))))
+        .collect()
+}
+
+/// The routes switched on that serve a site.
+fn site_routes(record: &Record) -> impl Iterator<Item = &pigeon_spaces::record::Route> {
+    record
+        .routes
+        .iter()
+        .filter(|r| r.enabled && r.site.is_some())
+}
+
 /// [`Space::console_name`] for a record and its settings.
 pub fn console_name(record: &Record, settings: &HostSettings) -> Option<String> {
     if let Some(n) = &settings.console_name {
@@ -808,6 +863,9 @@ pub fn validate(record: &Record, settings: &HostSettings) -> Problems {
     }
     out.extend(registry_problems(record, settings));
     out.extend(console_name_problems(record, settings));
+    out.extend(console_path_problems(record, settings));
+    out.extend(console_host_problems(record, settings));
+    out.extend(moved_problems(record, settings));
     out.extend(site_buckets(record, settings));
     out.extend(gate_problems(record, settings));
     out.extend(federation_problems(record, settings));
@@ -1330,7 +1388,7 @@ pub fn registry_problems(record: &Record, settings: &HostSettings) -> Problems {
 }
 
 /// The settings' `console_name`: a console runs, and it is one of the space's names (a name
-/// it borrows, or its own lease's host).
+/// it borrows, its own lease's host, or the apex of one of its `[[zone]]` rows).
 pub fn console_name_problems(record: &Record, settings: &HostSettings) -> Problems {
     let mut out = Problems::new();
     let Some(name) = &settings.console_name else {
@@ -1342,17 +1400,319 @@ pub fn console_name_problems(record: &Record, settings: &HostSettings) -> Proble
             "`console_name` names the console's name: the settings run no console",
         ));
     }
-    if !names_of(record)
+    let apex = record
+        .zones
         .iter()
-        .any(|n| n.eq_ignore_ascii_case(name))
+        .any(|z| z.name.eq_ignore_ascii_case(name));
+    if !apex
+        && !names_of(record)
+            .iter()
+            .any(|n| n.eq_ignore_ascii_case(name))
     {
         out.push(Problem::error(
             codes::CONSOLE_NAME,
             format!(
-                "`console_name` `{name}` is not one of the space's names: a name it borrows, or \
-                 its own lease's"
+                "`console_name` `{name}` is not one of the space's names: a name it borrows, \
+                 its own lease's, or the apex of one of its zones"
             ),
         ));
+    }
+    out
+}
+
+/// The Worker's own paths on every name: the gate, federation, the console's API and
+/// `/_pigeon/version`. A console page here is this path exactly.
+pub const WORKER_PATH: &str = "/_pigeon/";
+
+/// What is wrong with `console_path` as a path, if anything: it starts and ends with `/`;
+/// holds no query, fragment, `..`, `//` or whitespace; and is [`WORKER_PATH`] exactly or a
+/// path outside it, whose every deeper path is the Worker's.
+pub fn console_path_syntax(path: &str) -> Option<String> {
+    if !path.starts_with('/') || !path.ends_with('/') {
+        return Some(format!(
+            "`console_path` `{path}` starts and ends with `/`, as /_pigeon/ or /console/"
+        ));
+    }
+    if path.contains(['?', '#']) || path.contains("//") || path.chars().any(char::is_whitespace) {
+        return Some(format!(
+            "`console_path` `{path}` is a path alone: no query, fragment, `//` or whitespace"
+        ));
+    }
+    if path.split('/').any(|seg| seg == ".." || seg == ".") {
+        return Some(format!("`console_path` `{path}` holds no `.` or `..`"));
+    }
+    if path != WORKER_PATH && path.starts_with(WORKER_PATH) {
+        return Some(format!(
+            "`console_path` `{path}` is inside /_pigeon/, which is the Worker's (the gate, \
+             federation, the console's API): /_pigeon/ itself, or a path outside it"
+        ));
+    }
+    None
+}
+
+/// What is wrong with `console_path` (its syntax, [`console_path_syntax`]; a page to serve;
+/// `/` only where no console name serves the site), and with a site route on a console host
+/// ([`console_hosts`]) that publishes under the Worker's `/_pigeon/`, or at a `console_path`
+/// outside it.
+pub fn console_path_problems(record: &Record, settings: &HostSettings) -> Problems {
+    let mut out = Problems::new();
+    let hosts = console_hosts(record, settings);
+    let page = settings.console_path.as_deref();
+    let mut err = |m: String| out.push(Problem::error(codes::CONSOLE_PATH, m));
+    for (i, r) in record.routes.iter().enumerate() {
+        if !r.enabled || r.site.is_none() {
+            continue;
+        }
+        let Some(h) = r.hosts.iter().find(|h| {
+            hosts
+                .iter()
+                .any(|c| c.eq_ignore_ascii_case(h.trim_end_matches('.')))
+        }) else {
+            continue;
+        };
+        let bare = r.path.trim_end_matches('/');
+        if r.path.starts_with(WORKER_PATH) || bare == WORKER_PATH.trim_end_matches('/') {
+            err(format!(
+                "route {i} publishes the site at {h}{}: on the console's name everything under \
+                 /_pigeon/ is the Worker's",
+                r.path
+            ));
+        } else if let Some(p) = page.filter(|p| *p != WORKER_PATH && *p != "/")
+            && (r.path.starts_with(p) || bare == p.trim_end_matches('/'))
+        {
+            err(format!(
+                "route {i} publishes the site at {h}{}: on the console's name `console_path` \
+                 `{p}` is the console's page",
+                r.path
+            ));
+        }
+    }
+    let Some(p) = page else {
+        return out;
+    };
+    if !settings.serves_console_page() {
+        err("`console_path` names the console's page: the settings serve none (`console =              true`)"
+            .into());
+    }
+    if let Some(why) = console_path_syntax(p) {
+        err(why);
+    }
+    if p == "/" && !hosts.is_empty() {
+        err(format!(
+            "`console_path` is `/` and {} serves the site: `/` only on a name that serves \
+             none; /_pigeon/ keeps the console beside the site",
+            hosts.join(", ")
+        ));
+    }
+    out
+}
+
+/// Script origins whose scripts report to another origin: a `connect-src` on a console host
+/// may list the second when `console_host_scripts` names the first (and lists nothing else
+/// beside them).
+pub const SCRIPT_CONNECTS: &[(&str, &str)] = &[(
+    "https://static.cloudflareinsights.com",
+    "https://cloudflareinsights.com",
+)];
+
+/// Whether `s` is `https://` and a host alone.
+fn is_origin(s: &str) -> bool {
+    s.strip_prefix("https://").is_some_and(|h| {
+        !h.is_empty()
+            && h.contains('.')
+            && h.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-'))
+    })
+}
+
+/// The `csp`'s directives, by lowercase name, each with its sources.
+fn csp_directives(csp: &str) -> Vec<(String, Vec<&str>)> {
+    csp.split(';')
+        .filter_map(|d| {
+            let mut words = d.split_whitespace();
+            let name = words.next()?.to_ascii_lowercase();
+            Some((name, words.collect()))
+        })
+        .collect()
+}
+
+/// What is wrong on a console host ([`console_hosts`]), where a script the site loads runs on
+/// the console's origin, with its session: the settings' `csp` may list in `script-src` (and
+/// `script-src-elem`, `script-src-attr`, and `default-src` where it stands for them) only
+/// `'self'`, `'none'` and the origins `console_host_scripts` names, and in `connect-src` the
+/// same and each named script's reporting origin ([`SCRIPT_CONNECTS`]). Each named origin is
+/// noted. `console_host_scripts` holds `https://` and a host alone.
+pub fn console_host_problems(record: &Record, settings: &HostSettings) -> Problems {
+    console_host_csp_problems(record, settings, &[])
+}
+
+/// [`console_host_problems`], with the outside origins the site itself loads (`site_origins`,
+/// as its build config names them): on a console host each must be one `console_host_scripts`
+/// names, or a named script's reporting origin ([`SCRIPT_CONNECTS`]).
+pub fn console_host_csp_problems(
+    record: &Record,
+    settings: &HostSettings,
+    site_origins: &[&str],
+) -> Problems {
+    let mut out = Problems::new();
+    let scripts = &settings.console_host_scripts;
+    for o in scripts {
+        if !is_origin(o) {
+            out.push(Problem::error(
+                codes::CONSOLE_HOST,
+                format!("`console_host_scripts` names `{o}`: https:// and a lowercase host only"),
+            ));
+        }
+    }
+    let hosts = console_hosts(record, settings);
+    if hosts.is_empty() {
+        if !scripts.is_empty() {
+            out.push(Problem::note(
+                codes::CONSOLE_HOST,
+                "`console_host_scripts` names script origins, and no console name serves the \
+                 site: they are not needed",
+            ));
+        }
+        return out;
+    }
+    let on = hosts.join(", ");
+    for o in scripts {
+        out.push(Problem::note(
+            codes::CONSOLE_HOST,
+            format!(
+                "{o} shares the console's origin on {on}: a script it serves runs with the \
+                 owner's session there"
+            ),
+        ));
+    }
+    let script_ok = |src: &str| scripts.iter().any(|o| o == src);
+    let connect_ok = |src: &str| {
+        script_ok(src)
+            || SCRIPT_CONNECTS
+                .iter()
+                .any(|(s, c)| *c == src && script_ok(s))
+    };
+    for o in site_origins {
+        let o = o.trim_end_matches('/');
+        if !connect_ok(o) {
+            out.push(Problem::error(
+                codes::CONSOLE_HOST,
+                format!(
+                    "the site loads {o}, and shares the console's origin on {on}: \
+                     `console_host_scripts` names it, or the console moves to a name of its own"
+                ),
+            ));
+        }
+    }
+    let directives = csp_directives(&settings.csp);
+    let has = |n: &str| directives.iter().any(|(d, _)| d == n);
+    for (name, sources) in &directives {
+        let connect = match name.as_str() {
+            "script-src" | "script-src-elem" | "script-src-attr" => false,
+            "connect-src" => true,
+            "default-src" if !has("script-src") => false,
+            "default-src" if !has("connect-src") => true,
+            _ => continue,
+        };
+        // `default-src` standing for both answers to the stricter, the scripts'.
+        for src in sources {
+            let src = src.trim_end_matches('/');
+            let ok = matches!(src, "'self'" | "'none'")
+                || if connect {
+                    connect_ok(src)
+                } else {
+                    script_ok(src)
+                };
+            if !ok {
+                out.push(Problem::error(
+                    codes::CONSOLE_HOST,
+                    format!(
+                        "`csp` {name} lists {src}, and the site shares the console's origin on \
+                         {on}: only 'self' and the origins `console_host_scripts` names (or \
+                         serve the console on a name of its own)"
+                    ),
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// What is wrong with `[[moved]]`: `from` is the space's own lease's host or a host in one of
+/// its own zones (never a name it borrows, one it lends to another space, or the console's
+/// name), each once; `to` is `https://` and a host alone, the console's name or one of the
+/// record's `[[zone]]` names, and not `from`.
+pub fn moved_problems(record: &Record, settings: &HostSettings) -> Problems {
+    let mut out = Problems::new();
+    let console = console_name(record, settings);
+    let in_zones = |h: &str| {
+        record
+            .zones
+            .iter()
+            .any(|z| pigeon_spaces::record::in_zone(h, &z.name))
+    };
+    let own_lease: Vec<String> = record
+        .lend
+        .iter()
+        .filter(|l| l.own_lease(&record.id))
+        .filter_map(|l| record.lent_host(l))
+        .collect();
+    let lent: Vec<String> = record
+        .lend
+        .iter()
+        .filter(|l| !l.own_lease(&record.id))
+        .filter_map(|l| record.lent_host(l))
+        .collect();
+    let mut seen: Vec<String> = Vec::new();
+    for (i, m) in settings.moved.iter().enumerate() {
+        let mut err = |m: String| {
+            out.push(Problem::error(codes::MOVED, m).at_path(format!("moved.{i}")));
+        };
+        let from = m.from.trim_end_matches('.').to_ascii_lowercase();
+        if record
+            .borrow
+            .iter()
+            .any(|b| b.name.eq_ignore_ascii_case(&from))
+        {
+            err(format!(
+                "`from` {from} is a name the space borrows: its lender answers it"
+            ));
+        } else if lent.contains(&from) {
+            err(format!("`from` {from} is lent to another space"));
+        } else if !own_lease.contains(&from) && !in_zones(&from) {
+            err(format!(
+                "`from` {from} is not one of the space's names: its own lease's, or a host in \
+                 one of its zones"
+            ));
+        }
+        if console.as_deref() == Some(from.as_str()) {
+            err(format!(
+                "`from` {from} is the console's name: it cannot move away from itself"
+            ));
+        }
+        if seen.contains(&from) {
+            err(format!("`from` {from} is moved twice"));
+        }
+        seen.push(from.clone());
+        match m.to_host() {
+            None => err(format!(
+                "`to` `{}` is https:// and a host only: the path and query asked for are kept",
+                m.to
+            )),
+            Some(to) if to == from => err(format!("{from} moves to itself")),
+            Some(to)
+                if console.as_deref() != Some(to.as_str())
+                    && !record
+                        .zones
+                        .iter()
+                        .any(|z| z.name.eq_ignore_ascii_case(&to)) =>
+            {
+                err(format!(
+                    "`to` {to} is neither the console's name nor one of the space's zones"
+                ))
+            }
+            Some(_) => {}
+        }
     }
     out
 }

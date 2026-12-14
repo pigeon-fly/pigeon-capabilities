@@ -24,6 +24,16 @@ same code, told apart by data.
   `web.routes::gate::prefix_problem` allows; a borrower's is its lender's (each `[lender]`
   entry's `gate`, else `/_pigeon/gate/`), since the lender answers the sign-in page for the
   name. A headless console with `unsigned = "redirect"` is noted: it signs nobody in.
+- The console on the zone's apex: `console_name` may be the apex of a `[[zone]]` row
+  (`spaces.host.console_name`). `console_path` (`console_path_problems`,
+  `spaces.host.console_path`) is `/_pigeon/` or a path outside it, `/` only where no console
+  name serves the site; a site route on a console host (`console_hosts`: a console name that
+  serves the site) stays out of `/_pigeon/` and a `console_path` outside it. On a console host
+  the `csp` lets in only `'self'` and the script origins `console_host_scripts` names, and in
+  `connect-src` also each one's reporting origin (`SCRIPT_CONNECTS`); each is noted
+  (`console_host_problems`, or `console_host_csp_problems` with the origins the site's build
+  loads; `spaces.host.console_host`). `[[moved]]` (`moved_problems`, `spaces.host.moved`):
+  `from` the own lease's host or a host in the space's zones, `to` the console's name or a zone.
 - `offer`, `resolve`: what the runtime carries (`site` and `email.receive`, inline; and
   `buckets.hydrate`, inline, once the runtime passes its declaration: `LINKED_PARTS` meets its
   `buckets` and `buckets.s3`, as it meets site's `web`, `web.blocks` and `web.charts`).
