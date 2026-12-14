@@ -15,12 +15,11 @@
 //! - **Restart** ([`RUN_RESTART`]) and **Start** (the form, checked at [`RUN_CHECK`]): each is
 //!   proposed as a `buckets.hydrate.start` write, which the owner approves with the passkey.
 //!
-//! **One view for every space** (plan.md I1): the top bar's Hydrations view has a tab for this
-//! space (`#hydrations`, when it selects `buckets.hydrate`) and one for each trusted space that
-//! shares its imports (`#hydrations/@<space>`, a run of it at `#hydrations/@<space>/<run>`;
-//! [`shared::tabs`], [`shared::peer_tab`], [`shared::peer_run`]). `#hydrations` opens the first
-//! trusted space's tab when this space selects nothing. A run of this space stays at
-//! `#hydrations/<run>` (a run id never begins with `@`).
+//! **On the timeline** (plan.md I1, the console redesign): the runs of this space and of each
+//! trusted space that shares its imports are on Proposals' timeline (`super::timeline`): those
+//! that move under Running now, the others under Past activity; New run holds the start form.
+//! An old link to a run, `#hydrations/<run>` or `#hydrations/@<space>/<run>` (a run id never
+//! begins with `@`), opens Proposals and that run ([`run_view`], [`shared::peer_run`]).
 //!
 //! **Shards** (plan.md T4): a run started with `shards` is listed once, its figures its
 //! shards' summed ([`sum_status`]; `RunHead::shards`), and its view lists the shards beneath it
@@ -39,7 +38,7 @@ use pigeon_kit::machine::Progress;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Paged, Reply, esc, pager, time};
+use super::{Paged, Reply, esc, pager, times};
 
 pub use pigeon_content_manifest as manifest;
 
@@ -248,6 +247,9 @@ pub struct RunRow<'a> {
     /// A sharded run's shards, each its own row, shown beneath it (plan.md T4); none read
     /// for a list's row.
     pub shards: Vec<RunRow<'a>>,
+    /// The objects and bytes its source holds, from the latest scan of it ([`with_eta`]):
+    /// what the timeline counts its progress against. None without such a scan.
+    pub total: Option<(u64, u64)>,
 }
 
 /// The row of `head` with its `status.json` and `checkpoint.json`, either absent.
@@ -281,6 +283,7 @@ pub fn row<'a>(
             .or_else(|| status.and_then(|s| Timings::of(s.timings.as_ref()))),
         head,
         shards: Vec::new(),
+        total: None,
     }
 }
 
@@ -347,15 +350,21 @@ pub fn scan_for<'k>(of: &RunHead<'_>, kept: &[RunHead<'k>]) -> Option<&'k Scan> 
         .and_then(|h| h.scan)
 }
 
-/// `r` with the time it has left (plan.md V0), while it moves and is not itself a scan: from
-/// the latest scan of its source among the runs `kept` ([`scan_for`]) and its timings
-/// ([`Scan::eta_s`]). Without such a scan, or a pace for what is left, the time left is the
-/// status file's, as before (none for `buckets.hydrate`): never a guess.
+/// `r` with its source's total and the time it has left (plan.md V0), when it is not itself a
+/// scan: the total from the latest scan of its source among the runs `kept` ([`scan_for`]),
+/// and while it moves, the time left from that scan and its timings ([`Scan::eta_s`]). Without
+/// such a scan, or a pace for what is left, the time left is the status file's, as before
+/// (none for `buckets.hydrate`): never a guess.
 pub fn with_eta(r: &mut RunRow<'_>, kept: &[RunHead<'_>]) {
-    if r.head.scanning || !moving(r.head.status) {
+    if r.head.scanning {
         return;
     }
-    let eta = scan_for(&r.head, kept).and_then(|s| r.timings.as_ref().and_then(|t| s.eta_s(t)));
+    let scan = scan_for(&r.head, kept);
+    r.total = scan.map(|s| (s.objects, s.bytes));
+    if !moving(r.head.status) {
+        return;
+    }
+    let eta = scan.and_then(|s| r.timings.as_ref().and_then(|t| s.eta_s(t)));
     if eta.is_some() {
         r.eta_s = eta;
     }
@@ -683,6 +692,15 @@ pub fn progress_text(p: &Progress) -> String {
     }
 }
 
+/// A run's progress on the page: `120 of 4,000 objects`, or `120 objects` (its label, a time
+/// as the host wrote it, is left out: the page says times in words).
+fn progress_count(p: &Progress) -> String {
+    match p.total {
+        Some(t) => format!("{} of {} {}", times::count(p.done), times::count(t), p.unit),
+        None => format!("{} {}", times::count(p.done), p.unit),
+    }
+}
+
 /// The counters a row shows, in order.
 fn counter_items(c: &Counters, dry_run: bool) -> Vec<(&'static str, String)> {
     let mut out = vec![(
@@ -761,22 +779,22 @@ fn pace(r: &RunRow<'_>) -> String {
     parts.join(", ")
 }
 
-fn when(r: &RunRow<'_>) -> String {
+fn when(r: &RunRow<'_>, now_ms: i64) -> String {
     let started = r.started_ms.unwrap_or(r.head.queued_ms);
-    let mut s = esc(&time(started));
+    let mut s = times::at(started, now_ms);
     if let Some(u) = r.updated_ms.filter(|u| *u != started) {
         s.push_str(&format!(
             "<br><span class=\"meta\">updated {}</span>",
-            esc(&time(u))
+            times::in_text(u, now_ms)
         ));
     }
     s
 }
 
 /// One run in the list: a table row, and its error on a row of its own.
-fn run_tr(r: &RunRow<'_>) -> String {
+fn run_tr(r: &RunRow<'_>, now_ms: i64) -> String {
     let h = &r.head;
-    let progress = h.progress.map(progress_text).unwrap_or_default();
+    let progress = h.progress.map(progress_count).unwrap_or_default();
     // A scan decides no object: what it found so far, in place of the counters.
     let counters = match (h.scanning, h.scan) {
         (true, Some(sc)) => esc(&scan_text(sc)),
@@ -803,7 +821,7 @@ fn run_tr(r: &RunRow<'_>) -> String {
         shards = shards_tag(h),
         status = esc(h.status),
         source = esc(&source(h)),
-        when = when(r),
+        when = when(r, now_ms),
         progress = esc(&progress),
         pace = esc(&pace(r)),
         acts = actions(h),
@@ -852,7 +870,7 @@ pub fn shards_section(shards: &[RunRow<'_>]) -> String {
              <div class=\"counters meta\">{counters}</div></td><td>{pace}</td></tr>",
             run = esc(s.run),
             status = esc(s.status),
-            progress = esc(&s.progress.map(progress_text).unwrap_or_default()),
+            progress = esc(&s.progress.map(progress_count).unwrap_or_default()),
             pace = esc(&pace(r)),
         ));
         if let Some(e) = &r.error {
@@ -870,16 +888,16 @@ pub fn shards_section(shards: &[RunRow<'_>]) -> String {
 /// as [`StartForm`]'s field. The space's own form and a trusted space's on an approver's
 /// console ([`shared::peer_tab`]) both read them by name.
 pub fn form_fields(f: &StartForm) -> String {
-    fields(f, false)
+    fields(f, false, false)
 }
 
 /// [`form_fields`] with the source (account, endpoint, region, bucket) read only: a trusted
 /// space's form, filled from its selection, which is changed only in its record (plan.md I1).
 pub fn source_fixed_fields(f: &StartForm) -> String {
-    fields(f, true)
+    fields(f, true, true)
 }
 
-fn fields(f: &StartForm, source_fixed: bool) -> String {
+fn fields(f: &StartForm, source_fixed: bool, imported_fixed: bool) -> String {
     let field = |name: &str, label: &str, value: &str, kind: &str, fixed: bool| {
         format!(
             "<label class=\"field\"><span>{label}</span><input name=\"{name}\" type=\"{kind}\" \
@@ -896,7 +914,7 @@ fn fields(f: &StartForm, source_fixed: bool) -> String {
          record, write no blob</span></label>\
          <label class=\"field check\"><input name=\"scan\" type=\"checkbox\"{scan}> <span>Scan: list the source \
          and count it by size and prefix, read and write nothing (not a dry run, one shard)</span></label>",
-        imported = imported_field(f, src),
+        imported = imported_field(f, imported_fixed),
         account = field("account", "Source account", &f.account, "text", src),
         endpoint = field("endpoint", "Endpoint", &f.endpoint, "text", src),
         region = field("region", "Region", &f.region, "text", src),
@@ -1026,7 +1044,17 @@ pub fn start_form(f: &StartForm) -> String {
 /// [`start_form`] with the large-object read rate last measured, if any: the form then
 /// suggests a `skip_over` ([`skip_over_guide`]), as the field's placeholder too when empty.
 pub fn start_form_with(f: &StartForm, rate: Option<f64>) -> String {
-    let mut fields = form_fields(f);
+    start_form_of(form_fields(f), f, rate)
+}
+
+/// New run's form for this space (the console redesign): [`start_form_with`] with the source
+/// (account, endpoint, region, bucket) read only, as the selection names it, which is changed
+/// only in the space's record; the choice of an imported bucket stays.
+pub fn start_form_fixed(f: &StartForm, rate: Option<f64>) -> String {
+    start_form_of(fields(f, true, false), f, rate)
+}
+
+fn start_form_of(mut fields: String, f: &StartForm, rate: Option<f64>) -> String {
     let guide = rate.map(skip_over_guide).unwrap_or_default();
     if let Some(r) = rate
         && f.skip_over_mib.is_none()
@@ -1053,7 +1081,12 @@ pub fn start_form_with(f: &StartForm, rate: Option<f64>) -> String {
 
 /// The runs (one page, newest first) and, when the space selects `buckets.hydrate`, the start
 /// form. `content` says whether the content bucket is bound: without it no counters are read.
-pub fn runs_section(p: &Paged<RunRow<'_>>, form: Option<&StartForm>, content: bool) -> String {
+pub fn runs_section(
+    p: &Paged<RunRow<'_>>,
+    form: Option<&StartForm>,
+    content: bool,
+    now_ms: i64,
+) -> String {
     let mut h = String::from(
         "<section class=\"card\"><p class=\"label\">Hydrations</p><div class=\"title-row\"><h2>Runs</h2>",
     );
@@ -1069,7 +1102,7 @@ pub fn runs_section(p: &Paged<RunRow<'_>>, form: Option<&StartForm>, content: bo
              <th>Started</th><th>Progress</th><th>Rate</th><th><span class=\"sr\">Actions</span></th></tr></thead><tbody>",
         );
         for r in &p.items {
-            h.push_str(&run_tr(r));
+            h.push_str(&run_tr(r, now_ms));
         }
         h.push_str("</tbody></table></div>");
         h.push_str(&pager("Run pages", "data-runs", p.page, p.pages(), ""));
@@ -1093,12 +1126,17 @@ pub fn runs_section(p: &Paged<RunRow<'_>>, form: Option<&StartForm>, content: bo
 }
 
 /// The runs' view ([`RUNS_VIEW`]): [`runs_section`] and how many runs there are.
-pub fn runs_view(p: &Paged<RunRow<'_>>, form: Option<&StartForm>, content: bool) -> Reply {
+pub fn runs_view(
+    p: &Paged<RunRow<'_>>,
+    form: Option<&StartForm>,
+    content: bool,
+    now_ms: i64,
+) -> Reply {
     Reply::json(
         200,
         json!({
             "ok": true,
-            "html": runs_section(p, form, content),
+            "html": runs_section(p, form, content, now_ms),
             "count": p.total,
             "page": p.page,
             "pages": p.pages(),
@@ -1152,12 +1190,12 @@ fn line_list(title: &str, lines: &[manifest::line::ManifestLine], of: u64) -> St
 }
 
 /// A run's report: per-flag counts, its conflicts and failures, its top duplicates.
-pub fn report_section(r: &Report) -> String {
+pub fn report_section(r: &Report, now_ms: i64) -> String {
     let mut h = format!(
         "<section class=\"card\"><p class=\"label\">Report</p><h2>Ended {state}</h2>\
-         <p class=\"meta\">{} to {}{}{}</p>",
-        esc(&time(r.started_ms)),
-        esc(&time(r.finished_ms)),
+         <p class=\"meta\">Started {}, ended {} later{}{}</p>",
+        times::in_text(r.started_ms, now_ms),
+        esc(&times::gap(r.started_ms, r.finished_ms)),
         if r.bytes_per_s > 0.0 {
             format!(
                 " &middot; {}/s, {:.1} files/s",
@@ -1214,10 +1252,10 @@ fn short_sha(s: &str) -> String {
 
 /// One run ([`RUN_VIEW`]): its state and counters in full, what it may do, and its report
 /// once it ended.
-pub fn run_section(r: &RunRow<'_>, report: Option<&Report>) -> String {
+pub fn run_section(r: &RunRow<'_>, report: Option<&Report>, now_ms: i64) -> String {
     let h = &r.head;
     let mut out = format!(
-        "<p><a href=\"#hydrations\">&larr; Runs</a></p><section class=\"card\"><p class=\"label\">Run</p>\
+        "<section class=\"card\"><p class=\"label\">Hydration</p>\
          <div class=\"title-row\"><h2><code>{run}</code></h2><span class=\"tag run-{status}\">{status}</span></div><dl>\
          <dt>Source</dt><dd><code>{source}</code>{dry}</dd>\
          <dt>Approved by</dt><dd>{by}</dd><dt>Started</dt><dd>{when}</dd>",
@@ -1232,7 +1270,7 @@ pub fn run_section(r: &RunRow<'_>, report: Option<&Report>) -> String {
             ""
         },
         by = esc(h.approved_by),
-        when = when(r),
+        when = when(r, now_ms),
     );
     if h.shards > 1 {
         out.push_str(&format!(
@@ -1256,7 +1294,7 @@ pub fn run_section(r: &RunRow<'_>, report: Option<&Report>) -> String {
     if let Some(p) = h.progress {
         out.push_str(&format!(
             "<dt>Progress</dt><dd>{}</dd>",
-            esc(&progress_text(p))
+            esc(&progress_count(p))
         ));
     }
     let pace = pace(r);
@@ -1264,7 +1302,10 @@ pub fn run_section(r: &RunRow<'_>, report: Option<&Report>) -> String {
         out.push_str(&format!("<dt>Rate</dt><dd>{}</dd>", esc(&pace)));
     }
     if let Some(at) = h.stop_asked_ms {
-        out.push_str(&format!("<dt>Stop asked</dt><dd>{}</dd>", esc(&time(at))));
+        out.push_str(&format!(
+            "<dt>Stop asked</dt><dd>{}</dd>",
+            times::at(at, now_ms)
+        ));
     }
     if let Some(c) = &r.counters {
         for (k, v) in counter_items(c, h.dry_run) {
@@ -1288,22 +1329,22 @@ pub fn run_section(r: &RunRow<'_>, report: Option<&Report>) -> String {
     }
     out.push_str("</section>\n");
     if let Some(rep) = report {
-        out.push_str(&report_section(rep));
+        out.push_str(&report_section(rep, now_ms));
     }
     out
 }
 
 /// A run's view ([`RUN_VIEW`]).
-pub fn run_view(r: &RunRow<'_>, report: Option<&Report>) -> Reply {
+pub fn run_view(r: &RunRow<'_>, report: Option<&Report>, now_ms: i64) -> Reply {
     Reply::json(
         200,
-        json!({"ok": true, "html": run_section(r, report), "run": r.head.run, "status": r.head.status}),
+        json!({"ok": true, "html": run_section(r, report, now_ms), "run": r.head.run, "status": r.head.status}),
     )
 }
 
 /// `check`'s answer for the job of run `run`, in words: what it picks up, where listing
 /// starts, when it stops.
-pub fn check_section(run: &str, answer: &Value, dry_run: bool) -> String {
+pub fn check_section(run: &str, answer: &Value, dry_run: bool, now_ms: i64) -> String {
     let picks = if answer["scan"].as_bool() == Some(true) {
         "none: a scan lists every object under the prefix, counts it and reads none"
     } else if answer["picks_up"].as_bool() == Some(true) {
@@ -1320,8 +1361,8 @@ pub fn check_section(run: &str, answer: &Value, dry_run: bool) -> String {
     };
     let stops = match answer["stop_at_ms"].as_i64() {
         Some(at) => format!(
-            "by itself, checkpointed, at {} if it started now",
-            esc(&time(at))
+            "by itself, checkpointed, {} if it started now",
+            times::until_in_text(at, now_ms)
         ),
         None => "only when it is done or stopped".to_owned(),
     };
@@ -1458,8 +1499,9 @@ mod tests {
             },
             None,
             true,
+            0,
         );
-        assert!(html.contains("120/4000 objects (listing 2024/)"), "{html}");
+        assert!(html.contains("120 of 4,000 objects<"), "{html}");
         assert!(html.contains("4.2 MB/s, 12 min left"), "{html}");
         assert!(html.contains("uploaded <b>12 (1.5 KB)</b>"), "{html}");
         assert!(html.contains("data-run-stop=\""), "{html}");
@@ -1480,7 +1522,7 @@ mod tests {
         let r = row(head("stopped", None), None, Some(&cp));
         assert_eq!(r.counters.as_ref().map(|c| c.listed), Some(7));
         assert_eq!((r.read_rate, r.eta_s), (None, None));
-        let html = run_section(&r, None);
+        let html = run_section(&r, None, 0);
         assert!(html.contains("data-run-restart=\"") && html.contains("data-run-abandon=\""));
         assert!(!html.contains("data-run-stop"));
         let r = row(head("done", None), Some(&status_file(RunState::Done)), None);
@@ -1492,7 +1534,7 @@ mod tests {
     fn values_are_escaped_and_the_form_is_filled_from_the_selection() {
         let mut h = head("failed", None);
         h.error = Some("<script>");
-        let html = run_section(&row(h, None, None), None);
+        let html = run_section(&row(h, None, None), None, 0);
         assert!(html.contains("&lt;script&gt;") && !html.contains("<script>"));
         let mut options = serde_json::Map::new();
         options.insert("source".into(), json!("backblaze:home-a"));
@@ -1514,6 +1556,7 @@ mod tests {
             },
             Some(&f),
             false,
+            0,
         );
         assert!(none.contains("No hydration has run here") && none.contains("id=\"run-start\""));
         assert!(none.contains("not bound"));
@@ -1522,14 +1565,14 @@ mod tests {
     #[test]
     fn the_check_and_the_report_in_words() {
         let a = json!({"ok": true, "picks_up": false, "start_after": "2024/b.jpg", "stop_at_ms": 3_300_000});
-        let h = check_section("run-a-2", &a, true);
+        let h = check_section("run-a-2", &a, true, 0);
         assert!(h.contains("every object under the prefix"));
         assert!(h.contains("after <code>2024/b.jpg</code>"));
         assert!(
             h.contains("1970-01-01T00:55:00Z") && h.contains("dry run"),
             "{h}"
         );
-        let h = check_section("run-a", &json!({"ok": true, "picks_up": true}), false);
+        let h = check_section("run-a", &json!({"ok": true, "picks_up": true}), false, 0);
         assert!(h.contains("from the start") && h.contains("only when it is done"));
 
         let r = Report {
@@ -1556,7 +1599,7 @@ mod tests {
             scan: None,
             error: None,
         };
-        let h = report_section(&r);
+        let h = report_section(&r, 0);
         assert!(h.contains("Ended done") && h.contains("Top duplicates"));
         assert!(
             h.contains("abababababa") || h.contains("ababababab\u{2026}"),
@@ -1584,7 +1627,7 @@ mod tests {
         let mut h = head("running", None);
         h.timings = Some(&t);
         let r = row(h, Some(&status_file(RunState::Running)), None);
-        let html = run_section(&r, None);
+        let html = run_section(&r, None, 0);
         assert!(html.contains("Where the time goes"), "{html}");
         assert!(
             html.contains("2.0 GB read, 2.5 MB/s, 1.3 objects/s"),
@@ -1656,7 +1699,7 @@ mod tests {
         let shard = row(s0.clone(), Some(&a), None);
         assert!(actions(&shard.head).is_empty());
         parent.shards = vec![shard];
-        let html = run_section(&parent, None);
+        let html = run_section(&parent, None, 0);
         assert!(html.contains("<dt>Shards</dt><dd>2,"), "{html}");
         assert!(
             html.contains("<h3>Shards <span class=\"n\">1</span>"),
@@ -1664,7 +1707,7 @@ mod tests {
         );
         assert!(html.contains("href=\"#hydrations/p-s0\""), "{html}");
         assert!(html.contains("data-run-restart"), "{html}");
-        let html = run_section(&row(s0, Some(&a), None), None);
+        let html = run_section(&row(s0, Some(&a), None), None, 0);
         assert!(
             html.contains("Shard of") && !html.contains("data-run-"),
             "{html}"
@@ -1728,7 +1771,7 @@ mod tests {
         let mut scan_head = head("done", None);
         scan_head.scanning = true;
         scan_head.scan = Some(&sc);
-        let h = run_section(&row(scan_head.clone(), None, None), None);
+        let h = run_section(&row(scan_head.clone(), None, None), None, 0);
         assert!(
             h.contains("Scan") && h.contains("<code>2024/</code>"),
             "{h}"
@@ -1819,6 +1862,7 @@ mod tests {
             },
             Some(&f),
             true,
+            0,
         );
         assert!(
             html.contains("last read at 2.1 MB/s") && html.contains("Skip objects over 1200 MiB"),

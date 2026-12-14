@@ -35,10 +35,11 @@
 //! Never a key's option (`key_id`, `secret`: their `${…}` names' values are not held here at
 //! all), never a value that names a `${…}`, and still never a run's paths or error text.
 //!
-//! **The approver's view** (plan.md I1): each trusted space that shares its imports is a tab
-//! of the console's Hydrations view ([`tabs`], [`peer_tab`], one run at [`peer_run`]): its
-//! selection read only (it is changed in that space's record, `.pigeon/space.toml`, by a
-//! proposal), its runs, its keys and the start form.
+//! **The approver's view** (plan.md I1): a trusted space that shares its imports has its runs
+//! on the console's timeline (`super::super::timeline::peer_items`; one run's whole view at
+//! [`peer_run`]) and a start form under New run, its selection read only (it is changed in
+//! that space's record, `.pigeon/space.toml`, by a proposal); its keys are under Settings'
+//! Secrets.
 
 use pigeon_kit::Digest;
 use serde::{Deserialize, Serialize};
@@ -47,8 +48,8 @@ use serde_json::{Value, json};
 use pigeon_content_manifest::{Scan, Timings};
 use pigeon_spaces::record::Selection;
 
-use super::super::federation::{IMPORTS, PeerRead};
-use super::super::{esc, time};
+use super::super::esc;
+use super::super::federation::PeerRead;
 use super::{RunRow, StartForm, bytes, duration, may_continue, may_halt, may_stop, moving};
 
 /// How many runs the shared read lists: the most recently kept, newest first, as the space's
@@ -426,38 +427,6 @@ fn counters_text(c: &SharedCounters) -> String {
     .join(" ")
 }
 
-/// Whether a trusted space is a tab of the Hydrations view (plan.md I1): this console reads its
-/// imports, and it has something to import (a selection) or runs kept; or the read did not
-/// answer, and the tab says why. A space that selects nothing and ran nothing has none.
-pub fn has_tab(p: &PeerRead) -> bool {
-    p.tools.iter().any(|t| t == IMPORTS)
-        && p.imports
-            .as_ref()
-            .is_none_or(|s| s.selection.is_some() || !s.runs.is_empty())
-}
-
-/// The Hydrations view's tabs: **This space** (`#hydrations`) when it selects `buckets.hydrate`
-/// (`this`), and each trusted space with a tab ([`has_tab`], `#hydrations/@<space>`). None when
-/// there would be fewer than two. The script marks the one shown (`aria-current`).
-pub fn tabs(this: bool, peers: &[PeerRead]) -> String {
-    let theirs: Vec<&PeerRead> = peers.iter().filter(|p| has_tab(p)).collect();
-    if theirs.len() + usize::from(this) < 2 {
-        return String::new();
-    }
-    let mut h = String::from("<nav class=\"views tabs\" aria-label=\"Hydrations of\">");
-    if this {
-        h.push_str("<a href=\"#hydrations\" data-tab=\"\" aria-current=\"false\">This space</a>");
-    }
-    for p in theirs {
-        h.push_str(&format!(
-            "<a href=\"#hydrations/@{s}\" data-tab=\"{s}\" aria-current=\"false\">{s}</a>",
-            s = esc(&p.space)
-        ));
-    }
-    h.push_str("</nav>\n");
-    h
-}
-
 /// The `data-` attributes naming a trusted space, as the script's remote calls read them.
 fn peer_data(p: &PeerRead) -> String {
     format!(
@@ -503,168 +472,21 @@ fn run_pace(r: &SharedRun) -> Vec<String> {
     pace
 }
 
-/// A trusted space's selection, read only: where it is changed, and what it imports into.
-fn selection_section(p: &PeerRead, s: Option<&SharedSelection>) -> String {
-    let mut h = format!(
-        "<section class=\"card peer-selection\"><p class=\"label\">Hydrations on {}</p><h2><code>{}</code></h2>",
-        esc(&p.platform),
-        esc(&p.space)
-    );
-    for e in &p.errors {
-        h.push_str(&format!("<p class=\"error\">{}</p>", esc(e)));
-    }
-    match (&p.imports, s) {
-        (None, _) => h.push_str("<p class=\"meta\">Its hydrations were not read.</p>"),
-        (Some(_), None) => h.push_str(
-            "<p class=\"meta\">It selects no hydration (<code>buckets.hydrate</code>): its runs are \
-             listed, and none can start.</p>",
-        ),
-        (Some(_), Some(s)) => {
-            let or_none = |v: &str| {
-                if v.is_empty() {
-                    "<span class=\"meta\">none</span>".to_owned()
-                } else {
-                    format!("<code>{}</code>", esc(v))
-                }
-            };
-            h.push_str(&format!(
-                "<dl><dt>Selects</dt><dd><code>buckets.hydrate</code> {pin}</dd>\
-                 <dt>Source account</dt><dd>{account}</dd><dt>Endpoint</dt><dd>{endpoint}</dd>\
-                 <dt>Region</dt><dd>{region}</dd><dt>Bucket</dt><dd>{bucket}</dd>\
-                 <dt>Prefix</dt><dd>{prefix}</dd><dt>Hydrates into</dt><dd>{into}</dd></dl>\
-                 <p class=\"meta\">Read only: the selection is changed in that space's record, \
-                 <code>.pigeon/space.toml</code>, by a proposal, never here. Its keys are named \
-                 there and never shared.</p>",
-                pin = or_none(s.pin.as_deref().unwrap_or("")),
-                account = or_none(&s.account),
-                endpoint = or_none(&s.endpoint),
-                region = or_none(&s.region),
-                bucket = or_none(&s.bucket),
-                prefix = or_none(&s.prefix),
-                into = or_none(s.into.as_deref().unwrap_or("")),
-            ));
-        }
-    }
-    h.push_str("</section>\n");
-    h
-}
-
-/// A trusted space's runs: each run's state, counts and conflicts counted, linked to its own
-/// view, with Stop where [`may_stop`] and Restart and Abandon where [`may_continue`] (signed
-/// in; a restart is proposed there, then approved with the passkey).
-fn runs_list(p: &PeerRead, s: &SharedRuns) -> String {
-    let data = peer_data(p);
-    let mut h = String::from(
-        "<section class=\"card peer-imports\"><p class=\"label\">Hydrations</p><h2>Runs</h2>",
-    );
-    if s.runs.is_empty() {
-        h.push_str("<p class=\"empty\">No hydration has run there.</p>");
-    } else {
-        h.push_str(&format!(
-            "<p class=\"meta\">The latest {} of {} runs: their state and counts, no path or \
-             error text.</p><ul>",
-            s.runs.len(),
-            s.total
-        ));
-        for r in &s.runs {
-            let when = match (r.ended_ms, r.started_ms) {
-                (Some(at), _) => format!("ended {}", time(at)),
-                (None, Some(at)) => format!("started {}", time(at)),
-                (None, None) => format!("queued {}", time(r.created_ms)),
-            };
-            let pace = run_pace(r);
-            let acts = run_acts(&data, r);
-            h.push_str(&format!(
-                "<li data-run=\"{run}\"><a href=\"#hydrations/@{space}/{run}\"><code>{run}</code></a> \
-                 <span class=\"tag run-{status}\">{status}</span> \
-                 <span class=\"meta\">{when}{pace}; {conflicts} conflict(s), {failures} failure(s){error}{shards}</span>{acts}\
-                 <div class=\"counters meta\">{counters}</div></li>",
-                run = esc(&r.run),
-                space = esc(&p.space),
-                status = esc(&r.status),
-                when = esc(&when),
-                pace = if pace.is_empty() {
-                    String::new()
-                } else {
-                    esc(&format!(", {}", pace.join(", ")))
-                },
-                conflicts = r.conflicts,
-                failures = r.failures,
-                error = if r.error { "; it has an error line" } else { "" },
-                shards = if r.shards.is_empty() {
-                    String::new()
-                } else {
-                    format!("; {} shards", r.shards.len())
-                },
-                acts = if acts.is_empty() {
-                    String::new()
-                } else {
-                    format!(" {acts}")
-                },
-                counters = r.counters.as_ref().map(counters_text).unwrap_or_default(),
-            ));
-        }
-        h.push_str("</ul>");
-    }
-    h.push_str("</section>\n");
-    h
-}
-
-/// The start form for a trusted space, filled from its selection: the source read only (the
-/// selection's), the prefix, dry run, minutes, limits and why editable. Check asks that space
-/// what the job picks up; Propose files it there, for the passkey here.
-fn start_section(p: &PeerRead, s: &SharedSelection) -> String {
-    format!(
-        "<section class=\"card peer-run-start\" {data}><p class=\"label\">Start</p>\
-         <h2>Import from <code>{source}</code></h2>\
-         <p class=\"meta\">The source is the selection's. Its key is that space's Worker secret, \
-         never entered here. Check asks that space what the job picks up; Propose files it there, \
-         and it waits for your passkey under Waiting for you.</p><div class=\"fields\">{fields}</div>\
-         <p class=\"row\"><button type=\"button\" class=\"btn\" data-remote-run-check>Check</button> \
-         <button type=\"button\" class=\"btn btn-primary\" data-remote-run-start disabled>Propose</button></p>\
-         <div data-remote-run-checked aria-live=\"polite\"></div></section>\n",
-        data = peer_data(p),
-        source = esc(&format!("{}:{}", s.account, s.bucket)),
-        fields = super::source_fixed_fields(&StartForm::from_shared(s)),
-    )
-}
-
-/// A trusted space's tab of the Hydrations view (`#hydrations/@<space>`, plan.md I1): its selection
-/// read only, its runs, its keys (set or not, by whom; a hash waiting, with Approve with
-/// passkey: `secrets::peer_secrets`), and, when it selects `buckets.hydrate`, the start form
-/// filled from the selection. The space there decides whether this one may do any of it.
-pub fn peer_tab(p: &PeerRead) -> String {
-    let selection = p.imports.as_ref().and_then(|s| s.selection.as_ref());
-    let mut h = selection_section(p, selection);
-    if let Some(s) = &p.imports {
-        h.push_str(&runs_list(p, s));
-    }
-    let keys = super::super::secrets::peer_secrets(p);
-    if !keys.is_empty() {
-        h.push_str(&format!(
-            "<section class=\"card\"><p class=\"label\">Keys</p>{keys}</section>\n"
-        ));
-    }
-    if let Some(s) = selection {
-        h.push_str(&start_section(p, s));
-    }
-    h
-}
-
-/// One of a trusted space's runs (`#hydrations/@<space>/<run>`): what the read shares of it, in
-/// full, and what may be asked of it. None when it is not among the runs shared.
-pub fn peer_run(p: &PeerRead, run: &str) -> Option<String> {
+/// One of a trusted space's runs (`#hydrations/@<space>/<run>`, opened on the timeline): what
+/// the read shares of it, in full, and what may be asked of it. None when it is not among the
+/// runs shared.
+pub fn peer_run(p: &PeerRead, run: &str, now_ms: i64) -> Option<String> {
     let r = p.imports.as_ref()?.runs.iter().find(|r| r.run == run)?;
     let data = peer_data(p);
     let mut h = format!(
-        "<p><a href=\"#hydrations/@{space}\">&larr; {space}</a></p><section class=\"card\">\
-         <p class=\"label\">Run on {platform}</p><div class=\"title-row\"><h2><code>{run}</code></h2>\
+        "<section class=\"card\" data-space=\"{space}\" data-run=\"{run}\">\
+         <p class=\"label\">Hydration of {space} on {platform}</p><div class=\"title-row\"><h2><code>{run}</code></h2>\
          <span class=\"tag run-{status}\">{status}</span></div><dl><dt>Queued</dt><dd>{queued}</dd>",
         space = esc(&p.space),
         platform = esc(&p.platform),
         run = esc(&r.run),
         status = esc(&r.status),
-        queued = esc(&time(r.created_ms)),
+        queued = super::super::times::at(r.created_ms, now_ms),
     );
     for (k, v) in [
         ("Started", r.started_ms),
@@ -672,7 +494,10 @@ pub fn peer_run(p: &PeerRead, run: &str) -> Option<String> {
         ("Ended", r.ended_ms),
     ] {
         if let Some(at) = v {
-            h.push_str(&format!("<dt>{k}</dt><dd>{}</dd>", esc(&time(at))));
+            h.push_str(&format!(
+                "<dt>{k}</dt><dd>{}</dd>",
+                super::super::times::at(at, now_ms)
+            ));
         }
     }
     let pace = run_pace(r);
@@ -790,6 +615,15 @@ mod tests {
         }
     }
 
+    fn peer() -> PeerRead {
+        PeerRead::new(&super::super::super::federation::Peer {
+            space: "home-b".into(),
+            platform: "home-b.example.test".into(),
+            origin: "https://home-b.example.test".into(),
+            tools: vec![super::super::super::federation::IMPORTS.into()],
+        })
+    }
+
     /// A scan's figures cross as counts (plan.md V0): its sizes, never its top-level prefixes,
     /// which are paths; a run that is not a scan sends none.
     #[test]
@@ -812,7 +646,7 @@ mod tests {
             total: 1,
             selection: None,
         });
-        let html = peer_run(&p, "r1").expect("shown");
+        let html = peer_run(&p, "r1", 0).expect("shown");
         assert!(
             html.contains("Scan") && html.contains("16–256 MiB"),
             "{html}"
@@ -861,7 +695,7 @@ mod tests {
             total: 1,
             selection: None,
         });
-        let html = peer_run(&p, "r1").unwrap();
+        let html = peer_run(&p, "r1", 0).unwrap();
         assert!(html.contains("Where the time goes"), "{html}");
         assert!(
             html.contains(
@@ -1080,138 +914,5 @@ mod tests {
             ("backblaze:home-b", "photos-b", "private/2024/")
         );
         assert_eq!((form.max_minutes, form.dry_run), (Some(60), false));
-    }
-
-    fn peer() -> PeerRead {
-        PeerRead::new(&super::super::super::federation::Peer {
-            space: "home-b".into(),
-            platform: "home-b.example.test".into(),
-            origin: "https://home-b.example.test".into(),
-            tools: vec![IMPORTS.into()],
-        })
-    }
-
-    #[test]
-    fn a_trusted_space_s_tab_has_its_selection_read_only_its_runs_keys_and_a_filled_form() {
-        let mut p = peer();
-        let f = file();
-        p.imports = Some(shared_runs(
-            &[
-                row(head("running"), Some(&f), None),
-                row(head("stopped"), Some(&f), None),
-                row(head("done"), Some(&f), None),
-            ],
-            3,
-            Some(shared_selection(
-                &selection("https://s3.example.test"),
-                Some("home-b-data"),
-            )),
-        ));
-        p.secrets = Some(super::super::super::secrets::SharedSecrets {
-            slots: vec![super::super::super::secrets::SharedSlot {
-                capability: "buckets.hydrate".into(),
-                slot: "SOURCE_SECRET".into(),
-                set: false,
-                set_ms: None,
-                by: None,
-            }],
-            waiting: vec![super::super::super::secrets::SharedWaiting {
-                id: "00aa".into(),
-                capability: "buckets.hydrate".into(),
-                slot: "SOURCE_SECRET".into(),
-                hash: "h".repeat(43),
-                by: "cli-key".into(),
-                created_ms: 0,
-                expires_ms: 1,
-                status: "waiting".into(),
-            }],
-        });
-        assert!(has_tab(&p));
-        let h = peer_tab(&p);
-        // The selection, read only, and where it is changed.
-        assert!(
-            h.contains("<dt>Bucket</dt><dd><code>photos-b</code></dd>"),
-            "{h}"
-        );
-        assert!(h.contains("<dt>Hydrates into</dt><dd><code>home-b-data</code></dd>"));
-        assert!(h.contains("<code>buckets.hydrate</code> <code>^0.5</code>"));
-        assert!(h.contains("<code>.pigeon/space.toml</code>, by a proposal"));
-        // Its runs, each linked to its own view, with what may be asked of it.
-        assert!(h.contains("href=\"#hydrations/@home-b/r1\""));
-        assert_eq!(h.matches("data-remote-run-stop").count(), 1);
-        assert_eq!(h.matches("data-remote-run-abandon").count(), 1);
-        assert_eq!(h.matches("data-remote-run-restart").count(), 1);
-        assert!(h.contains("1 conflict(s), 1 failure(s)"));
-        // Its keys: set or not, and a waiting hash approved here with the passkey.
-        assert!(h.contains("<code>SOURCE_SECRET</code> of <code>buckets.hydrate</code>: not set"));
-        assert!(h.contains("data-remote-secret-approve") && h.contains("data-id=\"00aa\""));
-        // The form, filled from the selection: the source read only, the rest editable.
-        let form = &h[h.find("peer-run-start").unwrap()..];
-        assert!(form.contains("data-platform=\"home-b.example.test\" data-space=\"home-b\""));
-        for (name, value) in [
-            ("account", "backblaze:home-b"),
-            ("endpoint", "https://s3.example.test"),
-            ("region", "us-west-004"),
-            ("bucket", "photos-b"),
-        ] {
-            assert!(
-                form.contains(&format!(
-                    "name=\"{name}\" type=\"text\" value=\"{value}\" autocomplete=\"off\" spellcheck=\"false\" readonly>"
-                )),
-                "{name}: {form}"
-            );
-        }
-        assert_eq!(form.matches(" readonly>").count(), 4);
-        assert!(form.contains(
-            "name=\"prefix\" type=\"text\" value=\"private/2024/\" autocomplete=\"off\" spellcheck=\"false\">"
-        ));
-        assert!(form.contains("name=\"max_minutes\" type=\"number\" value=\"60\""));
-        assert!(form.contains("data-remote-run-check") && form.contains("data-remote-run-start"));
-        assert!(!h.contains("SOURCE_KEY_ID") && !h.contains("plain-key-value"));
-
-        // One run, as shared: its state and counts, and what may be asked of it.
-        let r = peer_run(&p, "r1").unwrap();
-        assert!(r.contains("href=\"#hydrations/@home-b\""));
-        assert!(r.contains("<dt>Conflicts</dt><dd>1</dd>") && r.contains("data-remote-run-"));
-        assert!(peer_run(&p, "r9").is_none());
-    }
-
-    #[test]
-    fn the_tabs_are_this_space_and_each_trusted_space_with_something_to_import() {
-        let mut p = peer();
-        // Not read yet (or refused): a tab, which says why.
-        assert!(has_tab(&p));
-        p.errors.push("imports was refused (403)".into());
-        assert!(peer_tab(&p).contains("imports was refused (403)"));
-        assert!(!peer_tab(&p).contains("peer-run-start"));
-        // Read: nothing selected and nothing run, no tab; runs but no selection, a tab without
-        // a form.
-        p.imports = Some(SharedRuns::default());
-        assert!(!has_tab(&p));
-        let f = file();
-        p.imports = Some(shared_runs(&[row(head("done"), Some(&f), None)], 1, None));
-        assert!(has_tab(&p));
-        let h = peer_tab(&p);
-        assert!(h.contains("selects no hydration") && !h.contains("peer-run-start"));
-        // Its imports not accepted here: no tab.
-        let mut other = peer();
-        other.space = "home-c".into();
-        other.tools = vec!["proposals".into()];
-        assert!(!has_tab(&other));
-
-        let both = [p.clone(), other.clone()];
-        let nav = tabs(true, &both);
-        assert!(nav.contains(
-            "<a href=\"#hydrations\" data-tab=\"\" aria-current=\"false\">This space</a>"
-        ));
-        assert!(nav.contains("<a href=\"#hydrations/@home-b\" data-tab=\"home-b\""));
-        assert!(!nav.contains("home-c"));
-        // One tab alone needs no bar.
-        assert_eq!(tabs(false, &both), "");
-        assert_eq!(tabs(true, &[]), "");
-        let mut third = p.clone();
-        third.space = "home-d".into();
-        let nav = tabs(false, &[p, third]);
-        assert!(!nav.contains("This space") && nav.contains("#hydrations/@home-d"));
     }
 }

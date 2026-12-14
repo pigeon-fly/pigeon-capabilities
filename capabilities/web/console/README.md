@@ -43,15 +43,29 @@ options = { mount = "path", path = "/console/" }            # example.test/conso
   `Who` a request is from, its `Reply` with its headers (never cached, never framed), and its
   `page(&View)`, `js()` and `css()`: one script and one style sheet, nothing inline, every
   value escaped. The page is centred in a site's column (1076px, 1036px of content), its top bar the wordmark with the
-  two views (Proposals, Settings), the switcher and Sign out. Its first load is Waiting for you and
-  the first page of Decided (`DECIDED_PAGE`); Settings is one page of sections (This space,
-  Passkeys, Proposer keys, Minted tokens, Trusted spaces), all read when it is first opened. The
-  rest is read when opened from the views under `VIEW`, each a
-  `GET` answered as JSON with HTML rendered here: `decided_view` (`DECIDED`, `?page=N`),
-  `peers_view` (`PEERS`: the trusted spaces' waiting cards, the switcher's entries and Settings'
-  Trusted spaces), and Settings' `space_section`, `passkeys_section`, `tokens_section` (paged,
-  the newest `TOKENS_SHOWN`) and `proposers_section`. `at::PROPOSALS_INDEX`,
-  `at::TOKENS_INDEX` and `at::READ_AT` name what the host keeps so the first load reads a fixed
+  two views (Proposals, Settings), the switcher and Sign out. Proposals is one timeline
+  (`host::timeline`): Waiting for you, Running now (proposals being applied, hydrations and
+  imports that move, each run in numbers: checked so far, time left, problems, what it found,
+  its shards in a line and a table; Stop after this batch and Stop now) with New run (a
+  hydration or an import of a space, its source the selection's, read only; Check and
+  Propose), and Past activity (decided proposals and ended runs merged by time, by day, each a
+  `<details>`; `PAST_PAGE` to a page, Show older reads the next). Filters by space and kind are
+  the script's. Settings is about access, one page of sections (This space, Passkeys, Proposer
+  keys in one table across spaces, Secrets, Grants, Trusted spaces: what each shares and when
+  its account was last read), all read when it is first opened. Every time is said in words
+  (`host::times`: one pure helper, `words(moment, now)`), drawn as `<time>` with its moment in
+  `datetime` and the exact time in `title`: in UTC, labelled so, without the script; in the
+  viewer's zone with it, said again each minute. No ISO time is shown. Old links
+  `#hydrations`, `#hydrations/<run>` and `#imports/<run>` open Proposals (and that run). The
+  rest is read when opened from the views under `VIEW`, each a `GET` answered as JSON with HTML
+  rendered here: `timeline::past_view` (`PAST`, `?page=N`), `peers_view` (`PEERS`: the trusted
+  spaces' waiting cards, their running and past items, their runs' views, New run's forms, their
+  proposer keys and secrets for Settings, the switcher's entries and Settings' Trusted spaces;
+  a trusted space's runs only where it shares `web.console.imports`, never a path or an error's
+  text), a run's view (`imports::RUN_VIEW`, `copies::COPY_VIEW`), and Settings' `space_section`,
+  `passkeys_section`, `proposers_section`, `secrets_section` and `grants_section`
+  (`tokens_section` still answers, unshown). `at::PROPOSALS_INDEX`, `at::TOKENS_INDEX` and
+  `at::READ_AT` name what the host keeps so the first load reads a fixed
   number of objects. Reading and writing the objects stays the host's until the machines (H2).
 - `host::federation`: what the console reads and sends across platforms. The shareable reads
   `proposals`, `account` and `proposers` (`SHARED`; `proposers_view`: each key's 12-character

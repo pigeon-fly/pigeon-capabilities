@@ -9,11 +9,12 @@
 //!   small: what the views read), the machine's snapshot apart ([`state_key`], with the ask
 //!   under way), and the report once it ends ([`report_key`]). Saved after each effect, so a run
 //!   whose isolate is lost goes on from its last effect on the next alarm.
-//! - **Asked** from the console's Imports view or `pigeon import` (a proposer key): stop
+//! - **Asked** from the console's timeline or `pigeon import` (a proposer key): stop
 //!   (pause the job), resume (within the approved time), abandon (abort it, revoke its
 //!   tokens) and, once ended after its job completed, compare (list and compare the two
 //!   buckets again, copying nothing). Kept on the record ([`Asked`]) and done by the next alarm, which the request wakes.
-//! - **Shown** in the console's Imports view (`web.console::host::copies`) and read as data at
+//! - **Shown** on the console's timeline (`web.console::host::timeline`, its start card under New
+//!   run; one run's view at `web.console::host::copies::COPY_VIEW`) and read as data at
 //!   `COPY_STATUS`. This space's alone: not shared across federation.
 
 pub mod driver;
@@ -380,12 +381,14 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .ok_or_else(|| Reply::error(404, format!("no import {run} is kept here")))
     }
 
-    /// Whether this space selects `buckets.import`: the page then has its Imports view.
+    /// Whether this space selects `buckets.import`: its imports are then on the timeline, and
+    /// New run offers one.
     pub fn selects_copies(&self) -> bool {
         self.cfg.record.selection(NAME).is_some()
     }
 
-    /// The Imports view: the newest runs and the start card.
+    /// The Imports view (`COPIES_VIEW`): the newest runs and the start card, as data; the page
+    /// shows them on its timeline instead.
     pub async fn copies_view(&self) -> Result<Reply, Reply> {
         let kept = self.copies_kept().await.map_err(internal)?;
         let rows: Vec<CopyRow<'_>> = kept
@@ -402,7 +405,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 
     /// One run's view: its record, and its report once it ended.
-    pub async fn copy_view(&self, req: &Req<'_>) -> Result<Reply, Reply> {
+    pub async fn copy_view(&self, req: &Req<'_>, now_ms: i64) -> Result<Reply, Reply> {
         let run = view::run_query(req.path).ok_or_else(|| Reply::error(404, "no such run"))?;
         let k = self.copy(run).await?;
         let report = get_json::<S, Report>(self.state, &report_key(run))
@@ -413,7 +416,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             job: k.job_id.clone(),
             ..CopyDetail::default()
         });
-        Ok(view::copy_view(&k.row(), &d))
+        Ok(view::copy_view(&k.row(), &d, now_ms))
     }
 
     /// The runs as data, or one with its report (`pigeon import status`).

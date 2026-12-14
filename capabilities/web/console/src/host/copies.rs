@@ -27,7 +27,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{Reply, esc, time};
+use super::{Reply, esc, times};
 
 /// The runs, newest first: [`copies_view`].
 pub const COPIES_VIEW: &str = "/_pigeon/console/view/imports";
@@ -342,9 +342,9 @@ fn keys_list(title: &str, keys: &[(String, String)], total: u64) -> String {
 
 /// One run: its row's figures, its job, the keys failed and skipped, the comparison, notes,
 /// problems and tokens, and what may be done to it.
-pub fn copy_section(r: &CopyRow<'_>, d: &CopyDetail) -> String {
+pub fn copy_section(r: &CopyRow<'_>, d: &CopyDetail, now_ms: i64) -> String {
     let mut h = format!(
-        "<p><a href=\"#imports\">&larr; Imports</a></p><section class=\"card\" data-run=\"{run}\">\
+        "<section class=\"card\" data-run=\"{run}\">\
          <p class=\"label\">Import</p><h2><code>{run}</code> <span class=\"tag run-{st}\">{status}</span></h2><dl>\
          <dt>Source</dt><dd><code>{source}</code></dd><dt>Temporary bucket</dt><dd><code>{bucket}</code></dd>\
          <dt>Objects</dt><dd>{counts}</dd><dt>Approved by</dt><dd>{by}</dd><dt>Queued</dt><dd>{queued}</dd>",
@@ -355,15 +355,18 @@ pub fn copy_section(r: &CopyRow<'_>, d: &CopyDetail) -> String {
         bucket = esc(r.bucket),
         counts = counts_text(r),
         by = esc(r.approved_by),
-        queued = esc(&time(r.queued_ms)),
+        queued = times::at(r.queued_ms, now_ms),
     );
     if let Some(u) = r.updated_ms {
-        h.push_str(&format!("<dt>Updated</dt><dd>{}</dd>", esc(&time(u))));
+        h.push_str(&format!(
+            "<dt>Updated</dt><dd>{}</dd>",
+            times::at(u, now_ms)
+        ));
     }
     if let Some(e) = r.ends_ms {
         h.push_str(&format!(
             "<dt>Approved until</dt><dd>{}</dd>",
-            esc(&time(e))
+            times::at(e, now_ms)
         ));
     }
     if let Some(j) = &d.job {
@@ -435,8 +438,8 @@ pub fn copy_section(r: &CopyRow<'_>, d: &CopyDetail) -> String {
 }
 
 /// One run's view ([`COPY_VIEW`]).
-pub fn copy_view(r: &CopyRow<'_>, d: &CopyDetail) -> Reply {
-    Reply::json(200, json!({"ok": true, "html": copy_section(r, d)}))
+pub fn copy_view(r: &CopyRow<'_>, d: &CopyDetail, now_ms: i64) -> Reply {
+    Reply::json(200, json!({"ok": true, "html": copy_section(r, d, now_ms)}))
 }
 
 /// What a start's check shows: the run, the temporary bucket and the approved time.
@@ -552,7 +555,7 @@ mod tests {
             tokens: vec![("tok-1".into(), true)],
             ..CopyDetail::default()
         };
-        let h = copy_section(&row("done"), &d);
+        let h = copy_section(&row("done"), &d, 0);
         assert!(h.contains("<code>a/&lt;1&gt;.jpg</code> retries ran out"));
         assert!(h.contains("3 in the source, 2 in the temporary bucket: 1 missing"));
         assert!(h.contains("<code>tok-1</code> revoked"));

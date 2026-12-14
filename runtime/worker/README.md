@@ -73,12 +73,17 @@ once by its proposer. `POST /_pigeon/console/git/land` lands a work-fork branch 
 each push is audited, and a move of `main` that no landing explains is a notice in the status
 (`git`); the tend reads `main`'s tip by the REST log at most hourly for an event lost.
 
-The owner's page reads a fixed number of objects on its first load, whatever the history: the
-session, one listing of the proposals and their index (each entry's key, etag, order and
-status, checked against the listing's etags and mended where they differ, so no writer keeps it;
-a console from before builds it on its first load), the proposals that wait and the first five
-decided. Older pages of Decided and the trusted spaces are read when opened, and Settings' sections
-(one page) when Settings is first opened (`GET /_pigeon/console/view/{decided,peers,space,passkeys,tokens,proposers}`). Reads run
+The owner's page is one timeline (`web.console::host::timeline`): Waiting for you, Running now
+(proposals being applied, hydrations and imports that move, in numbers) and Past activity
+(decided proposals and ended runs by day), with New run. It reads a fixed number of objects on
+its first load, whatever the proposals' history: the session, one listing of the proposals and
+their index (each entry's key, etag, order and status, checked against the listing's etags and
+mended where they differ, so no writer keeps it; a console from before builds it on its first
+load), the proposals that wait or are being applied, the kept runs (one listing, the newest
+twenty) with each moving run's status file and shards, the kept imports, and the first ten items
+of Past activity. Older pages of Past activity and the trusted spaces are read when opened, and
+Settings' sections (one page) when Settings is first opened (`GET
+/_pigeon/console/view/{past,peers,space,passkeys,proposers,secrets,grants}`). Reads run
 six at a time; peers two at a time, each one's reads at once, its exchanged token kept in the
 isolate until 30 seconds before its end and exchanged again when every read with it is
 refused. Stored mail is counted to one page of a listing (`1000+`), and when the account was
@@ -197,7 +202,7 @@ it revokes the token, lists both buckets and writes the report
 minted and revoked each alarm. The machine's state is saved before each effect
 (`_pigeon/console/copy-states/<run>.json`), so a lost isolate goes on from there: a bucket it
 had created is taken as its own, a bucket token whose value was lost is minted again. Stop
-pauses the job, Resume resumes it, Abandon aborts it; the Imports view (`#imports`) and
-`pigeon import` ask them, kept on the run for the next alarm. A done run says what follows: add its bucket to `[buckets] imported`, then hydrate from it (the Hydrations form offers the space's imported buckets as its source). Every token minted is recorded at
+pauses the job, Resume resumes it, Abandon aborts it; the console's timeline and
+`pigeon import` ask them, kept on the run for the next alarm. A done run says what follows: add its bucket to `[buckets] imported`, then hydrate from it (New run's hydration form offers the space's imported buckets as its source). Every token minted is recorded at
 `_pigeon/tokens/` and revoked; one lost with an isolate expires and is swept.
 

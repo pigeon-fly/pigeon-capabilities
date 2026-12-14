@@ -809,7 +809,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .collect();
         let live = gs.iter().filter(|k| k.stands(now_ms)).count();
         Ok(pigeon_web_console::host::section(
-            pigeon_web_console::host::grants::grants_section(&views),
+            pigeon_web_console::host::grants::grants_section(&views, now_ms),
             Some(live),
         ))
     }

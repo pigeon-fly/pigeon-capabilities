@@ -92,7 +92,7 @@ its proposals are told apart and it can be cut off alone.
   It is never written to the repository, committed, logged or pasted into a conversation.
 - **Issued and revoked on the approving console**, with the owner's passkey: for a headless
   space, the owner pastes the request into their own console under that space (Settings ›
-  Trusted spaces › Issue proposer key); for a space with a page, the owner makes a labelled key
+  Proposer keys, its row's Issue proposer key); for a space with a page, the owner makes a labelled key
   in Settings › Proposer keys and hands it over the same way. It lasts 90 days; Revoke
   on the same console refuses its next request.
 - **What it can do.** Read `pigeon status`, `plan`, propose host plans (`propose`) and capability

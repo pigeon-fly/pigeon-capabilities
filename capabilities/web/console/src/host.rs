@@ -13,6 +13,10 @@ pub mod federation;
 pub mod grants;
 pub mod imports;
 pub mod secrets;
+pub mod timeline;
+pub mod times;
+
+pub use timeline::{PAST, PAST_PAGE};
 
 use pigeon_identity_passkeys::Credential;
 use pigeon_web_routes::gate;
@@ -38,8 +42,6 @@ pub const CSS: &str = "/_pigeon/console/console.css";
 /// What the page reads after its first load, each a `GET` the owner's session answers with
 /// JSON (`{"html": …}`, rendered here, escaped): every path under this prefix.
 pub const VIEW: &str = "/_pigeon/console/view/";
-/// A page of what was decided (`?page=N`, from 1): [`decided_view`].
-pub const DECIDED: &str = "/_pigeon/console/view/decided";
 /// What the trusted spaces of other platforms hold: [`peers_view`].
 pub const PEERS: &str = "/_pigeon/console/view/peers";
 /// Settings, one section each: [`space_section`], [`passkeys_section`], [`tokens_section`]
@@ -53,8 +55,6 @@ pub const SETTINGS_PROPOSERS: &str = "/_pigeon/console/view/proposers";
 pub const PASSKEY_REMOVE_BEGIN: &str = "/_pigeon/console/passkeys/remove/begin";
 pub const PASSKEY_REMOVE_FINISH: &str = "/_pigeon/console/passkeys/remove/finish";
 
-/// How many decided proposals a page shows.
-pub const DECIDED_PAGE: usize = 5;
 /// How many minted tokens a page of Settings shows, and how many are shown at most.
 pub const TOKENS_PAGE: usize = 10;
 pub const TOKENS_SHOWN: usize = 50;
@@ -365,10 +365,6 @@ pub fn esc(s: &str) -> String {
     out
 }
 
-fn time(ms: i64) -> String {
-    pigeon_kit::env::format_time(ms)
-}
-
 fn head(title: &str) -> String {
     format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
@@ -483,9 +479,10 @@ impl<T> Paged<T> {
     }
 }
 
-/// What the page's first load shows: the top bar, what waits here and the first page of what
-/// was decided. The rest is read when it is opened ([`VIEW`]): older pages, the trusted
-/// spaces (and what waits there), and Settings.
+/// What the page's first load shows: the top bar and Proposals, one timeline (the console
+/// redesign, [`timeline`]): what waits here, what runs now, and the first page of Past
+/// activity. The rest is read when it is opened ([`VIEW`]): older pages, the trusted spaces
+/// (their cards, runs and past, merged in by the script), and Settings.
 #[derive(Clone, Debug)]
 pub struct View<'a> {
     /// The space whose console this is.
@@ -493,19 +490,19 @@ pub struct View<'a> {
     /// The name the console is served on, drawn as the wordmark (its part from the first `.`
     /// accented).
     pub name: &'a str,
+    /// When the page is drawn: its times are said in words from it.
+    pub now_ms: i64,
     /// This space's proposals that wait, newest first.
     pub waiting: Vec<ProposalView<'a>>,
-    /// The first page of the ones decided, newest first.
-    pub decided: Paged<ProposalView<'a>>,
+    /// What moves now: proposals being applied, hydrations and imports under way.
+    pub running: timeline::Running<'a>,
+    /// The first page of Past activity: decided proposals and ended runs, newest first.
+    pub past: Paged<timeline::PastItem<'a>>,
     /// Whether the space reads trusted spaces of other platforms (`[[accept]]`): the script
     /// then asks for them ([`PEERS`]).
     pub peers: bool,
-    /// Whether this space selects `buckets.hydrate`: its Hydrations view then has a tab of its
-    /// own, **This space**, opened by `#hydrations` (plan.md I1).
-    pub imports: bool,
-    /// Whether this space selects `buckets.import`: the top bar then has its Imports view
-    /// (`#imports`, plan.md S4).
-    pub copies: bool,
+    /// What New run offers for this space.
+    pub new_run: timeline::NewRun<'a>,
 }
 
 /// Settings' This space.
@@ -523,6 +520,8 @@ pub struct SpaceView<'a> {
     pub runtime: &'a str,
     pub console: &'a str,
     pub site: Option<&'a str>,
+    /// When it is read: its times are said in words from it.
+    pub now_ms: i64,
 }
 
 /// The key drawn on "Approve with passkey" (no title, hidden from screen readers).
@@ -601,11 +600,13 @@ fn answers(digest: &str, data: &str, approve: &str, reject: &str) -> String {
     )
 }
 
-/// One of this space's proposals, as a card.
-fn proposal_card(space: &str, p: &ProposalView<'_>) -> String {
+/// One of this space's proposals, as a card: who proposed it and when, then each step after
+/// as a gap from the one before (`approved 2 minutes later with passkey … · ran 3 seconds
+/// after that: Applied`); one that waits says when it expires.
+fn proposal_card(space: &str, p: &ProposalView<'_>, now_ms: i64) -> String {
     let state = if p.open { "waiting" } else { "closed" };
     let mut h = format!(
-        "<article class=\"card proposal {}\" data-space=\"{}\" data-state=\"{state}\">\n\
+        "<article class=\"card proposal {}\" data-space=\"{}\" data-kind=\"proposal\" data-state=\"{state}\">\n\
          <div class=\"head\"><span class=\"chip ok\">{}</span><h3>Proposal <code>{}</code></h3>\
          <span class=\"tag\">{}</span></div>\n",
         esc(p.status.split(',').next().unwrap_or("")),
@@ -615,31 +616,41 @@ fn proposal_card(space: &str, p: &ProposalView<'_>) -> String {
         esc(p.status)
     );
     h.push_str(&format!(
-        "<p class=\"meta\">Proposed {} by {}; waits until {}.</p>\n",
-        esc(&time(p.created_ms)),
+        "<p class=\"meta\">Proposed {} by {}",
+        times::in_text(p.created_ms, now_ms),
         esc(p.by),
-        esc(&time(p.expires_ms))
     ));
-    h.push_str(&lines_list(p.lines, p.kinds));
+    if p.open {
+        h.push_str(&format!(
+            "; expires {}",
+            times::until_in_text(p.expires_ms, now_ms)
+        ));
+    }
+    let mut prev = p.created_ms;
+    let mut later = "later";
     if let Some((at_ms, credential)) = p.approval {
         h.push_str(&format!(
-            "<p class=\"meta\">Approved {} with passkey <code>{}</code>.</p>",
-            esc(&time(at_ms)),
+            " \u{b7} approved {} {later} with passkey <code>{}</code>",
+            esc(&times::gap(prev, at_ms)),
             esc(credential)
         ));
+        prev = at_ms;
+        later = "after that";
     }
     if let Some((at_ms, status, reason)) = &p.outcome {
         h.push_str(&format!(
-            "<p class=\"meta\">Run {}: {}{}</p>",
-            esc(&time(*at_ms)),
+            " \u{b7} ran {} {later}: {}{}",
+            esc(&times::gap(prev, *at_ms)),
             esc(status),
             reason
                 .map(|r| format!(" &mdash; {}", esc(r)))
                 .unwrap_or_default()
         ));
     }
+    h.push_str(".</p>\n");
+    h.push_str(&lines_list(p.lines, p.kinds));
     if let Some(held) = &p.held {
-        h.push_str(&grants::held_html(p.id, held));
+        h.push_str(&grants::held_html(p.id, held, now_ms));
     }
     if p.open {
         h.push_str(&answers(
@@ -668,7 +679,7 @@ fn by_words(q: &federation::SharedProposal) -> String {
 }
 
 /// A trusted space's proposal this space approves, waiting: a card answered here, sent there.
-fn peer_card(p: &federation::PeerRead, q: &federation::SharedProposal) -> String {
+fn peer_card(p: &federation::PeerRead, q: &federation::SharedProposal, now_ms: i64) -> String {
     let data = format!(
         "data-platform=\"{}\" data-space=\"{}\" data-id=\"{}\" data-digest=\"{}\" \
          data-kind=\"{}\"",
@@ -685,17 +696,17 @@ fn peer_card(p: &federation::PeerRead, q: &federation::SharedProposal) -> String
         None => String::new(),
     };
     let mut h = format!(
-        "<article class=\"card proposal waiting\" data-space=\"{}\" data-state=\"waiting\">\n\
+        "<article class=\"card proposal waiting\" data-space=\"{}\" data-kind=\"proposal\" data-state=\"waiting\">\n\
          <div class=\"head\"><span class=\"chip accent\">{}</span><h3>Proposal <code>{}</code></h3>\
          <span class=\"tag\">on {}</span>{what}</div>\n\
-         <p class=\"meta\">Proposed {}{}; waits until {}.</p>\n",
+         <p class=\"meta\">Proposed {}{}; expires {}.</p>\n",
         esc(&p.space),
         esc(&p.space),
         esc(&q.id),
         esc(&p.platform),
-        esc(&time(q.created_ms)),
+        times::in_text(q.created_ms, now_ms),
         by_words(q),
-        esc(&time(q.expires_ms))
+        times::until_in_text(q.expires_ms, now_ms)
     );
     h.push_str(&lines_list(&q.lines, &q.kinds));
     h.push_str(&answers(
@@ -708,11 +719,10 @@ fn peer_card(p: &federation::PeerRead, q: &federation::SharedProposal) -> String
     h
 }
 
-/// Settings' Trusted spaces: for each, what it shares, when its account was read, its recent
-/// proposals (read only: a waiting one this space approves is also a card under "Waiting for
-/// you"), its proposer keys with Revoke and Issue, and a link to its tab of Hydrations, where its
-/// runs and keys are (else its keys here).
-fn peers_section(peers: &[federation::PeerRead]) -> String {
+/// Settings' Trusted spaces: for each, what it shares and when its account was last read
+/// (and what went wrong reading it). Its proposals and runs are on the timeline, its proposer
+/// keys under Proposer keys and its secrets under Secrets.
+fn peers_section(peers: &[federation::PeerRead], now_ms: i64) -> String {
     let mut h = String::from(
         "<section class=\"card\"><p class=\"label\">Federation</p><h2>Trusted spaces</h2>",
     );
@@ -736,63 +746,15 @@ fn peers_section(peers: &[federation::PeerRead]) -> String {
                 tools.join(", ")
             ));
         }
-        if let Some(at) = p.account_read_ms() {
-            h.push_str(&format!("<p>Its account read {}.</p>", esc(&time(at))));
+        match p.account_read_ms() {
+            Some(at) => h.push_str(&format!(
+                "<p>Its account last read {}.</p>",
+                times::in_text(at, now_ms)
+            )),
+            None => h.push_str("<p class=\"meta\">Its account read: not shared, or never.</p>"),
         }
         for e in &p.errors {
             h.push_str(&format!("<p class=\"error\">{}</p>", esc(e)));
-        }
-        match &p.proposals {
-            None => {}
-            Some(ps) if ps.is_empty() => h.push_str("<p>No proposals.</p>"),
-            Some(ps) => {
-                h.push_str(&format!(
-                    "<details class=\"peer-proposals\"><summary>Its latest proposals ({})</summary>",
-                    ps.len().min(10)
-                ));
-                for q in ps.iter().take(10) {
-                    h.push_str(&format!(
-                        "<div class=\"proposal {}\"><p>Proposal <code>{}</code> &middot; {} \
-                         &middot; proposed {}{}, waits until {}</p><p>Plan digest <code>{}</code></p>",
-                        esc(q.status.split(',').next().unwrap_or("")),
-                        esc(&q.id),
-                        esc(&q.status),
-                        esc(&time(q.created_ms)),
-                        by_words(q),
-                        esc(&time(q.expires_ms)),
-                        esc(&q.digest)
-                    ));
-                    h.push_str(&lines_list(&q.lines, &q.kinds));
-                    if let Some(at) = q.approved_ms {
-                        h.push_str(&format!("<p>Approved {}.</p>", esc(&time(at))));
-                    }
-                    if let Some(o) = &q.outcome {
-                        h.push_str(&format!(
-                            "<p>Run {}: {}{}</p>",
-                            esc(&time(o.at_ms)),
-                            esc(&o.status),
-                            o.reason
-                                .as_deref()
-                                .map(|r| format!(" &mdash; {}", esc(r)))
-                                .unwrap_or_default()
-                        ));
-                    }
-                    h.push_str("</div>");
-                }
-                h.push_str("</details>");
-            }
-        }
-        h.push_str(&peer_proposers(p));
-        // Its imports and keys are its tab of Hydrations (plan.md I1): a waiting key is approved
-        // there only. A space without one (it shares no imports, or has nothing to import)
-        // keeps its keys here.
-        if imports::shared::has_tab(p) {
-            h.push_str(&format!(
-                "<p><a href=\"#hydrations/@{}\">Its hydrations and keys</a> are under Hydrations.</p>",
-                esc(&p.space)
-            ));
-        } else {
-            h.push_str(&secrets::peer_secrets(p));
         }
         h.push_str("</article>");
     }
@@ -800,51 +762,75 @@ fn peers_section(peers: &[federation::PeerRead]) -> String {
     h
 }
 
-/// A trusted space's proposer keys, when it shares them, each with Revoke; and a form to add
-/// one from the request the command line printed. Both take the owner's passkey here
+/// A trusted space's proposer keys, when it shares them, as rows of Proposer keys' one table
+/// (its space beside each), each with Revoke. Revoking takes the owner's passkey here
 /// ([`federation::REMOTE_PROPOSER_BEGIN`]); the space there decides whether they may.
-fn peer_proposers(p: &federation::PeerRead) -> String {
+fn peer_proposer_rows(p: &federation::PeerRead, now_ms: i64) -> String {
     let data = format!(
         "data-platform=\"{}\" data-space=\"{}\"",
         esc(&p.platform),
         esc(&p.space)
     );
-    let mut h = String::from("<div class=\"peer-proposers\"><h4>Proposer keys</h4>");
-    match &p.proposers {
-        None => {}
-        Some(ks) if ks.is_empty() => h.push_str("<p>No proposer keys.</p>"),
-        Some(ks) => {
-            h.push_str("<ul>");
-            for k in ks {
-                h.push_str(&format!(
-                    "<li><code>{}</code> {} &middot; until {}{}</li>",
-                    esc(&k.id),
-                    esc(&k.label),
-                    esc(&time(k.expires_ms)),
-                    if k.revoked {
-                        " &middot; revoked".to_owned()
-                    } else {
-                        format!(
-                            " <button type=\"button\" class=\"btn\" data-proposer-revoke {data} data-id=\"{}\">{KEY}Revoke</button>",
-                            esc(&k.id)
-                        )
-                    }
-                ));
-            }
-            h.push_str("</ul>");
-        }
+    let mut h = String::new();
+    for k in p.proposers.iter().flatten() {
+        h.push_str(&format!(
+            "<tr data-space=\"{space}\"><td><code>{space}</code></td><td><code>{id}</code></td><td>{label}</td>\
+             <td>{until}</td><td>{act}</td></tr>",
+            space = esc(&p.space),
+            id = esc(&k.id),
+            label = esc(&k.label),
+            until = if k.revoked {
+                "revoked".to_owned()
+            } else {
+                format!("expires {}", times::until_in_text(k.expires_ms, now_ms))
+            },
+            act = if k.revoked {
+                String::new()
+            } else {
+                format!(
+                    "<button type=\"button\" class=\"btn\" data-proposer-revoke {data} data-id=\"{}\">{KEY}Revoke</button>",
+                    esc(&k.id)
+                )
+            },
+        ));
     }
-    h.push_str(&format!(
-        "<p class=\"row\"><label class=\"sr\" for=\"proposer-request-{n}\">Request</label>\
-         <input id=\"proposer-request-{n}\" class=\"proposer-request\" placeholder=\"pigeon-proposer:v1:&hellip;\" autocomplete=\"off\" spellcheck=\"false\"> \
-         <button type=\"button\" class=\"btn\" data-proposer-add {data}>{KEY}Issue proposer key</button></p></div>",
-        n = esc(&format!("{}-{}", p.space, p.platform)),
-    ));
     h
 }
 
+/// Issuing a proposer key on a trusted space: the request the command line printed, pasted,
+/// and the owner's passkey here.
+fn peer_proposer_issue(p: &federation::PeerRead) -> String {
+    let data = format!(
+        "data-platform=\"{}\" data-space=\"{}\"",
+        esc(&p.platform),
+        esc(&p.space)
+    );
+    format!(
+        "<p class=\"row peer-proposers\"><label for=\"proposer-request-{n}\">For <code>{space}</code></label>\
+         <input id=\"proposer-request-{n}\" class=\"proposer-request\" placeholder=\"pigeon-proposer:v1:&hellip;\" autocomplete=\"off\" spellcheck=\"false\"> \
+         <button type=\"button\" class=\"btn\" data-proposer-add {data}>{KEY}Issue proposer key</button></p>",
+        n = esc(&format!("{}-{}", p.space, p.platform)),
+        space = esc(&p.space),
+    )
+}
+
+/// A trusted space's secrets for Settings' Secrets: its slots and what waits there, each
+/// under its name.
+fn peer_secrets_block(p: &federation::PeerRead, now_ms: i64) -> String {
+    let keys = secrets::peer_secrets(p, now_ms);
+    if keys.is_empty() {
+        return String::new();
+    }
+    format!(
+        "<div class=\"peer-block\" data-space=\"{}\"><h3><code>{}</code> on {}</h3>{keys}</div>",
+        esc(&p.space),
+        esc(&p.space),
+        esc(&p.platform)
+    )
+}
+
 /// The top bar: the wordmark, the signed-in dot, the space switcher (this space; the script
-/// adds the trusted spaces once read), Settings and Sign out.
+/// adds the trusted spaces once read), Proposals, Settings and Sign out.
 fn top_bar(v: &View<'_>) -> String {
     let all = v.waiting.len();
     format!(
@@ -852,7 +838,6 @@ fn top_bar(v: &View<'_>) -> String {
          <span class=\"signed\"><button type=\"button\" class=\"signed-dot\" aria-label=\"Signed in with passkey\" \
          aria-describedby=\"signed-tip\"></button><span id=\"signed-tip\" role=\"tooltip\" class=\"tip\">Signed in with passkey</span></span>\
          <span class=\"views\"><a id=\"view-proposals\" href=\"#\" aria-current=\"page\">Proposals</a>\
-         <span class=\"sep\" aria-hidden=\"true\"></span><a id=\"view-hydrations\" href=\"#hydrations\" aria-current=\"false\">Hydrations</a>{copies}\
          <span class=\"sep\" aria-hidden=\"true\"></span><a id=\"view-settings\" href=\"#settings\" aria-current=\"false\">Settings</a></span></div>\n\
          <div class=\"right\">\n<details class=\"switcher\"><summary><span class=\"sw-dot\" aria-hidden=\"true\"></span>\
          <span class=\"sw-name\">All spaces</span><span class=\"sw-n\">{all}</span></summary>\n<ul>\
@@ -864,16 +849,11 @@ fn top_bar(v: &View<'_>) -> String {
          <button id=\"signout\" class=\"btn btn-quiet\" type=\"button\">Sign out</button>\n</div>\n</div>\n</nav>\n",
         wm = wordmark(v.name),
         space = esc(v.space),
-        copies = if v.copies {
-            "<span class=\"sep\" aria-hidden=\"true\"></span><a id=\"view-imports\" href=\"#imports\" aria-current=\"false\">Imports</a>"
-        } else {
-            ""
-        },
     )
 }
 
 /// The pager under a paged list: Newer, where it is, Older. `data` names the list for the
-/// script (`data-decided`, `data-tokens`).
+/// script (`data-tokens`, `data-runs`).
 fn pager(label: &str, data: &str, page: usize, pages: usize, note: &str) -> String {
     format!(
         "<nav class=\"pager\" aria-label=\"{label}\"{hidden}><button type=\"button\" class=\"btn\" {data}=\"{newer}\"{first}>&larr; Newer</button>\
@@ -889,31 +869,29 @@ fn pager(label: &str, data: &str, page: usize, pages: usize, note: &str) -> Stri
     )
 }
 
-/// The decided cards of one page.
-fn decided_cards(space: &str, p: &Paged<ProposalView<'_>>) -> String {
-    p.items.iter().map(|c| proposal_card(space, c)).collect()
-}
-
-/// The note the Decided pager carries.
-const OLDER_ON_OPEN: &str = " &middot; older pages load when you open them";
-
-/// The console's page, as the first load shows it: the top bar; Approvals, "Waiting for you",
-/// one card per proposal of this space that waits, approved in place (the trusted spaces'
-/// are added by the script once read); the first page of Decided, older pages read when
-/// opened; and Settings, empty until opened, each section read then.
+/// The console's page, as the first load shows it: the top bar, then Proposals, one timeline
+/// ([`timeline`]): the filters (the script's), **Waiting for you** (one card per proposal of
+/// this space that waits, approved in place; the trusted spaces' are added by the script once
+/// read), **Running now** (with New run) and **Past activity** (its first page, by day; older
+/// pages read on "Show older"). Settings follows, empty until opened, each section read then.
+/// Without the script every section reads as it is, its times in words in UTC.
 pub fn page(v: &View<'_>) -> Reply {
+    let now = v.now_ms;
     let mut h = head("Console");
-    h.push_str(&format!(
-        "<body data-peers=\"{}\" data-imports=\"{}\">\n",
-        v.peers, v.imports
-    ));
+    h.push_str(&format!("<body data-peers=\"{}\">\n", v.peers));
     h.push_str(&top_bar(v));
+    let items = v.waiting.len() + v.running.len() + v.past.items.len();
+    h.push_str("<main id=\"approvals\">\n");
+    h.push_str(&timeline::filters(v.space, items));
     h.push_str(
-        "<main id=\"approvals\">\n<section class=\"approvals\" aria-labelledby=\"waiting\">\n<p class=\"label\">Approvals</p>\
+        "<section id=\"run-focus\" class=\"focus\" hidden aria-live=\"polite\"></section>\n",
+    );
+    h.push_str(
+        "<section class=\"approvals\" aria-labelledby=\"waiting\">\n<p class=\"label\">Approvals</p>\
          <h1 id=\"waiting\">Waiting for you</h1>\n<div id=\"waiting-cards\" class=\"frame stack\">\n",
     );
     for p in &v.waiting {
-        h.push_str(&proposal_card(v.space, p));
+        h.push_str(&proposal_card(v.space, p, now));
     }
     h.push_str("</div>\n");
     h.push_str(&format!(
@@ -925,46 +903,43 @@ pub fn page(v: &View<'_>) -> Reply {
             "<p id=\"peers-status\" class=\"meta\" role=\"status\">Reading the trusted spaces&hellip;</p>\n",
         );
     }
-    h.push_str("<p class=\"empty card filtered\" hidden>Nothing waits for you in this space.</p>\n</section>\n");
+    h.push_str("<p class=\"empty card filtered\" hidden>Nothing here matches the filters.</p>\n</section>\n");
 
-    let d = &v.decided;
-    if d.total > 0 {
-        h.push_str(&format!(
-            "<section id=\"decided\" class=\"decided\" data-page=\"{}\" data-pages=\"{}\" aria-labelledby=\"decided-title\">\
-             <p class=\"label\">Before</p><div class=\"title-row\"><h2 id=\"decided-title\">Decided</h2>\
-             <span class=\"meta range\">{}</span></div>\n<div id=\"decided-cards\" class=\"stack\">\n{}</div>\n{}</section>\n",
-            d.page,
-            d.pages(),
-            esc(&d.range().map(|r| format!("{r} decided")).unwrap_or_default()),
-            decided_cards(v.space, d),
-            pager("Decided pages", "data-decided", d.page, d.pages(), OLDER_ON_OPEN),
-        ));
-    }
+    // Running now: proposals being applied, runs that move; New run beside it.
+    h.push_str(&format!(
+        "<section id=\"running\" class=\"running\" aria-labelledby=\"running-title\">\
+         <div class=\"title-row\"><h2 id=\"running-title\">Running now</h2></div>\n{}\n\
+         <div id=\"running-items\" class=\"stack\">\n{}</div>\n\
+         <p id=\"nothing-runs\" class=\"empty card\"{}>Nothing is running.</p>\n</section>\n",
+        timeline::new_run(v.space, &v.new_run),
+        v.running.html(v.space, now),
+        if v.running.is_empty() { "" } else { " hidden" },
+    ));
+
+    // Past activity: decided proposals and ended runs, by day; older pages on request.
+    let more = v.past.page + 1 < v.past.pages();
+    h.push_str(&format!(
+        "<section id=\"past\" class=\"past\" data-page=\"{}\" aria-labelledby=\"past-title\">\
+         <div class=\"title-row\"><h2 id=\"past-title\">Past activity</h2></div>\n\
+         <div id=\"past-days\">\n{}</div>\n\
+         <p id=\"nothing-past\" class=\"empty card\"{}>Nothing has happened here yet.</p>\n\
+         <p class=\"row\"><button type=\"button\" class=\"btn\" id=\"past-older\" data-past-older=\"{}\"{}>Show older</button></p>\n\
+         </section>\n",
+        v.past.page,
+        timeline::past_html(v.space, &v.past, now),
+        if v.past.items.is_empty() { "" } else { " hidden" },
+        v.past.page + 1,
+        if more { "" } else { " hidden" },
+    ));
     h.push_str("</main>\n");
 
-    // Hydrations: the runs, read when opened (`#hydrations`, one run at `#hydrations/<run>`).
-    h.push_str(
-        "<main id=\"hydrations\" hidden aria-label=\"Hydrations\">\n<div id=\"hydrations-body\" class=\"panel\">\
-         <section class=\"card\"><h2>Runs</h2><p class=\"meta\">Reading&hellip;</p></section></div>\n</main>\n",
-    );
-
-    // Imports (plan.md S4): the `buckets.import` runs, read when opened (`#imports`, one run at
-    // `#imports/<run>`).
-    if v.copies {
-        h.push_str(
-            "<main id=\"imports\" hidden aria-label=\"Imports\">\n<div id=\"imports-body\" class=\"panel\">\
-             <section class=\"card\"><h2>Runs</h2><p class=\"meta\">Reading&hellip;</p></section></div>\n</main>\n",
-        );
-    }
-
-    // Settings: every section on one page, in this order, each read when Settings is first
-    // opened (a card naming it until then).
+    // Settings: access to the space, every section on one page, in this order, each read when
+    // Settings is first opened (a card naming it until then).
     h.push_str("<main id=\"settings\" hidden aria-label=\"Settings\">\n");
     let mut sections = vec![
         ("space", "This space"),
         ("passkeys", "Passkeys"),
         ("proposers", "Proposer keys"),
-        ("tokens", "Minted tokens"),
         ("secrets", "Secrets"),
         ("grants", "Grants"),
     ];
@@ -991,28 +966,23 @@ pub fn section(html: String, count: Option<usize>) -> Reply {
     Reply::json(200, json!({"ok": true, "html": html, "count": count}))
 }
 
-/// A page of what was decided ([`DECIDED`]): its cards, where it is and how many pages.
-pub fn decided_view(space: &str, p: &Paged<ProposalView<'_>>) -> Reply {
-    Reply::json(
-        200,
-        json!({
-            "ok": true,
-            "html": decided_cards(space, p),
-            "page": p.page,
-            "pages": p.pages(),
-            "total": p.total,
-            "range": p.range().map(|r| format!("{r} decided")),
-        }),
-    )
-}
-
-/// What the trusted spaces hold ([`PEERS`]): the cards of their proposals that wait for this
-/// space, each space and how many of its wait (for the switcher), Settings' Trusted spaces,
-/// and the Hydrations view's tabs (plan.md I1): `tabs`, the tab bar (`this`: whether this space
-/// has a tab of its own), and `imports`, each trusted space's tab with its runs' views.
-pub fn peers_view(peers: &[federation::PeerRead], this: bool) -> Reply {
+/// What the trusted spaces hold ([`PEERS`]), read once the page is up: the cards of their
+/// proposals that wait for this space; each space and how many of its wait (for the switcher
+/// and the filters); their items of the timeline (`running`, and `past`, each item with its
+/// place, `data-at`, for the script to merge by time); their runs by id (`runs`, for a run's
+/// old link); their forms for New run (`forms`); their proposer keys (`proposers`: rows of
+/// the one table, and a form to issue one each) and secrets (`secrets`) for Settings; and
+/// Settings' Trusted spaces (`html`). A trusted space's runs only where it shares
+/// `web.console.imports` with this one, as it shares them.
+pub fn peers_view(peers: &[federation::PeerRead], now_ms: i64) -> Reply {
     let mut waiting = String::new();
     let mut spaces = Vec::new();
+    let mut running = String::new();
+    let mut past: Vec<(i64, String)> = Vec::new();
+    let mut runs = serde_json::Map::new();
+    let mut rows = String::new();
+    let mut issue = String::new();
+    let mut keys = String::new();
     for p in peers {
         let mut n = 0;
         if p.approver {
@@ -1023,41 +993,44 @@ pub fn peers_view(peers: &[federation::PeerRead], this: bool) -> Reply {
                 .take(10)
                 .filter(|q| q.status == "waiting")
             {
-                waiting.push_str(&peer_card(p, q));
+                waiting.push_str(&peer_card(p, q, now_ms));
                 n += 1;
             }
         }
         spaces.push(json!({"space": p.space, "platform": p.platform, "waiting": n}));
+        let (r, mut done) = timeline::peer_items(p, now_ms);
+        running.push_str(&r);
+        past.append(&mut done);
+        if timeline::shares_runs(p) {
+            let mine: serde_json::Map<String, Value> = p
+                .imports
+                .iter()
+                .flat_map(|s| &s.runs)
+                .filter_map(|r| {
+                    imports::shared::peer_run(p, &r.run, now_ms).map(|h| (r.run.clone(), json!(h)))
+                })
+                .collect();
+            runs.insert(p.space.clone(), Value::Object(mine));
+        }
+        rows.push_str(&peer_proposer_rows(p, now_ms));
+        issue.push_str(&peer_proposer_issue(p));
+        keys.push_str(&peer_secrets_block(p, now_ms));
     }
+    past.sort_by_key(|p| std::cmp::Reverse(p.0));
     Reply::json(
         200,
         json!({
             "ok": true,
             "waiting": waiting,
             "spaces": spaces,
-            "html": peers_section(peers),
+            "running": running,
+            "past": past.into_iter().map(|(_, h)| h).collect::<String>(),
+            "runs": runs,
+            "forms": timeline::peer_forms(peers),
+            "proposers": {"rows": rows, "issue": issue},
+            "secrets": keys,
+            "html": peers_section(peers, now_ms),
             "count": peers.len(),
-            "tabs": imports::shared::tabs(this, peers),
-            "imports": peers
-                .iter()
-                .filter(|p| imports::shared::has_tab(p))
-                .map(|p| {
-                    let runs: serde_json::Map<String, Value> = p
-                        .imports
-                        .iter()
-                        .flat_map(|s| &s.runs)
-                        .filter_map(|r| {
-                            imports::shared::peer_run(p, &r.run).map(|h| (r.run.clone(), json!(h)))
-                        })
-                        .collect();
-                    json!({
-                        "space": p.space,
-                        "platform": p.platform,
-                        "html": imports::shared::peer_tab(p),
-                        "runs": runs,
-                    })
-                })
-                .collect::<Vec<_>>(),
         }),
     )
 }
@@ -1084,7 +1057,7 @@ pub fn space_section(v: &SpaceView<'_>) -> String {
         },
         read = v
             .account_read_ms
-            .map_or_else(|| "never".to_owned(), |t| esc(&time(t))),
+            .map_or_else(|| "never".to_owned(), |t| times::at(t, v.now_ms)),
         runtime = esc(v.runtime),
         console = esc(v.console),
         site = v
@@ -1096,15 +1069,20 @@ pub fn space_section(v: &SpaceView<'_>) -> String {
 
 /// Settings' Passkeys: each with when and how it was added, Remove on every one but the
 /// passkey this session signed in with (and none when there is only one), and Add.
-pub fn passkeys_section(passkeys: &[Stored], signed_in_with: &str) -> String {
-    passkeys_section_on(passkeys, signed_in_with, &[])
+pub fn passkeys_section(passkeys: &[Stored], signed_in_with: &str, now_ms: i64) -> String {
+    passkeys_section_on(passkeys, signed_in_with, &[], now_ms)
 }
 
 /// Settings' Passkeys on a console with other names (`others`: the space's console names but
 /// the one signed in on, [`domains`]): as [`passkeys_section`], with each passkey's name, and
 /// "Add a passkey on <name>" for each other name, whose grant is shown once in
 /// `#passkey-domain-code`. Without other names, exactly [`passkeys_section`].
-pub fn passkeys_section_on(passkeys: &[Stored], signed_in_with: &str, others: &[String]) -> String {
+pub fn passkeys_section_on(
+    passkeys: &[Stored],
+    signed_in_with: &str,
+    others: &[String],
+    now_ms: i64,
+) -> String {
     let named = !others.is_empty();
     let mut h = String::from(
         "<section class=\"card\"><p class=\"label\">Sign-in</p><div class=\"title-row\"><h2>Passkeys</h2>\
@@ -1147,7 +1125,7 @@ pub fn passkeys_section_on(passkeys: &[Stored], signed_in_with: &str, others: &[
         h.push_str(&format!(
             "<tr><td><code>{}</code></td>{name}<td>{}</td><td>{}</td><td>{act}</td></tr>",
             esc(&short(&k.credential.id)),
-            esc(&time(k.added_ms)),
+            times::at(k.added_ms, now_ms),
             esc(&k.how),
         ));
     }
@@ -1155,8 +1133,9 @@ pub fn passkeys_section_on(passkeys: &[Stored], signed_in_with: &str, others: &[
     h
 }
 
-/// Settings' Minted tokens: one page, newest first, paged as Decided is.
-pub fn tokens_section(p: &Paged<TokenView<'_>>) -> String {
+/// The executor's minted tokens: one page, newest first ([`SETTINGS_TOKENS`]). Settings no
+/// longer shows them (it is about access to the space); the view still answers.
+pub fn tokens_section(p: &Paged<TokenView<'_>>, now_ms: i64) -> String {
     let mut h = String::from(
         "<section class=\"card\"><p class=\"label\">Executor</p><h2>Minted tokens</h2>",
     );
@@ -1174,7 +1153,7 @@ pub fn tokens_section(p: &Paged<TokenView<'_>>) -> String {
             esc(t.id),
             esc(t.purpose),
             esc(t.proposal.unwrap_or("snapshot")),
-            esc(&time(t.minted_ms)),
+            times::at(t.minted_ms, now_ms),
             esc(t.expires_on.unwrap_or("")),
             if t.revoked { "yes" } else { "not yet" }
         ));
@@ -1193,41 +1172,57 @@ pub fn tokens_section(p: &Paged<TokenView<'_>>) -> String {
     h
 }
 
-/// Settings' Proposer keys: each with Revoke, and New.
-pub fn proposers_section(proposers: &[(String, Proposer)], propose_command: &str) -> String {
+/// Settings' Proposer keys: one table across spaces, this space's keys first, each with
+/// Revoke, and New; the trusted spaces' rows (`#proposer-rows`) and a form to issue a key on
+/// each (`#proposer-issue`) are added by the script once they are read ([`peers_view`]).
+pub fn proposers_section(
+    space: &str,
+    proposers: &[(String, Proposer)],
+    propose_command: &str,
+    now_ms: i64,
+) -> String {
     let mut h = format!(
-        "<section class=\"card\"><p class=\"label\">Proposing</p><h2>Proposer keys</h2><p>For <code>{}</code>: it can \
-         stage and propose, never approve.</p><ul>",
+        "<section class=\"card\"><p class=\"label\">Proposing</p><h2>Proposer keys</h2><p>For <code>{}</code>: a key \
+         can stage and propose, never approve.</p><div class=\"scroll\"><table class=\"proposers\"><thead><tr>\
+         <th>Space</th><th>Key</th><th>Label</th><th>Expires</th><th><span class=\"sr\">Actions</span></th></tr></thead>\
+         <tbody id=\"proposer-rows\">",
         esc(propose_command)
     );
     for (id, p) in proposers {
         h.push_str(&format!(
-            "<li><code>{}</code> {} &middot; until {}{}</li>",
-            esc(id),
-            esc(&p.label),
-            esc(&time(p.expires_ms)),
-            if p.revoked {
-                " &middot; revoked".to_owned()
+            "<tr data-space=\"{space}\"><td><code>{space}</code></td><td><code>{id}</code></td><td>{label}</td><td>{until}</td><td>{act}</td></tr>",
+            space = esc(space),
+            id = esc(id),
+            label = esc(&p.label),
+            until = if p.revoked {
+                "revoked".to_owned()
+            } else {
+                format!("expires {}", times::until_in_text(p.expires_ms, now_ms))
+            },
+            act = if p.revoked {
+                String::new()
             } else {
                 format!(
-                    " <button type=\"button\" class=\"btn\" data-revoke-proposer=\"{}\">Revoke</button>",
+                    "<button type=\"button\" class=\"btn\" data-revoke-proposer=\"{}\">Revoke</button>",
                     esc(id)
                 )
-            }
+            },
         ));
     }
-    h.push_str(
-        "</ul><p class=\"row\"><label class=\"sr\" for=\"proposer-label\">Label</label>\
+    h.push_str(&format!(
+        "</tbody></table></div><p class=\"row\"><label for=\"proposer-label\">For <code>{}</code></label>\
          <input id=\"proposer-label\" maxlength=\"60\" placeholder=\"label\"> \
          <button id=\"new-proposer\" class=\"btn\" type=\"button\">New proposer key</button></p>\
-         <p><output id=\"proposer-key\"></output></p>\
-         <p class=\"meta\">A trusted space's keys are issued under Trusted spaces.</p></section>\n",
-    );
+         <p><output id=\"proposer-key\"></output></p><div id=\"proposer-issue\"></div></section>\n",
+        esc(space)
+    ));
     h
 }
 
 /// The console's one script: every action by delegation (cards and sections arrive after the
-/// first load), the trusted spaces read once the page is up, Decided paged, and Settings.
+/// first load), the trusted spaces read once the page is up and merged into the timeline, its
+/// filters, Past activity's older pages and days in the viewer's zone, every `<time>` said
+/// again in the viewer's zone and once a minute ([`times`]), New run, and Settings.
 pub const SCRIPT: &str = r##""use strict";
 const b64 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
 const enc = a => btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -1265,6 +1260,76 @@ function registration(c) {
   return { id: c.id, clientDataJSON: enc(r.clientDataJSON), authenticatorData: enc(r.getAuthenticatorData()),
     publicKey: enc(r.getPublicKey()), publicKeyAlgorithm: r.getPublicKeyAlgorithm() };
 }
+// Times in words, in the viewer's own zone: the server wrote them in UTC.
+const MIN = 60000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+const WD = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MO = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const two = n => String(n).padStart(2, "0");
+const clock = d => two(d.getHours()) + ":" + two(d.getMinutes());
+const dayNo = d => Math.floor((d.getTime() - d.getTimezoneOffset() * MIN) / DAY);
+const shortDay = d => WD[d.getDay()].slice(0, 3) + " " + d.getDate() + " " + MO[d.getMonth()].slice(0, 3);
+const plural = (n, w) => n === 1 ? "1 " + w : n + " " + w + "s";
+function words(m, now) {
+  const ahead = m - now;
+  if (ahead <= 0) {
+    if (-ahead < MIN) { return "just now"; }
+    if (-ahead < HOUR) { return Math.floor(-ahead / MIN) + " min ago"; }
+  } else {
+    if (ahead < MIN) { return "in under a minute"; }
+    if (ahead < HOUR) { return "in " + Math.ceil(ahead / MIN) + " min"; }
+    if (ahead < DAY) { return "in " + plural(Math.floor(ahead / HOUR), "hour"); }
+  }
+  const d = new Date(m);
+  const days = dayNo(d) - dayNo(new Date(now));
+  if (days === 0) { return "Today at " + clock(d); }
+  if (days === -1) { return "Yesterday at " + clock(d); }
+  if (days === 1) { return "Tomorrow at " + clock(d); }
+  if (days >= -6 && days <= -2) { return shortDay(d) + ", " + (-days) + " days ago"; }
+  if (days >= 2 && days <= 6) { return shortDay(d) + ", in " + days + " days"; }
+  return d.getDate() + " " + MO[d.getMonth()].slice(0, 3) + " " + d.getFullYear();
+}
+function untilWords(m, now) {
+  const ahead = m - now;
+  const w = words(m, now);
+  if (ahead >= HOUR && ahead < DAY) {
+    const d = new Date(m);
+    return w + ", " + (dayNo(d) === dayNo(new Date(now)) ? "today" : "tomorrow") + " at " + clock(d);
+  }
+  return w;
+}
+function clockWords(m, now) {
+  const d = new Date(m);
+  return m >= now && dayNo(d) === dayNo(new Date(now)) ? "around " + clock(d) : words(m, now);
+}
+function dayOf(key) {
+  const p = key.split("-").map(Number);
+  return new Date(p[0], p[1] - 1, p[2]);
+}
+const dayKey = d => d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate());
+function dayWords(key, now) {
+  const d = dayOf(key);
+  const n = new Date(now);
+  const days = dayNo(n) - dayNo(d);
+  if (days === 0) { return "Today"; }
+  if (days === 1) { return "Yesterday"; }
+  const name = WD[d.getDay()] + " " + d.getDate() + " " + MO[d.getMonth()] + (d.getFullYear() === n.getFullYear() ? "" : " " + d.getFullYear());
+  return days > 1 ? name + " · " + days + " days ago" : name;
+}
+const lower = w => w.replace(/^(Today|Yesterday|Tomorrow)/, x => x.toLowerCase());
+function rewrite(root) {
+  const now = Date.now();
+  (root || document).querySelectorAll("time[datetime]").forEach(t => {
+    const at = t.getAttribute("datetime");
+    const how = t.dataset.w || "";
+    if (how === "day") { t.textContent = dayWords(at, now); return; }
+    const m = Date.parse(at);
+    if (Number.isNaN(m)) { return; }
+    const w = how === "until" ? untilWords(m, now) : how === "clock" ? clockWords(m, now) : words(m, now);
+    t.textContent = t.hasAttribute("data-lc") ? lower(w) : w;
+  });
+}
 const acts = [];
 const on = (sel, f) => acts.push([sel, f]);
 document.addEventListener("click", ev => {
@@ -1283,23 +1348,79 @@ const done = (el, text) => {
   say(text);
   setTimeout(() => location.reload(), 1500);
 };
+const later = (text, ms) => { say(text); setTimeout(() => location.reload(), ms || 1500); };
 async function inPlace(el, f) {
   state(el, "signing");
   try { await f(); } catch (e) { state(el, "waiting"); throw e; }
 }
-let chosen = "";
-function filter() {
-  let shown = 0;
-  $$("article.proposal[data-space]").forEach(a => {
-    const keep = !chosen || a.dataset.space === chosen;
-    a.hidden = !keep;
-    if (keep && a.closest("#waiting-cards")) { shown += 1; }
+// Past activity grouped by day in the viewer's zone, newest first.
+function regroup() {
+  const box = $("#past-days");
+  if (!box) { return; }
+  const items = Array.from(box.querySelectorAll(".past-item"));
+  items.sort((a, b) => Number(b.dataset.at) - Number(a.dataset.at));
+  box.textContent = "";
+  let day = null;
+  let list = null;
+  items.forEach(it => {
+    const key = dayKey(new Date(Number(it.dataset.at)));
+    if (key !== day) {
+      day = key;
+      const sec = document.createElement("section");
+      sec.className = "day";
+      sec.dataset.day = key;
+      const h = document.createElement("h3");
+      const t = document.createElement("time");
+      t.setAttribute("datetime", key);
+      t.dataset.w = "day";
+      h.append(t);
+      list = document.createElement("div");
+      list.className = "stack";
+      sec.append(h, list);
+      box.append(sec);
+    }
+    list.append(it);
   });
-  const empty = $(".approvals .filtered");
+  const none = $("#nothing-past");
+  if (none) { none.hidden = items.length > 0; }
+  rewrite(box);
+}
+// The filters: by space and by kind, over every section of Proposals.
+let chosen = "";
+let kind = "";
+// Each item once: a past item's card inside it is not another.
+const items = () => $$("#waiting-cards > [data-kind], #running-items > [data-kind], #past-days .past-item");
+function filter() {
+  let waiting = 0;
+  items().forEach(a => {
+    const keep = (!chosen || a.dataset.space === chosen) && (!kind || a.dataset.kind === kind);
+    a.hidden = !keep;
+    if (keep && a.closest("#waiting-cards")) { waiting += 1; }
+  });
+  $$("#past-days .day").forEach(d => { d.hidden = !d.querySelector(".past-item:not([hidden])"); });
   const all = $$("#waiting-cards article").length;
-  if (empty) { empty.hidden = !chosen || shown > 0 || all === 0; }
+  const empty = $(".approvals .filtered");
+  if (empty) { empty.hidden = (!chosen && !kind) || waiting > 0 || all === 0; }
   const none = $("#nothing-waits");
   if (none) { none.hidden = all > 0; }
+  const runs = $("#nothing-runs");
+  if (runs) { runs.hidden = !!$("#running-items > [data-kind]:not([hidden])"); }
+  const past = $("#nothing-past");
+  if (past) { past.hidden = !!$("#past-days .past-item:not([hidden])"); }
+  const counts = new Map();
+  let total = 0;
+  items().forEach(a => {
+    if (kind && a.dataset.kind !== kind) { return; }
+    counts.set(a.dataset.space, (counts.get(a.dataset.space) || 0) + 1);
+    total += 1;
+  });
+  $$("[data-filter-space]").forEach(b => {
+    const s = b.dataset.filterSpace;
+    b.setAttribute("aria-pressed", String(s === chosen));
+    const n = b.querySelector(".n");
+    if (n) { n.textContent = String(s ? (counts.get(s) || 0) : total); }
+  });
+  $$("[data-filter-kind]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.filterKind === kind)));
 }
 function summary() {
   const b = $(".switcher [aria-pressed=\"true\"]");
@@ -1317,25 +1438,69 @@ function pick(space) {
 }
 function addSpace(s) {
   const ul = $(".switcher ul");
-  if (!ul) { return; }
-  const b = document.createElement("button");
-  b.type = "button";
-  b.dataset.space = s.space;
-  b.setAttribute("aria-pressed", "false");
-  const dot = document.createElement("span");
-  dot.className = "sw-dot accent";
-  dot.setAttribute("aria-hidden", "true");
-  const name = document.createElement("span");
-  name.className = "sw-name";
-  name.textContent = s.space;
-  const n = document.createElement("span");
-  n.className = "sw-n";
-  n.textContent = s.waiting + " waiting";
-  b.append(dot, name, n);
-  const li = document.createElement("li");
-  li.append(b);
-  ul.append(li);
+  if (ul) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.space = s.space;
+    b.setAttribute("aria-pressed", "false");
+    const dot = document.createElement("span");
+    dot.className = "sw-dot accent";
+    dot.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span");
+    name.className = "sw-name";
+    name.textContent = s.space;
+    const n = document.createElement("span");
+    n.className = "sw-n";
+    n.textContent = s.waiting + " waiting";
+    b.append(dot, name, n);
+    const li = document.createElement("li");
+    li.append(b);
+    ul.append(li);
+  }
+  const chips = $("#filters .chips");
+  if (chips && !chips.querySelector("[data-filter-space=\"" + CSS.escape(s.space) + "\"]")) {
+    const c = document.createElement("button");
+    c.type = "button";
+    c.className = "chip-btn";
+    c.dataset.filterSpace = s.space;
+    c.setAttribute("aria-pressed", "false");
+    const n = document.createElement("span");
+    n.className = "n";
+    c.append(s.space + " ", n);
+    chips.append(c);
+  }
 }
+// New run: one form at a time, of the kind and space chosen.
+function choose() {
+  const k = $("#new-kind");
+  const s = $("#new-space");
+  if (!k || !s) { return; }
+  let shown = 0;
+  $$("#new-run-forms .new-form").forEach(f => {
+    const keep = f.dataset.newKind === k.value && f.dataset.newSpace === s.value;
+    f.hidden = !keep;
+    if (keep) { shown += 1; }
+  });
+  const none = $("#new-run-none");
+  if (none) {
+    none.hidden = shown > 0;
+    none.textContent = "Nothing of that kind can start in " + s.value + ".";
+  }
+}
+function addForms(html) {
+  const box = $("#new-run-forms");
+  const s = $("#new-space");
+  if (!box || !s || !html) { return; }
+  box.insertAdjacentHTML("beforeend", html);
+  box.querySelectorAll(".new-form").forEach(f => {
+    const v = f.dataset.newSpace;
+    if (!Array.from(s.options).some(o => o.value === v)) { const o = document.createElement("option"); o.value = v; o.textContent = v; s.append(o); }
+  });
+  choose();
+}
+document.addEventListener("change", ev => {
+  if (ev.target instanceof Element && ev.target.closest("#new-kind, #new-space")) { choose(); }
+});
 let peers = null;
 function readPeers() {
   if (!peers) {
@@ -1343,11 +1508,17 @@ function readPeers() {
     peers = read("/_pigeon/console/view/peers").then(j => {
       const box = $("#waiting-cards");
       if (box && j.waiting) { box.insertAdjacentHTML("beforeend", j.waiting); }
+      const running = $("#running-items");
+      if (running && j.running) { running.insertAdjacentHTML("beforeend", j.running); }
+      const past = $("#past-days");
+      if (past && j.past) { past.insertAdjacentHTML("beforeend", j.past); regroup(); }
+      addForms(j.forms);
       (j.spaces || []).forEach(addSpace);
       const all = String($$("#waiting-cards article").length);
       $$(".switcher [data-space=\"\"] .sw-n").forEach(n => { n.textContent = all; });
       summary();
       filter();
+      rewrite();
       if (status) { status.hidden = true; }
       return j;
     });
@@ -1355,42 +1526,33 @@ function readPeers() {
   }
   return peers;
 }
-const skeleton = n => "<div class=\"card skeleton\" aria-hidden=\"true\"><span></span><span></span></div>".repeat(n);
-const decided = new Map();
-async function decidedPage(n) {
-  const sec = $("#decided");
-  const box = $("#decided-cards");
-  if (!sec || !box) { return; }
-  const now = Number(sec.dataset.page);
-  if (n < 0 || n >= Number(sec.dataset.pages) || n === now) { return; }
-  if (!decided.has(now)) { decided.set(now, { html: box.innerHTML, page: now, pages: Number(sec.dataset.pages), range: sec.querySelector(".range").textContent }); }
-  let p = decided.get(n);
-  if (!p) {
-    box.setAttribute("aria-busy", "true");
-    box.innerHTML = skeleton(Math.max(box.children.length, 1));
-    try {
-      p = await read("/_pigeon/console/view/decided?page=" + (n + 1));
-    } catch (e) {
-      box.innerHTML = decided.get(now).html;
-      box.removeAttribute("aria-busy");
-      throw e;
-    }
-    decided.set(n, p);
-  }
-  box.innerHTML = p.html;
-  box.removeAttribute("aria-busy");
-  sec.dataset.page = String(p.page);
-  sec.dataset.pages = String(p.pages);
-  sec.querySelector(".range").textContent = p.range || "";
-  sec.querySelector(".where").textContent = "Page " + (p.page + 1) + " of " + p.pages + " · older pages load when you open them";
-  const newer = sec.querySelector(".pager .btn:first-child");
-  const older = sec.querySelector(".pager .btn:last-child");
-  newer.dataset.decided = String(p.page - 1);
-  older.dataset.decided = String(p.page + 1);
-  newer.disabled = p.page === 0;
-  older.disabled = p.page + 1 >= p.pages;
-  filter();
-}
+const peersRead = () => document.body.dataset.peers === "true" ? readPeers().catch(() => null) : Promise.resolve(null);
+on("[data-past-older]", async el => {
+  const n = Number(el.dataset.pastOlder);
+  el.disabled = true;
+  try {
+    const j = await read("/_pigeon/console/view/past?page=" + (n + 1));
+    $("#past-days").insertAdjacentHTML("beforeend", j.html);
+    regroup();
+    filter();
+    el.dataset.pastOlder = String(n + 1);
+    el.hidden = !j.more;
+  } finally { el.disabled = false; }
+});
+on("[data-filter-space]", async el => pick(el.dataset.filterSpace));
+on("[data-filter-kind]", async el => { kind = el.dataset.filterKind; filter(); });
+// A run's whole view, read when its details are opened.
+document.addEventListener("toggle", ev => {
+  const d = ev.target;
+  if (!(d instanceof HTMLDetailsElement) || !d.open || d.dataset.read) { return; }
+  const run = d.dataset.runMore || d.dataset.copyMore;
+  if (!run) { return; }
+  d.dataset.read = "1";
+  const path = d.dataset.runMore ? "/_pigeon/console/view/run?run=" : "/_pigeon/console/view/import?run=";
+  const body = d.querySelector(".more-body");
+  read(path + encodeURIComponent(run)).then(j => { body.innerHTML = j.html; rewrite(body); })
+    .catch(e => { delete d.dataset.read; body.textContent = e.message; });
+}, true);
 const started = new Set();
 async function section(tab, query) {
   const panel = $("[data-panel=\"" + tab + "\"]");
@@ -1404,27 +1566,74 @@ async function section(tab, query) {
     n.textContent = String(j.count);
     h2.append(" ", n);
   }
+  // The trusted spaces' keys and secrets join this space's, in one place each.
+  if (tab === "proposers" || tab === "secrets") {
+    const p = await peersRead();
+    if (p && tab === "proposers") {
+      const rows = panel.querySelector("#proposer-rows");
+      if (rows && p.proposers) { rows.insertAdjacentHTML("beforeend", p.proposers.rows || ""); }
+      const issue = panel.querySelector("#proposer-issue");
+      if (issue && p.proposers) { issue.innerHTML = p.proposers.issue || ""; }
+    }
+    if (p && tab === "secrets" && p.secrets) { panel.querySelector("section").insertAdjacentHTML("beforeend", p.secrets); }
+  }
+  rewrite(panel);
   if (location.hash === "#settings/" + tab) { panel.scrollIntoView(); }
+}
+const dec = s => { try { return decodeURIComponent(s); } catch (e) { return s; } };
+// An old link to a run (`#hydrations/<run>`, `#hydrations/@<space>/<run>`, `#imports/<run>`)
+// opens Proposals and that run: on the timeline when it is there, else read on its own.
+function runAt() {
+  const h = location.hash;
+  const imp = h.startsWith("#imports/");
+  if (!imp && !h.startsWith("#hydrations/")) { return null; }
+  const parts = h.split("/").slice(1).map(dec);
+  if (parts[0] && parts[0].startsWith("@")) { return { space: parts[0].slice(1), run: parts[1] || "", copy: false }; }
+  return { space: "", run: parts[0] || "", copy: imp };
+}
+async function focus() {
+  const at = runAt();
+  const box = $("#run-focus");
+  if (!box) { return; }
+  if (!at || !at.run) { box.hidden = true; box.textContent = ""; return; }
+  if (at.space) { await peersRead(); }
+  const sel = "#approvals [data-run=\"" + CSS.escape(at.run) + "\"]" + (at.space ? "[data-space=\"" + CSS.escape(at.space) + "\"]" : "");
+  const el = Array.from($$(sel)).find(x => !box.contains(x));
+  if (el) {
+    box.hidden = true;
+    if (el instanceof HTMLDetailsElement) { el.open = true; }
+    el.scrollIntoView();
+    return;
+  }
+  const shown = location.hash;
+  let html = "";
+  if (at.space) {
+    const j = await peersRead();
+    const theirs = j && j.runs && j.runs[at.space];
+    html = theirs && Object.prototype.hasOwnProperty.call(theirs, at.run) ? theirs[at.run] : "";
+    if (!html) { html = "<section class=\"card\"><p class=\"empty\"></p></section>"; }
+  } else {
+    const j = await read((at.copy ? "/_pigeon/console/view/import?run=" : "/_pigeon/console/view/run?run=") + encodeURIComponent(at.run));
+    html = j.html;
+  }
+  if (location.hash !== shown) { return; }
+  box.innerHTML = "<p><a href=\"#\">&larr; Close</a></p>" + html;
+  const empty = box.querySelector(".empty");
+  if (empty) { empty.textContent = "Run " + at.run + " is not among the latest runs " + at.space + " shares."; }
+  box.hidden = false;
+  rewrite(box);
+  box.scrollIntoView();
 }
 function route() {
   const h = location.hash;
   const open = h === "#settings" || h.startsWith("#settings/");
-  const imp = h === "#hydrations" || h.startsWith("#hydrations/");
-  const cop = h === "#imports" || h.startsWith("#imports/");
   const approvals = $("#approvals");
   const settings = $("#settings");
   if (!approvals || !settings) { return; }
-  approvals.hidden = open || imp || cop;
+  approvals.hidden = open;
   settings.hidden = !open;
-  const imports = $("#hydrations");
-  if (imports) { imports.hidden = !imp; }
-  const copiesMain = $("#imports");
-  if (copiesMain) { copiesMain.hidden = !cop; }
-  const views = [["#view-proposals", !open && !imp && !cop], ["#view-hydrations", imp], ["#view-imports", cop], ["#view-settings", open]];
-  views.forEach(([id, on]) => { const a = $(id); if (a) { a.setAttribute("aria-current", on ? "page" : "false"); } });
-  if (imp) { runs().catch(e => say(e.message)); return; }
-  if (cop) { copies().catch(e => say(e.message)); return; }
-  if (!open) { return; }
+  [["#view-proposals", !open], ["#view-settings", open]].forEach(([id, on]) => { const a = $(id); if (a) { a.setAttribute("aria-current", on ? "page" : "false"); } });
+  if (!open) { focus().catch(e => say(e.message)); return; }
   $$("[data-panel]").forEach(p => {
     const tab = p.dataset.panel;
     if (started.has(tab)) { return; }
@@ -1460,8 +1669,7 @@ on("[data-proposer-add]", async el => {
   const input = el.closest(".peer-proposers").querySelector(".proposer-request");
   const r = await keyCeremony(Object.assign(peer(el), { request: input.value.trim() }));
   input.value = "";
-  say("Proposer key " + (r.id || "") + " for " + el.dataset.space + " on " + el.dataset.platform + ": " + (r.status || "added"));
-  setTimeout(() => location.reload(), 1500);
+  later("Proposer key " + (r.id || "") + " for " + el.dataset.space + " on " + el.dataset.platform + ": " + (r.status || "added"));
 });
 on("[data-proposer-revoke]", async el => {
   await keyCeremony(Object.assign(peer(el), { id: el.dataset.id }));
@@ -1469,8 +1677,6 @@ on("[data-proposer-revoke]", async el => {
 });
 on("[data-reject]", async el => { await post("/_pigeon/console/reject", { id: el.dataset.reject }); location.reload(); });
 on(".switcher [data-space]", async el => pick(el.dataset.space));
-on("[data-decided]", async el => decidedPage(Number(el.dataset.decided)));
-on("[data-tokens]", async el => section("tokens", "?page=" + (Number(el.dataset.tokens) + 1)));
 on("#add-passkey", async () => {
   const o = await post("/_pigeon/console/passkeys/begin");
   say("First, a passkey you have.");
@@ -1515,16 +1721,14 @@ on("[data-secret-set]", async el => {
   const c = await navigator.credentials.get(getOptions(o));
   const r = await post("/_pigeon/console/secrets/finish", Object.assign({ value, assertion: assertion(c) }, t));
   input.value = "";
-  say(t.slot + ": " + (r.status || "set"));
-  setTimeout(() => location.reload(), 1500);
+  later(t.slot + ": " + (r.status || "set"));
 });
 on("[data-secret-approve]", async el => {
   const id = el.dataset.secretApprove;
   const o = await post("/_pigeon/console/secrets/approve/begin", { id });
   const c = await navigator.credentials.get(getOptions(o));
   await post("/_pigeon/console/secrets/approve/finish", { id, assertion: assertion(c) });
-  say("Approved: the command line sends the value now.");
-  setTimeout(() => location.reload(), 1500);
+  later("Approved: the command line sends the value now.");
 });
 on("[data-secret-clear]", async el => {
   const row = el.closest("[data-slot]");
@@ -1537,64 +1741,10 @@ on("[data-remote-secret-approve]", async el => {
   const o = await post("/_pigeon/console/remote/secret/begin", t);
   const c = await navigator.credentials.get(getOptions(o));
   const r = await post("/_pigeon/console/remote/secret/finish", Object.assign({ assertion: assertion(c) }, t));
-  say(t.slot + " on " + t.space + ": " + (r.status || "approved") + "; the command line sends the value now.");
-  setTimeout(() => location.reload(), 1500);
+  later(t.slot + " on " + t.space + ": " + (r.status || "approved") + "; the command line sends the value now.");
 });
 on("[data-remote-secret-clear]", async el => { await post("/_pigeon/console/remote/secret/clear", remoteSlot(el)); location.reload(); });
-let runsPage = 0;
 let checked = null;
-const dec = s => { try { return decodeURIComponent(s); } catch (e) { return s; } };
-function importsAt() {
-  const parts = location.hash.split("/").slice(1).map(dec);
-  if (parts[0] && parts[0].startsWith("@")) { return { space: parts[0].slice(1), run: parts[1] || "" }; }
-  return { space: "", run: parts[0] || "" };
-}
-function tab(space) {
-  $$("#hydrations-body .tabs a").forEach(a => a.setAttribute("aria-current", a.dataset.tab === space ? "page" : "false"));
-}
-function note(box, text) {
-  const s = document.createElement("section");
-  s.className = "card";
-  const p = document.createElement("p");
-  p.className = "empty";
-  p.textContent = text;
-  s.append(p);
-  box.append(s);
-}
-async function runs() {
-  const box = $("#hydrations-body");
-  if (!box) { return; }
-  const shown = location.hash;
-  const at = importsAt();
-  const here = document.body.dataset.imports === "true";
-  const theirs = document.body.dataset.peers === "true" ? readPeers().catch(() => null) : Promise.resolve(null);
-  checked = null;
-  if (at.space || !here) {
-    const j = await theirs;
-    const tabs = (j && j.imports) || [];
-    const t = at.space ? tabs.find(x => x.space === at.space) : tabs[0];
-    if (location.hash !== shown) { return; }
-    if (t) {
-      box.innerHTML = j.tabs || "";
-      if (!at.run) { box.insertAdjacentHTML("beforeend", t.html); }
-      else if (Object.prototype.hasOwnProperty.call(t.runs, at.run)) { box.insertAdjacentHTML("beforeend", t.runs[at.run]); }
-      else { note(box, "Run " + at.run + " is not among the latest runs " + t.space + " shares."); }
-      tab(t.space);
-      return;
-    }
-    if (at.space) {
-      box.innerHTML = (j && j.tabs) || "";
-      note(box, "This console reads no hydrations of " + at.space + ".");
-      return;
-    }
-  }
-  const j = await read(at.run ? "/_pigeon/console/view/run?run=" + encodeURIComponent(at.run) : "/_pigeon/console/view/runs?page=" + (runsPage + 1));
-  if (location.hash !== shown) { return; }
-  box.innerHTML = j.html;
-  theirs.then(p => {
-    if (p && p.tabs && location.hash === shown && !box.querySelector(".tabs")) { box.insertAdjacentHTML("afterbegin", p.tabs); tab(""); }
-  });
-}
 function startForm() {
   const f = $("#run-start");
   const v = n => f.querySelector("[name=\"" + n + "\"]");
@@ -1608,10 +1758,10 @@ function startForm() {
 document.addEventListener("input", ev => {
   if (ev.target instanceof Element && ev.target.closest("#run-start")) { checked = null; const b = $("#run-propose"); if (b) { b.disabled = true; } }
 });
-on("[data-runs]", async el => { runsPage = Math.max(0, Number(el.dataset.runs)); await runs(); });
 on("#run-check", async () => {
   const r = await post("/_pigeon/console/runs/check", startForm());
   $("#run-checked").innerHTML = r.html;
+  rewrite($("#run-checked"));
   checked = r.subject;
   $("#run-propose").disabled = false;
 });
@@ -1620,54 +1770,44 @@ on("#run-propose", async () => {
   const r = await post("/_pigeon/console/proposals/write", { subject: checked, reason: startForm().reason || "hydrate from a bucket" });
   checked = null;
   $("#run-propose").disabled = true;
-  const p = document.createElement("p");
-  const a = document.createElement("a");
-  a.href = "#";
-  a.textContent = "Proposal " + r.id;
-  p.append(a, " waits for your passkey.");
-  $("#run-checked").append(p);
-  say("Proposal " + r.id + " waits for your passkey under Proposals.");
+  later("Proposal " + r.id + " waits for your passkey under Waiting for you.", 2500);
 });
 on("[data-run-stop]", async el => {
   const r = await post("/_pigeon/console/runs/stop", { run: el.dataset.runStop });
-  say("Run " + r.run + ": " + r.status);
-  await runs();
+  later("Run " + r.run + ": " + r.status);
 });
 on("[data-run-halt]", async el => {
-  const r = await post("/_pigeon/console/runs/halt", { run: el.dataset.runHalt });
-  say("Run " + r.run + ": stopped now, without the objects in hand");
-  await runs();
+  const run = el.dataset.runHalt;
+  if (el.hasAttribute("data-stop-first")) { await post("/_pigeon/console/runs/stop", { run }); }
+  const r = await post("/_pigeon/console/runs/halt", { run });
+  later("Run " + r.run + ": stopped now, without the objects in hand");
 });
 on("[data-run-abandon]", async el => {
   const r = await post("/_pigeon/console/runs/abandon", { run: el.dataset.runAbandon });
-  say("Run " + r.run + ": " + r.status);
-  await runs();
+  later("Run " + r.run + ": " + r.status);
 });
 on("[data-run-restart]", async el => {
   const r = await post("/_pigeon/console/runs/restart", { run: el.dataset.runRestart });
-  say("Proposal " + r.id + " continues run " + el.dataset.runRestart + " as " + r.run + ": approve it with your passkey under Proposals.");
+  say("Proposal " + r.id + " continues run " + el.dataset.runRestart + " as " + r.run + ": approve it with your passkey under Waiting for you.");
   setTimeout(() => { location.hash = "#"; location.reload(); }, 1500);
 });
 const remoteRun = el => ({ platform: el.dataset.platform, space: el.dataset.space, run: el.dataset.run });
 on("[data-remote-run-stop]", async el => {
   const r = await post("/_pigeon/console/remote/run/stop", remoteRun(el));
-  say("Run " + el.dataset.run + " on " + el.dataset.space + ": " + (r.status || "stopping"));
-  setTimeout(() => location.reload(), 1500);
+  later("Run " + el.dataset.run + " on " + el.dataset.space + ": " + (r.status || "stopping"));
 });
 on("[data-remote-run-halt]", async el => {
+  if (el.hasAttribute("data-stop-first")) { await post("/_pigeon/console/remote/run/stop", remoteRun(el)); }
   await post("/_pigeon/console/remote/run/halt", remoteRun(el));
-  say("Run " + el.dataset.run + " on " + el.dataset.space + ": stopped now, without the objects in hand");
-  setTimeout(() => location.reload(), 1500);
+  later("Run " + el.dataset.run + " on " + el.dataset.space + ": stopped now, without the objects in hand");
 });
 on("[data-remote-run-abandon]", async el => {
   const r = await post("/_pigeon/console/remote/run/abandon", remoteRun(el));
-  say("Run " + el.dataset.run + " on " + el.dataset.space + ": " + (r.status || "abandoned"));
-  setTimeout(() => location.reload(), 1500);
+  later("Run " + el.dataset.run + " on " + el.dataset.space + ": " + (r.status || "abandoned"));
 });
 on("[data-remote-run-restart]", async el => {
   const r = await post("/_pigeon/console/remote/run/restart", remoteRun(el));
-  say("Proposal " + r.id + " on " + el.dataset.space + " continues run " + el.dataset.run + " as " + r.run + ": approve it with your passkey under Waiting for you.");
-  setTimeout(() => location.reload(), 2500);
+  later("Proposal " + r.id + " on " + el.dataset.space + " continues run " + el.dataset.run + " as " + r.run + ": approve it with your passkey under Waiting for you.", 2500);
 });
 function remoteStart(el) {
   const box = el.closest("[data-space]");
@@ -1687,7 +1827,9 @@ document.addEventListener("input", ev => {
 on("[data-remote-run-check]", async el => {
   const { box, body } = remoteStart(el);
   const r = await post("/_pigeon/console/remote/run/check", body);
-  box.querySelector("[data-remote-run-checked]").innerHTML = r.html;
+  const out = box.querySelector("[data-remote-run-checked]");
+  out.innerHTML = r.html;
+  rewrite(out);
   box.querySelector("[data-remote-run-start]").disabled = false;
 });
 on("[data-remote-run-start]", async el => {
@@ -1697,19 +1839,9 @@ on("[data-remote-run-start]", async el => {
   const p = document.createElement("p");
   p.textContent = "Proposal " + r.id + " on " + body.space + " waits for your passkey under Waiting for you.";
   box.querySelector("[data-remote-run-checked]").append(p);
-  say(p.textContent);
-  setTimeout(() => location.reload(), 2500);
+  later(p.textContent, 2500);
 });
 let copyChecked = null;
-async function copies() {
-  const box = $("#imports-body");
-  if (!box) { return; }
-  const shown = location.hash;
-  const run = dec(location.hash.split("/")[1] || "");
-  copyChecked = null;
-  const j = await read(run ? "/_pigeon/console/view/import?run=" + encodeURIComponent(run) : "/_pigeon/console/view/imports");
-  if (location.hash === shown) { box.innerHTML = j.html; }
-}
 function copyForm() {
   const f = $("#copy-start");
   const v = n => f.querySelector("[name=\"" + n + "\"]");
@@ -1730,13 +1862,12 @@ on("#copy-propose", async () => {
   const r = await post("/_pigeon/console/proposals/write", { subject: copyChecked, reason: copyForm().reason || "copy a bucket into R2" });
   copyChecked = null;
   $("#copy-propose").disabled = true;
-  say("Proposal " + r.id + " waits for your passkey under Proposals.");
+  later("Proposal " + r.id + " waits for your passkey under Waiting for you.", 2500);
 });
 for (const [what, path] of [["stop", "stop"], ["resume", "resume"], ["abandon", "abandon"], ["compare", "compare"]]) {
   on("[data-copy-" + what + "]", async el => {
     const r = await post("/_pigeon/console/imports/" + path, { run: el.getAttribute("data-copy-" + what) });
-    say("Import " + r.run + ": " + what + " asked");
-    await copies();
+    later("Import " + r.run + ": " + what + " asked");
   });
 }
 on("[data-stop]", async el => { await post("/_pigeon/console/proposals/stop", { id: el.dataset.stop, reason: "stopped from the console" }); location.reload(); });
@@ -1756,12 +1887,20 @@ on("#grant-approve", async () => {
   const c = await navigator.credentials.get(getOptions(grantAsked.options));
   const r = await post("/_pigeon/console/grants/finish", { grant: grantAsked.grant, keys: grantAsked.keys, assertion: assertion(c) });
   grantAsked = null;
-  say("Grant " + (r.id || "") + ": kept");
-  setTimeout(() => location.reload(), 1500);
+  later("Grant " + (r.id || "") + ": kept");
 });
 on("#signout", async () => { const r = await post("/_pigeon/console/signout"); const g = r && r.gate; location.assign(typeof g === "string" && g.startsWith("/_pigeon/") ? g : "/_pigeon/gate/"); });
 window.addEventListener("hashchange", route);
 document.addEventListener("DOMContentLoaded", () => {
+  const f = $("#filters");
+  if (f) { f.hidden = false; }
+  const c = $("#new-run .choose");
+  if (c) { c.hidden = false; }
+  choose();
+  regroup();
+  filter();
+  rewrite();
+  setInterval(() => rewrite(), MIN);
   route();
   if (document.body.dataset.peers === "true") { readPeers().catch(() => {}); }
 });
@@ -1828,7 +1967,22 @@ main>*,.stack>*,.frame>*{min-width:0}
 .panel>.card{display:grid;gap:10px}.panel .card p,.panel .card h2{margin:0}
 .panel ul{margin:0;padding-left:18px}
 .panel ul:empty,.panel p:has(> output:empty){display:none}
-.peer-proposals summary{cursor:pointer;color:var(--fg-2);font-size:12px}.peer-proposals>div{margin-top:8px}
+.peer-block{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--line)}.peer-block h3{margin:0;font-size:13px}
+.filters{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip-btn{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line-strong);background:var(--card);color:var(--fg-2);font:inherit;cursor:pointer}
+.chip-btn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent);font-weight:600}.chip-btn .n{font-size:11px;font-weight:400;color:var(--muted)}
+.run{display:grid;gap:12px;min-width:0}.run .head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.run .head>.tag:last-child{margin-left:auto}
+.figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.figure{display:grid;gap:2px;align-content:start;padding:12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--raised)}.figure p{margin:0}
+.figure .big{font:600 22px/1.2 var(--font);letter-spacing:-.01em}.figure.hot{border-color:var(--orange)}.figure.hot .big,.found .hot,.found .hot b{color:var(--orange)}
+.run h4,.item-body h4{margin:0;font-size:12px;font-weight:600}
+.found{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--fg-2)}.found b{color:var(--fg);font-weight:600}
+.shards summary,.more summary{cursor:pointer;color:var(--fg-2);font-size:12px}.more-body{display:grid;gap:12px;margin-top:8px}
+.sheet{display:grid;gap:12px}.sheet>summary{list-style:none;justify-self:start;display:inline-flex;align-items:center;min-height:36px;cursor:pointer}.sheet>summary::-webkit-details-marker{display:none}
+.sheet-body,.focus,.day{display:grid;gap:12px}.day{gap:8px}.day h3{margin:0;font-size:12px;font-weight:600;color:var(--fg-2)}
+.item{border:1px solid var(--line);border-radius:var(--radius);background:var(--card);min-width:0}
+.item>summary{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;cursor:pointer;list-style:none}.item>summary::-webkit-details-marker{display:none}
+.item .what{min-width:0;overflow-wrap:anywhere}.item .when{margin-left:auto}.item-body{display:grid;gap:12px;padding:0 14px 14px}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}dt{color:var(--muted)}dd{margin:0}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:12px}
@@ -1843,7 +1997,7 @@ input{min-height:32px;padding:0 10px;border-radius:var(--radius);border:1px soli
 .tag.run-running,.tag.run-done{color:var(--green)}.tag.run-failed,.tag.run-stopping{color:var(--orange)}.run-error td{padding-top:0}
 .fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}.field{display:grid;gap:4px;font-size:12px;color:var(--fg-2)}.field.check{display:flex;align-items:center;gap:8px;grid-column:1/-1}
 .checked{margin-top:4px}
-.views.tabs{margin:0;flex-wrap:wrap}.field input[readonly]{background:transparent;border-style:dashed;color:var(--fg-2)}
+.field input[readonly]{background:transparent;border-style:dashed;color:var(--fg-2)}
 #msg{min-height:1.4em;margin:0;color:var(--fg-2)}
 @media (max-width:640px){.bar{padding:12px 16px}main{padding:24px 16px 40px}.brand{flex:1 1 100%;flex-wrap:wrap;row-gap:6px}.views{margin-left:-10px;flex-basis:100%}.panel table{display:block;overflow-x:auto;white-space:nowrap}.right{flex:1 1 100%}.switcher{min-width:0;flex:1 1 auto}.lines li{grid-template-columns:64px minmax(0,1fr);gap:8px}}
 "##

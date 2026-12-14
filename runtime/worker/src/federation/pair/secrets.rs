@@ -327,7 +327,7 @@ fn a_headless_space_s_secret_is_approved_by_its_approver_and_the_value_stays_on_
             (s.waiting[0].id.as_str(), s.waiting[0].hash.as_str()),
             (id.as_str(), hash.as_str())
         );
-        let page = pigeon_web_console::host::secrets::peer_secrets(&reads[0]);
+        let page = pigeon_web_console::host::secrets::peer_secrets(&reads[0], NOW);
         assert!(page.contains("data-remote-secret-approve"), "{page}");
 
         // A hash other than the one waiting: the passkey binds it here, home-b refuses it.

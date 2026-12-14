@@ -166,7 +166,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     /// The start form, filled from the space's `buckets.hydrate` selection, when it has one,
     /// offering the space's imported buckets as its source.
-    fn start_defaults(&self) -> Option<StartForm> {
+    pub(super) fn start_defaults(&self) -> Option<StartForm> {
         self.cfg
             .record
             .selection(pigeon_spaces_host::HYDRATE)
@@ -184,7 +184,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 
     /// The runs' view: a page of runs, each with its `status.json`, and the start form.
-    pub(super) async fn runs_view(&self, req: &Req<'_>) -> Result<Reply, Reply> {
+    pub(super) async fn runs_view(&self, req: &Req<'_>, now_ms: i64) -> Result<Reply, Reply> {
         let (runs, _) = self.runs().await.map_err(internal)?;
         self.mark("runs");
         let pages = runs.len().div_ceil(view::RUNS_PAGE).max(1);
@@ -220,11 +220,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             },
             form.as_ref(),
             self.content.is_some(),
+            now_ms,
         ))
     }
 
     /// One run's view: the run, its status, checkpoint and report.
-    pub(super) async fn run_view(&self, req: &Req<'_>) -> Result<Reply, Reply> {
+    pub(super) async fn run_view(&self, req: &Req<'_>, now_ms: i64) -> Result<Reply, Reply> {
         let run = view::run_query(req.path).ok_or_else(|| Reply::error(404, "no such run"))?;
         let q = match self.run(run).await {
             Ok(q) => q,
@@ -255,12 +256,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             let kept: Vec<RunHead<'_>> = runs.iter().map(head).collect();
             view::with_eta(&mut r, &kept);
         }
-        Ok(view::run_view(&r, rep.as_ref()))
+        Ok(view::run_view(&r, rep.as_ref(), now_ms))
     }
 
     /// Run `q`'s `status.json`; for a sharded run (plan.md T4) its shards' summed
     /// (`view::sum_status`).
-    async fn status_of(&self, q: &Queued) -> Option<manifest::Status> {
+    pub(super) async fn status_of(&self, q: &Queued) -> Option<manifest::Status> {
         let shards = q.shard_runs();
         if shards.is_empty() {
             return self
@@ -277,7 +278,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     /// A sharded run's shards as kept (plan.md T4), each with its `status.json`; none for a
     /// run of one shard, or a shard not kept yet.
-    async fn shards_of(&self, q: &Queued) -> Vec<(Queued, Option<manifest::Status>)> {
+    pub(super) async fn shards_of(&self, q: &Queued) -> Vec<(Queued, Option<manifest::Status>)> {
         let shards = q.shard_runs();
         let read: Vec<Option<(Queued, Option<manifest::Status>)>> = stream::iter(&shards)
             .map(|s| async move {
@@ -646,7 +647,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 "ok": true,
                 "run": job.run,
                 "check": answer,
-                "html": view::check_section(&job.run, &answer, job.dry_run),
+                "html": view::check_section(&job.run, &answer, job.dry_run, env.now_ms),
                 "subject": subject,
             }),
         ))
