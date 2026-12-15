@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.9.1"
+summary = "A name's web record is removed alone (0.18.3). `Step::RemoveDns` without a type, the name's web record, deleted every record at the name: its Email Routing's MX and SPF too, which the provider refuses while routing is on (1046, \"managed by Email Routing\"), and at a wildcard the MX and TXT that later steps named, whose deletes then answered 404. It now leaves a name's MX and TXT records to their own steps, and a DNS record gone already (404) is removed. Found at windy-glue retiring its old name: two runs failed at a step, the third ran."
+
+[[entry]]
 version = "0.9.0"
 breaking = true
 summary = "Tidy content buckets (spaces.plan 0.11.0). `Step::TidyBucket` is applied by `Account::tidy_bucket`: one lifecycle write of the bucket's other rules as they were read (every field, `bucket_lifecycle_raw`) and pigeon's two (`ABORT_RULE`, `STAGE_RULE`: `tidy_rules`), an older pigeon rule of the same id replaced. The read reads the lifecycle of a hydrating space's content bucket once the account holds it (`Reading::tidy_lifecycle`): `tidy` when both rules are there as written. `types::LifecycleRule` gains `abort_multipart_uploads_transition`, `delete_after` and `abort_after`; `DeleteTransition::age`."

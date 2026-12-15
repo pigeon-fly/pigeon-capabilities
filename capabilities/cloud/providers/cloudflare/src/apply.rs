@@ -115,10 +115,15 @@ pub fn calls(
                 .dns
                 .get(&name.to_ascii_lowercase())
                 .ok_or_else(|| invalid("the DNS record's id was not read"))?;
+            // Without a type, the step is the name's web record (`Step::RemoveDns`): never an
+            // MX or TXT record there, which a step of their own removes (Email Routing's, which
+            // the provider refuses to delete while it is on, by turning it off). A record gone
+            // already (removed by an earlier step or by hand) is removed.
             Ok(found
                 .iter()
                 .filter(|d| d.zone == *zone_id && d.matches(kind.as_deref(), content.as_deref()))
-                .map(|d| account.delete_dns(&d.zone, &d.id))
+                .filter(|d| kind.is_some() || !mail_kind(&d.kind))
+                .map(|d| account.delete_dns_if_there(&d.zone, &d.id))
                 .collect())
         }
         Step::AddRoute {
@@ -324,4 +329,9 @@ pub fn worker_bindings(mail_bucket: &str, step: &Step, forward_to: Option<&str>)
         });
     }
     bindings
+}
+
+/// An MX or TXT record: a name's mail, never its web record.
+fn mail_kind(kind: &str) -> bool {
+    kind.eq_ignore_ascii_case("MX") || kind.eq_ignore_ascii_case("TXT")
 }

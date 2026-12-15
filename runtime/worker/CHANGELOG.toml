@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.18.3"
+summary = "Runtime 0.18.3: the executor removes a name's web record without its MX and TXT records, which their own steps remove (Email Routing's by turning it off: the provider refuses to delete them while it is on), and a DNS record gone already is removed (cloud.cloudflare 0.9.1). No planning change: plans from 0.18.2 and itself."
+
+[[entry]]
 version = "0.18.2"
 summary = "Runtime 0.18.2: a proposal that stops lending a name for mail runs. The console planned it on a snapshot read with the record the Worker served, where the name's Email Routing was `on`; the executor read again with the proposal's record, which names none, and refused the run as changed. spaces.plan 0.11.1 plans both alike. Plans from itself only: a plan that retires no lent name's mail is the same as 0.18.1's."
 

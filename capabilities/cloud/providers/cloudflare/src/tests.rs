@@ -653,6 +653,56 @@ mod apply {
     }
 
     #[test]
+    fn a_web_record_removed_leaves_the_names_mail_and_a_record_gone_is_removed() {
+        // Found at windy-glue retiring its old name: the name's web record went with its
+        // Email Routing's MX (refused while routing is on) and, at its wildcard, with the MX a
+        // later step named (gone by then).
+        let a = Account::new(ACCOUNT);
+        let mut ids = Ids::default();
+        let dns = |id: &str, kind: &str, content: &str| DnsId {
+            zone: "zone-a".into(),
+            id: id.into(),
+            kind: kind.into(),
+            content: content.into(),
+        };
+        ids.dns.insert(
+            "rough-pear.example.test".into(),
+            vec![
+                dns("dns-web", "AAAA", "100::"),
+                dns("dns-mx", "MX", "route1.mx.cloudflare.net"),
+                dns(
+                    "dns-spf",
+                    "TXT",
+                    "\"v=spf1 include:_spf.mx.cloudflare.net ~all\"",
+                ),
+            ],
+        );
+        let web: Step = serde_json::from_value(json!({
+            "step": "remove_dns", "zone_id": "zone-a", "name": "rough-pear.example.test"
+        }))
+        .expect("a step");
+        let c = calls(&a, &Seen::default(), &ids, &web).expect("calls");
+        assert_eq!(paths(&c), ["Delete /zones/zone-a/dns_records/dns-web"]);
+        let mx: Step = serde_json::from_value(json!({
+            "step": "remove_dns", "zone_id": "zone-a", "name": "rough-pear.example.test",
+            "type": "MX", "content": "route1.mx.cloudflare.net"
+        }))
+        .expect("a step");
+        let c = calls(&a, &Seen::default(), &ids, &mx).expect("calls");
+        assert_eq!(paths(&c), ["Delete /zones/zone-a/dns_records/dns-mx"]);
+        let gone = Response::new(
+            404,
+            json!({"success": false, "errors": [{"code": 81044, "message": "Record does not exist."}], "result": null}).to_string(),
+        );
+        assert!((c[0].read)(&gone).is_ok());
+        let refused = Response::new(
+            400,
+            json!({"success": false, "errors": [{"code": 1046, "message": "This record is managed by Email Routing."}], "result": null}).to_string(),
+        );
+        assert!((c[0].read)(&refused).is_err());
+    }
+
+    #[test]
     fn email_routing_off_is_its_delete_then_each_record_left() {
         let a = Account::new(ACCOUNT);
         let mut ids = Ids::default();
