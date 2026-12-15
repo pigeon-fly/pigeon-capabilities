@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.11.1"
+summary = "A name no longer lent for mail plans alike on the snapshot and the executor's read (0.18.2). `Account::with_lent_mail` also drops the Email Routing of a name under a zone that the record does not lend for mail, as a read with that record gives it: a proposal that retires a lent name's mail, planned on a snapshot read with the record the Worker served (which named the name's routing, `on`), digested otherwise than the executor's plan after reading again with the proposal's (which names none, `absent`), and was refused as changed. The steps are the same: the name's Email Routing is turned off from its MX and SPF alone. Found at windy-glue retiring its old name."
+
+[[entry]]
 version = "0.11.0"
 breaking = true
 summary = "Tidy content buckets (0.18.0). `Step::TidyBucket { name }` keeps a hydrating space's content bucket tidy: pigeon's two lifecycle rules in it beside the bucket's others, kept as they are (multipart uploads left unfinished aborted, and objects under `ingest/stage/` deleted, after `step::TIDY_DAYS`, 3 days); destructive (`Effect::Delete`), observes `tidy:<bucket>`. `host::Made::tidy` names the bucket (the host's to set: the content bucket of a space that selects `buckets.hydrate`); `host::make` plans `ok` once `Account::tidy` holds it, else the step, after the bucket's creation. `Account::tidy`, `Account::lifecycles` (`SeenRules`: a bucket's other rules as read, to write back) and `state(\"tidy:<bucket>\")` (`tidy`, `none`, `absent`); `step::STAGE_PREFIX`. Found at damp-jazz: runs cut off left 253 GB of unfinished uploads and stages in its data bucket."

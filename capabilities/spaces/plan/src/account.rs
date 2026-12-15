@@ -313,13 +313,30 @@ impl Account {
         self.parties.iter().find(|p| p.id == id)
     }
 
-    /// The account with Email Routing for each name `record` lends for mail under a zone it
-    /// holds, as the read gives it (the name's MX and SPF, `DnsRecord::mail`; on when the zone's
-    /// DNS holds them), where the read has none. A read adds these only for the names of the
-    /// record it read with: a proposal planned on a snapshot read before a name was lent then
-    /// plans, and digests, as the executor's plan after reading with it.
+    /// The account's Email Routing as a read with `record` gives it: for each name `record`
+    /// lends for mail under a zone it holds, the name's routing (its MX and SPF,
+    /// `DnsRecord::mail`; on when the zone's DNS holds them), where the read has none; and none
+    /// for a name under a zone that `record` does not lend for mail. A read names a lent name's
+    /// routing only for the record it read with, and the executor reads again with the
+    /// proposal's record: a proposal planned on a snapshot read before a name was lent for mail,
+    /// or while it still was, then plans, and digests, as the executor's plan after reading
+    /// with it.
     pub fn with_lent_mail(&self, record: &pigeon_spaces::Record) -> Account {
         let mut a = self.clone();
+        let lent: Vec<String> = record
+            .lend
+            .iter()
+            .filter(|l| l.uses.iter().any(|u| u == "mail"))
+            .filter_map(|l| {
+                let zone = l.zone.as_deref().or(record.primary_zone())?;
+                Some(format!("{}.{zone}", l.name).to_ascii_lowercase())
+            })
+            .collect();
+        let zones: Vec<String> = a.zones.iter().map(|z| z.name.to_ascii_lowercase()).collect();
+        a.routing.retain(|r| {
+            let name = r.zone.to_ascii_lowercase();
+            zones.contains(&name) || lent.contains(&name)
+        });
         for l in record
             .lend
             .iter()

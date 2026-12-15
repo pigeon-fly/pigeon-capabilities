@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.18.2"
+summary = "Runtime 0.18.2's CLI: plans a proposal that retires a lent name's mail as the executor will (spaces.plan 0.11.1). Plans from itself only; a plan that retires no lent name's mail is the same as 0.18.1's."
+
+[[entry]]
 version = "0.18.1"
 summary = "Runtime 0.18.1's CLI: `check` refuses an outside script a site loads on the console's host unless `console_host_scripts` names it (spaces.host 0.8.0); the settings' `console_path`, `console_host_scripts` and `[[moved]]` read; the approval prompt and `status` name the console's page; a secret is set from Settings › Secrets. No planning change."
 

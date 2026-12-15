@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.18.2"
+summary = "Runtime 0.18.2: a proposal that stops lending a name for mail runs. The console planned it on a snapshot read with the record the Worker served, where the name's Email Routing was `on`; the executor read again with the proposal's record, which names none, and refused the run as changed. spaces.plan 0.11.1 plans both alike. Plans from itself only: a plan that retires no lent name's mail is the same as 0.18.1's."
+
+[[entry]]
 version = "0.18.1"
 summary = "Runtime 0.18.1 (plan.md Z): a space's console may be on its own zone's apex, a relying party like every console name, with its page at the settings' `console_path` (`/_pigeon/`, the site keeping every other path, `/console/` included); on a console host that serves the site the console's session is the site's. A name the space keeps may answer `[[moved]]`: 301 to where it moved, path and query kept, federation calls passed, an old console page sent to the new one. The console is one timeline (web.console 0.11.0): Proposals holds Waiting for you, Running now (a run in numbers, not bars) and Past activity for this space and its trusted spaces, with filters and New run; the Hydrations and Imports views are gone, their old links open Proposals; Settings keeps access; times read as words in the viewer's zone. The site's Cloudflare beacon on public pages (site 0.2.9). No planning change: plans from 0.18.0 and itself."
 

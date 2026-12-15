@@ -729,6 +729,29 @@ fn a_name_off_mail_is_turned_off_from_its_records_alone() {
 }
 
 #[test]
+fn a_name_off_mail_plans_alike_on_the_read_from_before_and_the_executors() {
+    // The snapshot a proposal is planned on was read with the record the Worker served, which
+    // still lends the name for mail, so it names the name's Email Routing; the executor reads
+    // again with the proposal's record, which does not. Both plan, and digest, alike.
+    let mut w = zone_lender_today();
+    w.settle();
+    let host = "soft-plum.example-b.test";
+    assert!(w.account.routing_of(host).is_some_and(|r| r.enabled));
+    w.record
+        .lend
+        .iter_mut()
+        .find(|l| l.name == "soft-plum")
+        .unwrap()
+        .uses = vec!["site".into()];
+    let before = w.plan();
+    w.account.routing.retain(|r| r.zone != host);
+    let executors = w.plan();
+    assert!(routing_off(&before, host, "zone-b"), "{:#?}", before.lines);
+    assert_eq!(before.lines, executors.lines);
+    assert_eq!(before.digest, executors.digest);
+}
+
+#[test]
 fn email_routing_pigeon_did_not_turn_on_is_never_turned_off() {
     let mut w = zone_lender_today();
     w.settle();
