@@ -246,6 +246,14 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   plans the latter). A plan that retires no lent name's mail is the same: the 0.18.1 and 0.18.2
   `pigeon` planned windy-glue (5d1f5f8), pigeon-fly (72859f8) and damp-jazz (759374a) against
   one snapshot each, no changes and the same digest.
+- 0.18.3 plans from 0.18.2 and itself (cloud.cloudflare 0.9.1 changes how a step applies, not a
+  plan): a DNS removal without a type deletes the name's web record alone, leaving its MX and TXT
+  records to their own steps, and a DNS record gone already is removed. windy-glue's retirement of
+  its old name failed twice on it: at the wildcard, the web removal took the MX that the next
+  step named (404); at the name, it reached Email Routing's MX, which the provider refuses to
+  delete while routing is on (1046). The 0.18.2 and 0.18.3 `pigeon` planned windy-glue
+  (9cf744e), pigeon-fly (72859f8) and damp-jazz (759374a) against one snapshot each: no changes
+  and the same digest.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -317,3 +325,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.18.0 | `sha256:8d883c6fb97fdea5b2634bf6239071cbf52bd4f7cd4fff6e77cbe0253eb2c748` |
 | 0.18.1 | `sha256:beb4f47fe4e4c550e50d02e0336dbe8bf8e77d610e3b8751c565271d9f242648` |
 | 0.18.2 | `sha256:3471757189818dee18ac9a7e9fc7f2ba562fce4f85330e48dde0cf785a4c732a` |
+| 0.18.3 | `sha256:a2b86e89274315b2c1a36cdf4c7eb098ce8055cad2dc4a08a406d451fa4f8336` |
