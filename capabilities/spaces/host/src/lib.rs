@@ -658,6 +658,7 @@ impl Space {
                 .map(|b| plan_host::Imports {
                     bound: b.imported.clone(),
                     expiring: b.expiring.clone(),
+                    retiring: b.retiring.clone(),
                 })
                 .unwrap_or_default(),
             site,

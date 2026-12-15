@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.19.0"
+summary = "Runtime 0.19.0's CLI: `[buckets] retiring` (plan.md W, rollout 5): `check` reads it; `plan` and `propose` delete a bucket the space made and no longer binds in two proposals (spaces 0.14.0, spaces.plan 0.12.0). Plans from itself only; a space without `retiring` plans as with 0.18.3."
+
+[[entry]]
 version = "0.18.3"
 summary = "Runtime 0.18.3's CLI: `apply` removes a name's web record without its MX and TXT records, and a DNS record gone already is removed (cloud.cloudflare 0.9.1). No planning change."
 

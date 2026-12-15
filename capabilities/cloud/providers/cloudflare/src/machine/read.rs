@@ -94,11 +94,18 @@ pub fn read(
         let rules = cx.call(api.bucket_lock(audit), key)?;
         r.lock(audit, rules);
     }
-    // The lifecycle of each imported bucket being removed (plan.md S5), once it is there.
+    // The lifecycle of each imported bucket being removed (plan.md S5), and of each bucket
+    // being deleted (plan.md W, rollout 5), once it is there.
     let expiring = settings
         .buckets
         .as_ref()
-        .map(|b| b.expiring.clone())
+        .map(|b| {
+            b.expiring
+                .iter()
+                .chain(&b.retiring)
+                .cloned()
+                .collect::<Vec<_>>()
+        })
         .unwrap_or_default();
     for bucket in expiring {
         if r.account.buckets.contains(&bucket) {

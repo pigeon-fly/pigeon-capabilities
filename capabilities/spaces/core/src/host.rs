@@ -309,6 +309,13 @@ pub struct Buckets {
     /// done, and may be left out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expiring: Vec<String>,
+    /// Buckets the space made and no longer binds, being deleted (plan.md W, rollout 5), in two
+    /// proposals: the first gives each a lifecycle rule that expires every object after a day;
+    /// the second, once the rule is seen, deletes the bucket (R2 deletes only an empty one).
+    /// Only a bucket the space's ledger holds is deleted. Named here and gone from the
+    /// account, it is done, and may be left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retiring: Vec<String>,
     /// Read from the old pair (`public`, and `gated` if named): `site` is `public`'s bucket,
     /// and `gated`'s is no longer bound. Never written back.
     #[serde(skip)]
@@ -346,6 +353,8 @@ struct BucketsText {
     imported: Vec<String>,
     #[serde(default)]
     expiring: Vec<String>,
+    #[serde(default)]
+    retiring: Vec<String>,
 }
 
 /// What [`Buckets`] says to settings that name `site` beside `public` or `gated`, or `gated`
@@ -377,6 +386,7 @@ impl TryFrom<BucketsText> for Buckets {
             former,
             imported: t.imported,
             expiring: t.expiring,
+            retiring: t.retiring,
         })
     }
 }
@@ -800,7 +810,11 @@ impl HostSettings {
                         ));
                     }
                 }
-                for (what, list) in [("imported", &b.imported), ("expiring", &b.expiring)] {
+                for (what, list) in [
+                    ("imported", &b.imported),
+                    ("expiring", &b.expiring),
+                    ("retiring", &b.retiring),
+                ] {
                     for (i, name) in list.iter().enumerate() {
                         if !is_bucket_name(name) {
                             err(format!(
@@ -814,6 +828,13 @@ impl HostSettings {
                             ));
                         } else if list[..i].contains(name) {
                             err(format!("[buckets] {what} names `{name}` twice"));
+                        } else if what == "retiring"
+                            && (b.imported.contains(name) || b.expiring.contains(name))
+                        {
+                            err(format!(
+                                "[buckets] retiring names the imported bucket `{name}`: an \
+                                 imported bucket is removed through `expiring`"
+                            ));
                         }
                     }
                 }

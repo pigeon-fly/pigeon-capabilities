@@ -459,11 +459,13 @@ impl Made<'_> {
 }
 
 /// The space's imported buckets (plan.md S5): `[buckets] imported`, bound to the Worker in
-/// this order, and `[buckets] expiring`, being removed.
+/// this order, and `[buckets] expiring`, being removed; and the buckets it made and no longer
+/// binds, being deleted (`[buckets] retiring`, plan.md W, rollout 5).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Imports {
     pub bound: Vec<String>,
     pub expiring: Vec<String>,
+    pub retiring: Vec<String>,
 }
 
 /// Makes the plan.
@@ -633,6 +635,30 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
         }));
     }
 
+    // The buckets the space made and no longer binds, being deleted (plan.md W, rollout 5), in two
+    // proposals as an imported bucket is: a rule that expires every object in a day, then,
+    // once the rule is seen, the delete. Only a bucket the space's ledger holds: the plan
+    // never deletes one it did not make.
+    for name in &m.imports.retiring {
+        removals.push(HostStep::Space(if !has(name) {
+            Step::Ok {
+                what: "deleted bucket".into(),
+                name: name.clone(),
+            }
+        } else if !m.ledger.buckets.iter().any(|b| b == name) {
+            Step::Blocked {
+                why: format!(
+                    "bucket {name} is not one this space made: a plan deletes only a bucket \
+                     its ledger holds"
+                ),
+            }
+        } else if expires(name) {
+            Step::DeleteBucket { name: name.clone() }
+        } else {
+            Step::ExpireBucket { name: name.clone() }
+        }));
+    }
+
     // The publish.
     let publish = match (r.sites.first(), m.site) {
         (Some(s), Some(built)) => {
@@ -705,6 +731,12 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
         if !placed && is_worker(&s) {
             steps.append(&mut extra);
             placed = true;
+        }
+        // A bucket being deleted is planned below, not kept.
+        if matches!(&s, Step::Keep { what, name, .. }
+            if what == "bucket" && m.imports.retiring.contains(name))
+        {
+            continue;
         }
         steps.push(HostStep::Space(s));
     }

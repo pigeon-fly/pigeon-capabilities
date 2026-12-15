@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.9.2"
+summary = "The read reads the lifecycle of each bucket `[buckets] retiring` names, as of each `expiring` one (plan.md W, rollout 5): a plan deletes it once its rule is seen."
+
+[[entry]]
 version = "0.9.1"
 summary = "A name's web record is removed alone (0.18.3). `Step::RemoveDns` without a type, the name's web record, deleted every record at the name: its Email Routing's MX and SPF too, which the provider refuses while routing is on (1046, \"managed by Email Routing\"), and at a wildcard the MX and TXT that later steps named, whose deletes then answered 404. It now leaves a name's MX and TXT records to their own steps, and a DNS record gone already (404) is removed. Found at windy-glue retiring its old name: two runs failed at a step, the third ran."
 

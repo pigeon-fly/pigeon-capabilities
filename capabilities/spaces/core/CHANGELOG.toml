@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.14.0"
+breaking = true
+summary = "Retiring buckets (plan.md W, rollout 5, runtime 0.19.0). `Buckets::retiring` (`[buckets] retiring`): buckets the space made and no longer binds, being deleted in two proposals, a lifecycle rule that expires every object, then the delete. Checked as `imported` and `expiring` are (a bucket's name, never a role's bucket, never twice), and never an imported bucket, which `expiring` removes. Without it the settings read and write as before."
+migration = "Rust callers building `host::Buckets` add `retiring: Vec::new()`."
+
+[[entry]]
 version = "0.13.0"
 breaking = true
 summary = "The console on a zone's apex beside the site (host settings, all optional): `console_path`, the console page's path; `console_host_scripts`, outside script origins a site on one of the console's names may load; `[[moved]]` (`Moved`, `to_host`, `to_origin`), a name of the space that answers `301` to where it moved. Unset, settings read, write and plan exactly as before; `spaces.host` checks them against the record."

@@ -332,7 +332,11 @@ impl Account {
                 Some(format!("{}.{zone}", l.name).to_ascii_lowercase())
             })
             .collect();
-        let zones: Vec<String> = a.zones.iter().map(|z| z.name.to_ascii_lowercase()).collect();
+        let zones: Vec<String> = a
+            .zones
+            .iter()
+            .map(|z| z.name.to_ascii_lowercase())
+            .collect();
         a.routing.retain(|r| {
             let name = r.zone.to_ascii_lowercase();
             zones.contains(&name) || lent.contains(&name)
@@ -432,7 +436,8 @@ impl Account {
                 Some(_) => "none".into(),
                 None => absent(),
             },
-            // An imported bucket being removed (plan.md S5): `expire` once its rule is seen.
+            // An imported bucket being removed (plan.md S5), or a bucket being deleted (plan.md W, rollout 5):
+            // `expire` once its rule is seen.
             "lifecycle" => {
                 if !self.buckets.iter().any(|b| b == name) {
                     absent()
@@ -603,7 +608,10 @@ impl Ledger {
             // A lock is a setting of a bucket pigeon made: the ledger already holds it.
             S::LockBucket { .. } => {}
             // An imported bucket is the account's, never pigeon's (plan.md S5).
-            S::ExpireBucket { .. } | S::DeleteBucket { .. } => {}
+            S::ExpireBucket { .. } => {}
+            // A bucket the space made, deleted (plan.md W, rollout 5), leaves the ledger; an imported one
+            // was never in it.
+            S::DeleteBucket { name } => drop(&mut l.buckets, name),
             // A bucket's lifecycle is a setting of it, as its lock is.
             S::TidyBucket { .. } => {}
             S::EnableWorkersDev { name } => add(&mut l.workers_dev, name),

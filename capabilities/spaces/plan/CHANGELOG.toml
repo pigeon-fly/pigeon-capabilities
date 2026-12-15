@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.12.0"
+breaking = true
+summary = "Retiring buckets (plan.md W, rollout 5, runtime 0.19.0). `host::Imports::retiring` names buckets the space made and no longer binds, being deleted: `host::make` plans `ExpireBucket` for each until its rule is seen, then `DeleteBucket`, then `ok deleted bucket` once it is gone, after the Worker's upload; one the ledger does not hold is blocked, never expired. Such a bucket is no longer kept (`keep bucket`). `Ledger::after` drops a bucket on `DeleteBucket` (an imported one was never in it). A space that names none plans the same steps and digests as before."
+migration = "Rust callers building `host::Imports` add `retiring: vec![]` (or the buckets to delete)."
+
+[[entry]]
 version = "0.11.1"
 summary = "A name no longer lent for mail plans alike on the snapshot and the executor's read (0.18.2). `Account::with_lent_mail` also drops the Email Routing of a name under a zone that the record does not lend for mail, as a read with that record gives it: a proposal that retires a lent name's mail, planned on a snapshot read with the record the Worker served (which named the name's routing, `on`), digested otherwise than the executor's plan after reading again with the proposal's (which names none, `absent`), and was refused as changed. The steps are the same: the name's Email Routing is turned off from its MX and SPF alone. Found at windy-glue retiring its old name."
 

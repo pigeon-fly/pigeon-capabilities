@@ -499,6 +499,41 @@ fn imported_buckets_are_named_apart_from_the_roles() {
     }
 }
 
+/// plan.md W, rollout 5: `[buckets] retiring` names buckets the space made and no longer binds, being deleted.
+/// Never a role's bucket, never an imported one, never twice; read and written back as it was.
+#[test]
+fn retiring_buckets_are_named_apart_from_the_roles_and_the_imported() {
+    let with = BY_ROLE.replace(
+        "audit = \"rough-pear-data-audit\"",
+        "audit = \"rough-pear-data-audit\"\nimported = [\"old-archive\"]\nretiring = [\"rough-pear-gated-site\"]",
+    );
+    let s = HostSettings::parse(PATH, &with).expect("settings");
+    let b = s.buckets.as_ref().expect("buckets");
+    assert_eq!(b.retiring, ["rough-pear-gated-site"]);
+    assert_eq!(b.role("rough-pear-gated-site"), None);
+    assert!(
+        !s.host_buckets([])
+            .contains(&"rough-pear-gated-site".to_owned())
+    );
+    let again = HostSettings::parse(PATH, &s.to_toml().expect("toml")).expect("round trip");
+    assert_eq!(again, s);
+    let without = HostSettings::parse(PATH, BY_ROLE).expect("settings");
+    assert!(without.buckets.as_ref().unwrap().retiring.is_empty());
+
+    for (bad, says) in [
+        ("[\"rough-pear-data\"]", "names the data bucket"),
+        ("[\"old-archive\"]", "names the imported bucket"),
+        (
+            "[\"rough-pear-gated-site\", \"rough-pear-gated-site\"]",
+            "names `rough-pear-gated-site` twice",
+        ),
+    ] {
+        let t = with.replace("[\"rough-pear-gated-site\"]", bad);
+        let e = HostSettings::parse(PATH, &t).expect_err(bad);
+        assert!(e.to_string().contains(says), "{e}");
+    }
+}
+
 /// The console on the zone's apex (`console_path`, `console_host_scripts`, `[[moved]]`): read,
 /// written and read back alike; settings without them write exactly as they did.
 #[test]

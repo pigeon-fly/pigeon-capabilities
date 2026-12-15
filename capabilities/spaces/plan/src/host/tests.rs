@@ -900,7 +900,14 @@ fn migration_tags_hold_the_classes_made_before_them() {
 /// The plan of `World::new()`'s account holding `buckets`, `expiring` of them expiring, for a
 /// space importing from `imports`.
 fn imports_plan(buckets: &[&str], expiring: &[&str], imports: Imports) -> HostPlan {
+    retiring_plan(buckets, expiring, &[], imports)
+}
+
+fn retiring_plan(buckets: &[&str], expiring: &[&str], made: &[&str], imports: Imports) -> HostPlan {
     let mut w = World::new();
+    w.ledger
+        .buckets
+        .extend(made.iter().map(|b| (*b).to_owned()));
     w.account.buckets = buckets.iter().map(|b| (*b).to_owned()).collect();
     w.account.expiring = expiring.iter().map(|b| (*b).to_owned()).collect();
     let r = record();
@@ -960,6 +967,7 @@ fn an_imported_bucket_is_bound_and_never_made() {
     let imports = Imports {
         bound: vec!["old-archive".into()],
         expiring: vec![],
+        retiring: vec![],
     };
     let p = imports_plan(&["old-archive"], &[], imports.clone());
     assert_eq!(bound(&p), ["old-archive"]);
@@ -996,6 +1004,7 @@ fn an_imported_bucket_is_removed_in_two_proposals() {
     let first = Imports {
         bound: vec!["old-archive".into()],
         expiring: vec!["old-archive".into()],
+        retiring: vec![],
     };
     let p = imports_plan(&["old-archive"], &[], first.clone());
     assert_eq!(bound(&p), ["old-archive"]);
@@ -1016,6 +1025,7 @@ fn an_imported_bucket_is_removed_in_two_proposals() {
     let second = Imports {
         bound: vec![],
         expiring: vec!["old-archive".into()],
+        retiring: vec![],
     };
     let p = imports_plan(&["old-archive"], &["old-archive"], second.clone());
     assert!(bound(&p).is_empty(), "unbound");
@@ -1038,4 +1048,82 @@ fn an_imported_bucket_is_removed_in_two_proposals() {
         what: "deleted bucket".into(),
         name: "old-archive".into()
     }));
+}
+
+/// plan.md W, rollout 5: a bucket the space made and no longer binds is deleted in two proposals, as an
+/// imported one is: a rule that expires every object, then, once the rule is seen, the delete.
+/// It is no longer kept, and once gone it is done. One the space did not make is never deleted.
+#[test]
+fn a_bucket_the_space_made_is_retired_in_two_proposals() {
+    let retiring = Imports {
+        bound: vec![],
+        expiring: vec![],
+        retiring: vec!["host-a-gated-site".into()],
+    };
+    let kept = |p: &HostPlan| {
+        space_steps(p)
+            .iter()
+            .any(|s| matches!(s, Step::Keep { what, name, .. } if what == "bucket" && name == "host-a-gated-site"))
+    };
+    // Before: made, unbound, kept.
+    let p = retiring_plan(
+        &["host-a-gated-site"],
+        &[],
+        &["host-a-gated-site"],
+        Imports::default(),
+    );
+    assert!(kept(&p), "{:#?}", p.lines);
+
+    let p = retiring_plan(
+        &["host-a-gated-site"],
+        &[],
+        &["host-a-gated-site"],
+        retiring.clone(),
+    );
+    let steps = space_steps(&p);
+    assert!(!kept(&p), "{:#?}", p.lines);
+    assert!(steps.contains(&Step::ExpireBucket {
+        name: "host-a-gated-site".into()
+    }));
+    assert!(!steps.iter().any(|s| matches!(s, Step::DeleteBucket { .. })));
+    assert!(bound(&p).is_empty());
+
+    let p = retiring_plan(
+        &["host-a-gated-site"],
+        &["host-a-gated-site"],
+        &["host-a-gated-site"],
+        retiring.clone(),
+    );
+    let steps = space_steps(&p);
+    assert!(steps.contains(&Step::DeleteBucket {
+        name: "host-a-gated-site".into()
+    }));
+    assert!(!steps.iter().any(|s| matches!(s, Step::ExpireBucket { .. })));
+
+    let p = retiring_plan(&[], &[], &["host-a-gated-site"], retiring.clone());
+    assert!(space_steps(&p).contains(&Step::Ok {
+        what: "deleted bucket".into(),
+        name: "host-a-gated-site".into()
+    }));
+
+    // Not the space's: blocked, never expired.
+    let p = retiring_plan(&["host-a-gated-site"], &[], &[], retiring);
+    let steps = space_steps(&p);
+    assert!(
+        steps
+            .iter()
+            .any(|s| matches!(s, Step::Blocked { why } if why.contains("not one this space made")))
+    );
+    assert!(!steps.iter().any(|s| matches!(s, Step::ExpireBucket { .. })));
+}
+
+/// plan.md W, rollout 5: a deleted bucket leaves the ledger.
+#[test]
+fn a_deleted_bucket_leaves_the_ledger() {
+    let mut l = crate::Ledger::default();
+    l.buckets.push("host-a-gated-site".into());
+    let l = l.after(&Step::DeleteBucket {
+        name: "host-a-gated-site".into(),
+    });
+    assert!(l.buckets.is_empty());
 }

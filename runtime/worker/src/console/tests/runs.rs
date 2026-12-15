@@ -54,6 +54,7 @@ fn import_config() -> Config {
         former: None,
         imported: Vec::new(),
         expiring: Vec::new(),
+        retiring: Vec::new(),
     });
     cfg
 }
