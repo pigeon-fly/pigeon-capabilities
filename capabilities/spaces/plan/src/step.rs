@@ -478,11 +478,11 @@ impl Step {
                 None => format!("lock bucket {name}: nothing in it ever overwritten or deleted"),
             },
             Step::ExpireBucket { name } => format!(
-                "expire imported bucket {name}: every object in it deleted a day after it was \
-                 written, so a later proposal can delete the bucket"
+                "expire bucket {name}: every object in it deleted a day after it was written, \
+                 so a later proposal can delete the bucket"
             ),
             Step::DeleteBucket { name } => {
-                format!("delete imported bucket {name}, no longer bound and its objects expired")
+                format!("delete bucket {name}, no longer bound and its objects expired")
             }
             Step::TidyBucket { name } => format!(
                 "tidy bucket {name}: unfinished uploads aborted and ingest/stage/ \
