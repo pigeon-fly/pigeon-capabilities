@@ -254,6 +254,14 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   delete while routing is on (1046). The 0.18.2 and 0.18.3 `pigeon` planned windy-glue
   (9cf744e), pigeon-fly (72859f8) and damp-jazz (759374a) against one snapshot each: no changes
   and the same digest.
+- 0.19.0 plans from itself only (spaces 0.14.0, spaces.plan 0.12.0, cloud.cloudflare 0.9.2):
+  `[buckets] retiring` deletes buckets the space made and no longer binds, for plan.md W's
+  rollout step 5 (each space's old `<space>-public-site` and `<space>-gated-site`). As an
+  imported bucket is removed, in two proposals: a lifecycle rule that expires every object, then,
+  once the rule is read, the delete. A bucket the ledger does not hold is blocked, never expired;
+  a deleted one leaves the ledger. A space without `retiring` plans as before: the 0.18.3 and
+  0.19.0 `pigeon` planned windy-glue (9cf744e), pigeon-fly (72859f8) and damp-jazz (759374a)
+  against one snapshot each, no changes and the same digest.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -326,3 +334,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.18.1 | `sha256:beb4f47fe4e4c550e50d02e0336dbe8bf8e77d610e3b8751c565271d9f242648` |
 | 0.18.2 | `sha256:3471757189818dee18ac9a7e9fc7f2ba562fce4f85330e48dde0cf785a4c732a` |
 | 0.18.3 | `sha256:a2b86e89274315b2c1a36cdf4c7eb098ce8055cad2dc4a08a406d451fa4f8336` |
+| 0.19.0 | `sha256:5a32d5027725afdd171d9252b82031b3398470ed9dc04b2b81de2bda2b2a86b3` |
