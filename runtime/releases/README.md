@@ -238,6 +238,14 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   (94a7398) against one snapshot each: no changes and the same digest, pigeon-fly's once the
   0.18.0 `pigeon` was built with site's version set to 0.2.9 (as for 0.7.1, the manifest names
   it; the files are the same).
+- 0.18.2 plans from itself only (spaces.plan 0.11.1): a proposal that stops lending a name for
+  mail runs. Its plan, made on a snapshot read with the record the Worker served, named the
+  name's Email Routing `on`; the executor reads again with the proposal's record, which names
+  none, so it digested otherwise and refused the run as changed. Found at windy-glue retiring
+  its old name (approved v1:10afb73c…2235, the executor's v1:5ce88987…1fe8; the 0.18.2 `pigeon`
+  plans the latter). A plan that retires no lent name's mail is the same: the 0.18.1 and 0.18.2
+  `pigeon` planned windy-glue (5d1f5f8), pigeon-fly (72859f8) and damp-jazz (759374a) against
+  one snapshot each, no changes and the same digest.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -308,3 +316,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.17.15 | `sha256:94566be08ef60d4c09f77802c7e2afb30eec28a69de029c6cbad4ed121b66b44` |
 | 0.18.0 | `sha256:8d883c6fb97fdea5b2634bf6239071cbf52bd4f7cd4fff6e77cbe0253eb2c748` |
 | 0.18.1 | `sha256:beb4f47fe4e4c550e50d02e0336dbe8bf8e77d610e3b8751c565271d9f242648` |
+| 0.18.2 | `sha256:3471757189818dee18ac9a7e9fc7f2ba562fce4f85330e48dde0cf785a4c732a` |
