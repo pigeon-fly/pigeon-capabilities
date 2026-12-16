@@ -21,6 +21,9 @@ serde_json.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+# Its zip verdict, kept in buckets.read (a part: a job is never a dependency), checked here
+# against this crate's own constants (tests/read_verdict.rs).
+pigeon-buckets-read.workspace = true
 pigeon-kit-testing.workspace = true
 
 [lints]

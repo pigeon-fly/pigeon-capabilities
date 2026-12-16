@@ -1,0 +1,18 @@
+{
+  "summary": "Terms naming no bucket, a denied prefix and eight days are refused, each where it is.",
+  "tool": "check",
+  "input": {
+    "terms": {
+      "space": "home-a",
+      "grant": "read-1",
+      "key": "a1b2c3d4e5f6",
+      "buckets": [],
+      "prefixes": ["_pigeon/"],
+      "actions": ["list"],
+      "minutes": 11520
+    }
+  },
+  "expect": {
+    "problems": ["buckets.read.terms", "buckets.read.terms", "buckets.read.terms"]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "summary": "Good terms, when they end a day after an approval, and their lines.",
+  "tool": "check",
+  "input": {
+    "terms": {
+      "space": "home-a",
+      "grant": "read-1",
+      "key": "a1b2c3d4e5f6",
+      "buckets": [{ "role": "imported" }],
+      "actions": ["list", "head", "zip"]
+    },
+    "approved_ms": 1764842400000
+  },
+  "expect": {
+    "output": {
+      "ok": true,
+      "ends_ms": 1764928800000
+    }
+  }
+}

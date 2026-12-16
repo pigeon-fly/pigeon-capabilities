@@ -1,0 +1,22 @@
+[package]
+name = "pigeon-buckets-read"
+description = "Reads of a space's bound buckets for a proposer key, under a grant its owner approved: list, head, a zip's directory, and bytes when named; never the runtime's own keys, mail or private pages."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-content-archive.workspace = true
+pigeon-kit.workspace = true
+pigeon-transfer.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

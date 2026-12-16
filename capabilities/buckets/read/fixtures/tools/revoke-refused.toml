@@ -1,0 +1,6 @@
+summary = "A revocation with no space and a bad grant id is refused."
+tool = "revoke"
+input = { space = "", grant = "Not A Grant" }
+
+[expect]
+problems = ["buckets.read.terms", "buckets.read.terms"]

@@ -1,0 +1,6 @@
+summary = "A revocation is one subject, addressed to the space's buckets.read revoke."
+tool = "revoke"
+input = { space = "home-a", grant = "read-1" }
+
+[expect]
+output = { subjects = [{ to = { space = { id = "home-a" }, capability = "buckets.read", tool = "revoke" } }] }
