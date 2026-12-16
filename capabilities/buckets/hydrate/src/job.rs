@@ -126,8 +126,10 @@ impl<'de> Deserialize<'de> for ReopenKeptArchives {
             Wire::Bool(false) => Ok(Self::Off),
             Wire::Bool(true) => Ok(Self::Incomplete),
             Wire::Text(s) if s == "all" => Ok(Self::All),
+            // `true` by the name the plan gives it (plan.md X): the zips kept whole, flagged.
+            Wire::Text(s) if s == "flagged" => Ok(Self::Incomplete),
             Wire::Text(_) => Err(serde::de::Error::custom(
-                "reopen_kept_archives must be true, false, or \"all\"",
+                "reopen_kept_archives must be true, false, \"flagged\" or \"all\"",
             )),
         }
     }

@@ -10,6 +10,10 @@
 //!   flags on the zip's own line.
 //! - [`directory`] and [`zip::member`]: a zip held in memory read, its directory as entries
 //!   and one member inflated under a bound, its CRC-32 checked.
+//! - [`tail`], [`end64`], [`entries`], [`data_at`] and [`Inflate`]: a zip of any size read by
+//!   ranges (plan.md X): its end (ZIP64 too), its directory a page at a time, and each member
+//!   inflated as a stream (stored, deflate, Deflate64); [`plan_page`] walks a page and
+//!   [`Signs`] classifies a directory read in pages.
 //! - [`fate`] and [`holds`]: whether a decided file is opened, kept whole or waits on its
 //!   members.
 #![forbid(unsafe_code)]
@@ -21,11 +25,16 @@ pub mod limits;
 pub mod walk;
 pub mod zip;
 
-pub use container::{Classified, Container, NotOpened, NotOpenedReason, classify, extension};
+pub use container::{
+    Classified, Container, NotOpened, NotOpenedReason, Signs, classify, extension,
+};
 pub use fate::{Facts, Fate, fate, holds, zip_fate};
 pub use limits::{Budget, EXPANSION_FACTOR, Entry, Flag, Limits, escape_name, safe_path};
-pub use walk::{Member, Raw, Walk, entry, largest_member, over_scratch, plan};
-pub use zip::{Directory, Located, crc32, directory};
+pub use walk::{Member, Raw, Walk, entry, largest_member, over_scratch, plan, plan_page};
+pub use zip::{
+    Directory, End, Inflate, Located, Summing, Tail, crc32, crc32_update, data_at, directory,
+    end64, entries, mimetype_of, tail,
+};
 
 use pigeon_content::Verdict;
 use pigeon_kit::declare::code;

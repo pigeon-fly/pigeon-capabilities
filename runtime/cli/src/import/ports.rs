@@ -21,6 +21,9 @@ pub trait Content {
     /// The object's size and its `sha256` / `blake3` metadata, if anything is at `key`.
     async fn head(&self, key: &str) -> Result<Option<Head>, String>;
     async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String>;
+    /// `length` bytes of `key` from `offset` (fewer at its end, none past it): a zip stored
+    /// already, read by ranges (plan.md X).
+    async fn read(&self, key: &str, offset: u64, length: u64) -> Result<Vec<u8>, String>;
     /// Writes `bytes` at `key` only if nothing is there: false when something is. With
     /// `sha256`, the object carries it as metadata, and it must be the bytes'; with `blake3`,
     /// the object carries that too.

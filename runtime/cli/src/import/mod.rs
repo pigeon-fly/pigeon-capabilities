@@ -20,7 +20,9 @@
 //! - **Zips.** `open` keeps a zip held in memory ([`Zip`]) with its directory
 //!   (`content.archive::zip`) beside the member in hand; a member's `stage` inflates it from
 //!   there and hashes it as an object, and its `put` writes it. A zip this process lost (a run
-//!   resumed mid-walk) is read again from the source.
+//!   resumed mid-walk) is read again from the source. A zip over [`Host::chunk`] (plan.md X)
+//!   is read by ranges (`directory`, `stage_member`): from its blob, its file, or the source,
+//!   each member inflated as a stream and, when large, written to a file in the run's folder.
 //! - **The index** ([`state::IndexFile`]): what the space holds of each source key, kept by this
 //!   machine as JSON lines, updated from each manifest part written (not in a dry run), so a
 //!   second run over an unchanged source records every object `unchanged`. It is this machine's,
@@ -53,10 +55,12 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use pigeon_buckets_hydrate::{
-    Answer, Ask, Effect, File, Import, JobSpec, MAX_IDLE_MS, Outcome, SourceSpec,
+    Answer, Ask, DirAt, Effect, File, Import, JobSpec, MAX_IDLE_MS, Outcome, RangedRef, SourceSpec,
+    Spot, ZipRef,
 };
 use pigeon_content::{Blake3, Kind, Known, Metrics, Verdict, simhash, sniff, valid_sha256};
 use pigeon_content_archive::Directory;
+use pigeon_content_archive::zip::{self as zips, Inflate, Summing, Tail};
 use pigeon_content_manifest::Report;
 use pigeon_kit::machine::{Common, Offered, Reply, Resume, decide_resume};
 use pigeon_kit::problem::Code;
@@ -122,11 +126,23 @@ fn member_from(key: &str, index: u64) -> String {
     format!("{key}\0{index}")
 }
 
+/// How a member of a zip read by ranges is named (plan.md X): its top zip's key and its
+/// chain; a top zip's member is named as one held whole is.
+fn ranged_from(key: &str, chain: &[u64]) -> String {
+    let place: Vec<String> = chain.iter().map(u64::to_string).collect();
+    format!("{key}\0{}", place.join("."))
+}
+
+/// The directory entries a page of a zip read by ranges holds at most (plan.md X).
+pub const PAGE_ENTRIES: usize = 500;
+
 /// What a `put` writes: an object staged from its key, or a member of the zip at a key.
 #[derive(Clone, Copy, Debug)]
 enum Held<'a> {
     Object(&'a str),
     Member(&'a str, u64),
+    /// A member of a zip read by ranges (plan.md X).
+    Ranged(&'a RangedRef),
 }
 
 impl Held<'_> {
@@ -134,6 +150,7 @@ impl Held<'_> {
     fn key(&self) -> &str {
         match self {
             Held::Object(k) | Held::Member(k, _) => k,
+            Held::Ranged(r) => &r.zip.from,
         }
     }
 
@@ -142,6 +159,7 @@ impl Held<'_> {
         match self {
             Held::Object(k) => (*k).to_owned(),
             Held::Member(k, i) => member_from(k, *i),
+            Held::Ranged(r) => ranged_from(&r.zip.from, &r.chain),
         }
     }
 }
@@ -333,6 +351,9 @@ pub struct Host<'a, C, S, I, K> {
     pub scratch: RefCell<Option<Staged>>,
     /// The zip the run walks, beside the object or member in hand.
     pub zip: RefCell<Option<Zip>>,
+    /// The zip the run reads by ranges (plan.md X), as it was staged, beside the member in
+    /// hand.
+    pub walked: RefCell<Option<Staged>>,
     /// Progress said on stderr.
     pub say: bool,
     /// Each step executed and the outcome given to it, for tests.
@@ -370,6 +391,7 @@ where
             save_ms: SAVE_MS,
             scratch: RefCell::new(None),
             zip: RefCell::new(None),
+            walked: RefCell::new(None),
             say: false,
             trace: None,
             fault: None,
@@ -395,6 +417,8 @@ where
 
     /// Steps `run` until it ends (its report), or the test's cut.
     pub async fn drive(&self, run: &mut Run<Import>) -> Result<Ended, String> {
+        // A zip larger than it holds whole is read by ranges (plan.md X).
+        run.machine.set_held_max(self.chunk);
         let mut outcome: Option<Outcome> = None;
         let mut stopped = false;
         let mut batches = 0usize;
@@ -568,6 +592,21 @@ where
                     mimetype: dir.mimetype,
                 }))
             }
+            Ask::Directory { zip, at: None } => self.summed(zip).await.map(Some),
+            Ask::Directory { zip, at: Some(at) } => self.page(zip, at).await.map(Some),
+            Ask::StageMember {
+                zip,
+                chain,
+                spot,
+                size,
+                fingerprint,
+                ..
+            } => {
+                let metrics = self
+                    .stage_ranged(zip, chain, spot, *size, *fingerprint)
+                    .await?;
+                Ok(Some(Answer::Staged { metrics }))
+            }
             Ask::Head { key } => {
                 let head = self.content.head(key).await.map_err(problem)?;
                 Ok(Some(Answer::Head { head }))
@@ -579,6 +618,7 @@ where
                 sha256,
                 blake3,
                 member,
+                ranged,
                 ..
             } => {
                 let quarantine = format!("{}{run}/", pigeon_content::QUARANTINE);
@@ -587,9 +627,10 @@ where
                         "{key} is not a blob or this run's quarantine"
                     )));
                 }
-                let from = match member {
-                    Some(i) => Held::Member(from, *i),
-                    None => Held::Object(from),
+                let from = match (ranged, member) {
+                    (Some(r), _) => Held::Ranged(r),
+                    (None, Some(i)) => Held::Member(from, *i),
+                    (None, None) => Held::Object(from),
                 };
                 self.put(job, from, key, *size, sha256, blake3.as_deref())
                     .await
@@ -623,6 +664,14 @@ where
     fn drop_stage(&self) {
         self.zip.borrow_mut().take();
         self.drop_held();
+        if let Some(Staged::File {
+            path, temp: true, ..
+        }) = self.walked.borrow_mut().take()
+            && let Err(e) = std::fs::remove_file(&path)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("a staged file was not removed: {e}");
+        }
     }
 
     /// Lets go of the object or member in hand, and a file staged in the run's folder; not of
@@ -723,6 +772,7 @@ where
         &self,
         job: &JobSpec,
         from: Held<'_>,
+        size: u64,
         sha256: &str,
     ) -> Result<Staged, Problems> {
         let name = from.name();
@@ -732,6 +782,13 @@ where
             .as_ref()
             .filter(|s| s.from() == name)
             .cloned()
+            .or_else(|| {
+                self.walked
+                    .borrow()
+                    .as_ref()
+                    .filter(|s| s.from() == name)
+                    .cloned()
+            })
             .or_else(|| {
                 self.zip
                     .borrow()
@@ -752,6 +809,10 @@ where
                     }
                     Held::Member(key, index) => {
                         self.stage_member(key, index, u64::MAX, job.fingerprints)
+                            .await?;
+                    }
+                    Held::Ranged(r) => {
+                        self.stage_ranged(&r.zip, &r.chain, &r.spot, size, job.fingerprints)
                             .await?;
                     }
                 }
@@ -857,6 +918,248 @@ where
         Ok(metrics)
     }
 
+    /// `len` bytes of the zip `zip` from `at` (plan.md X): from its stored blob; else as the
+    /// run holds it (in memory, or in a file); else from the source by range. Fewer only at
+    /// its end. The zip staged as the object in hand is kept as [`Host::walked`] while it is
+    /// read, beside its members.
+    async fn zip_read(&self, zip: &ZipRef, at: u64, len: u64) -> Result<Vec<u8>, Problems> {
+        let len = len.min(zip.size.saturating_sub(at));
+        if len == 0 {
+            return Ok(Vec::new());
+        }
+        if let Some(blob) = &zip.blob {
+            return self.content.read(blob, at, len).await.map_err(problem);
+        }
+        let ours = |s: &Staged| s.from() == zip.from && s.metrics().sha256 == zip.sha256;
+        if self.scratch.borrow().as_ref().is_some_and(ours) {
+            *self.walked.borrow_mut() = self.scratch.borrow_mut().take();
+        }
+        let range = |bytes: &[u8]| {
+            let a = usize::try_from(at).unwrap_or(usize::MAX).min(bytes.len());
+            let b = usize::try_from(at + len)
+                .unwrap_or(usize::MAX)
+                .min(bytes.len());
+            bytes[a..b].to_vec()
+        };
+        if let Some(z) = self.zip.borrow().as_ref()
+            && z.from == zip.from
+            && z.metrics.sha256 == zip.sha256
+        {
+            return Ok(range(&z.bytes));
+        }
+        let path = match self.walked.borrow().as_ref().filter(|s| ours(s)) {
+            Some(Staged::Memory { bytes, .. }) => return Ok(range(bytes)),
+            Some(Staged::File { path, .. }) => Some(path.clone()),
+            None => None,
+        };
+        if let Some(path) = path {
+            use std::io::{Read, Seek, SeekFrom};
+            let read = || -> std::io::Result<Vec<u8>> {
+                let mut f = std::fs::File::open(&path)?;
+                f.seek(SeekFrom::Start(at))?;
+                let mut out = Vec::new();
+                f.take(len).read_to_end(&mut out)?;
+                Ok(out)
+            };
+            return read().map_err(|e| problem(format!("the stage of {}: {e}", zip.from)));
+        }
+        Ok(self
+            .source
+            .read(&self.clock.env(), &zip.from, at, len)
+            .await?
+            .unwrap_or_default())
+    }
+
+    /// The directory of `zip` read whole once, a page at a time (plan.md X): whether a name
+    /// repeats, what classifies it, its `mimetype` member's text, and its first page's place.
+    async fn summed(&self, zip: &ZipRef) -> Result<Answer, Problems> {
+        let unreadable = |f| problem(format!("{}'s directory does not read ({f:?})", zip.from));
+        let n = zip.size.min(zips::TAIL_BYTES);
+        let tail = self.zip_read(zip, zip.size - n, n).await?;
+        let end = match zips::tail(&tail, zip.size).map_err(unreadable)? {
+            Tail::End(e) => e,
+            Tail::Zip64At(at) => {
+                let record = self.zip_read(zip, at, zips::END64_BYTES).await?;
+                zips::end64(&record, at).map_err(unreadable)?
+            }
+        };
+        let stop = end.offset + end.size;
+        let mut sum = Summing::default();
+        let mut at = end.offset;
+        let mut held: Vec<u8> = Vec::new();
+        while sum.seen < end.count {
+            let want = zips::PAGE_BYTES.min(stop - at - held.len() as u64);
+            let more = self.zip_read(zip, at + held.len() as u64, want).await?;
+            if more.is_empty() {
+                return Err(unreadable(pigeon_content_archive::Flag::Unreadable));
+            }
+            held.extend_from_slice(&more);
+            let (entries, next) =
+                zips::entries(&held, at, end.count - sum.seen, usize::MAX).map_err(unreadable)?;
+            for e in &entries {
+                sum.see(e);
+            }
+            let used = usize::try_from(next - at).map_err(|e| problem(e.to_string()))?;
+            held.drain(..used.min(held.len()));
+            at = next;
+        }
+        let mimetype = match sum.mimetype() {
+            Some(m) => {
+                let bytes = self
+                    .zip_read(zip, m.offset, zips::LOCAL_MAX + m.raw.size)
+                    .await?;
+                zips::mimetype_of(m, &bytes)
+            }
+            None => None,
+        };
+        let hides = sum.hides();
+        Ok(Answer::Summed {
+            hides,
+            mimetype,
+            signs: sum.signs,
+            at: (end.count > 0).then_some(DirAt {
+                offset: end.offset,
+                index: 0,
+                count: end.count,
+                end: stop,
+            }),
+        })
+    }
+
+    /// One page of the directory of `zip` from `at` (plan.md X).
+    async fn page(&self, zip: &ZipRef, at: &DirAt) -> Result<Answer, Problems> {
+        let unreadable = |f| problem(format!("{}'s directory does not read ({f:?})", zip.from));
+        let want = zips::PAGE_BYTES.min(at.end.saturating_sub(at.offset));
+        let bytes = self.zip_read(zip, at.offset, want).await?;
+        let left = at.count.saturating_sub(at.index);
+        let (entries, next_at) =
+            zips::entries(&bytes, at.offset, left, PAGE_ENTRIES).map_err(unreadable)?;
+        if entries.is_empty() && left > 0 {
+            return Err(unreadable(pigeon_content_archive::Flag::Unreadable));
+        }
+        let index = at.index + entries.len() as u64;
+        let next = (index < at.count).then_some(DirAt {
+            offset: next_at,
+            index,
+            ..*at
+        });
+        Ok(Answer::Page { entries, next })
+    }
+
+    /// Reads the member of `zip` at `spot` (its place `chain`, `size` bytes) by ranges and
+    /// inflates it as a stream (plan.md X), hashed as [`Host::stage`] hashes an object:
+    /// under [`Host::chunk`] held in memory, else written to a file in the run's folder as
+    /// it comes. Its size and CRC-32 are the directory's or it is refused.
+    async fn stage_ranged(
+        &self,
+        zip: &ZipRef,
+        chain: &[u64],
+        spot: &Spot,
+        size: u64,
+        print: bool,
+    ) -> Result<Metrics, Problems> {
+        let name = ranged_from(&zip.from, chain);
+        // The zip in hand is kept apart from its members ([`Host::zip_read`]).
+        let ours = |s: &Staged| s.from() == zip.from && s.metrics().sha256 == zip.sha256;
+        if self.scratch.borrow().as_ref().is_some_and(ours) {
+            *self.walked.borrow_mut() = self.scratch.borrow_mut().take();
+        }
+        self.drop_held();
+        let failed = |f| problem(format!("{name} does not read ({f:?})").replace('\0', "#"));
+        let header = self.zip_read(zip, spot.offset, zips::LOCAL_HEADER).await?;
+        let data = zips::data_at(&header, spot.offset).map_err(failed)?;
+        let mut inflate = Inflate::of(spot.method, spot.crc32, size).map_err(failed)?;
+        let whole = size < self.chunk;
+        let path = if whole {
+            None
+        } else {
+            Some(self.dir.stage_path(&name).map_err(problem)?)
+        };
+        let mut file = match &path {
+            Some(p) => Some(
+                std::fs::File::create(p)
+                    .map_err(|e| problem(format!("the stage of {}: {e}", zip.from)))?,
+            ),
+            None => None,
+        };
+        let room = usize::try_from(if whole { size + 1 } else { self.chunk }).unwrap_or(usize::MAX);
+        let mut hasher = Hashes::default();
+        let mut sniffed: Option<(String, Kind)> = None;
+        let mut out: Vec<u8> = Vec::new();
+        let mut at = data;
+        let stop = data + spot.compressed;
+        let mut input: Vec<u8> = Vec::new();
+        let mut pos = 0usize;
+        let inflated: Result<(), Problems> = async {
+            loop {
+                if pos == input.len() && at < stop {
+                    input = self.zip_read(zip, at, self.chunk.min(stop - at)).await?;
+                    pos = 0;
+                    if input.is_empty() {
+                        return Err(failed(pigeon_content_archive::Flag::Unreadable));
+                    }
+                    at += input.len() as u64;
+                }
+                let before = inflate.inflated();
+                let free = room.saturating_sub(out.len());
+                let used = inflate
+                    .step(&input[pos..], &mut out, free)
+                    .map_err(failed)?;
+                pos += used;
+                if sniffed.is_none()
+                    && (out.len() >= pigeon_content::SNIFF_BYTES || inflate.ended())
+                {
+                    sniffed = Some(sniff(&out[..out.len().min(pigeon_content::SNIFF_BYTES)]));
+                }
+                if let Some(f) = file.as_mut()
+                    && !out.is_empty()
+                    && (out.len() >= room || inflate.ended())
+                {
+                    hasher.update(&out);
+                    std::io::Write::write_all(f, &out)
+                        .map_err(|e| problem(format!("the stage of {}: {e}", zip.from)))?;
+                    out.clear();
+                }
+                if inflate.ended() {
+                    return Ok(());
+                }
+                if used == 0 && inflate.inflated() == before && pos == input.len() && at >= stop {
+                    return Err(failed(pigeon_content_archive::Flag::CrcMismatch));
+                }
+            }
+        }
+        .await;
+        let checked = inflated.and_then(|_| inflate.finish().map_err(failed));
+        if let Err(e) = checked {
+            if let Some(p) = &path {
+                let _ = std::fs::remove_file(p);
+            }
+            return Err(e);
+        }
+        let (mime, kind) = sniffed.unwrap_or_else(|| sniff(&[]));
+        if whole {
+            hasher.update(&out);
+        }
+        let mut metrics = hasher.metrics(inflate.inflated(), mime, kind);
+        if whole && print {
+            metrics.simhash = fingerprint(kind, &out);
+        }
+        *self.scratch.borrow_mut() = Some(match path {
+            None => Staged::Memory {
+                from: name,
+                bytes: out,
+                metrics: metrics.clone(),
+            },
+            Some(path) => Staged::File {
+                from: name,
+                path,
+                temp: true,
+                metrics: metrics.clone(),
+            },
+        });
+        Ok(metrics)
+    }
+
     /// What is at `key` already: the same bytes (and the same BLAKE3, when both carry one) is
     /// done; anything else is a conflict.
     async fn already(
@@ -887,7 +1190,7 @@ where
         blake3: Option<&str>,
     ) -> Result<(), Problems> {
         let from = held.key();
-        let staged = self.staged(job, held, sha256).await?;
+        let staged = self.staged(job, held, size, sha256).await?;
         if staged.metrics().size != size {
             return Err(problem(format!(
                 "{from} is {} bytes, not {size}",
@@ -932,7 +1235,7 @@ where
         self.already(key, size, sha256, b3).await?;
         match held {
             // A member written: the zip it is in is still walked.
-            Held::Member(..) => self.drop_held(),
+            Held::Member(..) | Held::Ranged(..) => self.drop_held(),
             Held::Object(_) => self.drop_stage(),
         }
         Ok(())

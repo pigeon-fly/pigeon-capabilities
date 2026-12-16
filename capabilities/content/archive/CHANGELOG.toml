@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "`zip` reads a zip by ranges (plan.md X): `tail` and `end64` find its directory (ZIP64 end records and locators read), `entries` reads it a page at a time (ZIP64 extra fields read), `data_at` finds a member's data, and `Inflate` inflates a member as a stream (stored, deflate, and Deflate64 with the pure `deflate64` crate) with its size and CRC-32 checked at the end; `crc32_update` chains. `Signs` gathers what `classify` reads from names seen a page at a time; `plan_page` plans one page from an index. `zip::build`/`Made` build test zips (ZIP64 too). Additive."
+
+[[entry]]
 version = "0.1.1"
 summary = "`zip`: a zip held in memory read without the host's help: `directory` (entries, each member's method, CRC-32 and offset, `hides`, the `mimetype` member) and `member` (stored or deflated, inflated under a bound with `miniz_oxide`, its size and CRC-32 checked); `stored` builds a zip for tests."
 

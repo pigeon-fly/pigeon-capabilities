@@ -125,6 +125,27 @@ pub fn plan(
     if hides && !keep_archives {
         walk.flags.push(Flag::DuplicateNames);
     }
+    let (members, stop) = admit_all(entries, budget);
+    walk.members = members;
+    walk.flags.extend(stop);
+    walk
+}
+
+/// One page of a zip's directory walked by ranges (a zip of any size, plan.md X): `raws` its
+/// entries in order, the first at index `first`, each admitted against `budget` (kept from
+/// page to page) as [`plan`] admits them. Answers the members, and the flag that stops the
+/// walk (`too_many_entries`, `bomb_suspect`) when one does: the members before it stand.
+pub fn plan_page(first: u64, raws: &[Raw], budget: &mut Budget) -> (Vec<Member>, Option<Flag>) {
+    let entries = raws
+        .iter()
+        .enumerate()
+        .map(|(i, r)| entry(first + i as u64, r))
+        .collect();
+    admit_all(entries, budget)
+}
+
+fn admit_all(entries: Vec<Entry>, budget: &mut Budget) -> (Vec<Member>, Option<Flag>) {
+    let mut members = Vec::new();
     for entry in entries.into_iter().filter(|e| !e.is_dir) {
         if let Some(flag) = entry
             .flags
@@ -132,18 +153,17 @@ pub fn plan(
             .copied()
             .find(|f| matches!(f, Flag::Encrypted | Flag::Symlink))
         {
-            walk.members.push(Member::Skip { entry, flag });
+            members.push(Member::Skip { entry, flag });
             continue;
         }
         if let Err(flag) = budget.take_entry().and_then(|()| budget.admit(&entry)) {
             if matches!(flag, Flag::TooManyEntries | Flag::BombSuspect) {
-                walk.flags.push(flag);
-                return walk;
+                return (members, Some(flag));
             }
-            walk.members.push(Member::Skip { entry, flag });
+            members.push(Member::Skip { entry, flag });
             continue;
         }
-        walk.members.push(Member::Read { entry });
+        members.push(Member::Read { entry });
     }
-    walk
+    (members, None)
 }

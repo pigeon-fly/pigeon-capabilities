@@ -597,7 +597,9 @@ impl Fake {
                 }
                 done
             }
-            Ask::Open { .. } => panic!("no zips here"),
+            Ask::Open { .. } | Ask::Directory { .. } | Ask::StageMember { .. } => {
+                panic!("no zips here")
+            }
         }
     }
 
@@ -1157,4 +1159,24 @@ fn a_part_found_there_corrects_the_counters_to_its_lines() {
     // Kept again with the same lines: nothing changes.
     m.part_there(&there, &there);
     assert_eq!(json!(m.tally.counters), json!(r.counters));
+}
+
+/// A run recorded at schema 3 (0.4.2, one object in hand) resumes here at schema 4 (plan.md
+/// X): what a walk by ranges adds defaults.
+#[test]
+fn a_schema_three_run_resumes_at_schema_four() {
+    let s = read(include_str!("../fixtures/snapshots/0.4.2/heading.snap"));
+    assert_eq!(s.schema, 3);
+    let now = Env::test().now_ms;
+    assert_eq!(
+        decide_resume(&s, None, &[this()], now, None),
+        Resume::On {
+            version: this().version,
+            migrate: true
+        }
+    );
+    let run = Run::<Import>::resume(s).expect("resumes");
+    assert_eq!(run.snapshot().schema, 4);
+    let walking = read(include_str!("../fixtures/snapshots/0.4.0/walking.snap"));
+    assert!(Run::<Import>::resume(walking).is_ok());
 }
