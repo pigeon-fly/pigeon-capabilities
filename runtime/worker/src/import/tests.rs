@@ -2034,6 +2034,154 @@ fn a_zip_walked_across_lost_isolates_ends_as_one_walked_at_once() {
     );
 }
 
+/// A zip of plan.md X's fixtures: deflated and stored members, some larger than
+/// [`small_parts`]'s chunk, one encrypted, and a zip nested in it with a member of its own.
+fn zip_x() -> Vec<u8> {
+    use pigeon_content_archive::zip::{Made, build};
+    let inner = build(
+        &[
+            Made::deflated("deep/one.txt", &large(1500, 9)),
+            Made::stored("deep/two.txt", b"two, nested"),
+        ],
+        false,
+    );
+    build(
+        &[
+            Made::stored("a.txt", b"hello world\n"),
+            Made::deflated("big.txt", &large(3000, 5)),
+            Made::stored("big.bin", &large(2100, 6)),
+            Made::stored("inner.zip", &inner),
+            Made {
+                encrypted: true,
+                ..Made::stored("secret.txt", b"hidden")
+            },
+            Made::stored("empty", b""),
+        ],
+        true,
+    )
+}
+
+/// A run over a source holding [`zip_x`], held whole (`whole`), or by [`small_parts`] so
+/// the zip and its larger members are read by ranges and staged in parts.
+fn zip_x_run(whole: bool, dry: bool, cut: bool) -> World {
+    let world = World::new(&source());
+    world.s3.put(&format!("{PREFIX}a.txt"), b"hello world\n");
+    world.s3.put(&format!("{PREFIX}x.zip"), &zip_x());
+    let mut j = job("run-1");
+    j.dry_run = dry;
+    world.queue(&j, &Budget::default());
+    block(world.host().start("run-1")).unwrap();
+    let mut alarms = 0;
+    while world.status("run-1") == Status::Running {
+        // Cut: every alarm a new isolate, one effect a slice.
+        let fresh = Scratch::default();
+        let scratch = if cut { &fresh } else { &world.scratch };
+        let mut host = if whole {
+            world.host_with(scratch)
+        } else {
+            small_parts(&world, scratch)
+        };
+        if cut {
+            host.slice_effects = 1;
+        }
+        let next = block(host.alarm()).unwrap();
+        world.clock.0.set(world.clock.0.get().max(next));
+        alarms += 1;
+        assert!(alarms < 2000);
+    }
+    assert_eq!(
+        world.status("run-1"),
+        Status::Done,
+        "{:?}",
+        world.queued("run-1").error
+    );
+    world
+}
+
+/// The blobs a world stores, by key.
+fn blobs(world: &World) -> BTreeMap<String, Vec<u8>> {
+    world
+        .content
+        .objects
+        .borrow()
+        .iter()
+        .filter(|(k, _)| k.starts_with(pigeon_content::BLOBS))
+        .map(|(k, o)| (k.clone(), o.bytes.clone()))
+        .collect()
+}
+
+/// plan.md X: a zip larger than the host holds whole is read by ranges, its members
+/// inflated as a stream (the larger staged in parts), its nested zip walked from its blob:
+/// the lines and blobs are those of a host that held it whole, nothing is left staged, and
+/// a run cut at every effect by a lost isolate ends the same.
+#[test]
+fn a_zip_read_by_ranges_records_what_one_held_whole_does() {
+    let whole = zip_x_run(true, false, false);
+    let ranged = zip_x_run(false, false, false);
+    assert_eq!(read_lines(&ranged, "run-1"), read_lines(&whole, "run-1"));
+    assert_eq!(blobs(&ranged), blobs(&whole));
+    let lines = read_lines(&whole, "run-1");
+    let path = |p: &str| {
+        lines
+            .iter()
+            .find(|l| l.member.as_ref().is_some_and(|m| m.path == p))
+            .unwrap_or_else(|| panic!("no line for {p}"))
+    };
+    assert!(path("inner.zip").flags.is_empty(), "walked");
+    assert_eq!(path("deep/one.txt").member.as_ref().unwrap().chain, [3, 0]);
+    assert_eq!(path("big.txt").verdict, Verdict::Upload);
+    assert_eq!(
+        path("secret.txt").flags,
+        [pigeon_content_archive::Flag::Encrypted]
+    );
+    assert_eq!(path("empty").size, 0);
+    // The larger members went up in parts, and nothing is left staged or held.
+    for w in [&ranged, &whole] {
+        assert!(w.content.keys(STAGE).is_empty(), "nothing staged is left");
+        assert!(w.scratch.borrow().is_empty(), "nothing is held");
+    }
+    let asked = |w: &World, effect: &str| {
+        let needle = format!("\"effect\":\"{effect}\"");
+        w.trace
+            .borrow()
+            .iter()
+            .map(|(step, _)| step.to_string().matches(&needle).count())
+            .sum::<usize>()
+    };
+    assert_eq!(asked(&ranged, "open"), 0);
+    assert_eq!(asked(&whole, "open"), 1);
+    // The zip's members read (five, the encrypted one not) and its nested zip's (two); each
+    // zip's directory summed, then read in a page.
+    assert_eq!(asked(&ranged, "stage_member"), 7);
+    assert_eq!(asked(&ranged, "directory"), 4);
+    // Every alarm a new isolate: the zip and its members read again where they were.
+    let cut = zip_x_run(false, false, true);
+    assert_eq!(read_lines(&cut, "run-1"), read_lines(&whole, "run-1"));
+    assert_eq!(blobs(&cut), blobs(&whole));
+    assert!(cut.content.keys(STAGE).is_empty());
+}
+
+/// plan.md X: a dry run reads by ranges as it reads whole, and stores nothing, so it keeps
+/// the nested zip whole, flagged.
+#[test]
+fn a_dry_run_reads_a_zip_by_ranges_and_stores_nothing() {
+    let whole = zip_x_run(true, true, false);
+    let ranged = zip_x_run(false, true, false);
+    assert_eq!(read_lines(&ranged, "run-1"), read_lines(&whole, "run-1"));
+    assert!(blobs(&ranged).is_empty());
+    assert!(ranged.content.keys(STAGE).is_empty());
+    let lines = read_lines(&ranged, "run-1");
+    let inner = lines
+        .iter()
+        .find(|l| l.member.as_ref().is_some_and(|m| m.path == "inner.zip"))
+        .unwrap();
+    assert!(
+        inner
+            .flags
+            .contains(&pigeon_content_archive::Flag::NotOpened)
+    );
+}
+
 /// The lines of `run`, by key, without when they were made.
 fn read_lines(world: &World, run: &str) -> Vec<ManifestLine> {
     let mut lines = world.lines(run);

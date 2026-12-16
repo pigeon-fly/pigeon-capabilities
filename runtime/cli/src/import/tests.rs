@@ -1929,6 +1929,83 @@ fn a_zips_members_are_lines_and_blobs_of_their_own() {
     }
 }
 
+/// plan.md X: a zip larger than the host holds whole: deflated and stored members, some
+/// larger than [`small`]'s chunk, one encrypted, and a zip in it.
+fn zip_x() -> Vec<u8> {
+    use pigeon_content_archive::zip::{Made, build};
+    let inner = build(
+        &[
+            Made::deflated("deep/one.txt", &large(1500, 9)),
+            Made::stored("deep/two.txt", b"two, nested"),
+        ],
+        false,
+    );
+    build(
+        &[
+            Made::stored("a.txt", b"hello world\n"),
+            Made::deflated("big.txt", &large(3000, 5)),
+            Made::stored("big.bin", &large(2100, 6)),
+            Made::stored("inner.zip", &inner),
+            Made {
+                encrypted: true,
+                ..Made::stored("secret.txt", b"hidden")
+            },
+        ],
+        true,
+    )
+}
+
+/// plan.md X: read by ranges from a bucket (the larger members staged on disk, the nested zip
+/// read from its blob), a zip records the lines and blobs a host that held it whole does, and
+/// leaves nothing staged.
+#[test]
+fn a_zip_read_by_ranges_records_what_one_held_whole_does() {
+    let run_of = |name: &str, how: &How<'_>| {
+        let world = World::new(name);
+        world.net.put_source(&format!("{PREFIX}x.zip"), &zip_x());
+        let mut run = world.new_run(&bucket_job("run-1"), Budget::default(), "");
+        let r = done(world.drive(&mut run, how));
+        assert_eq!(command::status_of(&r), "done");
+        world
+    };
+    let whole = run_of("x-whole", &How::default());
+    let ranged = run_of("x-ranged", &small());
+    let lines = |w: &World| {
+        let mut l = w.net.lines("run-1");
+        for x in &mut l {
+            x.at_ms = 0;
+        }
+        l
+    };
+    assert_eq!(lines(&ranged), lines(&whole));
+    let blobs = |w: &World| {
+        w.net
+            .dest()
+            .into_iter()
+            .filter(|(k, _)| k.starts_with(pigeon_content::BLOBS))
+            .map(|(k, o)| (k, o.bytes))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(blobs(&ranged), blobs(&whole));
+    let l = lines(&ranged);
+    let inner = l
+        .iter()
+        .find(|x| x.member.as_ref().is_some_and(|m| m.path == "inner.zip"))
+        .unwrap();
+    assert!(inner.flags.is_empty(), "walked: {:?}", inner.flags);
+    assert_eq!(
+        l.iter()
+            .filter(|x| x.member.as_ref().is_some_and(|m| m.depth == 2))
+            .count(),
+        2
+    );
+    let stage = ranged.dir("run-1").dir.join("stage");
+    assert!(
+        std::fs::read_dir(&stage).map_or(true, |mut d| d.next().is_none()),
+        "a stage is left"
+    );
+}
+
 #[test]
 fn a_zip_held_whole_is_reopened_and_then_left_unchanged() {
     let world = World::new("reopen");

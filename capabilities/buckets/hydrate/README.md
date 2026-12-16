@@ -59,9 +59,22 @@ Component `buckets.hydrate`, layer 4 (Job), depending on `buckets`, `buckets.s3`
   index; its id from the zip's key and the index); one skipped is recorded with its flag.
   Then the zip's own line, before its members'. When the job does not keep archives and the
   walk was complete with every member held, the zip is `not_kept` (with the proof,
-  `extracted`) and its bytes are not written. One level is walked: a zip inside a zip is kept
-  whole, `not_opened`. A zip too large to hold is `over_spool`, another archive type
-  `not_opened`; a duplicate is not opened again.
+  `extracted`) and its bytes are not written. Another archive type is `not_opened`; a
+  duplicate is not opened again.
+- **Zips of any size** (plan.md X). A zip larger than a part (`SINGLE_MAX`), with more than
+  `MEMBERS_MAX` members, or whose largest member does not fit beside it, is read by ranges and
+  never held whole: `directory` sums its whole central directory once (`summed`: whether a
+  name repeats, what classifies it), then reads it a page at a time (`page`, ZIP64 read);
+  `stage_member` inflates one member as a stream (stored, deflate, Deflate64), its CRC-32
+  checked, held whole under a part or staged in parts, then head, put and duplicate as any
+  member (`put` carries `ranged`, so a host that lost it stages it again). Every
+  `SPILL_LINES` member lines are written to the manifest, the parts' checkpoints naming the
+  zip `inside`; its own line comes last. A zip inside a zip, once stored (or held already), is
+  walked from its blob the same way, to `limits.max_depth` (past it `depth_limit`); a dry run
+  stores nothing, so keeps it whole, `not_opened`. One budget of inflated bytes
+  (`limits.max_total_bytes`) bounds a zip and those in it. Encrypted members stay whole,
+  flagged. `reopen_kept_archives = "flagged"` (or `true`) walks the zips earlier runs kept
+  whole (`over_spool` and the rest); `over_spool` is no longer given.
 - **Stops.** At `stop_at_ms`, or once the person stops it (`Import::stop_now`, the write
   `stop`), the run stops after the objects in hand; when the next write would pass its grant's
   budget it stops before that object (`budget_spent`). Either way the report says `stopped`

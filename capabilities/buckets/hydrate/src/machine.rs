@@ -37,12 +37,13 @@ use pigeon_content::{
     quarantine_key, unchanged,
 };
 use pigeon_content_archive::{
-    Entry, Facts, Flag, NotOpened, NotOpenedReason, Raw, classify, fate, holds, zip_fate,
+    Entry, Facts, Flag, Located, NotOpened, NotOpenedReason, Raw, Signs, classify, fate, holds,
+    over_scratch, plan_page, zip_fate,
 };
 use pigeon_content_manifest::{
-    Checkpoint, DUP_CAP, Ending, Extracted, ManifestLine, Member, Origin, PART_LINES, Report,
-    RunState, Scan, Status, Tally, Timings, checkpoint_key, complete, cut, job_key, line_id, rate,
-    report_key, status_key,
+    Checkpoint, Counters, DUP_CAP, Ending, Extracted, ManifestLine, Member, Origin, PART_LINES,
+    Part, Report, RunState, Scan, Status, Tally, Timings, checkpoint_key, complete, cut, job_key,
+    line_id, rate, report_key, status_key,
 };
 use pigeon_kit::machine::{Common, Machine, Progress, Reply, SchemaRange, Step};
 use pigeon_kit::problem::Next;
@@ -74,14 +75,20 @@ pub const PAGE_KEYS: u32 = 1000;
 pub const SEEN_MAX: usize = 4096;
 /// Objects larger than this are uploaded in parts.
 pub const SINGLE_MAX: u64 = pigeon_transfer::PART_BYTES;
-/// What a host holds to walk a zip: the zip itself (at most [`SINGLE_MAX`]: a larger one is
-/// staged in parts, never held whole, and kept unopened, `over_spool`) and one member at once.
-/// A zip whose own size and largest member pass it is kept whole (`over_scratch`).
+/// What a host holds to walk a zip held whole: the zip itself (at most [`SINGLE_MAX`]: a
+/// larger one is read by ranges, plan.md X) and one member at once. A zip whose own size and
+/// largest member pass it is read by ranges too.
 pub const ARCHIVE_SCRATCH: u64 = 2 * SINGLE_MAX;
-/// Members walked in one zip at most, whatever the job's `limits.max_entries`: their lines
-/// wait in the snapshot until the zip's own line is written. Past it the walk stops,
-/// `too_many_entries`, and the zip is kept whole.
+/// Members walked in one zip held in memory at most: their lines wait in the snapshot until
+/// the zip's own line is written. A zip with more (or larger than [`SINGLE_MAX`], or whose
+/// largest member does not fit [`ARCHIVE_SCRATCH`] beside it) is walked by ranges instead
+/// (plan.md X: [`Ask::Directory`], [`Ask::StageMember`]), up to the job's
+/// `limits.max_entries`, its lines given to the manifest as they are decided.
 pub const MEMBERS_MAX: u64 = 2000;
+/// The member lines a walk keeps in the snapshot before it gives them to the manifest
+/// (plan.md X): a part is written with them, and a checkpoint naming the zip `inside`, so a
+/// zip of any number of members keeps the snapshot small. Its own line is written last.
+pub const SPILL_LINES: usize = 500;
 
 /// `x` to a thousandth: a rate the run keeps in its state (in a status or report asked for,
 /// or its report) reads back from the snapshot's text as the same number. `serde_json` parses
@@ -153,6 +160,28 @@ pub enum Ask {
     /// whole), whose SHA-256 is `sha256`, and keep it held while its members are staged.
     /// Answered [`Answer::Directory`].
     Open { from: String, sha256: String },
+    /// Read a zip by ranges (plan.md X), a zip of any size: with no `at`, its end and its
+    /// whole central directory once, for what classifies it and whether a name repeats
+    /// (answered [`Answer::Summed`]); with `at`, one page of its directory from there
+    /// (answered [`Answer::Page`]). Never held whole.
+    Directory {
+        zip: ZipRef,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<DirAt>,
+    },
+    /// Read member `member` of the zip `zip` by ranges at `spot`, inflated as a stream (at
+    /// most `size` bytes, its CRC-32 checked) and hashed as an object is ([`Ask::Stage`]):
+    /// held whole under [`SINGLE_MAX`], else staged in parts. `chain` is its place: the
+    /// indexes of the zips it is nested in, then its own. Answered [`Answer::Staged`].
+    StageMember {
+        zip: ZipRef,
+        member: MemberRef,
+        chain: Vec<u64>,
+        spot: Spot,
+        size: u64,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fingerprint: bool,
+    },
     /// `HEAD` a key at the destination. Answered [`Answer::Head`].
     Head { key: String },
     /// Write the staged bytes of `from` to `key`, create-only, single or in parts
@@ -173,6 +202,10 @@ pub enum Ask {
         /// the zip.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         member: Option<u64>,
+        /// A member of a zip walked by ranges ([`Ask::StageMember`]): where it is, so it is
+        /// staged again if the host lost it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ranged: Option<Box<RangedRef>>,
     },
     /// Write a manifest part, create-only. Answered `done`.
     Write { key: String, body: String },
@@ -209,7 +242,9 @@ impl Ask {
             Ask::Stage {
                 member: Some(_), ..
             } => "stage_member",
-            Ask::Open { .. } => "open",
+            // A walk by ranges is timed as the walk of a zip held whole is.
+            Ask::Open { .. } | Ask::Directory { .. } => "open",
+            Ask::StageMember { .. } => "stage_member",
             Ask::Head { .. } => "head",
             Ask::Put { member: None, .. } => "put",
             Ask::Put {
@@ -225,6 +260,59 @@ impl Ask {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemberRef {
     pub index: u64,
+    pub path: String,
+}
+
+/// The zip a walk by ranges reads (plan.md X): the listed object `from`, held to `sha256`
+/// and `size`, read from the stored blob `blob` when there is one (a zip stored already, or
+/// one nested in another), else as the host staged it or from the source.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ZipRef {
+    pub from: String,
+    pub sha256: String,
+    pub size: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blob: Option<String>,
+}
+
+/// Where a walk by ranges goes on in a zip's central directory: the next entry's offset and
+/// index, the entries in all, and where the directory ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DirAt {
+    pub offset: u64,
+    pub index: u64,
+    pub count: u64,
+    pub end: u64,
+}
+
+/// Where a member's bytes are in its zip: its method, CRC-32, local header and compressed
+/// size, from its directory entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Spot {
+    pub method: u16,
+    pub crc32: u32,
+    pub offset: u64,
+    pub compressed: u64,
+}
+
+impl Spot {
+    /// The spot of a directory entry.
+    pub fn of(e: &Located) -> Spot {
+        Spot {
+            method: e.method,
+            crc32: e.crc32,
+            offset: e.offset,
+            compressed: e.raw.compressed,
+        }
+    }
+}
+
+/// A member of a zip walked by ranges, as a [`Ask::Put`] names it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RangedRef {
+    pub zip: ZipRef,
+    pub chain: Vec<u64>,
+    pub spot: Spot,
     pub path: String,
 }
 
@@ -267,6 +355,27 @@ pub enum Answer {
         hides: bool,
         #[serde(default)]
         mimetype: Option<String>,
+    },
+    /// A zip read by ranges, its whole directory seen once ([`Ask::Directory`] with no
+    /// `at`): whether a name repeats, the first member's text when it is `mimetype`, what
+    /// classifies it, and where its first page is (none for a zip of no entries).
+    Summed {
+        #[serde(default)]
+        hides: bool,
+        #[serde(default)]
+        mimetype: Option<String>,
+        #[serde(default)]
+        signs: Signs,
+        #[serde(default)]
+        at: Option<DirAt>,
+    },
+    /// One page of a zip's directory read by ranges, and where the next is (none after the
+    /// last).
+    Page {
+        #[serde(default)]
+        entries: Vec<Located>,
+        #[serde(default)]
+        next: Option<DirAt>,
     },
     /// Effects of objects in the window ([`Phase::Window`]) that have ended, each with the
     /// effect it answers; those not here are still under way.
@@ -321,6 +430,8 @@ pub enum Phase {
     Putting,
     /// Reading a zip's directory.
     Opening,
+    /// Reading a zip's directory by ranges (plan.md X): once whole, then a page at a time.
+    Paging,
     /// A zip's member: staged, its blob key asked, written.
     MemberStaging,
     MemberHeading,
@@ -395,6 +506,13 @@ pub struct Slot {
     /// recorded, and a later run asks for them again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dropped: bool,
+    /// Its member lines are to be given to the manifest before its effects are asked
+    /// (plan.md X): once it is first in the window and nothing else is under way.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spill: bool,
+    /// Its effects (`asked`) are not yet with the host: asked once its lines are spilled.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ready: bool,
 }
 
 /// What an object in the window came to: its own line (none for an object let go of without
@@ -422,6 +540,8 @@ impl Slot {
             decided: None,
             then_after: None,
             dropped: false,
+            spill: false,
+            ready: false,
         }
     }
 
@@ -432,7 +552,7 @@ impl Slot {
 
     /// Its effect is with the host.
     fn in_flight(&self) -> bool {
-        self.open() && !self.asked.is_empty() && self.retry_at_ms.is_none()
+        self.open() && !self.asked.is_empty() && self.retry_at_ms.is_none() && !self.ready
     }
 
     /// Staged, and waiting for an object of the same bytes to be decided first.
@@ -440,6 +560,7 @@ impl Slot {
         self.open()
             && self.asked.is_empty()
             && self.retry_at_ms.is_none()
+            && !self.ready
             && self.phase == Phase::Staging
             && self.current.as_ref().is_some_and(|c| c.metrics.is_some())
     }
@@ -467,6 +588,9 @@ enum Then {
     Nothing,
     /// The write budget is spent before its write.
     Spent,
+    /// Ask these for the object in hand once its member lines are given to the manifest
+    /// (plan.md X).
+    Spill(Phase, Vec<Effect>),
 }
 
 /// An object listed, as the run takes it.
@@ -476,7 +600,7 @@ enum Take {
     /// Decided without reading it (unchanged, or too large).
     Decided(Object, ManifestLine),
     /// To be staged.
-    Stage(Current, Ask),
+    Stage(Current, Box<Ask>),
 }
 
 /// A zip's walk ([`pigeon_content_archive::plan`]) in progress: the members still to do, the
@@ -499,12 +623,138 @@ pub struct Walking {
     /// The proof it was opened completely, when its own bytes are not kept.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extracted: Option<Extracted>,
+    /// A walk by ranges (plan.md X): the zip it reads and where its directory goes on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paged: Option<Paged>,
+    /// Zips nested in it being walked by ranges from their stored blobs, innermost last: the
+    /// member in hand is the innermost's.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nested: Vec<Nested>,
+    /// The inflated bytes its walks by ranges may admit, the zips nested in it included.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub budget: Option<pigeon_content_archive::Budget>,
+    /// Its member lines already given to the manifest (plan.md X).
+    #[serde(skip_serializing_if = "is_zero64")]
+    pub spilled: u64,
+    /// Its direct members' lines so far, for the proof once some are spilled.
+    #[serde(skip_serializing_if = "Proof::is_empty")]
+    pub proof: Proof,
+}
+
+/// A walk by ranges of one zip (plan.md X).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Paged {
+    pub zip: ZipRef,
+    /// The page of its directory to read next; none once it is read, or the walk stopped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<DirAt>,
+    /// Where the members to read of the page in hand are, by index.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub spots: BTreeMap<u64, Spot>,
+}
+
+/// A zip nested in the one in hand, walked by ranges from its stored blob (plan.md X).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Nested {
+    /// Its entry in the zip around it.
+    pub entry: Entry,
+    /// Its line as a member, written once its walk ends, with its walk's flags.
+    pub line: ManifestLine,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flags: Vec<Flag>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<NotOpened>,
+    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
+    pub todo: VecDeque<pigeon_content_archive::Member>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member: Option<InHand>,
+    #[serde(default)]
+    pub paged: Paged,
+}
+
+/// A zip's direct members decided so far (plan.md X): the proof [`complete`] gives, kept as
+/// they are decided, so it holds when their lines are spilled.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Proof {
+    pub members: u64,
+    pub member_bytes: u64,
+    /// A direct member is not held.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub broken: bool,
+}
+
+impl Proof {
+    fn is_empty(&self) -> bool {
+        *self == Proof::default()
+    }
+}
+
+fn is_zero64(n: &u64) -> bool {
+    *n == 0
+}
+
+impl Walking {
+    /// The members still to do of the innermost zip.
+    fn todo(&mut self) -> &mut VecDeque<pigeon_content_archive::Member> {
+        match self.nested.last_mut() {
+            Some(n) => &mut n.todo,
+            None => &mut self.todo,
+        }
+    }
+
+    /// The member in hand of the innermost zip.
+    fn hand(&mut self) -> &mut Option<InHand> {
+        match self.nested.last_mut() {
+            Some(n) => &mut n.member,
+            None => &mut self.member,
+        }
+    }
+
+    /// The innermost zip's walk by ranges, if it is walked so.
+    fn pages(&mut self) -> Option<&mut Paged> {
+        match self.nested.last_mut() {
+            Some(n) => Some(&mut n.paged),
+            None => self.paged.as_mut(),
+        }
+    }
+
+    /// The flags of the innermost zip's own line.
+    fn flags_mut(&mut self) -> &mut Vec<Flag> {
+        match self.nested.last_mut() {
+            Some(n) => &mut n.flags,
+            None => &mut self.flags,
+        }
+    }
+
+    /// The place of member `index` of the innermost zip: the nested zips' indexes, then its.
+    fn chain_of(&self, index: u64) -> Vec<u64> {
+        self.nested
+            .iter()
+            .map(|n| n.entry.index)
+            .chain(std::iter::once(index))
+            .collect()
+    }
+
+    /// Keeps a member's line, counting a direct member's for the proof.
+    fn push(&mut self, line: ManifestLine) {
+        if line.member.as_ref().is_some_and(|m| m.chain.len() == 1) {
+            self.proof.members += 1;
+            self.proof.member_bytes += line.size;
+            self.proof.broken |= !line.verdict.held();
+        }
+        self.lines.push(line);
+    }
 }
 
 /// The member in hand.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InHand {
     pub entry: Entry,
+    /// Where it is, for a member of a zip walked by ranges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spot: Option<Spot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metrics: Option<Metrics>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -523,7 +773,7 @@ pub struct End {
     pub budget_spent: bool,
 }
 
-/// An import run's state (snapshot schema 3). Only `job` is needed to start one: the rest
+/// An import run's state (snapshot schema 4). Only `job` is needed to start one: the rest
 /// defaults.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -558,6 +808,10 @@ pub struct Import {
     /// 1 when none is set.
     #[serde(skip_serializing_if = "is_one")]
     pub width: u32,
+    /// The largest zip held whole to be walked ([`Import::set_held_max`]); none is
+    /// [`SINGLE_MAX`]. Set by the host, not recorded.
+    #[serde(skip)]
+    pub held_max: Option<u64>,
     /// The write budget ran out in the window: the run ends once nothing is under way.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub spent_out: bool,
@@ -587,6 +841,22 @@ pub struct Import {
     /// What a scan (`job.scan`, plan.md V0) has listed so far; none for a run that is not one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scan: Option<Scan>,
+    /// The object in hand whose member lines are being given to the manifest before it is
+    /// decided (plan.md X): its parts' checkpoints name it `inside`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inside: Option<Inside>,
+    /// What the object in hand asks once its lines are written (one object at a time).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after_flush: Option<(Phase, Vec<Effect>)>,
+}
+
+/// An object whose member lines are spilled before it is decided (plan.md X): its key, where
+/// its lines start among the open lines, and the counters before them (the checkpoint's).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Inside {
+    pub key: String,
+    pub from: usize,
+    pub counters: Counters,
 }
 
 impl Default for JobSpec {
@@ -628,6 +898,7 @@ impl Import {
             current: None,
             window: VecDeque::new(),
             width: 1,
+            held_max: None,
             spent_out: false,
             busy_ms: None,
             seen: BTreeSet::new(),
@@ -639,6 +910,8 @@ impl Import {
             stopping: false,
             timings: Timings::default(),
             scan: None,
+            inside: None,
+            after_flush: None,
         }
     }
 
@@ -712,6 +985,13 @@ impl Import {
     /// its window to the new width.
     pub fn set_width(&mut self, width: u32) {
         self.width = width.max(1);
+    }
+
+    /// Sets the largest zip it asks the host to hold whole ([`Ask::Open`]): a larger one is
+    /// walked by ranges (plan.md X). [`SINGLE_MAX`] unless a host with less to spare sets
+    /// less; the lines are the same either way.
+    pub fn set_held_max(&mut self, size: u64) {
+        self.held_max = Some(size.min(SINGLE_MAX));
     }
 
     /// Whether the effects it asks now are its window's ([`Phase::Window`]): the host answers
@@ -1141,7 +1421,7 @@ impl Import {
         };
         let mut c = Current::of(o);
         c.reopen = reopen;
-        Take::Stage(c, stage)
+        Take::Stage(c, Box::new(stage))
     }
 
     /// The next object, one at a time; with a width over 1 (or objects in the window), the
@@ -1171,7 +1451,7 @@ impl Import {
                 Take::Decided(o, line) => self.finish(&o, line, false),
                 Take::Stage(c, stage) => {
                     self.current = Some(c);
-                    return self.ask(Phase::Staging, vec![Effect::Ask(stage)]);
+                    return self.ask(Phase::Staging, vec![Effect::Ask(*stage)]);
                 }
             }
         }
@@ -1192,12 +1472,55 @@ impl Import {
             }
             Then::Nothing => self.next(env),
             Then::Spent => self.out_of_budget(env),
+            Then::Spill(phase, effects) => {
+                self.spill();
+                self.after_flush = Some((phase, effects));
+                self.flush(env)
+            }
+        }
+    }
+
+    /// Gives the member lines of the object in hand to the open lines (plan.md X), before it
+    /// is decided: counted now, and its parts' checkpoints name it `inside`, with the
+    /// counters from before its first, so a run resumed there records it again whole.
+    fn spill(&mut self) {
+        let Some(c) = self.current.as_mut() else {
+            return;
+        };
+        let key = c.object.key.clone();
+        let Some(w) = c.walk.as_mut() else {
+            return;
+        };
+        let lines = std::mem::take(&mut w.lines);
+        w.spilled += lines.len() as u64;
+        if self.inside.as_ref().is_none_or(|i| i.key != key) {
+            self.inside = Some(Inside {
+                key,
+                from: self.open.len(),
+                counters: self.tally.counters.clone(),
+            });
+        }
+        for l in lines {
+            self.recorded(l);
         }
     }
 
     /// Counts an object decided and gives its lines to the next part: its own, then its
     /// members'.
     fn commit(&mut self, o: &Object, d: Decided) {
+        // An object whose member lines were spilled (plan.md X): the rest of them, then its
+        // own, last.
+        if self.inside.as_ref().is_some_and(|i| i.key == o.key) {
+            for l in d.members {
+                self.recorded(l);
+            }
+            match d.line {
+                Some(line) => self.finish(o, line, d.read),
+                None => self.after = Some(o.key.clone()),
+            }
+            self.inside = None;
+            return;
+        }
         match d.line {
             Some(line) => self.finish(o, line, d.read),
             None => self.after = Some(o.key.clone()),
@@ -1256,16 +1579,47 @@ impl Import {
             (Verdict::Conflict, false) => quarantine_key(&run, &m.sha256).ok(),
             _ => blob_key(&m.sha256).ok(),
         };
-        let zip = m.mime == "application/zip" && m.size <= SINGLE_MAX;
+        let zip = m.mime == "application/zip";
         if zip && c.walk.is_none() && zip_fate(d.verdict, 0, max_depth, c.reopen).open {
             c.walk = Some(Walking::default());
-            let open = Ask::Open {
-                from: c.object.key.clone(),
-                sha256: m.sha256.clone(),
-            };
-            return Then::Ask(Phase::Opening, vec![Effect::Ask(open)]);
+            if m.size <= self.held_max.unwrap_or(SINGLE_MAX) {
+                let open = Ask::Open {
+                    from: c.object.key.clone(),
+                    sha256: m.sha256.clone(),
+                };
+                return Then::Ask(Phase::Opening, vec![Effect::Ask(open)]);
+            }
+            // Larger than one part (plan.md X): walked by ranges, never held whole.
+            return self.by_ranges();
         }
         self.write_or_settle(env)
+    }
+
+    /// Starts walking the zip in hand by ranges (plan.md X): from its stored blob when the
+    /// space holds it already, else as the host staged it.
+    fn by_ranges(&mut self) -> Then {
+        let Some(c) = self.current.as_mut() else {
+            return Then::Nothing;
+        };
+        let (Some(m), Some(d)) = (c.metrics.as_ref(), c.decision) else {
+            return Then::Nothing;
+        };
+        let held = matches!(d.verdict, Verdict::Duplicate | Verdict::Unchanged);
+        let zip = ZipRef {
+            from: c.object.key.clone(),
+            sha256: m.sha256.clone(),
+            size: m.size,
+            blob: c.key.clone().filter(|_| held),
+        };
+        let w = c.walk.get_or_insert_with(Walking::default);
+        w.paged = Some(Paged {
+            zip: zip.clone(),
+            ..Paged::default()
+        });
+        Then::Ask(
+            Phase::Paging,
+            vec![Effect::Ask(Ask::Directory { zip, at: None })],
+        )
     }
 
     /// Writes the object in hand when its decision says so (within the budget), then records
@@ -1296,6 +1650,7 @@ impl Import {
             blake3: m.blake3.clone(),
             multipart: m.size > SINGLE_MAX,
             member: None,
+            ranged: None,
         };
         Then::Ask(Phase::Putting, vec![Effect::Ask(put)])
     }
@@ -1363,6 +1718,17 @@ impl Import {
             });
             return self.walked(env);
         }
+        // More members than the snapshot holds, or one that does not fit beside the zip: walked
+        // by ranges instead (plan.md X), its lines given to the manifest as they are decided.
+        let listed: Vec<Entry> = entries
+            .iter()
+            .enumerate()
+            .map(|(i, r)| pigeon_content_archive::entry(i as u64, r))
+            .collect();
+        let files = listed.iter().filter(|e| !e.is_dir).count() as u64;
+        if files > MEMBERS_MAX || over_scratch(size, &listed, ARCHIVE_SCRATCH) {
+            return self.by_ranges();
+        }
         let mut budget =
             pigeon_content_archive::Budget::new(limits.for_archive(size, ARCHIVE_SCRATCH));
         let plan =
@@ -1373,16 +1739,47 @@ impl Import {
     }
 
     /// The next member of the zip in hand: one skipped is recorded unread; one to read is
-    /// staged. With none left, the zip itself.
+    /// staged. With none left in the page in hand, the next page of a walk by ranges; with
+    /// none left at all, the end of a nested zip's walk, or the zip itself. Once its lines
+    /// reach [`SPILL_LINES`], what it asks next waits for them to be spilled (plan.md X).
     fn next_member(&mut self, env: &Env) -> Then {
+        let then = self.next_member_now(env);
+        let spill = self
+            .current
+            .as_ref()
+            .and_then(|c| c.walk.as_ref())
+            .is_some_and(|w| w.lines.len() >= SPILL_LINES);
+        match then {
+            Then::Ask(phase, effects) if spill => Then::Spill(phase, effects),
+            other => other,
+        }
+    }
+
+    fn next_member_now(&mut self, env: &Env) -> Then {
         loop {
+            let fingerprint = self.job.fingerprints;
             let Some(c) = self.current.as_mut() else {
                 return Then::Nothing;
             };
+            let key = c.object.key.clone();
+            let etag = Some(c.object.etag.clone()).filter(|e| !e.is_empty());
             let Some(w) = c.walk.as_mut() else {
                 return self.write_or_settle(env);
             };
-            let Some(member) = w.todo.pop_front() else {
+            let Some(member) = w.todo().pop_front() else {
+                if let Some(p) = w.pages()
+                    && let Some(at) = p.next
+                {
+                    let ask = Ask::Directory {
+                        zip: p.zip.clone(),
+                        at: Some(at),
+                    };
+                    return Then::Ask(Phase::Paging, vec![Effect::Ask(ask)]);
+                }
+                if !w.nested.is_empty() {
+                    self.nested_done();
+                    continue;
+                }
                 return self.walked(env);
             };
             match member {
@@ -1393,22 +1790,56 @@ impl Import {
                     };
                     let line = self.member_line(env, &entry, None, d, vec![flag], None, None);
                     if let Some(w) = self.current.as_mut().and_then(|c| c.walk.as_mut()) {
-                        w.lines.push(line);
+                        w.push(line);
                     }
                 }
                 pigeon_content_archive::Member::Read { entry } => {
-                    let stage = Ask::Stage {
-                        key: c.object.key.clone(),
-                        size: entry.declared_size,
-                        etag: Some(c.object.etag.clone()).filter(|e| !e.is_empty()),
-                        fingerprint: self.job.fingerprints,
-                        member: Some(MemberRef {
-                            index: entry.index,
-                            path: entry.path.clone(),
-                        }),
+                    let chain = w.chain_of(entry.index);
+                    let member = MemberRef {
+                        index: entry.index,
+                        path: entry.path.clone(),
                     };
-                    w.member = Some(InHand {
+                    let (stage, spot) = match w.pages() {
+                        Some(p) => {
+                            let Some(spot) = p.spots.remove(&entry.index) else {
+                                // Never so: a page's member has its spot.
+                                let d = Decision {
+                                    verdict: Verdict::Skipped,
+                                    reason: Reason::Flagged,
+                                };
+                                let flags = vec![Flag::Unreadable];
+                                let line =
+                                    self.member_line(env, &entry, None, d, flags, None, None);
+                                if let Some(w) = self.current.as_mut().and_then(|c| c.walk.as_mut())
+                                {
+                                    w.push(line);
+                                }
+                                continue;
+                            };
+                            let ask = Ask::StageMember {
+                                zip: p.zip.clone(),
+                                member,
+                                chain,
+                                spot,
+                                size: entry.declared_size,
+                                fingerprint,
+                            };
+                            (ask, Some(spot))
+                        }
+                        None => {
+                            let ask = Ask::Stage {
+                                key,
+                                size: entry.declared_size,
+                                etag,
+                                fingerprint,
+                                member: Some(member),
+                            };
+                            (ask, None)
+                        }
+                    };
+                    *w.hand() = Some(InHand {
                         entry,
+                        spot,
                         metrics: None,
                         decision: None,
                         key: None,
@@ -1419,11 +1850,142 @@ impl Import {
         }
     }
 
+    /// The innermost nested zip's walk is over: its line, with its walk's flags, is its
+    /// zip's member.
+    fn nested_done(&mut self) {
+        let Some(w) = self.current.as_mut().and_then(|c| c.walk.as_mut()) else {
+            return;
+        };
+        let Some(n) = w.nested.pop() else {
+            return;
+        };
+        let mut line = n.line;
+        for f in n.flags {
+            if !line.flags.contains(&f) {
+                line.flags.push(f);
+            }
+        }
+        line.not_opened = n.note;
+        w.push(line);
+    }
+
+    /// A zip read by ranges, its whole directory seen (plan.md X): a document or package
+    /// format is kept whole; any other is walked a page at a time, under the job's limits
+    /// and one budget for it and the zips nested in it.
+    fn summed(
+        &mut self,
+        env: &Env,
+        hides: bool,
+        mimetype: Option<String>,
+        signs: &Signs,
+        at: Option<DirAt>,
+    ) -> Then {
+        self.attempt = 0;
+        let keep = self.job.keep_archives;
+        let limits = self.job.limits.clone();
+        let Some(c) = self.current.as_mut() else {
+            return Then::Nothing;
+        };
+        let size = c.metrics.as_ref().map_or(c.object.size, |m| m.size);
+        let name = c.object.key.clone();
+        let Some(w) = c.walk.as_mut() else {
+            return self.write_or_settle(env);
+        };
+        let name = w.nested.last().map_or(name, |n| n.entry.path.clone());
+        if let Some(found) = signs.classify(&name, mimetype.as_deref()) {
+            let note = Some(NotOpened {
+                reason: NotOpenedReason::DocumentContainer,
+                format: found.container,
+            });
+            match w.nested.last_mut() {
+                Some(n) => {
+                    n.flags = vec![Flag::NotOpened];
+                    n.note = note;
+                }
+                None => {
+                    w.flags = vec![Flag::NotOpened];
+                    w.note = note;
+                }
+            }
+            if let Some(p) = w.pages() {
+                p.next = None;
+            }
+            return self.next_member(env);
+        }
+        if hides && !keep {
+            w.flags_mut().push(Flag::DuplicateNames);
+        }
+        w.budget.get_or_insert_with(|| {
+            pigeon_content_archive::Budget::new(limits.for_archive(size, u64::MAX))
+        });
+        if let Some(p) = w.pages() {
+            p.next = at;
+        }
+        self.next_member(env)
+    }
+
+    /// A page of the directory of the zip read by ranges: its entries planned under the
+    /// walk's budget, from the index the page began at.
+    fn paged(&mut self, env: &Env, entries: Vec<Located>, next: Option<DirAt>) -> Then {
+        self.attempt = 0;
+        let limits = self.job.limits.clone();
+        let Some(c) = self.current.as_mut() else {
+            return Then::Nothing;
+        };
+        let size = c.metrics.as_ref().map_or(c.object.size, |m| m.size);
+        let Some(w) = c.walk.as_mut() else {
+            return self.write_or_settle(env);
+        };
+        let mut budget = w.budget.take().unwrap_or_else(|| {
+            pigeon_content_archive::Budget::new(limits.for_archive(size, u64::MAX))
+        });
+        let Some(p) = w.pages() else {
+            w.budget = Some(budget);
+            return self.next_member(env);
+        };
+        let first = p.next.map_or(0, |a| a.index);
+        let raws: Vec<Raw> = entries.iter().map(|e| e.raw.clone()).collect();
+        let (members, stop) = plan_page(first, &raws, &mut budget);
+        p.spots = members
+            .iter()
+            .filter_map(|m| match m {
+                pigeon_content_archive::Member::Read { entry } => {
+                    let i = usize::try_from(entry.index.checked_sub(first)?).ok()?;
+                    Some((entry.index, Spot::of(entries.get(i)?)))
+                }
+                pigeon_content_archive::Member::Skip { .. } => None,
+            })
+            .collect();
+        p.next = if stop.is_some() { None } else { next };
+        w.budget = Some(budget);
+        w.todo().extend(members);
+        if let Some(flag) = stop {
+            w.flags_mut().push(flag);
+        }
+        self.next_member(env)
+    }
+
     fn in_hand(&mut self) -> Option<&mut InHand> {
         self.current
             .as_mut()
             .and_then(|c| c.walk.as_mut())
-            .and_then(|w| w.member.as_mut())
+            .and_then(|w| w.hand().as_mut())
+    }
+
+    /// The member in hand's place in a zip walked by ranges, for its put.
+    fn ranged_ref(&self) -> Option<Box<RangedRef>> {
+        let w = self.current.as_ref()?.walk.as_ref()?;
+        let (paged, hand) = match w.nested.last() {
+            Some(n) => (Some(&n.paged), n.member.as_ref()),
+            None => (w.paged.as_ref(), w.member.as_ref()),
+        };
+        let (paged, hand) = (paged?, hand?);
+        Some(Box::new(RangedRef {
+            zip: paged.zip.clone(),
+            chain: w.chain_of(hand.entry.index),
+            spot: hand.spot?,
+            path: hand.entry.path.clone(),
+        }))
     }
 
     fn member_staged(&mut self, env: &Env, metrics: Metrics) -> Then {
@@ -1479,6 +2041,7 @@ impl Import {
             blake3: m.blake3.clone(),
             multipart: m.size > SINGLE_MAX,
             member: Some(index),
+            ranged: self.ranged_ref(),
         };
         Then::Ask(Phase::MemberPutting, vec![Effect::Ask(put)])
     }
@@ -1496,31 +2059,78 @@ impl Import {
         self.member_settle(env)
     }
 
-    /// Records the member in hand as decided: a nested archive is kept whole, flagged
-    /// `not_opened` (only one level is walked).
+    /// Records the member in hand as decided. A zip the space now holds (written, or held
+    /// already) is walked by ranges from its blob (plan.md X), within the job's depth; any
+    /// other archive, or a zip a dry run never stored, is kept whole, flagged `not_opened`
+    /// (and `depth_limit` past the depth).
     fn member_settle(&mut self, env: &Env) -> Then {
-        let Some(h) = self
-            .current
-            .as_mut()
-            .and_then(|c| c.walk.as_mut())
-            .and_then(|w| w.member.take())
-        else {
+        let dry = self.job.dry_run;
+        let max_depth = self.job.limits.max_depth;
+        let Some(c) = self.current.as_mut() else {
+            return Then::Nothing;
+        };
+        let reopen = c.reopen;
+        let from = c.object.key.clone();
+        let Some(w) = c.walk.as_mut() else {
             return self.next_member(env);
         };
+        let Some(h) = w.hand().take() else {
+            return self.next_member(env);
+        };
+        let depth = w.chain_of(h.entry.index).len() as u32;
         let (Some(m), Some(d)) = (h.metrics.as_ref(), h.decision) else {
             return self.next_member(env);
         };
-        let flags = if m.mime == "application/zip" || m.kind == Kind::Archive {
+        let zip = m.mime == "application/zip";
+        let mut flags = if zip || m.kind == Kind::Archive {
             vec![Flag::NotOpened]
         } else {
             Vec::new()
         };
+        let mut nest = None;
+        if zip {
+            let f = zip_fate(d.verdict, depth, max_depth, reopen);
+            let stored = !dry && matches!(d.verdict, Verdict::Upload | Verdict::Duplicate);
+            if f.open && stored {
+                flags.clear();
+                nest = Some(ZipRef {
+                    from,
+                    sha256: m.sha256.clone(),
+                    size: m.size,
+                    blob: h.key.clone(),
+                });
+            } else if d.reason == Reason::SeenInRun && f.flags.is_empty() {
+                // The same bytes were walked where this run first met them.
+                flags.clear();
+            } else {
+                flags.extend(f.flags.into_iter().filter(|f| *f != Flag::NotOpened));
+            }
+        }
         let line = self.member_line(env, &h.entry, Some(m), d, flags, h.key.clone(), None);
         self.remember(&line);
-        if let Some(w) = self.current.as_mut().and_then(|c| c.walk.as_mut()) {
-            w.lines.push(line);
-        }
-        self.next_member(env)
+        let Some(w) = self.current.as_mut().and_then(|c| c.walk.as_mut()) else {
+            return Then::Nothing;
+        };
+        let Some(zip) = nest else {
+            w.push(line);
+            return self.next_member(env);
+        };
+        w.nested.push(Nested {
+            entry: h.entry,
+            line,
+            flags: Vec::new(),
+            note: None,
+            todo: VecDeque::new(),
+            member: None,
+            paged: Paged {
+                zip: zip.clone(),
+                ..Paged::default()
+            },
+        });
+        Then::Ask(
+            Phase::Paging,
+            vec![Effect::Ask(Ask::Directory { zip, at: None })],
+        )
     }
 
     fn member_failed(&mut self, env: &Env, problems: &Problems) -> Then {
@@ -1529,7 +2139,7 @@ impl Import {
             .current
             .as_mut()
             .and_then(|c| c.walk.as_mut())
-            .and_then(|w| w.member.take())
+            .and_then(|w| w.hand().take())
         else {
             return self.next_member(env);
         };
@@ -1551,7 +2161,7 @@ impl Import {
             error,
         );
         if let Some(w) = self.current.as_mut().and_then(|c| c.walk.as_mut()) {
-            w.lines.push(line);
+            w.push(line);
         }
         self.next_member(env)
     }
@@ -1571,13 +2181,20 @@ impl Import {
         let Some(c) = self.current.as_ref() else {
             unreachable!("a member line is of the object in hand")
         };
-        let parent = c
-            .metrics
-            .as_ref()
-            .map(|m| m.sha256.clone())
-            .unwrap_or_default();
+        let nested = c.walk.as_ref().and_then(|w| w.nested.last());
+        let parent = match nested {
+            Some(n) => n.line.sha256.clone(),
+            None => c
+                .metrics
+                .as_ref()
+                .map(|m| m.sha256.clone())
+                .unwrap_or_default(),
+        };
         let mut line = self.line(env, &c.object, m, d, flags, key, error);
-        let chain = vec![entry.index];
+        let chain = c
+            .walk
+            .as_ref()
+            .map_or_else(|| vec![entry.index], |w| w.chain_of(entry.index));
         line.id = line_id(&line.origin, &chain);
         line.norm_name = normalise(&entry.path).0;
         if m.is_none() {
@@ -1590,7 +2207,7 @@ impl Import {
             path: entry.path.clone(),
             raw_name: entry.raw_name.clone(),
             index: entry.index,
-            depth: 1,
+            depth: chain.len() as u32,
             chain,
         });
         line
@@ -1611,10 +2228,20 @@ impl Import {
         let facts = Facts::of(m.kind, true);
         if w.note.is_none() && holds(keep, &facts, d.verdict, 0, max_depth, c.reopen) {
             let own = self.line(env, &c.object, Some(m), d, w.flags.clone(), None, None);
-            let lines: Vec<ManifestLine> = std::iter::once(own)
-                .chain(w.lines.iter().cloned())
-                .collect();
-            if let Some(proof) = complete(&lines, 0, c.reopen) {
+            let proof = if w.spilled == 0 {
+                let lines: Vec<ManifestLine> = std::iter::once(own)
+                    .chain(w.lines.iter().cloned())
+                    .collect();
+                complete(&lines, 0, c.reopen)
+            } else {
+                // Its lines given to the manifest (plan.md X): the proof kept as they were.
+                (!own.flags.iter().any(|f| f.breaks()) && !w.proof.broken).then_some(Extracted {
+                    members: w.proof.members,
+                    member_bytes: w.proof.member_bytes,
+                    reopened: c.reopen,
+                })
+            };
+            if let Some(proof) = proof {
                 if let Some(c) = self.current.as_mut() {
                     c.decision = Some(Decision {
                         verdict: Verdict::NotKept,
@@ -1640,8 +2267,8 @@ impl Import {
     }
 
     /// The object in hand decided: its line, then its members'. A zip not walked carries why
-    /// (`content.archive::fate`): another archive type is `not_opened`, one too large to hold
-    /// whole `over_spool`; a duplicate is not opened again.
+    /// (`content.archive::fate`): another archive type is `not_opened`; a duplicate is not
+    /// opened again. Any size is walked (plan.md X), so none is `over_spool`.
     fn settle(&mut self, env: &Env) -> Then {
         let max_depth = self.job.limits.max_depth;
         let Some(mut c) = self.current.take() else {
@@ -1654,17 +2281,15 @@ impl Import {
         let (flags, note, extracted, members) = match walk {
             Some(w) => (w.flags, w.note, w.extracted, w.lines),
             None => {
-                let zip = m.mime == "application/zip";
+                // A zip of any size is walked (plan.md X): one not walked was not to be
+                // opened (held already), never too large to.
                 let facts = Facts {
-                    zip,
+                    zip: m.mime == "application/zip",
                     container: None,
                     archive: m.kind == Kind::Archive,
-                    over_spool: zip && m.size > SINGLE_MAX,
+                    over_spool: false,
                 };
-                let mut flags = fate(&facts, d.verdict, 0, max_depth, c.reopen).flags;
-                if facts.over_spool {
-                    flags.push(Flag::OverSpool);
-                }
+                let flags = fate(&facts, d.verdict, 0, max_depth, c.reopen).flags;
                 (flags, None, None, Vec::new())
             }
         };
@@ -1708,8 +2333,17 @@ impl Import {
             None,
             error,
         );
-        // A zip whose own write failed after its members: their lines stand.
-        let members = c.walk.map(|w| w.lines).unwrap_or_default();
+        // A zip whose own write failed after its members: their lines stand, the nested zips'
+        // own among them.
+        let members = c
+            .walk
+            .map(|mut w| {
+                while let Some(n) = w.nested.pop() {
+                    w.lines.push(n.line);
+                }
+                w.lines
+            })
+            .unwrap_or_default();
         Then::Decided(
             c.object,
             Box::new(Decided {
@@ -1740,6 +2374,18 @@ impl Import {
                     mimetype,
                 }),
             ) => self.opened(env, entries, hides, mimetype),
+            (
+                Phase::Paging,
+                Outcome::Answer(Answer::Summed {
+                    hides,
+                    mimetype,
+                    signs,
+                    at,
+                }),
+            ) => self.summed(env, hides, mimetype, &signs, at),
+            (Phase::Paging, Outcome::Answer(Answer::Page { entries, next })) => {
+                self.paged(env, entries, next)
+            }
             (Phase::MemberStaging, Outcome::Answer(Answer::Staged { metrics })) => {
                 self.member_staged(env, metrics)
             }
@@ -1761,6 +2407,21 @@ impl Import {
                     w.flags = vec![Flag::Unreadable];
                 }
                 self.walked(env)
+            }
+            // A zip read by ranges whose directory does not read (plan.md X): the walk
+            // stops there, flagged; what it decided stands.
+            Phase::Paging => {
+                if let Some(w) = self.current.as_mut().and_then(|c| c.walk.as_mut()) {
+                    w.todo().clear();
+                    if let Some(p) = w.pages() {
+                        p.next = None;
+                    }
+                    let flags = w.flags_mut();
+                    if !flags.contains(&Flag::Unreadable) {
+                        flags.push(Flag::Unreadable);
+                    }
+                }
+                self.next_member(env)
             }
             Phase::MemberStaging | Phase::MemberHeading | Phase::MemberPutting => {
                 self.member_failed(env, problems)
@@ -1875,7 +2536,9 @@ impl Import {
         s.current = current;
         s.attempt = attempt;
         match then {
-            Then::Ask(..) | Then::Pause(..) | Then::Twin if spent_out => s.dropped = true,
+            Then::Ask(..) | Then::Pause(..) | Then::Twin | Then::Spill(..) if spent_out => {
+                s.dropped = true;
+            }
             Then::Ask(phase, effects) => {
                 s.phase = phase;
                 s.asked = effects.clone();
@@ -1900,6 +2563,14 @@ impl Import {
             Then::Spent => {
                 s.dropped = true;
                 self.spent_out = true;
+            }
+            // Its effects wait until its lines are spilled (plan.md X), when it is first in
+            // the window and nothing else is under way ([`Import::fill`]).
+            Then::Spill(phase, effects) => {
+                s.phase = phase;
+                s.asked = effects;
+                s.ready = true;
+                s.spill = true;
             }
         }
         Vec::new()
@@ -1951,8 +2622,20 @@ impl Import {
                     }
                 }
             }
+            // The first object's member lines, once nothing else is under way (plan.md X).
+            if self.window.front().is_some_and(|s| s.open() && s.spill)
+                && !self.window.iter().any(Slot::in_flight)
+                && fresh.is_empty()
+            {
+                return self.spill_front(env);
+            }
             for i in 0..self.window.len() {
                 let s = &mut self.window[i];
+                if s.open() && s.ready && !s.spill {
+                    s.ready = false;
+                    fresh.extend(s.asked.iter().cloned());
+                    continue;
+                }
                 if s.open() && s.retry_at_ms.is_some_and(|at| at <= env.now_ms) {
                     s.retry_at_ms = None;
                     fresh.extend(s.asked.iter().cloned());
@@ -1968,6 +2651,7 @@ impl Import {
             }
             while !self.spent_out
                 && !self.stops(env)
+                && !self.window.iter().any(|s| s.spill)
                 && self.open.len() < PART_LINES
                 && self.window.iter().filter(|s| s.open()).count()
                     < usize::try_from(self.width.max(1)).unwrap_or(usize::MAX)
@@ -2006,9 +2690,9 @@ impl Import {
                     }
                     Take::Stage(c, stage) => {
                         let mut s = Slot::new(c);
-                        s.asked = vec![Effect::Ask(stage.clone())];
+                        s.asked = vec![Effect::Ask((*stage).clone())];
                         self.window.push_back(s);
-                        fresh.push(Effect::Ask(stage));
+                        fresh.push(Effect::Ask(*stage));
                     }
                 }
             }
@@ -2065,12 +2749,51 @@ impl Import {
         }
     }
 
+    /// Spills the member lines of the window's first object (plan.md X), which waits on
+    /// them: they are written with the open lines, then its effects are asked.
+    fn spill_front(&mut self, env: &Env) -> Step<Effect, Report> {
+        let Some(s) = self.window.front_mut() else {
+            return self.fill(env, Vec::new());
+        };
+        s.spill = false;
+        self.current = s.current.take();
+        self.spill();
+        let current = self.current.take();
+        if let Some(s) = self.window.front_mut() {
+            s.current = current;
+        }
+        self.flush(env)
+    }
+
+    /// The parts of the open lines: up to the object whose lines are spilled, if one is
+    /// (plan.md X), with the checkpoints of the last whole object naming it `inside`.
+    fn parts_now(&self) -> (Vec<Part>, Checkpoint) {
+        let now = self.checkpoint_now();
+        match &self.inside {
+            Some(i) => {
+                let settled = Checkpoint {
+                    seq: self.settled.seq,
+                    after_key: self.after.clone(),
+                    counters: i.counters.clone(),
+                    inside: None,
+                };
+                let from = i.from.min(self.open.len());
+                let parts = cut(&self.job.run, &self.open, from, &settled, None);
+                let next = parts.last().map_or(settled, |p| p.checkpoint.clone());
+                (parts, next)
+            }
+            None => {
+                let parts = cut(&self.job.run, &self.open, self.open.len(), &now, Some(&now));
+                let next = parts.last().map_or(now, |p| p.checkpoint.clone());
+                (parts, next)
+            }
+        }
+    }
+
     /// Writes the open lines as parts, then the checkpoint, and (unless the run is ending,
     /// when the report's status follows) the status.
     fn flush(&mut self, env: &Env) -> Step<Effect, Report> {
-        let now = self.checkpoint_now();
-        let parts = cut(&self.job.run, &self.open, self.open.len(), &now, Some(&now));
-        let next = parts.last().map_or(now, |p| p.checkpoint.clone());
+        let (parts, next) = self.parts_now();
         let mut effects: Vec<Effect> = parts
             .into_iter()
             .map(|p| {
@@ -2093,14 +2816,21 @@ impl Import {
 
     fn flushed(&mut self, env: &Env) -> Step<Effect, Report> {
         self.attempt = 0;
-        let now = self.checkpoint_now();
+        let (parts, next) = self.parts_now();
         self.settled = Checkpoint {
-            seq: self.settled.seq + parts_of(&self.job.run, &self.open, &now),
-            ..now
+            seq: self.settled.seq + parts.len() as u64,
+            ..next
         };
         self.open.clear();
+        if let Some(i) = self.inside.as_mut() {
+            i.from = 0;
+        }
         if self.ending.is_some() {
             return self.report(env);
+        }
+        // One object at a time: what it waited on its lines to ask (plan.md X).
+        if let Some((phase, effects)) = self.after_flush.take() {
+            return self.ask(phase, effects);
         }
         self.next(env)
     }
@@ -2199,6 +2929,7 @@ impl Import {
             | Phase::Heading
             | Phase::Putting
             | Phase::Opening
+            | Phase::Paging
             | Phase::MemberStaging
             | Phase::MemberHeading
             | Phase::MemberPutting => {
@@ -2241,17 +2972,12 @@ fn was_read(l: &ManifestLine) -> bool {
     !l.sha256.is_empty() && !matches!(l.verdict, Verdict::Unchanged | Verdict::Skipped)
 }
 
-/// How many parts `lines` cut into.
-fn parts_of(run: &str, lines: &[ManifestLine], now: &Checkpoint) -> u64 {
-    cut(run, lines, lines.len(), now, Some(now)).len() as u64
-}
-
 impl Machine for Import {
     type Effect = Effect;
     type Outcome = Outcome;
     type Receipt = Report;
-    const SNAPSHOT_SCHEMA: u32 = 3;
-    const RESUMES: SchemaRange = SchemaRange::new(2, 3);
+    const SNAPSHOT_SCHEMA: u32 = 4;
+    const RESUMES: SchemaRange = SchemaRange::new(2, 4);
     /// A run recorded before the rename (0.4 and earlier) resumes as this one's.
     const FORMERLY: &'static [&'static str] = &[crate::FORMER_NAME];
 
@@ -2344,18 +3070,24 @@ impl Machine for Import {
         })
     }
 
-    /// Schema 2 to 3: the job's space was `instance`; it is `space`.
+    /// Schema 2 to 3: the job's space was `instance`; it is `space`. Schema 3 to 4 (plan.md
+    /// X): the walk by ranges, nested walks and spilled lines are new state that defaults, so
+    /// a schema-3 run resumes as it was; the schema moves so a host that carries no walk by
+    /// ranges refuses a run that may be in one.
     fn migrate(old: Snapshot) -> Result<Snapshot, Problems> {
-        if old.schema != 2 {
-            return Err(pigeon_kit::machine::no_migration(old.schema));
-        }
         let mut s = old;
-        if let Some(job) = s.state.get_mut("job").and_then(Value::as_object_mut)
-            && let Some(space) = job.remove("instance")
-        {
-            job.insert("space".into(), space);
+        match s.schema {
+            2 => {
+                if let Some(job) = s.state.get_mut("job").and_then(Value::as_object_mut)
+                    && let Some(space) = job.remove("instance")
+                {
+                    job.insert("space".into(), space);
+                }
+                s.schema = 3;
+            }
+            3 => s.schema = 4,
+            other => return Err(pigeon_kit::machine::no_migration(other)),
         }
-        s.schema = 3;
         Ok(s)
     }
 }

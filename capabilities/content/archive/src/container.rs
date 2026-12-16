@@ -108,9 +108,81 @@ pub fn mimetype_text(text: &str) -> Option<String> {
 /// `mimetype`. Strong signatures (`[Content_Types].xml`, `mimetype`, `Index/Document.iwa`)
 /// count whatever the name; weaker ones only with the format's extension.
 pub fn classify(name: &str, names: &[String], first_mimetype: Option<&str>) -> Option<Classified> {
+    Signs::of(names).classify(name, first_mimetype)
+}
+
+/// The member names [`classify`] looks for by name.
+const SIGNS: &[&str] = &[
+    "[Content_Types].xml",
+    "word/document.xml",
+    "xl/workbook.xml",
+    "ppt/presentation.xml",
+    "Index/Document.iwa",
+    "index.xml",
+    "index.xml.gz",
+    "index.apxl",
+    "index.apxl.gz",
+    "META-INF/MANIFEST.MF",
+    "AndroidManifest.xml",
+    "BundleConfig.pb",
+    "base/manifest/AndroidManifest.xml",
+    "manifest.json",
+    "install.rdf",
+];
+
+/// What [`classify`] needs of a zip's member names, gathered a name at a time ([`Signs::see`]):
+/// so a directory read in pages is classified as one read whole is, without holding its names.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Signs {
+    /// The first name is `mimetype`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first_mimetype: bool,
+    /// Whether any name has been seen.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub any: bool,
+    /// The names among [`SIGNS`] that are there.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub names: std::collections::BTreeSet<String>,
+    /// A name starts `Payload/` (`.ipa`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub payload: bool,
+    /// A name ends `.dist-info/WHEEL` (`.whl`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wheel: bool,
+}
+
+impl Signs {
+    /// The signs of `names`, in directory order.
+    pub fn of(names: &[String]) -> Signs {
+        let mut s = Signs::default();
+        for n in names {
+            s.see(n);
+        }
+        s
+    }
+
+    /// One more name, in directory order.
+    pub fn see(&mut self, name: &str) {
+        if !self.any {
+            self.any = true;
+            self.first_mimetype = name == "mimetype";
+        }
+        if SIGNS.contains(&name) {
+            self.names.insert(name.to_owned());
+        }
+        self.payload |= name.starts_with("Payload/");
+        self.wheel |= name.ends_with(".dist-info/WHEEL");
+    }
+
+    /// [`classify`] of the zip named `name` whose names these are.
+    pub fn classify(&self, name: &str, first_mimetype: Option<&str>) -> Option<Classified> {
+        classify_by(self, name, first_mimetype)
+    }
+}
+
+fn classify_by(signs: &Signs, name: &str, first_mimetype: Option<&str>) -> Option<Classified> {
     let ext = extension(name);
-    let has = |n: &str| names.iter().any(|m| m == n);
-    let any = |f: &dyn Fn(&str) -> bool| names.iter().any(|m| f(m));
+    let has = |n: &str| signs.names.contains(n);
     let found = |container: Container, mime: Option<&str>, document: bool| {
         Some(Classified {
             container,
@@ -141,7 +213,7 @@ pub fn classify(name: &str, names: &[String], first_mimetype: Option<&str>) -> O
         let package = matches!(ext.as_str(), "nupkg" | "snupkg" | "vsix");
         return found(Container::Office, mime, !package);
     }
-    if names.first().map(String::as_str) == Some("mimetype")
+    if signs.first_mimetype
         && let Some(mime) = first_mimetype.and_then(mimetype_text)
     {
         return Some(Classified {
@@ -178,8 +250,8 @@ pub fn classify(name: &str, names: &[String], first_mimetype: Option<&str>) -> O
         "aab" if has("BundleConfig.pb") || has("base/manifest/AndroidManifest.xml") => {
             found(Container::Android, None, false)
         }
-        "ipa" if any(&|n| n.starts_with("Payload/")) => found(Container::Ios, None, false),
-        "whl" if any(&|n| n.ends_with(".dist-info/WHEEL")) => found(Container::Wheel, None, false),
+        "ipa" if signs.payload => found(Container::Ios, None, false),
+        "whl" if signs.wheel => found(Container::Wheel, None, false),
         "xpi" | "crx" if has("manifest.json") || has("install.rdf") => {
             let mime = (ext == "xpi").then_some("application/x-xpinstall");
             found(Container::Browser, mime, false)

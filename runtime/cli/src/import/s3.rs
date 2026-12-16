@@ -232,6 +232,22 @@ impl<H: Http, K: Clock> Content for R2<'_, H, K> {
         }
     }
 
+    async fn read(&self, key: &str, offset: u64, length: u64) -> Result<Vec<u8>, String> {
+        if length == 0 {
+            return Ok(Vec::new());
+        }
+        let range = format!("bytes={offset}-{}", offset + length - 1);
+        let a = self
+            .send("GET", key, &[], &[h("range", &range)], Vec::new())
+            .await?;
+        match a.status {
+            206 if a.body.len() as u64 <= length => Ok(a.body),
+            200 if offset == 0 => Ok(a.body.into_iter().take(length as usize).collect()),
+            416 => Ok(Vec::new()),
+            _ => Err(Self::failed("GET", key, &a)),
+        }
+    }
+
     async fn create(
         &self,
         key: &str,

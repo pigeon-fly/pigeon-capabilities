@@ -69,7 +69,10 @@
 //!   one before it goes up; in a dry run, which never puts nor opens it, only read and
 //!   hashed), `open` (a zip staged in
 //!   memory kept at [`zip_slot`] with its directory, `content.archive::zip`), a member's
-//!   `stage` (inflated from that zip and hashed), `head` (the content bucket's size and `sha256` and
+//!   `stage` (inflated from that zip and hashed), `directory` and `stage_member` (a zip of
+//!   any size read by ranges, plan.md X: from its blob, its stage or the source; its
+//!   directory a page at a time, a member inflated as a stream, held whole under a part or
+//!   uploaded into a stage in parts as it comes, in one turn), `head` (the content bucket's size and `sha256` and
 //!   `blake3` metadata), `put` (create-only, `x-amz-meta-sha256` and
 //!   `x-amz-meta-blake3` set, the bytes checked against the SHA-256; from the stage in
 //!   parts, each read while the one before it goes up, hashed again on the way, completed
@@ -155,13 +158,15 @@ use futures_util::future::{FutureExt, join};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use pigeon_buckets::Keys;
 use pigeon_buckets_hydrate::{
-    Answer, Answered, Ask, Effect, Import, JobSpec, MAX_IDLE_MS, Outcome, R2Source, SourceSpec,
+    Answer, Answered, Ask, DirAt, Effect, Import, JobSpec, MAX_IDLE_MS, Outcome, R2Source,
+    RangedRef, SourceSpec, Spot, ZipRef,
 };
 use pigeon_content::{
     Blake3, Blake3State, Kind, Known, Metrics, Sha256Hash, Sha256State, Verdict, simhash, sniff,
     valid_sha256,
 };
 use pigeon_content_archive::Directory;
+use pigeon_content_archive::zip::{self as zips, Inflate, Summing, Tail};
 use pigeon_content_manifest::{ManifestLine, Report, RunState, Scan, Timings};
 use pigeon_kit::machine::{Common, Offered, Progress, Reply, Resume, decide_resume};
 use pigeon_kit::problem::Code;
@@ -244,6 +249,12 @@ pub const APART_WATCH_MS: i64 = 60_000;
 /// (0.13.3), paused as the machine pauses a failed effect (`buckets.hydrate::BACKOFF_MS`), so a
 /// `503 SlowDown` or a lost connection does not start the object again.
 pub const RANGE_RETRIES: usize = 3;
+/// The compressed bytes of a zip's member read at a time when it is read by ranges (plan.md
+/// X): inflated as they come, so a member of any size holds one read and one part.
+pub const MEMBER_READ: u64 = 8 << 20;
+/// The directory entries a page of a zip read by ranges holds at most (plan.md X): what the
+/// machine keeps of a page in its snapshot.
+pub const PAGE_ENTRIES: usize = 500;
 /// How long the alarm waits, with no run to step, before it looks for kept runs again.
 pub const SWEEP_MS: i64 = 60 * 60 * 1000;
 /// Where large objects are staged in the content bucket, by run.
@@ -380,8 +391,8 @@ pub enum Staged {
         metrics: Metrics,
     },
     /// Larger, in a dry run: read in ranges and hashed, held nowhere. A dry run never puts
-    /// it nor opens it (a zip over [`SINGLE_MAX`] is not opened), so its bytes are not kept;
-    /// a `put` or `open` of it is refused.
+    /// it nor opens it (a zip over [`SINGLE_MAX`] is read by ranges from the source, plan.md
+    /// X), so its bytes are not kept; a `put` or `open` of it is refused.
     Read { from: String, metrics: Metrics },
     /// Larger, from an imported bucket (plan.md S2): read in ranges and hashed, held nowhere,
     /// since its put pipes the source itself; `etag` is the object read, which the put holds
@@ -532,11 +543,20 @@ fn member_from(key: &str, index: u64) -> String {
     format!("{key}\0{index}")
 }
 
+/// How a member of a zip read by ranges is named among staged objects (plan.md X): its top
+/// zip's key and its chain, apart by a NUL; a top zip's member is named as one held whole is.
+fn ranged_from(key: &str, chain: &[u64]) -> String {
+    let place: Vec<String> = chain.iter().map(u64::to_string).collect();
+    format!("{key}\0{}", place.join("."))
+}
+
 /// What a `put` writes: an object staged from its key, or a member of the zip at a key.
 #[derive(Clone, Copy, Debug)]
 enum Held<'a> {
     Object(&'a str),
     Member(&'a str, u64),
+    /// A member of a zip read by ranges (plan.md X), nested or not.
+    Ranged(&'a RangedRef),
 }
 
 impl Held<'_> {
@@ -544,6 +564,7 @@ impl Held<'_> {
     fn key(&self) -> &str {
         match self {
             Held::Object(k) | Held::Member(k, _) => k,
+            Held::Ranged(r) => &r.zip.from,
         }
     }
 
@@ -552,6 +573,7 @@ impl Held<'_> {
         match self {
             Held::Object(k) => (*k).to_owned(),
             Held::Member(k, i) => member_from(k, *i),
+            Held::Ranged(r) => ranged_from(&r.zip.from, &r.chain),
         }
     }
 }
@@ -1573,6 +1595,8 @@ where
         let tuned = self.tuned(&run.machine.job);
         let deadline = start + tuned.slice_ms;
         run.machine.set_width(tuned.window);
+        // A zip larger than it holds whole is walked by ranges (plan.md X).
+        run.machine.set_held_max(self.chunk);
         if let Some(at) = self.lost {
             note_alarm_lost(&mut run.machine.timings, at);
         }
@@ -2340,6 +2364,19 @@ where
                     member: Some(_),
                     ..
                 } => return ((*size).min(two).max(1), key),
+                // A zip read by ranges (plan.md X): one page of its directory (its names'
+                // hashes besides, a few bytes each) ...
+                Ask::Directory { zip, .. } => return (zips::PAGE_BYTES * 2, &zip.from),
+                // ... or one member: one read and, held whole, the member; else one part in
+                // hand and one going up.
+                Ask::StageMember { zip, size, .. } => {
+                    let held = if *size < self.chunk {
+                        *size
+                    } else {
+                        (self.part_of)(*size).saturating_mul(2)
+                    };
+                    return (held.saturating_add(MEMBER_READ), &zip.from);
+                }
                 Ask::Open { from, .. } => {
                     let scratch = self.scratch.borrow();
                     let held = [held_key(run, from), zip_slot(run, from)]
@@ -2365,6 +2402,7 @@ where
             Ask::Stage {
                 size, member: None, ..
             }
+            | Ask::StageMember { size, .. }
             | Ask::Put { size, .. } => *size >= self.chunk,
             _ => false,
         }
@@ -2397,6 +2435,26 @@ where
                     Ask::Stage { size, .. } if *size < self.chunk => 1,
                     Ask::Stage { size, .. } if job.dry_run || r2 => parts(*size).saturating_add(1),
                     Ask::Stage { size, .. } => parts(*size).saturating_mul(2).saturating_add(4),
+                    // Its tail, and its directory a page at a time (plan.md X): a directory of
+                    // about a hundred bytes an entry, an entry for each MiB of the zip at most
+                    // for most zips.
+                    Ask::Directory { at: None, zip } => {
+                        u32::try_from(4 + zip.size / (1 << 30)).unwrap_or(u32::MAX)
+                    }
+                    Ask::Directory { .. } => 2,
+                    // Its header, its reads, and staged in parts their uploads.
+                    Ask::StageMember { spot, size, .. } => {
+                        // Not given back between turns: a member is read whole in one.
+                        let reads =
+                            u32::try_from(spot.compressed / MEMBER_READ + 1).unwrap_or(u32::MAX);
+                        if *size < self.chunk || job.dry_run {
+                            reads.saturating_add(1)
+                        } else {
+                            let parts = size / (self.part_of)(*size).max(1) + 1;
+                            let parts = u32::try_from(parts).unwrap_or(u32::MAX);
+                            reads.saturating_add(parts).saturating_add(3)
+                        }
+                    }
                     Ask::Put { size, .. } if *size < self.chunk => 4,
                     Ask::Put { size, .. } if r2 && *size <= self.pipe_whole_max => 4,
                     Ask::Put { size, .. } if r2 => turn(size / self.pipe_part.max(1))
@@ -2531,6 +2589,28 @@ where
                     0,
                 ))
             }
+            Ask::Directory { zip, at: None } => {
+                let (answer, read) = self.summed(job, zip).await?;
+                Ok((Some(answer), read))
+            }
+            Ask::Directory { zip, at: Some(at) } => {
+                let (answer, read) = self.page(job, zip, at).await?;
+                Ok((Some(answer), read))
+            }
+            Ask::StageMember {
+                zip,
+                chain,
+                spot,
+                size,
+                fingerprint,
+                ..
+            } => {
+                let metrics = self
+                    .stage_ranged(job, zip, chain, spot, *size, *fingerprint)
+                    .await?;
+                let read = metrics.size;
+                Ok((Some(Answer::Staged { metrics }), read))
+            }
             Ask::Head { key } => {
                 let head = self.content.head(key).await.map_err(problem)?;
                 Ok((Some(Answer::Head { head }), 0))
@@ -2542,6 +2622,7 @@ where
                 sha256,
                 blake3,
                 member,
+                ranged,
                 ..
             } => {
                 let quarantine = format!("{}{run}/", pigeon_content::QUARANTINE);
@@ -2550,9 +2631,10 @@ where
                         "{key} is not a blob or this run's quarantine"
                     )));
                 }
-                let from = match member {
-                    Some(i) => Held::Member(from, *i),
-                    None => Held::Object(from),
+                let from = match (ranged, member) {
+                    (Some(r), _) => Held::Ranged(r),
+                    (None, Some(i)) => Held::Member(from, *i),
+                    (None, None) => Held::Object(from),
                 };
                 self.put(job, from, key, *size, sha256, blake3.as_deref())
                     .await
@@ -3074,6 +3156,10 @@ where
                         self.stage_member(job, key, index, u64::MAX, job.fingerprints)
                             .await?;
                     }
+                    Held::Ranged(r) => {
+                        self.stage_ranged(job, &r.zip, &r.chain, &r.spot, size, job.fingerprints)
+                            .await?;
+                    }
                 }
                 self.scratch
                     .borrow()
@@ -3207,6 +3293,383 @@ where
         Ok(metrics)
     }
 
+    /// `len` bytes of the zip `zip` from `at` (plan.md X): from its stored blob; else as run
+    /// `job` holds it (in memory, or its stage in the content bucket, kept across isolates by
+    /// its partial); else from the source by range (an imported bucket's held to the ETag it
+    /// was read at). Fewer only at its end.
+    async fn zip_read(
+        &self,
+        job: &JobSpec,
+        zip: &ZipRef,
+        at: u64,
+        len: u64,
+        began: i64,
+    ) -> Result<Vec<u8>, Problems> {
+        let len = len.min(zip.size.saturating_sub(at));
+        if len == 0 {
+            return Ok(Vec::new());
+        }
+        if let Some(blob) = &zip.blob {
+            return self.content.read(blob, at, len).await.map_err(problem);
+        }
+        let run = &job.run;
+        enum From {
+            Stage(String),
+            Source(Option<String>),
+        }
+        let from = {
+            let scratch = self.scratch.borrow();
+            let held = [held_key(run, &zip.from), zip_slot(run, &zip.from)]
+                .iter()
+                .filter_map(|k| scratch.get(k))
+                .find(|s| s.from() == zip.from && s.metrics().sha256 == zip.sha256)
+                .cloned();
+            match held {
+                Some(Staged::Memory { bytes, .. } | Staged::Zip { bytes, .. }) => {
+                    let a = usize::try_from(at).map_err(|e| problem(e.to_string()))?;
+                    let b = usize::try_from(at + len).map_err(|e| problem(e.to_string()))?;
+                    return Ok(bytes
+                        .get(a..b.min(bytes.len()))
+                        .unwrap_or_default()
+                        .to_vec());
+                }
+                Some(Staged::Parts { key, .. }) => Some(From::Stage(key)),
+                Some(Staged::Bound { etag, .. }) => Some(From::Source(Some(etag))),
+                Some(Staged::Read { .. }) => Some(From::Source(None)),
+                None => None,
+            }
+        };
+        let from = match from {
+            Some(f) => f,
+            None => match self.partial(run, &zip.from)? {
+                Some(Partial::Staged {
+                    stage: Some(key),
+                    metrics,
+                    ..
+                }) if metrics.sha256 == zip.sha256 => From::Stage(key),
+                Some(Partial::Staged {
+                    etag: Some(etag),
+                    metrics,
+                    ..
+                }) if metrics.sha256 == zip.sha256 => From::Source(Some(etag)),
+                _ => From::Source(None),
+            },
+        };
+        match from {
+            From::Stage(key) => self.content.read(&key, at, len).await.map_err(problem),
+            From::Source(etag) => {
+                let src = self.src(job)?;
+                let (bytes, _) = self
+                    .read_range(&src, &zip.from, etag.as_deref(), at, len, began, true)
+                    .await?;
+                Ok(bytes)
+            }
+        }
+    }
+
+    /// Where the directory of `zip` is (plan.md X): its last bytes read, and its ZIP64 end
+    /// record when that is before them.
+    async fn zip_end(
+        &self,
+        job: &JobSpec,
+        zip: &ZipRef,
+        began: i64,
+    ) -> Result<(zips::End, u64), Problems> {
+        let unreadable = |f| problem(format!("{}'s end does not read ({f:?})", zip.from));
+        let n = zip.size.min(zips::TAIL_BYTES);
+        let tail = self.zip_read(job, zip, zip.size - n, n, began).await?;
+        let mut read = tail.len() as u64;
+        let end = match zips::tail(&tail, zip.size).map_err(unreadable)? {
+            Tail::End(e) => e,
+            Tail::Zip64At(at) => {
+                let record = self
+                    .zip_read(job, zip, at, zips::END64_BYTES, began)
+                    .await?;
+                read += record.len() as u64;
+                zips::end64(&record, at).map_err(unreadable)?
+            }
+        };
+        Ok((end, read))
+    }
+
+    /// The directory of `zip` read whole once, a page at a time and held in none (plan.md
+    /// X): whether a name repeats, what classifies it, its `mimetype` member's text, and its
+    /// first page's place.
+    async fn summed(&self, job: &JobSpec, zip: &ZipRef) -> Result<(Answer, u64), Problems> {
+        let began = self.clock.now_ms();
+        let (end, mut read) = self.zip_end(job, zip, began).await?;
+        let unreadable = |f| problem(format!("{}'s directory does not read ({f:?})", zip.from));
+        let stop = end.offset + end.size;
+        let mut sum = Summing::default();
+        let mut at = end.offset;
+        let mut held: Vec<u8> = Vec::new();
+        while sum.seen < end.count {
+            let want = zips::PAGE_BYTES.min(stop - at - held.len() as u64);
+            let more = self
+                .zip_read(job, zip, at + held.len() as u64, want, began)
+                .await?;
+            read += more.len() as u64;
+            if more.is_empty() {
+                return Err(unreadable(pigeon_content_archive::Flag::Unreadable));
+            }
+            held.extend_from_slice(&more);
+            let (entries, next) =
+                zips::entries(&held, at, end.count - sum.seen, usize::MAX).map_err(unreadable)?;
+            for e in &entries {
+                sum.see(e);
+            }
+            let used = usize::try_from(next - at).map_err(|e| problem(e.to_string()))?;
+            held.drain(..used.min(held.len()));
+            at = next;
+            if self.late(began) {
+                return Err(problem(format!(
+                    "{}'s directory did not read in one turn",
+                    zip.from
+                )));
+            }
+        }
+        let mimetype = match sum.mimetype() {
+            Some(m) => {
+                let n = zips::LOCAL_MAX + m.raw.size;
+                let bytes = self.zip_read(job, zip, m.offset, n, began).await?;
+                read += bytes.len() as u64;
+                zips::mimetype_of(m, &bytes)
+            }
+            None => None,
+        };
+        let first = (end.count > 0).then_some(DirAt {
+            offset: end.offset,
+            index: 0,
+            count: end.count,
+            end: stop,
+        });
+        let hides = sum.hides();
+        Ok((
+            Answer::Summed {
+                hides,
+                mimetype,
+                signs: sum.signs,
+                at: first,
+            },
+            read,
+        ))
+    }
+
+    /// One page of the directory of `zip` from `at` (plan.md X): at most [`PAGE_ENTRIES`]
+    /// entries in at most a page of bytes, and where the next page is.
+    async fn page(
+        &self,
+        job: &JobSpec,
+        zip: &ZipRef,
+        at: &DirAt,
+    ) -> Result<(Answer, u64), Problems> {
+        let began = self.clock.now_ms();
+        let unreadable = |f| problem(format!("{}'s directory does not read ({f:?})", zip.from));
+        let want = zips::PAGE_BYTES.min(at.end.saturating_sub(at.offset));
+        let bytes = self.zip_read(job, zip, at.offset, want, began).await?;
+        let left = at.count.saturating_sub(at.index);
+        let (entries, next_at) =
+            zips::entries(&bytes, at.offset, left, PAGE_ENTRIES).map_err(unreadable)?;
+        if entries.is_empty() && left > 0 {
+            return Err(unreadable(pigeon_content_archive::Flag::Unreadable));
+        }
+        let index = at.index + entries.len() as u64;
+        let next = (index < at.count).then_some(DirAt {
+            offset: next_at,
+            index,
+            ..*at
+        });
+        Ok((Answer::Page { entries, next }, bytes.len() as u64))
+    }
+
+    /// Reads the member of `zip` at `spot` (its place `chain`, at most `size` bytes) by ranges
+    /// and inflates it as a stream (plan.md X), hashed as [`Host::stage`] hashes an object:
+    /// under [`Host::chunk`] held in memory; larger, uploaded as it comes into a stage in
+    /// parts of [`Host::part_of`] `size`, or in a dry run hashed and dropped. In hand at once:
+    /// one read of [`MEMBER_READ`], the decompressor's window, and a part. Its size and CRC-32
+    /// are the directory's or it is refused. The decompressor cannot be kept between turns,
+    /// so it is read in one ([`Host::stage_max_ms`]); one cut off starts over, its upload
+    /// aborted.
+    async fn stage_ranged(
+        &self,
+        job: &JobSpec,
+        zip: &ZipRef,
+        chain: &[u64],
+        spot: &Spot,
+        size: u64,
+        print: bool,
+    ) -> Result<Metrics, Problems> {
+        let run = &job.run;
+        let began = self.clock.now_ms();
+        let name = ranged_from(&zip.from, chain);
+        let slot = held_key(run, &name);
+        // What this zip held of the member before it is let go of (one at a time); one staged
+        // already (its partial) is taken as it is.
+        let zip_held = [held_key(run, &zip.from), zip_slot(run, &zip.from)];
+        self.scratch
+            .borrow_mut()
+            .retain(|k, _| held_object(run, k) != Some(zip.from.as_str()) || zip_held.contains(k));
+        match self.partial(run, &name)? {
+            Some(Partial::Staged {
+                stage,
+                etag: None,
+                metrics,
+                ..
+            }) if metrics.size == size => {
+                let held = staged_from(&name, stage, None, metrics.clone());
+                self.scratch.borrow_mut().insert(slot, held);
+                return Ok(metrics);
+            }
+            Some(_) => self.forget(run, &name).await,
+            None => {}
+        }
+        let failed = |f| problem(format!("{name} does not read ({f:?})").replace('\0', "#"));
+        let header = self
+            .zip_read(job, zip, spot.offset, zips::LOCAL_HEADER, began)
+            .await?;
+        let data = zips::data_at(&header, spot.offset).map_err(failed)?;
+        let mut inflate = Inflate::of(spot.method, spot.crc32, size).map_err(failed)?;
+        let whole = size < self.chunk;
+        let part = (self.part_of)(size).max(1);
+        let stage = if whole || job.dry_run {
+            None
+        } else {
+            let at = stage_key(run, &name);
+            let upload = self
+                .content
+                .start_multipart(&at, "application/octet-stream", None, None)
+                .await
+                .map_err(problem)?;
+            Some((at, upload))
+        };
+        if let Some(st) = &stage {
+            let (sha256, blake3) = Hashes::default().states();
+            self.put_partial(
+                run,
+                &name,
+                &Partial::Stage {
+                    part,
+                    offset: 0,
+                    stage: Some(st.clone()),
+                    sha256,
+                    blake3,
+                    mime: String::new(),
+                    kind: Kind::Other,
+                    etag: None,
+                    ms: 0,
+                },
+            )?;
+        }
+        let room = usize::try_from(if whole { size + 1 } else { part }).unwrap_or(usize::MAX);
+        let mut hasher = Hashes::default();
+        let mut sniffed: Option<(String, Kind)> = None;
+        let mut out: Vec<u8> = Vec::new();
+        let mut number = 0u16;
+        let mut at = data;
+        let stop = data + spot.compressed;
+        let mut input: Vec<u8> = Vec::new();
+        let mut pos = 0usize;
+        loop {
+            if pos == input.len() && at < stop {
+                input = self
+                    .zip_read(job, zip, at, MEMBER_READ.min(stop - at), began)
+                    .await?;
+                pos = 0;
+                if input.is_empty() {
+                    return Err(failed(pigeon_content_archive::Flag::Unreadable));
+                }
+                at += input.len() as u64;
+            }
+            let before = inflate.inflated();
+            let free = room.saturating_sub(out.len());
+            let used = inflate
+                .step(&input[pos..], &mut out, free)
+                .map_err(failed)?;
+            pos += used;
+            if sniffed.is_none() && (out.len() >= pigeon_content::SNIFF_BYTES || inflate.ended()) {
+                sniffed = Some(sniff(&out[..out.len().min(pigeon_content::SNIFF_BYTES)]));
+            }
+            // A part filled, or the last: hashed, and uploaded unless a dry run.
+            if !whole && !out.is_empty() && (out.len() >= room || inflate.ended()) {
+                hasher.update(&out);
+                let body = std::mem::take(&mut out);
+                if let Some((at, upload)) = &stage {
+                    number = number
+                        .checked_add(1)
+                        .filter(|n| u64::from(*n) <= PARTS_MAX)
+                        .ok_or_else(|| problem(format!("more than {PARTS_MAX} parts")))?;
+                    let e = self
+                        .content
+                        .upload_part(at, upload, number, body)
+                        .await
+                        .map_err(problem)?;
+                    self.db.put_part(run, &name, number, &e).map_err(problem)?;
+                }
+            }
+            if inflate.ended() {
+                break;
+            }
+            let stuck = used == 0 && inflate.inflated() == before;
+            if stuck && pos == input.len() && at >= stop {
+                // Its compressed bytes are all read and it has not ended.
+                return Err(failed(pigeon_content_archive::Flag::CrcMismatch));
+            }
+            if self.late(began) {
+                return Err(problem(
+                    format!("{name} did not inflate in one turn").replace('\0', "#"),
+                ));
+            }
+        }
+        inflate.finish().map_err(failed)?;
+        let (mime, kind) = sniffed.unwrap_or_else(|| sniff(&[]));
+        let kept = if whole {
+            hasher.update(&out);
+            out
+        } else {
+            Vec::new()
+        };
+        let total = inflate.inflated();
+        let mut metrics = hasher.metrics(total, mime, kind);
+        if whole && print {
+            metrics.simhash = fingerprint(kind, &kept);
+        }
+        let held = match stage {
+            None if whole => Staged::Memory {
+                from: name.clone(),
+                bytes: kept,
+                metrics: metrics.clone(),
+            },
+            None => Staged::Read {
+                from: name.clone(),
+                metrics: metrics.clone(),
+            },
+            Some((at, upload)) => {
+                let parts = self.db.parts(run, &name).map_err(problem)?;
+                self.content
+                    .complete_multipart(&at, &upload, parts)
+                    .await
+                    .map_err(problem)?;
+                self.put_partial(
+                    run,
+                    &name,
+                    &Partial::Staged {
+                        stage: Some(at.clone()),
+                        etag: None,
+                        metrics: metrics.clone(),
+                        ms: 0,
+                    },
+                )?;
+                Staged::Parts {
+                    from: name.clone(),
+                    key: at,
+                    metrics: metrics.clone(),
+                }
+            }
+        };
+        self.scratch.borrow_mut().insert(slot, held);
+        Ok(metrics)
+    }
+
     /// What is at `key` already: the same bytes (and the same BLAKE3, when both carry one) is
     /// done; anything else is a conflict.
     async fn already(
@@ -3287,13 +3750,15 @@ where
                 ref metrics,
                 ..
             } => {
+                // Its put's slot by its name: a member's apart from its zip's (plan.md X).
+                let name = held.name();
                 if self.content.head(key).await.map_err(problem)?.is_some() {
-                    self.forget(&job.run, &put_slot(from)).await;
+                    self.forget(&job.run, &put_slot(&name)).await;
                     return self.already(key, size, sha256, b3).await;
                 }
                 self.copy_parts(
                     job,
-                    from,
+                    &name,
                     &stage,
                     key,
                     size,
@@ -3335,7 +3800,8 @@ where
         self.already(key, size, sha256, b3).await?;
         match held {
             // A member written: the zip it is in is still walked.
-            Held::Member(..) => {
+            Held::Member(..) | Held::Ranged(..) => {
+                self.forget(&job.run, &held.name()).await;
                 self.drop_entry(&job.run, &held_key(&job.run, &held.name()))
                     .await;
             }

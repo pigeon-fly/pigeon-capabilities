@@ -31,9 +31,10 @@ pub use job::{
     shard_of, shard_run, split, valid_shards,
 };
 pub use machine::{
-    ARCHIVE_SCRATCH, ATTEMPTS, Answer, Answered, Ask, BACKOFF_MS, Budget, Current, Decided, Effect,
-    End, File, Import, InHand, MEMBERS_MAX, MemberRef, Outcome, PAGE_KEYS, Phase, SEEN_MAX,
-    SINGLE_MAX, Slot, Spent, Walking, steady,
+    ARCHIVE_SCRATCH, ATTEMPTS, Answer, Answered, Ask, BACKOFF_MS, Budget, Current, Decided, DirAt,
+    Effect, End, File, Import, InHand, Inside, MEMBERS_MAX, MemberRef, Nested, Outcome, PAGE_KEYS,
+    Paged, Phase, Proof, RangedRef, SEEN_MAX, SINGLE_MAX, SPILL_LINES, Slot, Spent, Spot, Walking,
+    ZipRef, steady,
 };
 
 use pigeon_kit::address::Address;
