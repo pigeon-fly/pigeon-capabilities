@@ -71,6 +71,7 @@
 //! replaces when unset), `CLOUDFLARE_ACCOUNT_ID` (for a `home` record whose settings name no
 //! account), `FORWARD_TO`, `PIGEON_PROPOSE_KEY`.
 
+mod bucket;
 mod copy;
 mod git;
 mod http;
@@ -234,6 +235,11 @@ enum Command {
     /// folder or an s3:// path is `pigeon hydrate`'s.
     #[command(subcommand)]
     Import(copy::CopyCommand),
+    /// Reads of the space's bound buckets under a read grant (`buckets.read`, plan.md Q):
+    /// grant, ls, head, zip, read, grants and revoke through the console with the proposer
+    /// key; diff and zips page through those reads here. Nothing writes a bucket.
+    #[command(subcommand)]
+    Bucket(bucket::BucketCommand),
     /// A space's git host in Artifacts (plan.md A2): git tokens, a clone with the work fork
     /// as `work`, and git's credential helper. Sent with the proposer key, as `propose`.
     #[command(subcommand)]
@@ -2025,6 +2031,7 @@ async fn main() -> Result<()> {
             }
         }
         Command::Import(cmd) => copy::run(&root, cmd).await?,
+        Command::Bucket(cmd) => bucket::run(&root, cmd).await?,
         Command::ReleaseJson => {
             print!("{}", release().text());
         }
