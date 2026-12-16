@@ -46,6 +46,7 @@ pub mod land;
 pub mod page;
 pub mod proposals;
 pub mod pushes;
+pub mod reads;
 pub mod run;
 pub mod runs;
 pub mod secrets;
@@ -252,6 +253,9 @@ pub struct Console<'a, S, H> {
     /// The content bucket, when bound: the imports' blobs and run files. `DATA`, or `CONTENT`
     /// when the settings name one (plan.md B10).
     pub content: Option<&'a S>,
+    /// The imported buckets bound (`IMPORTED_<n>`, plan.md S5), by name: what a read grant
+    /// reads by the role `imported` (`buckets.read`, plan.md Q).
+    pub imported: Vec<(String, &'a S)>,
     /// The executor's API calls.
     pub http: &'a H,
     /// `MINT_KEY`, once the owner has put it there.
@@ -292,6 +296,7 @@ impl<'a, S, H> Console<'a, S, H> {
             wake_copies: Default::default(),
             imports: Default::default(),
             content: None,
+            imported: Vec::new(),
             http,
             mint_key: None,
             enrol: None,
@@ -456,7 +461,8 @@ pub fn proposer_path(path: &str) -> bool {
             | COPY_COMPARE
             | git::TOKEN_PATH
             | land::LAND_PATH
-    ) || grants::approve_delegated_id(path).is_some()
+    ) || reads::PATHS.contains(&path)
+        || grants::approve_delegated_id(path).is_some()
         || path
             .strip_prefix('/')
             .is_some_and(|k| k.starts_with(keys::STAGE))
@@ -649,6 +655,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     (COPY_CHECK, _, true) => {
                         Some(self.copy_check(req, env).await.unwrap_or_else(|r| r))
                     }
+                    // A read grant revoked (plan.md Q): it only narrows, so the session is
+                    // enough.
+                    (reads::REVOKE_PATH, _, true) => Some(
+                        self.read_revoke(&session.person, req, env.now_ms)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
                     ("/_pigeon/console/signout", _, true) => {
                         Some(self.sign_out(req).await.unwrap_or_else(|r| r))
                     }
@@ -711,6 +724,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             // A space's git host in Artifacts (plan.md A2, A5).
             (git::TOKEN_PATH, _, true) => self.git_token(id, req, env).await,
             (land::LAND_PATH, _, true) => self.git_land(id, req, env).await,
+            // Reads under a read grant (plan.md Q): each checked against the key's grants.
+            (p, _, _) if reads::PATHS.contains(&p) => {
+                return self
+                    .bucket_route(id, req, env)
+                    .await
+                    .map(|r| r.unwrap_or_else(|r| r));
+            }
             _ => return None,
         };
         Some(r.unwrap_or_else(|r| r))

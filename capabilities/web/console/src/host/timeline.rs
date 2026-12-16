@@ -695,12 +695,49 @@ pub fn past_copy(space: &str, r: &CopyRow<'_>, at_ms: i64, now_ms: i64) -> Strin
     )
 }
 
-/// What Past activity holds: one of this space's proposals, hydrations or imports.
+/// One hour's reads of one bucket under a read grant (`buckets.read`, plan.md Q).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadsRow<'a> {
+    pub grant: &'a str,
+    /// The proposer key that read.
+    pub key: &'a str,
+    pub bucket: &'a str,
+    /// What it read, in words (`listed 3 pages and read 2 MiB`).
+    pub words: String,
+}
+
+/// An hour's reads in Past activity: who read what of which bucket, under which grant.
+pub fn past_reads(space: &str, r: &ReadsRow<'_>, at_ms: i64, now_ms: i64) -> String {
+    past_item(
+        space,
+        "reads",
+        None,
+        at_ms,
+        &format!(
+            "<span class=\"chip\">read</span> <span class=\"what\">Key <code>{}</code> {} from \
+             <code>{}</code></span>",
+            esc(r.key),
+            esc(&r.words),
+            esc(r.bucket)
+        ),
+        &format!(
+            "<p class=\"meta\">Under read grant <code>{}</code>, in the hour from {}. \
+             Revoke it in Settings &rsaquo; Grants.</p>",
+            esc(r.grant),
+            times::at(at_ms, now_ms)
+        ),
+        now_ms,
+    )
+}
+
+/// What Past activity holds: one of this space's proposals, hydrations or imports, or an
+/// hour's reads under a read grant.
 #[derive(Clone, Debug)]
 pub enum Past<'a> {
     Proposal(ProposalView<'a>),
     Run(Box<RunRow<'a>>),
     Copy(CopyRow<'a>),
+    Reads(ReadsRow<'a>),
 }
 
 /// An item of Past activity and its place on the timeline: a proposal's when it was made, a
@@ -717,6 +754,7 @@ impl PastItem<'_> {
             Past::Proposal(p) => past_proposal(space, p, self.at_ms, now_ms),
             Past::Run(r) => past_run(space, r, self.at_ms, now_ms),
             Past::Copy(c) => past_copy(space, c, self.at_ms, now_ms),
+            Past::Reads(r) => past_reads(space, r, self.at_ms, now_ms),
         }
     }
 }
@@ -1050,7 +1088,8 @@ pub fn filters(space: &str, count: usize) -> String {
          <div class=\"chips\" role=\"group\" aria-label=\"Kind\">\
          <button type=\"button\" class=\"chip-btn\" data-filter-kind=\"\" aria-pressed=\"true\">Everything</button>\
          <button type=\"button\" class=\"chip-btn\" data-filter-kind=\"proposal\" aria-pressed=\"false\">Proposals</button>\
-         <button type=\"button\" class=\"chip-btn\" data-filter-kind=\"run\" aria-pressed=\"false\">Runs</button></div></div>\n",
+         <button type=\"button\" class=\"chip-btn\" data-filter-kind=\"run\" aria-pressed=\"false\">Runs</button>\
+         <button type=\"button\" class=\"chip-btn\" data-filter-kind=\"reads\" aria-pressed=\"false\">Reads</button></div></div>\n",
         s = esc(space),
     )
 }

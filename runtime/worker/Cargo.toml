@@ -28,6 +28,7 @@ pigeon-approvals-grants.workspace = true
 pigeon-policy.workspace = true
 pigeon-buckets-hydrate.workspace = true
 pigeon-buckets-import.workspace = true
+pigeon-buckets-read.workspace = true
 pigeon-buckets.workspace = true
 pigeon-buckets-s3.workspace = true
 pigeon-content-manifest.workspace = true

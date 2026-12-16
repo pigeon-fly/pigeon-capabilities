@@ -144,6 +144,9 @@ struct Stores {
     /// `buckets.hydrate`'s destination (plan.md, B4, B10): `DATA`, or `CONTENT` when the
     /// settings still name a content bucket and the Worker is bound to it.
     content: Option<R2>,
+    /// The imported buckets the Worker is bound to (`IMPORTED_<n>`), by name: read under a
+    /// read grant (plan.md Q).
+    imported: Vec<(String, R2)>,
 }
 
 impl Stores {
@@ -169,12 +172,27 @@ impl Stores {
                 content = env.bucket(role.binding()).ok().map(|b| R2::new(b, ""));
             }
         }
+        // `IMPORTED_<n>`, in the order the settings name them (plan.md S5).
+        let imported = s
+            .space
+            .settings
+            .buckets
+            .iter()
+            .flat_map(|b| b.imported.iter().enumerate())
+            .filter_map(|(n, name)| {
+                let binding = pigeon_spaces::host::imported_binding(n);
+                env.bucket(&binding)
+                    .ok()
+                    .map(|b| (name.clone(), R2::new(b, "")))
+            })
+            .collect();
         Ok(Stores {
             state: state_store(env, s)?,
             mail: R2::new(mail, prefix),
             named,
             audit,
             content,
+            imported,
         })
     }
 }
@@ -1203,6 +1221,11 @@ fn console_of<'a>(
         buckets: stores.named.iter().map(|(n, b)| (n.clone(), b)).collect(),
         audit: stores.audit.as_ref(),
         content: stores.content.as_ref(),
+        imported: stores
+            .imported
+            .iter()
+            .map(|(n, b)| (n.clone(), b))
+            .collect(),
         mint_key: secret(env, crate::keys::MINT_SECRET),
         enrol: secret(env, crate::keys::ENROL_SECRET),
         trust_key: secret(env, pigeon_spaces::trust::SECRET),
@@ -3214,6 +3237,18 @@ impl R2 {
     fn at(&self, key: &str) -> String {
         format!("{}{key}", self.prefix)
     }
+
+    /// An object listed or headed, as [`crate::store::Object`], its key without the prefix.
+    fn object(&self, o: &Object) -> crate::store::Object {
+        let key = o.key();
+        crate::store::Object {
+            key: key.strip_prefix(self.prefix).unwrap_or(&key).to_owned(),
+            size: o.size(),
+            etag: o.etag(),
+            uploaded_ms: o.uploaded().as_millis() as i64,
+            content_type: o.http_metadata().content_type,
+        }
+    }
 }
 
 impl Store for R2 {
@@ -3301,6 +3336,77 @@ impl Store for R2 {
 
     fn ops(&self) -> usize {
         self.ops.get()
+    }
+
+    async fn page(
+        &self,
+        prefix: &str,
+        delimiter: Option<&str>,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> std::result::Result<crate::store::Page, String> {
+        self.op();
+        let mut l = self
+            .bucket
+            .list()
+            .prefix(self.at(prefix))
+            .limit(limit.clamp(1, 1000))
+            .include(vec![worker::Include::HttpMetadata]);
+        if let Some(d) = delimiter.filter(|d| !d.is_empty()) {
+            l = l.delimiter(d.to_owned());
+        }
+        if let Some(c) = cursor {
+            l = l.cursor(c.to_owned());
+        }
+        let page = l.execute().await.map_err(err)?;
+        let strip = |k: String| k.strip_prefix(self.prefix).unwrap_or(&k).to_owned();
+        Ok(crate::store::Page {
+            objects: page.objects().iter().map(|o| self.object(o)).collect(),
+            prefixes: page.delimited_prefixes().into_iter().map(strip).collect(),
+            cursor: if page.truncated() {
+                page.cursor()
+            } else {
+                None
+            },
+        })
+    }
+
+    async fn head(&self, key: &str) -> std::result::Result<Option<crate::store::Object>, String> {
+        self.op();
+        Ok(self
+            .bucket
+            .head(self.at(key))
+            .await
+            .map_err(err)?
+            .map(|o| self.object(&o)))
+    }
+
+    async fn range(
+        &self,
+        key: &str,
+        offset: u64,
+        length: u64,
+    ) -> std::result::Result<Option<(Vec<u8>, u64)>, String> {
+        self.op();
+        if length == 0 {
+            return Ok(self.head(key).await?.map(|o| (Vec::new(), o.size)));
+        }
+        let Some(o) = self
+            .bucket
+            .get(self.at(key))
+            .range(Range::OffsetWithLength { offset, length })
+            .execute()
+            .await
+            .map_err(err)?
+        else {
+            return Ok(None);
+        };
+        let size = o.size();
+        let bytes = match o.body() {
+            Some(b) => b.bytes().await.map_err(err)?,
+            None => Vec::new(),
+        };
+        Ok(Some((bytes, size)))
     }
 
     async fn list(&self, prefix: &str) -> std::result::Result<Vec<Listed>, String> {

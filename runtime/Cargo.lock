@@ -1044,6 +1044,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-buckets-read"
+version = "0.1.0"
+dependencies = [
+ "pigeon-content-archive",
+ "pigeon-kit",
+ "pigeon-transfer",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-buckets-s3"
 version = "0.1.1"
 dependencies = [
@@ -1362,6 +1373,7 @@ dependencies = [
  "pigeon-buckets",
  "pigeon-buckets-hydrate",
  "pigeon-buckets-import",
+ "pigeon-buckets-read",
  "pigeon-buckets-s3",
  "pigeon-cloud-cloudflare",
  "pigeon-cloud-tokens",
@@ -1397,6 +1409,7 @@ dependencies = [
  "hex",
  "pigeon-buckets-hydrate",
  "pigeon-buckets-import",
+ "pigeon-buckets-read",
  "pigeon-cloud-cloudflare",
  "pigeon-identity-oauth",
  "pigeon-kit",
@@ -1427,6 +1440,7 @@ dependencies = [
  "pigeon-buckets",
  "pigeon-buckets-hydrate",
  "pigeon-buckets-import",
+ "pigeon-buckets-read",
  "pigeon-buckets-s3",
  "pigeon-cloud-cloudflare",
  "pigeon-cloud-tokens",

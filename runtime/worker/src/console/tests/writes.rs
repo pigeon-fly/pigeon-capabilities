@@ -79,7 +79,7 @@ fn body_of(subject: Subject) -> Vec<u8> {
     .unwrap()
 }
 
-fn json_of(r: Option<Reply>) -> (u16, Value) {
+pub(super) fn json_of(r: Option<Reply>) -> (u16, Value) {
     match r {
         Some(Reply::Json { status, body, .. }) => (status, body),
         other => panic!("not JSON: {other:?}"),
@@ -87,7 +87,7 @@ fn json_of(r: Option<Reply>) -> (u16, Value) {
 }
 
 /// Proposes `subject` with a proposer key, each proposal at its own request's randomness.
-fn propose(console: &Console<'_, Memory, Api>, subject: Subject) -> (u16, Value) {
+pub(super) fn propose(console: &Console<'_, Memory, Api>, subject: Subject) -> (u16, Value) {
     static N: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(100);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let body = body_of(subject);
@@ -102,12 +102,12 @@ fn propose(console: &Console<'_, Memory, Api>, subject: Subject) -> (u16, Value)
 }
 
 /// The owner of rough-pear, signed in, with a passkey: what the browser would answer.
-struct Owner {
+pub(super) struct Owner {
     key: p256::ecdsa::SigningKey,
 }
 
 impl Owner {
-    fn enrol(state: &Memory) -> Owner {
+    pub(super) fn enrol(state: &Memory) -> Owner {
         let key = p256::ecdsa::SigningKey::from_slice(&[5; 32]).unwrap();
         let point = key.verifying_key().to_encoded_point(false);
         let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -155,7 +155,7 @@ impl Owner {
     }
 
     /// Approves proposal `id` on `console` with this passkey (signed `count`), at `env`.
-    fn approve(
+    pub(super) fn approve(
         &self,
         console: &Console<'_, Memory, Api>,
         id: &str,
@@ -182,7 +182,7 @@ impl Owner {
     }
 }
 
-fn kept(site: &Memory, id: &str) -> Proposal {
+pub(super) fn kept(site: &Memory, id: &str) -> Proposal {
     block(get_json::<_, Proposal>(site, &at::proposal(id)))
         .unwrap()
         .unwrap()
@@ -198,7 +198,7 @@ fn runs(site: &Memory) -> Vec<String> {
         .collect()
 }
 
-fn at_min(min: i64) -> Env {
+pub(super) fn at_min(min: i64) -> Env {
     Env {
         now_ms: NOW + min * 60_000,
         entropy: [min as u8 + 9; 32],

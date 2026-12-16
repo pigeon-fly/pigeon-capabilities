@@ -35,6 +35,7 @@ pigeon-approvals-grants = { path = "../capabilities/approvals/grants" }
 pigeon-policy = { path = "../capabilities/policy/core" }
 pigeon-buckets-hydrate = { path = "../capabilities/buckets/hydrate" }
 pigeon-buckets-import = { path = "../capabilities/buckets/import" }
+pigeon-buckets-read = { path = "../capabilities/buckets/read" }
 pigeon-buckets = { path = "../capabilities/buckets/core" }
 pigeon-buckets-s3 = { path = "../capabilities/buckets/providers/s3" }
 pigeon-content-manifest = { path = "../capabilities/content/manifest" }

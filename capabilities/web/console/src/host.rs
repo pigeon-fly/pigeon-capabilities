@@ -1871,6 +1871,7 @@ for (const [what, path] of [["stop", "stop"], ["resume", "resume"], ["abandon", 
   });
 }
 on("[data-stop]", async el => { await post("/_pigeon/console/proposals/stop", { id: el.dataset.stop, reason: "stopped from the console" }); location.reload(); });
+on("[data-read-revoke]", async el => { await post("/_pigeon/console/buckets/revoke", { grant: el.dataset.readRevoke }); location.reload(); });
 on("[data-grant-revoke]", async el => { await post("/_pigeon/console/grants/revoke", { id: el.dataset.grantRevoke }); location.reload(); });
 let grantAsked = null;
 on("#grant-review", async () => {

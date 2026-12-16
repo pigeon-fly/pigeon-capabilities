@@ -129,6 +129,8 @@ pub struct Activity {
     pub runs: Vec<Queued>,
     /// The imports kept, newest first.
     pub copies: Vec<Kept>,
+    /// Each hour's reads under a read grant, newest first (`buckets.read`, plan.md Q).
+    pub reads: Vec<super::reads::ReadHour>,
 }
 
 /// An item of Past activity, as read from [`Activity`].
@@ -137,6 +139,7 @@ enum Slot<'a> {
     Proposal(&'a Entry),
     Run(&'a Queued),
     Copy(&'a Kept),
+    Reads(&'a super::reads::ReadHour),
 }
 
 impl Activity {
@@ -158,6 +161,9 @@ impl Activity {
             if k.ended() {
                 out.push((k.updated_ms.unwrap_or(k.queued_ms), Slot::Copy(k)));
             }
+        }
+        for r in &self.reads {
+            out.push((r.hour.hour_ms, Slot::Reads(r)));
         }
         out.sort_by_key(|(at, _)| Reverse(*at));
         out
@@ -197,6 +203,12 @@ impl PastRead {
                         Past::Run(Box::new(r))
                     }
                     Slot::Copy(k) => Past::Copy(k.row()),
+                    Slot::Reads(r) => Past::Reads(timeline::ReadsRow {
+                        grant: &r.grant,
+                        key: &r.key,
+                        bucket: &r.hour.bucket,
+                        words: r.hour.counts.words(),
+                    }),
                 };
                 Some(PastItem {
                     at_ms: *at_ms,
@@ -261,7 +273,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// What the timeline is drawn from: the proposals' index, the runs kept (where the space
     /// selects `buckets.hydrate`) and the imports kept (where it selects `buckets.import`),
     /// read together.
-    pub async fn activity(&self) -> Result<Activity, String> {
+    pub async fn activity(&self, now_ms: i64) -> Result<Activity, String> {
         let runs = async {
             if self.selects_imports() {
                 self.runs().await.map(|(r, _)| r)
@@ -277,10 +289,17 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             }
         };
         let (entries, runs, copies) = join3(self.proposal_index(), runs, copies).await;
+        // Reads under a read grant, where the Worker binds a bucket beyond its site's to read.
+        let reads = if self.imported.is_empty() && self.content.is_none() {
+            Vec::new()
+        } else {
+            super::reads::hours(self.state, now_ms).await?
+        };
         Ok(Activity {
             entries: entries?,
             runs: runs?,
             copies: copies?,
+            reads,
         })
     }
 
@@ -323,7 +342,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// Past activity) and New run.
     pub(super) async fn page(&self, env: &Env) -> Result<Reply, Reply> {
         let now = env.now_ms;
-        let act = self.activity().await.map_err(internal)?;
+        let act = self.activity(now).await.map_err(internal)?;
         self.mark("index");
         let waiting: Vec<&Entry> = act.entries.iter().filter(|e| e.open(now)).collect();
         let applying: Vec<&Entry> = act.entries.iter().filter(|e| is_applying(e)).collect();
@@ -418,7 +437,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     /// A page of Past activity (`host::PAST`, `?page=N` from 1).
     async fn past_view(&self, n: usize, now: i64) -> Result<Reply, Reply> {
-        let act = self.activity().await.map_err(internal)?;
+        let act = self.activity(now).await.map_err(internal)?;
         let slots = act.past(now);
         let pages = slots.len().div_ceil(host::PAST_PAGE).max(1);
         let n = n.min(pages - 1);

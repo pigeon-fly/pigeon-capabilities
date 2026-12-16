@@ -1426,3 +1426,42 @@ fn a_proposer_key_s_label_names_its_proposals() {
         "{body}"
     );
 }
+
+/// An hour's reads under a read grant (`buckets.read`, plan.md Q) is a Past item of its own
+/// kind, escaped, filtered as `reads`; a read grant's Revoke posts to the read routes.
+#[test]
+fn an_hour_s_reads_under_a_read_grant_join_past_activity() {
+    let lines = lines();
+    let kinds = vec!["create".to_owned()];
+    let mut v = full(&lines, &kinds);
+    v.past.items.insert(
+        0,
+        timeline::PastItem {
+            at_ms: NOW - 2 * 60 * MIN,
+            item: timeline::Past::Reads(timeline::ReadsRow {
+                grant: "read-1",
+                key: "a2f2545dfc56",
+                bucket: "photos<a>",
+                words: "listed 3 pages and read 2 KiB".into(),
+            }),
+        },
+    );
+    v.past.total += 1;
+    let body = page(&v).body();
+    let (_, _, past) = sections(&body);
+    assert!(
+        past.contains(
+            "<details class=\"item past-item\" data-space=\"home-a\" data-kind=\"reads\""
+        )
+    );
+    assert!(past.contains(
+        "Key <code>a2f2545dfc56</code> listed 3 pages and read 2 KiB from <code>photos&lt;a&gt;</code>"
+    ));
+    assert!(past.contains("Under read grant <code>read-1</code>"));
+    assert!(!past.contains("photos<a>"));
+    assert!(body.contains("data-filter-kind=\"reads\" aria-pressed=\"false\">Reads"));
+    assert!(SCRIPT.contains("on(\"[data-read-revoke]\""));
+    assert!(
+        SCRIPT.contains("\"/_pigeon/console/buckets/revoke\", { grant: el.dataset.readRevoke }")
+    );
+}

@@ -1596,7 +1596,8 @@ fn the_status_lists_the_features_the_command_line_may_use() {
             "import",
             "import_compare",
             "git",
-            "read_artifacts"
+            "read_artifacts",
+            "bucket_read"
         ])
     );
 }
@@ -1916,6 +1917,7 @@ fn older_pages_and_settings_are_read_when_opened() {
 mod clear_slot;
 mod git;
 mod names;
+mod reads;
 mod runs;
 mod writes;
 

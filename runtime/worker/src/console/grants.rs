@@ -807,11 +807,31 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 expired: now_ms >= k.grant.expires_ms,
             })
             .collect();
-        let live = gs.iter().filter(|k| k.stands(now_ms)).count();
-        Ok(pigeon_web_console::host::section(
-            pigeon_web_console::host::grants::grants_section(&views, now_ms),
-            Some(live),
-        ))
+        let mut live = gs.iter().filter(|k| k.stands(now_ms)).count();
+        let mut html = pigeon_web_console::host::grants::grants_section(&views, now_ms);
+        // Read grants (`buckets.read`, plan.md Q), each with what it read today.
+        let reads = self.read_grants(now_ms).await.map_err(internal)?;
+        let read_lines: Vec<Vec<String>> = reads.iter().map(|g| g.grant.terms.lines()).collect();
+        let read_views: Vec<_> = reads
+            .iter()
+            .zip(&read_lines)
+            .map(|(g, l)| pigeon_web_console::host::grants::ReadGrantView {
+                id: &g.grant.terms.grant,
+                key: &g.grant.terms.key,
+                lines: l,
+                state: &g.state,
+                ends_ms: g.grant.ends_ms,
+                revoked_ms: g.grant.revoked_ms,
+                revoked_by: g.grant.revoked_by.as_deref(),
+                today: g.today.as_ref().map(|u| u.counts.words()),
+            })
+            .collect();
+        live += reads.iter().filter(|g| g.state == "standing").count();
+        html.push_str(&pigeon_web_console::host::grants::read_grants_html(
+            &read_views,
+            now_ms,
+        ));
+        Ok(pigeon_web_console::host::section(html, Some(live)))
     }
 }
 

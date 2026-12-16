@@ -172,15 +172,22 @@ pub struct Runs;
 
 use crate::copy::BUCKETS_IMPORT_START;
 
+use super::reads::{BUCKETS_READ_GRANT, BUCKETS_READ_REVOKE, grant_write, revoke_write};
+
 impl CapabilityRuns for Runs {
     fn runs(&self, tool: &str) -> bool {
-        tool == BUCKETS_HYDRATE_START || tool == BUCKETS_IMPORT_START
+        matches!(
+            tool,
+            BUCKETS_HYDRATE_START | BUCKETS_IMPORT_START | BUCKETS_READ_GRANT | BUCKETS_READ_REVOKE
+        )
     }
 
     fn check(&self, space: &str, subject: &Subject) -> Result<(), String> {
         match subject.to.tool_ref().to_string().as_str() {
             BUCKETS_HYDRATE_START => import_start::check(space, subject).map(drop),
             BUCKETS_IMPORT_START => crate::copy::check(space, subject).map(drop),
+            BUCKETS_READ_GRANT => grant_write::check(space, subject).map(drop),
+            BUCKETS_READ_REVOKE => revoke_write::check(space, subject).map(drop),
             other => Err(format!("{other} is not a write this console runs")),
         }
     }
@@ -189,6 +196,8 @@ impl CapabilityRuns for Runs {
         match d.order.subject.to.tool_ref().to_string().as_str() {
             BUCKETS_HYDRATE_START => import_start::dispatch(state, d).await,
             BUCKETS_IMPORT_START => crate::copy::dispatch(state, d).await,
+            BUCKETS_READ_GRANT => grant_write::dispatch(state, d).await,
+            BUCKETS_READ_REVOKE => revoke_write::dispatch(state, d).await,
             other => Err(Problems::one(Problem::error(
                 DISPATCH,
                 format!("{other} is not a write this console runs"),
@@ -200,6 +209,8 @@ impl CapabilityRuns for Runs {
         match order.subject.to.tool_ref().to_string().as_str() {
             BUCKETS_HYDRATE_START => import_start::kept(state, order).await,
             BUCKETS_IMPORT_START => crate::copy::kept(state, order).await,
+            BUCKETS_READ_GRANT => grant_write::kept(state, order).await,
+            BUCKETS_READ_REVOKE => revoke_write::kept(state, order).await,
             _ => Ok(None),
         }
     }
@@ -471,6 +482,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 format!("{MAX_PENDING} proposals already wait"),
             ));
         }
+        // A read grant's card says what it reads, in words, after what it creates.
+        let words = super::reads::card_lines(&tool, &subject);
         let filed = pigeon_approvals::Proposal {
             subjects: vec![subject],
             proposer: by.to_owned(),
@@ -495,8 +508,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         a.expires_ms = a.expires_ms.min(env.now_ms + PROPOSAL_TTL_MS);
         let card = pigeon_approvals_cards::render(&a, &current, &[], env.now_ms)
             .map_err(|p| refused(p.to_string()))?;
-        let (kinds, lines): (Vec<String>, Vec<String>) =
+        let (mut kinds, mut lines): (Vec<String>, Vec<String>) =
             card.lines().into_iter().map(|l| (l.kind, l.text)).unzip();
+        let at = lines.len().min(2);
+        for (i, w) in words.into_iter().enumerate() {
+            kinds.insert(at + i, "grant".into());
+            lines.insert(at + i, w);
+        }
         let id = hex::encode(env.bytes::<12>("pigeon.console.proposal"));
         let p = Proposal {
             id: id.clone(),

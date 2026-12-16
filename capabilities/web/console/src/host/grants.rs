@@ -171,6 +171,74 @@ pub fn grants_section(grants: &[GrantView<'_>], now_ms: i64) -> String {
     h
 }
 
+/// A read grant (`buckets.read`, plan.md Q) as Settings shows it: whose key reads what, until
+/// when, and what it read today.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadGrantView<'a> {
+    pub id: &'a str,
+    /// The proposer key id it is for.
+    pub key: &'a str,
+    /// What `buckets.read::Terms::lines` says of it.
+    pub lines: &'a [String],
+    /// `standing`, `ended` or `revoked`.
+    pub state: &'a str,
+    pub ends_ms: i64,
+    pub revoked_ms: Option<i64>,
+    pub revoked_by: Option<&'a str>,
+    /// What it read today, in words.
+    pub today: Option<String>,
+}
+
+/// Settings' read grants: each one's card, with Revoke while it stands. Revoking takes no
+/// passkey: it only narrows. A grant is made as a proposal, approved with the passkey.
+pub fn read_grants_html(grants: &[ReadGrantView<'_>], now_ms: i64) -> String {
+    let mut h = String::from(
+        "<section class=\"card\" id=\"read-grants\"><p class=\"label\">Buckets</p><h2>Read grants</h2>\
+         <p class=\"meta\">A read grant lets one proposer key list, look into and (if it says \
+         so) read the bound buckets, within a day&rsquo;s limits, never the runtime&rsquo;s own \
+         keys, mail or <code>_private/</code>. It is proposed and approved with your passkey; \
+         revoking it ends it at once.</p>",
+    );
+    if grants.is_empty() {
+        h.push_str("<p class=\"empty\">No read grants.</p>");
+    }
+    for g in grants {
+        let state = match (g.state, g.revoked_ms) {
+            ("revoked", Some(at)) => format!(
+                "revoked {}{}",
+                super::times::in_text(at, now_ms),
+                g.revoked_by
+                    .map(|b| format!(" by {}", esc(b)))
+                    .unwrap_or_default()
+            ),
+            ("standing", _) => format!("ends {}", super::times::until_in_text(g.ends_ms, now_ms)),
+            _ => "ended".to_owned(),
+        };
+        h.push_str(&format!(
+            "<article class=\"grant\" data-read-grant=\"{id}\"><h3>Read grant <code>{id}</code> \
+             for key <code>{k}</code></h3><p class=\"meta\">{state}</p><ul>",
+            id = esc(g.id),
+            k = esc(g.key),
+        ));
+        for l in g.lines {
+            h.push_str(&format!("<li>{}</li>", esc(l)));
+        }
+        h.push_str("</ul>");
+        if let Some(t) = &g.today {
+            h.push_str(&format!("<p class=\"meta\">Today: {}</p>", esc(t)));
+        }
+        if g.state == "standing" {
+            h.push_str(&format!(
+                "<button type=\"button\" class=\"btn\" data-read-revoke=\"{}\">Revoke</button>",
+                esc(g.id)
+            ));
+        }
+        h.push_str("</article>");
+    }
+    h.push_str("</section>\n");
+    h
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,6 +289,31 @@ mod tests {
         };
         assert!(held_html("00ab", &held, 0).contains("data-stop=\"00ab\""));
         assert!(held_html("00ab", &held, 0).contains("&lt;b&gt;"));
+        let rl = vec!["proposer key 0123456789ab may list in the imported buckets".to_owned()];
+        let standing = ReadGrantView {
+            id: "read-1",
+            key: "0123456789ab",
+            lines: &rl,
+            state: "standing",
+            ends_ms: 3_600_000,
+            revoked_ms: None,
+            revoked_by: None,
+            today: Some("listed 3 pages".into()),
+        };
+        let revoked = ReadGrantView {
+            id: "read-2",
+            state: "revoked",
+            revoked_ms: Some(0),
+            revoked_by: Some("<owner>"),
+            today: None,
+            ..standing.clone()
+        };
+        let h = read_grants_html(&[standing, revoked], 0);
+        assert!(h.contains("data-read-revoke=\"read-1\""));
+        assert!(!h.contains("data-read-revoke=\"read-2\""));
+        assert!(h.contains("Today: listed 3 pages"));
+        assert!(h.contains("by &lt;owner&gt;"));
+        assert!(read_grants_html(&[], 0).contains("No read grants."));
         assert_eq!(
             held_words(&held),
             "approved for you by ai-agent:executor under grant grant-1; runs in 12 min"

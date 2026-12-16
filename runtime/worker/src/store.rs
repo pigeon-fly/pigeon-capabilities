@@ -22,6 +22,25 @@ pub struct Listed {
     pub etag: String,
 }
 
+/// An object's metadata, as a page of a listing or a head answers it (`buckets.read`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Object {
+    pub key: String,
+    pub size: u64,
+    pub etag: String,
+    pub uploaded_ms: i64,
+    pub content_type: Option<String>,
+}
+
+/// A page of a listing: its objects, the common prefixes past a delimiter, and the cursor of
+/// the next page (none at the end).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Page {
+    pub objects: Vec<Object>,
+    pub prefixes: Vec<String>,
+    pub cursor: Option<String>,
+}
+
 /// A bucket.
 #[allow(async_fn_in_trait)]
 pub trait Store {
@@ -51,6 +70,88 @@ pub trait Store {
     /// (`server-timing`), and what tests count.
     fn ops(&self) -> usize {
         0
+    }
+    /// One page of at most `limit` keys under `prefix` after `cursor`, with their sizes; keys
+    /// past `delimiter` rolled up into common prefixes. Here, from [`Store::list`] and
+    /// [`Store::get`] (the cursor is the last key answered): a bucket that can list a page
+    /// with sizes does it in one request.
+    async fn page(
+        &self,
+        prefix: &str,
+        delimiter: Option<&str>,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<Page, String> {
+        let mut keys: Vec<String> = self
+            .list(prefix)
+            .await?
+            .into_iter()
+            .map(|l| l.key)
+            .collect();
+        keys.sort();
+        let mut out = Page::default();
+        let mut taken = 0u32;
+        let mut last = None;
+        for key in keys
+            .into_iter()
+            .filter(|k| cursor.is_none_or(|c| k.as_str() > c))
+        {
+            let rolled = delimiter.filter(|d| !d.is_empty()).and_then(|d| {
+                let rest = &key[prefix.len()..];
+                rest.find(d)
+                    .map(|i| format!("{prefix}{}", &rest[..i + d.len()]))
+            });
+            if let Some(p) = &rolled
+                && out.prefixes.last() == Some(p)
+            {
+                last = Some(key);
+                continue;
+            }
+            if taken == limit {
+                out.cursor = last;
+                return Ok(out);
+            }
+            taken += 1;
+            match rolled {
+                Some(p) => out.prefixes.push(p),
+                None => {
+                    if let Some(o) = self.head(&key).await? {
+                        out.objects.push(o);
+                    }
+                }
+            }
+            last = Some(key);
+        }
+        Ok(out)
+    }
+    /// The metadata of the object at `key`; none when absent.
+    async fn head(&self, key: &str) -> Result<Option<Object>, String> {
+        let Some(g) = self.get(key).await? else {
+            return Ok(None);
+        };
+        Ok(Some(Object {
+            key: key.to_owned(),
+            size: g.bytes.len() as u64,
+            etag: g.etag,
+            uploaded_ms: 0,
+            content_type: None,
+        }))
+    }
+    /// At most `length` bytes of the object at `key` from `offset`, and the object's size;
+    /// none when absent.
+    async fn range(
+        &self,
+        key: &str,
+        offset: u64,
+        length: u64,
+    ) -> Result<Option<(Vec<u8>, u64)>, String> {
+        let Some(g) = self.get(key).await? else {
+            return Ok(None);
+        };
+        let size = g.bytes.len() as u64;
+        let from = offset.min(size) as usize;
+        let to = offset.saturating_add(length).min(size) as usize;
+        Ok(Some((g.bytes[from..to].to_vec(), size)))
     }
 }
 
