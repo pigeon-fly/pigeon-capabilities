@@ -262,6 +262,16 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   a deleted one leaves the ledger. A space without `retiring` plans as before: the 0.18.3 and
   0.19.0 `pigeon` planned windy-glue (9cf744e), pigeon-fly (72859f8) and damp-jazz (759374a)
   against one snapshot each, no changes and the same digest.
+- 0.20.0 plans from 0.19.0 and itself (no planning crate changed): plan.md Q and X. Q, reads of
+  a space's bound buckets for a proposer key under a grant the owner approves with the passkey
+  (buckets.read 0.1.0, web.console 0.11.1, transport 0.1.19): list, head and a zip's census,
+  bytes only when the grant names them, never the runtime's own keys, mail or `_private/`,
+  within per-day limits, revocable at once, each hour's reads on the record. X, every zip
+  expanded (buckets.hydrate 0.5.2, content.archive 0.1.2): one over 16 MiB, over 2,000 members
+  or too large to hold beside its largest member is read by ranges, its members inflated as a
+  stream (stored, deflate, Deflate64; ZIP64 read), nested zips walked from their blob. The
+  0.19.0 and 0.20.0 `pigeon` planned windy-glue (9cf744e), pigeon-fly (72859f8) and damp-jazz
+  (596a4a4) against one snapshot each: no changes and the same digest.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -335,3 +345,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.18.2 | `sha256:3471757189818dee18ac9a7e9fc7f2ba562fce4f85330e48dde0cf785a4c732a` |
 | 0.18.3 | `sha256:a2b86e89274315b2c1a36cdf4c7eb098ce8055cad2dc4a08a406d451fa4f8336` |
 | 0.19.0 | `sha256:5a32d5027725afdd171d9252b82031b3398470ed9dc04b2b81de2bda2b2a86b3` |
+| 0.20.0 | `sha256:0f3597cc23c5d36aebab9b1c63b8f769c616ba15dba98daf0d7bb709da971414` |
