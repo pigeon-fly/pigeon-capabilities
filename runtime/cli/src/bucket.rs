@@ -760,12 +760,12 @@ mod tests {
             size: 100,
             ..Census::default()
         };
-        big.hydrate.flags = vec![pigeon_content_archive::Flag::OverSpool];
+        big.hydrate.flags = vec![pigeon_content_archive::Flag::Encrypted];
         t.add(&big);
         t.refused.push(("x.zip".into(), "not a zip".into()));
         let text = t.text();
         assert!(text.contains("       2 opened (20 bytes)"), "{text}");
-        assert!(text.contains("over_spool (100 bytes)"), "{text}");
+        assert!(text.contains("encrypted (100 bytes)"), "{text}");
         assert!(text.contains("not read: x.zip: not a zip"), "{text}");
         assert!(census_text(&c).contains("hydrate: opened"));
     }

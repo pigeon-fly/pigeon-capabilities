@@ -9,12 +9,13 @@ use pigeon_content_archive::{
 use serde::{Deserialize, Serialize};
 
 /// `buckets.hydrate::SINGLE_MAX`: objects larger than this are uploaded in parts, and a zip
-/// larger than this is never held whole to open (`over_spool`).
+/// larger than this is never held whole: it is walked by ranges (plan.md X).
 pub const SINGLE_MAX: u64 = pigeon_transfer::PART_BYTES;
 /// `buckets.hydrate::ARCHIVE_SCRATCH`: what a host holds to walk a zip, the zip and one
-/// member at once (`over_scratch` past it).
+/// member at once (walked by ranges past it).
 pub const ARCHIVE_SCRATCH: u64 = 2 * SINGLE_MAX;
-/// `buckets.hydrate::MEMBERS_MAX`: members walked in one zip at most (`too_many_entries`).
+/// `buckets.hydrate::MEMBERS_MAX`: members walked from the snapshot at most; a zip with
+/// more is walked by ranges, its lines given to the manifest as they are decided.
 pub const MEMBERS_MAX: u64 = 2000;
 
 /// What hydrate would do with a zip.
@@ -22,6 +23,10 @@ pub const MEMBERS_MAX: u64 = 2000;
 pub struct Verdict {
     /// Opened completely: every member read or skipped one by one, none stopping the walk.
     pub opened: bool,
+    /// Walked by ranges, never held whole (plan.md X): over one part, more members than
+    /// [`MEMBERS_MAX`], or a member that does not fit beside it in [`ARCHIVE_SCRATCH`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_ranges: bool,
     /// The flags on the zip's own line: why it is kept whole, if it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub flags: Vec<Flag>,
@@ -34,10 +39,18 @@ pub struct Verdict {
 }
 
 impl Verdict {
-    /// In a word: `opened`, or its first flag (`over_spool`, `too_many_entries`, …).
+    /// In a word: `opened`, `opened by ranges`, or its first flag (`encrypted`, …).
     pub fn word(&self) -> String {
         if self.opened {
-            return "opened".into();
+            return if self.by_ranges {
+                "opened by ranges"
+            } else {
+                "opened"
+            }
+            .into();
+        }
+        if self.by_ranges && self.flags.is_empty() {
+            return "by ranges, not checked".into();
         }
         self.flags
             .first()
@@ -47,13 +60,14 @@ impl Verdict {
     }
 }
 
-/// What hydrate (0.5) would do with the zip `key` of `size` bytes whose directory reads as
-/// `directory` (or does not, with its flag), its first member `mimetype` when stored, under
-/// a job's `limits` and `keep_archives`. As hydrate decides it (`Import::opened`,
-/// `Import::settle`): a zip over [`SINGLE_MAX`] is `over_spool`; one whose directory does
-/// not read (ZIP64, split, a header that does not read) is `unreadable`; a document or
-/// package format is `not_opened`; any other is walked by `content.archive::plan` within
-/// [`ARCHIVE_SCRATCH`] and at most [`MEMBERS_MAX`] members.
+/// What hydrate (0.5.2) would do with the zip `key` of `size` bytes whose directory reads
+/// as `directory` (or does not, with its flag), its first member `mimetype` when stored,
+/// under a job's `limits` and `keep_archives`. As hydrate decides it (`Import::opened`,
+/// `Import::paged`): one whose directory does not read (split, a header that does not
+/// read) is `unreadable`; a document or package format is `not_opened`; one over
+/// [`SINGLE_MAX`], over [`MEMBERS_MAX`] members or not fitting [`ARCHIVE_SCRATCH`] with its
+/// largest member is walked by ranges under a budget that only the job's limits bound;
+/// any other is walked whole by `content.archive::plan`.
 pub fn hydrate(
     key: &str,
     size: u64,
@@ -63,10 +77,6 @@ pub fn hydrate(
     keep_archives: bool,
 ) -> Verdict {
     let mut v = Verdict::default();
-    if size > SINGLE_MAX {
-        v.flags.push(Flag::OverSpool);
-        return v;
-    }
     let dir = match directory {
         Ok(d) => d,
         Err(flag) => {
@@ -83,20 +93,43 @@ pub fn hydrate(
         });
         return v;
     }
-    let mut limits = limits.clone();
-    limits.max_entries = limits.max_entries.min(MEMBERS_MAX);
-    let mut budget = Budget::new(limits.for_archive(size, ARCHIVE_SCRATCH));
-    let walk = plan(
-        size,
-        &dir.raws(),
-        ARCHIVE_SCRATCH,
-        &mut budget,
-        dir.hides,
-        keep_archives,
-    );
-    v.opened = walk.complete();
-    v.flags = walk.flags.clone();
-    for m in &walk.members {
+    let raws = dir.raws();
+    let entries: Vec<_> = raws
+        .iter()
+        .enumerate()
+        .map(|(i, r)| pigeon_content_archive::entry(i as u64, r))
+        .collect();
+    let files = entries.iter().filter(|e| !e.is_dir).count() as u64;
+    let members = if size > SINGLE_MAX
+        || files > MEMBERS_MAX
+        || pigeon_content_archive::over_scratch(size, &entries, ARCHIVE_SCRATCH)
+    {
+        v.by_ranges = true;
+        if dir.hides && !keep_archives {
+            v.flags.push(Flag::DuplicateNames);
+        }
+        let mut budget = Budget::new(limits.for_archive(size, u64::MAX));
+        let (members, stop) = pigeon_content_archive::plan_page(0, &raws, &mut budget);
+        v.flags.extend(stop);
+        v.opened = !v.flags.iter().any(|f| f.breaks());
+        members
+    } else {
+        let mut limits = limits.clone();
+        limits.max_entries = limits.max_entries.min(MEMBERS_MAX);
+        let mut budget = Budget::new(limits.for_archive(size, ARCHIVE_SCRATCH));
+        let walk = plan(
+            size,
+            &raws,
+            ARCHIVE_SCRATCH,
+            &mut budget,
+            dir.hides,
+            keep_archives,
+        );
+        v.opened = walk.complete();
+        v.flags = walk.flags.clone();
+        walk.members
+    };
+    for m in &members {
         match m {
             Member::Read { .. } => v.read += 1,
             Member::Skip { .. } => v.skipped += 1,
@@ -134,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn a_zip_over_a_part_is_kept_over_spool() {
+    fn a_zip_over_a_part_is_opened_by_ranges() {
         let z = zip(1);
         let d = directory(&z).expect("reads");
         let v = hydrate(
@@ -145,13 +178,14 @@ mod tests {
             &Limits::default(),
             false,
         );
-        assert!(!v.opened);
-        assert_eq!(v.flags, [Flag::OverSpool]);
-        assert_eq!(v.word(), "over_spool");
+        assert!(v.opened && v.by_ranges, "{v:?}");
+        assert!(v.flags.is_empty(), "{v:?}");
+        assert_eq!(v.read, 1);
+        assert_eq!(v.word(), "opened by ranges");
     }
 
     #[test]
-    fn too_many_members_and_an_unreadable_directory_keep_it_whole() {
+    fn many_members_are_walked_by_ranges_and_an_unreadable_directory_keeps_it_whole() {
         let z = zip(MEMBERS_MAX as usize + 1);
         let d = directory(&z).expect("reads");
         let v = hydrate(
@@ -162,8 +196,8 @@ mod tests {
             &Limits::default(),
             false,
         );
-        assert!(!v.opened);
-        assert_eq!(v.flags, [Flag::TooManyEntries]);
+        assert!(v.opened && v.by_ranges, "{v:?}");
+        assert_eq!(v.read, MEMBERS_MAX + 1);
         let v = hydrate(
             "a.zip",
             100,

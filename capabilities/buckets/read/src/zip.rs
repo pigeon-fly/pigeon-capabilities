@@ -356,10 +356,13 @@ pub fn census(
             "its directory is {} bytes, over the {} read at most: counted, not listed",
             end.cd_size, DIRECTORY_MAX
         ));
-        c.hydrate = hydrate(key, size, Err(Flag::Unreadable), None, limits, true);
-        if size <= crate::verdict::SINGLE_MAX && end.entries > crate::verdict::MEMBERS_MAX {
-            c.hydrate.flags = vec![Flag::TooManyEntries];
-        }
+        // Hydrate reads a directory this large in pages, by ranges (plan.md X): what it finds
+        // there is not known from here.
+        let _ = limits;
+        c.hydrate = crate::verdict::Verdict {
+            by_ranges: true,
+            ..Default::default()
+        };
         return c;
     };
     match entries(cd, end.entries) {
@@ -565,7 +568,7 @@ mod tests {
         let c = census("huge.zip", 40 << 30, &end, None, None, &Limits::default());
         assert!(!c.listed);
         assert!(c.problem.is_some());
-        assert_eq!(c.hydrate.word(), "over_spool");
+        assert_eq!(c.hydrate.word(), "by ranges, not checked");
     }
 
     #[test]

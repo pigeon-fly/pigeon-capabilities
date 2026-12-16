@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.19"
+summary = "`buckets`: the requests and answers of a proposer key's bucket reads under a read grant (plan.md Q): list, head, a zip's census and a range of bytes, at `/_pigeon/console/buckets/`, and the grants listed and revoked; `console::FEATURE_BUCKET_READ` (`bucket_read`)."
+
+[[entry]]
 version = "0.1.18"
 summary = "`console::FEATURE_IMPORT_COMPARE` (`import_compare`): an ended import's buckets compared again at `COPY_COMPARE` (`pigeon import compare`)."
 

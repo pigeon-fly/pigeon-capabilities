@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.20.0"
+summary = "Runtime 0.20.0. `pigeon bucket`: `grant` (proposes a read grant for the passkey), `ls`, `head`, `zip`, `read`, `grants`, `revoke`; `diff A B` (same key, size and ETag; differs; only in one) and `zips B` (every zip by the verdict hydrate would give it, with totals), which read and compute on this side. Every zip expanded by the runtime (plan.md X)."
+
+[[entry]]
 version = "0.19.0"
 summary = "Runtime 0.19.0's CLI: `[buckets] retiring` (plan.md W, rollout 5): `check` reads it; `plan` and `propose` delete a bucket the space made and no longer binds in two proposals (spaces 0.14.0, spaces.plan 0.12.0). Plans from itself only; a space without `retiring` plans as with 0.18.3."
 
