@@ -272,6 +272,11 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   stream (stored, deflate, Deflate64; ZIP64 read), nested zips walked from their blob. The
   0.19.0 and 0.20.0 `pigeon` planned windy-glue (9cf744e), pigeon-fly (72859f8) and damp-jazz
   (596a4a4) against one snapshot each: no changes and the same digest.
+- 0.20.1 plans from 0.19.0, 0.20.0 and itself (no planning crate changed). Hydrate's ratio
+  check starts at 64 MiB (content.archive 0.1.3, buckets.hydrate 0.5.3): a member of 64 MiB or
+  less is no longer `bomb_suspect` for its ratio alone, so a zip holding a mostly-empty
+  database is opened, not kept whole. The census (buckets.read 0.1.1) follows, and reads a
+  ZIP64 zip over one part as hydrate walks it, by ranges.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -346,3 +351,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.18.3 | `sha256:a2b86e89274315b2c1a36cdf4c7eb098ce8055cad2dc4a08a406d451fa4f8336` |
 | 0.19.0 | `sha256:5a32d5027725afdd171d9252b82031b3398470ed9dc04b2b81de2bda2b2a86b3` |
 | 0.20.0 | `sha256:0f3597cc23c5d36aebab9b1c63b8f769c616ba15dba98daf0d7bb709da971414` |
+| 0.20.1 | `sha256:73a828ed8f1b7c546552abc3b7600fc4297dfe45c9c0c803af3f0f51051d13cb` |
