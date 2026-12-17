@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.3"
+summary = "A job started without `limits` takes content.archive 0.1.3's: a member of 64 MiB or less is no longer `bomb_suspect` for its ratio alone, so a zip holding a mostly-empty database is opened rather than kept whole. A run recorded earlier keeps the limits it recorded."
+
+[[entry]]
 version = "0.5.2"
 summary = "Every zip is walked, whatever its size (plan.md X): one over one part (`SINGLE_MAX`), over `MEMBERS_MAX` members, or one whose largest member does not fit beside it is read by ranges, never held whole: `Ask::Directory` (its end and directory once, answered `Answer::Summed` with what classifies it; then a page at a time, `Answer::Page`) and `Ask::StageMember` (a member inflated as a stream, stored, deflate or Deflate64, its CRC-32 checked, then the head, put and duplicate steps as before; `Ask::Put` carries `ranged` to stage it again). Its member lines go to the manifest as they are decided, `SPILL_LINES` at a time, the zip's own line last, the parts' checkpoints naming it `inside` until it is. A zip nested in one is walked from its stored blob to the job's `max_depth` (a dry run, which stores nothing, keeps it whole, flagged); one budget of inflated bytes bounds a zip and those in it. `over_spool` is no longer given (kept, so earlier lines read); `reopen_kept_archives` takes `\"flagged\"` for `true`, which walks the zips kept whole before. `Import::set_held_max` lets a host hold less. Snapshot schema 4: a schema-3 run resumes (its new state defaults). The pin stays `^0.5`: a space's record need not change."
 

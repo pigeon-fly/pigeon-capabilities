@@ -53,6 +53,40 @@ fn the_budget_is_shared_by_nested_archives() {
 }
 
 #[test]
+fn a_small_member_past_the_ratio_is_read_and_a_large_one_stops() {
+    let raw = |size, compressed| Raw {
+        name: "a.sqlite".into(),
+        size,
+        compressed,
+        dir: false,
+        encrypted: false,
+        symlink: false,
+    };
+    // A mostly-empty database: 5 MiB from 15 KB, about 349:1, under the 64 MiB floor.
+    let mut budget = Budget::new(Limits::default().for_archive(15_029, u64::MAX));
+    let walk = plan(
+        15_029,
+        &[raw(5 << 20, 15_029)],
+        1 << 30,
+        &mut budget,
+        false,
+        false,
+    );
+    assert!(walk.complete());
+    // Over the floor and past 200:1: a bomb, whatever the budget.
+    let mut budget = Budget::new(Limits::default());
+    let walk = plan(
+        1000,
+        &[raw(65 << 20, 1000)],
+        1 << 30,
+        &mut budget,
+        false,
+        false,
+    );
+    assert_eq!(walk.flags, vec![Flag::BombSuspect]);
+}
+
+#[test]
 fn flags_round_trip_through_the_index_column() {
     assert_eq!(
         Flag::parse_list("unsafe_path,,bomb_suspect,unknown"),

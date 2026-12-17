@@ -4,7 +4,7 @@
 //! (`buckets.hydrate`'s `tests/read_verdict.rs`), so they cannot drift apart unseen.
 
 use pigeon_content_archive::{
-    Budget, Directory, Flag, Limits, Member, NotOpened, NotOpenedReason, classify, plan,
+    Budget, Directory, Flag, Limits, Member, NotOpened, NotOpenedReason, Raw, classify, plan,
 };
 use serde::{Deserialize, Serialize};
 
@@ -104,15 +104,11 @@ pub fn hydrate(
         || files > MEMBERS_MAX
         || pigeon_content_archive::over_scratch(size, &entries, ARCHIVE_SCRATCH)
     {
+        let walked = ranged(&raws, dir.hides, limits, keep_archives, size);
         v.by_ranges = true;
-        if dir.hides && !keep_archives {
-            v.flags.push(Flag::DuplicateNames);
-        }
-        let mut budget = Budget::new(limits.for_archive(size, u64::MAX));
-        let (members, stop) = pigeon_content_archive::plan_page(0, &raws, &mut budget);
-        v.flags.extend(stop);
+        v.flags = walked.0;
         v.opened = !v.flags.iter().any(|f| f.breaks());
-        members
+        walked.1
     } else {
         let mut limits = limits.clone();
         limits.max_entries = limits.max_entries.min(MEMBERS_MAX);
@@ -129,6 +125,61 @@ pub fn hydrate(
         v.flags = walk.flags.clone();
         walk.members
     };
+    for m in &members {
+        match m {
+            Member::Read { .. } => v.read += 1,
+            Member::Skip { .. } => v.skipped += 1,
+        }
+    }
+    v
+}
+
+/// A zip walked by ranges: its own line's flags and its members, under a budget that only
+/// the job's limits bound (plan.md X).
+fn ranged(
+    raws: &[Raw],
+    hides: bool,
+    limits: &Limits,
+    keep_archives: bool,
+    size: u64,
+) -> (Vec<Flag>, Vec<Member>) {
+    let mut flags = Vec::new();
+    if hides && !keep_archives {
+        flags.push(Flag::DuplicateNames);
+    }
+    let mut budget = Budget::new(limits.for_archive(size, u64::MAX));
+    let (members, stop) = pigeon_content_archive::plan_page(0, raws, &mut budget);
+    flags.extend(stop);
+    (flags, members)
+}
+
+/// What hydrate would do with a ZIP64 zip over [`SINGLE_MAX`], whose directory
+/// `content.archive` reads only by ranges: it is walked by ranges, its entries `raws` read
+/// from the directory with their ZIP64 fields (`hides`: a name repeats).
+pub fn hydrate_zip64(
+    key: &str,
+    raws: &[Raw],
+    hides: bool,
+    limits: &Limits,
+    keep_archives: bool,
+    size: u64,
+) -> Verdict {
+    let mut v = Verdict {
+        by_ranges: true,
+        ..Verdict::default()
+    };
+    let names: Vec<String> = raws.iter().map(|r| r.name.clone()).collect();
+    if let Some(found) = classify(key, &names, None) {
+        v.flags.push(Flag::NotOpened);
+        v.not_opened = Some(NotOpened {
+            reason: NotOpenedReason::DocumentContainer,
+            format: found.container,
+        });
+        return v;
+    }
+    let (flags, members) = ranged(raws, hides, limits, keep_archives, size);
+    v.flags = flags;
+    v.opened = !v.flags.iter().any(|f| f.breaks());
     for m in &members {
         match m {
             Member::Read { .. } => v.read += 1,

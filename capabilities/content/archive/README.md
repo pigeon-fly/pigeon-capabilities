@@ -5,7 +5,7 @@ Archives opened safely: limits, flags, member paths, document containers and eac
 Component `content.archive`, layer 2 (Part), depending on `content`. The host reads the zip;
 this crate decides, before a byte is inflated, what to open, what to keep whole and why.
 
-- `Limits` (depth 3, 100,000 entries, 8 GiB a member, ratio 200 over a 1 MiB floor, 32 GiB in
+- `Limits` (depth 3, 100,000 entries, 8 GiB a member, ratio 200 over a 64 MiB floor, 32 GiB in
   all) and `Limits::for_archive(compressed, capacity)`: the total may reach four times the
   archive's own size (`EXPANSION_FACTOR`).
 - `Budget`: shared by an archive and those nested in it; `take_entry`, `admit(&Entry)`

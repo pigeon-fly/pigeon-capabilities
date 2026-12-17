@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.20.1"
+summary = "Runtime 0.20.1: `pigeon bucket zip` and `zips` follow buckets.read 0.1.1 (the ratio check starts at 64 MiB)."
+
+[[entry]]
 version = "0.20.0"
 summary = "Runtime 0.20.0. `pigeon bucket`: `grant` (proposes a read grant for the passkey), `ls`, `head`, `zip`, `read`, `grants`, `revoke`; `diff A B` (same key, size and ETag; differs; only in one) and `zips B` (every zip by the verdict hydrate would give it, with totals), which read and compute on this side. Every zip expanded by the runtime (plan.md X)."
 

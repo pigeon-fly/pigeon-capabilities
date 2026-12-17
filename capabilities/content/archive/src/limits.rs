@@ -19,6 +19,9 @@ pub struct Limits {
     pub max_member_bytes: u64,
     /// Inflated over compressed, checked for members over [`Limits::ratio_floor`] bytes.
     pub max_ratio: u64,
+    /// 64 MiB: a member no larger costs little whatever its ratio (the host stops it at its
+    /// declared size, and the budget still counts it). Mostly-empty files (a database, a disk
+    /// image) often compress past 200:1.
     pub ratio_floor: u64,
     /// Inflated bytes in all: the floor of an archive's budget ([`Limits::for_archive`]).
     pub max_total_bytes: u64,
@@ -31,7 +34,7 @@ impl Default for Limits {
             max_entries: 100_000,
             max_member_bytes: 8 << 30,
             max_ratio: 200,
-            ratio_floor: 1 << 20,
+            ratio_floor: 64 << 20,
             max_total_bytes: 32 << 30,
         }
     }

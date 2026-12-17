@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-buckets-read"
 description = "Reads of a space's bound buckets for a proposer key, under a grant its owner approved: list, head, a zip's directory, and bytes when named; never the runtime's own keys, mail or private pages."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

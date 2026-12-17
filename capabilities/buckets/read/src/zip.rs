@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use pigeon_content_archive::{Directory, Flag, Limits};
+use pigeon_content_archive::{Directory, Flag, Limits, Raw};
 use pigeon_kit::{Problem, Problems};
 use serde::{Deserialize, Serialize};
 
@@ -365,10 +365,11 @@ pub fn census(
         };
         return c;
     };
-    match entries(cd, end.entries) {
+    let listed = entries(cd, end.entries);
+    match &listed {
         Ok(list) => {
             c.listed = true;
-            for e in &list {
+            for e in list {
                 if e.dir {
                     c.dirs += 1;
                 } else {
@@ -402,6 +403,30 @@ pub fn census(
             }
         }
         Err(_) => c.problem = Some("its directory does not read".into()),
+    }
+    if let Ok(list) = &listed
+        && end.zip64
+        && !end.split
+        && size > crate::verdict::SINGLE_MAX
+    {
+        // A ZIP64 zip over one part is never held whole: hydrate reads its directory by
+        // ranges, ZIP64 fields and all (plan.md X). One held whole stays `unreadable`.
+        let raws: Vec<Raw> = list
+            .iter()
+            .map(|e| Raw {
+                name: e.name.clone(),
+                size: e.size,
+                compressed: e.compressed,
+                dir: e.dir,
+                encrypted: e.encrypted,
+                symlink: e.symlink,
+            })
+            .collect();
+        let names: std::collections::BTreeSet<&str> =
+            list.iter().map(|e| e.name.as_str()).collect();
+        let hides = names.len() < list.len();
+        c.hydrate = crate::verdict::hydrate_zip64(key, &raws, hides, limits, true, size);
+        return c;
     }
     let dir = as_archive(cd, end);
     c.hydrate = hydrate(
@@ -521,7 +546,7 @@ mod tests {
     }
 
     #[test]
-    fn a_zip64_zip_is_read_and_hydrate_keeps_it_unreadable() {
+    fn a_zip64_zip_is_read_and_hydrate_walks_it_by_ranges_over_a_part() {
         let z = zip64();
         let (end, cd) = read(&z);
         assert!(end.zip64);
@@ -538,7 +563,19 @@ mod tests {
         assert_eq!(c.largest, 6 << 30);
         assert_eq!(c.zip64_members, 1);
         assert_eq!(c.methods.get("deflate64"), Some(&1));
+        // Held whole (one part or less), hydrate cannot read its directory.
         assert_eq!(c.hydrate.word(), "unreadable");
+        // Over one part, hydrate reads it by ranges, ZIP64 fields and all.
+        let c = census(
+            "big.zip",
+            5 << 30,
+            &end,
+            Some(&cd),
+            None,
+            &Limits::default(),
+        );
+        assert_eq!(c.hydrate.word(), "opened by ranges", "{c:?}");
+        assert_eq!(c.hydrate.read, 1);
     }
 
     #[test]

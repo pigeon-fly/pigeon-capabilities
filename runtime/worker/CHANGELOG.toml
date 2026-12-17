@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.20.1"
+summary = "Runtime 0.20.1: hydrate's ratio check starts at 64 MiB (content.archive 0.1.3, buckets.hydrate 0.5.3, buckets.read 0.1.1), so a zip with a small, highly compressible member is opened, not kept whole."
+
+[[entry]]
 version = "0.20.0"
 summary = "Runtime 0.20.0: bucket reads under a grant (plan.md Q: buckets.read 0.1.0, web.console 0.11.1, transport 0.1.19), proposed with `pigeon bucket grant` and approved with the passkey; a proposer key lists, heads and counts the zips of the buckets the grant names, never the runtime's own keys, mail or `_private/`, within per-day limits, each hour's reads on the record; a grant is revoked by the owner or any of the space's proposer keys. Every zip expanded (plan.md X: buckets.hydrate 0.5.2, content.archive 0.1.2): one over 16 MiB, over 2,000 members or with a member too large to hold beside it is read by ranges and its members inflated as a stream (stored, deflate, Deflate64; ZIP64 read), nested zips walked from their blob, `reopen_kept_archives = \"flagged\"` opening those kept whole before. No planning change: plans from 0.19.0 and itself."
 
