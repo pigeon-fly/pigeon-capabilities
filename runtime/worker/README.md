@@ -127,6 +127,10 @@ From 0.21.0 each manifest part written has its tree beside it, `trees/<run>/<seq
 approved `buckets.hydrate.tree` is kept at `_pigeon/console/trees/<run>.json` and ordered to
 `/tree`; the alarm, when that order is pending or nothing else is due, writes a past run's tree
 from its manifest parts, 8 parts a step, and marks it `done` (or `failed` with no parts).
+From 0.21.1 the console's status lists them (`trees`), a part not read or written is kept as
+the task's error and tried again, and the executor orders `/tree` again for a tree unmoved ten
+minutes. **Approve all** (`approve-all/begin`, `approve-all/finish`, `federation::approve_all`)
+approves every proposal the owner's page lists with one passkey, each its own way.
 
 - **Admission.** A job is run only if it writes to this space's content bucket (its data
   bucket, or `[buckets] content`)

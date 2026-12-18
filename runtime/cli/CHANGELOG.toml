@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.1"
+summary = "Runtime 0.21.1: `pigeon status` lists the approved tree writes (state, parts written, next part, last error) and `pigeon hydrate tree RUN --status` those of a run and its shards."
+
+[[entry]]
 version = "0.21.0"
 summary = "Runtime 0.21.0: a run's tree. A local run writes `trees/<run>/<seq>.csv` beside each manifest part (content.browse 0.1.2). `pigeon hydrate tree RUN` reads the tree under a read grant, 1 MiB a read, and prints its files, bytes, verdicts, top-level folders and duplicate groups (no paths); `--against B [--map OLD=NEW]...` counts each path as new, the same, or a different size in another bucket; `--out DIR` writes tree.csv and against.csv. `--write` proposes `buckets.hydrate.tree` (buckets.hydrate 0.5.4) for a run from before trees."
 

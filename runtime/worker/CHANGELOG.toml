@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.1"
+summary = "Runtime 0.21.1. Approve all (web.console 0.11.2): `approve-all/begin` keeps the listed proposals as a batch for 5 minutes, each with the binding its own approval would sign, and asks one passkey for exactly that list; `approve-all/finish` checks it once, uses the batch once, and approves each proposal its own way (this space's as Approve with passkey, a trusted space's as the signed decision its card sends) or skips it with why. Nothing listed later is covered; the audit line names the batch. Trees: the status lists each approved tree write (`trees`: state, parts, next part, last error); the executor orders `/tree` again for one unmoved ten minutes and wakes at the watch's pace while any is under way; the Importer keeps a part it could not read or write as the task's error and tries it again next alarm, reading at most 16 MiB of manifest an alarm."
+
+[[entry]]
 version = "0.21.0"
 summary = "Runtime 0.21.0: a run's tree. The Importer writes `trees/<run>/<seq>.csv` beside each manifest part, from the lines it kept (content.browse 0.1.2). An approved `buckets.hydrate.tree` (buckets.hydrate 0.5.4) is kept at `_pigeon/console/trees/<run>.json` and ordered to the Importer at `/tree`, whose alarm writes a past run's tree from its manifest parts, 8 parts a step."
 
