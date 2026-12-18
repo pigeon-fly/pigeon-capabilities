@@ -142,6 +142,12 @@ pub fn declaration() -> Declaration {
             .describe("Stop a run after the object in hand, checkpointed to continue.")
             .input(obj(&["space", "run"])),
     )
+    .tool(
+        tool("tree")
+            .write()
+            .describe("Write a past run's tree, `trees/{run}/`, from its manifest parts.")
+            .input(obj(&["space", "run"])),
+    )
     .write(
         write("start")
             .summary("Hydrate the space from a bucket's objects, within the approved time")
@@ -152,6 +158,11 @@ pub fn declaration() -> Declaration {
         write("stop")
             .summary("Stop a run after the object in hand")
             .effects(&[Does::Update]),
+    )
+    .write(
+        write("tree")
+            .summary("Write a past run's tree beside its manifest, from its manifest parts")
+            .effects(&[Does::Create]),
     );
     for (c, summary) in codes::ALL {
         d = d.problem(code(c.clone()).summary(*summary));
@@ -194,6 +205,11 @@ impl StopSpec {
         out
     }
 }
+
+/// Which run's tree to write: the subject of the write `tree`. On the wire, as
+/// [`StopSpec`]: `{"space", "run"}`. The host reads the run's manifest parts and writes the
+/// tree part beside each (`content.browse::tree_part`), never a blob or a manifest part.
+pub type TreeSpec = StopSpec;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -259,10 +275,10 @@ impl Pure for Tools {
                 let subject = Subject::typed(Address::new(&a.job.space, NAME, "start"), &a.job)?;
                 output(&json!({ "subjects": [subject] }))
             }
-            "stop" => {
+            "stop" | "tree" => {
                 let a: StopSpec = args(input)?;
                 a.check().into_result(())?;
-                let subject = Subject::typed(Address::new(&a.space, NAME, "stop"), &a)?;
+                let subject = Subject::typed(Address::new(&a.space, NAME, name), &a)?;
                 output(&json!({ "subjects": [subject] }))
             }
             _ => Err(unknown_tool(&declaration(), name)),
@@ -283,6 +299,14 @@ mod tests {
         let d = super::declaration();
         let start = d.writes.iter().find(|w| w.name == "start").expect("start");
         assert!(start.effects.iter().all(|e| !e.is_destructive()));
+    }
+
+    #[test]
+    fn tree_only_creates() {
+        let d = super::declaration();
+        let tree = d.writes.iter().find(|w| w.name == "tree").expect("tree");
+        assert_eq!(tree.effects, [pigeon_kit::declare::Effect::Create]);
+        assert!(!tree.destructive());
     }
 
     #[test]

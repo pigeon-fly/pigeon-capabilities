@@ -87,6 +87,10 @@ Component `buckets.hydrate`, layer 4 (Job), depending on `buckets`, `buckets.s3`
 - **A part found written.** A host that finds a manifest part already there with the same
   keys (written before its isolate was lost, and so before the snapshot) keeps it and tells
   the run (`Import::part_there`), whose counters become those of the lines there.
+- **The tree.** Beside each manifest part it writes, the host writes the run's tree part,
+  `trees/{run}/{seq:08}.csv` (`content.browse::tree_part`), from the lines it keeps there:
+  every source path, a zip's members as `zip!/member`, beside its blob. The same seq, so a
+  part written again writes its tree again.
 - **Snapshots.** Schema 3 is the machine's state (the window's `window`, `width` and
   `spent_out` are left out while empty, so a run of one object at a time records as before); `RESUMES` is schemas 2 and 3, a schema 2
   snapshot migrated by moving its job's `instance` to `space`. The SHA-256 values seen in the
@@ -94,8 +98,10 @@ Component `buckets.hydrate`, layer 4 (Job), depending on `buckets`, `buckets.s3`
   one is answered by the blob's `HEAD` (a dry run counts it `would_upload` again). A snapshot idle for 30 days
   (`MAX_IDLE_MS`) waits for the person to restart or abandon it.
 - **Writes** `start` (effects `Create`, `Spend`): the job, addressed to the space; `stop`
-  (effect `Update`: it only narrows): `{space, run}`, addressed to the space.
-- Tools, with fixtures: `check`, `takes`, `shards`, `start`, `stop`.
+  (effect `Update`: it only narrows): `{space, run}`, addressed to the space; `tree` (effect
+  `Create`): `{space, run}` (`TreeSpec`), the host writes a past run's tree from its manifest
+  parts, never a blob or a manifest part.
+- Tools, with fixtures: `check`, `takes`, `shards`, `start`, `stop`, `tree`.
 
 ## Deferred
 

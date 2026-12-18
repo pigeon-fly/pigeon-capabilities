@@ -1,0 +1,11 @@
+summary = "A run's tree as CSV: a file stored, a member skipped with its flag, and its zip not kept."
+tool = "tree_csv"
+input = { lines = [ { id = "1111111111111111111111111111111111111111111111111111111111111111", origin = { account = "backblaze:home-a", bucket = "example-source-bucket", key = "example/a.jpg", listed_size = 10 }, sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", blake3 = "", size = 10, mime = "image/jpeg", kind = "image", norm_name = "x", verdict = "upload", reason = "new", flags = [], hints = [], at_ms = 1796378400000 }, { id = "2222222222222222222222222222222222222222222222222222222222222222", origin = { account = "backblaze:home-a", bucket = "example-source-bucket", key = "example/photos.zip", listed_size = 3000 }, member = { parent_sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", path = "secret.txt", raw_name = "secret.txt", index = 0, depth = 1, chain = [0] }, sha256 = "", blake3 = "", size = 10, mime = "text/plain", kind = "text", norm_name = "x", verdict = "skipped", reason = "flagged", flags = ["encrypted"], hints = [], at_ms = 1796378400000 }, { id = "3333333333333333333333333333333333333333333333333333333333333333", origin = { account = "backblaze:home-a", bucket = "example-source-bucket", key = "example/photos.zip", listed_size = 3000 }, sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", blake3 = "", size = 3000, mime = "application/zip", kind = "archive", norm_name = "x", verdict = "not_kept", reason = "extracted", flags = [], hints = [], at_ms = 1796378400000 } ] }
+
+[expect]
+output = { csv = """
+path,size,sha256,blob,verdict,reason,flags,depth,parent
+example/a.jpg,10,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,blobs/sha256/bb/bb/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,upload,new,,0,
+example/photos.zip!/secret.txt,10,,,skipped,flagged,encrypted,1,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+example/photos.zip,3000,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,not_kept,extracted,,0,
+""" }

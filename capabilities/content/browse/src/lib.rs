@@ -6,6 +6,8 @@
 //! - [`part_history`] and [`page`]: a run's history, every line, paged and filtered.
 //! - [`run_view`]: a run by its source paths, one folder at a time, a zip's members inside
 //!   it.
+//! - [`tree_csv`] and [`tree_part`]: a run's tree as CSV, each source path beside its blob,
+//!   one part beside each manifest part (`trees/{run}/`).
 //!
 //! The rows are typed; the host's storage (SQLite, D1) holds them, each insert idempotent.
 #![forbid(unsafe_code)]
@@ -13,6 +15,7 @@
 pub mod codes;
 pub mod history;
 pub mod index;
+pub mod paths;
 pub mod tree;
 pub mod view;
 
@@ -21,6 +24,7 @@ pub use history::{
     verdict_name,
 };
 pub use index::{BlobRow, HintRow, IndexRows, SightingRow, index_rows, proves_stored};
+pub use paths::{TREE_HEADER, TREES, blob_of, tree_csv, tree_key, tree_part, tree_prefix};
 pub use tree::{
     BANDS, Entry, Node, NodeKind, Projected, Projection, ROOT, account_id, bucket_id, folder_id,
     occurrence, project, project_lines,
@@ -93,6 +97,18 @@ pub fn declaration() -> Declaration {
                 }
             })),
     )
+    .tool(
+        tool("tree_csv")
+            .read()
+            .describe("A run's tree as CSV: each line's source path beside its blob.")
+            .input(json!({
+                "type": "object",
+                "required": ["lines"],
+                "properties": {
+                    "lines": { "type": "array", "items": { "type": "object" } }
+                }
+            })),
+    )
     .placement(Placement::Inline);
     for (c, summary) in codes::ALL {
         d = d.problem(code(c.clone()).summary(*summary));
@@ -120,6 +136,12 @@ struct ViewArgs {
     dir: String,
     #[serde(default)]
     dry_run: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CsvArgs {
+    lines: Vec<ManifestLine>,
 }
 
 #[derive(Deserialize)]
@@ -181,6 +203,10 @@ impl Pure for Browse {
                     return Err(query_problem("empty, or a folder ending in /", "dir"));
                 }
                 Ok(json!(run_view(&a.lines, &a.dir, a.dry_run)))
+            }
+            "tree_csv" => {
+                let a: CsvArgs = args(input)?;
+                Ok(json!({ "csv": tree_csv(&a.lines) }))
             }
             other => Err(unknown_tool(&declaration(), other)),
         }

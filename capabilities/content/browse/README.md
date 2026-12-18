@@ -20,7 +20,11 @@ Object storage in a Worker) holds them, each insert idempotent.
   every line whatever its verdict; a member's path is its zip's key, `!/` and its path in the
   zip, so a zip with member lines opens as a folder beside its own line (`members`). At most
   `MAX_VIEW` (1000) folders and files, the rest counted in `omitted`.
-- Tools, with fixtures: `index`, `tree`, `history`, `run_view`.
+- `tree_csv(lines) -> String` and `tree_part(run, part_key, body)`: a run's tree as CSV,
+  `path,size,sha256,blob,verdict,reason,flags,depth,parent`, one part beside each manifest
+  part at `trees/{run}/{seq:08}.csv` (`tree_key`): every source path, a zip's members as
+  `zip!/member`, beside the blob it was stored as.
+- Tools, with fixtures: `index`, `tree`, `history`, `run_view`, `tree_csv`.
 
 ## Left to the host
 

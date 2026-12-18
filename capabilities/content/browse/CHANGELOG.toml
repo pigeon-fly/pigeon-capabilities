@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "`paths`: a run's tree as CSV (`tree_csv`, tool `tree_csv`): one row per manifest line, `path,size,sha256,blob,verdict,reason,flags,depth,parent`, a member under its zip (`!/`) and a nested zip's members under the nested zip when its line is among them; `blob` the line's key, or its digest's blob key for a verdict that leaves the bytes held. `tree_part(run, part_key, body)` makes the part beside a manifest part, `trees/{run}/{seq:08}.csv` (`tree_key`, `tree_prefix`, `TREES`). Additive."
+
+[[entry]]
 version = "0.1.1"
 summary = "`run_view`: a run by its source paths, one folder at a time (sub-folders with their lines, bytes and verdicts, then files), a zip's members viewed as a folder inside it (`photos.zip!/`); the tool `run_view`."
 

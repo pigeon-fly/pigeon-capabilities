@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.4"
+summary = "A write `tree` (`TreeSpec`, as `StopSpec`: `{space, run}`; effect `create`): the host writes a past run's tree, `trees/{run}/{seq:08}.csv` beside each manifest part (`content.browse::tree_part`), from the parts it reads, and never a blob or a manifest part. A run's host now writes the tree part beside each manifest part it writes, from the lines it keeps there; the machine is unchanged. Additive."
+
+[[entry]]
 version = "0.5.3"
 summary = "A job started without `limits` takes content.archive 0.1.3's: a member of 64 MiB or less is no longer `bomb_suspect` for its ratio alone, so a zip holding a mostly-empty database is opened rather than kept whole. A run recorded earlier keeps the limits it recorded."
 
