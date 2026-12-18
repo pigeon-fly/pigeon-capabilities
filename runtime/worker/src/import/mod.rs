@@ -1135,21 +1135,40 @@ where
                 continue;
             }
             t.status = "running".into();
+            // A part that fails is kept on the task and tried again on the next alarm (0.21.1);
+            // past [`TREE_BYTES`] read, the rest waits for the next alarm too.
+            let mut read = 0u64;
             for _ in 0..TREE_PARTS {
-                let part = pigeon_content_manifest::part_key(&t.run, t.next);
-                let Some(bytes) = self.content.get(&part).await? else {
-                    if t.parts == 0 {
-                        t.status = "failed".into();
-                        t.error = Some(format!("run {} has no manifest part here", t.run));
-                    } else {
-                        t.status = "done".into();
-                    }
+                if read >= TREE_BYTES {
                     break;
-                };
-                let body = String::from_utf8_lossy(&bytes);
-                if let Some((key, csv)) = pigeon_content_browse::tree_part(&t.run, &part, &body) {
-                    self.content.put(&key, csv.into_bytes(), TREE_TYPE).await?;
                 }
+                let part = pigeon_content_manifest::part_key(&t.run, t.next);
+                let bytes = match self.content.get(&part).await {
+                    Ok(Some(b)) => b,
+                    Ok(None) => {
+                        if t.parts == 0 {
+                            t.status = "failed".into();
+                            t.error = Some(format!("run {} has no manifest part here", t.run));
+                        } else {
+                            t.status = "done".into();
+                            t.error = None;
+                        }
+                        break;
+                    }
+                    Err(e) => {
+                        t.error = Some(format!("{part}: not read: {e}"));
+                        break;
+                    }
+                };
+                read += bytes.len() as u64;
+                let body = String::from_utf8_lossy(&bytes);
+                if let Some((key, csv)) = pigeon_content_browse::tree_part(&t.run, &part, &body)
+                    && let Err(e) = self.content.put(&key, csv.into_bytes(), TREE_TYPE).await
+                {
+                    t.error = Some(format!("{key}: not written: {e}"));
+                    break;
+                }
+                t.error = None;
                 t.next += 1;
                 t.parts += 1;
             }
@@ -4210,6 +4229,10 @@ where
 
 /// The manifest parts a tree write reads in one alarm: 8, at most 8 MiB each.
 pub const TREE_PARTS: u64 = 8;
+
+/// The manifest bytes a tree write reads in one alarm before it leaves the rest to the next
+/// (0.21.1): fewer parts an alarm when the parts are large.
+pub const TREE_BYTES: u64 = 16 << 20;
 
 /// Where the `Importer` notes that a tree waits ([`Db::put_partial`], under a name no run id
 /// takes): its alarm looks for trees then, not on every alarm.

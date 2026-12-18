@@ -56,9 +56,53 @@ pub struct TreeArgs {
     /// Propose without asking (with --write).
     #[arg(long)]
     pub yes: bool,
+    /// Show the approved tree write of the run (and of its shards) as the console keeps it:
+    /// its state, the parts written, the part it reads next and its last error.
+    #[arg(long, conflicts_with_all = ["write", "against", "out"])]
+    pub status: bool,
     /// Where the console answers (default: https://<the lent name>).
     #[arg(long)]
     pub origin: Option<String>,
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or_default()
+}
+
+/// The approved tree writes the console's status lists (runtime 0.21.1), one line each: those
+/// of run `only` and its shards (`<run>-s<n>`), or all.
+pub fn tree_lines(st: &serde_json::Value, only: Option<&str>, now_ms: i64) -> String {
+    let str_of = |v: &serde_json::Value| v.as_str().unwrap_or("").to_owned();
+    let mut out = String::new();
+    for t in st["trees"].as_array().into_iter().flatten() {
+        let run = str_of(&t["run"]);
+        if let Some(o) = only
+            && run != o
+            && !run
+                .strip_prefix(o)
+                .and_then(|r| r.strip_prefix("-s"))
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        {
+            continue;
+        }
+        let at = t["updated_ms"].as_i64().or(t["queued_ms"].as_i64());
+        let ago = at
+            .map(|a| format!(", {} min ago", (now_ms - a).max(0) / 60_000))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "tree {run}: {}, {} part(s) written, next part {}{ago}\n",
+            str_of(&t["status"]),
+            t["parts"].as_u64().unwrap_or_default(),
+            t["next"].as_u64().unwrap_or_default(),
+        ));
+        if let Some(e) = t["error"].as_str() {
+            out.push_str(&format!("  last error: {e}\n"));
+        }
+    }
+    out
 }
 
 /// One row of a tree, the columns a summary and a comparison use.
@@ -324,6 +368,21 @@ pub async fn run(root: &Path, a: &TreeArgs) -> Result<()> {
         bail!("{} is not a run id", a.run);
     }
     let c = console_at(&r, a.origin.as_deref())?;
+    if a.status {
+        let st: serde_json::Value = c
+            .get(pigeon_runtime_transport::console::STATUS_PATH)
+            .await?;
+        let lines = tree_lines(&st, Some(&a.run), now_ms());
+        if lines.is_empty() {
+            if st.get("trees").is_none() {
+                bail!("the Worker does not show trees (runtime 0.21.1 or later does)");
+            }
+            println!("no tree write of run {} is kept", a.run);
+        } else {
+            print!("{lines}");
+        }
+        return Ok(());
+    }
     if a.write {
         worker_with(&c, FEATURE_WRITES, "a capability write as a proposal").await?;
         let space = &r.space.record.id;
@@ -483,5 +542,25 @@ mod tests {
         assert!(against_text("b", &m).contains("2 new, 1 the same path and size, 1 "));
         let csv = against_csv(&rows, &m, &maps);
         assert!(csv.contains("\"example/b, c.txt\",\"photos/b, c.txt\",5,size_differs\n"));
+    }
+
+    #[test]
+    fn the_status_lists_a_runs_trees_and_its_shards_with_the_last_error() {
+        let st = serde_json::json!({"trees": [
+            {"run": "run-1-s0", "status": "running", "parts": 8, "next": 8,
+             "queued_ms": 0, "updated_ms": 60_000, "error": "x: not written: refused"},
+            {"run": "run-1-s1", "status": "done", "parts": 3, "next": 3, "queued_ms": 0},
+            {"run": "run-1-sx", "status": "queued", "parts": 0, "next": 0, "queued_ms": 0},
+            {"run": "run-2", "status": "queued", "parts": 0, "next": 0, "queued_ms": 0},
+        ]});
+        let only = tree_lines(&st, Some("run-1"), 180_000);
+        assert_eq!(
+            only,
+            "tree run-1-s0: running, 8 part(s) written, next part 8, 2 min ago\n  \
+             last error: x: not written: refused\n\
+             tree run-1-s1: done, 3 part(s) written, next part 3, 3 min ago\n"
+        );
+        assert_eq!(tree_lines(&st, None, 0).lines().count(), 5);
+        assert_eq!(tree_lines(&serde_json::json!({}), None, 0), "");
     }
 }

@@ -243,6 +243,8 @@ struct MemContent {
     completed: RefCell<Vec<(String, Vec<usize>)>>,
     /// A part number whose upload under [`STAGE`] fails.
     fail_stage_part: Cell<Option<u16>>,
+    /// Keys under this prefix are not put: the bucket refuses them.
+    fail_put: RefCell<Option<String>>,
     flight: std::rc::Rc<Flight>,
     /// When set, each `head` takes this long to answer: the bucket's round trip.
     latency: RefCell<Option<Latency>>,
@@ -322,6 +324,14 @@ impl Content for MemContent {
     }
 
     async fn put(&self, key: &str, bytes: Vec<u8>, content_type: &str) -> Result<(), String> {
+        if self
+            .fail_put
+            .borrow()
+            .as_deref()
+            .is_some_and(|p| key.starts_with(p))
+        {
+            return Err("the bucket refused the put".into());
+        }
         self.objects.borrow_mut().insert(
             key.into(),
             Obj {
@@ -4632,4 +4642,68 @@ fn a_run_writes_its_tree_and_a_tree_written_later_is_the_same() {
     .0;
     assert_eq!(none.status, "failed");
     assert!(world.content.keys("trees/run-none/").is_empty());
+}
+
+#[test]
+fn a_tree_part_not_written_is_kept_on_the_task_and_tried_again() {
+    use crate::console::writes::tree_task_key;
+    use crate::console::writes::tree_write::TreeTask;
+    let world = World::new(&source());
+    filled(&world);
+    world.s3.page_keys.set(1);
+    world.queue(&job("run-1"), &Budget::default());
+    let host = small_parts(&world, &world.scratch);
+    block(host.start("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    let parts = world.content.keys("ingest/runs/run-1/manifest/");
+    for k in world.content.keys("trees/run-1/") {
+        block(world.content.delete(&k)).unwrap();
+    }
+    let task = TreeTask {
+        run: "run-1".into(),
+        proposal: "p-2".into(),
+        approval: "a-2".into(),
+        key: "a-2/v1:t/0".into(),
+        approved_by: "owner".into(),
+        queued_ms: NOW,
+        status: "queued".into(),
+        next: 0,
+        parts: 0,
+        updated_ms: None,
+        error: None,
+    };
+    block(put_json(&world.state, &tree_task_key("run-1"), &task)).unwrap();
+    let kept = || {
+        block(get_json::<_, TreeTask>(
+            &world.state,
+            &tree_task_key("run-1"),
+        ))
+        .unwrap()
+        .unwrap()
+        .0
+    };
+    *world.content.fail_put.borrow_mut() = Some("trees/".into());
+    block(host.tree("run-1")).unwrap();
+    block(host.alarm()).unwrap();
+    let t = kept();
+    assert_eq!((t.status.as_str(), t.parts, t.next), ("running", 0, 0));
+    let why = t.error.unwrap_or_default();
+    assert!(
+        why.contains("not written") && why.contains("refused"),
+        "{why}"
+    );
+    assert!(world.content.keys("trees/run-1/").is_empty());
+    // The bucket takes it again: the same part first, then the rest; the error is gone.
+    *world.content.fail_put.borrow_mut() = None;
+    for _ in 0..50 {
+        block(host.alarm()).unwrap();
+        if !kept().under_way() {
+            break;
+        }
+    }
+    let t = kept();
+    assert_eq!(t.status, "done");
+    assert_eq!(t.parts, parts.len() as u64);
+    assert_eq!(t.error, None);
+    assert_eq!(world.content.keys("trees/run-1/").len(), parts.len());
 }

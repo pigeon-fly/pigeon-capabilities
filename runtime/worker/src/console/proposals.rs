@@ -160,6 +160,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .iter()
             .map(|k| super::grants::summary(k, now_ms))
             .collect();
+        // Approved trees (0.21.1): each one's state, parts written and last error.
+        let trees: Vec<_> = super::writes::tree_write::all(self.state)
+            .await
+            .map_err(internal)?
+            .iter()
+            .map(super::writes::tree_write::summary)
+            .collect();
         let mut status = json!({
             "space": self.cfg.space,
             "worker": env!("CARGO_PKG_VERSION"),
@@ -171,6 +178,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             "secrets": secrets,
             "runs": runs,
             "grants": grants,
+            "trees": trees,
         });
         // A space's git host in Artifacts (plan.md A4): main as last seen, and its moves no
         // landing explains.

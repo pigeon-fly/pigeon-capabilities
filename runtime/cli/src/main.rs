@@ -1186,6 +1186,7 @@ fn status_text(st: &Value, want_runtime: &str, want_routes: &str, now_ms: i64) -
             s(&g["delegate"])
         ));
     }
+    out.push_str(&tree::tree_lines(st, None, now_ms));
     let proposals = st["proposals"].as_array().cloned().unwrap_or_default();
     if proposals.is_empty() {
         out.push_str("no proposals\n");

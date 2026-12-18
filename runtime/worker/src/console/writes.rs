@@ -486,6 +486,45 @@ pub mod tree_write {
         Ok(answer(&task))
     }
 
+    /// How long a tree under way may go unmoved before the executor tells the `Importer`
+    /// again (0.21.1): an order lost, or an alarm that never came.
+    pub const STALE_MS: i64 = 10 * 60 * 1000;
+
+    /// Every tree kept here, by run.
+    pub async fn all<S: Store>(state: &S) -> Result<Vec<TreeTask>, String> {
+        let mut out = Vec::new();
+        for l in state.list(super::TREES_KEPT).await? {
+            if let Some((t, _)) = get_json::<S, TreeTask>(state, &l.key).await? {
+                out.push(t);
+            }
+        }
+        out.sort_by(|a, b| a.run.cmp(&b.run));
+        Ok(out)
+    }
+
+    /// The runs whose trees are under way and have not moved for [`STALE_MS`] at `now_ms`.
+    pub fn stale(tasks: &[TreeTask], now_ms: i64) -> Vec<String> {
+        tasks
+            .iter()
+            .filter(|t| t.under_way() && now_ms - t.updated_ms.unwrap_or(t.queued_ms) >= STALE_MS)
+            .map(|t| t.run.clone())
+            .collect()
+    }
+
+    /// A tree as the console's status shows it.
+    pub fn summary(t: &TreeTask) -> Value {
+        json!({
+            "run": t.run,
+            "status": t.status,
+            "proposal": t.proposal,
+            "next": t.next,
+            "parts": t.parts,
+            "queued_ms": t.queued_ms,
+            "updated_ms": t.updated_ms,
+            "error": t.error,
+        })
+    }
+
     pub async fn kept<S: Store>(state: &S, order: &Order) -> Result<Option<Value>, String> {
         let Ok(t) = order.subject.change_as::<TreeSpec>() else {
             return Ok(None);

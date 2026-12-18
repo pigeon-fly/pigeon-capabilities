@@ -687,6 +687,40 @@ fn an_approved_tree_is_kept_for_the_importer_and_ordered_once() {
     let said = block(console.alarm(&at_min(2), std::slice::from_ref(&id)));
     assert!(!said.iter().any(|l| l.ends_with("Applied")), "{said:?}");
     assert!(console.take_orders().is_empty(), "ordered once");
+    // 0.21.1: the status shows it, and the executor orders it again once unmoved ten minutes.
+    let (status, j) = json_of(block(console.route(
+        &Who::Proposer { id: "cli".into() },
+        &owner_get(&cfg, STATUS, ""),
+        &env(),
+    )));
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["trees"][0]["run"], "run-1");
+    assert_eq!(j["trees"][0]["status"], "queued");
+    assert_eq!(j["trees"][0]["parts"], 0);
+    let queued = t.queued_ms;
+    let stale = super::super::writes::tree_write::STALE_MS;
+    assert_eq!(
+        block(console.trees_due(queued + stale - 1)).unwrap(),
+        (true, vec![])
+    );
+    assert_eq!(
+        block(console.trees_due(queued + stale)).unwrap(),
+        (true, vec!["run-1".to_owned()])
+    );
+    let mut moved = t.clone();
+    moved.updated_ms = Some(queued + stale);
+    moved.status = "running".into();
+    block(put_json(&site, &tree_task_key("run-1"), &moved)).unwrap();
+    assert_eq!(
+        block(console.trees_due(queued + stale + 1)).unwrap(),
+        (true, vec![])
+    );
+    moved.status = "done".into();
+    block(put_json(&site, &tree_task_key("run-1"), &moved)).unwrap();
+    assert_eq!(
+        block(console.trees_due(queued + 10 * stale)).unwrap(),
+        (false, vec![])
+    );
 
     let (status, answer) = propose(&console, tree("home-b"));
     assert_ne!(status, 200, "{answer}");

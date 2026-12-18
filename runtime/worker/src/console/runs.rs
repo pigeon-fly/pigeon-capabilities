@@ -436,6 +436,16 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// The runs kept here that the `Importer` may have in hand (queued, running or stopping),
     /// of the most recently kept: the executor watches the `Importer` while there are any
     /// (0.13.2).
+    /// The trees under way (0.21.1): whether any is, and the runs of those unmoved for
+    /// `tree_write::STALE_MS`, whose `/tree` the executor gives the `Importer` again.
+    pub async fn trees_due(&self, now_ms: i64) -> Result<(bool, Vec<String>), String> {
+        let tasks = super::writes::tree_write::all(self.state).await?;
+        Ok((
+            tasks.iter().any(|t| t.under_way()),
+            super::writes::tree_write::stale(&tasks, now_ms),
+        ))
+    }
+
     pub async fn runs_under_way(&self) -> Result<Vec<String>, String> {
         let (runs, _) = self.runs().await?;
         Ok(runs

@@ -1996,6 +1996,27 @@ impl worker::DurableObject for Executor {
                 }
                 Err(e) => worker::console_log!("executor: the runs were not read: {e}"),
             }
+            // Approved trees (0.21.1): one unmoved for ten minutes is ordered again, and the
+            // executor wakes at the watch's pace while any is under way.
+            match console.trees_due(now_ms()).await {
+                Ok((any, stale)) => {
+                    if !stale.is_empty() {
+                        worker::console_log!(
+                            "executor: {} tree(s) unmoved; the importer is told again",
+                            stale.len()
+                        );
+                        let orders = stale
+                            .into_iter()
+                            .map(|run| console::imports::Order::Tree { run })
+                            .collect();
+                        send_orders(&self.env, &s, orders).await;
+                    }
+                    if any {
+                        next = next.min(now_ms() + IMPORT_WATCH_MS);
+                    }
+                }
+                Err(e) => worker::console_log!("executor: the trees were not read: {e}"),
+            }
         }
         // Bucket imports (plan.md S4): each run under way stepped when its time comes; the
         // alarm wakes for the soonest, and at least every `IMPORT_WATCH_MS` while one copies.
