@@ -254,6 +254,16 @@ fn the_page_escapes_every_value_and_offers_only_what_waits() {
     let body = page(&view(vec![open], vec![done], 1)).body();
     assert!(body.contains("data-approve=\"p&lt;1&gt;\""));
     assert!(!body.contains("data-approve=\"p2\""));
+    // Approve all (0.21.1) is offered above the cards while one waits; each card's button
+    // names the digest the batch lists.
+    let all = body.find("id=\"approve-all\">").expect("Approve all");
+    assert!(all < body.find("id=\"waiting-cards\"").unwrap());
+    assert!(body.contains("data-approve=\"p&lt;1&gt;\" data-id=\"p&lt;1&gt;\" data-digest="));
+    let none = page(&view(vec![], vec![], 1)).body();
+    assert!(none.contains("id=\"approve-all\" hidden>"));
+    assert!(
+        matches!(super::js(), Reply::Asset { body, .. } if body.contains("/_pigeon/console/approve-all/begin"))
+    );
     // The decided one is in Past activity, a `<details>` that opens to its card.
     assert!(body.contains(
         "<details class=\"item past-item\" data-space=\"home-a\" data-kind=\"proposal\""

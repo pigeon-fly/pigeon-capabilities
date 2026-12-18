@@ -1301,11 +1301,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         } else {
             (Reply::parse(req.body)?, None)
         };
-        let record = &self.cfg.record;
-        let peer = self.accepted_peer(&target.platform, &target.space)?;
-        let rules = rules_for(record, self.cfg.settings.federation);
-        let audience = platform::approval_out(record, &peer.platform, &rules)
-            .map_err(|p| Reply::error(403, p.to_string()))?;
+        let (peer, audience) = self.approval_peer(&target)?;
         let purpose = remote_binding(&session.person, &target);
         let approve = match (path, assertion) {
             (fed::REMOTE_BEGIN, _) => {
@@ -1318,11 +1314,50 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             }
             _ => false,
         };
+        self.send_decision(
+            &session.person,
+            &target,
+            &peer,
+            &audience,
+            approve,
+            web,
+            env,
+        )
+        .await
+    }
+
+    /// The trusted space `t` names, as approvals go out to it, and their audience there.
+    pub(crate) fn approval_peer(
+        &self,
+        t: &fed::RemoteTarget,
+    ) -> Result<(fed::Peer, String), Reply> {
+        let record = &self.cfg.record;
+        let peer = self.accepted_peer(&t.platform, &t.space)?;
+        let rules = rules_for(record, self.cfg.settings.federation);
+        let audience = platform::approval_out(record, &peer.platform, &rules)
+            .map_err(|p| Reply::error(403, p.to_string()))?;
+        Ok((peer, audience))
+    }
+
+    /// `person`'s decision on `target`, their passkey checked here already when `approve`:
+    /// signed with the trust key and sent to the platform it waits on, and its answer.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn send_decision<W: Web>(
+        &self,
+        person: &str,
+        target: &fed::RemoteTarget,
+        peer: &fed::Peer,
+        audience: &str,
+        approve: bool,
+        web: &W,
+        env: &Env,
+    ) -> Result<Reply, Reply> {
+        let record = &self.cfg.record;
         let secret = self
             .trust_secret()
             .ok_or_else(|| Reply::error(409, "no trust key: run `pigeon apply` to make one"))?;
         let decision = approval::Decision {
-            person: session.person.clone(),
+            person: person.to_owned(),
             space: record.id.clone(),
             target: peer.space.clone(),
             approval: target.id.clone(),
@@ -1330,7 +1365,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             approve,
             passkey: approve,
         };
-        let claims = approval::Claims::new(env, self.cfg.origin(), &audience, &decision);
+        let claims = approval::Claims::new(env, self.cfg.origin(), audience, &decision);
         let signed = exchange::public_key(&secret)
             .map(|public| pigeon_spaces::trust::key_id(&public))
             .and_then(|kid| approval::sign(&secret, &kid, &claims))
@@ -1377,6 +1412,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     }
 }
 
+mod approve_all;
 #[cfg(test)]
 mod pair;
 mod runs;

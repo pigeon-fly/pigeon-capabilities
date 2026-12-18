@@ -7,6 +7,7 @@
 //! Before sign-in nothing here answers: the gate does (`web.routes::gate`). The page has no
 //! inline script or style ([`CSP`]), and every value on it is escaped ([`esc`]).
 
+pub mod approve_all;
 pub mod copies;
 pub mod domains;
 pub mod federation;
@@ -655,7 +656,11 @@ fn proposal_card(space: &str, p: &ProposalView<'_>, now_ms: i64) -> String {
     if p.open {
         h.push_str(&answers(
             p.digest,
-            &format!("data-id=\"{}\"", esc(p.id)),
+            &format!(
+                "data-id=\"{}\" data-digest=\"{}\"",
+                esc(p.id),
+                esc(p.digest)
+            ),
             &format!("data-approve=\"{}\"", esc(p.id)),
             &format!("data-reject=\"{}\"", esc(p.id)),
         ));
@@ -888,8 +893,15 @@ pub fn page(v: &View<'_>) -> Reply {
     );
     h.push_str(
         "<section class=\"approvals\" aria-labelledby=\"waiting\">\n<p class=\"label\">Approvals</p>\
-         <h1 id=\"waiting\">Waiting for you</h1>\n<div id=\"waiting-cards\" class=\"frame stack\">\n",
+         <h1 id=\"waiting\">Waiting for you</h1>\n",
     );
+    // Approve all (0.21.1): every card that waits, in one passkey; the script shows it once a
+    // card waits (the trusted spaces' are read after the page).
+    h.push_str(&format!(
+        "<p class=\"row\"><button type=\"button\" class=\"btn\" id=\"approve-all\"{}>{KEY}Approve all</button></p>\n\
+         <div id=\"waiting-cards\" class=\"frame stack\">\n",
+        if v.waiting.iter().any(|p| p.open) { "" } else { " hidden" }
+    ));
     for p in &v.waiting {
         h.push_str(&proposal_card(v.space, p, now));
     }
@@ -1399,6 +1411,8 @@ function filter() {
   });
   $$("#past-days .day").forEach(d => { d.hidden = !d.querySelector(".past-item:not([hidden])"); });
   const all = $$("#waiting-cards article").length;
+  const ab = $("#approve-all");
+  if (ab) { ab.hidden = waitingAll().length === 0; }
   const empty = $(".approvals .filtered");
   if (empty) { empty.hidden = (!chosen && !kind) || waiting > 0 || all === 0; }
   const none = $("#nothing-waits");
@@ -1658,6 +1672,42 @@ on("[data-remote-approve]", el => inPlace(el, async () => {
   const r = await post("/_pigeon/console/remote/finish", Object.assign({ assertion: assertion(c) }, t));
   done(el, "Proposal " + t.id + " on " + t.platform + ": " + (r.status || "sent"));
 }));
+// Approve all (0.21.1): the cards that wait, listed to confirm, then one passkey for exactly
+// that list; each is approved as if alone, or skipped with why.
+function waitingAll() {
+  const out = [];
+  $$("#waiting-cards article[data-state=\"waiting\"]").forEach(c => {
+    const local = c.querySelector("[data-approve]");
+    const theirs = c.querySelector("[data-remote-approve]");
+    const item = local ? { space: c.dataset.space, id: local.dataset.approve, digest: local.dataset.digest || "" } : theirs ? remote(theirs) : null;
+    if (!item) { return; }
+    const meta = c.querySelector(".meta");
+    const exp = meta ? (meta.textContent.match(/expires ([^.;]+)/) || [])[1] : "";
+    const tag = c.querySelector(".head .tag:last-of-type");
+    out.push({ card: c, item, words: item.space + (item.platform ? " on " + item.platform : "") + ": proposal " + item.id + (tag && item.kind === "write" ? " (" + tag.textContent + ")" : "") + ", " + item.digest.slice(0, 12) + (exp ? ", expires " + exp.trim() : "") });
+  });
+  return out;
+}
+on("#approve-all", async el => {
+  const all = waitingAll();
+  if (!all.length) { say("Nothing waits."); return; }
+  const list = all.map(a => "- " + a.words).join("\n");
+  if (!window.confirm("Approve these " + all.length + " proposal(s) with one passkey?\n\n" + list + "\n\nEach is checked again as it is approved: one that changed, expired or was decided meanwhile is skipped.")) { return; }
+  el.disabled = true;
+  all.forEach(a => { a.card.dataset.state = "signing"; });
+  try {
+    const o = await post("/_pigeon/console/approve-all/begin", { items: all.map(a => a.item) });
+    const c = await navigator.credentials.get(getOptions(o.options));
+    const r = await post("/_pigeon/console/approve-all/finish", { batch: o.batch, assertion: assertion(c) });
+    const n = r.results.filter(x => x.outcome === "approved").length;
+    const not = r.results.filter(x => x.outcome !== "approved").map(x => x.id + " " + x.outcome + (x.reason ? ": " + x.reason : ""));
+    later("Approved " + n + " of " + r.results.length + (not.length ? ". " + not.join("; ") : "."), not.length ? 8000 : 2500);
+  } catch (e) {
+    all.forEach(a => { a.card.dataset.state = "waiting"; });
+    el.disabled = false;
+    throw e;
+  }
+});
 on("[data-remote-reject]", async el => { await post("/_pigeon/console/remote/reject", remote(el)); location.reload(); });
 const peer = el => ({ platform: el.dataset.platform, space: el.dataset.space });
 async function keyCeremony(t) {
