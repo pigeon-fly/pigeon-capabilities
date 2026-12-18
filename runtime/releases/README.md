@@ -277,6 +277,16 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   less is no longer `bomb_suspect` for its ratio alone, so a zip holding a mostly-empty
   database is opened, not kept whole. The census (buckets.read 0.1.1) follows, and reads a
   ZIP64 zip over one part as hydrate walks it, by ranges.
+- 0.21.0 plans from 0.19.0, 0.20.0, 0.20.1 and itself (no planning crate changed). A run's
+  tree: hydrate writes `trees/{run}/{seq:08}.csv` beside each manifest part in the content
+  bucket (path, a member as `zip!/member`; size, SHA-256, blob key, verdict, reason, flags,
+  depth, parent; content.browse 0.1.2), in a dry run too. `buckets.hydrate.tree` (buckets.hydrate
+  0.5.4), approved with the passkey, writes a past run's tree from its manifest parts, a few
+  parts an alarm, never a blob or a manifest part. `pigeon hydrate tree RUN` reads it back
+  under a read grant (`--role content --prefix trees/ --bytes`): totals by verdict and top
+  folder, duplicate groups, `--against` an imported bucket, `--out` for local copies;
+  `--write RUN` proposes the tree. The 0.20.1 and 0.21.0 `pigeon` planned windy-glue,
+  pigeon-fly and damp-jazz to the same plan, byte for byte, with no changes.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -352,3 +362,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.19.0 | `sha256:5a32d5027725afdd171d9252b82031b3398470ed9dc04b2b81de2bda2b2a86b3` |
 | 0.20.0 | `sha256:0f3597cc23c5d36aebab9b1c63b8f769c616ba15dba98daf0d7bb709da971414` |
 | 0.20.1 | `sha256:73a828ed8f1b7c546552abc3b7600fc4297dfe45c9c0c803af3f0f51051d13cb` |
+| 0.21.0 | `sha256:42ae2da66aff237bea682feb08a00280ed46c2a899e964bf90940ca4f0c79a28` |
