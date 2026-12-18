@@ -177,7 +177,10 @@ use sha2::{Digest, Sha256};
 
 use crate::console::imports::Status;
 use crate::console::writes::import_start::Queued;
-use crate::console::writes::{RUNS, RunBudget, SHARDS, run_key, shard_key};
+use crate::console::writes::tree_write::TreeTask;
+use crate::console::writes::{
+    RUNS, RunBudget, SHARDS, TREES_KEPT, run_key, shard_key, tree_task_key,
+};
 use crate::store::{Store, get_json, put_json, update};
 use ports::{Clock, Content, Db, Fetch, Imported, NoImported, NoObjects, Objects, RunRow};
 use s3::S3;
@@ -1100,6 +1103,67 @@ where
     /// continues from there and asks again what it had in hand (every write is idempotent).
     /// Its `status.json` and report are not written. A shard not yet taken is asked to stop.
     /// An alarm stepping it meanwhile keeps nothing of its slice ([`Host::slice`]).
+    /// `/tree`: run `run`'s approved tree is written from its alarm, [`TREE_PARTS`] parts at a
+    /// time ([`Host::step_trees`]).
+    pub async fn tree(&self, run: &str) -> Result<String, String> {
+        match get_json::<S, TreeTask>(self.state, &tree_task_key(run)).await? {
+            Some((t, _)) => {
+                if t.under_way() {
+                    self.db
+                        .put_partial(TREES_PENDING, TREES_PENDING, Some("1"))?;
+                }
+                Ok(format!("run {run}'s tree is {}", t.status))
+            }
+            None => Err(format!("no tree of run {run} is kept here")),
+        }
+    }
+
+    /// Writes the trees kept [`TREES_KEPT`] and under way: for each, up to [`TREE_PARTS`]
+    /// manifest parts read from the content bucket and their tree parts written beside them,
+    /// `trees/{run}/{seq:08}.csv`; done at the first part that is not there. It never writes
+    /// a blob or a manifest part. Answers whether any is left to write.
+    pub async fn step_trees(&self) -> Result<bool, String> {
+        if self.shard_object() {
+            return Ok(false);
+        }
+        let mut left = false;
+        for l in self.state.list(TREES_KEPT).await? {
+            let Some((mut t, _)) = get_json::<S, TreeTask>(self.state, &l.key).await? else {
+                continue;
+            };
+            if !t.under_way() || !pigeon_content_manifest::valid_run(&t.run) {
+                continue;
+            }
+            t.status = "running".into();
+            for _ in 0..TREE_PARTS {
+                let part = pigeon_content_manifest::part_key(&t.run, t.next);
+                let Some(bytes) = self.content.get(&part).await? else {
+                    if t.parts == 0 {
+                        t.status = "failed".into();
+                        t.error = Some(format!("run {} has no manifest part here", t.run));
+                    } else {
+                        t.status = "done".into();
+                    }
+                    break;
+                };
+                let body = String::from_utf8_lossy(&bytes);
+                if let Some((key, csv)) = pigeon_content_browse::tree_part(&t.run, &part, &body) {
+                    self.content.put(&key, csv.into_bytes(), TREE_TYPE).await?;
+                }
+                t.next += 1;
+                t.parts += 1;
+            }
+            t.updated_ms = Some(self.clock.now_ms());
+            left |= t.under_way();
+            crate::log(&format!(
+                "import {}: tree {} ({} part(s))",
+                t.run, t.status, t.parts
+            ));
+            put_json(self.state, &l.key, &t).await?;
+        }
+        Ok(left)
+    }
+
     pub async fn halt(&self, run: &str) -> Result<String, String> {
         let Some(row) = self.db.row(run)? else {
             return self.stop(run).await;
@@ -1400,6 +1464,25 @@ where
             crate::log(&format!("import: kept runs not read: {e}"));
         }
         let start = self.clock.now_ms();
+        // Approved trees (0.21.0): a few parts an alarm, beside the runs. Looked for when an
+        // order said one waits, or when no run is due (an order lost is found then); not on
+        // every alarm of a run, whose state operations are counted.
+        let pending = self.db.partial(TREES_PENDING, TREES_PENDING)?.is_some();
+        let idle = !self.db.rows()?.iter().any(|r| r.due(start));
+        let trees_left = if pending || idle {
+            match self.step_trees().await {
+                Ok(left) => left,
+                Err(e) => {
+                    crate::log(&format!("import: trees not written: {e}"));
+                    pending
+                }
+            }
+        } else {
+            false
+        };
+        if pending && !trees_left {
+            self.db.put_partial(TREES_PENDING, TREES_PENDING, None)?;
+        }
         self.slice_began.set(start);
         let mut due: Vec<RunRow> = self
             .db
@@ -1466,6 +1549,7 @@ where
                     .filter(|r| r.apart && r.status == Status::Running)
                     .map(|_| now + APART_WATCH_MS),
             )
+            .chain(trees_left.then_some(now))
             .min();
         Ok(next.unwrap_or(now + SWEEP_MS))
     }
@@ -4051,6 +4135,23 @@ where
                 lines = Some(theirs);
             }
         }
+        // The tree part beside it (`trees/{run}/`), from the lines kept there, in a dry run too:
+        // written again whenever the part is.
+        let tree = match &lines {
+            Some(kept) => pigeon_content_manifest::manifest_part(key).map(|(run, seq)| {
+                (
+                    pigeon_content_browse::tree_key(run, seq),
+                    pigeon_content_browse::tree_csv(kept),
+                )
+            }),
+            None => pigeon_content_browse::tree_part(&job.run, key, body),
+        };
+        if let Some((tree_key, csv)) = tree {
+            self.content
+                .put(&tree_key, csv.into_bytes(), TREE_TYPE)
+                .await
+                .map_err(problem)?;
+        }
         if job.dry_run {
             return Ok(());
         }
@@ -4106,6 +4207,16 @@ where
         Ok(())
     }
 }
+
+/// The manifest parts a tree write reads in one alarm: 8, at most 8 MiB each.
+pub const TREE_PARTS: u64 = 8;
+
+/// Where the `Importer` notes that a tree waits ([`Db::put_partial`], under a name no run id
+/// takes): its alarm looks for trees then, not on every alarm.
+pub const TREES_PENDING: &str = "_trees";
+
+/// A tree part's content type.
+pub const TREE_TYPE: &str = "text/csv; charset=utf-8";
 
 /// What is held of `key` once it is read and hashed in parts: its stage, or (from an imported
 /// bucket) the ETag it was read at, or (in a dry run) neither.

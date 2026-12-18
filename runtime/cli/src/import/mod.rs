@@ -1322,6 +1322,13 @@ where
                 return Err(problem(format!("another part is at {key}")));
             }
         }
+        // The tree part beside it (`trees/{run}/`), in a dry run too.
+        if let Some((tree_key, csv)) = pigeon_content_browse::tree_part(&job.run, key, body) {
+            self.content
+                .put(&tree_key, csv.into_bytes(), "text/csv; charset=utf-8")
+                .await
+                .map_err(problem)?;
+        }
         if job.dry_run {
             return Ok(());
         }

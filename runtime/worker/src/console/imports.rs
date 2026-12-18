@@ -36,6 +36,8 @@ pub enum Order {
     /// Set the object's alarm if none is set: the executor's watch while `run` is under way
     /// (0.13.2).
     Wake { run: String },
+    /// Write the approved tree of run `run` kept at `writes::tree_task_key` (0.21.0).
+    Tree { run: String },
 }
 
 impl Order {
@@ -46,6 +48,7 @@ impl Order {
             Order::Stop { .. } => "/stop",
             Order::Halt { .. } => "/halt",
             Order::Wake { .. } => "/wake",
+            Order::Tree { .. } => "/tree",
         }
     }
 
@@ -55,7 +58,8 @@ impl Order {
             Order::Start { run }
             | Order::Stop { run }
             | Order::Halt { run }
-            | Order::Wake { run } => run,
+            | Order::Wake { run }
+            | Order::Tree { run } => run,
         }
     }
 }

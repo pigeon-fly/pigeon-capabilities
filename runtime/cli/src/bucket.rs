@@ -186,7 +186,7 @@ fn refused(status: u16, answer: &Value) -> Result<()> {
     )
 }
 
-async fn ask<B: Serialize>(c: &Console, path: &str, body: &B) -> Result<Value> {
+pub(crate) async fn ask<B: Serialize>(c: &Console, path: &str, body: &B) -> Result<Value> {
     let (status, answer) = c.post_any(path, body).await?;
     refused(status, &answer)?;
     Ok(answer)
@@ -250,7 +250,7 @@ pub fn object_line(o: &ObjectView) -> String {
 }
 
 /// Every page of `bucket` under `prefix`, flat.
-async fn every_key(c: &Console, bucket: &str, prefix: &str) -> Result<Vec<ObjectView>> {
+pub(crate) async fn every_key(c: &Console, bucket: &str, prefix: &str) -> Result<Vec<ObjectView>> {
     let mut out = Vec::new();
     let mut cursor = None;
     loop {

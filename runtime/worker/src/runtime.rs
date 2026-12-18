@@ -2260,6 +2260,7 @@ impl worker::DurableObject for Importer {
             "/start" => host.start(&order.run).await,
             "/stop" => host.stop(&order.run).await,
             "/halt" => host.halt(&order.run).await,
+            "/tree" => host.tree(&order.run).await,
             _ => return Response::error("Not found", 404),
         };
         match said {

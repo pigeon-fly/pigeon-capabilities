@@ -77,6 +77,7 @@ mod git;
 mod http;
 mod import;
 mod site;
+mod tree;
 
 use std::path::{Path, PathBuf};
 
@@ -2020,6 +2021,7 @@ async fn main() -> Result<()> {
                 Some(import::command::ImportSub::Restart { run, origin }) => {
                     hosted_restart(&root, &run, origin.as_deref()).await?
                 }
+                Some(import::command::ImportSub::Tree(a)) => tree::run(&root, &a).await?,
                 sub => {
                     let code =
                         import::command::import(&root, import::command::ImportArgs { sub, start })

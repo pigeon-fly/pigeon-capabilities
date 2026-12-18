@@ -641,3 +641,53 @@ fn an_approved_import_start_is_kept_for_the_executor() {
     );
     assert_ne!(status, 200, "{answer}");
 }
+
+/// 0.21.0: a `buckets.hydrate.tree` approved with the passkey is kept for the `Importer`, which
+/// is ordered to write it once; proposed for another space, it is refused.
+#[test]
+fn an_approved_tree_is_kept_for_the_importer_and_ordered_once() {
+    use super::super::writes::{tree_task_key, tree_write::TreeTask};
+    let cfg = import_config();
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let console = Console::new(&cfg, &site, &mail, &api);
+    let owner = Owner::enrol(&site);
+    let tree = |space: &str| {
+        Subject::typed(
+            Address::new(space, "buckets.hydrate", "tree"),
+            &json!({"space": space, "run": "run-1"}),
+        )
+        .unwrap()
+    };
+    let (status, answer) = propose(&console, tree("rough-pear"));
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["write"], "buckets.hydrate.tree");
+    let id = answer["id"].as_str().unwrap().to_owned();
+    let (status, answer) = owner.approve(&console, &id, 1, &env());
+    assert_eq!(status, 200, "{answer}");
+    let said = block(console.alarm(&at_min(1), std::slice::from_ref(&id)));
+    assert!(
+        said.iter().any(|l| l == &format!("proposal {id}: Applied")),
+        "{said:?}"
+    );
+    assert_eq!(
+        console.take_orders(),
+        vec![super::super::imports::Order::Tree {
+            run: "run-1".into()
+        }]
+    );
+    let (t, _) = block(get_json::<_, TreeTask>(&site, &tree_task_key("run-1")))
+        .unwrap()
+        .unwrap();
+    assert_eq!((t.status.as_str(), t.next, t.parts), ("queued", 0, 0));
+    assert_eq!(t.proposal, id);
+    assert_eq!(
+        kept(&site, &id).outcome.unwrap().reason.as_deref(),
+        Some("queued for Importer: run run-1's tree")
+    );
+    let said = block(console.alarm(&at_min(2), std::slice::from_ref(&id)));
+    assert!(!said.iter().any(|l| l.ends_with("Applied")), "{said:?}");
+    assert!(console.take_orders().is_empty(), "ordered once");
+
+    let (status, answer) = propose(&console, tree("home-b"));
+    assert_ne!(status, 200, "{answer}");
+}

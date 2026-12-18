@@ -41,6 +41,7 @@ pigeon-buckets-s3 = { path = "../capabilities/buckets/providers/s3" }
 pigeon-content-manifest = { path = "../capabilities/content/manifest" }
 pigeon-transfer-multipart = { path = "../capabilities/transfer/multipart" }
 pigeon-content-archive = { path = "../capabilities/content/archive" }
+pigeon-content-browse = { path = "../capabilities/content/browse" }
 pigeon-web = { path = "../capabilities/web/core" }
 pigeon-web-routes = { path = "../capabilities/web/routes" }
 pigeon-web-console = { path = "../capabilities/web/console" }

@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.0"
+summary = "Runtime 0.21.0: a run's tree. The Importer writes `trees/<run>/<seq>.csv` beside each manifest part, from the lines it kept (content.browse 0.1.2). An approved `buckets.hydrate.tree` (buckets.hydrate 0.5.4) is kept at `_pigeon/console/trees/<run>.json` and ordered to the Importer at `/tree`, whose alarm writes a past run's tree from its manifest parts, 8 parts a step."
+
+[[entry]]
 version = "0.20.1"
 summary = "Runtime 0.20.1: hydrate's ratio check starts at 64 MiB (content.archive 0.1.3, buckets.hydrate 0.5.3, buckets.read 0.1.1), so a zip with a small, highly compressible member is opened, not kept whole."
 

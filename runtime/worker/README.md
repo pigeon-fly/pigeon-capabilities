@@ -122,6 +122,12 @@ snapshot written as `buckets.import` resumes as `buckets.hydrate`'s. Its imports
 the host's `_pigeon/`, which nothing that lists or sweeps `DATA` reaches past. A space whose
 settings still name `[buckets] content` uses that bucket, bound as `CONTENT`, instead.
 
+From 0.21.0 each manifest part written has its tree beside it, `trees/<run>/<seq>.csv`
+(content.browse's `tree_part`; from the lines kept when another part was there first). An
+approved `buckets.hydrate.tree` is kept at `_pigeon/console/trees/<run>.json` and ordered to
+`/tree`; the alarm, when that order is pending or nothing else is due, writes a past run's tree
+from its manifest parts, 8 parts a step, and marks it `done` (or `failed` with no parts).
+
 - **Admission.** A job is run only if it writes to this space's content bucket (its data
   bucket, or `[buckets] content`)
   and reads the bucket the selection names (`source`, `endpoint`, `region`, `bucket`, within

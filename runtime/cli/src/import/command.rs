@@ -64,6 +64,10 @@ pub enum ImportSub {
         #[arg(long)]
         origin: Option<String>,
     },
+    /// A run's tree (`trees/<run>/` in the content bucket) read under a read grant and summed
+    /// up; `--against` compares it with another bucket's keys; `--write` proposes writing it
+    /// for a run from before trees were written.
+    Tree(crate::tree::TreeArgs),
     /// The imports kept on this machine for the space, or one of them.
     Status {
         run: Option<String>,
@@ -508,7 +512,7 @@ pub async fn import(root: &Path, args: ImportArgs) -> Result<i32> {
             println!("run {run} stops after the object in hand");
             Ok(0)
         }
-        Some(ImportSub::Start(_) | ImportSub::Restart { .. }) => {
+        Some(ImportSub::Start(_) | ImportSub::Restart { .. } | ImportSub::Tree(_)) => {
             bail!("a hosted run is proposed to the space's console, not run here")
         }
         None => {

@@ -51,6 +51,17 @@ pub const RUNS: &str = "_pigeon/console/runs/";
 /// `buckets.hydrate`'s `start`: the one write the console runs so far.
 pub const BUCKETS_HYDRATE_START: &str = "buckets.hydrate.start";
 
+/// `buckets.hydrate`'s `tree`: a past run's tree written from its manifest parts.
+pub const BUCKETS_HYDRATE_TREE: &str = "buckets.hydrate.tree";
+
+/// Where approved trees are kept for the `Importer`, by run id: `<run>.json`.
+pub const TREES_KEPT: &str = "_pigeon/console/trees/";
+
+/// Where the tree of run `run` is kept.
+pub fn tree_task_key(run: &str) -> String {
+    format!("{TREES_KEPT}{run}.json")
+}
+
 /// The problem a run handed on that its capability did not take.
 pub const DISPATCH: Code = Code::new("runtime.dispatch");
 
@@ -178,13 +189,18 @@ impl CapabilityRuns for Runs {
     fn runs(&self, tool: &str) -> bool {
         matches!(
             tool,
-            BUCKETS_HYDRATE_START | BUCKETS_IMPORT_START | BUCKETS_READ_GRANT | BUCKETS_READ_REVOKE
+            BUCKETS_HYDRATE_START
+                | BUCKETS_HYDRATE_TREE
+                | BUCKETS_IMPORT_START
+                | BUCKETS_READ_GRANT
+                | BUCKETS_READ_REVOKE
         )
     }
 
     fn check(&self, space: &str, subject: &Subject) -> Result<(), String> {
         match subject.to.tool_ref().to_string().as_str() {
             BUCKETS_HYDRATE_START => import_start::check(space, subject).map(drop),
+            BUCKETS_HYDRATE_TREE => tree_write::check(space, subject).map(drop),
             BUCKETS_IMPORT_START => crate::copy::check(space, subject).map(drop),
             BUCKETS_READ_GRANT => grant_write::check(space, subject).map(drop),
             BUCKETS_READ_REVOKE => revoke_write::check(space, subject).map(drop),
@@ -195,6 +211,7 @@ impl CapabilityRuns for Runs {
     async fn dispatch<S: Store>(&self, state: &S, d: &Dispatch<'_>) -> Result<Value, Problems> {
         match d.order.subject.to.tool_ref().to_string().as_str() {
             BUCKETS_HYDRATE_START => import_start::dispatch(state, d).await,
+            BUCKETS_HYDRATE_TREE => tree_write::dispatch(state, d).await,
             BUCKETS_IMPORT_START => crate::copy::dispatch(state, d).await,
             BUCKETS_READ_GRANT => grant_write::dispatch(state, d).await,
             BUCKETS_READ_REVOKE => revoke_write::dispatch(state, d).await,
@@ -208,6 +225,7 @@ impl CapabilityRuns for Runs {
     async fn kept<S: Store>(&self, state: &S, order: &Order) -> Result<Option<Value>, String> {
         match order.subject.to.tool_ref().to_string().as_str() {
             BUCKETS_HYDRATE_START => import_start::kept(state, order).await,
+            BUCKETS_HYDRATE_TREE => tree_write::kept(state, order).await,
             BUCKETS_IMPORT_START => crate::copy::kept(state, order).await,
             BUCKETS_READ_GRANT => grant_write::kept(state, order).await,
             BUCKETS_READ_REVOKE => revoke_write::kept(state, order).await,
@@ -372,6 +390,113 @@ pub mod import_start {
         Ok(got
             .filter(|(q, _)| q.key == order.key)
             .map(|(q, _)| answer(&q)))
+    }
+}
+
+/// `buckets.hydrate.tree`: an approved tree kept for the `Importer`, which writes it a few
+/// parts an alarm from the run's manifest parts in the content bucket.
+pub mod tree_write {
+    use super::*;
+    use pigeon_buckets_hydrate::TreeSpec;
+
+    /// An approved tree as kept at [`tree_task_key`]: the `Importer` moves `status` from
+    /// `queued` through `running` to `done` or `failed`, and keeps `next` and `parts`.
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct TreeTask {
+        pub run: String,
+        pub proposal: String,
+        pub approval: String,
+        /// The order's idempotency key.
+        pub key: String,
+        pub approved_by: String,
+        pub queued_ms: i64,
+        /// `queued`, `running`, `done` or `failed`.
+        pub status: String,
+        /// The manifest part to read next (the first is 0).
+        pub next: u64,
+        /// The tree parts written.
+        pub parts: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub updated_ms: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub error: Option<String>,
+    }
+
+    impl TreeTask {
+        /// Whether the `Importer` has it still to write.
+        pub fn under_way(&self) -> bool {
+            matches!(self.status.as_str(), "queued" | "running")
+        }
+    }
+
+    /// The run, refused unless it checks and is in `space`.
+    pub fn check(space: &str, subject: &Subject) -> Result<TreeSpec, String> {
+        let t: TreeSpec = subject.change_as().map_err(|p| p.to_string())?;
+        t.check()
+            .into_result(())
+            .map_err(|p| format!("the tree: {p}"))?;
+        if t.space != space || !subject.to.is_in(&SpaceRef::local(space)) {
+            return Err(format!("the run is in space {}, not in {space}", t.space));
+        }
+        Ok(t)
+    }
+
+    fn answer(t: &TreeTask) -> Value {
+        json!({
+            "tree": t.run,
+            "status": t.status,
+            "queued_for": "Importer",
+            "kept": tree_task_key(&t.run),
+        })
+    }
+
+    /// Keeps the tree for the `Importer`. Once per order; a run's tree is written again only
+    /// once the one before it has ended.
+    pub async fn dispatch<S: Store>(state: &S, d: &Dispatch<'_>) -> Result<Value, Problems> {
+        let refuse = |m: String| Problems::one(Problem::error(DISPATCH, m));
+        let space = d.order.subject.to.space.id.clone();
+        let t = check(&space, &d.order.subject).map_err(refuse)?;
+        let key = tree_task_key(&t.run);
+        if let Some((kept, _)) = get_json::<S, TreeTask>(state, &key).await.map_err(refuse)? {
+            if kept.key == d.order.key {
+                return Ok(answer(&kept));
+            }
+            if kept.under_way() {
+                return Err(refuse(format!(
+                    "run {}'s tree is being written, under approval {}",
+                    t.run, kept.approval
+                )));
+            }
+        }
+        let (approved_by, _) = d.approved();
+        let task = TreeTask {
+            run: t.run,
+            proposal: d.proposal.to_owned(),
+            approval: d.approval.id.clone(),
+            key: d.order.key.clone(),
+            approved_by,
+            queued_ms: d.now_ms,
+            status: "queued".into(),
+            next: 0,
+            parts: 0,
+            updated_ms: None,
+            error: None,
+        };
+        put_json(state, &key, &task).await.map_err(refuse)?;
+        Ok(answer(&task))
+    }
+
+    pub async fn kept<S: Store>(state: &S, order: &Order) -> Result<Option<Value>, String> {
+        let Ok(t) = order.subject.change_as::<TreeSpec>() else {
+            return Ok(None);
+        };
+        if t.check().into_result(()).is_err() {
+            return Ok(None);
+        }
+        let got = get_json::<S, TreeTask>(state, &tree_task_key(&t.run)).await?;
+        Ok(got
+            .filter(|(k, _)| k.key == order.key)
+            .map(|(k, _)| answer(&k)))
     }
 }
 
@@ -650,6 +775,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                                 } else {
                                     self.wake_copies.set(true);
                                 }
+                            }
+                            if let Some(run) = v["tree"].as_str() {
+                                o.reason = Some(format!("queued for Importer: run {run}'s tree"));
+                                self.order(super::imports::Order::Tree {
+                                    run: run.to_owned(),
+                                });
                             }
                             executor::finish(&mut a, order.index, Ok(&v), now);
                         }

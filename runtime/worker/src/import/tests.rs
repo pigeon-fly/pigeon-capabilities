@@ -1844,7 +1844,7 @@ fn a_mail_part_under_mail_is_apart_from_the_import_s_blobs() {
     for k in world.content.keys("") {
         assert!(
             k == mail
-                || ["blobs/", "quarantine/", "ingest/"]
+                || ["blobs/", "quarantine/", "ingest/", "trees/"]
                     .iter()
                     .any(|p| k.starts_with(p)),
             "{k}"
@@ -4545,4 +4545,91 @@ fn stop_stop_now_and_the_watch_reach_each_shard_s_object() {
     old.drive(&space, SHARDED);
     assert_eq!(old.status(SHARDED), Status::Done);
     assert!(objects.orders.borrow().is_empty());
+}
+
+/// 0.21.0: a run writes its tree beside each manifest part, and an approved tree written
+/// later from those parts, a few at an alarm, is the same, byte for byte.
+#[test]
+fn a_run_writes_its_tree_and_a_tree_written_later_is_the_same() {
+    use crate::console::writes::tree_task_key;
+    use crate::console::writes::tree_write::TreeTask;
+    let world = World::new(&source());
+    filled(&world);
+    world.s3.page_keys.set(1);
+    world.queue(&job("run-1"), &Budget::default());
+    let host = small_parts(&world, &world.scratch);
+    block(host.start("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    assert_eq!(world.status("run-1"), Status::Done);
+    let parts = world.content.keys("ingest/runs/run-1/manifest/");
+    let trees = world.content.keys("trees/run-1/");
+    assert!(parts.len() >= 3, "{parts:?}");
+    assert_eq!(
+        trees.len(),
+        parts.len(),
+        "a tree part beside each manifest part"
+    );
+    let written: BTreeMap<String, Vec<u8>> = trees
+        .iter()
+        .map(|k| (k.clone(), world.content.objects.borrow()[k].bytes.clone()))
+        .collect();
+    let csv = String::from_utf8(written.values().next().unwrap().clone()).unwrap();
+    assert!(csv.starts_with(pigeon_content_browse::TREE_HEADER), "{csv}");
+    assert!(csv.contains("blobs/sha256/"), "{csv}");
+    // Gone, then written again by an approved tree.
+    for k in &trees {
+        block(world.content.delete(k)).unwrap();
+    }
+    let task = |run: &str| TreeTask {
+        run: run.into(),
+        proposal: "p-2".into(),
+        approval: "a-2".into(),
+        key: "a-2/v1:t/0".into(),
+        approved_by: "owner".into(),
+        queued_ms: NOW,
+        status: "queued".into(),
+        next: 0,
+        parts: 0,
+        updated_ms: None,
+        error: None,
+    };
+    for run in ["run-1", "run-none"] {
+        block(put_json(&world.state, &tree_task_key(run), &task(run))).unwrap();
+    }
+    block(host.tree("run-1")).unwrap();
+    let mut alarms = 0;
+    loop {
+        block(host.alarm()).unwrap();
+        alarms += 1;
+        let t = block(get_json::<_, TreeTask>(
+            &world.state,
+            &tree_task_key("run-1"),
+        ))
+        .unwrap()
+        .unwrap()
+        .0;
+        if !t.under_way() {
+            assert_eq!(t.status, "done");
+            assert_eq!(t.parts, parts.len() as u64);
+            break;
+        }
+        assert!(alarms < 50);
+    }
+    let again: BTreeMap<String, Vec<u8>> = world
+        .content
+        .keys("trees/run-1/")
+        .iter()
+        .map(|k| (k.clone(), world.content.objects.borrow()[k].bytes.clone()))
+        .collect();
+    assert_eq!(again, written, "the same tree, byte for byte");
+    assert_eq!(world.content.keys("ingest/runs/run-1/manifest/"), parts);
+    let none = block(get_json::<_, TreeTask>(
+        &world.state,
+        &tree_task_key("run-none"),
+    ))
+    .unwrap()
+    .unwrap()
+    .0;
+    assert_eq!(none.status, "failed");
+    assert!(world.content.keys("trees/run-none/").is_empty());
 }

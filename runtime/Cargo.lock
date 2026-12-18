@@ -1025,7 +1025,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-hydrate"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "pigeon-buckets",
  "pigeon-buckets-s3",
@@ -1127,6 +1127,20 @@ dependencies = [
  "pigeon-kit",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "pigeon-content-browse"
+version = "0.1.2"
+dependencies = [
+ "hex",
+ "pigeon-content",
+ "pigeon-content-archive",
+ "pigeon-content-manifest",
+ "pigeon-kit",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -1371,7 +1385,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1387,6 +1401,7 @@ dependencies = [
  "pigeon-cloud-tokens",
  "pigeon-content",
  "pigeon-content-archive",
+ "pigeon-content-browse",
  "pigeon-content-manifest",
  "pigeon-email-receive",
  "pigeon-identity-oauth",
@@ -1434,7 +1449,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.20.1"
+version = "0.21.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -1454,6 +1469,7 @@ dependencies = [
  "pigeon-cloud-tokens",
  "pigeon-content",
  "pigeon-content-archive",
+ "pigeon-content-browse",
  "pigeon-content-manifest",
  "pigeon-email",
  "pigeon-email-receive",
