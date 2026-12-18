@@ -18,7 +18,7 @@ use pigeon_spaces_plan::host::run::{
 };
 use pigeon_web::publish::{is_sha256, sha256_hex};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::auth::SessionRecord;
 use super::{Console, MAX_PENDING, PROPOSAL_TTL_MS, Reply, Req, STAGE_MAX, at, internal, parse};
@@ -554,7 +554,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         (d.to_string(), purpose("apply", &d))
     }
 
-    async fn open_proposal(&self, id: &str, now_ms: i64) -> Result<Proposal, Reply> {
+    pub(crate) async fn open_proposal(&self, id: &str, now_ms: i64) -> Result<Proposal, Reply> {
         if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(Reply::error(404, "no such proposal"));
         }
@@ -610,23 +610,47 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         if v.person != s.person {
             return Err(Reply::error(403, "another person's passkey"));
         }
-        let digest = p.digest.clone();
+        let run = self
+            .approve_kept(&p, &binding, &v.person, &v.credential, None, env)
+            .await?;
+        Ok(Reply::json(
+            200,
+            json!({"ok": true, "id": p.id, "run": run}),
+        ))
+    }
+
+    /// Proposal `p` approved by `person`, whose passkey `credential` signed `binding` (its own
+    /// [`Console::binding`]) alone or in Approve all's `batch`: marked approved only while it
+    /// still waits with that binding, audited, then handed to the executor. Answers the run's
+    /// status and why.
+    pub(crate) async fn approve_kept(
+        &self,
+        p: &Proposal,
+        binding: &str,
+        person: &str,
+        credential: &str,
+        batch: Option<&str>,
+        env: &Env,
+    ) -> Result<Value, Reply> {
         let mut moved = false;
         let mut refused = None;
         update(self.state, &at::proposal(&p.id), |q: &mut Proposal| {
-            if q.status != Status::Pending || q.digest != digest {
+            if q.status != Status::Pending
+                || q.digest != p.digest
+                || self.binding(person, q).0 != binding
+            {
                 return Ok(false);
             }
-            if let Err(e) = self.decide_write(q, &v.person, true, env.now_ms) {
+            if let Err(e) = self.decide_write(q, person, true, env.now_ms) {
                 refused = Some(e);
                 return Ok(false);
             }
             q.status = Status::Approved;
             q.approval = Some(Approval {
-                person: v.person.clone(),
-                credential: v.credential.clone(),
+                person: person.to_owned(),
+                credential: credential.to_owned(),
                 at_ms: env.now_ms,
-                binding: binding.clone(),
+                binding: binding.to_owned(),
             });
             moved = true;
             Ok(true)
@@ -642,12 +666,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 "the proposal changed while it was approved",
             ));
         }
-        let proposer = self.by_words(std::slice::from_ref(&p)).await.concat();
-        self.audit(
-            &p.id,
-            &decision_record(&p, &proposer, &s.person, true, env.now_ms),
-        )
-        .await;
+        let proposer = self.by_words(std::slice::from_ref(p)).await.concat();
+        let mut record = decision_record(p, &proposer, person, true, env.now_ms);
+        if let Some(b) = batch {
+            record.line.push_str(&format!(" (Approve all, batch {b})"));
+        }
+        self.audit(&p.id, &record).await;
         // The run is never this request's: a request is canceled when its client goes, and a
         // run cut short leaves the proposal running. The executor's object runs it at once
         // (the Worker hands it the id); before it, the next cron run.
@@ -657,10 +681,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         } else {
             "the next cron run (every ten minutes) applies it"
         };
-        Ok(Reply::json(
-            200,
-            json!({"ok": true, "id": p.id, "run": {"status": "queued", "reason": reason}}),
-        ))
+        Ok(json!({"status": "queued", "reason": reason}))
     }
 
     pub(super) async fn reject(

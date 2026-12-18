@@ -1481,6 +1481,17 @@ async fn console_answer<'c>(
     {
         return Ok(Answered::Yes(reply(&r, false)?));
     }
+    // Approve all (0.21.1): the approvals of this space's are handed to the executor now.
+    if !cfg.headless()
+        && let Some(r) = console
+            .approve_all(&who, &creq, &FetchWeb::of(env, s), &kit)
+            .await
+    {
+        for id in console.take_queued() {
+            tell_executor(env, s, "enqueue", Some(&id)).await;
+        }
+        return Ok(Answered::Yes(reply(&r, false)?));
+    }
     if !cfg.headless()
         && let Some(r) = console
             .remote_secret(&who, &creq, &FetchWeb::of(env, s), &kit)
