@@ -105,6 +105,40 @@ pub fn tree_lines(st: &serde_json::Value, only: Option<&str>, now_ms: i64) -> St
     out
 }
 
+/// The space's `Importer` as it last noted itself (runtime 0.21.2): its last alarm, its last
+/// order and its last error, one line each; nothing when the status has none.
+pub fn importer_lines(st: &serde_json::Value, now_ms: i64) -> String {
+    let h = &st["importer"];
+    if !h.is_object() {
+        return String::new();
+    }
+    let ago = |k: &str| {
+        h[k].as_i64()
+            .map(|t| format!("{} min ago", (now_ms - t).max(0) / 60_000))
+    };
+    let mut out = String::new();
+    match (ago("alarm_began_ms"), ago("alarm_ended_ms")) {
+        (Some(b), Some(e)) => {
+            let next = h["next_ms"]
+                .as_i64()
+                .map(|n| format!(", next in {} min", (n - now_ms).max(0) / 60_000))
+                .unwrap_or_default();
+            out.push_str(&format!("importer: alarm began {b}, ended {e}{next}\n"));
+        }
+        _ => out.push_str("importer: no alarm noted\n"),
+    }
+    if let (Some(o), Some(a)) = (h["order"].as_str(), ago("order_ms")) {
+        out.push_str(&format!(
+            "  last order {o} ({a}): {}\n",
+            h["order_said"].as_str().unwrap_or("")
+        ));
+    }
+    if let (Some(e), Some(a)) = (h["error"].as_str(), ago("error_ms")) {
+        out.push_str(&format!("  last error ({a}): {e}\n"));
+    }
+    out
+}
+
 /// One row of a tree, the columns a summary and a comparison use.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Row {
@@ -372,6 +406,7 @@ pub async fn run(root: &Path, a: &TreeArgs) -> Result<()> {
         let st: serde_json::Value = c
             .get(pigeon_runtime_transport::console::STATUS_PATH)
             .await?;
+        print!("{}", importer_lines(&st, now_ms()));
         let lines = tree_lines(&st, Some(&a.run), now_ms());
         if lines.is_empty() {
             if st.get("trees").is_none() {
@@ -562,5 +597,25 @@ mod tests {
         );
         assert_eq!(tree_lines(&st, None, 0).lines().count(), 5);
         assert_eq!(tree_lines(&serde_json::json!({}), None, 0), "");
+    }
+
+    #[test]
+    fn the_importer_s_health_is_a_line_each() {
+        let st = serde_json::json!({"importer": {
+            "alarm_began_ms": 0, "alarm_ended_ms": 60_000, "next_ms": 360_000,
+            "order": "/tree run-1", "order_ms": 120_000, "order_said": "run run-1's tree is queued; more to write",
+            "error": "the alarm: boom", "error_ms": 0,
+        }});
+        assert_eq!(
+            importer_lines(&st, 180_000),
+            "importer: alarm began 3 min ago, ended 2 min ago, next in 3 min\n  \
+             last order /tree run-1 (1 min ago): run run-1's tree is queued; more to write\n  \
+             last error (3 min ago): the alarm: boom\n"
+        );
+        assert_eq!(
+            importer_lines(&serde_json::json!({"importer": {}}), 0),
+            "importer: no alarm noted\n"
+        );
+        assert_eq!(importer_lines(&serde_json::json!({}), 0), "");
     }
 }

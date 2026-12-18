@@ -697,15 +697,34 @@ fn an_approved_tree_is_kept_for_the_importer_and_ordered_once() {
     assert_eq!(j["trees"][0]["run"], "run-1");
     assert_eq!(j["trees"][0]["status"], "queued");
     assert_eq!(j["trees"][0]["parts"], 0);
+    assert!(j.get("importer").is_none(), "nothing noted yet");
+    // 0.21.2: the `Importer`'s own notes, as it keeps them.
+    let health = super::super::imports::Health {
+        order: Some("/tree run-1".into()),
+        order_ms: Some(t.queued_ms),
+        order_said: Some("refused: boom".into()),
+        error: Some("boom".into()),
+        error_ms: Some(t.queued_ms),
+        ..Default::default()
+    };
+    block(put_json(&site, super::super::imports::HEALTH_KEY, &health)).unwrap();
+    let (_, j) = json_of(block(console.route(
+        &Who::Proposer { id: "cli".into() },
+        &owner_get(&cfg, STATUS, ""),
+        &env(),
+    )));
+    assert_eq!(j["importer"]["order"], "/tree run-1");
+    assert_eq!(j["importer"]["error"], "boom");
+    assert!(j["importer"].get("alarm_began_ms").is_none());
     let queued = t.queued_ms;
     let stale = super::super::writes::tree_write::STALE_MS;
     assert_eq!(
         block(console.trees_due(queued + stale - 1)).unwrap(),
-        (true, vec![])
+        (vec!["run-1".to_owned()], vec![])
     );
     assert_eq!(
         block(console.trees_due(queued + stale)).unwrap(),
-        (true, vec!["run-1".to_owned()])
+        (vec!["run-1".to_owned()], vec!["run-1".to_owned()])
     );
     let mut moved = t.clone();
     moved.updated_ms = Some(queued + stale);
@@ -713,13 +732,13 @@ fn an_approved_tree_is_kept_for_the_importer_and_ordered_once() {
     block(put_json(&site, &tree_task_key("run-1"), &moved)).unwrap();
     assert_eq!(
         block(console.trees_due(queued + stale + 1)).unwrap(),
-        (true, vec![])
+        (vec!["run-1".to_owned()], vec![])
     );
     moved.status = "done".into();
     block(put_json(&site, &tree_task_key("run-1"), &moved)).unwrap();
     assert_eq!(
         block(console.trees_due(queued + 10 * stale)).unwrap(),
-        (false, vec![])
+        (vec![], vec![])
     );
 
     let (status, answer) = propose(&console, tree("home-b"));

@@ -64,6 +64,35 @@ impl Order {
     }
 }
 
+/// Where the space's `Importer` notes how it is doing (0.21.2), for the console's status: its
+/// last alarm, its last order and its last error. Only the space's object writes it, not a
+/// shard's.
+pub const HEALTH_KEY: &str = "_pigeon/console/importer.json";
+
+/// The `Importer`'s health as kept at [`HEALTH_KEY`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Health {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alarm_began_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alarm_ended_ms: Option<i64>,
+    /// When the alarm after it is set for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_ms: Option<i64>,
+    /// The last order's path and run, as `/tree run-1`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order_ms: Option<i64>,
+    /// What the object answered it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order_said: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_ms: Option<i64>,
+}
+
 /// Where a kept run is, as its record's `status` says it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -436,12 +436,17 @@ impl<S: Store, H: Http> Console<'_, S, H> {
     /// The runs kept here that the `Importer` may have in hand (queued, running or stopping),
     /// of the most recently kept: the executor watches the `Importer` while there are any
     /// (0.13.2).
-    /// The trees under way (0.21.1): whether any is, and the runs of those unmoved for
-    /// `tree_write::STALE_MS`, whose `/tree` the executor gives the `Importer` again.
-    pub async fn trees_due(&self, now_ms: i64) -> Result<(bool, Vec<String>), String> {
+    /// The trees under way: their runs (0.21.2: the executor's watch orders `/tree` while
+    /// any is, and the `Importer` steps every tree under way on it), and those unmoved for
+    /// `tree_write::STALE_MS` (0.21.1).
+    pub async fn trees_due(&self, now_ms: i64) -> Result<(Vec<String>, Vec<String>), String> {
         let tasks = super::writes::tree_write::all(self.state).await?;
         Ok((
-            tasks.iter().any(|t| t.under_way()),
+            tasks
+                .iter()
+                .filter(|t| t.under_way())
+                .map(|t| t.run.clone())
+                .collect(),
             super::writes::tree_write::stale(&tasks, now_ms),
         ))
     }

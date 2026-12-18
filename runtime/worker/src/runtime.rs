@@ -2007,22 +2007,17 @@ impl worker::DurableObject for Executor {
                 }
                 Err(e) => worker::console_log!("executor: the runs were not read: {e}"),
             }
-            // Approved trees (0.21.1): one unmoved for ten minutes is ordered again, and the
-            // executor wakes at the watch's pace while any is under way.
+            // Approved trees: while any is under way the importer is told `/tree` at the
+            // watch's pace, and steps every tree under way on it (0.21.2), whatever becomes of
+            // its alarm; one unmoved ten minutes is logged (0.21.1).
             match console.trees_due(now_ms()).await {
-                Ok((any, stale)) => {
+                Ok((under_way, stale)) => {
                     if !stale.is_empty() {
-                        worker::console_log!(
-                            "executor: {} tree(s) unmoved; the importer is told again",
-                            stale.len()
-                        );
-                        let orders = stale
-                            .into_iter()
-                            .map(|run| console::imports::Order::Tree { run })
-                            .collect();
-                        send_orders(&self.env, &s, orders).await;
+                        worker::console_log!("executor: {} tree(s) unmoved", stale.len());
                     }
-                    if any {
+                    if let Some(run) = under_way.into_iter().next() {
+                        send_orders(&self.env, &s, vec![console::imports::Order::Tree { run }])
+                            .await;
                         next = next.min(now_ms() + IMPORT_WATCH_MS);
                     }
                 }
@@ -2193,6 +2188,31 @@ impl Importer {
         })
     }
 
+    /// Notes on the space's object's health (0.21.2), as the console's status shows it; a
+    /// shard's object notes nothing. A failure is only logged.
+    async fn note(&self, f: impl FnOnce(&mut console::imports::Health)) {
+        if crate::import::ports::Db::is_shard_object(&self.db()).unwrap_or(false) {
+            return;
+        }
+        let Some(s) = space(&self.env) else {
+            return;
+        };
+        let Ok(store) = state_store(&self.env, &s) else {
+            return;
+        };
+        let key = console::imports::HEALTH_KEY;
+        let mut h = crate::store::get_json::<_, console::imports::Health>(&store, key)
+            .await
+            .ok()
+            .flatten()
+            .map(|(h, _)| h)
+            .unwrap_or_default();
+        f(&mut h);
+        if let Err(e) = crate::store::put_json(&store, key, &h).await {
+            worker::console_log!("importer: its health was not noted: {e}");
+        }
+    }
+
     /// Sets the alarm for `at_ms` (Unix ms) unless one is due sooner.
     async fn arm_at(&self, at_ms: i64) -> Result<()> {
         let storage = self.state.storage();
@@ -2273,7 +2293,18 @@ impl worker::DurableObject for Importer {
                 worker::console_log!("importer: {e}");
                 return Response::ok(woken.unwrap_or_default());
             }
-            Err(e) => return Response::error(e, 503),
+            Err(e) => {
+                let (at, said) = (now_ms(), format!("{path} {}", order.run));
+                self.note(|h| {
+                    h.order = Some(said);
+                    h.order_ms = Some(at);
+                    h.order_said = Some(format!("not taken: {e}"));
+                    h.error = Some(e.clone());
+                    h.error_ms = Some(at);
+                })
+                .await;
+                return Response::error(e, 503);
+            }
         };
         let host = import_host!(self, db, p);
         // The space's object sums its split runs on the watch too (0.17.15): a run whose
@@ -2292,9 +2323,35 @@ impl worker::DurableObject for Importer {
             "/start" => host.start(&order.run).await,
             "/stop" => host.stop(&order.run).await,
             "/halt" => host.halt(&order.run).await,
-            "/tree" => host.tree(&order.run).await,
+            // 0.21.2: the trees are stepped here too, not only from the alarm, so a tree is
+            // written while the executor's watch orders it, whatever becomes of the alarm.
+            "/tree" => match host.tree(&order.run).await {
+                Ok(said) => match host.step_trees().await {
+                    Ok(left) => Ok(format!(
+                        "{said}; {}",
+                        if left { "more to write" } else { "none left" }
+                    )),
+                    Err(e) => Err(format!("{said}; the trees were not written: {e}")),
+                },
+                Err(e) => Err(e),
+            },
             _ => return Response::error("Not found", 404),
         };
+        let (at, asked) = (now_ms(), format!("{path} {}", order.run));
+        let kept = said.clone();
+        self.note(|h| {
+            h.order = Some(asked);
+            h.order_ms = Some(at);
+            match kept {
+                Ok(s) => h.order_said = Some(s),
+                Err(e) => {
+                    h.order_said = Some(format!("refused: {e}"));
+                    h.error = Some(e);
+                    h.error_ms = Some(at);
+                }
+            }
+        })
+        .await;
         match said {
             Ok(said) => {
                 worker::console_log!("importer: {said}");
@@ -2308,21 +2365,40 @@ impl worker::DurableObject for Importer {
     async fn alarm(&self) -> Result<Response> {
         let db = self.db();
         db.tables()?;
+        let began = now_ms();
         let p = match self.parts() {
             Ok(p) => p,
             Err(e) => {
                 worker::console_log!("importer: {e}");
+                self.note(|h| {
+                    h.alarm_began_ms = Some(began);
+                    h.alarm_ended_ms = Some(now_ms());
+                    h.next_ms = None;
+                    h.error = Some(format!("the alarm: {e}"));
+                    h.error_ms = Some(began);
+                })
+                .await;
                 return Response::ok("nothing to import");
             }
         };
         let host = import_host!(self, db, p);
-        let next = match host.alarm().await {
-            Ok(at) => at,
+        let (next, failed) = match host.alarm().await {
+            Ok(at) => (at, None),
             Err(e) => {
                 worker::console_log!("importer: {e}");
-                now_ms() + 60_000
+                (now_ms() + 60_000, Some(e))
             }
         };
+        self.note(|h| {
+            h.alarm_began_ms = Some(began);
+            h.alarm_ended_ms = Some(now_ms());
+            h.next_ms = Some(next);
+            if let Some(e) = failed {
+                h.error = Some(format!("the alarm: {e}"));
+                h.error_ms = Some(began);
+            }
+        })
+        .await;
         self.state
             .storage()
             .set_alarm((next - now_ms()).max(0))

@@ -180,6 +180,16 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             "grants": grants,
             "trees": trees,
         });
+        // The space's `Importer`, as it last noted itself (0.21.2).
+        if let Some((h, _)) = crate::store::get_json::<S, super::imports::Health>(
+            self.state,
+            super::imports::HEALTH_KEY,
+        )
+        .await
+        .map_err(internal)?
+        {
+            status["importer"] = json!(h);
+        }
         // A space's git host in Artifacts (plan.md A4): main as last seen, and its moves no
         // landing explains.
         if super::git::artifacts_repo(&self.cfg.record).is_some() {
