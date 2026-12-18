@@ -294,6 +294,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   decided or expired meanwhile is skipped with why. Trees: the status lists each approved
   tree write; the executor orders it again when unmoved ten minutes; a part not read or
   written is kept as the task's error and tried again.
+- 0.21.2 plans from 0.19.0 through 0.21.1 and itself (no planning crate changed). Approved
+  trees no longer wait on the Importer's alarm: the executor's watch orders `/tree` every 5
+  minutes while one is under way, and the Importer steps them in that request. The Importer
+  notes its last alarm, order and error, shown in the status as `importer`.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -371,3 +375,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.20.1 | `sha256:73a828ed8f1b7c546552abc3b7600fc4297dfe45c9c0c803af3f0f51051d13cb` |
 | 0.21.0 | `sha256:42ae2da66aff237bea682feb08a00280ed46c2a899e964bf90940ca4f0c79a28` |
 | 0.21.1 | `sha256:29d582ca1f145b9da1b4d7f61a0c8aca094eeeea46a9479156d592f0f82385cf` |
+| 0.21.2 | `sha256:05498519f76623a49e3bfa0bd6ac3f21542e608c634f9a528bb0b226d12eada9` |
