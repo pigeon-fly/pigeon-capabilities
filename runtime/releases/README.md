@@ -287,6 +287,13 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   folder, duplicate groups, `--against` an imported bucket, `--out` for local copies;
   `--write RUN` proposes the tree. The 0.20.1 and 0.21.0 `pigeon` planned windy-glue,
   pigeon-fly and damp-jazz to the same plan, byte for byte, with no changes.
+- 0.21.1 plans from 0.19.0 through 0.21.0 and itself (no planning crate changed). Approve
+  all (web.console 0.11.2): one passkey approves every proposal the owner's page lists
+  waiting, each its own way (this space's as Approve with passkey, a trusted space's as its
+  signed decision), bound to exactly that list for 5 minutes and used once; one changed,
+  decided or expired meanwhile is skipped with why. Trees: the status lists each approved
+  tree write; the executor orders it again when unmoved ten minutes; a part not read or
+  written is kept as the task's error and tried again.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -363,3 +370,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.20.0 | `sha256:0f3597cc23c5d36aebab9b1c63b8f769c616ba15dba98daf0d7bb709da971414` |
 | 0.20.1 | `sha256:73a828ed8f1b7c546552abc3b7600fc4297dfe45c9c0c803af3f0f51051d13cb` |
 | 0.21.0 | `sha256:42ae2da66aff237bea682feb08a00280ed46c2a899e964bf90940ca4f0c79a28` |
+| 0.21.1 | `sha256:29d582ca1f145b9da1b4d7f61a0c8aca094eeeea46a9479156d592f0f82385cf` |
