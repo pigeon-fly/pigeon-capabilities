@@ -298,6 +298,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   trees no longer wait on the Importer's alarm: the executor's watch orders `/tree` every 5
   minutes while one is under way, and the Importer steps them in that request. The Importer
   notes its last alarm, order and error, shown in the status as `importer`.
+- 0.21.3 plans from 0.19.0 through 0.21.2 and itself (no planning crate changed). The
+  Importer's alarm recovers and says where it stops: the executor wakes it on every pass, a
+  wake sets an alarm overdue 15 minutes again, and each alarm is noted begun and keeps the
+  stage it reaches, so one whose isolate is lost is reported with its last stage.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -376,3 +380,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.21.0 | `sha256:42ae2da66aff237bea682feb08a00280ed46c2a899e964bf90940ca4f0c79a28` |
 | 0.21.1 | `sha256:29d582ca1f145b9da1b4d7f61a0c8aca094eeeea46a9479156d592f0f82385cf` |
 | 0.21.2 | `sha256:05498519f76623a49e3bfa0bd6ac3f21542e608c634f9a528bb0b226d12eada9` |
+| 0.21.3 | `sha256:03415355976580f847c0f6803a771b7769682fb0971d8bb136aecd449b61644e` |
