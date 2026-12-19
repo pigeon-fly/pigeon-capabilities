@@ -1999,9 +1999,12 @@ impl worker::DurableObject for Executor {
         if self.env.durable_object(IMPORTER).is_ok() {
             match console.runs_under_way().await {
                 Ok(runs) => {
-                    if let Some(run) = runs.into_iter().next() {
-                        send_orders(&self.env, &s, vec![console::imports::Order::Wake { run }])
-                            .await;
+                    // 0.21.3: woken on every pass, not only while a run is under way, so an
+                    // idle importer's alarm (its sweep, its trees) is set again if lost.
+                    let under_way = !runs.is_empty();
+                    let run = runs.into_iter().next().unwrap_or_default();
+                    send_orders(&self.env, &s, vec![console::imports::Order::Wake { run }]).await;
+                    if under_way {
                         next = next.min(now_ms() + IMPORT_WATCH_MS);
                     }
                 }
@@ -2096,6 +2099,10 @@ struct ImportParts {
     objects: ImporterObjects,
 }
 
+/// How long past its time an Importer alarm may be set and not run before a wake sets it again
+/// (0.21.3).
+const ALARM_OVERDUE_MS: i64 = 15 * 60 * 1000;
+
 #[derive(serde::Deserialize)]
 struct Order {
     run: String,
@@ -2188,6 +2195,28 @@ impl Importer {
         })
     }
 
+    /// The alarm before this one when it began and never ended: when, and the stage it
+    /// reached (`import::ALARM_STAGE`).
+    fn lost_alarm(&self) -> Option<(i64, Option<String>)> {
+        let sql = self.state.storage().sql();
+        let last: Vec<AlarmTimes> = sql
+            .exec("SELECT began_ms, ended_ms FROM alarms WHERE one = 1", None)
+            .and_then(|c| c.to_array())
+            .ok()?;
+        let at = last
+            .first()
+            .filter(|a| a.ended_ms.is_none_or(|e| e < a.began_ms))
+            .map(|a| a.began_ms)?;
+        let stage = crate::import::ports::Db::partial(
+            &self.db(),
+            crate::import::ALARM_STAGE,
+            crate::import::ALARM_STAGE,
+        )
+        .ok()
+        .flatten();
+        Some((at, stage))
+    }
+
     /// Notes on the space's object's health (0.21.2), as the console's status shows it; a
     /// shard's object notes nothing. A failure is only logged.
     async fn note(&self, f: impl FnOnce(&mut console::imports::Health)) {
@@ -2278,12 +2307,27 @@ impl worker::DurableObject for Importer {
         // set, the one lost after an isolate failed on each of its tries. One that is set
         // (a slice's next, a sleep's end) is left as it is.
         let woken = if path == "/wake" {
-            let none = self.state.storage().get_alarm().await?.is_none();
-            if none {
-                worker::console_log!("importer: woken, no alarm was set ({})", order.run);
-                self.state.storage().set_alarm(0).await?;
-            }
-            Some(if none { "woken" } else { "awake" })
+            // 0.21.3: an alarm set long past and never run is set again, and the wake noted.
+            let now = now_ms();
+            let said = match self.state.storage().get_alarm().await? {
+                None => {
+                    worker::console_log!("importer: woken, no alarm was set ({})", order.run);
+                    self.state.storage().set_alarm(0).await?;
+                    "woken"
+                }
+                Some(t) if t < now - ALARM_OVERDUE_MS => {
+                    worker::console_log!("importer: its alarm was overdue; set again");
+                    self.state.storage().set_alarm(0).await?;
+                    "overdue"
+                }
+                Some(_) => "awake",
+            };
+            self.note(|h| {
+                h.wake = Some(said.to_owned());
+                h.wake_ms = Some(now);
+            })
+            .await;
+            Some(said)
         } else {
             None
         };
@@ -2366,6 +2410,19 @@ impl worker::DurableObject for Importer {
         let db = self.db();
         db.tables()?;
         let began = now_ms();
+        // 0.21.3: the alarm noted as begun before any work, with the one before it if its
+        // isolate was lost (began, never ended) and the stage it reached.
+        let lost = self.lost_alarm();
+        self.note(|h| {
+            h.alarm_began_ms = Some(began);
+            h.alarm_ended_ms = None;
+            h.next_ms = None;
+            if let Some((at, stage)) = lost {
+                h.lost_began_ms = Some(at);
+                h.lost_stage = stage;
+            }
+        })
+        .await;
         let p = match self.parts() {
             Ok(p) => p,
             Err(e) => {

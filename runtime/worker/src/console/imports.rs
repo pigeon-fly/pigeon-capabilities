@@ -91,6 +91,18 @@ pub struct Health {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_ms: Option<i64>,
+    /// An alarm that began and never ended (its isolate lost, 0.21.3): when it began and the
+    /// last stage it reached, as the next alarm found them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lost_began_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lost_stage: Option<String>,
+    /// The executor's last wake (0.21.3): `woken` (no alarm was set), `awake` (one was), or
+    /// `overdue` (one was set long past and was set again now).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_ms: Option<i64>,
 }
 
 /// Where a kept run is, as its record's `status` says it.

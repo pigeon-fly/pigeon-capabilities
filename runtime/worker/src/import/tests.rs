@@ -3997,7 +3997,15 @@ fn an_object_too_slow_for_an_alarm_goes_on_across_alarms() {
     assert!(t["ms"].as_u64().unwrap() >= 900_000, "{t}");
     assert!(world.content.keys(STAGE).is_empty());
     assert!(world.content.uploads.borrow().is_empty());
-    assert!(world.db.partials.borrow().is_empty());
+    assert!(
+        world
+            .db
+            .partials
+            .borrow()
+            .keys()
+            .all(|(run, _)| run == ALARM_STAGE),
+        "only the alarm's stage is kept"
+    );
 }
 
 /// V11: a range that fails twice (`503 SlowDown`) and then answers is read again in place,
@@ -4124,7 +4132,15 @@ fn a_20_gib_object_goes_on_across_alarms_and_lost_isolates_to_the_hashes_of_one_
     assert_eq!(r["counters"]["failed"], 0, "{r}");
     assert!(world.content.keys(STAGE).is_empty());
     assert!(world.content.uploads.borrow().is_empty());
-    assert!(world.db.partials.borrow().is_empty());
+    assert!(
+        world
+            .db
+            .partials
+            .borrow()
+            .keys()
+            .all(|(run, _)| run == ALARM_STAGE),
+        "only the alarm's stage is kept"
+    );
     assert!(world.db.parts.borrow().is_empty());
 }
 
@@ -4325,7 +4341,15 @@ fn an_imported_bucket_s_objects_are_piped_into_blobs_without_a_stage() {
         world.s3.sent.borrow().is_empty(),
         "the S3 source never asked"
     );
-    assert!(world.db.partials.borrow().is_empty());
+    assert!(
+        world
+            .db
+            .partials
+            .borrow()
+            .keys()
+            .all(|(run, _)| run == ALARM_STAGE),
+        "only the alarm's stage is kept"
+    );
 }
 
 // Shards in objects of their own (plan.md V3).
@@ -4705,5 +4729,14 @@ fn a_tree_part_not_written_is_kept_on_the_task_and_tried_again() {
     assert_eq!(t.status, "done");
     assert_eq!(t.parts, parts.len() as u64);
     assert_eq!(t.error, None);
+    // 0.21.3: an alarm that ends has reached its last stage, kept in the object's storage.
+    assert_eq!(
+        world
+            .db
+            .partial(ALARM_STAGE, ALARM_STAGE)
+            .unwrap()
+            .as_deref(),
+        Some("watch_apart")
+    );
     assert_eq!(world.content.keys("trees/run-1/").len(), parts.len());
 }

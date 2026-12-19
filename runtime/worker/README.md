@@ -134,6 +134,9 @@ approves every proposal the owner's page lists with one passkey, each its own wa
 From 0.21.2 the executor's watch orders `/tree` every 5 minutes while a tree is under way and
 the Importer steps the trees in that request, not only from its alarm; the Importer notes its
 last alarm, order and error at `_pigeon/console/importer.json`, shown in the status as `importer`.
+From 0.21.3 the executor wakes the Importer on every pass and a wake sets again an alarm
+overdue 15 minutes; each alarm is noted begun before any work and keeps the stage it reaches,
+so one whose isolate is lost is reported with its last stage.
 
 - **Admission.** A job is run only if it writes to this space's content bucket (its data
   bucket, or `[buckets] content`)

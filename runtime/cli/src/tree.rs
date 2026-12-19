@@ -125,7 +125,17 @@ pub fn importer_lines(st: &serde_json::Value, now_ms: i64) -> String {
                 .unwrap_or_default();
             out.push_str(&format!("importer: alarm began {b}, ended {e}{next}\n"));
         }
+        (Some(b), None) => out.push_str(&format!("importer: alarm began {b}, not ended\n")),
         _ => out.push_str("importer: no alarm noted\n"),
+    }
+    if let Some(a) = ago("lost_began_ms") {
+        out.push_str(&format!(
+            "  an alarm begun {a} never ended, last at stage {}\n",
+            h["lost_stage"].as_str().unwrap_or("(none noted)")
+        ));
+    }
+    if let (Some(w), Some(a)) = (h["wake"].as_str(), ago("wake_ms")) {
+        out.push_str(&format!("  last woken {a}: {w}\n"));
     }
     if let (Some(o), Some(a)) = (h["order"].as_str(), ago("order_ms")) {
         out.push_str(&format!(
@@ -617,5 +627,15 @@ mod tests {
             "importer: no alarm noted\n"
         );
         assert_eq!(importer_lines(&serde_json::json!({}), 0), "");
+        let st = serde_json::json!({"importer": {
+            "alarm_began_ms": 0, "lost_began_ms": 0, "lost_stage": "slices",
+            "wake": "overdue", "wake_ms": 60_000,
+        }});
+        assert_eq!(
+            importer_lines(&st, 120_000),
+            "importer: alarm began 2 min ago, not ended\n  \
+             an alarm begun 2 min ago never ended, last at stage slices\n  \
+             last woken 1 min ago: overdue\n"
+        );
     }
 }

@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.3"
+summary = "Runtime 0.21.3: the Importer's alarm recovers and says where it stops. The executor wakes the Importer on every pass, not only while a run is under way; a wake finding an alarm set more than 15 minutes past and not run sets it again (`overdue`), and is noted. Each alarm is noted begun before any work, and keeps the stage it reaches (pick_up, trees, slices, sum, watch_apart) in the object's storage; the next alarm notes one that began and never ended, with its last stage, as `lost_began_ms` and `lost_stage` in the status's `importer`."
+
+[[entry]]
 version = "0.21.2"
 summary = "Runtime 0.21.2: approved trees no longer wait on the Importer's alarm. While any tree is under way the executor's watch orders `/tree` every 5 minutes, and the Importer steps every tree under way in that order's own request (as well as from its alarm). The space's Importer notes its health at `_pigeon/console/importer.json` (its last alarm's start, end and next, its last order and what it answered, its last error, including a setup that fails), and the console's status shows it as `importer`."
 

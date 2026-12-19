@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.3"
+summary = "Runtime 0.21.3: the Importer's lines in `pigeon status` show an alarm begun and not ended, one lost with the last stage it reached, and the executor's last wake."
+
+[[entry]]
 version = "0.21.2"
 summary = "Runtime 0.21.2: `pigeon status` and `pigeon hydrate tree RUN --status` show the space's Importer as it last noted itself: its last alarm, its last order and its last error."
 

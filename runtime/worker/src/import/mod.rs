@@ -1477,8 +1477,17 @@ where
         next
     }
 
+    /// Notes the stage the alarm has reached (0.21.3), in the object's own storage: an alarm
+    /// whose isolate is lost leaves the last one it reached, which the next alarm reports.
+    fn reached(&self, stage: &str) {
+        if let Err(e) = self.db.put_partial(ALARM_STAGE, ALARM_STAGE, Some(stage)) {
+            crate::log(&format!("import: the alarm's stage was not kept: {e}"));
+        }
+    }
+
     /// [`Host::alarm`]'s work, on the counted ports.
     async fn step_due(&self, t: &Together) -> Result<i64, String> {
+        self.reached("pick_up");
         if let Err(e) = self.pick_up().await {
             crate::log(&format!("import: kept runs not read: {e}"));
         }
@@ -1488,6 +1497,7 @@ where
         // every alarm of a run, whose state operations are counted.
         let pending = self.db.partial(TREES_PENDING, TREES_PENDING)?.is_some();
         let idle = !self.db.rows()?.iter().any(|r| r.due(start));
+        self.reached("trees");
         let trees_left = if pending || idle {
             match self.step_trees().await {
                 Ok(left) => left,
@@ -1502,6 +1512,7 @@ where
         if pending && !trees_left {
             self.db.put_partial(TREES_PENDING, TREES_PENDING, None)?;
         }
+        self.reached("slices");
         self.slice_began.set(start);
         let mut due: Vec<RunRow> = self
             .db
@@ -1552,10 +1563,12 @@ where
             .into_iter()
             .flatten()
             .collect();
+        self.reached("sum");
         for p in &parents {
             self.refresh(p).await;
         }
         *self.kept.borrow_mut() = None;
+        self.reached("watch_apart");
         self.watch_apart().await?;
         let now = self.clock.now_ms();
         let rows = self.db.rows()?;
@@ -4237,6 +4250,10 @@ pub const TREE_BYTES: u64 = 16 << 20;
 /// Where the `Importer` notes that a tree waits ([`Db::put_partial`], under a name no run id
 /// takes): its alarm looks for trees then, not on every alarm.
 pub const TREES_PENDING: &str = "_trees";
+
+/// Where the alarm notes the stage it has reached ([`Db::put_partial`], under a name no run id
+/// takes; 0.21.3).
+pub const ALARM_STAGE: &str = "_alarm";
 
 /// A tree part's content type.
 pub const TREE_TYPE: &str = "text/csv; charset=utf-8";
