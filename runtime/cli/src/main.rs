@@ -856,14 +856,9 @@ async fn hosted_start(root: &Path, a: &import::command::HostedStartArgs) -> Resu
         .account_id(env_var("CLOUDFLARE_ACCOUNT_ID").as_deref())
         .map_err(|p| anyhow!("the account to write in: {p}"))?;
     let env = Env::new(now_ms(), os_seed().map_err(|e| anyhow!(e))?);
-    let (job, answer, subject) = pigeon_runtime_transport::imports::check_start(
-        &form,
-        &r.space.record.id,
-        &account,
-        settings(&r),
-        &env,
-    )
-    .map_err(|e| anyhow!("the start does not hold: {e}"))?;
+    let (job, answer, subject) =
+        import::command::hosted_start(&form, a, &r.space.record.id, &account, settings(&r), &env)
+            .map_err(|e| anyhow!("the start does not hold: {e}"))?;
     print!("{}", import::command::hosted_check_text(&job, &answer));
     let c = console_at(&r, a.origin.as_deref())?;
     worker_with(&c, FEATURE_WRITES, "a capability write as a proposal").await?;
@@ -3074,6 +3069,35 @@ mod tests {
         let text = super::import::command::hosted_check_text(&job, &answer);
         assert!(text.contains("  in 4 shards stepped together"), "{text}");
 
+        // `--drop-archives`: the job's `keep_archives` false, in its subject, and said; without
+        // it the job keeps archives as the console's form does.
+        let (job, _, _) = super::import::command::hosted_start(
+            &super::import::command::hosted_form(&selection(), &a),
+            &a,
+            "home-b",
+            account,
+            &settings,
+            &env,
+        )
+        .unwrap();
+        assert!(job.keep_archives);
+        assert!(!super::import::command::hosted_check_text(&job, &answer).contains("not_kept"));
+        let drop = super::import::command::HostedStartArgs {
+            drop_archives: true,
+            ..a.clone()
+        };
+        let form = super::import::command::hosted_form(&selection(), &drop);
+        let (job, answer, subject) =
+            super::import::command::hosted_start(&form, &drop, "home-b", account, &settings, &env)
+                .unwrap();
+        assert!(!job.keep_archives);
+        assert_eq!(subject.change["keep_archives"], false);
+        let text = super::import::command::hosted_check_text(&job, &answer);
+        assert!(
+            text.contains("zip's own bytes") && text.contains("(not_kept)"),
+            "{text}"
+        );
+
         // `--scan` (plan.md V0): in the form, the job and its subject, and said; refused as a
         // dry run.
         let scan = super::import::command::HostedStartArgs {
@@ -3136,6 +3160,8 @@ mod tests {
         assert!(matches!(a.sub, Some(ImportSub::Start(s)) if s.shards == Some(4)));
         let a = parse(&["pigeon", "hydrate", "start", "--scan"]);
         assert!(matches!(a.sub, Some(ImportSub::Start(s)) if s.scan));
+        let a = parse(&["pigeon", "hydrate", "start", "--drop-archives"]);
+        assert!(matches!(a.sub, Some(ImportSub::Start(s)) if s.drop_archives));
         let a = parse(&["pigeon", "hydrate", "restart", "20261211-run"]);
         assert!(matches!(a.sub, Some(ImportSub::Restart { run, .. }) if run == "20261211-run"));
         let a = parse(&["pigeon", "hydrate", "./start", "--dry-run"]);

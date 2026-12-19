@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.4"
+summary = "Runtime 0.21.4: no change to the Worker; released with `pigeon hydrate start --drop-archives`, which proposes a run that leaves out a zip's own bytes once every member is kept."
+
+[[entry]]
 version = "0.21.3"
 summary = "Runtime 0.21.3: the Importer's alarm recovers and says where it stops. The executor wakes the Importer on every pass, not only while a run is under way; a wake finding an alarm set more than 15 minutes past and not run sets it again (`overdue`), and is noted. Each alarm is noted begun before any work, and keeps the stage it reaches (pick_up, trees, slices, sum, watch_apart) in the object's storage; the next alarm notes one that began and never ended, with its last stage, as `lost_began_ms` and `lost_stage` in the status's `importer`."
 

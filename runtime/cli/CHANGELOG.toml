@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.4"
+summary = "Runtime 0.21.4: `pigeon hydrate start --drop-archives` proposes the run with `keep_archives` false: a zip whose every member was opened and kept is written `not_kept`, with what was extracted, and its own bytes are left out; a zip not opened completely, and a zip inside a zip, are kept. The check says so before it is proposed."
+
+[[entry]]
 version = "0.21.3"
 summary = "Runtime 0.21.3: the Importer's lines in `pigeon status` show an alarm begun and not ended, one lost with the last stage it reached, and the executor's last wake."
 

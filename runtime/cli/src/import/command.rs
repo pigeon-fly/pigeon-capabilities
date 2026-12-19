@@ -111,6 +111,11 @@ pub struct HostedStartArgs {
     /// and write nothing. Approved as any start; not with `--dry-run` or more than one shard.
     #[arg(long)]
     pub scan: bool,
+    /// Leave out a zip's own bytes when every member was opened and kept (the job's
+    /// `keep_archives` false): the zip's line is `not_kept`, with what was extracted. A zip
+    /// not opened completely, and a zip inside a zip, are still kept.
+    #[arg(long)]
+    pub drop_archives: bool,
     /// Why, as the card shows it.
     #[arg(long, default_value = "")]
     pub reason: String,
@@ -143,6 +148,27 @@ pub fn hosted_form(options: &Map<String, Value>, a: &HostedStartArgs) -> StartFo
     f.scan = a.scan;
     f.reason = a.reason.clone();
     f
+}
+
+/// `pigeon hydrate start`'s job, what `check` answers for it and its subject: the console's
+/// (`runtime.transport::imports`) for form `f`, with `keep_archives` false when `a` drops
+/// archives. The subject is the job, so the passkey approves that too.
+pub fn hosted_start(
+    f: &StartForm,
+    a: &HostedStartArgs,
+    space: &str,
+    account: &str,
+    settings: &HostSettings,
+    env: &pigeon_kit::Env,
+) -> Result<(JobSpec, Value, pigeon_kit::change::Subject), String> {
+    use pigeon_runtime_transport::imports as t;
+    let mut job = t::start_job(f, space, account, settings, env)?;
+    if a.drop_archives {
+        job.keep_archives = false;
+    }
+    let answer = t::check_job(&job, env)?;
+    let subject = t::start_subject(&job)?;
+    Ok((job, answer, subject))
 }
 
 /// What `pigeon hydrate start` prints of its job before proposing it: the run, where it reads
@@ -200,6 +226,13 @@ pub fn hosted_check_text(job: &JobSpec, answer: &Value) -> String {
     ];
     if let Some(over) = job.skip_over {
         lines.push(format!("  skips objects over {} MiB", over >> 20));
+    }
+    if !job.keep_archives {
+        lines.push(
+            "  leaves out a zip's own bytes when every member was opened and kept (not_kept); \
+             a zip not opened completely, and a zip inside a zip, are kept"
+                .to_owned(),
+        );
     }
     if job.shard_count() > 1 {
         lines.push(format!(
