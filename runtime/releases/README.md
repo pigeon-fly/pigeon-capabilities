@@ -302,6 +302,9 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   Importer's alarm recovers and says where it stops: the executor wakes it on every pass, a
   wake sets an alarm overdue 15 minutes again, and each alarm is noted begun and keeps the
   stage it reaches, so one whose isolate is lost is reported with its last stage.
+- 0.21.4 plans from 0.19.0 through 0.21.3 and itself (no planning crate changed). The Worker
+  is unchanged; `pigeon hydrate start --drop-archives` proposes a run with `keep_archives`
+  false, so a zip whose every member is kept is `not_kept` and its own bytes are left out.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -381,3 +384,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.21.1 | `sha256:29d582ca1f145b9da1b4d7f61a0c8aca094eeeea46a9479156d592f0f82385cf` |
 | 0.21.2 | `sha256:05498519f76623a49e3bfa0bd6ac3f21542e608c634f9a528bb0b226d12eada9` |
 | 0.21.3 | `sha256:03415355976580f847c0f6803a771b7769682fb0971d8bb136aecd449b61644e` |
+| 0.21.4 | `sha256:b95204c79c2832e4ce0a9ad5827ab581d02824cac182d4882bff5ebd1e86dc33` |
