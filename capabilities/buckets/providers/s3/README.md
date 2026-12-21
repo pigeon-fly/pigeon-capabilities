@@ -6,15 +6,38 @@ Component `buckets.s3`, layer 2 (Provider), depending on `buckets`. Sans I/O: it
 requests a host sends as they are and reads the answers. Path-style addressing only. The
 signing time is `Env`'s.
 
-- `sign` (AWS Signature Version 4; checked against AWS's documented example), `presign_get`
-  (1 to 3600 s) and `presign_url`, `uri_encode`, `object_path`, `query_string`, `amz_date`.
+- `sign` (AWS Signature Version 4; checked against AWS's documented GET, PUT and
+  sub-resource examples), `canonical_request`, `presign_get` (1 to 3600 s) and `presign_url`,
+  `uri_encode`, `object_path`, `query_string`, `amz_date`.
+- `Payload`: what a body is signed as, its `x-amz-content-sha256`: `Empty`, `Unsigned`
+  (`UNSIGNED-PAYLOAD`) or `Sha256` (hashed beforehand; `Payload::of`).
 - `Request { method, url, headers }` builders: `list_buckets`, `list_objects`,
   `list_versions`, `head_object`, `get_object` (with a range). A request holds a signature,
   never the secret.
+- Write builders, each checked before it is signed (`buckets.s3.header`, `.part`, `.key`):
+  `put_object` (a length, a payload, user metadata as `x-amz-meta-*` through `meta_headers`,
+  and `if-none-match: *` on request), `create_multipart_upload` (`POST ?uploads`),
+  `upload_part` (parts 1 to 10000, at most 5 GiB each), `complete_multipart_upload` (the
+  request and its body, `complete_body`, signed with the body's SHA-256; parts ascending),
+  `abort_multipart_upload` and `list_parts` (after a marker).
 - Readers: `parse_list_buckets`, `parse_list_objects` (entities and numeric references
   decoded), `versions_empty`, `parse_head_object` (its own HTTP-date reader, no date crate),
-  `parse_error`.
+  `parse_error`; `parse_initiate_multipart` (the upload id), `parse_complete_multipart` (the
+  ETag; an `<Error>` body answered with status 200 is an error), `parse_list_parts` (parts
+  and the next marker) and `etag_of` (an answer's `etag` header, as given).
 - `Source { account, endpoint, region, bucket, prefix }`: a run's source, as each provider
   binds it; `narrow` (a prefix within the approved one) and `probe_in_scope` (a one-key probe
   listing stayed in scope).
 - Tools, with fixtures: `request`, `presign`, `parse`.
+
+## Unconfirmed (to check live)
+
+The write requests follow S3's documentation; none has been sent to Backblaze B2 yet, so these
+stay to be checked against a live bucket before `buckets.export` relies on them:
+
+- whether B2 honours `If-None-Match: *` on PutObject (a `412` when the key exists), and on
+  CreateMultipartUpload or only at completion, or ignores it;
+- whether B2 accepts `UNSIGNED-PAYLOAD` for UploadPart (and PutObject) over HTTPS;
+- that `x-amz-meta-*` names and values round-trip: lowercased names, and the values HEAD
+  answers;
+- whether B2 counts 5 GiB or 5 GB as the largest part and put (`MAX_PUT` is S3's 5 GiB).

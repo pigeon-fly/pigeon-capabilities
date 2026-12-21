@@ -1,0 +1,7 @@
+summary = "A started multipart upload reads as its upload id."
+tool = "parse"
+input = { answer = { kind = "initiate", xml = "<InitiateMultipartUploadResult><Bucket>example-backup-bucket</Bucket><Key>home-a/big.zip</Key><UploadId>up-1</UploadId></InitiateMultipartUploadResult>" } }
+
+[expect]
+output = { upload_id = "up-1" }
+exact = true

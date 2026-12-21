@@ -2,12 +2,16 @@
 //! signed requests a host sends as they are, and reads the answers. Path-style addressing only.
 //! The signing time comes from [`pigeon_kit::Env`].
 //!
-//! - [`sign`] (AWS Signature Version 4), [`presign_get`], [`uri_encode`], [`object_path`],
-//!   [`amz_date`].
+//! - [`sign`] (AWS Signature Version 4), [`canonical_request`], [`Payload`] (what a body is
+//!   signed as), [`presign_get`], [`uri_encode`], [`object_path`], [`amz_date`].
 //! - [`Request`] builders: [`list_buckets`], [`list_objects`], [`list_versions`],
-//!   [`head_object`], [`get_object`].
+//!   [`head_object`], [`get_object`]; writes: [`put_object`], [`create_multipart_upload`],
+//!   [`upload_part`], [`complete_multipart_upload`] (with its body, [`complete_body`]),
+//!   [`abort_multipart_upload`], [`list_parts`], with [`meta_headers`].
 //! - Readers: [`parse_list_buckets`], [`parse_list_objects`], [`versions_empty`],
-//!   [`parse_head_object`] (with its own HTTP-date reader), [`parse_error`].
+//!   [`parse_head_object`] (with its own HTTP-date reader), [`parse_error`];
+//!   [`parse_initiate_multipart`], [`parse_complete_multipart`] (an `<Error>` with status 200
+//!   is an error), [`parse_list_parts`], [`etag_of`].
 //! - [`Source`]: a run's bucket and prefix; [`narrow`] and [`probe_in_scope`].
 #![forbid(unsafe_code)]
 
@@ -18,17 +22,20 @@ pub mod source;
 pub mod xml;
 
 pub use request::{
-    Request, get_object, head_object, list_buckets, list_objects, list_objects_query,
-    list_versions, signed, versions_query,
+    MAX_KEY, MAX_META, MAX_PART, MAX_PUT, Request, abort_multipart_upload, complete_body,
+    complete_multipart_upload, create_multipart_upload, get_object, head_object, list_buckets,
+    list_objects, list_objects_query, list_parts, list_versions, meta_headers, put_object, signed,
+    upload_part, versions_query,
 };
 pub use sign::{
-    EMPTY_SHA256, Endpoint, PRESIGN_MAX_S, UNSIGNED_PAYLOAD, amz_date, object_path, presign_get,
-    presign_url, query_string, sign, uri_encode,
+    EMPTY_SHA256, Endpoint, PRESIGN_MAX_S, Payload, UNSIGNED_PAYLOAD, amz_date, canonical_request,
+    object_path, presign_get, presign_url, query_string, sha256_hex, sign, uri_encode,
 };
 pub use source::{MAX_PREFIX, Source, narrow, probe_in_scope, valid_prefix};
 pub use xml::{
-    decode_numeric_refs, parse_error, parse_head_object, parse_http_date, parse_list_buckets,
-    parse_list_objects, rfc3339_millis, unescape, versions_empty,
+    Part, Parts, decode_numeric_refs, escape, etag_of, parse_complete_multipart, parse_error,
+    parse_head_object, parse_http_date, parse_initiate_multipart, parse_list_buckets,
+    parse_list_objects, parse_list_parts, rfc3339_millis, unescape, versions_empty,
 };
 
 use pigeon_buckets::Keys;
@@ -37,6 +44,7 @@ use pigeon_kit::machine::{args, output, unknown_tool};
 use pigeon_kit::{Declaration, Env, Placement, Problem, Problems, Pure, tool};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 /// Checks an endpoint: `https://` with no trailing `/`, and a region (`buckets.s3.endpoint`).
 pub fn check_endpoint(e: &Endpoint) -> Result<(), Problems> {
@@ -69,7 +77,9 @@ pub fn declaration() -> Declaration {
         tool("request")
             .read()
             .describe(
-                "A signed request to send: list buckets, list objects or versions, head, get.",
+                "A signed request to send: list buckets, list objects or versions, head, get; \
+                 put, and a multipart upload's create, part, complete (with its body), abort \
+                 and part list.",
             )
             .input(json!({
                 "type": "object",
@@ -101,7 +111,8 @@ pub fn declaration() -> Declaration {
         tool("parse")
             .read()
             .describe(
-                "Reads a provider's answer: a listing, a version list, HEAD headers or an error.",
+                "Reads a provider's answer: a listing, a version list, HEAD headers, an error, \
+                 a started or completed multipart upload, a part list or an ETag header.",
             )
             .input(json!({
                 "type": "object",
@@ -150,6 +161,62 @@ enum Call {
         #[serde(default)]
         len: Option<u64>,
     },
+    Put {
+        bucket: String,
+        key: String,
+        content_length: u64,
+        payload: Payload,
+        #[serde(default)]
+        meta: BTreeMap<String, String>,
+        #[serde(default)]
+        if_none_match: bool,
+    },
+    CreateMultipart {
+        bucket: String,
+        key: String,
+        #[serde(default)]
+        meta: BTreeMap<String, String>,
+        #[serde(default)]
+        if_none_match: bool,
+    },
+    UploadPart {
+        bucket: String,
+        key: String,
+        upload_id: String,
+        part_number: u32,
+        content_length: u64,
+        payload: Payload,
+    },
+    CompleteMultipart {
+        bucket: String,
+        key: String,
+        upload_id: String,
+        parts: Vec<PartArg>,
+    },
+    AbortMultipart {
+        bucket: String,
+        key: String,
+        upload_id: String,
+    },
+    ListParts {
+        bucket: String,
+        key: String,
+        upload_id: String,
+        #[serde(default)]
+        part_number_marker: Option<u32>,
+    },
+}
+
+/// A part to complete an upload with.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PartArg {
+    number: u32,
+    etag: String,
+}
+
+fn pairs(meta: BTreeMap<String, String>) -> Vec<(String, String)> {
+    meta.into_iter().collect()
 }
 
 fn thousand() -> u32 {
@@ -178,6 +245,18 @@ enum Answer {
     Error {
         status: u16,
         xml: String,
+    },
+    Initiate {
+        xml: String,
+    },
+    Complete {
+        xml: String,
+    },
+    Parts {
+        xml: String,
+    },
+    Etag {
+        headers: Vec<(String, String)>,
     },
 }
 
@@ -249,6 +328,85 @@ impl Pure for S3 {
                         len.map(|l| (offset.unwrap_or(0), l)),
                         k,
                     ),
+                    Call::Put {
+                        bucket,
+                        key,
+                        content_length,
+                        payload,
+                        meta,
+                        if_none_match,
+                    } => put_object(
+                        env,
+                        e,
+                        &bucket,
+                        &key,
+                        content_length,
+                        &payload,
+                        &pairs(meta),
+                        if_none_match,
+                        k,
+                    )?,
+                    Call::CreateMultipart {
+                        bucket,
+                        key,
+                        meta,
+                        if_none_match,
+                    } => create_multipart_upload(
+                        env,
+                        e,
+                        &bucket,
+                        &key,
+                        &pairs(meta),
+                        if_none_match,
+                        k,
+                    )?,
+                    Call::UploadPart {
+                        bucket,
+                        key,
+                        upload_id,
+                        part_number,
+                        content_length,
+                        payload,
+                    } => upload_part(
+                        env,
+                        e,
+                        &bucket,
+                        &key,
+                        &upload_id,
+                        part_number,
+                        content_length,
+                        &payload,
+                        k,
+                    )?,
+                    Call::CompleteMultipart {
+                        bucket,
+                        key,
+                        upload_id,
+                        parts,
+                    } => {
+                        let parts: Vec<(u32, String)> =
+                            parts.into_iter().map(|p| (p.number, p.etag)).collect();
+                        let (r, body) = complete_multipart_upload(
+                            env, e, &bucket, &key, &upload_id, &parts, k,
+                        )?;
+                        return output(&json!({
+                            "method": r.method,
+                            "url": r.url,
+                            "headers": r.headers,
+                            "body": body,
+                        }));
+                    }
+                    Call::AbortMultipart {
+                        bucket,
+                        key,
+                        upload_id,
+                    } => abort_multipart_upload(env, e, &bucket, &key, &upload_id, k)?,
+                    Call::ListParts {
+                        bucket,
+                        key,
+                        upload_id,
+                        part_number_marker,
+                    } => list_parts(env, e, &bucket, &key, &upload_id, part_number_marker, k)?,
                 };
                 output(&r)
             }
@@ -281,6 +439,14 @@ impl Pure for S3 {
                     Answer::Error { status, xml } => {
                         output(&json!({ "text": parse_error(status, &xml) }))
                     }
+                    Answer::Initiate { xml } => {
+                        output(&json!({ "upload_id": parse_initiate_multipart(&xml)? }))
+                    }
+                    Answer::Complete { xml } => {
+                        output(&json!({ "etag": parse_complete_multipart(&xml)? }))
+                    }
+                    Answer::Parts { xml } => output(&parse_list_parts(&xml)?),
+                    Answer::Etag { headers } => output(&json!({ "etag": etag_of(&headers)? })),
                 }
             }
             other => Err(unknown_tool(&declaration(), other)),

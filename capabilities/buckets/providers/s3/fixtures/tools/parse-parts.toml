@@ -1,0 +1,7 @@
+summary = "A truncated part list reads as its parts, ETags as given, and the next marker."
+tool = "parse"
+input = { answer = { kind = "parts", xml = "<ListPartsResult><UploadId>up-1</UploadId><IsTruncated>true</IsTruncated><NextPartNumberMarker>1</NextPartNumberMarker><Part><PartNumber>1</PartNumber><ETag>&quot;a1&quot;</ETag><Size>5242880</Size></Part></ListPartsResult>" } }
+
+[expect]
+output = { parts = [{ number = 1, etag = "\"a1\"", size = 5242880 }], next = 1 }
+exact = true

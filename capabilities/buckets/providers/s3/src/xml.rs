@@ -1,9 +1,10 @@
-//! Reading S3 answers: bucket and object listings, version listings, HEAD metadata and error
-//! bodies.
+//! Reading S3 answers: bucket and object listings, version listings, HEAD metadata, error
+//! bodies, and a multipart upload's: its upload id, its part list and its completion.
 
 use pigeon_buckets::{Bucket, Listing, Object};
 use pigeon_kit::env::Day;
 use pigeon_kit::{Problem, Problems};
+use serde::{Deserialize, Serialize};
 
 use crate::codes;
 
@@ -15,6 +16,22 @@ fn bad(why: &str) -> Problems {
 /// (`&#39;`, `&#x27;`), as S3-compatible providers write them in listings.
 pub fn unescape(s: &str) -> String {
     decode_refs(s, true)
+}
+
+/// Text escaped for XML: `&`, `<`, `>`, `"` and `'` as their named entities.
+pub fn escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// `s` with only its numeric character references decoded: repairs a key recorded by a reader
@@ -244,4 +261,99 @@ pub fn parse_head_object(
         etag,
         last_modified: rfc3339_millis(ms),
     })
+}
+
+/// One part of a multipart upload, as ListParts gives it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Part {
+    pub number: u32,
+    /// As the provider gave it, quotes and all: what [`crate::complete_body`] sends back.
+    pub etag: String,
+    pub size: u64,
+}
+
+/// A page of ListParts: its parts, and the marker of the next page when it is truncated.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Parts {
+    pub parts: Vec<Part>,
+    pub next: Option<u32>,
+}
+
+/// The `UploadId` of an `InitiateMultipartUploadResult`.
+pub fn parse_initiate_multipart(xml: &str) -> Result<String, Problems> {
+    if !xml.contains("<InitiateMultipartUploadResult") {
+        return Err(bad("the answer is not a started multipart upload"));
+    }
+    first(xml, "UploadId")
+        .map(|u| u.trim().to_string())
+        .filter(|u| !u.is_empty())
+        .ok_or_else(|| bad("the started multipart upload has no upload id"))
+}
+
+/// The ETag of a `CompleteMultipartUploadResult`, its quotes removed as a listing's are. S3
+/// can answer status 200 and then an `<Error>` body when completing fails late: that is an
+/// error too (`buckets.s3.answer`, its text [`parse_error`]'s, its S3 code in `data.s3_code`).
+pub fn parse_complete_multipart(xml: &str) -> Result<String, Problems> {
+    if xml.contains("<Error>") {
+        let mut p = Problem::error(codes::ANSWER, parse_error(200, xml));
+        if let Some(c) = first(xml, "Code") {
+            p = p.with("s3_code", c);
+        }
+        return Err(Problems::one(p));
+    }
+    if !xml.contains("<CompleteMultipartUploadResult") {
+        return Err(bad("the answer is not a completed multipart upload"));
+    }
+    first(xml, "ETag")
+        .map(|e| e.replace('"', "").trim().to_string())
+        .filter(|e| !e.is_empty())
+        .ok_or_else(|| bad("the completed multipart upload has no ETag"))
+}
+
+/// Reads a `ListPartsResult`. A part without a number (1 to 10000), an ETag or a size is
+/// refused, as is a truncated page without a `NextPartNumberMarker` (it would be read again
+/// and again).
+pub fn parse_list_parts(xml: &str) -> Result<Parts, Problems> {
+    if !xml.contains("<ListPartsResult") {
+        return Err(bad("the answer is not a part list"));
+    }
+    let invalid = || bad("the provider answered an invalid part");
+    let mut parts = Vec::new();
+    for b in blocks(xml, "Part") {
+        let number = first(b, "PartNumber")
+            .and_then(|n| n.trim().parse::<u32>().ok())
+            .filter(|n| (1..=10_000).contains(n))
+            .ok_or_else(invalid)?;
+        let etag = first(b, "ETag")
+            .map(|e| e.trim().to_string())
+            .filter(|e| !e.is_empty())
+            .ok_or_else(invalid)?;
+        let size = first(b, "Size")
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .ok_or_else(invalid)?;
+        parts.push(Part { number, etag, size });
+    }
+    let truncated = first(xml, "IsTruncated").is_some_and(|t| t.trim() == "true");
+    let next = if truncated {
+        Some(
+            first(xml, "NextPartNumberMarker")
+                .and_then(|n| n.trim().parse::<u32>().ok())
+                .ok_or_else(|| bad("a truncated part list has no next marker"))?,
+        )
+    } else {
+        None
+    };
+    Ok(Parts { parts, next })
+}
+
+/// The `etag` of an answer's headers (any case), trimmed and as given, quotes and all: what
+/// an UploadPart answers and [`crate::complete_body`] sends back. Missing or empty is
+/// `buckets.s3.answer`.
+pub fn etag_of(headers: &[(String, String)]) -> Result<String, Problems> {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("etag"))
+        .map(|(_, v)| v.trim().to_string())
+        .filter(|v| !v.is_empty() && v != "\"\"")
+        .ok_or_else(|| bad("the answer has no ETag"))
 }

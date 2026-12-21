@@ -1,0 +1,6 @@
+summary = "A signed AbortMultipartUpload: DELETE ?uploadId=."
+tool = "request"
+input = { endpoint = { base = "https://s3.us-west-004.example.test", region = "us-west-004" }, keys = { access_key_id = "AKEXAMPLE", secret_access_key = "example-secret" }, call = { kind = "abort_multipart", bucket = "example-backup-bucket", key = "home-a/big.zip", upload_id = "up-1" } }
+
+[expect]
+output = { method = "DELETE", url = "https://s3.us-west-004.example.test/example-backup-bucket/home-a/big.zip?uploadId=up-1" }

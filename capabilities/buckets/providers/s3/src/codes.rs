@@ -9,6 +9,14 @@ pub const EXPIRY: Code = Code::new("buckets.s3.expiry");
 /// An endpoint that is not `https://` with no trailing `/`, or an empty region.
 pub const ENDPOINT: Code = Code::new("buckets.s3.endpoint");
 
+/// A write's header that cannot be sent as it is: a metadata name or value, a payload hash, or
+/// a length that does not match its payload.
+pub const HEADER: Code = Code::new("buckets.s3.header");
+/// A part number out of 1 to 10000, or a part list that is empty or out of order.
+pub const PART: Code = Code::new("buckets.s3.part");
+/// An object key or upload id that is empty or too long.
+pub const KEY: Code = Code::new("buckets.s3.key");
+
 /// A prefix or listing outside the approved source scope.
 pub const SCOPE: Code = Code::new("buckets.s3.scope");
 
@@ -17,6 +25,9 @@ pub const ALL: &[(Code, &str)] = &[
     (ANSWER, "A provider's answer that does not read."),
     (EXPIRY, "A presigned link's life out of range."),
     (ENDPOINT, "An endpoint or region that is not well formed."),
+    (HEADER, "A write's header that cannot be sent as it is."),
+    (PART, "A part number or part list out of range or order."),
+    (KEY, "An object key or upload id that is empty or too long."),
     (
         SCOPE,
         "A prefix or listing outside the approved source scope.",

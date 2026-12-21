@@ -1,0 +1,6 @@
+summary = "An error body answered with status 200 to a completion is an error, not a success."
+tool = "parse"
+input = { answer = { kind = "complete", xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>InternalError</Code><Message>We encountered an internal error. Please try again.</Message></Error>" } }
+
+[expect]
+problems = ["buckets.s3.answer"]

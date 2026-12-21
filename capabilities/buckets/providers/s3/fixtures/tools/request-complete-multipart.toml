@@ -1,0 +1,6 @@
+summary = "A signed CompleteMultipartUpload and its body, the ETags escaped as XML."
+tool = "request"
+input = { endpoint = { base = "https://s3.us-west-004.example.test", region = "us-west-004" }, keys = { access_key_id = "AKEXAMPLE", secret_access_key = "example-secret" }, call = { kind = "complete_multipart", bucket = "example-backup-bucket", key = "home-a/big.zip", upload_id = "up-1", parts = [{ number = 1, etag = "\"a1\"" }, { number = 2, etag = "\"b2\"" }] } }
+
+[expect]
+output = { method = "POST", url = "https://s3.us-west-004.example.test/example-backup-bucket/home-a/big.zip?uploadId=up-1", body = "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>&quot;a1&quot;</ETag></Part><Part><PartNumber>2</PartNumber><ETag>&quot;b2&quot;</ETag></Part></CompleteMultipartUpload>" }
