@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.8.3"
+summary = "A selection of `buckets.export` binds the importer's Durable Object (`IMPORTER`, the class and migration it already has): its runs step there beside the hydrations. `export_problems` (code `spaces.host.export`) asks it of buckets by role and a console's executor."
+
+[[entry]]
 version = "0.8.2"
 summary = "`SECRET_SELECTIONS` names `buckets.export` (0.1): its `key_id` and `secret` options name the Worker secrets of its Backblaze B2 write key, named, never filled from the host's variables, as `buckets.import`'s."
 

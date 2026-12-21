@@ -1024,6 +1024,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-buckets-backblaze"
+version = "0.1.1"
+dependencies = [
+ "pigeon-buckets-s3",
+ "pigeon-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-buckets-export"
+version = "0.1.0"
+dependencies = [
+ "pigeon-buckets",
+ "pigeon-buckets-backblaze",
+ "pigeon-buckets-s3",
+ "pigeon-kit",
+ "pigeon-transfer",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "pigeon-buckets-hydrate"
 version = "0.5.4"
 dependencies = [
@@ -1394,6 +1418,7 @@ dependencies = [
  "getrandom 0.2.17",
  "hex",
  "pigeon-buckets",
+ "pigeon-buckets-export",
  "pigeon-buckets-hydrate",
  "pigeon-buckets-import",
  "pigeon-buckets-read",
@@ -1431,6 +1456,7 @@ version = "0.1.20"
 dependencies = [
  "base64 0.22.1",
  "hex",
+ "pigeon-buckets-export",
  "pigeon-buckets-hydrate",
  "pigeon-buckets-import",
  "pigeon-buckets-read",
@@ -1462,6 +1488,8 @@ dependencies = [
  "pigeon-approvals-cards",
  "pigeon-approvals-grants",
  "pigeon-buckets",
+ "pigeon-buckets-backblaze",
+ "pigeon-buckets-export",
  "pigeon-buckets-hydrate",
  "pigeon-buckets-import",
  "pigeon-buckets-read",
@@ -1553,7 +1581,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-host"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "pigeon-email-receive",
  "pigeon-kit",

@@ -93,6 +93,10 @@ pub const FEATURE_READ_ARTIFACTS: &str = "read_artifacts";
 /// and `revoke` run by the executor, and [`crate::buckets`]' routes answered for a proposer
 /// key (`pigeon bucket`).
 pub const FEATURE_BUCKET_READ: &str = "bucket_read";
+/// Bucket exports into Backblaze B2: `buckets.export.start` and `stop` run by the space's
+/// `Importer`, and `web.console::host::exports`' `EXPORT_STATUS`, `EXPORT_STOP` and
+/// `EXPORT_RESUME` answered for a proposer key (`pigeon export`).
+pub const FEATURE_EXPORT: &str = "export";
 /// Every feature this build's console has, as its status lists them.
 pub const FEATURES: &[&str] = &[
     FEATURE_READ_AT,
@@ -108,6 +112,7 @@ pub const FEATURES: &[&str] = &[
     FEATURE_GIT,
     FEATURE_READ_ARTIFACTS,
     FEATURE_BUCKET_READ,
+    FEATURE_EXPORT,
 ];
 
 /// The file beside a release's bundle (`runtime/releases/<v>/compat.json`; never in the

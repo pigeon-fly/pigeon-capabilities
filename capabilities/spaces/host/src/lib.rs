@@ -35,6 +35,9 @@ pub const RECEIVE: &str = pigeon_email_receive::NAME;
 pub const SITE: &str = "site";
 /// The component that hydrates the space from a bucket's objects (plan.md, B1, S3).
 pub const HYDRATE: &str = "buckets.hydrate";
+/// The component that copies one of the space's buckets into Backblaze B2: its runs step in
+/// the importer's object beside the hydrations (0.8.3).
+pub const EXPORT: &str = "buckets.export";
 
 /// Capabilities renamed: a record that still selects one under its former name, at a pin
 /// that allows a version from before the rename, is refused with the migration
@@ -90,6 +93,8 @@ pub mod codes {
     pub const FEDERATION: Code = Code::new("spaces.host.federation");
     /// A selection of `buckets.hydrate` lacks what its runs need of the host.
     pub const HYDRATE: Code = Code::new("spaces.host.hydrate");
+    /// A selection of `buckets.export` lacks what its runs need of the host.
+    pub const EXPORT: Code = Code::new("spaces.host.export");
     /// The record selects a capability under the name it had before a rename.
     pub const RENAMED: Code = Code::new("spaces.host.renamed");
     /// A zone lender's `[registry]` and its `[[lend]]` rows' `registry` do not agree.
@@ -131,6 +136,10 @@ pub mod codes {
         (
             HYDRATE,
             "A selection of `buckets.hydrate` lacks what its runs need of the host.",
+        ),
+        (
+            EXPORT,
+            "A selection of `buckets.export` lacks what its runs need of the host.",
         ),
         (
             RENAMED,
@@ -642,10 +651,10 @@ impl Space {
                 .settings
                 .executor_object()
                 .then(|| EXECUTOR_CLASS.to_owned()),
-            importer: self
-                .record
-                .selection(HYDRATE)
-                .map(|_| IMPORTER_CLASS.to_owned()),
+            // A hydration's runs and, since 0.8.3, an export's step in the importer's object.
+            importer: (self.record.selection(HYDRATE).is_some()
+                || self.record.selection(EXPORT).is_some())
+            .then(|| IMPORTER_CLASS.to_owned()),
             tidy: self
                 .record
                 .selection(HYDRATE)
@@ -874,6 +883,7 @@ pub fn validate(record: &Record, settings: &HostSettings) -> Problems {
     out.extend(federation_problems(record, settings));
     out.extend(headless_problems(record, settings));
     out.extend(hydrate_problems(record, settings));
+    out.extend(export_problems(record, settings));
     out.extend(renamed_problems(record));
     out
 }
@@ -1034,6 +1044,42 @@ pub fn hydrate_problems(record: &Record, settings: &HostSettings) -> Problems {
                  another secret, such as ${{SOURCE_KEY_ID}}"
             ));
         }
+    }
+    out
+}
+
+/// What a selection of `buckets.export` needs of its host (0.8.3): buckets by role, since it
+/// reads one of the space's bound buckets, and a console whose executor runs approved starts
+/// (its runs step in the importer's object beside the executor's). Its key's secrets are
+/// named and checked as the run takes them (`runtime.transport::exports::export_secrets`).
+pub fn export_problems(record: &Record, settings: &HostSettings) -> Problems {
+    let mut out = Problems::new();
+    if record.selection(EXPORT).is_none() {
+        return out;
+    }
+    let at = format!("capabilities.{EXPORT}");
+    if settings.buckets.is_none() {
+        out.push(
+            Problem::error(
+                codes::EXPORT,
+                format!(
+                    "{EXPORT} reads one of the space's bound buckets: the settings need [buckets]"
+                ),
+            )
+            .at_path(at.clone()),
+        );
+    }
+    if !settings.executor_object() {
+        out.push(
+            Problem::error(
+                codes::EXPORT,
+                format!(
+                    "{EXPORT} runs what the executor approves: the settings need a console \
+                     (`console = true` or `\"headless\"`)"
+                ),
+            )
+            .at_path(at),
+        );
     }
     out
 }

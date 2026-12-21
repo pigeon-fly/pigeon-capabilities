@@ -182,6 +182,7 @@ pub trait CapabilityRuns {
 pub struct Runs;
 
 use crate::copy::BUCKETS_IMPORT_START;
+use crate::export::{BUCKETS_EXPORT_START, BUCKETS_EXPORT_STOP};
 
 use super::reads::{BUCKETS_READ_GRANT, BUCKETS_READ_REVOKE, grant_write, revoke_write};
 
@@ -192,6 +193,8 @@ impl CapabilityRuns for Runs {
             BUCKETS_HYDRATE_START
                 | BUCKETS_HYDRATE_TREE
                 | BUCKETS_IMPORT_START
+                | BUCKETS_EXPORT_START
+                | BUCKETS_EXPORT_STOP
                 | BUCKETS_READ_GRANT
                 | BUCKETS_READ_REVOKE
         )
@@ -202,6 +205,8 @@ impl CapabilityRuns for Runs {
             BUCKETS_HYDRATE_START => import_start::check(space, subject).map(drop),
             BUCKETS_HYDRATE_TREE => tree_write::check(space, subject).map(drop),
             BUCKETS_IMPORT_START => crate::copy::check(space, subject).map(drop),
+            BUCKETS_EXPORT_START => crate::export::check(space, subject).map(drop),
+            BUCKETS_EXPORT_STOP => crate::export::check_stop(space, subject).map(drop),
             BUCKETS_READ_GRANT => grant_write::check(space, subject).map(drop),
             BUCKETS_READ_REVOKE => revoke_write::check(space, subject).map(drop),
             other => Err(format!("{other} is not a write this console runs")),
@@ -213,6 +218,8 @@ impl CapabilityRuns for Runs {
             BUCKETS_HYDRATE_START => import_start::dispatch(state, d).await,
             BUCKETS_HYDRATE_TREE => tree_write::dispatch(state, d).await,
             BUCKETS_IMPORT_START => crate::copy::dispatch(state, d).await,
+            BUCKETS_EXPORT_START => crate::export::dispatch(state, d).await,
+            BUCKETS_EXPORT_STOP => crate::export::dispatch_stop(state, d).await,
             BUCKETS_READ_GRANT => grant_write::dispatch(state, d).await,
             BUCKETS_READ_REVOKE => revoke_write::dispatch(state, d).await,
             other => Err(Problems::one(Problem::error(
@@ -227,6 +234,7 @@ impl CapabilityRuns for Runs {
             BUCKETS_HYDRATE_START => import_start::kept(state, order).await,
             BUCKETS_HYDRATE_TREE => tree_write::kept(state, order).await,
             BUCKETS_IMPORT_START => crate::copy::kept(state, order).await,
+            BUCKETS_EXPORT_START | BUCKETS_EXPORT_STOP => crate::export::kept(state, order).await,
             BUCKETS_READ_GRANT => grant_write::kept(state, order).await,
             BUCKETS_READ_REVOKE => revoke_write::kept(state, order).await,
             _ => Ok(None),
@@ -633,6 +641,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             return Err(refused(format!("{tool} is not a write this console runs")));
         }
         Runs.check(&self.cfg.space, &subject).map_err(refused)?;
+        crate::export::admit_write(self.cfg, &tool, &subject).map_err(refused)?;
         let open = self
             .proposals()
             .await
@@ -811,6 +820,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                                     self.order(super::imports::Order::Start {
                                         run: run.to_owned(),
                                     });
+                                } else if v["queued_for"] == "Exporter" {
+                                    self.order(super::imports::Order::Export {
+                                        run: run.to_owned(),
+                                    });
                                 } else {
                                     self.wake_copies.set(true);
                                 }
@@ -879,6 +892,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                         && v["queued_for"] == "Importer"
                     {
                         self.order(super::imports::Order::Start {
+                            run: run.to_owned(),
+                        });
+                    }
+                    if let Some(run) = v["run"].as_str()
+                        && v["queued_for"] == "Exporter"
+                    {
+                        self.order(super::imports::Order::Export {
                             run: run.to_owned(),
                         });
                     }

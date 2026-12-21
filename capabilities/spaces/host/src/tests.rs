@@ -2593,3 +2593,71 @@ fn a_moved_name_is_the_space_s_own_and_moves_to_its_console_or_zone() {
         "{e:?}"
     );
 }
+
+/// 0.8.3: a space that selects `buckets.export` and not `buckets.hydrate` still gets the
+/// importer's object, where its runs step; its dependencies are all linked parts; and it asks
+/// a console's executor of the host.
+#[test]
+fn a_space_that_exports_binds_the_importer_and_needs_an_executor() {
+    let export = pigeon_buckets_export::declaration();
+    for d in &export.depends {
+        assert!(
+            LINKED_PARTS.contains(&d.name.as_str()),
+            "{} is not linked",
+            d.name
+        );
+    }
+    let offered = offer(vec![
+        Declaration::new(
+            "site",
+            "The site template.",
+            pigeon_kit::Version::new(0, 2, 0),
+        ),
+        pigeon_email_receive::declaration(),
+        export.clone(),
+    ]);
+    let s = import_space();
+    let (head, rest) = s
+        .split_once("[capabilities.\"buckets.hydrate\"]")
+        .expect("hydrate");
+    let (_, tail) = rest.split_once("\n[[zone]]").expect("zones");
+    let record = format!(
+        "{head}[capabilities.\"buckets.export\"]\npin = \"^0.1\"\nplacement = \"inline\"\n\n\
+         [capabilities.\"buckets.export\".options]\naccount = \"backblaze:home-a\"\n\
+         region = \"us-west-004\"\nbucket = \"photos-copy-a\"\n\
+         key_id = \"${{EXPORT_KEY_ID}}\"\nsecret = \"${{EXPORT_SECRET}}\"\n\n[[zone]]{tail}"
+    );
+    assert!(
+        !record.contains("[capabilities.\"buckets.hydrate"),
+        "{record}"
+    );
+    let s = Space::load(&record, IMPORT_HOST, &offered, &leaky).expect("loads");
+    s.resolve().expect("resolves");
+    let p = s
+        .plan(
+            &import_read("00000000000000000000000000000001"),
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    assert!(!p.stopped, "{:#?}", p.lines);
+    assert!(
+        upload(&p)
+            .line()
+            .ends_with("making its importer's Durable Object Importer (migration v2)"),
+        "{}",
+        upload(&p).line()
+    );
+    // Without a console's executor to run what is approved, it is refused.
+    let flat = IMPORT_HOST.replace("console = true\n", "");
+    let settings =
+        pigeon_spaces::host::HostSettings::parse(".pigeon/host.toml", &flat).expect("settings");
+    let record = pigeon_spaces::parse_file(".pigeon/space.toml", &record).expect("record");
+    let problems = export_problems(&record, &settings);
+    assert!(
+        problems.iter().any(|p| p.code == codes::EXPORT),
+        "{problems}"
+    );
+}

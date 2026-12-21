@@ -31,6 +31,7 @@ pigeon-buckets.workspace = true
 pigeon-buckets-s3.workspace = true
 pigeon-buckets-hydrate.workspace = true
 pigeon-buckets-import.workspace = true
+pigeon-buckets-export.workspace = true
 pigeon-buckets-read.workspace = true
 pigeon-content.workspace = true
 pigeon-content-browse.workspace = true

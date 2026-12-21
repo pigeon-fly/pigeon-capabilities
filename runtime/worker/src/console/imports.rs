@@ -38,6 +38,8 @@ pub enum Order {
     Wake { run: String },
     /// Write the approved tree of run `run` kept at `writes::tree_task_key` (0.21.0).
     Tree { run: String },
+    /// Step the exports now (`crate::export`): run `run` was approved, or asked to stop.
+    Export { run: String },
 }
 
 impl Order {
@@ -49,6 +51,7 @@ impl Order {
             Order::Halt { .. } => "/halt",
             Order::Wake { .. } => "/wake",
             Order::Tree { .. } => "/tree",
+            Order::Export { .. } => "/export",
         }
     }
 
@@ -59,7 +62,8 @@ impl Order {
             | Order::Stop { run }
             | Order::Halt { run }
             | Order::Wake { run }
-            | Order::Tree { run } => run,
+            | Order::Tree { run }
+            | Order::Export { run } => run,
         }
     }
 }

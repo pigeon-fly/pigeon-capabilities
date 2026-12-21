@@ -2,7 +2,7 @@
 
 [[entry]]
 version = "0.1.20"
-summary = "`copies::check_retry` (and `copies::ended`): a retry of an ended import, its job again under a new run id with `retry_of` naming that run, into its temporary bucket (`buckets.import` 0.1.8), and its `buckets.import.start` subject; refused for a run not ended. `console::FEATURE_IMPORT_RETRY` (`import_retry`). Additive."
+summary = "`copies::check_retry` (and `copies::ended`): a retry of an ended import, its job again under a new run id with `retry_of` naming that run, into its temporary bucket (`buckets.import` 0.1.8), and its `buckets.import.start` subject; refused for a run not ended. `console::FEATURE_IMPORT_RETRY` (`import_retry`). Additive. `exports`: `buckets.export.start` built and admitted against the record and settings (a bound source bucket, the selection's B2 destination, a prefix narrowed only), the key's Worker secret names, and the console feature `export`. Additive."
 
 [[entry]]
 version = "0.1.19"

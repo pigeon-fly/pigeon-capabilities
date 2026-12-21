@@ -572,6 +572,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             super::runs::RUN_VIEW => self.run_view(req, now).await?,
             host::copies::COPIES_VIEW => self.copies_view().await?,
             host::copies::COPY_VIEW => self.copy_view(req, now).await?,
+            host::exports::EXPORTS_VIEW => self.exports_view().await?,
+            host::exports::EXPORT_VIEW => self.export_view(req, now).await?,
             super::grants::SETTINGS_GRANTS => self.grants_view(now).await?,
             _ => Reply::error(404, "no such view"),
         };

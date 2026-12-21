@@ -18,6 +18,7 @@ pigeon-spaces.workspace = true
 pigeon-identity-oauth.workspace = true
 pigeon-buckets-hydrate.workspace = true
 pigeon-buckets-import.workspace = true
+pigeon-buckets-export.workspace = true
 pigeon-buckets-read.workspace = true
 pigeon-web-console.workspace = true
 base64.workspace = true

@@ -2013,6 +2013,17 @@ impl worker::DurableObject for Executor {
             // Approved trees: while any is under way the importer is told `/tree` at the
             // watch's pace, and steps every tree under way on it (0.21.2), whatever becomes of
             // its alarm; one unmoved ten minutes is logged (0.21.1).
+            // Exports (`crate::export`): while one is under way the importer is told
+            // `/export` at the watch's pace, so its alarm steps them whatever became of it.
+            if console.exports_under_way().await {
+                send_orders(
+                    &self.env,
+                    &s,
+                    vec![console::imports::Order::Export { run: String::new() }],
+                )
+                .await;
+                next = next.min(now_ms() + IMPORT_WATCH_MS);
+            }
             match console.trees_due(now_ms()).await {
                 Ok((under_way, stale)) => {
                     if !stale.is_empty() {
@@ -2298,6 +2309,12 @@ impl worker::DurableObject for Importer {
         let Ok(order) = req.json::<Order>().await else {
             return Response::error("Bad request", 400);
         };
+        // An export approved, asked to stop, or under way (`crate::export`): the alarm steps
+        // the exports, set for now unless one is due sooner.
+        if path == "/export" {
+            self.arm_at(now_ms()).await?;
+            return Response::ok(format!("exports woken ({})", order.run));
+        }
         if order.shard
             && let Err(e) = crate::import::ports::Db::mark_shard_object(&db)
         {
@@ -2423,10 +2440,18 @@ impl worker::DurableObject for Importer {
             }
         })
         .await;
+        // The space's exports first, each slice of its own (`crate::export`).
+        let exported = self.exports().await;
         let p = match self.parts() {
             Ok(p) => p,
             Err(e) => {
                 worker::console_log!("importer: {e}");
+                if let Some(at) = exported {
+                    self.state
+                        .storage()
+                        .set_alarm((at - now_ms()).max(0))
+                        .await?;
+                }
                 self.note(|h| {
                     h.alarm_began_ms = Some(began);
                     h.alarm_ended_ms = Some(now_ms());
@@ -2446,6 +2471,7 @@ impl worker::DurableObject for Importer {
                 (now_ms() + 60_000, Some(e))
             }
         };
+        let next = exported.map_or(next, |at| next.min(at));
         self.note(|h| {
             h.alarm_began_ms = Some(began);
             h.alarm_ended_ms = Some(now_ms());
@@ -3885,5 +3911,226 @@ impl mail::Bucket for MailBucket {
             .await
             .map_err(err)?;
         Ok(())
+    }
+}
+
+// Exports (`crate::export`): stepped by the space's `Importer` object.
+
+/// Backblaze B2 over the Worker's `fetch`: a request sent as it is, never redirected.
+struct ExportWeb;
+
+impl crate::export::ports::Web for ExportWeb {
+    async fn send(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(String, String)],
+        body: Vec<u8>,
+    ) -> std::result::Result<crate::export::ports::Sent, String> {
+        // The URL names the request; never the headers, which carry the key or the token.
+        let what = format!("{method} {}", url.split('?').next().unwrap_or_default());
+        let e = |e: worker::Error| format!("{what}: {e}");
+        let h = Headers::new();
+        for (k, v) in headers.iter().filter(|(k, _)| k != "host") {
+            h.set(k, v).map_err(e)?;
+        }
+        let mut init = RequestInit::new();
+        init.with_method(match method {
+            "HEAD" => Method::Head,
+            "PUT" => Method::Put,
+            "POST" => Method::Post,
+            "DELETE" => Method::Delete,
+            _ => Method::Get,
+        })
+        .with_headers(h)
+        .with_redirect(RequestRedirect::Manual);
+        if !body.is_empty() {
+            init.with_body(Some(
+                worker::js_sys::Uint8Array::from(body.as_slice()).into(),
+            ));
+        }
+        let r = Request::new_with_init(url, &init).map_err(e)?;
+        let mut resp = Fetch::Request(r).send().await.map_err(e)?;
+        let status = resp.status_code();
+        let headers = resp
+            .headers()
+            .entries()
+            .map(|(k, v)| (k.to_ascii_lowercase(), v))
+            .collect();
+        let body = if method == "HEAD" {
+            Vec::new()
+        } else {
+            resp.bytes().await.map_err(e)?
+        };
+        Ok(crate::export::ports::Sent {
+            status,
+            headers,
+            body,
+        })
+    }
+}
+
+/// The space's own bound buckets, by the names the account holds them under: the data
+/// bucket (`DATA`), `[buckets] content` (`CONTENT`) and `[buckets] imported` (`IMPORTED_<n>`).
+struct ExportBuckets {
+    buckets: Vec<(String, worker::Bucket)>,
+}
+
+impl ExportBuckets {
+    fn of(env: &Env, s: &Served) -> ExportBuckets {
+        let mut buckets = Vec::new();
+        if let Some(b) = &s.space.settings.buckets {
+            let mut named = vec![(b.data.clone(), "DATA".to_owned())];
+            if let Some(c) = &b.content {
+                named.push((c.clone(), "CONTENT".to_owned()));
+            }
+            for (n, name) in b.imported.iter().enumerate() {
+                named.push((name.clone(), pigeon_spaces::host::imported_binding(n)));
+            }
+            for (name, binding) in named {
+                if let Ok(bucket) = env.bucket(&binding) {
+                    buckets.push((name, bucket));
+                }
+            }
+        }
+        ExportBuckets { buckets }
+    }
+
+    fn bucket(&self, name: &str) -> std::result::Result<&worker::Bucket, String> {
+        self.buckets
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, b)| b)
+            .ok_or_else(|| format!("the Worker does not bind {name}"))
+    }
+}
+
+impl crate::export::ports::Source for ExportBuckets {
+    fn has(&self, bucket: &str) -> bool {
+        self.buckets.iter().any(|(n, _)| n == bucket)
+    }
+
+    async fn list(
+        &self,
+        bucket: &str,
+        prefix: &str,
+        start_after: Option<&str>,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> std::result::Result<(Vec<pigeon_buckets_export::Entry>, Option<String>), String> {
+        let mut list = self
+            .bucket(bucket)?
+            .list()
+            .prefix(prefix)
+            .limit(limit.clamp(1, 1000));
+        match (cursor, start_after) {
+            (Some(c), _) => list = list.cursor(c),
+            (None, Some(a)) => list = list.start_after(a),
+            (None, None) => {}
+        }
+        let page = list.execute().await.map_err(err)?;
+        let objects = page
+            .objects()
+            .iter()
+            .map(|o| pigeon_buckets_export::Entry {
+                key: o.key(),
+                size: o.size(),
+                etag: Some(o.etag()),
+            })
+            .collect();
+        Ok((objects, page.truncated().then(|| page.cursor()).flatten()))
+    }
+
+    async fn get(
+        &self,
+        bucket: &str,
+        key: &str,
+        etag: Option<&str>,
+        range: Option<(u64, u64)>,
+    ) -> std::result::Result<crate::export::ports::Got, String> {
+        use crate::export::ports::Got;
+        let mut get = self.bucket(bucket)?.get(key);
+        if let Some(e) = etag {
+            get = get.only_if(Conditional {
+                etag_matches: Some(e.to_owned()),
+                ..Default::default()
+            });
+        }
+        if let Some((offset, length)) = range {
+            get = get.range(Range::OffsetWithLength { offset, length });
+        }
+        let Some(o) = get.execute().await.map_err(err)? else {
+            return Ok(Got::Gone);
+        };
+        let size = o.size();
+        match o.body() {
+            // The precondition failed: another object is at the key.
+            None => Ok(Got::Changed { size }),
+            Some(b) => Ok(Got::Bytes(b.bytes().await.map_err(err)?)),
+        }
+    }
+}
+
+/// The destination's key a bucket export writes with: the Worker secrets the
+/// `buckets.export` selection names (`key_id`, `secret`), and what is not set, named.
+fn export_keys(env: &Env, s: &Served) -> (Option<pigeon_buckets::Keys>, String) {
+    let names = match pigeon_runtime_transport::exports::export_secrets(&s.space.record) {
+        Ok(names) => names,
+        Err(e) => return (None, e),
+    };
+    let (mut key_id, mut secret_key, mut missing) = (None, None, Vec::new());
+    for (option, name) in names {
+        let value = secret(env, &name);
+        if value.is_none() {
+            missing.push(format!("${{{name}}}"));
+        }
+        match option {
+            "key_id" => key_id = value,
+            _ => secret_key = value,
+        }
+    }
+    let keys = key_id
+        .zip(secret_key)
+        .map(|(access_key_id, secret_access_key)| pigeon_buckets::Keys {
+            access_key_id,
+            secret_access_key,
+        });
+    (keys, missing.join(", "))
+}
+
+impl Importer {
+    /// Steps the space's exports (`crate::export::host`) for one slice: when they should be
+    /// stepped next. None for a shard's object, a space that selects no `buckets.export`, or
+    /// nothing under way.
+    async fn exports(&self) -> Option<i64> {
+        if crate::import::ports::Db::is_shard_object(&self.db()).unwrap_or(false) {
+            return None;
+        }
+        let s = space(&self.env)?;
+        s.space.record.selection(pigeon_buckets_export::NAME)?;
+        let state = match state_store(&self.env, &s) {
+            Ok(st) => st,
+            Err(e) => {
+                worker::console_log!("exporter: the state bucket: {e}");
+                return None;
+            }
+        };
+        let (keys, missing) = export_keys(&self.env, &s);
+        let buckets = ExportBuckets::of(&self.env, &s);
+        let x = crate::export::host::Exporter::new(
+            &s.space.record,
+            &s.space.settings,
+            &state,
+            &ExportWeb,
+            &buckets,
+            &WorkerClock,
+            keys,
+            missing,
+        );
+        let (said, next) = x.alarm().await;
+        for line in said {
+            worker::console_log!("exporter: {line}");
+        }
+        next
     }
 }
