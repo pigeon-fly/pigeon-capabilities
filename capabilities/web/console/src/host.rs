@@ -10,6 +10,7 @@
 pub mod approve_all;
 pub mod copies;
 pub mod domains;
+pub mod exports;
 pub mod federation;
 pub mod grants;
 pub mod imports;
@@ -1605,10 +1606,24 @@ function runAt() {
   if (parts[0] && parts[0].startsWith("@")) { return { space: parts[0].slice(1), run: parts[1] || "", copy: false }; }
   return { space: "", run: parts[0] || "", copy: imp };
 }
+// Exports (`#exports`, `#exports/<run>`): the runs, or one, read on their own into the run box.
+async function exportsFocus(box) {
+  const h = location.hash;
+  if (h !== "#exports" && !h.startsWith("#exports/")) { return false; }
+  const run = dec(h.slice("#exports/".length));
+  const j = await read(run ? "/_pigeon/console/view/export?run=" + encodeURIComponent(run) : "/_pigeon/console/view/exports");
+  if (location.hash !== h) { return true; }
+  box.innerHTML = "<p><a href=\"#\">&larr; Close</a></p>" + j.html;
+  box.hidden = false;
+  rewrite(box);
+  box.scrollIntoView();
+  return true;
+}
 async function focus() {
   const at = runAt();
   const box = $("#run-focus");
   if (!box) { return; }
+  if (await exportsFocus(box)) { return; }
   if (!at || !at.run) { box.hidden = true; box.textContent = ""; return; }
   if (at.space) { await peersRead(); }
   const sel = "#approvals [data-run=\"" + CSS.escape(at.run) + "\"]" + (at.space ? "[data-space=\"" + CSS.escape(at.space) + "\"]" : "");
@@ -1920,6 +1935,14 @@ for (const [what, path] of [["stop", "stop"], ["resume", "resume"], ["abandon", 
     later("Import " + r.run + ": " + what + " asked");
   });
 }
+on("[data-export-stop]", async el => {
+  const r = await post("/_pigeon/console/exports/stop", { run: el.getAttribute("data-export-stop") });
+  later("Export " + r.run + ": stop asked");
+});
+on("[data-export-resume]", async el => {
+  const r = await post("/_pigeon/console/exports/resume", { run: el.getAttribute("data-export-resume") });
+  later("Proposal " + r.id + " (run " + r.run + ") waits for your passkey under Waiting for you.", 2500);
+});
 on("[data-stop]", async el => { await post("/_pigeon/console/proposals/stop", { id: el.dataset.stop, reason: "stopped from the console" }); location.reload(); });
 on("[data-read-revoke]", async el => { await post("/_pigeon/console/buckets/revoke", { grant: el.dataset.readRevoke }); location.reload(); });
 on("[data-grant-revoke]", async el => { await post("/_pigeon/console/grants/revoke", { id: el.dataset.grantRevoke }); location.reload(); });

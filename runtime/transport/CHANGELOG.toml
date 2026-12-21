@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.20"
+summary = "`exports`: `buckets.export.start` built and admitted against the record and settings (a bound source bucket, the selection's B2 destination, a prefix narrowed only), the key's Worker secret names, and the console feature `export`."
+
+[[entry]]
 version = "0.1.19"
 summary = "`buckets`: the requests and answers of a proposer key's bucket reads under a read grant (plan.md Q): list, head, a zip's census and a range of bytes, at `/_pigeon/console/buckets/`, and the grants listed and revoked; `console::FEATURE_BUCKET_READ` (`bucket_read`)."
 

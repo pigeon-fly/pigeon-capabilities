@@ -73,6 +73,7 @@
 
 mod bucket;
 mod copy;
+mod export;
 mod git;
 mod http;
 mod import;
@@ -236,6 +237,12 @@ enum Command {
     /// folder or an s3:// path is `pigeon hydrate`'s.
     #[command(subcommand)]
     Import(copy::CopyCommand),
+    /// Copies one of the space's bound buckets into the Backblaze B2 bucket the record's
+    /// `buckets.export` selection names, adding only, run by the space's `Importer` object
+    /// once its approver approves the start with the passkey (a dry run too); through the
+    /// console with the proposer key.
+    #[command(subcommand)]
+    Export(export::ExportCommand),
     /// Reads of the space's bound buckets under a read grant (`buckets.read`, plan.md Q):
     /// grant, ls, head, zip, read, grants and revoke through the console with the proposer
     /// key; diff and zips page through those reads here. Nothing writes a bucket.
@@ -326,13 +333,15 @@ fn find_root(given: Option<PathBuf>) -> Result<PathBuf> {
 
 /// What the runtime carries: `site` and `email.receive` inline in the space's Worker, and
 /// `buckets.hydrate`, run by the space's `Importer` Durable Object (and by `pigeon hydrate`),
-/// and `buckets.import`, run by its executor (`pigeon import`).
+/// `buckets.import`, run by its executor (`pigeon import`), and `buckets.export`, run by its
+/// `Importer` (`pigeon export`).
 pub fn offer() -> Offer {
     pigeon_spaces_host::offer(vec![
         pigeon_site::declaration(),
         pigeon_email_receive::declaration(),
         pigeon_buckets_hydrate::declaration(),
         pigeon_buckets_import::declaration(),
+        pigeon_buckets_export::declaration(),
     ])
 }
 
@@ -2030,6 +2039,7 @@ async fn main() -> Result<()> {
             }
         }
         Command::Import(cmd) => copy::run(&root, cmd).await?,
+        Command::Export(cmd) => export::run(&root, cmd).await?,
         Command::Bucket(cmd) => bucket::run(&root, cmd).await?,
         Command::ReleaseJson => {
             print!("{}", release().text());
@@ -3175,5 +3185,95 @@ mod tests {
                 .command,
             super::Command::Import(super::copy::CopyCommand::Start { .. })
         ));
+    }
+
+    #[test]
+    fn export_s_commands_parse() {
+        use super::export::ExportCommand;
+        use clap::Parser as _;
+        let parse = |a: &[&str]| match super::Cli::try_parse_from(a).unwrap().command {
+            super::Command::Export(c) => c,
+            _ => panic!("not export: {a:?}"),
+        };
+        match parse(&[
+            "pigeon",
+            "export",
+            "start",
+            "--dry-run",
+            "--source",
+            "home-a-data",
+            "--prefix",
+            "2024/",
+            "--dest-prefix",
+            "from-r2/2024/",
+            "--shards",
+            "4",
+            "--minutes",
+            "60",
+            "--max-bytes",
+            "1000",
+            "--accept-retention",
+            "--reason",
+            "a copy off Cloudflare",
+            "--yes",
+        ]) {
+            ExportCommand::Start {
+                dry_run,
+                source,
+                prefix,
+                dest_prefix,
+                shards,
+                minutes,
+                max_bytes,
+                accept_retention,
+                reason,
+                yes,
+                origin,
+            } => {
+                assert!(dry_run && accept_retention && yes);
+                assert_eq!(source.as_deref(), Some("home-a-data"));
+                assert_eq!(prefix.as_deref(), Some("2024/"));
+                assert_eq!(dest_prefix.as_deref(), Some("from-r2/2024/"));
+                assert_eq!(
+                    (shards, minutes, max_bytes),
+                    (Some(4), Some(60), Some(1000))
+                );
+                assert_eq!(reason, "a copy off Cloudflare");
+                assert_eq!(origin, None);
+            }
+            other => panic!("{other:?}"),
+        }
+        // A start says why.
+        assert!(super::Cli::try_parse_from(["pigeon", "export", "start"]).is_err());
+        match parse(&["pigeon", "export", "start", "--reason", "r"]) {
+            ExportCommand::Start {
+                dry_run,
+                yes,
+                shards,
+                ..
+            } => assert!(!dry_run && !yes && shards.is_none()),
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(
+            parse(&["pigeon", "export", "status"]),
+            ExportCommand::Status { run: None, .. }
+        ));
+        assert!(matches!(
+            parse(&["pigeon", "export", "status", "r1"]),
+            ExportCommand::Status { run: Some(r), .. } if r == "r1"
+        ));
+        assert!(matches!(
+            parse(&["pigeon", "export", "stop", "r1"]),
+            ExportCommand::Stop { run, .. } if run == "r1"
+        ));
+        assert!(matches!(
+            parse(&["pigeon", "export", "resume", "r1", "--minutes", "30"]),
+            ExportCommand::Resume { run, minutes: Some(30), .. } if run == "r1"
+        ));
+        assert!(matches!(
+            parse(&["pigeon", "export", "compare", "r1"]),
+            ExportCommand::Compare { run, .. } if run == "r1"
+        ));
+        assert!(super::Cli::try_parse_from(["pigeon", "export", "stop"]).is_err());
     }
 }

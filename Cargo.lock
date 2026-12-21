@@ -1222,7 +1222,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-host"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "pigeon-buckets-export",
  "pigeon-buckets-hydrate",
@@ -1381,7 +1381,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.11.2"
+version = "0.11.3"
 dependencies = [
  "base64",
  "hex",

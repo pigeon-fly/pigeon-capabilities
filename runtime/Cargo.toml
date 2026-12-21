@@ -35,6 +35,9 @@ pigeon-approvals-grants = { path = "../capabilities/approvals/grants" }
 pigeon-policy = { path = "../capabilities/policy/core" }
 pigeon-buckets-hydrate = { path = "../capabilities/buckets/hydrate" }
 pigeon-buckets-import = { path = "../capabilities/buckets/import" }
+pigeon-buckets-export = { path = "../capabilities/buckets/export" }
+pigeon-buckets-backblaze = { path = "../capabilities/buckets/providers/backblaze" }
+pigeon-transfer = { path = "../capabilities/transfer/core" }
 pigeon-buckets-read = { path = "../capabilities/buckets/read" }
 pigeon-buckets = { path = "../capabilities/buckets/core" }
 pigeon-buckets-s3 = { path = "../capabilities/buckets/providers/s3" }

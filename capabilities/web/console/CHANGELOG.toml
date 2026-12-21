@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.11.3"
+summary = "`host::exports`: the Exports view (`#exports`, `#exports/<run>`), each run's figures and report (conflicts, failures, multipart, the comparison), its Stop and Resume, and the forms and paths `pigeon export` uses (`exports/status`, `exports/stop`, `exports/resume`)."
+
+[[entry]]
 version = "0.11.2"
 summary = "Approve all: Waiting for you gains an Approve all button, shown while a card waits. A confirm lists each card (space, id, digest, expiry); `approve-all/begin` takes the list and asks one passkey for exactly it, `approve-all/finish` answers each card approved, skipped or failed, with why. Local approve buttons carry `data-digest`. Additive."
 

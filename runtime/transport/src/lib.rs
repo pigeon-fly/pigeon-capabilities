@@ -26,6 +26,7 @@ use pigeon_spaces_plan::host::run::{check_staged, content_type};
 pub mod buckets;
 pub mod console;
 pub mod copies;
+pub mod exports;
 pub mod git;
 pub mod imports;
 

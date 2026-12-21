@@ -462,6 +462,7 @@ pub fn proposer_path(path: &str) -> bool {
             | git::TOKEN_PATH
             | land::LAND_PATH
     ) || reads::PATHS.contains(&path)
+        || crate::export::ROUTES.contains(&path)
         || grants::approve_delegated_id(path).is_some()
         || path
             .strip_prefix('/')
@@ -720,6 +721,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             (COPY_COMPARE, _, true) => {
                 self.copy_ask(Want::Compare, req, id, Via::Session, env)
                     .await
+            }
+            // Exports (`crate::export`), for `pigeon export` and the page: read, stopped (it
+            // narrows) and a stopped run's continuation proposed.
+            (p, _, true) if crate::export::ROUTES.contains(&p) => {
+                self.export_route(id, req, env).await
             }
             // A space's git host in Artifacts (plan.md A2, A5).
             (git::TOKEN_PATH, _, true) => self.git_token(id, req, env).await,
