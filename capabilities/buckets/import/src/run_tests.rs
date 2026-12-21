@@ -698,6 +698,51 @@ fn a_listing_answered_out_of_order_is_compared_in_order() {
     assert_eq!(c.reordered, 1);
 }
 
+/// A listing that answers its first page again, with the continuation it was asked with,
+/// would never go on: the run fails under this crate's own code, as before the comparison
+/// moved to `buckets` core.
+#[test]
+fn a_listing_that_would_never_go_on_fails_under_the_import_code() {
+    let mut fake = Fake::new();
+    fake.polls = vec![(Status::Completed, 0, 0, 0, 0)];
+    let mut m = Import::new(job());
+    let mut outcome = None;
+    let r = loop {
+        match m.step(&fake.env(), outcome.take()) {
+            Step::Do(e) => {
+                let mut o = fake.answer(&e);
+                let asked = e.iter().find_map(|x| match x {
+                    Effect::Ask(Ask::List {
+                        side: Side::Source,
+                        token: Some(t),
+                        ..
+                    }) => Some(t.clone()),
+                    _ => None,
+                });
+                if let (Some(t), Outcome::Answer(Answer::Listed { objects, next })) =
+                    (asked, &mut o)
+                {
+                    *objects = fake
+                        .source
+                        .iter()
+                        .take(fake.page)
+                        .map(|(k, s)| Listed {
+                            key: k.clone(),
+                            size: *s,
+                        })
+                        .collect();
+                    *next = Some(t);
+                }
+                outcome = Some(o);
+            }
+            Step::Done(r) => break r,
+            Step::Wait => panic!("waits"),
+        }
+    };
+    assert_eq!(r.ending, Ending::Failed);
+    assert_eq!(r.problems.codes(), ["buckets.import.list"]);
+}
+
 /// Seen live (damp-jazz, December 2026): the job copied every object, then the target's
 /// listing kept failing (a bucket token R2 did not take yet) and the run ended failed. Compared
 /// again, it lists both buckets anew and ends done, copying nothing.

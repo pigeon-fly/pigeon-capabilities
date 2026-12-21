@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.5"
+summary = "Runtime 0.21.5: no change to the Worker; built with `buckets.import` 0.1.7, whose comparison now lives in `buckets` core 0.1.1 (shared with the export to come): the same merge, the same codes, the run state read and written as before."
+
+[[entry]]
 version = "0.21.4"
 summary = "Runtime 0.21.4: no change to the Worker; released with `pigeon hydrate start --drop-archives`, which proposes a run that leaves out a zip's own bytes once every member is kept."
 

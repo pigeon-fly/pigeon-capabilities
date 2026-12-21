@@ -7,10 +7,13 @@
 //! - [`Listing`], [`Object`], [`Bucket`]: what listings answer, for every provider.
 //! - [`Keys`] and [`parse_keys`]: a key pair that never shows its secret.
 //! - [`valid_name`] and [`provider_refusal`]: connections and what a refusal may say.
+//! - [`compare()`] and [`Merge`]: a copy's source and target compared by key and size, either
+//!   way (`buckets.import`'s and the export's).
 #![forbid(unsafe_code)]
 
 pub mod account;
 pub mod codes;
+pub mod compare;
 pub mod connection;
 pub mod keys;
 pub mod listing;
@@ -19,6 +22,7 @@ pub mod scope;
 pub use account::{
     Account, Mode, Provider, find, find_for, slug_chars, valid_account_name, valid_bucket, validate,
 };
+pub use compare::{Comparison, KEYS_MAX, Listed, Merge, Side, SizeDiffers, compare};
 pub use connection::{provider_refusal, valid_name};
 pub use keys::{Keys, parse_keys};
 pub use listing::{Bucket, Listing, Object};

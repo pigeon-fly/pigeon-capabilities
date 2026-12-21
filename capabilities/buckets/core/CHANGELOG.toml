@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "`compare` (re-exported at the root: `Comparison`, `KEYS_MAX`, `Listed`, `Merge`, `Side`, `SizeDiffers`, `compare`; and `compare::Reading`): a copy's source and target compared by key and size, either way, moved from `buckets.import` 0.1.6 so that the export (R2 → B2) compares as the import (B2 → R2) does. Two listings merged in key order a page at a time; a key R2 lists after a longer one it begins is put in its place, or compared against the keys counted missing or extra (`reordered`); one that cannot be is counted `unplaced`. Its serialized shapes are those `buckets.import` wrote, pinned by a test. `Merge::page` takes the job's own code for a listing that would never go on (`buckets.import.list` for the import); new own code `buckets.list`, used by `compare` (never emitted: a map's keys ascend). Additive: nothing before changes."
+
+[[entry]]
 version = "0.1.0"
 summary = "Accounts, scopes, page cursors, listings, keys and connection names: ported from the platform's data_read and connections."
