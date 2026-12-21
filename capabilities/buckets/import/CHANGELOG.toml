@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.8"
+summary = "Retry into the same bucket: `JobSpec::retry_of` (optional, never written when none, so a first run's job, its digest, state and report are byte for byte as before) names the run whose temporary bucket a new run fills again; `JobSpec::retry(run, max_minutes)` makes one. Such a run asks `check_bucket` (`Ask::CheckBucket { bucket, run }`, phase `CheckingBucket`) instead of creating the bucket: answered `done`, `missing` (`Answer::Missing`, fails `buckets.import.missing`) or `refused` (`Answer::Refused { reason }`, fails `buckets.import.retry`: the host keeps no ended run of the space that created it). The rest is unchanged: a new token, a job with `overwrite: false` (only what is missing is copied), poll, logs, revoke, the whole buckets compared; the report names `retry_of`. `check` refuses a `retry_of` that is not a run id or is the retry's own. Found at a live import: about a million objects, 28% failed, and every new run made a new bucket. Additive."
+
+[[entry]]
 version = "0.1.7"
 summary = "The comparison (`compare`, `Merge`, `Comparison`, `Listed`, `Side`, `SizeDiffers`, `KEYS_MAX`, `compare::Reading`) now lives in `buckets` core (`pigeon_buckets::compare`, 0.1.1), shared with the export; this crate re-exports it at the same paths. Behaviour unchanged: the same merge, counts and lists, the run's state and report serialized byte for byte as before (pinned by a test), and a listing that would never go on still fails the run with `buckets.import.list` (`Merge::page` now takes that code as its last argument). Depends on `buckets` core."
 

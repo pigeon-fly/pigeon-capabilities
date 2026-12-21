@@ -29,7 +29,9 @@ pub struct SourceSpec {
     pub prefix: Option<String>,
 }
 
-/// The job (`job.json`). On the wire: `{"space", "run", "source", "bucket", "max_minutes"}`.
+/// The job (`job.json`). On the wire: `{"space", "run", "source", "bucket", "max_minutes"}`,
+/// and `retry_of` for a retry (never written otherwise, so a first run's job reads and digests
+/// as before).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JobSpec {
@@ -39,11 +41,17 @@ pub struct JobSpec {
     pub run: String,
     pub source: SourceSpec,
     /// The temporary bucket, created by the run (`name::temp_bucket`, named when the job is
-    /// proposed): `<space>-temp-…`.
+    /// proposed): `<space>-temp-…`. For a retry, the bucket the earlier run created.
     pub bucket: String,
     /// The approved time, from the run's start: the bucket token lasts it at most, and a job
     /// not completed by then is aborted.
     pub max_minutes: u64,
+    /// A retry: the run whose temporary bucket (`bucket`) this run fills again. Its bucket is
+    /// not created but checked (it exists, and the host kept that run of this space with that
+    /// bucket); Super Slurper never overwrites, so only what is missing is copied. None for a
+    /// first run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_of: Option<String>,
 }
 
 /// Whether `run` is a run id: 1 to 96 of `a-z`, `0-9` and `-`.
@@ -56,6 +64,17 @@ pub fn valid_run(run: &str) -> bool {
 }
 
 impl JobSpec {
+    /// A retry of this job's run under run id `run`: the same source and temporary bucket,
+    /// for `max_minutes` (this job's when none), continuing this run (`retry_of`).
+    pub fn retry(&self, run: &str, max_minutes: Option<u64>) -> JobSpec {
+        JobSpec {
+            run: run.to_owned(),
+            max_minutes: max_minutes.unwrap_or(self.max_minutes),
+            retry_of: Some(self.run.clone()),
+            ..self.clone()
+        }
+    }
+
     /// The approved time in milliseconds.
     pub fn max_ms(&self) -> i64 {
         i64::try_from(self.max_minutes.saturating_mul(60_000)).unwrap_or(i64::MAX)
@@ -104,6 +123,19 @@ impl JobSpec {
                     self.bucket
                 ),
             );
+        }
+        if let Some(of) = &self.retry_of {
+            if !valid_run(of) {
+                bad(
+                    "retry_of",
+                    "the run retried is a run id: 1 to 96 of a-z, 0-9 and -".into(),
+                );
+            } else if *of == self.run {
+                bad(
+                    "retry_of",
+                    "a retry has a run id of its own, not the run it retries".into(),
+                );
+            }
         }
         if !(1..=MAX_MINUTES).contains(&self.max_minutes) {
             bad(
@@ -191,6 +223,63 @@ pub(crate) mod tests {
         assert_eq!(at(&j), ["max_minutes"]);
         j.max_minutes = MAX_MINUTES;
         assert!(at(&j).is_empty());
+    }
+
+    /// A first run's job is written, and so digested, exactly as before `retry_of` was: an
+    /// approval of one made by an earlier version holds.
+    #[test]
+    fn a_first_run_s_job_is_written_as_before() {
+        let written = serde_json::to_string(&job()).expect("json");
+        assert_eq!(
+            written,
+            "{\"space\":\"home-a\",\"run\":\"20261213-import-home-a-photos-a-0a1b2c\",\
+             \"source\":{\"account\":\"backblaze:home-a\",\
+             \"endpoint\":\"https://s3.eu-central-003.backblazeb2.com\",\
+             \"region\":\"eu-central-003\",\"bucket\":\"photos-a\"},\
+             \"bucket\":\"home-a-temp-photos-a-2026-12-13\",\"max_minutes\":2880}"
+        );
+        assert_eq!(job().retry_of, None);
+        let before: serde_json::Value = serde_json::from_str(&written).expect("json");
+        let to = || pigeon_kit::address::Address::new("home-a", crate::NAME, "start");
+        let typed = pigeon_kit::change::Subject::typed(to(), &job()).expect("subject");
+        let raw = pigeon_kit::change::Subject::new(to(), before);
+        assert_eq!(typed.digest(), raw.digest());
+        assert_eq!(
+            typed.digest().to_string(),
+            "v1:f72cc217754f3bdf709dfba6966d73d0019ff78c6a5d0f9f8c53da1dc4585406"
+        );
+    }
+
+    #[test]
+    fn a_retry_fills_the_same_bucket_under_a_run_of_its_own() {
+        let first = job();
+        let r = first.retry("20261221-import-photos-a-d4e5f6", None);
+        assert_eq!(r.retry_of.as_deref(), Some(first.run.as_str()));
+        assert_eq!((&r.bucket, &r.source), (&first.bucket, &first.source));
+        assert_eq!(r.max_minutes, first.max_minutes);
+        assert!(r.check().is_empty(), "{}", r.check());
+        assert_eq!(
+            serde_json::to_value(&r).expect("json")["retry_of"],
+            first.run.as_str()
+        );
+        assert_eq!(first.retry("r2", Some(60)).max_minutes, 60);
+        // Its own run id, a valid one, and a bucket of the space.
+        let codes = |j: &JobSpec| -> Vec<String> {
+            j.check()
+                .iter()
+                .filter_map(|p| match &p.at {
+                    Some(pigeon_kit::Location::Path(p)) => Some(p.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(codes(&first.retry(&first.run, None)), ["retry_of"]);
+        let mut bad = r.clone();
+        bad.retry_of = Some("Run 1".into());
+        assert_eq!(codes(&bad), ["retry_of"]);
+        let mut other = r;
+        other.bucket = "home-b-temp-photos-a-2026-12-13".into();
+        assert_eq!(codes(&other), ["bucket"]);
     }
 
     #[test]

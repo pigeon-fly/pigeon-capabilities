@@ -1914,6 +1914,12 @@ on("#copy-propose", async () => {
   $("#copy-propose").disabled = true;
   later("Proposal " + r.id + " waits for your passkey under Waiting for you.", 2500);
 });
+on("[data-copy-retry]", async el => {
+  const run = el.getAttribute("data-copy-retry");
+  const r = await post("/_pigeon/console/imports/retry", { run });
+  say("Proposal " + r.id + " retries run " + run + " into its bucket as " + r.run + ": approve it with your passkey under Waiting for you.");
+  setTimeout(() => { location.hash = "#imports"; location.reload(); }, 1500);
+});
 for (const [what, path] of [["stop", "stop"], ["resume", "resume"], ["abandon", "abandon"], ["compare", "compare"]]) {
   on("[data-copy-" + what + "]", async el => {
     const r = await post("/_pigeon/console/imports/" + path, { run: el.getAttribute("data-copy-" + what) });

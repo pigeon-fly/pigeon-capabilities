@@ -606,7 +606,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     /// A capability write's subject proposed by `by`, from [`WRITE_PATH`] or the console's own
     /// forms (a run restarted, plan.md B5): checked, filed, its card made, kept.
-    pub(super) async fn file_write(
+    pub(crate) async fn file_write(
         &self,
         by: &str,
         sub: WriteSubmission,

@@ -69,7 +69,7 @@ use crate::keys;
 use crate::store::Store;
 use pigeon_approvals::record::Via;
 use pigeon_web_console::host::copies::{
-    COPY_ABANDON, COPY_CHECK, COPY_COMPARE, COPY_RESUME, COPY_STATUS, COPY_STOP,
+    COPY_ABANDON, COPY_CHECK, COPY_COMPARE, COPY_RESUME, COPY_RETRY, COPY_STATUS, COPY_STOP,
 };
 
 pub use pigeon_cloud_tokens::proposal::{MAX_PENDING, PROPOSAL_TTL_MS};
@@ -654,6 +654,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     ),
                     (COPY_CHECK, _, true) => {
                         Some(self.copy_check(req, env).await.unwrap_or_else(|r| r))
+                    }
+                    // A retry into an ended run's bucket is proposed, for the passkey.
+                    (COPY_RETRY, _, true) => {
+                        Some(self.copy_retry(OWNER, req, env).await.unwrap_or_else(|r| r))
                     }
                     // A read grant revoked (plan.md Q): it only narrows, so the session is
                     // enough.

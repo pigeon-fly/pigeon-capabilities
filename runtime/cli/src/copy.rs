@@ -11,6 +11,11 @@
 //!   and revokes its tokens, keeping the temporary bucket).
 //! - `compare <run>`: a run that ended after its job completed lists and compares the two
 //!   buckets again, copying nothing (a comparison that failed, or a bucket changed since).
+//! - `retry <run> [--minutes N] [--reason R] [--yes]`: an ended run's job (read at
+//!   `COPY_STATUS`) again under a new run id, into the same temporary bucket, `retry_of` naming
+//!   the run (`runtime.transport::copies::check_retry`), printed, then `buckets.import.start`
+//!   proposed as `start` proposes. Super Slurper never overwrites: only what is missing is
+//!   copied (objects that failed, say), and the two buckets are compared whole again.
 //!
 //! `import` was `buckets.import`'s former engine, now `pigeon hydrate`: a folder, an
 //! `s3://` path or that command's flags after `import` are answered with that hint ([`hint`]).
@@ -22,7 +27,7 @@ use clap::Subcommand;
 use pigeon_buckets_import::JobSpec;
 use pigeon_kit::Env;
 use pigeon_runtime_transport::console::{
-    FEATURE_IMPORT, FEATURE_IMPORT_COMPARE, WRITE_PATH, WriteSubmission,
+    FEATURE_IMPORT, FEATURE_IMPORT_COMPARE, FEATURE_IMPORT_RETRY, WRITE_PATH, WriteSubmission,
 };
 use pigeon_web_console::host::copies::{
     COPY_ABANDON, COPY_COMPARE, COPY_RESUME, COPY_STATUS, COPY_STOP, CopyAsk, CopyForm,
@@ -37,7 +42,7 @@ use crate::{
 
 /// The subcommands `pigeon import` takes.
 pub const SUBCOMMANDS: &[&str] = &[
-    "start", "status", "stop", "resume", "abandon", "compare", "help",
+    "start", "status", "stop", "resume", "abandon", "compare", "retry", "help",
 ];
 
 #[derive(Subcommand, Clone, Debug)]
@@ -91,6 +96,22 @@ pub enum CopyCommand {
         #[arg(long)]
         origin: Option<String>,
     },
+    /// Propose a new run copying into ended run <RUN>'s temporary bucket what is not there
+    /// yet (Super Slurper never overwrites), for the approver's passkey.
+    Retry {
+        run: String,
+        /// The approved minutes, from the retry's start (the run's by default; at most 10080).
+        #[arg(long)]
+        minutes: Option<u64>,
+        /// Why, as the proposal's card says.
+        #[arg(long, default_value = "")]
+        reason: String,
+        /// Propose without asking.
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        origin: Option<String>,
+    },
 }
 
 /// What `pigeon import <args>` answers when `args` are the former import's (`pigeon hydrate`'s):
@@ -117,23 +138,28 @@ pub fn hint(args: &[String]) -> Option<String> {
     let rest = args[at + 1..].join(" ");
     Some(format!(
         "`pigeon import` copies a bucket into R2 with Super Slurper: start | status | stop | \
-         resume | abandon | compare.\nA folder, an s3:// path or a run here is `pigeon hydrate`'s now: did \
+         resume | abandon | compare | retry.\nA folder, an s3:// path or a run here is `pigeon hydrate`'s now: did \
          you mean `pigeon hydrate {rest}`?"
     ))
 }
 
-/// What `start` prints of the job before it is proposed.
+/// What `start` and `retry` print of the job before it is proposed.
 pub fn job_text(job: &JobSpec) -> String {
     let s = &job.source;
+    let into = match &job.retry_of {
+        Some(of) => format!(
+            "into run {of}'s bucket {}, only what is not there yet",
+            job.bucket
+        ),
+        None => format!("into the new bucket {}", job.bucket),
+    };
     format!(
-        "run {}\n  copies {} {}/{} ({})\n  into the new bucket {}\n  approved for {} minutes \
-         from its start\n",
+        "run {}\n  copies {} {}/{} ({})\n  {into}\n  approved for {} minutes from its start\n",
         job.run,
         s.account,
         s.bucket,
         s.prefix.as_deref().unwrap_or(""),
         s.endpoint,
-        job.bucket,
         job.max_minutes
     )
 }
@@ -171,6 +197,9 @@ pub fn report_text(report: &Value) -> String {
         return "  no report yet: it has not ended\n".into();
     }
     let mut out = String::new();
+    if let Some(of) = report["retry_of"].as_str() {
+        out.push_str(&format!("  a retry of run {of}, into its bucket\n"));
+    }
     if let Some(c) = report.get("comparison").filter(|c| !c.is_null()) {
         out.push_str(&format!(
             "  compared: {} in the source, {} in the bucket; {} missing, {} extra, {} of \
@@ -225,6 +254,17 @@ pub fn report_text(report: &Value) -> String {
             p["message"].as_str().unwrap_or("?")
         ));
     }
+    // Objects not copied: a retry into the same bucket copies only those.
+    let missing = report["comparison"]["missing"].as_u64().unwrap_or(0);
+    if (report["failed"].as_u64().unwrap_or(0) > 0 || missing > 0)
+        && report["ending"] != "aborted"
+        && let Some(run) = report["run"].as_str()
+    {
+        out.push_str(&format!(
+            "  retry: pigeon import retry {run} copies into the same bucket only what is not \
+             there yet\n"
+        ));
+    }
     // What follows a copy (plan.md S5): bind the temporary bucket, then hydrate from it.
     if report["ending"] == "done"
         && let Some(b) = report["bucket"].as_str()
@@ -263,11 +303,19 @@ pub async fn run(root: &Path, cmd: CopyCommand) -> Result<()> {
         | CopyCommand::Stop { origin, .. }
         | CopyCommand::Resume { origin, .. }
         | CopyCommand::Abandon { origin, .. }
-        | CopyCommand::Compare { origin, .. } => origin.clone(),
+        | CopyCommand::Compare { origin, .. }
+        | CopyCommand::Retry { origin, .. } => origin.clone(),
     };
     let c = console_at(&r, origin.as_deref())?;
     if matches!(cmd, CopyCommand::Compare { .. }) {
         worker_with(&c, FEATURE_IMPORT_COMPARE, "an import compared again").await?;
+    } else if matches!(cmd, CopyCommand::Retry { .. }) {
+        worker_with(
+            &c,
+            FEATURE_IMPORT_RETRY,
+            "an import retried into its bucket",
+        )
+        .await?;
     } else {
         worker_with(&c, FEATURE_IMPORT, "bucket imports").await?;
     }
@@ -335,8 +383,56 @@ pub async fn run(root: &Path, cmd: CopyCommand) -> Result<()> {
         CopyCommand::Resume { run, .. } => ask(&c, COPY_RESUME, run).await?,
         CopyCommand::Abandon { run, .. } => ask(&c, COPY_ABANDON, run).await?,
         CopyCommand::Compare { run, .. } => ask(&c, COPY_COMPARE, run).await?,
+        CopyCommand::Retry {
+            run,
+            minutes,
+            reason,
+            yes,
+            ..
+        } => {
+            let (status, answer) = c
+                .post_any(
+                    COPY_STATUS,
+                    &CopyStatusAsk {
+                        run: Some(run.clone()),
+                    },
+                )
+                .await?;
+            refused(status, &answer)?;
+            let env = Env::new(now_ms(), os_seed().map_err(|e| anyhow!(e))?);
+            let (job, subject) = retry_of(&answer["run"], minutes, &env)?;
+            print!("{}", job_text(&job));
+            confirm_proposal(
+                yes,
+                &format!("propose run {} retrying {run} for its approval?", job.run),
+            )?;
+            let reason = if reason.trim().is_empty() {
+                format!("retry import {run} into {}", job.bucket)
+            } else {
+                reason
+            };
+            let (status, answer) = c
+                .post_any(WRITE_PATH, &WriteSubmission { subject, reason })
+                .await?;
+            refused(status, &answer)?;
+            print!("{}", write_proposed_text(&answer, &waits_for(&r, &c)));
+        }
     }
     Ok(())
+}
+
+/// The retry of the run `kept` (as `status <run>` answers it: its `job` and `status`), for
+/// `minutes` (the run's when none): refused unless it has ended.
+pub fn retry_of(
+    kept: &Value,
+    minutes: Option<u64>,
+    env: &Env,
+) -> Result<(JobSpec, pigeon_kit::change::Subject)> {
+    let job: JobSpec = serde_json::from_value(kept["job"].clone())
+        .map_err(|e| anyhow!("the run's job does not read: {e}"))?;
+    let status = kept["status"].as_str().unwrap_or("?");
+    pigeon_runtime_transport::copies::check_retry(&job, status, minutes, env)
+        .map_err(|e| anyhow!("the retry does not hold: {e}"))
 }
 
 async fn ask(c: &crate::http::Console, path: &str, run: String) -> Result<()> {
@@ -386,6 +482,79 @@ mod tests {
     }
 
     #[test]
+    fn retry_parses_and_is_made_from_an_ended_run_s_job() {
+        use clap::Parser as _;
+        #[derive(clap::Parser)]
+        struct Cli {
+            #[command(subcommand)]
+            cmd: CopyCommand,
+        }
+        let c = Cli::try_parse_from([
+            "import",
+            "retry",
+            "20261213-import-photos-a-0a1b2c",
+            "--minutes",
+            "600",
+            "--reason",
+            "fill in the failed objects",
+            "--yes",
+        ])
+        .unwrap();
+        let CopyCommand::Retry {
+            run,
+            minutes,
+            reason,
+            yes,
+            origin,
+        } = c.cmd
+        else {
+            panic!("not a retry");
+        };
+        assert_eq!(run, "20261213-import-photos-a-0a1b2c");
+        assert_eq!(
+            (minutes, reason.as_str(), yes, origin),
+            (Some(600), "fill in the failed objects", true, None)
+        );
+        assert!(
+            Cli::try_parse_from(["import", "retry"]).is_err(),
+            "a run is named"
+        );
+        assert_eq!(hint(&args(&["pigeon", "import", "retry", "r1"])), None);
+
+        let job = json!({
+            "space": "home-a", "run": "20261213-import-photos-a-0a1b2c",
+            "source": {"account": "backblaze:home-a", "endpoint": "https://s3.example.test",
+                "bucket": "photos-a"},
+            "bucket": "home-a-temp-photos-a-2026-12-13", "max_minutes": 2880,
+        });
+        let env = Env::test();
+        let ended = json!({"run": "20261213-import-photos-a-0a1b2c", "status": "done", "job": job});
+        let (j, subject) = retry_of(&ended, None, &env).unwrap();
+        assert_eq!(
+            j.retry_of.as_deref(),
+            Some("20261213-import-photos-a-0a1b2c")
+        );
+        assert_eq!(j.bucket, "home-a-temp-photos-a-2026-12-13");
+        assert_ne!(j.run, "20261213-import-photos-a-0a1b2c");
+        assert_eq!(j.max_minutes, 2880);
+        assert_eq!(subject.to.to_string(), "home-a:buckets.import.start");
+        assert_eq!(
+            subject.change["retry_of"],
+            "20261213-import-photos-a-0a1b2c"
+        );
+        assert_eq!(retry_of(&ended, Some(60), &env).unwrap().0.max_minutes, 60);
+        let t = job_text(&j);
+        assert!(
+            t.contains("into run 20261213-import-photos-a-0a1b2c's bucket home-a-temp-photos-a-2026-12-13, only what is not there yet"),
+            "{t}"
+        );
+        let copying = json!({"status": "copying", "job": job});
+        let e = retry_of(&copying, None, &env).unwrap_err().to_string();
+        assert!(e.contains("only an ended run is retried"), "{e}");
+        assert!(retry_of(&json!({"status": "done"}), None, &env).is_err());
+    }
+
+    #[test]
     fn a_run_and_its_report_read_in_lines() {
         let v = json!({
             "run": "r1", "status": "copying", "asked": {"want": "stop"},
@@ -407,6 +576,11 @@ mod tests {
         assert!(t.contains("1 missing") && t.contains("failed: a/1.jpg retries ran out"));
         assert!(t.contains("token tok-1 revoked"));
         assert!(!t.contains("next:"), "not ended");
+        assert!(!t.contains("retry:"), "no run named");
+        let retried = json!({"run": "r2", "retry_of": "r1", "ending": "failed", "failed": 2});
+        let t = report_text(&retried);
+        assert!(t.contains("  a retry of run r1, into its bucket"), "{t}");
+        assert!(t.contains("  retry: pigeon import retry r2 copies"), "{t}");
         let done = json!({"ending": "done", "bucket": "home-a-temp-photos-a-2026-12-13"});
         assert!(
             report_text(&done)

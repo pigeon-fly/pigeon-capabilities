@@ -79,6 +79,10 @@ pub const FEATURE_IMPORT: &str = "import";
 /// `web.console::host::copies`' `COPY_COMPARE`: an ended import's buckets compared again
 /// (`pigeon import compare`).
 pub const FEATURE_IMPORT_COMPARE: &str = "import_compare";
+/// A retry of an ended import into its temporary bucket (`buckets.import` 0.1.8,
+/// `retry_of`): the executor checks the bucket instead of creating it (`pigeon import retry`),
+/// and the console's `COPY_RETRY` proposes one for the owner.
+pub const FEATURE_IMPORT_RETRY: &str = "import_retry";
 /// A space's git host in Artifacts (plan.md A2, A5): git tokens at [`crate::git::TOKEN_PATH`]
 /// and landings at [`crate::git::LAND_PATH`].
 pub const FEATURE_GIT: &str = "git";
@@ -100,6 +104,7 @@ pub const FEATURES: &[&str] = &[
     FEATURE_RESTART,
     FEATURE_IMPORT,
     FEATURE_IMPORT_COMPARE,
+    FEATURE_IMPORT_RETRY,
     FEATURE_GIT,
     FEATURE_READ_ARTIFACTS,
     FEATURE_BUCKET_READ,

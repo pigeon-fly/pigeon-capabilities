@@ -13,6 +13,12 @@
 //!   (pause the job), resume (within the approved time), abandon (abort it, revoke its
 //!   tokens) and, once ended after its job completed, compare (list and compare the two
 //!   buckets again, copying nothing). Kept on the record ([`Asked`]) and done by the next alarm, which the request wakes.
+//! - **Retried** into the same bucket: an ended run's job again under a new run id with
+//!   `retry_of` (`buckets.import` 0.1.8), proposed by the console's Retry into this bucket
+//!   ([`Console::copy_retry`], `COPY_RETRY`) or `pigeon import retry`. Its executor checks the
+//!   bucket instead of creating it, and answers `refused` unless an ended run `retry_of` of this
+//!   space is kept here with that same bucket ([`driver`]): a retry only ever fills a bucket an
+//!   earlier import of this space created.
 //! - **Shown** on the console's timeline (`web.console::host::timeline`, its start card under New
 //!   run; one run's view at `web.console::host::copies::COPY_VIEW`) and read as data at
 //!   `COPY_STATUS`. This space's alone: not shared across federation.
@@ -32,8 +38,9 @@ use pigeon_kit::change::Subject;
 use pigeon_kit::machine::Machine;
 use pigeon_kit::problem::{Problem, Problems};
 use pigeon_runtime_transport::Http;
+use pigeon_runtime_transport::console::WriteSubmission;
 use pigeon_web_console::host::copies::{
-    self as view, Compared, CopyAsk, CopyDetail, CopyForm, CopyRow, CopyStatusAsk,
+    self as view, Compared, CopyAsk, CopyDetail, CopyForm, CopyRetry, CopyRow, CopyStatusAsk,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -165,6 +172,7 @@ impl Kept {
         CopyRow {
             run: &self.run,
             status: &self.status,
+            retry_of: self.job.retry_of.as_deref(),
             asked: self.asked.as_ref().map(|a| a.want.word()),
             bucket: &self.job.bucket,
             source: format!(
@@ -190,6 +198,7 @@ impl Kept {
 pub fn word(phase: Phase) -> &'static str {
     match phase {
         Phase::CreatingBucket => "creating",
+        Phase::CheckingBucket => "checking",
         Phase::MintingCredentials => "minting",
         Phase::StartingJob => "starting",
         Phase::Copying => "copying",
@@ -372,7 +381,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Ok(out)
     }
 
-    async fn copy(&self, run: &str) -> Result<Kept, Reply> {
+    pub(crate) async fn copy(&self, run: &str) -> Result<Kept, Reply> {
         bad_run(run)?;
         get_json::<S, Kept>(self.state, &copy_key(run))
             .await
@@ -474,6 +483,41 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 "subject": subject,
             }),
         ))
+    }
+
+    /// Proposes, as `by`, a retry of ended run `{run}` into its temporary bucket
+    /// ([`CopyRetry`]): its job again under a new run id, `retry_of` naming it
+    /// (`runtime.transport::copies::check_retry`), filed as any write is, for the passkey of
+    /// whoever approves this space's writes. Answers the proposal and the run it would start.
+    pub async fn copy_retry(&self, by: &str, req: &Req<'_>, env: &Env) -> Result<Reply, Reply> {
+        let ask: CopyRetry = Reply::parse(req.body)?;
+        let k = self.copy(&ask.run).await?;
+        let (job, subject) =
+            pigeon_runtime_transport::copies::check_retry(&k.job, &k.status, ask.max_minutes, env)
+                .map_err(|e| Reply::error(409, e))?;
+        let reason = match ask.reason.trim() {
+            "" => format!("retry import {} into {}", k.run, k.job.bucket),
+            r => r.to_owned(),
+        };
+        match self
+            .file_write(by, WriteSubmission { subject, reason }, env)
+            .await?
+        {
+            Reply::Json {
+                status,
+                mut body,
+                set_cookie,
+            } => {
+                body["run"] = json!(job.run);
+                body["retry_of"] = json!(k.run);
+                Ok(Reply::Json {
+                    status,
+                    body,
+                    set_cookie,
+                })
+            }
+            other => Ok(other),
+        }
     }
 
     /// Asks run `{run}` to stop, resume, be abandoned or compare again, for `person` signed in

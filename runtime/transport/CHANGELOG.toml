@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.20"
+summary = "`copies::check_retry` (and `copies::ended`): a retry of an ended import, its job again under a new run id with `retry_of` naming that run, into its temporary bucket (`buckets.import` 0.1.8), and its `buckets.import.start` subject; refused for a run not ended. `console::FEATURE_IMPORT_RETRY` (`import_retry`). Additive."
+
+[[entry]]
 version = "0.1.19"
 summary = "`buckets`: the requests and answers of a proposer key's bucket reads under a read grant (plan.md Q): list, head, a zip's census and a range of bytes, at `/_pigeon/console/buckets/`, and the grants listed and revoked; `console::FEATURE_BUCKET_READ` (`bucket_read`)."
 

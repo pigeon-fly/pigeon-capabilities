@@ -19,9 +19,14 @@
 //!   enough: it reads, and copies nothing. Only a run [`may_compare`], whose job completed.
 //! - **Start** (the card "Copy a bucket into R2", checked at [`COPY_CHECK`]): proposed as a
 //!   `buckets.import.start` write, which the owner approves with the passkey.
+//! - **Retry into this bucket** ([`COPY_RETRY`], [`CopyRetry`]): an ended run's job again under
+//!   a new run id, into the same temporary bucket (`retry_of`), proposed by the host as a
+//!   `buckets.import.start` write for the passkey. Super Slurper never overwrites, so only what
+//!   is missing is copied. Only a run [`may_retry`].
 //!
 //! A proposer key may read the runs ([`COPY_STATUS`]) and ask the same (`pigeon import
-//! stop | resume | abandon | compare`). Runs are this space's alone: they are not shared across
+//! stop | resume | abandon | compare`); `pigeon import retry` proposes a retry itself, from the
+//! run's job read at [`COPY_STATUS`]. Runs are this space's alone: they are not shared across
 //! federation.
 
 use serde::{Deserialize, Serialize};
@@ -41,6 +46,8 @@ pub const COPY_RESUME: &str = "/_pigeon/console/imports/resume";
 pub const COPY_ABANDON: &str = "/_pigeon/console/imports/abandon";
 /// `{run}`: compare an ended run's two buckets again.
 pub const COPY_COMPARE: &str = "/_pigeon/console/imports/compare";
+/// [`CopyRetry`]: propose a retry of an ended run into its temporary bucket.
+pub const COPY_RETRY: &str = "/_pigeon/console/imports/retry";
 /// [`CopyForm`]: the job it makes and its subject, for the page to propose.
 pub const COPY_CHECK: &str = "/_pigeon/console/imports/check";
 /// `{run?}`: the runs as data (one, with its report, when `run` is given): `pigeon import
@@ -56,8 +63,13 @@ pub const KEYS_LISTED: usize = 20;
 pub fn may_stop(status: &str) -> bool {
     matches!(
         status,
-        "queued" | "creating" | "minting" | "starting" | "copying" | "resuming"
+        "queued" | "creating" | "checking" | "minting" | "starting" | "copying" | "resuming"
     )
+}
+
+/// Whether a run kept with `status` may be retried into its temporary bucket: ended.
+pub fn may_retry(status: &str) -> bool {
+    matches!(status, "done" | "failed" | "aborted")
 }
 
 /// Whether a run kept with `status` may be resumed: paused.
@@ -86,6 +98,18 @@ pub fn under_way(status: &str) -> bool {
 #[serde(deny_unknown_fields)]
 pub struct CopyAsk {
     pub run: String,
+}
+
+/// What [`COPY_RETRY`] is sent: the ended run, and the retry's approved minutes and reason
+/// (the run's minutes and a reason naming it when left out).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CopyRetry {
+    pub run: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_minutes: Option<u64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
 }
 
 /// What [`COPY_STATUS`] is sent: one run, or the newest.
@@ -123,9 +147,11 @@ pub struct SourceView {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CopyRow<'a> {
     pub run: &'a str,
-    /// `queued`, `creating`, `minting`, `starting`, `copying`, `pausing`, `paused`,
-    /// `resuming`, `closing`, `comparing`, `done`, `failed` or `aborted`.
+    /// `queued`, `creating` (`checking`, a retry), `minting`, `starting`, `copying`,
+    /// `pausing`, `paused`, `resuming`, `closing`, `comparing`, `done`, `failed` or `aborted`.
     pub status: &'a str,
+    /// A retry: the run whose temporary bucket it fills again.
+    pub retry_of: Option<&'a str>,
     /// What the owner asked that the executor has not done yet: `stop`, `resume`, `abandon`.
     pub asked: Option<&'a str>,
     /// The temporary bucket.
@@ -181,7 +207,7 @@ pub fn next_step(bucket: &str, whole: bool) -> String {
         first = if whole {
             ""
         } else {
-            "The copy is not whole: check the keys below first (start another import for them,              or go on without them). "
+            "The copy is not whole: check the keys below first (retry into this bucket, which              copies only what is missing, or go on without them). "
         },
         b = esc(bucket),
     )
@@ -357,6 +383,12 @@ pub fn copy_section(r: &CopyRow<'_>, d: &CopyDetail, now_ms: i64) -> String {
         by = esc(r.approved_by),
         queued = times::at(r.queued_ms, now_ms),
     );
+    if let Some(of) = r.retry_of {
+        h.push_str(&format!(
+            "<dt>Retry of</dt><dd><a href=\"#imports/{of}\"><code>{of}</code></a></dd>",
+            of = esc(of)
+        ));
+    }
     if let Some(u) = r.updated_ms {
         h.push_str(&format!(
             "<dt>Updated</dt><dd>{}</dd>",
@@ -386,7 +418,15 @@ pub fn copy_section(r: &CopyRow<'_>, d: &CopyDetail, now_ms: i64) -> String {
     if let Some(e) = r.error {
         h.push_str(&format!("<p class=\"error\">{}</p>", esc(e)));
     }
-    let acts = actions(r);
+    let mut acts = actions(r);
+    if r.asked.is_none() && may_retry(r.status) {
+        acts.push_str(&format!(
+            " <button type=\"button\" class=\"btn\" data-copy-retry=\"{}\" title=\"A new run into \
+             the same temporary bucket: only what is missing is copied. Proposed for your \
+             passkey.\">Retry into this bucket</button>",
+            esc(r.run)
+        ));
+    }
     if !acts.is_empty() {
         h.push_str(&format!("<p class=\"row\">{acts}</p>"));
     }
@@ -560,8 +600,45 @@ mod tests {
         assert!(h.contains("3 in the source, 2 in the temporary bucket: 1 missing"));
         assert!(h.contains("<code>tok-1</code> revoked"));
         assert!(h.contains("no: see below"));
-        // Ended: only compared again.
+        // Ended: only compared again, or retried.
         assert!(h.contains("data-copy-compare=\""), "{h}");
         assert!(!h.contains("data-copy-stop") && !h.contains("data-copy-abandon"));
+        assert!(h.contains("data-copy-retry=\"20261213-import-photos-a-0a1b2c\""));
+        assert!(h.contains("Retry into this bucket"));
+    }
+
+    #[test]
+    fn an_ended_run_s_view_offers_a_retry_into_its_bucket() {
+        let d = CopyDetail::default();
+        for (status, offered) in [
+            ("done", true),
+            ("failed", true),
+            ("aborted", true),
+            ("copying", false),
+            ("paused", false),
+            ("checking", false),
+            ("closing", false),
+        ] {
+            let h = copy_section(&row(status), &d, 0);
+            assert_eq!(h.contains("data-copy-retry"), offered, "{status}");
+            // Only on the run's own view, not its row.
+            assert!(!actions(&row(status)).contains("data-copy-retry"));
+        }
+        let asked = CopyRow {
+            asked: Some("compare"),
+            ..row("failed")
+        };
+        assert!(!copy_section(&asked, &d, 0).contains("data-copy-retry"));
+        let retry = CopyRow {
+            retry_of: Some("20261213-import-photos-a-0a1b2c"),
+            ..row("copying")
+        };
+        let h = copy_section(&retry, &d, 0);
+        assert!(h.contains(
+            "<dt>Retry of</dt><dd><a href=\"#imports/20261213-import-photos-a-0a1b2c\">"
+        ));
+        assert!(may_stop("checking") && may_abandon("checking"));
+        let r: CopyRetry = serde_json::from_str("{\"run\": \"r1\"}").expect("a retry");
+        assert_eq!((r.max_minutes, r.reason.as_str()), (None, ""));
     }
 }

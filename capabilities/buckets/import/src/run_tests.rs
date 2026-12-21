@@ -37,6 +37,8 @@ struct Fake {
     forgets: bool,
     /// The tokens whose values are held.
     held: BTreeSet<String>,
+    /// Why a retry's bucket is refused, when it is.
+    refuse: Option<String>,
 }
 
 fn failed(what: &str) -> Outcome {
@@ -101,6 +103,17 @@ impl Fake {
                     done()
                 } else {
                     Outcome::Answer(Answer::Exists)
+                }
+            }
+            Ask::CheckBucket { bucket, .. } => {
+                if let Some(reason) = &self.refuse {
+                    Outcome::Answer(Answer::Refused {
+                        reason: reason.clone(),
+                    })
+                } else if self.buckets.contains(bucket) {
+                    done()
+                } else {
+                    Outcome::Answer(Answer::Missing)
                 }
             }
             Ask::Mint { .. } => {
@@ -897,4 +910,144 @@ fn its_job_is_never_changed_by_the_run() {
     let before: JobSpec = m.job.clone();
     drive(&mut m, &mut fake).expect("ended");
     assert_eq!(m.job, before);
+}
+
+const FIRST: &str = "20261213-import-home-a-photos-a-0a1b2c";
+const RETRY: &str = "20261221-import-photos-a-d4e5f6";
+
+/// A retry of [`job`]'s run, into its bucket.
+fn retry() -> JobSpec {
+    job().retry(RETRY, None)
+}
+
+/// Seen live: a first run copied about a million objects, 28% of them failed (the source
+/// throttling). A retry into the same bucket checks it, never creates it, starts a new job
+/// (which never overwrites: only what is missing is copied), and compares the whole buckets.
+#[test]
+fn a_retry_fills_the_earlier_run_s_bucket_without_creating_it() {
+    let mut fake = Fake::new();
+    fake.buckets.insert(job().bucket);
+    fake.target = fake.source.clone();
+    fake.polls = vec![
+        (Status::Running, 3, 0, 2, 0),
+        (Status::Completed, 3, 1, 2, 0),
+    ];
+    let mut m = Import::new(retry());
+    assert_eq!(m.phase, Phase::CheckingBucket);
+    let Step::Do(first) = m.step(&fake.env(), None) else {
+        panic!("asks");
+    };
+    assert_eq!(
+        first,
+        vec![Effect::Ask(Ask::CheckBucket {
+            bucket: "home-a-temp-photos-a-2026-12-13".into(),
+            run: FIRST.into(),
+        })]
+    );
+    let o = fake.answer(&first);
+    let r = drive_from(&mut m, &mut fake, o).expect("ended");
+    assert_eq!(fake.ran("create_bucket"), 0);
+    assert_eq!(fake.ran("check_bucket"), 1);
+    assert_eq!(
+        [fake.ran("mint"), fake.ran("start_job")],
+        [1, 1],
+        "{:?}",
+        fake.calls
+    );
+    assert!(fake.at("check_bucket") < fake.at("mint"));
+    assert!(fake.ran("poll") >= 2 && fake.ran("list") >= 2);
+    assert_eq!(r.ending, Ending::Done);
+    assert_eq!(r.retry_of.as_deref(), Some(FIRST));
+    assert_eq!(
+        (r.run.as_str(), r.bucket.as_str()),
+        (RETRY, "home-a-temp-photos-a-2026-12-13")
+    );
+    assert!(r.complete(), "{r:?}");
+    assert_eq!(fake.revoked, ["tok-1"]);
+    assert_eq!(m.job, retry());
+}
+
+#[test]
+fn a_retry_whose_bucket_is_gone_fails_and_starts_nothing() {
+    let mut fake = Fake::new();
+    let r = drive(&mut Import::new(retry()), &mut fake).expect("ended");
+    assert_eq!(r.ending, Ending::Failed);
+    assert_eq!(r.problems.codes(), ["buckets.import.missing"]);
+    assert_eq!(
+        fake.ran("create_bucket") + fake.ran("mint") + fake.ran("start_job"),
+        0
+    );
+    assert!(fake.buckets.is_empty(), "never created");
+}
+
+#[test]
+fn a_retry_into_a_bucket_the_host_did_not_make_for_that_run_fails() {
+    let mut fake = Fake::new();
+    fake.buckets.insert(job().bucket);
+    fake.refuse = Some("no run of this space made it".into());
+    let r = drive(&mut Import::new(retry()), &mut fake).expect("ended");
+    assert_eq!(r.problems.codes(), ["buckets.import.retry"]);
+    assert!(
+        r.problems
+            .iter()
+            .any(|p| p.message.contains("no run of this space made it"))
+    );
+    assert_eq!(fake.ran("mint") + fake.ran("start_job"), 0);
+}
+
+#[test]
+fn a_retry_stopped_before_its_job_starts_is_abandoned() {
+    let mut fake = Fake::new();
+    fake.buckets.insert(job().bucket);
+    let mut m = Import::new(retry());
+    m.step(&fake.env(), None);
+    m.stop();
+    let r = drive_from(&mut m, &mut fake, done()).expect("ended");
+    assert_eq!(r.ending, Ending::Aborted);
+    assert_eq!(fake.ran("start_job"), 0);
+}
+
+/// A first run's state and report are written as before `retry_of`: a snapshot saved by an
+/// earlier version resumes, and saves, unchanged.
+#[test]
+fn a_first_run_s_snapshot_reads_and_writes_as_before() {
+    let mut fake = Fake::new();
+    copied(&mut fake);
+    let mut m = Import::new(job());
+    assert_eq!(m.phase, Phase::CreatingBucket);
+    let r = drive(&mut m, &mut fake).expect("ended");
+    let state = m.save();
+    let text = state.to_string();
+    assert!(
+        !text.contains("retry_of") && !text.contains("check_bucket"),
+        "{text}"
+    );
+    assert!(
+        !serde_json::to_string(&r)
+            .expect("json")
+            .contains("retry_of")
+    );
+    assert_eq!(Import::load(state.clone()).expect("loads").save(), state);
+    // An earlier version's fresh state (no phase written) is a first run creating its bucket.
+    let old = json!({"job": serde_json::to_value(job()).expect("json")});
+    assert_eq!(
+        Import::load(old).expect("loads").phase,
+        Phase::CreatingBucket
+    );
+    // A retry's wire.
+    let e: Effect =
+        serde_json::from_value(json!({"effect": "check_bucket", "bucket": "b", "run": "r"}))
+            .expect("check_bucket");
+    assert_eq!(
+        e,
+        Effect::Ask(Ask::CheckBucket {
+            bucket: "b".into(),
+            run: "r".into()
+        })
+    );
+    let o: Outcome = serde_json::from_value(json!({"answer": "missing"})).expect("missing");
+    assert_eq!(o, Outcome::Answer(Answer::Missing));
+    let o: Outcome =
+        serde_json::from_value(json!({"answer": "refused", "reason": "x"})).expect("refused");
+    assert_eq!(o, Outcome::Answer(Answer::Refused { reason: "x".into() }));
 }

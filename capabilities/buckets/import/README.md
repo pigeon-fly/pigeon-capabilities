@@ -55,6 +55,17 @@ manifests and index. The temporary bucket is not the data bucket.
   whether each was revoked, and the bucket's name for the hydrate. `complete()`: completed,
   nothing failed or skipped, the same keys and sizes.
 
+- **Retry** (0.1.8, `JobSpec::retry_of`, `JobSpec::retry`): a new run into an earlier run's
+  temporary bucket, to copy what it did not (objects failed by a throttling source, say).
+  `bucket` is that run's bucket and `retry_of` its run id (a valid run id, not the retry's
+  own). The run asks `check_bucket` instead of `create_bucket`: the host answers `done` when
+  the bucket exists in the account and it keeps an ended run `retry_of` of this space that
+  created it; `missing` fails the run (`buckets.import.missing`), `refused` too
+  (`buckets.import.retry`). Then as any run: a new bucket token, a new job (never overwriting,
+  so only the keys not there are copied; the rest are counted skipped), polled, revoked, and
+  the two buckets compared whole. The report names the run retried (`retry_of`). A first
+  run's job, state and report are written without `retry_of`, byte for byte as before.
+
 Tools (read): `temp_bucket`, `check`, `compare`. Writes: `start` (create, spend; delegable
 fields `DELEGABLE`), `stop` (update).
 
@@ -92,7 +103,8 @@ The runtime half (runtime 0.17.0, `runtime/worker/src/copy/`): the approved `sta
 the executor, whose alarm steps the run and wakes at least every 5 minutes while one is under
 way; the console's Imports view (`#imports`) lists the runs with their counts, failed and
 skipped keys, the temporary bucket, and Stop (pause), Resume, Abandon (abort) and Compare
-again; the CLI is `pigeon import start | status | stop | resume | abandon | compare`. The
+again, and on an ended run's view Retry into this bucket; the CLI is `pigeon import start |
+status | stop | resume | abandon | compare | retry`. The
 temporary bucket's listing token, minted for the comparison, is asked again for about 30 s
 when R2 refuses it before it has listed once (runtime 0.17.11). Runs are this space's only: they are
 not shared across federation.

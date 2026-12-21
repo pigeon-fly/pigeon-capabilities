@@ -1,4 +1,5 @@
-//! The run as a [`Machine`]: create the temporary bucket, mint the job's credentials, start
+//! The run as a [`Machine`]: create the temporary bucket (or, for a retry, check the one an
+//! earlier run created), mint the job's credentials, start
 //! the Super Slurper job, follow it to its end, revoke the credentials, then compare the two
 //! buckets by key and size, and end with a [`Report`].
 //!
@@ -7,6 +8,13 @@
 //!       → Closing (revoke) → Comparing → Done
 //! any of them → Closing (abort the job, revoke) → Failed | Aborted
 //! ```
+//!
+//! **Retry** (`JobSpec::retry_of`): `CheckingBucket` takes `CreatingBucket`'s place. The host
+//! answers `done` when the bucket exists and is the one it kept for the run retried, in this
+//! space; [`Answer::Missing`] (`buckets.import.missing`) or [`Answer::Refused`]
+//! (`buckets.import.retry`) fail the run. The rest is the same: a new token, a new job (never
+//! overwriting, so only what is missing is copied), polled, revoked, and the two buckets
+//! compared whole.
 //!
 //! **Copying.** The run polls the job's progress (`poll`), then sleeps [`POLL_MS`] (the host's
 //! 5-minute watch). When the progress counts more failed or skipped objects than the logs read
@@ -74,6 +82,10 @@ pub const NOTES_MAX: usize = 100;
 pub enum Ask {
     /// Create the R2 bucket `bucket`, create-only. Answered `done`, or [`Answer::Exists`].
     CreateBucket { bucket: String },
+    /// A retry's bucket: whether the R2 bucket `bucket` exists and is the one the host kept
+    /// for run `run` of this space. Answered `done`, [`Answer::Missing`] or
+    /// [`Answer::Refused`].
+    CheckBucket { bucket: String, run: String },
     /// Mint a bucket token for `bucket` (`cloud.tokens::bucket_mint_body`), living `ttl_ms`.
     /// Answered [`Answer::Minted`]; the host keeps the value for the start.
     Mint { bucket: String, ttl_ms: i64 },
@@ -120,6 +132,7 @@ impl Ask {
     pub fn name(&self) -> &'static str {
         match self {
             Ask::CreateBucket { .. } => "create_bucket",
+            Ask::CheckBucket { .. } => "check_bucket",
             Ask::Mint { .. } => "mint",
             Ask::StartJob { .. } => "start_job",
             Ask::Poll { .. } => "poll",
@@ -147,6 +160,10 @@ pub enum Effect {
 pub enum Answer {
     /// The bucket to create already exists: it is never reused.
     Exists,
+    /// A retry's bucket is not there.
+    Missing,
+    /// A retry's bucket is not one the host kept for the run retried, in this space: why.
+    Refused { reason: String },
     /// The token minted: its id (never its value) and expiry.
     Minted {
         token: String,
@@ -189,6 +206,8 @@ pub enum Outcome {
 pub enum Phase {
     #[default]
     CreatingBucket,
+    /// A retry: the earlier run's bucket is checked, not created.
+    CheckingBucket,
     MintingCredentials,
     StartingJob,
     /// The job runs: polled, its logs read.
@@ -274,6 +293,9 @@ pub struct Noted {
 pub struct Report {
     pub space: String,
     pub run: String,
+    /// A retry: the run whose bucket it filled again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_of: Option<String>,
     /// The temporary bucket: what a hydrate reads.
     pub bucket: String,
     pub source: SourceSpec,
@@ -391,11 +413,16 @@ pub struct Import {
 type Next = Step<Effect, Report>;
 
 impl Import {
-    /// A run of `job`, not yet started. The host checks the job first ([`JobSpec::check`]).
+    /// A run of `job`, not yet started: it creates the bucket, or checks it for a retry. The
+    /// host checks the job first ([`JobSpec::check`]).
     pub fn new(job: JobSpec) -> Self {
+        let phase = match job.retry_of {
+            Some(_) => Phase::CheckingBucket,
+            None => Phase::CreatingBucket,
+        };
         Import {
             job,
-            phase: Phase::CreatingBucket,
+            phase,
             started_ms: None,
             ended_ms: None,
             tokens: Vec::new(),
@@ -431,7 +458,10 @@ impl Import {
     /// copied. Nothing once the run is closing or ended.
     pub fn stop(&mut self) {
         match self.phase {
-            Phase::CreatingBucket | Phase::MintingCredentials | Phase::StartingJob => {
+            Phase::CreatingBucket
+            | Phase::CheckingBucket
+            | Phase::MintingCredentials
+            | Phase::StartingJob => {
                 self.abandoning = true;
             }
             Phase::Copying | Phase::Resuming => self.stopping = true,
@@ -505,6 +535,7 @@ impl Import {
         Report {
             space: self.job.space.clone(),
             run: self.job.run.clone(),
+            retry_of: self.job.retry_of.clone(),
             bucket: self.job.bucket.clone(),
             source: self.job.source.clone(),
             ending: match self.phase {
@@ -620,6 +651,20 @@ impl Import {
                 self.one(Ask::CreateBucket {
                     bucket: self.job.bucket.clone(),
                 })
+            }
+            Phase::CheckingBucket => {
+                if self.past_deadline(env) {
+                    return self.time_up(env);
+                }
+                match self.job.retry_of.clone() {
+                    Some(run) => self.one(Ask::CheckBucket {
+                        bucket: self.job.bucket.clone(),
+                        run,
+                    }),
+                    None => {
+                        self.fail_with(env, codes::STATE, "checking a bucket for no retry".into())
+                    }
+                }
             }
             Phase::MintingCredentials => {
                 let left = self.deadline_ms().map_or(0, |d| d - env.now_ms);
@@ -909,6 +954,36 @@ impl Import {
                             format!(
                                 "the bucket {bucket} already exists: it is created, never reused"
                             ),
+                        )
+                        .with("bucket", bucket.as_str()),
+                    ),
+                )
+            }
+            (Phase::CheckingBucket, Outcome::Reply(Reply::Done)) => {
+                self.phase = Phase::MintingCredentials;
+                self.next(env)
+            }
+            (Phase::CheckingBucket, Outcome::Answer(Answer::Missing)) => {
+                let bucket = self.job.bucket.clone();
+                self.fail(
+                    env,
+                    Problems::one(
+                        Problem::error(
+                            codes::MISSING,
+                            format!("the bucket {bucket} to retry into is not there"),
+                        )
+                        .with("bucket", bucket.as_str()),
+                    ),
+                )
+            }
+            (Phase::CheckingBucket, Outcome::Answer(Answer::Refused { reason })) => {
+                let bucket = self.job.bucket.clone();
+                self.fail(
+                    env,
+                    Problems::one(
+                        Problem::error(
+                            codes::RETRY,
+                            format!("the bucket {bucket} is not retried into: {reason}"),
                         )
                         .with("bucket", bucket.as_str()),
                     ),

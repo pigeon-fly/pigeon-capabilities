@@ -594,6 +594,7 @@ fn an_approved_import_start_is_kept_for_the_executor() {
         },
         bucket: "rough-pear-temp-photos-a-2026-12-13".into(),
         max_minutes: 60,
+        retry_of: None,
     };
     let subject = pigeon_runtime_transport::copies::start_subject(&job).unwrap();
     let (status, answer) = propose(&console, subject.clone());
