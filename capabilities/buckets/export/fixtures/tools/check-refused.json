@@ -1,0 +1,26 @@
+{
+  "summary": "A job with no space, an account that is not B2's, a bad destination bucket and too long a time is refused, saying where.",
+  "tool": "check",
+  "input": {
+    "job": {
+      "space": "",
+      "run": "20261221-export-home-a-photos-0a1b2c",
+      "source": { "bucket": "home-a-photos" },
+      "dest": {
+        "account": "r2:home-a",
+        "name": "home-a",
+        "region": "us-west-004",
+        "bucket": "x"
+      },
+      "max_minutes": 10081
+    }
+  },
+  "expect": {
+    "problems": [
+      "buckets.export.job",
+      "buckets.export.job",
+      "buckets.export.job",
+      "buckets.backblaze.destination"
+    ]
+  }
+}

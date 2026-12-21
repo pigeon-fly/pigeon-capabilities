@@ -1,0 +1,14 @@
+{
+  "summary": "Two listings compared: one key missing, one of another size, one extra.",
+  "tool": "compare",
+  "input": {
+    "source": { "a.jpg": 10, "b.jpg": 20, "c.txt": 3 },
+    "target": { "a.jpg": 10, "c.txt": 4, "d.txt": 1 }
+  },
+  "expect": {
+    "output": {
+      "same": false,
+      "comparison": { "same": 1, "missing": 1, "extra": 1, "size_differs": 1 }
+    }
+  }
+}

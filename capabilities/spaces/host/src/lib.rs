@@ -912,10 +912,10 @@ pub fn renamed_problems(record: &Record) -> Problems {
     out
 }
 
-/// The selections whose `key_id` and `secret` options name a source key's Worker secrets:
-/// `buckets.hydrate`'s, and since 0.7.2 the new `buckets.import`'s (plan.md S4), named, never
-/// filled.
-pub const SECRET_SELECTIONS: &[&str] = &[HYDRATE, "buckets.import"];
+/// The selections whose `key_id` and `secret` options name a bucket key's Worker secrets:
+/// `buckets.hydrate`'s, since 0.7.2 the new `buckets.import`'s (plan.md S4), and since 0.8.2
+/// `buckets.export`'s (its Backblaze B2 write key), named, never filled.
+pub const SECRET_SELECTIONS: &[&str] = &[HYDRATE, "buckets.import", "buckets.export"];
 
 /// The options of those selections that name secrets, taken out of the record.
 fn take_secrets(record: &mut Record) -> Vec<(String, String, Value)> {

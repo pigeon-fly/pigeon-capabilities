@@ -1,0 +1,6 @@
+summary = "Starting an export is one subject: the job, addressed to the space's buckets.export start."
+tool = "start"
+input = { job = { run = "20261221-export-home-a-photos-0a1b2c", space = "home-a", source = { bucket = "home-a-photos", prefix = "2024/" }, dest = { account = "backblaze:home-a", name = "home-a", region = "us-west-004", bucket = "photos-copy-a", prefix = "from-r2/" }, max_minutes = 2880, max_bytes = 50000000000 } }
+
+[expect]
+output = { subjects = [{ to = { space = { id = "home-a" }, capability = "buckets.export", tool = "start" } }] }

@@ -1269,7 +1269,8 @@ fn a_pin_of_the_new_buckets_import_is_not_the_former_one() {
             &s[at..]
         )
     };
-    for pin in ["^0.1", "=0.1.6"] {
+    for pin in ["^0.1".to_owned(), format!("={}", new.version)] {
+        let pin = pin.as_str();
         let r = record(pin);
         let s = Space::load(&r, IMPORT_HOST, &offered, &|_| None)
             .unwrap_or_else(|e| panic!("{pin}: {e}"));
@@ -1296,6 +1297,51 @@ fn a_pin_of_the_new_buckets_import_is_not_the_former_one() {
             .expect_err("the former capability");
         assert_eq!(e.codes(), ["spaces.host.renamed"], "{pin}: {e}");
     }
+}
+
+/// `buckets.export` (0.1): a selection resolves beside the import and the hydrate, and its
+/// destination key's secrets (0.8.2) are named, never filled from the host's variables.
+#[test]
+fn a_selection_of_buckets_export_keeps_its_secrets_named() {
+    let export = pigeon_buckets_export::declaration();
+    assert!(SECRET_SELECTIONS.contains(&export.name.as_str()));
+    let offered = offer(vec![
+        Declaration::new(
+            "site",
+            "The site template.",
+            pigeon_kit::Version::new(0, 2, 0),
+        ),
+        pigeon_email_receive::declaration(),
+        pigeon_buckets_hydrate::declaration(),
+        pigeon_buckets_import::declaration(),
+        export.clone(),
+    ]);
+    let s = import_space();
+    let at = s.find("\n[[zone]]").expect("zones");
+    let record = format!(
+        "{}\n[capabilities.\"buckets.export\"]\npin = \"^0.1\"\nplacement = \"inline\"\n\n\
+         [capabilities.\"buckets.export\".options]\naccount = \"backblaze:home-a\"\n\
+         region = \"us-west-004\"\nbucket = \"photos-copy-a\"\n\
+         key_id = \"${{EXPORT_KEY_ID}}\"\nsecret = \"${{EXPORT_SECRET}}\"\n{}",
+        &s[..at],
+        &s[at..]
+    );
+    let s = Space::load(&record, IMPORT_HOST, &offered, &leaky).expect("loads");
+    let resolved = s.resolve().expect("resolves");
+    assert_eq!(
+        resolved
+            .entry("buckets.export")
+            .expect("the export")
+            .version,
+        export.version
+    );
+    let options = &s
+        .record
+        .selection("buckets.export")
+        .expect("selected")
+        .options;
+    assert_eq!(options["key_id"], "${EXPORT_KEY_ID}");
+    assert_eq!(options["secret"], "${EXPORT_SECRET}");
 }
 
 #[test]

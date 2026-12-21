@@ -1,0 +1,25 @@
+[package]
+name = "pigeon-buckets-export"
+description = "Copies objects from one of the space's R2 buckets into a Backblaze B2 bucket, key for key, adding only, then compares the two."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-buckets.workspace = true
+pigeon-buckets-backblaze.workspace = true
+pigeon-buckets-s3.workspace = true
+pigeon-kit.workspace = true
+pigeon-transfer.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

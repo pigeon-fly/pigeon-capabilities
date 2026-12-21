@@ -1,0 +1,1 @@
+Fixtures for this crate: see kit/fixtures for the formats. `tools/` holds one file per tool call: jobs checked (one, a dry sharded one, one refused), source keys mapped to destination keys, two listings compared, and the subjects of `start` (and one refused) and `stop` (and one refused).

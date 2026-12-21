@@ -1,0 +1,29 @@
+{
+  "summary": "Each source key's destination key: the destination's prefix, then the key less the source's; none outside the source's prefix.",
+  "tool": "keys",
+  "input": {
+    "job": {
+      "space": "home-a",
+      "run": "20261221-export-home-a-photos-0a1b2c",
+      "source": { "bucket": "home-a-photos", "prefix": "2024/" },
+      "dest": {
+        "account": "backblaze:home-a",
+        "name": "home-a",
+        "region": "us-west-004",
+        "bucket": "photos-copy-a",
+        "prefix": "from-r2/"
+      },
+      "max_minutes": 2880
+    },
+    "keys": ["2024/a/1.jpg", "2023/b.jpg"]
+  },
+  "expect": {
+    "exact": true,
+    "output": {
+      "keys": [
+        { "key": "2024/a/1.jpg", "dest_key": "from-r2/a/1.jpg" },
+        { "key": "2023/b.jpg", "dest_key": null }
+      ]
+    }
+  }
+}

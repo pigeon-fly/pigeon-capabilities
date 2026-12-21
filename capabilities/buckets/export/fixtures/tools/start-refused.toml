@@ -1,0 +1,6 @@
+summary = "A start with an unknown field (a wish to overwrite) is refused before it is checked."
+tool = "start"
+input = { job = { run = "20261221-export-home-a-photos-0a1b2c", space = "home-a", source = { bucket = "home-a-photos" }, dest = { account = "backblaze:home-a", name = "home-a", region = "us-west-004", bucket = "photos-copy-a" }, max_minutes = 2880, overwrite = true } }
+
+[expect]
+problems = ["wire.bad_request"]

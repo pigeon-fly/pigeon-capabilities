@@ -1,0 +1,29 @@
+{
+  "summary": "A good job: what it does, and when its approved two days end, from its start.",
+  "tool": "check",
+  "input": {
+    "job": {
+      "space": "home-a",
+      "run": "20261221-export-home-a-photos-0a1b2c",
+      "source": { "bucket": "home-a-photos", "prefix": "2024/" },
+      "dest": {
+        "account": "backblaze:home-a",
+        "name": "home-a",
+        "region": "us-west-004",
+        "bucket": "photos-copy-a",
+        "prefix": "from-r2/"
+      },
+      "max_minutes": 2880
+    },
+    "started_ms": 1766275200000
+  },
+  "expect": {
+    "exact": true,
+    "output": {
+      "ok": true,
+      "says": "Copies home-a-photos/2024/ into the B2 bucket photos-copy-a/from-r2/ with backblaze:home-a's key, adding only, within 2880 minutes",
+      "shards": 1,
+      "ends_ms": 1766448000000
+    }
+  }
+}

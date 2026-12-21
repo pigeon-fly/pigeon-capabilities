@@ -1,0 +1,32 @@
+{
+  "summary": "A dry run in four shards, within a budget.",
+  "tool": "check",
+  "input": {
+    "job": {
+      "space": "home-a",
+      "run": "20261221-export-home-a-photos-0a1b2c",
+      "source": { "bucket": "home-a-photos" },
+      "dest": {
+        "account": "backblaze:home-a",
+        "name": "home-a",
+        "region": "us-west-004",
+        "bucket": "photos-copy-a"
+      },
+      "dry_run": true,
+      "max_minutes": 60,
+      "max_bytes": 1000000000,
+      "max_writes": 5000,
+      "shards": 4
+    },
+    "started_ms": 1766275200000
+  },
+  "expect": {
+    "exact": true,
+    "output": {
+      "ok": true,
+      "says": "Would copy (dry run) home-a-photos/ into the B2 bucket photos-copy-a/ with backblaze:home-a's key, adding only, in 4 shards, at most 1000000000 bytes, at most 5000 objects, within 60 minutes",
+      "shards": 4,
+      "ends_ms": 1766278800000
+    }
+  }
+}

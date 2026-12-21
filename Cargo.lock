@@ -468,6 +468,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-buckets-export"
+version = "0.1.0"
+dependencies = [
+ "pigeon-buckets",
+ "pigeon-buckets-backblaze",
+ "pigeon-buckets-s3",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-transfer",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "pigeon-buckets-hydrate"
 version = "0.5.4"
 dependencies = [
@@ -1207,8 +1222,9 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-host"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
+ "pigeon-buckets-export",
  "pigeon-buckets-hydrate",
  "pigeon-buckets-import",
  "pigeon-email-receive",

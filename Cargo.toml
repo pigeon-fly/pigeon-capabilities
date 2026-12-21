@@ -136,6 +136,7 @@ pigeon-buckets-read = { path = "capabilities/buckets/read" }
 # them.
 pigeon-buckets-hydrate = { path = "capabilities/buckets/hydrate" }
 pigeon-buckets-import = { path = "capabilities/buckets/import" }
+pigeon-buckets-export = { path = "capabilities/buckets/export" }
 
 # Capabilities that other capabilities use (phase 7c: a space's life).
 pigeon-spaces-plan = { path = "capabilities/spaces/plan" }

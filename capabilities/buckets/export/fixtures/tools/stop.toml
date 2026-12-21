@@ -1,0 +1,6 @@
+summary = "Stopping a run is one subject, addressed to the space's buckets.export stop."
+tool = "stop"
+input = { space = "home-a", run = "20261221-export-home-a-photos-0a1b2c" }
+
+[expect]
+output = { subjects = [{ to = { space = { id = "home-a" }, capability = "buckets.export", tool = "stop" } }] }
