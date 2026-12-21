@@ -1,0 +1,7 @@
+summary = "A bucket without Object Lock."
+tool = "lock"
+input = { bucket = "example-destination", answer = { buckets = [ { bucketName = "example-destination", fileLockConfiguration = { isClientAuthorizedToRead = true, value = { isFileLockEnabled = false, defaultRetention = { } } } } ] } }
+
+[expect]
+output = { enabled = false, readable = true }
+exact = true

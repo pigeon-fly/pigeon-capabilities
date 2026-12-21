@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-buckets-backblaze"
-description = "Backblaze B2 as a source: connections, their read-only keys, and the run's source."
-version = "0.1.0"
+description = "Backblaze B2 as a source and a destination: connections, their scoped keys, and the run's buckets."
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

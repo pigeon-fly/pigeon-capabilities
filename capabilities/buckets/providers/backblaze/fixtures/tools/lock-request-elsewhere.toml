@@ -1,0 +1,6 @@
+summary = "An API URL that is not Backblaze's is refused: the session token goes nowhere else."
+tool = "lock_request"
+input = { bucket = "example-destination", answer = { accountId = "0123456789ab", apiInfo = { storageApi = { apiUrl = "https://example.test" } } } }
+
+[expect]
+problems = ["buckets.backblaze.lock"]

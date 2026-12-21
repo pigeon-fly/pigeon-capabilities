@@ -1,0 +1,7 @@
+summary = "A bucket locked with a 30-day governance default."
+tool = "lock"
+input = { bucket = "example-destination", answer = { buckets = [ { bucketName = "example-destination", fileLockConfiguration = { isClientAuthorizedToRead = true, value = { isFileLockEnabled = true, defaultRetention = { mode = "governance", period = { duration = 30, unit = "days" } } } } } ] } }
+
+[expect]
+output = { enabled = true, readable = true, default_retention = { mode = "governance", days = 30 } }
+exact = true

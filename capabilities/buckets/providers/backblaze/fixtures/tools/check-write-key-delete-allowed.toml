@@ -1,0 +1,7 @@
+summary = "A key that may delete passes when the export may delete."
+tool = "check_write_key"
+input = { destination = { name = "home-a", region = "us-west-004", bucket = "example-destination", prefix = "example/" }, answer = { apiInfo = { storageApi = { s3ApiUrl = "https://s3.us-west-004.backblazeb2.com", allowed = { buckets = [ { name = "example-destination" } ], namePrefix = "example/", capabilities = ["listBuckets", "listFiles", "readFiles", "writeFiles", "deleteFiles"] } } } }, allow_delete = true }
+
+[expect]
+output = { ok = true }
+exact = true

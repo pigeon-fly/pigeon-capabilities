@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "Backblaze destinations: validation and binding, the write key check (deleting only when allowed; retention, bucket, key and sharing capabilities and unknown ones refused), and the bucket's Object Lock from b2_list_buckets."
+
+[[entry]]
 version = "0.1.0"
 summary = "Backblaze sources: validation, binding and the read-only key check from B2's authorization answer."

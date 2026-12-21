@@ -1,0 +1,7 @@
+summary = "A one-year compliance default is 365 days."
+tool = "lock"
+input = { bucket = "example-destination", answer = { buckets = [ { bucketName = "example-destination", fileLockConfiguration = { isClientAuthorizedToRead = true, value = { isFileLockEnabled = true, defaultRetention = { mode = "compliance", period = { duration = 1, unit = "years" } } } } } ] } }
+
+[expect]
+output = { enabled = true, readable = true, default_retention = { mode = "compliance", days = 365 } }
+exact = true

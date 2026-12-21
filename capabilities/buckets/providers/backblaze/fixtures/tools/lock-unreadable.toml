@@ -1,0 +1,7 @@
+summary = "A key that may not read the lock configuration: unreadable, not a problem."
+tool = "lock"
+input = { bucket = "example-destination", answer = { buckets = [ { bucketName = "example-destination", fileLockConfiguration = { isClientAuthorizedToRead = false } } ] } }
+
+[expect]
+output = { enabled = false, readable = false }
+exact = true

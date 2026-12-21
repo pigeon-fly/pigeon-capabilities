@@ -1,0 +1,7 @@
+summary = "B2's answer proves a key that writes to exactly the destination's bucket and prefix."
+tool = "check_write_key"
+input = { destination = { name = "home-a", region = "us-west-004", bucket = "example-destination", prefix = "example/" }, answer = { apiInfo = { storageApi = { s3ApiUrl = "https://s3.us-west-004.backblazeb2.com", allowed = { buckets = [ { name = "example-destination" } ], namePrefix = "example/", capabilities = ["listBuckets", "listFiles", "readFiles", "writeFiles", "readBuckets"] } } } } }
+
+[expect]
+output = { ok = true }
+exact = true

@@ -1,0 +1,6 @@
+summary = "A key for the whole bucket is refused when the destination is a prefix of it."
+tool = "check_write_key"
+input = { destination = { name = "home-a", region = "us-west-004", bucket = "example-destination", prefix = "example/" }, answer = { apiInfo = { storageApi = { s3ApiUrl = "https://s3.us-west-004.backblazeb2.com", allowed = { buckets = [ { name = "example-destination" } ], namePrefix = "", capabilities = ["listBuckets", "listFiles", "readFiles", "writeFiles"] } } } } }
+
+[expect]
+problems = ["buckets.backblaze.write_key"]

@@ -1,0 +1,7 @@
+summary = "The b2_list_buckets request for one bucket, from the authorization answer, without its token."
+tool = "lock_request"
+input = { bucket = "example-destination", answer = { accountId = "0123456789ab", authorizationToken = "example-session-token", apiInfo = { storageApi = { apiUrl = "https://api004.backblazeb2.com" } } } }
+
+[expect]
+output = { method = "POST", url = "https://api004.backblazeb2.com/b2api/v4/b2_list_buckets", body = { accountId = "0123456789ab", bucketName = "example-destination" } }
+exact = true

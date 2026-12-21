@@ -1,7 +1,17 @@
-//! `buckets.backblaze`: Backblaze B2 as a source. A connection names a bucket and prefix in a
-//! region; its key must be read-only and scoped to exactly them, which only B2's native
-//! authorization answer proves (an S3 listing proves access, not that the key cannot write).
+//! `buckets.backblaze`: Backblaze B2 as a source and a destination. A connection names a
+//! bucket and prefix in a region; its key must be scoped to exactly them (read-only for a
+//! source, writing without deleting for a destination unless allowed), which only B2's native
+//! authorization answer proves (an S3 listing proves access, not what else the key can do).
 #![forbid(unsafe_code)]
+
+mod destination;
+mod lock;
+
+pub use destination::{
+    DELETE_CAPABILITY, Destination, REFUSED_CAPABILITIES, WRITE_CAPABILITIES,
+    check_write_authorization,
+};
+pub use lock::{LIST_BUCKETS_PATH, Lock, Request, Retention, list_buckets, parse_lock};
 
 use pigeon_buckets_s3::{Source as S3Source, narrow, valid_prefix};
 use pigeon_kit::declare::code;
@@ -15,6 +25,12 @@ use serde_json::{Value, json};
 pub const SOURCE: Code = Code::new("buckets.backblaze.source");
 /// A key that is not read-only for exactly the approved bucket and prefix.
 pub const KEY: Code = Code::new("buckets.backblaze.key");
+/// A destination that is not well formed.
+pub const DESTINATION: Code = Code::new("buckets.backblaze.destination");
+/// A key that does not write to exactly the approved destination, or may do more.
+pub const WRITE_KEY: Code = Code::new("buckets.backblaze.write_key");
+/// An authorization or bucket answer that says nothing usable of a bucket's Object Lock.
+pub const LOCK: Code = Code::new("buckets.backblaze.lock");
 
 /// B2's native authorization call. The host sends it with `Authorization: Basic` over the
 /// key id and secret, follows no redirect, and passes [`check_authorization`] the JSON; the
@@ -55,48 +71,80 @@ fn label(value: &str, min: usize, max: usize) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-fn bad(why: &str) -> Problems {
-    Problems::one(Problem::error(SOURCE, why))
+fn bad(code: &Code, why: &str) -> Problems {
+    Problems::one(Problem::error(code.clone(), why))
+}
+
+/// Whether `bucket` is a B2 bucket name.
+fn valid_bucket(bucket: &str) -> bool {
+    (6..=63).contains(&bucket.len())
+        && bucket
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && !bucket.starts_with('-')
+        && !bucket.ends_with('-')
+}
+
+/// The rules a source and a destination share, their problems under `code`.
+fn connection(
+    code: &Code,
+    name: &str,
+    region: &str,
+    bucket: &str,
+    prefix: &str,
+) -> Result<(), Problems> {
+    if !label(name, 1, 32) {
+        return Err(bad(
+            code,
+            "the name must be a lowercase label of at most 32 characters",
+        ));
+    }
+    if !label(region, 5, 32)
+        || !region.rsplit_once('-').is_some_and(|(_, suffix)| {
+            suffix.len() == 3 && suffix.bytes().all(|b| b.is_ascii_digit())
+        })
+        || !region
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_lowercase)
+    {
+        return Err(bad(
+            code,
+            "the region must be an S3 region such as us-west-004",
+        ));
+    }
+    if !valid_bucket(bucket) {
+        return Err(bad(code, "the connection must name a valid B2 bucket"));
+    }
+    if !valid_prefix(prefix) {
+        return Err(bad(
+            code,
+            "the prefix holds control characters or is over 1024 bytes",
+        ));
+    }
+    Ok(())
+}
+
+/// B2's S3 endpoint in `region`.
+fn endpoint(region: &str) -> String {
+    format!("https://s3.{region}.backblazeb2.com")
 }
 
 impl Source {
     /// Checks the connection (`buckets.backblaze.source`).
     pub fn validate(&self) -> Result<(), Problems> {
-        if !label(&self.name, 1, 32) {
-            return Err(bad(
-                "the name must be a lowercase label of at most 32 characters",
-            ));
-        }
-        let r = &self.region;
-        if !label(r, 5, 32)
-            || !r.rsplit_once('-').is_some_and(|(_, suffix)| {
-                suffix.len() == 3 && suffix.bytes().all(|b| b.is_ascii_digit())
-            })
-            || !r.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-        {
-            return Err(bad("the region must be an S3 region such as us-west-004"));
-        }
-        if !(6..=63).contains(&self.bucket.len())
-            || !self
-                .bucket
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            || self.bucket.starts_with('-')
-            || self.bucket.ends_with('-')
-        {
-            return Err(bad("the connection must name a valid B2 bucket"));
-        }
-        if !valid_prefix(&self.prefix) {
-            return Err(bad(
-                "the prefix holds control characters or is over 1024 bytes",
-            ));
-        }
-        Ok(())
+        connection(
+            &SOURCE,
+            &self.name,
+            &self.region,
+            &self.bucket,
+            &self.prefix,
+        )
     }
 
     /// Its S3 endpoint.
     pub fn endpoint(&self) -> String {
-        format!("https://s3.{}.backblazeb2.com", self.region)
+        endpoint(&self.region)
     }
 
     /// The run's source, narrowed to `narrowed` within the approved prefix.
@@ -168,7 +216,8 @@ pub fn check_authorization(source: &Source, answer: &Value) -> Result<(), Proble
 pub fn declaration() -> Declaration {
     Declaration::new(
         "buckets.backblaze",
-        "Backblaze B2 as a source: connections, their read-only keys, and the run's source.",
+        "Backblaze B2 as a source and a destination: connections, their scoped keys, and the \
+         run's buckets.",
         pigeon_kit::version!(),
     )
     .depends("buckets.s3", "^0.1")
@@ -194,9 +243,69 @@ pub fn declaration() -> Declaration {
                 "properties": { "source": { "type": "object" }, "answer": { "type": "object" } }
             })),
     )
+    .tool(
+        tool("bind_destination")
+            .read()
+            .describe("Checks a destination and answers the bucket and prefix an export writes to.")
+            .input(json!({
+                "type": "object",
+                "required": ["destination"],
+                "properties": { "destination": { "type": "object" } }
+            })),
+    )
+    .tool(
+        tool("check_write_key")
+            .read()
+            .describe(
+                "Whether B2's authorization answer proves a key that writes to exactly the \
+                 destination and can do nothing more (deleting only when allowed).",
+            )
+            .input(json!({
+                "type": "object",
+                "required": ["destination", "answer"],
+                "properties": {
+                    "destination": { "type": "object" },
+                    "answer": { "type": "object" },
+                    "allow_delete": { "type": "boolean" }
+                }
+            })),
+    )
+    .tool(
+        tool("lock_request")
+            .read()
+            .describe(
+                "The b2_list_buckets request for one bucket, from B2's authorization answer; \
+                 the host adds the session token.",
+            )
+            .input(json!({
+                "type": "object",
+                "required": ["answer", "bucket"],
+                "properties": { "answer": { "type": "object" }, "bucket": { "type": "string" } }
+            })),
+    )
+    .tool(
+        tool("lock")
+            .read()
+            .describe("A bucket's Object Lock and default retention from b2_list_buckets' answer.")
+            .input(json!({
+                "type": "object",
+                "required": ["answer", "bucket"],
+                "properties": { "answer": { "type": "object" }, "bucket": { "type": "string" } }
+            })),
+    )
     .placement(Placement::Inline)
     .problem(code(SOURCE).summary("A Backblaze connection that is not well formed."))
     .problem(code(KEY).summary("A Backblaze key that is not read-only for exactly the source."))
+    .problem(code(DESTINATION).summary("A Backblaze destination that is not well formed."))
+    .problem(
+        code(WRITE_KEY).summary(
+            "A Backblaze key that does not write to exactly the destination, or may do more.",
+        ),
+    )
+    .problem(
+        code(LOCK)
+            .summary("A Backblaze answer that says nothing usable of a bucket's Object Lock."),
+    )
 }
 
 /// `buckets.backblaze`'s tools.
@@ -217,6 +326,28 @@ struct CheckArgs {
     answer: Value,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BindDestinationArgs {
+    destination: Destination,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CheckWriteArgs {
+    destination: Destination,
+    answer: Value,
+    #[serde(default)]
+    allow_delete: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LockArgs {
+    answer: Value,
+    bucket: String,
+}
+
 impl Pure for Backblaze {
     fn declaration() -> Declaration {
         declaration()
@@ -232,6 +363,23 @@ impl Pure for Backblaze {
                 let a: CheckArgs = args(input)?;
                 check_authorization(&a.source, &a.answer)?;
                 output(&json!({ "ok": true }))
+            }
+            "bind_destination" => {
+                let a: BindDestinationArgs = args(input)?;
+                output(&a.destination.bind()?)
+            }
+            "check_write_key" => {
+                let a: CheckWriteArgs = args(input)?;
+                check_write_authorization(&a.destination, &a.answer, a.allow_delete)?;
+                output(&json!({ "ok": true }))
+            }
+            "lock_request" => {
+                let a: LockArgs = args(input)?;
+                output(&list_buckets(&a.answer, &a.bucket)?)
+            }
+            "lock" => {
+                let a: LockArgs = args(input)?;
+                output(&parse_lock(&a.answer, &a.bucket)?)
             }
             other => Err(unknown_tool(&declaration(), other)),
         }

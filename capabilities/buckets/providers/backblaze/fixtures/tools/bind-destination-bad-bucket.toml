@@ -1,0 +1,6 @@
+summary = "A destination that names no valid bucket is refused."
+tool = "bind_destination"
+input = { destination = { name = "home-a", region = "us-west-004", bucket = "-bad" } }
+
+[expect]
+problems = ["buckets.backblaze.destination"]

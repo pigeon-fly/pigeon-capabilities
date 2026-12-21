@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-backblaze"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pigeon-buckets-s3",
  "pigeon-kit",
