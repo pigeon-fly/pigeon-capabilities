@@ -3,8 +3,8 @@
 Copies a source bucket 1-to-1 into a temporary R2 bucket of the space with Cloudflare's Super
 Slurper, then compares the two.
 
-Component **`buckets.import`** 0.1.0 (plan.md S4), layer 4 (Job), depending on nothing but
-`kit`. A new capability reusing the name: the former `buckets.import` (0.4 and before, which
+Component **`buckets.import`** 0.1.0 (plan.md S4), layer 4 (Job), depending on `kit` and
+`buckets` core (its comparison). A new capability reusing the name: the former `buckets.import` (0.4 and before, which
 turned a bucket's objects into the space's blobs) is `buckets.hydrate` since 0.5.0 (plan.md
 S3). A record that selects `buckets.import` at a pin of 0.4 or before is refused with that
 migration (`spaces.host::RENAMED`); a pin of `^0.1` names this capability.
@@ -38,7 +38,8 @@ manifests and index. The temporary bucket is not the data bucket.
   S3 credentials, `cloud.tokens::s3_credentials`; `busy` waits 5 minutes and asks again;
   `remint` when the host lost the token's value) → `poll` every 5 minutes (`sleep`, with `progress`), reading `logs` whenever the counts name more
   failed or skipped objects than the logs did, and to their end once the job ends → `revoke`
-  → `list` both buckets a page at a time and merge them in key order (`Merge`; a key R2
+  → `list` both buckets a page at a time and merge them in key order (`Merge`, from `buckets`
+  core's `compare`, re-exported here; a key R2
   lists after a longer one it begins is put in its place, or compared against the keys
   counted missing; one that cannot be is counted `unplaced`) → `Report`.
   **Stop** pauses the job (`Paused`), to `restart` (resume) or `abandon` (abort). A job not

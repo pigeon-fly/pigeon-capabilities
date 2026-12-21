@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.7"
+summary = "The comparison (`compare`, `Merge`, `Comparison`, `Listed`, `Side`, `SizeDiffers`, `KEYS_MAX`, `compare::Reading`) now lives in `buckets` core (`pigeon_buckets::compare`, 0.1.1), shared with the export; this crate re-exports it at the same paths. Behaviour unchanged: the same merge, counts and lists, the run's state and report serialized byte for byte as before (pinned by a test), and a listing that would never go on still fails the run with `buckets.import.list` (`Merge::page` now takes that code as its last argument). Depends on `buckets` core."
+
+[[entry]]
 version = "0.1.6"
 summary = "`Merge::page` takes a key answered after a later one on its side (R2 lists `a.docx-DJ-F.docx` before `a.docx`, which byte order and B2 put first): read once if still held (`repeated`); put in its place if the comparison has not reached it (`Merge::compared`, the last key decided); else taken from the other side's missing or extra keys and compared there (`reordered`); else counted `unplaced`, listed, and the two are not called `same()`. A key that goes back within a page is no longer refused. Found at damp-jazz's comparison: R2 listed `docx/._WRITE UP  IQ Balance Wellness.docx` after `…docx-DJ-F.docx`, after 36,000 keys alike."
 

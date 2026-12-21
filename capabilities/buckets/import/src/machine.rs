@@ -1002,7 +1002,7 @@ impl Import {
                     _ => return self.reask(asked),
                 };
                 let merge = self.merge.get_or_insert_with(Merge::default);
-                match merge.page(side, objects, next) {
+                match merge.page(side, objects, next, codes::LIST) {
                     Ok(()) => self.next(env),
                     Err(p) => self.fail(env, p),
                 }

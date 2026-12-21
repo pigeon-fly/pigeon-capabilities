@@ -18,6 +18,9 @@ pub const CURSOR: Code = Code::new("buckets.cursor");
 pub const KEYS: Code = Code::new("buckets.keys");
 /// A connection name that is not 1 to 48 of `a-z0-9-`, starting with a letter.
 pub const CONNECTION: Code = Code::new("buckets.connection");
+/// A listing that would never go on: a page answered again with the continuation it was asked
+/// with ([`Merge::page`](crate::compare::Merge::page) under no job's own code).
+pub const LIST: Code = Code::new("buckets.list");
 
 /// Every own code, with its summary, for the declaration.
 pub const ALL: &[(Code, &str)] = &[
@@ -35,4 +38,5 @@ pub const ALL: &[(Code, &str)] = &[
         "Keys not in the form ACCESS_KEY_ID:SECRET_ACCESS_KEY.",
     ),
     (CONNECTION, "A connection name that is not well formed."),
+    (LIST, "A listing that would never go on, to compare."),
 ];

@@ -432,7 +432,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "hex",
@@ -487,8 +487,9 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-import"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
+ "pigeon-buckets",
  "pigeon-kit",
  "pigeon-kit-testing",
  "serde",
