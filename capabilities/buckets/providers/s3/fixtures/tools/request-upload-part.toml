@@ -1,0 +1,6 @@
+summary = "A signed UploadPart, its body unsigned, its query sorted and its upload id encoded."
+tool = "request"
+input = { endpoint = { base = "https://s3.us-west-004.example.test", region = "us-west-004" }, keys = { access_key_id = "AKEXAMPLE", secret_access_key = "example-secret" }, call = { kind = "upload_part", bucket = "example-backup-bucket", key = "home-a/big.zip", upload_id = "4_z27c8~a/b+c=d", part_number = 7, content_length = 5242880, payload = "unsigned" } }
+
+[expect]
+output = { method = "PUT", url = "https://s3.us-west-004.example.test/example-backup-bucket/home-a/big.zip?partNumber=7&uploadId=4_z27c8~a%2Fb%2Bc%3Dd" }

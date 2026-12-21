@@ -1,0 +1,7 @@
+summary = "An UploadPart answer's ETag header, in any case, as given."
+tool = "parse"
+input = { answer = { kind = "etag", headers = [["ETag", "\"a1\""], ["content-length", "0"]] } }
+
+[expect]
+output = { etag = "\"a1\"" }
+exact = true

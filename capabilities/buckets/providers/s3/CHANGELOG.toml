@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "Write requests, sans I/O, for `buckets.export`: `Payload` (`Empty`, `Unsigned`, `Sha256`) for a body's `x-amz-content-sha256`; `put_object` (length, `x-amz-meta-*` through `meta_headers`, `if-none-match: *`), `create_multipart_upload`, `upload_part` (1 to 10000), `complete_multipart_upload` (with its body, `complete_body`, signed with its SHA-256), `abort_multipart_upload` and `list_parts`; readers `parse_initiate_multipart`, `parse_complete_multipart` (an `<Error>` with status 200 is an error), `parse_list_parts` and `etag_of`; `canonical_request`, `sha256_hex`, `escape`. The `request` and `parse` tools take the new kinds. New codes `buckets.s3.header`, `buckets.s3.part`, `buckets.s3.key`. Reads sign exactly as before. Additive. B2's handling of `If-None-Match`, `UNSIGNED-PAYLOAD` and metadata is unconfirmed (README)."
+
+[[entry]]
 version = "0.1.1"
 summary = "Docs and tests name `buckets.hydrate` (`buckets.import` until 0.14.0, plan.md S3). No change otherwise."
 

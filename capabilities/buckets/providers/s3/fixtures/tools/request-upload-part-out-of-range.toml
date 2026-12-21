@@ -1,0 +1,6 @@
+summary = "A part number above 10000 is refused."
+tool = "request"
+input = { endpoint = { base = "https://s3.us-west-004.example.test", region = "us-west-004" }, keys = { access_key_id = "AKEXAMPLE", secret_access_key = "example-secret" }, call = { kind = "upload_part", bucket = "example-backup-bucket", key = "home-a/big.zip", upload_id = "up-1", part_number = 10001, content_length = 1, payload = "unsigned" } }
+
+[expect]
+problems = ["buckets.s3.part"]

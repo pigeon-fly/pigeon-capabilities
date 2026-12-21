@@ -1,0 +1,6 @@
+summary = "A signed CreateMultipartUpload: POST ?uploads, its query signed as uploads=."
+tool = "request"
+input = { endpoint = { base = "https://s3.us-west-004.example.test", region = "us-west-004" }, keys = { access_key_id = "AKEXAMPLE", secret_access_key = "example-secret" }, call = { kind = "create_multipart", bucket = "example-backup-bucket", key = "home-a/big.zip", if_none_match = true } }
+
+[expect]
+output = { method = "POST", url = "https://s3.us-west-004.example.test/example-backup-bucket/home-a/big.zip?uploads=" }

@@ -17,6 +17,45 @@ pub const UNSIGNED_PAYLOAD: &str = "UNSIGNED-PAYLOAD";
 /// The longest a presigned link may live through the tools, in seconds.
 pub const PRESIGN_MAX_S: u32 = 3600;
 
+/// What a request's body is signed as: the `x-amz-content-sha256` it carries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Payload {
+    /// No body: [`EMPTY_SHA256`].
+    Empty,
+    /// A body that is sent but not hashed: [`UNSIGNED_PAYLOAD`]. The TLS connection protects
+    /// it; the provider checks it against nothing but its length.
+    Unsigned,
+    /// A body hashed beforehand: its SHA-256 in 64 lowercase hex digits.
+    Sha256(String),
+}
+
+impl Payload {
+    /// The body `data`, hashed.
+    pub fn of(data: &[u8]) -> Self {
+        Payload::Sha256(sha256_hex(data))
+    }
+
+    /// The value of `x-amz-content-sha256`.
+    pub fn hash(&self) -> &str {
+        match self {
+            Payload::Empty => EMPTY_SHA256,
+            Payload::Unsigned => UNSIGNED_PAYLOAD,
+            Payload::Sha256(h) => h,
+        }
+    }
+
+    /// Whether it can be signed: a `Sha256` holds 64 lowercase hex digits.
+    pub fn is_valid(&self) -> bool {
+        match self {
+            Payload::Sha256(h) => {
+                h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            }
+            _ => true,
+        }
+    }
+}
+
 /// Where a provider's S3 API is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Endpoint {
@@ -73,7 +112,8 @@ pub fn amz_date(ms: i64) -> String {
     )
 }
 
-fn sha256_hex(data: &[u8]) -> String {
+/// The SHA-256 of `data` in lowercase hex.
+pub fn sha256_hex(data: &[u8]) -> String {
     hex::encode(Sha256::digest(data))
 }
 
@@ -126,9 +166,64 @@ fn signature(canonical: &str, keys: &Keys, amz_date: &str, region: &str) -> Stri
     ))
 }
 
+/// The headers a request is signed with, lowercased, trimmed and sorted: `headers` plus
+/// `host`, `x-amz-date` and `x-amz-content-sha256`.
+fn signed_headers(
+    endpoint: &Endpoint,
+    headers: &[(String, String)],
+    payload_sha256: &str,
+    amz_date: &str,
+) -> Vec<(String, String)> {
+    let mut all: Vec<(String, String)> = headers
+        .iter()
+        .map(|(k, v)| (k.to_ascii_lowercase(), v.trim().to_string()))
+        .collect();
+    all.push(("host".into(), endpoint.host().into()));
+    all.push(("x-amz-date".into(), amz_date.into()));
+    all.push(("x-amz-content-sha256".into(), payload_sha256.into()));
+    all.sort();
+    all
+}
+
+fn canonical_of(
+    method: &str,
+    path: &str,
+    query: &[(String, String)],
+    all: &[(String, String)],
+    payload_sha256: &str,
+) -> (String, String) {
+    let canonical_headers: String = all.iter().map(|(k, v)| format!("{k}:{v}\n")).collect();
+    let signed = all
+        .iter()
+        .map(|(k, _)| k.as_str())
+        .collect::<Vec<_>>()
+        .join(";");
+    let canonical = format!(
+        "{method}\n{path}\n{}\n{canonical_headers}\n{signed}\n{payload_sha256}",
+        query_string(query)
+    );
+    (canonical, signed)
+}
+
+/// The canonical request [`sign`] signs for the same arguments, as SigV4 writes it: method,
+/// path, sorted query, headers, signed header names and payload hash, one per line.
+#[allow(clippy::too_many_arguments)]
+pub fn canonical_request(
+    method: &str,
+    endpoint: &Endpoint,
+    path: &str,
+    query: &[(String, String)],
+    headers: &[(String, String)],
+    payload_sha256: &str,
+    amz_date: &str,
+) -> String {
+    let all = signed_headers(endpoint, headers, payload_sha256, amz_date);
+    canonical_of(method, path, query, &all, payload_sha256).0
+}
+
 /// Signs a request. `path` is the encoded request path. Answers the headers to send: `headers`
 /// (lowercased, trimmed) plus `host`, `x-amz-date`, `x-amz-content-sha256` and `authorization`.
-/// `payload_sha256` is the body's hash, or [`UNSIGNED_PAYLOAD`].
+/// `payload_sha256` is the body's hash, or [`UNSIGNED_PAYLOAD`] (see [`Payload::hash`]).
 #[allow(clippy::too_many_arguments)]
 pub fn sign(
     method: &str,
@@ -140,24 +235,8 @@ pub fn sign(
     keys: &Keys,
     amz_date: &str,
 ) -> Vec<(String, String)> {
-    let mut all: Vec<(String, String)> = headers
-        .iter()
-        .map(|(k, v)| (k.to_ascii_lowercase(), v.trim().to_string()))
-        .collect();
-    all.push(("host".into(), endpoint.host().into()));
-    all.push(("x-amz-date".into(), amz_date.into()));
-    all.push(("x-amz-content-sha256".into(), payload_sha256.into()));
-    all.sort();
-    let canonical_headers: String = all.iter().map(|(k, v)| format!("{k}:{v}\n")).collect();
-    let signed = all
-        .iter()
-        .map(|(k, _)| k.as_str())
-        .collect::<Vec<_>>()
-        .join(";");
-    let canonical = format!(
-        "{method}\n{path}\n{}\n{canonical_headers}\n{signed}\n{payload_sha256}",
-        query_string(query)
-    );
+    let mut all = signed_headers(endpoint, headers, payload_sha256, amz_date);
+    let (canonical, signed) = canonical_of(method, path, query, &all, payload_sha256);
     let sig = signature(&canonical, keys, amz_date, &endpoint.region);
     let authorization = format!(
         "AWS4-HMAC-SHA256 Credential={}/{},SignedHeaders={signed},Signature={sig}",

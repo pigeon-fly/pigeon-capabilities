@@ -1,0 +1,6 @@
+summary = "A metadata value that would smuggle a header is refused before anything is signed."
+tool = "request"
+input = { endpoint = { base = "https://s3.us-west-004.example.test", region = "us-west-004" }, keys = { access_key_id = "AKEXAMPLE", secret_access_key = "example-secret" }, call = { kind = "put", bucket = "example-backup-bucket", key = "a.jpg", content_length = 0, payload = "empty", meta = { note = "a\r\nx-amz-acl: public-read" } } }
+
+[expect]
+problems = ["buckets.s3.header"]

@@ -1,0 +1,7 @@
+summary = "A completed multipart upload reads as its ETag, quotes removed."
+tool = "parse"
+input = { answer = { kind = "complete", xml = "<CompleteMultipartUploadResult><Bucket>example-backup-bucket</Bucket><Key>home-a/big.zip</Key><ETag>&quot;abc-2&quot;</ETag></CompleteMultipartUploadResult>" } }
+
+[expect]
+output = { etag = "abc-2" }
+exact = true

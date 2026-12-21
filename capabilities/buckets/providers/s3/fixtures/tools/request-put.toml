@@ -1,0 +1,7 @@
+summary = "A signed PutObject: its length, its metadata as x-amz-meta-* headers and if-none-match, the body's hash signed."
+tool = "request"
+input = { endpoint = { base = "https://s3.us-west-004.example.test", region = "us-west-004" }, keys = { access_key_id = "AKEXAMPLE", secret_access_key = "example-secret" }, call = { kind = "put", bucket = "example-backup-bucket", key = "home-a/a b.jpg", content_length = 21, payload = { sha256 = "44ce7dd67c959e0d3524ffac1771dfbba87d2b6b4b4e99e42034a8b803f8b072" }, meta = { mtime = "1796378400" }, if_none_match = true } }
+
+[expect]
+output = { method = "PUT", url = "https://s3.us-west-004.example.test/example-backup-bucket/home-a/a%20b.jpg", headers = [["content-length", "21"], ["host", "s3.us-west-004.example.test"], ["if-none-match", "*"], ["x-amz-content-sha256", "44ce7dd67c959e0d3524ffac1771dfbba87d2b6b4b4e99e42034a8b803f8b072"], ["x-amz-date", "20261204T100000Z"], ["x-amz-meta-mtime", "1796378400"], ["authorization", "AWS4-HMAC-SHA256 Credential=AKEXAMPLE/20261204/us-west-004/s3/aws4_request,SignedHeaders=content-length;host;if-none-match;x-amz-content-sha256;x-amz-date;x-amz-meta-mtime,Signature=188c8e906eecc7161043dc1fcaff1d2f2831eb1c8d59576d992a3f69fbc6589c"]] }
+exact = true
