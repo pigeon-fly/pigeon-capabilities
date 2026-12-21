@@ -9,6 +9,10 @@
 //! ([`source_secrets`]), read by the Worker, never here. The temporary bucket is named for the day of the start (`buckets.import::temp_bucket`),
 //! never one of `existing` (the temporary buckets of runs kept before).
 //!
+//! A **retry** ([`check_retry`], `pigeon import retry` and the run view's Retry into this
+//! bucket) is made from an ended run's job instead: the same source and temporary bucket,
+//! under a new run id, with `retry_of` naming that run.
+//!
 //! Pure: no I/O.
 
 use pigeon_buckets_import::{DEFAULT_MINUTES, JobSpec, NAME, SourceSpec, sanitize, temp_bucket};
@@ -158,6 +162,7 @@ pub fn start_job(
         source,
         bucket,
         max_minutes: f.max_minutes.unwrap_or(minutes),
+        retry_of: None,
     };
     job.check()
         .into_result(())
@@ -178,6 +183,38 @@ pub fn check_start(
     env: &Env,
 ) -> Result<(JobSpec, Subject), String> {
     let job = start_job(record, f, existing, env)?;
+    let subject = start_subject(&job)?;
+    Ok((job, subject))
+}
+
+/// Whether a run kept with `status` has ended, and so may be retried.
+pub fn ended(status: &str) -> bool {
+    matches!(status, "done" | "failed" | "aborted")
+}
+
+/// A retry of run `earlier` (its job, kept with `status`): the same source and temporary
+/// bucket under a new run id, for `max_minutes` (the earlier job's when none), and its
+/// subject. Refused unless the run has ended.
+pub fn check_retry(
+    earlier: &JobSpec,
+    status: &str,
+    max_minutes: Option<u64>,
+    env: &Env,
+) -> Result<(JobSpec, Subject), String> {
+    if !ended(status) {
+        return Err(format!(
+            "run {} is {status}: only an ended run is retried",
+            earlier.run
+        ));
+    }
+    let mut run = new_run(env, &earlier.source.bucket);
+    if run == earlier.run {
+        run.push_str("-2");
+    }
+    let job = earlier.retry(&run, max_minutes);
+    job.check()
+        .into_result(())
+        .map_err(|p| format!("the retry: {p}"))?;
     let subject = start_subject(&job)?;
     Ok((job, subject))
 }
@@ -248,6 +285,37 @@ max_minutes = 600
         let job = start_job(&r, &f, &taken, &env()).unwrap();
         assert_eq!((job.source.prefix, job.max_minutes), (None, 30));
         assert_eq!(job.bucket, "home-a-temp-photos-a-2025-12-13-2");
+    }
+
+    #[test]
+    fn a_retry_fills_an_ended_run_s_bucket_under_a_new_run() {
+        let r = record(RECORD);
+        let (first, _) = check_start(&r, &CopyForm::default(), &[], &env()).unwrap();
+        let later = Env::test().with_now(1_765_584_000_000 + 8 * 86_400_000);
+        let (job, subject) = check_retry(&first, "failed", None, &later).unwrap();
+        assert_eq!(job.retry_of.as_deref(), Some(first.run.as_str()));
+        assert_eq!((&job.bucket, &job.source), (&first.bucket, &first.source));
+        assert_ne!(job.run, first.run);
+        assert!(
+            job.run.starts_with("20251221-import-photos-a-"),
+            "{}",
+            job.run
+        );
+        assert_eq!(job.max_minutes, 600);
+        assert_eq!(subject.to.to_string(), "home-a:buckets.import.start");
+        assert_eq!(subject.change["retry_of"], first.run.as_str());
+        assert_eq!(
+            check_retry(&first, "done", Some(30), &later)
+                .unwrap()
+                .0
+                .max_minutes,
+            30
+        );
+        for status in ["queued", "copying", "paused", "comparing"] {
+            let e = check_retry(&first, status, None, &later).unwrap_err();
+            assert!(e.contains("only an ended run is retried"), "{e}");
+        }
+        assert!(check_retry(&first, "aborted", Some(0), &later).is_err());
     }
 
     #[test]

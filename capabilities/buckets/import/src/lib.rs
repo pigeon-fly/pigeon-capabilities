@@ -12,6 +12,8 @@
 //!   approved time.
 //! - [`slurper`]: Super Slurper's API as data: paths, the create body (`overwrite: false`),
 //!   the job, its progress and logs.
+//! - A retry ([`JobSpec::retry`], `retry_of`): a new run into an earlier run's temporary
+//!   bucket, checked instead of created; Super Slurper copies only what is missing.
 //! - [`Import`]: the run, a [`pigeon_kit::machine::Machine`]: create the bucket, mint the
 //!   job's credentials (a `cloud.tokens` bucket token), start the job, follow it, revoke, and
 //!   compare ([`compare()`], [`Merge`]); it ends with a [`Report`].
@@ -148,6 +150,7 @@ pub fn declaration() -> Declaration {
     .machine(MachineSpec {
         effects: [
             "create_bucket",
+            "check_bucket",
             "mint",
             "start_job",
             "poll",
@@ -185,7 +188,7 @@ pub fn declaration() -> Declaration {
     .tool(
         tool("start")
             .write()
-            .describe("Start an import of a bucket into a temporary bucket of the space.")
+            .describe("Start an import of a bucket into a temporary bucket of the space, or a retry into an earlier run's (retry_of).")
             .input(obj(&["job"])),
     )
     .tool(
@@ -196,7 +199,7 @@ pub fn declaration() -> Declaration {
     )
     .write(
         write("start")
-            .summary("Copy a bucket into a new temporary bucket of the space, within the approved time")
+            .summary("Copy a bucket into a new temporary bucket of the space (or, retrying, into an earlier run's), within the approved time")
             .effects(&[Does::Create, Does::Spend])
             .delegable(DELEGABLE),
     )
@@ -341,6 +344,10 @@ mod tests {
         let job = crate::job::tests::job();
         let asks = [
             Ask::CreateBucket { bucket: "b".into() },
+            Ask::CheckBucket {
+                bucket: "b".into(),
+                run: "r".into(),
+            },
             Ask::Mint {
                 bucket: "b".into(),
                 ttl_ms: 1,

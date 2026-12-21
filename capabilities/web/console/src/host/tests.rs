@@ -172,6 +172,7 @@ fn copy(run: &'static str, status: &'static str) -> copies::CopyRow<'static> {
         run,
         status,
         asked: None,
+        retry_of: None,
         bucket: "pigeon-import-home-a",
         source: "backblaze:home-a photos-a/private/".into(),
         objects: 100,

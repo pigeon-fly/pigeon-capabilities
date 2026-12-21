@@ -16,7 +16,8 @@ use pigeon_spaces_host::Space;
 use pigeon_web_console::host::Who;
 use pigeon_web_console::host::at;
 use pigeon_web_console::host::copies::{
-    COPIES_VIEW, COPY_ABANDON, COPY_CHECK, COPY_COMPARE, COPY_RESUME, COPY_STATUS, COPY_STOP,
+    COPIES_VIEW, COPY_ABANDON, COPY_CHECK, COPY_COMPARE, COPY_RESUME, COPY_RETRY, COPY_STATUS,
+    COPY_STOP,
 };
 use serde_json::{Value, json};
 
@@ -197,6 +198,14 @@ impl Cloud {
                 self.buckets.borrow_mut().push(name);
                 ok(json!({}))
             }
+            w if w.starts_with("GET /r2/buckets/") => {
+                let name = &w["GET /r2/buckets/".len()..];
+                if self.buckets.borrow().iter().any(|b| b == name) {
+                    ok(json!({"name": name}))
+                } else {
+                    refused(404, "The specified bucket does not exist.")
+                }
+            }
             "PUT /slurper/target/connectivity-precheck" => {
                 if self.target_refusals.get() > 0 {
                     self.target_refusals.set(self.target_refusals.get() - 1);
@@ -374,19 +383,26 @@ fn job() -> JobSpec {
         },
         bucket: BUCKET.into(),
         max_minutes: 60,
+        retry_of: None,
     }
 }
 
 /// Keeps the run as an approved start does ([`dispatch`]).
 fn queue(state: &Memory) {
-    let digest = pigeon_kit::Digest::of("subject", &json!({"run": RUN})).to_string();
+    queue_job(state, job());
+}
+
+/// Keeps `job`'s run as an approved start does.
+fn queue_job(state: &Memory, job: JobSpec) {
+    let run = job.run.clone();
+    let digest = pigeon_kit::Digest::of("subject", &json!({"run": run})).to_string();
     let k = Kept {
-        run: RUN.into(),
+        run: run.clone(),
         proposal: "p1".into(),
         approval: "a1".into(),
         key: "a1/d/0".into(),
         subject: digest,
-        job: job(),
+        job,
         approved_by: "owner".into(),
         approved_ms: NOW,
         queued_ms: NOW,
@@ -400,7 +416,7 @@ fn queue(state: &Memory) {
         error: None,
         complete: None,
     };
-    block(put_json(state, &copy_key(RUN), &k)).unwrap();
+    block(put_json(state, &copy_key(&run), &k)).unwrap();
 }
 
 fn at_min(min: i64) -> Env {
@@ -1107,4 +1123,231 @@ fn a_comparison_cut_short_goes_on_from_its_last_saved_page() {
     assert_eq!(w.s3.hosts.borrow().len(), 45 + 40);
     let c = w.report().unwrap().comparison.unwrap();
     assert_eq!((c.source_objects, c.target_objects, c.missing), (40, 40, 0));
+}
+
+const RETRY: &str = "20261221-import-photos-a-d4e5f6";
+
+fn owner() -> Who {
+    Who::Owner(
+        serde_json::from_value(json!({
+            "person": "owner", "credential": "cred-a", "created_ms": NOW,
+            "expires_ms": NOW + 3_600_000, "id_hash": "s1",
+        }))
+        .unwrap(),
+    )
+}
+
+impl World {
+    fn kept_of(&self, run: &str) -> Kept {
+        block(get_json::<_, Kept>(&self.state, &copy_key(run)))
+            .unwrap()
+            .unwrap()
+            .0
+    }
+
+    fn report_of(&self, run: &str) -> Report {
+        block(get_json::<_, Report>(&self.state, &report_key(run)))
+            .unwrap()
+            .unwrap()
+            .0
+    }
+
+    /// The first run, ended done with `b.txt` failed (not copied).
+    fn first_run_short_of_one(&self) {
+        self.cloud.polls.replace(vec![("completed", 3, 2, 0, 1)]);
+        self.cloud.logs.replace(vec![json!({
+            "createdAt": "", "job": "job-1", "logType": "importErrorRetryExhaustion",
+            "message": "throttled", "objectKey": "b.txt"
+        })]);
+        let mut target = self.s3.source.borrow().clone();
+        target.remove("b.txt");
+        *self.s3.target.borrow_mut() = target;
+        queue(&self.state);
+        self.alarm(0);
+        let k = self.kept();
+        assert_eq!((k.status.as_str(), k.complete), ("done", Some(false)));
+    }
+
+    fn retry_asked(&self, body: Value) -> (u16, Value) {
+        let body = serde_json::to_vec(&body).unwrap();
+        let req = Req {
+            method: "POST",
+            path: COPY_RETRY,
+            cookie: None,
+            authorization: None,
+            origin: Some(self.cfg.origin()),
+            body: &body,
+        };
+        match block(self.console().route(&owner(), &req, &at_min(10))) {
+            Some(Reply::Json { status, body, .. }) => (status, body),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+/// Seen live: a first run copied about a million objects with 28% failed. A retry into the same
+/// bucket checks it (never creates it), copies only what is missing, and compares the whole
+/// buckets.
+#[test]
+fn a_retry_fills_the_ended_run_s_bucket_without_creating_it() {
+    let w = World::new();
+    w.first_run_short_of_one();
+    assert_eq!(w.cloud.buckets.borrow().as_slice(), [BUCKET]);
+
+    // The owner's Retry into this bucket: a proposal of the run's job again, under a new run.
+    let (status, body) = w.retry_asked(json!({"run": RUN}));
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["retry_of"], RUN);
+    let id = body["id"].as_str().unwrap().to_owned();
+    let new_run = body["run"].as_str().unwrap().to_owned();
+    assert_ne!(new_run, RUN);
+    let p: Value = block(get_json::<_, Value>(&w.state, &at::proposal(&id)))
+        .unwrap()
+        .unwrap()
+        .0;
+    let change = &p["write"]["bundle"][0]["change"];
+    assert_eq!(change["retry_of"], RUN, "{p}");
+    assert_eq!(change["bucket"], BUCKET);
+    assert_eq!(change["run"], new_run.as_str());
+
+    // Approved and dispatched: the bucket checked, not created; a new job, never overwriting.
+    w.copied();
+    w.cloud.polls.replace(vec![("completed", 3, 1, 2, 0)]);
+    w.cloud.polled.set(0);
+    w.cloud.logs.replace(vec![]);
+    let job: JobSpec = serde_json::from_value(change.clone()).unwrap();
+    queue_job(&w.state, job);
+    let creates = w
+        .cloud
+        .calls
+        .borrow()
+        .iter()
+        .filter(|(c, _)| c == "POST /r2/buckets")
+        .count();
+    w.alarm(11);
+    let calls = w.cloud.calls.borrow().clone();
+    let at_call = |what: &str| calls.iter().rposition(|(c, _)| c.starts_with(what));
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|(c, _)| c == "POST /r2/buckets")
+            .count(),
+        creates,
+        "no bucket created"
+    );
+    assert!(at_call(&format!("GET /r2/buckets/{BUCKET}")) < at_call("POST /slurper/jobs"));
+    assert_eq!(w.cloud.created.borrow().len(), 2);
+    let body = w.cloud.created.borrow()[1].clone();
+    assert_eq!(body["overwrite"], false);
+    assert_eq!(body["target"]["bucket"], BUCKET);
+    let k = w.kept_of(&new_run);
+    assert_eq!(k.status, "done", "{k:?}");
+    assert_eq!(k.complete, Some(true));
+    assert_eq!(k.row().retry_of, Some(RUN));
+    let r = w.report_of(&new_run);
+    assert_eq!(r.retry_of.as_deref(), Some(RUN));
+    assert_eq!(r.bucket, BUCKET);
+    assert!(r.comparison.as_ref().unwrap().same(), "{r:?}");
+    w.all_revoked();
+    // The first run is as it was.
+    assert_eq!(w.kept().status, "done");
+}
+
+/// A retry only ever fills a bucket an earlier import of this space created: the executor
+/// refuses one whose run it does not keep, keeps with another bucket, or that has not ended;
+/// and one whose bucket is gone fails as missing. None starts a job.
+#[test]
+fn a_retry_is_refused_unless_this_space_made_its_bucket_for_that_run() {
+    let refused_with = |prepare: &dyn Fn(&World) -> JobSpec, code: &str, said: &str| {
+        let w = World::new();
+        let job = prepare(&w);
+        let run = job.run.clone();
+        queue_job(&w.state, job);
+        let jobs = w.cloud.created.borrow().len();
+        for m in 20..30 {
+            w.alarm(m);
+        }
+        let k = w.kept_of(&run);
+        assert_eq!(k.status, "failed", "{k:?}");
+        let r = w.report_of(&run);
+        assert_eq!(r.problems.codes(), [code], "{r:?}");
+        let error = k.error.unwrap_or_default();
+        assert!(error.contains(said), "{error}");
+        assert_eq!(w.cloud.created.borrow().len(), jobs, "no job started");
+        // Every token revoked (but the first run's, when it is still under way).
+        if code != "buckets.import.retry" || !said.contains("only an ended") {
+            w.all_revoked();
+        }
+    };
+    // No such run kept here.
+    refused_with(
+        &|w| {
+            w.cloud.buckets.borrow_mut().push(BUCKET.into());
+            job().retry(RETRY, None)
+        },
+        "buckets.import.retry",
+        "no import 20261213-import-photos-a-0a1b2c is kept in rough-pear",
+    );
+    // A run kept here, but into another bucket than the retry names.
+    refused_with(
+        &|w| {
+            w.first_run_short_of_one();
+            let other = "rough-pear-temp-photos-b-2026-12-13";
+            w.cloud.buckets.borrow_mut().push(other.into());
+            let mut j = job().retry(RETRY, None);
+            j.bucket = other.into();
+            j
+        },
+        "buckets.import.retry",
+        "filled rough-pear-temp-photos-a-2026-12-13, not rough-pear-temp-photos-b-2026-12-13",
+    );
+    // A run not ended.
+    refused_with(
+        &|w| {
+            w.cloud.polls.replace(vec![("running", 3, 1, 0, 0)]);
+            queue(&w.state);
+            w.alarm(0);
+            job().retry(RETRY, None)
+        },
+        "buckets.import.retry",
+        "only an ended run is retried",
+    );
+    // The bucket deleted since.
+    refused_with(
+        &|w| {
+            w.first_run_short_of_one();
+            w.cloud.buckets.borrow_mut().clear();
+            job().retry(RETRY, None)
+        },
+        "buckets.import.missing",
+        "is not there",
+    );
+}
+
+#[test]
+fn only_an_ended_run_is_retried_from_the_console() {
+    let w = World::new();
+    w.cloud.polls.replace(vec![("running", 3, 1, 0, 0)]);
+    queue(&w.state);
+    w.alarm(0);
+    let (status, body) = w.retry_asked(json!({"run": RUN}));
+    assert_eq!(status, 409, "{body}");
+    assert!(
+        body.to_string().contains("only an ended run is retried"),
+        "{body}"
+    );
+    let (status, _) = w.retry_asked(json!({"run": "20261213-import-none-000000"}));
+    assert_eq!(status, 404);
+    // A proposer key does not reach it: `pigeon import retry` proposes the write itself.
+    let body = serde_json::to_vec(&json!({"run": RUN})).unwrap();
+    let req = Req {
+        method: "POST",
+        path: COPY_RETRY,
+        cookie: None,
+        authorization: None,
+        origin: None,
+        body: &body,
+    };
+    let r = block(w.console().route(&cli(), &req, &at_min(1)));
+    assert!(!matches!(r, Some(Reply::Json { status: 200, .. })), "{r:?}");
 }

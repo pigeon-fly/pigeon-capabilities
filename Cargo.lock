@@ -502,7 +502,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-import"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "pigeon-buckets",
  "pigeon-kit",
@@ -1381,7 +1381,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.11.2"
+version = "0.11.3"
 dependencies = [
  "base64",
  "hex",

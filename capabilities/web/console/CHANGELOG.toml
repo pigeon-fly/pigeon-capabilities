@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.11.3"
+summary = "Imports: an ended run's view (done, failed or aborted) offers Retry into this bucket (`data-copy-retry`), posting `{run}` to `COPY_RETRY` (`/_pigeon/console/imports/retry`, `CopyRetry { run, max_minutes, reason }`), where the host proposes the run's job again under a new run id into the same temporary bucket (`buckets.import` 0.1.8 `retry_of`) for the passkey; `may_retry`. A retry's view says which run it retries (`CopyRow::retry_of`, Retry of); its first status may be `checking` (its bucket checked, not created), which `may_stop` takes. A copy not whole now points at the retry. Additive."
+
+[[entry]]
 version = "0.11.2"
 summary = "Approve all: Waiting for you gains an Approve all button, shown while a card waits. A confirm lists each card (space, id, digest, expiry); `approve-all/begin` takes the list and asks one passkey for exactly it, `approve-all/finish` answers each card approved, skipped or failed, with why. Local approve buttons carry `data-digest`. Additive."
 

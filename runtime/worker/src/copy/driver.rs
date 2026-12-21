@@ -20,6 +20,9 @@
 //!   alarm lists at most [`LIST_PAGES_MAX`] pages of a run, then wakes at once for the rest. A
 //!   bucket's creation is marked before it is asked, so one asked again after a lost isolate
 //!   takes the bucket it made.
+//! - **A retry's bucket** (`check_bucket`): refused unless this space keeps the ended run it
+//!   retries with that same bucket ([`Console::retry_owned`]), then read on Cloudflare's API
+//!   with the alarm's account token (`GET /r2/buckets/<bucket>`): there, `done`; 404, `missing`.
 
 use std::collections::BTreeMap;
 
@@ -461,6 +464,19 @@ impl<H: Http, F: Fetch> Cf<'_, H, F> {
                     Err(e) => failed(e),
                 }
             }
+            Ask::CheckBucket { bucket, .. } => {
+                let req = Request::new(
+                    CfMethod::Get,
+                    format!("/accounts/{a}/r2/buckets/{bucket}"),
+                    Body::None,
+                );
+                match self.send_api(k, &req).await {
+                    Ok(r) if (200..300).contains(&r.status) => Outcome::Reply(Done::Done),
+                    Ok(r) if r.status == 404 => Outcome::Answer(Answer::Missing),
+                    Ok(r) => failed(said("the bucket's check", &r)),
+                    Err(e) => failed(e),
+                }
+            }
             Ask::Mint { bucket, ttl_ms } => match self.bucket_token(k, bucket, *ttl_ms).await {
                 Ok((id, expires_on, value)) => {
                     self.values.insert(id.clone(), value);
@@ -847,6 +863,14 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                         break;
                     }
                     outcome = Some(match &ask {
+                        // A retry's bucket: first, whether this space made it for that run.
+                        Some(a @ Ask::CheckBucket { bucket, run }) => {
+                            match self.retry_owned(k, bucket, run).await {
+                                Ok(None) => cf.answer(k, a, made).await,
+                                Ok(Some(reason)) => Outcome::Answer(Answer::Refused { reason }),
+                                Err(e) => failed(e),
+                            }
+                        }
                         Some(a) => cf.answer(k, a, made).await,
                         None => Outcome::Reply(Done::Done),
                     });
@@ -909,6 +933,49 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 .unwrap_or_default()
         );
         Ok((wake, line))
+    }
+
+    /// Whether run `k` may retry into `bucket`: it is a retry of `run` into that bucket, and
+    /// this space keeps run `run`, ended, of this space, with that same bucket. None when it
+    /// may; else why not.
+    pub async fn retry_owned(
+        &self,
+        k: &Kept,
+        bucket: &str,
+        run: &str,
+    ) -> Result<Option<String>, String> {
+        let space = &self.cfg.space;
+        if k.job.retry_of.as_deref() != Some(run) || k.job.bucket != bucket {
+            return Ok(Some(format!(
+                "run {} does not retry run {run} into {bucket}",
+                k.run
+            )));
+        }
+        if !pigeon_buckets_import::valid_run(run) || run == k.run {
+            return Ok(Some(format!("{run} is not another run's id")));
+        }
+        let Some((earlier, _)) = get_json::<S, Kept>(self.state, &copy_key(run)).await? else {
+            return Ok(Some(format!("no import {run} is kept in {space}")));
+        };
+        if earlier.job.space != *space {
+            return Ok(Some(format!(
+                "import {run} copied for {}, not {space}",
+                earlier.job.space
+            )));
+        }
+        if earlier.job.bucket != bucket {
+            return Ok(Some(format!(
+                "import {run} filled {}, not {bucket}",
+                earlier.job.bucket
+            )));
+        }
+        if !earlier.ended() {
+            return Ok(Some(format!(
+                "import {run} is {}: only an ended run is retried",
+                earlier.status
+            )));
+        }
+        Ok(None)
     }
 
     async fn hold(&self, run: &str, m: &Import, pending: &Option<String>) -> Result<(), String> {

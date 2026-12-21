@@ -10,6 +10,11 @@ pub const JOB: Code = Code::new("buckets.import.job");
 pub const NAME: Code = Code::new("buckets.import.name");
 /// The temporary bucket already exists: it is created, never reused.
 pub const EXISTS: Code = Code::new("buckets.import.exists");
+/// A retry's temporary bucket is not there (deleted since its run).
+pub const MISSING: Code = Code::new("buckets.import.missing");
+/// A retry's temporary bucket is not one an earlier import of this space created: the host
+/// keeps no ended run `retry_of` of the space with that bucket.
+pub const RETRY: Code = Code::new("buckets.import.retry");
 /// Super Slurper refused or answered what this version cannot read.
 pub const SLURPER: Code = Code::new("buckets.import.slurper");
 /// The job's approved time ran out before it completed.
@@ -28,6 +33,11 @@ pub const ALL: &[(Code, &str)] = &[
     (JOB, "A job is not well formed."),
     (NAME, "No temporary bucket's name can be made."),
     (EXISTS, "The temporary bucket already exists."),
+    (MISSING, "A retry's temporary bucket is not there."),
+    (
+        RETRY,
+        "A retry's bucket is not one an earlier import of the space created.",
+    ),
     (
         SLURPER,
         "Super Slurper refused, or answered what this version cannot read.",

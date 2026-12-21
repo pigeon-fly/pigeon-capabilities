@@ -1,0 +1,6 @@
+summary = "A retry under the run id it retries is refused."
+tool = "start"
+input = { job = { run = "20261213-import-home-a-photos-a-0a1b2c", space = "home-a", source = { account = "backblaze:home-a", endpoint = "https://s3.eu-central-003.backblazeb2.com", bucket = "photos-a" }, bucket = "home-a-temp-photos-a-2026-12-13", max_minutes = 2880, retry_of = "20261213-import-home-a-photos-a-0a1b2c" } }
+
+[expect]
+problems = ["buckets.import.job"]
