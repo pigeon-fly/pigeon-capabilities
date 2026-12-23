@@ -199,6 +199,8 @@ struct B2<'c> {
     made: RefCell<u32>,
     /// Keys whose HEAD B2 refuses, `403` with its error headers, so many times.
     head_refusals: RefCell<BTreeMap<String, u32>>,
+    /// Single PUTs B2 answers `503 SlowDown` (with `Retry-After: 20`), so many more times.
+    slow_puts: RefCell<u32>,
 }
 
 impl<'c> B2<'c> {
@@ -213,6 +215,7 @@ impl<'c> B2<'c> {
             headers: RefCell::default(),
             made: RefCell::new(0),
             head_refusals: RefCell::default(),
+            slow_puts: RefCell::new(0),
         }
     }
 
@@ -362,6 +365,15 @@ impl Web for B2<'_> {
                 let up = ups.get_mut(&q["uploadId"]).expect("an upload");
                 up.1.insert(n, body.len());
                 Ok(reply(200, &[("etag", &format!("\"p{n}\""))], ""))
+            }
+            "PUT" if *self.slow_puts.borrow() > 0 => {
+                *self.slow_puts.borrow_mut() -= 1;
+                Ok(reply(
+                    503,
+                    &[("retry-after", "20")],
+                    "<Error><Code>SlowDown</Code><Message>Your account has made too many \
+                     requests; try again later.</Message></Error>",
+                ))
             }
             "PUT" => {
                 let sha = header(headers, "x-amz-meta-sha256").map(str::to_owned);
@@ -771,6 +783,44 @@ fn a_head_batch_b2_keeps_refusing_fails_its_keys_and_the_run_goes_on() {
         "{k:?}"
     );
     assert_eq!(k.figures.copied, 2);
+}
+
+/// 0.21.10: B2 answering puts `503 SlowDown` (with `Retry-After`) five times: each is waited
+/// out by an alarm, at least its `Retry-After`, never a failed try; every object is copied and
+/// the throttles are counted in the report and the run's figures.
+#[test]
+fn puts_b2_throttles_are_waited_out_by_alarms_not_failed() {
+    let c = clock();
+    let w = World::new(&c, &[("a.txt", 10), ("b/c.jpg", 300)]);
+    *w.b2.slow_puts.borrow_mut() = 5;
+    queue(&w.state, &ExportForm::default(), "run-a");
+    let mut waits = Vec::new();
+    for _ in 0..50 {
+        match w.alarm_with(keys(), "") {
+            None => break,
+            Some(at) => {
+                let now = c.now_ms();
+                if at > now + 1_000 {
+                    waits.push(at - now);
+                }
+                *c.0.borrow_mut() = at.max(now);
+            }
+        }
+    }
+    let k = w.kept("run-a");
+    assert_eq!(k.status, "done", "{k:?}");
+    assert_eq!(k.complete, Some(true));
+    assert_eq!((k.figures.copied, k.figures.failed), (2, 0));
+    assert_eq!(k.figures.throttled, 5);
+    assert_eq!(waits.len(), 5, "{waits:?}");
+    assert!(
+        waits.iter().all(|w| (20_000..=120_000).contains(w)),
+        "{waits:?}"
+    );
+    let r = w.report("run-a");
+    assert_eq!(r.counts.throttled, 5);
+    assert!(r.counts.throttle_ms >= 100_000, "{r:?}");
+    assert_eq!(w.summary("run-a").counts.throttled, 5);
 }
 
 #[test]

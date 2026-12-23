@@ -27,7 +27,9 @@
 //! apart) or does not verify is counted `failed` with its reason; its multipart upload, if not
 //! completed, is aborted. A HEAD batch of the walk that keeps failing counts each of its keys
 //! `failed` and the walk goes on, up to [`HEAD_FAILS_MAX`] such batches in a row, which fail
-//! the run.
+//! the run. A throttle (`buckets.s3.slow_down`: B2's `503 SlowDown`, a `429`) is not a failed
+//! try: it is waited out ([`pigeon_buckets_s3::throttle_wait`], up to [`THROTTLE_TRIES`] in a
+//! row before it counts as one), counted in [`Counts::throttled`].
 //!
 //! **Budgets and time.** Before each copy the run checks the approved writes and bytes; before
 //! each decision, the approved time ([`JobSpec::stop_at_ms`]). Past any of them it stops,
@@ -63,6 +65,10 @@ use crate::job::{DestSpec, JobSpec, Resume, Shard, SourceSpec};
 pub const ATTEMPTS: u32 = 3;
 /// The pause before each retry, by retry.
 pub const BACKOFF_MS: [u64; 2] = [1_000, 10_000];
+/// Throttled tries of one effect in a row (`buckets.s3.slow_down`) waited out before they
+/// count as one of its [`ATTEMPTS`] (0.1.3): each waits [`pigeon_buckets_s3::throttle_wait`]
+/// (2 s doubling to 120 s, jittered, or the answer's `Retry-After` to 300 s).
+pub const THROTTLE_TRIES: u32 = 12;
 /// The largest object copied by one PUT: 16 MiB. Larger ones go in parts.
 pub const SINGLE_MAX: u64 = 16 * 1024 * 1024;
 /// Keys a listing page asks for.
@@ -356,6 +362,17 @@ pub struct Counts {
     pub parts: u64,
     /// Writes the destination refused as existing (`412`), each HEADed again.
     pub raced: u64,
+    /// Tries B2 answered with a throttle (`503 SlowDown`, `429`), each waited out and asked
+    /// again without counting as a failed try; and the milliseconds of those waits. Left out
+    /// while 0, and 0 in a record from before.
+    #[serde(default, skip_serializing_if = "is_zero64")]
+    pub throttled: u64,
+    #[serde(default, skip_serializing_if = "is_zero64")]
+    pub throttle_ms: u64,
+}
+
+fn is_zero64(n: &u64) -> bool {
+    *n == 0
 }
 
 /// A key the destination holds at another size.
@@ -564,6 +581,10 @@ pub struct Export {
     pub problems: Problems,
     #[serde(default)]
     pub attempt: u32,
+    /// Throttled tries in a row of the effect in hand ([`THROTTLE_TRIES`]), not counted in
+    /// `attempt`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub throttles: u32,
     /// The walk's HEAD batches that failed in a row ([`HEAD_FAILS_MAX`]).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub head_fails: u32,
@@ -615,6 +636,7 @@ impl Export {
             notes: Vec::new(),
             problems: Problems::new(),
             attempt: 0,
+            throttles: 0,
             head_fails: 0,
             stopping: false,
             stop_after_abort: None,
@@ -665,10 +687,20 @@ impl Export {
             unit: "objects".into(),
             done: c.copied + c.same + c.conflict + c.failed + c.would_copy,
             total: None,
-            label: if self.job.dry_run {
-                format!("{} would copy, {} already there", c.would_copy, c.same)
-            } else {
-                format!("{} copied, {} already there", c.copied, c.same)
+            label: {
+                let mut l = if self.job.dry_run {
+                    format!("{} would copy, {} already there", c.would_copy, c.same)
+                } else {
+                    format!("{} copied, {} already there", c.copied, c.same)
+                };
+                if c.throttled > 0 {
+                    l.push_str(&format!(
+                        ", throttled {} times ({} s waited)",
+                        c.throttled,
+                        c.throttle_ms / 1000
+                    ));
+                }
+                l
             },
         }
     }
@@ -1393,14 +1425,6 @@ impl Export {
 
     /// An effect failed: asked again after a pause, then given up on as the phase says.
     fn failed(&mut self, env: &Env, asked: &[Effect], problems: Problems) -> Next {
-        self.attempt += 1;
-        if self.attempt < ATTEMPTS {
-            let i = usize::try_from(self.attempt - 1).unwrap_or(0);
-            return self.ask(vec![Effect::Common(Common::Sleep {
-                ms: BACKOFF_MS[i.min(BACKOFF_MS.len() - 1)],
-            })]);
-        }
-        self.attempt = 0;
         let what = asked
             .iter()
             .find_map(|e| match e {
@@ -1408,6 +1432,40 @@ impl Export {
                 Effect::Common(_) => None,
             })
             .unwrap_or("effect");
+        let throttled = pigeon_buckets_s3::throttled(&problems);
+        let label = |m: &Export| {
+            format!(
+                "buckets.export.throttle:{what}:{}:{}:{}:{}",
+                m.after.as_deref().unwrap_or_default(),
+                m.counts.listed,
+                m.attempt,
+                m.throttles
+            )
+        };
+        if let Some(hint) = throttled {
+            if self.throttles < THROTTLE_TRIES {
+                self.throttles += 1;
+                let ms = pigeon_buckets_s3::throttle_wait(env, &label(self), self.throttles, hint);
+                self.counts.throttled = self.counts.throttled.saturating_add(1);
+                self.counts.throttle_ms = self.counts.throttle_ms.saturating_add(ms);
+                return self.ask(vec![Effect::Common(Common::Sleep { ms })]);
+            }
+            // Its throttled tries spent: the try counts, and its throttles start again.
+            self.throttles = 0;
+        }
+        self.attempt += 1;
+        if self.attempt < ATTEMPTS {
+            let i = usize::try_from(self.attempt - 1).unwrap_or(0);
+            let ms = match throttled {
+                Some(hint) => {
+                    pigeon_buckets_s3::throttle_wait(env, &label(self), THROTTLE_TRIES, hint)
+                }
+                None => BACKOFF_MS[i.min(BACKOFF_MS.len() - 1)],
+            };
+            return self.ask(vec![Effect::Common(Common::Sleep { ms })]);
+        }
+        self.attempt = 0;
+        self.throttles = 0;
         let said = said(&problems);
         match self.phase {
             Phase::CheckingKey => {
@@ -1557,6 +1615,7 @@ impl Export {
             return self.failed(env, &asked, problems);
         }
         self.attempt = 0;
+        self.throttles = 0;
         let first = asked.iter().find_map(|e| match e {
             Effect::Ask(a) => Some(a.clone()),
             Effect::Common(_) => None,

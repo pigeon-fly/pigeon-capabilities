@@ -446,6 +446,10 @@ struct FakeS3 {
     latency: RefCell<Option<Latency>>,
     /// A range from this offset answers `503 SlowDown` this many more times.
     slow_down: RefCell<BTreeMap<usize, u32>>,
+    /// And with this `Retry-After`.
+    retry_after: RefCell<Option<String>>,
+    /// A range from this offset answers `500 InternalError` this many more times.
+    flaky: RefCell<BTreeMap<usize, u32>>,
     /// The test clock, which a pause moves on, and each pause taken.
     clock: Rc<Cell<i64>>,
     pauses: RefCell<Vec<u64>>,
@@ -582,7 +586,14 @@ impl FakeS3 {
         }
         if let Some(n) = self.slow_down.borrow_mut().get_mut(&a).filter(|n| **n > 0) {
             *n -= 1;
-            return (503, b"<Error><Code>SlowDown</Code></Error>".to_vec());
+            return (
+                503,
+                b"<Error><Code>SlowDown</Code><Message>Your account has made too many requests; try again later.</Message></Error>".to_vec(),
+            );
+        }
+        if let Some(n) = self.flaky.borrow_mut().get_mut(&a).filter(|n| **n > 0) {
+            *n -= 1;
+            return (500, b"<Error><Code>InternalError</Code></Error>".to_vec());
         }
         if a >= bytes.len() {
             return (416, Vec::new());
@@ -628,6 +639,17 @@ impl Fetch for FakeS3 {
             .map(|(_, v)| v.as_str());
         self.flight.through().await;
         Ok(self.get(&decode(key), range))
+    }
+
+    async fn send_with_retry(
+        &self,
+        req: &pigeon_buckets_s3::Request,
+    ) -> Result<(u16, Vec<u8>, Option<String>), String> {
+        let (status, body) = self.send(req).await?;
+        let retry = (status == 503)
+            .then(|| self.retry_after.borrow().clone())
+            .flatten();
+        Ok((status, body, retry))
     }
 
     async fn pause(&self, ms: u64) {
@@ -4008,16 +4030,16 @@ fn an_object_too_slow_for_an_alarm_goes_on_across_alarms() {
     );
 }
 
-/// V11: a range that fails twice (`503 SlowDown`) and then answers is read again in place,
-/// paused a quarter of a second then five: the object is staged and put without starting
-/// again.
+/// V11: a range that fails twice (`500`) and then answers is read again in place, paused a
+/// quarter of a second then five: the object is staged and put without starting again. (A
+/// `503 SlowDown` was so before 0.21.10; a throttle now goes back to the run, below.)
 #[test]
 fn a_range_failing_twice_is_read_again_in_place() {
     let world = World::new(&source());
     let key = format!("{PREFIX}e.bin");
     let bytes = large(3 * 1024, 5);
     world.s3.put(&key, &bytes);
-    world.s3.slow_down.borrow_mut().insert(2048, 2);
+    world.s3.flaky.borrow_mut().insert(2048, 2);
     world.queue(&job("run-1"), &Budget::default());
     let host = small_parts(&world, &world.scratch);
     block(host.start("run-1")).unwrap();
@@ -4030,6 +4052,140 @@ fn a_range_failing_twice_is_read_again_in_place() {
     assert_eq!(reads.iter().filter(|a| **a == 2048).count(), 3, "{reads:?}");
     let o = world.content.objects.borrow()[&blob_key(&sha256_hex(&bytes)).unwrap()].clone();
     assert_eq!(o.bytes, bytes);
+}
+
+/// 0.21.10: a range of a large object throttled (`503 SlowDown`) twice is not read again in
+/// place: the stage gives the throttle back to the run, keeping what it read, and the run
+/// waits it out by an alarm; the object goes on from where it was, never failed.
+#[test]
+fn a_throttled_range_goes_back_to_the_run_and_the_stage_goes_on() {
+    let world = World::new(&source());
+    let key = format!("{PREFIX}e.bin");
+    let bytes = large(3 * 1024, 5);
+    world.s3.put(&key, &bytes);
+    world.s3.slow_down.borrow_mut().insert(2048, 2);
+    world.queue(&job("run-1"), &Budget::default());
+    let host = small_parts(&world, &world.scratch);
+    block(host.start("run-1")).unwrap();
+    world.drive(&host, "run-1");
+    assert_eq!(world.status("run-1"), Status::Done);
+    let r = report(&world, "run-1");
+    assert_eq!(r["counters"]["uploaded"], 1, "{r}");
+    assert_eq!(r["counters"]["failed"], 0, "{r}");
+    assert_eq!(r["timings"]["throttled"], 2, "{r}");
+    assert!(
+        world.s3.pauses.borrow().is_empty(),
+        "no wait in the isolate"
+    );
+    let reads = ranges_of(&world, &key);
+    assert_eq!(reads.iter().filter(|a| **a == 0).count(), 1, "{reads:?}");
+    assert_eq!(reads.iter().filter(|a| **a == 2048).count(), 3, "{reads:?}");
+    let o = world.content.objects.borrow()[&blob_key(&sha256_hex(&bytes)).unwrap()].clone();
+    assert_eq!(o.bytes, bytes);
+}
+
+/// Steps `run` by its alarms until it ends: each wait between them longer than a second (a
+/// `sleep` the run asked, which ended its slice and set the alarm).
+fn alarm_waits<O: Objects, I: Imported>(
+    world: &World,
+    host: &Host<'_, MemDb, Memory, MemContent, FakeS3, TestClock, O, I>,
+    run: &str,
+) -> Vec<i64> {
+    let mut waits = Vec::new();
+    for _ in 0..1000 {
+        let next = block(host.alarm()).unwrap();
+        let now = world.clock.0.get();
+        if !matches!(world.status(run), Status::Running) {
+            return waits;
+        }
+        assert_eq!(
+            world.db.row(run).unwrap().unwrap().wake_ms.is_some(),
+            next > now
+        );
+        if next > now + 1000 {
+            waits.push(next - now);
+        }
+        world.clock.0.set(now.max(next));
+    }
+    panic!("run {run} did not end");
+}
+
+/// 0.21.10: an object whose reads B2 answers `503 SlowDown` four times, then reads: each
+/// throttle is waited out by an alarm (its slice ended, its wake time set, no wait in the
+/// isolate), at least its `Retry-After`; the object is uploaded, not failed, and the
+/// throttles counted apart in the run's record and its status line.
+#[test]
+fn a_throttled_source_is_waited_out_by_alarms_and_never_failed() {
+    let world = World::new(&source());
+    let key = format!("{PREFIX}t.txt");
+    world.s3.put(&key, b"read once the source lets us");
+    world.s3.slow_down.borrow_mut().insert(0, 4);
+    *world.s3.retry_after.borrow_mut() = Some("30".into());
+    world.queue(&job("run-1"), &Budget::default());
+    let host = small_parts(&world, &world.scratch);
+    block(host.start("run-1")).unwrap();
+    let waits = alarm_waits(&world, &host, "run-1");
+    assert_eq!(world.status("run-1"), Status::Done);
+    assert_eq!(waits.len(), 4, "{waits:?}");
+    assert!(
+        waits.iter().all(|w| (29_000..=120_000).contains(w)),
+        "{waits:?}"
+    );
+    assert!(world.s3.pauses.borrow().is_empty());
+    let r = report(&world, "run-1");
+    assert_eq!(r["counters"]["uploaded"], 1, "{r}");
+    assert_eq!(r["counters"]["failed"], 0, "{r}");
+    let t = world.queued("run-1").timings.expect("timings kept");
+    assert_eq!(t.throttled, 4);
+    assert!(t.throttle_ms >= 4 * 30_000, "{t:?}");
+    assert_eq!(t.problems.get("buckets.s3.slow_down"), Some(&4));
+    let text = pigeon_web_console::host::imports::retries_text(&t).unwrap();
+    assert!(text.contains("throttled 4 times"), "{text}");
+    assert!(text.contains("SlowDown"), "{text}");
+}
+
+/// A `Retry-After` past five minutes is waited five minutes.
+#[test]
+fn a_long_retry_after_is_capped() {
+    let world = World::new(&source());
+    world.s3.put(&format!("{PREFIX}t.txt"), b"later");
+    world.s3.slow_down.borrow_mut().insert(0, 1);
+    *world.s3.retry_after.borrow_mut() = Some("3600".into());
+    world.queue(&job("run-1"), &Budget::default());
+    let host = small_parts(&world, &world.scratch);
+    block(host.start("run-1")).unwrap();
+    let waits = alarm_waits(&world, &host, "run-1");
+    assert_eq!(world.status("run-1"), Status::Done);
+    assert_eq!(waits.len(), 1, "{waits:?}");
+    assert!((299_000..=300_000).contains(&waits[0]), "{waits:?}");
+}
+
+/// A source that never stops throttling: each object is recorded failed after its tries
+/// (`ATTEMPTS × THROTTLE_TRIES` throttles), the run slowed to its pace, and it ends done.
+#[test]
+fn an_object_throttled_without_end_is_recorded_failed() {
+    let world = World::new(&source());
+    for (k, b) in [("a", "one"), ("b", "two"), ("c", "three")] {
+        world.s3.put(&format!("{PREFIX}{k}.txt"), b.as_bytes());
+    }
+    // Every object's read throttled (the fake throttles by offset): all three end failed.
+    world.s3.slow_down.borrow_mut().insert(0, u32::MAX);
+    world.queue(&job("run-1"), &Budget::default());
+    let host = small_parts(&world, &world.scratch);
+    block(host.start("run-1")).unwrap();
+    let waits = alarm_waits(&world, &host, "run-1");
+    assert_eq!(world.status("run-1"), Status::Done);
+    let r = report(&world, "run-1");
+    assert_eq!(r["counters"]["failed"], 3, "{r}");
+    let throttled = r["timings"]["throttled"].as_u64().unwrap();
+    assert_eq!(
+        throttled,
+        3 * u64::from(pigeon_buckets_hydrate::ATTEMPTS * pigeon_buckets_hydrate::THROTTLE_TRIES),
+        "{r}"
+    );
+    assert!(!waits.is_empty());
+    assert!(r["timings"]["pace_ms"].as_u64().unwrap() > 0, "{r}");
+    assert!(world.s3.pauses.borrow().is_empty());
 }
 
 /// V12: an alarm begun and dropped (its isolate lost, waiting on the source): the next one

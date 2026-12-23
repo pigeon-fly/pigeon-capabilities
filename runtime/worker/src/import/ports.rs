@@ -350,6 +350,15 @@ impl Objects for NoObjects {
 #[allow(async_fn_in_trait)]
 pub trait Fetch {
     async fn send(&self, req: &pigeon_buckets_s3::Request) -> Result<(u16, Vec<u8>), String>;
+    /// [`Fetch::send`], with the answer's `Retry-After` header when it sends one (a
+    /// throttle's wait, 0.21.10). A fetch that reads no headers answers none.
+    async fn send_with_retry(
+        &self,
+        req: &pigeon_buckets_s3::Request,
+    ) -> Result<(u16, Vec<u8>, Option<String>), String> {
+        let (status, body) = self.send(req).await?;
+        Ok((status, body, None))
+    }
     /// Waits `ms` before a ranged read is tried again (0.13.3). No request.
     async fn pause(&self, ms: u64);
 }

@@ -13,12 +13,17 @@
 //!   [`parse_initiate_multipart`], [`parse_complete_multipart`] (an `<Error>` with status 200
 //!   is an error), [`parse_list_parts`], [`etag_of`].
 //! - [`Source`]: a run's bucket and prefix; [`narrow`] and [`probe_in_scope`].
+//! - Throttles ([`throttle`], 0.1.4): [`answer_problem`] makes an answer that asks for fewer
+//!   requests (`503 SlowDown`, `429`, …) a `buckets.s3.slow_down` problem carrying its
+//!   `Retry-After`, any other a `buckets.s3.answer` one; [`throttled`] tells them apart, and
+//!   [`throttle_wait`] is the patient wait before a throttled try is asked again.
 #![forbid(unsafe_code)]
 
 pub mod codes;
 pub mod request;
 pub mod sign;
 pub mod source;
+pub mod throttle;
 pub mod xml;
 
 pub use request::{
@@ -32,6 +37,11 @@ pub use sign::{
     object_path, presign_get, presign_url, query_string, sha256_hex, sign, uri_encode,
 };
 pub use source::{MAX_PREFIX, Source, narrow, probe_in_scope, valid_prefix};
+pub use throttle::{
+    RETRY_AFTER_MAX_MS, THROTTLE_BASE_MS, THROTTLE_CAP_MS, THROTTLE_CODES, THROTTLE_HINT_MAX_MS,
+    THROTTLE_MIN_MS, answer_problem, is_throttle, retry_after_ms, throttle_or_answer,
+    throttle_wait, throttled,
+};
 pub use xml::{
     Part, Parts, decode_numeric_refs, escape, etag_of, parse_complete_multipart, parse_error,
     parse_head_object, parse_http_date, parse_initiate_multipart, parse_list_buckets,
@@ -122,7 +132,12 @@ pub fn declaration() -> Declaration {
     )
     .placement(Placement::Inline);
     for (c, summary) in codes::ALL {
-        d = d.problem(code(c.clone()).summary(*summary));
+        let spec = code(c.clone()).summary(*summary);
+        d = d.problem(if *c == codes::SLOW_DOWN {
+            spec.retry()
+        } else {
+            spec
+        });
     }
     d
 }

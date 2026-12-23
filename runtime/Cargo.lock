@@ -1035,7 +1035,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-export"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "pigeon-buckets",
  "pigeon-buckets-backblaze",
@@ -1049,7 +1049,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-hydrate"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "pigeon-buckets",
  "pigeon-buckets-s3",
@@ -1087,7 +1087,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-s3"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "hex",
  "hmac",
@@ -1170,7 +1170,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-content-manifest"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "pigeon-content",
  "pigeon-content-archive",
@@ -1410,7 +1410,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.21.9"
+version = "0.21.10"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1476,7 +1476,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.21.9"
+version = "0.21.10"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -1687,7 +1687,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.11.3"
+version = "0.11.4"
 dependencies = [
  "hex",
  "pigeon-approvals",

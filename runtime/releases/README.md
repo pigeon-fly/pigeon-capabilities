@@ -323,6 +323,12 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   0.1.3), and every request to a bucket provider goes `cache: 'no-store'`, so B2 no longer
   refuses reads whose `Range` Cloudflare dropped; an export's HEAD batch that keeps failing
   counts its keys failed and the shard goes on (`buckets.export` 0.1.2), 5 in a row failing it.
+- 0.21.10 plans from 0.19.0 through 0.21.9 and itself (no planning crate changed since 0.21.9:
+  no binding, class or migration). A source's throttling (B2's `503 SlowDown`, any `503` or
+  `429`) is a `buckets.s3.slow_down` problem with its `Retry-After` (`buckets.s3` 0.1.4), waited
+  out patiently by alarms and slowing the shard instead of failing objects (`buckets.hydrate`
+  0.5.5: jittered backoff 2 s to 2 min, 12 throttles before a try counts; `buckets.export`
+  0.1.3 likewise for B2), and counted apart in a run's timings (`content.manifest` 0.1.6).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -408,3 +414,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.21.7 | `sha256:995e55b3905dae2aa77374ec5c228a898bb4cc95502ba5df71152b26600b59a7` |
 | 0.21.8 | `sha256:4b8e00a9f5dce41f7f4aff68ccedf630e4770b610e2b1692f58cc93df9b650ef` |
 | 0.21.9 | `sha256:2d952d0fb3a4b27ac13cdd83325c51398d9f01d847ae393154bebe475feb33f2` |
+| 0.21.10 | `sha256:64c60793f0be5fada4aca1c7e0715eb4e51ba2454c56bb90ce2dde96750b1e23` |

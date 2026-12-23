@@ -1180,3 +1180,295 @@ fn a_schema_three_run_resumes_at_schema_four() {
     let walking = read(include_str!("../fixtures/snapshots/0.4.0/walking.snap"));
     assert!(Run::<Import>::resume(walking).is_ok());
 }
+
+// Throttles (0.5.5): a source that answers `503 SlowDown` is waited out, not failed.
+
+use pigeon_buckets_hydrate::{
+    ATTEMPTS, PACE_EASE_AFTER, PACE_FIRST_MS, PACE_MAX_MS, Pace, THROTTLE_CAP_MS,
+    THROTTLE_HINT_MAX_MS, THROTTLE_MIN_MS, THROTTLE_TRIES, throttle_wait,
+};
+
+const SLOW_DOWN_XML: &str = "<Error><Code>SlowDown</Code><Message>Your account has made too many requests; try again later.</Message></Error>";
+
+fn slow_down(retry_after: Option<&str>) -> Outcome {
+    Outcome::Reply(Reply::Failed {
+        problems: pigeon_kit::Problems::one(pigeon_buckets_s3::answer_problem(
+            503,
+            SLOW_DOWN_XML,
+            retry_after,
+            0,
+        )),
+    })
+}
+
+/// What a throttled run did: its receipt, the sleeps it asked, its machine at the end, and
+/// the most stages it had asked at once after its first throttle.
+struct Throttled {
+    report: pigeon_content_manifest::Report,
+    sleeps: Vec<u64>,
+    machine: Import,
+    peak_pace: u64,
+}
+
+/// Runs `job` of `width` over `fake`, each effect answered by `throttle` when it says so (with
+/// how many times that ask was answered before), else by the fake. Time moves on by each sleep
+/// asked, and by 100 ms each round of the window.
+fn drive_throttled(
+    fake: &mut Fake,
+    width: u32,
+    mut throttle: impl FnMut(&Ask, u32) -> Option<Outcome>,
+) -> Throttled {
+    let mut env = Env::test();
+    let mut m = Import::load(json!({ "job": job() })).expect("a start");
+    m.set_width(width);
+    let mut run = Run::start(m, RUN, &env);
+    let mut outcome = None;
+    let mut seen: BTreeMap<String, u32> = BTreeMap::new();
+    let mut sleeps = Vec::new();
+    let mut peak_pace = 0;
+    let mut answer = |fake: &mut Fake, ask: &Ask| {
+        let n = seen.entry(format!("{ask:?}")).or_default();
+        let o = throttle(ask, *n).unwrap_or_else(|| fake.answer(ask));
+        *n += 1;
+        o
+    };
+    for _ in 0..200_000 {
+        peak_pace = peak_pace.max(run.machine.pace.ms);
+        match run.step(&env, outcome.take()) {
+            Step::Done(report) => {
+                return Throttled {
+                    report,
+                    sleeps,
+                    machine: run.machine,
+                    peak_pace,
+                };
+            }
+            Step::Wait => panic!("the run waits"),
+            Step::Do(keyed) => {
+                let effects: Vec<Effect> = keyed.into_iter().map(|k| k.effect).collect();
+                if run.machine.in_window() {
+                    let each = effects
+                        .into_iter()
+                        .map(|e| {
+                            let Effect::Ask(ask) = e else { panic!("{e:?}") };
+                            Answered {
+                                outcome: answer(fake, &ask),
+                                ask,
+                            }
+                        })
+                        .collect();
+                    env = env.with_now(env.now_ms + 100);
+                    outcome = Some(Outcome::Answer(Answer::Each { each }));
+                    continue;
+                }
+                let mut last = Outcome::Reply(Reply::Done);
+                for e in &effects {
+                    match e {
+                        Effect::Common(Common::Sleep { ms }) => {
+                            sleeps.push(*ms);
+                            env = env.with_now(env.now_ms + i64::try_from(*ms).expect("present"));
+                        }
+                        Effect::Ask(ask) => {
+                            let o = answer(fake, ask);
+                            if !matches!(o, Outcome::Reply(Reply::Done)) {
+                                last = o;
+                            }
+                        }
+                        Effect::Common(_) => {}
+                    }
+                }
+                outcome = Some(last);
+            }
+        }
+    }
+    panic!("the run did not end");
+}
+
+/// Each object's stage answered `503 SlowDown` five times, then read: every object is
+/// uploaded, none failed; the throttles are counted apart (no retry, no failure), with their
+/// waits, and the run slowed itself. One at a time and in a window alike.
+#[test]
+fn throttled_reads_are_waited_out_and_never_become_failures() {
+    for width in [1, 4] {
+        let mut fake = page(6);
+        let t = drive_throttled(&mut fake, width, |ask, n| {
+            (matches!(ask, Ask::Stage { .. }) && n < 5).then(|| slow_down(None))
+        });
+        let c = &t.report.counters;
+        assert_eq!((c.listed, c.failed), (6, 0), "width {width}");
+        let tm = &t.machine.timings;
+        // Six objects are read, each throttled five times.
+        assert_eq!(tm.throttled, 30, "width {width}");
+        assert!(tm.throttle_ms >= 30 * THROTTLE_MIN_MS, "width {width}");
+        assert_eq!(tm.retry_sleep_ms, 0);
+        assert!(tm.effects.values().all(|e| e.retries == 0 && e.failed == 0));
+        assert_eq!(tm.problems["buckets.s3.slow_down"], 30);
+        assert!(tm.messages["buckets.s3.slow_down"].contains("SlowDown"));
+        assert!(t.peak_pace >= PACE_FIRST_MS, "width {width}");
+        let reported = t.report.timings.expect("timings");
+        assert_eq!(reported["throttled"], 30, "{reported}");
+        if width == 1 {
+            // Each wait is a sleep asked: the host ends its slice and sets its alarm.
+            assert!(
+                t.sleeps
+                    .iter()
+                    .all(|ms| *ms >= THROTTLE_MIN_MS.min(PACE_FIRST_MS))
+            );
+        }
+    }
+}
+
+/// A `Retry-After` longer than the backoff is waited, at most five minutes.
+#[test]
+fn retry_after_is_honoured_and_capped() {
+    for (hint, want) in [("200", 200_000u64), ("1000", THROTTLE_HINT_MAX_MS)] {
+        let mut fake = page(1);
+        let t = drive_throttled(&mut fake, 1, |ask, n| {
+            (matches!(ask, Ask::Stage { .. }) && n < 1).then(|| slow_down(Some(hint)))
+        });
+        assert_eq!(t.report.counters.failed, 0);
+        assert!(t.sleeps.contains(&want), "{hint}: {:?}", t.sleeps);
+        assert_eq!(t.machine.timings.throttle_ms, want);
+    }
+}
+
+/// The backoff doubles to its cap, each wait drawn at random between the floor and it.
+#[test]
+fn the_backoff_grows_and_is_jittered_within_bounds() {
+    let env = Env::test();
+    let mut last_max = 0;
+    for tries in 1..=THROTTLE_TRIES {
+        let ceiling = (2_000u64 << (tries - 1)).min(THROTTLE_CAP_MS);
+        let waits: Vec<u64> = (0..200)
+            .map(|i| throttle_wait(&env, &format!("k{i}"), tries, 0))
+            .collect();
+        assert!(
+            waits
+                .iter()
+                .all(|w| (THROTTLE_MIN_MS..=ceiling).contains(w)),
+            "{tries}: {waits:?}"
+        );
+        let max = *waits.iter().max().expect("present");
+        let min = *waits.iter().min().expect("present");
+        assert!(max > ceiling * 3 / 4, "{tries}: reaches near its ceiling");
+        assert!(
+            min < THROTTLE_MIN_MS + (ceiling - THROTTLE_MIN_MS) / 4 + 1,
+            "{tries}: jittered"
+        );
+        assert!(
+            max >= last_max || ceiling == THROTTLE_CAP_MS,
+            "{tries}: grows"
+        );
+        last_max = max;
+        // The same label draws the same wait: a replayed step asks the same.
+        assert_eq!(
+            throttle_wait(&env, "same", tries, 0),
+            throttle_wait(&env, "same", tries, 0)
+        );
+    }
+    assert_eq!(throttle_wait(&env, "k", 1, 7_000), 7_000);
+    assert_eq!(
+        throttle_wait(&env, "k", 1, 10_000_000),
+        THROTTLE_HINT_MAX_MS
+    );
+}
+
+/// A source that never stops throttling one object: after `THROTTLE_TRIES` throttles each of
+/// its `ATTEMPTS` tries, it is recorded `failed` with the throttle as its reason, and the
+/// others are uploaded.
+#[test]
+fn persistent_throttling_records_the_object_failed() {
+    let mut fake = page(3);
+    let bad = format!("{P}/001.txt");
+    let t = drive_throttled(&mut fake, 1, |ask, _| match ask {
+        Ask::Stage { key, .. } if *key == bad => Some(slow_down(None)),
+        _ => None,
+    });
+    assert_eq!(t.report.counters.failed, 1);
+    assert_eq!(t.report.counters.listed, 3);
+    let tm = &t.machine.timings;
+    assert_eq!(tm.throttled, u64::from(ATTEMPTS * THROTTLE_TRIES));
+    assert_eq!(tm.effects["stage"].retries, u64::from(ATTEMPTS - 1));
+    assert_eq!(tm.effects["stage"].failed, 1);
+    // Patient: well over twenty minutes before it was given up.
+    assert!(tm.throttle_ms > 20 * 60_000, "{}", tm.throttle_ms);
+    let line = lines(&fake)
+        .into_iter()
+        .find(|l| l["origin"]["key"] == bad.as_str())
+        .expect("its line");
+    assert_eq!(line["verdict"], "failed");
+    assert!(
+        line["error"]
+            .as_str()
+            .expect("present")
+            .starts_with("buckets.s3.slow_down: S3 503 SlowDown"),
+        "{line}"
+    );
+    assert_eq!(t.machine.pace.ms, PACE_MAX_MS, "slowed to the most");
+}
+
+/// The pace doubles with each throttle to its cap, and eases by a tenth after a run of
+/// successes, to nothing.
+#[test]
+fn the_pace_rises_on_throttles_and_decays_on_success() {
+    let mut p = Pace::default();
+    assert!(p.is_idle());
+    p.succeeded();
+    assert!(p.is_idle(), "nothing to ease");
+    p.throttled();
+    assert_eq!(p.ms, PACE_FIRST_MS);
+    p.throttled();
+    assert_eq!(p.ms, 2 * PACE_FIRST_MS);
+    for _ in 0..20 {
+        p.throttled();
+    }
+    assert_eq!(p.ms, PACE_MAX_MS);
+    for _ in 0..PACE_EASE_AFTER - 1 {
+        p.succeeded();
+    }
+    assert_eq!(p.ms, PACE_MAX_MS);
+    p.succeeded();
+    assert_eq!(p.ms, PACE_MAX_MS * 9 / 10);
+    p.throttled();
+    assert_eq!((p.ms, p.calm), (PACE_MAX_MS, 0));
+    for _ in 0..PACE_EASE_AFTER * 200 {
+        p.succeeded();
+    }
+    assert!(p.is_idle(), "{p:?}");
+    // In a window: once throttled, new objects are let go one at a time, a pace apart.
+    let mut fake = page(30);
+    let mut throttled_once = false;
+    let t = drive_throttled(&mut fake, 8, |ask, _| {
+        (matches!(ask, Ask::Stage { .. }) && !std::mem::replace(&mut throttled_once, true))
+            .then(|| slow_down(None))
+    });
+    assert_eq!(t.report.counters.failed, 0);
+    assert!(t.peak_pace >= PACE_FIRST_MS);
+    assert!(
+        t.sleeps.iter().any(|ms| *ms > 0 && *ms <= PACE_FIRST_MS),
+        "{:?}",
+        t.sleeps
+    );
+}
+
+/// A snapshot recorded before throttles (no `pace`, no `throttles`) loads as not slowed; a
+/// run never throttled records neither.
+#[test]
+fn snapshots_without_a_pace_load_and_record_as_before() {
+    let mut fake = page(3);
+    let t = drive_throttled(&mut fake, 4, |_, _| None);
+    let saved = t.machine.save();
+    let text = saved.to_string();
+    assert!(
+        !text.contains("\"pace\"") && !text.contains("throttles"),
+        "{text}"
+    );
+    let back = Import::load(saved).expect("loads");
+    assert!(back.pace.is_idle());
+    assert_eq!(back.throttles, 0);
+    let mut paced = back.clone();
+    paced.pace.throttled();
+    paced.throttles = 3;
+    let again = Import::load(paced.save()).expect("loads");
+    assert_eq!((again.pace.ms, again.throttles), (PACE_FIRST_MS, 3));
+}

@@ -239,6 +239,8 @@ pub fn add_counts(a: &mut Counts, b: &Counts) {
     a.bytes_written += b.bytes_written;
     a.parts += b.parts;
     a.raced += b.raced;
+    a.throttled += b.throttled;
+    a.throttle_ms += b.throttle_ms;
 }
 
 fn add_comparison(a: &mut Comparison, b: &Comparison) {

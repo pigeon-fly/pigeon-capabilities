@@ -50,6 +50,12 @@ struct Fake {
     aborted: Vec<String>,
     /// Effects by name that fail, how many times.
     failing: BTreeMap<&'static str, u32>,
+    /// Effects by name B2 throttles (`503 SlowDown`), how many times, and the `Retry-After`
+    /// it sends.
+    throttling: BTreeMap<&'static str, u32>,
+    retry_after: Option<&'static str>,
+    /// The sleeps asked, in order.
+    sleeps: Vec<u64>,
     /// Whether the destination refuses a write to an existing key (`if-none-match`).
     honours_inm: bool,
     /// Keys another writer puts first, the size it puts, when the run asks to write them.
@@ -121,6 +127,9 @@ impl Fake {
             made: 0,
             aborted: Vec::new(),
             failing: BTreeMap::new(),
+            throttling: BTreeMap::new(),
+            retry_after: None,
+            sleeps: Vec::new(),
             honours_inm: true,
             sneaks: BTreeMap::new(),
             short: false,
@@ -145,6 +154,7 @@ impl Fake {
             match e {
                 Effect::Common(Common::Sleep { ms }) => {
                     self.calls.push("sleep".into());
+                    self.sleeps.push(*ms);
                     self.now_ms += i64::try_from(*ms).unwrap_or(0);
                 }
                 Effect::Common(c) => self.calls.push(c.kind().into()),
@@ -156,6 +166,19 @@ impl Fake {
                     {
                         *n -= 1;
                         return failed(a.name());
+                    }
+                    if let Some(n) = self.throttling.get_mut(a.name())
+                        && *n > 0
+                    {
+                        *n -= 1;
+                        return Outcome::Reply(Reply::Failed {
+                            problems: Problems::one(pigeon_buckets_s3::answer_problem(
+                                503,
+                                "<Error><Code>SlowDown</Code><Message>Your account has made too many requests; try again later.</Message></Error>",
+                                self.retry_after,
+                                self.now_ms,
+                            )),
+                        });
                     }
                     out = self.ask(a);
                 }
@@ -556,6 +579,62 @@ fn a_failed_part_is_tried_again_and_goes_through() {
     assert_eq!(fake.ran("put_part"), 4);
     assert_eq!(fake.ran("sleep"), 2);
     assert_eq!(fake.made, 1);
+}
+
+/// B2 throttling a part (`503 SlowDown`) eight times: waited out patiently, never a failed
+/// try; the copy completes, the throttles are counted with their waits.
+#[test]
+fn a_throttled_part_is_waited_out_and_not_counted_failed() {
+    let mut fake = Fake::new();
+    fake.throttling.insert("put_part", 8);
+    let r = run(job(), &mut fake);
+    assert!(r.complete(), "{r:?}");
+    assert_eq!(r.counts.failed, 0);
+    assert_eq!(r.counts.throttled, 8);
+    assert_eq!(fake.ran("put_part"), 2 + 8);
+    assert_eq!(fake.sleeps.len(), 8);
+    assert_eq!(r.counts.throttle_ms, fake.sleeps.iter().sum::<u64>());
+    for (i, ms) in fake.sleeps.iter().enumerate() {
+        let ceiling = (2_000u64 << i).min(pigeon_buckets_s3::THROTTLE_CAP_MS);
+        assert!(
+            (pigeon_buckets_s3::THROTTLE_MIN_MS..=ceiling).contains(ms),
+            "{i}: {ms}"
+        );
+    }
+    // A record before throttles were counted reads as none.
+    let mut v = serde_json::to_value(&r.counts).unwrap();
+    assert!(v.get("throttled").is_some());
+    v.as_object_mut().unwrap().remove("throttled");
+    v.as_object_mut().unwrap().remove("throttle_ms");
+    let old: Counts = serde_json::from_value(v).unwrap();
+    assert_eq!((old.throttled, old.throttle_ms), (0, 0));
+}
+
+/// A `Retry-After` is waited, at most five minutes; a HEAD batch throttled is not failed.
+#[test]
+fn retry_after_is_honoured_for_the_destination() {
+    let mut fake = Fake::new();
+    fake.throttling.insert("head", 2);
+    fake.retry_after = Some("900");
+    let r = run(job(), &mut fake);
+    assert!(r.complete(), "{r:?}");
+    assert_eq!(fake.sleeps, [300_000, 300_000]);
+    assert_eq!(r.counts.throttle_ms, 600_000);
+}
+
+/// B2 that never stops throttling a single put: after `THROTTLE_TRIES` throttles each of
+/// its `ATTEMPTS` tries, the key is failed with the throttle as its reason.
+#[test]
+fn a_put_throttled_without_end_is_failed() {
+    let mut fake = Fake::new();
+    fake.throttling.insert("put", 1_000);
+    let r = run(job(), &mut fake);
+    assert_eq!(r.ending, Ending::Done);
+    // Each of its small objects (the large one goes in parts).
+    assert_eq!(r.counts.failed, 2);
+    assert_eq!(r.counts.throttled, 2 * u64::from(THROTTLE_TRIES * ATTEMPTS));
+    assert!(r.failures[0].reason.contains("SlowDown"), "{r:?}");
+    assert!(r.counts.throttle_ms > 20 * 60_000);
 }
 
 #[test]

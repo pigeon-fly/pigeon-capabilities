@@ -276,6 +276,14 @@ impl<T: Fetch> Fetch for Counted<'_, T> {
         self.inner.send(req).await
     }
 
+    async fn send_with_retry(
+        &self,
+        req: &pigeon_buckets_s3::Request,
+    ) -> Result<(u16, Vec<u8>, Option<String>), String> {
+        self.one();
+        self.inner.send_with_retry(req).await
+    }
+
     async fn pause(&self, ms: u64) {
         self.inner.pause(ms).await;
     }

@@ -579,7 +579,7 @@ pub fn retries_text(t: &Timings) -> Option<String> {
     };
     let retries = by(|e| e.retries);
     let failed = by(|e| e.failed);
-    if retries.is_empty() && failed.is_empty() && t.problems.is_empty() {
+    if retries.is_empty() && failed.is_empty() && t.problems.is_empty() && t.throttled == 0 {
         return None;
     }
     let mut codes: Vec<(&String, &u64)> = t.problems.iter().collect();
@@ -601,6 +601,18 @@ pub fn retries_text(t: &Timings) -> Option<String> {
     }
     if t.retry_sleep_ms > 0 {
         parts.push(format!("paused {} in retries", millis(t.retry_sleep_ms)));
+    }
+    // Throttles (the source's `503 SlowDown`): waited out apart from the retries.
+    if t.throttled > 0 {
+        let mut s = format!(
+            "throttled {} times, waited {}",
+            t.throttled,
+            millis(t.throttle_ms)
+        );
+        if t.pace_ms > 0 {
+            s.push_str(&format!(", now {} between objects", millis(t.pace_ms)));
+        }
+        parts.push(s);
     }
     // The latest message of each code: the space's own figures only (a shared run's
     // timings carry none).
@@ -1833,6 +1845,15 @@ mod tests {
         );
         assert!(timings_text(&t).ends_with(&r));
         assert!(timings_section(&t).contains("retries: stage 2"));
+        // Throttles, apart from the retries, with the pace the run keeps now.
+        let mut t = Timings::default();
+        t.throttle(["buckets.s3.slow_down"], 90_000);
+        t.pace_ms = 500;
+        assert_eq!(
+            retries_text(&t).expect("said"),
+            "retries: none (buckets.s3.slow_down 1); throttled 1 times, waited 1 min, \
+             now 500 ms between objects"
+        );
     }
 
     /// The large-object read rate (0.13.3): shown with a run's timings, and the start form

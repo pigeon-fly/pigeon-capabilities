@@ -35,6 +35,18 @@ fn error_text(a: &Answer) -> String {
     parse_error(a.status, &String::from_utf8_lossy(&a.body))
 }
 
+/// The source's answer that is not the call's: a throttle (`503 SlowDown`, `429`) as
+/// `buckets.s3.slow_down` with its `Retry-After`, which the run waits out; any other as
+/// `buckets.s3.answer`.
+fn refused(env: &Env, a: &Answer) -> Problems {
+    Problems::one(pigeon_buckets_s3::answer_problem(
+        a.status,
+        &String::from_utf8_lossy(&a.body),
+        a.header("retry-after"),
+        env.now_ms,
+    ))
+}
+
 /// An S3-compatible bucket as a source, with the person's key for it, held in memory only.
 pub struct Bucket<'a, H> {
     pub http: &'a H,
@@ -77,7 +89,7 @@ impl<H: Http> Source for Bucket<'_, H> {
         );
         let a = self.http.send(&req, Vec::new()).await.map_err(problem)?;
         if !ok(&a) {
-            return Err(problem(error_text(&a)));
+            return Err(refused(env, &a));
         }
         let listing = pigeon_buckets_s3::parse_list_objects(&String::from_utf8_lossy(&a.body))?;
         Ok((listing.objects, listing.next))
@@ -109,7 +121,7 @@ impl<H: Http> Source for Bucket<'_, H> {
             ))),
             206 => Ok(Some(a.body)),
             416 => Ok(None),
-            _ => Err(problem(error_text(&a))),
+            _ => Err(refused(env, &a)),
         }
     }
 

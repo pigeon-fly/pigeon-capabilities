@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.5"
+summary = "Throttles waited out patiently (B2's `503 SlowDown` across 16 shards failed a third of a run's objects after three tries 0.25 s and 5 s apart). A failed effect whose problems hold `buckets.s3.slow_down` is asked again after `buckets.s3::throttle_wait` (2 s doubling to 120 s, full jitter, or the `Retry-After` up to 300 s) for up to `THROTTLE_TRIES` (12) throttles in a row before it counts as one of its `ATTEMPTS`; so an object is recorded `failed` (with the throttle as its reason) only after 36 throttles in a row, some 20 to 40 minutes. Every wait is a `sleep` (or a window's paused slot), which the host turns into an alarm. Each throttle slows the run (`Pace`, per machine, so per shard): new objects' first requests to the source are let go one at a time `pace.ms` apart (250 ms, doubled per throttle, at most 10 s), eased by a tenth after 50 reads of the source in a row that succeed (`PACE_EASE_AFTER`) and let go below 125 ms. Throttles are counted apart in the timings (`throttled`, `throttle_ms`, `pace_ms`), not as retries. Snapshot schema 4 unchanged: `throttles` (the run's and a slot's) and `pace` default and are left out while idle, so a snapshot from before loads as not slowed and a run never throttled records as before. Additive."
+
+[[entry]]
 version = "0.5.4"
 summary = "A write `tree` (`TreeSpec`, as `StopSpec`: `{space, run}`; effect `create`): the host writes a past run's tree, `trees/{run}/{seq:08}.csv` beside each manifest part (`content.browse::tree_part`), from the parts it reads, and never a blob or a manifest part. A run's host now writes the tree part beside each manifest part it writes, from the lines it keeps there; the machine is unchanged. Additive."
 

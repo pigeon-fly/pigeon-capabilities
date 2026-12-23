@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.11.4"
+summary = "Imports: a run's retries line says its throttles apart (`throttled 12 times, waited 3 min, now 500 ms between objects`), from `Timings::throttled`, `throttle_ms` and `pace_ms` (`content.manifest` 0.1.6); a run throttled and nothing else has the line too. Additive."
+
+[[entry]]
 version = "0.11.3"
 summary = "Imports: an ended run's view (done, failed or aborted) offers Retry into this bucket (`data-copy-retry`), posting `{run}` to `COPY_RETRY` (`/_pigeon/console/imports/retry`, `CopyRetry { run, max_minutes, reason }`), where the host proposes the run's job again under a new run id into the same temporary bucket (`buckets.import` 0.1.8 `retry_of`) for the passkey; `may_retry`. A retry's view says which run it retries (`CopyRow::retry_of`, Retry of); its first status may be `checking` (its bucket checked, not created), which `may_stop` takes. A copy not whole now points at the retry. Additive. `host::exports`: the Exports view (`#exports`, `#exports/<run>`), each run's figures and report (conflicts, failures, multipart, the comparison), its Stop and Resume, and the forms and paths `pigeon export` uses (`exports/status`, `exports/stop`, `exports/resume`). Additive."
 

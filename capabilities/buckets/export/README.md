@@ -55,7 +55,12 @@ unfinished multipart upload.
   (`buckets.export.abort`). A HEAD batch of the walk that keeps failing counts each of its
   keys `failed` with the reason, and the walk goes on: the run ends `done`, not complete, and
   a later run copies them; 5 such batches in a row (`HEAD_FAILS_MAX`) fail the run. A listing
-  that keeps failing fails the run.
+  that keeps failing fails the run. A throttle (0.1.3: B2's `503 SlowDown`, any `503` or `429`,
+  `buckets.s3.slow_down` with its `Retry-After`) is not a failed try: it is waited out
+  (`buckets.s3::throttle_wait`, 2 s doubling to 120 s with full jitter, or the `Retry-After` up
+  to 300 s), up to `THROTTLE_TRIES` (12) in a row before it counts as one of the 3 tries;
+  counted in `counts.throttled` and `counts.throttle_ms`. The host answers a B2 throttle (S3
+  or native API) as `buckets.s3.slow_down`, with its `Retry-After`.
 - **Dry run**: preflight, list and HEAD only: `would_copy` and its bytes, `same`, `conflict`.
   No `put`, `create_multipart`, `put_part`, `complete` or `abort` is asked, and no comparison.
 - **Budgets and time**: before each copy, the approved writes (copies begun) and bytes; before
@@ -68,7 +73,7 @@ unfinished multipart upload.
   `Merge` by the key both share (R2's out-of-order listing is placed); a shard compares its own
   keys. Keys the destination holds of its own are `extra`, as expected.
 - **Report**: `counts` (`listed`, `copied`, `bytes_copied`, `same`, `conflict`, `failed`,
-  `would_copy`, `writes`, `bytes_written`, `parts`, `raced`, …), `conflicts`, `failures`,
+  `would_copy`, `writes`, `bytes_written`, `parts`, `raced`, `throttled`, `throttle_ms`, …), `conflicts`, `failures`,
   `multipart`, `after`, `lock`, `comparison`, `notes`, `problems`. `complete()`: done, not a
   dry run, nothing failed, no conflict, and the comparison has nothing missing, of another
   size or unplaced.

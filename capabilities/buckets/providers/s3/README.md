@@ -30,6 +30,14 @@ signing time is `Env`'s.
 - `Source { account, endpoint, region, bucket, prefix }`: a run's source, as each provider
   binds it; `narrow` (a prefix within the approved one) and `probe_in_scope` (a one-key probe
   listing stayed in scope).
+- Throttles (0.1.4, `throttle`): `answer_problem(status, body, retry_after, now_ms)` makes an
+  answer that asks for fewer requests (`503 SlowDown`, as B2's "Your account has made too many
+  requests", any `503` or `429`, or a code of `THROTTLE_CODES` such as `TooManyRequests`) a
+  `buckets.s3.slow_down` problem carrying its `Retry-After` (`retry_after_ms`: seconds or an
+  HTTP date) as `Next::Retry`, and any other a `buckets.s3.answer` one; `throttled` tells
+  them apart. `throttle_wait` is the wait before a throttled try: full jitter, 1 s up to 2 s
+  doubled per try, at most 120 s, never under the `Retry-After` (at most 300 s). A host that
+  reads no headers passes none.
 - Tools, with fixtures: `request`, `presign`, `parse`.
 
 ## Unconfirmed (to check live)

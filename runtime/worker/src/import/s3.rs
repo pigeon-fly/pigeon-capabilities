@@ -3,7 +3,7 @@
 //! space's selection names, read for each run and held only in memory.
 
 use pigeon_buckets::{Keys, Object};
-use pigeon_buckets_s3::{EMPTY_SHA256, Source, codes, object_path, parse_error, signed};
+use pigeon_buckets_s3::{EMPTY_SHA256, Source, answer_problem, codes, object_path, signed};
 use pigeon_kit::{Env, Problem, Problems};
 
 use super::ports::Fetch;
@@ -18,6 +18,18 @@ pub struct S3<'a, F> {
 
 fn problem(message: impl Into<String>) -> Problems {
     Problems::one(Problem::error(codes::ANSWER, message))
+}
+
+/// The source's answer of `status` that is not the call's (0.21.10): a throttle (`503
+/// SlowDown`, any `503` or `429`, B2's `TooManyRequests`) as `buckets.s3.slow_down` carrying
+/// its `Retry-After`, which the run waits out patiently; any other as `buckets.s3.answer`.
+fn refused(env: &Env, status: u16, body: &[u8], retry_after: Option<&str>) -> Problems {
+    Problems::one(answer_problem(
+        status,
+        &String::from_utf8_lossy(body),
+        retry_after,
+        env.now_ms,
+    ))
 }
 
 impl<F: Fetch> S3<'_, F> {
@@ -57,11 +69,11 @@ impl<F: Fetch> S3<'_, F> {
             EMPTY_SHA256,
             keys,
         );
-        let (status, body) = self.fetch.send(&req).await.map_err(problem)?;
-        let text = String::from_utf8_lossy(&body);
+        let (status, body, retry) = self.fetch.send_with_retry(&req).await.map_err(problem)?;
         if !(200..300).contains(&status) {
-            return Err(problem(parse_error(status, &text)));
+            return Err(refused(env, status, &body, retry.as_deref()));
         }
+        let text = String::from_utf8_lossy(&body);
         let listing = pigeon_buckets_s3::parse_list_objects(&text)?;
         Ok((listing.objects, listing.next, body.len() as u64))
     }
@@ -85,7 +97,7 @@ impl<F: Fetch> S3<'_, F> {
             Some((offset, length)),
             keys,
         );
-        let (status, body) = self.fetch.send(&req).await.map_err(problem)?;
+        let (status, body, retry) = self.fetch.send_with_retry(&req).await.map_err(problem)?;
         match status {
             // No range taken: the whole object, when it fits the read.
             200 if offset == 0 && body.len() as u64 <= length => Ok(Some(body)),
@@ -100,7 +112,7 @@ impl<F: Fetch> S3<'_, F> {
                 Ok(Some(body))
             }
             416 => Ok(None),
-            s => Err(problem(parse_error(s, &String::from_utf8_lossy(&body)))),
+            s => Err(refused(env, s, &body, retry.as_deref())),
         }
     }
 }

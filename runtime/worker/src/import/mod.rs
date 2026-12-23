@@ -131,6 +131,13 @@
 //!   ([`R2_TUNED`]: a window of [`R2_WINDOW`], slices of [`R2_SLICE_MS`], two large objects at
 //!   once).
 //!
+//! - **Throttles** (0.21.10). A source answer that asks for fewer requests (`503 SlowDown`,
+//!   B2's "Your account has made too many requests", any `503` or `429`) is a
+//!   `buckets.s3.slow_down` problem carrying its `Retry-After` ([`s3`]), never read again in
+//!   place: the run waits it out (`buckets.hydrate`: jittered backoff from 2 s to 2 min, its
+//!   shard slowed), and every wait it asks is a `sleep`, which ends the run's slice and sets
+//!   its wake time ([`RunRow::wake_ms`]): the alarm is set for it, no isolate waits.
+//!
 //! Limits that shape it (Cloudflare's, as of this writing; check them on a live Worker):
 //! a Worker isolate has 128 MB of memory, so an object of up to 16 MiB is held whole, or, for
 //! a larger one being staged or put, two of its parts (one going up while the next is read:
@@ -250,7 +257,9 @@ pub const STAGE_MAX_MS: i64 = 12 * 60 * 1000;
 pub const APART_WATCH_MS: i64 = 60_000;
 /// How many times a ranged read of a large object after its first is tried again in place
 /// (0.13.3), paused as the machine pauses a failed effect (`buckets.hydrate::BACKOFF_MS`), so a
-/// `503 SlowDown` or a lost connection does not start the object again.
+/// lost connection does not start the object again. A throttle (`buckets.s3.slow_down`, a
+/// `503 SlowDown`) is not tried again in place since 0.21.10: it goes back to the run, which
+/// waits it out with an alarm rather than in the isolate, the stage's progress kept.
 pub const RANGE_RETRIES: usize = 3;
 /// The compressed bytes of a zip's member read at a time when it is read by ranges (plan.md
 /// X): inflated as they come, so a member of any size holds one read and one part.
@@ -2892,7 +2901,12 @@ where
             };
             match got {
                 Ok(g) => return Ok(g),
-                Err(p) if again && tries < RANGE_RETRIES && !self.late(began) => {
+                Err(p)
+                    if again
+                        && tries < RANGE_RETRIES
+                        && !self.late(began)
+                        && pigeon_buckets_s3::throttled(&p).is_none() =>
+                {
                     let pauses = pigeon_buckets_hydrate::BACKOFF_MS;
                     let ms = pauses[tries.min(pauses.len() - 1)];
                     crate::log(&format!(

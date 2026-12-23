@@ -84,6 +84,21 @@ Component `buckets.hydrate`, layer 4 (Job), depending on `buckets`, `buckets.s3`
   goes on, a listing failure fails the run (`buckets.hydrate.list`), and a lookup failure reads
   the page without the index. A failure asked of a person (`ask_person`, as a host's
   `buckets.hydrate.too_slow`) is not asked again: the object is recorded `failed` at once.
+- **Throttles** (0.5.5). A failure the source means as "fewer requests" (`buckets.s3.slow_down`:
+  `503 SlowDown`, as Backblaze B2's "Your account has made too many requests", any `503` or
+  `429`, `TooManyRequests`, `ServiceUnavailable`) is not a failed try. It is asked again after
+  `buckets.s3::throttle_wait`: exponential backoff with full jitter, 1 s to 2 s on the first
+  throttle, the ceiling doubling to 120 s, never under the answer's `Retry-After` (at most
+  300 s); up to `THROTTLE_TRIES` (12) throttles in a row, then the try counts as one of the
+  three above (waited as the last throttle was) and its throttles start again. An object
+  throttled without end is recorded `failed`, the throttle its reason, after 36 throttles in a
+  row (some 20 to 40 minutes). Every wait is a `sleep` (a window's slot paused, its others
+  going on): the host ends the run's slice and sets its alarm, no isolate waits. Each throttle
+  also slows the run (`Pace`, kept in the snapshot, each shard its own): new objects' first
+  requests to the source go one at a time `pace.ms` apart, 250 ms doubled by each throttle to
+  10 s, eased by a tenth after 50 reads of the source in a row that succeed, and let go below
+  125 ms. The timings count throttles apart from retries (`throttled`, `throttle_ms`), with the
+  pace now (`pace_ms`); a snapshot from before reads as not slowed.
 - **A part found written.** A host that finds a manifest part already there with the same
   keys (written before its isolate was lost, and so before the snapshot) keeps it and tells
   the run (`Import::part_there`), whose counters become those of the lines there.

@@ -60,6 +60,79 @@ pub const ATTEMPTS: u32 = 3;
 /// fails each object's first read once (seen live, plan.md V0) costs a quarter of a second an
 /// object, not two; one that keeps failing still waits before its last try.
 pub const BACKOFF_MS: [u64; 2] = [250, 5_000];
+/// Throttled tries of one effect (0.5.5: a source's `503 SlowDown`, `429`,
+/// `buckets.s3.slow_down`) waited out before they count as one of its [`ATTEMPTS`]: each is
+/// asked again after [`throttle_wait`], so an object fails only after about
+/// `ATTEMPTS × THROTTLE_TRIES` throttles in a row (some 20 minutes to an hour of them).
+pub const THROTTLE_TRIES: u32 = 12;
+pub use pigeon_buckets_s3::throttle::{
+    THROTTLE_BASE_MS, THROTTLE_CAP_MS, THROTTLE_HINT_MAX_MS, THROTTLE_MIN_MS, throttle_wait,
+};
+/// The pace a run first keeps between new objects once throttled ([`Pace`]); doubled by each
+/// throttle, to [`PACE_MAX_MS`].
+pub const PACE_FIRST_MS: u64 = 250;
+pub const PACE_MAX_MS: u64 = 10_000;
+/// Successful reads of the source in a row after which the pace eases by a tenth; below
+/// [`PACE_FIRST_MS`] / 2 it is let go.
+pub const PACE_EASE_AFTER: u32 = 50;
+
+/// How a run slows itself while its source throttles it (per shard: each shard's machine
+/// keeps its own): `ms` waited between one new object's first request to the source and the
+/// next's, raised on each throttle ([`PACE_FIRST_MS`], doubled, to [`PACE_MAX_MS`]) and eased
+/// by a tenth after [`PACE_EASE_AFTER`] reads in a row that succeed. Kept in the snapshot,
+/// left out while idle (a snapshot without it reads as not slowed).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pace {
+    #[serde(skip_serializing_if = "is_zero64")]
+    pub ms: u64,
+    /// No new object's first request before this time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_at_ms: Option<i64>,
+    /// Reads that succeeded since the last throttle or easing.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub calm: u32,
+}
+
+impl Pace {
+    /// Whether the run is not slowed and remembers nothing.
+    pub fn is_idle(&self) -> bool {
+        *self == Pace::default()
+    }
+
+    /// A throttle: slower.
+    pub fn throttled(&mut self) {
+        self.ms = self.ms.saturating_mul(2).clamp(PACE_FIRST_MS, PACE_MAX_MS);
+        self.calm = 0;
+    }
+
+    /// A read of the source that succeeded: eased after enough in a row.
+    pub fn succeeded(&mut self) {
+        if self.ms == 0 {
+            return;
+        }
+        self.calm = self.calm.saturating_add(1);
+        if self.calm >= PACE_EASE_AFTER {
+            self.calm = 0;
+            self.ms = self.ms.saturating_mul(9) / 10;
+            if self.ms < PACE_FIRST_MS / 2 {
+                *self = Pace::default();
+            }
+        }
+    }
+
+    /// How long a new object waits at `now_ms`: none when it may go now.
+    fn holds(&self, now_ms: i64) -> Option<i64> {
+        self.next_at_ms.filter(|at| self.ms > 0 && *at > now_ms)
+    }
+
+    /// A new object's first request goes now: the next waits the pace.
+    fn went(&mut self, now_ms: i64) {
+        self.next_at_ms = (self.ms > 0)
+            .then(|| now_ms.saturating_add(i64::try_from(self.ms).unwrap_or(i64::MAX)));
+    }
+}
+
 /// Whether a failure is for a person to settle (`Next::AskPerson`, as `codes::TOO_SLOW`): the
 /// run does not ask it again.
 fn for_a_person(problems: &Problems) -> bool {
@@ -229,6 +302,29 @@ impl Ask {
                 member: None, size, ..
             } if *size >= SINGLE_MAX => "put_large",
             other => other.name(),
+        }
+    }
+
+    /// Whether it reads the source (its listing, an object, a zip by ranges from the source):
+    /// what a throttle slows ([`Pace`]).
+    pub fn reads_source(&self) -> bool {
+        match self {
+            Ask::List { .. } | Ask::StageMember { .. } => true,
+            Ask::Stage { member, .. } => member.is_none(),
+            Ask::Directory { zip, .. } => zip.blob.is_none(),
+            _ => false,
+        }
+    }
+
+    /// The key it is about, for a throttled wait's randomness.
+    fn about(&self) -> &str {
+        match self {
+            Ask::List { prefix, .. } => prefix,
+            Ask::Lookup { bucket, .. } => bucket,
+            Ask::Stage { key, .. } | Ask::Head { key } | Ask::Write { key, .. } => key,
+            Ask::Put { from, .. } | Ask::Open { from, .. } => from,
+            Ask::Directory { zip, .. } | Ask::StageMember { zip, .. } => &zip.from,
+            Ask::Record { key, .. } => key,
         }
     }
 
@@ -492,6 +588,9 @@ pub struct Slot {
     pub asked: Vec<Effect>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub attempt: u32,
+    /// Throttled tries of its effect in a row ([`THROTTLE_TRIES`]), not counted in `attempt`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub throttles: u32,
     /// Paused after a failure: asked again at this time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_at_ms: Option<i64>,
@@ -536,6 +635,7 @@ impl Slot {
             phase: Phase::Staging,
             asked: Vec::new(),
             attempt: 0,
+            throttles: 0,
             retry_at_ms: None,
             decided: None,
             then_after: None,
@@ -824,6 +924,13 @@ pub struct Import {
     /// stays small whatever the run's length.
     pub seen: BTreeSet<String>,
     pub attempt: u32,
+    /// Throttled tries in a row of the effect in hand ([`THROTTLE_TRIES`]), not counted in
+    /// `attempt`. Left out while 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub throttles: u32,
+    /// How the run slows itself while the source throttles it. Left out while idle.
+    #[serde(skip_serializing_if = "Pace::is_idle")]
+    pub pace: Pace,
     /// The phase and effects a retry asks again.
     pub retry: Option<(Phase, Vec<Effect>)>,
     /// The effects asked and not yet answered.
@@ -903,6 +1010,8 @@ impl Import {
             busy_ms: None,
             seen: BTreeSet::new(),
             attempt: 0,
+            throttles: 0,
+            pace: Pace::default(),
             retry: None,
             asked: Vec::new(),
             ending: None,
@@ -956,6 +1065,7 @@ impl Import {
             bytes: c.listed_bytes,
             objects_per_s: steady(rate(c.listed.saturating_sub(listed), elapsed)),
             bytes_per_s: steady(rate(c.bytes_read.saturating_sub(read), elapsed)),
+            pace_ms: self.pace.ms,
             ..at
         }
     }
@@ -1451,6 +1561,15 @@ impl Import {
                 Take::Decided(o, line) => self.finish(&o, line, false),
                 Take::Stage(c, stage) => {
                     self.current = Some(c);
+                    if let Some(at) = self.pace.holds(env.now_ms) {
+                        // Slowed by throttles: its stage is asked once the pace lets it.
+                        let ms = u64::try_from(at.saturating_sub(env.now_ms)).unwrap_or(0);
+                        self.pace.went(at);
+                        self.retry = Some((Phase::Staging, vec![Effect::Ask(*stage)]));
+                        return self
+                            .ask(Phase::Retrying, vec![Effect::Common(Common::Sleep { ms })]);
+                    }
+                    self.pace.went(env.now_ms);
                     return self.ask(Phase::Staging, vec![Effect::Ask(*stage)]);
                 }
             }
@@ -2444,6 +2563,70 @@ impl Import {
             .unwrap_or(BACKOFF_MS[i.min(BACKOFF_MS.len() - 1)])
     }
 
+    /// A failure that is a throttle (`buckets.s3.slow_down`): the run slows ([`Pace`]) and,
+    /// while the effect has throttled tries left ([`THROTTLE_TRIES`]), answers the wait before
+    /// it is asked again ([`throttle_wait`]), counted as a throttle and not as one of its
+    /// [`ATTEMPTS`]. None for any other failure, and once the throttled tries are spent: the
+    /// try then counts as an attempt, its throttles start again.
+    fn throttle_pause(&mut self, env: &Env, asked: &[Effect], problems: &Problems) -> Option<u64> {
+        let hint = pigeon_buckets_s3::throttled(problems)?;
+        if for_a_person(problems) {
+            return None;
+        }
+        self.pace.throttled();
+        if self.throttles >= THROTTLE_TRIES {
+            self.throttles = 0;
+            return None;
+        }
+        self.throttles += 1;
+        let ms = throttle_wait(env, &self.throttle_label(asked), self.throttles, hint);
+        let codes: Vec<String> = problems.iter().map(|p| p.code.to_string()).collect();
+        self.timings.throttle(codes.iter().map(String::as_str), ms);
+        for p in problems.iter() {
+            self.timings.note(p.code.as_str(), &p.message);
+        }
+        Some(ms)
+    }
+
+    /// The randomness label of a throttled wait: the effect's key and try, so objects
+    /// throttled together wait apart.
+    fn throttle_label(&self, asked: &[Effect]) -> String {
+        let about = asked
+            .iter()
+            .find_map(|e| match e {
+                Effect::Ask(a) => Some(a.about()),
+                Effect::Common(_) => None,
+            })
+            .unwrap_or_default();
+        format!(
+            "buckets.hydrate.throttle:{about}:{}:{}",
+            self.attempt, self.throttles
+        )
+    }
+
+    /// The pause before asking again a failed try that counts: a throttle whose throttled
+    /// tries are spent waits as its last one would; any other as [`Import::backoff`] says.
+    fn pause_after(&self, env: &Env, asked: &[Effect], problems: &Problems) -> u64 {
+        match pigeon_buckets_s3::throttled(problems) {
+            Some(hint) => throttle_wait(env, &self.throttle_label(asked), THROTTLE_TRIES, hint),
+            None => self.backoff(problems),
+        }
+    }
+
+    /// An effect answered: a read of the source that succeeded eases the pace, and the
+    /// effect's throttles start again.
+    fn answered_ok(&mut self, asked: &[Effect]) {
+        if asked.iter().any(|e| matches!(e, Effect::Ask(_))) {
+            self.throttles = 0;
+        }
+        if asked
+            .iter()
+            .any(|e| matches!(e, Effect::Ask(a) if a.reads_source()))
+        {
+            self.pace.succeeded();
+        }
+    }
+
     /// Counts a failed try (plan.md V0) by the first effect asked, with its problems' codes:
     /// `retries` and the pause before it if it is asked again, `failed` if not. The same for
     /// the object in hand and a window's slot.
@@ -2496,6 +2679,7 @@ impl Import {
         self.current = s.current.take();
         self.phase = s.phase;
         self.attempt = s.attempt;
+        self.throttles = s.throttles;
         let asked = std::mem::take(&mut s.asked);
         let then = match outcome {
             // A twin decided: staged again, as answered.
@@ -2504,23 +2688,31 @@ impl Import {
                 None => Then::Nothing,
             },
             Some(Outcome::Reply(Reply::Failed { problems })) => {
-                self.attempt += 1;
-                let retried = self.attempt < ATTEMPTS && !for_a_person(&problems);
-                let ms = self.backoff(&problems);
-                self.count_failure(&asked, &problems, retried, ms);
-                if retried {
+                if let Some(ms) = self.throttle_pause(env, &asked, &problems) {
                     Then::Pause(ms, self.phase, asked)
                 } else {
-                    self.attempt = 0;
-                    self.object_failed(env, &problems)
+                    self.attempt += 1;
+                    let retried = self.attempt < ATTEMPTS && !for_a_person(&problems);
+                    let ms = self.pause_after(env, &asked, &problems);
+                    self.count_failure(&asked, &problems, retried, ms);
+                    if retried {
+                        Then::Pause(ms, self.phase, asked)
+                    } else {
+                        self.attempt = 0;
+                        self.throttles = 0;
+                        self.object_failed(env, &problems)
+                    }
                 }
             }
-            Some(o) => self
-                .answered(env, o)
-                .unwrap_or(Then::Ask(self.phase, asked)),
+            Some(o) => {
+                self.answered_ok(&asked);
+                self.answered(env, o)
+                    .unwrap_or(Then::Ask(self.phase, asked))
+            }
         };
         let current = self.current.take();
         let attempt = std::mem::take(&mut self.attempt);
+        let throttles = std::mem::take(&mut self.throttles);
         self.phase = Phase::Window;
         // With the budget spent, the objects after the first let go are let go too; those
         // before it go on (to a decision that writes nothing, or to the same end).
@@ -2535,6 +2727,7 @@ impl Import {
         };
         s.current = current;
         s.attempt = attempt;
+        s.throttles = throttles;
         match then {
             Then::Ask(..) | Then::Pause(..) | Then::Twin | Then::Spill(..) if spent_out => {
                 s.dropped = true;
@@ -2670,7 +2863,15 @@ impl Import {
                     break;
                 };
                 self.page.pop_front();
-                match self.take(env, o) {
+                let took = self.take(env, o);
+                if let Take::Stage(c, _) = &took
+                    && self.pace.holds(env.now_ms).is_some()
+                {
+                    // Slowed by throttles: the object waits its turn at the front.
+                    self.page.push_front(c.object.clone());
+                    break;
+                }
+                match took {
                     Take::No(o) => match self.window.back_mut() {
                         Some(last) => last.then_after = Some(o.key),
                         None => self.after = Some(o.key),
@@ -2689,6 +2890,7 @@ impl Import {
                         }
                     }
                     Take::Stage(c, stage) => {
+                        self.pace.went(env.now_ms);
                         let mut s = Slot::new(c);
                         s.asked = vec![Effect::Ask((*stage).clone())];
                         self.window.push_back(s);
@@ -2701,11 +2903,17 @@ impl Import {
                 self.asked = Vec::new();
                 return Step::Do(fresh);
             }
+            // Waiting for a paused object, or for the pace to let the next one go.
+            let paced = self
+                .pace
+                .holds(env.now_ms)
+                .filter(|_| !self.page.is_empty() && !self.stops(env));
             if let Some(at) = self
                 .window
                 .iter()
                 .filter(|s| s.open())
                 .filter_map(|s| s.retry_at_ms)
+                .chain(paced)
                 .min()
                 .filter(|_| !self.spent_out)
             {
@@ -2910,15 +3118,20 @@ impl Import {
         asked: Vec<Effect>,
         problems: Problems,
     ) -> Step<Effect, Report> {
+        if let Some(ms) = self.throttle_pause(env, &asked, &problems) {
+            self.retry = Some((self.phase, asked));
+            return self.ask(Phase::Retrying, vec![Effect::Common(Common::Sleep { ms })]);
+        }
         self.attempt += 1;
         let retried = self.attempt < ATTEMPTS && !for_a_person(&problems);
-        let ms = self.backoff(&problems);
+        let ms = self.pause_after(env, &asked, &problems);
         self.count_failure(&asked, &problems, retried, ms);
         if retried {
             self.retry = Some((self.phase, asked));
             return self.ask(Phase::Retrying, vec![Effect::Common(Common::Sleep { ms })]);
         }
         self.attempt = 0;
+        self.throttles = 0;
         let first = problems
             .iter()
             .next()
@@ -3019,6 +3232,9 @@ impl Machine for Import {
             return self.windowed(env, each);
         }
         let asked = std::mem::take(&mut self.asked);
+        if !matches!(outcome, Outcome::Reply(Reply::Failed { .. })) {
+            self.answered_ok(&asked);
+        }
         match (self.phase, outcome) {
             (Phase::Done, _) => Step::Done(self.receipt()),
             (_, Outcome::Reply(Reply::Failed { problems })) if !asked.is_empty() => {

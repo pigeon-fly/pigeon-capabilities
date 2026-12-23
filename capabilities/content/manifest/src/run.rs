@@ -290,6 +290,18 @@ pub struct Timings {
     /// The milliseconds the run paused before asking a failed effect again.
     #[serde(skip_serializing_if = "is_zero")]
     pub retry_sleep_ms: u64,
+    /// Tries the source answered with a throttle (`buckets.s3.slow_down`: `503 SlowDown`,
+    /// `429`), each asked again after a patient wait without counting as one of the object's
+    /// tries; and the milliseconds of those waits (apart from [`Timings::retry_sleep_ms`]).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub throttled: u64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub throttle_ms: u64,
+    /// The pause the run now keeps before each new object's first request to the source,
+    /// raised by throttles and eased by successes: 0 while it is not slowed. Summed shards
+    /// keep the most.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub pace_ms: u64,
     /// The latest message answered with each problem code of [`Timings::problems`], with any
     /// URL's query left out and cut to [`MESSAGE_MAX`] characters: what the space's owner
     /// reads to tell one failure from another. A message may name an object or the source, so
@@ -376,6 +388,8 @@ impl Timings {
             self.problem(code, *n);
         }
         self.retry_sleep_ms = self.retry_sleep_ms.saturating_add(earlier.retry_sleep_ms);
+        self.throttled = self.throttled.saturating_add(earlier.throttled);
+        self.throttle_ms = self.throttle_ms.saturating_add(earlier.throttle_ms);
         for (code, m) in &earlier.messages {
             self.messages
                 .entry(code.clone())
@@ -415,6 +429,17 @@ impl Timings {
         } else {
             e.failed = e.failed.saturating_add(1);
         }
+        for c in codes {
+            self.problem(c, 1);
+        }
+    }
+
+    /// A try answered with a throttle, asked again after `wait_ms` ([`Timings::throttled`]):
+    /// not a retry of [`Timing::retries`], nor a failure. Its problem codes are counted as a
+    /// failure's are.
+    pub fn throttle<'c>(&mut self, codes: impl IntoIterator<Item = &'c str>, wait_ms: u64) {
+        self.throttled = self.throttled.saturating_add(1);
+        self.throttle_ms = self.throttle_ms.saturating_add(wait_ms);
         for c in codes {
             self.problem(c, 1);
         }
@@ -473,6 +498,7 @@ impl Timings {
     /// run at once; effect times overlap, so their sum may pass the wall time.
     pub fn sum(&mut self, shard: &Timings) {
         self.carry(shard);
+        self.pace_ms = self.pace_ms.max(shard.pace_ms);
         self.objects = self.objects.saturating_add(shard.objects);
         self.bytes_read = self.bytes_read.saturating_add(shard.bytes_read);
         self.bytes = self.bytes.saturating_add(shard.bytes);
@@ -897,5 +923,42 @@ mod tests {
         // A record before 0.12.1 reads without them.
         let old: Timings = serde_json::from_str(r#"{"retry_sleep_ms": 2000}"#).unwrap();
         assert!(old.messages.is_empty());
+    }
+
+    /// Throttles are counted apart from retries and failures, their waits summed apart from
+    /// the retries' pauses; carried and summed across runs and shards, the pace the most of
+    /// the shards'; left out while 0 (0.1.6).
+    #[test]
+    fn throttles_are_counted_apart() {
+        let mut t = Timings::default();
+        t.throttle(["buckets.s3.slow_down"], 3_000);
+        t.throttle(["buckets.s3.slow_down"], 5_000);
+        t.pace_ms = 500;
+        assert_eq!((t.throttled, t.throttle_ms), (2, 8_000));
+        assert_eq!(t.problems["buckets.s3.slow_down"], 2);
+        assert_eq!(t.retry_sleep_ms, 0);
+        assert!(t.effects.is_empty());
+        let mut later = Timings::default();
+        later.carry(&t);
+        assert_eq!(
+            (later.throttled, later.throttle_ms, later.pace_ms),
+            (2, 8_000, 0)
+        );
+        let mut sum = Timings::default();
+        sum.sum(&t);
+        let mut other = t.clone();
+        other.pace_ms = 2_000;
+        sum.sum(&other);
+        assert_eq!(
+            (sum.throttled, sum.throttle_ms, sum.pace_ms),
+            (4, 16_000, 2_000)
+        );
+        let text = json!(Timings::default()).to_string();
+        assert!(
+            !text.contains("throttle") && !text.contains("pace_ms"),
+            "{text}"
+        );
+        let old: Timings = serde_json::from_str(r#"{"retry_sleep_ms": 2000}"#).unwrap();
+        assert_eq!((old.throttled, old.throttle_ms, old.pace_ms), (0, 0, 0));
     }
 }

@@ -32,9 +32,10 @@ pub use job::{
 };
 pub use machine::{
     ARCHIVE_SCRATCH, ATTEMPTS, Answer, Answered, Ask, BACKOFF_MS, Budget, Current, Decided, DirAt,
-    Effect, End, File, Import, InHand, Inside, MEMBERS_MAX, MemberRef, Nested, Outcome, PAGE_KEYS,
-    Paged, Phase, Proof, RangedRef, SEEN_MAX, SINGLE_MAX, SPILL_LINES, Slot, Spent, Spot, Walking,
-    ZipRef, steady,
+    Effect, End, File, Import, InHand, Inside, MEMBERS_MAX, MemberRef, Nested, Outcome,
+    PACE_EASE_AFTER, PACE_FIRST_MS, PACE_MAX_MS, PAGE_KEYS, Pace, Paged, Phase, Proof, RangedRef,
+    SEEN_MAX, SINGLE_MAX, SPILL_LINES, Slot, Spent, Spot, THROTTLE_BASE_MS, THROTTLE_CAP_MS,
+    THROTTLE_HINT_MAX_MS, THROTTLE_MIN_MS, THROTTLE_TRIES, Walking, ZipRef, steady, throttle_wait,
 };
 
 use pigeon_kit::address::Address;

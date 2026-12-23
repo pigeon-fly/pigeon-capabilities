@@ -3462,6 +3462,16 @@ impl crate::import::ports::Fetch for SourceFetch {
         &self,
         req: &pigeon_buckets_s3::Request,
     ) -> std::result::Result<(u16, Vec<u8>), String> {
+        let (status, body, _) = self.send_with_retry(req).await?;
+        Ok((status, body))
+    }
+
+    /// The answer, with its `Retry-After` on a status that is not a success (a throttle's
+    /// wait, 0.21.10).
+    async fn send_with_retry(
+        &self,
+        req: &pigeon_buckets_s3::Request,
+    ) -> std::result::Result<(u16, Vec<u8>, Option<String>), String> {
         // The URL names the source; never the headers, which carry the signature.
         let what = req.url.split('?').next().unwrap_or_default().to_owned();
         let e = |e: worker::Error| format!("{what}: {e}");
@@ -3482,8 +3492,13 @@ impl crate::import::ports::Fetch for SourceFetch {
         let r = uncached(&req.url, &mut init).map_err(e)?;
         let mut resp = Fetch::Request(r).send().await.map_err(e)?;
         let status = resp.status_code();
+        let retry = if (200..300).contains(&status) {
+            None
+        } else {
+            resp.headers().get("retry-after").ok().flatten()
+        };
         let body = resp.bytes().await.map_err(e)?;
-        Ok((status, body))
+        Ok((status, body, retry))
     }
 
     async fn pause(&self, ms: u64) {

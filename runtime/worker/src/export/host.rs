@@ -127,12 +127,6 @@ pub struct Exporter<'a, S, W, B, C, O = NoObjects> {
     ops_at: usize,
 }
 
-fn failed(message: impl Into<String>) -> Outcome {
-    Outcome::Reply(Done::Failed {
-        problems: Problems::one(Problem::error(EXPORT, message)),
-    })
-}
-
 /// Why a HEAD of `key` failed: B2's status, and the error code and message it sends as headers
 /// when it does (a HEAD's answer has no body), held to a line.
 fn head_failed(key: &str, r: &Sent) -> String {
@@ -166,6 +160,49 @@ fn head_failed(key: &str, r: &Sent) -> String {
 
 fn ok(s: &Sent) -> bool {
     (200..300).contains(&s.status)
+}
+
+/// Why an effect failed (0.21.10): its problems, a throttle among them told apart.
+struct Fail(Problems);
+
+impl From<String> for Fail {
+    fn from(message: String) -> Self {
+        Fail(Problems::one(Problem::error(EXPORT, message)))
+    }
+}
+
+impl From<&str> for Fail {
+    fn from(message: &str) -> Self {
+        Fail::from(message.to_owned())
+    }
+}
+
+/// B2's answer `r` that is not the call's, said as `message`: a throttle (`503 SlowDown`, any
+/// `503` or `429`, `TooManyRequests`) as `buckets.s3.slow_down` with its `Retry-After`, which
+/// the run waits out without counting it a failed try; any other as before.
+fn refused(env: &Env, r: &Sent, message: String) -> Fail {
+    let text = r.text();
+    let code = text
+        .split_once("<Code>")
+        .and_then(|(_, rest)| rest.split_once("</Code>"))
+        .map(|(c, _)| c.trim().to_owned())
+        .or_else(|| r.header("x-amz-error-code").map(|c| c.trim().to_owned()));
+    if pigeon_buckets_s3::is_throttle(r.status, code.as_deref()) {
+        Fail(Problems::one(pigeon_buckets_s3::throttle_or_answer(
+            r.status,
+            code.as_deref(),
+            message,
+            r.header("retry-after"),
+            env.now_ms,
+        )))
+    } else {
+        Fail::from(message)
+    }
+}
+
+/// [`refused`], said as [`parse_error`] says it.
+fn refused_s3(env: &Env, r: &Sent) -> Fail {
+    refused(env, r, parse_error(r.status, &r.text()))
 }
 
 fn sleeping(m: &Export) -> bool {
@@ -695,7 +732,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock, O: Objects> Exporter<'a, S, W, B
     }
 
     /// B2's authorization of the key: its token kept in this isolate, the rest answered.
-    async fn authorize(&self) -> Result<Value, String> {
+    async fn authorize(&self, env: &Env) -> Result<Value, Fail> {
         let keys = self.keys()?;
         let basic = STANDARD.encode(format!("{}:{}", keys.access_key_id, keys.secret_access_key));
         self.one();
@@ -716,10 +753,15 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock, O: Objects> Exporter<'a, S, W, B
                 } else {
                     &self.missing
                 }
-            ));
+            )
+            .into());
         }
         if !ok(&r) {
-            return Err(format!("B2's authorization: HTTP {}", r.status));
+            return Err(refused(
+                env,
+                &r,
+                format!("B2's authorization: HTTP {}", r.status),
+            ));
         }
         let mut v: Value = serde_json::from_slice(&r.body)
             .map_err(|e| format!("B2's authorization does not read: {e}"))?;
@@ -751,20 +793,20 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock, O: Objects> Exporter<'a, S, W, B
     async fn answer(&self, env: &Env, job: &JobSpec, ask: &Ask) -> Outcome {
         match self.answer_or(env, job, ask).await {
             Ok(o) => o,
-            Err(e) => failed(e),
+            Err(Fail(problems)) => Outcome::Reply(Done::Failed { problems }),
         }
     }
 
-    async fn answer_or(&self, env: &Env, job: &JobSpec, ask: &Ask) -> Result<Outcome, String> {
+    async fn answer_or(&self, env: &Env, job: &JobSpec, ask: &Ask) -> Result<Outcome, Fail> {
         let answer = |a: Answer| Ok(Outcome::Answer(a));
         let p = |p: Problems| p.to_string();
         match ask {
             Ask::CheckKey => answer(Answer::Authorized {
-                value: self.authorize().await?,
+                value: self.authorize(env).await?,
             }),
             Ask::Lock => {
                 if self.authorized.borrow().is_none() {
-                    self.authorize().await?;
+                    self.authorize(env).await?;
                 }
                 let (token, auth) = {
                     let a = self.authorized.borrow();
@@ -786,7 +828,11 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock, O: Objects> Exporter<'a, S, W, B
                     )
                     .await?;
                 if !ok(&r) {
-                    return Err(format!("B2's b2_list_buckets: HTTP {}", r.status));
+                    return Err(refused(
+                        env,
+                        &r,
+                        format!("B2's b2_list_buckets: HTTP {}", r.status),
+                    ));
                 }
                 let value = serde_json::from_slice(&r.body)
                     .map_err(|e| format!("b2_list_buckets does not read: {e}"))?;
@@ -829,7 +875,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock, O: Objects> Exporter<'a, S, W, B
                 );
                 let r = self.send(&req, Vec::new()).await?;
                 if !ok(&r) {
-                    return Err(parse_error(r.status, &r.text()));
+                    return Err(refused_s3(env, &r));
                 }
                 let l = parse_list_objects(&r.text()).map_err(p)?;
                 answer(Answer::Listed {
@@ -870,7 +916,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock, O: Objects> Exporter<'a, S, W, B
                                     .map(|s| s.trim().to_owned()),
                             });
                         }
-                        _ => return Err(head_failed(key, &r)),
+                        _ => return Err(refused(env, &r, head_failed(key, &r))),
                     }
                 }
                 answer(Answer::Heads { objects })
@@ -917,7 +963,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock, O: Objects> Exporter<'a, S, W, B
                 match r.status {
                     412 => answer(Answer::Exists),
                     _ if ok(&r) => answer(Answer::Put { sha256: h }),
-                    s => Err(parse_error(s, &r.text())),
+                    _ => Err(refused_s3(env, &r)),
                 }
             }
             Ask::CreateMultipart {
@@ -941,7 +987,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock, O: Objects> Exporter<'a, S, W, B
                     _ if ok(&r) => answer(Answer::Created {
                         upload_id: parse_initiate_multipart(&r.text()).map_err(p)?,
                     }),
-                    s => Err(parse_error(s, &r.text())),
+                    _ => Err(refused_s3(env, &r)),
                 }
             }
             Ask::PutPart {
@@ -1003,7 +1049,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock, O: Objects> Exporter<'a, S, W, B
                 .map_err(p)?;
                 let r = self.send(&req, bytes).await?;
                 if !ok(&r) {
-                    return Err(parse_error(r.status, &r.text()));
+                    return Err(refused_s3(env, &r));
                 }
                 answer(Answer::PartPut {
                     etag: etag_of(&r.headers).map_err(p)?,
@@ -1033,7 +1079,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock, O: Objects> Exporter<'a, S, W, B
                 .map_err(p)?;
                 let r = self.send(&req, body.into_bytes()).await?;
                 if !ok(&r) {
-                    return Err(parse_error(r.status, &r.text()));
+                    return Err(refused_s3(env, &r));
                 }
                 parse_complete_multipart(&r.text()).map_err(p)?;
                 Ok(Outcome::Reply(Done::Done))
@@ -1050,7 +1096,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock, O: Objects> Exporter<'a, S, W, B
                 if ok(&r) || r.status == 404 {
                     Ok(Outcome::Reply(Done::Done))
                 } else {
-                    Err(parse_error(r.status, &r.text()))
+                    Err(refused_s3(env, &r))
                 }
             }
         }
