@@ -52,7 +52,10 @@ unfinished multipart upload.
   keeps failing counts the key `failed` with its reason (up to 10,000); its multipart upload,
   if not completed, is aborted. A completion that keeps failing is verified by HEAD all the
   same (it may have gone through), else aborted. An abort that fails is a warning
-  (`buckets.export.abort`). A listing or HEAD batch that keeps failing fails the run.
+  (`buckets.export.abort`). A HEAD batch of the walk that keeps failing counts each of its
+  keys `failed` with the reason, and the walk goes on: the run ends `done`, not complete, and
+  a later run copies them; 5 such batches in a row (`HEAD_FAILS_MAX`) fail the run. A listing
+  that keeps failing fails the run.
 - **Dry run**: preflight, list and HEAD only: `would_copy` and its bytes, `same`, `conflict`.
   No `put`, `create_multipart`, `put_part`, `complete` or `abort` is asked, and no comparison.
 - **Budgets and time**: before each copy, the approved writes (copies begun) and bytes; before
@@ -112,7 +115,7 @@ Common effects: `checkpoint` (save the snapshot; it comes before each page and e
 | `lock` | `buckets.backblaze::list_buckets(authorization, dest.bucket)`: `POST <apiUrl>/b2api/v4/b2_list_buckets`, `Authorization: <authorizationToken>`. | `{"answer": "buckets", "value": <the JSON>}`. |
 | `list_source` `{prefix, start_after?, cursor?, limit}` | The source binding's `list({prefix, startAfter, cursor, limit})`. | `{"answer": "listed", "objects": [{"key", "size", "etag"}], "next": <cursor if truncated, else null>}`. |
 | `list_dest` `{prefix, token?, limit}` | `buckets.s3::list_objects` (ListObjectsV2) of the destination, read with `parse_list_objects`. | `{"answer": "listed", "objects": [{"key", "size"}], "next": <NextContinuationToken or null>}`. |
-| `head` `{keys}` (at most 50) | `buckets.s3::head_object` of each destination key (concurrently is fine); `404` is absent. | `{"answer": "heads", "objects": [{"key", "size": <content-length>, "sha256": <x-amz-meta-sha256, if any>}]}`, naming only the keys found. |
+| `head` `{keys}` (at most 50) | `buckets.s3::head_object` of each destination key (concurrently is fine); `404` is absent. Another status fails the batch, its reason naming B2's status and, when B2 sends them, its `x-amz-error-code` and `x-amz-error-message` headers. | `{"answer": "heads", "objects": [{"key", "size": <content-length>, "sha256": <x-amz-meta-sha256, if any>}]}`, naming only the keys found. |
 | `put` `{source_key, dest_key, size, etag?, if_none_match}` | Reads the source object (`get(source_key, {onlyIf: {etagMatches: etag}})`); if it is gone, or not `size` bytes, answers `source_changed`. Hashes it (`buckets.s3::sha256_hex`), then `buckets.s3::put_object(dest_key, size, Payload::Sha256(h), [("sha256", h)], if_none_match, keys)` and sends the bytes. | `{"answer": "put", "sha256": h}`; on `412`, `{"answer": "exists"}`; `{"answer": "source_changed", "size": <now, or absent if gone>}`. |
 | `create_multipart` `{dest_key, if_none_match}` | `buckets.s3::create_multipart_upload(dest_key, [], if_none_match, keys)`, read with `parse_initiate_multipart`. | `{"answer": "created", "upload_id"}`; on `412`, `{"answer": "exists"}`. |
 | `put_part` `{source_key, etag?, dest_key, upload_id, part, offset, length, last, sha_state}` | Reads `length` bytes from `offset` of the source (`get(source_key, {range: {offset, length}, onlyIf: {etagMatches: etag}})`; `source_changed` if it is not the object listed). Takes them into `sha_state` (`transfer::ChainDigest`, `{"state": [8 words], "bytes": n}`): `update` for a part that is not `last`, `finish` for the last. Sends them with `buckets.s3::upload_part(dest_key, upload_id, part, length, Payload::Sha256(<the part's SHA-256>), keys)`; the ETag is read with `etag_of`. | `{"answer": "part_put", "etag": <as B2 gave it>, "sha_state": <after the part>}`, or for the last part `{"answer": "part_put", "etag", "sha256": <the object's>}`. |

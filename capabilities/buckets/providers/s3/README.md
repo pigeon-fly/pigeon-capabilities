@@ -13,7 +13,9 @@ signing time is `Env`'s.
   (`UNSIGNED-PAYLOAD`) or `Sha256` (hashed beforehand; `Payload::of`).
 - `Request { method, url, headers }` builders: `list_buckets`, `list_objects`,
   `list_versions`, `head_object`, `get_object` (with a range). A request holds a signature,
-  never the secret.
+  never the secret. Reads sign only `host` and `x-amz-*`: a range's `range` header is sent
+  unsigned (0.1.3), since a proxy on the way may drop it and the provider would then refuse
+  a signature that names it.
 - Write builders, each checked before it is signed (`buckets.s3.header`, `.part`, `.key`):
   `put_object` (a length, a payload, user metadata as `x-amz-meta-*` through `meta_headers`,
   and `if-none-match: *` on request), `create_multipart_upload` (`POST ?uploads`),

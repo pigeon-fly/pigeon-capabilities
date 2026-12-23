@@ -197,6 +197,8 @@ struct B2<'c> {
     /// Every header sent, for no token or key to be kept anywhere.
     headers: RefCell<Vec<(String, String)>>,
     made: RefCell<u32>,
+    /// Keys whose HEAD B2 refuses, `403` with its error headers, so many times.
+    head_refusals: RefCell<BTreeMap<String, u32>>,
 }
 
 impl<'c> B2<'c> {
@@ -210,6 +212,7 @@ impl<'c> B2<'c> {
             sent: RefCell::default(),
             headers: RefCell::default(),
             made: RefCell::new(0),
+            head_refusals: RefCell::default(),
         }
     }
 
@@ -320,6 +323,26 @@ impl Web for B2<'_> {
                 }
                 xml.push_str("<IsTruncated>false</IsTruncated></ListBucketResult>");
                 Ok(reply(200, &[], &xml))
+            }
+            "HEAD"
+                if self
+                    .head_refusals
+                    .borrow_mut()
+                    .get_mut(&key)
+                    .is_some_and(|n| {
+                        let refused = *n > 0;
+                        *n = n.saturating_sub(1);
+                        refused
+                    }) =>
+            {
+                Ok(reply(
+                    403,
+                    &[
+                        ("x-amz-error-code", "AccessDenied"),
+                        ("x-amz-error-message", "Example refusal\nof a HEAD"),
+                    ],
+                    "",
+                ))
             }
             "HEAD" => Ok(match self.dest.borrow().get(&key) {
                 None => reply(404, &[], ""),
@@ -715,6 +738,39 @@ fn a_run_without_its_key_fails_having_asked_nothing() {
     assert_eq!(w.alarm_with(keys(), ""), None);
     let e = w.kept("run-b").error.unwrap();
     assert!(e.contains("does not bind home-a-data"), "{e}");
+}
+
+#[test]
+fn a_head_batch_b2_keeps_refusing_fails_its_keys_and_the_run_goes_on() {
+    let c = clock();
+    let w = World::new(&c, &[("a.txt", 10), ("b.txt", 20)]);
+    // Every try of the batch (both keys at once) is refused for `a.txt`.
+    w.b2.head_refusals
+        .borrow_mut()
+        .insert("from-r2/a.txt".into(), pigeon_buckets_export::ATTEMPTS);
+    queue(&w.state, &ExportForm::default(), "run-a");
+    w.run();
+    let k = w.kept("run-a");
+    assert_eq!(k.status, "done", "{k:?}");
+    assert_eq!(k.complete, Some(false));
+    let r = w.report("run-a");
+    assert_eq!((r.counts.failed, r.counts.copied), (2, 0), "{r:?}");
+    let reason = &r.failures[0].reason;
+    assert!(
+        reason.contains("HEAD from-r2/a.txt: HTTP 403 AccessDenied: Example refusalof a HEAD"),
+        "{reason}"
+    );
+    assert!(!w.b2.wrote());
+    // The next run copies them.
+    queue(&w.state, &ExportForm::default(), "run-b");
+    w.run();
+    let k = w.kept("run-b");
+    assert_eq!(
+        (k.status.as_str(), k.complete),
+        ("done", Some(true)),
+        "{k:?}"
+    );
+    assert_eq!(k.figures.copied, 2);
 }
 
 #[test]

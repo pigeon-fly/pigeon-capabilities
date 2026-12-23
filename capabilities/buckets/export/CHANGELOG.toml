@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "A HEAD batch of the walk that still fails after its tries (`ATTEMPTS`) no longer fails the run: each of its keys is counted `failed` with the reason (`head failed: …`), noted, and the walk goes on, so the run ends `done`, not complete, and a later run copies them. `HEAD_FAILS_MAX` (5) such batches in a row fail the run as before (`buckets.export.failed`, `head failed: … (5 batches in a row)`); a batch that answers starts the count again. The state's new `head_fails` is read as 0 from a snapshot without it (snapshot schema 1 unchanged). The host contract asks a failed HEAD's reason to name B2's status and its `x-amz-error-code` and `x-amz-error-message` headers. Not breaking."
+
+[[entry]]
 version = "0.1.1"
 summary = "Writes (`put`, `create_multipart`) are asked with `if_none_match` false: B2's S3 API answers a PutObject carrying `if-none-match: *` with `501 NotImplemented`, so every upload of the first live export failed. The HEAD just before each write stays the guard against replacing a key; a `412` is still taken as a race. Additive: the asks' shapes are unchanged."
 

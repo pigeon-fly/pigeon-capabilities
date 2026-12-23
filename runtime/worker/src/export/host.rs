@@ -133,6 +133,37 @@ fn failed(message: impl Into<String>) -> Outcome {
     })
 }
 
+/// Why a HEAD of `key` failed: B2's status, and the error code and message it sends as headers
+/// when it does (a HEAD's answer has no body), held to a line.
+fn head_failed(key: &str, r: &Sent) -> String {
+    let clean = |v: &str| -> String {
+        v.chars()
+            .filter(|c| !c.is_control())
+            .take(200)
+            .collect::<String>()
+            .trim()
+            .to_owned()
+    };
+    let mut why = format!("HEAD {key}: HTTP {}", r.status);
+    if let Some(code) = r
+        .header("x-amz-error-code")
+        .map(clean)
+        .filter(|c| !c.is_empty())
+    {
+        why.push(' ');
+        why.push_str(&code);
+    }
+    if let Some(m) = r
+        .header("x-amz-error-message")
+        .map(clean)
+        .filter(|m| !m.is_empty())
+    {
+        why.push_str(": ");
+        why.push_str(&m);
+    }
+    why
+}
+
 fn ok(s: &Sent) -> bool {
     (200..300).contains(&s.status)
 }
@@ -839,7 +870,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock, O: Objects> Exporter<'a, S, W, B
                                     .map(|s| s.trim().to_owned()),
                             });
                         }
-                        s => return Err(format!("HEAD {key}: HTTP {s}")),
+                        _ => return Err(head_failed(key, &r)),
                     }
                 }
                 answer(Answer::Heads { objects })

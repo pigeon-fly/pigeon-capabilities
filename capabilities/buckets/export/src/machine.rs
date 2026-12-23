@@ -25,7 +25,9 @@
 //! put or completion the key is HEADed: the size, and for a single put the `sha256`
 //! metadata, must be what was sent. A copy that fails ([`ATTEMPTS`] tries, [`BACKOFF_MS`]
 //! apart) or does not verify is counted `failed` with its reason; its multipart upload, if not
-//! completed, is aborted.
+//! completed, is aborted. A HEAD batch of the walk that keeps failing counts each of its keys
+//! `failed` and the walk goes on, up to [`HEAD_FAILS_MAX`] such batches in a row, which fail
+//! the run.
 //!
 //! **Budgets and time.** Before each copy the run checks the approved writes and bytes; before
 //! each decision, the approved time ([`JobSpec::stop_at_ms`]). Past any of them it stops,
@@ -67,6 +69,10 @@ pub const SINGLE_MAX: u64 = 16 * 1024 * 1024;
 pub const PAGE_KEYS: u32 = 1000;
 /// Destination keys one [`Ask::Head`] asks for at most.
 pub const HEAD_KEYS: usize = 50;
+/// [`Ask::Head`] batches of the walk that may fail in a row ([`ATTEMPTS`] tries each) before
+/// the run fails: up to it, each key of a failed batch is counted `failed`, with the reason,
+/// and the walk goes on.
+pub const HEAD_FAILS_MAX: u32 = 5;
 /// Notes the report keeps; past it, the oldest are dropped.
 pub const NOTES_MAX: usize = 100;
 /// The user metadata a single PUT stores its SHA-256 under (`x-amz-meta-sha256`).
@@ -558,6 +564,9 @@ pub struct Export {
     pub problems: Problems,
     #[serde(default)]
     pub attempt: u32,
+    /// The walk's HEAD batches that failed in a row ([`HEAD_FAILS_MAX`]).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub head_fails: u32,
     #[serde(default)]
     pub stopping: bool,
     /// Why the run stops once the upload in hand is aborted.
@@ -569,6 +578,10 @@ pub struct Export {
 }
 
 type Next = Step<Effect, Report>;
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
 
 fn said(problems: &Problems) -> String {
     problems
@@ -602,6 +615,7 @@ impl Export {
             notes: Vec::new(),
             problems: Problems::new(),
             attempt: 0,
+            head_fails: 0,
             stopping: false,
             stop_after_abort: None,
             asked: Vec::new(),
@@ -1287,7 +1301,48 @@ impl Export {
         self.walk(env)
     }
 
+    /// The walk's HEAD batch failed every try: each of its keys is counted failed and the
+    /// walk goes on (a later run copies them), unless [`HEAD_FAILS_MAX`] batches have failed
+    /// in a row, which fails the run.
+    fn heads_failed(
+        &mut self,
+        env: &Env,
+        asked: &[Effect],
+        problems: Problems,
+        said: &str,
+    ) -> Next {
+        self.head_fails += 1;
+        if self.head_fails >= HEAD_FAILS_MAX {
+            self.problems.extend(problems);
+            return self.fail_with(
+                env,
+                codes::FAILED,
+                format!("head failed: {said} ({} batches in a row)", self.head_fails),
+            );
+        }
+        let keys = asked
+            .iter()
+            .find_map(|e| match e {
+                Effect::Ask(Ask::Head { keys }) => Some(keys.len()),
+                _ => None,
+            })
+            .unwrap_or(0);
+        let mut n = 0u64;
+        for _ in 0..keys {
+            let Some(p) = self.pending.pop_front() else {
+                break;
+            };
+            self.keep_failure(&p.object, &p.dest_key, format!("head failed: {said}"));
+            n += 1;
+        }
+        self.note(format!(
+            "a HEAD of {n} keys failed: {said}; counted failed, to copy in a later run"
+        ));
+        self.walk(env)
+    }
+
     fn heads(&mut self, env: &Env, keys: &[String], objects: Vec<Found>) -> Next {
+        self.head_fails = 0;
         if let Some(f) = objects.iter().find(|f| !keys.contains(&f.key)) {
             return self.fail_with(
                 env,
@@ -1407,6 +1462,7 @@ impl Export {
                         self.fail_key(env, format!("{what} failed: {said}"))
                     }
                 },
+                None if what == "head" => self.heads_failed(env, asked, problems, &said),
                 None => {
                     let code = if what == "list_source" {
                         codes::LIST

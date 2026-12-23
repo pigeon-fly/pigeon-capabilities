@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.3"
+summary = "`get_object` sends a range's `range` header unsigned, added after signing: SigV4 asks only `host` and the `x-amz-*` headers to be signed, and a proxy on the way (a Worker's fetch, whose subrequest cache drops `Range` on objects of static file types) may drop it, after which the provider refuses the signature (`SignatureDoesNotMatch`: `header 'range' is listed in signed headers, but is not present`). A ranged GET's signature is now the same as the whole object's. Every other read (list buckets, list objects, list versions, HEAD, list parts, abort) signs only `host` and `x-amz-*`, as before; writes still sign `content-length` and, when asked, `if-none-match`. `sign` itself is unchanged. Not breaking: the request's shape is the same."
+
+[[entry]]
 version = "0.1.2"
 summary = "Write requests, sans I/O, for `buckets.export`: `Payload` (`Empty`, `Unsigned`, `Sha256`) for a body's `x-amz-content-sha256`; `put_object` (length, `x-amz-meta-*` through `meta_headers`, `if-none-match: *`), `create_multipart_upload`, `upload_part` (1 to 10000), `complete_multipart_upload` (with its body, `complete_body`, signed with its SHA-256), `abort_multipart_upload` and `list_parts`; readers `parse_initiate_multipart`, `parse_complete_multipart` (an `<Error>` with status 200 is an error), `parse_list_parts` and `etag_of`; `canonical_request`, `sha256_hex`, `escape`. The `request` and `parse` tools take the new kinds. New codes `buckets.s3.header`, `buckets.s3.part`, `buckets.s3.key`. Reads sign exactly as before. Additive. B2's handling of `If-None-Match`, `UNSIGNED-PAYLOAD` and metadata is unconfirmed (README)."
 

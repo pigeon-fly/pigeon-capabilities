@@ -143,7 +143,11 @@ pub fn head_object(
     signed(env, "HEAD", endpoint, &path, &[], &[], EMPTY_SHA256, keys)
 }
 
-/// GetObject, the whole of it or `range` (`offset`, `len`).
+/// GetObject, the whole of it or `range` (`offset`, `len`). The `range` header is sent but
+/// not signed: SigV4 asks only `host` and the `x-amz-*` headers to be, and a proxy on the way
+/// (a Worker's fetch, a cache) may drop a `range` it does not keep, after which a provider
+/// refuses a signature that names it (`SignatureDoesNotMatch`). A provider that is not sent
+/// the range answers the whole object, `200`, which the reader can tell from a `206`.
 pub fn get_object(
     env: &Env,
     endpoint: &Endpoint,
@@ -153,26 +157,14 @@ pub fn get_object(
     keys: &Keys,
 ) -> Request {
     let path = object_path(bucket, key);
-    let headers: Vec<(String, String)> = range
-        .filter(|(_, len)| *len > 0)
-        .map(|(offset, len)| {
-            (
-                "range".to_string(),
-                format!("bytes={offset}-{}", offset + len - 1),
-            )
-        })
-        .into_iter()
-        .collect();
-    signed(
-        env,
-        "GET",
-        endpoint,
-        &path,
-        &[],
-        &headers,
-        EMPTY_SHA256,
-        keys,
-    )
+    let mut r = signed(env, "GET", endpoint, &path, &[], &[], EMPTY_SHA256, keys);
+    if let Some((offset, len)) = range.filter(|(_, len)| *len > 0) {
+        r.headers.push((
+            "range".to_string(),
+            format!("bytes={offset}-{}", offset + len - 1),
+        ));
+    }
+    r
 }
 
 fn problem(code: pigeon_kit::problem::Code, path: &str, message: impl Into<String>) -> Problem {

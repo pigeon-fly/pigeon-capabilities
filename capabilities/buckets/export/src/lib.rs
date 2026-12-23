@@ -29,8 +29,8 @@ pub use job::{
 };
 pub use machine::{
     ATTEMPTS, Answer, Ask, BACKOFF_MS, Conflict, Counts, Effect, Ending, Entry, Export, Failure,
-    Found, HEAD_KEYS, Headed, Line, META_SHA256, NOTES_MAX, Outcome, PAGE_KEYS, PartDone, Pending,
-    Phase, Report, SINGLE_MAX, Stage, StopWhy, Upload, Work, part_size,
+    Found, HEAD_FAILS_MAX, HEAD_KEYS, Headed, Line, META_SHA256, NOTES_MAX, Outcome, PAGE_KEYS,
+    PartDone, Pending, Phase, Report, SINGLE_MAX, Stage, StopWhy, Upload, Work, part_size,
 };
 pub use pigeon_buckets::{Comparison, KEYS_MAX, Listed, Merge, Side, compare};
 

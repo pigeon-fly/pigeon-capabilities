@@ -315,6 +315,11 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   `IMPORTER` binding and class, no migration). Each export shard steps in an `Importer` object
   of its own (`<space>/export/<machine>`), ordered and watched by the space's object; a run
   taken before keeps stepping in the space's object until it ends.
+- 0.21.8 plans from 0.19.0 through 0.21.7 and itself (no planning crate changed: no binding,
+  class or migration). A hydrate's ranged GET sends `range` unsigned (`buckets.s3` 0.1.3), and
+  every request to a bucket provider goes `cache: 'no-store'`, so B2 no longer refuses reads
+  whose `Range` Cloudflare dropped; an export's HEAD batch that keeps failing counts its keys
+  failed and the shard goes on (`buckets.export` 0.1.2), 5 in a row failing it.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -398,3 +403,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.21.5 | `sha256:86adf3d3627609925b6e8b024d17568c9d9d88063479cc6598271c37fd55ac26` |
 | 0.21.6 | `sha256:4e50571ff876612a767a7c60694dd05670c6342ce5192ca6e5c829b332ad255f` |
 | 0.21.7 | `sha256:995e55b3905dae2aa77374ec5c228a898bb4cc95502ba5df71152b26600b59a7` |
+| 0.21.8 | `sha256:380133f603147103e46ee3e08022a64bf9d09bcb135c8636032bfb0b30775de5` |

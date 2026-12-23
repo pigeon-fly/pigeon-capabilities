@@ -28,9 +28,9 @@ use pigeon_spaces_names::lend::{self as names, Answer, Back, Leases, Lender, Sig
 use pigeon_web_routes::gate::{self as routes_gate, Page};
 use pigeon_web_routes::handoff;
 use worker::{
-    ByteStream, Conditional, Context, Env, Fetch, ForwardableEmailMessage, Headers, HttpMetadata,
-    Method, Object, Range, Request, RequestInit, RequestRedirect, Response, Result, UploadedPart,
-    event,
+    ByteStream, CacheMode, Conditional, Context, Env, Fetch, ForwardableEmailMessage, Headers,
+    HttpMetadata, Method, Object, Range, Request, RequestInit, RequestRedirect, Response, Result,
+    UploadedPart, event,
 };
 
 use crate::console::{self, Console, Reply, Req};
@@ -3437,8 +3437,24 @@ impl crate::import::ports::Content for ContentBucket {
     }
 }
 
+/// A request to a bucket provider's API (S3-signed, or B2's own), `cache: 'no-store'`: the
+/// subrequest is never answered from Cloudflare's cache nor rewritten for it, which drops a
+/// `Range` on objects of static file types (0.21.8). Workers take `no-store` from the
+/// compatibility date 2024-11-11 (`cache_option_enabled`); before it the option makes the
+/// request fail to build, and it is built without it, as it was before 0.21.8.
+fn uncached(url: &str, init: &mut RequestInit) -> Result<Request> {
+    init.with_cache(CacheMode::NoStore);
+    match Request::new_with_init(url, init) {
+        Ok(r) => Ok(r),
+        Err(_) => {
+            init.cache = None;
+            Request::new_with_init(url, init)
+        }
+    }
+}
+
 /// The source's S3 API through the runtime's `fetch`: the signed request as it is, but for
-/// `host`, which `fetch` sets from the URL.
+/// `host`, which `fetch` sets from the URL; never cached ([`uncached`]).
 struct SourceFetch;
 
 impl crate::import::ports::Fetch for SourceFetch {
@@ -3463,7 +3479,7 @@ impl crate::import::ports::Fetch for SourceFetch {
         // build): a redirect is never followed, and its 3xx is answered as the source's, which
         // the importer refuses as any status it does not take.
         .with_redirect(RequestRedirect::Manual);
-        let r = Request::new_with_init(&req.url, &init).map_err(e)?;
+        let r = uncached(&req.url, &mut init).map_err(e)?;
         let mut resp = Fetch::Request(r).send().await.map_err(e)?;
         let status = resp.status_code();
         let body = resp.bytes().await.map_err(e)?;
@@ -4046,7 +4062,8 @@ impl mail::Bucket for MailBucket {
 
 // Exports (`crate::export`): stepped by the space's `Importer` object.
 
-/// Backblaze B2 over the Worker's `fetch`: a request sent as it is, never redirected.
+/// Backblaze B2 over the Worker's `fetch`: a request sent as it is, never redirected, never
+/// cached ([`uncached`]).
 struct ExportWeb;
 
 impl crate::export::ports::Web for ExportWeb {
@@ -4079,7 +4096,7 @@ impl crate::export::ports::Web for ExportWeb {
                 worker::js_sys::Uint8Array::from(body.as_slice()).into(),
             ));
         }
-        let r = Request::new_with_init(url, &init).map_err(e)?;
+        let r = uncached(url, &mut init).map_err(e)?;
         let mut resp = Fetch::Request(r).send().await.map_err(e)?;
         let status = resp.status_code();
         let headers = resp

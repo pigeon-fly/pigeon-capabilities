@@ -960,3 +960,130 @@ fn part_sizes_keep_within_ten_thousand_parts() {
     assert!(huge.div_ceil(p) <= 10_000 && p % MIB == 0);
     assert_eq!(part_size(u64::MAX), None);
 }
+
+#[test]
+fn a_head_batch_that_keeps_failing_fails_its_keys_and_the_walk_goes_on() {
+    let mut fake = Fake::new();
+    // The first page's HEAD (`2024/a.txt`, `2024/big.bin`) fails every try; the rest answer.
+    fake.failing.insert("head", ATTEMPTS);
+    let r = run(job(), &mut fake);
+    assert_eq!(r.ending, Ending::Done, "{r:?}");
+    assert!(!r.complete(), "{r:?}");
+    let c = &r.counts;
+    assert_eq!((c.listed, c.copied, c.failed), (3, 1, 2), "{r:?}");
+    let failed: Vec<(&str, &str, u64)> = r
+        .failures
+        .iter()
+        .map(|f| (f.key.as_str(), f.dest_key.as_str(), f.size))
+        .collect();
+    assert_eq!(
+        failed,
+        [
+            ("2024/a.txt", "from-r2/a.txt", 10),
+            ("2024/big.bin", "from-r2/big.bin", BIG)
+        ]
+    );
+    assert!(
+        r.failures
+            .iter()
+            .all(|f| f.reason == "head failed: head failed"),
+        "{r:?}"
+    );
+    assert_eq!(fake.ran("sleep"), 2);
+    // Nothing failed keys were written; the next page's key was.
+    assert_eq!(fake.dest.keys().collect::<Vec<_>>(), ["from-r2/c/d.jpg"]);
+    assert_eq!(r.comparison.as_ref().map(|c| c.missing), Some(2));
+    assert!(r.problems.codes().contains(&"buckets.export.failed"));
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.contains("a HEAD of 2 keys failed"))
+    );
+    // A later run HEADs them again, and copies them.
+    let again = run(job(), &mut fake);
+    assert!(again.complete(), "{again:?}");
+    assert_eq!((again.counts.copied, again.counts.same), (2, 1));
+}
+
+#[test]
+fn heads_that_fail_batch_after_batch_fail_the_run() {
+    let mut fake = Fake::new();
+    fake.source = (0..20).map(|i| (format!("2024/k{i:02}.txt"), 10)).collect();
+    fake.failing.insert("head", 99);
+    let r = run(job(), &mut fake);
+    assert_eq!(r.ending, Ending::Failed, "{r:?}");
+    let batches = HEAD_FAILS_MAX as usize;
+    assert_eq!(fake.ran("head"), batches * ATTEMPTS as usize);
+    // The batches before the last are counted failed; the last fails the run.
+    assert_eq!(r.counts.failed, (batches as u64 - 1) * 2);
+    assert!(fake.dest.is_empty());
+    assert!(r.problems.codes().contains(&"buckets.export.failed"));
+    assert!(
+        r.problems
+            .iter()
+            .any(|p| p.message.contains("5 batches in a row")),
+        "{r:?}"
+    );
+}
+
+#[test]
+fn a_head_that_answers_starts_the_count_again() {
+    let mut fake = Fake::new();
+    fake.source = (0..20).map(|i| (format!("2024/k{i:02}.txt"), 10)).collect();
+    let mut m = Export::new(job());
+    let mut outcome = None;
+    // Every walk HEAD batch fails but every fifth; a verify's HEAD answers.
+    let mut batch = 0u32;
+    let r = loop {
+        match m.step(&fake.env(), outcome.take()) {
+            Step::Do(effects) => {
+                let walk_head = m.work.is_none()
+                    && effects
+                        .iter()
+                        .any(|e| matches!(e, Effect::Ask(Ask::Head { .. })));
+                if walk_head {
+                    if m.attempt == 0 {
+                        batch += 1;
+                    }
+                    if batch % HEAD_FAILS_MAX != 0 {
+                        fake.calls.push("head".into());
+                        outcome = Some(failed("head"));
+                        continue;
+                    }
+                }
+                outcome = Some(fake.answer(&effects));
+            }
+            Step::Done(r) => break r,
+            Step::Wait => panic!("waits"),
+        }
+    };
+    assert_eq!(r.ending, Ending::Done, "{r:?}");
+    assert_eq!(batch, 10);
+    assert_eq!((r.counts.copied, r.counts.failed), (4, 16), "{r:?}");
+}
+
+#[test]
+fn snapshots_without_head_fails_load() {
+    let mut fake = Fake::new();
+    let mut m = Export::new(job());
+    // Into the walk: listed, HEAD asked.
+    let mut outcome = None;
+    while !matches!(m.asked.first(), Some(Effect::Ask(Ask::Head { .. }))) {
+        let Step::Do(effects) = m.step(&fake.env(), outcome.take()) else {
+            panic!("ended");
+        };
+        outcome = Some(fake.answer(&effects));
+    }
+    let saved = m.save();
+    assert!(saved.get("head_fails").is_none(), "{saved}");
+    let loaded = Export::load(saved.clone()).expect("loads");
+    assert_eq!(loaded, m);
+    // A snapshot that holds one reads it back.
+    let mut with = saved;
+    with["head_fails"] = json!(2);
+    assert_eq!(Export::load(with).expect("loads").head_fails, 2);
+    // And the run goes on from the old snapshot.
+    let mut loaded = loaded;
+    let r = drive(&mut loaded, &mut fake);
+    assert!(r.complete(), "{r:?}");
+}

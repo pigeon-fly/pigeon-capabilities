@@ -523,3 +523,105 @@ fn escapes_round_trip() {
     assert_eq!(escape(s), "&quot;a&quot; &amp; &lt;b&gt; &apos;c&apos;");
     assert_eq!(unescape(&escape(s)), s);
 }
+
+#[test]
+fn a_range_is_sent_but_not_signed() {
+    // A proxy on the way may drop `range`; a signature that named it would then be refused,
+    // `SignatureDoesNotMatch`. So it is sent unsigned, and the signature is the same with it
+    // or without.
+    let env = Env::test();
+    let whole = get_object(&env, &b2(), "example-bucket", "home-a/a.jpg", None, &keys());
+    let ranged = get_object(
+        &env,
+        &b2(),
+        "example-bucket",
+        "home-a/a.jpg",
+        Some((10, 5)),
+        &keys(),
+    );
+    assert_eq!(ranged.method, "GET");
+    assert_eq!(ranged.url, whole.url);
+    assert_eq!(header(&ranged.headers, "range"), Some("bytes=10-14"));
+    assert_eq!(header(&whole.headers, "range"), None);
+    assert_eq!(signature_of(&ranged), signature_of(&whole));
+    assert_eq!(
+        header(&ranged.headers, "authorization"),
+        header(&whole.headers, "authorization")
+    );
+    let auth = header(&ranged.headers, "authorization").unwrap_or_default();
+    assert!(
+        auth.contains("SignedHeaders=host;x-amz-content-sha256;x-amz-date,"),
+        "{auth}"
+    );
+    // The headers but `range` are the ones signed.
+    let unranged = Request {
+        headers: ranged
+            .headers
+            .iter()
+            .filter(|(k, _)| k != "range")
+            .cloned()
+            .collect(),
+        ..ranged.clone()
+    };
+    assert_eq!(unranged, whole);
+    // An empty range asks the whole object.
+    let empty = get_object(
+        &env,
+        &b2(),
+        "example-bucket",
+        "home-a/a.jpg",
+        Some((10, 0)),
+        &keys(),
+    );
+    assert_eq!(empty, whole);
+}
+
+#[test]
+fn only_host_and_amz_headers_are_signed_on_reads() {
+    // Reads go through proxies most; their signed headers are `host` and `x-amz-*` alone.
+    let env = Env::test();
+    let reads = [
+        list_buckets(&env, &b2(), &keys()),
+        list_objects(
+            &env,
+            &b2(),
+            "example-bucket",
+            Some("home-a/"),
+            Some("/"),
+            1000,
+            Some("t"),
+            &keys(),
+        ),
+        list_versions(&env, &b2(), "example-bucket", &keys()),
+        head_object(&env, &b2(), "example-bucket", "a.jpg", &keys()),
+        get_object(
+            &env,
+            &b2(),
+            "example-bucket",
+            "a.jpg",
+            Some((0, 9)),
+            &keys(),
+        ),
+        abort_multipart_upload(&env, &b2(), "example-bucket", "a.jpg", "u1", &keys())
+            .expect("an abort"),
+        list_parts(
+            &env,
+            &b2(),
+            "example-bucket",
+            "a.jpg",
+            "u1",
+            Some(2),
+            &keys(),
+        )
+        .expect("a part list"),
+    ];
+    for r in &reads {
+        let auth = header(&r.headers, "authorization").unwrap_or_default();
+        assert!(
+            auth.contains("SignedHeaders=host;x-amz-content-sha256;x-amz-date,"),
+            "{} {}: {auth}",
+            r.method,
+            r.url
+        );
+    }
+}
