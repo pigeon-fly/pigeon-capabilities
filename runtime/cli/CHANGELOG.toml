@@ -1,8 +1,12 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.9"
+summary = "Runtime 0.21.9: built with `buckets.export` 0.1.2 (a HEAD batch that keeps failing counts its keys failed and the shard goes on) and `buckets.s3` 0.1.3 (a ranged GET's `range` sent unsigned); no change to the commands. Also carries 0.21.8 (Email Routing for a zone's own name)."
+
+[[entry]]
 version = "0.21.8"
-summary = "Runtime 0.21.8: built with `buckets.export` 0.1.2 (a HEAD batch that keeps failing counts its keys failed and the shard goes on) and `buckets.s3` 0.1.3 (a ranged GET's `range` sent unsigned); no change to the commands."
+summary = "Runtime 0.21.8's CLI: `apply` turns Email Routing on for a zone's own name without naming it (cloud.cloudflare 0.10.0), which Cloudflare refused (422, 2007)."
 
 [[entry]]
 version = "0.21.7"

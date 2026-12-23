@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.10.0"
+breaking = true
+summary = "Email Routing on for a zone's own name names nothing. `POST /zones/{zone}/email/routing/dns` with the zone's name is refused (422, 2007, \"must be a subdomains of\"), found standing up a space whose mail is at its zone: the run stopped there, before its Worker's upload. `Account::enable_routing` takes the name as an `Option`: a name under the zone, sent as before, or `None` for the zone itself, an empty body. `apply::calls` tells the two by the zones the read found. The empty body is the documented default (`name` is optional there); it has not yet turned a live zone on."
+migration = "Callers of `Account::enable_routing` pass `Some(name)` for a name under the zone, `None` for the zone itself."
+
+[[entry]]
 version = "0.9.2"
 summary = "The read reads the lifecycle of each bucket `[buckets] retiring` names, as of each `expiring` one (plan.md W, rollout 5): a plan deletes it once its rule is seen."
 

@@ -546,12 +546,17 @@ impl Account {
         })
     }
 
-    /// Turns Email Routing on: the provider adds its MX, SPF and DKIM records.
-    pub fn enable_routing(&self, zone: &str, name: &str) -> Call<()> {
+    /// Turns Email Routing on: the provider adds its MX, SPF and DKIM records. `subdomain` is a
+    /// name under the zone; `None` is the zone itself, asked for by naming nothing: Cloudflare
+    /// refuses the zone's own name there (422, 2007, "must be a subdomains of").
+    pub fn enable_routing(&self, zone: &str, subdomain: Option<&str>) -> Call<()> {
         done(req(
             Method::Post,
             format!("/zones/{}/email/routing/dns", seg(zone)),
-            Body::Json(json!({"name": name})),
+            Body::Json(match subdomain {
+                Some(name) => json!({"name": name}),
+                None => json!({}),
+            }),
         ))
     }
 

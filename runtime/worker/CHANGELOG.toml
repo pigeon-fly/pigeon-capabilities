@@ -1,8 +1,12 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.9"
+summary = "Runtime 0.21.9: ranged reads from an S3 source and every request to B2 get through. Built with `buckets.s3` 0.1.3: a hydrate's ranged GET sends `range` unsigned, since Cloudflare dropped the header on many objects of a B2 source (subrequest caching of static file types) and B2 then refused every such read, `SignatureDoesNotMatch` (`header 'range' is listed in signed headers, but is not present`); a `200` answering a range past offset 0 is still refused. Every request to a bucket provider (the hydrate's and copy's S3 source, the export's B2 native and S3 calls) is sent with `cache: 'no-store'`, never answered from or rewritten for Cloudflare's cache (taken from the compatibility date 2024-11-11; on an older one the request is built without it, as before). Built with `buckets.export` 0.1.2: a HEAD batch that keeps failing counts its keys failed and the shard goes on (5 batches in a row fail it), and the reason keeps B2's status, `x-amz-error-code` and `x-amz-error-message`. No plan change: no binding, class or migration. Also carries 0.21.8 (Email Routing for a zone's own name)."
+
+[[entry]]
 version = "0.21.8"
-summary = "Runtime 0.21.8: ranged reads from an S3 source and every request to B2 get through. Built with `buckets.s3` 0.1.3: a hydrate's ranged GET sends `range` unsigned, since Cloudflare dropped the header on many objects of a B2 source (subrequest caching of static file types) and B2 then refused every such read, `SignatureDoesNotMatch` (`header 'range' is listed in signed headers, but is not present`); a `200` answering a range past offset 0 is still refused. Every request to a bucket provider (the hydrate's and copy's S3 source, the export's B2 native and S3 calls) is sent with `cache: 'no-store'`, never answered from or rewritten for Cloudflare's cache (taken from the compatibility date 2024-11-11; on an older one the request is built without it, as before). Built with `buckets.export` 0.1.2: a HEAD batch that keeps failing counts its keys failed and the shard goes on (5 batches in a row fail it), and the reason keeps B2's status, `x-amz-error-code` and `x-amz-error-message`. No plan change: no binding, class or migration."
+summary = "Runtime 0.21.8: Email Routing is turned on for a zone's own name (cloud.cloudflare 0.10.0). The executor named the zone in the call, which Cloudflare refuses (422, 2007), so a space whose mail is at its own zone stopped at that step unless Email Routing was on already; it now names only a name under the zone. No plan changes."
 
 [[entry]]
 version = "0.21.7"

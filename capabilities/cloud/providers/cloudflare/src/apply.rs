@@ -138,8 +138,13 @@ pub fn calls(
                 .ok_or_else(|| invalid("the route's id was not read"))?;
             one(account.delete_route(zone, route))
         }
+        // Named only when it is a name under the zone, not the zone itself.
         Step::EnableEmailRouting { zone, zone_id, .. } => {
-            one(account.enable_routing(zone_id, zone))
+            let apex = seen
+                .zones
+                .iter()
+                .any(|z| z.id == *zone_id && z.name.eq_ignore_ascii_case(zone));
+            one(account.enable_routing(zone_id, (!apex).then_some(zone.as_str())))
         }
         // Off, then each record it wrote that the read found, should the provider leave one:
         // gone already is done.
