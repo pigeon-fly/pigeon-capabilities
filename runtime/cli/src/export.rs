@@ -175,6 +175,28 @@ pub fn run_line(v: &Value) -> String {
 }
 
 /// What `status <run>` prints of a run's summary.
+/// Each machine of a run in a line (0.21.7): where it steps, and its counts or ending.
+pub fn shards_text(shards: &Value) -> String {
+    let mut out = String::new();
+    for m in shards.as_array().into_iter().flatten() {
+        let c = &m["counts"];
+        let state = match m["ending"].as_str() {
+            Some(e) => format!("ended {e}"),
+            None => "under way".to_owned(),
+        };
+        out.push_str(&format!(
+            "  {} {state} in {}: {} listed, {} copied ({} B), {} failed\n",
+            m["machine"].as_str().unwrap_or("?"),
+            m["object"].as_str().unwrap_or("?"),
+            c["listed"].as_u64().unwrap_or(0),
+            c["copied"].as_u64().unwrap_or(0),
+            c["bytes_copied"].as_u64().unwrap_or(0),
+            c["failed"].as_u64().unwrap_or(0),
+        ));
+    }
+    out
+}
+
 pub fn summary_text(s: &Value) -> String {
     if s.is_null() {
         return "  no summary yet: it has not ended\n".into();
@@ -340,6 +362,7 @@ pub async fn run(root: &Path, cmd: ExportCommand) -> Result<()> {
             refused(status, &answer)?;
             if run.is_some() {
                 println!("{}", run_line(&answer["run"]));
+                print!("{}", shards_text(&answer["shards"]));
                 print!("{}", summary_text(&answer["summary"]));
             } else {
                 let runs = answer["runs"].as_array().cloned().unwrap_or_default();
@@ -438,6 +461,18 @@ mod tests {
             "{c}"
         );
         assert!(summary_text(&Value::Null).contains("no summary yet"));
+        let shards = json!([
+            {"machine": "r1-s0", "object": "home-a/export/r1-s0", "ending": null,
+             "counts": {"listed": 4, "copied": 3, "bytes_copied": 30}},
+            {"machine": "r1-s1", "object": "home-a/export/r1-s1", "ending": "done",
+             "counts": {"listed": 2, "copied": 2, "bytes_copied": 20}},
+        ]);
+        assert_eq!(
+            shards_text(&shards),
+            "  r1-s0 under way in home-a/export/r1-s0: 4 listed, 3 copied (30 B), 0 failed\n  \
+             r1-s1 ended done in home-a/export/r1-s1: 2 listed, 2 copied (20 B), 0 failed\n"
+        );
+        assert_eq!(shards_text(&Value::Null), "");
         assert!(comparison_text(&Value::Null).contains("no comparison"));
     }
 }

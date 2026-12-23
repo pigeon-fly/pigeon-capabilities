@@ -18,16 +18,28 @@
 //!   multipart upload's create, parts (each hashed into the object's resumable SHA-256,
 //!   `transfer::ChainDigest`, and signed with its own), completion and abort. A `412` is
 //!   answered `exists`.
-//! - **Slices.** One alarm steps every run under way for at most [`SLICE_MS`] together; a
+//! - **Slices.** A slice steps for at most [`SLICE_MS`], [`EFFECTS_MAX`] effects and
+//!   [`SUBREQUESTS_MAX`] subrequests (every request to B2, every read of the source and every
+//!   operation on the state bucket counted, each effect's estimated before it is asked); a
 //!   machine is saved at each `checkpoint` (before each listing page and each part) and when
 //!   the slice ends, with the effects it asked (asked again when it resumes, also after a lost
-//!   isolate). A `sleep` sets when the machine is stepped next. A run of `shards` steps each
-//!   shard's machine in turn, each saved apart ([`super::state_key`]).
+//!   isolate). A `sleep` sets when the machine is stepped next.
+//! - **An object per machine** (0.21.7). A run taken with [`Exporter::with_objects`] is taken
+//!   apart ([`super::Kept::apart`]): each machine (the run's own, or each shard's `<run>-sN`)
+//!   is stepped by an `Importer` object of its own, named [`super::shard_object`], with its
+//!   own alarm and slice ([`Exporter::shard`]), and the B2 token held in that object's memory.
+//!   The space's object takes the run and orders each machine's object at once, then every
+//!   [`WATCH_MS`] (and on each `/export` order, the executor's watch: [`Exporter::watch`])
+//!   sums the machines from the state bucket, keeps the run's figures, its summary once all
+//!   have ended, and orders each machine not ended again: at once for a stop, else as a wake
+//!   that sets a lost alarm again. A machine's object tells the space's when its machine
+//!   ends. A run taken before 0.21.7 keeps every machine stepped by the space's object, in
+//!   turns within one slice, until it ends, as it was: its machines are never handed over.
 //! - **Taking a run.** A queued run is checked against the space as it is now
 //!   (`transport::exports::admit`: a bound bucket, the selection's destination), the binding of
 //!   its source and the key's secrets; refused, it fails with why, having asked nothing.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -50,7 +62,7 @@ use pigeon_spaces::host::HostSettings;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::ports::{Got, Sent, Source, Web};
+use super::ports::{Got, NoObjects, Objects, Sent, Source, Web};
 use super::{
     Kept, Summary, add_counts, ending_word, export_key, kept_all, report_key, state_key, summarize,
     summary_key,
@@ -58,10 +70,21 @@ use super::{
 use crate::import::ports::Clock;
 use crate::store::{Store, get_json, put_json, update};
 
-/// How long one alarm steps the exports, all runs together.
+/// How long one slice steps: a machine's own in its object, or every machine of the runs
+/// taken before 0.21.7 together in the space's. The hydrate's longest slice (an imported
+/// bucket's, `import::R2_SLICE_MS`), under the alarm's 15 minutes and the 5 minutes of CPU the
+/// Worker asks.
 pub const SLICE_MS: i64 = 60_000;
-/// The most effects one alarm answers, all runs together.
+/// The most effects one slice answers.
 pub const EFFECTS_MAX: usize = 5_000;
+/// The subrequests past which a slice asks no more effects: the hydrate's
+/// (`import::together::SLICE_SUBREQUESTS`), under Cloudflare's 1000 an invocation, with room
+/// for the machine's last save. A machine stepping alone for a whole slice would otherwise
+/// pass it on small objects (a HEAD batch of 50, then a read and a put for each).
+pub const SUBREQUESTS_MAX: u32 = crate::import::together::SLICE_SUBREQUESTS;
+/// How often the space's object sums a run taken apart and orders its machines' objects
+/// again: the hydrate's (`import::APART_WATCH_MS`).
+pub const WATCH_MS: i64 = crate::import::APART_WATCH_MS;
 /// The problem of an effect the host could not do.
 pub const EXPORT: Code = Code::new("runtime.export");
 
@@ -84,7 +107,7 @@ struct Authorized {
 }
 
 /// The exporter over its ports, for one alarm or order.
-pub struct Exporter<'a, S, W, B, C> {
+pub struct Exporter<'a, S, W, B, C, O = NoObjects> {
     pub record: &'a Record,
     pub settings: &'a HostSettings,
     pub state: &'a S,
@@ -95,7 +118,13 @@ pub struct Exporter<'a, S, W, B, C> {
     pub keys: Option<Keys>,
     /// What is missing of the key, named (`${EXPORT_KEY_ID}`), when it is not set.
     pub missing: String,
+    /// The space's other objects: with them a run is taken apart (0.21.7).
+    objects: Option<&'a O>,
     authorized: RefCell<Option<Authorized>>,
+    /// Subrequests made to B2 and the source so far.
+    sent: Cell<u32>,
+    /// The state bucket's operations when this began.
+    ops_at: usize,
 }
 
 fn failed(message: impl Into<String>) -> Outcome {
@@ -121,13 +150,25 @@ fn soonest(a: Option<i64>, b: Option<i64>) -> Option<i64> {
     }
 }
 
+/// The subrequests the effects `asked` will make at most, and the machine's save after them.
+fn cost(asked: &[Effect]) -> u32 {
+    let each = |e: &Effect| match e {
+        Effect::Ask(Ask::Head { keys }) => u32::try_from(keys.len()).unwrap_or(u32::MAX),
+        // A read of the source and a write to B2; the lock's authorization and its listing.
+        Effect::Ask(Ask::Put { .. } | Ask::PutPart { .. } | Ask::Lock) => 2,
+        Effect::Ask(_) | Effect::Common(Common::Checkpoint) => 1,
+        Effect::Common(_) => 0,
+    };
+    asked.iter().map(each).fold(1, u32::saturating_add)
+}
+
 /// What a machine's turn came to.
 struct Turn {
     held: Held,
     report: Option<Report>,
 }
 
-impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
+impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C, NoObjects> {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         record: &'a Record,
@@ -148,12 +189,51 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
             clock,
             keys,
             missing,
+            objects: None,
             authorized: RefCell::new(None),
+            sent: Cell::new(0),
+            ops_at: state.ops(),
         }
     }
+}
 
-    /// Steps every run under way whose time has come, for at most [`SLICE_MS`]: what it did,
-    /// in lines, and when it should be stepped next (none: nothing under way).
+impl<'a, S, W, B, C, O> Exporter<'a, S, W, B, C, O> {
+    /// The same exporter with the space's other objects: a run it takes is taken apart.
+    pub fn with_objects<P>(self, objects: &'a P) -> Exporter<'a, S, W, B, C, P> {
+        Exporter {
+            record: self.record,
+            settings: self.settings,
+            state: self.state,
+            web: self.web,
+            source: self.source,
+            clock: self.clock,
+            keys: self.keys,
+            missing: self.missing,
+            objects: Some(objects),
+            authorized: self.authorized,
+            sent: self.sent,
+            ops_at: self.ops_at,
+        }
+    }
+}
+
+impl<'a, S: Store, W: Web, B: Source, C: Clock, O: Objects> Exporter<'a, S, W, B, C, O> {
+    /// The subrequests made so far: to B2, to the source and to the state bucket.
+    pub fn subrequests(&self) -> u32 {
+        let ops = self.state.ops().saturating_sub(self.ops_at);
+        self.sent
+            .get()
+            .saturating_add(u32::try_from(ops).unwrap_or(u32::MAX))
+    }
+
+    fn one(&self) {
+        self.sent.set(self.sent.get().saturating_add(1));
+    }
+
+    /// The space's object's alarm: takes every queued run, steps every machine of a run taken
+    /// before 0.21.7 whose time has come within one slice, and sums every run taken apart,
+    /// ordering its machines' objects. What it did, in lines, and when it should be stepped
+    /// next (none: nothing under way).
     pub async fn alarm(&self) -> (Vec<String>, Option<i64>) {
         let began = self.clock.now_ms();
         let mut said = Vec::new();
@@ -178,8 +258,118 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
         (said, next)
     }
 
-    fn deadline(&self, began: i64, effects: usize) -> bool {
-        self.clock.now_ms() - began >= SLICE_MS || effects >= EFFECTS_MAX
+    /// The executor's watch on the space's object (its `/export` order): every run taken apart
+    /// and under way summed, and each of its machines' objects ordered again, whatever became
+    /// of the space's object's alarm. Queued runs are left to the alarm, which takes them.
+    pub async fn watch(&self) -> Vec<String> {
+        let began = self.clock.now_ms();
+        let kept = match kept_all(self.state).await {
+            Ok(k) => k,
+            Err(e) => return vec![format!("exports not read: {e}")],
+        };
+        let mut said = Vec::new();
+        let mut effects = 0;
+        for k in kept.iter().filter(|k| k.apart && !k.ended()) {
+            match self.step_run(k, began, &mut effects).await {
+                Ok((_, line)) => said.push(line),
+                Err(e) => said.push(format!("export {}: {e}", k.run)),
+            }
+        }
+        said
+    }
+
+    /// A machine's object's alarm (0.21.7): machine `machine` of run `parent`, taken apart,
+    /// stepped for one slice of its own. What it did in a line, and when it should be stepped
+    /// next: none once the machine or the run has ended (the space's object told when the
+    /// machine ends), or when the run is not one taken apart with this machine.
+    pub async fn shard(&self, parent: &str, machine: &str) -> (String, Option<i64>) {
+        match self.shard_or(parent, machine).await {
+            Ok(x) => x,
+            Err(e) => (
+                format!("export {machine}: {e}"),
+                Some(self.clock.now_ms() + 60_000),
+            ),
+        }
+    }
+
+    async fn shard_or(&self, parent: &str, machine: &str) -> Result<(String, Option<i64>), String> {
+        let began = self.clock.now_ms();
+        let Some((k, _)) = get_json::<S, Kept>(self.state, &export_key(parent)).await? else {
+            return Ok((format!("export {machine}: run {parent} is not kept"), None));
+        };
+        if !k.apart || !k.machines.iter().any(|m| m == machine) {
+            return Ok((
+                format!("export {machine}: not a machine of run {parent} stepped apart"),
+                None,
+            ));
+        }
+        if k.ended() {
+            return Ok((
+                format!("export {machine}: run {parent} is {}", k.status),
+                None,
+            ));
+        }
+        let (held, _) = get_json::<S, Held>(self.state, &state_key(machine))
+            .await?
+            .ok_or_else(|| format!("machine {machine} is not kept"))?;
+        if held.ended {
+            self.tell_space(machine).await;
+            return Ok((format!("export {machine}: ended"), None));
+        }
+        let stop = k.asked.is_some();
+        if !stop && let Some(w) = held.wake_ms.filter(|w| *w > began) {
+            return Ok((format!("export {machine}: asleep"), Some(w)));
+        }
+        let mut effects = 0;
+        let turn = self.turn(machine, held, stop, began, &mut effects).await?;
+        if let Some(r) = turn.report {
+            self.tell_space(machine).await;
+            return Ok((format!("export {machine}: {}", ending_word(r.ending)), None));
+        }
+        let now = self.clock.now_ms();
+        let wake = turn.held.wake_ms.unwrap_or(now);
+        Ok((
+            format!(
+                "export {machine}: {} effects, {} subrequests in {} s{}, next in {} s",
+                effects,
+                self.subrequests(),
+                (now - began).max(0) / 1000,
+                if stop { ", stopping" } else { "" },
+                (wake - now).max(0) / 1000
+            ),
+            Some(wake),
+        ))
+    }
+
+    /// Tells the space's object machine `machine` ended; a failure is only logged: its watch
+    /// sums the run anyway.
+    async fn tell_space(&self, machine: &str) {
+        if let Some(o) = self.objects
+            && let Err(e) = o.space().await
+        {
+            crate::log(&format!(
+                "export {machine}: the space's object not told: {e}"
+            ));
+        }
+    }
+
+    /// Orders machine `machine` of run `parent` to its object: at once, or as a wake.
+    async fn order(&self, machine: &str, parent: &str, now: bool) {
+        let Some(o) = self.objects else {
+            return;
+        };
+        match o.shard(machine, parent, now).await {
+            Ok(_) => {}
+            Err(e) => crate::log(&format!("export {machine}: its object not told: {e}")),
+        }
+    }
+
+    /// Whether the slice begun at `began` is spent, after `effects` effects, before effects
+    /// estimated to make `est` subrequests.
+    fn deadline(&self, began: i64, effects: usize, est: u32) -> bool {
+        self.clock.now_ms() - began >= SLICE_MS
+            || effects >= EFFECTS_MAX
+            || self.subrequests().saturating_add(est) > SUBREQUESTS_MAX
     }
 
     /// Takes a queued run: checked against the space now, its machines made (one per shard).
@@ -206,6 +396,8 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
         }
         let ids: Vec<String> = machines.into_iter().map(|j| j.run).collect();
         let ends = k.job.deadline_ms(now);
+        // 0.21.7: with the space's other objects, each machine is stepped by its own.
+        let apart = self.objects.is_some() && !ids.is_empty();
         update(self.state, &export_key(&k.run), |kept: &mut Kept| {
             if kept.status != "queued" {
                 return Ok(false);
@@ -220,6 +412,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
                 }
                 None => {
                     kept.status = "running".into();
+                    kept.apart = apart;
                     kept.machines = ids.clone();
                     kept.started_ms = Some(now);
                     kept.ends_ms = Some(ends);
@@ -256,15 +449,18 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
         Ok(())
     }
 
-    /// Steps run `k` (each of its machines whose time has come) within the alarm begun at
-    /// `began`: when it should be stepped next, and what it did in a line.
+    /// Steps run `k` within the slice begun at `began`: each of its machines whose time has
+    /// come, for a run taken before 0.21.7; for one taken apart, its machines summed and their
+    /// objects ordered (at once when it was just taken or a stop is asked). When it should be
+    /// stepped next, and what it did in a line.
     async fn step_run(
         &self,
         k: &Kept,
         began: i64,
         effects: &mut usize,
     ) -> Result<(Option<i64>, String), String> {
-        let k = if k.status == "queued" {
+        let fresh = k.status == "queued";
+        let k = if fresh {
             self.take(k).await?
         } else {
             k.clone()
@@ -288,13 +484,15 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
         let mut counts = pigeon_buckets_export::Counts::default();
         let mut reports = Vec::new();
         let mut all_ended = true;
+        let mut open = Vec::new();
         for id in &k.machines {
             let (held, _) = get_json::<S, Held>(self.state, &state_key(id))
                 .await?
                 .ok_or_else(|| format!("machine {id} is not kept"))?;
             let now = self.clock.now_ms();
             let due = stop || held.wake_ms.is_none_or(|w| w <= now);
-            let turn = if !held.ended && due && !self.deadline(began, *effects) {
+            // A machine of a run taken apart is its own object's to step.
+            let turn = if !k.apart && !held.ended && due && !self.deadline(began, *effects, 1) {
                 self.turn(id, held, stop, began, effects).await?
             } else {
                 Turn { held, report: None }
@@ -313,6 +511,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
                 }
                 None => {
                     all_ended = false;
+                    open.push(id.clone());
                     let m = Export::load(turn.held.machine).map_err(|p| p.to_string())?;
                     add_counts(&mut counts, &m.counts);
                     wake = soonest(
@@ -321,6 +520,13 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
                     );
                 }
             }
+        }
+        if k.apart && !all_ended {
+            for id in &open {
+                self.order(id, &k.run, fresh || stop).await;
+            }
+            // The space's object looks again at the watch's pace, whenever the machines wake.
+            wake = Some(self.clock.now_ms() + WATCH_MS);
         }
         let now = self.clock.now_ms();
         let summary: Option<Summary> =
@@ -358,8 +564,13 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
         })
         .await?;
         let line = format!(
-            "export {}: {status}{}",
+            "export {}: {status}{}{}",
             k.run,
+            if k.apart && summary.is_none() {
+                format!(", {} of {} machine(s) apart", open.len(), k.machines.len())
+            } else {
+                String::new()
+            },
             wake.map(|w| format!(", next in {} s", (w - now).max(0) / 1000))
                 .unwrap_or_default()
         );
@@ -396,7 +607,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
             match m.step(&env, outcome.take()) {
                 Step::Do(asked) => {
                     *effects += 1;
-                    if self.deadline(began, *effects) {
+                    if self.deadline(began, *effects, cost(&asked)) {
                         // Saved with its effects asked: they are asked again next time.
                         let held = self.hold(id, &m, Some(self.clock.now_ms())).await?;
                         return Ok(Turn { held, report: None });
@@ -456,6 +667,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
     async fn authorize(&self) -> Result<Value, String> {
         let keys = self.keys()?;
         let basic = STANDARD.encode(format!("{}:{}", keys.access_key_id, keys.secret_access_key));
+        self.one();
         let r = self
             .web
             .send(
@@ -498,6 +710,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
     }
 
     async fn send(&self, req: &pigeon_buckets_s3::Request, body: Vec<u8>) -> Result<Sent, String> {
+        self.one();
         self.web
             .send(&req.method, &req.url, &req.headers, body)
             .await
@@ -528,6 +741,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
                     (a.token.clone(), a.answer.clone())
                 };
                 let req = list_buckets(&auth, &job.dest.bucket).map_err(p)?;
+                self.one();
                 let r = self
                     .web
                     .send(
@@ -553,6 +767,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
                 cursor,
                 limit,
             } => {
+                self.one();
                 let (objects, next) = self
                     .source
                     .list(
@@ -636,6 +851,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
                 etag,
                 if_none_match,
             } => {
+                self.one();
                 let bytes = match self
                     .source
                     .get(&job.source.bucket, source_key, etag.as_deref(), None)
@@ -708,6 +924,7 @@ impl<'a, S: Store, W: Web, B: Source, C: Clock> Exporter<'a, S, W, B, C> {
                 last,
                 sha_state,
             } => {
+                self.one();
                 let bytes = match self
                     .source
                     .get(

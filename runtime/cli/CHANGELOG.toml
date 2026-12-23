@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.7"
+summary = "Runtime 0.21.7: `pigeon export status RUN` prints each shard in a line (the object stepping it, its counts, or how it ended), as the Worker's `exports/status` now lists them; exports step each shard in an `Importer` object of its own."
+
+[[entry]]
 version = "0.21.6"
 summary = "Runtime 0.21.6: built with `buckets.export` 0.1.1 (writes asked without `if-none-match`); no change to the commands."
 

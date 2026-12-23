@@ -11,6 +11,7 @@ use pigeon_buckets::Keys;
 use pigeon_buckets_export::{Ending, JobSpec, Report};
 use pigeon_buckets_s3::sha256_hex;
 use pigeon_kit::Env;
+use pigeon_kit::machine::Machine as _;
 use pigeon_spaces::Record;
 use pigeon_spaces::host::HostSettings;
 use pigeon_web_console::host::exports::ExportForm;
@@ -442,6 +443,7 @@ fn queue(state: &Memory, form: &ExportForm, run: &str) -> JobSpec {
         status: "queued".into(),
         asked: None,
         machines: Vec::new(),
+        apart: false,
         figures: Default::default(),
         started_ms: None,
         ends_ms: None,
@@ -780,3 +782,443 @@ fn a_sharded_run_keeps_each_shard_and_their_summary() {
 
 const NOT_IMPLEMENTED: &str = "<Error><Code>NotImplemented</Code><Message>A header you provided \
                                implies functionality that is not implemented</Message></Error>";
+
+/// One `Importer` object in memory: the machines it was ordered to step (machine, run,
+/// ended) and its alarm.
+#[derive(Default, Debug)]
+struct Object {
+    rows: Vec<(String, String, bool)>,
+    alarm: Option<i64>,
+}
+
+/// The space's `Importer` objects in memory (0.21.7): each machine's by its name, and the
+/// space's own alarm; every order given, `(object, machine, now)`.
+struct Objects<'c> {
+    clock: &'c TestClock,
+    objects: RefCell<BTreeMap<String, Object>>,
+    space_alarm: RefCell<Option<i64>>,
+    orders: RefCell<Vec<(String, String, bool)>>,
+    told_space: RefCell<u32>,
+}
+
+impl<'c> Objects<'c> {
+    fn new(clock: &'c TestClock) -> Self {
+        Objects {
+            clock,
+            objects: RefCell::default(),
+            space_alarm: RefCell::new(Some(NOW)),
+            orders: RefCell::default(),
+            told_space: RefCell::new(0),
+        }
+    }
+}
+
+impl super::ports::Objects for Objects<'_> {
+    async fn shard(&self, machine: &str, parent: &str, now: bool) -> Result<String, String> {
+        let name = shard_object("home-a", machine);
+        self.orders
+            .borrow_mut()
+            .push((name.clone(), machine.into(), now));
+        let mut objects = self.objects.borrow_mut();
+        let o = objects.entry(name).or_default();
+        match o.rows.iter_mut().find(|r| r.0 == machine) {
+            Some(r) => r.2 = false,
+            None => o.rows.push((machine.into(), parent.into(), false)),
+        }
+        let at = self.clock.now_ms();
+        // As the runtime's `/export-shard`: at once, else only when none is set.
+        if now {
+            o.alarm = Some(o.alarm.map_or(at, |t| t.min(at)));
+        } else if o.alarm.is_none() {
+            o.alarm = Some(at);
+        }
+        Ok("ordered".into())
+    }
+
+    async fn space(&self) -> Result<String, String> {
+        *self.told_space.borrow_mut() += 1;
+        let at = self.clock.now_ms();
+        let mut a = self.space_alarm.borrow_mut();
+        *a = Some(a.map_or(at, |t| t.min(at)));
+        Ok("woken".into())
+    }
+}
+
+impl<'c> World<'c> {
+    /// The space's object's alarm, with its other objects.
+    fn space_alarm(&self, objects: &Objects<'_>) -> Option<i64> {
+        let x = Exporter::new(
+            &self.record,
+            &self.settings,
+            &self.state,
+            &self.b2,
+            &self.source,
+            self.clock,
+            keys(),
+            String::new(),
+        )
+        .with_objects(objects);
+        block(x.alarm()).1
+    }
+
+    /// The executor's watch on the space's object (its `/export` order).
+    fn watch(&self, objects: &Objects<'_>) -> Vec<String> {
+        let x = Exporter::new(
+            &self.record,
+            &self.settings,
+            &self.state,
+            &self.b2,
+            &self.source,
+            self.clock,
+            keys(),
+            String::new(),
+        )
+        .with_objects(objects);
+        block(x.watch())
+    }
+
+    /// Object `name`'s alarm, in an isolate of its own: each machine it steps, for a slice.
+    fn object_alarm(&self, objects: &Objects<'_>, name: &str) {
+        let rows: Vec<(String, String, bool)> = objects.objects.borrow()[name].rows.clone();
+        let mut next: Option<i64> = None;
+        for (machine, parent, ended) in rows {
+            if ended {
+                continue;
+            }
+            let x = Exporter::new(
+                &self.record,
+                &self.settings,
+                &self.state,
+                &self.b2,
+                &self.source,
+                self.clock,
+                keys(),
+                String::new(),
+            )
+            .with_objects(objects);
+            let (_, at) = block(x.shard(&parent, &machine));
+            match at {
+                Some(at) => next = Some(next.map_or(at, |n| n.min(at))),
+                None => {
+                    let mut o = objects.objects.borrow_mut();
+                    let r = o.get_mut(name).unwrap();
+                    r.rows.iter_mut().find(|r| r.0 == machine).unwrap().2 = true;
+                }
+            }
+        }
+        objects.objects.borrow_mut().get_mut(name).unwrap().alarm = next;
+    }
+
+    /// Every object's alarm in time order, the clock at each's time, until none is set: how
+    /// many alarms each object had.
+    fn run_apart(&self, objects: &Objects<'_>) -> BTreeMap<String, u32> {
+        let mut alarms = BTreeMap::new();
+        for _ in 0..500 {
+            let space = *objects.space_alarm.borrow();
+            let soonest = objects
+                .objects
+                .borrow()
+                .iter()
+                .filter_map(|(n, o)| o.alarm.map(|t| (t, n.clone())))
+                .min();
+            let (at, name) = match (space, soonest) {
+                (None, None) => return alarms,
+                (Some(s), Some((t, n))) if t < s => (t, n),
+                (Some(s), _) => (s, "space".to_owned()),
+                (None, Some((t, n))) => (t, n),
+            };
+            let now = self.clock.now_ms();
+            *self.clock.0.borrow_mut() = at.max(now);
+            *alarms.entry(name.clone()).or_insert(0) += 1;
+            if name == "space" {
+                *objects.space_alarm.borrow_mut() = None;
+                let next = self.space_alarm(objects);
+                let mut a = objects.space_alarm.borrow_mut();
+                *a = match (*a, next) {
+                    (Some(x), Some(y)) => Some(x.min(y)),
+                    (x, y) => x.or(y),
+                };
+            } else {
+                self.object_alarm(objects, &name);
+            }
+        }
+        panic!("the export did not end");
+    }
+
+    fn held(&self, machine: &str) -> host::Held {
+        block(get_json(&self.state, &state_key(machine)))
+            .unwrap()
+            .unwrap()
+            .0
+    }
+}
+
+fn many(n: usize) -> Vec<String> {
+    (0..n).map(|i| format!("k{i:03}.txt")).collect()
+}
+
+#[test]
+fn each_shard_steps_in_an_object_of_its_own() {
+    let c = clock();
+    let names = many(12);
+    let objects: Vec<(&str, usize)> = names.iter().map(|n| (n.as_str(), 5)).collect();
+    let w = World::new(&c, &objects);
+    let o = Objects::new(&c);
+    let form = ExportForm {
+        shards: Some(3),
+        ..ExportForm::default()
+    };
+    queue(&w.state, &form, "run-a");
+    // The space's object takes the run apart and orders each machine's object at once.
+    let next = w.space_alarm(&o);
+    assert_eq!(
+        next,
+        Some(NOW + host::WATCH_MS),
+        "it looks again at the watch's pace"
+    );
+    let k = w.kept("run-a");
+    assert!(k.apart, "{k:?}");
+    assert_eq!(k.status, "running");
+    assert_eq!(k.machines, ["run-a-s0", "run-a-s1", "run-a-s2"]);
+    let orders = o.orders.borrow().clone();
+    assert_eq!(
+        orders,
+        [
+            (
+                "home-a/export/run-a-s0".to_owned(),
+                "run-a-s0".to_owned(),
+                true
+            ),
+            (
+                "home-a/export/run-a-s1".to_owned(),
+                "run-a-s1".to_owned(),
+                true
+            ),
+            (
+                "home-a/export/run-a-s2".to_owned(),
+                "run-a-s2".to_owned(),
+                true
+            ),
+        ]
+    );
+    // Never the hydrate's shard object (`<space>/<shard run>`).
+    assert!(orders.iter().all(|(n, m, _)| n != &format!("home-a/{m}")));
+    assert_eq!(o.objects.borrow().len(), 3, "three objects");
+    assert!(
+        w.b2.sent.borrow().is_empty(),
+        "the space's object stepped nothing"
+    );
+    // One object's alarm steps its machine alone.
+    w.object_alarm(&o, "home-a/export/run-a-s1");
+    assert!(w.held("run-a-s1").ended, "s1 copied its keys in one slice");
+    assert!(!w.held("run-a-s0").ended && !w.held("run-a-s2").ended);
+    let copied = |m: &str| {
+        pigeon_buckets_export::Export::load(w.held(m).machine)
+            .unwrap()
+            .counts
+            .copied
+    };
+    assert_eq!((copied("run-a-s0"), copied("run-a-s2")), (0, 0));
+    assert_eq!(
+        *o.told_space.borrow(),
+        1,
+        "the space's object told s1 ended"
+    );
+    let r1 = w.report("run-a-s1");
+    assert!(r1.counts.copied > 0, "{r1:?}");
+    // The rest, each object by its own alarm; the space's sums them.
+    let alarms = w.run_apart(&o);
+    for m in ["run-a-s0", "run-a-s2"] {
+        assert!(alarms[&format!("home-a/export/{m}")] >= 1, "{alarms:?}");
+    }
+    let k = w.kept("run-a");
+    assert_eq!(k.status, "done", "{k:?}");
+    assert_eq!(k.figures.copied, 12);
+    assert_eq!(k.complete, Some(true));
+    let s = w.summary("run-a");
+    assert_eq!(s.shards.len(), 3);
+    assert_eq!(s.counts.copied, 12, "{s:?}");
+    assert_eq!(w.b2.dest.borrow().len(), 12);
+    // Each object authorized the key in its own memory.
+    assert!(w.b2.sent("GET https://api.backblazeb2.com") >= 3);
+    w.keeps_no_secret();
+    // Nothing is set any more.
+    assert!(o.objects.borrow().values().all(|x| x.alarm.is_none()));
+}
+
+#[test]
+fn a_stop_reaches_every_shard_s_object() {
+    let c = clock();
+    let names = many(8);
+    let objects: Vec<(&str, usize)> = names.iter().map(|n| (n.as_str(), 5)).collect();
+    let w = World::new(&c, &objects);
+    let o = Objects::new(&c);
+    let form = ExportForm {
+        shards: Some(2),
+        ..ExportForm::default()
+    };
+    queue(&w.state, &form, "run-a");
+    w.space_alarm(&o);
+    // Both objects' alarms are pushed out (a machine asleep), then a stop is asked.
+    for x in o.objects.borrow_mut().values_mut() {
+        x.alarm = Some(NOW + 3_600_000);
+    }
+    block(update(&w.state, &export_key("run-a"), |k: &mut Kept| {
+        k.asked = Some(Asked {
+            want: "stop".into(),
+            by: "Person B".into(),
+            at_ms: NOW,
+        });
+        Ok(true)
+    }))
+    .unwrap();
+    o.orders.borrow_mut().clear();
+    // The console's stop orders `/export`: the watch orders every machine's object at once.
+    let said = w.watch(&o);
+    assert_eq!(said.len(), 1, "{said:?}");
+    let orders = o.orders.borrow().clone();
+    assert_eq!(orders.len(), 2, "{orders:?}");
+    assert!(orders.iter().all(|(_, _, now)| *now), "{orders:?}");
+    assert!(
+        o.objects.borrow().values().all(|x| x.alarm == Some(NOW)),
+        "each object's alarm set for now"
+    );
+    w.run_apart(&o);
+    let k = w.kept("run-a");
+    assert_eq!(k.status, "stopped", "{k:?}");
+    assert!(k.asked.is_none());
+    for m in ["run-a-s0", "run-a-s1"] {
+        assert_eq!(w.report(m).ending, Ending::Stopped, "{m}");
+    }
+    let s = w.summary("run-a");
+    let env = Env::test().with_now(NOW);
+    let job = continuation(&k, &s, None, &env).unwrap();
+    assert_eq!(job.resumes.as_ref().unwrap().len(), 2);
+}
+
+#[test]
+fn a_shard_object_s_lost_alarm_is_set_again_by_the_watch() {
+    let c = clock();
+    let names = many(8);
+    let objects: Vec<(&str, usize)> = names.iter().map(|n| (n.as_str(), 5)).collect();
+    let w = World::new(&c, &objects);
+    let o = Objects::new(&c);
+    let form = ExportForm {
+        shards: Some(2),
+        ..ExportForm::default()
+    };
+    queue(&w.state, &form, "run-a");
+    w.space_alarm(&o);
+    *o.space_alarm.borrow_mut() = None;
+    // s1's object loses its alarm (an isolate lost on each try); s0's ends.
+    o.objects
+        .borrow_mut()
+        .get_mut("home-a/export/run-a-s1")
+        .unwrap()
+        .alarm = None;
+    w.object_alarm(&o, "home-a/export/run-a-s0");
+    assert!(w.held("run-a-s0").ended);
+    assert!(!w.held("run-a-s1").ended);
+    assert_eq!(w.kept("run-a").status, "running");
+    // The executor's watch, minutes later: s1's object is woken (no alarm was set), and
+    // only it: s0's machine ended.
+    *c.0.borrow_mut() += 5 * 60_000;
+    o.orders.borrow_mut().clear();
+    w.watch(&o);
+    let orders = o.orders.borrow().clone();
+    assert_eq!(
+        orders,
+        [(
+            "home-a/export/run-a-s1".to_owned(),
+            "run-a-s1".to_owned(),
+            false
+        )]
+    );
+    assert_eq!(
+        o.objects.borrow()["home-a/export/run-a-s1"].alarm,
+        Some(c.now_ms())
+    );
+    w.run_apart(&o);
+    let k = w.kept("run-a");
+    assert_eq!(k.status, "done", "{k:?}");
+    assert_eq!(k.figures.copied, 8);
+}
+
+#[test]
+fn a_run_taken_before_0_21_7_finishes_in_the_space_s_object() {
+    let c = clock();
+    let size = 16 * MIB + 1000;
+    let mut w = World::new(&c, &[("a.txt", 10), ("big.bin", size)]);
+    let form = ExportForm {
+        shards: Some(2),
+        ..ExportForm::default()
+    };
+    queue(&w.state, &form, "run-a");
+    // Taken and stepped by 0.21.6 (no other objects), its slice spent on a slow part.
+    w.b2.part_ms = host::SLICE_MS + 1;
+    assert!(w.alarm_with(keys(), "").is_some());
+    let k = w.kept("run-a");
+    assert_eq!(k.status, "running");
+    assert!(!k.apart, "taken the old way");
+    w.b2.part_ms = 0;
+    // 0.21.7 deploys: the space's object goes on stepping it, ordering no other object.
+    let o = Objects::new(&c);
+    w.run_apart(&o);
+    assert!(o.orders.borrow().is_empty(), "{:?}", o.orders.borrow());
+    assert!(o.objects.borrow().is_empty());
+    assert!(w.watch(&o).is_empty(), "the watch leaves it alone");
+    let k = w.kept("run-a");
+    assert_eq!(k.status, "done", "{k:?}");
+    assert_eq!(k.figures.copied, 2);
+    assert_eq!(w.b2.dest.borrow()["from-r2/big.bin"].size, size);
+    // A machine's object never steps it either.
+    let x = Exporter::new(
+        &w.record,
+        &w.settings,
+        &w.state,
+        &w.b2,
+        &w.source,
+        w.clock,
+        keys(),
+        String::new(),
+    )
+    .with_objects(&o);
+    let (line, next) = block(x.shard("run-a", "run-a-s0"));
+    assert_eq!(next, None, "{line}");
+}
+
+#[test]
+fn a_slice_stays_under_the_subrequests() {
+    let c = clock();
+    let names = many(600);
+    let objects: Vec<(&str, usize)> = names.iter().map(|n| (n.as_str(), 3)).collect();
+    let w = World::new(&c, &objects);
+    let o = Objects::new(&c);
+    queue(&w.state, &ExportForm::default(), "run-a");
+    w.space_alarm(&o);
+    let x = Exporter::new(
+        &w.record,
+        &w.settings,
+        &w.state,
+        &w.b2,
+        &w.source,
+        w.clock,
+        keys(),
+        String::new(),
+    )
+    .with_objects(&o);
+    let (line, next) = block(x.shard("run-a", "run-a"));
+    assert!(next.is_some(), "{line}");
+    assert!(x.subrequests() <= host::SUBREQUESTS_MAX, "{line}");
+    assert!(x.subrequests() > host::SUBREQUESTS_MAX / 2, "{line}");
+    let m = pigeon_buckets_export::Export::load(w.held("run-a").machine).unwrap();
+    assert!(
+        m.counts.copied > 0 && m.counts.copied < 600,
+        "{:?}",
+        m.counts
+    );
+    w.run_apart(&o);
+    let k = w.kept("run-a");
+    assert_eq!(k.status, "done", "{k:?}");
+    assert_eq!(k.figures.copied, 600);
+}

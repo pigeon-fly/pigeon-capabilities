@@ -311,6 +311,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   on the Importer object's alarm (`pigeon export`), only adding.
 - 0.21.6 plans from 0.19.0 through 0.21.5 and itself (no planning crate changed). Exports
   write to B2 without `if-none-match: *`, which B2's S3 API answers `501 NotImplemented`.
+- 0.21.7 plans from 0.19.0 through 0.21.6 and itself (no planning crate changed: the same
+  `IMPORTER` binding and class, no migration). Each export shard steps in an `Importer` object
+  of its own (`<space>/export/<machine>`), ordered and watched by the space's object; a run
+  taken before keeps stepping in the space's object until it ends.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -393,3 +397,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.21.4 | `sha256:b95204c79c2832e4ce0a9ad5827ab581d02824cac182d4882bff5ebd1e86dc33` |
 | 0.21.5 | `sha256:86adf3d3627609925b6e8b024d17568c9d9d88063479cc6598271c37fd55ac26` |
 | 0.21.6 | `sha256:4e50571ff876612a767a7c60694dd05670c6342ce5192ca6e5c829b332ad255f` |
+| 0.21.7 | `sha256:995e55b3905dae2aa77374ec5c228a898bb4cc95502ba5df71152b26600b59a7` |

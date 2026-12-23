@@ -115,6 +115,53 @@ fn an_approved_export_start_is_kept_for_the_importer_and_ordered() {
     assert_eq!(status, 200, "{j}");
     assert_eq!(j["run"]["status"], "queued");
     assert!(j["summary"].is_null());
+    assert_eq!(j["shards"], json!([]));
+
+    // Once taken apart (0.21.7), the status shows each machine and the object stepping it.
+    use pigeon_kit::machine::Machine as _;
+    let held = crate::export::host::Held {
+        machine: pigeon_buckets_export::Export::new(job.clone()).save(),
+        wake_ms: Some(7),
+        ended: false,
+    };
+    block(put_json(&site, &crate::export::state_key(&job.run), &held)).unwrap();
+    block(crate::store::update(
+        &site,
+        &export_key(&job.run),
+        |k: &mut Kept| {
+            k.machines = vec![job.run.clone()];
+            k.apart = true;
+            Ok(true)
+        },
+    ))
+    .unwrap();
+    let (status, j) = json_of(block(console.route(
+        &cli,
+        &proposer_post(EXPORT_STATUS, &body),
+        &env(),
+    )));
+    assert_eq!(status, 200, "{j}");
+    let shard = &j["shards"][0];
+    assert_eq!(shard["machine"], job.run.as_str(), "{j}");
+    assert_eq!(
+        shard["object"],
+        crate::export::shard_object(&cfg.space, &job.run).as_str()
+    );
+    assert!(shard["ending"].is_null());
+    assert_eq!(
+        (shard["wake_ms"].clone(), shard["counts"]["copied"].clone()),
+        (json!(7), json!(0))
+    );
+    block(crate::store::update(
+        &site,
+        &export_key(&job.run),
+        |k: &mut Kept| {
+            k.machines.clear();
+            k.apart = false;
+            Ok(true)
+        },
+    ))
+    .unwrap();
 
     // The Exports view shows it, with Stop.
     let owner_who = Who::Owner(owner_session());

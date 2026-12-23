@@ -2014,7 +2014,9 @@ impl worker::DurableObject for Executor {
             // watch's pace, and steps every tree under way on it (0.21.2), whatever becomes of
             // its alarm; one unmoved ten minutes is logged (0.21.1).
             // Exports (`crate::export`): while one is under way the importer is told
-            // `/export` at the watch's pace, so its alarm steps them whatever became of it.
+            // `/export` at the watch's pace, so its alarm steps them whatever became of it;
+            // 0.21.7: it then orders each machine's object of a run taken apart, which sets
+            // that object's alarm again if it was lost.
             if console.exports_under_way().await {
                 send_orders(
                     &self.env,
@@ -2120,6 +2122,12 @@ struct Order {
     /// Given by the space's object to a shard's (plan.md V3), which steps that shard alone.
     #[serde(default)]
     shard: bool,
+    /// `/export-shard` (0.21.7): the run whose machine `run` is.
+    #[serde(default)]
+    parent: Option<String>,
+    /// `/export-shard`: the alarm set for now, not only when lost.
+    #[serde(default)]
+    now: bool,
 }
 
 impl Importer {
@@ -2310,10 +2318,52 @@ impl worker::DurableObject for Importer {
             return Response::error("Bad request", 400);
         };
         // An export approved, asked to stop, or under way (`crate::export`): the alarm steps
-        // the exports, set for now unless one is due sooner.
+        // the exports, set for now unless one is due sooner. 0.21.7: the runs taken apart are
+        // summed here too, and each machine's object ordered again (the executor's watch).
         if path == "/export" {
             self.arm_at(now_ms()).await?;
-            return Response::ok(format!("exports woken ({})", order.run));
+            let watched = self.export_watch().await;
+            return Response::ok(format!(
+                "exports woken ({}); {watched} run(s) apart watched",
+                order.run
+            ));
+        }
+        // A machine of an export taken apart (0.21.7), this object's to step: its alarm set for
+        // now, or as the watch sets it (only when none is set, or one long overdue).
+        if path == "/export-shard" {
+            let Some(parent) = order.parent.as_deref() else {
+                return Response::error("Bad request", 400);
+            };
+            if !pigeon_buckets_export::valid_run(&order.run)
+                || !pigeon_buckets_export::valid_run(parent)
+            {
+                return Response::error("Bad request", 400);
+            }
+            if let Err(e) = crate::import::ports::Db::mark_shard_object(&db)
+                .and_then(|()| db.put_export_shard(&order.run, parent))
+            {
+                return Response::error(e, 500);
+            }
+            let now = now_ms();
+            let said = match self.state.storage().get_alarm().await? {
+                _ if order.now => {
+                    self.arm_at(now).await?;
+                    "armed"
+                }
+                None => {
+                    self.state.storage().set_alarm(0).await?;
+                    "woken"
+                }
+                Some(t) if t < now - ALARM_OVERDUE_MS => {
+                    self.state.storage().set_alarm(0).await?;
+                    "overdue"
+                }
+                Some(_) => "awake",
+            };
+            if said != "awake" && !order.now {
+                worker::console_log!("exporter {}: {said} by the watch", order.run);
+            }
+            return Response::ok(said);
         }
         if order.shard
             && let Err(e) = crate::import::ports::Db::mark_shard_object(&db)
@@ -2426,6 +2476,20 @@ impl worker::DurableObject for Importer {
     async fn alarm(&self) -> Result<Response> {
         let db = self.db();
         db.tables()?;
+        // An export machine's object (0.21.7) steps its machine and nothing else.
+        let shards = db.export_shards().unwrap_or_else(|e| {
+            worker::console_log!("exporter: its machines were not read: {e}");
+            Vec::new()
+        });
+        if !shards.is_empty() {
+            if let Some(at) = self.export_shards(&shards).await {
+                self.state
+                    .storage()
+                    .set_alarm((at - now_ms()).max(0))
+                    .await?;
+            }
+            return Response::ok("exported");
+        }
         let began = now_ms();
         // 0.21.3: the alarm noted as begun before any work, with the one before it if its
         // isolate was lost (began, never ended) and the stage it reached.
@@ -2576,7 +2640,46 @@ impl SqlDb {
              shard INTEGER NOT NULL)",
             None,
         )?;
+        // The export machines this object steps, each of a run taken apart (0.21.7).
+        self.0.exec(
+            "CREATE TABLE IF NOT EXISTS export_shards (machine TEXT PRIMARY KEY, \
+             parent TEXT NOT NULL, ended INTEGER NOT NULL DEFAULT 0)",
+            None,
+        )?;
         Ok(())
+    }
+
+    /// The export machines this object was ordered to step (0.21.7): machine, run, ended.
+    fn export_shards(&self) -> std::result::Result<Vec<ExportShardRow>, String> {
+        self.0
+            .exec(
+                "SELECT machine, parent, ended FROM export_shards ORDER BY machine",
+                None,
+            )
+            .and_then(|c| c.to_array())
+            .map_err(sql_err)
+    }
+
+    /// Keeps machine `machine` of run `parent` to step, again if it had ended.
+    fn put_export_shard(&self, machine: &str, parent: &str) -> std::result::Result<(), String> {
+        self.0
+            .exec(
+                "INSERT INTO export_shards (machine, parent, ended) VALUES (?, ?, 0) \
+                 ON CONFLICT (machine) DO UPDATE SET parent = excluded.parent, ended = 0",
+                vec![machine.into(), parent.into()],
+            )
+            .map(|_| ())
+            .map_err(sql_err)
+    }
+
+    fn export_shard_ended(&self, machine: &str) -> std::result::Result<(), String> {
+        self.0
+            .exec(
+                "UPDATE export_shards SET ended = 1 WHERE machine = ?",
+                vec![machine.into()],
+            )
+            .map(|_| ())
+            .map_err(sql_err)
     }
 
     fn rows_of(
@@ -2925,6 +3028,13 @@ struct RoleRow {
     shard: i64,
 }
 
+#[derive(serde::Deserialize)]
+struct ExportShardRow {
+    machine: String,
+    parent: String,
+    ended: i64,
+}
+
 /// The space's other importer objects (plan.md V3): a shard's, by the name `<space>/<run>`,
 /// and the space's, by the space's id.
 struct ImporterObjects {
@@ -2953,6 +3063,26 @@ impl ImporterObjects {
             return Err(format!("{path}: {} {text}", resp.status_code()));
         }
         Ok(resp)
+    }
+}
+
+impl crate::export::ports::Objects for ImporterObjects {
+    async fn shard(
+        &self,
+        machine: &str,
+        parent: &str,
+        now: bool,
+    ) -> std::result::Result<String, String> {
+        let body = serde_json::json!({ "run": machine, "parent": parent, "now": now }).to_string();
+        let name = crate::export::shard_object(&self.space, machine);
+        let mut resp = self.ask(&name, "/export-shard", body).await?;
+        resp.text().await.map_err(err)
+    }
+
+    async fn space(&self) -> std::result::Result<String, String> {
+        let body = serde_json::json!({ "run": "" }).to_string();
+        let mut resp = self.ask(&self.space, "/export", body).await?;
+        resp.text().await.map_err(err)
     }
 }
 
@@ -4098,14 +4228,20 @@ fn export_keys(env: &Env, s: &Served) -> (Option<pigeon_buckets::Keys>, String) 
     (keys, missing.join(", "))
 }
 
+/// What the exporter works with in one of the space's `Importer` objects, owned.
+struct ExportParts {
+    space: Rc<Served>,
+    state: R2,
+    keys: Option<pigeon_buckets::Keys>,
+    missing: String,
+    buckets: ExportBuckets,
+    objects: ImporterObjects,
+}
+
 impl Importer {
-    /// Steps the space's exports (`crate::export::host`) for one slice: when they should be
-    /// stepped next. None for a shard's object, a space that selects no `buckets.export`, or
-    /// nothing under way.
-    async fn exports(&self) -> Option<i64> {
-        if crate::import::ports::Db::is_shard_object(&self.db()).unwrap_or(false) {
-            return None;
-        }
+    /// The space, its state bucket, the destination's key and the bound buckets; none for a
+    /// space that selects no `buckets.export`.
+    fn export_parts(&self) -> Option<ExportParts> {
         let s = space(&self.env)?;
         s.space.record.selection(pigeon_buckets_export::NAME)?;
         let state = match state_store(&self.env, &s) {
@@ -4117,19 +4253,109 @@ impl Importer {
         };
         let (keys, missing) = export_keys(&self.env, &s);
         let buckets = ExportBuckets::of(&self.env, &s);
-        let x = crate::export::host::Exporter::new(
-            &s.space.record,
-            &s.space.settings,
-            &state,
-            &ExportWeb,
-            &buckets,
-            &WorkerClock,
+        let objects = ImporterObjects {
+            env: self.env.clone(),
+            space: s.id().to_owned(),
+        };
+        Some(ExportParts {
+            space: s,
+            state,
             keys,
             missing,
-        );
+            buckets,
+            objects,
+        })
+    }
+
+    /// Steps the space's exports (`crate::export::host`) for one slice: when they should be
+    /// stepped next. None for a shard's object, a space that selects no `buckets.export`, or
+    /// nothing under way.
+    async fn exports(&self) -> Option<i64> {
+        if crate::import::ports::Db::is_shard_object(&self.db()).unwrap_or(false) {
+            return None;
+        }
+        let p = self.export_parts()?;
+        let x = crate::export::host::Exporter::new(
+            &p.space.space.record,
+            &p.space.space.settings,
+            &p.state,
+            &ExportWeb,
+            &p.buckets,
+            &WorkerClock,
+            p.keys.clone(),
+            p.missing.clone(),
+        )
+        .with_objects(&p.objects);
         let (said, next) = x.alarm().await;
         for line in said {
             worker::console_log!("exporter: {line}");
+        }
+        next
+    }
+
+    /// The space's object's watch on the runs taken apart (0.21.7, its `/export` order): how
+    /// many it looked at.
+    async fn export_watch(&self) -> usize {
+        if crate::import::ports::Db::is_shard_object(&self.db()).unwrap_or(false) {
+            return 0;
+        }
+        let Some(p) = self.export_parts() else {
+            return 0;
+        };
+        let x = crate::export::host::Exporter::new(
+            &p.space.space.record,
+            &p.space.space.settings,
+            &p.state,
+            &ExportWeb,
+            &p.buckets,
+            &WorkerClock,
+            p.keys.clone(),
+            p.missing.clone(),
+        )
+        .with_objects(&p.objects);
+        let said = x.watch().await;
+        for line in &said {
+            worker::console_log!("exporter: {line}");
+        }
+        said.len()
+    }
+
+    /// A machine's object's alarm (0.21.7): each machine it was ordered to step, for one
+    /// slice of its own, the B2 token held in this object's memory for the slice. When it
+    /// should be stepped next; a machine that ended, or whose run did, is not stepped again
+    /// until ordered again.
+    async fn export_shards(&self, rows: &[ExportShardRow]) -> Option<i64> {
+        let live: Vec<&ExportShardRow> = rows.iter().filter(|r| r.ended == 0).collect();
+        if live.is_empty() {
+            return None;
+        }
+        let Some(p) = self.export_parts() else {
+            worker::console_log!("exporter: the space selects no buckets.export here");
+            return Some(now_ms() + 60_000);
+        };
+        let mut next: Option<i64> = None;
+        for r in live {
+            let x = crate::export::host::Exporter::new(
+                &p.space.space.record,
+                &p.space.space.settings,
+                &p.state,
+                &ExportWeb,
+                &p.buckets,
+                &WorkerClock,
+                p.keys.clone(),
+                p.missing.clone(),
+            )
+            .with_objects(&p.objects);
+            let (line, at) = x.shard(&r.parent, &r.machine).await;
+            worker::console_log!("exporter: {line}");
+            match at {
+                Some(at) => next = Some(next.map_or(at, |n| n.min(at))),
+                None => {
+                    if let Err(e) = self.db().export_shard_ended(&r.machine) {
+                        worker::console_log!("exporter {}: {e}", r.machine);
+                    }
+                }
+            }
         }
         next
     }

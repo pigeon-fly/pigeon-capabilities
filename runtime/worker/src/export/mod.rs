@@ -1,6 +1,7 @@
 //! Bucket exports: `buckets.export` runs, each copying one of the space's bound R2 buckets into
-//! a Backblaze B2 bucket through B2's S3-compatible API, key for key, adding only, stepped by
-//! the space's `Importer` object ([`host`]) beside its hydrations.
+//! a Backblaze B2 bucket through B2's S3-compatible API, key for key, adding only, taken by
+//! the space's `Importer` object ([`host`]) beside its hydrations and, since 0.21.7, each of
+//! its machines stepped by an `Importer` object of its own ([`shard_object`], [`Kept::apart`]).
 //!
 //! - **Started** by the write `buckets.export.start`, proposed (`pigeon export start`) and
 //!   approved with the passkey as any capability write is (`console::writes`; a dry run too: it
@@ -11,7 +12,8 @@
 //!   `Importer` is told (`console::imports::Order::Export`).
 //! - **Stopped** by the session or a proposer key ([`EXPORT_STOP`], `pigeon export stop`: it
 //!   narrows), or by an approved `buckets.export.stop`: kept on the record ([`Asked`]) and done
-//!   by the `Importer`'s next step, which the request wakes. A stopped run is **continued** by
+//!   by the `Importer`'s next step, which the request wakes (for a run taken apart, the
+//!   space's object orders each machine's object at once). A stopped run is **continued** by
 //!   a new start ([`EXPORT_RESUME`], `pigeon export resume`): its job again, under a new run id,
 //!   resuming each shard after the last key it decided, proposed for the passkey.
 //! - **Kept** in the console's state bucket: the run's record ([`Kept`]: what the views read),
@@ -85,6 +87,13 @@ pub fn summary_key(run: &str) -> String {
     format!("{SUMMARIES}{run}.json")
 }
 
+/// The name of the `Importer` object that steps machine `machine` of a run taken apart
+/// (0.21.7): `<space>/export/<machine>`. A hydrate shard's object is `<space>/<shard run>`,
+/// and a run id never holds a `/`, so the two never name the same object.
+pub fn shard_object(space: &str, machine: &str) -> String {
+    format!("{space}/export/{machine}")
+}
+
 /// A stop asked of a run that its host has not done yet.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Asked {
@@ -116,6 +125,11 @@ pub struct Kept {
     /// Its machines' run ids, once taken: the run's own, or one per shard.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub machines: Vec<String>,
+    /// Taken apart (0.21.7): each machine is stepped by an `Importer` object of its own
+    /// ([`shard_object`]), the space's object only summing them. A run taken before (false)
+    /// keeps every machine stepped by the space's object, in turns, as it was.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub apart: bool,
     /// Its machines' counts, summed.
     #[serde(default)]
     pub figures: Counts,
@@ -492,6 +506,7 @@ pub async fn dispatch<S: Store>(state: &S, d: &Dispatch<'_>) -> Result<Value, Pr
         status: "queued".into(),
         asked: None,
         machines: Vec::new(),
+        apart: false,
         figures: Counts::default(),
         started_ms: None,
         ends_ms: None,
@@ -700,18 +715,56 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let k = self.export(&run).await?;
         let summary = self.summary(&run).await?;
         let mut reports = Vec::new();
+        let mut shards = Vec::new();
         for m in &k.machines {
-            if let Some((r, _)) = get_json::<S, Report>(self.state, &report_key(m))
+            let report = get_json::<S, Report>(self.state, &report_key(m))
                 .await
                 .map_err(internal)?
-            {
-                reports.push(r);
-            }
+                .map(|(r, _)| r);
+            shards.push(self.shard_status(&k, m, report.as_ref()).await?);
+            reports.extend(report);
         }
         Ok(Reply::json(
             200,
-            json!({"ok": true, "run": k, "summary": summary, "reports": reports}),
+            json!({
+                "ok": true, "run": k, "summary": summary, "reports": reports, "shards": shards,
+            }),
         ))
+    }
+
+    /// Machine `machine` of run `k` as it is (0.21.7): where it steps, whether it ended (its
+    /// report's ending), when it is stepped next and its counts so far.
+    async fn shard_status(
+        &self,
+        k: &Kept,
+        machine: &str,
+        report: Option<&Report>,
+    ) -> Result<Value, Reply> {
+        let held = get_json::<S, host::Held>(self.state, &state_key(machine))
+            .await
+            .map_err(internal)?
+            .map(|(h, _)| h);
+        let counts = match (report, &held) {
+            (Some(r), _) => Some(r.counts.clone()),
+            (None, Some(h)) => {
+                use pigeon_kit::machine::Machine as _;
+                pigeon_buckets_export::Export::load(h.machine.clone())
+                    .ok()
+                    .map(|m| m.counts)
+            }
+            (None, None) => None,
+        };
+        Ok(json!({
+            "machine": machine,
+            "object": if k.apart {
+                shard_object(&self.cfg.space, machine)
+            } else {
+                self.cfg.space.clone()
+            },
+            "ending": report.map(|r| ending_word(r.ending)),
+            "wake_ms": held.as_ref().filter(|h| !h.ended).and_then(|h| h.wake_ms),
+            "counts": counts,
+        }))
     }
 
     /// Asks run `{run}` to stop, for `person` signed in `via`: kept on the run for the
