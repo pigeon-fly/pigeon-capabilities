@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.8"
+summary = "Runtime 0.21.8: Email Routing is turned on for a zone's own name (cloud.cloudflare 0.10.0). The executor named the zone in the call, which Cloudflare refuses (422, 2007), so a space whose mail is at its own zone stopped at that step unless Email Routing was on already; it now names only a name under the zone. No plan changes."
+
+[[entry]]
 version = "0.21.7"
 summary = "Runtime 0.21.7: each export shard steps in a Durable Object of its own. A `buckets.export` run taken from now on is taken apart (`Kept::apart`): each machine (the run's own, or each shard's `<run>-sN`) is stepped by an `Importer` object named `<space>/export/<machine>` (apart from a hydrate shard's `<space>/<run>`; the same class, no migration), with its own alarm and slices of 60 s, 5,000 effects and now at most 800 subrequests (the hydrate's, under Cloudflare's 1000 an invocation: B2 requests, source reads and state-bucket operations counted), the B2 token in that object's memory. The space's object takes the run, orders each machine's object (`/export-shard`) at once, then every minute and on each `/export` (the executor's watch every 5 minutes, a stop) sums the machines from the console state bucket, keeps the run's figures and its summary once all have ended, and orders each machine not ended again: at once for a stop, else as a wake that sets a lost or overdue alarm again. A machine's object tells the space's when its machine ends. A run taken before 0.21.7 keeps all its machines stepped in turns by the space's object until it ends, never handed over. `exports/status` for a run lists each machine (`shards`: the object stepping it, its counts, ending and next step). No plan change: the `IMPORTER` binding and class are as before."
 

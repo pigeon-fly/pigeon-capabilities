@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.8"
+summary = "Runtime 0.21.8's CLI: `apply` turns Email Routing on for a zone's own name without naming it (cloud.cloudflare 0.10.0), which Cloudflare refused (422, 2007)."
+
+[[entry]]
 version = "0.21.7"
 summary = "Runtime 0.21.7: `pigeon export status RUN` prints each shard in a line (the object stepping it, its counts, or how it ended), as the Worker's `exports/status` now lists them; exports step each shard in an `Importer` object of its own."
 

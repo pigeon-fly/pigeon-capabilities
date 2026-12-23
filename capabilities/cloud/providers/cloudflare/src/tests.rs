@@ -702,6 +702,37 @@ mod apply {
         assert!((c[0].read)(&refused).is_err());
     }
 
+    /// The zone's own name is refused (422, 2007): the zone is asked for by naming nothing.
+    #[test]
+    fn email_routing_on_names_a_subdomain_and_never_the_zone() {
+        let a = Account::new(ACCOUNT);
+        let seen: Seen = serde_json::from_value(json!({
+            "zones": [
+                {"name": "example.test", "id": "zone-a", "active": true},
+                {"name": "other.test", "id": "zone-b", "active": true},
+            ]
+        }))
+        .expect("an account");
+        let body = |zone: &str| {
+            let step: Step = serde_json::from_value(json!({
+                "step": "enable_email_routing", "zone": zone, "zone_id": "zone-a"
+            }))
+            .expect("a step");
+            let c = calls(&a, &seen, &Ids::default(), &step).expect("calls");
+            assert_eq!(paths(&c), ["Post /zones/zone-a/email/routing/dns"]);
+            match &c[0].request.body {
+                crate::http::Body::Json(v) => v.clone(),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(body("example.test"), json!({}));
+        assert_eq!(body("Example.test"), json!({}));
+        assert_eq!(
+            body("rough-pear.example.test"),
+            json!({"name": "rough-pear.example.test"})
+        );
+    }
+
     #[test]
     fn email_routing_off_is_its_delete_then_each_record_left() {
         let a = Account::new(ACCOUNT);

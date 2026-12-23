@@ -1100,7 +1100,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-cloudflare"
-version = "0.9.2"
+version = "0.10.0"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -1410,7 +1410,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.21.7"
+version = "0.21.8"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1476,7 +1476,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.21.7"
+version = "0.21.8"
 dependencies = [
  "base64 0.22.1",
  "futures-util",

@@ -315,6 +315,9 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   `IMPORTER` binding and class, no migration). Each export shard steps in an `Importer` object
   of its own (`<space>/export/<machine>`), ordered and watched by the space's object; a run
   taken before keeps stepping in the space's object until it ends.
+- 0.21.8 plans from 0.19.0 through 0.21.7 and itself (a plan's steps are unchanged: only the
+  call the Email Routing step makes differs, cloud.cloudflare 0.10.0). Email Routing is turned on
+  for a zone's own name by naming nothing: Cloudflare refuses that name in the call.
 
 | Version | Bundle digest (modules only) |
 |---|---|
