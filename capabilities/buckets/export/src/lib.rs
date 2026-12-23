@@ -383,11 +383,11 @@ mod tests {
                 dest_key: k(),
                 size: 1,
                 etag: None,
-                if_none_match: true,
+                if_none_match: false,
             },
             Ask::CreateMultipart {
                 dest_key: k(),
-                if_none_match: true,
+                if_none_match: false,
             },
             Ask::PutPart {
                 source_key: k(),

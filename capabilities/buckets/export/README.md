@@ -43,9 +43,10 @@ unfinished multipart upload.
   the upload's id, the parts done with their ETags and the SHA-256's state after each part
   (`transfer::ChainDigest`) in its snapshot, so a lost isolate goes on mid-object; the last
   part's answer is the object's SHA-256, in the report's `multipart` lines. Every put and
-  completion is verified by a HEAD: the size, and for a single put the `sha256` metadata. Every
-  write is asked with `if-none-match: *` too: a `412` is a race, and the key is HEADed again
-  (`raced`).
+  completion is verified by a HEAD: the size, and for a single put the `sha256` metadata. Writes
+  are asked without `if-none-match: *` (B2 answers it `501 NotImplemented`): the HEAD just
+  before each write is the guard; a `412` from a destination that sends one is still a race,
+  and the key is HEADed again (`raced`).
 - **Failures**: each effect is tried 3 times (`ATTEMPTS`, 1 s then 10 s apart). A put, a
   multipart create or a verification that fails, a source object that changed, or a part that
   keeps failing counts the key `failed` with its reason (up to 10,000); its multipart upload,
@@ -132,8 +133,9 @@ asks the same effect again (the same part with the same `sha_state`).
 
 ## Unconfirmed (to check live before exporting)
 
-- Whether B2 honours `if-none-match: *` on PutObject and CreateMultipartUpload. The run does
-  not rely on it: it HEADs first, and takes a `412` as a race.
+- B2 does not honour `if-none-match: *`: a PutObject carrying it is answered `501
+  NotImplemented` ("A header you provided implies functionality that is not implemented"),
+  seen on the first live export. Since 0.1.1 the run asks every write without it.
 - That B2 keeps `x-amz-meta-sha256` and answers it on HEAD (a single put that does not verify
   is counted failed, and its object is left as it is).
 - A `create_multipart` whose answer is lost with its isolate is asked again: the first

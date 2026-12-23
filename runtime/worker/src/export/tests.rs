@@ -1,6 +1,6 @@
 //! The exporter against an R2 source and a B2 destination in memory: a single put, a multipart
-//! copy across a lost isolate, a write that loses a race (`412`), a key already in B2 of
-//! another size, a dry run, and a run refused for want of its key.
+//! copy across a lost isolate, writes without the `if-none-match` B2 refuses (`501`), a key
+//! already in B2 of another size, a dry run, and a run refused for want of its key.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -234,8 +234,9 @@ impl<'c> B2<'c> {
                 .borrow_mut()
                 .insert(key.into(), Stored { size, sha256: None });
         }
-        if inm && self.dest.borrow().contains_key(key) {
-            return reply(412, &[], "<Error><Code>PreconditionFailed</Code></Error>");
+        if inm {
+            // As B2's S3 API answers it.
+            return reply(501, &[], NOT_IMPLEMENTED);
         }
         self.dest
             .borrow_mut()
@@ -345,9 +346,8 @@ impl Web for B2<'_> {
                 Ok(self.put_with(&key, body.len(), inm, sha))
             }
             "POST" if q.contains_key("uploads") => {
-                if self.sneaks.borrow().contains_key(&key) || self.dest.borrow().contains_key(&key)
-                {
-                    return Ok(reply(412, &[], ""));
+                if header(headers, "if-none-match").is_some() {
+                    return Ok(reply(501, &[], NOT_IMPLEMENTED));
                 }
                 *self.made.borrow_mut() += 1;
                 let id = format!("up-{}", self.made.borrow());
@@ -628,22 +628,21 @@ fn a_multipart_copy_goes_on_from_its_snapshot_in_a_new_isolate() {
 }
 
 #[test]
-fn a_write_another_writer_wins_is_not_overwritten() {
+fn writes_go_without_if_none_match_which_b2_refuses() {
+    // B2 answers `if-none-match: *` with 501, so the HEAD just before each write is the
+    // guard: an object another writer puts between that HEAD and the write is written over
+    // (B2 keeps its earlier version), and the copy verifies.
     let c = clock();
-    let w = World::new(&c, &[("a.txt", 10), ("b.txt", 20)]);
+    let w = World::new(&c, &[("a.txt", 10), ("big.bin", 16 * MIB + 1000)]);
     w.b2.sneaks.borrow_mut().insert("from-r2/a.txt".into(), 7);
     queue(&w.state, &ExportForm::default(), "run-a");
     w.run();
     let k = w.kept("run-a");
     let r = w.report("run-a");
-    assert_eq!(r.counts.raced, 1, "{r:?}");
-    assert_eq!(r.counts.copied, 1);
-    assert_eq!(r.counts.conflict, 1, "{r:?}");
-    assert_eq!(r.conflicts[0].dest_key, "from-r2/a.txt");
-    // The other writer's object stands.
-    assert_eq!(w.b2.dest.borrow()["from-r2/a.txt"].size, 7);
-    assert_eq!(k.figures.conflict, 1);
-    assert_ne!(k.complete, Some(true));
+    assert_eq!((r.counts.copied, r.counts.failed), (2, 0), "{r:?}");
+    assert_eq!((r.counts.raced, r.counts.conflict), (0, 0), "{r:?}");
+    assert_eq!(w.b2.dest.borrow()["from-r2/a.txt"].size, 10);
+    assert_eq!(k.complete, Some(true));
 }
 
 #[test]
@@ -778,3 +777,6 @@ fn a_sharded_run_keeps_each_shard_and_their_summary() {
     assert!(s.complete);
     assert_eq!(w.b2.dest.borrow().len(), 12);
 }
+
+const NOT_IMPLEMENTED: &str = "<Error><Code>NotImplemented</Code><Message>A header you provided \
+                               implies functionality that is not implemented</Message></Error>";

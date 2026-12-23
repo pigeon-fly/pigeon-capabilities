@@ -309,6 +309,8 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   plans as before). An import can be retried into its own temporary bucket (`pigeon import
   retry`), and a space selecting `buckets.export` copies a bound R2 bucket into Backblaze B2
   on the Importer object's alarm (`pigeon export`), only adding.
+- 0.21.6 plans from 0.19.0 through 0.21.5 and itself (no planning crate changed). Exports
+  write to B2 without `if-none-match: *`, which B2's S3 API answers `501 NotImplemented`.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -390,3 +392,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.21.3 | `sha256:03415355976580f847c0f6803a771b7769682fb0971d8bb136aecd449b61644e` |
 | 0.21.4 | `sha256:b95204c79c2832e4ce0a9ad5827ab581d02824cac182d4882bff5ebd1e86dc33` |
 | 0.21.5 | `sha256:86adf3d3627609925b6e8b024d17568c9d9d88063479cc6598271c37fd55ac26` |
+| 0.21.6 | `sha256:4e50571ff876612a767a7c60694dd05670c6342ce5192ca6e5c829b332ad255f` |

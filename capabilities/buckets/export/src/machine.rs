@@ -9,9 +9,10 @@
 //! ```
 //!
 //! **Only adds.** A key the destination already holds is never written: of the same size it is
-//! `same`, of another size a `conflict` (reported, never replaced). Every write is asked with
-//! `if-none-match: *` as well, in case B2 honours it: a `412` ([`Answer::Exists`]) is a race,
-//! and the key is HEADed again. Nothing is ever deleted; the only removal the run asks for is
+//! `same`, of another size a `conflict` (reported, never replaced): each key is HEADed just
+//! before it is written. Writes are asked without `if-none-match: *`, which B2's S3 API answers
+//! `501 NotImplemented`; a `412` ([`Answer::Exists`]) from a destination that does send one is
+//! still taken as a race, and the key is HEADed again. Nothing is ever deleted; the only removal the run asks for is
 //! [`Ask::Abort`] of its own unfinished multipart upload.
 //!
 //! **Copies.** An object of at most [`SINGLE_MAX`] bytes is one [`Ask::Put`]: the host reads
@@ -970,14 +971,14 @@ impl Export {
                 dest_key,
                 size: object.size,
                 etag: object.etag,
-                if_none_match: true,
+                if_none_match: false,
             }),
             Stage::Recheck | Stage::Verify => self.one(Ask::Head {
                 keys: vec![dest_key],
             }),
             Stage::Create => self.one(Ask::CreateMultipart {
                 dest_key,
-                if_none_match: true,
+                if_none_match: false,
             }),
             Stage::Part => {
                 let Some(up) = w.upload.clone() else {

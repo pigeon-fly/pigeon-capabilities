@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.6"
+summary = "Runtime 0.21.6: built with `buckets.export` 0.1.1 (writes asked without `if-none-match`); no change to the commands."
+
+[[entry]]
 version = "0.21.5"
 summary = "Runtime 0.21.5: `pigeon import retry <RUN> [--minutes N] [--reason R] [--yes]`: reads ended run RUN's job (`import status`), prints a new run into the same temporary bucket (`retry_of` RUN, its minutes unless given) and proposes `buckets.import.start` as `import start` does, after the same confirmation; refused for a run not ended, and by a console without the feature `import_retry`. Super Slurper never overwrites, so only what is missing is copied, and the buckets are compared whole again. `import status <run>` names a retry's run retried and, when objects failed or are missing, the retry. Built with `buckets.import` 0.1.8 (its comparison in `buckets` core 0.1.1 since 0.1.7, behaviour and state unchanged) and `runtime.transport` 0.1.20. Also `pigeon export start [--dry-run] [--source BUCKET] [--prefix P] [--dest-prefix P] [--shards N] [--minutes M] [--max-bytes B] [--accept-retention] --reason R [--yes]` (proposes `buckets.export.start`, shown and confirmed as `import start`), `export status [RUN]`, `export compare RUN`, `export stop RUN` and `export resume RUN`; built with `buckets.export` 0.1.0."
 

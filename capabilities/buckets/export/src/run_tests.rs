@@ -257,7 +257,7 @@ impl Fake {
                 if_none_match,
                 ..
             } => {
-                assert!(*if_none_match);
+                assert!(!*if_none_match, "B2 answers 501 to if-none-match");
                 assert!(*size <= SINGLE_MAX);
                 if self.size_of(source_key) != Some(*size) {
                     return answer(Answer::SourceChanged {

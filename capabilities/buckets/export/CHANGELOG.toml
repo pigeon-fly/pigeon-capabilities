@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "Writes (`put`, `create_multipart`) are asked with `if_none_match` false: B2's S3 API answers a PutObject carrying `if-none-match: *` with `501 NotImplemented`, so every upload of the first live export failed. The HEAD just before each write stays the guard against replacing a key; a `412` is still taken as a race. Additive: the asks' shapes are unchanged."
+
+[[entry]]
 version = "0.1.0"
 summary = "Made (phase E2): copies objects from one of the space's bound R2 buckets into a Backblaze B2 bucket, key for key, adding only, then compares the two. The job (`JobSpec`: source bucket and prefix, `DestSpec` with whose key, dry run, approved minutes up to 7 days, bytes, writes, shards up to 32, `accept_retention`; `new_run`, `dest_key`, `shard_of`, `split`, `shards`, `resume`), the run (`Export`: `check_key` with `buckets.backblaze::check_write_authorization`, never `deleteFiles`; `lock` with `parse_lock`, a default retention refused unless accepted; the source walked a page at a time, each key HEADed at the destination, absent ones copied by one `put` up to 16 MiB with its SHA-256 as metadata, or by a multipart upload that resumes mid-object with its SHA-256 state in the snapshot, every copy verified by HEAD, a key of the same size `same`, of another size a `conflict`, never replaced; failures retried, then counted with their reason and their upload aborted; budgets and time stop it checkpointed; then both buckets compared with `buckets` core's `Merge`), its `Report` (`complete()`), the host contract (README), tools `check`, `keys`, `compare`, writes `start` (create, spend) and `stop` (update)."

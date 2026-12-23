@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-buckets-export"
 description = "Copies objects from one of the space's R2 buckets into a Backblaze B2 bucket, key for key, adding only, then compares the two."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
