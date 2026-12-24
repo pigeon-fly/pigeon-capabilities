@@ -157,7 +157,19 @@ so one whose isolate is lost is reported with its last stage.
   `/index`), and forwards Stop and Stop now to each shard's object. While the run is not over
   it orders each shard again every minute, so the executor's 5-minute `/wake` reaches them
   all. A run split before 0.16.0 keeps stepping in the space's object; its restart is a new
-  run, split apart.
+  run, split apart. 0.21.11: a running shard whose record has not been kept for 15 minutes
+  (`STALE_MS`) is poked (`/poke`): its alarm set for now whatever is set, and a row that has
+  ended while its record still says `running` (its isolate lost between the two writes) has
+  its record kept again, so the run ends.
+- **Lost alarms** (0.21.11). Every alarm of an `Importer` object sets a watchdog alarm 5
+  minutes on (`WATCHDOG_MS`) before any work and replaces it with its next wake when it ends
+  (`import::watched`): an alarm whose isolate is lost mid-slice (out of memory or CPU, or
+  evicted, and Cloudflare's retries spent) leaves the watchdog, so the object wakes again
+  rather than standing with no alarm (seen live: five shards of sixteen stood `running` for
+  fourteen hours). One alarm at a time within an isolate (`AlarmGuard`, an alarm begun under
+  15 minutes ago). An alarm that finds the last one lost steps the object's runs narrow for 30
+  minutes (`NARROW_MS`): one object in hand, one large object at a time, half the 64 MiB
+  memory budget.
 - **Resuming.** A
   snapshot is resumed by `decide_resume` within the selection's pin; one idle past 30 days is
   `idle` until the owner starts it again. A run that ends is `done`, `stopped` or `failed`, as

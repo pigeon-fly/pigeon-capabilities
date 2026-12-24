@@ -15,8 +15,9 @@ run's lines, checkpoints and reports read.
   `Resume`, `fenced`, `RunState`, `Status`, `Activity`, and `Report` (`failed_from`,
   `bounded`).
 - Keys: `run_prefix`, `job_key`, `part_key`, `checkpoint_key`, `status_key`, `report_key`,
-  `manifest_part`; `run_id`, `new_run(env, …)` (the day and nonce come from `Env`),
-  `valid_run`.
+  `manifest_part`; `run_id`, `new_run(env, …)` (the day and nonce come from `Env`; at most
+  `NEW_RUN_MAX`, 80, characters since 0.1.7: a longer one keeps its date, provider and hex
+  and is cut in the middle, so `-2` … `-99` and a shard's `-s31` fit), `valid_run`.
 - `Tally`: counters, flag counts, the report's capped lists and duplicate groups, as lines are
   recorded (`record`), and the report at the end (`report(&Ending)`).
 - `cut(run, lines, settled_lines, settled, now) -> Vec<Part>`: lines as immutable parts of at

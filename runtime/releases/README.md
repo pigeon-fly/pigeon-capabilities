@@ -329,6 +329,14 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   out patiently by alarms and slowing the shard instead of failing objects (`buckets.hydrate`
   0.5.5: jittered backoff 2 s to 2 min, 12 throttles before a try counts; `buckets.export`
   0.1.3 likewise for B2), and counted apart in a run's timings (`content.manifest` 0.1.6).
+- 0.21.11 plans from 0.19.0 through 0.21.10 and itself (no planning crate changed since 0.21.10:
+  no binding, class or migration). A hydrate shard whose alarm is lost is woken again: every
+  `Importer` alarm sets a 5-minute watchdog before its work and its next wake after, the space's
+  object pokes a shard whose record stood still for 15 minutes (and keeps again the record of
+  one whose row ended), and an object whose alarm was lost steps its runs narrow for 30 minutes.
+  `pigeon hydrate start --only-over-mib N` takes only objects over N MiB. New run ids are at most
+  80 characters (`content.manifest` 0.1.7), and a sharded run of a longer id is continued within
+  88 (`web.console` 0.11.5).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -415,3 +423,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.21.8 | `sha256:4b8e00a9f5dce41f7f4aff68ccedf630e4770b610e2b1692f58cc93df9b650ef` |
 | 0.21.9 | `sha256:2d952d0fb3a4b27ac13cdd83325c51398d9f01d847ae393154bebe475feb33f2` |
 | 0.21.10 | `sha256:64c60793f0be5fada4aca1c7e0715eb4e51ba2454c56bb90ce2dde96750b1e23` |
+| 0.21.11 | `sha256:073bfcff623ba73cc067c1b240069fd685c37974b45f2da65d595fd12d915905` |

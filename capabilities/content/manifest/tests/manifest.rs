@@ -128,8 +128,29 @@ fn run_ids_and_keys() {
     );
     assert_eq!(id, "20261204-backblaze-home-a-example-source-bucket-abcdef");
     let long = run_id("20261204", "s3:x", &"b".repeat(200), 1);
-    assert_eq!(long.len(), 96);
-    assert!(long.ends_with("-000001") && valid_run(&long));
+    assert_eq!(long.len(), NEW_RUN_MAX);
+    assert!(long.starts_with("20261204-s3-x-bbb"), "{long}");
+    assert!(long.ends_with("b-000001") && valid_run(&long));
+    // A hosted run's id from a long imported bucket's name (seen live at 87 characters, so
+    // `-2` passed the 88 a sharded run's id may have): at most 80, its date, its kind and
+    // its hex kept, so it is continued and split.
+    let hosted = run_id(
+        "20261224",
+        "r2:home-a-home-a",
+        "home-a-temp-pigeon-dev-photos-a-and-more-data-2026-12-21",
+        0x8e046b,
+    );
+    assert!(hosted.len() <= NEW_RUN_MAX, "{hosted}");
+    assert!(hosted.starts_with("20261224-r2-home-a-home-a-home-a-temp-"));
+    assert!(
+        hosted.ends_with("-8e046b") && !hosted.contains("--"),
+        "{hosted}"
+    );
+    // A short one is as it was.
+    assert_eq!(
+        run_id("20261204", "r2:a", "b", 0x10),
+        "20261204-r2-a-b-000010"
+    );
     assert_eq!(manifest_part(&part_key("run-a", 42)), Some(("run-a", 42)));
     assert_eq!(manifest_part("ingest/runs/run-a/manifest/42.jsonl"), None);
     assert_eq!(

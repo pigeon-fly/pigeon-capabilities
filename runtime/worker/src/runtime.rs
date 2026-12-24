@@ -2096,6 +2096,28 @@ pub struct Importer {
     env: Env,
     /// The object each run holds between `stage` and `put`, while this isolate lives.
     scratch: crate::import::Scratch,
+    /// One alarm at a time in this isolate (0.21.11, `import::watched`).
+    guard: crate::import::AlarmGuard,
+}
+
+/// The object's alarm, for `import::watched` (0.21.11).
+struct StorageAlarms(worker::Storage);
+
+impl crate::import::ports::Alarms for StorageAlarms {
+    async fn get(&self) -> std::result::Result<Option<i64>, String> {
+        self.0.get_alarm().await.map_err(err)
+    }
+
+    async fn set(&self, at_ms: i64) -> std::result::Result<(), String> {
+        self.0
+            .set_alarm((at_ms - now_ms()).max(0))
+            .await
+            .map_err(err)
+    }
+
+    async fn delete(&self) -> std::result::Result<(), String> {
+        self.0.delete_alarm().await.map_err(err)
+    }
 }
 
 /// What the importer works with for one event, owned.
@@ -2297,6 +2319,7 @@ impl worker::DurableObject for Importer {
             state,
             env,
             scratch: Default::default(),
+            guard: Default::default(),
         }
     }
 
@@ -2372,11 +2395,19 @@ impl worker::DurableObject for Importer {
         }
         // The executor's watch while a run is under way (0.13.2): an alarm only when none is
         // set, the one lost after an isolate failed on each of its tries. One that is set
-        // (a slice's next, a sleep's end) is left as it is.
-        let woken = if path == "/wake" {
+        // (a slice's next, a sleep's end) is left as it is. 0.21.11: `/poke`, the space's
+        // object finding a shard's record still for `import::STALE_MS`, sets it for now
+        // whatever is set.
+        let poked = path == "/poke";
+        let woken = if path == "/wake" || poked {
             // 0.21.3: an alarm set long past and never run is set again, and the wake noted.
             let now = now_ms();
             let said = match self.state.storage().get_alarm().await? {
+                _ if poked => {
+                    worker::console_log!("importer: poked, its record still ({})", order.run);
+                    self.arm_at(now).await?;
+                    "poked"
+                }
                 None => {
                     worker::console_log!("importer: woken, no alarm was set ({})", order.run);
                     self.state.storage().set_alarm(0).await?;
@@ -2421,6 +2452,15 @@ impl worker::DurableObject for Importer {
         // The space's object sums its split runs on the watch too (0.17.15): a run whose
         // shards all ended is kept so within a watch, whether or not its alarm comes.
         if let Some(said) = woken {
+            if poked {
+                return match host.poked(&order.run).await {
+                    Ok(how) => Response::ok(format!("{said}: {how}")),
+                    Err(e) => {
+                        worker::console_log!("importer: {}: {e}", order.run);
+                        Response::ok(said)
+                    }
+                };
+            }
             return match host.watch_apart().await {
                 Ok(0) => Response::ok(said),
                 Ok(n) => Response::ok(format!("{said}; {n} split run(s) summed")),
@@ -2491,66 +2531,69 @@ impl worker::DurableObject for Importer {
             return Response::ok("exported");
         }
         let began = now_ms();
-        // 0.21.3: the alarm noted as begun before any work, with the one before it if its
-        // isolate was lost (began, never ended) and the stage it reached.
-        let lost = self.lost_alarm();
-        self.note(|h| {
-            h.alarm_began_ms = Some(began);
-            h.alarm_ended_ms = None;
-            h.next_ms = None;
-            if let Some((at, stage)) = lost {
-                h.lost_began_ms = Some(at);
-                h.lost_stage = stage;
-            }
-        })
-        .await;
-        // The space's exports first, each slice of its own (`crate::export`).
-        let exported = self.exports().await;
-        let p = match self.parts() {
-            Ok(p) => p,
-            Err(e) => {
-                worker::console_log!("importer: {e}");
-                if let Some(at) = exported {
-                    self.state
-                        .storage()
-                        .set_alarm((at - now_ms()).max(0))
-                        .await?;
+        // 0.21.11: the watchdog set before any work and replaced by the next wake at the
+        // end (`import::watched`): an alarm whose isolate is lost leaves it, not no alarm.
+        let said = std::cell::Cell::new("left to the alarm under way");
+        let work = async {
+            // 0.21.3: the alarm noted as begun before any work, with the one before it if its
+            // isolate was lost (began, never ended) and the stage it reached.
+            let lost = self.lost_alarm();
+            self.note(|h| {
+                h.alarm_began_ms = Some(began);
+                h.alarm_ended_ms = None;
+                h.next_ms = None;
+                if let Some((at, stage)) = lost {
+                    h.lost_began_ms = Some(at);
+                    h.lost_stage = stage;
                 }
-                self.note(|h| {
-                    h.alarm_began_ms = Some(began);
-                    h.alarm_ended_ms = Some(now_ms());
-                    h.next_ms = None;
+            })
+            .await;
+            // The space's exports first, each slice of its own (`crate::export`).
+            let exported = self.exports().await;
+            let p = match self.parts() {
+                Ok(p) => p,
+                Err(e) => {
+                    worker::console_log!("importer: {e}");
+                    self.note(|h| {
+                        h.alarm_began_ms = Some(began);
+                        h.alarm_ended_ms = Some(now_ms());
+                        h.next_ms = None;
+                        h.error = Some(format!("the alarm: {e}"));
+                        h.error_ms = Some(began);
+                    })
+                    .await;
+                    said.set("nothing to import");
+                    // As before 0.21.11: no alarm but the exports' (the watchdog deleted).
+                    return exported;
+                }
+            };
+            let host = import_host!(self, db, p);
+            let (next, failed) = match host.alarm().await {
+                Ok(at) => (at, None),
+                Err(e) => {
+                    worker::console_log!("importer: {e}");
+                    (now_ms() + 60_000, Some(e))
+                }
+            };
+            let next = exported.map_or(next, |at| next.min(at));
+            self.note(|h| {
+                h.alarm_began_ms = Some(began);
+                h.alarm_ended_ms = Some(now_ms());
+                h.next_ms = Some(next);
+                if let Some(e) = failed {
                     h.error = Some(format!("the alarm: {e}"));
                     h.error_ms = Some(began);
-                })
-                .await;
-                return Response::ok("nothing to import");
-            }
+                }
+            })
+            .await;
+            said.set("stepped");
+            Some(next)
         };
-        let host = import_host!(self, db, p);
-        let (next, failed) = match host.alarm().await {
-            Ok(at) => (at, None),
-            Err(e) => {
-                worker::console_log!("importer: {e}");
-                (now_ms() + 60_000, Some(e))
-            }
-        };
-        let next = exported.map_or(next, |at| next.min(at));
-        self.note(|h| {
-            h.alarm_began_ms = Some(began);
-            h.alarm_ended_ms = Some(now_ms());
-            h.next_ms = Some(next);
-            if let Some(e) = failed {
-                h.error = Some(format!("the alarm: {e}"));
-                h.error_ms = Some(began);
-            }
-        })
-        .await;
-        self.state
-            .storage()
-            .set_alarm((next - now_ms()).max(0))
-            .await?;
-        Response::ok("stepped")
+        let alarms = StorageAlarms(self.state.storage());
+        crate::import::watched(&alarms, &self.guard, began, work)
+            .await
+            .map_err(worker::Error::RustError)?;
+        Response::ok(said.get())
     }
 }
 

@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.7"
+summary = "`run_id` (and so `new_run`) makes ids of at most `NEW_RUN_MAX`, 80, characters (96 before): a longer one keeps its date, provider and six hex digits and is cut in the middle, so a run continuing it (`-2` … `-99`) and, sharded, its parent id (at most 88) and shards (`-s31`) fit. Seen live: a hosted run of an imported bucket with a long name was given an 87-character id, and `-2` passed 88, so the run could never be restarted. Ids already made are unchanged. Additive."
+
+[[entry]]
 version = "0.1.6"
 summary = "`Timings` counts throttles apart (`throttled`, `throttle_ms`: tries a source answered with `buckets.s3.slow_down`, waited out without counting as a retry or a failure; `Timings::throttle`), and the pace a run now keeps between new objects (`pace_ms`, the most of a sharded run's shards when summed). Carried and summed as the retries are; left out while 0, and 0 in a record from before. Additive."
 

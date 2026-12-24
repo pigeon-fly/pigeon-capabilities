@@ -693,7 +693,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-content-manifest"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "pigeon-content",
  "pigeon-content-archive",
@@ -1381,7 +1381,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.11.4"
+version = "0.11.5"
 dependencies = [
  "base64",
  "hex",

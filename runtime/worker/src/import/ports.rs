@@ -322,8 +322,8 @@ impl Imported for NoImported {
 /// keeps the index.
 #[allow(async_fn_in_trait)]
 pub trait Objects {
-    /// Gives the object of shard `run` an order (`/start`, `/stop`, `/halt`, `/wake`): its
-    /// answer in a line.
+    /// Gives the object of shard `run` an order (`/start`, `/stop`, `/halt`, `/wake`, and
+    /// since 0.21.11 `/poke` for a shard whose record has stood still): its answer in a line.
     async fn shard(&self, run: &str, path: &str) -> Result<String, String>;
     /// Asks the space's object (`/lookup`, `/index`, `/refresh`) with `body`: its answer.
     async fn space(
@@ -361,6 +361,15 @@ pub trait Fetch {
     }
     /// Waits `ms` before a ranged read is tried again (0.13.3). No request.
     async fn pause(&self, ms: u64);
+}
+
+/// The object's alarm (0.21.11): one at most, set for a time in Unix ms (a time past runs it
+/// at once), or none. Durable Object storage's `getAlarm`, `setAlarm` and `deleteAlarm`.
+#[allow(async_fn_in_trait)]
+pub trait Alarms {
+    async fn get(&self) -> Result<Option<i64>, String>;
+    async fn set(&self, at_ms: i64) -> Result<(), String>;
+    async fn delete(&self) -> Result<(), String>;
 }
 
 /// The time, and the randomness an [`Env`] carries.

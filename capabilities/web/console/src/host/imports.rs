@@ -90,8 +90,18 @@ pub fn moving(status: &str) -> bool {
 }
 
 /// The id of a run continuing `run`: `<run>-2`, or `-3` after `<run>-2`, and so on, the
-/// first one not `taken`, within a run id's 96 characters. None past `-99`.
+/// first one not `taken`, within a run id's 96 characters. None past `-99`
+/// ([`next_run_within`] 96).
 pub fn next_run(run: &str, taken: &dyn Fn(&str) -> bool) -> Option<String> {
+    next_run_within(run, 96, taken)
+}
+
+/// [`next_run`] within `max` characters (0.11.5): a sharded run's continuation within
+/// `buckets.hydrate::MAX_PARENT_RUN`. A stem too long for its suffix is cut in the middle: its
+/// first characters (the date and the source's kind) and its last seven (a run id's
+/// `-<6 hex>`) are kept, so a run of an id of 87 or 88 characters, as hosted runs were given
+/// before `content.manifest` 0.1.7, is continued as a run of that source and tail.
+pub fn next_run_within(run: &str, max: usize, taken: &dyn Fn(&str) -> bool) -> Option<String> {
     let (stem, from) = match run.rsplit_once('-') {
         Some((stem, n))
             if !stem.is_empty()
@@ -102,12 +112,30 @@ pub fn next_run(run: &str, taken: &dyn Fn(&str) -> bool) -> Option<String> {
         }
         _ => (run, 2),
     };
+    let max = max.min(96);
     (from.max(2)..=99).find_map(|n| {
         let suffix = format!("-{n}");
-        let keep = 96usize.saturating_sub(suffix.len()).min(stem.len());
-        let next = format!("{}{suffix}", stem[..keep].trim_end_matches('-'));
+        let next = format!(
+            "{}{suffix}",
+            fit_stem(stem, max.saturating_sub(suffix.len()))
+        );
         (pigeon_content_manifest::valid_run(&next) && !taken(&next)).then_some(next)
     })
+}
+
+/// `stem` in at most `room` characters: as it is when it fits; else its head and its last
+/// seven characters (`-<6 hex>` in a run id), the middle cut, never two `-` together.
+fn fit_stem(stem: &str, room: usize) -> String {
+    if stem.len() <= room {
+        return stem.to_owned();
+    }
+    const TAIL: usize = 7;
+    let tail = &stem[stem.len() - TAIL.min(stem.len())..];
+    if room <= TAIL + 1 || !tail.starts_with('-') {
+        return stem[..room].trim_end_matches('-').to_owned();
+    }
+    let head = stem[..room - TAIL].trim_end_matches('-');
+    format!("{head}{tail}")
 }
 
 /// The run a view path names (`?run=<id>`), when it is a run id.
@@ -1475,6 +1503,46 @@ mod tests {
         assert_eq!(n.len(), 96);
         assert!(n.ends_with("-2"));
         assert_eq!(next_run("run-a-99", &none), None);
+    }
+
+    /// 0.11.5: a hosted run's id of 87 or 88 characters (made before ids were kept to 80) is
+    /// continued as a sharded run, whose id is at most 88: its middle cut, its date, kind and
+    /// hex kept, and again and again, each id new.
+    #[test]
+    fn a_long_run_id_is_continued_within_a_sharded_run_s_88() {
+        let none = |_: &str| false;
+        let middle =
+            "home-a-home-a-temp-pigeon-dev-photos-a-and-more-data-2026-12-21-of-many-years-b";
+        for len in [87usize, 88, 96] {
+            let cut = middle[..len - 19].trim_end_matches('-');
+            let id = format!("20261224-r2-{cut:x<w$}-8e046b", w = len - 19);
+            assert_eq!(id.len(), len, "{id}");
+            assert!(pigeon_content_manifest::valid_run(&id));
+            let mut seen = vec![id.clone()];
+            let mut at = id.clone();
+            for n in 2..=5 {
+                let next = next_run_within(&at, 88, &|r| seen.iter().any(|s| s == r)).unwrap();
+                assert!(next.len() <= 88, "{next}");
+                assert!(next.starts_with("20261224-r2-home-a-"), "{next}");
+                assert!(next.ends_with(&format!("-8e046b-{n}")), "{next}");
+                assert!(!next.contains("--") && pigeon_content_manifest::valid_run(&next));
+                assert!(!seen.contains(&next));
+                seen.push(next.clone());
+                at = next;
+            }
+            // The id taken: the next free one.
+            let taken = |r: &str| r.ends_with("-8e046b-2");
+            assert!(
+                next_run_within(&id, 88, &taken)
+                    .unwrap()
+                    .ends_with("-8e046b-3")
+            );
+        }
+        // A short id is as before.
+        assert_eq!(
+            next_run_within("run-a", 88, &none).as_deref(),
+            Some("run-a-2")
+        );
     }
 
     #[test]

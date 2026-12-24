@@ -283,6 +283,80 @@ pub const BLAKE3_META: &str = "blake3";
 
 /// What the `Importer` refuses or fails with.
 pub const IMPORT: Code = Code::new("runtime.import");
+/// The alarm every alarm of an `Importer` object sets before its work (0.21.11), replaced by
+/// its next wake when it ends ([`watched`]): an alarm whose isolate is lost mid-slice (out of
+/// memory or CPU, or evicted) leaves this one set, so the object wakes again whatever
+/// becomes of Cloudflare's retries.
+pub const WATCHDOG_MS: i64 = 5 * 60 * 1000;
+/// How long an alarm counts as under way in this isolate ([`AlarmGuard`]): a Durable Object
+/// alarm has 15 minutes of wall time. One begun longer ago is taken as gone.
+pub const ALARM_GUARD_MS: i64 = 15 * 60 * 1000;
+/// A running shard stepping apart whose record has not been kept for this long is poked by
+/// the space's object (0.21.11, [`Host::poked`]): its alarm set for now, and its record kept
+/// again from its row when the row has ended.
+pub const STALE_MS: i64 = 15 * 60 * 1000;
+/// After an alarm found lost, how long the object's runs are stepped narrow (0.21.11): one
+/// object in hand at a time, one large object at a time and half the memory budget, so a
+/// slice that lost its isolate for memory does not lose it again and again.
+pub const NARROW_MS: i64 = 30 * 60 * 1000;
+/// Where the time the runs are stepped narrow until is kept (beside [`ALARM_STAGE`]).
+pub const NARROW_SLOT: &str = "_narrow";
+
+/// One alarm at a time in an isolate (0.21.11): when an alarm began, while it is under way.
+/// Cloudflare runs one alarm of an object at a time; this holds that within the isolate too,
+/// whatever sets the alarm while one runs (the watchdog, a wake, an order).
+#[derive(Default)]
+pub struct AlarmGuard(Cell<Option<i64>>);
+
+/// Held while an alarm's work is under way: let go when it ends or is dropped.
+struct Holding<'g>(&'g AlarmGuard);
+
+impl Drop for Holding<'_> {
+    fn drop(&mut self) {
+        self.0.0.set(None);
+    }
+}
+
+impl AlarmGuard {
+    /// Holds it from `now_ms`, unless an alarm begun less than [`ALARM_GUARD_MS`] ago holds it.
+    fn hold(&self, now_ms: i64) -> Option<Holding<'_>> {
+        if self
+            .0
+            .get()
+            .is_some_and(|began| now_ms.saturating_sub(began) < ALARM_GUARD_MS)
+        {
+            return None;
+        }
+        self.0.set(Some(now_ms));
+        Some(Holding(self))
+    }
+}
+
+/// What an `Importer` object's alarm does around `work` (0.21.11): its watchdog set first
+/// ([`WATCHDOG_MS`] from `now_ms`), then the work, then the alarm set for the wake `work`
+/// answers (none: deleted). An alarm while another is under way in the isolate
+/// ([`AlarmGuard`]) does nothing and leaves the alarm to the one under way: `None`.
+/// So an alarm whose isolate is lost, or whose future is dropped, between the two leaves
+/// the watchdog: the object is woken again, never left with no alarm.
+pub async fn watched<A: ports::Alarms>(
+    alarms: &A,
+    guard: &AlarmGuard,
+    now_ms: i64,
+    work: impl std::future::Future<Output = Option<i64>>,
+) -> Result<Option<i64>, String> {
+    let Some(_held) = guard.hold(now_ms) else {
+        crate::log("import: an alarm came while one was under way; left to it");
+        return Ok(None);
+    };
+    alarms.set(now_ms.saturating_add(WATCHDOG_MS)).await?;
+    let next = work.await;
+    match next {
+        Some(at) => alarms.set(at).await?,
+        None => alarms.delete().await?,
+    }
+    Ok(next)
+}
+
 /// A large object's stage or put that gave its turn back, to go on in the next (plan.md V6):
 /// not a failure, never told the machine, which asks the same effect again.
 pub const LATER: Code = Code::new("runtime.import.later");
@@ -722,6 +796,8 @@ pub struct Host<'a, D, S, C, F, K, O = NoObjects, I = NoImported> {
     /// When the alarm before this one began, when it never ended (0.13.3): noted on each run
     /// this one steps.
     lost: Option<i64>,
+    /// Whether this alarm steps its runs narrow, an alarm lately lost ([`NARROW_MS`]).
+    narrow: bool,
     /// Manifest parts found already written with the same keys (0.13.3), by run: the lines
     /// the run decided again and the lines there, told to the run ([`Import::part_there`]).
     there: RefCell<Vec<PartThere>>,
@@ -798,6 +874,7 @@ where
             stage_max_ms: STAGE_MAX_MS,
             kept: RefCell::new(None),
             lost: None,
+            narrow: false,
             there: RefCell::default(),
             objects: None,
             imported: None,
@@ -856,6 +933,7 @@ where
             stage_max_ms: self.stage_max_ms,
             kept: self.kept,
             lost: self.lost,
+            narrow: self.narrow,
             there: self.there,
             objects,
             imported,
@@ -907,6 +985,7 @@ where
             stage_max_ms: self.stage_max_ms,
             kept: RefCell::new(None),
             lost: self.lost,
+            narrow: self.narrow,
             there: RefCell::default(),
             objects,
             imported,
@@ -919,16 +998,50 @@ where
         }
     }
 
-    /// The limits of `job`'s run: an imported bucket's ([`Host::r2`]), else this host's.
+    /// The limits of `job`'s run: an imported bucket's ([`Host::r2`]), else this host's; one
+    /// object in hand and one large object at a time while the alarm steps narrow (0.21.11).
     fn tuned(&self, job: &JobSpec) -> Tuned {
-        match job.source {
+        let mut t = match job.source {
             SourceSpec::R2(_) => self.r2,
             _ => Tuned {
                 window: self.window,
                 slice_ms: self.slice_ms,
                 large_at_once: self.large_at_once,
             },
+        };
+        if self.narrow {
+            t.window = 1;
+            t.large_at_once = 1;
         }
+        t
+    }
+
+    /// The bytes the runs of this alarm may hold at once: [`Host::memory`], half of it while
+    /// the alarm steps narrow (0.21.11).
+    fn budget(&self) -> u64 {
+        if self.narrow {
+            self.memory / 2
+        } else {
+            self.memory
+        }
+    }
+
+    /// Whether this alarm steps its runs narrow (0.21.11): an alarm was found lost now
+    /// (`lost`), which keeps them so for [`NARROW_MS`], or one was within that time.
+    fn narrowed(&self, lost: bool, now_ms: i64) -> bool {
+        if lost {
+            let until = now_ms.saturating_add(NARROW_MS).to_string();
+            if let Err(e) = self.db.put_partial(ALARM_STAGE, NARROW_SLOT, Some(&until)) {
+                crate::log(&format!("import: the narrow steps were not kept: {e}"));
+            }
+            return true;
+        }
+        self.db
+            .partial(ALARM_STAGE, NARROW_SLOT)
+            .ok()
+            .flatten()
+            .and_then(|t| t.parse::<i64>().ok())
+            .is_some_and(|until| now_ms < until)
     }
 
     /// Whether this object steps one shard of a run apart (plan.md V3).
@@ -1247,6 +1360,37 @@ where
         }
     }
 
+    /// `/poke` (0.21.11): the space's object found shard `run`'s record still for
+    /// [`STALE_MS`]; the caller has set this object's alarm for now. A row that has ended
+    /// (done, stopped, failed, idle) while its record says otherwise (its isolate lost between
+    /// the two writes) has its record kept again from it, so the run ends; a running one is
+    /// stepped by the alarm, which keeps its record.
+    pub async fn poked(&self, run: &str) -> Result<String, String> {
+        let Some(row) = self.db.row(run)? else {
+            return Ok(format!("run {run} is not taken here"));
+        };
+        if matches!(row.status, Status::Running | Status::Stopping) {
+            return Ok(format!("run {run} is {}: its alarm set", row.status.word()));
+        }
+        let Some((q, _)) = get_json::<S, Queued>(self.state, &self.kept_key(run)).await? else {
+            return Ok(format!("run {run} has no record"));
+        };
+        if q.status == row.status.word() || q.status == Status::Abandoned.word() {
+            return Ok(format!("run {run} is {}", q.status));
+        }
+        let kept = self.keep(run, row.status, None, row.error.clone()).await;
+        crate::log(&format!(
+            "import {run}: its record said {}, its row {}: {}",
+            q.status,
+            row.status.word(),
+            if kept { "kept again" } else { "not kept" }
+        ));
+        Ok(format!(
+            "run {run} is {} (record kept again)",
+            row.status.word()
+        ))
+    }
+
     /// Keeps one running run `stopped` now: [`Host::halt`].
     async fn halt_one(&self, mut row: RunRow) -> Result<(), String> {
         row.status = Status::Stopped;
@@ -1471,6 +1615,10 @@ where
             imported.as_ref(),
         );
         host.lost = lost;
+        host.narrow = self.narrowed(lost.is_some(), self.clock.now_ms());
+        if host.narrow {
+            crate::log("import: an alarm was lost lately: its runs are stepped narrow");
+        }
         let next = host.step_due(&t).await;
         if let Err(e) = self.db.alarm_ended(self.clock.now_ms()) {
             crate::log(&format!("import: the alarm's end was not kept: {e}"));
@@ -1862,7 +2010,7 @@ where
                         && !t
                             .admit(
                                 need,
-                                self.memory,
+                                self.budget(),
                                 || self.held(&job.run, key),
                                 || self.clock.now_ms() >= deadline,
                             )
@@ -2091,7 +2239,7 @@ where
                 && !t
                     .admit(
                         need,
-                        self.memory,
+                        self.budget(),
                         || self.held(&job.run, &key),
                         || self.clock.now_ms() >= deadline,
                     )
@@ -2372,9 +2520,17 @@ where
                 _ => in_db.or(recorded).unwrap_or(Status::Queued),
             };
             if watch && row.apart {
+                // 0.21.11: a running shard whose record has stood still for [`STALE_MS`] is
+                // poked: its alarm set for now whatever is set, and its record kept again
+                // from its row if that has ended.
+                let stale = kept
+                    .as_ref()
+                    .and_then(|q| q.updated_ms)
+                    .is_some_and(|at| now.saturating_sub(at) >= STALE_MS);
                 let path = match status {
                     Status::Queued => Some("/start"),
                     Status::Stopping => Some("/stop"),
+                    Status::Running if stale => Some("/poke"),
                     Status::Running => Some("/wake"),
                     _ => None,
                 };

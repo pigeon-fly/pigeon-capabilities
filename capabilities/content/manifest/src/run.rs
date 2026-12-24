@@ -711,9 +711,16 @@ pub fn valid_run(run: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// A run id: `{yyyymmdd}-{provider}-{name}-{bucket}-{6 hex}`, lowercased, at most 96
-/// characters of `a-z0-9-`. `account` is such as `digitalocean:home-a`; `day` is `yyyymmdd`;
-/// `nonce` gives the hex (from [`pigeon_kit::Env`]'s randomness).
+/// The longest run id [`run_id`] makes (0.1.7): a run id may be 96 characters, and a run
+/// continuing another (`-2` … `-99`) or split in shards (a parent of at most 88, each shard
+/// `-s0` … `-s31`) needs room after it.
+pub const NEW_RUN_MAX: usize = 80;
+
+/// A run id: `{yyyymmdd}-{provider}-{name}-{bucket}-{6 hex}`, lowercased, at most
+/// [`NEW_RUN_MAX`] characters of `a-z0-9-`: a longer one keeps its date, its provider and its
+/// six hex digits and is cut in the middle (the end of the name and bucket). `account` is
+/// such as `digitalocean:home-a`; `day` is `yyyymmdd`; `nonce` gives the hex (from
+/// [`pigeon_kit::Env`]'s randomness).
 pub fn run_id(day: &str, account: &str, bucket: &str, nonce: u32) -> String {
     let raw = format!(
         "{day}-{}-{bucket}-{:06x}",
@@ -725,9 +732,11 @@ pub fn run_id(day: &str, account: &str, bucket: &str, nonce: u32) -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
-    if s.len() > 96 {
+    if s.len() > NEW_RUN_MAX {
         // Keep the nonce: long source names would otherwise collide on the same day.
-        s.truncate(89);
+        s.truncate(NEW_RUN_MAX - 7);
+        let head = s.trim_end_matches('-').len();
+        s.truncate(head);
         s.push_str(&format!("-{:06x}", nonce & 0xff_ffff));
     }
     s

@@ -4896,3 +4896,322 @@ fn a_tree_part_not_written_is_kept_on_the_task_and_tried_again() {
     );
     assert_eq!(world.content.keys("trees/run-1/").len(), parts.len());
 }
+
+/// 0.21.11 (`pigeon hydrate start --only-over-mib`): an approved start with `only_over` is
+/// accepted as the console checks a start, split with it into every shard (each in an object
+/// of its own), and its shards take only the objects larger than it: the small ones are passed
+/// over unlisted. A restart's job is the run's, `only_over` and all.
+#[test]
+fn a_sharded_run_with_only_over_takes_only_the_large_objects() {
+    let world = World::new(&source());
+    many(&world, 20, 6);
+    let big: Vec<String> = (0..8)
+        .map(|i| {
+            let key = format!("{PREFIX}big{i}.bin");
+            world.s3.put(&key, &large(1500 + i, i as u8));
+            key
+        })
+        .collect();
+    let mut j = job(SHARDED);
+    j.shards = Some(4);
+    j.only_over = Some(1000);
+    // As the console takes the approved subject (`import_start::check`).
+    let subject = pigeon_runtime_transport::imports::start_subject(&j).unwrap();
+    let checked = crate::console::writes::import_start::check(SPACE, &subject).unwrap();
+    assert_eq!(checked.only_over, Some(1000));
+    world.queue(&j, &Budget::default());
+    let objects = FakeObjects {
+        space: &world.db,
+        orders: RefCell::default(),
+    };
+    let space = world.host().with(Some(&objects), None::<&NoImported>);
+    block(space.start(SHARDED)).unwrap();
+    let shards = shard_objects(4);
+    world.deliver(&objects, &shards);
+    for (id, o) in &shards {
+        assert_eq!(world.queued_shard(id).job.only_over, Some(1000), "{id}");
+        let host = world.shard_host(o, &objects);
+        for _ in 0..100 {
+            let next = block(host.alarm()).unwrap();
+            if o.db.row(id).unwrap().unwrap().status != Status::Running {
+                break;
+            }
+            world.clock.0.set(world.clock.0.get().max(next));
+        }
+        assert_eq!(o.db.row(id).unwrap().unwrap().status, Status::Done, "{id}");
+    }
+    block(space.alarm()).unwrap();
+    assert_eq!(world.status(SHARDED), Status::Done);
+    let lines = verdicts(&world, &shard_ids(4));
+    let keys: Vec<&String> = lines.keys().collect();
+    let want: Vec<&String> = big.iter().collect();
+    assert_eq!(keys, want, "only the large objects");
+    assert!(lines.values().all(|(v, _)| v == "upload"), "{lines:?}");
+}
+
+// Alarms lost and shards that stand still (0.21.11).
+
+/// The object's alarm, as Durable Object storage keeps it: the platform clears it when it
+/// runs the alarm ([`FakeAlarms::fire`]).
+#[derive(Default)]
+struct FakeAlarms(Cell<Option<i64>>);
+
+impl FakeAlarms {
+    /// The alarm runs: cleared, as Cloudflare clears one it runs.
+    fn fire(&self) -> Option<i64> {
+        self.0.take()
+    }
+}
+
+impl super::ports::Alarms for FakeAlarms {
+    async fn get(&self) -> Result<Option<i64>, String> {
+        Ok(self.0.get())
+    }
+
+    async fn set(&self, at_ms: i64) -> Result<(), String> {
+        self.0.set(Some(at_ms));
+        Ok(())
+    }
+
+    async fn delete(&self) -> Result<(), String> {
+        self.0.set(None);
+        Ok(())
+    }
+}
+
+/// A shard's alarm whose isolate is lost mid-slice (after the platform cleared the alarm that
+/// ran it, before the slice set the next: seen live, five shards of sixteen stood `running`
+/// for fourteen hours) leaves its watchdog set, so the object wakes again; that alarm notes
+/// the loss, steps the run narrow (one object in hand) for a while, and the run ends as one
+/// never lost. An alarm that ends replaces the watchdog with its next wake.
+#[test]
+fn a_shard_whose_slice_dies_is_woken_again_by_its_watchdog() {
+    let world = World::new(&source());
+    many(&world, 30, 6);
+    world.queue(&job("run-1"), &Budget::default());
+    let alarms = FakeAlarms::default();
+    let guard = AlarmGuard::default();
+    let trace = Trace::default();
+    let mut host = world.host();
+    host.trace = Some(&trace);
+    host.slice_effects = 4;
+    block(host.start("run-1")).unwrap();
+    alarms.0.set(Some(world.clock.0.get()));
+    // The first alarm steps a slice and ends: its next wake set, no watchdog left.
+    let at = alarms.fire().unwrap();
+    world.clock.0.set(at);
+    let next = block(watched(&alarms, &guard, at, async {
+        Some(host.alarm().await.unwrap())
+    }))
+    .unwrap();
+    assert_eq!(alarms.0.get(), next);
+    assert_eq!(world.status("run-1"), Status::Running);
+    assert!(
+        next.unwrap() < at + WATCHDOG_MS,
+        "the slice's own next wake"
+    );
+    // The next is lost mid-slice: its future dropped, as an isolate lost for memory is.
+    slow(&world, 100);
+    let at = alarms.fire().unwrap().max(world.clock.0.get());
+    world.clock.0.set(at);
+    let dies = watched(&alarms, &guard, at, async {
+        Some(host.alarm().await.unwrap())
+    });
+    assert!(dies.now_or_never().is_none(), "lost while it waits");
+    assert_eq!(
+        alarms.0.get(),
+        Some(at + WATCHDOG_MS),
+        "its watchdog stays set: the object wakes again"
+    );
+    // The watchdog's alarm, in a new isolate: the loss noted, the run stepped narrow.
+    *world.s3.latency.borrow_mut() = None;
+    let scratch = Scratch::default();
+    let mut host = world.host_with(&scratch);
+    let trace = Trace::default();
+    host.trace = Some(&trace);
+    host.slice_effects = 4;
+    let at = alarms.fire().unwrap();
+    world.clock.0.set(at);
+    let next = block(watched(&alarms, &guard, at, async {
+        Some(host.alarm().await.unwrap())
+    }))
+    .unwrap();
+    assert_eq!(alarms.0.get(), next);
+    let t = world.queued("run-1").timings.unwrap();
+    assert_eq!(t.problems.get("buckets.hydrate.alarm_lost"), Some(&1));
+    let until: i64 = world
+        .db
+        .partial(ALARM_STAGE, NARROW_SLOT)
+        .unwrap()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(until, at + NARROW_MS);
+    // To its end, as a run never lost.
+    for _ in 0..200 {
+        if world.status("run-1") != Status::Running {
+            break;
+        }
+        let at = alarms.fire().expect("an alarm is always set while it runs");
+        world.clock.0.set(world.clock.0.get().max(at));
+        let now = world.clock.0.get();
+        block(watched(&alarms, &guard, now, async {
+            Some(host.alarm().await.unwrap())
+        }))
+        .unwrap();
+    }
+    assert_eq!(world.status("run-1"), Status::Done);
+    assert_eq!(verdicts(&world, &["run-1".to_owned()]).len(), 30);
+    // Narrow: once the objects in hand when it was lost are done, one object's stage at a
+    // time (the window of eight asked five at once before).
+    let stages: Vec<usize> = trace
+        .borrow()
+        .iter()
+        .map(|(step, _)| {
+            step["do"]
+                .to_string()
+                .matches("\"effect\":\"stage\"")
+                .count()
+        })
+        .collect();
+    let wide = stages.iter().rposition(|n| *n > 1).unwrap_or(0);
+    assert!(wide <= 8, "{stages:?}");
+    assert!(
+        stages[wide + 1..].iter().filter(|n| **n == 1).count() >= 15,
+        "{stages:?}"
+    );
+    // Past `NARROW_MS` the runs are stepped as wide as before.
+    world.clock.advance(NARROW_MS);
+    assert!(!host.narrowed(false, world.clock.0.get()));
+}
+
+/// An alarm while another is under way in the isolate (a wake, the watchdog, an order set it
+/// meanwhile) runs no slice and leaves the alarm to the one under way; one begun longer ago
+/// than an alarm may last is taken as gone, and one that ended or was dropped lets go.
+#[test]
+fn an_alarm_never_runs_a_slice_while_another_is_under_way() {
+    let alarms = FakeAlarms::default();
+    let guard = AlarmGuard::default();
+    let ran = Cell::new(0u32);
+    let mut under_way = Box::pin(watched(&alarms, &guard, NOW, async {
+        ran.set(ran.get() + 1);
+        std::future::pending::<()>().await;
+        Some(NOW + 1_000)
+    }));
+    assert!((&mut under_way).now_or_never().is_none());
+    assert_eq!(ran.get(), 1);
+    assert_eq!(alarms.0.get(), Some(NOW + WATCHDOG_MS));
+    let second = block(watched(&alarms, &guard, NOW + 10, async {
+        ran.set(ran.get() + 1);
+        Some(NOW + 2)
+    }))
+    .unwrap();
+    assert_eq!((second, ran.get()), (None, 1), "no second slice");
+    assert_eq!(alarms.0.get(), Some(NOW + WATCHDOG_MS), "left as it was");
+    // One begun an alarm's lifetime ago is gone.
+    let late = NOW + ALARM_GUARD_MS;
+    let third = block(watched(&alarms, &guard, late, async {
+        ran.set(ran.get() + 1);
+        Some(late + 5)
+    }))
+    .unwrap();
+    assert_eq!((third, ran.get()), (Some(late + 5), 2));
+    // Dropped (its isolate's future gone): the guard is let go.
+    drop(under_way);
+    let fourth = block(watched(&alarms, &guard, NOW + 20, async {
+        ran.set(ran.get() + 1);
+        None
+    }))
+    .unwrap();
+    assert_eq!((fourth, ran.get()), (None, 3));
+    assert_eq!(alarms.0.get(), None, "no wake: no alarm");
+}
+
+/// 0.21.11: the space's object pokes a running shard whose record has stood still for
+/// `STALE_MS` (`/poke`, not `/wake`); a shard whose row ended while its record still says
+/// `running` (its isolate lost between the two) has its record kept again from its row, and
+/// the split run then ends; a shard still moving is only woken.
+#[test]
+fn the_space_s_object_pokes_a_shard_that_stands_still() {
+    let world = World::new(&source());
+    many(&world, 24, 1000);
+    let mut j = job(SHARDED);
+    j.shards = Some(2);
+    world.queue(&j, &Budget::default());
+    let objects = FakeObjects {
+        space: &world.db,
+        orders: RefCell::default(),
+    };
+    let space = world.host().with(Some(&objects), None::<&NoImported>);
+    block(space.start(SHARDED)).unwrap();
+    let shards = shard_objects(2);
+    world.deliver(&objects, &shards);
+    let ids = shard_ids(2);
+    let (lost, moving) = (&ids[0], &ids[1]);
+    // Shard 0 ends, but its record is put back as it was before (`running`): its isolate
+    // lost after its row was kept done and before its record was.
+    let before = block(get_json::<_, Queued>(&world.state, &shard_key(lost)))
+        .unwrap()
+        .unwrap()
+        .0;
+    let host = world.shard_host(&shards[lost], &objects);
+    for _ in 0..100 {
+        let next = block(host.alarm()).unwrap();
+        if shards[lost].db.row(lost).unwrap().unwrap().status != Status::Running {
+            break;
+        }
+        world.clock.0.set(world.clock.0.get().max(next));
+    }
+    assert_eq!(
+        shards[lost].db.row(lost).unwrap().unwrap().status,
+        Status::Done
+    );
+    block(put_json(&world.state, &shard_key(lost), &before)).unwrap();
+    // Within `STALE_MS`: both woken as before.
+    block(space.watch_apart()).unwrap();
+    let orders = std::mem::take(&mut *objects.orders.borrow_mut());
+    assert!(orders.iter().all(|(_, p)| p == "/wake"), "{orders:?}");
+    // Shard 1 keeps moving (its record kept now); shard 0's record stands still.
+    world.clock.advance(STALE_MS);
+    let mut q = world.queued_shard(moving);
+    q.updated_ms = Some(world.clock.0.get());
+    block(put_json(&world.state, &shard_key(moving), &q)).unwrap();
+    block(space.watch_apart()).unwrap();
+    let orders = std::mem::take(&mut *objects.orders.borrow_mut());
+    assert!(
+        orders.contains(&(lost.clone(), "/poke".into())),
+        "{orders:?}"
+    );
+    assert!(
+        orders.contains(&(moving.clone(), "/wake".into())),
+        "{orders:?}"
+    );
+    // The poke keeps its record again from its row; the run is summed with it.
+    let said = block(host.poked(lost)).unwrap();
+    assert!(said.contains("kept again"), "{said}");
+    assert_eq!(world.queued_shard(lost).status, "done");
+    assert_eq!(
+        block(host.poked(lost)).unwrap(),
+        format!("run {lost} is done"),
+        "once"
+    );
+    let other = world.shard_host(&shards[moving], &objects);
+    assert!(
+        block(other.poked(moving))
+            .unwrap()
+            .contains("its alarm set")
+    );
+    let empty = ShardObject::default();
+    let none = world.shard_host(&empty, &objects);
+    assert!(block(none.poked(moving)).unwrap().contains("not taken"));
+    for _ in 0..100 {
+        let next = block(other.alarm()).unwrap();
+        if shards[moving].db.row(moving).unwrap().unwrap().status != Status::Running {
+            break;
+        }
+        world.clock.0.set(world.clock.0.get().max(next));
+    }
+    block(space.watch_apart()).unwrap();
+    assert_eq!(world.queued(SHARDED).status, "done");
+    assert_eq!(verdicts(&world, &ids).len(), 24);
+}

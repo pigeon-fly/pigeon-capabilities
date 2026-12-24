@@ -97,6 +97,11 @@ pub struct HostedStartArgs {
     /// Objects over this many MiB are not read (skipped `too_large`).
     #[arg(long)]
     pub skip_over_mib: Option<u64>,
+    /// Only objects over this many MiB are taken (the job's `only_over`, N × 1 MiB bytes); the
+    /// rest are passed over unlisted. For the large objects a run with `--skip-over-mib`
+    /// left out: started again from the start, it takes only those.
+    #[arg(long)]
+    pub only_over_mib: Option<u64>,
     /// Archives nested deeper than this are kept whole.
     #[arg(long)]
     pub max_depth: Option<u32>,
@@ -152,7 +157,8 @@ pub fn hosted_form(options: &Map<String, Value>, a: &HostedStartArgs) -> StartFo
 
 /// `pigeon hydrate start`'s job, what `check` answers for it and its subject: the console's
 /// (`runtime.transport::imports`) for form `f`, with `keep_archives` false when `a` drops
-/// archives. The subject is the job, so the passkey approves that too.
+/// archives and `only_over` set from `--only-over-mib` (0.21.11). The subject is the job, so
+/// the passkey approves that too.
 pub fn hosted_start(
     f: &StartForm,
     a: &HostedStartArgs,
@@ -165,6 +171,9 @@ pub fn hosted_start(
     let mut job = t::start_job(f, space, account, settings, env)?;
     if a.drop_archives {
         job.keep_archives = false;
+    }
+    if let Some(mib) = a.only_over_mib {
+        job.only_over = Some(mib.saturating_mul(1 << 20));
     }
     let answer = t::check_job(&job, env)?;
     let subject = t::start_subject(&job)?;
@@ -206,6 +215,8 @@ pub fn hosted_check_text(job: &JobSpec, answer: &Value) -> String {
             "  picks up {}",
             if answer["scan"].as_bool() == Some(true) {
                 "none: a scan lists every object under the prefix, counts it and reads none"
+            } else if job.only_over.is_some() {
+                "only the objects larger than it takes"
             } else if answer["picks_up"].as_bool() == Some(true) {
                 "only the keys the job names"
             } else {
@@ -226,6 +237,12 @@ pub fn hosted_check_text(job: &JobSpec, answer: &Value) -> String {
     ];
     if let Some(over) = job.skip_over {
         lines.push(format!("  skips objects over {} MiB", over >> 20));
+    }
+    if let Some(over) = job.only_over {
+        lines.push(format!(
+            "  takes only objects over {} MiB; the rest are passed over unlisted",
+            over >> 20
+        ));
     }
     if !job.keep_archives {
         lines.push(

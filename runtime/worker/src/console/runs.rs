@@ -632,8 +632,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             resumes.push(resume);
         }
         let (_, ids) = self.runs().await.map_err(internal)?;
-        let next = view::next_run(&q.run, &|r| ids.iter().any(|i| i == r))
-            .filter(|n| n.len() <= pigeon_buckets_hydrate::MAX_PARENT_RUN)
+        // Within a sharded run's id (0.21.11: a longer id's middle is cut, so a run of an
+        // 87-character id is continued too).
+        let most = pigeon_buckets_hydrate::MAX_PARENT_RUN;
+        let next = view::next_run_within(&q.run, most, &|r| ids.iter().any(|i| i == r))
+            .filter(|n| n.len() <= most)
             .ok_or_else(|| Reply::error(409, format!("run {} cannot be continued again", q.run)))?;
         let mut job = q.job.clone();
         job.run = next.clone();

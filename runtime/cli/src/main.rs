@@ -3108,6 +3108,37 @@ mod tests {
             "{text}"
         );
 
+        // `--only-over-mib` (0.21.11): the job's `only_over` in bytes, in its subject (so it
+        // is approved), split into every shard, and said; without it, none.
+        assert_eq!(job.only_over, None);
+        let big = super::import::command::HostedStartArgs {
+            only_over_mib: Some(256),
+            shards: Some(4),
+            dry_run: false,
+            ..a.clone()
+        };
+        let form = super::import::command::hosted_form(&selection(), &big);
+        let (job, answer, subject) =
+            super::import::command::hosted_start(&form, &big, "home-b", account, &settings, &env)
+                .unwrap();
+        assert_eq!(job.only_over, Some(256 << 20));
+        assert_eq!(subject.change["only_over"], 256u64 << 20);
+        assert_eq!(answer["picks_up"], true);
+        assert!(
+            job.shards(4)
+                .unwrap()
+                .iter()
+                .all(|s| s.only_over == Some(256 << 20))
+        );
+        assert!(job.takes("2024/06/a.mov", (256 << 20) + 1));
+        assert!(!job.takes("2024/06/a.mov", 256 << 20));
+        let text = super::import::command::hosted_check_text(&job, &answer);
+        assert!(
+            text.contains("  picks up only the objects larger than it takes\n")
+                && text.contains("  takes only objects over 256 MiB; the rest are passed over"),
+            "{text}"
+        );
+
         // `--scan` (plan.md V0): in the form, the job and its subject, and said; refused as a
         // dry run.
         let scan = super::import::command::HostedStartArgs {
@@ -3172,6 +3203,8 @@ mod tests {
         assert!(matches!(a.sub, Some(ImportSub::Start(s)) if s.scan));
         let a = parse(&["pigeon", "hydrate", "start", "--drop-archives"]);
         assert!(matches!(a.sub, Some(ImportSub::Start(s)) if s.drop_archives));
+        let a = parse(&["pigeon", "hydrate", "start", "--only-over-mib", "256"]);
+        assert!(matches!(a.sub, Some(ImportSub::Start(s)) if s.only_over_mib == Some(256)));
         let a = parse(&["pigeon", "hydrate", "restart", "20261211-run"]);
         assert!(matches!(a.sub, Some(ImportSub::Restart { run, .. }) if run == "20261211-run"));
         let a = parse(&["pigeon", "hydrate", "./start", "--dry-run"]);

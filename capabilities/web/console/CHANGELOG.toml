@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.11.5"
+summary = "`imports::next_run_within(run, max, taken)`: a continuing run's id within `max` characters (a sharded run's 88); a stem too long for its suffix is cut in the middle, its date and kind and its last seven characters (`-<6 hex>`) kept, so a run of an 87- or 88-character id is continued again and again, each id new. `next_run` is `next_run_within` 96, cutting the middle too. Additive."
+
+[[entry]]
 version = "0.11.4"
 summary = "Imports: a run's retries line says its throttles apart (`throttled 12 times, waited 3 min, now 500 ms between objects`), from `Timings::throttled`, `throttle_ms` and `pace_ms` (`content.manifest` 0.1.6); a run throttled and nothing else has the line too. Additive."
 

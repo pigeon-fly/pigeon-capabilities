@@ -1170,7 +1170,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-content-manifest"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "pigeon-content",
  "pigeon-content-archive",
@@ -1410,7 +1410,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.21.10"
+version = "0.21.11"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1476,7 +1476,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.21.10"
+version = "0.21.11"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -1687,7 +1687,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.11.4"
+version = "0.11.5"
 dependencies = [
  "hex",
  "pigeon-approvals",

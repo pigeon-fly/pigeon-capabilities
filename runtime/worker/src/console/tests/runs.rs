@@ -543,6 +543,70 @@ fn a_restart_proposes_a_run_continuing_from_the_checkpoint() {
     );
 }
 
+/// 0.21.11: a sharded run of a hosted id of 87 or 88 characters (made before new ids were kept
+/// to 80; seen live: `-2` made 89, past a sharded run's 88, and the run could never be
+/// restarted) is continued under an id of at most 88, its middle cut, its date, kind and hex
+/// kept; continued again, the next. A run of one shard keeps its 96.
+#[test]
+fn a_run_of_a_long_id_is_restarted_within_its_length() {
+    let cfg = import_config();
+    let b = Buckets::new();
+    fixtures(&b.site, &b.content);
+    let console = b.console(&cfg);
+    let middle = "home-a-home-a-temp-pigeon-dev-photos-a-and-more-data-2026-12-21-of-many-b";
+    for len in [87usize, 88] {
+        // Each its own hex: cut in the middle, the two would otherwise share a stem.
+        let hex = format!("8e04{len}");
+        let run = format!("20261224-r2-{}-{hex}", &middle[..len - 19]);
+        assert_eq!(run.len(), len);
+        let mut q = queued(&run, "stopped", NOW - 100);
+        q.job.shards = Some(4);
+        keep(&b.site, &q);
+        let (status, j) = ask(&console, RUN_RESTART, &run);
+        assert_eq!(status, 200, "{j}");
+        let next = j["run"].as_str().unwrap().to_owned();
+        assert!(
+            next.len() <= pigeon_buckets_hydrate::MAX_PARENT_RUN,
+            "{next}"
+        );
+        assert!(
+            next.starts_with("20261224-r2-home-a-") && next.ends_with(&format!("-{hex}-2")),
+            "{run} {next}"
+        );
+        let p: Proposal = block(get_json(&b.site, &at::proposal(j["id"].as_str().unwrap())))
+            .unwrap()
+            .unwrap()
+            .0;
+        let continued: JobSpec = p.write.unwrap().bundle.0[0].change_as().unwrap();
+        assert_eq!(continued.run, next);
+        assert!(continued.check().is_empty(), "{}", continued.check());
+        assert_eq!(continued.shards(4).unwrap().len(), 4);
+        // Continued again: the next id, as long.
+        let mut again = queued(&next, "stopped", NOW - 50);
+        again.job.shards = Some(4);
+        keep(&b.site, &again);
+        let (status, j) = ask(&console, RUN_RESTART, &next);
+        assert_eq!(status, 200, "{j}");
+        let third = j["run"].as_str().unwrap();
+        assert!(
+            third.len() <= 88 && third.ends_with(&format!("-{hex}-3")),
+            "{third}"
+        );
+        // A run of one shard of the same length: `-2` after its whole id.
+        let one = format!("{run}x");
+        keep(&b.site, &queued(&one, "stopped", NOW - 100));
+        block(put_json(
+            &b.content,
+            &view::manifest::checkpoint_key(&one),
+            &checkpoint(7),
+        ))
+        .unwrap();
+        let (status, j) = ask(&console, RUN_RESTART, &one);
+        assert_eq!(status, 200, "{j}");
+        assert_eq!(j["run"].as_str().unwrap(), format!("{one}-2"));
+    }
+}
+
 /// `pigeon hydrate restart` (plan.md I2): a proposer key proposes a stopped run's continuation
 /// as the owner's Restart does, from the run's job and checkpoint kept here (which a proposer
 /// can't read), filed as by that key; it only proposes: nothing is ordered or changed.
