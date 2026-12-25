@@ -225,18 +225,43 @@ pub fn selected_slots(record: &Record) -> Vec<Slot> {
         .capabilities
         .iter()
         .flat_map(|(capability, s)| {
-            s.options.iter().filter_map(move |(option, value)| {
-                placeholder(value).map(|name| Slot {
-                    capability: capability.clone(),
-                    option: option.clone(),
-                    name: name.to_owned(),
-                })
+            let mut found = Vec::new();
+            for (option, value) in &s.options {
+                placeholders_in(value, option, &mut found);
+            }
+            found.into_iter().map(move |(option, name)| Slot {
+                capability: capability.clone(),
+                option,
+                name,
             })
         })
         .collect();
     out.sort();
     out.dedup_by(|a, b| a.capability == b.capability && a.name == b.name);
     out
+}
+
+/// Every `${NAME}` in `value`, an option's value, with the option's path (`keys[0].read_key_id`
+/// for one in a table of an array: `buckets.dehydrate` names its keys in `[[options.keys]]` rows,
+/// 0.11.7).
+fn placeholders_in(value: &serde_json::Value, path: &str, out: &mut Vec<(String, String)>) {
+    match value {
+        serde_json::Value::Array(items) => {
+            for (i, v) in items.iter().enumerate() {
+                placeholders_in(v, &format!("{path}[{i}]"), out);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for (k, v) in map {
+                placeholders_in(v, &format!("{path}.{k}"), out);
+            }
+        }
+        v => {
+            if let Some(name) = placeholder(v) {
+                out.push((path.to_owned(), name.to_owned()));
+            }
+        }
+    }
 }
 
 /// Whether `capability`'s selection in `record` names the secret `slot` (`${slot}`).
@@ -385,6 +410,31 @@ mod tests {
             then(&secret_write(None, Some("k1"))),
             Then::Seal { .. }
         ));
+    }
+
+    #[test]
+    fn a_secret_named_in_a_row_of_an_option_is_a_slot() {
+        let record = pigeon_spaces::parse(
+            "id = \"home-a\"\ntitle = \"home-a\"\naccount = { kind = \"home\" }\n\
+             [capabilities.\"buckets.dehydrate\".options]\ngrace_days = 7\n\
+             [[capabilities.\"buckets.dehydrate\".options.keys]]\n\
+             account = \"backblaze:home-a\"\nread_key_id = \"${READ_KEY_ID}\"\n\
+             lock_secret = \"${LOCK_SECRET}\"\n",
+        )
+        .unwrap();
+        let slots = selected_slots(&record);
+        assert_eq!(
+            slots
+                .iter()
+                .map(|s| (s.option.as_str(), s.name.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("keys[0].lock_secret", "LOCK_SECRET"),
+                ("keys[0].read_key_id", "READ_KEY_ID"),
+            ]
+        );
+        assert!(slot_selected(&record, "buckets.dehydrate", "READ_KEY_ID").is_ok());
+        assert!(slot_selected(&record, "buckets.dehydrate", "OTHER").is_err());
     }
 
     #[test]
