@@ -19,6 +19,7 @@ pigeon-spaces-host.workspace = true
 pigeon-spaces-names.workspace = true
 pigeon-spaces-plan.workspace = true
 pigeon-cloud-cloudflare.workspace = true
+pigeon-cloud-apns.workspace = true
 pigeon-cloud-tokens.workspace = true
 pigeon-git.workspace = true
 pigeon-approvals-audit.workspace = true
