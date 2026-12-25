@@ -1,0 +1,19 @@
+# The Buildkite pipeline that releases spaces' apps, for the owner to paste into its settings
+# (repository: this one). Nothing starts it but a space's Worker, which names the commit,
+# PIGEON_ORIGIN and PIGEON_RELEASE. Turn builds from pushes and pull requests off.
+steps:
+  - label: ":iphone: Release"
+    key: ios-release
+    command: capabilities/apps/templates/ios/ci/release.sh
+    agents:
+      queue: macos # a hosted macOS queue with Xcode 26
+    timeout_in_minutes: 60
+    # One at a time: a release has a Mac's keychains to itself.
+    concurrency: 1
+    concurrency_group: ios-release
+    # The signing identity is given once per release, so a retry is a new release.
+    retry:
+      automatic: false
+      manual:
+        allowed: false
+        reason: Start a new release from the space instead.

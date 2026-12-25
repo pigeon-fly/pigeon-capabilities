@@ -1,0 +1,50 @@
+# The iOS shell (capabilities/apps/templates/ios): an unsigned simulator build with the example
+# settings, its tests, and pictures of the app opened. It has no secret and signs nothing.
+name: ios
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths:
+      - capabilities/apps/templates/ios/**
+      - capabilities/web/console/fixtures/contract/**
+      - .github/workflows/ios.yml
+  pull_request:
+    paths:
+      - capabilities/apps/templates/ios/**
+      - capabilities/web/console/fixtures/contract/**
+      - .github/workflows/ios.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode 26
+        run: |
+          if ! xcodebuild -version | grep -q '^Xcode 26'; then
+            newest=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+            echo "DEVELOPER_DIR=$newest/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build, test and open the app
+        run: capabilities/apps/templates/ios/ci/check.sh
+
+      - name: Pictures and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: |
+            capabilities/apps/templates/ios/app/build/screenshots
+            capabilities/apps/templates/ios/app/build/*.log
+          if-no-files-found: ignore
