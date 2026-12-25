@@ -1,0 +1,6 @@
+summary = "A rule whose copy is not in a Backblaze B2 account is refused."
+tool = "map"
+input = { sources = { rules = [ { from_account = "r2:home-a", from_bucket = "photos-a", to = { account = "r2:home-a", bucket = "photos-copy-a" } } ] }, sightings = [] }
+
+[expect]
+problems = ["content.dehydrate.map"]

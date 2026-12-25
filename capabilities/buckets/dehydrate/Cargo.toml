@@ -1,0 +1,26 @@
+[package]
+name = "pigeon-buckets-dehydrate"
+description = "Walks a space's content index and removes file blobs from its bucket once their bytes are proven in a locked Backblaze B2 copy: inventory, verify, lock, tombstone, purge and restore, resumable and sharded."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-buckets-s3.workspace = true
+pigeon-content.workspace = true
+pigeon-content-dehydrate.workspace = true
+pigeon-content-manifest.workspace = true
+pigeon-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+sha2.workspace = true
+hex.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,11 @@
+{
+  "summary": "An inventory writes nothing: the job is its only subject.",
+  "tool": "start",
+  "input": {
+    "job": { "space": "home-a", "run": "20261204-dehydrate-home-a-0a1b2c", "mode": "inventory", "sources": { "rules": [ { "from_account": "r2:home-a", "from_bucket": "photos-a", "to": { "account": "backblaze:home-a", "bucket": "photos-copy-a", "prefix": "from-r2/" } } ] }, "max_minutes": 600 }
+  },
+  "expect": {
+    "exact": false,
+    "output": { "subjects": [ { "to": { "space": { "id": "home-a" }, "capability": "buckets.dehydrate", "tool": "start" } } ] }
+  }
+}

@@ -41,7 +41,7 @@ There are no areas (no `site/`, `data/`, `platform/`). The tree is **domain / ro
 |---|---|---|---|
 | `core/` | the domain's types and formats | 1 | `<domain>` (`email`) |
 | `providers/<name>/` | how to talk to one service or protocol (sans-I/O), plus presets | 2 (protocol) or 3 (service) | `<domain>.<name>` (`email.protonmail`) |
-| `<job>/` (`import/`, `hydrate/`, `export/`, `publish/`, `sync/`) | a whole job, as a machine | 4 | `<domain>.<job>` (`email.import`) |
+| `<job>/` (`import/`, `hydrate/`, `export/`, `publish/`, `sync/`; in `buckets/` only, `dehydrate/`) | a whole job, as a machine | 4 | `<domain>.<job>` (`email.import`) |
 | `templates/<name>/` | something a person picks and pins by name | 3 | `<name>` (`site`) |
 | `<part>/` (any other name) | a library part of the domain | 2 | `<domain>.<part>` (`git.merge`) |
 
@@ -119,12 +119,14 @@ pigeon-capabilities/
 │   │   │   ├── backblaze/              pigeon-buckets-backblaze   buckets.backblaze
 │   │   │   ├── scaleway/               pigeon-buckets-scaleway    buckets.scaleway
 │   │   │   └── digitalocean/           pigeon-buckets-digitalocean buckets.digitalocean
-│   │   └── hydrate/                    pigeon-buckets-hydrate     buckets.hydrate (listing, decide, shards, estimate)
+│   │   ├── hydrate/                    pigeon-buckets-hydrate     buckets.hydrate (listing, decide, shards, estimate)
+│   │   └── dehydrate/                  pigeon-buckets-dehydrate   buckets.dehydrate (blobs out of the space's bucket, proven in B2)
 │   │
 │   ├── content/                        what pigeon keeps, whatever it came from
 │   │   ├── core/                       pigeon-content             content (addresses, sightings, dedupe decisions)
 │   │   ├── manifest/                   pigeon-content-manifest    content.manifest (run manifests, receipts)
-│   │   └── archive/                    pigeon-content-archive     content.archive (ZIP plans, transform links)
+│   │   ├── archive/                    pigeon-content-archive     content.archive (ZIP plans, transform links)
+│   │   └── dehydrate/                  pigeon-content-dehydrate   content.dehydrate (the rules of a dehydrate)
 │   │
 │   ├── transfer/                       moving bytes to a space
 │   │   ├── core/                       pigeon-transfer            transfer (staged 1 MiB frames, multipart)

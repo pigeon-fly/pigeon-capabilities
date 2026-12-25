@@ -1,0 +1,14 @@
+summary = "A blob mail references since the approval is not tombstoned: nothing is written."
+tool = "tombstones"
+
+[input]
+change = { items = [ { sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", size = 100, location = { account = "backblaze:home-a", bucket = "photos-copy-a", key = "from-r2/2024/a.jpg" }, evidence_digest = "dacd28949d2a3a0230f87dc063ffcbe864b73e76b738e766b828fc2a3efc29e7" } ], grace_ms = 604800000 }
+approval = "approval-1"
+
+[input.fresh]
+sources = { rules = [ { from_account = "r2:home-a", from_bucket = "photos-a", to = { account = "backblaze:home-a", bucket = "photos-copy-a", prefix = "from-r2/" } } ] }
+rows = [ { blob = { sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", size = 100, sightings = [ { account = "r2:home-a", bucket = "photos-a", key = "2024/a.jpg" } ] }, facts = { level = "hashed", size = 100, sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", retain_until_ms = 1806000000000, mode = "governance", at_ms = 1796378400000 } } ]
+mail_refs = ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+
+[expect]
+problems = ["content.dehydrate.stale"]

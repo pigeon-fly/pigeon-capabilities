@@ -1,0 +1,6 @@
+summary = "A run id with capitals and spaces is refused."
+tool = "stop"
+input = { space = "home-a", run = "Run 1" }
+
+[expect]
+problems = ["buckets.dehydrate.job"]

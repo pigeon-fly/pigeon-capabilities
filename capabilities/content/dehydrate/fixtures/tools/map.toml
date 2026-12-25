@@ -1,0 +1,10 @@
+summary = "Each sighting's B2 location by the source map; one of another bucket has none."
+tool = "map"
+
+[input]
+sources = { rules = [ { from_account = "r2:home-a", from_bucket = "photos-a", to = { account = "backblaze:home-a", bucket = "photos-copy-a", prefix = "from-r2/" } } ] }
+sightings = [ { account = "r2:home-a", bucket = "photos-a", key = "2024/a.jpg" }, { account = "r2:home-a", bucket = "photos-a", key = "2024/t.zip!/x/m.jpg" }, { account = "r2:home-a", bucket = "other-a", key = "a.jpg" } ]
+
+[expect]
+exact = true
+output = { sightings = [ { key = "2024/a.jpg", rule = 0, location = { account = "backblaze:home-a", bucket = "photos-copy-a", key = "from-r2/2024/a.jpg" } }, { key = "2024/t.zip!/x/m.jpg", rule = 0, location = { account = "backblaze:home-a", bucket = "photos-copy-a", key = "from-r2/2024/t.zip" } }, { key = "a.jpg" } ] }

@@ -1,0 +1,6 @@
+summary = "Stopping a run is one subject, addressed to the space's buckets.dehydrate stop."
+tool = "stop"
+input = { space = "home-a", run = "20261204-dehydrate-home-a-0a1b2c" }
+
+[expect]
+output = { subjects = [{ to = { space = { id = "home-a" }, capability = "buckets.dehydrate", tool = "stop" } }] }

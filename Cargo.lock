@@ -456,6 +456,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-buckets-dehydrate"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pigeon-buckets-s3",
+ "pigeon-content",
+ "pigeon-content-dehydrate",
+ "pigeon-content-manifest",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "pigeon-buckets-digitalocean"
 version = "0.1.0"
 dependencies = [
@@ -683,6 +699,20 @@ dependencies = [
  "hex",
  "pigeon-content",
  "pigeon-content-archive",
+ "pigeon-content-manifest",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "pigeon-content-dehydrate"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pigeon-content",
  "pigeon-content-manifest",
  "pigeon-kit",
  "pigeon-kit-testing",
@@ -969,7 +999,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-kit-declare"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "pigeon-kit-address",
  "pigeon-kit-options",
