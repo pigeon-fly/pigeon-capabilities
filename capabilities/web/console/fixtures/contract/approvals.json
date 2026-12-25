@@ -10,7 +10,7 @@
           "note nothing is deleted"
         ],
         "digest": "abababababababababababababababababababababababababababababababab",
-        "status": "open",
+        "status": "waiting",
         "asked_by": "laptop",
         "asked_ms": 1796378340000,
         "expires_ms": 1796464800000
@@ -23,7 +23,7 @@
           "change up to 1,000 objects"
         ],
         "digest": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
-        "status": "open",
+        "status": "waiting",
         "asked_by": "laptop",
         "asked_ms": 1796378340000,
         "expires_ms": 1796464800000

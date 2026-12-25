@@ -2,6 +2,9 @@
 //! tests decode it (docs/apps.md). Each is exactly what these types write; the panel is drawn
 //! from blocks and answers here, and the page draws the same values.
 
+// The test reads the fixtures from disk, as `pigeon-testing` does.
+#![allow(clippy::disallowed_methods)]
+
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -215,12 +218,12 @@ fn the_other_answers() {
                         "spaces",
                         "The record",
                         "What this space is.",
-                        Some("spaces.set"),
+                        Some("pigeon spaces set --space <space>"),
                     )],
                 },
                 Area {
-                    id: "mail".into(),
-                    title: "Mail".into(),
+                    id: "email".into(),
+                    title: "Email".into(),
                     panels: vec![panel("email.receive", "Receiving", "", None)],
                 },
             ],
@@ -233,7 +236,7 @@ fn the_other_answers() {
         title: title.into(),
         lines: lines.iter().map(|l| (*l).to_owned()).collect(),
         digest: digest.repeat(32),
-        status: "open".into(),
+        status: "waiting".into(),
         asked_by: "laptop".into(),
         asked_ms: NOW - 60_000,
         expires_ms: NOW + 86_400_000,

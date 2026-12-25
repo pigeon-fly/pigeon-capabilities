@@ -3,9 +3,9 @@
 
 [[entry]]
 version = "0.12.0"
-summary = "`Who::App`: a person's app, signed in with OAuth (docs/apps.md). It reads the contract and answers cards with a fresh passkey; it never proposes."
+summary = "`Who::App`: a person's app, signed in with OAuth (docs/apps.md). It reads the contract and answers cards with a fresh passkey; it never proposes. `contract` (and `contract.toml`, the same as data with the look's colours, spacing and radius, which `cargo xtask swift` writes the app's types from): the contract's types, `draw(block, answer, now)`, which resolves a panel's block with `web.blocks`' own words, and `html`, the page's drawing of the same. `host::apps`: the paths an app calls, the consent and callback pages, the association file, Settings' Apps with Revoke (`SETTINGS_APPS`, `APP_REVOKE`) and `panel_section`. `Reply::Page` is a page with its own headers. `reads::CONTEXT` gains `options`, `primary_zone` and `destinations`. Codes `web.console.sign_in`, `web.console.request`, `web.console.approval`. The style sheet has `--bad` and `--info`."
 breaking = true
-migration = "A `match` on `Who` takes the new `App` arm."
+migration = "A `match` on `Who` takes the new `App` arm, one on `Reply` the new `Page`; `View` says whether apps sign in (`apps`), which shows Settings' Apps."
 
 [[entry]]
 version = "0.11.6"

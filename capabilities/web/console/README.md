@@ -105,6 +105,18 @@ options = { mount = "path", path = "/console/" }            # example.test/conso
   B2 bucket a restore lists (or says what the hydrate selection must add). Its routes
   (`DEHYDRATE_START`, `_STOP`, `_RESUME`, `_RESTORE`, `_STATUS`) answer a proposer key too. A
   listing of the content bucket badges a dehydrated blob (`ObjectView::dehydrated`).
+- `contract` (0.12.0, docs/apps.md): what an app is sent, as data. `Manifest` (areas and the
+  panels in them), `PanelRead` (`draw(block, answer, now)` for each block: `Drawn`, its values
+  already in words by `web.blocks`' own functions, so the app and the page say the same),
+  `Cards`, `ApprovalBegin`, `Decided`, `Registered`, each in an `Answer` (`{"ok"}` or
+  `{"problems"}`); `html(&Drawn)` is the page's drawing of it. `contract.toml` says the same
+  shapes and the look's colours as data, held to the types and the style sheet by
+  `tests/shapes.rs`; `cargo xtask swift` writes the app's Swift from it. `fixtures/contract/`
+  has one answer of each. Hrefs are `http(s)` or a path of the site; anything else is dropped.
+- `host::apps` (0.12.0): the paths an app calls (`API`, `OAUTH`, `ASSOCIATION`), the consent
+  page (nothing inline; `CONSENT_CSP` lets its one form go to its own origin), the callback's
+  plain page, the association file, and Settings' Apps with Revoke. The runtime keeps the
+  clients and tokens (`runtime/worker`, "Apps").
 - Tools, with fixtures: `plan`, `spaces`, `commands`, `check`, `ceremony`; the writes `secret`
   and `revoke`; `answer` (approve). `proposals`, `account`, `proposers`, `secrets` and
   `imports` are read and shareable, answered by the host.
@@ -121,7 +133,8 @@ options = { mount = "path", path = "/console/" }            # example.test/conso
 
 A source's argument written `"$name"` is filled by the host from the space a panel shows:
 `space`, `person`, `record`, `records`, `table`, `site_toml`, `access`, `caller`, `source`,
-`offer`, `offers`, `current`, `proposal`, `approval`. Every required input of a source's tool
+`offer`, `offers`, `current`, `proposal`, `approval`, `options` (the record's, for the
+capability whose panel it is), `primary_zone`, `destinations`. Every required input of a source's tool
 is given, literally or so (`web.console.context`).
 
 ## Deferred

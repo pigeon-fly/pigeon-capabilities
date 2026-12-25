@@ -8,6 +8,7 @@
 //! inline script or style ([`CSP`]), and every value on it is escaped ([`esc`]).
 
 pub mod approve_all;
+pub mod apps;
 pub mod copies;
 pub mod dehydrate;
 pub mod domains;
@@ -273,6 +274,13 @@ pub enum Reply {
     Redirect {
         location: String,
     },
+    /// An answer whose status and headers are its own, all of them ([`apps`]: a sign-in's
+    /// pages and redirects, the association file).
+    Page {
+        status: u16,
+        headers: Vec<(String, String)>,
+        body: String,
+    },
 }
 
 impl Reply {
@@ -301,7 +309,7 @@ impl Reply {
 
     pub fn status(&self) -> u16 {
         match self {
-            Reply::Json { status, .. } => *status,
+            Reply::Json { status, .. } | Reply::Page { status, .. } => *status,
             Reply::Html { .. } | Reply::Asset { .. } => 200,
             Reply::Redirect { .. } => 303,
         }
@@ -319,6 +327,7 @@ impl Reply {
     /// Its headers: never cached, never framed, the console's content policy.
     pub fn headers(&self) -> Vec<(String, String)> {
         let ct = match self {
+            Reply::Page { headers, .. } => return headers.clone(),
             Reply::Json { .. } => "application/json",
             Reply::Html { .. } => "text/html; charset=utf-8",
             Reply::Asset { content_type, .. } => content_type,
@@ -348,7 +357,7 @@ impl Reply {
     pub fn body(&self) -> String {
         match self {
             Reply::Json { body, .. } => body.to_string(),
-            Reply::Html { body, .. } => body.clone(),
+            Reply::Html { body, .. } | Reply::Page { body, .. } => body.clone(),
             Reply::Asset { body, .. } => (*body).to_owned(),
             Reply::Redirect { .. } => String::new(),
         }
@@ -507,6 +516,8 @@ pub struct View<'a> {
     /// Whether the space reads trusted spaces of other platforms (`[[accept]]`): the script
     /// then asks for them ([`PEERS`]).
     pub peers: bool,
+    /// Whether the space's app may sign in (docs/apps.md): Settings then lists the apps.
+    pub apps: bool,
     /// What New run offers for this space.
     pub new_run: timeline::NewRun<'a>,
 }
@@ -960,6 +971,9 @@ pub fn page(v: &View<'_>) -> Reply {
         ("secrets", "Secrets"),
         ("grants", "Grants"),
     ];
+    if v.apps {
+        sections.push(("apps", "Apps"));
+    }
     if v.peers {
         sections.push(("peers", "Trusted spaces"));
     }
@@ -1988,6 +2002,7 @@ on("[data-dehydrate-propose]", async el => {
 });
 on("[data-stop]", async el => { await post("/_pigeon/console/proposals/stop", { id: el.dataset.stop, reason: "stopped from the console" }); location.reload(); });
 on("[data-read-revoke]", async el => { await post("/_pigeon/console/buckets/revoke", { grant: el.dataset.readRevoke }); location.reload(); });
+on("[data-app-revoke]", async el => { await post("/_pigeon/console/apps/revoke", { id: el.dataset.appRevoke }); location.reload(); });
 on("[data-grant-revoke]", async el => { await post("/_pigeon/console/grants/revoke", { id: el.dataset.grantRevoke }); location.reload(); });
 let grantAsked = null;
 on("#grant-review", async () => {
@@ -2087,6 +2102,10 @@ main>*,.stack>*,.frame>*{min-width:0}
 .panel ul{margin:0;padding-left:18px}
 .panel ul:empty,.panel p:has(> output:empty){display:none}
 .peer-block{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--line)}.peer-block h3{margin:0;font-size:13px}
+.consent{max-width:520px;display:grid;gap:14px;margin-inline:auto}.consent p,.consent ul{margin:0}.consent li+li{margin-top:4px}
+.drawn .label{margin:0}.drawn .block{min-width:0;overflow-x:auto}.drawn .list{list-style:none;padding:0;display:grid;gap:6px}.drawn .list-detail,.drawn .stat-label,.drawn .status-label{font-size:12px;color:var(--muted)}
+.drawn .stat,.drawn .list li{display:grid;gap:2px}.drawn .stat-value{overflow-wrap:anywhere}
+.state-ok{color:var(--green)}.state-warn{color:var(--orange)}.state-bad{color:var(--bad)}.state-info{color:var(--info)}.muted,.state-neutral{color:var(--muted)}
 .filters{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}.chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip-btn{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line-strong);background:var(--card);color:var(--fg-2);font:inherit;cursor:pointer}
 .chip-btn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent);font-weight:600}.chip-btn .n{font-size:11px;font-weight:400;color:var(--muted)}

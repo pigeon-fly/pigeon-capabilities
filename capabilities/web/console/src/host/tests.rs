@@ -81,6 +81,7 @@ fn view<'a>(waiting: Vec<ProposalView<'a>>, past: Vec<ProposalView<'a>>, total: 
             size: PAST_PAGE,
         },
         peers: false,
+        apps: false,
         new_run: timeline::NewRun::default(),
     }
 }
