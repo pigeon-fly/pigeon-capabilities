@@ -71,6 +71,7 @@
 //! replaces when unset), `CLOUDFLARE_ACCOUNT_ID` (for a `home` record whose settings name no
 //! account), `FORWARD_TO`, `PIGEON_PROPOSE_KEY`.
 
+mod app;
 mod bucket;
 mod copy;
 mod dehydrate;
@@ -244,6 +245,10 @@ enum Command {
     /// console with the proposer key.
     #[command(subcommand)]
     Export(export::ExportCommand),
+    /// The space's own iOS app: its signing identity and its releases to TestFlight, each
+    /// approved with the passkey.
+    #[command(subcommand)]
+    App(app::AppCommand),
     /// Removes the space's file blobs from its bucket once their bytes are proven in a
     /// locked Backblaze B2 copy (`buckets.dehydrate`), a mode at a time (inventory, verify,
     /// lock, tombstone, purge, restore), run by the space's `Importer` object once its
@@ -2059,6 +2064,7 @@ async fn main() -> Result<()> {
         }
         Command::Import(cmd) => copy::run(&root, cmd).await?,
         Command::Export(cmd) => export::run(&root, cmd).await?,
+        Command::App(cmd) => app::run(&root, cmd).await?,
         Command::Dehydrate(cmd) => dehydrate::run(&root, cmd).await?,
         Command::Bucket(cmd) => bucket::run(&root, cmd).await?,
         Command::ReleaseJson => {
@@ -3237,6 +3243,33 @@ mod tests {
                 .unwrap()
                 .command,
             super::Command::Import(super::copy::CopyCommand::Start { .. })
+        ));
+    }
+
+    #[test]
+    fn app_s_commands_parse() {
+        use super::app::AppCommand;
+        use clap::Parser as _;
+        let app = |a: &[&str]| match super::Cli::try_parse_from(a).unwrap().command {
+            super::Command::App(c) => c,
+            _ => panic!("not app: {a:?}"),
+        };
+        assert!(matches!(
+            app(&["pigeon", "app", "check"]),
+            AppCommand::Check
+        ));
+        assert!(matches!(
+            app(&["pigeon", "app", "identity", "--yes"]),
+            AppCommand::Identity { yes: true, .. }
+        ));
+        let commit = "a".repeat(40);
+        assert!(matches!(
+            app(&["pigeon", "app", "propose", "--source", &commit]),
+            AppCommand::Propose { source, yes: false, .. } if source == commit
+        ));
+        assert!(matches!(
+            app(&["pigeon", "app", "status"]),
+            AppCommand::Status { origin: None }
         ));
     }
 

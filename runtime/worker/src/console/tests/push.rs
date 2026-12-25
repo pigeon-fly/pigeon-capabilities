@@ -26,6 +26,13 @@ placement = "inline"
 [capabilities."apps.publish".options]
 bundle_id = "test.example.app"
 team_id = "0000000000"
+asc_issuer_id = "00000000-0000-0000-0000-000000000000"
+asc_key_id = "KEY0000001"
+asc_key = "${APPLE_ASC_KEY}"
+buildkite_org = "example"
+buildkite_pipeline = "ios-release"
+buildkite_token = "${BUILDKITE_TOKEN}"
+sign_in = true
 push = true
 apns_key_id = "KEY0000000"
 apns_key = "${APPLE_APNS_KEY}"
@@ -35,6 +42,8 @@ apns_key = "${APPLE_APNS_KEY}"
 fn with_app(app: &str) -> Config {
     let mut cfg = config();
     cfg.record_text.push_str(app);
+    // An app is run by the executor's alarm, which runtime 0.1 does not have.
+    cfg.settings_text = cfg.settings_text.replace("0.1.0", "0.2.0");
     cfg
 }
 

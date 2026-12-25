@@ -222,6 +222,25 @@ seen; a run of millions of objects makes a snapshot of tens of MB, saved at ever
 Build with `worker-build --release`; the release's modules are `index.js` and `index_bg.wasm`,
 pinned by their digest in each host's `bundle`.
 
+## The space's own app
+
+`apps/` runs `apps.publish`'s two writes (docs/apps.md) once approved, each kept under
+`_pigeon/apps/` and stepped by the executor's alarm, one at a time:
+
+- **identity**: makes an RSA key with Web Crypto and gives it to the Worker as its secret
+  `APPLE_DIST_KEY`; once the Worker has it (a secret restarts it), registers the bundle id, turns on
+  what the app needs, and gets the key's certificate and a new profile. Run again, it keeps the key
+  and certificate while they hold.
+- **start**: takes the next build number, asks Buildkite for one build of the commit, waits for its
+  job, then sends the archive to App Store Connect and watches it until it is in TestFlight. Each ask
+  is kept before it is made or looked up after, so a restart builds and sends nothing twice.
+
+The build's job calls `POST /_pigeon/apps/job/{start,identity,upload,fail}` on the console's name,
+before any session, with the builder's identity token for exactly that build. Anything not proven gets
+the one refusal, after the floor, and the reason is logged alone. The key is answered once in a
+release, marked so before it is sent; it is in no bucket, record, log or other answer.
+`GET /_pigeon/console/apps/status` answers `pigeon app status`.
+
 ## Bucket imports
 
 A space that selects `buckets.import` (pin `^0.1`, runtime 0.17.0; plan.md S4) copies a source

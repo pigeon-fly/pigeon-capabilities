@@ -492,7 +492,7 @@ impl Place {
             all_text(&self.audit),
             self.said.borrow()
         );
-        for (_, (b, _, _)) in self.site.objects.borrow().iter() {
+        for (b, _, _) in self.site.objects.borrow().values() {
             assert!(!b.windows(PRIVATE.len()).any(|w| w == PRIVATE));
         }
         all.retain(|c| c != '\n');
