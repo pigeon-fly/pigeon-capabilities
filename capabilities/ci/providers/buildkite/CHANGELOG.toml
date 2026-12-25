@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "`builds`: a build asked for through the REST API, found again by its meta-data, and read. `oidc`: an agent's identity token read and judged (RS256 alone, every claim there, the build's own), and its key in the signer's key set."
+
+[[entry]]
 version = "0.1.0"
 summary = "Made."

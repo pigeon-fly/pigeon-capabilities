@@ -138,6 +138,9 @@ pigeon-buckets-read = { path = "capabilities/buckets/read" }
 pigeon-buckets-hydrate = { path = "capabilities/buckets/hydrate" }
 pigeon-buckets-import = { path = "capabilities/buckets/import" }
 pigeon-buckets-export = { path = "capabilities/buckets/export" }
+pigeon-apps = { path = "capabilities/apps/core" }
+pigeon-apps-apple = { path = "capabilities/apps/providers/apple" }
+pigeon-apps-publish = { path = "capabilities/apps/publish" }
 pigeon-buckets-dehydrate = { path = "capabilities/buckets/dehydrate" }
 
 # Capabilities that other capabilities use (phase 7c: a space's life).

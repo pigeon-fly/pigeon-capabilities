@@ -1,0 +1,14 @@
+{
+  "summary": "Signed by hand with the team's certificate and one profile, written to a folder.",
+  "tool": "export_options",
+  "input": {
+    "team_id": "0000000000",
+    "bundle_id": "test.example.app",
+    "profile_uuid": "00000000-0000-0000-0000-000000000001"
+  },
+  "expect": {
+    "output": {
+      "plist": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>method</key>\n\t<string>app-store-connect</string>\n\t<key>destination</key>\n\t<string>export</string>\n\t<key>teamID</key>\n\t<string>0000000000</string>\n\t<key>signingStyle</key>\n\t<string>manual</string>\n\t<key>signingCertificate</key>\n\t<string>Apple Distribution</string>\n\t<key>provisioningProfiles</key>\n\t<dict>\n\t\t<key>test.example.app</key>\n\t\t<string>00000000-0000-0000-0000-000000000001</string>\n\t</dict>\n\t<key>manageAppVersionAndBuildNumber</key>\n\t<false/>\n\t<key>uploadSymbols</key>\n\t<false/>\n</dict>\n</plist>\n"
+    }
+  }
+}

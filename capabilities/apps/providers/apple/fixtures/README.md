@@ -1,0 +1,1 @@
+Fixtures for this crate: see kit/fixtures for the formats. `tools/` holds one file per tool call: the association file and the export options of a made-up app. `csr.toml` is a certificate request made by OpenSSL for a key made for it and thrown away (its public parts only), which `csr` must write byte for byte.

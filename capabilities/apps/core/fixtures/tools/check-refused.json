@@ -1,0 +1,6 @@
+{
+  "summary": "Each value the app does not take is named.",
+  "tool": "check",
+  "input": {"text": "name = \"\"\nversion = \"one\"\nicon = \"../icon.png\"\naccent = \"blue\"\n"},
+  "expect": {"problems": ["apps.toml", "apps.toml", "apps.toml", "apps.toml"]}
+}
