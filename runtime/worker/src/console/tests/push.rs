@@ -453,10 +453,7 @@ fn a_card_goes_to_the_newest_devices_alone() {
 /// device is one a card is sent to; ended, it is not.
 #[test]
 fn a_device_of_an_app_the_owner_signed_in_is_sent_the_card() {
-    let mut cfg = with_app(APP);
-    cfg.record_text = cfg
-        .record_text
-        .replace("push = true", "push = true\nsign_in = true");
+    let cfg = with_app(APP);
     let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
     let console = Console::new(&cfg, &site, &mail, &api);
     let session = super::apps::signed_in(&console);

@@ -44,17 +44,20 @@ Whoever may edit the pipeline can change what runs before that, so keep its edit
 
 ## 3. The space's repository
 
-One proposal, four changes:
+Two proposals, in this order: a Worker plans the block of the second only once it runs the first.
 
-1. **The runtime pin** in `.pigeon/host.toml`: a runtime release that carries `apps.publish`
-   (its changelog says so), `runtime` and `bundle` as that release gives them.
-2. **The selection** in `.pigeon/space.toml`: the `[capabilities."apps.publish"]` block of
+**First, the runtime pin** in `.pigeon/host.toml`: runtime 0.22.0 or later, `runtime` and `bundle`
+as `runtime/releases/README.md` gives them. Propose, approve, and see it answer.
+
+**Second, the app**, three changes:
+
+1. **The selection** in `.pigeon/space.toml`: the `[capabilities."apps.publish"]` block of
    [apps.md](apps.md), "What a space writes", with `sign_in = false` and `push = false`. Fill in
    the bundle id, the team id, the API key's issuer id and key id, and the Buildkite organization
    and pipeline by their slugs. `asc_key` and `buildkite_token` stay `"${APPLE_ASC_KEY}"` and
    `"${BUILDKITE_TOKEN}"`, written so: names, not values.
-3. **`.pigeon/app.toml`**: the app's name, version, icon and accent.
-4. **The icon** it names: a 1024x1024 PNG without an alpha channel.
+2. **`.pigeon/app.toml`**: the app's name, version, icon and accent.
+3. **The icon** it names: a 1024x1024 PNG without an alpha channel.
 
 Then:
 
@@ -63,9 +66,6 @@ Then:
 | 3.1 | `pigeon check`, then `pigeon app check`. | Both report no problems. | |
 | 3.2 | `pigeon plan`, and read it. | It changes the Worker, and nothing you did not mean to change. | |
 | 3.3 | Commit, `pigeon propose`, and approve the card with your passkey. | `pigeon status` shows the proposal applied and the new runtime answering. | Propose the commit before. |
-
-Should a release be refused with the record's new block, take the runtime pin first, in a
-proposal of its own, then the rest.
 
 ## 4. The secrets
 

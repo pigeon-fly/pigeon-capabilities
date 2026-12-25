@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.22.0"
+summary = "Runtime 0.22.0: `pigeon app check|identity|propose|status` (docs/apps.md), and `apps.publish` offered. Additive."
+
+[[entry]]
 version = "0.21.14"
 summary = "Runtime 0.21.14: built with `web.console` 0.11.7, whose secret slots include a `${NAME}` in a table or an array of a selection's options, so `buckets.dehydrate`'s keys (named in `[[options.keys]]` rows) are set with `pigeon secret set` and listed in the status."
 

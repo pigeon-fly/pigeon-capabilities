@@ -4,7 +4,9 @@ A space can have an app of its own. The code is generic and lives here; the spac
 data (its name, icon and ids). The app and the web console read one contract, so a capability's
 panels appear in both with no code per client.
 
-Status: design, being built. Rollout is the owner's (see "Rollout").
+Status: **built** (runtime 0.22.0), and not yet run live: nothing here has spoken to Apple or
+Buildkite. The shell is compiled, tested and opened in a simulator by `.github/workflows/ios.yml`.
+Rollout is the owner's (see "Rollout").
 
 ## Parts
 

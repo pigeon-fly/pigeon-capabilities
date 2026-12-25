@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "A lint of clippy 1.101 followed. No behaviour changes."
+
+[[entry]]
 version = "0.1.0"
 summary = "Made."

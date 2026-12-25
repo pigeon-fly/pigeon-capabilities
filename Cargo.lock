@@ -1182,7 +1182,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-models-billing"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pigeon-kit",
  "pigeon-kit-testing",

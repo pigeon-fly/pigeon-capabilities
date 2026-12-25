@@ -355,6 +355,13 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 - 0.21.14 plans from 0.19.0 through 0.21.13 and itself (no planning change). A secret slot is
   a `${NAME}` anywhere in a selection's options, a table or an array too, so `buckets.dehydrate`'s
   keys in `[[options.keys]]` rows are set with `pigeon secret set` (`web.console` 0.11.7).
+- 0.22.0 plans from 0.19.0 through 0.21.14 and itself (a space that selects no `apps.publish`
+  plans as before; no binding, class or migration; spaces.host 0.8.5 only refuses a selection of
+  it that lacks a console or names a secret the Worker holds, and cloud.cloudflare 0.10.2 only
+  reserves `APPLE_DIST_KEY`). Pin this release first, and select `apps.publish` in a proposal
+  after it answers. A space's own iOS app (docs/apps.md): its signing identity and releases
+  through App Store Connect and Buildkite (`pigeon app`), the contract the app and the console
+  read, an app's sign-in, its approvals with a passkey, and a push when a card waits.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -445,3 +452,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.21.12 | `sha256:681b82e208c89b6b8cad9ba382780211ae562596a21e5df7d356114d479a20df` |
 | 0.21.13 | `sha256:c80fda3c82613710b5de161275b6e47fa7ffb7280a2c15547cfe4b23012421db` |
 | 0.21.14 | `sha256:2df1ea789e5d9438a5c27874786d6bdb94ff410f3d3eb7e4abc81f85ccc66d55` |
+| 0.22.0 | `sha256:6ebe78450b71fe3862ffdaa5bc457c4fe82811493979a2cddbd599fa6b71860f` |

@@ -2569,3 +2569,23 @@ locked there (Object Lock, governance, at least 90 days), and never a blob mail 
   contract. `kit.declare` 0.1.2 makes `buckets/dehydrate` a job folder.
 - Left: the Worker host (the index table of marks, the mail references, B2 reads and locks), the
   console view and the CLI.
+
+## IO: a space's own iOS app
+
+A space can have an app of its own, generic code here and data in the space
+([apps.md](apps.md) is the design, [apps-rollout.md](apps-rollout.md) the owner's checklist).
+Built, all phases, in runtime 0.22.0; not yet run live.
+
+1. The shell: `apps` 0.1.0, `ios@1` 0.1.0, and its check on a Mac (`ios.yml`).
+2. The signing identity: `apps.apple` 0.1.0, `apps.publish.identity`, the key made by the Worker.
+3. Releases: `apps.publish.start`, `ci.buildkite` 0.1.1 (the build and its job's token), the
+   upload by the Worker.
+4. The contract: `web.console` 0.12.0, its Swift types and colours from `cargo xtask swift`.
+5. Signing in: OAuth hosted by the console, the association file, panels in the app.
+6. Cards answered in the app, and a push when one waits (`cloud.apns` 0.1.1).
+
+- **Decided**: Buildkite's hosted Macs are the builder, behind the `builder` option; the archive
+  is built unsigned before the key is handed out; App Store Connect's key never reaches the Mac;
+  the app answers cards and never proposes.
+- **Left**: the rollout; other spaces' panels in one app (`manifest` lists only its own space);
+  signing in to a console on a borrowed name; releases in the console's own views.

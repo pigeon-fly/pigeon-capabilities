@@ -1716,6 +1716,7 @@ The order of work is in [plan.md](plan.md).
     **Decided (P4): the CLI and MCP, agents included.** `web.console::cli` generates the
     commands from each declaration's writes; each panel shows the command that proposes there.
     The iOS app answers cards (a passkey on the card's digest) but does not propose.
+    **Built** ([apps.md](apps.md)): the app and the console read one contract.
 13. **Secret input**: one passkey per secret (as here), or one passkey for a batch of secrets
     entered together while setting up a capability?
     **Decided (P4): one passkey per secret.** Each slot's challenge binds its space, capability,
