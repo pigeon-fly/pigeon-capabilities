@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-cloud-apns"
 description = "cloud.apns: Apple push notifications: tokens, hosts, headers, payloads, answers and the rate limit."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -10,6 +10,8 @@ publish.workspace = true
 
 [dependencies]
 base64.workspace = true
+# `pkcs8`: the key as Apple gives it (a `.p8`), read from its DER.
+p256 = { workspace = true, features = ["pkcs8"] }
 pigeon-kit.workspace = true
 serde.workspace = true
 serde_json.workspace = true

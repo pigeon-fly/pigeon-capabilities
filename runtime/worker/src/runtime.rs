@@ -1340,6 +1340,38 @@ fn orders_later(ctx: &Context, env: &Env, s: &Served, orders: Vec<console::impor
     });
 }
 
+/// Tells the owner's devices of the proposals this request filed, after the answer has gone
+/// (`wait_until`): nothing here fails or delays the proposal. Only for a space whose app has
+/// `push` on and whose APNs key is set.
+fn pushes_later(
+    ctx: &Context,
+    env: &Env,
+    s: &Served,
+    cfg: &console::Config,
+    cards: Vec<console::push::Waiting>,
+) {
+    if cards.is_empty() {
+        return;
+    }
+    let Some((app, slot)) = console::push::pushes(cfg) else {
+        return;
+    };
+    let Some(key) = secret(env, &slot) else {
+        worker::console_log!("push: the secret {slot} is not set");
+        return;
+    };
+    let Ok(state) = state_store(env, s) else {
+        return;
+    };
+    ctx.wait_until(async move {
+        for line in
+            console::push::push_waiting(&state, &FetchApns, &app, &key, &cards, now_ms()).await
+        {
+            worker::console_log!("{line}");
+        }
+    });
+}
+
 /// What [`console_answer`] made of a request.
 enum Answered {
     /// The console answered it.
@@ -1523,6 +1555,8 @@ async fn console_answer<'c>(
         }
         // A run stopped (or started): the importer's object is told after the answer.
         orders_later(ctx, env, s, console.take_orders());
+        // A proposal filed: the owner's devices are told after the answer.
+        pushes_later(ctx, env, s, cfg, console.take_waiting());
         if on_page || (cfg.headless() && (200..300).contains(&r.status())) {
             arm_later(ctx, env, s);
         }
@@ -4043,6 +4077,45 @@ impl pigeon_runtime_transport::Http for FetchHttp {
             return Err(format!("{what}: the answer is over {max} bytes"));
         }
         Ok(cf::Response { status, body })
+    }
+
+    async fn pause(&self, ms: u64) {
+        worker::Delay::from(std::time::Duration::from_millis(ms)).await;
+    }
+}
+
+/// APNs through the runtime's `fetch`, which speaks HTTP/2 to it. An error is not passed on:
+/// its words may hold the URL, and so the device token.
+struct FetchApns;
+
+impl FetchApns {
+    async fn post(send: &pigeon_cloud_apns::waiting::Send, token: &str) -> Result<(u16, Vec<u8>)> {
+        let h = Headers::new();
+        h.set("authorization", &format!("bearer {token}"))?;
+        h.set("content-type", "application/json")?;
+        for (k, v) in &send.headers {
+            h.set(k, v)?;
+        }
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post)
+            .with_headers(h)
+            .with_body(Some(send.payload.as_str().into()));
+        let r = Request::new_with_init(&send.url, &init)?;
+        let mut resp = Fetch::Request(r).send().await?;
+        Ok((resp.status_code(), resp.bytes().await?))
+    }
+}
+
+impl console::push::Apns for FetchApns {
+    async fn send(
+        &self,
+        send: &pigeon_cloud_apns::waiting::Send,
+        token: &str,
+    ) -> std::result::Result<console::push::Answer, console::push::Unsent> {
+        Self::post(send, token)
+            .await
+            .map(|(status, body)| console::push::Answer { status, body })
+            .map_err(|_| console::push::Unsent)
     }
 
     async fn pause(&self, ms: u64) {

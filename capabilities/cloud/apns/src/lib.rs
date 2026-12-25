@@ -1,9 +1,11 @@
 //! cloud.apns: Apple push notifications, the pure parts. Provider token input and reuse,
-//! hosts, headers, payloads, what to do with each answer and the send rate limit ([`apns`]).
-//! The host signs the token with its key and sends.
+//! hosts, headers, payloads, what to do with each answer and the send rate limit ([`apns`]);
+//! the provider token signed and one push whole, a card waiting ([`waiting`]). The host holds
+//! the key and the devices, and sends.
 #![forbid(unsafe_code)]
 
 pub mod apns;
+pub mod waiting;
 
 use pigeon_kit::declare::{Effect, code, write};
 use pigeon_kit::machine::{args, output, unknown_tool};
@@ -21,6 +23,8 @@ pub mod codes {
     pub const REFUSED: Code = Code::new("cloud.apns.refused");
     /// The person and app sent too many pushes in the last minute or day.
     pub const LIMITED: Code = Code::new("cloud.apns.limited");
+    /// The signing key, its id or the team is not one a provider token is made with.
+    pub const KEY: Code = Code::new("cloud.apns.key");
 }
 
 pub(crate) fn refused(message: impl Into<String>) -> Problems {
@@ -138,6 +142,7 @@ pub fn declaration() -> Declaration {
     )
     .problem(code(codes::REFUSED).summary("the push is not one APNs takes"))
     .problem(code(codes::LIMITED).summary("too many pushes for the person and app"))
+    .problem(code(codes::KEY).summary("the APNs key, its id or the team does not read"))
     .placement(Placement::Inline)
 }
 
