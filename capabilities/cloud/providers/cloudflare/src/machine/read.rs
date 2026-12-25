@@ -6,7 +6,7 @@
 
 use pigeon_spaces::Record;
 use pigeon_spaces::host::{HostSettings, Location};
-use pigeon_spaces_host::{HYDRATE, Read};
+use pigeon_spaces_host::Read;
 use pigeon_spaces_plan::artifacts::{SeenArtifacts, SeenQueue, SeenSubscription};
 use serde::{Deserialize, Serialize};
 
@@ -113,9 +113,11 @@ pub fn read(
             r.lifecycle(&bucket, &rules);
         }
     }
-    // A hydrating space's content bucket (0.18.0): its lifecycle, for pigeon's tidy rules.
-    if record.selection(HYDRATE).is_some()
-        && let Some(content) = settings.content_bucket()
+    // The content bucket's lifecycle, for pigeon's tidy rules (0.18.0). Read whether or not
+    // the record selects `buckets.hydrate` (0.10.1): the snapshot a proposal is planned against
+    // follows the running record, the apply's read the proposed one, so a proposal that selects
+    // hydrate again must see the rules the bucket still holds, or the apply plans otherwise.
+    if let Some(content) = settings.content_bucket()
         && r.account.buckets.iter().any(|b| b == content)
     {
         let rules = cx.call(api.bucket_lifecycle_raw(content), key)?;

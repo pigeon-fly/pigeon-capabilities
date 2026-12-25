@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.10.1"
+summary = "The read reads the content bucket's lifecycle (pigeon's tidy rules) whether or not the record selects `buckets.hydrate`. A proposal is planned against a read made on the running record, the apply against one made on the proposed record: a proposal that selected hydrate again planned the tidy rules as missing, the apply found them still there, and the run was refused (\"the plan changed since it was made\"). Found at damp-jazz selecting `buckets.dehydrate` with `buckets.hydrate` again. A space that does not hydrate plans as before: only hydrate plans the rules."
+
+[[entry]]
 version = "0.10.0"
 breaking = true
 summary = "Email Routing on for a zone's own name names nothing. `POST /zones/{zone}/email/routing/dns` with the zone's name is refused (422, 2007, \"must be a subdomains of\"), found standing up a space whose mail is at its zone: the run stopped there, before its Worker's upload. `Account::enable_routing` takes the name as an `Option`: a name under the zone, sent as before, or `None` for the zone itself, an empty body. `apply::calls` tells the two by the zones the read found. The empty body is the documented default (`name` is optional there); it has not yet turned a live zone on."

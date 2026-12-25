@@ -347,6 +347,11 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   never removed, and a dehydrated blob is answered `410` with its B2 location. Additive SQL
   only (`dehydrate_marks`, `dehydrate_tombstones`, `dehydrate_shards`, an index on
   `sightings (sha256)`).
+- 0.21.13 plans from 0.19.0 through 0.21.12 and itself (only the read changes: it reads the
+  content bucket's lifecycle whether or not the record selects `buckets.hydrate`, and only hydrate
+  plans pigeon's tidy rules). A proposal selecting hydrate again planned the tidy rules as
+  missing on the running record's read and was refused at apply, whose read on the proposed
+  record found them (`cloud.cloudflare` 0.10.1).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -435,3 +440,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.21.10 | `sha256:64c60793f0be5fada4aca1c7e0715eb4e51ba2454c56bb90ce2dde96750b1e23` |
 | 0.21.11 | `sha256:073bfcff623ba73cc067c1b240069fd685c37974b45f2da65d595fd12d915905` |
 | 0.21.12 | `sha256:681b82e208c89b6b8cad9ba382780211ae562596a21e5df7d356114d479a20df` |
+| 0.21.13 | `sha256:c80fda3c82613710b5de161275b6e47fa7ffb7280a2c15547cfe4b23012421db` |

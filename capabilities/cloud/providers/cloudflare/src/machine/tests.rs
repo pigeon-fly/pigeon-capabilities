@@ -1367,3 +1367,59 @@ fn a_snapshot_asked_for_artifacts_reads_them_for_a_record_not_yet_there() {
     .unwrap();
     assert_eq!(snap.read.expect("the read").account.artifacts, None);
 }
+
+/// 0.10.1: the content bucket's lifecycle is read whether or not the record selects
+/// `buckets.hydrate`, so a proposal planned on the running record (none) sees the tidy rules
+/// the bucket still holds, as the apply's read on the proposed record (hydrate) does.
+#[test]
+fn the_content_bucket_s_tidy_rules_are_read_without_hydrate() {
+    let mut w = World::before();
+    let acct = format!("/accounts/{ACCOUNT}");
+    w.answers.insert(
+        format!("GET {acct}/r2/buckets?per_page=1000"),
+        ok(json!({"buckets": [{"name": "space-site"}, {"name": "space-data"}]})),
+    );
+    let rules = crate::account::tidy_rules()
+        .iter()
+        .map(|r| serde_json::to_value(r).unwrap())
+        .collect::<Vec<_>>();
+    w.answers.insert(
+        format!("GET {acct}/r2/buckets/space-data/lifecycle"),
+        ok(json!({ "rules": rules })),
+    );
+    let mut space = pigeon_spaces_host::Space::load(RECORD, SETTINGS, &offer(), &|_| None).unwrap();
+    assert!(
+        space
+            .record
+            .selection(pigeon_spaces_host::HYDRATE)
+            .is_none()
+    );
+    space.settings.buckets = Some(
+        toml::from_str(
+            r#"site = "space-site"
+data = "space-data"
+audit = "space-audit""#,
+        )
+        .unwrap(),
+    );
+    let got = drive(
+        ReadAccount {
+            account: ACCOUNT.into(),
+            record: space.record.clone(),
+            settings: space.settings.clone(),
+            worker: Some("space".into()),
+            key: Key::Run,
+        },
+        &mut |e| w.answer(e),
+    )
+    .result
+    .unwrap();
+    assert!(
+        w.calls()
+            .iter()
+            .any(|(_, c)| c == "GET /r2/buckets/space-data/lifecycle"),
+        "{:?}",
+        w.calls()
+    );
+    assert_eq!(got.read.account.state("tidy:space-data"), "tidy");
+}

@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.13"
+summary = "Runtime 0.21.13: built with `cloud.cloudflare` 0.10.1, whose read reads the content bucket's lifecycle whether or not the record selects `buckets.hydrate`, so a proposal that selects hydrate again plans as its apply does."
+
+[[entry]]
 version = "0.21.12"
 summary = "Runtime 0.21.12: `pigeon dehydrate start --mode <m> [--dry-run --shards N --minutes M --max-reads N --max-bytes B --only FILE] --reason R [--yes]` proposes a `buckets.dehydrate` run with its `content.dehydrate.<mode>` write, as `pigeon export start` proposes its own (the job printed first); `status [RUN]`, `stop RUN`, `resume RUN` and `restore RUN` (the restore's B2 keys proposed as `buckets.hydrate` runs). `pigeon bucket ls` marks a dehydrated blob. The offer carries `buckets.dehydrate` 0.1.1 and `content.dehydrate` 0.1.0 inline."
 
