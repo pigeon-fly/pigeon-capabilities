@@ -1,0 +1,6 @@
+summary = "A tool content.dehydrate does not have."
+tool = "erase"
+input = {}
+
+[expect]
+problems = ["wire.unknown_tool"]

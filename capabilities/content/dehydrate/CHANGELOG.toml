@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0).
+
+[[entry]]
+version = "0.1.0"
+summary = "Made: the rules of a dehydrate. `SourceMap` (rules from a sighting's account, bucket and prefix to a Backblaze B2 account, bucket and prefix; members by their zip's key), `Evidence` (`hashed` or `sized`, size, SHA-256, Object Lock), `Policy` (`require` hashed, `min_lock_days` 90, `grace_days` 7), `judge` (`dehydratable` with the evidence digest, or kept: `mail`, `no_copy`, `size_differs`, `hash_differs`, `unverified`, `unlocked`, `quarantined`, `tombstoned_other`), `member_proven`, `review`, tombstones of reason `dehydrated` carrying the digest, `purge_change` (after the grace, on fresh evidence equal to the tombstone's, no mail referencing the blob, only `blobs/sha256/` keys), `restore` (reopen, or the B2 keys a hydrate reads back), `Mark` (a run's row per blob), `RunChange` and `run_subject` for `buckets.dehydrate`. Tools `map`, `judge`, `review`, `tombstones`; writes `verify` (spend), `lock` (update), `tombstone` (delete), `purge` (purge), `restore` (update)."

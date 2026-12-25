@@ -20,6 +20,11 @@ use serde::{Deserialize, Serialize};
 /// The role folders that hold a whole job, as a machine (layer 4).
 pub const JOBS: &[&str] = &["import", "hydrate", "export", "publish", "sync"];
 
+/// Role folders that hold a whole job in one domain only, as `(domain, folder)`: elsewhere the
+/// same folder is a part (`capabilities/buckets/dehydrate` is a machine, layer 4, while
+/// `capabilities/content/dehydrate` is its rules, a part).
+pub const DOMAIN_JOBS: &[(&str, &str)] = &[("buckets", "dehydrate")];
+
 /// What a crate is, by where it sits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -37,7 +42,8 @@ pub enum Role {
     Provider,
     /// `capabilities/<domain>/templates/<name>`: picked and pinned by name, layer 3.
     Template,
-    /// `capabilities/<domain>/<job>` for a job in [`JOBS`]: a machine, layer 4.
+    /// `capabilities/<domain>/<job>` for a job in [`JOBS`] (or, in its domain only,
+    /// [`DOMAIN_JOBS`]): a machine, layer 4.
     Job,
 }
 
@@ -137,12 +143,16 @@ pub fn names_for_path(path: &str) -> Result<Names, Problems> {
                     "`providers/` and `templates/` hold crates in folders of their own",
                 ));
             }
-            [domain, folder] if JOBS.contains(folder) => (
-                Some(domain),
-                Role::Job,
-                format!("{domain}.{folder}"),
-                vec![domain, folder],
-            ),
+            [domain, folder]
+                if JOBS.contains(folder) || DOMAIN_JOBS.contains(&(*domain, *folder)) =>
+            {
+                (
+                    Some(domain),
+                    Role::Job,
+                    format!("{domain}.{folder}"),
+                    vec![domain, folder],
+                )
+            }
             [domain, folder] => (
                 Some(domain),
                 Role::Part,
@@ -272,6 +282,12 @@ mod tests {
         assert_eq!(n.role, Role::Job);
         assert_eq!(n.tag(&Version::new(1, 0, 0)), "email.import-v1.0.0");
         assert_eq!(names_for_path("buckets/hydrate").unwrap().role, Role::Job);
+        // A job in one domain only: the same folder elsewhere is a part.
+        assert_eq!(names_for_path("buckets/dehydrate").unwrap().role, Role::Job);
+        assert_eq!(
+            names_for_path("content/dehydrate").unwrap().role,
+            Role::Part
+        );
         assert_eq!(names_for_path("git/merge").unwrap().role, Role::Part);
     }
 

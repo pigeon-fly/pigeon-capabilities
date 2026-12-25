@@ -2555,3 +2555,17 @@ version, in a locked bucket `<space>-history`:
   `content.retention`.
 
 It builds on W1 and A4.
+
+## DH: dehydrate a space
+
+A space keeps its files in B2 and only its mail and catalogue in R2: file blobs leave the data
+bucket once their bytes are proven (read back and hashed) in a B2 copy the space can read,
+locked there (Object Lock, governance, at least 90 days), and never a blob mail references.
+
+- `content.dehydrate` 0.1.0 (part): the source map, the rules (`judge`), tombstones of reason
+  `dehydrated`, purge after a 7-day grace on equal fresh evidence, restore. Built.
+- `buckets.dehydrate` 0.1.0 (job): the run over a space, by mode (`inventory`, `verify`,
+  `lock`, `tombstone`, `purge`, `restore`), sharded by SHA-256. Built; its README holds the host
+  contract. `kit.declare` 0.1.2 makes `buckets/dehydrate` a job folder.
+- Left: the Worker host (the index table of marks, the mail references, B2 reads and locks), the
+  console view and the CLI.

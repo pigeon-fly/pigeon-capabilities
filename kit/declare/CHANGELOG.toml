@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "`DOMAIN_JOBS`: a job folder in one domain only. `capabilities/buckets/dehydrate` is a machine, layer 4, while `capabilities/content/dehydrate` stays a part (its rules), so the job may use the provider `buckets.s3` and the part may be used. Additive."
+
+[[entry]]
 version = "0.1.1"
 summary = "`hydrate` is a job folder (`JOBS`): `capabilities/buckets/hydrate` is a machine, layer 4, as `import` (`buckets.import` renamed `buckets.hydrate`, plan.md S3). Tests name `buckets.hydrate`."
 

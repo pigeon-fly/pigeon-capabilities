@@ -1,0 +1,16 @@
+summary = "After the grace, on fresh evidence equal to the tombstone's, a purge proposes removing the blob's bytes from the space's bucket."
+tool = "purge"
+
+[env]
+now = "2026-12-11T10:00:00Z"
+
+[input]
+space = "home-a"
+tombstones = [ { sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", reason = "dehydrated", approval = "approval-1", evidence = "dacd28949d2a3a0230f87dc063ffcbe864b73e76b738e766b828fc2a3efc29e7", at_ms = 1796378400000, purge_after_ms = 1796983200000, state = "open" } ]
+
+[input.fresh]
+sources = { rules = [ { from_account = "r2:home-a", from_bucket = "photos-a", to = { account = "backblaze:home-a", bucket = "photos-copy-a", prefix = "from-r2/" } } ] }
+rows = [ { blob = { sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", size = 100, sightings = [ { account = "r2:home-a", bucket = "photos-a", key = "2024/a.jpg" } ] }, facts = { level = "hashed", size = 100, sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", retain_until_ms = 1806000000000, mode = "governance", at_ms = 1796378400000 } } ]
+
+[expect]
+output = { subjects = [ { to = { space = { id = "home-a" }, capability = "content.dehydrate", tool = "purge" }, change = { items = [ { sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", key = "blobs/sha256/aa/aa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", location = { account = "backblaze:home-a", bucket = "photos-copy-a", key = "from-r2/2024/a.jpg" }, deleted_by = "approval-1" } ] } } ] }

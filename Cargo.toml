@@ -123,6 +123,7 @@ pigeon-content = { path = "capabilities/content/core" }
 pigeon-content-archive = { path = "capabilities/content/archive" }
 pigeon-content-browse = { path = "capabilities/content/browse" }
 pigeon-content-manifest = { path = "capabilities/content/manifest" }
+pigeon-content-dehydrate = { path = "capabilities/content/dehydrate" }
 pigeon-transfer = { path = "capabilities/transfer/core" }
 pigeon-transfer-multipart = { path = "capabilities/transfer/multipart" }
 pigeon-transfer-signing = { path = "capabilities/transfer/signing" }
@@ -137,6 +138,7 @@ pigeon-buckets-read = { path = "capabilities/buckets/read" }
 pigeon-buckets-hydrate = { path = "capabilities/buckets/hydrate" }
 pigeon-buckets-import = { path = "capabilities/buckets/import" }
 pigeon-buckets-export = { path = "capabilities/buckets/export" }
+pigeon-buckets-dehydrate = { path = "capabilities/buckets/dehydrate" }
 
 # Capabilities that other capabilities use (phase 7c: a space's life).
 pigeon-spaces-plan = { path = "capabilities/spaces/plan" }

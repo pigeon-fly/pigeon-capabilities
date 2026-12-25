@@ -1,0 +1,9 @@
+summary = "A review: one blob eligible with its evidence digest, one kept because B2 holds nothing for it."
+tool = "review"
+
+[input]
+sources = { rules = [ { from_account = "r2:home-a", from_bucket = "photos-a", to = { account = "backblaze:home-a", bucket = "photos-copy-a", prefix = "from-r2/" } } ] }
+rows = [ { blob = { sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", size = 100, sightings = [ { account = "r2:home-a", bucket = "photos-a", key = "2024/b.jpg" } ] } }, { blob = { sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", size = 100, sightings = [ { account = "r2:home-a", bucket = "photos-a", key = "2024/a.jpg" } ] }, facts = { level = "hashed", size = 100, sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", retain_until_ms = 1806000000000, mode = "governance", at_ms = 1796378400000 } } ]
+
+[expect]
+output = { eligible = [ { item = { sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", size = 100, location = { account = "backblaze:home-a", bucket = "photos-copy-a", key = "from-r2/2024/a.jpg" }, evidence_digest = "dacd28949d2a3a0230f87dc063ffcbe864b73e76b738e766b828fc2a3efc29e7" } } ], kept = [ { sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", reason = "no_copy" } ], counts = { no_copy = 1 } }

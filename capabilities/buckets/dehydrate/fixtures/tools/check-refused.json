@@ -1,0 +1,8 @@
+{
+  "summary": "A lock of no days, and a copy outside B2, are refused where they are.",
+  "tool": "check",
+  "input": {
+    "job": { "space": "home-a", "run": "20261204-dehydrate-home-a-0a1b2c", "mode": "purge", "sources": { "rules": [ { "from_account": "r2:home-a", "from_bucket": "photos-a", "to": { "account": "r2:home-a", "bucket": "photos-copy-a" } } ] }, "policy": { "min_lock_days": 0 }, "max_minutes": 600 }
+  },
+  "expect": { "problems": ["content.dehydrate.map", "content.dehydrate.policy"] }
+}
