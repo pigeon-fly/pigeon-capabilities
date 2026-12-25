@@ -889,6 +889,58 @@ pub fn render_items(items: &serde_json::Value, scripts: bool) -> String {
     )
 }
 
+/// An item of a live timeline in words, for a client that draws its own ([`events`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Event {
+    /// Its day (UTC midnight, Unix milliseconds), when the item names one.
+    pub at_ms: Option<i64>,
+    pub title: String,
+    /// Its date in words where [`Event::at_ms`] does not say it (a span, a month, a year),
+    /// and its second line.
+    pub detail: Option<String>,
+}
+
+/// The same items [`render_items`] draws, in words and newest first, a group's spans after it.
+/// Hidden text is written `(redacted)`, never as itself.
+pub fn events(items: &serde_json::Value) -> Vec<Event> {
+    let items: Vec<Item> = serde_json::from_value(items.clone()).unwrap_or_default();
+    let mut t = Timeline {
+        items,
+        ..Timeline::default()
+    };
+    sort(&mut t.items);
+    for i in &mut t.items {
+        sort(&mut i.children);
+    }
+    let hidden = hidden(&t);
+    all_items(&t)
+        .map(|i| {
+            let hide = own_first(i, &hidden);
+            let day = i
+                .from
+                .filter(|_| !i.span && !i.hide_month)
+                .filter(|d| d.month.is_some() && d.day.is_some());
+            let when = match (day, i.span) {
+                (Some(_), _) => None,
+                (None, true) => Some(range(i)),
+                (None, false) => i.from.map(|d| d.text(i.hide_month)),
+            };
+            let detail: Vec<String> = when
+                .into_iter()
+                .chain(i.sublabel.as_deref().map(|s| plain_text(s, &hide)))
+                .filter(|s| !s.is_empty())
+                .collect();
+            Event {
+                at_ms: day.and_then(|d| {
+                    pigeon_kit::env::parse_time(&format!("{}T00:00:00Z", d.iso(false))).ok()
+                }),
+                title: value(&t, i, &hidden).plain,
+                detail: (!detail.is_empty()).then(|| detail.join(" · ")),
+            }
+        })
+        .collect()
+}
+
 /// Every item, and every group's spans, in file order.
 pub(crate) fn all_items(t: &Timeline) -> impl Iterator<Item = &Item> {
     t.items
@@ -1201,6 +1253,31 @@ toggle = "off"
   date = "2014-06-02"
   redact = "old flat"
 "#;
+
+    #[test]
+    fn a_live_timeline_in_words_hides_what_it_hides() {
+        let e = events(&serde_json::json!([
+            {"track": "a", "colour": "accent", "label": "Made", "from": {"year": 2024}},
+            {"track": "a", "colour": "accent", "label": "Moved to Hamlet", "redact": "Hamlet",
+             "sublabel": "near Hamlet", "from": {"year": 2026, "month": 12, "day": 4}},
+        ]));
+        assert_eq!(
+            e,
+            [
+                Event {
+                    at_ms: Some(1_796_342_400_000),
+                    title: "Moved to (redacted)".into(),
+                    detail: Some("near (redacted)".into()),
+                },
+                Event {
+                    at_ms: None,
+                    title: "Made".into(),
+                    detail: Some("2024".into()),
+                },
+            ]
+        );
+        assert!(events(&serde_json::Value::Null).is_empty());
+    }
 
     #[test]
     fn parses_and_draws() {

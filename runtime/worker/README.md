@@ -73,12 +73,44 @@ once by its proposer. `POST /_pigeon/console/git/land` lands a work-fork branch 
 each push is audited, and a move of `main` that no landing explains is a notice in the status
 (`git`); the tend reads `main`'s tip by the REST log at most hourly for an event lost.
 
+## Apps
+
+A person's app (docs/apps.md) signs in to a console with a page where the record's
+`apps.publish` has `sign_in` on (`console::oauth`): `/_pigeon/oauth/{register,authorize,token,
+revoke,callback}` and `/.well-known/apple-app-site-association`, on the console's names. Anywhere
+else, and on a headless console, each is refused as any path never given is.
+
+- Registering takes no sign-in, so it is bounded: 4 KiB, the one redirect
+  `<origin>/_pigeon/oauth/callback`, 32 clients nobody has allowed, each gone after 10 minutes.
+  Someone may fill those 32, which holds up new sign-ins until they go and nothing else.
+- `authorize` takes the owner's session (the gate, with `next`), then the consent page's form,
+  from the console's origin, with a ticket used once by that session within 5 minutes. A client
+  is then that person's; at most 20 are kept.
+- A code is used once within 5 minutes with its PKCE verifier; an access token is good for an
+  hour and is the client's only one; a refresh token is used once within 30 days, and used again
+  it ends the client. All are kept by hash under `_pigeon/apps/oauth/`.
+- Settings' Apps lists them with Revoke. Ending a client deletes its record first (no token is
+  good without it), then its tokens and its device.
+
+`/_pigeon/app/v1/*` (`console::contract`) answers that app, and the owner's own page: the panels
+whose every block this console can answer from what it holds (the pure reads of `spaces`,
+`spaces.catalogue`, `web.routes` and `email.receive`), and the cards that wait. A card is approved
+as on the page, with a passkey over a challenge made for that proposal, its digest and that
+client; its audit line says it came from the app. An app's token reaches no other route, and
+beside a cookie it is still only the app's. Without a token the contract answers `401` where
+apps sign in.
+
+A console on a borrowed name has no app sign-in: its lender refuses a request that is neither
+signed in nor a proposer key's before it is forwarded, and `register` and `token` are such.
+
 A space whose `apps.publish` selection has `push` on tells the owner's devices that a card waits
 (docs/apps.md, "Push"; `console::push`): a proposal filed is noted, and sent to APNs once its
 answer has gone (`wait_until`), each digest once a day, each device tried three times in 19
 seconds at most, so a push never fails or delays the proposal. Devices are kept by client under
 `_pigeon/apps/devices/`; one APNs no longer knows is dropped. No device token or key is answered,
 logged or audited: a log line names the card, how many took it and APNs's reasons.
+
+## The owner's page
 
 The owner's page is one timeline (`web.console::host::timeline`): Waiting for you, Running now
 (proposals being applied, hydrations and imports that move, in numbers) and Past activity

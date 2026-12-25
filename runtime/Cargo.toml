@@ -25,6 +25,7 @@ pigeon-spaces = { path = "../capabilities/spaces/core" }
 pigeon-spaces-names = { path = "../capabilities/spaces/names" }
 pigeon-spaces-plan = { path = "../capabilities/spaces/plan" }
 pigeon-spaces-host = { path = "../capabilities/spaces/host" }
+pigeon-spaces-catalogue = { path = "../capabilities/spaces/catalogue" }
 pigeon-cloud-cloudflare = { path = "../capabilities/cloud/providers/cloudflare" }
 pigeon-cloud-apns = { path = "../capabilities/cloud/apns" }
 pigeon-cloud-tokens = { path = "../capabilities/cloud/tokens" }

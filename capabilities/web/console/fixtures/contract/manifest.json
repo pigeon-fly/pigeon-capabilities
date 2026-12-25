@@ -21,13 +21,13 @@
             "id": "spaces/the-record",
             "title": "The record",
             "description": "What this space is.",
-            "propose": "spaces.set"
+            "propose": "pigeon spaces set --space <space>"
           }
         ]
       },
       {
-        "id": "mail",
-        "title": "Mail",
+        "id": "email",
+        "title": "Email",
         "panels": [
           {
             "id": "email.receive/receiving",

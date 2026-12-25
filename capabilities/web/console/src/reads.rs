@@ -43,6 +43,12 @@ pub const CONTEXT: &[(&str, &str)] = &[
     ),
     ("proposal", "the proposal a card shows"),
     ("approval", "the approval a card shows"),
+    ("options", "the capability's own options in the record"),
+    ("primary_zone", "the space's primary zone"),
+    (
+        "destinations",
+        "the mail provider's verified addresses, as last read",
+    ),
 ];
 
 /// The context names `source`'s arguments use.
@@ -171,19 +177,23 @@ pub fn allowed(call: &Address, list: &[ToolRef], choices: &[Choice]) -> Result<(
 pub fn render(block: &Block, answer: Result<&Value, &Problems>, now_ms: i64) -> String {
     match answer {
         Ok(v) => pigeon_web_blocks::data::render_console(block, v, Some(now_ms)),
-        Err(p) => {
-            let mut o = String::from("<div class=\"block data problems\"><ul>");
-            for x in p.iter() {
-                o.push_str(&format!(
-                    "<li><code>{}</code> {}</li>",
-                    pigeon_web::html::esc(x.code.as_str()),
-                    pigeon_web::html::esc(&x.message)
-                ));
-            }
-            o.push_str("</ul></div>");
-            o
-        }
+        Err(p) => problems_html(p.iter().map(|x| (x.code.as_str(), x.message.as_str()))),
     }
+}
+
+/// Problems, by code and message, in a block's place.
+pub(crate) fn problems_html<'a>(items: impl Iterator<Item = (&'a str, &'a str)>) -> String {
+    use pigeon_web::html::esc;
+    let mut o = String::from("<div class=\"block data problems\"><ul>");
+    for (code, message) in items {
+        o.push_str(&format!(
+            "<li><code>{}</code> {}</li>",
+            esc(code),
+            esc(message)
+        ));
+    }
+    o.push_str("</ul></div>");
+    o
 }
 
 /// Every check of a catalogue's schemas: `kit::console::check` and [`check_sources`] for each,

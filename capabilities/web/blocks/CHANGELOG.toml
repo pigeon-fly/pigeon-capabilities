@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.3"
+summary = "A data block's values in words before they are HTML: `data::shown(value, format, now)` gives a `Shown` (text, a time with its milliseconds, a state with its tone, code, a link, or nothing there), `data::resolve(block, answer, now)` a console block as `Resolved`, and `Resolved::html` its markup; `timeline::events` a live timeline's items in words, hidden text `(redacted)`. `format_value`, `render_console` and the data blocks draw from them, the same bytes as before. For a console's client that draws its own (docs/apps.md)."
+
+[[entry]]
 version = "0.5.2"
 summary = "Timeline access (W3): a track, event, span or group takes `access = \"public\" | \"private\"` (another value is `web.blocks.timeline`); an item is private when it, its group or its track is (`Item::private`, `Track::private`). `timeline::public_view` is the timeline without its private tracks and items and the flags only they used, their `redact` texts kept hidden (`Timeline::withheld`); `Value::private`, `timeline::withheld_value()` (the bar alone, for `public_view = \"redact\"`) and `timeline::has_private`. A timeline without `access` parses, draws and serialises as before."
 

@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{Web, remote_binding};
-use crate::console::proposals::approved_here;
+use crate::console::proposals::{Caller, approved_here};
 use crate::console::{Console, Reply, Req, internal};
 use crate::store::{Store, get_json, put_json, update};
 
@@ -306,19 +306,26 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         if self.binding(person, &p).0 != k.binding {
             return Err(("skipped", "it changed after Approve all began".into()));
         }
-        self.approve_kept(&p, &k.binding, person, credential, Some(batch), env)
-            .await
-            .map(|_| ())
-            .map_err(|r| {
-                (
-                    if r.status() == 409 {
-                        "skipped"
-                    } else {
-                        "failed"
-                    },
-                    why(&r),
-                )
-            })
+        self.approve_kept(
+            &p,
+            &k.binding,
+            person,
+            credential,
+            Caller::Batch(batch),
+            env,
+        )
+        .await
+        .map(|_| ())
+        .map_err(|r| {
+            (
+                if r.status() == 409 {
+                    "skipped"
+                } else {
+                    "failed"
+                },
+                why(&r),
+            )
+        })
     }
 
     /// A trusted space's: its decision signed and sent, as Approve with passkey on its card

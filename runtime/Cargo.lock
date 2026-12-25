@@ -1555,6 +1555,7 @@ dependencies = [
  "pigeon-runtime-transport",
  "pigeon-site",
  "pigeon-spaces",
+ "pigeon-spaces-catalogue",
  "pigeon-spaces-federation",
  "pigeon-spaces-host",
  "pigeon-spaces-names",
@@ -1710,7 +1711,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-blocks"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "pigeon-kit",
  "pigeon-web",

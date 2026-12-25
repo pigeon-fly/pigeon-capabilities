@@ -439,3 +439,37 @@ fn a_card_goes_to_the_newest_devices_alone() {
     push(&site, &fake, card("00aa", "v1:aa"), NOW);
     assert_eq!(fake.sent.borrow().len(), MAX_DEVICES);
 }
+
+/// The app signed in from the owner's own session carries that session's person, so its
+/// device is one a card is sent to; ended, it is not.
+#[test]
+fn a_device_of_an_app_the_owner_signed_in_is_sent_the_card() {
+    let mut cfg = with_app(APP);
+    cfg.record_text = cfg
+        .record_text
+        .replace("push = true", "push = true\nsign_in = true");
+    let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
+    let console = Console::new(&cfg, &site, &mail, &api);
+    let session = super::apps::signed_in(&console);
+    assert_eq!(session.person, OWNER);
+    let app = super::apps::sign_in(&console, &session);
+    let bearer = format!("Bearer {}", app.access);
+    let body = serde_json::to_vec(&json!({"token": TOKEN_A, "environment": "production"})).unwrap();
+    let req = Req {
+        authorization: Some(&bearer),
+        ..proposer_post("/_pigeon/app/v1/devices", &body)
+    };
+    let who = block(console.who(&req, NOW));
+    assert_eq!(
+        reply_of(block(console.route(&who, &req, &env())).ok_or_else(|| Reply::error(404, "none"))),
+        (200, json!({"ok": {"registered": true}}))
+    );
+    let fake = Fake::default();
+    push(&site, &fake, card("00aa", "v1:aa"), NOW);
+    assert_eq!(fake.sent_to(TOKEN_A), 1);
+
+    block(console.end_client(&app.client)).unwrap();
+    assert!(site.keys(DEVICES).is_empty());
+    push(&site, &fake, card("00bb", "v1:bb"), NOW);
+    assert_eq!(fake.sent_to(TOKEN_A), 1);
+}

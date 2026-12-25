@@ -1,4 +1,4 @@
-//! Repository tasks: `cargo xtask check | graph | new | record | release`. See README.md.
+//! Repository tasks: `cargo xtask check | graph | new | record | release | swift`. See README.md.
 #![forbid(unsafe_code)]
 // A dev tool: it reads files, runs cargo and git, and prints.
 #![allow(
@@ -14,6 +14,7 @@ mod independence;
 mod new;
 mod record;
 mod release;
+mod swift;
 mod workspace;
 
 use std::path::{Path, PathBuf};
@@ -25,12 +26,14 @@ const USAGE: &str = "\
 usage: cargo xtask <task>
 
   check                          names, files, string errors, banned crates, layers, folders,
-                                 the old platform's names
+                                 the old platform's names, the generated Swift
   graph [--dot]                  crates, layers and edges; fails on a breach or a cycle
   new <path> [--summary <text>]  scaffold a crate at kit/<name> or capabilities/<domain>/...
   record [--check] [--account-ids] <file>...
                                  scrub fixtures: emails, host names (and account ids)
-  release [--stand-up]           print the release plan; tag only with --stand-up";
+  release [--stand-up]           print the release plan; tag only with --stand-up
+  swift [--check]                write the app's Swift types and colours from the console's
+                                 contract, or say they are not up to date";
 
 /// The repository's root (xtask's parent).
 pub fn root() -> PathBuf {
@@ -54,6 +57,7 @@ fn main() -> ExitCode {
         "new" => new::run(&root, rest),
         "record" => record::run(&root, rest),
         "release" => release::run(&root, rest.iter().any(|a| a == "--stand-up")),
+        "swift" => swift::run(&root, rest.iter().any(|a| a == "--check")),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
             return ExitCode::SUCCESS;

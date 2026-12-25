@@ -29,6 +29,9 @@
 //! Its import runs are read, stopped, abandoned and proposed from an approver's console
 //! (`federation::runs`, plan.md F3).
 //!
+//! A person's app signs in with OAuth ([`oauth`], docs/apps.md), reads the console's contract
+//! and answers cards with a fresh passkey ([`contract`]); it reaches no other route.
+//!
 //! State is JSON under `_pigeon/console/` in the data bucket (before `[buckets]`, the site
 //! bucket; [`crate::store`]): challenges
 //! (one use, five minutes), sessions (12 hours, kept by the hash of their id), passkeys,
@@ -37,12 +40,14 @@
 //! by the bootstrap and only replaced conditionally).
 
 pub mod auth;
+pub mod contract;
 pub mod domains;
 pub mod git;
 pub mod grants;
 pub mod imports;
 pub mod index;
 pub mod land;
+pub mod oauth;
 pub mod page;
 pub mod proposals;
 pub mod push;
@@ -109,6 +114,9 @@ pub struct Config {
     pub page: Option<String>,
     /// The route table's digest (`/_pigeon/version`'s `routes`), for the status read.
     pub routes: String,
+    /// The route table itself, not compiled: what a panel's read is given as `$table`
+    /// ([`contract`]). None when it does not make one.
+    pub table: Option<pigeon_web_routes::Table>,
 }
 
 impl Config {
@@ -155,6 +163,7 @@ impl Config {
                 .routes()
                 .and_then(|r| r.digest())
                 .map_err(|p| p.to_string())?,
+            table: contract::table(space),
         })
     }
 
@@ -488,7 +497,12 @@ pub(crate) fn internal(e: impl std::fmt::Display) -> Reply {
 
 impl<S: Store, H: Http> Console<'_, S, H> {
     /// Who the request comes from: a session, a proposer key, or nobody.
+    /// An app's token says so by its prefix, and is an app or nobody: never the session of a
+    /// cookie beside it, which may do more.
     pub async fn who(&self, req: &Req<'_>, now_ms: i64) -> Who {
+        if let Some(token) = bearer(req.authorization).filter(|t| oauth::is_app_token(t)) {
+            return self.app_of(token, now_ms).await.unwrap_or(Who::Nobody);
+        }
         if let Some(v) = cookie_value(req.cookie)
             && let Some(s) = self.session_of(v, now_ms).await
         {
@@ -509,9 +523,17 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let path = req.bare();
         let get = req.method == "GET" || req.method == "HEAD";
         let post = req.method == "POST";
+        // An app's sign-in and the contract (docs/apps.md): none of it on a headless console,
+        // nor without `sign_in` for anyone but the owner.
+        if let Some(r) = self.oauth_route(who, req, env).await {
+            return Some(r);
+        }
+        if let Some(r) = self.contract_route(who, req, env).await {
+            return Some(r);
+        }
         match who {
             Who::Nobody => None,
-            // An app reaches only the contract's routes (docs/apps.md).
+            // An app reaches the contract and nothing else.
             Who::App { .. } => None,
             Who::Proposer { id } => self.proposer_route(id, req, env).await,
             Who::Owner(session) => {
@@ -590,6 +612,12 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     ),
                     (grants::GRANT_FINISH, _, true) => Some(
                         self.grant_finish(session, req, env)
+                            .await
+                            .unwrap_or_else(|r| r),
+                    ),
+                    // Ending an app's sign-in only narrows: signed in is enough.
+                    (oauth::APP_REVOKE, _, true) => Some(
+                        self.app_revoke(session, req, env)
                             .await
                             .unwrap_or_else(|r| r),
                     ),

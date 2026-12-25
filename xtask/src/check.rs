@@ -78,6 +78,7 @@ pub fn run(root: &Path) -> Result<Problems, Problems> {
     out.extend(runtime(root));
     out.extend(kit_codes());
     out.extend(crate::independence::run(root));
+    out.extend(crate::swift::run(root, true).unwrap_or_else(|p| p));
     if !out.has_errors() {
         println!(
             "check: {} crates, {} components, no errors",

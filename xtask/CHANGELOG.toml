@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.2"
+summary = "swift: the app's Swift types and colours, written from the console's contract as data (web.console's `contract.toml`) into the iOS template's `Generated/`; `--check`, which `check` runs, says which file is not up to date (`xtask.swift`)."
+
+[[entry]]
 version = "0.1.1"
 summary = "check: the old platform stays out (xtask.independence): no tracked text file names it."
 

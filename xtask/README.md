@@ -38,5 +38,12 @@ root and is left out of the wasm build (`--exclude xtask`).
 - `release [--stand-up]`: prints the release plan (component, version, tag, whether the tag
   exists). It refuses to tag unless `--stand-up` (once, when the repository stands up); then
   it tags locally and never pushes.
+- `swift [--check]`: writes `Contract.swift` and `Tokens.swift` into
+  `capabilities/apps/templates/ios/app/Pigeon/Generated/`, from
+  `capabilities/web/console/contract.toml`: the console's contract as data (its shapes, the
+  tones, the block types) and its look (colours light and dark, radii, spaces). `web.console`'s
+  tests hold that file to its Rust types and its style sheet, so the Swift cannot drift from
+  either. `--check`, which `check` runs, changes nothing and names a file that is not up to
+  date (`xtask.swift`).
 
 Every task prints problems in the CLI form and exits non-zero if there are errors.
