@@ -34,6 +34,7 @@
 //! against small traits so they run natively in tests; `runtime` (wasm32 only) binds them to
 //! workers-rs.
 
+pub mod apps;
 pub mod console;
 pub mod copy;
 pub mod dehydrate;

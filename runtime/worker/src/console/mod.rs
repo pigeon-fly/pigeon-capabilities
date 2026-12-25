@@ -506,6 +506,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let post = req.method == "POST";
         match who {
             Who::Nobody => None,
+            // An app reaches only the contract's routes (docs/apps.md).
+            Who::App { .. } => None,
             Who::Proposer { id } => self.proposer_route(id, req, env).await,
             Who::Owner(session) => {
                 let page = self.page?;

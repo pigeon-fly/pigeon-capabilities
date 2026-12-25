@@ -1047,7 +1047,7 @@ pub const SKIP_OVER_FITS_S: u64 = 600;
 /// before a large object was staged.
 pub fn large_read_rate(t: &Timings) -> Option<f64> {
     let e = t.effects.get("stage_large")?;
-    (e.ms > 0 && e.bytes > 0).then(|| e.bytes as f64 * 1000.0 / e.ms as f64)
+    (e.ms > 0 && e.bytes > 0).then_some(e.bytes as f64 * 1000.0 / e.ms as f64)
 }
 
 /// The `skip_over`, in MiB, whose objects are read in [`SKIP_OVER_FITS_S`] at `rate` bytes

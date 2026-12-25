@@ -63,6 +63,7 @@ pub const AREAS: &[Area] = &[
     area("models", "Models"),
     area("agents", "Agents"),
     area("cloud", "Cloud"),
+    area("apps", "Apps"),
     area("architecture", "Architecture"),
     area("identity", "Access"),
     area("policy", "Policy"),

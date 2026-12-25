@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "The `apps` area: a space's own apps (docs/apps.md). Additive."
+
+[[entry]]
 version = "0.1.0"
 summary = "ConsoleSchema, panels, data blocks and secret slots; parse from console.toml; check against the declaration."

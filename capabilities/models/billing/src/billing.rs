@@ -344,7 +344,7 @@ pub fn reconcile(
             let a_tok = num(&a["tokens"]["uncached_input"]) + num(&a["tokens"]["output"]);
             a_total += a_usd;
             let diff = a_usd - g_usd;
-            let ratio = (a_tok > 0.0 && g_tok > 0.0).then(|| a_tok / g_tok);
+            let ratio = (a_tok > 0.0 && g_tok > 0.0).then_some(a_tok / g_tok);
             let agree = ratio.is_some_and(|r| (r - 1.0).abs() <= TOKEN_TOLERANCE);
             let status = if diff.abs() <= MATCH_FLOOR_USD.max(MATCH_SHARE * a_usd) {
                 "match"

@@ -221,6 +221,9 @@ pub enum Who {
     Owner(SessionRecord),
     /// The command line, with a proposer key: it may stage, propose and read the snapshot.
     Proposer { id: String },
+    /// A person's app, signed in with OAuth (docs/apps.md): one client per install. It reads
+    /// the contract and answers cards with a fresh passkey. It never proposes or stages.
+    App { person: String, client: String },
 }
 
 impl Who {
