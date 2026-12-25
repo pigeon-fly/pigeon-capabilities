@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.14"
+summary = "Runtime 0.21.14: built with `web.console` 0.11.7, whose secret slots include a `${NAME}` in a table or an array of a selection's options, so `buckets.dehydrate`'s keys (named in `[[options.keys]]` rows) are set with `pigeon secret set` and listed in the status."
+
+[[entry]]
 version = "0.21.13"
 summary = "Runtime 0.21.13: built with `cloud.cloudflare` 0.10.1. The executor's read (the snapshot a proposal is planned against, and the apply's) reads the content bucket's lifecycle whether or not the record selects `buckets.hydrate`: a proposal selecting hydrate again was refused at apply (\"the plan changed since it was made\"), the snapshot on the running record having passed the tidy rules unread."
 

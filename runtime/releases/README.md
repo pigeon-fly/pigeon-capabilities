@@ -352,6 +352,9 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   plans pigeon's tidy rules). A proposal selecting hydrate again planned the tidy rules as
   missing on the running record's read and was refused at apply, whose read on the proposed
   record found them (`cloud.cloudflare` 0.10.1).
+- 0.21.14 plans from 0.19.0 through 0.21.13 and itself (no planning change). A secret slot is
+  a `${NAME}` anywhere in a selection's options, a table or an array too, so `buckets.dehydrate`'s
+  keys in `[[options.keys]]` rows are set with `pigeon secret set` (`web.console` 0.11.7).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -441,3 +444,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.21.11 | `sha256:073bfcff623ba73cc067c1b240069fd685c37974b45f2da65d595fd12d915905` |
 | 0.21.12 | `sha256:681b82e208c89b6b8cad9ba382780211ae562596a21e5df7d356114d479a20df` |
 | 0.21.13 | `sha256:c80fda3c82613710b5de161275b6e47fa7ffb7280a2c15547cfe4b23012421db` |
+| 0.21.14 | `sha256:2df1ea789e5d9438a5c27874786d6bdb94ff410f3d3eb7e4abc81f85ccc66d55` |

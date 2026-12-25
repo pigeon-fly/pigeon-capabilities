@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.11.7"
+summary = "A secret slot is a `${NAME}` anywhere in a selection's options, in a table or an array as well as at the top (`selected_slots`, `slot_selected`): `buckets.dehydrate` names its keys in `[[options.keys]]` rows, and `pigeon secret set buckets.dehydrate DEHYDRATE_READ_KEY_ID` was refused (\"no option of buckets.dehydrate's selection names ...\"). A slot's option is its path, `keys[0].read_key_id`."
+
+[[entry]]
 version = "0.11.6"
 summary = "`host::dehydrate`: the Dehydrate view (`#dehydrate`, one run at `#dehydrate/<run>`) of `buckets.dehydrate` runs: each run's mode, status, counts by class and kept reason, throttles and failures, its rules, a restore's B2 keys; a start form (mode, dry run, shards, minutes) proposing at `DEHYDRATE_START`, Stop (`DEHYDRATE_STOP`), Resume (`DEHYDRATE_RESUME`), the next mode offered once a run ended well (`next_mode`), and a restore's hydrate runs proposed (`DEHYDRATE_RESTORE`); `DEHYDRATE_STATUS` for a proposer key. The page's script reads the view into the run box and posts the buttons. Additive."
 
