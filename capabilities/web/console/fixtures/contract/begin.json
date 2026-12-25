@@ -1,0 +1,11 @@
+{
+  "ok": {
+    "challenge": "c3ludGhldGljLWNoYWxsZW5nZS1mb3ItdGVzdHMtb25seQ",
+    "rp_id": "home-a.example.test",
+    "allow": [
+      "Y3JlZC1h",
+      "Y3JlZC1i"
+    ],
+    "digest": "abababababababababababababababababababababababababababababababab"
+  }
+}

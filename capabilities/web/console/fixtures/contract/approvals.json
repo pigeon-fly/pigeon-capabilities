@@ -1,0 +1,33 @@
+{
+  "ok": {
+    "cards": [
+      {
+        "id": "p-20261204-0958-1a2b",
+        "space": "home-a",
+        "title": "Bring home-a to its record",
+        "lines": [
+          "create r2 bucket home-a-mail",
+          "note nothing is deleted"
+        ],
+        "digest": "abababababababababababababababababababababababababababababababab",
+        "status": "waiting",
+        "asked_by": "laptop",
+        "asked_ms": 1796378340000,
+        "expires_ms": 1796464800000
+      },
+      {
+        "id": "p-20261204-0959-3c4d",
+        "space": "home-a",
+        "title": "Start an import",
+        "lines": [
+          "change up to 1,000 objects"
+        ],
+        "digest": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "status": "waiting",
+        "asked_by": "laptop",
+        "asked_ms": 1796378340000,
+        "expires_ms": 1796464800000
+      }
+    ]
+  }
+}

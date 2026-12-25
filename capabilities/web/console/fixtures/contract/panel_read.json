@@ -1,0 +1,232 @@
+{
+  "ok": {
+    "space": "home-a",
+    "panel": "example/every-block",
+    "at_ms": 1796378400000,
+    "blocks": [
+      {
+        "type": "stat",
+        "label": "Stored",
+        "value": {
+          "text": "1.5 GiB"
+        }
+      },
+      {
+        "type": "status",
+        "label": "Application key",
+        "value": {
+          "text": "expires soon",
+          "tone": "warn"
+        },
+        "detail": {
+          "text": "It expires in 9 days."
+        }
+      },
+      {
+        "type": "table",
+        "columns": [
+          {
+            "label": "From",
+            "numeric": false
+          },
+          {
+            "label": "State",
+            "numeric": false
+          },
+          {
+            "label": "Messages",
+            "numeric": true
+          },
+          {
+            "label": "Started",
+            "numeric": false
+          },
+          {
+            "label": "Page",
+            "numeric": false
+          }
+        ],
+        "rows": [
+          [
+            {
+              "text": "user@example.test",
+              "code": true
+            },
+            {
+              "text": "running",
+              "tone": "info"
+            },
+            {
+              "text": "12,034"
+            },
+            {
+              "text": "12m ago",
+              "at_ms": 1796377680000
+            },
+            {
+              "text": "https://example.test/runs/1",
+              "href": "https://example.test/runs/1"
+            }
+          ],
+          [
+            {
+              "text": "archive",
+              "code": true
+            },
+            {
+              "text": "failed",
+              "tone": "bad"
+            },
+            {
+              "text": "–",
+              "tone": "muted"
+            },
+            {
+              "text": "–",
+              "tone": "muted"
+            },
+            {
+              "text": "/runs/2",
+              "href": "/runs/2"
+            }
+          ],
+          [
+            {
+              "text": "notes",
+              "code": true
+            },
+            {
+              "text": "draft",
+              "tone": "muted"
+            },
+            {
+              "text": "3"
+            },
+            {
+              "text": "–",
+              "tone": "muted"
+            },
+            {
+              "text": "javascript:alert(1)"
+            }
+          ]
+        ],
+        "empty": "Nothing yet."
+      },
+      {
+        "type": "table",
+        "columns": [
+          {
+            "label": "From",
+            "numeric": false
+          }
+        ],
+        "rows": [],
+        "empty": "No imports yet."
+      },
+      {
+        "type": "list",
+        "items": [
+          {
+            "title": {
+              "text": "example.test"
+            },
+            "detail": {
+              "text": "the site and mail"
+            }
+          },
+          {
+            "title": {
+              "text": "example.org"
+            },
+            "detail": {
+              "text": "a redirect"
+            }
+          }
+        ],
+        "empty": "Nothing yet."
+      },
+      {
+        "type": "keyvalue",
+        "rows": [
+          {
+            "label": "Last run",
+            "value": {
+              "text": "2026-12-04 09:48 UTC",
+              "at_ms": 1796377680000
+            }
+          },
+          {
+            "label": "Took",
+            "value": {
+              "text": "1h30m"
+            }
+          },
+          {
+            "label": "Spent",
+            "value": {
+              "text": "$4.50"
+            }
+          },
+          {
+            "label": "Whole",
+            "value": {
+              "text": "yes"
+            }
+          },
+          {
+            "label": "Next",
+            "value": {
+              "text": "–",
+              "tone": "muted"
+            }
+          }
+        ]
+      },
+      {
+        "type": "diff",
+        "before": "title = \"Home\"",
+        "after": "title = \"Home A\""
+      },
+      {
+        "type": "chart",
+        "kind": "bar",
+        "points": [
+          {
+            "x": "2026-12-01",
+            "y": 1.5,
+            "label": "$1.50"
+          },
+          {
+            "x": "2026-12-02",
+            "y": 3.0,
+            "label": "$3.00"
+          }
+        ]
+      },
+      {
+        "type": "timeline",
+        "items": [
+          {
+            "at_ms": 1796342400000,
+            "title": "Imported 12,034 messages",
+            "detail": "from archive"
+          },
+          {
+            "title": "Made",
+            "detail": "Mar 2025"
+          }
+        ]
+      },
+      {
+        "type": "problems",
+        "items": [
+          {
+            "code": "web.console.read",
+            "message": "the console does not read example.other in home-a"
+          }
+        ]
+      }
+    ]
+  }
+}

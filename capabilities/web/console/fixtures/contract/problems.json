@@ -1,0 +1,12 @@
+{
+  "problems": [
+    {
+      "code": "web.console.read",
+      "message": "the console does not read example.other in home-a"
+    },
+    {
+      "code": "web.console.sign_in",
+      "message": "Sign in again."
+    }
+  ]
+}
