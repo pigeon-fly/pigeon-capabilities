@@ -45,6 +45,7 @@ pub mod index;
 pub mod land;
 pub mod page;
 pub mod proposals;
+pub mod push;
 pub mod pushes;
 pub mod reads;
 pub mod run;
@@ -250,6 +251,9 @@ pub struct Console<'a, S, H> {
     /// Orders for the `Importer` made by this request or alarm, for its maker to send
     /// ([`imports`]).
     pub imports: std::cell::RefCell<Vec<imports::Order>>,
+    /// The proposals this request filed for the owner's passkey, for its maker to push to the
+    /// owner's devices once it has answered ([`push`]).
+    pub waiting: std::cell::RefCell<Vec<push::Waiting>>,
     /// The content bucket, when bound: the imports' blobs and run files. `DATA`, or `CONTENT`
     /// when the settings name one (plan.md B10).
     pub content: Option<&'a S>,
@@ -295,6 +299,7 @@ impl<'a, S, H> Console<'a, S, H> {
             read_now: Default::default(),
             wake_copies: Default::default(),
             imports: Default::default(),
+            waiting: Default::default(),
             content: None,
             imported: Vec::new(),
             http,

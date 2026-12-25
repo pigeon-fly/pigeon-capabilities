@@ -397,6 +397,7 @@ dependencies = [
  "ff",
  "generic-array",
  "group",
+ "pkcs8",
  "rand_core 0.6.4",
  "sec1",
  "subtle",
@@ -1112,6 +1113,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-cloud-apns"
+version = "0.1.1"
+dependencies = [
+ "base64 0.22.1",
+ "p256",
+ "pigeon-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-cloud-cloudflare"
 version = "0.10.1"
 dependencies = [
@@ -1525,6 +1537,7 @@ dependencies = [
  "pigeon-buckets-import",
  "pigeon-buckets-read",
  "pigeon-buckets-s3",
+ "pigeon-cloud-apns",
  "pigeon-cloud-cloudflare",
  "pigeon-cloud-tokens",
  "pigeon-content",
@@ -1777,6 +1790,16 @@ name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
+
+[[package]]
+name = "pkcs8"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f950b2377845cebe5cf8b5165cb3cc1a5e0fa5cfa3e1f7f55707d8fd82e0a7b7"
+dependencies = [
+ "der",
+ "spki",
+]
 
 [[package]]
 name = "pollster"
@@ -2291,6 +2314,15 @@ checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "spki"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d91ed6c858b01f942cd56b37a94b3e0a1798290327d1236e4d9cf4eaca44d29d"
+dependencies = [
+ "der",
 ]
 
 [[package]]
