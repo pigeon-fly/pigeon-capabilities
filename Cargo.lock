@@ -411,6 +411,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-apps"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "pigeon-apps-apple"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "p256",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "pigeon-apps-publish"
+version = "0.1.0"
+dependencies = [
+ "pigeon-apps",
+ "pigeon-apps-apple",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-architecture-check"
 version = "0.1.0"
 dependencies = [
@@ -582,8 +618,9 @@ dependencies = [
 
 [[package]]
 name = "pigeon-ci-buildkite"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
+ "base64",
  "pigeon-kit",
  "pigeon-kit-testing",
  "serde",
@@ -615,7 +652,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cloud-cloudflare"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "base64",
  "hex",
@@ -1262,8 +1299,9 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-host"
-version = "0.8.4"
+version = "0.8.5"
 dependencies = [
+ "pigeon-apps-publish",
  "pigeon-buckets-dehydrate",
  "pigeon-buckets-export",
  "pigeon-buckets-hydrate",
@@ -1429,6 +1467,7 @@ dependencies = [
  "p256",
  "pigeon-approvals",
  "pigeon-approvals-audit",
+ "pigeon-apps-publish",
  "pigeon-content-manifest",
  "pigeon-identity-membership",
  "pigeon-identity-oauth",

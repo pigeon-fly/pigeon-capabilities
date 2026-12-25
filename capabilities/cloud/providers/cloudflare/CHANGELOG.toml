@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.10.2"
+summary = "`MADE_SECRETS`: the Worker secrets the runtime makes for itself, `APPLE_DIST_KEY` first (`apps.publish`'s distribution key). `PutSecret` sets them; `check_secret_name` refuses them, so no person enters one, no selection's slot is one, and `DeleteSecret` never clears one. Additive."
+
+[[entry]]
 version = "0.10.1"
 summary = "The read reads the content bucket's lifecycle (pigeon's tidy rules) whether or not the record selects `buckets.hydrate`. A proposal is planned against a read made on the running record, the apply against one made on the proposed record: a proposal that selected hydrate again planned the tidy rules as missing, the apply found them still there, and the run was refused (\"the plan changed since it was made\"). Found at damp-jazz selecting `buckets.dehydrate` with `buckets.hydrate` again. A space that does not hydrate plans as before: only hydrate plans the rules."
 

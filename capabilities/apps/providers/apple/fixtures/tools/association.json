@@ -1,0 +1,33 @@
+{
+  "summary": "The app's passkeys and the sign-in's callback, nothing else of the site.",
+  "tool": "association",
+  "input": {
+    "team_id": "0000000000",
+    "bundle_id": "test.example.app"
+  },
+  "expect": {
+    "output": {
+      "file": {
+        "applinks": {
+          "details": [
+            {
+              "appIDs": [
+                "0000000000.test.example.app"
+              ],
+              "components": [
+                {
+                  "/": "/_pigeon/oauth/callback"
+                }
+              ]
+            }
+          ]
+        },
+        "webcredentials": {
+          "apps": [
+            "0000000000.test.example.app"
+          ]
+        }
+      }
+    }
+  }
+}

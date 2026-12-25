@@ -37,7 +37,7 @@ recovered: revoke it and make another.
 | 2.1 | Make or choose an organization with **hosted macOS agents**, and a hosted macOS queue whose image has **Xcode 26**. | The queue shows that image. Hosted Mac minutes cost money: look at the plan and its limits. | Delete the queue. |
 | 2.2 | Make a **pipeline** (`ios-release` here) in the cluster of that queue. Its repository is this public one, over https, so it needs no deploy key. Its one step runs on that queue and uploads the steps kept in the repository: `buildkite-agent pipeline upload capabilities/apps/templates/ios/ci/pipeline.yml`. | The settings show the https address and that step. | Delete the pipeline. |
 | 2.3 | Leave its triggers off (pushes, pull requests, schedules): only the Worker starts a build. Put no secret in its settings; it needs none. | A push here starts nothing. | |
-| 2.4 | Make an **API access token** for that organization alone, with the scope **`write_builds`** and no other. | The token's page shows one organization and one scope. | Revoke it: no new release starts. |
+| 2.4 | Make an **API access token** for that organization alone, with the scopes **`write_builds`** and **`read_builds`** and no other. The Worker reads builds to find one whose answer was lost, and to notice one that died. | The token's page shows one organization and two scopes. | Revoke it: no new release starts. |
 
 The build gets the signing key from the Worker, once a release, by proving which build it is.
 Whoever may edit the pipeline can change what runs before that, so keep its editors to yourself.
@@ -100,7 +100,7 @@ A certificate lasts a year: do this part again before it ends.
 
 | # | Do | Check | Undo |
 |---|---|---|---|
-| 6.1 | Choose a commit of **this** repository, all 40 characters, that is pushed and that you have reason to trust: its code is what is built and signed. | It is on GitHub. | |
+| 6.1 | Choose a commit of **this** repository, all 40 characters, that is on `main` there and that you have reason to trust: its code is what is built and signed. | It is on GitHub. | |
 | 6.2 | `pigeon app propose --source <sha>`. | The card shows that commit, the version and the icon's hash. | Reject the card. |
 | 6.3 | Approve it with your passkey. | `pigeon app status` moves through `queued`, `building`, `signing`, `uploading` and `processing` to `ready`; Buildkite shows one build of that commit. | Cancel the build in Buildkite: a release that stops moving is `failed` after 2 hours. |
 | 6.4 | In App Store Connect, TestFlight: make an **internal group**, add yourself, and give it the build. Answer the encryption question if it asks. | The build is listed for the group. | Expire the build, or remove the group. |

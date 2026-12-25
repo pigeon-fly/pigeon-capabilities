@@ -414,19 +414,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         .await
     }
 
-    /// Sets `value` as the Worker's secret `name` within this request: held in memory by its
-    /// SHA-256 for the executor's one job, and dropped with it. What is kept, answered and
-    /// audited names the slot, never the value; a reason that would repeat it says
-    /// `[secret]` instead.
-    async fn set_secret(
-        &self,
-        env: &Env,
-        capability: &str,
-        name: &str,
-        value: &str,
-        person: &str,
-        actor: &str,
-    ) -> Result<Reply, Reply> {
+    /// Puts `value` as the Worker's secret `name`: held in memory by its SHA-256 for the
+    /// executor's one job, on a token minted for it alone, and dropped with it. A reason that
+    /// would repeat the value says `[secret]` instead.
+    async fn put_secret(&self, env: &Env, name: &str, value: &str) -> Outcome {
         let value = trimmed(value);
         let sha256 = sha256_hex(value.as_bytes());
         let mut held = pigeon_runtime_transport::Memory::default();
@@ -456,6 +447,39 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         });
         scrub(&mut o, value);
         self.record_tokens(&o.tokens).await;
+        o
+    }
+
+    /// Puts a secret the runtime made itself (`MADE_SECRETS`: an app's distribution key). It is
+    /// no slot: nothing marks it set, and its maker keeps the audit.
+    pub(crate) async fn put_made_secret(
+        &self,
+        env: &Env,
+        name: &str,
+        value: &str,
+    ) -> Result<(), String> {
+        let o = self.put_secret(env, name, value).await;
+        if o.status == RunStatus::Applied {
+            return Ok(());
+        }
+        Err(format!(
+            "{name} was not kept: {}",
+            o.reason.as_deref().unwrap_or("the run failed")
+        ))
+    }
+
+    /// Sets `value` as the Worker's secret `name` within this request ([`Console::put_secret`]).
+    /// What is kept, answered and audited names the slot, never the value.
+    async fn set_secret(
+        &self,
+        env: &Env,
+        capability: &str,
+        name: &str,
+        value: &str,
+        person: &str,
+        actor: &str,
+    ) -> Result<Reply, Reply> {
+        let o = self.put_secret(env, name, value).await;
         let set = o.status == RunStatus::Applied;
         if set {
             put_json(

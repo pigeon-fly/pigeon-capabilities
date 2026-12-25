@@ -23,6 +23,7 @@ use pigeon_kit::{Env, Machine, Problem, Problems, Step};
 use pigeon_spaces_names::lend::{Lender, SECRET};
 use pigeon_spaces_plan::host::run::{check_staged, content_type};
 
+pub mod apps;
 pub mod buckets;
 pub mod console;
 pub mod copies;

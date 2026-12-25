@@ -1,10 +1,13 @@
 //! ci.buildkite: Buildkite as a CI connector. What pigeon needs in Buildkite (a cluster, hosted
 //! queues, one pipeline, the webhook to the CI gateway and the MCP portal server), compared with
-//! what is there as a plan of steps ([`setup`]), and the iOS pipelines' steps ([`ios`]). Pure:
-//! the host calls Buildkite's API and applies the plan.
+//! what is there as a plan of steps ([`setup`]), the iOS pipelines' steps ([`ios`]), a build
+//! asked for ([`builds`]) and the checks on a job's identity token ([`oidc`]). Pure: the host
+//! calls Buildkite's API, checks signatures and applies the plan.
 #![forbid(unsafe_code)]
 
+pub mod builds;
 pub mod ios;
+pub mod oidc;
 pub mod setup;
 
 use pigeon_kit::declare::{Effect, code, write};
@@ -21,6 +24,10 @@ pub mod codes {
     pub const OFF: Code = Code::new("ci.buildkite.off");
     /// A pipeline breaks a rule.
     pub const PIPELINE: Code = Code::new("ci.buildkite.pipeline");
+    /// A build could not be asked for or read.
+    pub const BUILD: Code = Code::new("ci.buildkite.build");
+    /// A job's identity token is not the build's.
+    pub const TOKEN: Code = Code::new("ci.buildkite.token");
 }
 
 /// What `ci.buildkite` is: its tools, writes and problems.
@@ -70,6 +77,8 @@ pub fn declaration() -> Declaration {
     )
     .problem(code(codes::OFF).summary("the iOS pipelines are off"))
     .problem(code(codes::PIPELINE).summary("a pipeline breaks a rule"))
+    .problem(code(codes::BUILD).summary("a build could not be asked for, or its answer does not read"))
+    .problem(code(codes::TOKEN).summary("a job's identity token is not from the build expected"))
     .placement(Placement::Inline)
 }
 

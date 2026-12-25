@@ -475,6 +475,7 @@ pub fn proposer_path(path: &str) -> bool {
             | COPY_COMPARE
             | git::TOKEN_PATH
             | land::LAND_PATH
+            | crate::apps::STATUS
     ) || reads::PATHS.contains(&path)
         || crate::export::ROUTES.contains(&path)
         || crate::dehydrate::ROUTES.contains(&path)
@@ -721,6 +722,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let r = match (path, get, post) {
             ("/_pigeon/console/account", true, _) => self.snapshot_reply().await,
             (STATUS, true, _) => self.status_reply(env.now_ms).await,
+            (crate::apps::STATUS, true, _) => self.apps_status().await,
             ("/_pigeon/stage/missing", _, true) => self.stage_missing(req).await,
             (p, _, true)
                 if p.strip_prefix('/')

@@ -1,0 +1,6 @@
+{
+  "summary": "One more than the highest of the two.",
+  "tool": "next_build_number",
+  "input": {"theirs": 41, "ours": 7},
+  "expect": {"output": {"build_number": 42}}
+}

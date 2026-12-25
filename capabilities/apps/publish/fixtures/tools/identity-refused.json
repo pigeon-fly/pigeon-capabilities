@@ -1,0 +1,20 @@
+{
+  "summary": "A team that is not one.",
+  "tool": "identity",
+  "input": {
+    "job": {
+      "space": "home-a",
+      "run": "20261225-identity-0a1b2c",
+      "bundle_id": "test.example.app",
+      "team_id": "x",
+      "name": "Example",
+      "sign_in": false,
+      "push": false
+    }
+  },
+  "expect": {
+    "problems": [
+      "apps.publish.job"
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "summary": "The least app.toml says, with the default accent.",
+  "tool": "check",
+  "input": {"text": "name = \"Example\"\nversion = \"0.1.0\"\nicon = \"app/icon.png\"\n"},
+  "expect": {"output": {"app": {"name": "Example", "version": "0.1.0", "icon": "app/icon.png", "accent": "#3366ff"}}}
+}

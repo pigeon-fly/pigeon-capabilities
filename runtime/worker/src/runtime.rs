@@ -1575,6 +1575,58 @@ async fn console_answer<'c>(
     })
 }
 
+/// A release's job (docs/apps.md): proven first, by the builder's own token for the build this
+/// Worker made, and only then is its body read. Anything else is the one refusal, after the
+/// floor; why is logged.
+async fn apps_job(
+    mut req: Request,
+    env: &Env,
+    s: &Served,
+    cfg: &console::Config,
+    host: &str,
+    path: &str,
+    arrived: i64,
+) -> Result<Response> {
+    let headers = req.headers().clone();
+    let header = |name: &str| headers.get(name).ok().flatten();
+    let method = req.method().to_string().to_ascii_uppercase();
+    let (authorization, release, sha256) = (
+        header("authorization"),
+        header("x-pigeon-release"),
+        header("x-pigeon-sha256"),
+    );
+    let call = crate::apps::job::Call {
+        method: &method,
+        host,
+        path,
+        authorization: authorization.as_deref(),
+        release: release.as_deref(),
+        sha256: sha256.as_deref(),
+        length: header("content-length").and_then(|n| n.parse().ok()),
+    };
+    let stores = Stores::of(env, s)?;
+    let console = console_of(cfg, env, &stores);
+    let io = crate::apps::host::Host(env);
+    let answered = match console.prove(&call, &io, now_ms()).await {
+        Ok(proven) => {
+            let body = req.bytes().await.unwrap_or_default();
+            let done = console.job(&proven, &call, body, &io, &kit_env()?).await;
+            if console.take_wake_copies() {
+                tell_executor(env, s, "wake", None).await;
+            }
+            done
+        }
+        Err(why) => Err(why),
+    };
+    match answered {
+        Ok(v) => reply(&Reply::json(200, v), false),
+        Err(why) => {
+            worker::console_log!("app job refused: {why}");
+            refuse(arrived).await
+        }
+    }
+}
+
 /// The console on a lender's own name: the sign-in page and its assets at `/_pigeon/gate/`, as
 /// on every name; then what [`console_answer`] answers; everything else refused, after the
 /// floor. A headless console answers only federation's and a proposer's paths; the rest,
@@ -1591,6 +1643,9 @@ async fn lender_console(
     ctx: &Context,
     arrived: i64,
 ) -> Result<Response> {
+    if crate::apps::job::is_path(path) {
+        return apps_job(req, env, s, cfg, host, path, arrived).await;
+    }
     let headers = req.headers().clone();
     let header = |name: &str| headers.get(name).ok().flatten();
     let method = req.method().to_string().to_ascii_uppercase();
@@ -1645,6 +1700,9 @@ async fn own_lease(
     ctx: &Context,
     arrived: i64,
 ) -> Result<Response> {
+    if crate::apps::job::is_path(path) {
+        return apps_job(req, env, s, cfg, host, path, arrived).await;
+    }
     let headers = req.headers().clone();
     let header = |name: &str| headers.get(name).ok().flatten();
     let method = req.method().to_string().to_ascii_uppercase();
@@ -2102,6 +2160,18 @@ impl worker::DurableObject for Executor {
         }
         if tick.under_way {
             next = next.min(now_ms() + IMPORT_WATCH_MS);
+        }
+        // The space's own app (`crate::apps`): its signing identity and its release, stepped
+        // when their time comes. Making the key restarts this object: the run goes on from its
+        // record.
+        let tick = console
+            .apps(&kit, &crate::apps::host::Host(&self.env))
+            .await;
+        for line in &tick.said {
+            worker::console_log!("executor: {line}");
+        }
+        if let Some(w) = tick.wake_ms {
+            next = next.min(w.max(now_ms()));
         }
         if s.space.settings.registry.is_some() {
             let kept = crate::delegations::read(&stores.state)

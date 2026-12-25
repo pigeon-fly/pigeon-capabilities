@@ -1423,3 +1423,42 @@ audit = "space-audit""#,
     );
     assert_eq!(got.read.account.state("tidy:space-data"), "tidy");
 }
+
+/// A secret the runtime makes for itself is put by its run, and no person enters or clears it.
+#[test]
+fn a_made_secret_is_put_and_never_entered_or_cleared() {
+    use super::executor::MADE_SECRETS;
+    let acct = format!("/accounts/{ACCOUNT}");
+    for name in MADE_SECRETS {
+        assert!(check_secret_name(name).is_err(), "{name}");
+        let mut w = World::before();
+        w.mints = [("tok-secret".to_owned(), "secret".to_owned())].into();
+        w.answers.insert(
+            format!("DELETE {acct}/tokens/tok-secret"),
+            ok(json!({"id": "tok-secret"})),
+        );
+        let out = drive(
+            PutSecret {
+                executor: executor(),
+                name: (*name).into(),
+                sha256: w.stage(b"v".to_vec()),
+            },
+            &mut |e| w.answer(e),
+        )
+        .result
+        .unwrap();
+        assert_eq!(out.status, Status::Applied, "{:?}", out.reason);
+        let mut w = World::before();
+        let out = drive(
+            DeleteSecret {
+                executor: executor(),
+                name: (*name).into(),
+            },
+            &mut |e| w.answer(e),
+        )
+        .result
+        .unwrap();
+        assert_eq!(out.status, Status::Refused);
+        assert!(w.transcript.is_empty());
+    }
+}

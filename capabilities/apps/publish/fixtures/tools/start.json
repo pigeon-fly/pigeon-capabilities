@@ -1,0 +1,36 @@
+{
+  "summary": "A release is one subject, addressed to the space.",
+  "tool": "start",
+  "input": {
+    "job": {
+      "space": "home-a",
+      "release": "20261225-app-0a1b2c",
+      "bundle_id": "test.example.app",
+      "team_id": "0000000000",
+      "buildkite_org": "example",
+      "buildkite_pipeline": "ios-release",
+      "sign_in": false,
+      "push": false,
+      "name": "Example",
+      "version": "0.1.0",
+      "accent": "#3366ff",
+      "icon_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "source": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "expect": {
+    "output": {
+      "subjects": [
+        {
+          "to": {
+            "space": {
+              "id": "home-a"
+            },
+            "capability": "apps.publish",
+            "tool": "start"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -42,6 +42,8 @@ pub const EXPORT: &str = "buckets.export";
 /// a locked Backblaze B2 copy (0.8.4): its runs step in the importer's object over the content
 /// index the hydrations keep, so it is selected beside `buckets.hydrate`.
 pub const DEHYDRATE: &str = "buckets.dehydrate";
+/// The component that releases the space's own iOS app (0.8.5).
+pub const APPS: &str = "apps.publish";
 
 /// Capabilities renamed: a record that still selects one under its former name, at a pin
 /// that allows a version from before the rename, is refused with the migration
@@ -72,6 +74,8 @@ pub const LINKED_PARTS: &[&str] = &[
     "buckets",
     "buckets.s3",
     "content.dehydrate",
+    "apps",
+    "apps.apple",
 ];
 
 /// `site` depends on `web.console` for its `console` variant. The runtime builds only the
@@ -118,6 +122,8 @@ pub mod codes {
     pub const CONSOLE_HOST: Code = Code::new("spaces.host.console_host");
     /// A `[[moved]]` row does not hold.
     pub const MOVED: Code = Code::new("spaces.host.moved");
+    /// A selection of `apps.publish` lacks what its releases need of the host.
+    pub const APPS: Code = Code::new("spaces.host.apps");
 
     pub const ALL: &[(Code, &str)] = &[
         (
@@ -179,6 +185,10 @@ pub mod codes {
              `console_host_scripts` does not name.",
         ),
         (MOVED, "A `[[moved]]` row does not hold."),
+        (
+            APPS,
+            "A selection of `apps.publish` lacks what its releases need of the host.",
+        ),
     ];
 }
 
@@ -213,6 +223,7 @@ pub const RESERVED_SECRETS: &[&str] = &[
     "MAIL",
     "EXECUTOR",
     "IMPORTER",
+    "APPLE_DIST_KEY",
 ];
 
 /// A secret's name as an option holds it: `${NAME}`, `NAME` of `A-Z` and `_` (as `spaces.core`'s
@@ -896,6 +907,7 @@ pub fn validate(record: &Record, settings: &HostSettings) -> Problems {
     out.extend(hydrate_problems(record, settings));
     out.extend(export_problems(record, settings));
     out.extend(dehydrate_problems(record, settings));
+    out.extend(apps_problems(record, settings));
     out.extend(renamed_problems(record));
     out
 }
@@ -939,14 +951,22 @@ pub fn renamed_problems(record: &Record) -> Problems {
 /// `buckets.export`'s (its Backblaze B2 write key), named, never filled.
 pub const SECRET_SELECTIONS: &[&str] = &[HYDRATE, "buckets.import", "buckets.export"];
 
+/// The options of an `apps.publish` selection that name a Worker secret (0.8.5): App Store
+/// Connect's key, the builder's token and the push key. Named, never filled.
+pub const APPS_SECRETS: &[&str] = &["asc_key", "buildkite_token", "apns_key"];
+
 /// The options of those selections that name secrets, taken out of the record.
 fn take_secrets(record: &mut Record) -> Vec<(String, String, Value)> {
     let mut out = Vec::new();
-    for name in SECRET_SELECTIONS {
+    let named = SECRET_SELECTIONS
+        .iter()
+        .map(|n| (n, HYDRATE_SECRETS))
+        .chain([(&APPS, APPS_SECRETS)]);
+    for (name, options) in named {
         let Some(sel) = record.capabilities.get_mut(*name) else {
             continue;
         };
-        for k in HYDRATE_SECRETS {
+        for k in options {
             if let Some(v) = sel.options.remove(*k) {
                 out.push(((*name).to_owned(), (*k).to_owned(), v));
             }
@@ -1092,6 +1112,51 @@ pub fn export_problems(record: &Record, settings: &HostSettings) -> Problems {
             )
             .at_path(at),
         );
+    }
+    out
+}
+
+/// What a selection of `apps.publish` needs of its host (0.8.5): a console whose executor runs
+/// approved releases, and secrets with names of their own, none the Worker's. What each option
+/// is for is the capability's to check (`apps.publish::Settings`).
+pub fn apps_problems(record: &Record, settings: &HostSettings) -> Problems {
+    let mut out = Problems::new();
+    let Some(sel) = record.selection(APPS) else {
+        return out;
+    };
+    let mut err = |m: String| {
+        out.push(Problem::error(codes::APPS, m).at_path(format!("capabilities.{APPS}")));
+    };
+    if !settings.executor_object() {
+        err(format!(
+            "{APPS} runs what the executor approves: the settings need a console (`console = \
+             true` or `\"headless\"`)"
+        ));
+    }
+    let names: Vec<(&str, &str)> = APPS_SECRETS
+        .iter()
+        .filter_map(|k| {
+            Some((
+                *k,
+                pigeon_spaces::record::placeholder(sel.options.get(*k)?)?,
+            ))
+        })
+        .collect();
+    for (i, (option, name)) in names.iter().enumerate() {
+        if RESERVED_SECRETS.contains(name)
+            || name.starts_with("PIGEON_")
+            || name.starts_with("IMPORTED_")
+        {
+            err(format!(
+                "{APPS}'s {option} names ${{{name}}}, which the Worker holds for itself: name \
+                 another secret"
+            ));
+        }
+        if let Some((other, _)) = names[..i].iter().find(|(_, n)| n == name) {
+            err(format!(
+                "{APPS}'s {other} and {option} both name ${{{name}}}: each is a secret of its own"
+            ));
+        }
     }
     out
 }

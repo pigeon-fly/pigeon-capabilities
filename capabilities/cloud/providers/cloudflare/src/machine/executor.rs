@@ -618,10 +618,29 @@ pub const RUNTIME_NAMES: &[&str] = &[
     "CONTENT",
 ];
 
+/// The Worker secrets the runtime makes for itself and keeps through [`PutSecret`]: a value no
+/// person enters, names in a selection or clears. `APPLE_DIST_KEY` is the space's own app's
+/// distribution key (`apps.publish`).
+pub const MADE_SECRETS: &[&str] = &["APPLE_DIST_KEY"];
+
 /// Whether `name` may be set as a Worker secret for a capability: a `${NAME}` a selection can
 /// name (uppercase letters, digits and `_`, a letter first, at most 64), and none of the
-/// runtime's own ([`RUNTIME_NAMES`], `PIGEON_…`).
+/// runtime's own ([`RUNTIME_NAMES`], [`MADE_SECRETS`], `PIGEON_…`).
 pub fn check_secret_name(name: &str) -> Result<(), Problems> {
+    if MADE_SECRETS.contains(&name) {
+        return Err(Problems::one(
+            pigeon_kit::Problem::error(
+                super::codes::JOB,
+                format!("{name} is made by the runtime: it is never entered or cleared"),
+            )
+            .with("name", name),
+        ));
+    }
+    settable(name)
+}
+
+/// What [`PutSecret`] sets: [`check_secret_name`]'s, and what the runtime made.
+fn settable(name: &str) -> Result<(), Problems> {
     let refuse = |why: String| {
         Err(Problems::one(
             pigeon_kit::Problem::error(super::codes::JOB, why).with("name", name),
@@ -643,8 +662,8 @@ pub fn check_secret_name(name: &str) -> Result<(), Problems> {
 
 /// Sets one Worker secret a capability's selection names (`${NAME}`), with a value the owner
 /// entered and approved with a passkey: on a token minted for exactly that (Workers Scripts
-/// Write, 15 minutes), revoked after. The value is the runtime's, held for this run as its
-/// SHA-256 ([`Effect::PutSecret`]): it is never in the job, its lines or its outcome.
+/// Write, 15 minutes), revoked after; or one the runtime made itself ([`MADE_SECRETS`]). The
+/// value is the runtime's, held for this run as its SHA-256 ([`Effect::PutSecret`]): it is never in the job, its lines or its outcome.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PutSecret {
     pub executor: Executor,
@@ -657,7 +676,7 @@ pub struct PutSecret {
 impl PutSecret {
     fn go(&self, cx: &mut Script<'_>, out: &mut RunOutcome) -> Result<Result<(), Stop>, Halt> {
         let e = &self.executor;
-        go!(check_secret_name(&self.name).map_err(Stop::Refused));
+        go!(settable(&self.name).map_err(Stop::Refused));
         let Some(worker) = e.worker.clone() else {
             return Ok(Err(Stop::Refused(Problems::one(
                 pigeon_kit::Problem::error(
