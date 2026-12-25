@@ -83,14 +83,16 @@ pub struct Identity {
     pub made_ms: i64,
 }
 
-fn ended(expires: &str, now_ms: i64) -> bool {
-    pigeon_kit::env::parse_time(expires).map_or(true, |t| t - now_ms < LEFT_MS)
+/// Whether something that ends at `expires` still has a day to go; one whose end does not read
+/// has not.
+pub fn holds(expires: &str, now_ms: i64) -> bool {
+    pigeon_kit::env::parse_time(expires).is_ok_and(|t| t - now_ms >= LEFT_MS)
 }
 
 impl Identity {
-    /// Whether its certificate still has a day to go; one whose end does not read has not.
+    /// Whether its certificate still has a day to go.
     pub fn certificate_holds(&self, now_ms: i64) -> bool {
-        !ended(&self.certificate.expires, now_ms)
+        holds(&self.certificate.expires, now_ms)
     }
 
     /// Whether a release of the app as its options are now can be signed with it, by the key
@@ -111,7 +113,7 @@ impl Identity {
         if key != Some(self.key.as_str()) {
             return again("the Worker does not have the signing identity's key");
         }
-        if !self.certificate_holds(now_ms) || ended(&self.profile.expires, now_ms) {
+        if !self.certificate_holds(now_ms) || !holds(&self.profile.expires, now_ms) {
             return again("the signing identity has ended or is about to");
         }
         let lacks = needed(s.sign_in, s.push)

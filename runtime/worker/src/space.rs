@@ -36,6 +36,7 @@ pub fn offer() -> Offer {
         pigeon_buckets_export::declaration(),
         pigeon_buckets_dehydrate::declaration(),
         pigeon_content_dehydrate::declaration(),
+        pigeon_apps_publish::declaration(),
     ])
 }
 

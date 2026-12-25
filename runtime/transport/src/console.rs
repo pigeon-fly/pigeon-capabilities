@@ -106,6 +106,9 @@ pub const FEATURE_EXPORT: &str = "export";
 /// (a [`WriteSubmission`]'s `also`) and `stop` run by the space's `Importer`, and
 /// `web.console::host::dehydrate`'s routes answered for a proposer key (`pigeon dehydrate`).
 pub const FEATURE_DEHYDRATE: &str = "dehydrate";
+/// The space's own app: `apps.publish.identity` and `start` run by the executor, and
+/// [`crate::apps::APPS_STATUS`] answered for a proposer key (`pigeon app`).
+pub const FEATURE_APPS: &str = "apps";
 /// Every feature this build's console has, as its status lists them.
 pub const FEATURES: &[&str] = &[
     FEATURE_READ_AT,
@@ -123,6 +126,7 @@ pub const FEATURES: &[&str] = &[
     FEATURE_BUCKET_READ,
     FEATURE_EXPORT,
     FEATURE_DEHYDRATE,
+    FEATURE_APPS,
 ];
 
 /// The file beside a release's bundle (`runtime/releases/<v>/compat.json`; never in the

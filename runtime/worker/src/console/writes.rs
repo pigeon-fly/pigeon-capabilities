@@ -178,9 +178,11 @@ pub trait CapabilityRuns {
 }
 
 /// The writes this runtime runs, by tool: `buckets.hydrate.start`, kept for the `Importer`,
-/// and `buckets.import.start`, kept for the executor (`crate::copy`, plan.md S4).
+/// `buckets.import.start`, kept for the executor (`crate::copy`, plan.md S4), and the app's
+/// (`crate::apps`), kept for it too.
 pub struct Runs;
 
+use crate::apps::{APPS_IDENTITY, APPS_START};
 use crate::copy::BUCKETS_IMPORT_START;
 use crate::dehydrate::{BUCKETS_DEHYDRATE_START, BUCKETS_DEHYDRATE_STOP};
 use crate::export::{BUCKETS_EXPORT_START, BUCKETS_EXPORT_STOP};
@@ -201,6 +203,8 @@ impl CapabilityRuns for Runs {
                 | BUCKETS_DEHYDRATE_STOP
                 | BUCKETS_READ_GRANT
                 | BUCKETS_READ_REVOKE
+                | APPS_IDENTITY
+                | APPS_START
         ) || MODE_WRITES.contains(&tool)
     }
 
@@ -216,6 +220,8 @@ impl CapabilityRuns for Runs {
             t if MODE_WRITES.contains(&t) => crate::dehydrate::check_mode(space, subject),
             BUCKETS_READ_GRANT => grant_write::check(space, subject).map(drop),
             BUCKETS_READ_REVOKE => revoke_write::check(space, subject).map(drop),
+            APPS_IDENTITY => crate::apps::check_identity(space, subject).map(drop),
+            APPS_START => crate::apps::check_start(space, subject).map(drop),
             other => Err(format!("{other} is not a write this console runs")),
         }
     }
@@ -232,6 +238,7 @@ impl CapabilityRuns for Runs {
             t if MODE_WRITES.contains(&t) => crate::dehydrate::dispatch_mode(state, d).await,
             BUCKETS_READ_GRANT => grant_write::dispatch(state, d).await,
             BUCKETS_READ_REVOKE => revoke_write::dispatch(state, d).await,
+            APPS_IDENTITY | APPS_START => crate::apps::dispatch(state, d).await,
             other => Err(Problems::one(Problem::error(
                 DISPATCH,
                 format!("{other} is not a write this console runs"),
@@ -251,6 +258,7 @@ impl CapabilityRuns for Runs {
             t if MODE_WRITES.contains(&t) => crate::dehydrate::kept(state, order).await,
             BUCKETS_READ_GRANT => grant_write::kept(state, order).await,
             BUCKETS_READ_REVOKE => revoke_write::kept(state, order).await,
+            APPS_IDENTITY | APPS_START => crate::apps::kept(state, order).await,
             _ => Ok(None),
         }
     }
@@ -663,6 +671,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         }
         crate::export::admit_write(self.cfg, &tool, &subjects[0]).map_err(refused)?;
         crate::dehydrate::admit_write(self.cfg, &subjects).map_err(refused)?;
+        self.admit_app(&tool, &subjects[0], env.now_ms)
+            .await
+            .map_err(refused)?;
         let open = self
             .proposals()
             .await
@@ -677,7 +688,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             ));
         }
         // A read grant's card says what it reads, in words, after what it creates.
-        let words = super::reads::card_lines(&tool, &subjects[0]);
+        let mut words = super::reads::card_lines(&tool, &subjects[0]);
+        words.extend(crate::apps::card_lines(&tool, &subjects[0]));
         let filed = pigeon_approvals::Proposal {
             subjects,
             proposer: by.to_owned(),

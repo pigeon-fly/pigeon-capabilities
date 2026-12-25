@@ -1917,6 +1917,7 @@ fn older_pages_and_settings_are_read_when_opened() {
     assert!(block(console.route(&Who::Proposer { id: "cli".into() }, &req, &env())).is_none());
 }
 
+mod apps;
 mod clear_slot;
 mod exports;
 mod git;

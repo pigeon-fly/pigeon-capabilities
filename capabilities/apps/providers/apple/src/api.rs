@@ -243,12 +243,13 @@ pub fn certificates() -> Ask {
     Ask::get("/v1/certificates?filter[certificateType]=DISTRIBUTION&limit=200".to_owned())
 }
 
-/// The certificate among [`certificates`]' answer made for this key, if any: the one an earlier
-/// ask made, when its answer was lost.
-pub fn read_certificates(v: &Value, rsa_public: &[u8]) -> Option<Certificate> {
+/// The certificates among [`certificates`]' answer made for this key: the ones earlier asks
+/// made, one whose answer was lost among them.
+pub fn read_certificates(v: &Value, rsa_public: &[u8]) -> Vec<Certificate> {
     rows(v)
         .filter_map(|r| Certificate::read(r).ok())
-        .find(|c| c.is_for(rsa_public))
+        .filter(|c| c.is_for(rsa_public))
+        .collect()
 }
 
 /// Asks for a distribution certificate from a request ([`crate::csr::request`], DER).
@@ -408,10 +409,12 @@ mod tests {
         let content = STANDARD.encode([&[1u8, 2][..], &key, &[4]].concat());
         let row = |c: &str| json!({"id": "C1", "attributes": {"serialNumber": "01", "expirationDate": "2027-12-25T00:00:00.000+00:00", "certificateContent": c}});
         let v = json!({"data": [row(&STANDARD.encode([9u8; 60])), row(&content)]});
-        assert_eq!(read_certificates(&v, &key).expect("found").content, content);
-        assert!(read_certificates(&v, &[5; 40]).is_none());
+        let found = read_certificates(&v, &key);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].content, content);
+        assert!(read_certificates(&v, &[5; 40]).is_empty());
         assert!(read_certificate(&json!({"data": row(&content)}), &[5; 40]).is_err());
-        assert!(!read_certificates(&v, &key).expect("found").is_for(&[]));
+        assert!(!found[0].is_for(&[]));
     }
 
     #[test]
