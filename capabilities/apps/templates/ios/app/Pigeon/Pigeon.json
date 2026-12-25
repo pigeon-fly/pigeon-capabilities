@@ -1,0 +1,11 @@
+{
+  "build": 1,
+  "contract": 1,
+  "name": "Example",
+  "origin": null,
+  "push": false,
+  "sign_in": false,
+  "source": "0000000000000000000000000000000000000000",
+  "space": "home-a",
+  "version": "0.1.0"
+}

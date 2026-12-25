@@ -946,6 +946,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-ios"
+version = "0.1.0"
+dependencies = [
+ "pigeon-kit",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-kit"
 version = "0.1.0"
 dependencies = [

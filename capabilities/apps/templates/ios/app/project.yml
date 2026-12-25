@@ -1,0 +1,29 @@
+{
+  "include": [
+    "base.yml"
+  ],
+  "targets": {
+    "Pigeon": {
+      "info": {
+        "properties": {
+          "CFBundleDisplayName": "Example"
+        }
+      },
+      "settings": {
+        "base": {
+          "CURRENT_PROJECT_VERSION": "1",
+          "DEVELOPMENT_TEAM": "0000000000",
+          "MARKETING_VERSION": "0.1.0",
+          "PRODUCT_BUNDLE_IDENTIFIER": "test.example.app"
+        }
+      }
+    },
+    "PigeonTests": {
+      "settings": {
+        "base": {
+          "PRODUCT_BUNDLE_IDENTIFIER": "test.example.app.tests"
+        }
+      }
+    }
+  }
+}

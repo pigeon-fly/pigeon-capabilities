@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0).
+
+[[entry]]
+version = "0.1.0"
+summary = "The iOS app template: `render` writes one space's settings, project, icon and accent over the SwiftUI shell in `app/`; `check_icon` says what the App Store would refuse. The shell shows the app's icon, name, version and build, or with `sign_in` the contract's panels and approvals, and with `push` its notifications. `ci/` builds and opens it on a simulator, and releases it from a Buildkite job."

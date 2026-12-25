@@ -1,0 +1,16 @@
+[package]
+name = "pigeon-ios"
+description = "The iOS app template: the SwiftUI shell, its CI, and the files that make it one space's app."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-kit.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
