@@ -31,7 +31,7 @@ jobs:
 
       - name: Xcode 26
         run: |
-          if ! xcodebuild -version | grep -q '^Xcode 26'; then
+          if [[ "$(xcodebuild -version)" != "Xcode 26"* ]]; then
             newest=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
             echo "DEVELOPER_DIR=$newest/Contents/Developer" >> "$GITHUB_ENV"
           fi

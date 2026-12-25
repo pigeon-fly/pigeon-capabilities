@@ -13,6 +13,9 @@ xcodegen="$1/xcodegen/bin/xcodegen"
 # The project, from project.yml. Without the environment's variables, so a `${NAME}` in the spec
 # is never filled from this machine.
 generate() {
-  echo "$(xcodebuild -version | head -1), XcodeGen $XCODEGEN_VERSION"
+  # Read whole, then cut: xcodebuild crashes when `head` closes the pipe on it.
+  local xcode
+  xcode=$(xcodebuild -version)
+  echo "${xcode%%$'\n'*}, XcodeGen $XCODEGEN_VERSION"
   "$xcodegen" generate --quiet --no-env
 }
