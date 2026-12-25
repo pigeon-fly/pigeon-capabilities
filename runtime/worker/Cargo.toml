@@ -16,6 +16,7 @@ pigeon-runtime-transport.workspace = true
 pigeon-kit.workspace = true
 pigeon-spaces.workspace = true
 pigeon-spaces-host.workspace = true
+pigeon-spaces-catalogue.workspace = true
 pigeon-spaces-names.workspace = true
 pigeon-spaces-plan.workspace = true
 pigeon-cloud-cloudflare.workspace = true

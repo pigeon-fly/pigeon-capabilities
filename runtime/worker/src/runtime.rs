@@ -613,7 +613,8 @@ async fn lender(
     // The lender's own console, on each of its names (plan.md L4).
     if let Some(cfg) = &s.console
         && cfg.party(&host).is_some()
-        && serve::lender_console_path(&path, cfg.page.as_deref())
+        && (serve::lender_console_path(&path, cfg.page.as_deref())
+            || console::oauth::associates(cfg, req.method().as_ref(), &path))
     {
         return lender_console(req, env, s, cfg, &host, &path, ctx, arrived).await;
     }
@@ -1561,9 +1562,12 @@ async fn console_answer<'c>(
             arm_later(ctx, env, s);
         }
         let mut answer = reply(&r, method == "HEAD")?;
-        answer
-            .headers_mut()
-            .set("server-timing", &console.server_timing())?;
+        // Nobody signed in is told no more than the answer (an app's sign-in).
+        if !matches!(who, console::Who::Nobody) {
+            answer
+                .headers_mut()
+                .set("server-timing", &console.server_timing())?;
+        }
         return Ok(Answered::Yes(answer));
     }
     Ok(Answered::No {

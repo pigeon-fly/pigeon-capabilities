@@ -254,7 +254,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         Ok(entries)
     }
 
-    async fn proposals_at(&self, entries: &[&Entry]) -> Result<Vec<Proposal>, String> {
+    pub(super) async fn proposals_at(&self, entries: &[&Entry]) -> Result<Vec<Proposal>, String> {
         Ok(index::values::<S, Proposal>(self.state, &keys_of(entries))
             .await?
             .into_iter()
@@ -418,6 +418,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 size: host::PAST_PAGE,
             },
             peers: self.federates(),
+            apps: super::oauth::signs_in(self.cfg).is_some(),
             new_run: NewRun {
                 hydrate: self.start_defaults(),
                 // The newest run's large-object read rate guides `skip_over` (0.13.3).
@@ -495,23 +496,27 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     .iter()
                     .find(|o| o.declaration.name == "site")
                     .map(|o| o.declaration.version.to_string());
-                host::section(
-                    host::space_section(&host::SpaceView {
-                        space: &self.cfg.space,
-                        mint_key: self.mint_key.is_some(),
-                        account_read_ms: read.map_err(internal)?,
-                        mail: mail.map_err(internal)?,
-                        runtime: env!("CARGO_PKG_VERSION"),
-                        console: if self.cfg.headless() {
-                            "headless"
-                        } else {
-                            "on"
-                        },
-                        site: site.as_deref(),
-                        now_ms: now,
-                    }),
-                    None,
-                )
+                let mut html = host::space_section(&host::SpaceView {
+                    space: &self.cfg.space,
+                    mint_key: self.mint_key.is_some(),
+                    account_read_ms: read.map_err(internal)?,
+                    mail: mail.map_err(internal)?,
+                    runtime: env!("CARGO_PKG_VERSION"),
+                    console: if self.cfg.headless() {
+                        "headless"
+                    } else {
+                        "on"
+                    },
+                    site: site.as_deref(),
+                    now_ms: now,
+                });
+                // The record's panel, as an app is sent it (docs/apps.md).
+                if let Some(p) =
+                    self.drawn_panel(super::contract::RECORD_PANEL, &session.person, env)
+                {
+                    html.push_str(&p);
+                }
+                host::section(html, None)
             }
             host::SETTINGS_PASSKEYS => {
                 let keys = self.passkeys().await.map_err(internal)?;
@@ -576,6 +581,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             host::exports::EXPORT_VIEW => self.export_view(req, now).await?,
             host::dehydrate::DEHYDRATES_VIEW => self.dehydrates_view().await?,
             host::dehydrate::DEHYDRATE_VIEW => self.dehydrate_view(req, now).await?,
+            host::apps::SETTINGS_APPS => self.apps_view(now).await?,
             super::grants::SETTINGS_GRANTS => self.grants_view(now).await?,
             _ => Reply::error(404, "no such view"),
         };

@@ -3,7 +3,9 @@
 
 use crate::keys;
 use pigeon_cloud_cloudflare::machine::run::check_digest;
-use pigeon_identity_passkeys::{Assertion, issue, purpose, request_options, write_digest};
+use pigeon_identity_passkeys::{
+    Assertion, Challenge, issue, purpose, request_options, write_digest,
+};
 use pigeon_kit::Env;
 use pigeon_kit::declare::Offer;
 pub use pigeon_runtime_transport::console::PLAN_PATH;
@@ -77,6 +79,46 @@ struct IdBody {
 struct FinishBody {
     id: String,
     assertion: Assertion,
+}
+
+/// Through what a person decides on a proposal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Caller<'a> {
+    /// The console's page.
+    Page,
+    /// Approve all, on the page: its batch.
+    Batch(&'a str),
+    /// The person's app: its client (docs/apps.md).
+    App(&'a str),
+}
+
+impl Caller<'_> {
+    /// The purpose its challenge is for: a proposal's own, and for an app that client's alone,
+    /// so an assertion made for one caller is worth nothing from another.
+    fn purpose(self, purpose: String) -> String {
+        match self {
+            Caller::App(client) => format!("{purpose}:app:{client}"),
+            Caller::Page | Caller::Batch(_) => purpose,
+        }
+    }
+
+    /// What the record of the decision adds.
+    fn said(self) -> String {
+        match self {
+            Caller::Page => String::new(),
+            Caller::Batch(b) => format!(" (Approve all, batch {b})"),
+            Caller::App(client) => format!(" (from the app, client {client})"),
+        }
+    }
+}
+
+/// What a passkey is asked to sign ([`Console::ask_approval`]).
+pub(super) struct AskedApproval {
+    pub challenge: Challenge,
+    /// The person's passkeys, by credential id.
+    pub passkeys: Vec<String>,
+    /// The proposal's digest.
+    pub digest: String,
 }
 
 impl<S: Store, H: Http> Console<'_, S, H> {
@@ -586,20 +628,42 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         env: &Env,
     ) -> Result<Reply, Reply> {
         let b: IdBody = parse(req.body)?;
-        let p = self.open_proposal(&b.id, env.now_ms).await?;
+        let asked = self
+            .ask_approval(&s.person, Caller::Page, &b.id, env)
+            .await?;
+        Ok(Reply::json(
+            200,
+            request_options(&asked.challenge, &self.rp.id, &asked.passkeys),
+        ))
+    }
+
+    /// A challenge for `person` to approve proposal `id` with, asked for by `caller`: bound to
+    /// the proposal as kept now, and to that caller.
+    pub(super) async fn ask_approval(
+        &self,
+        person: &str,
+        caller: Caller<'_>,
+        id: &str,
+        env: &Env,
+    ) -> Result<AskedApproval, Reply> {
+        let p = self.open_proposal(id, env.now_ms).await?;
         approved_here(&p)?;
-        let (_, purpose) = self.binding(&s.person, &p);
-        let c = issue(env, &purpose);
-        self.keep_challenge(&c).await.map_err(internal)?;
-        let mine: Vec<String> = self
+        let (_, purpose) = self.binding(person, &p);
+        let challenge = issue(env, &caller.purpose(purpose));
+        self.keep_challenge(&challenge).await.map_err(internal)?;
+        let passkeys: Vec<String> = self
             .passkeys()
             .await
             .map_err(internal)?
             .into_iter()
-            .filter(|k| k.credential.person == s.person)
+            .filter(|k| k.credential.person == person)
             .map(|k| k.credential.id)
             .collect();
-        Ok(Reply::json(200, request_options(&c, &self.rp.id, &mine)))
+        Ok(AskedApproval {
+            challenge,
+            passkeys,
+            digest: p.digest,
+        })
     }
 
     /// The approval: the assertion checked against the purpose worked out again from the
@@ -611,27 +675,42 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         env: &Env,
     ) -> Result<Reply, Reply> {
         let b: FinishBody = parse(req.body)?;
-        let p = self.open_proposal(&b.id, env.now_ms).await?;
-        approved_here(&p)?;
-        let (binding, purpose) = self.binding(&s.person, &p);
-        let v = self
-            .check_assertion(&b.assertion, &purpose, env.now_ms)
-            .await
-            .map_err(|e| Reply::error(403, e))?;
-        if v.person != s.person {
-            return Err(Reply::error(403, "another person's passkey"));
-        }
         let run = self
-            .approve_kept(&p, &binding, &v.person, &v.credential, None, env)
+            .take_approval(&s.person, Caller::Page, &b.id, &b.assertion, env)
             .await?;
         Ok(Reply::json(
             200,
-            json!({"ok": true, "id": p.id, "run": run}),
+            json!({"ok": true, "id": b.id, "run": run}),
         ))
     }
 
+    /// Proposal `id` approved with `assertion`, `person`'s own, over a challenge
+    /// [`Console::ask_approval`] made for this caller and the proposal as kept now. Answers the
+    /// run's status and why.
+    pub(super) async fn take_approval(
+        &self,
+        person: &str,
+        caller: Caller<'_>,
+        id: &str,
+        assertion: &Assertion,
+        env: &Env,
+    ) -> Result<Value, Reply> {
+        let p = self.open_proposal(id, env.now_ms).await?;
+        approved_here(&p)?;
+        let (binding, purpose) = self.binding(person, &p);
+        let v = self
+            .check_assertion(assertion, &caller.purpose(purpose), env.now_ms)
+            .await
+            .map_err(|e| Reply::error(403, e))?;
+        if v.person != person {
+            return Err(Reply::error(403, "another person's passkey"));
+        }
+        self.approve_kept(&p, &binding, &v.person, &v.credential, caller, env)
+            .await
+    }
+
     /// Proposal `p` approved by `person`, whose passkey `credential` signed `binding` (its own
-    /// [`Console::binding`]) alone or in Approve all's `batch`: marked approved only while it
+    /// [`Console::binding`]) as `caller` asked for it: marked approved only while it
     /// still waits with that binding, audited, then handed to the executor. Answers the run's
     /// status and why.
     pub(crate) async fn approve_kept(
@@ -640,7 +719,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         binding: &str,
         person: &str,
         credential: &str,
-        batch: Option<&str>,
+        caller: Caller<'_>,
         env: &Env,
     ) -> Result<Value, Reply> {
         let mut moved = false;
@@ -679,9 +758,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         }
         let proposer = self.by_words(std::slice::from_ref(p)).await.concat();
         let mut record = decision_record(p, &proposer, person, true, env.now_ms);
-        if let Some(b) = batch {
-            record.line.push_str(&format!(" (Approve all, batch {b})"));
-        }
+        record.line.push_str(&caller.said());
         self.audit(&p.id, &record).await;
         // The run is never this request's: a request is canceled when its client goes, and a
         // run cut short leaves the proposal running. The executor's object runs it at once
@@ -702,25 +779,40 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         env: &Env,
     ) -> Result<Reply, Reply> {
         let b: IdBody = parse(req.body)?;
-        let p = self.open_proposal(&b.id, env.now_ms).await?;
+        self.reject_as(&s.person, Caller::Page, &b.id, env).await?;
+        Ok(Reply::json(200, json!({"ok": true})))
+    }
+
+    /// Proposal `id` refused by `person`: it only narrows, so being signed in is enough.
+    pub(super) async fn reject_as(
+        &self,
+        person: &str,
+        caller: Caller<'_>,
+        id: &str,
+        env: &Env,
+    ) -> Result<(), Reply> {
+        let p = self.open_proposal(id, env.now_ms).await?;
+        let mut moved = false;
         update(self.state, &at::proposal(&p.id), |q: &mut Proposal| {
             if q.status != Status::Pending {
                 return Ok(false);
             }
             // Refusing only narrows: signed in is enough.
-            let _ = self.decide_write(q, &s.person, false, env.now_ms);
+            let _ = self.decide_write(q, person, false, env.now_ms);
             q.status = Status::Rejected;
+            moved = true;
             Ok(true)
         })
         .await
         .map_err(internal)?;
+        if !moved {
+            return Err(Reply::error(409, "the proposal no longer waits"));
+        }
         let proposer = self.by_words(std::slice::from_ref(&p)).await.concat();
-        self.audit(
-            &p.id,
-            &decision_record(&p, &proposer, &s.person, false, env.now_ms),
-        )
-        .await;
-        Ok(Reply::json(200, json!({"ok": true})))
+        let mut record = decision_record(&p, &proposer, person, false, env.now_ms);
+        record.line.push_str(&caller.said());
+        self.audit(&p.id, &record).await;
+        Ok(())
     }
 }
 

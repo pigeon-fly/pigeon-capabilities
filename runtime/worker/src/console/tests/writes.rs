@@ -16,7 +16,7 @@ use crate::store::update;
 const ORIGIN: &str = "https://rough-pear.example.test";
 
 /// The console carrying `buckets.hydrate`, as runtime 0.6.0 makes it.
-fn import_config() -> Config {
+pub(super) fn import_config() -> Config {
     let mut cfg = config();
     if !cfg
         .offer
@@ -41,7 +41,7 @@ fn without_import() -> Config {
     cfg
 }
 
-fn job(run: &str) -> JobSpec {
+pub(super) fn job(run: &str) -> JobSpec {
     JobSpec {
         run: run.into(),
         space: "rough-pear".into(),
@@ -67,7 +67,7 @@ fn s3_source() -> SourceSpec {
     .unwrap()
 }
 
-fn start(job: &JobSpec) -> Subject {
+pub(super) fn start(job: &JobSpec) -> Subject {
     Subject::typed(Address::new(&job.space, "buckets.hydrate", "start"), job).unwrap()
 }
 
@@ -133,7 +133,7 @@ impl Owner {
         Owner { key }
     }
 
-    fn answer(&self, options: &Value, count: u32) -> Value {
+    pub(super) fn answer(&self, options: &Value, count: u32) -> Value {
         use p256::ecdsa::signature::Signer;
         let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
         let challenge = options["challenge"].as_str().expect("a challenge");
