@@ -337,6 +337,16 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   `pigeon hydrate start --only-over-mib N` takes only objects over N MiB. New run ids are at most
   80 characters (`content.manifest` 0.1.7), and a sharded run of a longer id is continued within
   88 (`web.console` 0.11.5).
+- 0.21.12 plans from 0.19.0 through 0.21.11 and itself (a space that selects no
+  `buckets.dehydrate` plans as before, and one that does plans the same: no binding, class or
+  migration; spaces.host 0.8.4 only refuses a selection without a content bucket, a console or
+  `buckets.hydrate`). The space's `Importer` object runs `buckets.dehydrate` (`pigeon
+  dehydrate`, the console's Dehydrate view): a space's file blobs proven in a locked Backblaze
+  B2 copy are inventoried, verified, locked, tombstoned, purged after their grace and restored,
+  a mode at a time, each approved with its `content.dehydrate.<mode>` write; mail's blobs are
+  never removed, and a dehydrated blob is answered `410` with its B2 location. Additive SQL
+  only (`dehydrate_marks`, `dehydrate_tombstones`, `dehydrate_shards`, an index on
+  `sightings (sha256)`).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -424,3 +434,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.21.9 | `sha256:2d952d0fb3a4b27ac13cdd83325c51398d9f01d847ae393154bebe475feb33f2` |
 | 0.21.10 | `sha256:64c60793f0be5fada4aca1c7e0715eb4e51ba2454c56bb90ce2dde96750b1e23` |
 | 0.21.11 | `sha256:073bfcff623ba73cc067c1b240069fd685c37974b45f2da65d595fd12d915905` |
+| 0.21.12 | `sha256:681b82e208c89b6b8cad9ba382780211ae562596a21e5df7d356114d479a20df` |

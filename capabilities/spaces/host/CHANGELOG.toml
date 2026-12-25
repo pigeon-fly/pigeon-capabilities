@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.8.4"
+summary = "`DEHYDRATE` (`buckets.dehydrate`): `dehydrate_problems` (`spaces.host.dehydrate`) refuses a selection without `[buckets]`, a console's executor or `buckets.hydrate` selected beside it, or whose `keys` name a secret the Worker holds; `content.dehydrate` is a linked part. A space selecting it plans the importer's object as before. Additive."
+
+[[entry]]
 version = "0.8.3"
 summary = "A selection of `buckets.export` binds the importer's Durable Object (`IMPORTER`, the class and migration it already has): its runs step there beside the hydrations. `export_problems` (code `spaces.host.export`) asks it of buckets by role and a console's executor."
 

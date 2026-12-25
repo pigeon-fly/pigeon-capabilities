@@ -73,6 +73,7 @@
 
 mod bucket;
 mod copy;
+mod dehydrate;
 mod export;
 mod git;
 mod http;
@@ -243,6 +244,13 @@ enum Command {
     /// console with the proposer key.
     #[command(subcommand)]
     Export(export::ExportCommand),
+    /// Removes the space's file blobs from its bucket once their bytes are proven in a
+    /// locked Backblaze B2 copy (`buckets.dehydrate`), a mode at a time (inventory, verify,
+    /// lock, tombstone, purge, restore), run by the space's `Importer` object once its
+    /// approver approves the start and its mode's write; through the console with the
+    /// proposer key. Mail's blobs are never removed.
+    #[command(subcommand)]
+    Dehydrate(dehydrate::DehydrateCommand),
     /// Reads of the space's bound buckets under a read grant (`buckets.read`, plan.md Q):
     /// grant, ls, head, zip, read, grants and revoke through the console with the proposer
     /// key; diff and zips page through those reads here. Nothing writes a bucket.
@@ -342,6 +350,8 @@ pub fn offer() -> Offer {
         pigeon_buckets_hydrate::declaration(),
         pigeon_buckets_import::declaration(),
         pigeon_buckets_export::declaration(),
+        pigeon_buckets_dehydrate::declaration(),
+        pigeon_content_dehydrate::declaration(),
     ])
 }
 
@@ -878,7 +888,14 @@ async fn hosted_start(root: &Path, a: &import::command::HostedStartArgs) -> Resu
         form.reason.clone()
     };
     let (status, answer) = c
-        .post_any(WRITE_PATH, &WriteSubmission { subject, reason })
+        .post_any(
+            WRITE_PATH,
+            &WriteSubmission {
+                subject,
+                reason,
+                also: Vec::new(),
+            },
+        )
         .await?;
     if !(200..300).contains(&status) {
         bail!(
@@ -940,6 +957,7 @@ fn write_submission(
     Ok(WriteSubmission {
         subject: pigeon_kit::change::Subject::new(to, change),
         reason: reason.to_owned(),
+        also: Vec::new(),
     })
 }
 
@@ -2040,6 +2058,7 @@ async fn main() -> Result<()> {
         }
         Command::Import(cmd) => copy::run(&root, cmd).await?,
         Command::Export(cmd) => export::run(&root, cmd).await?,
+        Command::Dehydrate(cmd) => dehydrate::run(&root, cmd).await?,
         Command::Bucket(cmd) => bucket::run(&root, cmd).await?,
         Command::ReleaseJson => {
             print!("{}", release().text());
@@ -3218,6 +3237,56 @@ mod tests {
                 .command,
             super::Command::Import(super::copy::CopyCommand::Start { .. })
         ));
+    }
+
+    #[test]
+    fn dehydrate_s_commands_parse() {
+        use super::dehydrate::DehydrateCommand;
+        use clap::Parser as _;
+        let parse = |a: &[&str]| match super::Cli::try_parse_from(a).unwrap().command {
+            super::Command::Dehydrate(c) => c,
+            _ => panic!("not dehydrate: {a:?}"),
+        };
+        match parse(&[
+            "pigeon",
+            "dehydrate",
+            "start",
+            "--mode",
+            "verify",
+            "--dry-run",
+            "--shards",
+            "4",
+            "--minutes",
+            "60",
+            "--only",
+            "blobs.txt",
+            "--reason",
+            "a first pass",
+            "--yes",
+        ]) {
+            DehydrateCommand::Start {
+                mode,
+                dry_run,
+                shards,
+                minutes,
+                only,
+                yes,
+                ..
+            } => {
+                assert_eq!(mode, "verify");
+                assert!(dry_run && yes);
+                assert_eq!((shards, minutes), (Some(4), Some(60)));
+                assert_eq!(only.unwrap().to_str(), Some("blobs.txt"));
+            }
+            c => panic!("{c:?}"),
+        }
+        assert!(matches!(
+            parse(&["pigeon", "dehydrate", "status"]),
+            DehydrateCommand::Status { run: None, .. }
+        ));
+        for sub in ["stop", "resume", "restore"] {
+            parse(&["pigeon", "dehydrate", sub, "r1"]);
+        }
     }
 
     #[test]

@@ -36,6 +36,7 @@
 
 pub mod console;
 pub mod copy;
+pub mod dehydrate;
 pub mod delegations;
 pub mod export;
 pub mod federation;

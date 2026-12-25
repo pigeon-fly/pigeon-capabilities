@@ -595,7 +595,15 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let subject = imports::start_subject(&job).map_err(|e| Reply::error(422, e))?;
         let reason = format!("continue run {} from its checkpoint", q.run);
         let r = self
-            .file_write(by, WriteSubmission { subject, reason }, env)
+            .file_write(
+                by,
+                WriteSubmission {
+                    subject,
+                    reason,
+                    also: Vec::new(),
+                },
+                env,
+            )
             .await?;
         Ok(with_run(r, &next))
     }
@@ -649,7 +657,15 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             shards.len()
         );
         let r = self
-            .file_write(by, WriteSubmission { subject, reason }, env)
+            .file_write(
+                by,
+                WriteSubmission {
+                    subject,
+                    reason,
+                    also: Vec::new(),
+                },
+                env,
+            )
             .await?;
         Ok(with_run(r, &next))
     }
@@ -703,7 +719,15 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             form.reason.clone()
         };
         let r = self
-            .file_write(by, WriteSubmission { subject, reason }, env)
+            .file_write(
+                by,
+                WriteSubmission {
+                    subject,
+                    reason,
+                    also: Vec::new(),
+                },
+                env,
+            )
             .await?;
         Ok(with_run(r, &job.run))
     }

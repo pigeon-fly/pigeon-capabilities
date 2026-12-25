@@ -463,6 +463,7 @@ pub fn proposer_path(path: &str) -> bool {
             | land::LAND_PATH
     ) || reads::PATHS.contains(&path)
         || crate::export::ROUTES.contains(&path)
+        || crate::dehydrate::ROUTES.contains(&path)
         || grants::approve_delegated_id(path).is_some()
         || path
             .strip_prefix('/')
@@ -730,6 +731,11 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             // narrows) and a stopped run's continuation proposed.
             (p, _, true) if crate::export::ROUTES.contains(&p) => {
                 self.export_route(id, req, env).await
+            }
+            // Dehydrates (`crate::dehydrate`), for `pigeon dehydrate` and the page: read,
+            // stopped (it narrows), started, continued and restored as proposals.
+            (p, _, true) if crate::dehydrate::ROUTES.contains(&p) => {
+                self.dehydrate_route(id, req, env).await
             }
             // A space's git host in Artifacts (plan.md A2, A5).
             (git::TOKEN_PATH, _, true) => self.git_token(id, req, env).await,

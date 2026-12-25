@@ -23,6 +23,7 @@
 pub mod codes;
 pub mod job;
 pub mod machine;
+pub mod options;
 
 #[cfg(test)]
 mod run_tests;
@@ -37,6 +38,7 @@ pub use machine::{
     PACE_FIRST_MS, PACE_MAX_MS, PAGE_BLOBS, Pace, Phase, Report, RuleTotals, Stage, StopWhy,
     THROTTLE_TRIES, Tally, Work,
 };
+pub use options::{AccountKeys, DEFAULT_MINUTES, Selected, options, selected};
 
 use pigeon_content_dehydrate::RunChange;
 use pigeon_kit::address::Address;
@@ -119,6 +121,9 @@ pub fn declaration() -> Declaration {
             .summary("Stop a dehydrate run, checkpointed")
             .effects(&[Does::Update]),
     );
+    for spec in options() {
+        d = d.option(spec);
+    }
     for (c, summary) in codes::ALL {
         d = d.problem(code(c.clone()).summary(*summary));
     }

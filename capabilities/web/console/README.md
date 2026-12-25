@@ -97,6 +97,14 @@ options = { mount = "path", path = "/console/" }            # example.test/conso
   (`RunCall`: stop, abandon, restart, check, start), each sent there as a refusal-shaped
   approval assertion at its own path (`/_pigeon/federation/run/<call>`), its digest naming
   the call. A start or restart is only proposed there; it is approved as a write (F1).
+- `host::dehydrate` (0.11.6, runtime 0.21.12): the Dehydrate view (`#dehydrate`,
+  `/_pigeon/console/view/dehydrates` and `…/view/dehydrate?run=`) beside Exports: each run's
+  mode, status, counts, kept blobs by reason, throttles and failures, its machines, a start
+  form (mode, dry run, shards, minutes; `DehydrateForm`), Stop and Resume, the next mode
+  proposed after a run that ended, and Restore, which proposes a `buckets.hydrate` keys run per
+  B2 bucket a restore lists (or says what the hydrate selection must add). Its routes
+  (`DEHYDRATE_START`, `_STOP`, `_RESUME`, `_RESTORE`, `_STATUS`) answer a proposer key too. A
+  listing of the content bucket badges a dehydrated blob (`ObjectView::dehydrated`).
 - Tools, with fixtures: `plan`, `spaces`, `commands`, `check`, `ceremony`; the writes `secret`
   and `revoke`; `answer` (approve). `proposals`, `account`, `proposers`, `secrets` and
   `imports` are read and shareable, answered by the host.

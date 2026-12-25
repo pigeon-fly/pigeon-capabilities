@@ -2026,6 +2026,16 @@ impl worker::DurableObject for Executor {
                 .await;
                 next = next.min(now_ms() + IMPORT_WATCH_MS);
             }
+            // Dehydrates (`crate::dehydrate`, 0.21.12): the same watch, `/dehydrate`.
+            if console.dehydrates_under_way().await {
+                send_orders(
+                    &self.env,
+                    &s,
+                    vec![console::imports::Order::Dehydrate { run: String::new() }],
+                )
+                .await;
+                next = next.min(now_ms() + IMPORT_WATCH_MS);
+            }
             match console.trees_due(now_ms()).await {
                 Ok((under_way, stale)) => {
                     if !stale.is_empty() {
@@ -2337,9 +2347,61 @@ impl worker::DurableObject for Importer {
                 Err(e) => Response::error(e, 500),
             };
         }
+        // A dehydrate machine's object asks the space's index (0.21.12).
+        if path == "/dehydrate-index" {
+            let Ok(body) = req.json::<serde_json::Value>().await else {
+                return Response::error("Bad request", 400);
+            };
+            return match crate::dehydrate::index::answer_index(&db, &body) {
+                Ok(v) => Response::from_json(&v),
+                Err(e) => Response::error(e, 500),
+            };
+        }
         let Ok(order) = req.json::<Order>().await else {
             return Response::error("Bad request", 400);
         };
+        // A dehydrate approved, asked to stop, or under way (0.21.12): as an export's.
+        if path == "/dehydrate" {
+            self.arm_at(now_ms()).await?;
+            let watched = self.dehydrate_watch().await;
+            return Response::ok(format!(
+                "dehydrates woken ({}); {watched} run(s) apart watched",
+                order.run
+            ));
+        }
+        if path == "/dehydrate-shard" {
+            let Some(parent) = order.parent.as_deref() else {
+                return Response::error("Bad request", 400);
+            };
+            if !crate::dehydrate::valid_run(&order.run) || !crate::dehydrate::valid_run(parent) {
+                return Response::error("Bad request", 400);
+            }
+            if let Err(e) = crate::import::ports::Db::mark_shard_object(&db)
+                .and_then(|()| db.put_dehydrate_shard(&order.run, parent))
+            {
+                return Response::error(e, 500);
+            }
+            let now = now_ms();
+            let said = match self.state.storage().get_alarm().await? {
+                _ if order.now => {
+                    self.arm_at(now).await?;
+                    "armed"
+                }
+                None => {
+                    self.state.storage().set_alarm(0).await?;
+                    "woken"
+                }
+                Some(t) if t < now - ALARM_OVERDUE_MS => {
+                    self.state.storage().set_alarm(0).await?;
+                    "overdue"
+                }
+                Some(_) => "awake",
+            };
+            if said != "awake" && !order.now {
+                worker::console_log!("dehydrator {}: {said} by the watch", order.run);
+            }
+            return Response::ok(said);
+        }
         // An export approved, asked to stop, or under way (`crate::export`): the alarm steps
         // the exports, set for now unless one is due sooner. 0.21.7: the runs taken apart are
         // summed here too, and each machine's object ordered again (the executor's watch).
@@ -2530,6 +2592,20 @@ impl worker::DurableObject for Importer {
             }
             return Response::ok("exported");
         }
+        // A dehydrate machine's object (0.21.12) steps its machine and nothing else.
+        let shards = db.dehydrate_shards().unwrap_or_else(|e| {
+            worker::console_log!("dehydrator: its machines were not read: {e}");
+            Vec::new()
+        });
+        if !shards.is_empty() {
+            if let Some(at) = self.dehydrate_shards(&shards).await {
+                self.state
+                    .storage()
+                    .set_alarm((at - now_ms()).max(0))
+                    .await?;
+            }
+            return Response::ok("dehydrated");
+        }
         let began = now_ms();
         // 0.21.11: the watchdog set before any work and replaced by the next wake at the
         // end (`import::watched`): an alarm whose isolate is lost leaves it, not no alarm.
@@ -2550,6 +2626,8 @@ impl worker::DurableObject for Importer {
             .await;
             // The space's exports first, each slice of its own (`crate::export`).
             let exported = self.exports().await;
+            // And the space's dehydrates (0.21.12), each slice of its own.
+            let exported = soonest_of(exported, self.dehydrates().await);
             let p = match self.parts() {
                 Ok(p) => p,
                 Err(e) => {
@@ -2689,6 +2767,44 @@ impl SqlDb {
              parent TEXT NOT NULL, ended INTEGER NOT NULL DEFAULT 0)",
             None,
         )?;
+        // The dehydrate machines this object steps (0.21.12), as the exports'.
+        self.0.exec(
+            "CREATE TABLE IF NOT EXISTS dehydrate_shards (machine TEXT PRIMARY KEY, \
+             parent TEXT NOT NULL, ended INTEGER NOT NULL DEFAULT 0)",
+            None,
+        )?;
+        Ok(())
+    }
+
+    /// The dehydrate machines this object was ordered to step (0.21.12).
+    fn dehydrate_shards(&self) -> std::result::Result<Vec<ExportShardRow>, String> {
+        self.0
+            .exec(
+                "SELECT machine, parent, ended FROM dehydrate_shards ORDER BY machine",
+                None,
+            )
+            .and_then(|c| c.to_array())
+            .map_err(sql_err)
+    }
+
+    fn put_dehydrate_shard(&self, machine: &str, parent: &str) -> std::result::Result<(), String> {
+        self.0
+            .exec(
+                "INSERT INTO dehydrate_shards (machine, parent, ended) VALUES (?, ?, 0) \
+                 ON CONFLICT (machine) DO UPDATE SET parent = excluded.parent, ended = 0",
+                vec![machine.into(), parent.into()],
+            )
+            .map_err(sql_err)?;
+        Ok(())
+    }
+
+    fn dehydrate_shard_ended(&self, machine: &str) -> std::result::Result<(), String> {
+        self.0
+            .exec(
+                "UPDATE dehydrate_shards SET ended = 1 WHERE machine = ?",
+                vec![machine.into()],
+            )
+            .map_err(sql_err)?;
         Ok(())
     }
 
@@ -4428,6 +4544,374 @@ impl Importer {
                 None => {
                     if let Err(e) = self.db().export_shard_ended(&r.machine) {
                         worker::console_log!("exporter {}: {e}", r.machine);
+                    }
+                }
+            }
+        }
+        next
+    }
+}
+
+/// The sooner of two wakes.
+fn soonest_of(a: Option<i64>, b: Option<i64>) -> Option<i64> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (x, y) => x.or(y),
+    }
+}
+
+// Dehydrates (`crate::dehydrate`, 0.21.12): stepped by the space's `Importer` object and each
+// machine by one of its own, as the exports are.
+
+#[derive(serde::Deserialize)]
+struct ShaRow {
+    sha256: String,
+}
+
+#[derive(serde::Deserialize)]
+struct DehydrateSighting {
+    sha256: String,
+    account: String,
+    bucket: String,
+    key: String,
+    size: i64,
+}
+
+#[derive(serde::Deserialize)]
+struct JsonRow {
+    sha256: String,
+    text: String,
+}
+
+impl SqlDb {
+    fn marks(n: usize) -> String {
+        vec!["?"; n].join(", ")
+    }
+}
+
+impl crate::dehydrate::index::DehydrateDb for SqlDb {
+    fn dehydrate_tables(&self) -> std::result::Result<(), String> {
+        for sql in [
+            "CREATE TABLE IF NOT EXISTS dehydrate_marks (sha256 TEXT PRIMARY KEY, \
+             mark TEXT NOT NULL, at_ms INTEGER NOT NULL) WITHOUT ROWID",
+            "CREATE TABLE IF NOT EXISTS dehydrate_tombstones (sha256 TEXT NOT NULL, \
+             approval TEXT NOT NULL, tombstone TEXT NOT NULL, PRIMARY KEY (sha256, approval)) \
+             WITHOUT ROWID",
+            "CREATE INDEX IF NOT EXISTS sightings_sha256 ON sightings (sha256)",
+        ] {
+            self.0.exec(sql, None).map_err(sql_err)?;
+        }
+        Ok(())
+    }
+
+    fn blob_shas(
+        &self,
+        from: &str,
+        after: Option<&str>,
+        below: Option<&str>,
+        limit: u32,
+        only: Option<&[String]>,
+    ) -> std::result::Result<Vec<String>, String> {
+        let mut sql = String::from("SELECT DISTINCT sha256 FROM sightings WHERE sha256 >= ?");
+        let mut args: Vec<worker::SqlStorageValue> = vec![from.into()];
+        if let Some(a) = after {
+            sql.push_str(" AND sha256 > ?");
+            args.push(a.into());
+        }
+        if let Some(b) = below {
+            sql.push_str(" AND sha256 < ?");
+            args.push(b.into());
+        }
+        if let Some(o) = only {
+            if o.is_empty() {
+                return Ok(Vec::new());
+            }
+            sql.push_str(&format!(" AND sha256 IN ({})", Self::marks(o.len())));
+            args.extend(o.iter().map(|s| s.as_str().into()));
+        }
+        sql.push_str(" ORDER BY sha256 LIMIT ?");
+        args.push(i64::from(limit).into());
+        let rows: Vec<ShaRow> = self
+            .0
+            .exec(&sql, args)
+            .and_then(|c| c.to_array())
+            .map_err(sql_err)?;
+        Ok(rows.into_iter().map(|r| r.sha256).collect())
+    }
+
+    fn sightings_of(
+        &self,
+        shas: &[String],
+    ) -> std::result::Result<Vec<crate::dehydrate::index::Row>, String> {
+        let mut out = Vec::new();
+        for batch in shas.chunks(crate::import::LOOKUP_BATCH) {
+            let rows: Vec<DehydrateSighting> = self
+                .0
+                .exec(
+                    &format!(
+                        "SELECT sha256, account, bucket, key, size FROM sightings \
+                         WHERE sha256 IN ({})",
+                        Self::marks(batch.len())
+                    ),
+                    batch
+                        .iter()
+                        .map(|s| worker::SqlStorageValue::from(s.as_str()))
+                        .collect::<Vec<_>>(),
+                )
+                .and_then(|c| c.to_array())
+                .map_err(sql_err)?;
+            out.extend(rows.into_iter().map(|r| crate::dehydrate::index::Row {
+                sha256: r.sha256,
+                account: r.account,
+                bucket: r.bucket,
+                key: r.key,
+                size: u64::try_from(r.size).unwrap_or(0),
+            }));
+        }
+        Ok(out)
+    }
+
+    fn marks_of(&self, shas: &[String]) -> std::result::Result<Vec<(String, String)>, String> {
+        self.json_of("SELECT sha256, mark AS text FROM dehydrate_marks", shas)
+    }
+
+    fn tombstones_of(&self, shas: &[String]) -> std::result::Result<Vec<(String, String)>, String> {
+        self.json_of(
+            "SELECT sha256, tombstone AS text FROM dehydrate_tombstones",
+            shas,
+        )
+    }
+
+    fn put_mark(&self, sha256: &str, mark: &str, at_ms: i64) -> std::result::Result<(), String> {
+        self.0
+            .exec(
+                "INSERT INTO dehydrate_marks (sha256, mark, at_ms) VALUES (?, ?, ?) \
+                 ON CONFLICT (sha256) DO UPDATE SET mark = excluded.mark, at_ms = excluded.at_ms",
+                vec![sha256.into(), mark.into(), at_ms.into()],
+            )
+            .map_err(sql_err)?;
+        Ok(())
+    }
+
+    fn put_tombstone(
+        &self,
+        sha256: &str,
+        approval: &str,
+        tombstone: &str,
+    ) -> std::result::Result<(), String> {
+        self.0
+            .exec(
+                "INSERT INTO dehydrate_tombstones (sha256, approval, tombstone) VALUES (?, ?, ?) \
+                 ON CONFLICT (sha256, approval) DO UPDATE SET tombstone = excluded.tombstone",
+                vec![sha256.into(), approval.into(), tombstone.into()],
+            )
+            .map_err(sql_err)?;
+        Ok(())
+    }
+}
+
+impl SqlDb {
+    fn json_of(
+        &self,
+        select: &str,
+        shas: &[String],
+    ) -> std::result::Result<Vec<(String, String)>, String> {
+        let mut out = Vec::new();
+        for batch in shas.chunks(crate::import::LOOKUP_BATCH) {
+            let rows: Vec<JsonRow> = self
+                .0
+                .exec(
+                    &format!("{select} WHERE sha256 IN ({})", Self::marks(batch.len())),
+                    batch
+                        .iter()
+                        .map(|s| worker::SqlStorageValue::from(s.as_str()))
+                        .collect::<Vec<_>>(),
+                )
+                .and_then(|c| c.to_array())
+                .map_err(sql_err)?;
+            out.extend(rows.into_iter().map(|r| (r.sha256, r.text)));
+        }
+        Ok(out)
+    }
+}
+
+impl crate::dehydrate::ports::Objects for ImporterObjects {
+    async fn shard(
+        &self,
+        machine: &str,
+        parent: &str,
+        now: bool,
+    ) -> std::result::Result<String, String> {
+        let body = serde_json::json!({ "run": machine, "parent": parent, "now": now }).to_string();
+        let name = crate::dehydrate::shard_object(&self.space, machine);
+        let mut resp = self.ask(&name, "/dehydrate-shard", body).await?;
+        resp.text().await.map_err(err)
+    }
+
+    async fn space(&self) -> std::result::Result<String, String> {
+        let body = serde_json::json!({ "run": "" }).to_string();
+        let mut resp = self.ask(&self.space, "/dehydrate", body).await?;
+        resp.text().await.map_err(err)
+    }
+}
+
+/// The space's index asked of the space's object, from a machine's object.
+struct SpaceIndex<'a>(&'a ImporterObjects);
+
+impl crate::dehydrate::ports::Index for SpaceIndex<'_> {
+    async fn ask(
+        &self,
+        body: &serde_json::Value,
+    ) -> std::result::Result<serde_json::Value, String> {
+        let mut resp = self
+            .0
+            .ask(&self.0.space, "/dehydrate-index", body.to_string())
+            .await?;
+        resp.json().await.map_err(err)
+    }
+}
+
+/// What the dehydrator works with in one of the space's `Importer` objects, owned.
+struct DehydrateParts {
+    space: Rc<Served>,
+    state: R2,
+    content: R2,
+    mail: R2,
+    secrets: std::collections::BTreeMap<String, String>,
+    objects: ImporterObjects,
+}
+
+impl Importer {
+    /// The space, its state, content and mail, and the secrets its keys rows name; none for a
+    /// space that selects no `buckets.dehydrate`.
+    fn dehydrate_parts(&self) -> Option<DehydrateParts> {
+        let s = space(&self.env)?;
+        s.space.record.selection(pigeon_buckets_dehydrate::NAME)?;
+        let made = || -> std::result::Result<DehydrateParts, String> {
+            let state = state_store(&self.env, &s).map_err(err)?;
+            let role = s
+                .space
+                .settings
+                .content_role()
+                .ok_or("the settings bind no content bucket")?;
+            let content = R2::new(self.env.bucket(role.binding()).map_err(err)?, "");
+            let (mail, prefix) = mail_binding(&self.env, &s).map_err(err)?;
+            let mut secrets = std::collections::BTreeMap::new();
+            for (_, _, name) in pigeon_runtime_transport::dehydrates::secret_names(&s.space.record)?
+            {
+                if let Some(v) = secret(&self.env, &name) {
+                    secrets.insert(name, v);
+                }
+            }
+            Ok(DehydrateParts {
+                space: s.clone(),
+                state,
+                content,
+                mail: R2::new(mail, prefix),
+                secrets,
+                objects: ImporterObjects {
+                    env: self.env.clone(),
+                    space: s.id().to_owned(),
+                },
+            })
+        };
+        match made() {
+            Ok(p) => Some(p),
+            Err(e) => {
+                worker::console_log!("dehydrator: {e}");
+                None
+            }
+        }
+    }
+
+    /// Steps the space's dehydrates for one slice: when they should be stepped next.
+    async fn dehydrates(&self) -> Option<i64> {
+        let db = self.db();
+        if crate::import::ports::Db::is_shard_object(&db).unwrap_or(false) {
+            return None;
+        }
+        let p = self.dehydrate_parts()?;
+        let index = crate::dehydrate::ports::Local(&db);
+        let x = crate::dehydrate::host::Dehydrator::new(
+            &p.space.space.record,
+            &p.space.space.settings,
+            &p.state,
+            &p.content,
+            &p.mail,
+            &ExportWeb,
+            &WorkerClock,
+            &index,
+            &p.secrets,
+        )
+        .with_objects(&p.objects);
+        let (said, next) = x.alarm().await;
+        for line in said {
+            worker::console_log!("dehydrator: {line}");
+        }
+        next
+    }
+
+    /// The space's object's watch on the runs taken apart (its `/dehydrate` order).
+    async fn dehydrate_watch(&self) -> usize {
+        let db = self.db();
+        if crate::import::ports::Db::is_shard_object(&db).unwrap_or(false) {
+            return 0;
+        }
+        let Some(p) = self.dehydrate_parts() else {
+            return 0;
+        };
+        let index = crate::dehydrate::ports::Local(&db);
+        let x = crate::dehydrate::host::Dehydrator::new(
+            &p.space.space.record,
+            &p.space.space.settings,
+            &p.state,
+            &p.content,
+            &p.mail,
+            &ExportWeb,
+            &WorkerClock,
+            &index,
+            &p.secrets,
+        )
+        .with_objects(&p.objects);
+        let said = x.watch().await;
+        for line in &said {
+            worker::console_log!("dehydrator: {line}");
+        }
+        said.len()
+    }
+
+    /// A machine's object's alarm: each machine it was ordered to step, for one slice.
+    async fn dehydrate_shards(&self, rows: &[ExportShardRow]) -> Option<i64> {
+        let live: Vec<&ExportShardRow> = rows.iter().filter(|r| r.ended == 0).collect();
+        if live.is_empty() {
+            return None;
+        }
+        let Some(p) = self.dehydrate_parts() else {
+            worker::console_log!("dehydrator: the space selects no buckets.dehydrate here");
+            return Some(now_ms() + 60_000);
+        };
+        let index = SpaceIndex(&p.objects);
+        let mut next: Option<i64> = None;
+        for r in live {
+            let x = crate::dehydrate::host::Dehydrator::new(
+                &p.space.space.record,
+                &p.space.space.settings,
+                &p.state,
+                &p.content,
+                &p.mail,
+                &ExportWeb,
+                &WorkerClock,
+                &index,
+                &p.secrets,
+            )
+            .with_objects(&p.objects);
+            let (line, at) = x.shard(&r.parent, &r.machine).await;
+            worker::console_log!("dehydrator: {line}");
+            match at {
+                Some(at) => next = soonest_of(next, Some(at)),
+                None => {
+                    if let Err(e) = self.db().dehydrate_shard_ended(&r.machine) {
+                        worker::console_log!("dehydrator {}: {e}", r.machine);
                     }
                 }
             }

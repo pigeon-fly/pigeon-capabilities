@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.21.12"
+summary = "Runtime 0.21.12: `pigeon dehydrate start --mode <m> [--dry-run --shards N --minutes M --max-reads N --max-bytes B --only FILE] --reason R [--yes]` proposes a `buckets.dehydrate` run with its `content.dehydrate.<mode>` write, as `pigeon export start` proposes its own (the job printed first); `status [RUN]`, `stop RUN`, `resume RUN` and `restore RUN` (the restore's B2 keys proposed as `buckets.hydrate` runs). `pigeon bucket ls` marks a dehydrated blob. The offer carries `buckets.dehydrate` 0.1.1 and `content.dehydrate` 0.1.0 inline."
+
+[[entry]]
 version = "0.21.11"
 summary = "Runtime 0.21.11: `pigeon hydrate start --only-over-mib N` proposes the run with `only_over` N MiB: only objects larger than that are taken, in every shard, the rest passed over unlisted (for the large objects a run with `--skip-over-mib` left out); the check says so before it is proposed. Built with `content.manifest` 0.1.7 (a new run's id at most 80 characters, so it is continued and split) and `web.console` 0.11.5. Also, a local continuation's id is cut in the middle, not at its end, when it would pass 96."
 

@@ -855,7 +855,15 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             ask.reason.clone()
         };
         let r = self
-            .file_write(by, WriteSubmission { subject, reason }, env)
+            .file_write(
+                by,
+                WriteSubmission {
+                    subject,
+                    reason,
+                    also: Vec::new(),
+                },
+                env,
+            )
             .await?;
         Ok(with_run(r, &job.run))
     }

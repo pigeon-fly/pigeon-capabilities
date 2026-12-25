@@ -40,6 +40,9 @@ pub enum Order {
     Tree { run: String },
     /// Step the exports now (`crate::export`): run `run` was approved, or asked to stop.
     Export { run: String },
+    /// Step the dehydrates now (`crate::dehydrate`, 0.21.12): run `run` was approved, or
+    /// asked to stop.
+    Dehydrate { run: String },
 }
 
 impl Order {
@@ -52,6 +55,7 @@ impl Order {
             Order::Wake { .. } => "/wake",
             Order::Tree { .. } => "/tree",
             Order::Export { .. } => "/export",
+            Order::Dehydrate { .. } => "/dehydrate",
         }
     }
 
@@ -63,7 +67,8 @@ impl Order {
             | Order::Halt { run }
             | Order::Wake { run }
             | Order::Tree { run }
-            | Order::Export { run } => run,
+            | Order::Export { run }
+            | Order::Dehydrate { run } => run,
         }
     }
 }

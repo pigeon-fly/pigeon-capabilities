@@ -738,6 +738,7 @@ fn the_start_form_is_checked_then_proposed_for_the_passkey() {
     let body = serde_json::to_vec(&WriteSubmission {
         subject,
         reason: "copy the photos".into(),
+        also: Vec::new(),
     })
     .unwrap();
     let (status, j) = json_of(block(console.route(

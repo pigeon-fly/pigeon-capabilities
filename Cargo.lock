@@ -457,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-dehydrate"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "pigeon-buckets-s3",
@@ -1252,8 +1252,9 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-host"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
+ "pigeon-buckets-dehydrate",
  "pigeon-buckets-export",
  "pigeon-buckets-hydrate",
  "pigeon-buckets-import",
@@ -1411,7 +1412,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.11.5"
+version = "0.11.6"
 dependencies = [
  "base64",
  "hex",

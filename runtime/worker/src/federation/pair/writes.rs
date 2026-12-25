@@ -43,6 +43,7 @@ async fn propose(b: &Console<'_, Memory, NoApi>, job: &JobSpec, seed: u8) -> (St
     let body = serde_json::to_vec(&WriteSubmission {
         subject,
         reason: "copy the photos".into(),
+        also: Vec::new(),
     })
     .unwrap();
     let req = Req {

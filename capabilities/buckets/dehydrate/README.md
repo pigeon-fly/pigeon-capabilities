@@ -4,10 +4,11 @@ Walks a space's content index and removes file blobs from its bucket once their 
 proven in a locked Backblaze B2 copy: inventory, verify, lock, tombstone, purge and restore,
 resumable and sharded.
 
-Component **`buckets.dehydrate`** 0.1.0, layer 4 (Job: `dehydrate` is a job folder in `buckets/`
+Component **`buckets.dehydrate`** 0.1.1, layer 4 (Job: `dehydrate` is a job folder in `buckets/`
 only, `kit.declare::DOMAIN_JOBS`), depending on `kit`, `buckets.s3` (throttles), `content`,
 `content.dehydrate` (the rules) and `content.manifest` (run ids). The machine is sans I/O; the
-Worker host that performs its effects is the runtime's (see [Host contract](#host-contract)).
+Worker host that performs its effects is the runtime's (0.21.12: `runtime/worker/src/dehydrate`,
+the console's Dehydrate view and `pigeon dehydrate`; see [Host contract](#host-contract)).
 
 **What it never touches.** Only keys under `blobs/sha256/` are ever deleted, only by `purge`,
 only after the grace, only on fresh evidence (the copy read back and hashed again) whose digest
@@ -120,6 +121,43 @@ tombstones (`stored` true).
 - The mail references of a run's part are kept in its snapshot (65 bytes each).
 - A tombstone's grace is the policy's; a lock run sets 90 + 7 + 7 days by default.
 
-## Deferred
+## Options
 
-- The runtime half: the Worker host, the console view and the CLI.
+A space selects it beside `buckets.hydrate` (what a restore proposes), with a content bucket
+and a console (`spaces.host` refuses it otherwise). Every option is optional; secrets are
+named, never held (`${NAME}`, set with the passkey; none reserved or `PIGEON_`/`IMPORTED_`):
+
+```toml
+[capabilities."buckets.dehydrate"]
+pin = "^0.1"
+
+[capabilities."buckets.dehydrate".options]
+require = "hashed"   # or "sized"
+min_lock_days = 90   # 1 to 3650
+grace_days = 7       # 1 to 365
+max_minutes = 600    # a run's approved minutes by default
+
+[[capabilities."buckets.dehydrate".options.sources]]
+from_account = "r2:home-a"
+from_bucket = "home-a-temp-photos-a"
+from_prefix = ""     # optional
+to_account = "backblaze:home-a"
+to_bucket = "photos-copy-a"
+to_prefix = "from-r2/"
+region = "us-west-004"
+
+[[capabilities."buckets.dehydrate".options.keys]]
+account = "backblaze:home-a"
+read_key_id = "${DEHYDRATE_READ_KEY_ID}"
+read_secret = "${DEHYDRATE_READ_SECRET}"
+lock_key_id = "${DEHYDRATE_LOCK_KEY_ID}"   # with lock_secret, or neither
+lock_secret = "${DEHYDRATE_LOCK_SECRET}"
+```
+
+`selected` reads them (`Selected`: the `SourceMap`, each account's region and keys, the
+`Policy`), refusing a secret named twice, half a lock key, an account the map names with no
+`keys` row, or two regions for one account. The host checks the read key at every start as
+read-only (every capability one `buckets.backblaze` counts as reading, `readFiles` among them,
+its bucket and prefix the copy's), the lock key at a lock's start with
+`buckets.backblaze::check_lock_authorization`, and each bucket's default retention with
+`check_default_retention(min_lock_days)`: a note in an inventory, required before a purge.

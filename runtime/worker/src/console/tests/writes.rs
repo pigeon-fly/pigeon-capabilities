@@ -75,6 +75,7 @@ fn body_of(subject: Subject) -> Vec<u8> {
     serde_json::to_vec(&WriteSubmission {
         subject,
         reason: "copy the photos".into(),
+        also: Vec::new(),
     })
     .unwrap()
 }

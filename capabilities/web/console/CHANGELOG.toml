@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.11.6"
+summary = "`host::dehydrate`: the Dehydrate view (`#dehydrate`, one run at `#dehydrate/<run>`) of `buckets.dehydrate` runs: each run's mode, status, counts by class and kept reason, throttles and failures, its rules, a restore's B2 keys; a start form (mode, dry run, shards, minutes) proposing at `DEHYDRATE_START`, Stop (`DEHYDRATE_STOP`), Resume (`DEHYDRATE_RESUME`), the next mode offered once a run ended well (`next_mode`), and a restore's hydrate runs proposed (`DEHYDRATE_RESTORE`); `DEHYDRATE_STATUS` for a proposer key. The page's script reads the view into the run box and posts the buttons. Additive."
+
+[[entry]]
 version = "0.11.5"
 summary = "`imports::next_run_within(run, max, taken)`: a continuing run's id within `max` characters (a sharded run's 88); a stem too long for its suffix is cut in the middle, its date and kind and its last seven characters (`-<6 hex>`) kept, so a run of an 87- or 88-character id is continued again and again, each id new. `next_run` is `next_run_within` 96, cutting the middle too. Additive."
 

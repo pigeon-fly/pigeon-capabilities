@@ -246,7 +246,13 @@ pub fn terms_of(
 
 /// One object's line, as `ls` prints it.
 pub fn object_line(o: &ObjectView) -> String {
-    format!("{:>14}  {}  {}", o.size, o.etag, o.key)
+    format!(
+        "{:>14}  {}  {}{}",
+        o.size,
+        o.etag,
+        o.key,
+        if o.dehydrated { "  [dehydrated]" } else { "" }
+    )
 }
 
 /// Every page of `bucket` under `prefix`, flat.
@@ -457,7 +463,16 @@ pub async fn run(root: &Path, cmd: BucketCommand) -> Result<()> {
             } else {
                 reason
             };
-            let answer = ask(&c, WRITE_PATH, &WriteSubmission { subject, reason }).await?;
+            let answer = ask(
+                &c,
+                WRITE_PATH,
+                &WriteSubmission {
+                    subject,
+                    reason,
+                    also: Vec::new(),
+                },
+            )
+            .await?;
             print!("{}", write_proposed_text(&answer, &waits_for(&r, &c)));
         }
         BucketCommand::Ls {

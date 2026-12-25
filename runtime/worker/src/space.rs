@@ -23,7 +23,9 @@ pub const BAKED: &str = include_str!(concat!(env!("OUT_DIR"), "/baked.json"));
 /// `buckets.hydrate`, run by the space's `Importer` Durable Object (and by `pigeon hydrate`),
 /// and `buckets.import`, run by its executor (`crate::copy`), and `buckets.read`, whose
 /// grants its executor keeps and its console's reads check (`console::reads`), and
-/// `buckets.export`, run by its `Importer` object (`crate::export`).
+/// `buckets.export`, run by its `Importer` object (`crate::export`), and `buckets.dehydrate`
+/// with `content.dehydrate` (the rules and their writes), run by its `Importer` object
+/// (`crate::dehydrate`).
 pub fn offer() -> Offer {
     pigeon_spaces_host::offer(vec![
         pigeon_site::declaration(),
@@ -32,6 +34,8 @@ pub fn offer() -> Offer {
         pigeon_buckets_import::declaration(),
         pigeon_buckets_read::declaration(),
         pigeon_buckets_export::declaration(),
+        pigeon_buckets_dehydrate::declaration(),
+        pigeon_content_dehydrate::declaration(),
     ])
 }
 

@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-buckets-dehydrate"
 description = "Walks a space's content index and removes file blobs from its bucket once their bytes are proven in a locked Backblaze B2 copy: inventory, verify, lock, tombstone, purge and restore, resumable and sharded."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

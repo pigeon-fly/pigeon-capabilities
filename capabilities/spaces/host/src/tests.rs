@@ -2661,3 +2661,96 @@ fn a_space_that_exports_binds_the_importer_and_needs_an_executor() {
         "{problems}"
     );
 }
+
+/// 0.8.4: a space that selects `buckets.dehydrate` beside `buckets.hydrate` plans the importer's
+/// object as before (the same binding, class and migration); its dependencies are all linked
+/// parts; without the hydrate, a console's executor or with a secret of the Worker's it is
+/// refused.
+#[test]
+fn a_space_that_dehydrates_plans_the_importer_as_before() {
+    let dehydrate = pigeon_buckets_dehydrate::declaration();
+    for d in &dehydrate.depends {
+        assert!(
+            LINKED_PARTS.contains(&d.name.as_str()),
+            "{} is not linked",
+            d.name
+        );
+    }
+    let offered = offer(vec![
+        Declaration::new(
+            "site",
+            "The site template.",
+            pigeon_kit::Version::new(0, 2, 0),
+        ),
+        pigeon_email_receive::declaration(),
+        pigeon_buckets_hydrate::declaration(),
+        dehydrate.clone(),
+    ]);
+    let s = import_space();
+    let (head, tail) = s.split_once("\n[[zone]]").expect("zones");
+    let record = format!(
+        "{head}\n[capabilities.\"buckets.dehydrate\"]\npin = \"^0.1\"\n\n\
+         [capabilities.\"buckets.dehydrate\".options]\ngrace_days = 14\n\n\
+         [[capabilities.\"buckets.dehydrate\".options.sources]]\nfrom_account = \"r2:home-a\"\n\
+         from_bucket = \"home-a-temp-photos-a\"\nto_account = \"backblaze:home-a\"\n\
+         to_bucket = \"photos-copy-a\"\nto_prefix = \"from-r2/\"\nregion = \"us-west-004\"\n\n\
+         [[capabilities.\"buckets.dehydrate\".options.keys]]\naccount = \"backblaze:home-a\"\n\
+         read_key_id = \"${{DEHYDRATE_READ_KEY_ID}}\"\nread_secret = \"${{DEHYDRATE_READ_SECRET}}\"\n\n\
+         [[zone]]{tail}"
+    );
+    let plan_of = |text: &str| {
+        let s = Space::load(text, IMPORT_HOST, &offered, &leaky).expect("loads");
+        s.resolve().expect("resolves");
+        // The secrets in `keys` are named, never filled.
+        if let Some(sel) = s.record.selection(DEHYDRATE) {
+            assert_eq!(
+                sel.options["keys"][0]["read_key_id"], "${DEHYDRATE_READ_KEY_ID}",
+                "{sel:?}"
+            );
+        }
+        s.plan(
+            &import_read("00000000000000000000000000000001"),
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan")
+    };
+    let with = plan_of(&record);
+    let without = plan_of(&s);
+    assert!(!with.stopped, "{:#?}", with.lines);
+    assert_eq!(
+        upload(&with).line(),
+        upload(&without).line(),
+        "the same importer's object"
+    );
+    let record_of =
+        |text: &str| pigeon_spaces::parse_file(".pigeon/space.toml", text).expect("record");
+    let settings = pigeon_spaces::host::HostSettings::parse(".pigeon/host.toml", IMPORT_HOST)
+        .expect("settings");
+    assert!(dehydrate_problems(&record_of(&record), &settings).is_empty());
+    // Without the hydrate, or a console's executor, or with a secret of the Worker's: refused.
+    let (h, rest) = record
+        .split_once("[capabilities.\"buckets.hydrate\"]")
+        .expect("hydrate");
+    let (_, r) = rest
+        .split_once("[capabilities.\"buckets.dehydrate\"]")
+        .expect("dehydrate");
+    let alone = format!("{h}[capabilities.\"buckets.dehydrate\"]{r}");
+    let p = dehydrate_problems(&record_of(&alone), &settings);
+    assert!(
+        p.iter()
+            .any(|p| p.code == codes::DEHYDRATE && p.message.contains("select buckets.hydrate")),
+        "{p}"
+    );
+    let flat = pigeon_spaces::host::HostSettings::parse(
+        ".pigeon/host.toml",
+        &IMPORT_HOST.replace("console = true\n", ""),
+    )
+    .expect("settings");
+    assert!(!dehydrate_problems(&record_of(&record), &flat).is_empty());
+    let own = record.replace("${DEHYDRATE_READ_SECRET}", "${MINT_KEY}");
+    let p = dehydrate_problems(&record_of(&own), &settings);
+    assert!(p.iter().any(|p| p.message.contains("MINT_KEY")), "{p}");
+}

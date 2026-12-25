@@ -37,6 +37,11 @@ same code, told apart by data.
 - `offer`, `resolve`: what the runtime carries (`site` and `email.receive`, inline; and
   `buckets.hydrate`, inline, once the runtime passes its declaration: `LINKED_PARTS` meets its
   `buckets` and `buckets.s3`, as it meets site's `web`, `web.blocks` and `web.charts`).
+- **`buckets.dehydrate`** (0.8.4): `LINKED_PARTS` meets `content.dehydrate` (its rules, linked
+  into the runtime); `dehydrate_problems` (`spaces.host.dehydrate`) refuses a space that selects
+  it with no content bucket, no console, no `buckets.hydrate` selection (a restore proposes
+  one), or a `keys` secret that is reserved or `PIGEON_`/`IMPORTED_`. It plans nothing new: the
+  Importer and its bindings are the hydrate's.
 - **`buckets.hydrate`, hosted** (plan.md, B1). The offer carries it with the host's options
   (`hydrate_options`), added to its own declaration whatever its version:
 

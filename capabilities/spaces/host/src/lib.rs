@@ -38,6 +38,10 @@ pub const HYDRATE: &str = "buckets.hydrate";
 /// The component that copies one of the space's buckets into Backblaze B2: its runs step in
 /// the importer's object beside the hydrations (0.8.3).
 pub const EXPORT: &str = "buckets.export";
+/// The component that removes file blobs from the space's bucket once their bytes are proven in
+/// a locked Backblaze B2 copy (0.8.4): its runs step in the importer's object over the content
+/// index the hydrations keep, so it is selected beside `buckets.hydrate`.
+pub const DEHYDRATE: &str = "buckets.dehydrate";
 
 /// Capabilities renamed: a record that still selects one under its former name, at a pin
 /// that allows a version from before the rename, is refused with the migration
@@ -67,6 +71,7 @@ pub const LINKED_PARTS: &[&str] = &[
     "transfer",
     "buckets",
     "buckets.s3",
+    "content.dehydrate",
 ];
 
 /// `site` depends on `web.console` for its `console` variant. The runtime builds only the
@@ -95,6 +100,8 @@ pub mod codes {
     pub const HYDRATE: Code = Code::new("spaces.host.hydrate");
     /// A selection of `buckets.export` lacks what its runs need of the host.
     pub const EXPORT: Code = Code::new("spaces.host.export");
+    /// A selection of `buckets.dehydrate` lacks what its runs need of the host.
+    pub const DEHYDRATE: Code = Code::new("spaces.host.dehydrate");
     /// The record selects a capability under the name it had before a rename.
     pub const RENAMED: Code = Code::new("spaces.host.renamed");
     /// A zone lender's `[registry]` and its `[[lend]]` rows' `registry` do not agree.
@@ -140,6 +147,10 @@ pub mod codes {
         (
             EXPORT,
             "A selection of `buckets.export` lacks what its runs need of the host.",
+        ),
+        (
+            DEHYDRATE,
+            "A selection of `buckets.dehydrate` lacks what its runs need of the host.",
         ),
         (
             RENAMED,
@@ -884,6 +895,7 @@ pub fn validate(record: &Record, settings: &HostSettings) -> Problems {
     out.extend(headless_problems(record, settings));
     out.extend(hydrate_problems(record, settings));
     out.extend(export_problems(record, settings));
+    out.extend(dehydrate_problems(record, settings));
     out.extend(renamed_problems(record));
     out
 }
@@ -1080,6 +1092,61 @@ pub fn export_problems(record: &Record, settings: &HostSettings) -> Problems {
             )
             .at_path(at),
         );
+    }
+    out
+}
+
+/// What a selection of `buckets.dehydrate` needs of its host (0.8.4): buckets by role, a
+/// console whose executor runs approved starts, and `buckets.hydrate` selected beside it (its
+/// runs walk the content index the hydrations keep, step in the importer's object those bind,
+/// and a restore reads purged blobs back with a hydrate). The secrets its `keys` rows name are
+/// Worker secrets of their own: none the Worker's. Its options' shape is the catalogue's to
+/// check against its declaration; their sense (a key for each B2 account, one region each) is
+/// checked as a run starts (`runtime.transport::dehydrates`).
+pub fn dehydrate_problems(record: &Record, settings: &HostSettings) -> Problems {
+    let mut out = Problems::new();
+    let Some(sel) = record.selection(DEHYDRATE) else {
+        return out;
+    };
+    let at = format!("capabilities.{DEHYDRATE}");
+    let mut err = |m: String| out.push(Problem::error(codes::DEHYDRATE, m).at_path(at.clone()));
+    if settings.content_bucket().is_none() {
+        err(format!(
+            "{DEHYDRATE} removes blobs from the space's data bucket: the settings need [buckets]"
+        ));
+    }
+    if !settings.executor_object() {
+        err(format!(
+            "{DEHYDRATE} runs what the executor approves: the settings need a console \
+             (`console = true` or `\"headless\"`)"
+        ));
+    }
+    if record.selection(HYDRATE).is_none() {
+        err(format!(
+            "{DEHYDRATE} walks the content index {HYDRATE} keeps, and a restore reads purged \
+             blobs back with it: select {HYDRATE} too"
+        ));
+    }
+    let rows: Vec<&Value> = match sel.options.get("keys") {
+        Some(Value::Array(a)) => a.iter().collect(),
+        Some(Value::Object(o)) => o.values().collect(),
+        _ => Vec::new(),
+    };
+    for row in rows {
+        for option in ["read_key_id", "read_secret", "lock_key_id", "lock_secret"] {
+            let Some(name) = row.get(option).and_then(pigeon_spaces::record::placeholder) else {
+                continue;
+            };
+            if RESERVED_SECRETS.contains(&name)
+                || name.starts_with("PIGEON_")
+                || name.starts_with("IMPORTED_")
+            {
+                err(format!(
+                    "{DEHYDRATE}'s {option} names ${{{name}}}, which the Worker holds for \
+                     itself: name another secret, such as ${{DEHYDRATE_READ_KEY_ID}}"
+                ));
+            }
+        }
     }
     out
 }

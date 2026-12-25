@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.21"
+summary = "`dehydrates`: a `buckets.dehydrate` start built and admitted against the record's selection and the settings, its subjects (the start, and `content.dehydrate.<mode>` beside it unless an inventory) and their pairing, the secret names its `keys` rows give, and a restore's `buckets.hydrate` job of exactly the keys to read back (or what the hydrate selection must add). `console::WriteSubmission::also` (left out when empty, so a submission reads and digests as before) and `console::FEATURE_DEHYDRATE` (`dehydrate`). `buckets::ObjectView::dehydrated` (left out when false). Additive."
+
+[[entry]]
 version = "0.1.20"
 summary = "`copies::check_retry` (and `copies::ended`): a retry of an ended import, its job again under a new run id with `retry_of` naming that run, into its temporary bucket (`buckets.import` 0.1.8), and its `buckets.import.start` subject; refused for a run not ended. `console::FEATURE_IMPORT_RETRY` (`import_retry`). Additive. `exports`: `buckets.export.start` built and admitted against the record and settings (a bound source bucket, the selection's B2 destination, a prefix narrowed only), the key's Worker secret names, and the console feature `export`. Additive."
 

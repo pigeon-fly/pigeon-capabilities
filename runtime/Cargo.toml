@@ -36,6 +36,8 @@ pigeon-policy = { path = "../capabilities/policy/core" }
 pigeon-buckets-hydrate = { path = "../capabilities/buckets/hydrate" }
 pigeon-buckets-import = { path = "../capabilities/buckets/import" }
 pigeon-buckets-export = { path = "../capabilities/buckets/export" }
+pigeon-buckets-dehydrate = { path = "../capabilities/buckets/dehydrate" }
+pigeon-content-dehydrate = { path = "../capabilities/content/dehydrate" }
 pigeon-buckets-backblaze = { path = "../capabilities/buckets/providers/backblaze" }
 pigeon-transfer = { path = "../capabilities/transfer/core" }
 pigeon-buckets-read = { path = "../capabilities/buckets/read" }

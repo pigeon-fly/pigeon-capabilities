@@ -500,7 +500,15 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             r => r.to_owned(),
         };
         match self
-            .file_write(by, WriteSubmission { subject, reason }, env)
+            .file_write(
+                by,
+                WriteSubmission {
+                    subject,
+                    reason,
+                    also: Vec::new(),
+                },
+                env,
+            )
             .await?
         {
             Reply::Json {

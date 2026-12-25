@@ -107,6 +107,7 @@ impl World {
             serde_json::to_value(WriteSubmission {
                 subject: start(job),
                 reason: "copy the photos".into(),
+                also: Vec::new(),
             })
             .unwrap(),
             &Env {

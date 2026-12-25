@@ -62,6 +62,10 @@ pub struct ObjectView {
     pub uploaded_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_type: Option<String>,
+    /// A content blob a dehydrate tombstoned (0.21.12): hidden, its bytes in a locked B2 copy;
+    /// a read of it is answered `410`. Left out when not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dehydrated: bool,
 }
 
 /// A page of keys: the objects that may be read, the common prefixes, the cursor of the next

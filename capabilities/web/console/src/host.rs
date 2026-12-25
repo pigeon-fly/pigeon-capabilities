@@ -9,6 +9,7 @@
 
 pub mod approve_all;
 pub mod copies;
+pub mod dehydrate;
 pub mod domains;
 pub mod exports;
 pub mod federation;
@@ -1619,11 +1620,25 @@ async function exportsFocus(box) {
   box.scrollIntoView();
   return true;
 }
+// Dehydrate (`#dehydrate`, `#dehydrate/<run>`): the runs, or one, read on their own into the run box.
+async function dehydrateFocus(box) {
+  const h = location.hash;
+  if (h !== "#dehydrate" && !h.startsWith("#dehydrate/")) { return false; }
+  const run = dec(h.slice("#dehydrate/".length));
+  const j = await read(run ? "/_pigeon/console/view/dehydrate?run=" + encodeURIComponent(run) : "/_pigeon/console/view/dehydrates");
+  if (location.hash !== h) { return true; }
+  box.innerHTML = "<p><a href=\"#\">&larr; Close</a></p>" + j.html;
+  box.hidden = false;
+  rewrite(box);
+  box.scrollIntoView();
+  return true;
+}
 async function focus() {
   const at = runAt();
   const box = $("#run-focus");
   if (!box) { return; }
   if (await exportsFocus(box)) { return; }
+  if (await dehydrateFocus(box)) { return; }
   if (!at || !at.run) { box.hidden = true; box.textContent = ""; return; }
   if (at.space) { await peersRead(); }
   const sel = "#approvals [data-run=\"" + CSS.escape(at.run) + "\"]" + (at.space ? "[data-space=\"" + CSS.escape(at.space) + "\"]" : "");
@@ -1947,6 +1962,25 @@ on("[data-export-stop]", async el => {
 });
 on("[data-export-resume]", async el => {
   const r = await post("/_pigeon/console/exports/resume", { run: el.getAttribute("data-export-resume") });
+  later("Proposal " + r.id + " (run " + r.run + ") waits for your passkey under Waiting for you.", 2500);
+});
+on("[data-dehydrate-stop]", async el => {
+  const r = await post("/_pigeon/console/dehydrate/stop", { run: el.getAttribute("data-dehydrate-stop") });
+  later("Dehydrate " + r.run + ": stop asked");
+});
+on("[data-dehydrate-resume]", async el => {
+  const r = await post("/_pigeon/console/dehydrate/resume", { run: el.getAttribute("data-dehydrate-resume") });
+  later("Proposal " + r.id + " (run " + r.run + ") waits for your passkey under Waiting for you.", 2500);
+});
+on("[data-dehydrate-restore]", async el => {
+  const r = await post("/_pigeon/console/dehydrate/restore", { run: el.getAttribute("data-dehydrate-restore") });
+  later((r.proposals || []).length + " hydrate run(s) wait for your passkey under Waiting for you.", 2500);
+});
+on("[data-dehydrate-propose]", async el => {
+  const f = el.closest("form");
+  const n = name => f.querySelector("[name=\"" + name + "\"]");
+  const num = name => { const v = n(name).value; return v ? Number(v) : null; };
+  const r = await post("/_pigeon/console/dehydrate/start", { mode: n("mode").value, dry_run: n("dry_run").checked, shards: num("shards"), max_minutes: num("max_minutes") });
   later("Proposal " + r.id + " (run " + r.run + ") waits for your passkey under Waiting for you.", 2500);
 });
 on("[data-stop]", async el => { await post("/_pigeon/console/proposals/stop", { id: el.dataset.stop, reason: "stopped from the console" }); location.reload(); });

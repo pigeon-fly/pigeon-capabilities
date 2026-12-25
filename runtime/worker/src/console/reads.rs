@@ -323,6 +323,7 @@ fn view(o: Object) -> ObjectView {
         etag: o.etag,
         uploaded_ms: o.uploaded_ms,
         content_type: o.content_type,
+        dehydrated: false,
     }
 }
 
@@ -468,6 +469,19 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         self.take(g, Action::Bytes, bytes, bucket, now_ms).await
     }
 
+    /// A content blob a dehydrate tombstoned or purged is answered `410` with where its bytes
+    /// are (0.21.12): its key in the content bucket only, never mail's or another bucket's.
+    async fn dehydrated(&self, b: &Bound<'_, S>, key: &str) -> Result<(), Reply> {
+        if b.role != Role::Content {
+            return Ok(());
+        }
+        match crate::dehydrate::dehydrated(self.state, key).await {
+            Ok(Some(d)) => Err(crate::dehydrate::gone_reply(&d)),
+            Ok(None) => Ok(()),
+            Err(e) => Err(internal(e)),
+        }
+    }
+
     /// The read routes, for proposer key `id`; none for another path.
     pub(super) async fn bucket_route(
         &self,
@@ -507,13 +521,23 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             .await
             .map_err(internal)?;
         let mail = b.mail.as_deref();
+        // 0.21.12: the content blobs a dehydrate tombstoned, badged.
+        let marked = if b.role == Role::Content {
+            crate::dehydrate::dehydrated_under(self.state, &a.prefix)
+                .await
+                .map_err(internal)?
+        } else {
+            Default::default()
+        };
         let mut hidden = 0u64;
         let mut objects = Vec::new();
         for o in page.objects {
             if read::deny::denied(&o.key, mail).is_some() {
                 hidden += 1;
             } else {
-                objects.push(view(o));
+                let mut v = view(o);
+                v.dehydrated = marked.contains(&v.key);
+                objects.push(v);
             }
         }
         let prefixes = page
@@ -540,6 +564,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let (b, _) = self
             .admit(id, &a.bucket, Action::Head, &a.key, 0, now)
             .await?;
+        self.dehydrated(&b, &a.key).await?;
         let object = b.store.head(&a.key).await.map_err(internal)?.map(view);
         Ok(Reply::json(
             200,
@@ -564,6 +589,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let (b, _) = self
             .admit(id, &a.bucket, Action::Bytes, &a.key, a.length, now)
             .await?;
+        self.dehydrated(&b, &a.key).await?;
         let Some((bytes, size)) = b
             .store
             .range(&a.key, a.offset, a.length)
@@ -592,6 +618,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let (b, g) = self
             .admit(id, &a.bucket, Action::Zip, &a.key, 0, now)
             .await?;
+        self.dehydrated(&b, &a.key).await?;
         let Some(head) = b.store.head(&a.key).await.map_err(internal)? else {
             return Err(Reply::error(404, format!("no object at {}", a.key)));
         };

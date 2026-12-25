@@ -1034,6 +1034,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-buckets-dehydrate"
+version = "0.1.1"
+dependencies = [
+ "pigeon-buckets-s3",
+ "pigeon-content",
+ "pigeon-content-dehydrate",
+ "pigeon-content-manifest",
+ "pigeon-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-buckets-export"
 version = "0.1.3"
 dependencies = [
@@ -1161,6 +1174,19 @@ dependencies = [
  "hex",
  "pigeon-content",
  "pigeon-content-archive",
+ "pigeon-content-manifest",
+ "pigeon-kit",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "pigeon-content-dehydrate"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pigeon-content",
  "pigeon-content-manifest",
  "pigeon-kit",
  "serde",
@@ -1410,7 +1436,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.21.11"
+version = "0.21.12"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1418,6 +1444,7 @@ dependencies = [
  "getrandom 0.2.17",
  "hex",
  "pigeon-buckets",
+ "pigeon-buckets-dehydrate",
  "pigeon-buckets-export",
  "pigeon-buckets-hydrate",
  "pigeon-buckets-import",
@@ -1428,6 +1455,7 @@ dependencies = [
  "pigeon-content",
  "pigeon-content-archive",
  "pigeon-content-browse",
+ "pigeon-content-dehydrate",
  "pigeon-content-manifest",
  "pigeon-email-receive",
  "pigeon-identity-oauth",
@@ -1452,15 +1480,17 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-transport"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "base64 0.22.1",
  "hex",
+ "pigeon-buckets-dehydrate",
  "pigeon-buckets-export",
  "pigeon-buckets-hydrate",
  "pigeon-buckets-import",
  "pigeon-buckets-read",
  "pigeon-cloud-cloudflare",
+ "pigeon-content-dehydrate",
  "pigeon-identity-oauth",
  "pigeon-kit",
  "pigeon-spaces",
@@ -1476,7 +1506,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.21.11"
+version = "0.21.12"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -1489,6 +1519,7 @@ dependencies = [
  "pigeon-approvals-grants",
  "pigeon-buckets",
  "pigeon-buckets-backblaze",
+ "pigeon-buckets-dehydrate",
  "pigeon-buckets-export",
  "pigeon-buckets-hydrate",
  "pigeon-buckets-import",
@@ -1499,6 +1530,7 @@ dependencies = [
  "pigeon-content",
  "pigeon-content-archive",
  "pigeon-content-browse",
+ "pigeon-content-dehydrate",
  "pigeon-content-manifest",
  "pigeon-email",
  "pigeon-email-receive",
@@ -1581,7 +1613,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces-host"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "pigeon-email-receive",
  "pigeon-kit",
@@ -1687,7 +1719,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.11.5"
+version = "0.11.6"
 dependencies = [
  "hex",
  "pigeon-approvals",

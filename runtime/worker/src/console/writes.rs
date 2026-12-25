@@ -182,7 +182,9 @@ pub trait CapabilityRuns {
 pub struct Runs;
 
 use crate::copy::BUCKETS_IMPORT_START;
+use crate::dehydrate::{BUCKETS_DEHYDRATE_START, BUCKETS_DEHYDRATE_STOP};
 use crate::export::{BUCKETS_EXPORT_START, BUCKETS_EXPORT_STOP};
+use pigeon_runtime_transport::dehydrates::MODE_WRITES;
 
 use super::reads::{BUCKETS_READ_GRANT, BUCKETS_READ_REVOKE, grant_write, revoke_write};
 
@@ -195,9 +197,11 @@ impl CapabilityRuns for Runs {
                 | BUCKETS_IMPORT_START
                 | BUCKETS_EXPORT_START
                 | BUCKETS_EXPORT_STOP
+                | BUCKETS_DEHYDRATE_START
+                | BUCKETS_DEHYDRATE_STOP
                 | BUCKETS_READ_GRANT
                 | BUCKETS_READ_REVOKE
-        )
+        ) || MODE_WRITES.contains(&tool)
     }
 
     fn check(&self, space: &str, subject: &Subject) -> Result<(), String> {
@@ -207,6 +211,9 @@ impl CapabilityRuns for Runs {
             BUCKETS_IMPORT_START => crate::copy::check(space, subject).map(drop),
             BUCKETS_EXPORT_START => crate::export::check(space, subject).map(drop),
             BUCKETS_EXPORT_STOP => crate::export::check_stop(space, subject).map(drop),
+            BUCKETS_DEHYDRATE_START => crate::dehydrate::check(space, subject).map(drop),
+            BUCKETS_DEHYDRATE_STOP => crate::dehydrate::check_stop(space, subject).map(drop),
+            t if MODE_WRITES.contains(&t) => crate::dehydrate::check_mode(space, subject),
             BUCKETS_READ_GRANT => grant_write::check(space, subject).map(drop),
             BUCKETS_READ_REVOKE => revoke_write::check(space, subject).map(drop),
             other => Err(format!("{other} is not a write this console runs")),
@@ -220,6 +227,9 @@ impl CapabilityRuns for Runs {
             BUCKETS_IMPORT_START => crate::copy::dispatch(state, d).await,
             BUCKETS_EXPORT_START => crate::export::dispatch(state, d).await,
             BUCKETS_EXPORT_STOP => crate::export::dispatch_stop(state, d).await,
+            BUCKETS_DEHYDRATE_START => crate::dehydrate::dispatch(state, d).await,
+            BUCKETS_DEHYDRATE_STOP => crate::dehydrate::dispatch_stop(state, d).await,
+            t if MODE_WRITES.contains(&t) => crate::dehydrate::dispatch_mode(state, d).await,
             BUCKETS_READ_GRANT => grant_write::dispatch(state, d).await,
             BUCKETS_READ_REVOKE => revoke_write::dispatch(state, d).await,
             other => Err(Problems::one(Problem::error(
@@ -235,6 +245,10 @@ impl CapabilityRuns for Runs {
             BUCKETS_HYDRATE_TREE => tree_write::kept(state, order).await,
             BUCKETS_IMPORT_START => crate::copy::kept(state, order).await,
             BUCKETS_EXPORT_START | BUCKETS_EXPORT_STOP => crate::export::kept(state, order).await,
+            BUCKETS_DEHYDRATE_START | BUCKETS_DEHYDRATE_STOP => {
+                crate::dehydrate::kept(state, order).await
+            }
+            t if MODE_WRITES.contains(&t) => crate::dehydrate::kept(state, order).await,
             BUCKETS_READ_GRANT => grant_write::kept(state, order).await,
             BUCKETS_READ_REVOKE => revoke_write::kept(state, order).await,
             _ => Ok(None),
@@ -624,24 +638,31 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         // A key a grant names acts as that name (`ai-agent:planner`).
         let by = &self.actor(by, env.now_ms).await;
         let refused = |e: String| Reply::error(422, e);
-        if !subject.to.is_in(&SpaceRef::local(&self.cfg.space)) {
-            return Err(refused(format!(
-                "the subject is for {}, not {}",
-                subject.to.space, self.cfg.space
-            )));
-        }
         let tool = subject.to.tool_ref().to_string();
         let current = self.current();
-        if current.write_for(&subject.to).is_none() {
-            return Err(refused(format!(
-                "{tool} is not a write this runtime carries"
-            )));
+        // 0.21.12: the subjects approved with it (a dehydrate's mode), each checked alike.
+        let mut subjects = vec![subject];
+        subjects.extend(sub.also);
+        for s in &subjects {
+            let tool = s.to.tool_ref().to_string();
+            if !s.to.is_in(&SpaceRef::local(&self.cfg.space)) {
+                return Err(refused(format!(
+                    "the subject is for {}, not {}",
+                    s.to.space, self.cfg.space
+                )));
+            }
+            if current.write_for(&s.to).is_none() {
+                return Err(refused(format!(
+                    "{tool} is not a write this runtime carries"
+                )));
+            }
+            if !Runs.runs(&tool) {
+                return Err(refused(format!("{tool} is not a write this console runs")));
+            }
+            Runs.check(&self.cfg.space, s).map_err(refused)?;
         }
-        if !Runs.runs(&tool) {
-            return Err(refused(format!("{tool} is not a write this console runs")));
-        }
-        Runs.check(&self.cfg.space, &subject).map_err(refused)?;
-        crate::export::admit_write(self.cfg, &tool, &subject).map_err(refused)?;
+        crate::export::admit_write(self.cfg, &tool, &subjects[0]).map_err(refused)?;
+        crate::dehydrate::admit_write(self.cfg, &subjects).map_err(refused)?;
         let open = self
             .proposals()
             .await
@@ -656,9 +677,9 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             ));
         }
         // A read grant's card says what it reads, in words, after what it creates.
-        let words = super::reads::card_lines(&tool, &subject);
+        let words = super::reads::card_lines(&tool, &subjects[0]);
         let filed = pigeon_approvals::Proposal {
-            subjects: vec![subject],
+            subjects,
             proposer: by.to_owned(),
             reason: sub.reason,
             lifetime: Lifetime::Draft,
@@ -824,6 +845,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                                     self.order(super::imports::Order::Export {
                                         run: run.to_owned(),
                                     });
+                                } else if v["queued_for"] == "Dehydrator" {
+                                    self.order(super::imports::Order::Dehydrate {
+                                        run: run.to_owned(),
+                                    });
                                 } else {
                                     self.wake_copies.set(true);
                                 }
@@ -899,6 +924,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                         && v["queued_for"] == "Exporter"
                     {
                         self.order(super::imports::Order::Export {
+                            run: run.to_owned(),
+                        });
+                    }
+                    if let Some(run) = v["run"].as_str()
+                        && v["queued_for"] == "Dehydrator"
+                    {
+                        self.order(super::imports::Order::Dehydrate {
                             run: run.to_owned(),
                         });
                     }

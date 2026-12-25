@@ -56,6 +56,11 @@ pub struct WriteSubmission {
     pub subject: pigeon_kit::change::Subject,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,
+    /// The subjects approved with it, in order (0.21.12): only a write that asks for them
+    /// takes any (`buckets.dehydrate.start` and its `content.dehydrate.<mode>`). Left out
+    /// when empty, so a submission without them reads and digests as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<pigeon_kit::change::Subject>,
 }
 
 /// Secrets entered with the passkey (plan.md B2): `web.console::host::secrets`'
@@ -97,6 +102,10 @@ pub const FEATURE_BUCKET_READ: &str = "bucket_read";
 /// `Importer`, and `web.console::host::exports`' `EXPORT_STATUS`, `EXPORT_STOP` and
 /// `EXPORT_RESUME` answered for a proposer key (`pigeon export`).
 pub const FEATURE_EXPORT: &str = "export";
+/// Dehydrates (0.21.12): `buckets.dehydrate.start` with its `content.dehydrate.<mode>` write
+/// (a [`WriteSubmission`]'s `also`) and `stop` run by the space's `Importer`, and
+/// `web.console::host::dehydrate`'s routes answered for a proposer key (`pigeon dehydrate`).
+pub const FEATURE_DEHYDRATE: &str = "dehydrate";
 /// Every feature this build's console has, as its status lists them.
 pub const FEATURES: &[&str] = &[
     FEATURE_READ_AT,
@@ -113,6 +122,7 @@ pub const FEATURES: &[&str] = &[
     FEATURE_READ_ARTIFACTS,
     FEATURE_BUCKET_READ,
     FEATURE_EXPORT,
+    FEATURE_DEHYDRATE,
 ];
 
 /// The file beside a release's bundle (`runtime/releases/<v>/compat.json`; never in the

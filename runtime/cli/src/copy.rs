@@ -356,7 +356,14 @@ pub async fn run(root: &Path, cmd: CopyCommand) -> Result<()> {
                 reason
             };
             let (status, answer) = c
-                .post_any(WRITE_PATH, &WriteSubmission { subject, reason })
+                .post_any(
+                    WRITE_PATH,
+                    &WriteSubmission {
+                        subject,
+                        reason,
+                        also: Vec::new(),
+                    },
+                )
                 .await?;
             refused(status, &answer)?;
             print!("{}", write_proposed_text(&answer, &waits_for(&r, &c)));
@@ -412,7 +419,14 @@ pub async fn run(root: &Path, cmd: CopyCommand) -> Result<()> {
                 reason
             };
             let (status, answer) = c
-                .post_any(WRITE_PATH, &WriteSubmission { subject, reason })
+                .post_any(
+                    WRITE_PATH,
+                    &WriteSubmission {
+                        subject,
+                        reason,
+                        also: Vec::new(),
+                    },
+                )
                 .await?;
             refused(status, &answer)?;
             print!("{}", write_proposed_text(&answer, &waits_for(&r, &c)));
