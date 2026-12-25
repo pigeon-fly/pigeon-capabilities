@@ -73,6 +73,13 @@ once by its proposer. `POST /_pigeon/console/git/land` lands a work-fork branch 
 each push is audited, and a move of `main` that no landing explains is a notice in the status
 (`git`); the tend reads `main`'s tip by the REST log at most hourly for an event lost.
 
+A space whose `apps.publish` selection has `push` on tells the owner's devices that a card waits
+(docs/apps.md, "Push"; `console::push`): a proposal filed is noted, and sent to APNs once its
+answer has gone (`wait_until`), each digest once a day, each device tried three times in 19
+seconds at most, so a push never fails or delays the proposal. Devices are kept by client under
+`_pigeon/apps/devices/`; one APNs no longer knows is dropped. No device token or key is answered,
+logged or audited: a log line names the card, how many took it and APNs's reasons.
+
 The owner's page is one timeline (`web.console::host::timeline`): Waiting for you, Running now
 (proposals being applied, hydrations and imports that move, in numbers) and Past activity
 (decided proposals and ended runs by day), with New run. It reads a fixed number of objects on

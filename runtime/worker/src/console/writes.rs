@@ -730,6 +730,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         put_json(self.state, &at::proposal(&id), &p)
             .await
             .map_err(internal)?;
+        self.notify(&p);
         Ok(Reply::json(
             200,
             json!({
