@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "A space's app told that a card waits (docs/apps.md), whole but for the send ([`waiting`]). `provider_token` reads the `.p8` text and signs the provider token ES256, deterministically; `token_issued_at` puts its time at the start of its half hour, so every host makes the same token for that half hour with nothing kept, inside APNs's bounds (a new one at most every 20 minutes, none over an hour old). `approval_waiting` is one push, `Approval waiting` with the card's id and nothing of its contents: the card's id as its collapse id, let go when the card expires. `after` says what comes of an answer: `Unregistered` (unless registered again since) and `BadDeviceToken` drop the device, 500 and 503 are tried again, a wrong key or topic stops the sends. No `Debug` shows a device token or a provider token. New problem `cloud.apns.key`. Additive."
+
+[[entry]]
 version = "0.1.0"
 summary = "Made."
