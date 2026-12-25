@@ -1,0 +1,258 @@
+# The contract as data (docs/apps.md, "One contract, two clients"): what `cargo xtask swift`
+# writes the app's Swift types and colours from. `src/contract.rs` has the types themselves;
+# tests/shapes.rs holds this file to them, and its colours to the page's style sheet, so a
+# change to either that is not made here fails.
+#
+# A field is [key, what it holds]: "text", "bool", "count", "ms" (Unix milliseconds, 64 bits),
+# "number", "tone", "block" (one of `drawn`) or a shape's name; in brackets, a list of it;
+# with "?", it may be left out (a "bool?" left out is false).
+
+version = 1
+tones = ["ok", "warn", "bad", "info", "muted"]
+
+# A block's `type`, and its shape.
+drawn = [
+  ["stat", "Stat"],
+  ["status", "Status"],
+  ["table", "Table"],
+  ["list", "List"],
+  ["keyvalue", "KeyValue"],
+  ["diff", "Diff"],
+  ["chart", "Chart"],
+  ["timeline", "Timeline"],
+  ["problems", "ProblemList"],
+]
+
+[[shape]]
+name = "Problem"
+fields = [
+  ["code", "text"],
+  ["message", "text"],
+]
+
+[[shape]]
+name = "SpaceRef"
+fields = [
+  ["id", "text"],
+  ["title", "text"],
+]
+
+[[shape]]
+name = "SpaceEntry"
+fields = [
+  ["id", "text"],
+  ["title", "text"],
+  ["via", "text"],
+]
+
+[[shape]]
+name = "PanelRef"
+fields = [
+  ["id", "text"],
+  ["title", "text"],
+  ["description", "text"],
+  ["propose", "text?"],
+]
+
+[[shape]]
+name = "Area"
+fields = [
+  ["id", "text"],
+  ["title", "text"],
+  ["panels", "[PanelRef]"],
+]
+
+[[shape]]
+name = "Manifest"
+fields = [
+  ["contract", "count"],
+  ["space", "SpaceRef"],
+  ["spaces", "[SpaceEntry]"],
+  ["areas", "[Area]"],
+  ["waiting", "count"],
+]
+
+[[shape]]
+name = "PanelRead"
+fields = [
+  ["space", "text"],
+  ["panel", "text"],
+  ["at_ms", "ms"],
+  ["blocks", "[block]"],
+]
+
+[[shape]]
+name = "Value"
+fields = [
+  ["text", "text"],
+  ["tone", "tone?"],
+  ["href", "text?"],
+  ["at_ms", "ms?"],
+  ["code", "bool?"],
+]
+
+[[shape]]
+name = "Stat"
+fields = [
+  ["label", "text"],
+  ["value", "Value"],
+]
+
+[[shape]]
+name = "Status"
+fields = [
+  ["label", "text"],
+  ["value", "Value"],
+  ["detail", "Value?"],
+]
+
+[[shape]]
+name = "TableColumn"
+fields = [
+  ["label", "text"],
+  ["numeric", "bool"],
+]
+
+[[shape]]
+name = "Table"
+fields = [
+  ["columns", "[TableColumn]"],
+  ["rows", "[[Value]]"],
+  ["empty", "text"],
+]
+
+[[shape]]
+name = "ListItem"
+fields = [
+  ["title", "Value"],
+  ["detail", "Value?"],
+]
+
+[[shape]]
+name = "List"
+fields = [
+  ["items", "[ListItem]"],
+  ["empty", "text"],
+]
+
+[[shape]]
+name = "KeyValueRow"
+fields = [
+  ["label", "text"],
+  ["value", "Value"],
+]
+
+[[shape]]
+name = "KeyValue"
+fields = [
+  ["rows", "[KeyValueRow]"],
+]
+
+[[shape]]
+name = "Diff"
+fields = [
+  ["before", "text"],
+  ["after", "text"],
+]
+
+[[shape]]
+name = "ChartPoint"
+fields = [
+  ["x", "text"],
+  ["y", "number"],
+  ["label", "text"],
+]
+
+[[shape]]
+name = "Chart"
+fields = [
+  ["kind", "text"],
+  ["points", "[ChartPoint]"],
+]
+
+[[shape]]
+name = "TimelineItem"
+fields = [
+  ["at_ms", "ms?"],
+  ["title", "text"],
+  ["detail", "text?"],
+]
+
+[[shape]]
+name = "Timeline"
+fields = [
+  ["items", "[TimelineItem]"],
+]
+
+[[shape]]
+name = "ProblemList"
+fields = [
+  ["items", "[Problem]"],
+]
+
+[[shape]]
+name = "Card"
+fields = [
+  ["id", "text"],
+  ["space", "text"],
+  ["title", "text"],
+  ["lines", "[text]"],
+  ["digest", "text"],
+  ["status", "text"],
+  ["asked_by", "text"],
+  ["asked_ms", "ms"],
+  ["expires_ms", "ms"],
+]
+
+[[shape]]
+name = "Cards"
+fields = [
+  ["cards", "[Card]"],
+]
+
+[[shape]]
+name = "ApprovalBegin"
+fields = [
+  ["challenge", "text"],
+  ["rp_id", "text"],
+  ["allow", "[text]"],
+  ["digest", "text"],
+]
+
+[[shape]]
+name = "Decided"
+fields = [
+  ["status", "text"],
+]
+
+[[shape]]
+name = "Registered"
+fields = [
+  ["registered", "bool"],
+]
+
+# The console's look: a client's name for a colour, the page's custom property, and its value
+# in light and in dark.
+[look]
+colours = [
+  ["accent", "accent", "#B03A6A", "#E07FA8"],
+  ["accent_ink", "accent-ink", "#FFFFFF", "#1A0F14"],
+  ["accent_soft", "accent-soft", "#FBEAF1", "#2B1821"],
+  ["background", "bg", "#FFFFFF", "#141418"],
+  ["surface", "card", "#FFFFFF", "#18181D"],
+  ["raised", "raised", "#FAF9FB", "#1D1D23"],
+  ["sunk", "sunk", "#F6F5F7", "#101013"],
+  ["ink", "fg", "#1D1B21", "#ECEAE6"],
+  ["ink_soft", "fg-2", "#47434F", "#C3C0C8"],
+  ["muted", "muted", "#6E6A76", "#98949F"],
+  ["line", "line", "#E4E2E8", "#2A2A31"],
+  ["line_strong", "line-strong", "#CFCCD6", "#3B3B44"],
+  ["ok", "green", "#2F7A4F", "#6CCB93"],
+  ["warn", "orange", "#A9521D", "#E28B4E"],
+  ["bad", "bad", "#B3261E", "#F2867B"],
+  ["info", "info", "#2F63A8", "#7FA8E6"],
+]
+# Corner radii and spaces, in points.
+radius = 6
+radius_small = 3
+spacing = { xs = 4, s = 8, m = 12, l = 16, xl = 24 }

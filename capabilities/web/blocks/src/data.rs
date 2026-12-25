@@ -23,7 +23,7 @@ pub fn field<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
     })
 }
 
-const DASH: &str = "<span class=\"muted\">–</span>";
+const DASH: &str = "–";
 
 fn number(v: &Value) -> Option<f64> {
     match v {
@@ -113,29 +113,82 @@ pub fn tone(word: &str) -> &'static str {
     }
 }
 
-/// One value as HTML, in `format`. `now_ms` lets `ago` say "12 min ago"; without it, `ago`
-/// shows the time (a public site is static, so it has no now).
-pub fn format_value(v: Option<&Value>, format: Format, now_ms: Option<i64>) -> String {
-    let Some(v) = v.filter(|v| !v.is_null()) else {
-        return DASH.into();
-    };
-    match format {
-        Format::Text => esc(&text_of(v)),
-        Format::Count => number(v).map_or_else(|| esc(&text_of(v)), |n| grouped(n.round() as i64)),
-        Format::Bytes => number(v).map_or_else(|| esc(&text_of(v)), bytes),
-        Format::Duration => {
-            number(v).map_or_else(|| esc(&text_of(v)), |n| duration(n.round() as i64))
+/// One value as it is shown: its words, and what they are. The one place a value is put into
+/// words ([`shown`]): the page's HTML ([`Shown::html`]) and a console's contract for other
+/// clients (`web.console::contract`) both come from it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// The answer has nothing here: a dash.
+    Missing,
+    Text(String),
+    /// A moment, in Unix milliseconds, and its words.
+    Time {
+        ms: i64,
+        text: String,
+    },
+    /// A state word in words, with its [`tone`].
+    State {
+        text: String,
+        tone: &'static str,
+    },
+    Code(String),
+    /// A link that is safe to write ([`safe_link`]); one that is not is [`Shown::Text`].
+    Link(String),
+}
+
+impl Shown {
+    /// Its words.
+    pub fn text(&self) -> &str {
+        match self {
+            Shown::Missing => DASH,
+            Shown::Text(t) | Shown::Code(t) | Shown::Link(t) => t,
+            Shown::Time { text, .. } | Shown::State { text, .. } => text,
         }
+    }
+
+    /// As HTML, escaped.
+    pub fn html(&self) -> String {
+        let text = esc(self.text());
+        match self {
+            Shown::Missing => format!("<span class=\"muted\">{text}</span>"),
+            Shown::Text(_) => text,
+            Shown::Time { ms, .. } => {
+                format!(
+                    "<time datetime=\"{}\">{text}</time>",
+                    esc(&format_time(*ms))
+                )
+            }
+            Shown::State { tone, .. } => {
+                format!("<span class=\"state state-{tone}\">{text}</span>")
+            }
+            Shown::Code(_) => format!("<code>{text}</code>"),
+            Shown::Link(l) => anchor(l, l, None),
+        }
+    }
+}
+
+/// One value in `format`. `now_ms` lets `ago` say "12 min ago"; without it, `ago` shows the
+/// time (a public site is static, so it has no now).
+pub fn shown(v: Option<&Value>, format: Format, now_ms: Option<i64>) -> Shown {
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return Shown::Missing;
+    };
+    let numeric = |f: &dyn Fn(f64) -> String| Shown::Text(number(v).map_or_else(|| text_of(v), f));
+    match format {
+        Format::Text => Shown::Text(text_of(v)),
+        Format::Count => numeric(&|n| grouped(n.round() as i64)),
+        Format::Bytes => numeric(&bytes),
+        Format::Duration => numeric(&|n| duration(n.round() as i64)),
         Format::Time | Format::Date | Format::Ago => match time_ms(v) {
-            None => esc(&text_of(v)),
+            None => Shown::Text(text_of(v)),
             Some(ms) => {
                 let iso = format_time(ms);
-                let shown = match format {
+                let text = match format {
                     Format::Date => iso.get(..10).unwrap_or(&iso).to_owned(),
                     Format::Ago if now_ms.is_some() => {
-                        let d = now_ms.unwrap_or(ms) - ms;
+                        let d = now_ms.unwrap_or(ms).saturating_sub(ms);
                         if d < 0 {
-                            format!("in {}", duration(-d))
+                            format!("in {}", duration(d.saturating_neg()))
                         } else if d < MINUTE_MS {
                             "just now".into()
                         } else {
@@ -146,51 +199,54 @@ pub fn format_value(v: Option<&Value>, format: Format, now_ms: Option<i64>) -> S
                         .get(..16)
                         .map_or_else(|| iso.clone(), |s| format!("{} UTC", s.replace('T', " "))),
                 };
-                format!("<time datetime=\"{}\">{}</time>", esc(&iso), esc(&shown))
+                Shown::Time { ms, text }
             }
         },
         Format::State => {
             let word = text_of(v);
-            format!(
-                "<span class=\"state state-{}\">{}</span>",
-                tone(&word),
-                esc(&word.replace('_', " "))
-            )
+            Shown::State {
+                tone: tone(&word),
+                text: word.replace('_', " "),
+            }
         }
-        Format::Money => number(v).map_or_else(
-            || esc(&text_of(v)),
-            |n| {
-                let cents = (n * 100.0).round() as i64;
-                let sign = if cents < 0 { "-" } else { "" };
-                format!(
-                    "{sign}${}.{:02}",
-                    grouped((cents / 100).abs()),
-                    (cents % 100).abs()
-                )
-            },
-        ),
-        Format::Percent => number(v).map_or_else(
-            || esc(&text_of(v)),
-            |n| {
-                let r = (n * 10.0).round() / 10.0;
-                format!("{r}%")
-            },
-        ),
-        Format::Code => format!("<code>{}</code>", esc(&text_of(v))),
+        Format::Money => numeric(&|n| {
+            let cents = (n * 100.0).round() as i64;
+            let sign = if cents < 0 { "-" } else { "" };
+            format!(
+                "{sign}${}.{:02}",
+                grouped((cents / 100).abs()),
+                (cents % 100).abs()
+            )
+        }),
+        Format::Percent => numeric(&|n| format!("{}%", (n * 10.0).round() / 10.0)),
+        Format::Code => Shown::Code(text_of(v)),
         Format::Link => {
             let t = text_of(v);
             if safe_link(&t) {
-                anchor(&t, &t, None)
+                Shown::Link(t)
             } else {
-                esc(&t)
+                Shown::Text(t)
             }
         }
-        Format::Bool => match v {
+        Format::Bool => Shown::Text(match v {
             Value::Bool(true) => "yes".into(),
             Value::Bool(false) => "no".into(),
-            other => esc(&text_of(other)),
-        },
+            other => text_of(other),
+        }),
     }
+}
+
+/// One value as HTML, in `format` ([`shown`]).
+pub fn format_value(v: Option<&Value>, format: Format, now_ms: Option<i64>) -> String {
+    shown(v, format, now_ms).html()
+}
+
+/// Whether a column in `format` holds figures, set flush right.
+pub fn numeric(format: Format) -> bool {
+    matches!(
+        format,
+        Format::Count | Format::Bytes | Format::Duration | Format::Money | Format::Percent
+    )
 }
 
 fn label_of(c: &Column) -> String {
@@ -204,13 +260,355 @@ fn items<'a>(answer: &'a Value, at: &str) -> Vec<&'a Value> {
     }
 }
 
-fn empty_line(empty: &str) -> String {
-    let words = if empty.is_empty() {
+/// What an empty block says: its own words, or "Nothing yet.".
+pub fn empty_words(empty: &str) -> &str {
+    if empty.is_empty() {
         "Nothing yet."
     } else {
         empty
-    };
-    format!("<p class=\"empty muted\">{}</p>", esc(words))
+    }
+}
+
+fn empty_line(empty: &str) -> String {
+    format!("<p class=\"empty muted\">{}</p>", esc(empty_words(empty)))
+}
+
+/// A console panel's block with its values put into words ([`shown`]), before it is HTML or a
+/// client's: what [`render_console`] draws for every block but `timeline`, whose HTML is
+/// [`crate::timeline`]'s own.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Resolved {
+    Stat {
+        label: String,
+        value: Shown,
+    },
+    Status {
+        label: String,
+        value: Shown,
+        detail: Option<String>,
+    },
+    Table {
+        columns: Vec<Heading>,
+        rows: Vec<Vec<Shown>>,
+        empty: String,
+    },
+    List {
+        /// Each item's title and its detail line, when the block has one.
+        items: Vec<(Shown, Option<Shown>)>,
+        empty: String,
+    },
+    KeyValue {
+        rows: Vec<(String, Shown)>,
+    },
+    Diff {
+        before: String,
+        after: String,
+    },
+    Chart {
+        kind: ChartKind,
+        points: Vec<Point>,
+    },
+    Timeline {
+        items: Vec<crate::timeline::Event>,
+    },
+}
+
+/// A table column's heading.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Heading {
+    pub label: String,
+    /// Its values are figures ([`numeric`]).
+    pub numeric: bool,
+}
+
+/// A chart's point: its label under the axis, its value, and the value in words.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Point {
+    pub x: String,
+    pub y: f64,
+    pub label: String,
+}
+
+/// `block` with `answer`'s values in it, in words.
+pub fn resolve(block: &ConsoleBlock, answer: &Value, now: Option<i64>) -> Resolved {
+    match block {
+        ConsoleBlock::Stat {
+            field: f,
+            label,
+            format,
+            ..
+        } => resolve_stat(answer, f, label, *format, now),
+        ConsoleBlock::Table {
+            rows,
+            columns,
+            empty,
+            ..
+        } => resolve_table(answer, rows, columns, empty, now),
+        ConsoleBlock::List {
+            items,
+            title,
+            detail,
+            empty,
+            ..
+        } => resolve_list(answer, items, title, detail.as_deref(), empty),
+        ConsoleBlock::Status {
+            field: f,
+            label,
+            detail,
+            ..
+        } => resolve_status(answer, f, label, detail.as_deref()),
+        ConsoleBlock::KeyValue { rows, .. } => resolve_keyvalue(answer, rows, now),
+        ConsoleBlock::Diff { before, after, .. } => resolve_diff(answer, before, after),
+        ConsoleBlock::Chart {
+            series,
+            x,
+            y,
+            kind,
+            format,
+            ..
+        } => resolve_chart(answer, series, x, y, *kind, *format),
+        ConsoleBlock::Timeline { items, .. } => Resolved::Timeline {
+            items: crate::timeline::events(field(answer, items).unwrap_or(&Value::Null)),
+        },
+    }
+}
+
+fn resolve_stat(
+    answer: &Value,
+    path: &str,
+    label: &str,
+    format: Option<Format>,
+    now: Option<i64>,
+) -> Resolved {
+    Resolved::Stat {
+        label: label.to_owned(),
+        value: shown(field(answer, path), format.unwrap_or(Format::Count), now),
+    }
+}
+
+fn resolve_table(
+    answer: &Value,
+    rows: &str,
+    columns: &[Column],
+    empty: &str,
+    now: Option<i64>,
+) -> Resolved {
+    Resolved::Table {
+        columns: columns
+            .iter()
+            .map(|c| Heading {
+                label: label_of(c),
+                numeric: numeric(c.format.unwrap_or_default()),
+            })
+            .collect(),
+        rows: items(answer, rows)
+            .into_iter()
+            .map(|r| {
+                columns
+                    .iter()
+                    .map(|c| shown(field(r, &c.field), c.format.unwrap_or_default(), now))
+                    .collect()
+            })
+            .collect(),
+        empty: empty_words(empty).to_owned(),
+    }
+}
+
+fn resolve_list(
+    answer: &Value,
+    at: &str,
+    title: &str,
+    detail: Option<&str>,
+    empty: &str,
+) -> Resolved {
+    Resolved::List {
+        items: items(answer, at)
+            .into_iter()
+            .map(|r| {
+                (
+                    shown(field(r, title), Format::Text, None),
+                    detail.map(|d| shown(field(r, d), Format::Text, None)),
+                )
+            })
+            .collect(),
+        empty: empty_words(empty).to_owned(),
+    }
+}
+
+fn resolve_status(answer: &Value, path: &str, label: &str, detail: Option<&str>) -> Resolved {
+    Resolved::Status {
+        label: label.to_owned(),
+        value: shown(field(answer, path), Format::State, None),
+        detail: detail
+            .and_then(|d| field(answer, d))
+            .filter(|v| !v.is_null())
+            .map(text_of),
+    }
+}
+
+fn resolve_keyvalue(answer: &Value, rows: &[Column], now: Option<i64>) -> Resolved {
+    Resolved::KeyValue {
+        rows: rows
+            .iter()
+            .map(|c| {
+                (
+                    label_of(c),
+                    shown(field(answer, &c.field), c.format.unwrap_or_default(), now),
+                )
+            })
+            .collect(),
+    }
+}
+
+fn resolve_diff(answer: &Value, before: &str, after: &str) -> Resolved {
+    Resolved::Diff {
+        before: pretty(field(answer, before)),
+        after: pretty(field(answer, after)),
+    }
+}
+
+fn resolve_chart(
+    answer: &Value,
+    series: &str,
+    x: &str,
+    y: &str,
+    kind: ChartKind,
+    format: Option<Format>,
+) -> Resolved {
+    Resolved::Chart {
+        kind,
+        points: items(answer, series)
+            .into_iter()
+            .filter_map(|p| {
+                let y = number(field(p, y)?).filter(|y| y.is_finite())?;
+                Some(Point {
+                    x: text_of(field(p, x)?),
+                    y,
+                    label: shown(Some(&Value::from(y)), format.unwrap_or(Format::Count), None)
+                        .text()
+                        .to_owned(),
+                })
+            })
+            .collect(),
+    }
+}
+
+impl Resolved {
+    /// As HTML: what a console panel and a public page's data block both draw. A timeline is
+    /// drawn by [`crate::timeline::render_items`], from its items; here, its words alone.
+    pub fn html(&self) -> String {
+        match self {
+            Resolved::Stat { label, value } => format!(
+                "<div class=\"block stat\"><span class=\"stat-value\">{}</span>{}</div>",
+                value.html(),
+                if label.is_empty() {
+                    String::new()
+                } else {
+                    format!("<span class=\"stat-label\">{}</span>", esc(label))
+                }
+            ),
+            Resolved::Status {
+                label,
+                value,
+                detail,
+            } => {
+                let mut o = String::from("<div class=\"block status\">");
+                if !label.is_empty() {
+                    o.push_str(&format!(
+                        "<span class=\"status-label\">{}</span> ",
+                        esc(label)
+                    ));
+                }
+                o.push_str(&value.html());
+                if let Some(d) = detail {
+                    o.push_str(&format!("<p class=\"status-detail muted\">{}</p>", esc(d)));
+                }
+                o.push_str("</div>");
+                o
+            }
+            Resolved::Table {
+                columns,
+                rows,
+                empty,
+            } => table_html(columns, rows, empty),
+            Resolved::List { items, empty } => list_html(items, empty),
+            Resolved::KeyValue { rows } => {
+                let mut o = String::from("<dl class=\"block keyvalue\">\n");
+                for (label, value) in rows {
+                    o.push_str(&format!(
+                        "<dt>{}</dt><dd>{}</dd>\n",
+                        esc(label),
+                        value.html()
+                    ));
+                }
+                o.push_str("</dl>");
+                o
+            }
+            Resolved::Diff { before, after } => {
+                let changed = if after == before { "same" } else { "changed" };
+                format!(
+                    "<div class=\"block diff diff-{changed}\"><div class=\"diff-before\"><span class=\"diff-label\">Before</span><pre>{}</pre></div><div class=\"diff-after\"><span class=\"diff-label\">After</span><pre>{}</pre></div></div>",
+                    esc(before),
+                    esc(after)
+                )
+            }
+            Resolved::Chart { kind, points } => chart_html(*kind, points),
+            Resolved::Timeline { items } => {
+                let rows: Vec<(Shown, Option<Shown>)> = items
+                    .iter()
+                    .map(|e| {
+                        (
+                            Shown::Text(e.title.clone()),
+                            e.detail.clone().map(Shown::Text),
+                        )
+                    })
+                    .collect();
+                list_html(&rows, empty_words(""))
+            }
+        }
+    }
+}
+
+fn table_html(columns: &[Heading], rows: &[Vec<Shown>], empty: &str) -> String {
+    if rows.is_empty() {
+        return format!("<div class=\"block table\">{}</div>", empty_line(empty));
+    }
+    let mut o = String::from("<div class=\"block table\"><table>\n<thead><tr>");
+    for c in columns {
+        o.push_str(&format!("<th scope=\"col\">{}</th>", esc(&c.label)));
+    }
+    o.push_str("</tr></thead>\n<tbody>\n");
+    for r in rows {
+        o.push_str("<tr>");
+        for v in r {
+            o.push_str(&format!("<td>{}</td>", v.html()));
+        }
+        o.push_str("</tr>\n");
+    }
+    o.push_str("</tbody></table></div>");
+    o
+}
+
+fn list_html(items: &[(Shown, Option<Shown>)], empty: &str) -> String {
+    if items.is_empty() {
+        return format!("<div class=\"block list\">{}</div>", empty_line(empty));
+    }
+    let mut o = String::from("<ul class=\"block list\">\n");
+    for (title, detail) in items {
+        o.push_str(&format!(
+            "<li><span class=\"list-title\">{}</span>",
+            title.html()
+        ));
+        if let Some(d) = detail {
+            o.push_str(&format!(
+                "<span class=\"list-detail muted\">{}</span>",
+                d.html()
+            ));
+        }
+        o.push_str("</li>\n");
+    }
+    o.push_str("</ul>");
+    o
 }
 
 /// `stat`: one value, large.
@@ -221,15 +619,7 @@ pub fn stat(
     format: Option<Format>,
     now: Option<i64>,
 ) -> String {
-    format!(
-        "<div class=\"block stat\"><span class=\"stat-value\">{}</span>{}</div>",
-        format_value(field(answer, path), format.unwrap_or(Format::Count), now),
-        if label.is_empty() {
-            String::new()
-        } else {
-            format!("<span class=\"stat-label\">{}</span>", esc(label))
-        }
-    )
+    resolve_stat(answer, path, label, format, now).html()
 }
 
 /// `table`: rows under columns.
@@ -240,91 +630,26 @@ pub fn table(
     empty: &str,
     now: Option<i64>,
 ) -> String {
-    let rows = items(answer, rows);
-    if rows.is_empty() {
-        return format!("<div class=\"block table\">{}</div>", empty_line(empty));
-    }
-    let mut o = String::from("<div class=\"block table\"><table>\n<thead><tr>");
-    for c in columns {
-        o.push_str(&format!("<th scope=\"col\">{}</th>", esc(&label_of(c))));
-    }
-    o.push_str("</tr></thead>\n<tbody>\n");
-    for r in rows {
-        o.push_str("<tr>");
-        for c in columns {
-            o.push_str(&format!(
-                "<td>{}</td>",
-                format_value(field(r, &c.field), c.format.unwrap_or_default(), now)
-            ));
-        }
-        o.push_str("</tr>\n");
-    }
-    o.push_str("</tbody></table></div>");
-    o
+    resolve_table(answer, rows, columns, empty, now).html()
 }
 
 /// `list`: items, each a title and an optional detail line.
 pub fn list(answer: &Value, at: &str, title: &str, detail: Option<&str>, empty: &str) -> String {
-    let rows = items(answer, at);
-    if rows.is_empty() {
-        return format!("<div class=\"block list\">{}</div>", empty_line(empty));
-    }
-    let mut o = String::from("<ul class=\"block list\">\n");
-    for r in rows {
-        o.push_str(&format!(
-            "<li><span class=\"list-title\">{}</span>",
-            format_value(field(r, title), Format::Text, None)
-        ));
-        if let Some(d) = detail {
-            o.push_str(&format!(
-                "<span class=\"list-detail muted\">{}</span>",
-                format_value(field(r, d), Format::Text, None)
-            ));
-        }
-        o.push_str("</li>\n");
-    }
-    o.push_str("</ul>");
-    o
+    resolve_list(answer, at, title, detail, empty).html()
 }
 
 /// `status`: a state word with its colour, and a line.
 pub fn status(answer: &Value, path: &str, label: &str, detail: Option<&str>) -> String {
-    let mut o = String::from("<div class=\"block status\">");
-    if !label.is_empty() {
-        o.push_str(&format!(
-            "<span class=\"status-label\">{}</span> ",
-            esc(label)
-        ));
-    }
-    o.push_str(&format_value(field(answer, path), Format::State, None));
-    if let Some(d) = detail
-        .and_then(|d| field(answer, d))
-        .filter(|v| !v.is_null())
-    {
-        o.push_str(&format!(
-            "<p class=\"status-detail muted\">{}</p>",
-            esc(&text_of(d))
-        ));
-    }
-    o.push_str("</div>");
-    o
+    resolve_status(answer, path, label, detail).html()
 }
 
 /// `keyvalue`: labelled values from one answer.
 pub fn keyvalue(answer: &Value, rows: &[Column], now: Option<i64>) -> String {
-    let mut o = String::from("<dl class=\"block keyvalue\">\n");
-    for c in rows {
-        o.push_str(&format!(
-            "<dt>{}</dt><dd>{}</dd>\n",
-            esc(&label_of(c)),
-            format_value(field(answer, &c.field), c.format.unwrap_or_default(), now)
-        ));
-    }
-    o.push_str("</dl>");
-    o
+    resolve_keyvalue(answer, rows, now).html()
 }
 
-fn shown(v: Option<&Value>) -> String {
+/// A value whole, for a diff: a string as it is, anything else as indented JSON.
+fn pretty(v: Option<&Value>) -> String {
     match v {
         None | Some(Value::Null) => String::new(),
         Some(Value::String(s)) => s.clone(),
@@ -334,13 +659,7 @@ fn shown(v: Option<&Value>) -> String {
 
 /// `diff`: two values side by side, before and after.
 pub fn diff(answer: &Value, before: &str, after: &str) -> String {
-    let (b, a) = (shown(field(answer, before)), shown(field(answer, after)));
-    let changed = if a == b { "same" } else { "changed" };
-    format!(
-        "<div class=\"block diff diff-{changed}\"><div class=\"diff-before\"><span class=\"diff-label\">Before</span><pre>{}</pre></div><div class=\"diff-after\"><span class=\"diff-label\">After</span><pre>{}</pre></div></div>",
-        esc(&b),
-        esc(&a)
-    )
+    resolve_diff(answer, before, after).html()
 }
 
 /// `chart`: a series as an inline SVG (bars or a line), with a table for screen readers.
@@ -352,15 +671,15 @@ pub fn chart(
     kind: ChartKind,
     format: Option<Format>,
 ) -> String {
-    let points: Vec<(String, f64)> = items(answer, series)
-        .into_iter()
-        .filter_map(|p| Some((text_of(field(p, x)?), number(field(p, y)?)?)))
-        .collect();
+    resolve_chart(answer, series, x, y, kind, format).html()
+}
+
+fn chart_html(kind: ChartKind, points: &[Point]) -> String {
     if points.is_empty() {
         return format!("<div class=\"block chart\">{}</div>", empty_line(""));
     }
     let (w, h, pad) = (600.0_f64, 200.0_f64, 8.0_f64);
-    let max = points.iter().map(|p| p.1).fold(0.0_f64, f64::max);
+    let max = points.iter().map(|p| p.y).fold(0.0_f64, f64::max);
     let max = if max <= 0.0 { 1.0 } else { max };
     let n = points.len() as f64;
     let step = (w - 2.0 * pad) / n;
@@ -370,17 +689,17 @@ pub fn chart(
     );
     match kind {
         ChartKind::Bar => {
-            for (i, (label, v)) in points.iter().enumerate() {
+            for (i, p) in points.iter().enumerate() {
                 let x0 = pad + step * i as f64 + step * 0.1;
-                let top = yv(*v);
+                let top = yv(p.y);
                 svg.push_str(&format!(
                     "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\"><title>{}: {}</title></rect>",
                     x0,
                     top,
                     step * 0.8,
                     (h - pad - top).max(0.0),
-                    esc(label),
-                    esc(&strip(&format_value(Some(&Value::from(*v)), format.unwrap_or(Format::Count), None)))
+                    esc(&p.x),
+                    esc(&p.label)
                 ));
             }
         }
@@ -388,7 +707,7 @@ pub fn chart(
             let pts: Vec<String> = points
                 .iter()
                 .enumerate()
-                .map(|(i, (_, v))| format!("{:.1},{:.1}", pad + step * (i as f64 + 0.5), yv(*v)))
+                .map(|(i, p)| format!("{:.1},{:.1}", pad + step * (i as f64 + 0.5), yv(p.y)))
                 .collect();
             svg.push_str(&format!(
                 "<polyline fill=\"none\" points=\"{}\"/>",
@@ -398,77 +717,25 @@ pub fn chart(
     }
     svg.push_str("</svg>");
     let mut table = String::from("<table class=\"sr\"><tbody>");
-    for (label, v) in &points {
+    for p in points {
         table.push_str(&format!(
             "<tr><th scope=\"row\">{}</th><td>{}</td></tr>",
-            esc(label),
-            format_value(
-                Some(&Value::from(*v)),
-                format.unwrap_or(Format::Count),
-                None
-            )
+            esc(&p.x),
+            esc(&p.label)
         ));
     }
     table.push_str("</tbody></table>");
     format!("<figure class=\"block chart\">{svg}{table}</figure>")
 }
 
-fn strip(html: &str) -> String {
-    let mut out = String::new();
-    let mut tag = false;
-    for c in html.chars() {
-        match c {
-            '<' => tag = true,
-            '>' => tag = false,
-            c if !tag => out.push(c),
-            _ => {}
-        }
-    }
-    out.replace("&amp;", "&")
-}
-
 /// A console panel's block, drawn from its read tool's answer. A `timeline` block draws the
 /// answer's items with [`crate::timeline`].
 pub fn render_console(block: &ConsoleBlock, answer: &Value, now: Option<i64>) -> String {
     match block {
-        ConsoleBlock::Stat {
-            field: f,
-            label,
-            format,
-            ..
-        } => stat(answer, f, label, *format, now),
-        ConsoleBlock::Table {
-            rows,
-            columns,
-            empty,
-            ..
-        } => table(answer, rows, columns, empty, now),
-        ConsoleBlock::List {
-            items,
-            title,
-            detail,
-            empty,
-            ..
-        } => list(answer, items, title, detail.as_deref(), empty),
-        ConsoleBlock::Status {
-            field: f,
-            label,
-            detail,
-            ..
-        } => status(answer, f, label, detail.as_deref()),
-        ConsoleBlock::KeyValue { rows, .. } => keyvalue(answer, rows, now),
-        ConsoleBlock::Diff { before, after, .. } => diff(answer, before, after),
-        ConsoleBlock::Chart {
-            series,
-            x,
-            y,
-            kind,
-            format,
-            ..
-        } => chart(answer, series, x, y, *kind, *format),
         ConsoleBlock::Timeline { items, .. } => {
             crate::timeline::render_items(field(answer, items).unwrap_or(&Value::Null), false)
         }
+        _ => resolve(block, answer, now).html(),
     }
 }
 
@@ -494,7 +761,10 @@ mod tests {
             "<time datetime=\"2026-12-04T09:48:00Z\">12m ago</time>"
         );
         assert_eq!(f(json!("javascript:x"), Format::Link), "javascript:x");
-        assert_eq!(format_value(None, Format::Text, None), DASH);
+        assert_eq!(
+            format_value(None, Format::Text, None),
+            "<span class=\"muted\">–</span>"
+        );
     }
 
     #[test]

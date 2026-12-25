@@ -1,0 +1,42 @@
+{
+  "ok": {
+    "contract": 1,
+    "space": {
+      "id": "home-a",
+      "title": "Home A"
+    },
+    "spaces": [
+      {
+        "id": "home-a",
+        "title": "Home A",
+        "via": "this console"
+      }
+    ],
+    "areas": [
+      {
+        "id": "spaces",
+        "title": "Spaces",
+        "panels": [
+          {
+            "id": "spaces/the-record",
+            "title": "The record",
+            "description": "What this space is.",
+            "propose": "spaces.set"
+          }
+        ]
+      },
+      {
+        "id": "mail",
+        "title": "Mail",
+        "panels": [
+          {
+            "id": "email.receive/receiving",
+            "title": "Receiving",
+            "description": ""
+          }
+        ]
+      }
+    ],
+    "waiting": 2
+  }
+}

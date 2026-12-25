@@ -12,6 +12,8 @@
 //!   `identity.membership`), with the panels each may read.
 //! - [`reads`]: the derived read list, the `"$name"` context a source's arguments take, and a
 //!   block drawn from its read's answer.
+//! - [`contract`]: those blocks as data, their values in words: what an app is sent
+//!   (docs/apps.md), and the page draws.
 //! - [`cli`]: the CLI's read and proposal commands, generated from the declarations.
 //! - [`ceremony`]: a headless space's passkey ceremonies, on the platform's fixed page.
 //! - [`render`]: the switcher, the cards and the revoke form, as the runtime script places them.
@@ -25,6 +27,7 @@
 
 pub mod ceremony;
 pub mod cli;
+pub mod contract;
 pub mod host;
 pub mod mount;
 pub mod plan;
@@ -71,6 +74,12 @@ pub mod codes {
     /// A proposer key's request or revocation is wrong: not a request, for another space, or
     /// an id that names no one key.
     pub const PROPOSER: Code = Code::new("web.console.proposer");
+    /// A contract call from nobody signed in, or with a token that has ended.
+    pub const SIGN_IN: Code = Code::new("web.console.sign_in");
+    /// A contract call that asks for nothing this space answers, or a body it cannot read.
+    pub const REQUEST: Code = Code::new("web.console.request");
+    /// A card that cannot be answered: closed, not found, or its passkey not taken.
+    pub const APPROVAL: Code = Code::new("web.console.approval");
 
     pub const ALL: &[(Code, &str)] = &[
         (WRITE, "A console write's body is wrong."),
@@ -78,6 +87,9 @@ pub mod codes {
         (CONTEXT, "A source's arguments are not all given."),
         (CEREMONY, "A ceremony request is wrong."),
         (PROPOSER, "A proposer key's request or revocation is wrong."),
+        (SIGN_IN, "Nobody is signed in to the console's contract."),
+        (REQUEST, "A contract call the console does not answer."),
+        (APPROVAL, "A card cannot be answered."),
     ];
 }
 

@@ -245,7 +245,11 @@ Component `web.blocks`, layer 2 (Part).
   ```
 - Data blocks: `stat`, `table`, `list`, `status`, `keyvalue`, `diff`, `chart`. On a public site
   their data is written in the page (`data = …`); in the console it is a read tool's answer:
-  `data::render_console(&kit::console::Block, &answer, now)`.
+  `data::render_console(&kit::console::Block, &answer, now)`. The values are put into words
+  first, once: `data::shown(value, format, now) -> Shown` and `data::resolve(block, answer,
+  now) -> Resolved`, whose `html()` is what the page draws and which a console's contract sends
+  to a client that draws its own (`web.console::contract`); `timeline::events` is a live
+  timeline's items in words.
 - Forms for the console's passkey-bound writes: `forms::secret_form(SecretForm)` and
   `forms::approval_card(ApprovalCard)`, script-free, found by the console's runtime script
   through `data-pigeon-form`.
