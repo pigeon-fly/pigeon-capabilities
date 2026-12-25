@@ -42,6 +42,8 @@ pub const EXPORT: &str = "buckets.export";
 /// a locked Backblaze B2 copy (0.8.4): its runs step in the importer's object over the content
 /// index the hydrations keep, so it is selected beside `buckets.hydrate`.
 pub const DEHYDRATE: &str = "buckets.dehydrate";
+/// The component that releases the space's own iOS app (0.8.5).
+pub const APPS: &str = "apps.publish";
 
 /// Capabilities renamed: a record that still selects one under its former name, at a pin
 /// that allows a version from before the rename, is refused with the migration

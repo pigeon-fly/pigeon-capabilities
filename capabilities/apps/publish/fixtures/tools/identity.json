@@ -1,0 +1,30 @@
+{
+  "summary": "The identity is one subject, addressed to the space.",
+  "tool": "identity",
+  "input": {
+    "job": {
+      "space": "home-a",
+      "run": "20261225-identity-0a1b2c",
+      "bundle_id": "test.example.app",
+      "team_id": "0000000000",
+      "name": "Example",
+      "sign_in": false,
+      "push": false
+    }
+  },
+  "expect": {
+    "output": {
+      "subjects": [
+        {
+          "to": {
+            "space": {
+              "id": "home-a"
+            },
+            "capability": "apps.publish",
+            "tool": "identity"
+          }
+        }
+      ]
+    }
+  }
+}

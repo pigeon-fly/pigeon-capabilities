@@ -1,0 +1,20 @@
+# The console's view of the space's own app (kit::console): what the record says of it. Its
+# releases are the host's to show: they are not in what a read here is given.
+
+[[panel]]
+area = "apps"
+title = "The app"
+description = "This space's own iOS app, as its record selects it."
+propose = "pigeon app propose --source <commit>"
+
+  [[panel.block]]
+  type = "keyvalue"
+  source = { tool = "apps.publish.app", args = { record = "$record" } }
+  rows = [
+    { field = "selected", label = "Selected", format = "bool" },
+    { field = "bundle_id", label = "Bundle id", format = "code" },
+    { field = "team_id", label = "Team", format = "code" },
+    { field = "builder", label = "Builder", format = "code" },
+    { field = "sign_in", label = "Sign in", format = "bool" },
+    { field = "push", label = "Push", format = "bool" },
+  ]

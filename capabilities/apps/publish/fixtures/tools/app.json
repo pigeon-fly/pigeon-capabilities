@@ -1,0 +1,31 @@
+{
+  "summary": "What a record says of its app; a secret's slot is not shown.",
+  "tool": "app",
+  "input": {
+    "record": {
+      "id": "home-a",
+      "capabilities": {
+        "apps.publish": {
+          "options": {
+            "bundle_id": "test.example.app",
+            "team_id": "0000000000",
+            "buildkite_org": "example",
+            "buildkite_pipeline": "ios-release",
+            "asc_key": "${APPLE_ASC_KEY}",
+            "sign_in": true
+          }
+        }
+      }
+    }
+  },
+  "expect": {
+    "output": {
+      "selected": true,
+      "bundle_id": "test.example.app",
+      "team_id": "0000000000",
+      "builder": "example/ios-release",
+      "sign_in": true,
+      "push": false
+    }
+  }
+}

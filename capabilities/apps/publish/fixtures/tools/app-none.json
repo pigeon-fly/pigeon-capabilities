@@ -1,0 +1,20 @@
+{
+  "summary": "A space without an app.",
+  "tool": "app",
+  "input": {
+    "record": {
+      "id": "home-a",
+      "capabilities": {}
+    }
+  },
+  "expect": {
+    "output": {
+      "selected": false,
+      "bundle_id": "",
+      "team_id": "",
+      "builder": "",
+      "sign_in": false,
+      "push": false
+    }
+  }
+}

@@ -2754,3 +2754,47 @@ fn a_space_that_dehydrates_plans_the_importer_as_before() {
     let p = dehydrate_problems(&record_of(&own), &settings);
     assert!(p.iter().any(|p| p.message.contains("MINT_KEY")), "{p}");
 }
+
+/// `apps.publish` (0.8.5): its secrets are named, never filled, each its own and none the
+/// Worker's; and a release needs the console's executor.
+#[test]
+fn a_selection_of_apps_publish_names_secrets_of_its_own() {
+    let offered = offer(vec![
+        Declaration::new(
+            "site",
+            "The site template.",
+            pigeon_kit::Version::new(0, 2, 0),
+        ),
+        pigeon_email_receive::declaration(),
+        pigeon_buckets_hydrate::declaration(),
+        pigeon_apps_publish::declaration(),
+    ]);
+    let s = import_space();
+    let at = s.find("\n[[zone]]").expect("zones");
+    let record = |asc: &str, token: &str| {
+        format!(
+            "{}\n[capabilities.\"apps.publish\"]\npin = \"^0.1\"\nplacement = \"inline\"\n\n\
+             [capabilities.\"apps.publish\".options]\nbundle_id = \"test.example.app\"\n\
+             team_id = \"0000000000\"\nasc_issuer_id = \"00000000-0000-0000-0000-000000000000\"\n\
+             asc_key_id = \"0000000000\"\nasc_key = \"${{{asc}}}\"\nbuildkite_org = \"example\"\n\
+             buildkite_pipeline = \"ios-release\"\nbuildkite_token = \"${{{token}}}\"\n{}",
+            &s[..at],
+            &s[at..]
+        )
+    };
+    let load = |r: &str| Space::load(r, IMPORT_HOST, &offered, &leaky);
+    let good = load(&record("APPLE_ASC_KEY", "BUILDKITE_TOKEN")).expect("loads");
+    let options = &good.record.selection(APPS).expect("selected").options;
+    assert_eq!(options["asc_key"], "${APPLE_ASC_KEY}");
+    assert_eq!(options["buildkite_token"], "${BUILDKITE_TOKEN}");
+    good.resolve().expect("resolves");
+    for (asc, token) in [
+        ("APPLE_DIST_KEY", "BUILDKITE_TOKEN"),
+        ("APPLE_ASC_KEY", "MINT_KEY"),
+        ("PIGEON_X", "BUILDKITE_TOKEN"),
+        ("SAME", "SAME"),
+    ] {
+        let e = load(&record(asc, token)).expect_err("refused");
+        assert_eq!(e.codes(), ["spaces.host.apps"], "{asc} {token}: {e}");
+    }
+}

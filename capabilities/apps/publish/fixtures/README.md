@@ -1,1 +1,1 @@
-Fixtures for this crate: see kit/fixtures for the formats.
+Fixtures for this crate: see kit/fixtures for the formats. `tools/` holds one file per tool call: the app a record selects (and a record that selects none), and the subjects of `identity` and `start` (each with a refusal).

@@ -27,6 +27,7 @@ pigeon-approvals.workspace = true
 pigeon-approvals-audit.workspace = true
 
 [dev-dependencies]
+pigeon-apps-publish.workspace = true
 pigeon-kit-testing.workspace = true
 p256.workspace = true
 base64.workspace = true

@@ -37,6 +37,10 @@ same code, told apart by data.
 - `offer`, `resolve`: what the runtime carries (`site` and `email.receive`, inline; and
   `buckets.hydrate`, inline, once the runtime passes its declaration: `LINKED_PARTS` meets its
   `buckets` and `buckets.s3`, as it meets site's `web`, `web.blocks` and `web.charts`).
+- **`apps.publish`** (0.8.5): `LINKED_PARTS` meets `apps` and `apps.apple`; `APPS_SECRETS` are
+  the options that name Worker secrets, never filled; `apps_problems` (`spaces.host.apps`)
+  refuses a space without a console's executor, a secret that is the Worker's own (with
+  `APPLE_DIST_KEY`, which it makes itself) and one name for two.
 - **`buckets.dehydrate`** (0.8.4): `LINKED_PARTS` meets `content.dehydrate` (its rules, linked
   into the runtime); `dehydrate_problems` (`spaces.host.dehydrate`) refuses a space that selects
   it with no content bucket, no console, no `buckets.hydrate` selection (a restore proposes

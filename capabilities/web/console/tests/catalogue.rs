@@ -42,6 +42,10 @@ fn catalogue() -> Vec<(Declaration, ConsoleSchema)> {
             pigeon_web_console::declaration(),
             include_str!("../console.toml"),
         ),
+        entry(
+            pigeon_apps_publish::declaration(),
+            include_str!("../../../apps/publish/console.toml"),
+        ),
     ]
 }
 
@@ -65,6 +69,7 @@ fn every_shipped_schema_checks_as_one_catalogue() {
             "web.site_toml",
             "web.routes.check",
             "web.console.plan",
+            "apps.publish.app",
         ]
     );
 }

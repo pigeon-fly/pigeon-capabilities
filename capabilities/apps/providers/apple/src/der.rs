@@ -68,7 +68,8 @@ pub(crate) fn next(bytes: &[u8], tag: u8) -> Option<(&[u8], &[u8])> {
     rest.split_at_checked(len)
 }
 
-/// The bytes of a PEM text's one `PRIVATE KEY` block (PKCS#8).
+/// The bytes of a PEM text's one `PRIVATE KEY` block (PKCS#8). Its newlines may be missing: a
+/// password field drops them from what is pasted.
 pub fn private_pem(text: &str) -> Result<Vec<u8>, Problems> {
     let bad = || {
         no(
@@ -191,6 +192,10 @@ mod tests {
         let pem = pem_of(&der);
         assert!(pem.lines().all(|l| l.len() <= 64));
         assert_eq!(private_pem(&pem).expect("reads"), der);
+        // As a password field pastes it: its newlines gone, or spaces instead.
+        assert_eq!(private_pem(&pem.replace('\n', "")).expect("reads"), der);
+        assert_eq!(private_pem(&pem.replace('\n', " ")).expect("reads"), der);
+        assert_eq!(private_pem(&pem.replace('\n', "\r\n")).expect("reads"), der);
     }
 
     #[test]
