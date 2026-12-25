@@ -1,0 +1,7 @@
+summary = "A bucket whose default retention is 90 days of governance: long enough."
+tool = "default_retention"
+input = { bucket = "photos-a-backup", answer = { buckets = [ { bucketName = "photos-a-backup", fileLockConfiguration = { isClientAuthorizedToRead = true, value = { isFileLockEnabled = true, defaultRetention = { mode = "governance", period = { duration = 90, unit = "days" } } } } } ] } }
+
+[expect]
+output = { ok = true, lock = { enabled = true, readable = true, default_retention = { mode = "governance", days = 90 } } }
+exact = true

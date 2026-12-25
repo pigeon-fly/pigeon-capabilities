@@ -1,0 +1,6 @@
+summary = "A retention the key may not read is a problem, never read as no lock."
+tool = "file_retention"
+input = { file = { fileName = "home-a/a.jpg", fileRetention = { isClientAuthorizedToRead = false } } }
+
+[expect]
+problems = ["buckets.backblaze.lock"]

@@ -1,0 +1,6 @@
+summary = "B2's 503 SlowDown to a retention read is a throttle, with its Retry-After."
+tool = "parse"
+input = { answer = { kind = "retention", status = 503, retry_after = "7", xml = "<Error><Code>SlowDown</Code><Message>Your account has made too many requests</Message></Error>" } }
+
+[expect]
+problems = ["buckets.s3.slow_down"]

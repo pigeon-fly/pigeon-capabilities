@@ -2,16 +2,23 @@
 //! bucket and prefix in a region; its key must be scoped to exactly them (read-only for a
 //! source, writing without deleting for a destination unless allowed), which only B2's native
 //! authorization answer proves (an S3 listing proves access, not what else the key can do).
+//! A destination may also have a lock key (0.1.2), which only sets and reads its files'
+//! retention: see [`check_lock_authorization`].
 #![forbid(unsafe_code)]
 
 mod destination;
 mod lock;
+mod lock_key;
 
 pub use destination::{
     DELETE_CAPABILITY, Destination, REFUSED_CAPABILITIES, WRITE_CAPABILITIES,
     check_write_authorization,
 };
 pub use lock::{LIST_BUCKETS_PATH, Lock, Request, Retention, list_buckets, parse_lock};
+pub use lock_key::{
+    LOCK_CAPABILITIES, LOCK_DAYS, LOCK_REFUSED_CAPABILITIES, check_default_retention,
+    check_lock_authorization, parse_file_retention,
+};
 
 use pigeon_buckets_s3::{Source as S3Source, narrow, valid_prefix};
 use pigeon_kit::declare::code;
@@ -29,6 +36,9 @@ pub const KEY: Code = Code::new("buckets.backblaze.key");
 pub const DESTINATION: Code = Code::new("buckets.backblaze.destination");
 /// A key that does not write to exactly the approved destination, or may do more.
 pub const WRITE_KEY: Code = Code::new("buckets.backblaze.write_key");
+/// A key that does not set retention in exactly the approved destination, or may do more
+/// (0.1.2).
+pub const LOCK_KEY: Code = Code::new("buckets.backblaze.lock_key");
 /// An authorization or bucket answer that says nothing usable of a bucket's Object Lock.
 pub const LOCK: Code = Code::new("buckets.backblaze.lock");
 
@@ -293,6 +303,50 @@ pub fn declaration() -> Declaration {
                 "properties": { "answer": { "type": "object" }, "bucket": { "type": "string" } }
             })),
     )
+    .tool(
+        tool("check_lock_key")
+            .read()
+            .describe(
+                "Whether B2's authorization answer proves a lock key: one that reads and sets \
+                 file retention in exactly the destination, and cannot bypass governance, \
+                 write or delete files, or change the bucket or keys.",
+            )
+            .input(json!({
+                "type": "object",
+                "required": ["destination", "answer"],
+                "properties": {
+                    "destination": { "type": "object" },
+                    "answer": { "type": "object" }
+                }
+            })),
+    )
+    .tool(
+        tool("default_retention")
+            .read()
+            .describe(
+                "Whether b2_list_buckets' answer shows a bucket whose default retention is at \
+                 least `min_days` (90 unless given).",
+            )
+            .input(json!({
+                "type": "object",
+                "required": ["answer", "bucket"],
+                "properties": {
+                    "answer": { "type": "object" },
+                    "bucket": { "type": "string" },
+                    "min_days": { "type": "integer" }
+                }
+            })),
+    )
+    .tool(
+        tool("file_retention")
+            .read()
+            .describe("A file's retention from B2's native answer for it (b2_get_file_info).")
+            .input(json!({
+                "type": "object",
+                "required": ["file"],
+                "properties": { "file": { "type": "object" } }
+            })),
+    )
     .placement(Placement::Inline)
     .problem(code(SOURCE).summary("A Backblaze connection that is not well formed."))
     .problem(code(KEY).summary("A Backblaze key that is not read-only for exactly the source."))
@@ -302,6 +356,9 @@ pub fn declaration() -> Declaration {
             "A Backblaze key that does not write to exactly the destination, or may do more.",
         ),
     )
+    .problem(code(LOCK_KEY).summary(
+        "A Backblaze key that does not set retention in exactly the destination, or may do more.",
+    ))
     .problem(
         code(LOCK)
             .summary("A Backblaze answer that says nothing usable of a bucket's Object Lock."),
@@ -348,6 +405,32 @@ struct LockArgs {
     bucket: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CheckLockArgs {
+    destination: Destination,
+    answer: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DefaultRetentionArgs {
+    answer: Value,
+    bucket: String,
+    #[serde(default = "lock_days")]
+    min_days: u32,
+}
+
+fn lock_days() -> u32 {
+    LOCK_DAYS
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileRetentionArgs {
+    file: Value,
+}
+
 impl Pure for Backblaze {
     fn declaration() -> Declaration {
         declaration()
@@ -380,6 +463,24 @@ impl Pure for Backblaze {
             "lock" => {
                 let a: LockArgs = args(input)?;
                 output(&parse_lock(&a.answer, &a.bucket)?)
+            }
+            "check_lock_key" => {
+                let a: CheckLockArgs = args(input)?;
+                check_lock_authorization(&a.destination, &a.answer)?;
+                output(&json!({ "ok": true }))
+            }
+            "default_retention" => {
+                let a: DefaultRetentionArgs = args(input)?;
+                let lock = parse_lock(&a.answer, &a.bucket)?;
+                check_default_retention(&lock, a.min_days)?;
+                output(&json!({ "ok": true, "lock": lock }))
+            }
+            "file_retention" => {
+                let a: FileRetentionArgs = args(input)?;
+                output(&match parse_file_retention(&a.file)? {
+                    Some(r) => json!({ "locked": true, "retention": r }),
+                    None => json!({ "locked": false }),
+                })
             }
             other => Err(unknown_tool(&declaration(), other)),
         }

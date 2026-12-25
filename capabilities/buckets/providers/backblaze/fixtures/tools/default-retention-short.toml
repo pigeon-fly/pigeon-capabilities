@@ -1,0 +1,6 @@
+summary = "A 30-day default is shorter than the 90 days a dehydrated file's backup is locked for."
+tool = "default_retention"
+input = { bucket = "photos-a-backup", answer = { buckets = [ { bucketName = "photos-a-backup", fileLockConfiguration = { isClientAuthorizedToRead = true, value = { isFileLockEnabled = true, defaultRetention = { mode = "governance", period = { duration = 30, unit = "days" } } } } } ] } }
+
+[expect]
+problems = ["buckets.backblaze.lock"]

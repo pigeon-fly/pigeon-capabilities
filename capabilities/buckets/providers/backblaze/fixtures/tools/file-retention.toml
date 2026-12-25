@@ -1,0 +1,7 @@
+summary = "A file's governance retention from b2_get_file_info's answer."
+tool = "file_retention"
+input = { file = { fileName = "home-a/a.jpg", fileRetention = { isClientAuthorizedToRead = true, value = { mode = "governance", retainUntilTimestamp = 1804154400000 } } } }
+
+[expect]
+output = { locked = true, retention = { mode = "GOVERNANCE", retain_until_ms = 1804154400000 } }
+exact = true

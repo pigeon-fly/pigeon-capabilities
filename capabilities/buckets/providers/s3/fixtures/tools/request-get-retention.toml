@@ -1,0 +1,7 @@
+summary = "A signed GetObjectRetention of one version: only host and x-amz-* signed."
+tool = "request"
+input = { endpoint = { base = "https://s3.us-west-004.example.test", region = "us-west-004" }, keys = { access_key_id = "AKEXAMPLE", secret_access_key = "example-secret" }, call = { kind = "get_retention", bucket = "photos-a", key = "a.jpg", version_id = "4_z0a1b2c3" } }
+
+[expect]
+output = { method = "GET", url = "https://s3.us-west-004.example.test/photos-a/a.jpg?retention=&versionId=4_z0a1b2c3", headers = [["host", "s3.us-west-004.example.test"], ["x-amz-content-sha256", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"], ["x-amz-date", "20261204T100000Z"], ["authorization", "AWS4-HMAC-SHA256 Credential=AKEXAMPLE/20261204/us-west-004/s3/aws4_request,SignedHeaders=host;x-amz-content-sha256;x-amz-date,Signature=75537d63027c8d7567030b8ecf70df32f1adfb594af5ee8915c59eae63605a67"]] }
+exact = true

@@ -1,0 +1,7 @@
+summary = "A file with no lock is set to GOVERNANCE until the wanted time."
+tool = "retention"
+input = { retain_until_ms = 1804154400000 }
+
+[expect]
+output = { decision = "set", retain_until_ms = 1804154400000 }
+exact = true

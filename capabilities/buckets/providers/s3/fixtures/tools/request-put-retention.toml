@@ -1,0 +1,7 @@
+summary = "A signed PutObjectRetention: GOVERNANCE for 90 days, its body's Content-MD5 and SHA-256 signed, no governance bypass."
+tool = "request"
+input = { endpoint = { base = "https://s3.us-west-004.example.test", region = "us-west-004" }, keys = { access_key_id = "AKEXAMPLE", secret_access_key = "example-secret" }, call = { kind = "put_retention", bucket = "photos-a", key = "home-a/a b.jpg", retain_until_ms = 1804154400000 } }
+
+[expect]
+output = { method = "PUT", url = "https://s3.us-west-004.example.test/photos-a/home-a/a%20b.jpg?retention=", headers = [["content-length", "153"], ["content-md5", "nPwklaay6tNcq/PWeXARKQ=="], ["host", "s3.us-west-004.example.test"], ["x-amz-content-sha256", "c380820ece49ca6de2b84e1f73144981aebbf755c58199dec8b67d34e03ab196"], ["x-amz-date", "20261204T100000Z"], ["authorization", "AWS4-HMAC-SHA256 Credential=AKEXAMPLE/20261204/us-west-004/s3/aws4_request,SignedHeaders=content-length;content-md5;host;x-amz-content-sha256;x-amz-date,Signature=8452758a268a1b1e3743047725f2c0708b86101c350a5683fcc370cae383dbc8"]], body = "<Retention xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Mode>GOVERNANCE</Mode><RetainUntilDate>2027-03-04T10:00:00.000Z</RetainUntilDate></Retention>" }
+exact = true

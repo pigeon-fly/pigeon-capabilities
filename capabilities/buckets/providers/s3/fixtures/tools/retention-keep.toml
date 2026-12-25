@@ -1,0 +1,7 @@
+summary = "A file locked until after the wanted time is kept as it is: never brought back."
+tool = "retention"
+input = { current = { mode = "GOVERNANCE", retain_until_ms = 1893456000000 }, retain_until_ms = 1804154400000 }
+
+[expect]
+output = { decision = "keep" }
+exact = true

@@ -1,0 +1,7 @@
+summary = "A shorter GOVERNANCE lock is lengthened: lengthening needs no bypass."
+tool = "retention"
+input = { current = { mode = "GOVERNANCE", retain_until_ms = 1798761600000 }, retain_until_ms = 1804154400000 }
+
+[expect]
+output = { decision = "set", retain_until_ms = 1804154400000 }
+exact = true

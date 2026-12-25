@@ -17,10 +17,16 @@
 //!   requests (`503 SlowDown`, `429`, …) a `buckets.s3.slow_down` problem carrying its
 //!   `Retry-After`, any other a `buckets.s3.answer` one; [`throttled`] tells them apart, and
 //!   [`throttle_wait`] is the patient wait before a throttled try is asked again.
+//! - Object Lock retention ([`retention`], 0.1.5): [`put_object_retention`] (GOVERNANCE only,
+//!   with its `Content-MD5`; never a governance bypass) and [`get_object_retention`], read by
+//!   [`parse_object_retention`] and [`parse_put_retention`] (through [`answer_problem`]);
+//!   [`parse_head_lock`] (a HEAD's lock headers and `x-amz-meta-*`); [`never_shortens`], the
+//!   rule that a lock is only kept or lengthened.
 #![forbid(unsafe_code)]
 
 pub mod codes;
 pub mod request;
+pub mod retention;
 pub mod sign;
 pub mod source;
 pub mod throttle;
@@ -31,6 +37,11 @@ pub use request::{
     complete_multipart_upload, create_multipart_upload, get_object, head_object, list_buckets,
     list_objects, list_objects_query, list_parts, list_versions, meta_headers, put_object, signed,
     upload_part, versions_query,
+};
+pub use retention::{
+    Decision, HeadLock, MAX_RETAIN_UNTIL_MS, Mode, NO_RETENTION_CODE, Retention, content_md5,
+    get_object_retention, md5, never_shortens, parse_head_lock, parse_lock_date,
+    parse_object_retention, parse_put_retention, put_object_retention, retention_body,
 };
 pub use sign::{
     EMPTY_SHA256, Endpoint, PRESIGN_MAX_S, Payload, UNSIGNED_PAYLOAD, amz_date, canonical_request,
@@ -89,7 +100,7 @@ pub fn declaration() -> Declaration {
             .describe(
                 "A signed request to send: list buckets, list objects or versions, head, get; \
                  put, and a multipart upload's create, part, complete (with its body), abort \
-                 and part list.",
+                 and part list; a file's retention, set (GOVERNANCE, with its body) or read.",
             )
             .input(json!({
                 "type": "object",
@@ -121,13 +132,30 @@ pub fn declaration() -> Declaration {
         tool("parse")
             .read()
             .describe(
-                "Reads a provider's answer: a listing, a version list, HEAD headers, an error, \
-                 a started or completed multipart upload, a part list or an ETag header.",
+                "Reads a provider's answer: a listing, a version list, HEAD headers (with their \
+                 lock and metadata), an error, a started or completed multipart upload, a part \
+                 list, an ETag header, or a retention read or set.",
             )
             .input(json!({
                 "type": "object",
                 "required": ["answer"],
                 "properties": { "answer": { "type": "object" } }
+            })),
+    )
+    .tool(
+        tool("retention")
+            .read()
+            .describe(
+                "Whether a file's retention is kept or set to hold until a wanted time: a lock \
+                 is never shortened or weakened.",
+            )
+            .input(json!({
+                "type": "object",
+                "required": ["retain_until_ms"],
+                "properties": {
+                    "current": { "type": ["object", "null"] },
+                    "retain_until_ms": { "type": "integer" }
+                }
             })),
     )
     .placement(Placement::Inline);
@@ -220,6 +248,19 @@ enum Call {
         #[serde(default)]
         part_number_marker: Option<u32>,
     },
+    PutRetention {
+        bucket: String,
+        key: String,
+        #[serde(default)]
+        version_id: Option<String>,
+        retain_until_ms: i64,
+    },
+    GetRetention {
+        bucket: String,
+        key: String,
+        #[serde(default)]
+        version_id: Option<String>,
+    },
 }
 
 /// A part to complete an upload with.
@@ -256,6 +297,9 @@ enum Answer {
         content_length: String,
         etag: String,
         last_modified: String,
+        /// All the answer's headers (0.1.5): read for its lock and `x-amz-meta-*`.
+        #[serde(default)]
+        headers: Option<Vec<(String, String)>>,
     },
     Error {
         status: u16,
@@ -273,6 +317,34 @@ enum Answer {
     Etag {
         headers: Vec<(String, String)>,
     },
+    Retention {
+        #[serde(default = "ok")]
+        status: u16,
+        #[serde(default)]
+        xml: String,
+        #[serde(default)]
+        retry_after: Option<String>,
+    },
+    RetentionSet {
+        #[serde(default = "ok")]
+        status: u16,
+        #[serde(default)]
+        xml: String,
+        #[serde(default)]
+        retry_after: Option<String>,
+    },
+}
+
+fn ok() -> u16 {
+    200
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RetentionArgs {
+    #[serde(default)]
+    current: Option<Retention>,
+    retain_until_ms: i64,
 }
 
 #[derive(Deserialize)]
@@ -422,6 +494,33 @@ impl Pure for S3 {
                         upload_id,
                         part_number_marker,
                     } => list_parts(env, e, &bucket, &key, &upload_id, part_number_marker, k)?,
+                    Call::PutRetention {
+                        bucket,
+                        key,
+                        version_id,
+                        retain_until_ms,
+                    } => {
+                        let (r, body) = put_object_retention(
+                            env,
+                            e,
+                            &bucket,
+                            &key,
+                            version_id.as_deref(),
+                            retain_until_ms,
+                            k,
+                        )?;
+                        return output(&json!({
+                            "method": r.method,
+                            "url": r.url,
+                            "headers": r.headers,
+                            "body": body,
+                        }));
+                    }
+                    Call::GetRetention {
+                        bucket,
+                        key,
+                        version_id,
+                    } => get_object_retention(env, e, &bucket, &key, version_id.as_deref(), k)?,
                 };
                 output(&r)
             }
@@ -445,12 +544,20 @@ impl Pure for S3 {
                         content_length,
                         etag,
                         last_modified,
-                    } => output(&parse_head_object(
-                        &key,
-                        &content_length,
-                        &etag,
-                        &last_modified,
-                    )?),
+                        headers,
+                    } => {
+                        let object =
+                            parse_head_object(&key, &content_length, &etag, &last_modified)?;
+                        let mut v = serde_json::to_value(&object).map_err(|_| {
+                            Problems::one(Problem::error(codes::ANSWER, "unreadable metadata"))
+                        })?;
+                        if let (Some(h), Some(map)) = (headers, v.as_object_mut()) {
+                            if let Value::Object(lock) = json!(parse_head_lock(&h)) {
+                                map.extend(lock);
+                            }
+                        }
+                        output(&v)
+                    }
                     Answer::Error { status, xml } => {
                         output(&json!({ "text": parse_error(status, &xml) }))
                     }
@@ -462,7 +569,39 @@ impl Pure for S3 {
                     }
                     Answer::Parts { xml } => output(&parse_list_parts(&xml)?),
                     Answer::Etag { headers } => output(&json!({ "etag": etag_of(&headers)? })),
+                    Answer::Retention {
+                        status,
+                        xml,
+                        retry_after,
+                    } => {
+                        let r = parse_object_retention(
+                            status,
+                            &xml,
+                            retry_after.as_deref(),
+                            env.now_ms,
+                        )?;
+                        output(&match r {
+                            Some(r) => json!({ "locked": true, "retention": r }),
+                            None => json!({ "locked": false }),
+                        })
+                    }
+                    Answer::RetentionSet {
+                        status,
+                        xml,
+                        retry_after,
+                    } => {
+                        parse_put_retention(status, &xml, retry_after.as_deref(), env.now_ms)?;
+                        output(&json!({ "ok": true }))
+                    }
                 }
+            }
+            "retention" => {
+                let a: RetentionArgs = args(input)?;
+                output(&never_shortens(
+                    a.current.as_ref(),
+                    a.retain_until_ms,
+                    env.now_ms,
+                )?)
             }
             other => Err(unknown_tool(&declaration(), other)),
         }

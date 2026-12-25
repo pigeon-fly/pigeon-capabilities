@@ -1,0 +1,6 @@
+summary = "A shorter COMPLIANCE lock is refused: only COMPLIANCE lengthens it, which is never set."
+tool = "retention"
+input = { current = { mode = "COMPLIANCE", retain_until_ms = 1798761600000 }, retain_until_ms = 1804154400000 }
+
+[expect]
+problems = ["buckets.s3.retention"]

@@ -1,0 +1,6 @@
+summary = "A key without writeFileRetentions cannot lock: refused, the capability named."
+tool = "check_lock_key"
+input = { destination = { name = "home-a", region = "us-west-004", bucket = "photos-a-backup", prefix = "home-a/" }, answer = { accountId = "0123456789ab", authorizationToken = "example-session-token", apiInfo = { storageApi = { apiUrl = "https://api004.backblazeb2.com", s3ApiUrl = "https://s3.us-west-004.backblazeb2.com", allowed = { buckets = [ { id = "0123456789abcdef", name = "photos-a-backup" } ], namePrefix = "home-a/", capabilities = ["listFiles", "readFiles", "readFileRetentions"] } } } } }
+
+[expect]
+problems = ["buckets.backblaze.lock_key"]

@@ -82,13 +82,61 @@ fn refuse(why: impl Into<String>) -> Problem {
 
 /// A capability as a message may name it: B2's names are short camel-case words; anything
 /// else is not repeated.
-fn shown(capability: &Value) -> String {
+pub(crate) fn shown(capability: &Value) -> String {
     match capability.as_str() {
         Some(c) if (1..=64).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_alphanumeric()) => {
             c.to_string()
         }
         _ => "(a capability that is not a plain name)".to_string(),
     }
+}
+
+/// The scope a key's authorization answer must show for `dest`, each problem made by
+/// `refuse`: the destination's S3 endpoint, exactly its bucket, and exactly its prefix (a
+/// wider one reaches outside it, a narrower one not all of it).
+pub(crate) fn scope_problems(
+    dest: &Destination,
+    answer: &Value,
+    refuse: fn(String) -> Problem,
+) -> Problems {
+    let access = &answer["apiInfo"]["storageApi"];
+    let allowed = &access["allowed"];
+    let mut out = Problems::new();
+
+    if access["s3ApiUrl"].as_str() != Some(dest.endpoint().as_str()) {
+        out.push(refuse(
+            "the key's S3 endpoint is not the destination's region".into(),
+        ));
+    }
+
+    match allowed["buckets"].as_array().map(Vec::as_slice) {
+        Some([only]) if only["name"].as_str() == Some(dest.bucket.as_str()) => {}
+        _ => out.push(refuse(
+            "the key must be restricted to exactly the destination bucket".into(),
+        )),
+    }
+
+    let key_prefix = match allowed.get("namePrefix") {
+        Some(Value::Null) => Some(""),
+        Some(Value::String(p)) => Some(p.as_str()),
+        _ => None,
+    };
+    match key_prefix {
+        Some(p) if p == dest.prefix => {}
+        Some(p) if dest.prefix.starts_with(p) => out.push(refuse(
+            "the key's prefix is wider than the destination's: it could reach outside it".into(),
+        )),
+        Some(p) if p.starts_with(&dest.prefix) => out.push(refuse(
+            "the key's prefix is narrower than the destination's: it cannot reach all of it".into(),
+        )),
+        Some(_) => out.push(refuse(
+            "the key's prefix is outside the destination's".into(),
+        )),
+        None => out.push(refuse(
+            "B2's answer does not say which prefix the key is restricted to".into(),
+        )),
+    }
+    out
 }
 
 /// Checks the answer of [`crate::AUTHORIZE_URL`] for a key that writes to `dest`
@@ -101,43 +149,8 @@ pub fn check_write_authorization(
     allow_delete: bool,
 ) -> Result<(), Problems> {
     dest.validate()?;
-    let access = &answer["apiInfo"]["storageApi"];
-    let allowed = &access["allowed"];
-    let mut out = Problems::new();
-
-    if access["s3ApiUrl"].as_str() != Some(dest.endpoint().as_str()) {
-        out.push(refuse(
-            "the key's S3 endpoint is not the destination's region",
-        ));
-    }
-
-    match allowed["buckets"].as_array().map(Vec::as_slice) {
-        Some([only]) if only["name"].as_str() == Some(dest.bucket.as_str()) => {}
-        _ => out.push(refuse(
-            "the key must be restricted to exactly the destination bucket",
-        )),
-    }
-
-    let key_prefix = match allowed.get("namePrefix") {
-        Some(Value::Null) => Some(""),
-        Some(Value::String(p)) => Some(p.as_str()),
-        _ => None,
-    };
-    match key_prefix {
-        Some(p) if p == dest.prefix => {}
-        Some(p) if dest.prefix.starts_with(p) => out.push(refuse(
-            "the key's prefix is wider than the destination's: it could write outside it",
-        )),
-        Some(p) if p.starts_with(&dest.prefix) => out.push(refuse(
-            "the key's prefix is narrower than the destination's: it cannot list or write all of it",
-        )),
-        Some(_) => out.push(refuse(
-            "the key's prefix is outside the destination's",
-        )),
-        None => out.push(refuse(
-            "B2's answer does not say which prefix the key is restricted to",
-        )),
-    }
+    let mut out = scope_problems(dest, answer, refuse);
+    let allowed = &answer["apiInfo"]["storageApi"]["allowed"];
 
     let Some(capabilities) = allowed["capabilities"].as_array() else {
         out.push(refuse("B2's answer does not list the key's capabilities"));

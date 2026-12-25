@@ -1,0 +1,7 @@
+summary = "A retention set: 200 with no body."
+tool = "parse"
+input = { answer = { kind = "retention_set" } }
+
+[expect]
+output = { ok = true }
+exact = true

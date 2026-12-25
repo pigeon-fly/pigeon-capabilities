@@ -1,0 +1,7 @@
+summary = "S3's documented GetObjectRetention answer: GOVERNANCE until 2020-01-01."
+tool = "parse"
+input = { answer = { kind = "retention", xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Retention xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Mode>GOVERNANCE</Mode><RetainUntilDate>2020-01-01T00:00:00.000Z</RetainUntilDate></Retention>" } }
+
+[expect]
+output = { locked = true, retention = { mode = "GOVERNANCE", retain_until_ms = 1577836800000 } }
+exact = true

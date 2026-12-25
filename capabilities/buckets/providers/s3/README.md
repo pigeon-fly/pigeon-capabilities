@@ -38,7 +38,32 @@ signing time is `Env`'s.
   them apart. `throttle_wait` is the wait before a throttled try: full jitter, 1 s up to 2 s
   doubled per try, at most 120 s, never under the `Retry-After` (at most 300 s). A host that
   reads no headers passes none.
-- Tools, with fixtures: `request`, `presign`, `parse`.
+- Object Lock retention (0.1.5, `retention`), for a dehydrated space's backup:
+  `put_object_retention(env, endpoint, bucket, key, version_id, retain_until_ms, keys)` →
+  `(Request, body)`: `PUT ?retention` (and `versionId`), GOVERNANCE until the time, which is
+  after now (else `buckets.s3.retention`). Only GOVERNANCE is ever set, and
+  `x-amz-bypass-governance-retention` is never sent, so no request built here can shorten
+  or lift a lock. `get_object_retention` (`GET ?retention`). `parse_object_retention(status,
+  xml, retry_after, now_ms)` → `Option<Retention { mode, retain_until_ms }>`: a `404
+  NoSuchObjectLockConfiguration` or a `<Retention>` without a mode is `None`; an unknown
+  mode or an unreadable date is `buckets.s3.answer`, never a lock; any other non-2xx goes
+  through `answer_problem` (throttles are `buckets.s3.slow_down`), as does
+  `parse_put_retention`'s. `parse_head_lock(headers)` → `HeadLock { lock_mode,
+  retain_until_ms, legal_hold, meta }` from a HEAD's `x-amz-object-lock-*` and
+  `x-amz-meta-*` headers (names without the prefix, lowercased: `sha256`).
+  `never_shortens(current, wanted_until_ms, now_ms)` → `Decision::Keep` (locked, either mode,
+  until then or later) or `Decision::Set { retain_until_ms }` (no lock, an ended one, or a
+  shorter GOVERNANCE one: lengthening needs no bypass); a shorter live COMPLIANCE lock is
+  refused, since only COMPLIANCE lengthens it and this crate never sets it.
+- Checksum: PutObjectRetention carries `Content-MD5`, the body's MD5 in base64. S3's API
+  reference marks it required for this call, and B2 follows S3's API; `x-amz-checksum-sha256`
+  is not documented for this call by B2, so it is not relied on. The body is signed through
+  `x-amz-content-sha256` as well. The MD5 is the crate's own (`md5`, RFC 1321's test suite;
+  `content_md5`), so no dependency is added; it is never used for anything that must resist
+  tampering.
+- Tools, with fixtures: `request` (also `put_retention`, `get_retention`), `presign`, `parse`
+  (also `retention`, `retention_set`, and `head` with its optional `headers`: lock and
+  metadata), `retention` (`never_shortens`).
 
 ## Unconfirmed (to check live)
 
@@ -51,3 +76,7 @@ stay to be checked against a live bucket before `buckets.export` relies on them:
 - that `x-amz-meta-*` names and values round-trip: lowercased names, and the values HEAD
   answers;
 - whether B2 counts 5 GiB or 5 GB as the largest part and put (`MAX_PUT` is S3's 5 GiB).
+- that B2 takes `Content-MD5` on PutObjectRetention as S3 does (and whether it also accepts
+  `x-amz-checksum-sha256` there), answers GetObjectRetention of a never-locked file with
+  `404 NoSuchObjectLockConfiguration`, and writes `x-amz-object-lock-retain-until-date` as
+  RFC 3339 (an HTTP date reads too).

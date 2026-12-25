@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "The lock key, for dehydrating a space (`buckets.backblaze.lock_key`, new): `check_lock_authorization(dest, answer)` on B2's authorization answer: restricted to exactly the destination's bucket, prefix and S3 endpoint (the scope check a write key has, now shared), holding every one of `LOCK_CAPABILITIES` (`listFiles`, `readFiles`, `readFileRetentions`, `writeFileRetentions`), nothing but them and `READ_CAPABILITIES`; `LOCK_REFUSED_CAPABILITIES` (`bypassGovernance`, `writeFiles`, `deleteFiles`, `writeFileLegalHolds`, `writeBucketRetentions`, bucket and key management, sharing, bucket encryption, replication and notification writes) and unknown capabilities refused, so a write key and a lock key are never the same key. `LOCK_DAYS` (90); `check_default_retention(lock, min_days)` (`buckets.backblaze.lock`): a `parse_lock` answer with Object Lock on and a default of at least that many days (the owner sets it with the `b2` CLI: README). `parse_file_retention(file)` → `Option<buckets.s3 Retention>` from a native file answer's `fileRetention` (unreadable, unknown mode or no time is a problem, never no lock). Tools `check_lock_key`, `default_retention`, `file_retention`. A wider or narrower key prefix's message says `reach` for `write`. Additive."
+
+[[entry]]
 version = "0.1.1"
 summary = "Backblaze destinations: validation and binding, the write key check (deleting only when allowed; retention, bucket, key and sharing capabilities and unknown ones refused), and the bucket's Object Lock from b2_list_buckets."
 

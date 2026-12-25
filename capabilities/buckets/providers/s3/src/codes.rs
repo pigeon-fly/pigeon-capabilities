@@ -22,6 +22,10 @@ pub const PART: Code = Code::new("buckets.s3.part");
 /// An object key or upload id that is empty or too long.
 pub const KEY: Code = Code::new("buckets.s3.key");
 
+/// A retention that cannot be asked (0.1.5): a retain-until time not after now, or a lock
+/// that would have to be shortened or weakened to meet it (see [`crate::never_shortens`]).
+pub const RETENTION: Code = Code::new("buckets.s3.retention");
+
 /// A prefix or listing outside the approved source scope.
 pub const SCOPE: Code = Code::new("buckets.s3.scope");
 
@@ -37,6 +41,10 @@ pub const ALL: &[(Code, &str)] = &[
     (HEADER, "A write's header that cannot be sent as it is."),
     (PART, "A part number or part list out of range or order."),
     (KEY, "An object key or upload id that is empty or too long."),
+    (
+        RETENTION,
+        "A retention that cannot be asked: in the past, or one that would shorten a lock.",
+    ),
     (
         SCOPE,
         "A prefix or listing outside the approved source scope.",

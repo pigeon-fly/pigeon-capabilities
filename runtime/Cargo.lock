@@ -1025,7 +1025,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-backblaze"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "pigeon-buckets-s3",
  "pigeon-kit",
@@ -1087,7 +1087,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-s3"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "hex",
  "hmac",

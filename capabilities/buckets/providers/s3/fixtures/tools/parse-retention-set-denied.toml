@@ -1,0 +1,6 @@
+summary = "A retention set refused (403 AccessDenied) is an answer problem."
+tool = "parse"
+input = { answer = { kind = "retention_set", status = 403, xml = "<Error><Code>AccessDenied</Code><Message>not allowed</Message></Error>" } }
+
+[expect]
+problems = ["buckets.s3.answer"]
