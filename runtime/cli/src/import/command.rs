@@ -64,6 +64,41 @@ pub enum ImportSub {
         #[arg(long)]
         origin: Option<String>,
     },
+    /// A hosted run's failed keys (0.22.1): every one its failures parts list (a run from
+    /// before them: its report's first 200), with each key's size and problem; read with the
+    /// proposer key. `--out` writes the keys, one a line, for `start --keys`.
+    Failures {
+        /// The hosted run (as `pigeon status` lists it).
+        run: String,
+        /// Write the keys here, one a line, instead of the table.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Where the console answers (default: https://<the lent name>).
+        #[arg(long)]
+        origin: Option<String>,
+    },
+    /// Propose runs reading exactly a hosted run's failed keys again (0.22.1), with its
+    /// source and archive settings; a missing scan's: its missing keys. Each run names at
+    /// most 10,000 keys; more are several proposals. The approver approves each as any start.
+    Retry {
+        /// The ended hosted run.
+        run: String,
+        /// The approved minutes of each run (default 60).
+        #[arg(long)]
+        minutes: Option<u64>,
+        /// Step each as this many shards (1 to 32).
+        #[arg(long)]
+        shards: Option<u32>,
+        /// Why, as the card shows it.
+        #[arg(long, default_value = "")]
+        reason: String,
+        /// Propose without asking.
+        #[arg(long)]
+        yes: bool,
+        /// Where the console answers (default: https://<the lent name>).
+        #[arg(long)]
+        origin: Option<String>,
+    },
     /// A run's tree (`trees/<run>/` in the content bucket) read under a read grant and summed
     /// up; `--against` compares it with another bucket's keys; `--write` proposes writing it
     /// for a run from before trees were written.
@@ -121,6 +156,20 @@ pub struct HostedStartArgs {
     /// not opened completely, and a zip inside a zip, are still kept.
     #[arg(long)]
     pub drop_archives: bool,
+    /// Read exactly this key, without listing (repeat it; 0.22.1): each under the
+    /// selection's prefix, looked for at the source first (one not there is `missing`).
+    /// Not with `--prefix`, `--only-over-mib`, `--skip-over-mib`, `--scan` or `--missing`.
+    #[arg(long = "key")]
+    pub keys: Vec<String>,
+    /// Read exactly the keys in this file, one a line (blank lines and `#` lines left out),
+    /// as `--key` does. Over 10,000 keys are proposed as several runs (`<run>-p1` …).
+    #[arg(long = "keys")]
+    pub keys_file: Option<PathBuf>,
+    /// A missing scan (0.22.1): list the source under the prefix, look each key up in the
+    /// index, read nothing, and write the keys with no sighting (`pigeon hydrate retry`
+    /// then pulls them). May be sharded; not a dry run.
+    #[arg(long)]
+    pub missing: bool,
     /// Why, as the card shows it.
     #[arg(long, default_value = "")]
     pub reason: String,
@@ -175,9 +224,84 @@ pub fn hosted_start(
     if let Some(mib) = a.only_over_mib {
         job.only_over = Some(mib.saturating_mul(1 << 20));
     }
+    job.missing = a.missing;
     let answer = t::check_job(&job, env)?;
     let subject = t::start_subject(&job)?;
     Ok((job, answer, subject))
+}
+
+/// The keys `--key` and `--keys` name (0.22.1), `file` the text of `--keys`'s file: sorted,
+/// each once; a file's blank lines and `#` lines left out.
+pub fn named_keys(a: &HostedStartArgs, file: Option<&str>) -> Vec<String> {
+    let mut keys: Vec<String> = a.keys.clone();
+    if let Some(text) = file {
+        keys.extend(
+            text.lines()
+                .map(|l| l.trim_end_matches('\r'))
+                .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+                .map(str::to_owned),
+        );
+    }
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+/// `pigeon hydrate start`'s jobs: one, or with named `keys` (0.22.1) one for each
+/// `buckets.hydrate::MAX_KEYS` of them (`<run>-p1`, `-p2` … when there are more), each
+/// checked and its subject made. Named keys are refused with a prefix, a size pick-up or
+/// limit, a scan or a missing scan, and each must be under the selection's prefix.
+pub fn hosted_starts(
+    f: &StartForm,
+    a: &HostedStartArgs,
+    keys: &[String],
+    space: &str,
+    account: &str,
+    settings: &HostSettings,
+    env: &pigeon_kit::Env,
+) -> Result<Vec<(JobSpec, Value, pigeon_kit::change::Subject)>, String> {
+    use pigeon_runtime_transport::imports as t;
+    if keys.is_empty() {
+        if a.keys_file.is_some() {
+            return Err("the keys file names no key".into());
+        }
+        return hosted_start(f, a, space, account, settings, env).map(|j| vec![j]);
+    }
+    let refused = [
+        ("--prefix", a.prefix.is_some()),
+        ("--only-over-mib", a.only_over_mib.is_some()),
+        ("--skip-over-mib", a.skip_over_mib.is_some()),
+        ("--scan", a.scan),
+        ("--missing", a.missing),
+    ];
+    if let Some((flag, _)) = refused.iter().find(|(_, set)| *set) {
+        return Err(format!(
+            "named keys are read exactly as named: not with {flag}"
+        ));
+    }
+    if let Some(k) = keys.iter().find(|k| !k.starts_with(&f.prefix)) {
+        return Err(format!(
+            "{k} is not under the selection's prefix {:?}",
+            f.prefix
+        ));
+    }
+    let (base, _, _) = hosted_start(f, a, space, account, settings, env)?;
+    let chunks: Vec<&[String]> = keys.chunks(pigeon_buckets_hydrate::MAX_KEYS).collect();
+    let many = chunks.len() > 1;
+    chunks
+        .into_iter()
+        .enumerate()
+        .map(|(i, chunk)| {
+            let mut job = base.clone();
+            if many {
+                job.run = format!("{}-p{}", base.run, i + 1);
+            }
+            job.keys = Some(chunk.to_vec());
+            let answer = t::check_job(&job, env)?;
+            let subject = t::start_subject(&job)?;
+            Ok((job, answer, subject))
+        })
+        .collect()
 }
 
 /// What `pigeon hydrate start` prints of its job before proposing it: the run, where it reads
@@ -192,6 +316,8 @@ pub fn hosted_check_text(job: &JobSpec, answer: &Value) -> String {
             job.run,
             if job.scan {
                 " (scan)"
+            } else if job.missing {
+                " (missing scan)"
             } else if job.dry_run {
                 " (dry run)"
             } else {
@@ -215,6 +341,9 @@ pub fn hosted_check_text(job: &JobSpec, answer: &Value) -> String {
             "  picks up {}",
             if answer["scan"].as_bool() == Some(true) {
                 "none: a scan lists every object under the prefix, counts it and reads none"
+            } else if job.missing {
+                "none: a missing scan lists every object under the prefix, looks each up in the \
+                 index, reads none and writes those with no sighting"
             } else if job.only_over.is_some() {
                 "only the objects larger than it takes"
             } else if answer["picks_up"].as_bool() == Some(true) {
@@ -250,6 +379,20 @@ pub fn hosted_check_text(job: &JobSpec, answer: &Value) -> String {
              a zip not opened completely, and a zip inside a zip, are kept"
                 .to_owned(),
         );
+    }
+    if let Some(keys) = &job.keys {
+        let shown = pigeon_web_console::host::imports::KEYS_LISTED;
+        lines.push(format!(
+            "  reads exactly {} named key{}, each looked for at the source first:",
+            keys.len(),
+            if keys.len() == 1 { "" } else { "s" }
+        ));
+        for k in keys.iter().take(shown) {
+            lines.push(format!("    {k}"));
+        }
+        if keys.len() > shown {
+            lines.push(format!("    … and {} more", keys.len() - shown));
+        }
     }
     if job.shard_count() > 1 {
         lines.push(format!(
@@ -562,7 +705,13 @@ pub async fn import(root: &Path, args: ImportArgs) -> Result<i32> {
             println!("run {run} stops after the object in hand");
             Ok(0)
         }
-        Some(ImportSub::Start(_) | ImportSub::Restart { .. } | ImportSub::Tree(_)) => {
+        Some(
+            ImportSub::Start(_)
+            | ImportSub::Restart { .. }
+            | ImportSub::Tree(_)
+            | ImportSub::Failures { .. }
+            | ImportSub::Retry { .. },
+        ) => {
             bail!("a hosted run is proposed to the space's console, not run here")
         }
         None => {

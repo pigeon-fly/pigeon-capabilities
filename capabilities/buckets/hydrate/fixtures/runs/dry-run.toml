@@ -6,6 +6,14 @@ expect.do = [{ effect = "record", file = "job" }, { effect = "record", file = "s
 
 [[step]]
 outcome = { reply = "done" }
+expect.do = [{ effect = "probe", keys = ["example/takeout-2025-12-29/a.txt", "example/takeout-2025-12-29/b.txt"] }, { effect = "progress" }]
+
+[[step]]
+outcome = { answer = "probed", objects = [{ key = "example/takeout-2025-12-29/a.txt", size = 12, etag = "etag-a948904f", last_modified = "2025-12-29T10:00:00Z" }, { key = "example/takeout-2025-12-29/b.txt", size = 3, etag = "etag-2c26b46b", last_modified = "2025-12-29T10:00:00Z" }] }
+expect.do = [{ effect = "lookup", keys = ["example/takeout-2025-12-29/a.txt", "example/takeout-2025-12-29/b.txt"] }]
+
+[[step]]
+outcome = { answer = "known" }
 expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/a.txt" }]
 
 [[step]]

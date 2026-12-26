@@ -97,6 +97,13 @@ options = { mount = "path", path = "/console/" }            # example.test/conso
   (`RunCall`: stop, abandon, restart, check, start), each sent there as a refusal-shaped
   approval assertion at its own path (`/_pigeon/federation/run/<call>`), its digest naming
   the call. A start or restart is only proposed there; it is approved as a write (F1).
+- Hydrate failures and retry (0.12.1, runtime 0.22.1): `host::imports`' `RUN_FAILURES`
+  (`/_pigeon/console/imports/failures`, a `RunAsk`, answered as `Failures`: an ended run's
+  failed keys with their sizes and problems, how many it counted and listed, and whether the
+  list is `complete`) and `RUN_RETRY` (`/_pigeon/console/runs/retry`, a `RetryAsk`), both for
+  the owner's session and a proposer key. A run's view offers Retry failed when the run ended
+  with failures, and a missing scan's Pull missing with its missing count; each proposes runs
+  of exactly those keys.
 - `host::dehydrate` (0.11.6, runtime 0.21.12): the Dehydrate view (`#dehydrate`,
   `/_pigeon/console/view/dehydrates` and `…/view/dehydrate?run=`) beside Exports: each run's
   mode, status, counts, kept blobs by reason, throttles and failures, its machines, a start

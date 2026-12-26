@@ -1883,6 +1883,12 @@ on("[data-run-abandon]", async el => {
   const r = await post("/_pigeon/console/runs/abandon", { run: el.dataset.runAbandon });
   later("Run " + r.run + ": " + r.status);
 });
+on("[data-run-retry]", async el => {
+  const r = await post("/_pigeon/console/runs/retry", { run: el.dataset.runRetry });
+  const ids = (r.proposals || []).map(p => p.id + " (" + p.run + ", " + p.keys + " keys)").join(", ");
+  say("Proposed " + ids + (r.complete === false ? ": only the failures the run listed" : "") + ": approve with your passkey under Waiting for you.");
+  setTimeout(() => { location.hash = "#"; location.reload(); }, 2500);
+});
 on("[data-run-restart]", async el => {
   const r = await post("/_pigeon/console/runs/restart", { run: el.dataset.runRestart });
   say("Proposal " + r.id + " continues run " + el.dataset.runRestart + " as " + r.run + ": approve it with your passkey under Waiting for you.");

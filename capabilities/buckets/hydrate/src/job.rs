@@ -140,6 +140,8 @@ impl<'de> Deserialize<'de> for ReopenKeptArchives {
 pub const MAX_SHARDS: u32 = 32;
 /// Longest parent run id, so every shard's run id is a valid run id.
 pub const MAX_PARENT_RUN: usize = 88;
+/// Most keys one job names (`keys`, 0.5.6): a longer list is proposed as several runs.
+pub const MAX_KEYS: usize = 10_000;
 
 /// One shard of a sharded run: the keys whose [`shard_of`] is `index` of `count`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -265,6 +267,12 @@ pub struct JobSpec {
     /// source with the space's key. Not a dry run, and of one shard, every key, from the start.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub scan: bool,
+    /// A missing scan (0.5.6): list the source under its prefix, look each key up in the
+    /// index, read no object, and write the keys with no sighting to the run's missing parts
+    /// (`content.manifest::missing_key`), counted `missing` and `missing_bytes`. May be
+    /// sharded; not a dry run, a scan, or a run of named keys.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub missing: bool,
 }
 
 impl JobSpec {
@@ -368,6 +376,13 @@ impl JobSpec {
                     .or_else(|| self.resume.clone()),
                 max_bytes: self.max_bytes.map(|b| split(b, count, index)),
                 max_writes: self.max_writes.map(|w| split(w, count, index)),
+                // Named keys (0.5.6): each shard names its own, by `shard_of`.
+                keys: self.keys.as_ref().map(|keys| {
+                    keys.iter()
+                        .filter(|k| shard_of(k, count) == index)
+                        .cloned()
+                        .collect()
+                }),
                 ..self.clone()
             })
             .collect())
@@ -449,6 +464,17 @@ impl JobSpec {
         {
             bad("only_keys", "sorted and distinct");
         }
+        if let Some(keys) = &self.keys {
+            if keys.len() > MAX_KEYS {
+                bad(
+                    "keys",
+                    &format!("at most {MAX_KEYS} keys: a longer list is several runs"),
+                );
+            }
+            if keys.iter().any(String::is_empty) {
+                bad("keys", "no key is empty");
+            }
+        }
         if let Some(s) = &self.shard
             && (s.index >= s.count || !valid_shards(&s.parent, s.count))
         {
@@ -479,9 +505,6 @@ impl JobSpec {
                         "resume",
                         "a sharded run continues each shard by resumes, not resume",
                     );
-                }
-                if self.keys.is_some() {
-                    bad("shards", "a run of named keys is not sharded");
                 }
                 let n = u64::from(n);
                 if self.max_bytes.is_some_and(|b| b < n) {
@@ -515,6 +538,26 @@ impl JobSpec {
                     bad(
                         at,
                         "a scan lists the whole source once and writes nothing: not with this",
+                    );
+                }
+            }
+        }
+        if self.missing {
+            // A missing scan lists and looks up, and reads nothing.
+            let refused: [(&str, bool); 7] = [
+                ("dry_run", self.dry_run),
+                ("scan", self.scan),
+                ("keys", self.keys.is_some()),
+                ("only_keys", self.only_keys.is_some()),
+                ("only_over", self.only_over.is_some()),
+                ("revalidate", self.revalidate),
+                ("reopen_kept_archives", !self.reopen_kept_archives.is_off()),
+            ];
+            for (at, set) in refused {
+                if set {
+                    bad(
+                        at,
+                        "a missing scan lists, looks up and reads nothing: not with this",
                     );
                 }
             }

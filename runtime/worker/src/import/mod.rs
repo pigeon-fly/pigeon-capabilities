@@ -2708,6 +2708,8 @@ where
                 Effect::Common(_) => 0,
                 Effect::Ask(ask) => match ask {
                     Ask::List { .. } | Ask::Head { .. } | Ask::Record { .. } => 1,
+                    // One listing of each named key looked for (0.22.1).
+                    Ask::Probe { keys, .. } => u32::try_from(keys.len()).unwrap_or(u32::MAX),
                     Ask::Lookup { .. } => 0,
                     Ask::Write { .. } | Ask::Open { .. } => 2,
                     Ask::Stage {
@@ -2813,6 +2815,46 @@ where
                     )
                     .await?;
                 Ok((Some(Answer::Listed { objects, next }), read))
+            }
+            Ask::Probe {
+                account,
+                bucket,
+                keys,
+            } => {
+                let (a, b) = job.source.account_bucket();
+                if (account.as_str(), bucket.as_str()) != (a, b) {
+                    return Err(problem("a look at another source than the job's"));
+                }
+                if let Some(k) = keys.iter().find(|k| !k.starts_with(job.source.prefix())) {
+                    return Err(problem(format!("{k} is not under the source's prefix")));
+                }
+                // Each named key looked for by a listing of one under it: the key itself is
+                // the first, if it is there (0.22.1).
+                let mut objects = Vec::new();
+                let mut read = 0u64;
+                for k in keys {
+                    let got: Vec<pigeon_buckets::Object> = match self.src(job)? {
+                        Src::S3(s) => {
+                            let (o, _, n) = self
+                                .s3()
+                                .list_at(&self.clock.env(), s, k, None, None, 1)
+                                .await?;
+                            read += n;
+                            o
+                        }
+                        Src::R2(s) => {
+                            let (o, _) = self
+                                .imported()?
+                                .list(&s.bucket, k, None, None, 1)
+                                .await
+                                .map_err(problem)?;
+                            read += (k.len() + 64) as u64;
+                            o
+                        }
+                    };
+                    objects.extend(got.into_iter().filter(|o| &o.key == k).take(1));
+                }
+                Ok((Some(Answer::Probed { objects }), read))
             }
             Ask::Lookup {
                 account,

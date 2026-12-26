@@ -362,6 +362,13 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   after it answers. A space's own iOS app (docs/apps.md): its signing identity and releases
   through App Store Connect and Buildkite (`pigeon app`), the contract the app and the console
   read, an app's sign-in, its approvals with a passkey, and a push when a card waits.
+- 0.22.1 plans from 0.19.0 through 0.22.0 and itself (no planning change: no binding, class or
+  migration). Hydrating single keys (`buckets.hydrate` 0.5.6, `web.console` 0.12.1): a run of
+  named keys (`pigeon hydrate start --key K` / `--keys FILE`) looks each key up at the source
+  first, may be sharded and names at most 10,000; every failure is written to the run's
+  failures parts; `pigeon hydrate failures RUN` and `retry RUN` (and the run view's Retry
+  failed) read an ended run's failed keys and propose runs of exactly them; `--missing` lists
+  the source and writes the keys the index has no sighting of, which Pull missing proposes.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -453,3 +460,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.21.13 | `sha256:c80fda3c82613710b5de161275b6e47fa7ffb7280a2c15547cfe4b23012421db` |
 | 0.21.14 | `sha256:2df1ea789e5d9438a5c27874786d6bdb94ff410f3d3eb7e4abc81f85ccc66d55` |
 | 0.22.0 | `sha256:6ebe78450b71fe3862ffdaa5bc457c4fe82811493979a2cddbd599fa6b71860f` |
+| 0.22.1 | `sha256:cf1076622c7f91ee98437fbee043c3d02da22830081068e686ca357a2d83d7e0` |

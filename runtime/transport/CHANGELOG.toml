@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.23"
+summary = "`console::FEATURE_HYDRATE_RETRY` (`hydrate_retry`): a Worker that answers `web.console`'s `RUN_FAILURES` and `RUN_RETRY` for a proposer key and runs `buckets.hydrate` 0.5.6's probed and sharded named keys and missing scans. Additive."
+
+[[entry]]
 version = "0.1.22"
 summary = "`apps`: the subjects of `apps.publish`'s writes, `APPS_STATUS`, `FEATURE_APPS`. Additive."
 

@@ -81,6 +81,7 @@ pub fn head(q: &Queued) -> RunHead<'_> {
         parent: q.parent.as_deref(),
         scanning: q.job.scan,
         scan: q.scan.as_ref(),
+        missing: q.job.missing,
     }
 }
 

@@ -41,9 +41,9 @@ use pigeon_content_archive::{
     over_scratch, plan_page, zip_fate,
 };
 use pigeon_content_manifest::{
-    Checkpoint, Counters, DUP_CAP, Ending, Extracted, ManifestLine, Member, Origin, PART_LINES,
-    Part, Report, RunState, Scan, Status, Tally, Timings, checkpoint_key, complete, cut, job_key,
-    line_id, rate, report_key, status_key,
+    Checkpoint, Counters, DUP_CAP, Ending, Extracted, Failure, ManifestLine, Member, Origin,
+    PART_LINES, Part, Report, RunState, Scan, Status, Tally, Timings, checkpoint_key, complete,
+    cut, failures_key, job_key, line_id, missing_key, rate, report_key, status_key,
 };
 use pigeon_kit::machine::{Common, Machine, Progress, Reply, SchemaRange, Step};
 use pigeon_kit::problem::Next;
@@ -141,6 +141,9 @@ fn for_a_person(problems: &Problems) -> bool {
 
 /// Keys a page asks for.
 pub const PAGE_KEYS: u32 = 1000;
+/// Named keys (a job's `keys`) looked for at the source in one [`Ask::Probe`] (0.5.6): each
+/// is a request of its own, so its size and ETag are known before it is looked up or read.
+pub const PROBE_KEYS: usize = 50;
 /// SHA-256 values a run keeps as seen ([`Import::seen`]): about 300 KB of snapshot. Past it,
 /// the smallest are let go: a live run's later duplicate of one is answered by the blob's
 /// `HEAD` instead (still `duplicate`, reason `in_r2`, not `seen_in_run`); a dry run's is
@@ -188,6 +191,10 @@ pub enum File {
     Checkpoint,
     /// `report.json`.
     Report,
+    /// A part of the run's failures, every one (`content.manifest::failures_key`, 0.5.6).
+    Failures,
+    /// A part of the run's missing keys (`content.manifest::missing_key`, 0.5.6).
+    Missing,
 }
 
 /// What the import asks its host. On the wire: `{"effect": "<kind>", …}`.
@@ -206,6 +213,15 @@ pub enum Ask {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token: Option<String>,
         max_keys: u32,
+    },
+    /// Look for each of these named source keys at the source (a job's `keys`, 0.5.6): its
+    /// size, ETag and time, as a listing gives them (a `HEAD` of each, or a listing of one
+    /// key under it). Answered [`Answer::Probed`] with the objects found; a key not found
+    /// is not at the source.
+    Probe {
+        account: String,
+        bucket: String,
+        keys: Vec<String>,
     },
     /// Ask the space's index what it knows of these source keys. Answered [`Answer::Known`].
     Lookup {
@@ -309,7 +325,7 @@ impl Ask {
     /// what a throttle slows ([`Pace`]).
     pub fn reads_source(&self) -> bool {
         match self {
-            Ask::List { .. } | Ask::StageMember { .. } => true,
+            Ask::List { .. } | Ask::Probe { .. } | Ask::StageMember { .. } => true,
             Ask::Stage { member, .. } => member.is_none(),
             Ask::Directory { zip, .. } => zip.blob.is_none(),
             _ => false,
@@ -320,7 +336,7 @@ impl Ask {
     fn about(&self) -> &str {
         match self {
             Ask::List { prefix, .. } => prefix,
-            Ask::Lookup { bucket, .. } => bucket,
+            Ask::Lookup { bucket, .. } | Ask::Probe { bucket, .. } => bucket,
             Ask::Stage { key, .. } | Ask::Head { key } | Ask::Write { key, .. } => key,
             Ask::Put { from, .. } | Ask::Open { from, .. } => from,
             Ask::Directory { zip, .. } | Ask::StageMember { zip, .. } => &zip.from,
@@ -332,7 +348,8 @@ impl Ask {
     /// `stage_member` and `put_member` for a zip's member.
     pub fn name(&self) -> &'static str {
         match self {
-            Ask::List { .. } => "list",
+            // A named key looked for is timed as the listing it stands for.
+            Ask::List { .. } | Ask::Probe { .. } => "list",
             Ask::Lookup { .. } => "lookup",
             Ask::Stage { member: None, .. } => "stage",
             Ask::Stage {
@@ -430,6 +447,11 @@ pub enum Answer {
         #[serde(default)]
         next: Option<String>,
     },
+    /// The named keys found at the source ([`Ask::Probe`]); a key not found is left out.
+    Probed {
+        #[serde(default)]
+        objects: Vec<Object>,
+    },
     /// What the index holds of the keys asked, by key; a key it does not know is left out.
     Known {
         #[serde(default)]
@@ -520,6 +542,8 @@ pub enum Phase {
     Start,
     Starting,
     Listing,
+    /// Looking for named keys at the source ([`Ask::Probe`], 0.5.6).
+    Probing,
     LookingUp,
     Staging,
     Heading,
@@ -955,6 +979,21 @@ pub struct Import {
     /// What the object in hand asks once its lines are written (one object at a time).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub after_flush: Option<(Phase, Vec<Effect>)>,
+    /// A job's named keys not yet looked for at the source (0.5.6: [`Ask::Probe`], then
+    /// looked up and read as a page). Left out while empty.
+    #[serde(skip_serializing_if = "VecDeque::is_empty")]
+    pub named: VecDeque<String>,
+    /// Failures recorded since the last flush, written at the next as a failures part
+    /// (0.5.6). Left out while empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub failing: Vec<Failure>,
+    /// Missing keys found since the last flush, written at the next as a missing part
+    /// (0.5.6). Left out while empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
+    /// The next failures and missing parts' number. Left out while 0.
+    #[serde(skip_serializing_if = "is_zero64")]
+    pub notes_seq: u64,
 }
 
 /// An object whose member lines are spilled before it is decided (plan.md X): its key, where
@@ -1021,6 +1060,10 @@ impl Import {
             scan: None,
             inside: None,
             after_flush: None,
+            named: VecDeque::new(),
+            failing: Vec::new(),
+            missing: Vec::new(),
+            notes_seq: 0,
         }
     }
 
@@ -1239,6 +1282,8 @@ impl Import {
             File::Status => status_key(run),
             File::Checkpoint => checkpoint_key(run),
             File::Report => report_key(run),
+            File::Failures => failures_key(run, self.notes_seq),
+            File::Missing => missing_key(run, self.notes_seq),
         };
         Effect::Ask(Ask::Record { file, key, value })
     }
@@ -1277,18 +1322,20 @@ impl Import {
         }
         self.settled = self.checkpoint_now();
         if let Some(keys) = &self.job.keys {
+            // Named keys (0.5.6): each looked for at the source first ([`Ask::Probe`]), a
+            // batch at a time, so its size and ETag are known before it is looked up or read.
             let after = self.after.clone();
-            self.page = keys
+            let shard = self.job.shard.clone();
+            self.named = keys
                 .iter()
                 .filter(|k| after.as_deref().is_none_or(|a| k.as_str() > a))
-                .map(|k| Object {
-                    key: k.clone(),
-                    size: 0,
-                    etag: String::new(),
-                    last_modified: String::new(),
+                .filter(|k| {
+                    shard
+                        .as_ref()
+                        .is_none_or(|s| crate::job::shard_of(k, s.count) == s.index)
                 })
+                .cloned()
                 .collect();
-            self.listed_all = true;
         }
         let status = self.status(env, RunState::Running);
         let effects = vec![
@@ -1311,6 +1358,9 @@ impl Import {
     }
 
     fn list(&mut self, env: &Env) -> Step<Effect, Report> {
+        if self.job.keys.is_some() {
+            return self.probe(env);
+        }
         let (account, bucket) = self.account_bucket();
         let list = Ask::List {
             account,
@@ -1358,6 +1408,132 @@ impl Import {
         self.lookup_or_next(env)
     }
 
+    /// The next named keys looked for at the source (0.5.6); with none left, the run has
+    /// taken every key it names.
+    fn probe(&mut self, env: &Env) -> Step<Effect, Report> {
+        if self.named.is_empty() {
+            self.listed_all = true;
+            return self.next(env);
+        }
+        let (account, bucket) = self.account_bucket();
+        let keys: Vec<String> = self.named.iter().take(PROBE_KEYS).cloned().collect();
+        let progress = Common::Progress(self.progress(env));
+        self.ask(
+            Phase::Probing,
+            vec![
+                Effect::Ask(Ask::Probe {
+                    account,
+                    bucket,
+                    keys,
+                }),
+                Effect::Common(progress),
+            ],
+        )
+    }
+
+    /// Named keys found at the source: those found are the page, with their size and ETag,
+    /// looked up and read as a listing's; those not are missing, counted and written to
+    /// the run's missing parts, and not read.
+    fn probed(
+        &mut self,
+        env: &Env,
+        asked: &[Effect],
+        objects: Vec<Object>,
+    ) -> Step<Effect, Report> {
+        self.attempt = 0;
+        let found: BTreeMap<String, Object> =
+            objects.into_iter().map(|o| (o.key.clone(), o)).collect();
+        for k in probe_keys(asked) {
+            if self.named.front() == Some(&k) {
+                self.named.pop_front();
+            }
+            // A key named twice is found twice.
+            match found.get(&k).cloned() {
+                Some(o) => self.page.push_back(o),
+                None => self.went_missing(&k, 0),
+            }
+        }
+        self.lookup_or_next(env)
+    }
+
+    /// A key missing: at the source with no sighting (a missing scan), or named and not at
+    /// the source.
+    fn went_missing(&mut self, key: &str, size: u64) {
+        let c = &mut self.tally.counters;
+        c.missing += 1;
+        c.missing_bytes = c.missing_bytes.saturating_add(size);
+        self.missing.push(key.to_owned());
+    }
+
+    /// Named keys whose look at the source failed for good: each recorded `failed`, unread.
+    fn probe_failed(
+        &mut self,
+        env: &Env,
+        asked: &[Effect],
+        problems: &Problems,
+    ) -> Step<Effect, Report> {
+        let error = problems
+            .iter()
+            .next()
+            .map(|p| format!("{}: {}", p.code, p.message));
+        for k in probe_keys(asked) {
+            if self.named.front() == Some(&k) {
+                self.named.pop_front();
+            }
+            let o = Object {
+                key: k,
+                size: 0,
+                etag: String::new(),
+                last_modified: String::new(),
+            };
+            let d = Decision {
+                verdict: Verdict::Failed,
+                reason: Reason::Error,
+            };
+            let line = self.line(env, &o, None, d, Vec::new(), None, error.clone());
+            self.finish(&o, line, false);
+        }
+        self.lookup_or_next(env)
+    }
+
+    /// A missing scan's page (0.5.6), looked up: each key it takes counted, and those the
+    /// index holds no sighting of missing; then a flush (its missing keys and checkpoint),
+    /// and the next page, or the end.
+    fn missing_page(&mut self, env: &Env) -> Step<Effect, Report> {
+        let page = std::mem::take(&mut self.page);
+        for o in &page {
+            if !self.job.takes(&o.key, o.size) {
+                continue;
+            }
+            let c = &mut self.tally.counters;
+            c.listed += 1;
+            c.listed_bytes = c.listed_bytes.saturating_add(o.size);
+            if !self.known.contains_key(&o.key) {
+                self.went_missing(&o.key, o.size);
+            }
+        }
+        self.known.clear();
+        if let Some(last) = page.back() {
+            self.after = Some(last.key.clone());
+        }
+        if self.listed_all {
+            return self.end(env, RunState::Done, None, false);
+        }
+        if self.stops(env) {
+            return self.end(env, RunState::Stopped, None, false);
+        }
+        self.flush(env)
+    }
+
+    /// A page looked up: a missing scan's counted, any other's objects taken.
+    fn looked_up(&mut self, env: &Env) -> Step<Effect, Report> {
+        if self.job.missing {
+            self.missing_page(env)
+        } else {
+            self.next(env)
+        }
+    }
+
     /// A scan's page (plan.md V0): each object counted, nothing looked up or read; then the
     /// next page, or the end.
     fn scanned(&mut self, env: &Env, page: Vec<Object>) -> Step<Effect, Report> {
@@ -1386,8 +1562,8 @@ impl Import {
             .filter(|o| self.job.takes(&o.key, o.size))
             .map(|o| o.key.clone())
             .collect();
-        if self.job.revalidate || keys.is_empty() {
-            return self.next(env);
+        if (self.job.revalidate && !self.job.missing) || keys.is_empty() {
+            return self.looked_up(env);
         }
         let (account, bucket) = self.account_bucket();
         self.ask(
@@ -1469,6 +1645,10 @@ impl Import {
     /// Counts a line, remembers its SHA-256 as seen when the space holds it, and keeps it for
     /// the next part.
     fn recorded(&mut self, line: ManifestLine) {
+        if line.verdict == Verdict::Failed {
+            // Every failure, for the run's failures parts (0.5.6).
+            self.failing.push(Failure::of(&line));
+        }
         let not_opened = line.flags.contains(&Flag::NotOpened);
         self.tally.record(&line, not_opened, false);
         self.remember(&line);
@@ -1551,7 +1731,7 @@ impl Import {
                 if self.listed_all {
                     return self.end(env, RunState::Done, None, false);
                 }
-                if !self.open.is_empty() {
+                if !self.open.is_empty() && self.job.keys.is_none() {
                     return self.flush(env);
                 }
                 return self.list(env);
@@ -2949,7 +3129,9 @@ impl Import {
                 if self.listed_all {
                     return self.end(env, RunState::Done, None, false);
                 }
-                if !self.open.is_empty() {
+                // Named keys are looked for a batch at a time: their lines are written a
+                // part at a time, not after each batch.
+                if !self.open.is_empty() && self.job.keys.is_none() {
                     return self.flush(env);
                 }
                 return self.list(env);
@@ -3011,6 +3193,13 @@ impl Import {
                 })
             })
             .collect();
+        // Every failure and missing key since the last flush, a part of each (0.5.6).
+        if !self.failing.is_empty() {
+            effects.push(self.record(File::Failures, json!(self.failing)));
+        }
+        if !self.missing.is_empty() {
+            effects.push(self.record(File::Missing, json!(self.missing)));
+        }
         effects.push(self.record(File::Checkpoint, json!(next)));
         if self.ending.is_none() {
             let status = self.status(env, RunState::Running);
@@ -3030,6 +3219,11 @@ impl Import {
             ..next
         };
         self.open.clear();
+        if !self.failing.is_empty() || !self.missing.is_empty() {
+            self.failing.clear();
+            self.missing.clear();
+            self.notes_seq += 1;
+        }
         if let Some(i) = self.inside.as_mut() {
             i.from = 0;
         }
@@ -3055,7 +3249,7 @@ impl Import {
             error,
             budget_spent,
         });
-        if !self.open.is_empty() {
+        if !self.open.is_empty() || !self.failing.is_empty() || !self.missing.is_empty() {
             return self.flush(env);
         }
         self.report(env)
@@ -3149,7 +3343,15 @@ impl Import {
                 let then = self.object_failed(env, &problems);
                 self.drive(env, then)
             }
+            // A missing scan without its lookup would call every key missing: it ends.
+            Phase::LookingUp if self.job.missing => self.end(
+                env,
+                RunState::Failed,
+                Some(format!("the index could not be read ({first})")),
+                false,
+            ),
             Phase::LookingUp => self.next(env),
+            Phase::Probing => self.probe_failed(env, &asked, &problems),
             // The job and status are for the person's eyes: the run goes on without them.
             Phase::Starting => self.started(env),
             Phase::Listing => self.end(
@@ -3177,6 +3379,17 @@ impl Import {
             }
         }
     }
+}
+
+/// The named keys an [`Ask::Probe`] among `asked` looks for.
+fn probe_keys(asked: &[Effect]) -> Vec<String> {
+    asked
+        .iter()
+        .find_map(|e| match e {
+            Effect::Ask(Ask::Probe { keys, .. }) => Some(keys.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 /// Whether a line's object was read from the source (its bytes counted in `bytes_read`): it
@@ -3244,10 +3457,13 @@ impl Machine for Import {
             (Phase::Listing, Outcome::Answer(Answer::Listed { objects, next })) => {
                 self.listed(env, objects, next)
             }
+            (Phase::Probing, Outcome::Answer(Answer::Probed { objects })) => {
+                self.probed(env, &asked, objects)
+            }
             (Phase::LookingUp, Outcome::Answer(Answer::Known { known })) => {
                 self.attempt = 0;
                 self.known = known;
-                self.next(env)
+                self.looked_up(env)
             }
             (Phase::Retrying, Outcome::Reply(Reply::Done)) => match self.retry.take() {
                 Some((phase, effects)) => self.ask(phase, effects),

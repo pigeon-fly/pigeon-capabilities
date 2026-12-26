@@ -968,6 +968,21 @@ fn script(
                     }
                 }
             }
+            // A named key found (0.22.1): at the source with the ETag and size answered,
+            // its bytes those a later stage reads.
+            Some("probed") => {
+                let objects: Vec<Object> =
+                    serde_json::from_value(outcome["objects"].clone()).unwrap();
+                for o in objects {
+                    let size = usize::try_from(o.size).unwrap();
+                    world
+                        .s3
+                        .objects
+                        .borrow_mut()
+                        .entry(o.key)
+                        .or_insert((vec![0; size], o.etag));
+                }
+            }
             Some("staged") => {
                 let sha = outcome["metrics"]["sha256"].as_str().unwrap().to_owned();
                 let stage = effect("stage").unwrap();

@@ -47,7 +47,13 @@
 //!   console's start form's job (`runtime.transport::imports`, from the selection and the
 //!   settings), checked here and printed, then `buckets.hydrate.start` proposed; or a stopped
 //!   run's continuation from its checkpoint, as the console's Restart. The space's Worker runs
-//!   it once approved.
+//!   it once approved. `--key K` (repeated) and `--keys FILE` read exactly those keys (over
+//!   10,000: several proposals); `--missing` lists the source and writes the keys the index
+//!   has no sighting of.
+//! - `hydrate failures <run> [--out FILE]` and `hydrate retry <run> [--minutes M] [--shards N]`
+//!   (0.22.1): an ended hosted run's failed keys, read with the proposer key; and runs of
+//!   exactly those keys (a missing scan's: its missing keys) proposed, as the console's Retry
+//!   failed and Pull missing.
 //! - `hydrate <folder | s3://bucket/prefix>`, `hydrate --resume <run>`, `hydrate status [<run>]`,
 //!   `hydrate stop <run>`: a `buckets.hydrate` job run on this machine into the space's content
 //!   bucket over R2's S3 API, with the keys the person gives in the environment, its snapshots
@@ -94,9 +100,10 @@ use pigeon_cloud_cloudflare::machine::run::RunPlan;
 use pigeon_kit::declare::Offer;
 use pigeon_kit::{Day, Env};
 use pigeon_runtime_transport::console::{
-    COMPAT_FILE, Compat, FEATURE_DELEGATED, FEATURE_PLAN, FEATURE_READ_AT, FEATURE_RESTART,
-    FEATURE_SECRET, FEATURE_SECRET_REMOTE, FEATURE_WRITES, PLAN_PATH, PlanAsked, PlanView,
-    Snapshot, StepView, Submission, WRITE_PATH, WriteSubmission, bundle_digest, space_texts,
+    COMPAT_FILE, Compat, FEATURE_DELEGATED, FEATURE_HYDRATE_RETRY, FEATURE_PLAN, FEATURE_READ_AT,
+    FEATURE_RESTART, FEATURE_SECRET, FEATURE_SECRET_REMOTE, FEATURE_WRITES, PLAN_PATH, PlanAsked,
+    PlanView, Snapshot, StepView, Submission, WRITE_PATH, WriteSubmission, bundle_digest,
+    space_texts,
 };
 use pigeon_runtime_transport::{ApiObjects, Keys, Memory, Runner};
 use pigeon_spaces::host::{HostSettings, PATH};
@@ -881,25 +888,112 @@ async fn hosted_start(root: &Path, a: &import::command::HostedStartArgs) -> Resu
         .account_id(env_var("CLOUDFLARE_ACCOUNT_ID").as_deref())
         .map_err(|p| anyhow!("the account to write in: {p}"))?;
     let env = Env::new(now_ms(), os_seed().map_err(|e| anyhow!(e))?);
-    let (job, answer, subject) =
-        import::command::hosted_start(&form, a, &r.space.record.id, &account, settings(&r), &env)
-            .map_err(|e| anyhow!("the start does not hold: {e}"))?;
-    print!("{}", import::command::hosted_check_text(&job, &answer));
+    let file = match &a.keys_file {
+        Some(p) => Some(
+            std::fs::read_to_string(p).with_context(|| format!("the keys file {}", p.display()))?,
+        ),
+        None => None,
+    };
+    let keys = import::command::named_keys(a, file.as_deref());
+    let starts = import::command::hosted_starts(
+        &form,
+        a,
+        &keys,
+        &r.space.record.id,
+        &account,
+        settings(&r),
+        &env,
+    )
+    .map_err(|e| anyhow!("the start does not hold: {e}"))?;
+    for (job, answer, _) in &starts {
+        print!("{}", import::command::hosted_check_text(job, answer));
+    }
     let c = console_at(&r, a.origin.as_deref())?;
-    worker_with(&c, FEATURE_WRITES, "a capability write as a proposal").await?;
-    confirm_proposal(a.yes, &format!("propose run {} for its approval?", job.run))?;
+    let needs = if keys.is_empty() && !a.missing {
+        (FEATURE_WRITES, "a capability write as a proposal")
+    } else {
+        (
+            FEATURE_HYDRATE_RETRY,
+            "named keys looked for first and missing scans",
+        )
+    };
+    worker_with(&c, needs.0, needs.1).await?;
+    let question = match starts.as_slice() {
+        [(job, _, _)] => format!("propose run {} for its approval?", job.run),
+        many => format!("propose {} runs for their approval?", many.len()),
+    };
+    confirm_proposal(a.yes, &question)?;
     let reason = if form.reason.trim().is_empty() {
         "import a bucket".to_owned()
     } else {
         form.reason.clone()
     };
+    for (_, _, subject) in starts {
+        let (status, answer) = c
+            .post_any(
+                WRITE_PATH,
+                &WriteSubmission {
+                    subject,
+                    reason: reason.clone(),
+                    also: Vec::new(),
+                },
+            )
+            .await?;
+        if !(200..300).contains(&status) {
+            bail!(
+                "the console refused it (HTTP {status}): {}",
+                answer["error"].as_str().unwrap_or("no reason given")
+            );
+        }
+        print!("{}", write_proposed_text(&answer, &waits_for(&r, &c)));
+    }
+    Ok(())
+}
+
+/// What `hydrate failures` prints of the console's answer: how many, whether every one, then
+/// a row a key (its size and problem).
+fn failures_text(f: &pigeon_web_console::host::imports::Failures) -> String {
+    let mut out = format!(
+        "run {}: {} failure{} counted, {} key{} listed{}\n",
+        f.run,
+        f.counted,
+        if f.counted == 1 { "" } else { "s" },
+        f.listed,
+        if f.listed == 1 { "" } else { "s" },
+        if f.complete {
+            ""
+        } else {
+            " (not every one: the run kept only the first in its report, or has not ended)"
+        }
+    );
+    for x in &f.failures {
+        out.push_str(&format!(
+            "  {}  {}  {}\n",
+            x.key,
+            pigeon_web_console::host::imports::bytes(x.size),
+            x.problem
+        ));
+    }
+    out
+}
+
+/// `hydrate failures <run>` (0.22.1): the run's failed keys, read with the proposer key;
+/// printed, or written one a line to `out`.
+async fn hosted_failures(
+    root: &Path,
+    run: &str,
+    out: Option<&Path>,
+    origin: Option<&str>,
+) -> Result<()> {
+    use pigeon_web_console::host::imports::{Failures, RUN_FAILURES, RunAsk};
+    let r = load(root)?;
+    let c = console_at(&r, origin)?;
+    worker_with(&c, FEATURE_HYDRATE_RETRY, "a run's failures").await?;
     let (status, answer) = c
         .post_any(
-            WRITE_PATH,
-            &WriteSubmission {
-                subject,
-                reason,
-                also: Vec::new(),
+            RUN_FAILURES,
+            &RunAsk {
+                run: run.to_owned(),
             },
         )
         .await?;
@@ -909,8 +1003,104 @@ async fn hosted_start(root: &Path, a: &import::command::HostedStartArgs) -> Resu
             answer["error"].as_str().unwrap_or("no reason given")
         );
     }
-    print!("{}", write_proposed_text(&answer, &waits_for(&r, &c)));
+    let f: Failures = serde_json::from_value(answer).context("the console's failures")?;
+    match out {
+        Some(p) => {
+            let text: String = f.failures.iter().map(|x| format!("{}\n", x.key)).collect();
+            std::fs::write(p, text).with_context(|| format!("{}", p.display()))?;
+            println!(
+                "{} key{} of run {} written to {}{}",
+                f.listed,
+                if f.listed == 1 { "" } else { "s" },
+                f.run,
+                p.display(),
+                if f.complete {
+                    ""
+                } else {
+                    " (not every failure: only those the run listed)"
+                }
+            );
+        }
+        None => print!("{}", failures_text(&f)),
+    }
     Ok(())
+}
+
+/// `hydrate retry <run>` (0.22.1): runs of exactly the run's failed keys (a missing scan's:
+/// its missing keys) proposed with the proposer key, each printed.
+async fn hosted_retry(
+    root: &Path,
+    ask: &pigeon_web_console::host::imports::RetryAsk,
+    yes: bool,
+    origin: Option<&str>,
+) -> Result<()> {
+    use pigeon_web_console::host::imports::{Failures, RUN_FAILURES, RUN_RETRY, RunAsk};
+    let r = load(root)?;
+    let c = console_at(&r, origin)?;
+    worker_with(&c, FEATURE_HYDRATE_RETRY, "a run's retry").await?;
+    let (status, answer) = c
+        .post_any(
+            RUN_FAILURES,
+            &RunAsk {
+                run: ask.run.clone(),
+            },
+        )
+        .await?;
+    if (200..300).contains(&status)
+        && let Ok(f) = serde_json::from_value::<Failures>(answer)
+        && !f.complete
+    {
+        println!(
+            "warning: run {} counted {} failures and listed {} keys: only those listed are \
+             retried",
+            f.run, f.counted, f.listed
+        );
+    }
+    confirm_proposal(
+        yes,
+        &format!(
+            "propose runs reading run {}'s failed (or missing) keys again?",
+            ask.run
+        ),
+    )?;
+    let (status, answer) = c.post_any(RUN_RETRY, ask).await?;
+    if !(200..300).contains(&status) {
+        bail!(
+            "the console refused it (HTTP {status}): {}",
+            answer["error"].as_str().unwrap_or("no reason given")
+        );
+    }
+    print!("{}", retry_text(&answer, &waits_for(&r, &c)));
+    Ok(())
+}
+
+/// What `hydrate retry` prints of the console's answer: the keys, then each proposal.
+fn retry_text(answer: &Value, waits_for: &str) -> String {
+    let what = if answer["missing"] == true {
+        "missing"
+    } else {
+        "failed"
+    };
+    let mut out = format!(
+        "{} {what} key{} of run {} proposed again{}\n",
+        answer["keys"].as_u64().unwrap_or_default(),
+        if answer["keys"] == 1 { "" } else { "s" },
+        answer["run"].as_str().unwrap_or("?"),
+        if answer["complete"] == false {
+            " (only those the run listed)"
+        } else {
+            ""
+        }
+    );
+    for p in answer["proposals"].as_array().into_iter().flatten() {
+        out.push_str(&format!(
+            "run {} reads {} keys:\n",
+            p["run"].as_str().unwrap_or("?"),
+            p["keys"].as_u64().unwrap_or_default()
+        ));
+        out.push_str(&write_proposed_text(p, waits_for));
+    }
+    out
 }
 
 /// `hydrate restart <run>` (plan.md I2): the run's continuation from its checkpoint proposed
@@ -2052,6 +2242,25 @@ async fn main() -> Result<()> {
                     hosted_restart(&root, &run, origin.as_deref()).await?
                 }
                 Some(import::command::ImportSub::Tree(a)) => tree::run(&root, &a).await?,
+                Some(import::command::ImportSub::Failures { run, out, origin }) => {
+                    hosted_failures(&root, &run, out.as_deref(), origin.as_deref()).await?
+                }
+                Some(import::command::ImportSub::Retry {
+                    run,
+                    minutes,
+                    shards,
+                    reason,
+                    yes,
+                    origin,
+                }) => {
+                    let ask = pigeon_web_console::host::imports::RetryAsk {
+                        run,
+                        minutes,
+                        shards,
+                        reason,
+                    };
+                    hosted_retry(&root, &ask, yes, origin.as_deref()).await?
+                }
                 sub => {
                     let code =
                         import::command::import(&root, import::command::ImportArgs { sub, start })
@@ -3200,6 +3409,148 @@ mod tests {
         );
     }
 
+    /// Named keys (0.22.1): `--key` and `--keys`'s lines, sorted and each once, under the
+    /// selection's prefix, refused with what picks otherwise; over `MAX_KEYS` several runs,
+    /// `-p1` …; the printed job lists the first 20 and counts the rest. A missing scan is in
+    /// its subject.
+    #[test]
+    fn named_keys_and_a_missing_scan_make_their_jobs() {
+        use super::import::command::{
+            HostedStartArgs, hosted_check_text, hosted_form, hosted_starts, named_keys,
+        };
+        let account = "00000000000000000000000000000001";
+        let settings = pigeon_spaces::host::HostSettings::parse(
+            pigeon_spaces::host::PATH,
+            "runtime = \"0.8.1\"\nconsole = true\ncompatibility_date = \"2026-11-01\"\n\n\
+             [buckets]\nsite = \"home-b-site\"\n\
+             data = \"home-b-data\"\naudit = \"home-b-audit\"\n",
+        )
+        .unwrap();
+        let env = pigeon_kit::Env::test();
+        let a = HostedStartArgs {
+            keys: vec!["2024/b.jpg".into(), "2024/a.jpg".into()],
+            drop_archives: true,
+            ..Default::default()
+        };
+        let keys = named_keys(&a, Some("# from a run\n2024/c.jpg\n\n2024/a.jpg\r\n"));
+        assert_eq!(keys, ["2024/a.jpg", "2024/b.jpg", "2024/c.jpg"]);
+        let form = hosted_form(&selection(), &a);
+        let starts = hosted_starts(&form, &a, &keys, "home-b", account, &settings, &env).unwrap();
+        assert_eq!(starts.len(), 1);
+        let (job, answer, subject) = &starts[0];
+        assert_eq!(job.keys.as_deref(), Some(keys.as_slice()));
+        assert!(!job.keep_archives);
+        assert_eq!(subject.change["keys"][2], "2024/c.jpg");
+        let text = hosted_check_text(job, answer);
+        assert!(
+            text.contains("reads exactly 3 named keys") && text.contains("    2024/c.jpg\n"),
+            "{text}"
+        );
+
+        for bad in [
+            HostedStartArgs {
+                prefix: Some("2024/".into()),
+                ..a.clone()
+            },
+            HostedStartArgs {
+                only_over_mib: Some(1),
+                ..a.clone()
+            },
+            HostedStartArgs {
+                skip_over_mib: Some(1),
+                ..a.clone()
+            },
+            HostedStartArgs {
+                scan: true,
+                ..a.clone()
+            },
+            HostedStartArgs {
+                missing: true,
+                ..a.clone()
+            },
+        ] {
+            let f = hosted_form(&selection(), &bad);
+            assert!(hosted_starts(&f, &bad, &keys, "home-b", account, &settings, &env).is_err());
+        }
+        let outside = vec!["2023/a.jpg".to_owned()];
+        let e = hosted_starts(&form, &a, &outside, "home-b", account, &settings, &env).unwrap_err();
+        assert!(e.contains("not under the selection's prefix"), "{e}");
+
+        // Sharded, and over `MAX_KEYS`: several runs, each printed with its first 20 keys.
+        let max = pigeon_buckets_hydrate::MAX_KEYS;
+        let many: Vec<String> = (0..max + 30).map(|i| format!("2024/{i:06}.jpg")).collect();
+        let sharded = HostedStartArgs {
+            shards: Some(4),
+            ..a.clone()
+        };
+        let form = hosted_form(&selection(), &sharded);
+        let starts =
+            hosted_starts(&form, &sharded, &many, "home-b", account, &settings, &env).unwrap();
+        assert_eq!(starts.len(), 2);
+        assert!(starts[0].0.run.ends_with("-p1") && starts[1].0.run.ends_with("-p2"));
+        assert_eq!(starts[0].0.keys.as_ref().unwrap().len(), max);
+        assert_eq!(starts[1].0.shards, Some(4));
+        let text = hosted_check_text(&starts[0].0, &starts[0].1);
+        assert!(text.contains("    … and 9980 more\n"), "{text}");
+        assert_eq!(text.matches("\n    2024/").count(), 20);
+
+        // `--missing`: a missing scan, in its subject; not a dry run.
+        let m = HostedStartArgs {
+            missing: true,
+            shards: Some(2),
+            ..Default::default()
+        };
+        let form = hosted_form(&selection(), &m);
+        let starts = hosted_starts(&form, &m, &[], "home-b", account, &settings, &env).unwrap();
+        let (job, answer, subject) = &starts[0];
+        assert!(job.missing && subject.change["missing"] == true && answer["missing"] == true);
+        assert!(hosted_check_text(job, answer).contains(" (missing scan)\n"));
+        let dry = HostedStartArgs {
+            dry_run: true,
+            ..m.clone()
+        };
+        let form = hosted_form(&selection(), &dry);
+        assert!(hosted_starts(&form, &dry, &[], "home-b", account, &settings, &env).is_err());
+    }
+
+    /// What `hydrate failures` and `retry` print.
+    #[test]
+    fn failures_and_a_retry_print_their_keys_and_proposals() {
+        use pigeon_web_console::host::imports::{Failures, manifest::Failure};
+        let f = Failures {
+            run: "r1".into(),
+            failures: vec![Failure {
+                key: "2024/a.jpg".into(),
+                size: 2048,
+                problem: "buckets.s3.answer: 500".into(),
+            }],
+            counted: 3,
+            listed: 1,
+            complete: false,
+        };
+        let t = super::failures_text(&f);
+        assert!(
+            t.starts_with("run r1: 3 failures counted, 1 key listed (not every one"),
+            "{t}"
+        );
+        assert!(
+            t.contains("  2024/a.jpg  2.0 KB  buckets.s3.answer: 500\n"),
+            "{t}"
+        );
+        let answer = serde_json::json!({
+            "run": "r1", "keys": 2, "complete": true, "missing": false,
+            "proposals": [{"id": "00aa", "write": "buckets.hydrate.start", "digest": "v1:aa",
+              "expires_ms": 5, "lines": ["Hydrate"], "run": "r2", "keys": 2}],
+        });
+        let t = super::retry_text(&answer, "the owner's passkey");
+        assert!(
+            t.starts_with(
+                "2 failed keys of run r1 proposed again\nrun r2 reads 2 keys:\nproposal 00aa"
+            ),
+            "{t}"
+        );
+    }
+
     /// `start` and `restart` propose a hosted run; anything else after `hydrate` is still a
     /// run here, from a folder or a bucket. `import` is no longer its name.
     #[test]
@@ -3231,6 +3582,43 @@ mod tests {
         assert!(matches!(a.sub, Some(ImportSub::Start(s)) if s.drop_archives));
         let a = parse(&["pigeon", "hydrate", "start", "--only-over-mib", "256"]);
         assert!(matches!(a.sub, Some(ImportSub::Start(s)) if s.only_over_mib == Some(256)));
+        // Named keys, a missing scan, failures and retry (0.22.1).
+        let a = parse(&[
+            "pigeon",
+            "hydrate",
+            "start",
+            "--key",
+            "2024/a.jpg",
+            "--key",
+            "2024/b.jpg",
+            "--keys",
+            "keys.txt",
+            "--shards",
+            "2",
+        ]);
+        assert!(matches!(a.sub, Some(ImportSub::Start(s))
+            if s.keys == ["2024/a.jpg", "2024/b.jpg"]
+                && s.keys_file.as_deref() == Some(std::path::Path::new("keys.txt"))));
+        let a = parse(&["pigeon", "hydrate", "start", "--missing", "--shards", "8"]);
+        assert!(matches!(a.sub, Some(ImportSub::Start(s)) if s.missing));
+        let a = parse(&["pigeon", "hydrate", "failures", "r1", "--out", "k.txt"]);
+        assert!(
+            matches!(a.sub, Some(ImportSub::Failures { run, out: Some(_), .. }) if run == "r1")
+        );
+        let a = parse(&[
+            "pigeon",
+            "hydrate",
+            "retry",
+            "r1",
+            "--minutes",
+            "30",
+            "--shards",
+            "4",
+            "--yes",
+        ]);
+        assert!(
+            matches!(a.sub, Some(ImportSub::Retry { run, minutes: Some(30), shards: Some(4), yes: true, .. }) if run == "r1")
+        );
         let a = parse(&["pigeon", "hydrate", "restart", "20261211-run"]);
         assert!(matches!(a.sub, Some(ImportSub::Restart { run, .. }) if run == "20261211-run"));
         let a = parse(&["pigeon", "hydrate", "./start", "--dry-run"]);

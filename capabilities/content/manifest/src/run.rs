@@ -64,6 +64,13 @@ pub struct Counters {
     /// Originals of a transformed kind with no transform output found.
     #[serde(default)]
     pub transform_none: u64,
+    /// Keys at the source the index holds no sighting of (a missing scan), or a run's named
+    /// keys not at the source: none read, and written to the run's missing parts
+    /// ([`missing_key`]). Left out while 0 (0.1.8).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub missing: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub missing_bytes: u64,
 }
 
 impl Counters {
@@ -98,7 +105,9 @@ impl Counters {
             transform_ambiguous,
             transform_skipped,
             transform_skipped_bytes,
-            transform_none
+            transform_none,
+            missing,
+            missing_bytes
         );
     }
 }
@@ -689,6 +698,56 @@ pub fn status_key(run: &str) -> String {
 /// The key of `report.json`.
 pub fn report_key(run: &str) -> String {
     format!("{}report.json", run_prefix(run))
+}
+
+/// Where a run's failures are written, every one of them (0.1.8): a part at each flush that
+/// has any, `failures/{seq:08}.json`, a JSON array of [`Failure`]. A run's report lists at
+/// most [`LIST_CAP`]; these list all.
+pub fn failures_prefix(run: &str) -> String {
+    format!("{}failures/", run_prefix(run))
+}
+
+/// The key of failures part `seq` of `run`.
+pub fn failures_key(run: &str, seq: u64) -> String {
+    format!("{}{seq:08}.json", failures_prefix(run))
+}
+
+/// Where a run's missing keys are written (0.1.8): a part at each flush that has any,
+/// `missing/{seq:08}.json`, a JSON array of source keys: a missing scan's keys with no
+/// sighting in the index, or a run's named keys not at the source.
+pub fn missing_prefix(run: &str) -> String {
+    format!("{}missing/", run_prefix(run))
+}
+
+/// The key of missing part `seq` of `run`.
+pub fn missing_key(run: &str, seq: u64) -> String {
+    format!("{}{seq:08}.json", missing_prefix(run))
+}
+
+/// One failed object, as a run's failures parts hold it: its source key (a zip's member's
+/// failure is its zip's key), its size and the problem (`code: message`). Never its bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Failure {
+    pub key: String,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub problem: String,
+}
+
+impl Failure {
+    /// The failure a failed manifest line records: its origin's key and listed size (a
+    /// member's line names its zip), and its error.
+    pub fn of(line: &ManifestLine) -> Failure {
+        Failure {
+            key: line.origin.key.clone(),
+            size: line
+                .origin
+                .listed_size
+                .max(if line.member.is_none() { line.size } else { 0 }),
+            problem: line.error.clone().unwrap_or_default(),
+        }
+    }
 }
 
 /// The run and part number of a manifest part's key, if it is one.

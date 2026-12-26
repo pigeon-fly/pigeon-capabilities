@@ -219,7 +219,13 @@ fn a_sharded_start_splits_its_budget_and_is_checked() {
     assert!(refused(&|w| {
         w["shard"] = json!({"index": 0, "count": 2, "parent": RUN});
     }));
-    assert!(refused(&|w| w["keys"] = json!([format!("{P}/a.txt")])));
+    // Named keys are sharded since 0.5.6: each shard names its own; at most `MAX_KEYS`.
+    assert!(!refused(&|w| w["keys"] = json!([format!("{P}/a.txt")])));
+    assert!(refused(&|w| w["keys"] = json!([""])));
+    let many: Vec<String> = (0..=pigeon_buckets_hydrate::MAX_KEYS)
+        .map(|i| format!("{P}/{i}"))
+        .collect();
+    assert!(refused(&|w| w["keys"] = json!(many)));
     assert!(refused(&|w| w["resumes"] = json!([])));
     assert!(!refused(&|w| w["shards"] = json!(1)));
 
@@ -361,6 +367,8 @@ fn the_seen_set_is_bounded() {
     let metrics = json!({"size": 12, "sha256": A, "mime": "text/plain", "kind": "text"});
     for o in [
         json!({"reply": "done"}),
+        json!({"answer": "probed", "objects": [{"key": format!("{P}/a.txt"), "size": 12, "etag": "e1", "last_modified": ""}]}),
+        json!({"answer": "known"}),
         json!({"answer": "staged", "metrics": metrics}),
         json!({"answer": "head"}),
         json!({"reply": "done"}),
@@ -535,6 +543,10 @@ struct Fake {
     listed: bool,
     parts: Vec<String>,
     checkpoints: Vec<Value>,
+    probed: u32,
+    staged: Vec<(String, u64)>,
+    puts: Vec<(String, bool)>,
+    records: Vec<(pigeon_buckets_hydrate::File, Value)>,
 }
 
 impl Fake {
@@ -546,6 +558,10 @@ impl Fake {
             listed: false,
             parts: Vec::new(),
             checkpoints: Vec::new(),
+            probed: 0,
+            staged: Vec::new(),
+            puts: Vec::new(),
+            records: Vec::new(),
         }
     }
 
@@ -562,6 +578,16 @@ impl Fake {
                     .collect();
                 a(json!({"answer": "listed", "objects": objects}))
             }
+            Ask::Probe { keys, .. } => {
+                self.probed += 1;
+                let objects: Vec<Value> = self
+                    .objects
+                    .iter()
+                    .filter(|(k, _, _)| keys.contains(k))
+                    .map(|(k, size, _)| json!({"key": k, "size": size, "etag": format!("e-{k}"), "last_modified": "2025-12-29T10:00:00Z"}))
+                    .collect();
+                a(json!({"answer": "probed", "objects": objects}))
+            }
             Ask::Lookup { keys, .. } => {
                 let known: BTreeMap<&String, &Value> = keys
                     .iter()
@@ -569,7 +595,10 @@ impl Fake {
                     .collect();
                 a(json!({"answer": "known", "known": known}))
             }
-            Ask::Stage { key, .. } => {
+            Ask::Stage {
+                key, size: asked, ..
+            } => {
+                self.staged.push((key.clone(), *asked));
                 let (_, size, sha) = self.objects.iter().find(|o| &o.0 == key).expect("listed");
                 a(
                     json!({"answer": "staged", "metrics": {"size": size, "sha256": sha, "mime": "text/plain", "kind": "text"}}),
@@ -583,7 +612,8 @@ impl Fake {
                 }
                 false => a(json!({"answer": "head"})),
             },
-            Ask::Put { key, .. } => {
+            Ask::Put { key, multipart, .. } => {
+                self.puts.push((key.clone(), *multipart));
                 self.blobs.insert(key.clone());
                 done
             }
@@ -592,6 +622,7 @@ impl Fake {
                 done
             }
             Ask::Record { file, value, .. } => {
+                self.records.push((*file, value.clone()));
                 if *file == pigeon_buckets_hydrate::File::Checkpoint {
                     self.checkpoints.push(value.clone());
                 }
@@ -1216,10 +1247,20 @@ struct Throttled {
 fn drive_throttled(
     fake: &mut Fake,
     width: u32,
+    throttle: impl FnMut(&Ask, u32) -> Option<Outcome>,
+) -> Throttled {
+    drive_job_throttled(fake, job(), width, throttle)
+}
+
+/// [`drive_throttled`] of `job`.
+fn drive_job_throttled(
+    fake: &mut Fake,
+    job: Value,
+    width: u32,
     mut throttle: impl FnMut(&Ask, u32) -> Option<Outcome>,
 ) -> Throttled {
     let mut env = Env::test();
-    let mut m = Import::load(json!({ "job": job() })).expect("a start");
+    let mut m = Import::load(json!({ "job": job })).expect("a start");
     m.set_width(width);
     let mut run = Run::start(m, RUN, &env);
     let mut outcome = None;
@@ -1471,4 +1512,216 @@ fn snapshots_without_a_pace_load_and_record_as_before() {
     paced.throttles = 3;
     let again = Import::load(paced.save()).expect("loads");
     assert_eq!((again.pace.ms, again.throttles), (PACE_FIRST_MS, 3));
+}
+
+// Named keys (0.5.6): each looked for at the source before it is looked up or read.
+
+/// A job of `keys` under the prefix.
+fn named(keys: &[&str]) -> Value {
+    let mut j = job();
+    j["keys"] = json!(keys.iter().map(|k| format!("{P}/{k}")).collect::<Vec<_>>());
+    j
+}
+
+/// The values a run recorded to `file`, each part's array in turn.
+fn recorded(fake: &Fake, file: pigeon_buckets_hydrate::File) -> Vec<Value> {
+    fake.records
+        .iter()
+        .filter(|(f, _)| *f == file)
+        .flat_map(|(_, v)| v.as_array().cloned().unwrap_or_default())
+        .collect()
+}
+
+/// A named key over one part is looked for first (`probe`), so its stage is asked with its
+/// size (`stage_large`: the host stages it in parts, never one read of it whole) and its put
+/// is multipart; before 0.5.6 a named key was staged as of size 0 and none of that held.
+#[test]
+fn a_named_key_over_one_part_is_probed_then_staged_in_parts() {
+    let big = 3 * pigeon_buckets_hydrate::SINGLE_MAX + 5;
+    for width in [1, 4] {
+        let mut fake = Fake::new(vec![(format!("{P}/big.bin"), big, digest(9))]);
+        let (r, _) = drive(&mut fake, named(&["big.bin"]), width, 1, false);
+        assert_eq!(fake.probed, 1, "width {width}");
+        assert_eq!(fake.staged, [(format!("{P}/big.bin"), big)]);
+        let stage = Ask::Stage {
+            key: format!("{P}/big.bin"),
+            size: big,
+            etag: None,
+            fingerprint: false,
+            member: None,
+        };
+        assert_eq!(stage.timed_name(), "stage_large");
+        assert_eq!(fake.puts.len(), 1);
+        assert!(fake.puts[0].1, "a multipart put");
+        assert_eq!((r.counters.uploaded, r.counters.failed), (1, 0));
+        let line = &lines(&fake)[0];
+        assert_eq!(line["origin"]["listed_size"], big);
+        assert_eq!(line["origin"]["etag"], format!("e-{P}/big.bin"));
+    }
+}
+
+/// A named key the index holds unchanged (the same ETag and size, found by its probe) is
+/// recorded `unchanged` and never read.
+#[test]
+fn an_unchanged_named_key_is_skipped_unread() {
+    for width in [1, 4] {
+        let mut fake = page(10);
+        let (r, _) = drive(&mut fake, named(&["007.txt", "001.txt"]), width, 1, false);
+        assert_eq!(fake.staged, [(format!("{P}/001.txt"), 11)], "width {width}");
+        assert_eq!((r.counters.unchanged, r.counters.uploaded), (1, 1));
+    }
+}
+
+/// A named key not at the source is missing: counted `missing`, written to the run's missing
+/// part, never read and not a failure.
+#[test]
+fn a_named_key_not_at_the_source_is_missing_not_failed() {
+    for width in [1, 4] {
+        let mut fake = page(3);
+        let (r, _) = drive(&mut fake, named(&["000.txt", "gone.txt"]), width, 1, false);
+        let c = &r.counters;
+        assert_eq!((c.listed, c.uploaded, c.failed, c.missing), (1, 1, 0, 1));
+        assert!(r.failures.is_empty());
+        assert_eq!(
+            recorded(&fake, pigeon_buckets_hydrate::File::Missing),
+            [json!(format!("{P}/gone.txt"))]
+        );
+        assert!(recorded(&fake, pigeon_buckets_hydrate::File::Failures).is_empty());
+        assert_eq!(fake.staged.len(), 1);
+    }
+}
+
+/// A probe the source throttles is waited out, as a listing is: no key fails.
+#[test]
+fn throttled_probes_are_waited_out() {
+    for width in [1, 4] {
+        let mut fake = page(4);
+        let t = drive_job_throttled(
+            &mut fake,
+            named(&["000.txt", "002.txt"]),
+            width,
+            |ask, n| (matches!(ask, Ask::Probe { .. }) && n < 4).then(|| slow_down(None)),
+        );
+        let c = &t.report.counters;
+        assert_eq!((c.listed, c.uploaded, c.failed), (2, 2, 0), "width {width}");
+        // Four throttles waited out (and the pace they raised, before the first stage).
+        assert!(t.sleeps.len() >= 4, "{:?}", t.sleeps);
+        assert_eq!(t.machine.timings.throttled, 4);
+    }
+}
+
+/// More named keys than one probe asks for are looked for a batch at a time, and their lines
+/// written a part at a time, not a part a batch.
+#[test]
+fn many_named_keys_are_probed_in_batches() {
+    let n = 2 * pigeon_buckets_hydrate::PROBE_KEYS as u32 + 3;
+    let mut fake = page(n);
+    let keys: Vec<String> = (0..n).map(|i| format!("{i:03}.txt")).collect();
+    let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let (r, _) = drive(&mut fake, named(&refs), 8, 3, false);
+    assert_eq!(fake.probed, 3);
+    assert_eq!(r.counters.listed, u64::from(n));
+    assert_eq!(fake.parts.len(), 1);
+}
+
+/// Named keys sharded (0.5.6): each shard names the keys whose `shard_of` is its own, so
+/// every key is in exactly one, and a shard looks for its own only.
+#[test]
+fn named_keys_are_sharded_by_shard_of() {
+    use pigeon_buckets_hydrate::{JobSpec, shard_of};
+    let keys: Vec<String> = (0..40).map(|i| format!("{i:03}.txt")).collect();
+    let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let mut v = named(&refs);
+    v["shards"] = json!(4);
+    let parent: JobSpec = serde_json::from_value(v).expect("a job");
+    assert!(parent.check().is_empty(), "{}", parent.check());
+    let jobs = parent.shards(4).expect("shards");
+    let mut all = BTreeSet::new();
+    for (i, j) in jobs.iter().enumerate() {
+        let mine = j.keys.as_ref().expect("its keys");
+        assert!(mine.iter().all(|k| shard_of(k, 4) == i as u32));
+        all.extend(mine.iter().cloned());
+        let mut fake = page(40);
+        let (r, _) = drive(&mut fake, json!(j), 4, 2, false);
+        assert_eq!(r.counters.listed, mine.len() as u64);
+    }
+    assert_eq!(all.len(), 40);
+}
+
+/// Every failure is written to the run's failures parts, past the report's `LIST_CAP`.
+#[test]
+fn every_failure_is_written_to_the_failures_parts() {
+    let cap = pigeon_content_manifest::LIST_CAP;
+    let n = u32::try_from(cap).expect("small") + 7;
+    let mut fake = page(n);
+    fake.known.clear();
+    let t = drive_job_throttled(&mut fake, job(), 8, |ask, _| {
+        matches!(ask, Ask::Stage { .. }).then(|| {
+            Outcome::Reply(Reply::Failed {
+                problems: pigeon_kit::Problems::one(pigeon_kit::Problem::error(
+                    pigeon_kit::problem::Code::new("host.unavailable"),
+                    "the source did not answer",
+                )),
+            })
+        })
+    });
+    assert_eq!(t.report.counters.failed, u64::from(n));
+    assert_eq!(t.report.failures.len(), cap);
+    let failures = recorded(&fake, pigeon_buckets_hydrate::File::Failures);
+    assert_eq!(failures.len(), n as usize);
+    let keys: BTreeSet<&str> = failures.iter().filter_map(|f| f["key"].as_str()).collect();
+    assert_eq!(keys.len(), n as usize);
+    assert!(
+        failures[0]["problem"]
+            .as_str()
+            .is_some_and(|p| p.starts_with("host.unavailable"))
+    );
+}
+
+/// A missing scan (0.5.6) lists and looks up, reads nothing, and writes the keys with no
+/// sighting; sharded, its shards' missing keys are the whole run's.
+#[test]
+fn a_missing_scan_writes_the_keys_with_no_sighting() {
+    use pigeon_buckets_hydrate::JobSpec;
+    let mut fake = page(12);
+    for k in ["003.txt", "004.txt"] {
+        let k = format!("{P}/{k}");
+        fake.known.insert(k.clone(), json!({"etag": "x", "size": 1, "sha256": digest(1), "mime": "text/plain", "kind": "text"}));
+    }
+    let mut j = job();
+    j["missing"] = json!(true);
+    let (r, _) = drive(&mut fake, j.clone(), 4, 2, false);
+    assert!(fake.staged.is_empty() && fake.puts.is_empty() && fake.parts.is_empty());
+    let c = &r.counters;
+    assert_eq!((c.listed, c.missing), (12, 9));
+    let missing = recorded(&fake, pigeon_buckets_hydrate::File::Missing);
+    assert_eq!(missing.len(), 9);
+    assert!(!missing.contains(&json!(format!("{P}/007.txt"))));
+
+    j["shards"] = json!(3);
+    let parent: JobSpec = serde_json::from_value(j.clone()).expect("a job");
+    assert!(parent.check().is_empty(), "{}", parent.check());
+    let mut all = Vec::new();
+    for s in parent.shards(3).expect("shards") {
+        let mut f = page(12);
+        f.known = fake.known.clone();
+        let _ = drive(&mut f, json!(s), 1, 1, false);
+        all.extend(recorded(&f, pigeon_buckets_hydrate::File::Missing));
+    }
+    all.sort_by_key(|v| v.to_string());
+    let mut whole = missing.clone();
+    whole.sort_by_key(|v| v.to_string());
+    assert_eq!(all, whole);
+
+    // Not a dry run, a scan or a run of named keys.
+    for (k, v) in [
+        ("dry_run", json!(true)),
+        ("scan", json!(true)),
+        ("keys", json!([format!("{P}/a")])),
+    ] {
+        let mut w = j.clone();
+        w[k] = v;
+        let bad: JobSpec = serde_json::from_value(w).expect("a job");
+        assert!(!bad.check().is_empty(), "{k}");
+    }
 }

@@ -161,6 +161,14 @@ snapshot written as `buckets.import` resumes as `buckets.hydrate`'s. Its imports
 the host's `_pigeon/`, which nothing that lists or sweeps `DATA` reaches past. A space whose
 settings still name `[buckets] content` uses that bucket, bound as `CONTENT`, instead.
 
+From 0.22.1 a run of named keys asks the source for each (a listing of one under the key,
+`buckets.hydrate`'s `probe`, a subrequest a key) before it reads it, and every failure and
+missing key is written to the run's `failures/` and `missing/` parts. The console answers
+`/_pigeon/console/imports/failures` (an ended run's failed keys, sizes and problems, its
+shards' together) and `/_pigeon/console/runs/retry` (runs of exactly those keys, or a missing
+scan's missing keys, proposed for the passkey; `src/console/retry.rs`) for the owner's session
+and a proposer key. A proposal's card lists a long list's first 20 items, then counts the rest.
+
 From 0.21.0 each manifest part written has its tree beside it, `trees/<run>/<seq>.csv`
 (content.browse's `tree_part`; from the lines kept when another part was there first). An
 approved `buckets.hydrate.tree` is kept at `_pigeon/console/trees/<run>.json` and ordered to

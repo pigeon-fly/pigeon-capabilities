@@ -6,11 +6,19 @@ expect.do = [{ effect = "record", file = "job" }, { effect = "record", file = "s
 
 [[step]]
 outcome = { reply = "done" }
-expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/a.txt", size = 0 }]
+expect.do = [{ effect = "probe", keys = ["example/takeout-2025-12-29/a.txt"] }, { effect = "progress" }]
+
+[[step]]
+outcome = { answer = "probed", objects = [{ key = "example/takeout-2025-12-29/a.txt", size = 12, etag = "etag-a948904f", last_modified = "2025-12-29T10:00:00Z" }] }
+expect.do = [{ effect = "lookup", keys = ["example/takeout-2025-12-29/a.txt"] }]
+
+[[step]]
+outcome = { answer = "known" }
+expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/a.txt", size = 12, etag = "etag-a948904f" }]
 
 [[step]]
 outcome = { reply = "failed", problems = [{ code = "buckets.hydrate.too_slow", message = "example/takeout-2025-12-29/a.txt was not staged within 12 min", next = "ask_person" }] }
-expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/a.txt", counters = { failed = 1 } } }, { effect = "checkpoint" }, { effect = "progress" }]
+expect.do = [{ effect = "write" }, { effect = "record", file = "failures", key = "ingest/runs/20261204-backblaze-home-a-example-source-bucket-0a1b2c/failures/00000000.json", value = [{ key = "example/takeout-2025-12-29/a.txt", size = 12, problem = "buckets.hydrate.too_slow: example/takeout-2025-12-29/a.txt was not staged within 12 min" }] }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/a.txt", counters = { failed = 1 } } }, { effect = "checkpoint" }, { effect = "progress" }]
 
 [[step]]
 outcome = { reply = "done" }

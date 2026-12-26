@@ -6,7 +6,15 @@ expect.do = [{ effect = "record", file = "job" }, { effect = "record", file = "s
 
 [[step]]
 outcome = { reply = "done" }
-expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/a.txt", size = 0 }]
+expect.do = [{ effect = "probe", keys = ["example/takeout-2025-12-29/a.txt"] }, { effect = "progress" }]
+
+[[step]]
+outcome = { answer = "probed", objects = [{ key = "example/takeout-2025-12-29/a.txt", size = 12, etag = "etag-a948904f", last_modified = "2025-12-29T10:00:00Z" }] }
+expect.do = [{ effect = "lookup", keys = ["example/takeout-2025-12-29/a.txt"] }]
+
+[[step]]
+outcome = { answer = "known" }
+expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/a.txt", size = 12, etag = "etag-a948904f" }]
 
 [[step]]
 outcome = { reply = "failed", problems = [{ code = "host.unavailable", message = "the source did not answer" }] }
@@ -43,7 +51,7 @@ expect.do = [{ effect = "put" }]
 
 [[step]]
 outcome = { reply = "failed", problems = [{ code = "host.unavailable", message = "the space did not answer" }] }
-expect.do = [{ effect = "write" }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/a.txt", counters = { failed = 1 } } }, { effect = "checkpoint" }, { effect = "progress" }]
+expect.do = [{ effect = "write" }, { effect = "record", file = "failures", value = [{ key = "example/takeout-2025-12-29/a.txt", size = 12, problem = "host.unavailable: the space did not answer" }] }, { effect = "record", file = "checkpoint", value = { seq = 1, after_key = "example/takeout-2025-12-29/a.txt", counters = { failed = 1 } } }, { effect = "checkpoint" }, { effect = "progress" }]
 
 [[step]]
 outcome = { reply = "done" }

@@ -839,6 +839,28 @@ fn script(name: &str, t: &Transcript, job: &JobSpec, world: &World, index: &Inde
                     }
                 }
             }
+            // A named key found (0.22.1): at the source with the ETag and size answered,
+            // its bytes those a later stage reads.
+            Some("probed") => {
+                let objects: Vec<Object> =
+                    serde_json::from_value(outcome["objects"].clone()).unwrap();
+                for o in objects {
+                    let size = usize::try_from(o.size).unwrap();
+                    world
+                        .net
+                        .objects
+                        .borrow_mut()
+                        .entry(SOURCE_BUCKET.into())
+                        .or_default()
+                        .entry(o.key)
+                        .or_insert(Obj {
+                            bytes: vec![0; size],
+                            sha256: None,
+                            blake3: None,
+                            etag: o.etag,
+                        });
+                }
+            }
             Some("staged") => {
                 let sha = outcome["metrics"]["sha256"].as_str().unwrap().to_owned();
                 let stage = effect("stage").unwrap();

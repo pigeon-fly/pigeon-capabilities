@@ -94,6 +94,15 @@ impl Host {
                     .collect();
                 answer(json!({"answer": "listed", "objects": objects}))
             }
+            Ask::Probe { keys, .. } => {
+                let objects: Vec<Value> = self
+                    .objects
+                    .iter()
+                    .filter(|(k, _)| keys.contains(k))
+                    .map(|(k, b)| json!({"key": k, "size": b.len(), "etag": format!("e-{k}"), "last_modified": "2025-12-29T10:00:00Z"}))
+                    .collect();
+                answer(json!({"answer": "probed", "objects": objects}))
+            }
             Ask::Lookup { keys, .. } => {
                 let known: BTreeMap<&String, &Value> = keys
                     .iter()

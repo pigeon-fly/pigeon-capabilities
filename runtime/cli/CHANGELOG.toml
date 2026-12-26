@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.22.1"
+summary = "Runtime 0.22.1: built with `buckets.hydrate` 0.5.6, `content.manifest` 0.1.8 and `web.console` 0.12.1. A hydrate of named keys looks each up at the source first (a key over one part takes the multipart path, an unchanged key is skipped unread, an absent one is `missing`), may be sharded, and names at most 10,000 keys; every failure is written to the run's failures parts. `/_pigeon/console/imports/failures` answers an ended run's failed keys (keys, sizes and problems only) and `/_pigeon/console/runs/retry` proposes runs of exactly them (a missing scan's: its missing keys), for the owner's session and a proposer key; the run view's Retry failed and Pull missing do the same. Feature `hydrate_retry`. `pigeon hydrate start --key K` (repeated) and `--keys FILE` (one a line; blank and `#` lines left out; over 10,000: several proposals, `<run>-p1` …), refused with `--prefix`, `--only-over-mib`, `--skip-over-mib`, `--scan` or `--missing`; `pigeon hydrate start --missing`; `pigeon hydrate failures RUN [--out FILE]`; `pigeon hydrate retry RUN [--minutes M] [--shards N] [--reason R] [--yes]`, warning when the run listed fewer failures than it counted."
+
+[[entry]]
 version = "0.22.0"
 summary = "Runtime 0.22.0: `pigeon app check|identity|propose|status` (docs/apps.md), and `apps.publish` offered. Additive."
 

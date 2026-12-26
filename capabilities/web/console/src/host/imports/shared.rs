@@ -585,6 +585,7 @@ mod tests {
             parent: None,
             scanning: false,
             scan: None,
+            missing: false,
         }
     }
 

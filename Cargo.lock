@@ -537,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-hydrate"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "pigeon-buckets",
  "pigeon-buckets-read",
@@ -762,7 +762,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-content-manifest"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "pigeon-content",
  "pigeon-content-archive",
@@ -1460,7 +1460,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "base64",
  "hex",

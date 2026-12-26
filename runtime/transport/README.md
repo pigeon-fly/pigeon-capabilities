@@ -13,3 +13,5 @@ proposer key's variable and prefixes, and the bundle digest with the space's tex
 the status lists it) and the dry plan takes (`PlanAsked`, `PLAN_PATH`); a plan as the two show
 it to each other (`PlanView`, each step by kind, digest and line); and a release's
 `compat.json` (`Compat`), the Workers whose planning it shares.
+Its features (`FEATURES`) say what the Worker answers: from 0.1.23 `FEATURE_HYDRATE_RETRY`
+(`hydrate_retry`), an ended hydrate run's failures read and their retry proposed.

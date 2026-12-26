@@ -135,6 +135,7 @@ fn head(run: &'static str, status: &'static str) -> imports::RunHead<'static> {
         parent: None,
         scanning: false,
         scan: None,
+        missing: false,
     }
 }
 

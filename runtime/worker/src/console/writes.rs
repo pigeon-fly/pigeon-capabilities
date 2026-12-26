@@ -721,6 +721,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             kinds.insert(at + i, "grant".into());
             lines.insert(at + i, w);
         }
+        // A long list (a run's named keys) shows its first items, then a count (0.22.1).
+        let (kinds, lines) = fold_lists(kinds, lines);
         let id = hex::encode(env.bytes::<12>("pigeon.console.proposal"));
         let p = Proposal {
             id: id.clone(),
@@ -980,5 +982,73 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             Status::Failed
         };
         Some((status, o, a))
+    }
+}
+
+/// How many items of one list a card's lines show before they count the rest.
+pub const CARD_LIST: usize = pigeon_web_console::host::imports::KEYS_LISTED;
+
+/// A card's lines with each list's field lines (`keys.0 = …`, `keys.1 = …`) past the first
+/// [`CARD_LIST`] counted in one line (`keys: 9980 more, 10000 in all`) in their place (0.22.1).
+pub fn fold_lists(kinds: Vec<String>, lines: Vec<String>) -> (Vec<String>, Vec<String>) {
+    let item = |text: &str| -> Option<(String, usize)> {
+        let (path, _) = text.split_once(" = ")?;
+        let (list, n) = path.rsplit_once('.')?;
+        Some((list.to_owned(), n.parse().ok()?))
+    };
+    let mut count: std::collections::BTreeMap<String, usize> = Default::default();
+    for (k, l) in kinds.iter().zip(&lines) {
+        if k == "field"
+            && let Some((list, _)) = item(l)
+        {
+            *count.entry(list).or_default() += 1;
+        }
+    }
+    let mut out = (Vec::new(), Vec::new());
+    for (k, l) in kinds.into_iter().zip(lines) {
+        match item(&l).filter(|_| k == "field") {
+            Some((list, n)) if count.get(&list).is_some_and(|c| *c > CARD_LIST) => {
+                let all = count[&list];
+                if n < CARD_LIST {
+                    out.0.push(k);
+                    out.1.push(l);
+                } else if n == CARD_LIST {
+                    out.0.push(k);
+                    out.1
+                        .push(format!("{list}: {} more, {all} in all", all - CARD_LIST));
+                }
+            }
+            _ => {
+                out.0.push(k);
+                out.1.push(l);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod fold_tests {
+    #[test]
+    fn a_long_list_shows_its_first_items_then_a_count() {
+        let mut kinds = vec!["buckets.hydrate.start".to_owned()];
+        let mut lines = vec!["Hydrate".to_owned()];
+        for i in 0..25 {
+            kinds.push("field".into());
+            lines.push(format!("keys.{i} = 2024/{i}.jpg"));
+        }
+        kinds.push("field".into());
+        lines.push("run = r1".into());
+        kinds.push("field".into());
+        lines.push("limits.max_depth = 3".into());
+        let (k, l) = super::fold_lists(kinds, lines);
+        assert_eq!(k.len(), l.len());
+        assert_eq!(l.len(), 1 + 20 + 1 + 2);
+        assert_eq!(l[20], "keys.19 = 2024/19.jpg");
+        assert_eq!(l[21], "keys: 5 more, 25 in all");
+        assert_eq!(l[22], "run = r1");
+        // A short list is shown whole.
+        let (_, l) = super::fold_lists(vec!["field".into()], vec!["keys.0 = a".into()]);
+        assert_eq!(l, ["keys.0 = a"]);
     }
 }

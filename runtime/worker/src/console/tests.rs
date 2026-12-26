@@ -1601,7 +1601,8 @@ fn the_status_lists_the_features_the_command_line_may_use() {
             "bucket_read",
             "export",
             "dehydrate",
-            "apps"
+            "apps",
+            "hydrate_retry"
         ])
     );
 }

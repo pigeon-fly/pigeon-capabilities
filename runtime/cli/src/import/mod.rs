@@ -557,6 +557,26 @@ where
                     .await?;
                 Ok(Some(Answer::Listed { objects, next }))
             }
+            Ask::Probe {
+                account,
+                bucket,
+                keys,
+            } => {
+                let (a, b) = job.source.account_bucket();
+                if (account.as_str(), bucket.as_str()) != (a, b) {
+                    return Err(problem("a look at another source than the job's"));
+                }
+                // Each named key looked for by a listing of one under it (0.22.1).
+                let mut objects = Vec::new();
+                for k in keys {
+                    let (got, _) = self
+                        .source
+                        .list(&self.clock.env(), k, None, None, 1)
+                        .await?;
+                    objects.extend(got.into_iter().filter(|o| &o.key == k).take(1));
+                }
+                Ok(Some(Answer::Probed { objects }))
+            }
             Ask::Lookup {
                 account,
                 bucket,

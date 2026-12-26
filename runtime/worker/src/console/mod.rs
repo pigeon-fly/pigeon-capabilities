@@ -53,6 +53,7 @@ pub mod proposals;
 pub mod push;
 pub mod pushes;
 pub mod reads;
+pub mod retry;
 pub mod run;
 pub mod runs;
 pub mod secrets;
@@ -468,6 +469,8 @@ pub fn proposer_path(path: &str) -> bool {
             | secrets::SECRET_PROPOSE
             | secrets::SECRET_PUT
             | runs::RUN_RESTART
+            | retry::RUN_FAILURES
+            | retry::RUN_RETRY
             | COPY_STATUS
             | COPY_STOP
             | COPY_RESUME
@@ -748,6 +751,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             // A stopped run's continuation, proposed (plan.md I2): it reads the run's job and
             // checkpoint here, which a proposer can't, and files it as any proposer's write.
             (runs::RUN_RESTART, _, true) => self.run_restart(id, req, env).await,
+            // An ended run's failures read, and their retry proposed (0.22.1): keys, sizes
+            // and problems only, never bytes.
+            (retry::RUN_FAILURES, _, true) => self.run_failures(req).await,
+            (retry::RUN_RETRY, _, true) => self.run_retry(id, req, env).await,
             // Imports (plan.md S4), for `pigeon import`: read, and stopped, resumed within the
             // approved time or abandoned as the owner's session may.
             (COPY_STATUS, _, true) => self.copy_status(req).await,

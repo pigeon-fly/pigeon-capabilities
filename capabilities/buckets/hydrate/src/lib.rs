@@ -27,15 +27,16 @@ pub mod job;
 pub mod machine;
 
 pub use job::{
-    DestSpec, JobSpec, MAX_PARENT_RUN, MAX_SHARDS, R2Source, ReopenKeptArchives, Shard, SourceSpec,
-    shard_of, shard_run, split, valid_shards,
+    DestSpec, JobSpec, MAX_KEYS, MAX_PARENT_RUN, MAX_SHARDS, R2Source, ReopenKeptArchives, Shard,
+    SourceSpec, shard_of, shard_run, split, valid_shards,
 };
 pub use machine::{
     ARCHIVE_SCRATCH, ATTEMPTS, Answer, Answered, Ask, BACKOFF_MS, Budget, Current, Decided, DirAt,
     Effect, End, File, Import, InHand, Inside, MEMBERS_MAX, MemberRef, Nested, Outcome,
-    PACE_EASE_AFTER, PACE_FIRST_MS, PACE_MAX_MS, PAGE_KEYS, Pace, Paged, Phase, Proof, RangedRef,
-    SEEN_MAX, SINGLE_MAX, SPILL_LINES, Slot, Spent, Spot, THROTTLE_BASE_MS, THROTTLE_CAP_MS,
-    THROTTLE_HINT_MAX_MS, THROTTLE_MIN_MS, THROTTLE_TRIES, Walking, ZipRef, steady, throttle_wait,
+    PACE_EASE_AFTER, PACE_FIRST_MS, PACE_MAX_MS, PAGE_KEYS, PROBE_KEYS, Pace, Paged, Phase, Proof,
+    RangedRef, SEEN_MAX, SINGLE_MAX, SPILL_LINES, Slot, Spent, Spot, THROTTLE_BASE_MS,
+    THROTTLE_CAP_MS, THROTTLE_HINT_MAX_MS, THROTTLE_MIN_MS, THROTTLE_TRIES, Walking, ZipRef,
+    steady, throttle_wait,
 };
 
 use pigeon_kit::address::Address;
@@ -244,6 +245,10 @@ impl Pure for Tools {
                 if a.job.scan {
                     // A scan (plan.md V0) lists the source and reads nothing.
                     out["scan"] = json!(true);
+                }
+                if a.job.missing {
+                    // A missing scan (0.5.6) lists, looks up and reads nothing.
+                    out["missing"] = json!(true);
                 }
                 if let Some(after) = a.job.start_after() {
                     out["start_after"] = json!(after);

@@ -18,6 +18,11 @@ run's lines, checkpoints and reports read.
   `manifest_part`; `run_id`, `new_run(env, …)` (the day and nonce come from `Env`; at most
   `NEW_RUN_MAX`, 80, characters since 0.1.7: a longer one keeps its date, provider and hex
   and is cut in the middle, so `-2` … `-99` and a shard's `-s31` fit), `valid_run`.
+- Notes parts (0.1.8): `failures_prefix` / `failures_key` (`failures/<seq>.json`, each a JSON
+  array of `Failure`: a failed line's source key, a zip member's its zip's, its size and
+  problem; every failure, where the report keeps the first `LIST_CAP`) and `missing_prefix` /
+  `missing_key` (`missing/<seq>.json`, each a JSON array of keys not at the source or not in
+  the index). `Counters::missing` and `missing_bytes`.
 - `Tally`: counters, flag counts, the report's capped lists and duplicate groups, as lines are
   recorded (`record`), and the report at the end (`report(&Ending)`).
 - `cut(run, lines, settled_lines, settled, now) -> Vec<Part>`: lines as immutable parts of at

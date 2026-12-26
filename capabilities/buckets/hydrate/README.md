@@ -23,6 +23,20 @@ Component `buckets.hydrate`, layer 4 (Job), depending on `buckets`, `buckets.s3`
   as `other`). Approved as any start; refused as a dry run, in shards, for chosen keys or
   continuing a run. The host keeps the most bytes and subrequests of an alarm in the timings
   (`Import::alarm`), beside the run's wall and idle time.
+- **Named keys** (0.5.6). A job's `keys` (sorted, each once, at most `MAX_KEYS`, 10,000) are
+  read without a listing: the run asks `probe` for up to `PROBE_KEYS` (50) at a time, the host
+  answering each key's object as a listing of one under it would. A key found is looked up and
+  read as a listed object (an unchanged one skipped unread; one over a part staged in parts); a
+  key not found is `missing` (`Counters::missing`), not failed. A run of named keys may be
+  sharded: each shard takes the keys whose `shard_of` is its own.
+- **Failures and missing parts** (0.5.6). Every failed line is written, uncapped, as the run
+  flushes, to `ingest/runs/<run>/failures/<seq>.json` (`content.manifest::Failure`: the source
+  key, a zip member's its zip's, the size and the problem); keys found missing to
+  `missing/<seq>.json`. The report still lists the first `LIST_CAP`.
+- **Missing scan** (0.5.6). A start with `missing = true` lists the source under its prefix,
+  looks each page's keys up in the index and reads nothing: the keys with no sighting are
+  counted `missing` and written to the missing parts, for a retry to pull. May be sharded;
+  refused as a dry run, a scan, with named or chosen keys, `only_over` or `revalidate`.
 - **Machine.** `Import` asks its host (`Ask`): `list` a page, `lookup` its keys in the index,
   `stage` (read and hash: SHA-256 and BLAKE3, and with the job's `fingerprints` a text's
   SimHash, `content::simhash`) an object, `open` a zip it holds whole, `head` its blob key, `put` it create-only (single, or in

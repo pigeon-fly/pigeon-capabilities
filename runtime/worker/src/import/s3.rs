@@ -52,9 +52,22 @@ impl<F: Fetch> S3<'_, F> {
         token: Option<&str>,
         max_keys: u32,
     ) -> Result<(Vec<Object>, Option<String>, u64), Problems> {
+        self.list_at(env, source, &source.prefix, after, token, max_keys)
+            .await
+    }
+
+    /// [`S3::list`] under `prefix` (one under the source's: a named key looked for, 0.22.1).
+    pub async fn list_at(
+        &self,
+        env: &Env,
+        source: &Source,
+        prefix: &str,
+        after: Option<&str>,
+        token: Option<&str>,
+        max_keys: u32,
+    ) -> Result<(Vec<Object>, Option<String>, u64), Problems> {
         let keys = self.keys()?;
-        let mut q =
-            pigeon_buckets_s3::list_objects_query(Some(&source.prefix), None, max_keys, token);
+        let mut q = pigeon_buckets_s3::list_objects_query(Some(prefix), None, max_keys, token);
         if let Some(a) = after.filter(|a| !a.is_empty() && token.is_none()) {
             q.push(("start-after".into(), a.to_owned()));
         }

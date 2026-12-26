@@ -59,6 +59,15 @@ pub const RUN_ABANDON: &str = "/_pigeon/console/runs/abandon";
 pub const RUN_RESTART: &str = "/_pigeon/console/runs/restart";
 /// [`StartForm`]: the job it makes, checked by `buckets.hydrate`'s `check`, and its subject.
 pub const RUN_CHECK: &str = "/_pigeon/console/runs/check";
+/// [`RunAsk`]: an ended run's failures, every one its failures parts (or, from before them,
+/// its report) list: [`Failures`]. The owner's session or a proposer key (0.12.1).
+pub const RUN_FAILURES: &str = "/_pigeon/console/imports/failures";
+/// [`RetryAsk`]: propose runs of an ended run's failed keys (a missing scan's: its missing
+/// keys), each of at most `buckets.hydrate::MAX_KEYS`, with its job's source and archive
+/// settings. Only proposals, for the passkey. The owner's session or a proposer key (0.12.1).
+pub const RUN_RETRY: &str = "/_pigeon/console/runs/retry";
+/// How many named keys a job's printed check lists before it counts the rest.
+pub const KEYS_LISTED: usize = 20;
 
 /// How many runs a page shows, and how many are read at most (the most recently kept).
 pub const RUNS_PAGE: usize = 10;
@@ -152,6 +161,46 @@ pub fn run_query(path: &str) -> Option<&str> {
 #[serde(deny_unknown_fields)]
 pub struct RunAsk {
     pub run: String,
+}
+
+/// What [`RUN_RETRY`] is sent: the run, and the retry's approved minutes (default 60) and
+/// shards (default none).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetryAsk {
+    pub run: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shards: Option<u32>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+}
+
+/// One failed key, as [`RUN_FAILURES`] answers it: its source key (a zip's member's is its
+/// zip's), its size and its problem. Never its bytes or anything else of the report.
+pub type FailedKey = manifest::Failure;
+
+/// [`RUN_FAILURES`]'s answer: the run's failed keys, each once; how many failures the run
+/// counted (`counted`, members of a zip each) and keys listed (`listed`); and whether the
+/// list is every one (`complete`: false when only a report's first `LIST_CAP` were kept, or
+/// the run has not ended).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Failures {
+    pub run: String,
+    pub failures: Vec<FailedKey>,
+    pub counted: u64,
+    pub listed: u64,
+    pub complete: bool,
+}
+
+/// The failed keys of `failures`, each once, in order of first sight.
+pub fn distinct_failures(failures: Vec<FailedKey>) -> Vec<FailedKey> {
+    let mut seen = std::collections::BTreeSet::new();
+    failures
+        .into_iter()
+        .filter(|f| seen.insert(f.key.clone()))
+        .collect()
 }
 
 /// The start form, as [`RUN_CHECK`] is sent it: the source (the selection's options by
@@ -253,6 +302,8 @@ pub struct RunHead<'a> {
     /// kept it.
     pub scanning: bool,
     pub scan: Option<&'a Scan>,
+    /// Whether its job is a missing scan (0.12.1): its missing keys are pulled by a retry.
+    pub missing: bool,
 }
 
 /// A run's row: the kept run and what its files in the content bucket say.
@@ -764,6 +815,12 @@ fn counter_items(c: &Counters, dry_run: bool) -> Vec<(&'static str, String)> {
         ("conflicts", c.conflicts.to_string()),
         ("failed", c.failed.to_string()),
     ]);
+    if c.missing > 0 {
+        out.push((
+            "missing",
+            format!("{} ({})", c.missing, bytes(c.missing_bytes)),
+        ));
+    }
     out
 }
 
@@ -805,6 +862,34 @@ fn actions(h: &RunHead<'_>) -> String {
     } else {
         String::new()
     }
+}
+
+/// An ended run's retry (0.12.1): Retry failed when it counted failures, Pull missing for a
+/// missing scan that found missing keys; each proposes runs of those keys ([`RUN_RETRY`]).
+/// None for a shard, a run that moves, or one with nothing to retry.
+fn retry_action(h: &RunHead<'_>, c: Option<&Counters>) -> String {
+    let Some(c) = c else {
+        return String::new();
+    };
+    if h.parent.is_some() || moving(h.status) || h.status == "abandoned" {
+        return String::new();
+    }
+    let run = esc(h.run);
+    if h.missing {
+        if c.missing == 0 {
+            return String::new();
+        }
+        return format!(
+            "<button type=\"button\" class=\"btn\" data-run-retry=\"{run}\" title=\"Proposes runs reading exactly the {n} missing keys\">Pull missing</button>",
+            n = c.missing
+        );
+    }
+    if c.failed == 0 || h.scanning {
+        return String::new();
+    }
+    format!(
+        "<button type=\"button\" class=\"btn\" data-run-retry=\"{run}\" title=\"Proposes runs reading exactly the keys that failed\">Retry failed</button>"
+    )
 }
 
 /// Its rate and time left, where known: `4.2 MB/s, 12 min left`.
@@ -1304,6 +1389,8 @@ pub fn run_section(r: &RunRow<'_>, report: Option<&Report>, now_ms: i64) -> Stri
         source = esc(&source(h)),
         dry = if h.scanning {
             " &middot; scan"
+        } else if h.missing {
+            " &middot; missing scan"
         } else if h.dry_run {
             " &middot; dry run"
         } else {
@@ -1363,7 +1450,14 @@ pub fn run_section(r: &RunRow<'_>, report: Option<&Report>, now_ms: i64) -> Stri
         out.push_str(&timings_section(t));
     }
     out.push_str(&shards_section(&r.shards));
-    let acts = actions(h);
+    let mut acts = actions(h);
+    let retry = retry_action(h, r.counters.as_ref());
+    if !retry.is_empty() {
+        if !acts.is_empty() {
+            acts.push(' ');
+        }
+        acts.push_str(&retry);
+    }
     if !acts.is_empty() {
         out.push_str(&format!("<p class=\"row\">{acts}</p>"));
     }
@@ -1387,6 +1481,9 @@ pub fn run_view(r: &RunRow<'_>, report: Option<&Report>, now_ms: i64) -> Reply {
 pub fn check_section(run: &str, answer: &Value, dry_run: bool, now_ms: i64) -> String {
     let picks = if answer["scan"].as_bool() == Some(true) {
         "none: a scan lists every object under the prefix, counts it and reads none"
+    } else if answer["missing"].as_bool() == Some(true) {
+        "none: a missing scan lists every object under the prefix, looks each up in the index \
+         and writes those with no sighting"
     } else if answer["picks_up"].as_bool() == Some(true) {
         "only the keys the job names"
     } else {
@@ -1439,7 +1536,48 @@ mod tests {
             parent: None,
             scanning: false,
             scan: None,
+            missing: false,
         }
+    }
+
+    /// An ended run with failures shows Retry failed; a missing scan with missing keys, Pull
+    /// missing, and its missing count; neither for a moving run, a shard, or nothing to retry.
+    #[test]
+    fn an_ended_run_offers_its_retry() {
+        let mut st = status_file(RunState::Done);
+        st.counters.failed = 2;
+        let html = run_section(&row(head("done", None), Some(&st), None), None, 0);
+        assert!(
+            html.contains("data-run-retry=\"20261210") && html.contains(">Retry failed<"),
+            "{html}"
+        );
+        let html = run_section(&row(head("running", None), Some(&st), None), None, 0);
+        assert!(!html.contains("data-run-retry"), "{html}");
+        let shard = RunHead {
+            parent: Some("p"),
+            ..head("done", None)
+        };
+        assert!(!run_section(&row(shard, Some(&st), None), None, 0).contains("data-run-retry"));
+        st.counters.failed = 0;
+        assert!(
+            !run_section(&row(head("done", None), Some(&st), None), None, 0)
+                .contains("data-run-retry")
+        );
+        st.counters.missing = 3;
+        st.counters.missing_bytes = 3072;
+        let scan = RunHead {
+            missing: true,
+            ..head("done", None)
+        };
+        let html = run_section(&row(scan, Some(&st), None), None, 0);
+        assert!(
+            html.contains(">Pull missing<") && html.contains("missing scan"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<dt>missing</dt><dd>3 (3.1 KB)</dd>"),
+            "{html}"
+        );
     }
 
     fn status_file(state: RunState) -> RunFile {

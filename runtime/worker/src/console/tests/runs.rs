@@ -843,3 +843,174 @@ fn the_status_lists_the_runs_newest_first() {
     assert_eq!(j["runs"][0]["progress"]["done"], 120);
     assert_eq!(j["runs"][1]["error"], "stopped at its approved time");
 }
+
+/// A run's failures (0.22.1): its failures parts, every one, keys, sizes and problems only;
+/// a run from before them answers its report's and says the list is not complete. For the
+/// owner's session and a proposer key alike.
+#[test]
+fn a_run_s_failures_are_read_from_its_parts_or_its_report() {
+    use view::manifest::{Failure, failures_key};
+    use view::{Failures, RUN_FAILURES};
+    let cfg = import_config();
+    let b = Buckets::new();
+    fixtures(&b.site, &b.content);
+    let f = |k: &str| Failure {
+        key: k.into(),
+        size: 10,
+        problem: "buckets.s3.answer: 500".into(),
+    };
+    block(put_json(
+        &b.content,
+        &failures_key("run-done", 0),
+        &vec![f("2024/a.jpg"), f("2024/z.zip")],
+    ))
+    .unwrap();
+    block(put_json(
+        &b.content,
+        &failures_key("run-done", 1),
+        &vec![f("2024/z.zip"), f("2024/b.jpg")],
+    ))
+    .unwrap();
+    let console = b.console(&cfg);
+    let (status, j) = ask(&console, RUN_FAILURES, "run-done");
+    assert_eq!(status, 200, "{j}");
+    let got: Failures = serde_json::from_value(j.clone()).unwrap();
+    let keys: Vec<&str> = got.failures.iter().map(|f| f.key.as_str()).collect();
+    assert_eq!(keys, ["2024/a.jpg", "2024/z.zip", "2024/b.jpg"]);
+    assert_eq!((got.listed, got.counted, got.complete), (3, 1, true));
+    assert_eq!(
+        j["failures"][0]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        ["key", "problem", "size"]
+    );
+    // A proposer key reads it too.
+    let body = serde_json::to_vec(&json!({"run": "run-done"})).unwrap();
+    let (status, _) = json_of(block(console.route(
+        &Who::Proposer { id: "cli".into() },
+        &proposer_post(RUN_FAILURES, &body),
+        &env(),
+    )));
+    assert_eq!(status, 200);
+    // A run with no parts: its report's, which counted more than it listed.
+    keep(&b.site, &queued("run-old", "done", NOW - 50));
+    let mut line: view::manifest::ManifestLine = serde_json::from_value(json!({
+        "id": "l1",
+        "origin": {"account": "backblaze:home-a", "bucket": "photos-a", "key": "2024/c.jpg",
+          "etag": null, "listed_size": 7, "modified": null},
+        "member": null, "sha256": "", "blake3": "", "size": 7, "mime": "image/jpeg",
+        "kind": "image", "norm_name": "c.jpg", "simhash": null, "verdict": "failed",
+        "reason": "error", "flags": [], "hints": [], "r2_key": null, "error": null, "at_ms": 0,
+    }))
+    .unwrap();
+    line.error = Some("host.unavailable: gone".into());
+    let report = Report {
+        run: "run-old".into(),
+        state: RunState::Done,
+        dry_run: false,
+        counters: Counters {
+            failed: 250,
+            ..Counters::default()
+        },
+        flags: vec![],
+        conflicts: vec![],
+        failures: vec![line],
+        not_opened: vec![],
+        top_duplicates: vec![],
+        started_ms: NOW - 50,
+        finished_ms: NOW - 40,
+        files_per_s: 0.0,
+        bytes_per_s: 0.0,
+        continues: None,
+        too_large: vec![],
+        budget_spent: false,
+        timings: None,
+        error: None,
+        scan: None,
+    };
+    block(put_json(
+        &b.content,
+        &view::manifest::report_key("run-old"),
+        &report,
+    ))
+    .unwrap();
+    let (_, j) = ask(&console, RUN_FAILURES, "run-old");
+    let got: Failures = serde_json::from_value(j).unwrap();
+    assert_eq!((got.listed, got.counted, got.complete), (1, 250, false));
+    assert_eq!(got.failures[0].problem, "host.unavailable: gone");
+    assert_eq!(ask(&console, RUN_FAILURES, "run-none").0, 404);
+}
+
+/// A retry (0.22.1) proposes a run of exactly the failed keys, with the run's source and
+/// archive settings; a missing scan's, its missing keys; a moving run or one with nothing to
+/// read again is refused.
+#[test]
+fn a_retry_proposes_a_run_of_exactly_the_failed_keys() {
+    use view::RUN_RETRY;
+    use view::manifest::{Failure, failures_key, missing_key};
+    let cfg = import_config();
+    let b = Buckets::new();
+    fixtures(&b.site, &b.content);
+    let mut done = queued("run-done", "done", NOW - 3_000);
+    done.job.keep_archives = false;
+    done.job.max_minutes = Some(600);
+    keep(&b.site, &done);
+    let f = |k: &str| Failure {
+        key: k.into(),
+        size: 1,
+        problem: String::new(),
+    };
+    block(put_json(
+        &b.content,
+        &failures_key("run-done", 0),
+        &vec![f("2024/b.jpg"), f("2024/a.jpg")],
+    ))
+    .unwrap();
+    let console = b.console(&cfg);
+    let (status, j) = ask(&console, RUN_RETRY, "run-done");
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(
+        (j["keys"].as_u64(), j["complete"].as_bool()),
+        (Some(2), Some(true))
+    );
+    let p = &j["proposals"][0];
+    assert_eq!(p["keys"], 2);
+    let id = p["id"].as_str().unwrap();
+    let kept: Proposal = block(get_json(&b.site, &at::proposal(id)))
+        .unwrap()
+        .unwrap()
+        .0;
+    let retry: JobSpec = kept.write.unwrap().bundle.0[0].change_as().unwrap();
+    assert_eq!(
+        retry.keys.as_deref(),
+        Some(&["2024/a.jpg".to_owned(), "2024/b.jpg".to_owned()][..])
+    );
+    assert!(!retry.keep_archives);
+    assert_eq!(retry.max_minutes, Some(60));
+    assert_eq!(retry.source, done.job.source);
+    assert_eq!(p["run"], retry.run.as_str());
+    assert!(console.take_orders().is_empty(), "only proposed");
+
+    // A missing scan's missing keys.
+    let mut scan = queued("run-missing", "done", NOW - 10);
+    scan.job.missing = true;
+    keep(&b.site, &scan);
+    block(put_json(
+        &b.content,
+        &missing_key("run-missing", 0),
+        &vec!["2024/m1.jpg", "2024/m2.jpg"],
+    ))
+    .unwrap();
+    let (status, j) = ask(&console, RUN_RETRY, "run-missing");
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(
+        (j["keys"].as_u64(), j["missing"].as_bool()),
+        (Some(2), Some(true))
+    );
+
+    // Nothing to read again, a moving run.
+    assert_eq!(ask(&console, RUN_RETRY, "run-stopped").0, 409);
+    assert_eq!(ask(&console, RUN_RETRY, "run-run").0, 409);
+}

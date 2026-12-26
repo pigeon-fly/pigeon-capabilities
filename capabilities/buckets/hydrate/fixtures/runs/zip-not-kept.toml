@@ -5,6 +5,14 @@ start = { job = { run = "20261204-backblaze-home-a-example-source-bucket-0a1b2c"
 expect.do = [{ effect = "record", file = "job" }, { effect = "record", file = "status" }]
 [[step]]
 outcome = { reply = "done" }
+expect.do = [{ effect = "probe", keys = ["example/takeout-2025-12-29/photos.zip"] }, { effect = "progress" }]
+
+[[step]]
+outcome = { answer = "probed", objects = [{ key = "example/takeout-2025-12-29/photos.zip", size = 209, etag = "etag-aa39eb6a", last_modified = "2025-12-29T10:00:00Z" }] }
+expect.do = [{ effect = "lookup", keys = ["example/takeout-2025-12-29/photos.zip"] }]
+
+[[step]]
+outcome = { answer = "known" }
 expect.do = [{ effect = "stage", key = "example/takeout-2025-12-29/photos.zip" }]
 [[step]]
 outcome = { answer = "staged", metrics = { size = 209, sha256 = "aa39eb6a268089330386c61ff6d3996f9f61946e972555add895282c1268c740", mime = "application/zip", kind = "archive" } }
