@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.22.3"
+summary = "Runtime 0.22.3: built with `buckets.hydrate` 0.5.7, whose missing scan also counts the sightings of the buckets its job's `seen_in` names (an imported bucket, at the source's keys)."
+
+[[entry]]
 version = "0.22.2"
 summary = "Runtime 0.22.2: a retry (`/_pigeon/console/runs/retry`) proposes one part of at most `buckets.hydrate::MAX_KEYS` keys a request (`part`, from 1) and answers how many `parts` there are. Proposing every part in one request passed the Worker's limits past the first 10,000-key proposal: windy-glue's missing scan's retry filed its first part and answered 503. Built with `web.console` 0.12.2."
 

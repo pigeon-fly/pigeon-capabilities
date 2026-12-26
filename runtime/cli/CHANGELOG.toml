@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.22.3"
+summary = "Runtime 0.22.3: `pigeon hydrate start --missing` names the space's imported buckets (`[buckets] imported`, as `r2:<space>`) in the job's `seen_in`, so a key hydrated from Super Slurper's copy is not counted missing. Built with `buckets.hydrate` 0.5.7."
+
+[[entry]]
 version = "0.22.2"
 summary = "Runtime 0.22.2: `pigeon hydrate retry RUN [--from-part N]` proposes each part of the run's keys by a request of its own, from part N (1 unless given), printing each; one that fails says which part to propose from again."
 

@@ -74,6 +74,7 @@ pub fn retry_jobs(
                 only_over: None,
                 scan: false,
                 missing: false,
+                seen_in: Vec::new(),
                 revalidate: false,
                 ..of.clone()
             };

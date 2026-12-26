@@ -273,6 +273,24 @@ pub struct JobSpec {
     /// sharded; not a dry run, a scan, or a run of named keys.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub missing: bool,
+    /// A missing scan's other buckets (0.5.7): a key the index holds no sighting of at the
+    /// source is not missing when it holds one at the same key in one of these, a copy the
+    /// space hydrated from instead (an imported bucket, Super Slurper's copy of the source,
+    /// its keys the source's). At most [`MAX_SEEN_IN`]; only with `missing`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seen_in: Vec<SeenIn>,
+}
+
+/// The most buckets a missing scan's [`JobSpec::seen_in`] names.
+pub const MAX_SEEN_IN: usize = 8;
+
+/// A bucket whose sightings a missing scan also counts ([`JobSpec::seen_in`]): its account
+/// as the index records it (`r2:<space>` for an imported bucket) and its name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeenIn {
+    pub account: String,
+    pub bucket: String,
 }
 
 impl JobSpec {
@@ -561,6 +579,22 @@ impl JobSpec {
                     );
                 }
             }
+        }
+        if !self.seen_in.is_empty() && !self.missing {
+            bad(
+                "seen_in",
+                "only a missing scan counts other buckets' sightings",
+            );
+        }
+        if self.seen_in.len() > MAX_SEEN_IN {
+            bad("seen_in", "at most 8 buckets");
+        }
+        if self
+            .seen_in
+            .iter()
+            .any(|s| s.account.is_empty() || s.bucket.is_empty())
+        {
+            bad("seen_in", "each an account and a bucket");
         }
         if self.max_minutes == Some(0) {
             bad("max_minutes", "more than none");

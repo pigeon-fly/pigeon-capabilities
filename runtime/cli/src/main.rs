@@ -3526,6 +3526,27 @@ mod tests {
         let starts = hosted_starts(&form, &m, &[], "home-b", account, &settings, &env).unwrap();
         let (job, answer, subject) = &starts[0];
         assert!(job.missing && subject.change["missing"] == true && answer["missing"] == true);
+        assert!(job.seen_in.is_empty(), "no imported bucket, none counted");
+        // With an imported bucket (0.22.3), a missing scan also counts its sightings.
+        let imported = pigeon_spaces::host::HostSettings::parse(
+            pigeon_spaces::host::PATH,
+            "runtime = \"0.8.1\"\nconsole = true\ncompatibility_date = \"2026-11-01\"\n\n\
+             [buckets]\nsite = \"home-b-site\"\ndata = \"home-b-data\"\n\
+             audit = \"home-b-audit\"\nimported = [\"home-b-temp-copy\"]\n",
+        )
+        .unwrap();
+        let starts = hosted_starts(&form, &m, &[], "home-b", account, &imported, &env).unwrap();
+        assert_eq!(
+            starts[0].0.seen_in,
+            [pigeon_buckets_hydrate::SeenIn {
+                account: "r2:home-b".into(),
+                bucket: "home-b-temp-copy".into(),
+            }]
+        );
+        assert_eq!(
+            starts[0].2.change["seen_in"][0]["bucket"],
+            "home-b-temp-copy"
+        );
         assert!(hosted_check_text(job, answer).contains(" (missing scan)\n"));
         let dry = HostedStartArgs {
             dry_run: true,

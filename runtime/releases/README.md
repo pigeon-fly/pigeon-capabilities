@@ -373,6 +373,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   part of at most 10,000 keys a request (`part`), and `pigeon hydrate retry` and the run view ask
   for each part in turn: every part in one request passed the Worker's limits after the first
   (`web.console` 0.12.2).
+- 0.22.3 plans from 0.19.0 through 0.22.2 and itself (no planning change). A missing scan also
+  counts the sightings of the buckets its job's `seen_in` names, which `pigeon hydrate start
+  --missing` fills with the space's imported buckets: a space hydrated from Super Slurper's copy
+  holds its sightings there, none at the source (`buckets.hydrate` 0.5.7).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -466,3 +470,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.22.0 | `sha256:6ebe78450b71fe3862ffdaa5bc457c4fe82811493979a2cddbd599fa6b71860f` |
 | 0.22.1 | `sha256:cf1076622c7f91ee98437fbee043c3d02da22830081068e686ca357a2d83d7e0` |
 | 0.22.2 | `sha256:c18e46553a9ca65970b1eb0306974adc55d62a7660f5c7909c080e4e75bc90b2` |
+| 0.22.3 | `sha256:59ef8640dbc9e0e1610d08b01f42345ee0d5dc834b0993d723c8ee74d067c332` |

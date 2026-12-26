@@ -539,6 +539,10 @@ use std::collections::{BTreeMap, BTreeSet};
 struct Fake {
     objects: Vec<(String, u64, String)>,
     known: BTreeMap<String, Value>,
+    /// What the index knows of keys in another bucket than the source (0.5.7), by bucket.
+    known_in: BTreeMap<String, BTreeMap<String, Value>>,
+    /// Every lookup asked: its bucket and how many keys.
+    lookups: Vec<(String, usize)>,
     blobs: BTreeSet<String>,
     listed: bool,
     parts: Vec<String>,
@@ -554,6 +558,8 @@ impl Fake {
         Fake {
             objects,
             known: BTreeMap::new(),
+            known_in: BTreeMap::new(),
+            lookups: Vec::new(),
             blobs: BTreeSet::new(),
             listed: false,
             parts: Vec::new(),
@@ -588,10 +594,16 @@ impl Fake {
                     .collect();
                 a(json!({"answer": "probed", "objects": objects}))
             }
-            Ask::Lookup { keys, .. } => {
+            Ask::Lookup { bucket, keys, .. } => {
+                self.lookups.push((bucket.clone(), keys.len()));
+                let index = if bucket == "example-source-bucket" {
+                    &self.known
+                } else {
+                    self.known_in.entry(bucket.clone()).or_default()
+                };
                 let known: BTreeMap<&String, &Value> = keys
                     .iter()
-                    .filter_map(|k| self.known.get(k).map(|v| (k, v)))
+                    .filter_map(|k| index.get(k).map(|v| (k, v)))
                     .collect();
                 a(json!({"answer": "known", "known": known}))
             }
@@ -1714,6 +1726,11 @@ fn a_missing_scan_writes_the_keys_with_no_sighting() {
     assert_eq!(all, whole);
 
     // Not a dry run, a scan or a run of named keys.
+    let mut seen = j.clone();
+    seen["missing"] = json!(false);
+    seen["seen_in"] = json!([{"account": "r2:home-a", "bucket": "home-a-temp-copy"}]);
+    let bad: JobSpec = serde_json::from_value(seen).expect("a job");
+    assert!(!bad.check().is_empty(), "seen_in without missing");
     for (k, v) in [
         ("dry_run", json!(true)),
         ("scan", json!(true)),
@@ -1724,4 +1741,46 @@ fn a_missing_scan_writes_the_keys_with_no_sighting() {
         let bad: JobSpec = serde_json::from_value(w).expect("a job");
         assert!(!bad.check().is_empty(), "{k}");
     }
+}
+
+/// A missing scan's `seen_in` (0.5.7): a key with no sighting at the source but one at the
+/// same key in a copy the space hydrated from instead is not missing; only the keys still
+/// unknown are looked up there.
+#[test]
+fn a_missing_scan_counts_a_copy_s_sightings() {
+    use pigeon_buckets_hydrate::JobSpec;
+    let mut fake = page(12);
+    let entry =
+        json!({"etag": "x", "size": 1, "sha256": digest(1), "mime": "text/plain", "kind": "text"});
+    for k in ["003.txt", "004.txt"] {
+        fake.known.insert(format!("{P}/{k}"), entry.clone());
+    }
+    let copy = fake.known_in.entry("home-a-temp-copy".into()).or_default();
+    for k in ["001.txt", "004.txt", "005.txt", "006.txt"] {
+        copy.insert(format!("{P}/{k}"), entry.clone());
+    }
+    let mut j = job();
+    j["missing"] = json!(true);
+    j["seen_in"] = json!([{"account": "r2:home-a", "bucket": "home-a-temp-copy"}]);
+    let parsed: JobSpec = serde_json::from_value(j.clone()).expect("a job");
+    assert!(parsed.check().is_empty(), "{}", parsed.check());
+    let (r, _) = drive(&mut fake, j, 4, 2, false);
+    assert!(fake.staged.is_empty() && fake.puts.is_empty());
+    let c = &r.counters;
+    // 12 listed: 003 and 004 at the source, 001, 005 and 006 in the copy; of the other 7,
+    // 6 missing (as in the scan above, 9 of the 12 with only the source's 2).
+    assert_eq!((c.listed, c.missing), (12, 6));
+    let missing = recorded(&fake, pigeon_buckets_hydrate::File::Missing);
+    for k in ["001.txt", "003.txt", "004.txt", "005.txt", "006.txt"] {
+        assert!(!missing.contains(&json!(format!("{P}/{k}"))), "{k}");
+    }
+    // The copy is asked only of keys the source did not know.
+    let asked_copy: usize = fake
+        .lookups
+        .iter()
+        .filter(|(b, _)| b == "home-a-temp-copy")
+        .map(|(_, n)| n)
+        .sum();
+    assert!(asked_copy <= 10, "{asked_copy}");
+    assert!(asked_copy >= 9, "{asked_copy}");
 }

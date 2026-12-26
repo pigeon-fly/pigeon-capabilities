@@ -138,3 +138,6 @@ Component `buckets.hydrate`, layer 4 (Job), depending on `buckets`, `buckets.s3`
 - A member that does not read (`crc_mismatch`, `unreadable`) is retried as any failed
   effect is, then recorded `failed` with the flag in its error.
 - Transform links (`transform_links`) are kept on the job and not acted on.
+
+A missing scan's `seen_in` (0.5.7) names other buckets whose sightings, at the same key, count
+as the source's: the space's imported buckets, Super Slurper's copies it hydrated from instead.

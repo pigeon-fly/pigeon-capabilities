@@ -27,8 +27,8 @@ pub mod job;
 pub mod machine;
 
 pub use job::{
-    DestSpec, JobSpec, MAX_KEYS, MAX_PARENT_RUN, MAX_SHARDS, R2Source, ReopenKeptArchives, Shard,
-    SourceSpec, shard_of, shard_run, split, valid_shards,
+    DestSpec, JobSpec, MAX_KEYS, MAX_PARENT_RUN, MAX_SEEN_IN, MAX_SHARDS, R2Source,
+    ReopenKeptArchives, SeenIn, Shard, SourceSpec, shard_of, shard_run, split, valid_shards,
 };
 pub use machine::{
     ARCHIVE_SCRATCH, ATTEMPTS, Answer, Answered, Ask, BACKOFF_MS, Budget, Current, Decided, DirAt,

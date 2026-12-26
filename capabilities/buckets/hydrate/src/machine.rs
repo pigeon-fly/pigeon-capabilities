@@ -921,6 +921,10 @@ pub struct Import {
     pub token: Option<String>,
     pub listed_all: bool,
     pub known: BTreeMap<String, Known>,
+    /// A missing scan's lookups of the page so far in its job's `seen_in` (0.5.7): 0 while
+    /// at the source. Left out while 0.
+    #[serde(skip_serializing_if = "is_zero_usize")]
+    pub seen_at: usize,
     /// The object in hand, one at a time (a [`Import::width`] of 1, and a run recorded
     /// before 0.4.3: a resumed run finishes it so, then goes on with its window).
     pub current: Option<Current>,
@@ -1041,6 +1045,7 @@ impl Import {
             token: None,
             listed_all: false,
             known: BTreeMap::new(),
+            seen_at: 0,
             current: None,
             window: VecDeque::new(),
             width: 1,
@@ -1554,8 +1559,36 @@ impl Import {
         self.list(env)
     }
 
+    /// A missing scan's next lookup in its job's `seen_in` (0.5.7), of the page's keys taken
+    /// and not yet known: none once every bucket is asked or every key is known.
+    fn look_in_seen(&mut self, _env: &Env) -> Option<Step<Effect, Report>> {
+        if !self.job.missing {
+            return None;
+        }
+        let at = self.job.seen_in.get(self.seen_at)?.clone();
+        self.seen_at += 1;
+        let keys: Vec<String> = self
+            .page
+            .iter()
+            .filter(|o| self.job.takes(&o.key, o.size) && !self.known.contains_key(&o.key))
+            .map(|o| o.key.clone())
+            .collect();
+        if keys.is_empty() {
+            return None;
+        }
+        Some(self.ask(
+            Phase::LookingUp,
+            vec![Effect::Ask(Ask::Lookup {
+                account: at.account,
+                bucket: at.bucket,
+                keys,
+            })],
+        ))
+    }
+
     fn lookup_or_next(&mut self, env: &Env) -> Step<Effect, Report> {
         self.known.clear();
+        self.seen_at = 0;
         let keys: Vec<String> = self
             .page
             .iter()
@@ -3462,7 +3495,15 @@ impl Machine for Import {
             }
             (Phase::LookingUp, Outcome::Answer(Answer::Known { known })) => {
                 self.attempt = 0;
-                self.known = known;
+                if self.seen_at == 0 {
+                    self.known = known;
+                } else {
+                    self.known.extend(known);
+                }
+                if let Some(step) = self.look_in_seen(env) {
+                    return step;
+                }
+                self.seen_at = 0;
                 self.looked_up(env)
             }
             (Phase::Retrying, Outcome::Reply(Reply::Done)) => match self.retry.take() {
@@ -3522,4 +3563,8 @@ impl Machine for Import {
         }
         Ok(s)
     }
+}
+
+fn is_zero_usize(n: &usize) -> bool {
+    *n == 0
 }

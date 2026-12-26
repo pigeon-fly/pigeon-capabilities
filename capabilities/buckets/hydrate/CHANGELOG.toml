@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.5.7"
+summary = "`JobSpec::seen_in` (at most `MAX_SEEN_IN`, only with `missing`): a missing scan also looks a key up in these buckets, at the same key, once the source's index knows nothing of it, and counts it missing only when none knows it. A space that hydrated from Super Slurper's copy of a source holds its sightings at the copy, none at the source: windy-glue's missing scan counted 1,055,671 of 1,061,250 keys missing. The machine's `seen_at` (serde default) says which bucket a page's lookup is at."
+
+[[entry]]
 version = "0.5.6"
 summary = "Named keys looked for first: a job's `keys` are probed at the source (`Ask::Probe`, `PROBE_KEYS` = 50 a batch, a listing of one under each key), so a key over one part takes the staged multipart path with its real size, an unchanged key (same ETag and size as a stored sighting) is skipped unread, and a key not at the source is recorded `missing` (`Counters::missing`), not failed; throttled probes are waited out as any effect. A run of named keys may be sharded (each shard takes the keys whose `shard_of` is its own); at most `MAX_KEYS`, 10,000, keys a job. Every failure is written, uncapped, to the run's failures parts (`content.manifest::failures_key`, one a flush), beside the report's first `LIST_CAP`. A missing scan (`missing = true`): lists the source under its prefix, looks each key up in the index, reads nothing and writes the keys with no sighting to the run's missing parts (`missing_key`); may be sharded, not a dry run, a scan or chosen keys. Additive: old jobs and snapshots read as before."
 

@@ -229,6 +229,26 @@ pub fn hosted_start(
         job.only_over = Some(mib.saturating_mul(1 << 20));
     }
     job.missing = a.missing;
+    if job.missing {
+        // A missing scan also counts the sightings of the space's imported buckets (0.22.3):
+        // a space that hydrated from Super Slurper's copy holds its sightings there, at the
+        // source's keys, and none at the source.
+        let (_, source_bucket) = job.source.account_bucket();
+        let source_bucket = source_bucket.to_owned();
+        job.seen_in = settings
+            .buckets
+            .as_ref()
+            .map(|b| b.imported.clone())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|b| *b != source_bucket)
+            .take(pigeon_buckets_hydrate::MAX_SEEN_IN)
+            .map(|bucket| pigeon_buckets_hydrate::SeenIn {
+                account: format!("r2:{space}"),
+                bucket,
+            })
+            .collect();
+    }
     let answer = t::check_job(&job, env)?;
     let subject = t::start_subject(&job)?;
     Ok((job, answer, subject))
@@ -347,7 +367,8 @@ pub fn hosted_check_text(job: &JobSpec, answer: &Value) -> String {
                 "none: a scan lists every object under the prefix, counts it and reads none"
             } else if job.missing {
                 "none: a missing scan lists every object under the prefix, looks each up in the \
-                 index, reads none and writes those with no sighting"
+                 index (and in the imported buckets it names), reads none and writes those with \
+                 no sighting"
             } else if job.only_over.is_some() {
                 "only the objects larger than it takes"
             } else if answer["picks_up"].as_bool() == Some(true) {
