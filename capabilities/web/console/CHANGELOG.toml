@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.12.2"
+summary = "`RetryAsk::part` (from 1; none is the first): a retry of more than `buckets.hydrate::MAX_KEYS` keys proposes one part a request, the answer saying how many `parts`. The run view's Retry failed and Pull missing ask for each part in turn."
+
+[[entry]]
 version = "0.12.1"
 summary = "Hydrate failures and their retry: `RUN_FAILURES` (`/_pigeon/console/imports/failures`, a `RunAsk`; answered as `Failures`: keys, sizes and problems, `counted`, `listed`, `complete`) and `RUN_RETRY` (`/_pigeon/console/runs/retry`, a `RetryAsk`). An ended run's view offers Retry failed when it counted failures, and a missing scan's Pull missing with its missing count; neither for a shard or a moving run. `RunHead::missing`; `KEYS_LISTED` (20), how many named keys a printed job lists before it counts the rest."
 

@@ -92,6 +92,10 @@ pub enum ImportSub {
         /// Why, as the card shows it.
         #[arg(long, default_value = "")]
         reason: String,
+        /// Propose from this part on (from 1): more than 10,000 keys are several parts, each
+        /// its own proposal; after a retry stopped partway, the parts not yet proposed.
+        #[arg(long, default_value_t = 1)]
+        from_part: u32,
         /// Propose without asking.
         #[arg(long)]
         yes: bool,

@@ -369,6 +369,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   failures parts; `pigeon hydrate failures RUN` and `retry RUN` (and the run view's Retry
   failed) read an ended run's failed keys and propose runs of exactly them; `--missing` lists
   the source and writes the keys the index has no sighting of, which Pull missing proposes.
+- 0.22.2 plans from 0.19.0 through 0.22.1 and itself (no planning change). A retry proposes one
+  part of at most 10,000 keys a request (`part`), and `pigeon hydrate retry` and the run view ask
+  for each part in turn: every part in one request passed the Worker's limits after the first
+  (`web.console` 0.12.2).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -461,3 +465,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.21.14 | `sha256:2df1ea789e5d9438a5c27874786d6bdb94ff410f3d3eb7e4abc81f85ccc66d55` |
 | 0.22.0 | `sha256:6ebe78450b71fe3862ffdaa5bc457c4fe82811493979a2cddbd599fa6b71860f` |
 | 0.22.1 | `sha256:cf1076622c7f91ee98437fbee043c3d02da22830081068e686ca357a2d83d7e0` |
+| 0.22.2 | `sha256:c18e46553a9ca65970b1eb0306974adc55d62a7660f5c7909c080e4e75bc90b2` |

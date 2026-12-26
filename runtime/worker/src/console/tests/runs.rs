@@ -1010,6 +1010,44 @@ fn a_retry_proposes_a_run_of_exactly_the_failed_keys() {
         (Some(2), Some(true))
     );
 
+    // Past MAX_KEYS (0.22.2): one part a request, the answer saying how many.
+    let mut big = queued("run-big", "done", NOW - 10);
+    big.job.missing = true;
+    keep(&b.site, &big);
+    let many: Vec<String> = (0..pigeon_buckets_hydrate::MAX_KEYS + 3)
+        .map(|i| format!("2024/{i:06}.jpg"))
+        .collect();
+    block(put_json(&b.content, &missing_key("run-big", 0), &many)).unwrap();
+    let part = |n: Option<u32>| {
+        let mut body = json!({ "run": "run-big" });
+        if let Some(n) = n {
+            body["part"] = json!(n);
+        }
+        json_of(block(console.route(
+            &owner(),
+            &post(console.cfg, RUN_RETRY, &serde_json::to_vec(&body).unwrap()),
+            &env(),
+        )))
+    };
+    let (status, j) = part(None);
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(
+        (j["parts"].as_u64(), j["part"].as_u64()),
+        (Some(2), Some(1))
+    );
+    assert_eq!(
+        j["proposals"].as_array().unwrap().len(),
+        1,
+        "one part a request"
+    );
+    assert_eq!(j["proposals"][0]["keys"], pigeon_buckets_hydrate::MAX_KEYS);
+    let (status, j) = part(Some(2));
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["proposals"][0]["keys"], 3);
+    assert!(j["proposals"][0]["run"].as_str().unwrap().ends_with("-p2"));
+    assert_eq!(part(Some(3)).0, 422);
+    assert_eq!(part(Some(0)).0, 422);
+
     // Nothing to read again, a moving run.
     assert_eq!(ask(&console, RUN_RETRY, "run-stopped").0, 409);
     assert_eq!(ask(&console, RUN_RETRY, "run-run").0, 409);

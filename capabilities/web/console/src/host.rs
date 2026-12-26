@@ -1885,7 +1885,12 @@ on("[data-run-abandon]", async el => {
 });
 on("[data-run-retry]", async el => {
   const r = await post("/_pigeon/console/runs/retry", { run: el.dataset.runRetry });
-  const ids = (r.proposals || []).map(p => p.id + " (" + p.run + ", " + p.keys + " keys)").join(", ");
+  const all = (r.proposals || []).slice();
+  for (let part = 2; part <= (r.parts || 1); part++) {
+    const next = await post("/_pigeon/console/runs/retry", { run: el.dataset.runRetry, part });
+    all.push(...(next.proposals || []));
+  }
+  const ids = all.map(p => p.id + " (" + p.run + ", " + p.keys + " keys)").join(", ");
   say("Proposed " + ids + (r.complete === false ? ": only the failures the run listed" : "") + ": approve with your passkey under Waiting for you.");
   setTimeout(() => { location.hash = "#"; location.reload(); }, 2500);
 });

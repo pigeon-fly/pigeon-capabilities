@@ -1063,15 +1063,29 @@ async fn hosted_retry(
             ask.run
         ),
     )?;
-    let (status, answer) = c.post_any(RUN_RETRY, ask).await?;
-    if !(200..300).contains(&status) {
-        bail!(
-            "the console refused it (HTTP {status}): {}",
-            answer["error"].as_str().unwrap_or("no reason given")
-        );
+    // One part a request (0.22.2): the first as asked, then each after it. A Worker before
+    // 0.22.2 proposes every part at once and answers no `parts`.
+    let waits = waits_for(&r, &c);
+    let mut ask = ask.clone();
+    loop {
+        let part = ask.part.unwrap_or(1);
+        let (status, answer) = c.post_any(RUN_RETRY, &ask).await.map_err(|e| {
+            anyhow!("{e}\npart {part} was not proposed: propose the rest with --from-part {part}")
+        })?;
+        if !(200..300).contains(&status) {
+            bail!(
+                "the console refused part {part} (HTTP {status}): {}\npropose the rest with \
+                 --from-part {part}",
+                answer["error"].as_str().unwrap_or("no reason given")
+            );
+        }
+        print!("{}", retry_text(&answer, &waits));
+        let parts = answer["parts"].as_u64().unwrap_or(1) as u32;
+        if part >= parts {
+            return Ok(());
+        }
+        ask.part = Some(part + 1);
     }
-    print!("{}", retry_text(&answer, &waits_for(&r, &c)));
-    Ok(())
 }
 
 /// What `hydrate retry` prints of the console's answer: the keys, then each proposal.
@@ -1081,11 +1095,17 @@ fn retry_text(answer: &Value, waits_for: &str) -> String {
     } else {
         "failed"
     };
+    let parts = answer["parts"].as_u64().unwrap_or(1);
     let mut out = format!(
-        "{} {what} key{} of run {} proposed again{}\n",
+        "{} {what} key{} of run {}{} proposed again{}\n",
         answer["keys"].as_u64().unwrap_or_default(),
         if answer["keys"] == 1 { "" } else { "s" },
         answer["run"].as_str().unwrap_or("?"),
+        if parts > 1 {
+            format!(", part {} of {parts}", answer["part"].as_u64().unwrap_or(1))
+        } else {
+            String::new()
+        },
         if answer["complete"] == false {
             " (only those the run listed)"
         } else {
@@ -2250,6 +2270,7 @@ async fn main() -> Result<()> {
                     minutes,
                     shards,
                     reason,
+                    from_part,
                     yes,
                     origin,
                 }) => {
@@ -2258,6 +2279,7 @@ async fn main() -> Result<()> {
                         minutes,
                         shards,
                         reason,
+                        part: (from_part != 1).then_some(from_part),
                     };
                     hosted_retry(&root, &ask, yes, origin.as_deref()).await?
                 }
@@ -3548,6 +3570,14 @@ mod tests {
                 "2 failed keys of run r1 proposed again\nrun r2 reads 2 keys:\nproposal 00aa"
             ),
             "{t}"
+        );
+        let answer = serde_json::json!({
+            "run": "r1", "keys": 10003, "complete": true, "missing": true, "parts": 2,
+            "part": 2, "proposals": [],
+        });
+        assert!(
+            super::retry_text(&answer, "the owner's passkey")
+                .starts_with("10003 missing keys of run r1, part 2 of 2 proposed again\n")
         );
     }
 

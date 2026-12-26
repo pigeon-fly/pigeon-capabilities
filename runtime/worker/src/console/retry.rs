@@ -11,6 +11,7 @@
 //! `content.manifest::missing_key`), with the run's source and archive settings, its approved
 //! minutes (60 unless asked) and shards (none unless asked), each of at most
 //! `buckets.hydrate::MAX_KEYS` keys (`-p1`, `-p2` … after one new run id when there are more).
+//! A request proposes one part (`part`, from 1; 0.22.2) and answers how many `parts` there are.
 //! Only proposals: each takes the passkey of whoever approves this space's writes.
 
 use futures_util::stream::{self, StreamExt as _};
@@ -263,8 +264,21 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         }
         let jobs = retry_jobs(&q.job, &keys, ask.minutes, ask.shards, env)
             .map_err(|e| Reply::error(422, e))?;
+        // One part a request (0.22.2): two 10,000-key proposals in one request passed the
+        // Worker's limits, the first filed and the rest not.
+        let parts = jobs.len();
+        let part = ask.part.unwrap_or(1) as usize;
+        if part == 0 || part > parts {
+            return Err(Reply::error(
+                422,
+                format!(
+                    "run {}'s {what} are {parts} part(s) of at most {MAX_KEYS}: part {part} is none",
+                    q.run
+                ),
+            ));
+        }
         let mut proposals = Vec::new();
-        for job in &jobs {
+        for job in &jobs[part - 1..part] {
             let n = job.keys.as_ref().map_or(0, Vec::len);
             let subject = imports::start_subject(job).map_err(|e| Reply::error(422, e))?;
             let reason = if ask.reason.trim().is_empty() {
@@ -299,6 +313,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                 "missing": q.job.missing,
                 "keys": keys.len(),
                 "complete": complete,
+                "parts": parts,
+                "part": part,
                 "proposals": proposals,
             }),
         ))

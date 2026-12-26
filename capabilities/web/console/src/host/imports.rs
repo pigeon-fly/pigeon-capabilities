@@ -164,7 +164,9 @@ pub struct RunAsk {
 }
 
 /// What [`RUN_RETRY`] is sent: the run, and the retry's approved minutes (default 60) and
-/// shards (default none).
+/// shards (default none); and which part of the keys it proposes, from 1 (0.12.2): more than
+/// `buckets.hydrate::MAX_KEYS` keys are several parts, each proposed by a request of its own,
+/// since several 10,000-key proposals in one request passed the Worker's limits.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RetryAsk {
@@ -175,6 +177,9 @@ pub struct RetryAsk {
     pub shards: Option<u32>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,
+    /// The part proposed, from 1 (none: the first); the answer's `parts` says how many.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<u32>,
 }
 
 /// One failed key, as [`RUN_FAILURES`] answers it: its source key (a zip's member's is its
