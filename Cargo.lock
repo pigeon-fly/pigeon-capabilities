@@ -707,7 +707,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-content"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "hex",
  "pigeon-kit",

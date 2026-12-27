@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.4"
+summary = "`sniff` tells media apart: an `ftyp` file by its brands (HEIC, HEIF, AVIF and CR3 are images, M4A and M4B audio, 3GP named; all were `video/mp4`), and AVI, Matroska, WebM, ASF, FLV, MPEG program and transport streams, QuickTime from before `ftyp`, Theora, AIFF, CAF and AMR (they were `application/octet-stream`, or `audio/ogg` for Theora). AAC's ADTS frames are `audio/aac`, and a UTF-16 text with a byte order mark is `text/plain` (both were `audio/mpeg`). A line or sighting written before keeps the type it was given. An audio-only MP4 under a video's brand still reads as `video/mp4`, and a WMA as `video/x-ms-asf`: only their tracks tell."
+
+[[entry]]
 version = "0.1.3"
 summary = "Hashes saved and taken up again (plan.md V6: a large object hashed across alarms). `Blake3::state` and `Blake3::restore` (`Blake3State`: the chunk's chaining value, counter, the block held and the subtrees' chaining values). `Sha256Hash` (`state`, `restore`, `Sha256State`): SHA-256 whose midstate is kept here and advanced with `sha2::compress256`, since `sha2`'s `Sha256` keeps its own private. Both equal a hash in one pass wherever they are saved; a state that does not read is refused with `content.state`. Additive."
 
