@@ -124,6 +124,8 @@ pigeon-content-archive = { path = "capabilities/content/archive" }
 pigeon-content-browse = { path = "capabilities/content/browse" }
 pigeon-content-manifest = { path = "capabilities/content/manifest" }
 pigeon-content-dehydrate = { path = "capabilities/content/dehydrate" }
+pigeon-content-renditions = { path = "capabilities/content/renditions" }
+pigeon-media = { path = "capabilities/media/core" }
 pigeon-transfer = { path = "capabilities/transfer/core" }
 pigeon-transfer-multipart = { path = "capabilities/transfer/multipart" }
 pigeon-transfer-signing = { path = "capabilities/transfer/signing" }

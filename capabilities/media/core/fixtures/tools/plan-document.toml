@@ -1,0 +1,6 @@
+summary = "A PDF gets no rendition."
+tool = "plan"
+input = { probe = { kind = "document", mime = "application/pdf", size = 1000 } }
+
+[expect]
+output = { keep = "not_media" }

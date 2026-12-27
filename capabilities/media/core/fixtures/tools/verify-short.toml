@@ -1,0 +1,6 @@
+summary = "It is short, silent, on its side and does not decode: four things are wrong."
+tool = "verify"
+input = { source = { kind = "video", mime = "video/quicktime", size = 900000000, duration_ms = 120000, picture = { codec = "hevc", width = 3840, height = 2160, rotation = 90, bit_depth = 10, hdr = true, rate = { num = 60000, den = 1001 } }, sound = { codec = "aac", channels = 2, sample_rate = 48000 } }, made = { kind = "video", mime = "video/mp4", size = 60000000, duration_ms = 60000, picture = { codec = "h264", width = 1920, height = 1080, bit_depth = 8, rate = { num = 30000, den = 1001 } } }, measured = { decoded = false, similarity = 960 } }
+
+[expect]
+problems = ["media.unverified", "media.unverified", "media.unverified", "media.unverified"]

@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0).
+
+[[entry]]
+version = "0.1.0"
+summary = "Rendition addresses, records and rules: `Record` (canonical JSON, checked when made and read), `rendition_key`, `record_key`, `next` (the first record stands; a recipe changed without a new version is refused) and `replaced` (when a rendition stands in for its source). Pure; no host uses it yet."

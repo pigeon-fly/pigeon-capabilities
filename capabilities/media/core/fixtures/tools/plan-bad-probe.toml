@@ -1,0 +1,6 @@
+summary = "A probe with no width cannot be used."
+tool = "plan"
+input = { probe = { kind = "image", mime = "image/heic", size = 1800000, picture = { codec = "hevc", width = 0, height = 3024, bit_depth = 8 } } }
+
+[expect]
+problems = ["media.probe"]

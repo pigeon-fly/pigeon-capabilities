@@ -1,0 +1,6 @@
+summary = "A picture that moves stays as it is."
+tool = "plan"
+input = { probe = { kind = "image", mime = "image/gif", size = 1000, picture = { codec = "gif", width = 200, height = 200, bit_depth = 8, animated = true } } }
+
+[expect]
+output = { keep = "animated" }

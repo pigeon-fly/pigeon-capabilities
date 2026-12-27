@@ -1,0 +1,6 @@
+summary = "A voice memo in a container sniffed as video: it has no picture, so it is sound."
+tool = "plan"
+input = { probe = { kind = "video", mime = "video/mp4", size = 500000, duration_ms = 60000, sound = { codec = "aac", channels = 1, sample_rate = 44100 } } }
+
+[expect]
+output = { recipe = { name = "audio-opus-mono", version = 1, digest = "v1:11e723c44062ca4253aa8f59b80f85b1e1c8e817d82e7a0965264e2d82b54f14" }, mime = "audio/ogg" }

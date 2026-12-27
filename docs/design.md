@@ -126,7 +126,11 @@ pigeon-capabilities/
 │   │   ├── core/                       pigeon-content             content (addresses, sightings, dedupe decisions)
 │   │   ├── manifest/                   pigeon-content-manifest    content.manifest (run manifests, receipts)
 │   │   ├── archive/                    pigeon-content-archive     content.archive (ZIP plans, transform links)
-│   │   └── dehydrate/                  pigeon-content-dehydrate   content.dehydrate (the rules of a dehydrate)
+│   │   ├── dehydrate/                  pigeon-content-dehydrate   content.dehydrate (the rules of a dehydrate)
+│   │   └── renditions/                 pigeon-content-renditions  content.renditions (a source and its lighter rendition, tied both ways)
+│   │
+│   ├── media/                          pictures, sound and video made lighter
+│   │   └── core/                       pigeon-media               media (probes, recipes, pieces, when a rendition is verified)
 │   │
 │   ├── transfer/                       moving bytes to a space
 │   │   ├── core/                       pigeon-transfer            transfer (staged 1 MiB frames, multipart)

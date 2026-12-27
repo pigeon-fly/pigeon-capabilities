@@ -773,6 +773,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-content-renditions"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pigeon-content",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "pigeon-content-retention"
 version = "0.1.0"
 dependencies = [
@@ -1157,6 +1170,17 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "pigeon-media"
+version = "0.1.0"
+dependencies = [
+ "pigeon-content",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

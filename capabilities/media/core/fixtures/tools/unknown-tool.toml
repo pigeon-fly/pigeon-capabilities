@@ -1,0 +1,6 @@
+summary = "A tool it does not have."
+tool = "nope"
+input = {  }
+
+[expect]
+problems = ["wire.unknown_tool"]

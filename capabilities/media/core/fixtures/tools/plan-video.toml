@@ -1,0 +1,6 @@
+summary = "A phone video held upright: 4K HDR at 59.94 becomes 1080 wide at 29.97, in two pieces."
+tool = "plan"
+input = { probe = { kind = "video", mime = "video/quicktime", size = 900000000, duration_ms = 120000, picture = { codec = "hevc", width = 3840, height = 2160, rotation = 90, bit_depth = 10, hdr = true, rate = { num = 60000, den = 1001 } }, sound = { codec = "aac", channels = 2, sample_rate = 48000 } } }
+
+[expect]
+output = { recipe = { name = "video-h264-1080", version = 1, digest = "v1:4acd9b65e20d722bd8159115bf92cf3ad27da836685cceaf15134da92ba1e159" }, mime = "video/mp4", frame = { width = 1080, height = 1920, rate = { num = 60000, den = 2002 }, key_frames = 60 }, pieces = 2 }

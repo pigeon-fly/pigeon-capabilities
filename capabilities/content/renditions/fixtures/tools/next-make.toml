@@ -1,0 +1,6 @@
+summary = "No record is held: make it."
+tool = "next"
+input = { recipe = { name = "video-h264-1080", version = 1, digest = "v1:4acd9b65e20d722bd8159115bf92cf3ad27da836685cceaf15134da92ba1e159" } }
+
+[expect]
+output = { next = "make" }

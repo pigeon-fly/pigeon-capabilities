@@ -1,0 +1,6 @@
+summary = "A small JPEG whose WebP saves too little: it passes, and is not kept."
+tool = "verify"
+input = { source = { kind = "image", mime = "image/jpeg", size = 400000, picture = { codec = "mjpeg", width = 1600, height = 1200, bit_depth = 8 } }, made = { kind = "image", mime = "image/webp", size = 350000, picture = { codec = "webp", width = 1600, height = 1200, bit_depth = 8 } }, measured = { decoded = true, similarity = 950 } }
+
+[expect]
+output = { worth = false }

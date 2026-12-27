@@ -1,0 +1,21 @@
+[package]
+name = "pigeon-media"
+description = "How media is made lighter: which recipe a file gets, its size and pieces, and when the result is verified."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-content.workspace = true
+pigeon-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

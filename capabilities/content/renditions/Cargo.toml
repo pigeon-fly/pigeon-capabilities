@@ -1,0 +1,23 @@
+[package]
+name = "pigeon-content-renditions"
+description = "Ties a source blob to its lighter rendition, both ways: record, addresses, and when a source is replaced."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+hex.workspace = true
+pigeon-content.workspace = true
+pigeon-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+summary = "A HEIC photo."
+tool = "plan"
+input = { probe = { kind = "image", mime = "image/heic", size = 1800000, picture = { codec = "hevc", width = 4032, height = 3024, bit_depth = 8 } } }
+
+[expect]
+output = { recipe = { name = "image-webp-2560", version = 1, digest = "v1:81b55a402dae70a3ca83ea7d30d3d51237bbfc4ee80f252438ee947573f5483b" }, mime = "image/webp" }

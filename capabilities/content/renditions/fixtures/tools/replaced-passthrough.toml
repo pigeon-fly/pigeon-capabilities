@@ -1,0 +1,6 @@
+summary = "A source kept as it is has no rendition to stand in for it."
+tool = "replaced"
+input = { record = { format = 1, id = "b8961d2b4df3b5749b422534c50e7c78087f827eb10f7ea292daa933bc5782cc", source = { sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", size = 2147483648, mime = "video/quicktime" }, recipe = { name = "video-h264-1080", version = 1, digest = "v1:4acd9b65e20d722bd8159115bf92cf3ad27da836685cceaf15134da92ba1e159" }, image = "sha256:1111111111111111111111111111111111111111111111111111111111111111", result = { outcome = "passthrough", tried_size = 2000000000 }, run = "run-1" }, sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", stored = { size = 187904819, sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } }
+
+[expect]
+problems = ["content.renditions.not_replaced"]

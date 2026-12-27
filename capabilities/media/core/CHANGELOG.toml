@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0).
+
+[[entry]]
+version = "0.1.0"
+summary = "Probes, recipes and rules: `choose`, `frame`, `pieces` (counted in frames), `verify` and `worth`, with the recipes `video-h264-1080`, `audio-opus`, `audio-opus-mono` and `image-webp-2560`, each at version 1. Pure; no host uses it yet."

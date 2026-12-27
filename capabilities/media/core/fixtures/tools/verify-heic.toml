@@ -1,0 +1,6 @@
+summary = "A HEIC is kept as WebP even when that is no smaller: few tools read HEIC."
+tool = "verify"
+input = { source = { kind = "image", mime = "image/heic", size = 1800000, picture = { codec = "hevc", width = 4032, height = 3024, bit_depth = 8 } }, made = { kind = "image", mime = "image/webp", size = 1900000, picture = { codec = "webp", width = 2560, height = 1920, bit_depth = 8 } }, measured = { decoded = true, similarity = 950 } }
+
+[expect]
+output = { worth = true }
