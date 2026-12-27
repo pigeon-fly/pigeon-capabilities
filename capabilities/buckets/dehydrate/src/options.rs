@@ -143,8 +143,11 @@ pub fn options() -> Vec<OptionSpec> {
             .optional(),
         OptionSpec::count("grace_days")
             .label("Grace days")
-            .hint("How long a tombstone waits before a purge: 7 unless set.")
-            .min(1)
+            .hint(
+                "How long a tombstone waits before a purge: 7 unless set. 0 only for a shorten: \
+                 a tombstone run needs at least 1.",
+            )
+            .min(0)
             .max(365)
             .optional(),
         OptionSpec::count("max_minutes")
@@ -456,6 +459,19 @@ mod tests {
         assert_eq!(s.policy.grace_days, 14);
         assert_eq!(s.max_minutes, DEFAULT_MINUTES);
         assert_eq!(s.copies().len(), 1);
+    }
+
+    #[test]
+    fn a_selection_may_name_no_grace() {
+        let mut v = options_value();
+        v["grace_days"] = json!(0);
+        assert!(pigeon_kit::options::validate(&options(), &v).is_empty());
+        assert_eq!(
+            selected(v.as_object().unwrap()).unwrap().policy.grace_days,
+            0
+        );
+        v["grace_days"] = json!(366);
+        assert!(!pigeon_kit::options::validate(&options(), &v).is_empty());
     }
 
     #[test]

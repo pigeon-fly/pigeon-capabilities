@@ -369,3 +369,27 @@ fn restore_before_and_after_a_purge() {
         ["content.dehydrate.not_dehydrated"]
     );
 }
+
+/// A grace of 0 (0.1.2) is a policy, for a shorten; a tombstone is never written with one.
+#[test]
+fn a_grace_of_zero_is_never_a_tombstone_s() {
+    let none = Policy {
+        grace_days: 0,
+        ..Policy::default()
+    };
+    assert!(none.check().is_empty(), "{}", none.check());
+    let too_long = Policy {
+        grace_days: 366,
+        ..Policy::default()
+    };
+    assert_eq!(too_long.check().codes(), ["content.dehydrate.policy"]);
+    let r = review(&rows(&['a']), &map(), &BTreeSet::new(), &none, NOW).expect("a review");
+    let e = tombstone_change(&r, &none).unwrap_err();
+    assert_eq!(e.codes(), ["content.dehydrate.policy"]);
+    // Nor from a change made some other way.
+    let mut change = tombstone_change(&r, &Policy::default()).expect("a change");
+    change.grace_ms = 0;
+    let env = Env::test().with_now(NOW);
+    let e = tombstones(&env, &change, "a-1", None).unwrap_err();
+    assert_eq!(e.codes(), ["content.dehydrate.policy"]);
+}

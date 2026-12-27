@@ -6,7 +6,8 @@ use pigeon_kit::problem::Code;
 /// A source map is not well formed: 1 to 64 rules, each from an account and bucket to a
 /// Backblaze B2 account, bucket and prefix.
 pub const MAP: Code = Code::new("content.dehydrate.map");
-/// A policy outside its bounds: a lock of 1 to 3650 days, a grace of 1 to 365.
+/// A policy outside its bounds: a lock of 1 to 3650 days, a grace of 0 to 365 (a tombstone's at
+/// least 1).
 pub const POLICY: Code = Code::new("content.dehydrate.policy");
 /// No blob may be dehydrated.
 pub const NONE: Code = Code::new("content.dehydrate.none");

@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.22.5"
+summary = "Runtime 0.22.5: built with `buckets.dehydrate` 0.1.3 and `content.dehydrate` 0.1.2 (a `grace_days` of 0, for a shorten only)."
+
+[[entry]]
 version = "0.22.4"
 summary = "Runtime 0.22.4: `pigeon dehydrate start --mode shorten` proposes a shorten with its `content.dehydrate.shorten` write; `dehydrate status` prints `shortened`, `already within the grace` and a dry run's `would be shortened` when there are any."
 

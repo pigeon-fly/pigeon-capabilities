@@ -84,10 +84,15 @@ pub struct Policy {
     /// 1 to 3650.
     #[serde(default = "ninety")]
     pub min_lock_days: u32,
-    /// The grace before a purge: 1 to 365.
+    /// The grace before a purge: 0 to 365 (0 since 0.1.2). A tombstone is never written with
+    /// less than a day ([`MIN_TOMBSTONE_GRACE_DAYS`]): a grace of 0 only shortens tombstones
+    /// already written (`buckets.dehydrate`'s shorten), purgeable at once.
     #[serde(default = "seven")]
     pub grace_days: u32,
 }
+
+/// The least grace a tombstone is written with (0.1.2): a grace of 0 only shortens.
+pub const MIN_TOMBSTONE_GRACE_DAYS: u32 = 1;
 
 impl Default for Policy {
     fn default() -> Self {
@@ -108,9 +113,9 @@ impl Policy {
                 Problem::error(codes::POLICY, "a lock of 1 to 3650 days").at_path("min_lock_days"),
             );
         }
-        if !(1..=365).contains(&self.grace_days) {
+        if self.grace_days > 365 {
             out.push(
-                Problem::error(codes::POLICY, "a grace of 1 to 365 days").at_path("grace_days"),
+                Problem::error(codes::POLICY, "a grace of 0 to 365 days").at_path("grace_days"),
             );
         }
         out

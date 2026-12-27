@@ -693,3 +693,18 @@ fn a_shorten_brings_the_purge_forward_and_never_back() {
     let r = f.run(j);
     assert_eq!((r.counts.shortened, r.counts.not_tombstoned), (0, 2));
 }
+
+#[test]
+fn a_shorten_to_no_grace_lets_the_purge_go_on_now() {
+    let mut f = Fake::new(&["a.jpg"]);
+    lock_all(&mut f, 120);
+    tombstone_all(&mut f);
+    assert_eq!(f.run(with(Mode::Purge)).counts.not_yet, 1);
+    let mut j = with(Mode::Shorten);
+    j.policy.grace_days = 0;
+    let r = f.run(j);
+    assert_eq!(r.counts.shortened, 1, "{:?}", r.counts);
+    assert!(f.tombstones.iter().all(|t| t.purge_after_ms == t.at_ms));
+    let r = f.run(with(Mode::Purge));
+    assert_eq!(r.counts.purged, 1, "{:?}", r.counts);
+}

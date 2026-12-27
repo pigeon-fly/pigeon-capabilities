@@ -23,17 +23,17 @@ pub mod mark;
 pub mod plan;
 
 pub use judge::{
-    Blob, DAY_MS, DEHYDRATED, Evidence, LOCK_SLACK_DAYS, Level, MemberOf, Policy, Reason, Sighting,
-    Target, Verdict, evidence_digest, judge, member_proven, target,
+    Blob, DAY_MS, DEHYDRATED, Evidence, LOCK_SLACK_DAYS, Level, MIN_TOMBSTONE_GRACE_DAYS, MemberOf,
+    Policy, Reason, Sighting, Target, Verdict, evidence_digest, judge, member_proven, target,
 };
 pub use map::{
     ACCOUNT_PREFIX, Location, MAX_PREFIX, MAX_RULES, MEMBER_MARK, Rule, SourceMap, To, split_member,
 };
 pub use mark::{Mark, MarkState};
 pub use plan::{
-    Dehydrated, Eligible, HydrateKeys, Item, KEPT_MAX, Kept, MAX_ITEMS, PurgeChange, PurgeItem,
-    Restore, RestoreChange, Review, Row, TombstoneChange, hydrate_keys, purge_change, purged,
-    restore, review, tombstone_change, tombstones, valid_items,
+    Dehydrated, Eligible, HydrateKeys, Item, KEPT_MAX, Kept, MAX_ITEMS, NO_GRACE, PurgeChange,
+    PurgeItem, Restore, RestoreChange, Review, Row, TombstoneChange, hydrate_keys, purge_change,
+    purged, restore, review, tombstone_change, tombstones, valid_items,
 };
 
 use std::collections::BTreeSet;

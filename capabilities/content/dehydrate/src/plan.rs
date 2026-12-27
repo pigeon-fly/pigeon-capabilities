@@ -117,6 +117,10 @@ pub fn review(
     Ok(out)
 }
 
+/// Why a tombstone is not written with a grace under a day (0.1.2).
+pub const NO_GRACE: &str = "a tombstone is written with a grace of at least a day: a grace of 0 \
+                            only shortens tombstones already written";
+
 /// The change a tombstone write carries: the exact blobs and the grace before a purge.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -129,6 +133,11 @@ pub struct TombstoneChange {
 /// when there are none.
 pub fn tombstone_change(review: &Review, policy: &Policy) -> Result<TombstoneChange, Problems> {
     policy.check().into_result(())?;
+    if policy.grace_days < crate::judge::MIN_TOMBSTONE_GRACE_DAYS {
+        return Err(Problems::one(
+            Problem::error(codes::POLICY, NO_GRACE).at_path("policy.grace_days"),
+        ));
+    }
     let items: Vec<Item> = review
         .eligible
         .iter()
@@ -177,6 +186,11 @@ pub fn tombstones(
 ) -> Result<Vec<Tombstone>, Problems> {
     if !valid_items(&change.items) {
         return Err(items_problem());
+    }
+    if change.grace_ms < u64::from(crate::judge::MIN_TOMBSTONE_GRACE_DAYS) * 24 * 3_600_000 {
+        return Err(Problems::one(
+            Problem::error(codes::POLICY, NO_GRACE).at_path("grace_ms"),
+        ));
     }
     let mut problems = Problems::new();
     if let Some(fresh) = fresh {

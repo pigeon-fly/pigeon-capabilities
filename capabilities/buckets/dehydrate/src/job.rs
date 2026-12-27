@@ -351,6 +351,14 @@ impl JobSpec {
                 format!("1 to {MAX_ONLY} SHA-256s, sorted and distinct"),
             );
         }
+        if self.mode == Mode::Tombstone
+            && self.policy.grace_days < pigeon_content_dehydrate::MIN_TOMBSTONE_GRACE_DAYS
+        {
+            bad(
+                "policy.grace_days",
+                pigeon_content_dehydrate::NO_GRACE.into(),
+            );
+        }
         out.extend(self.sources.check().under("sources"));
         out.extend(self.policy.check().under("policy"));
         out
@@ -442,6 +450,23 @@ pub(crate) mod tests {
         let mut v = serde_json::to_value(job()).expect("json");
         v["delete_everything"] = json!(true);
         assert!(serde_json::from_value::<JobSpec>(v).is_err());
+    }
+
+    #[test]
+    fn a_grace_of_zero_only_shortens() {
+        let mut j = job();
+        j.policy.grace_days = 0;
+        for (mode, ok) in [
+            (Mode::Shorten, true),
+            (Mode::Purge, true),
+            (Mode::Verify, true),
+            (Mode::Tombstone, false),
+        ] {
+            j.mode = mode;
+            assert_eq!(j.check().is_empty(), ok, "{mode:?}: {}", j.check());
+        }
+        j.policy.grace_days = 1;
+        assert!(j.check().is_empty(), "{}", j.check());
     }
 
     #[test]

@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "`Policy::grace_days` 0 to 365 (was 1 to 365). `tombstone_change` and `tombstones` refuse a grace under `MIN_TOMBSTONE_GRACE_DAYS` (1) with `content.dehydrate.policy`: a tombstone is never written purgeable at once; only a shorten brings one to no grace."
+
+[[entry]]
 version = "0.1.1"
 summary = "The write `shorten` (effect `purge`, so destructive: the owner's passkey, never a delegate's): a run's change (`RunChange`, mode `shorten`) bringing open dehydrate tombstones' purge forward to the policy's grace."
 
