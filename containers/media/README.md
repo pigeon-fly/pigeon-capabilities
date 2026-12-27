@@ -10,7 +10,7 @@ Build it, on any machine with Docker:
 docker build --platform linux/amd64 -t pigeon-media containers/media
 ```
 
-Not deployed yet. What a local trial showed (2026-12-27, two CPUs, no network, every Linux
+Nothing uses it yet. What a local trial showed (2026-12-27, two CPUs, no network, every Linux
 capability dropped):
 
 - **The same input gives the same bytes** for H.264, Opus and WebP, run twice, with
@@ -29,7 +29,22 @@ capability dropped):
   must wait for its own record of the put. A put cut short, by killing the tool or the
   container, was never kept as whole.
 
-Not shown yet, and only a deployed container can: that Cloudflare's outbound handler passes
-`Range` and streams bodies (its documentation does not say), its speed, and what a stopped host
-looks like to the Durable Object. One request body to the handler is at most 100 MiB, so a
-piece's output must stay below that. `trial/` is the Worker that finds out.
+`trial/` ran it on Cloudflare the same day (a `standard-4`: 4 vCPU, 12 GiB, 20 GB), with a
+made 6 GB video in 4K at 60 frames and 40 Mbps:
+
+- **`Range` works through the outbound handler**, past 4 GB offsets, and it streams. With no
+  internet, the container reached the Worker and nothing else.
+- **The first command ran 5.5 s after the start.** 30 s of video took 20 to 22 s, read, scaled
+  to 1080p, encoded and stored.
+- **The bytes repeat.** Three runs of one piece, one of them in a new container, were the same.
+  The first piece and the WebP also equalled those made on another machine; Opus repeated on
+  one machine but differed from the other's, so compare a rendition with its own record, and
+  do not expect another machine to make it again bit for bit.
+- **Copying with no encoding moved 82 MB in and out in 8 s**, about 10 MB/s. A source far above
+  80 Mbps may wait on reading, not on encoding.
+- **A dead container is seen in 0.14 s**, leaves no part behind, and its piece runs again. A
+  container works on while its Durable Object restarts.
+
+Not shown: a real camera's files (HEVC, HDR, variable frame rate), many containers at once, and
+Cloudflare stopping a host by itself. One request body to the handler is at most 100 MiB, so a
+piece's output must stay below that.
