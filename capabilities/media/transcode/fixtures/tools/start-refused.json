@@ -1,0 +1,24 @@
+{
+  "summary": "More shards than a run may have.",
+  "tool": "start",
+  "input": {
+    "job": {
+      "space": "home-a",
+      "run": "20261227-transcode-0a1b2c",
+      "image": "sha256:abababababababababababababababababababababababababababababababab",
+      "kinds": [
+        "video",
+        "audio",
+        "image"
+      ],
+      "max_minutes": 600,
+      "max_files": 500,
+      "shards": 17
+    }
+  },
+  "expect": {
+    "problems": [
+      "media.transcode.job"
+    ]
+  }
+}

@@ -23,7 +23,7 @@ pub const JOBS: &[&str] = &["import", "hydrate", "export", "publish", "sync"];
 /// Role folders that hold a whole job in one domain only, as `(domain, folder)`: elsewhere the
 /// same folder is a part (`capabilities/buckets/dehydrate` is a machine, layer 4, while
 /// `capabilities/content/dehydrate` is its rules, a part).
-pub const DOMAIN_JOBS: &[(&str, &str)] = &[("buckets", "dehydrate")];
+pub const DOMAIN_JOBS: &[(&str, &str)] = &[("buckets", "dehydrate"), ("media", "transcode")];
 
 /// What a crate is, by where it sits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

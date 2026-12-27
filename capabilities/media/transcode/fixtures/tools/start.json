@@ -1,0 +1,33 @@
+{
+  "summary": "A start is one subject: the job.",
+  "tool": "start",
+  "input": {
+    "job": {
+      "space": "home-a",
+      "run": "20261227-transcode-0a1b2c",
+      "image": "sha256:abababababababababababababababababababababababababababababababab",
+      "kinds": [
+        "video",
+        "audio",
+        "image"
+      ],
+      "max_minutes": 600,
+      "max_files": 500
+    }
+  },
+  "expect": {
+    "output": {
+      "subjects": [
+        {
+          "to": {
+            "space": {
+              "id": "home-a"
+            },
+            "capability": "media.transcode",
+            "tool": "start"
+          }
+        }
+      ]
+    }
+  }
+}

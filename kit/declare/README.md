@@ -36,7 +36,7 @@ in its tests with `check` (or `check_at_path`).
 - `names`: names from the path. `names_for_path(path) -> Names { path, domain, role, component,
   crate_name }`, `Role::{Kit, Facade, Core, Part, Provider, Template, Job}` with `layer()`,
   `Names::tag(version)`, `dependency_problem(from, to)` (the layer rule), `JOBS`, `DOMAIN_JOBS` (a job folder in
-  one domain only: `buckets/dehydrate`).
+  one domain only: `buckets/dehydrate`, `media/transcode`).
 
 ## Deviations
 

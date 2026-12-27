@@ -1,0 +1,25 @@
+{
+  "summary": "A pilot of 500 files.",
+  "tool": "check",
+  "input": {
+    "job": {
+      "space": "home-a",
+      "run": "20261227-transcode-0a1b2c",
+      "image": "sha256:abababababababababababababababababababababababababababababababab",
+      "kinds": [
+        "video",
+        "audio",
+        "image"
+      ],
+      "max_minutes": 600,
+      "max_files": 500
+    }
+  },
+  "expect": {
+    "output": {
+      "ok": true,
+      "shards": 1,
+      "says": "Makes lighter copies of video, audio, image files, leaving every source as it is, at most 500 files, within 600 minutes in 1 container(s), 10 container-hours at most"
+    }
+  }
+}

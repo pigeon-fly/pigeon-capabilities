@@ -1,0 +1,26 @@
+{
+  "summary": "A dry run of the videos, in four shards.",
+  "tool": "check",
+  "input": {
+    "job": {
+      "space": "home-a",
+      "run": "20261227-transcode-0a1b2c",
+      "image": "sha256:abababababababababababababababababababababababababababababababab",
+      "kinds": [
+        "video"
+      ],
+      "max_minutes": 600,
+      "max_files": 500,
+      "dry_run": true,
+      "shards": 4,
+      "max_size": 1000000000
+    }
+  },
+  "expect": {
+    "output": {
+      "ok": true,
+      "shards": 4,
+      "says": "Would make (dry run) lighter copies of video files, leaving every source as it is, at most 500 files, none over 1000000000 bytes, within 600 minutes"
+    }
+  }
+}

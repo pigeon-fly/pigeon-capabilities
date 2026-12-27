@@ -1,0 +1,26 @@
+[package]
+name = "pigeon-media-transcode"
+description = "Makes a lighter copy of each video, sound and picture the space holds, checks it, and records what it was made from."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+hex.workspace = true
+pigeon-content.workspace = true
+pigeon-content-renditions.workspace = true
+pigeon-kit.workspace = true
+pigeon-media.workspace = true
+pigeon-media-ffmpeg.workspace = true
+pigeon-media-images.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

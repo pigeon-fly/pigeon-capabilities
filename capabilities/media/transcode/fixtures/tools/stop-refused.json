@@ -1,0 +1,13 @@
+{
+  "summary": "A run id that is none.",
+  "tool": "stop",
+  "input": {
+    "space": "home-a",
+    "run": "Not a run"
+  },
+  "expect": {
+    "problems": [
+      "media.transcode.job"
+    ]
+  }
+}

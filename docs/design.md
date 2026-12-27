@@ -131,9 +131,10 @@ pigeon-capabilities/
 │   │
 │   ├── media/                          pictures, sound and video made lighter
 │   │   ├── core/                       pigeon-media               media (probes, recipes, pieces, when a rendition is verified)
-│   │   └── providers/
-│   │       ├── ffmpeg/                 pigeon-media-ffmpeg        media.ffmpeg (the FFmpeg commands, and their answers read)
-│   │       └── images/                 pigeon-media-images        media.images (the libvips commands, and their answers read)
+│   │   ├── providers/
+│   │   │   ├── ffmpeg/                 pigeon-media-ffmpeg        media.ffmpeg (the FFmpeg commands, and their answers read)
+│   │   │   └── images/                 pigeon-media-images        media.images (the libvips commands, and their answers read)
+│   │   └── transcode/                  pigeon-media-transcode     media.transcode (the job: a checked lighter copy of each media file)
 │   │
 │   ├── transfer/                       moving bytes to a space
 │   │   ├── core/                       pigeon-transfer            transfer (staged 1 MiB frames, multipart)

@@ -1,0 +1,6 @@
+# Newest first. The top entry equals the crate's version; a breaking entry names its migration
+# and moves MAJOR (MINOR below 1.0.0).
+
+[[entry]]
+version = "0.1.0"
+summary = "Made: the job (`JobSpec`, its shards), the run (`Transcode`: walk by SHA-256, look, probe, make, check, store, record; long videos in stored pieces that a later run takes up; a lost container costs only what was in it), its `Report`, the host contract (README), tool `check`, writes `start` (create, spend) and `stop` (update). No host runs it yet."

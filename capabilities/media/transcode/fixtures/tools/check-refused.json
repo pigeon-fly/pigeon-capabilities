@@ -1,0 +1,23 @@
+{
+  "summary": "An image by its tag, a kind that is not media, and no time.",
+  "tool": "check",
+  "input": {
+    "job": {
+      "space": "home-a",
+      "run": "20261227-transcode-0a1b2c",
+      "image": "media:latest",
+      "kinds": [
+        "document"
+      ],
+      "max_minutes": 0,
+      "max_files": 500
+    }
+  },
+  "expect": {
+    "problems": [
+      "media.transcode.job",
+      "media.transcode.job",
+      "media.transcode.job"
+    ]
+  }
+}

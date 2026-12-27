@@ -1,0 +1,23 @@
+{
+  "summary": "A stop is one subject: the run.",
+  "tool": "stop",
+  "input": {
+    "space": "home-a",
+    "run": "20261227-transcode-0a1b2c"
+  },
+  "expect": {
+    "output": {
+      "subjects": [
+        {
+          "to": {
+            "space": {
+              "id": "home-a"
+            },
+            "capability": "media.transcode",
+            "tool": "stop"
+          }
+        }
+      ]
+    }
+  }
+}

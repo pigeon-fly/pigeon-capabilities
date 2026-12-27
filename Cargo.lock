@@ -1059,7 +1059,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-kit-declare"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "pigeon-kit-address",
  "pigeon-kit-options",
@@ -1203,6 +1203,22 @@ dependencies = [
  "pigeon-kit",
  "pigeon-kit-testing",
  "pigeon-media",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-media-transcode"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pigeon-content",
+ "pigeon-content-renditions",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-media",
+ "pigeon-media-ffmpeg",
+ "pigeon-media-images",
  "serde",
  "serde_json",
 ]
