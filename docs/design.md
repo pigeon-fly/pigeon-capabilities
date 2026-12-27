@@ -130,7 +130,10 @@ pigeon-capabilities/
 │   │   └── renditions/                 pigeon-content-renditions  content.renditions (a source and its lighter rendition, tied both ways)
 │   │
 │   ├── media/                          pictures, sound and video made lighter
-│   │   └── core/                       pigeon-media               media (probes, recipes, pieces, when a rendition is verified)
+│   │   ├── core/                       pigeon-media               media (probes, recipes, pieces, when a rendition is verified)
+│   │   └── providers/
+│   │       ├── ffmpeg/                 pigeon-media-ffmpeg        media.ffmpeg (the FFmpeg commands, and their answers read)
+│   │       └── images/                 pigeon-media-images        media.images (the libvips commands, and their answers read)
 │   │
 │   ├── transfer/                       moving bytes to a space
 │   │   ├── core/                       pigeon-transfer            transfer (staged 1 MiB frames, multipart)

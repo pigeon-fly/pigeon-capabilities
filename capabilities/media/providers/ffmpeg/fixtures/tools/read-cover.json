@@ -1,0 +1,56 @@
+{
+  "summary": "A sound file with a cover: the cover is not a picture.",
+  "tool": "read",
+  "input": {
+    "kind": "audio",
+    "mime": "audio/mp4",
+    "size": 55559,
+    "answer": {
+      "streams": [
+        {
+          "codec_type": "audio",
+          "codec_name": "aac",
+          "avg_frame_rate": "0/0",
+          "r_frame_rate": "0/0",
+          "channels": 1,
+          "sample_rate": "44100",
+          "duration": "5.000000",
+          "disposition": {
+            "attached_pic": 0
+          }
+        },
+        {
+          "codec_type": "video",
+          "codec_name": "mjpeg",
+          "width": 300,
+          "height": 300,
+          "sample_aspect_ratio": "1:1",
+          "pix_fmt": "yuvj420p",
+          "avg_frame_rate": "0/0",
+          "r_frame_rate": "90000/1",
+          "duration": "5.000000",
+          "disposition": {
+            "attached_pic": 1
+          }
+        }
+      ],
+      "format": {
+        "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+        "duration": "5.000000"
+      }
+    }
+  },
+  "expect": {
+    "output": {
+      "kind": "audio",
+      "mime": "audio/mp4",
+      "size": 55559,
+      "duration_ms": 5000,
+      "sound": {
+        "codec": "aac",
+        "channels": 1,
+        "sample_rate": 44100
+      }
+    }
+  }
+}

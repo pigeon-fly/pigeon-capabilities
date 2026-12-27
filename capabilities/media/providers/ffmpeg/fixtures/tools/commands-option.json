@@ -1,0 +1,23 @@
+{
+  "summary": "A source that would read as an option.",
+  "tool": "commands",
+  "input": {
+    "probe": {
+      "kind": "audio",
+      "mime": "audio/mp4",
+      "size": 55559,
+      "duration_ms": 5000,
+      "sound": {
+        "codec": "aac",
+        "channels": 1,
+        "sample_rate": 44100
+      }
+    },
+    "source": "-version"
+  },
+  "expect": {
+    "problems": [
+      "media.ffmpeg.command"
+    ]
+  }
+}

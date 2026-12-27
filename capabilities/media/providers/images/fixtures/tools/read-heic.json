@@ -1,0 +1,25 @@
+{
+  "summary": "A HEIC photo.",
+  "tool": "read",
+  "input": {
+    "mime": "image/heic",
+    "size": 408535,
+    "answer": "width: 4032\nheight: 3024\nbands: 3\nformat: uchar\ncoding: none\ninterpretation: srgb\nxoffset: 0\nyoffset: 0\nxres: 1\nyres: 1\nvips-loader: heifload\nheif-primary: 0\nn-pages: 1\nheif-compression: hevc\nbits-per-sample: 8\n"
+  },
+  "expect": {
+    "output": {
+      "kind": "image",
+      "mime": "image/heic",
+      "size": 408535,
+      "picture": {
+        "codec": "hevc",
+        "width": 4032,
+        "height": 3024,
+        "rotation": 0,
+        "bit_depth": 8,
+        "hdr": false,
+        "animated": false
+      }
+    }
+  }
+}

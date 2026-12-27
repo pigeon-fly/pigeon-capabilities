@@ -126,6 +126,8 @@ pigeon-content-manifest = { path = "capabilities/content/manifest" }
 pigeon-content-dehydrate = { path = "capabilities/content/dehydrate" }
 pigeon-content-renditions = { path = "capabilities/content/renditions" }
 pigeon-media = { path = "capabilities/media/core" }
+pigeon-media-ffmpeg = { path = "capabilities/media/providers/ffmpeg" }
+pigeon-media-images = { path = "capabilities/media/providers/images" }
 pigeon-transfer = { path = "capabilities/transfer/core" }
 pigeon-transfer-multipart = { path = "capabilities/transfer/multipart" }
 pigeon-transfer-signing = { path = "capabilities/transfer/signing" }

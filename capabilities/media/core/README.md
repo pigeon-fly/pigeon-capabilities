@@ -17,7 +17,8 @@ and encodes, and a job drives it.
   recipe that changes needs a new version.
 - `choose` goes by the streams, not the sniffed type: a voice memo in an MP4 is sound.
 - `frame` never enlarges, keeps a video's way up, and halves a high rate (59.94 to 29.97), so
-  every frame is one of the source's.
+  every frame is one of the source's. The rate is then the usual one it is nearest to, or 30 when
+  it varies, as a phone's does.
 - `pieces` start on keyframes and are **counted in frames**: at 29.97 no whole second ends on
   one. Joined pieces gave, frame for frame, what one whole encode gave (FFmpeg 6.1, at 25, 29.97
   and 59.94). A piece is about a minute, and its most bytes fit one request from a container.

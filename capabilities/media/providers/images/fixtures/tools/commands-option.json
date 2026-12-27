@@ -1,0 +1,12 @@
+{
+  "summary": "A path with a loader option in it.",
+  "tool": "commands",
+  "input": {
+    "source": "/work/source[shrink=8]"
+  },
+  "expect": {
+    "problems": [
+      "media.images.command"
+    ]
+  }
+}

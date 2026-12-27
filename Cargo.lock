@@ -1184,6 +1184,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-media-ffmpeg"
+version = "0.1.0"
+dependencies = [
+ "pigeon-content",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-media",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-media-images"
+version = "0.1.0"
+dependencies = [
+ "pigeon-content",
+ "pigeon-kit",
+ "pigeon-kit-testing",
+ "pigeon-media",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-models"
 version = "0.1.0"
 dependencies = [

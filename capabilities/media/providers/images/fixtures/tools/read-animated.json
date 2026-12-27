@@ -1,0 +1,25 @@
+{
+  "summary": "A GIF of ten frames.",
+  "tool": "read",
+  "input": {
+    "mime": "image/gif",
+    "size": 61730,
+    "answer": "width: 320\nheight: 240\nbands: 4\nformat: uchar\ncoding: none\ninterpretation: srgb\nxoffset: 0\nyoffset: 0\nxres: 1\nyres: 1\nvips-loader: gifload\nn-pages: 10\nloop: 0\ndelay: 100 100 100 100 100 100 100 100 100 100 \nbits-per-sample: 8\npalette: 1\n"
+  },
+  "expect": {
+    "output": {
+      "kind": "image",
+      "mime": "image/gif",
+      "size": 61730,
+      "picture": {
+        "codec": "gif",
+        "width": 320,
+        "height": 240,
+        "rotation": 0,
+        "bit_depth": 8,
+        "hdr": false,
+        "animated": true
+      }
+    }
+  }
+}

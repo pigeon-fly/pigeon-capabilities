@@ -1,0 +1,22 @@
+[package]
+name = "pigeon-media-images"
+description = "The libvips commands that read and shrink pictures, and what their answers say."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pigeon-content.workspace = true
+pigeon-kit.workspace = true
+pigeon-media.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pigeon-kit-testing.workspace = true
+
+[lints]
+workspace = true

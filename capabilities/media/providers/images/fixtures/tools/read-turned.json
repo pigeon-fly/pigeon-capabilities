@@ -1,0 +1,25 @@
+{
+  "summary": "A JPEG whose EXIF says it stands on its side.",
+  "tool": "read",
+  "input": {
+    "mime": "image/jpeg",
+    "size": 262655,
+    "answer": "width: 3000\nheight: 2000\nbands: 3\nformat: uchar\ncoding: none\ninterpretation: srgb\nxoffset: 0\nyoffset: 0\nxres: 1\nyres: 1\nvips-loader: jpegload\njpeg-multiscan: 0\njpeg-chroma-subsample: 4:2:0\nexif-data: 186 bytes of binary data\nresolution-unit: in\nexif-ifd0-Orientation: 1 (Top-left, Short, 1 components, 2 bytes)\nexif-ifd0-XResolution: 25400/1000 (25.400, Rational, 1 components, 8 bytes)\nexif-ifd0-YResolution: 25400/1000 (25.400, Rational, 1 components, 8 bytes)\nexif-ifd0-ResolutionUnit: 2 (Inch, Short, 1 components, 2 bytes)\nexif-ifd0-YCbCrPositioning: 1 (Centered, Short, 1 components, 2 bytes)\nexif-ifd2-ExifVersion: Exif Version 2.1 (Exif Version 2.1, Undefined, 4 components, 4 bytes)\nexif-ifd2-ComponentsConfiguration: Y Cb Cr - (Y Cb Cr -, Undefined, 4 components, 4 bytes)\nexif-ifd2-FlashpixVersion: FlashPix Version 1.0 (FlashPix Version 1.0, Undefined, 4 components, 4 bytes)\nexif-ifd2-ColorSpace: 65535 (Uncalibrated, Short, 1 components, 2 bytes)\nexif-ifd2-PixelXDimension: 3000 (3000, Long, 1 components, 4 bytes)\nexif-ifd2-PixelYDimension: 2000 (2000, Long, 1 components, 4 bytes)\norientation: 6\n"
+  },
+  "expect": {
+    "output": {
+      "kind": "image",
+      "mime": "image/jpeg",
+      "size": 262655,
+      "picture": {
+        "codec": "jpeg",
+        "width": 3000,
+        "height": 2000,
+        "rotation": 90,
+        "bit_depth": 8,
+        "hdr": false,
+        "animated": false
+      }
+    }
+  }
+}

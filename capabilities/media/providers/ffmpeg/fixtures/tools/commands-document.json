@@ -1,0 +1,17 @@
+{
+  "summary": "A document has no command.",
+  "tool": "commands",
+  "input": {
+    "probe": {
+      "kind": "document",
+      "mime": "application/pdf",
+      "size": 9
+    },
+    "source": "http://media.internal/source"
+  },
+  "expect": {
+    "output": {
+      "commands": []
+    }
+  }
+}

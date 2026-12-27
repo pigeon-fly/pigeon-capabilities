@@ -1,0 +1,52 @@
+{
+  "summary": "Pixels that are not square: 720 of them show as 853.",
+  "tool": "read",
+  "input": {
+    "kind": "video",
+    "mime": "video/mp4",
+    "size": 409933,
+    "answer": {
+      "streams": [
+        {
+          "codec_type": "video",
+          "codec_name": "h264",
+          "width": 720,
+          "height": 480,
+          "sample_aspect_ratio": "32:27",
+          "pix_fmt": "yuv420p",
+          "avg_frame_rate": "30000/1001",
+          "r_frame_rate": "30000/1001",
+          "duration": "3.003000",
+          "disposition": {
+            "attached_pic": 0
+          }
+        }
+      ],
+      "format": {
+        "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+        "duration": "3.003000"
+      }
+    }
+  },
+  "expect": {
+    "output": {
+      "kind": "video",
+      "mime": "video/mp4",
+      "size": 409933,
+      "duration_ms": 3003,
+      "picture": {
+        "codec": "h264",
+        "width": 853,
+        "height": 480,
+        "rotation": 0,
+        "bit_depth": 8,
+        "hdr": false,
+        "animated": false,
+        "rate": {
+          "num": 30000,
+          "den": 1001
+        }
+      }
+    }
+  }
+}

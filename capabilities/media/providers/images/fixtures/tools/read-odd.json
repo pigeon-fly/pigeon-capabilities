@@ -1,0 +1,14 @@
+{
+  "summary": "An answer that is not a header.",
+  "tool": "read",
+  "input": {
+    "mime": "image/jpeg",
+    "size": 1,
+    "answer": "not a known file format"
+  },
+  "expect": {
+    "problems": [
+      "media.images.answer"
+    ]
+  }
+}

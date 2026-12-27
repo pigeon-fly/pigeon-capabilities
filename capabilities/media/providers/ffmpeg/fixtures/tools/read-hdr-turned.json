@@ -1,0 +1,77 @@
+{
+  "summary": "A phone video: HEVC, HDR, 59.94 frames a second, lying on its side.",
+  "tool": "read",
+  "input": {
+    "kind": "video",
+    "mime": "video/quicktime",
+    "size": 29629652,
+    "answer": {
+      "streams": [
+        {
+          "codec_type": "video",
+          "codec_name": "hevc",
+          "width": 1920,
+          "height": 1080,
+          "sample_aspect_ratio": "1:1",
+          "pix_fmt": "yuv420p10le",
+          "color_transfer": "arib-std-b67",
+          "avg_frame_rate": "60000/1001",
+          "r_frame_rate": "60000/1001",
+          "duration": "70.003267",
+          "disposition": {
+            "attached_pic": 0
+          },
+          "side_data_list": [
+            {
+              "side_data_type": "Display Matrix",
+              "displaymatrix": "\n00000000:            0      -65536           0\n00000001:        65536           0           0\n00000002:            0           0  1073741824\n",
+              "rotation": 90
+            }
+          ]
+        },
+        {
+          "codec_type": "audio",
+          "codec_name": "aac",
+          "avg_frame_rate": "0/0",
+          "r_frame_rate": "0/0",
+          "channels": 1,
+          "sample_rate": "48000",
+          "duration": "70.000000",
+          "disposition": {
+            "attached_pic": 0
+          }
+        }
+      ],
+      "format": {
+        "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+        "duration": "70.003267"
+      }
+    }
+  },
+  "expect": {
+    "output": {
+      "kind": "video",
+      "mime": "video/quicktime",
+      "size": 29629652,
+      "duration_ms": 70003,
+      "picture": {
+        "codec": "hevc",
+        "width": 1920,
+        "height": 1080,
+        "rotation": 270,
+        "bit_depth": 10,
+        "hdr": true,
+        "animated": false,
+        "rate": {
+          "num": 60000,
+          "den": 1001
+        }
+      },
+      "sound": {
+        "codec": "aac",
+        "channels": 1,
+        "sample_rate": 48000
+      }
+    }
+  }
+}

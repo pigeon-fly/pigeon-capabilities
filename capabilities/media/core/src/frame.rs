@@ -57,28 +57,52 @@ fn fit(width: u32, height: u32, r: &VideoRecipe) -> (u32, u32) {
     (even(width, by, over), even(height, by, over))
 }
 
-/// The rate halved until it is within `max` (60 to 30, 59.94 to 29.97, 50 to 25): every kept
-/// frame is then a frame of the source. `max` itself when it is not known, or when halving
-/// would leave too few.
+/// The usual rate nearest to `num/den`, within a five-hundredth of it: a whole number of frames
+/// a second up to `max`, or one of them slowed by 1000/1001, as television has it.
+fn usual(num: u64, den: u64, max: u32) -> Option<Rate> {
+    let (num, den) = (u128::from(num), u128::from(den));
+    (1..=max)
+        .flat_map(|n| {
+            [
+                Rate { num: n, den: 1 },
+                Rate {
+                    num: n * 1000,
+                    den: 1001,
+                },
+            ]
+        })
+        .map(|r| {
+            // How far apart they are, in parts of a million of the rate asked.
+            let (a, b) = (u128::from(r.num) * den, num * u128::from(r.den));
+            (a.abs_diff(b) * 1_000_000 / b.max(1), r)
+        })
+        .filter(|(off, _)| *off <= 2000)
+        .min_by_key(|(off, _)| *off)
+        .map(|(_, r)| r)
+}
+
+/// The rate halved until it is within `max` (60 to 30, 59.94 to 29.97, 50 to 25), so every kept
+/// frame is one of the source's, and then the usual rate it is nearest to. `max` when there is
+/// none: the rate is not known, it varies (a phone's average of 25.6), or halving would leave
+/// too few.
 fn slow(rate: Option<Rate>, max: u32) -> Rate {
     let whole = Rate { num: max, den: 1 };
     let Some(r) = rate.filter(|r| r.num > 0 && r.den > 0) else {
         return whole;
     };
-    let within = |num: u64, den: u64, max: u32| num <= u64::from(max) * den;
     let (num, mut den) = (u64::from(r.num), u64::from(r.den));
-    if within(num, den, max) {
-        return r;
-    }
-    while !within(num, den, max) {
+    let most = u64::from(max);
+    let mut halved = false;
+    // A five-hundredth over is still within: a phone's 30 may average 30.01.
+    while num * 500 > most * den * 501 {
         den *= 2;
+        halved = true;
     }
-    let halved = u32::try_from(den).ok().map(|den| Rate { num: r.num, den });
-    match halved {
-        // Below two thirds of the most, a drop would show.
-        Some(h) if num * 3 >= u64::from(max) * 2 * den => h,
-        _ => whole,
+    // Below two thirds of the most, a drop would show.
+    if halved && num * 3 < most * 2 * den {
+        return whole;
     }
+    usual(num, den, max).unwrap_or(whole)
 }
 
 /// The frame `picture` is made in.
@@ -165,18 +189,25 @@ mod tests {
     }
 
     #[test]
-    fn rates_are_halved_not_resampled() {
+    fn rates_are_halved_and_then_a_usual_one() {
         for ((num, den), want, key) in [
             ((30, 1), (30, 1), 60),
-            ((60, 1), (60, 2), 60),
-            ((60000, 1001), (60000, 2002), 60),
+            ((60, 1), (30, 1), 60),
+            ((60000, 1001), (30000, 1001), 60),
             ((30000, 1001), (30000, 1001), 60),
-            ((50, 1), (50, 2), 50),
+            ((50, 1), (25, 1), 50),
             ((24000, 1001), (24000, 1001), 48),
-            ((240, 1), (240, 8), 60),
-            // 35 halved would be 17.5.
+            ((240, 1), (30, 1), 60),
+            ((10, 1), (10, 1), 20),
+            // Phones: an average near a usual rate, over it, and one that varies.
+            ((299_800, 10_000), (30000, 1001), 60),
+            ((30_020, 1000), (30, 1), 60),
+            ((49_890, 1949), (30, 1), 60),
+            // 35 and 36 halved would drop too many.
             ((35, 1), (30, 1), 60),
-            ((1, 2), (1, 2), 1),
+            ((36, 1), (30, 1), 60),
+            ((1, 2), (30, 1), 60),
+            ((u32::MAX, 1), (30, 1), 60),
         ] {
             let f = frame(&picture(1920, 1080, 0, num, den), &recipe());
             assert_eq!((f.rate.num, f.rate.den), want, "{num}/{den}");

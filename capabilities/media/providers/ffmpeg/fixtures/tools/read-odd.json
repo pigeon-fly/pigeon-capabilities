@@ -1,0 +1,17 @@
+{
+  "summary": "An answer of another shape.",
+  "tool": "read",
+  "input": {
+    "kind": "video",
+    "mime": "video/mp4",
+    "size": 10,
+    "answer": {
+      "streams": "none"
+    }
+  },
+  "expect": {
+    "problems": [
+      "media.ffmpeg.answer"
+    ]
+  }
+}

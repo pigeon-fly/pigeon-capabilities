@@ -1,0 +1,17 @@
+{
+  "summary": "A file ffprobe finds nothing in: no picture and no sound.",
+  "tool": "read",
+  "input": {
+    "kind": "video",
+    "mime": "video/mp4",
+    "size": 10,
+    "answer": {}
+  },
+  "expect": {
+    "output": {
+      "kind": "video",
+      "mime": "video/mp4",
+      "size": 10
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "summary": "A voice memo.",
+  "tool": "commands",
+  "input": {
+    "probe": {
+      "duration_ms": 5000,
+      "kind": "audio",
+      "mime": "audio/mp4",
+      "size": 55559,
+      "sound": {
+        "channels": 1,
+        "codec": "aac",
+        "sample_rate": 44100
+      }
+    },
+    "source": "http://media.internal/source"
+  },
+  "expect": {
+    "output": {
+      "commands": [
+        [
+          "ffmpeg",
+          "-nostdin",
+          "-hide_banner",
+          "-v",
+          "error",
+          "-y",
+          "-protocol_whitelist",
+          "file,http,tcp",
+          "-i",
+          "http://media.internal/source",
+          "-map",
+          "0:a:0",
+          "-vn",
+          "-c:a",
+          "libopus",
+          "-b:a",
+          "48k",
+          "-ac",
+          "1",
+          "-ar",
+          "48000",
+          "-threads",
+          "1",
+          "-map_metadata",
+          "-1",
+          "-map_chapters",
+          "-1",
+          "-flags:a",
+          "+bitexact",
+          "-fflags",
+          "+bitexact",
+          "-f",
+          "ogg",
+          "/work/out.ogg"
+        ]
+      ]
+    }
+  }
+}

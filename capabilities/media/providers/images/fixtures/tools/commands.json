@@ -1,0 +1,38 @@
+{
+  "summary": "The three commands of a picture.",
+  "tool": "commands",
+  "input": {
+    "source": "/work/source"
+  },
+  "expect": {
+    "output": {
+      "commands": [
+        [
+          "vipsheader",
+          "-a",
+          "/work/source"
+        ],
+        [
+          "vipsthumbnail",
+          "/work/source",
+          "--size",
+          "2560x2560>",
+          "--export-profile",
+          "srgb",
+          "--output",
+          "/work/out.webp[Q=82,strip]"
+        ],
+        [
+          "vipsthumbnail",
+          "/work/source",
+          "--size",
+          "2560x2560>",
+          "--export-profile",
+          "srgb",
+          "--output",
+          "/work/reference.png[compression=1,strip]"
+        ]
+      ]
+    }
+  }
+}
