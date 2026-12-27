@@ -25,7 +25,11 @@ capability dropped):
   whole runs of it gave the same bytes. The piece length is part of the recipe too.
 - It stops at once on `SIGTERM`.
 
+- **An exit is not a stored output.** ffmpeg can end before its `PUT` is answered. The Worker
+  must wait for its own record of the put. A put cut short, by killing the tool or the
+  container, was never kept as whole.
+
 Not shown yet, and only a deployed container can: that Cloudflare's outbound handler passes
 `Range` and streams bodies (its documentation does not say), its speed, and what a stopped host
 looks like to the Durable Object. One request body to the handler is at most 100 MiB, so a
-piece's output must stay below that.
+piece's output must stay below that. `trial/` is the Worker that finds out.

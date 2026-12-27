@@ -1,0 +1,18 @@
+{
+  "$schema": "https://unpkg.com/wrangler@4.177.0/config-schema.json",
+  "name": "pigeon-container-trial",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "containers": [
+    {
+      "class_name": "Trial",
+      "scheduling_policy": "durable_object",
+      "images": { "tools": { "dockerfile": "../Dockerfile" } }
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "TRIAL", "class_name": "Trial" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Trial"] }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "pigeon-container-trial" }]
+}
