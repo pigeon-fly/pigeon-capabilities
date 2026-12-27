@@ -79,6 +79,11 @@ pub const WRITES: &[(&str, &str, Effect)] = &[
         "Undo a dehydrate: show the blobs again, reading purged ones back from B2",
         Effect::Update,
     ),
+    (
+        "shorten",
+        "Shorten the grace of dehydrated blobs' tombstones to the policy's, so a purge may remove their bytes sooner",
+        Effect::Purge,
+    ),
 ];
 
 /// What `content.dehydrate` is: its tools, writes and problem codes.
@@ -133,7 +138,7 @@ pub fn declaration() -> Declaration {
 #[serde(deny_unknown_fields)]
 pub struct RunChange {
     pub run: String,
-    /// `verify`, `lock`, `tombstone`, `purge` or `restore`.
+    /// `verify`, `lock`, `tombstone`, `purge`, `restore` or `shorten` (0.1.1).
     pub mode: String,
     pub sources: SourceMap,
     pub policy: Policy,
@@ -311,7 +316,7 @@ impl Pure for Dehydrate {
                     "tombstones": tombstones(env, &a.change, &a.approval, fresh.as_ref())?
                 }))
             }
-            "verify" | "lock" => {
+            "verify" | "lock" | "shorten" => {
                 let a: RunArgs = args(input)?;
                 if a.change.mode != tool {
                     return Err(Problems::one(
@@ -386,5 +391,7 @@ mod tests {
         assert_eq!(effects("tombstone"), Some((vec![Effect::Delete], true)));
         assert_eq!(effects("purge"), Some((vec![Effect::Purge], true)));
         assert_eq!(effects("restore"), Some((vec![Effect::Update], false)));
+        // Shortening a grace brings a purge sooner: destructive, never a delegate's.
+        assert_eq!(effects("shorten"), Some((vec![Effect::Purge], true)));
     }
 }

@@ -494,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-dehydrate"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "hex",
  "pigeon-buckets-s3",
@@ -748,7 +748,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-content-dehydrate"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "pigeon-content",
@@ -1460,7 +1460,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "base64",
  "hex",

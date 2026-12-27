@@ -34,6 +34,7 @@ pub const MODE_WRITES: &[&str] = &[
     "content.dehydrate.tombstone",
     "content.dehydrate.purge",
     "content.dehydrate.restore",
+    "content.dehydrate.shorten",
 ];
 
 /// The selection, read: refused with what is wrong (or that there is none).

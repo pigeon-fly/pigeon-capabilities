@@ -28,6 +28,9 @@
 //! - **restore**: no B2 request: an open dehydrate tombstone is restored; a purged one's B2
 //!   location goes to [`Report::hydrate`] for a `buckets.hydrate` run of those keys, and once
 //!   the index says the bytes are back (`stored`), its tombstone is closed `restored`.
+//! - **shorten** (0.1.2): no B2 request: an open dehydrate tombstone is made purgeable from
+//!   the policy's grace after it was written, when that is sooner than it was (never later);
+//!   its mark is left as it is.
 //!
 //! A dry run reads and judges and writes nothing (no lock, mark, tombstone or delete).
 //!
@@ -388,6 +391,14 @@ pub struct Counts {
     /// A restore's: blobs no dehydrate tombstoned.
     #[serde(skip_serializing_if = "is_zero64")]
     pub not_dehydrated: u64,
+    /// A shorten's (0.1.2): open dehydrate tombstones made purgeable sooner, and their bytes;
+    /// those already purgeable within the grace, left as they were.
+    #[serde(skip_serializing_if = "is_zero64")]
+    pub shortened: u64,
+    #[serde(skip_serializing_if = "is_zero64")]
+    pub shortened_bytes: u64,
+    #[serde(skip_serializing_if = "is_zero64")]
+    pub already_short: u64,
     /// A dry run's: what a run would do.
     #[serde(skip_serializing_if = "is_zero64")]
     pub would_lock: u64,
@@ -397,6 +408,8 @@ pub struct Counts {
     pub would_purge: u64,
     #[serde(skip_serializing_if = "is_zero64")]
     pub would_restore: u64,
+    #[serde(skip_serializing_if = "is_zero64")]
+    pub would_shorten: u64,
     #[serde(skip_serializing_if = "is_zero64")]
     pub failed: u64,
     #[serde(skip_serializing_if = "is_zero64")]
@@ -516,6 +529,8 @@ pub enum Tally {
         detail: String,
     },
     Restored,
+    /// A tombstone's grace shortened (0.1.2).
+    Shortened,
     /// Nothing more to count (an inventory's, counted when judged).
     Counted,
 }
@@ -620,7 +635,7 @@ fn said(problems: &Problems) -> String {
 impl Dehydrate {
     /// A run of `job`, not yet started. The host checks the job first ([`JobSpec::check`]).
     pub fn new(job: JobSpec) -> Self {
-        let phase = if job.mode == Mode::Restore {
+        let phase = if matches!(job.mode, Mode::Restore | Mode::Shorten) {
             Phase::Walking
         } else {
             Phase::MailRefs
@@ -898,6 +913,9 @@ impl Dehydrate {
         if mode == Mode::Restore {
             return self.restore_row(env, row);
         }
+        if mode == Mode::Shorten {
+            return self.shorten_row(row);
+        }
         if row.blob.purged() {
             self.counts.gone += 1;
             return self.decided(&row.blob.sha256);
@@ -1091,6 +1109,42 @@ impl Dehydrate {
         });
     }
 
+    /// A shorten's blob (0.1.2): its open dehydrate tombstone purgeable from the policy's grace
+    /// after it was written, when that is sooner than it was; never later. No B2 request.
+    fn shorten_row(&mut self, row: Indexed) {
+        let open = row
+            .blob
+            .tombstones
+            .iter()
+            .find(|t| t.reason == DEHYDRATED && t.state == State::Open)
+            .cloned();
+        let Some(mut t) = open else {
+            self.counts.not_tombstoned += 1;
+            return self.decided(&row.blob.sha256);
+        };
+        let grace = i64::try_from(self.job.policy.grace_ms()).unwrap_or(i64::MAX);
+        let after = t.at_ms.saturating_add(grace);
+        if after >= t.purge_after_ms {
+            self.counts.already_short += 1;
+            return self.decided(&row.blob.sha256);
+        }
+        t.purge_after_ms = after;
+        let mut writes = VecDeque::new();
+        if !self.job.dry_run {
+            writes.push_back(Ask::Tombstone { tombstone: t });
+        }
+        self.put_in_hand(Work {
+            row,
+            target: None,
+            stage: Stage::Write,
+            found: None,
+            evidence: None,
+            writes,
+            tally: Some(Tally::Shortened),
+            paced: false,
+        });
+    }
+
     fn decided(&mut self, sha256: &str) {
         self.after = Some(sha256.to_owned());
     }
@@ -1190,6 +1244,14 @@ impl Dehydrate {
                     c.would_restore += 1;
                 } else {
                     c.restored += 1;
+                }
+            }
+            Tally::Shortened => {
+                if dry {
+                    c.would_shorten += 1;
+                } else {
+                    c.shortened += 1;
+                    c.shortened_bytes = c.shortened_bytes.saturating_add(size);
                 }
             }
             Tally::Counted => {}
@@ -1361,6 +1423,7 @@ impl Dehydrate {
             }
             Mode::Lock | Mode::Tombstone => self.against_mark(env, w, &f),
             Mode::Restore => self.fail_blob(env, "a restore asks B2 nothing".into()),
+            Mode::Shorten => self.fail_blob(env, "a shorten asks B2 nothing".into()),
         }
     }
 

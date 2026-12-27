@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.2"
+summary = "`Mode::Shorten`: an open dehydrate tombstone made purgeable from the policy's `grace_days` after it was written, when that is sooner than it was (never later); no B2 request, no mark changed. Counted `shortened` (`shortened_bytes`), `already_short`, a dry run's `would_shorten`; `not_tombstoned` for a blob with no open dehydrate tombstone. A tombstone keeps the purge date its grace gave it when written, so lowering `grace_days` alone reached only later tombstones."
+
+[[entry]]
 version = "0.1.1"
 summary = "The selection's options (`options`, declared, so the catalogue checks them): `sources` (the source map's rules, each with its B2 bucket's `region`), `keys` (each B2 account's read key and lock key as Worker secrets `${NAME}`, nested so the host never fills them), `require`, `min_lock_days`, `grace_days`, `max_minutes`; `selected` reads them into a `SourceMap`, each account's region and keys (`AccountKeys`) and a `Policy`, refusing a key named twice, half a lock key, an account with no keys row or two regions. Additive."
 

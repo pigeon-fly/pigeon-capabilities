@@ -643,3 +643,53 @@ fn a_tombstoned_blob_keeps_its_state_and_its_lock_can_be_lengthened() {
     let r = f.run(with(Mode::Purge));
     assert_eq!(r.counts.purged, 1, "{r:?}");
 }
+
+#[test]
+fn a_shorten_brings_the_purge_forward_and_never_back() {
+    let mut f = Fake::new(&["a.jpg", "b.jpg"]);
+    lock_all(&mut f, 120);
+    tombstone_all(&mut f);
+    let after = |f: &Fake, days: i64| {
+        f.tombstones
+            .iter()
+            .all(|t| t.purge_after_ms == t.at_ms + days * DAY_MS)
+    };
+    assert!(after(&f, 7));
+    // A day on, a purge is refused within the 7 days' grace.
+    f.now_ms += DAY_MS + 1;
+    assert_eq!(f.run(with(Mode::Purge)).counts.not_yet, 2);
+
+    // A dry run counts, writes nothing.
+    let mut j = with(Mode::Shorten);
+    j.policy.grace_days = 1;
+    j.dry_run = true;
+    let heads = f.asked("head");
+    let r = f.run(j.clone());
+    assert_eq!(r.counts.would_shorten, 2, "{:?}", r.counts);
+    assert!(after(&f, 7));
+
+    // The grace lowered to a day: each purgeable a day after it was written; no B2 request,
+    // the marks left as they were.
+    j.dry_run = false;
+    let r = f.run(j.clone());
+    assert_eq!(r.ending, Ending::Done, "{r:?}");
+    assert_eq!(r.counts.shortened, 2, "{:?}", r.counts);
+    assert_eq!(f.asked("head"), heads, "a shorten asks B2 nothing");
+    assert!(after(&f, 1));
+    assert!(f.tombstones.iter().all(|t| t.state == State::Open));
+    assert_eq!(f.marks[&sha("a.jpg")].state, MarkState::Tombstoned);
+
+    // Never later: a longer grace leaves them, as does the same one again.
+    let mut longer = j.clone();
+    longer.policy.grace_days = 30;
+    let r = f.run(longer);
+    assert_eq!((r.counts.shortened, r.counts.already_short), (0, 2));
+    assert!(after(&f, 1));
+
+    // And the purge now goes on, on fresh evidence as ever.
+    let r = f.run(with(Mode::Purge));
+    assert_eq!(r.counts.purged, 2, "{:?}", r.counts);
+    // A purged or restored tombstone is not one to shorten.
+    let r = f.run(j);
+    assert_eq!((r.counts.shortened, r.counts.not_tombstoned), (0, 2));
+}

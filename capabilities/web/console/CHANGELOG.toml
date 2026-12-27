@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.12.3"
+summary = "The Dehydrate view's modes take `shorten` (between tombstone and purge); after a shorten the view proposes a purge next."
+
+[[entry]]
 version = "0.12.2"
 summary = "`RetryAsk::part` (from 1; none is the first): a retry of more than `buckets.hydrate::MAX_KEYS` keys proposes one part a request, the answer saying how many `parts`. The run view's Retry failed and Pull missing ask for each part in turn."
 

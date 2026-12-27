@@ -50,6 +50,7 @@ pub const MODES: &[&str] = &[
     "verify",
     "lock",
     "tombstone",
+    "shorten",
     "purge",
     "restore",
 ];
@@ -480,7 +481,7 @@ pub fn next_mode(mode: &str, dry_run: bool) -> Option<&'static str> {
         "inventory" => Some("verify"),
         "verify" => Some("lock"),
         "lock" => Some("tombstone"),
-        "tombstone" => Some("purge"),
+        "tombstone" | "shorten" => Some("purge"),
         _ => None,
     }
 }

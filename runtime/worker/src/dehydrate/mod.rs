@@ -1038,6 +1038,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                     Mode::Tombstone => "tombstone",
                     Mode::Purge => "purge",
                     Mode::Restore => "restore",
+                    Mode::Shorten => "shorten the grace of",
                 }
             )
         } else {

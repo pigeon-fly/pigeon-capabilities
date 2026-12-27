@@ -4,7 +4,7 @@
 //! `content.dehydrate.<mode>` write with the passkey. Everything goes through the console with
 //! the proposer key:
 //!
-//! - `start --mode <inventory|verify|lock|tombstone|purge|restore> [--dry-run] [--shards N]
+//! - `start --mode <inventory|verify|lock|tombstone|shorten|purge|restore> [--dry-run] [--shards N]
 //!   [--minutes M] [--max-reads N] [--max-bytes B] [--only FILE] --reason R [--yes]`: the job
 //!   made from the record's selection (`runtime.transport::dehydrates`, as the console checks
 //!   it), printed with what it does, then proposed with its mode's write.
@@ -171,6 +171,15 @@ pub fn run_line(v: &Value) -> String {
         n(f, "failed"),
         n(f, "throttled"),
     );
+    for (name, what) in [
+        ("shortened", "shortened"),
+        ("already_short", "already within the grace"),
+        ("would_shorten", "would be shortened"),
+    ] {
+        if n(f, name) > 0 {
+            line.push_str(&format!(", {} {what}", n(f, name)));
+        }
+    }
     if let Some(e) = v["error"].as_str() {
         line.push_str(&format!("\n    {e}"));
     }

@@ -36,6 +36,10 @@ pub enum Mode {
     Purge,
     /// Undo: reopen tombstones not purged; name the B2 keys of purged blobs for a hydrate.
     Restore,
+    /// Bring open dehydrate tombstones' purge forward to the policy's grace after each was
+    /// written (0.1.2), never later than it was: after the owner lowers `grace_days`, the
+    /// tombstones already written take it too. Asks B2 nothing and changes no mark.
+    Shorten,
 }
 
 impl Mode {
@@ -49,6 +53,7 @@ impl Mode {
             Mode::Tombstone => "tombstone",
             Mode::Purge => "purge",
             Mode::Restore => "restore",
+            Mode::Shorten => "shorten",
         }
     }
 
@@ -59,7 +64,7 @@ impl Mode {
 
     /// Whether it asks B2 anything.
     pub fn heads(self) -> bool {
-        !matches!(self, Mode::Restore)
+        !matches!(self, Mode::Restore | Mode::Shorten)
     }
 }
 

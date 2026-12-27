@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.22.4"
+summary = "Runtime 0.22.4: `pigeon dehydrate start --mode shorten` proposes a shorten with its `content.dehydrate.shorten` write; `dehydrate status` prints `shortened`, `already within the grace` and a dry run's `would be shortened` when there are any."
+
+[[entry]]
 version = "0.22.3"
 summary = "Runtime 0.22.3: `pigeon hydrate start --missing` names the space's imported buckets (`[buckets] imported`, as `r2:<space>`) in the job's `seen_in`, so a key hydrated from Super Slurper's copy is not counted missing. Built with `buckets.hydrate` 0.5.7."
 

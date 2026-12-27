@@ -377,6 +377,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   counts the sightings of the buckets its job's `seen_in` names, which `pigeon hydrate start
   --missing` fills with the space's imported buckets: a space hydrated from Super Slurper's copy
   holds its sightings there, none at the source (`buckets.hydrate` 0.5.7).
+- 0.22.4 plans from 0.19.0 through 0.22.3 and itself (no planning change). A dehydrate
+  `shorten` run brings open dehydrate tombstones' purge forward to the selection's `grace_days`
+  after each was written, never later, asking B2 nothing; its write `content.dehydrate.shorten`
+  is destructive (`buckets.dehydrate` 0.1.2, `content.dehydrate` 0.1.1).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -471,3 +475,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.22.1 | `sha256:cf1076622c7f91ee98437fbee043c3d02da22830081068e686ca357a2d83d7e0` |
 | 0.22.2 | `sha256:c18e46553a9ca65970b1eb0306974adc55d62a7660f5c7909c080e4e75bc90b2` |
 | 0.22.3 | `sha256:59ef8640dbc9e0e1610d08b01f42345ee0d5dc834b0993d723c8ee74d067c332` |
+| 0.22.4 | `sha256:f06ad87febed121b0cdea14294712d508b35f45188c06f6647d21f2ff40a1ca7` |

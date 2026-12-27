@@ -669,6 +669,53 @@ fn a_blob_is_dehydrated_purged_and_restored_and_mail_keeps_its_own() {
     assert_eq!(w.b2.sent(&format!("POST {S3}")), 0);
 }
 
+/// A shorten (0.22.4): with the selection's grace lowered to a day, the open tombstones
+/// become purgeable a day after they were written, and the purge goes on then; B2 is asked
+/// nothing.
+#[test]
+fn a_shorten_lets_a_purge_go_on_after_the_lower_grace() {
+    let mut w = World::new(90);
+    let a_key = key_of(&w.blobs.a);
+    for mode in ["verify", "lock", "tombstone"] {
+        let (k, s) = w.dehydrate(mode);
+        assert_eq!(k.status, "done", "{mode}: {:?}", s.problems);
+    }
+    w.later(DAY + 1);
+    let (_, s) = w.dehydrate("purge");
+    assert_eq!(s.counts.not_yet, 1, "{:?}", s.counts);
+
+    // The owner lowers the grace to a day: the record a run takes its policy from.
+    let lower = RECORD.replace(
+        "[capabilities.\"buckets.dehydrate\"]\npin = \"^0.1\"\n",
+        "[capabilities.\"buckets.dehydrate\"]\npin = \"^0.1\"\n\n\
+         [capabilities.\"buckets.dehydrate\".options]\ngrace_days = 1\n",
+    );
+    assert_ne!(lower, RECORD);
+    w.record = pigeon_spaces::parse_file(".pigeon/space.toml", &lower).unwrap();
+    let sent = w.b2.sent(&format!("GET {S3}"))
+        + w.b2.sent(&format!("HEAD {S3}"))
+        + w.b2.sent(&format!("PUT {S3}"));
+    let (k, s) = w.dehydrate("shorten");
+    assert_eq!(k.status, "done", "{:?}", s.problems);
+    assert_eq!(s.counts.shortened, 1, "{:?}", s.counts);
+    assert_eq!(
+        w.b2.sent(&format!("GET {S3}"))
+            + w.b2.sent(&format!("HEAD {S3}"))
+            + w.b2.sent(&format!("PUT {S3}")),
+        sent,
+        "a shorten asks B2 nothing"
+    );
+    let d = block(dehydrated(&w.state, &a_key))
+        .unwrap()
+        .expect("still marked");
+    assert_eq!(d.state, "open");
+
+    let (k, s) = w.dehydrate("purge");
+    assert_eq!(k.status, "done", "{:?}", s.problems);
+    assert_eq!(s.counts.purged, 1, "{:?}", s.counts);
+    assert!(!block(w.content.has(&a_key)).unwrap());
+}
+
 #[test]
 fn a_delete_outside_the_content_blobs_is_refused() {
     let w = World::new(90);

@@ -162,6 +162,7 @@ pub fn says(job: &JobSpec) -> String {
         Mode::Tombstone => "Tombstones as dehydrated",
         Mode::Purge => "Purges from the space's bucket",
         Mode::Restore => "Restores",
+        Mode::Shorten => "Shortens the grace of the dehydrate tombstones of",
     };
     let blobs = match &job.only {
         Some(o) => format!("{} named blobs", o.len()),
@@ -185,6 +186,12 @@ pub fn says(job: &JobSpec) -> String {
     }
     if job.mode == Mode::Tombstone {
         s.push_str(&format!(", purgeable after {} days", job.policy.grace_days));
+    }
+    if job.mode == Mode::Shorten {
+        s.push_str(&format!(
+            ", each purgeable {} days after it was written (never later than it was)",
+            job.policy.grace_days
+        ));
     }
     if let Some(n) = job.shards.filter(|n| *n > 1) {
         s.push_str(&format!(", in {n} shards"));

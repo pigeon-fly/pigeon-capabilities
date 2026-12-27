@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.22.4"
+summary = "Runtime 0.22.4: a dehydrate `shorten` run (`buckets.dehydrate` 0.1.2, `content.dehydrate` 0.1.1) brings open dehydrate tombstones' purge forward to the selection's `grace_days` after each was written, asking B2 nothing. Built with `web.console` 0.12.3 and `transport` 0.1.24."
+
+[[entry]]
 version = "0.22.3"
 summary = "Runtime 0.22.3: built with `buckets.hydrate` 0.5.7, whose missing scan also counts the sightings of the buckets its job's `seen_in` names (an imported bucket, at the source's keys)."
 
