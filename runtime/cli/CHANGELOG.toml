@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.23.2"
+summary = "Runtime 0.23.2: built with `media` 0.1.1, `media.transcode` makes videos by version 2 of `video-h264-1080`, in about half the encoding time; those made by version 1 are made again."
+
+[[entry]]
 version = "0.23.1"
 summary = "Runtime 0.23.1: built with `cloud.tokens` 0.1.14, the executor finds the permission to put a container by the name the account gives it, `Workers Containers Write`."
 

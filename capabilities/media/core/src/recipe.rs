@@ -85,15 +85,16 @@ impl Recipe {
     }
 }
 
-/// Video: H.264 at up to 1080p and 30 frames a second.
+/// Video: H.264 at up to 1080p and 30 frames a second. Version 1 was `medium` at 23: this is as
+/// like its source in about half the encoding time, and somewhat larger.
 pub fn video() -> Recipe {
     Recipe {
         name: "video-h264-1080".into(),
-        version: 1,
+        version: 2,
         make: Make::Video(VideoRecipe {
             encoder: "libx264".into(),
-            preset: "medium".into(),
-            crf: 23,
+            preset: "veryfast".into(),
+            crf: 21,
             max_kbps: 8000,
             buffer_kbits: 16000,
             pixels: "yuv420p".into(),

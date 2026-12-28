@@ -2,5 +2,9 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.1"
+summary = "`video-h264-1080` is version 2: x264 `veryfast` at CRF 21, not `medium` at 23. On two made clips it encoded in about half the time, as like the source, 8 to 28% larger. A video with a copy of version 1 is made again."
+
+[[entry]]
 version = "0.1.0"
 summary = "Probes, recipes and rules: `choose`, `frame`, `pieces` (counted in frames), `verify` and `worth`, with the recipes `video-h264-1080`, `audio-opus`, `audio-opus-mono` and `image-webp-2560`, each at version 1. Pure; no host uses it yet."

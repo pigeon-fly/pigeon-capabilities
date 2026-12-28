@@ -1501,7 +1501,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-media"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pigeon-content",
  "pigeon-kit",
@@ -1558,7 +1558,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1636,7 +1636,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "base64 0.22.1",
  "futures-util",

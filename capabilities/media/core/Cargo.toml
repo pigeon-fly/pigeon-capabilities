@@ -1,7 +1,7 @@
 [package]
 name = "pigeon-media"
 description = "How media is made lighter: which recipe a file gets, its size and pieces, and when the result is verified."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

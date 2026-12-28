@@ -397,6 +397,11 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   permission to put a container by the name the account gives it, `Workers Containers Write`:
   0.23.0 refuses, at minting and with nothing changed, a run that puts one (`cloud.tokens`
   0.1.14). **Select `media.transcode` from 0.23.1, not 0.23.0.**
+- 0.23.2 plans from 0.19.0 through 0.23.1 and itself (no planning change). `media.transcode`
+  makes videos by version 2 of `video-h264-1080` (`media` 0.1.1): about half the encoding time,
+  less gained for HDR, as like the source and somewhat larger. A video made by version 1 is made
+  again; pictures and sounds are not. Go to it when no transcode is running: a new Worker restarts
+  the objects that step one.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -495,3 +500,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.22.5 | `sha256:c9d5420c397f288ea16b904921b16c23e39a6aeb380d996468ceece0865cbdad` |
 | 0.23.0 | `sha256:c14846cd0af53959ba3e1becf7367cad6f102987ec0047697228f934f2516b69` |
 | 0.23.1 | `sha256:7287da9da81e8b19a38fb6a4b9de6c857525df3260f83a1527c415a650faea6a` |
+| 0.23.2 | `sha256:9f39477fb1c4f643515c93612f13f56b49a8ab091766937ae51d36e40dfe0e92` |
