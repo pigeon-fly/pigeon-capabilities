@@ -10,7 +10,40 @@ Build it, on any machine with Docker:
 docker build --platform linux/amd64 -t pigeon-media containers/media
 ```
 
-Nothing uses it yet. What a local trial showed (2026-12-27, two CPUs, no network, every Linux
+`media.transcode` runs its tools in it (`runtime/worker/README.md`, "Transcodes").
+
+## Putting it on Cloudflare
+
+1. The space's Worker runs runtime 0.23.0 or later: an older one refuses the settings below.
+2. Push the image from a machine with Docker, Node and your `wrangler` login. It prints the
+   digest:
+
+   ```sh
+   containers/media/push.sh
+   ```
+
+3. In one proposal, select `media.transcode` in the record and give the settings the digest:
+
+   ```toml
+   [media]
+   image = "sha256:…"
+   ```
+
+The plan then says it makes the `Transcoder` Durable Object, which starts that image. Applying it
+needs a token with Containers Write beside Workers Scripts Write, minted from the space's parent
+key; when that key cannot mint it, the run stops before it changes anything.
+
+- **A run may be cut short** by the upload itself, which restarts the executor. Propose the same
+  again: it makes what is missing first.
+- **A new image** is a new digest in the settings, and so a new recipe: copies made with the old
+  one stay as they are.
+- **No way back below 0.23.0** once the class is made: Cloudflare refuses a Worker that no longer
+  exports a class its objects belong to. Taking the selection out again is fine.
+- An image left over is removed with `wrangler containers images delete`.
+
+## What the trials showed
+
+What a local trial showed (2026-12-27, two CPUs, no network, every Linux
 capability dropped):
 
 - **The same input gives the same bytes** for H.264, Opus and WebP, run twice, with

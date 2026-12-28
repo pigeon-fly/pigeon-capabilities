@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.13.0"
+breaking = true
+summary = "The transcoder's Durable Object: `Step::UploadWorker::transcoder` (`ContainerObject`: the class and the one container image it starts) and `Made::transcoder` (`Starts`), made with migration tag `TRANSCODER_TAG` (`v3`) after the importer's `v2`; without an importer it is refused. The upload's line names the class and the image. A space without it plans the same steps and digests as before."
+migration = "Rust callers building `Made` add `transcoder: None`; building `Step::UploadWorker`, `transcoder: None`."
+
+[[entry]]
 version = "0.12.0"
 breaking = true
 summary = "Retiring buckets (plan.md W, rollout 5, runtime 0.19.0). `host::Imports::retiring` names buckets the space made and no longer binds, being deleted: `host::make` plans `ExpireBucket` for each until its rule is seen, then `DeleteBucket`, then `ok deleted bucket` once it is gone, after the Worker's upload; one the ledger does not hold is blocked, never expired. Such a bucket is no longer kept (`keep bucket`). `Ledger::after` drops a bucket on `DeleteBucket` (an imported one was never in it). `ExpireBucket` and `DeleteBucket` read `expire bucket` and `delete bucket`, no longer `imported`: they remove either kind. A space that names none plans the same steps and digests as before."

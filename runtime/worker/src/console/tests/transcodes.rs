@@ -14,7 +14,7 @@ use super::writes::{Owner, at_min, json_of, kept, propose};
 use super::*;
 use crate::transcode::{Kept, MachineEnd, Summary, run_key, summary_key};
 
-fn config(media: bool) -> Config {
+fn texts(media: bool) -> (String, String) {
     let (record, mut settings) = by_role();
     let record = format!("{record}\n[capabilities.\"media.transcode\"]\npin = \"^0.1\"\n");
     if media {
@@ -23,6 +23,11 @@ fn config(media: bool) -> Config {
             "ab".repeat(32)
         ));
     }
+    (record, settings)
+}
+
+fn config() -> Config {
+    let (record, settings) = texts(true);
     config_of(&record, &settings)
 }
 
@@ -49,7 +54,7 @@ fn html(console: &Console<'_, Memory, Api>, cfg: &Config, path: &str) -> String 
 
 #[test]
 fn an_approved_start_is_kept_and_ordered_once_then_stopped_and_continued() {
-    let cfg = config(true);
+    let cfg = config();
     let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
     let console = Console::new(&cfg, &site, &mail, &api);
     let owner = Owner::enrol(&site);
@@ -157,7 +162,7 @@ fn an_approved_start_is_kept_and_ordered_once_then_stopped_and_continued() {
 
 #[test]
 fn a_start_in_another_image_or_with_none_in_the_settings_is_refused_when_proposed() {
-    let cfg = config(true);
+    let cfg = config();
     let (site, mail, api) = (Memory::default(), Memory::default(), Api::default());
     let console = Console::new(&cfg, &site, &mail, &api);
     let good = job(&cfg);
@@ -167,7 +172,13 @@ fn a_start_in_another_image_or_with_none_in_the_settings_is_refused_when_propose
     assert_ne!(status, 200);
     assert!(answer.to_string().contains("the settings name"), "{answer}");
 
-    let without = config(false);
+    // Settings with no image are refused when the space is loaded; the console, given some all
+    // the same, refuses the start and says why.
+    let (record, settings) = texts(false);
+    let refused = Space::load(&record, &settings, &crate::space::offer(), &|_| None).unwrap_err();
+    assert!(refused.to_string().contains("[media]"), "{refused}");
+    let mut without = config();
+    without.settings.media = None;
     let console = Console::new(&without, &site, &mail, &api);
     let (status, answer) = propose(&console, start_subject(&good).unwrap());
     assert_ne!(status, 200);

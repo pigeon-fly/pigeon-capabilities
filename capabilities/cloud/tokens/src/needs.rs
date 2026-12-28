@@ -59,6 +59,8 @@ pub mod group {
     pub const QUEUES_READ: &str = "Queues Read";
     /// Making Queues, consumers and event subscriptions.
     pub const QUEUES_WRITE: &str = "Queues Write";
+    /// Making a container image ready and making container applications.
+    pub const CONTAINERS_WRITE: &str = "Containers Write";
 }
 
 use group::*;
@@ -164,6 +166,11 @@ pub fn step_groups(step: &Step) -> StepGroups<'_> {
         | Step::ExpireBucket { .. }
         | Step::TidyBucket { .. }
         | Step::DeleteBucket { .. } => account(&[R2_WRITE]),
+        // Its upload also makes the container's image ready and the container application.
+        Step::UploadWorker {
+            transcoder: Some(_),
+            ..
+        } => account(&[WORKERS_SCRIPTS_WRITE, CONTAINERS_WRITE]),
         Step::UploadWorker { .. }
         | Step::UploadCapabilityWorker { .. }
         | Step::EnableWorkersDev { .. }

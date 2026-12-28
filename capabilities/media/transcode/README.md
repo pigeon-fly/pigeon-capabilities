@@ -68,8 +68,6 @@ a long video ended with the same bytes as one left alone.
 
 ## Deferred
 
-- Deployment: `pigeon` does not yet put the container, its image and the `Transcoder` class on
-  Cloudflare. The runtime that runs the job is there (`runtime/worker/README.md`, "Transcodes").
 - Pictures are made one at a time. At about 3 s each, a hundred thousand want several shards.
 - A file no tool reads has no record, so each run tries it again.
 - The pieces of a video that never finishes stay under `renditions/work/`: a lifecycle rule on that

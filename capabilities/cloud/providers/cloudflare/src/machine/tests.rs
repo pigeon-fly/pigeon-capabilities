@@ -8,8 +8,11 @@ use std::collections::{BTreeMap, VecDeque};
 
 use pigeon_cloud_tokens::{Status, group, left_behind};
 use pigeon_kit::Day;
+use pigeon_spaces_plan::Step as PlanStep;
+use pigeon_spaces_plan::host::HostStep;
 use pigeon_spaces_plan::host::proposal::Inputs;
 use pigeon_spaces_plan::host::run::{BUNDLE_FILES, BundleRef, ModuleRef};
+use pigeon_spaces_plan::step::{ContainerObject, ExecutorObject};
 use pigeon_web::publish::{Entry, Manifest, sha256_hex};
 use serde_json::{Value, json};
 
@@ -18,7 +21,7 @@ use super::executor::{
     space_binding,
 };
 use super::read::ReadAccount;
-use super::run::{check_digest, texts};
+use super::run::{Ran, RunPlan, check_digest, texts};
 use super::*;
 
 const ACCOUNT: &str = "00000000000000000000000000000001";
@@ -249,6 +252,7 @@ impl World {
                 self.objects.remove(&(bucket.clone(), key.clone()));
                 Outcome::Done
             }
+            Effect::Pause { .. } => Outcome::Done,
             Effect::Upload {
                 request,
                 bundle,
@@ -822,6 +826,214 @@ fn a_bundle_whose_modules_differ_is_refused_at_upload() {
     assert_eq!(out.status, Status::Failed, "{out:#?}");
     assert!(out.reason.as_deref().unwrap_or("").contains("modules make"));
     assert!(!left_behind(&out.tokens));
+}
+
+const NAMESPACE: &str = "0000000000000000000000000000000a";
+
+/// What a run whose upload names a container ends with, in an account where the image is ready
+/// after `pending` tries, and the class is listed from the start (`made`) or once uploaded. The
+/// step's own calls and pauses, in order, and the upload's metadata.
+fn run_with_a_container(
+    pending: usize,
+    made: bool,
+    change: impl Fn(&mut World),
+) -> (Result<Ran, String>, Vec<String>, Value) {
+    let mut w = World::before();
+    let inputs = inputs(&mut w);
+    let space = pigeon_spaces_host::Space::load(RECORD, SETTINGS, &offer(), &|_| None).unwrap();
+    let mut plan = space
+        .plan(
+            &Default::default(),
+            inputs.site.as_ref(),
+            inputs.bundle.as_ref().and_then(|b| b.digest.clone()),
+            Day(20_791),
+            vec![],
+        )
+        .unwrap();
+    plan.steps
+        .retain(|s| matches!(s, HostStep::Space(PlanStep::UploadWorker { .. })));
+    let Some(HostStep::Space(PlanStep::UploadWorker { transcoder, .. })) = plan.steps.first_mut()
+    else {
+        panic!("an upload")
+    };
+    *transcoder = Some(Box::new(ContainerObject {
+        object: ExecutorObject {
+            class: "Transcoder".into(),
+            tag: "v3".into(),
+            migrate: !made,
+        },
+        image: format!("pigeon-media@sha256:{}", "a".repeat(64)),
+    }));
+    let acct = format!("/accounts/{ACCOUNT}");
+    let listed = format!("GET {acct}/workers/durable_objects/namespaces?page=1&per_page=1000");
+    // Another Worker's class, and a preview's, of the same name: never taken for this one's.
+    let others = vec![
+        json!({"id": "b", "script": "other", "class": "Transcoder"}),
+        json!({"id": "c", "script": "space", "class": "Transcoder", "preview": {"id": "p"}}),
+    ];
+    let with = |own: bool| {
+        let mut v = others.clone();
+        if own {
+            v.push(json!({"id": NAMESPACE, "script": "space", "class": "Transcoder"}));
+        }
+        ok(Value::Array(v))
+    };
+    w.answers.insert(listed.clone(), with(made));
+    w.answers.insert(
+        format!("POST {acct}/containers/applications"),
+        ok(json!({})),
+    );
+    change(&mut w);
+    let prepare = format!("POST {acct}/containers/image-preparations");
+    let mut left = pending;
+    let mut metadata = Value::Null;
+    let job = RunPlan {
+        plan,
+        auth: pigeon_spaces_plan::host::run::Authorization::Bootstrap,
+        bootstrap: "the owner's key".into(),
+        account: ACCOUNT.into(),
+        settings: space.settings.clone(),
+        carries: space.carries(),
+        read: Default::default(),
+        ids: Default::default(),
+        site: None,
+        bundle: inputs.bundle.clone(),
+        texts: texts(None, Some(&space_binding(RECORD, SETTINGS))),
+        leases: None,
+        upload_last: Some("space".into()),
+        unbound: vec![],
+        key: Key::Run,
+    };
+    let ended = drive(job, &mut |e| {
+        match e {
+            Effect::Send { request, .. }
+                if format!("{} {}", request.method.as_str(), request.path) == prepare
+                    && !w.answers.contains_key(&prepare) =>
+            {
+                let status = if left == 0 { "ready" } else { "pending" };
+                left = left.saturating_sub(1);
+                w.transcript.push(json!({"effect": e.describe()}));
+                return ok(json!({"image": "x", "status": status}));
+            }
+            Effect::Upload { request, .. } => {
+                let crate::Body::Multipart(parts) = &request.body else {
+                    panic!("multipart")
+                };
+                metadata = serde_json::from_slice(&parts[0].bytes).unwrap();
+                w.answers.insert(listed.clone(), with(true));
+            }
+            _ => {}
+        }
+        w.answer(e)
+    });
+    let calls = w
+        .transcript
+        .iter()
+        .filter_map(|t| {
+            let e = &t["effect"];
+            match e["effect"].as_str() {
+                Some("pause") => Some("pause".to_owned()),
+                Some("send" | "upload") => Some(
+                    e["what"]
+                        .as_str()
+                        .unwrap()
+                        .replace("/accounts/<account>", "")
+                        .replace(&acct, ""),
+                ),
+                _ => None,
+            }
+        })
+        .collect();
+    (ended.result.map_err(|p| p.to_string()), calls, metadata)
+}
+
+const PREPARE: &str = "POST /containers/image-preparations";
+const LISTED: &str = "GET /workers/durable_objects/namespaces?page=1&per_page=1000";
+const UPLOAD: &str = "PUT /workers/scripts/space";
+const MAKE: &str = "POST /containers/applications";
+
+#[test]
+fn a_new_container_class_has_its_application_made_after_the_upload() {
+    let (ran, calls, meta) = run_with_a_container(2, false, |_| {});
+    let look = format!("GET /containers/applications/{NAMESPACE}");
+    assert_eq!(
+        calls,
+        [
+            PREPARE, "pause", PREPARE, "pause", PREPARE, LISTED, UPLOAD, LISTED, &look, MAKE
+        ]
+    );
+    assert!(ran.unwrap().read.uploads.bundles.contains_key("space"));
+    let image = format!(
+        "registry.cloudflare.com/{ACCOUNT}/pigeon-media@sha256:{}",
+        "a".repeat(64)
+    );
+    assert_eq!(
+        meta["containers"],
+        json!([{"name": "space-transcoder", "class_name": "Transcoder", "images": {"tools": image}}])
+    );
+    assert_eq!(
+        meta["migrations"],
+        json!({"new_tag": "v3", "new_sqlite_classes": ["Transcoder"]})
+    );
+    assert!(meta["bindings"].as_array().unwrap().contains(
+        &json!({"type": "durable_object_namespace", "name": "TRANSCODER", "class_name": "Transcoder"})
+    ));
+}
+
+/// The upload restarts the executor: a run cut short before the application was made is
+/// mended by the next one, which makes it before it uploads.
+#[test]
+fn a_container_class_already_there_has_its_application_made_before_the_upload() {
+    let (ran, calls, _) = run_with_a_container(0, true, |_| {});
+    let look = format!("GET /containers/applications/{NAMESPACE}");
+    assert_eq!(calls, [PREPARE, LISTED, &look, MAKE, UPLOAD]);
+    ran.unwrap();
+    // One there already is left as it is.
+    let there = |policy: &'static str| {
+        move |w: &mut World| {
+            w.answers.insert(
+                format!("GET /accounts/{ACCOUNT}/containers/applications/{NAMESPACE}"),
+                ok(json!({"id": NAMESPACE, "name": "n", "scheduling_policy": policy})),
+            );
+        }
+    };
+    let (ran, calls, _) = run_with_a_container(0, true, there("durable_object"));
+    assert_eq!(calls, [PREPARE, LISTED, &look, UPLOAD]);
+    ran.unwrap();
+    // One scheduled otherwise is refused, with nothing uploaded.
+    let (ran, calls, _) = run_with_a_container(0, true, there("default"));
+    assert!(!calls.contains(&UPLOAD.to_owned()));
+    assert!(ran.unwrap_err().contains("not one it schedules"));
+}
+
+#[test]
+fn an_image_that_cannot_start_stops_the_run_before_the_upload() {
+    let prepare = format!("POST /accounts/{ACCOUNT}/containers/image-preparations");
+    let (ran, calls, _) = run_with_a_container(0, false, |w| {
+        w.answers.insert(
+            prepare.clone(),
+            Outcome::Answer {
+                status: 400,
+                body: json!({"success": false, "errors": [{"code": 1000, "message": "no"}]}),
+            },
+        );
+    });
+    assert_eq!(calls, [PREPARE]);
+    let why = ran.unwrap_err();
+    assert!(why.contains("containers/media/push.sh"), "{why}");
+    assert!(!why.contains(ACCOUNT), "{why}");
+    let (ran, calls, _) = run_with_a_container(0, false, |w| {
+        w.answers.insert(
+            prepare.clone(),
+            ok(json!({"status": "error", "reason": "too large"})),
+        );
+    });
+    assert_eq!(calls, [PREPARE]);
+    assert!(ran.unwrap_err().contains("too large"));
+    // Never ready: given up after five minutes, nothing uploaded.
+    let (ran, calls, _) = run_with_a_container(usize::MAX, false, |_| {});
+    assert!(!calls.contains(&UPLOAD.to_owned()));
+    assert!(ran.unwrap_err().contains("after 5 minutes"));
 }
 
 #[test]

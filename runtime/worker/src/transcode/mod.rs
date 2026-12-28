@@ -63,7 +63,7 @@ pub const REPORTS: &str = "_pigeon/console/transcode-reports/";
 /// Where each run's summary is kept once its machines have all ended.
 pub const SUMMARIES: &str = "_pigeon/console/transcode-summaries/";
 /// The binding of the class whose objects step a machine and own a container.
-pub const BINDING: &str = "TRANSCODER";
+pub const BINDING: &str = pigeon_cloud_cloudflare::apply::TRANSCODER_BINDING;
 /// Whom an approved write is queued for, as its answer says.
 pub const QUEUED_FOR: &str = "Transcoder";
 /// The most files made, and not made, that a summary lists of each.

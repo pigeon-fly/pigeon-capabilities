@@ -19,7 +19,8 @@ use pigeon_web::publish::{self, Manifest};
 use serde::{Deserialize, Serialize};
 
 use super::{Effect, Halt, Job, Key, Outcome, Script, stop};
-use crate::apply::{bindings_for, calls, migration_for};
+use crate::apply::{bindings_for, calls, container_for, migration_for};
+use crate::containers::{Container, PREPARE_TRIES, PREPARE_WAIT_MS, Prepared};
 use crate::seen::Ids;
 use crate::{Account, Binding, KEEP_SECRETS};
 
@@ -516,6 +517,15 @@ impl Running<'_> {
             });
         }
         let migration = migration_for(s, &self.read.account);
+        // The image first: one the registry does not hold stops the run with nothing changed.
+        let container = container_for(&api, s);
+        let mut scheduled = true;
+        if let Some(c) = &container {
+            self.image_ready(cx, &api, c)?;
+            // The upload may restart the executor running this, so the container application is
+            // made before it when the class is there already, as it is after a run cut short.
+            scheduled = self.application(cx, &api, name, c)?;
+        }
         let call = api.upload_worker_migrating(
             name,
             BUNDLE_FILES[0].0,
@@ -523,6 +533,7 @@ impl Running<'_> {
             &bindings,
             KEEP_SECRETS,
             migration.as_ref(),
+            container.as_ref(),
             crate::apply::cpu_ms_for(s),
             vec![],
         )?;
@@ -546,6 +557,26 @@ impl Running<'_> {
             other => return Err(stop(format!("{what} was answered {other:?}"))),
         };
         read(&answer)?;
+        // Before the upload is recorded: a run cut short here is not taken for finished, and
+        // the next proposal uploads again and makes the application first.
+        if let Some(c) = &container
+            && !scheduled
+        {
+            let mut tries = 0;
+            while !self.application(cx, &api, name, c)? {
+                tries += 1;
+                if tries == NAMESPACE_TRIES {
+                    return Err(stop(format!(
+                        "the Worker is uploaded, but its Durable Object {} is not listed yet, so \
+                         its container application is not made: propose again",
+                        c.class
+                    )));
+                }
+                cx.done(Effect::Pause {
+                    ms: NAMESPACE_WAIT_MS,
+                })?;
+            }
+        }
         if let Some(m) = &migration
             && let Some(w) = self
                 .read
@@ -563,6 +594,60 @@ impl Running<'_> {
             cx.put_json(&loc.bucket, &loc.key, &uploads)?;
         }
         Ok(())
+    }
+}
+
+/// How often, and how far apart, a Durable Object just made is looked for in the account's list.
+const NAMESPACE_TRIES: usize = 5;
+const NAMESPACE_WAIT_MS: u64 = 2_000;
+
+impl Running<'_> {
+    /// Waits until the registry says `c`'s image can start.
+    fn image_ready(&self, cx: &mut Script<'_>, api: &Account, c: &Container) -> Result<(), Halt> {
+        for _ in 0..PREPARE_TRIES {
+            if cx.call(api.prepare_image(&c.image), &self.job.key)? == Prepared::Ready {
+                cx.say("  the container image is ready");
+                return Ok(());
+            }
+            cx.done(Effect::Pause {
+                ms: PREPARE_WAIT_MS,
+            })?;
+        }
+        Err(stop(format!(
+            "the container image is still being made ready after {} minutes, and the Worker is \
+             not uploaded: propose again in a few minutes",
+            PREPARE_WAIT_MS * PREPARE_TRIES as u64 / 60_000
+        )))
+    }
+
+    /// The container application over `worker`'s class, found or made; false when the account
+    /// does not list the class yet.
+    fn application(
+        &self,
+        cx: &mut Script<'_>,
+        api: &Account,
+        worker: &str,
+        c: &Container,
+    ) -> Result<bool, Halt> {
+        let key = &self.job.key;
+        let Some(namespace) = cx
+            .all(api.namespaces(), key)?
+            .into_iter()
+            .find(|n| n.is(worker, &c.class))
+        else {
+            return Ok(false);
+        };
+        match cx.call(api.container_application(&namespace.id), key)? {
+            Some(a) => a.check(&namespace.id)?,
+            None => {
+                cx.call(
+                    api.create_container_application(&c.name, &namespace.id),
+                    key,
+                )?;
+                cx.say(format!("  made the container application {}", c.name));
+            }
+        }
+        Ok(true)
     }
 }
 

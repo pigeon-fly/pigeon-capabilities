@@ -214,6 +214,10 @@ pub const EXECUTOR_BINDING: &str = "EXECUTOR";
 /// The binding a Worker's importer object is bound as (`buckets.hydrate`'s runs; plan.md, B1).
 pub const IMPORTER_BINDING: &str = "IMPORTER";
 
+/// The binding a Worker's transcoder object is bound as: the class that starts the media
+/// container.
+pub const TRANSCODER_BINDING: &str = "TRANSCODER";
+
 /// The CPU each invocation of a Worker with an importer may take (`limits.cpu_ms`, plan.md
 /// S2): 5 minutes, Cloudflare's most, for its alarms' hashing; 30 s by default.
 pub const IMPORTER_CPU_MS: u32 = 300_000;
@@ -232,7 +236,7 @@ pub fn cpu_ms_for(step: &Step) -> Option<u32> {
 /// its role's binding (`SITE`, `DATA`, `AUDIT`, and `CONTENT` when named: without it
 /// the imports use `DATA`, plan.md B10); without `[buckets]`,
 /// [`worker_bindings`]. Then the executor's Durable Object as `EXECUTOR` and the importer's as
-/// `IMPORTER` when the step carries them.
+/// `IMPORTER` and the transcoder's as `TRANSCODER` when the step carries them.
 pub fn bindings_for(
     settings: &pigeon_spaces::host::HostSettings,
     step: &Step,
@@ -261,6 +265,7 @@ pub fn bindings_for(
     if let Step::UploadWorker {
         executor,
         importer,
+        transcoder,
         imported,
         ..
     } = step
@@ -275,6 +280,7 @@ pub fn bindings_for(
         for (binding, x) in [
             (EXECUTOR_BINDING, executor.as_ref()),
             (IMPORTER_BINDING, importer.as_deref()),
+            (TRANSCODER_BINDING, transcoder.as_ref().map(|t| &t.object)),
         ] {
             if let Some(x) = x {
                 bindings.push(Binding::DurableObjectNamespace {
@@ -288,18 +294,20 @@ pub fn bindings_for(
 }
 
 /// The migration a Worker's upload carries: the classes not made yet (the executor's, the
-/// importer's), each made once, in one migration to the last of their tags.
+/// importer's, the transcoder's), each made once, in one migration to the last of their tags.
 pub fn migration_for(step: &Step, seen: &Seen) -> Option<crate::account::Migration> {
     let Step::UploadWorker {
         name,
         executor,
         importer,
+        transcoder,
         ..
     } = step
     else {
         return None;
     };
-    let made: Vec<_> = [executor.as_ref(), importer.as_deref()]
+    let transcoder = transcoder.as_ref().map(|t| &t.object);
+    let made: Vec<_> = [executor.as_ref(), importer.as_deref(), transcoder]
         .into_iter()
         .flatten()
         .filter(|x| x.migrate)
@@ -309,6 +317,24 @@ pub fn migration_for(step: &Step, seen: &Seen) -> Option<crate::account::Migrati
         old_tag: seen.worker(name).and_then(|w| w.migration_tag.clone()),
         new_tag: last.tag.clone(),
         new_sqlite_classes: made.iter().map(|x| x.class.clone()).collect(),
+    })
+}
+
+/// The container `step`'s upload names, when a class of its Worker starts one: the application
+/// is `<worker>-<class>`, in lowercase, as `wrangler` names it.
+pub fn container_for(account: &Account, step: &Step) -> Option<crate::containers::Container> {
+    let Step::UploadWorker {
+        name,
+        transcoder: Some(t),
+        ..
+    } = step
+    else {
+        return None;
+    };
+    Some(crate::containers::Container {
+        name: format!("{name}-{}", t.object.class).to_lowercase(),
+        class: t.object.class.clone(),
+        image: account.image(&t.image),
     })
 }
 

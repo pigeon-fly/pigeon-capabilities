@@ -33,7 +33,16 @@ client (docs/plan.md, H1). Depends on `spaces`, `spaces.names` and `spaces.plan`
   (`bucket_lifecycle_raw`, every field kept) and pigeon's two tidy rules (`tidy_rules`,
   `TidyBucket`, 0.9.0); the read reads that bucket's lifecycle (`Reading::tidy_lifecycle`). `apply::migration_for` makes
   each class once, in one migration to the last tag not reached yet (`v1`: `Executor`; `v2`:
-  `Importer`), from the `migration_tag` the account read keeps.
+  `Importer`; `v3`: `Transcoder`), from the `migration_tag` the account read keeps.
+- `containers`: a container a Durable Object starts by itself (`durable_object` scheduling),
+  with the calls `wrangler` 4.177.0 makes: `prepare_image`, `namespaces`,
+  `container_application`, `create_container_application`, and the upload metadata's
+  `containers` (`apply::container_for`). A run waits for the image first, so one the registry
+  does not hold changes nothing. The application is made before the upload when the class is
+  there already, else right after it: the upload may restart the executor, and a run cut short
+  between the two is mended by the next proposal. An application is never changed or deleted.
+  Unconfirmed live: that a token with Workers Scripts Write may list the namespaces, and which
+  of its two documented names the account gives the Containers permission.
 - `artifacts` (plan.md A1, A2, A4): Artifacts' namespaces, repositories, forks, git tokens
   (`create_repo_token`, its value a `Token`) and `main`'s tip by the REST log (`tip`); Queues,
   their consumers and the `pushed` event subscription (`push_subscription_body`: its source,

@@ -45,6 +45,10 @@ pub const DEHYDRATE: &str = "buckets.dehydrate";
 /// The component that releases the space's own iOS app (0.8.5).
 pub const APPS: &str = "apps.publish";
 
+/// The component that makes the lighter copies of the space's media: its runs step in the
+/// importer's object, and its tools run in the container the transcoder's object starts.
+pub const TRANSCODE: &str = "media.transcode";
+
 /// Capabilities renamed: a record that still selects one under its former name, at a pin
 /// that allows a version from before the rename, is refused with the migration
 /// ([`renamed_problems`]). Each is (the former name, the versions it had under it, the name
@@ -74,6 +78,10 @@ pub const LINKED_PARTS: &[&str] = &[
     "buckets",
     "buckets.s3",
     "content.dehydrate",
+    "content.renditions",
+    "media",
+    "media.ffmpeg",
+    "media.images",
     "apps",
     "apps.apple",
 ];
@@ -124,6 +132,8 @@ pub mod codes {
     pub const MOVED: Code = Code::new("spaces.host.moved");
     /// A selection of `apps.publish` lacks what its releases need of the host.
     pub const APPS: Code = Code::new("spaces.host.apps");
+    /// A selection of `media.transcode` lacks what its runs need of the host.
+    pub const TRANSCODE: Code = Code::new("spaces.host.transcode");
 
     pub const ALL: &[(Code, &str)] = &[
         (
@@ -189,6 +199,10 @@ pub mod codes {
             APPS,
             "A selection of `apps.publish` lacks what its releases need of the host.",
         ),
+        (
+            TRANSCODE,
+            "A selection of `media.transcode` lacks what its runs need of the host.",
+        ),
     ];
 }
 
@@ -201,6 +215,13 @@ pub const EXECUTOR_CLASS: &str = "Executor";
 
 /// The Durable Object class `buckets.hydrate`'s runs step in (`IMPORTER`; plan.md, B1).
 pub const IMPORTER_CLASS: &str = "Importer";
+
+/// The Durable Object class that starts the media container (`TRANSCODER`).
+pub const TRANSCODER_CLASS: &str = "Transcoder";
+
+/// The media image's repository in the account's own registry: `[media] image` names the digest
+/// (`containers/media/push.sh` pushes it there).
+pub const MEDIA_REPOSITORY: &str = "pigeon-media";
 
 /// The options of a `buckets.hydrate` selection that name a Worker secret, as `${NAME}`: the
 /// source's access key id and secret. They are never filled from the host's variables: the
@@ -223,6 +244,7 @@ pub const RESERVED_SECRETS: &[&str] = &[
     "MAIL",
     "EXECUTOR",
     "IMPORTER",
+    "TRANSCODER",
     "APPLE_DIST_KEY",
 ];
 
@@ -673,10 +695,20 @@ impl Space {
                 .settings
                 .executor_object()
                 .then(|| EXECUTOR_CLASS.to_owned()),
-            // A hydration's runs and, since 0.8.3, an export's step in the importer's object.
-            importer: (self.record.selection(HYDRATE).is_some()
-                || self.record.selection(EXPORT).is_some())
-            .then(|| IMPORTER_CLASS.to_owned()),
+            // A hydration's runs and, since 0.8.3, an export's step in the importer's object;
+            // a transcode's too.
+            importer: [HYDRATE, EXPORT, TRANSCODE]
+                .iter()
+                .any(|c| self.record.selection(c).is_some())
+                .then(|| IMPORTER_CLASS.to_owned()),
+            transcoder: self
+                .record
+                .selection(TRANSCODE)
+                .and(self.settings.media.as_ref())
+                .map(|m| plan_host::Starts {
+                    class: TRANSCODER_CLASS.to_owned(),
+                    image: format!("{MEDIA_REPOSITORY}@{}", m.image),
+                }),
             tidy: self
                 .record
                 .selection(HYDRATE)
@@ -908,6 +940,7 @@ pub fn validate(record: &Record, settings: &HostSettings) -> Problems {
     out.extend(export_problems(record, settings));
     out.extend(dehydrate_problems(record, settings));
     out.extend(apps_problems(record, settings));
+    out.extend(transcode_problems(record, settings));
     out.extend(renamed_problems(record));
     out
 }
@@ -1112,6 +1145,36 @@ pub fn export_problems(record: &Record, settings: &HostSettings) -> Problems {
             )
             .at_path(at),
         );
+    }
+    out
+}
+
+/// What a selection of `media.transcode` needs of its host: the space's data bucket, a console
+/// whose executor runs approved starts, and the container image its tools run in.
+pub fn transcode_problems(record: &Record, settings: &HostSettings) -> Problems {
+    let mut out = Problems::new();
+    if record.selection(TRANSCODE).is_none() {
+        return out;
+    }
+    let mut lacks = |m: String| {
+        out.push(Problem::error(codes::TRANSCODE, m).at_path(format!("capabilities.{TRANSCODE}")));
+    };
+    if settings.buckets.is_none() {
+        lacks(format!(
+            "{TRANSCODE} reads and writes the space's data bucket: the settings need [buckets]"
+        ));
+    }
+    if !settings.executor_object() {
+        lacks(format!(
+            "{TRANSCODE} runs what the executor approves: the settings need a console \
+             (`console = true` or `\"headless\"`)"
+        ));
+    }
+    if settings.media.is_none() {
+        lacks(format!(
+            "{TRANSCODE} runs its tools in a container: the settings need [media] with \
+             `image = \"sha256:…\"`, the digest containers/media/push.sh prints"
+        ));
     }
     out
 }

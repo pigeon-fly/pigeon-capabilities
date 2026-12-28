@@ -75,6 +75,10 @@ same code, told apart by data.
   bucket and no binding. A selection may read one of `[buckets] imported` instead of an S3
   source (`imported`, 0.6.1: no S3 options and no secrets beside it); a legacy `[buckets] content` is made and bound as `CONTENT`. Without the selection a space plans
   exactly as before (the digests of a lender, a borrower and a headless space are tested).
+- A selection of `media.transcode` (`transcode_problems`, `spaces.host.transcode`) needs
+  `[buckets]`, a console's executor and `[media] image`. Its plan binds the class that starts the
+  container as `TRANSCODER` (`TRANSCODER_CLASS`, migration `v3` sent once, after the importer's)
+  with the image `pigeon-media@<digest>` (`MEDIA_REPOSITORY`) of the account's own registry.
 - `Space::routes`, `Space::leases`, `Space::plan`; `Read`, what was read before a plan.
 
 ## Deferred

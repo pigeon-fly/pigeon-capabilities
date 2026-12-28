@@ -393,6 +393,10 @@ pub const EXECUTOR_TAG: &str = "v1";
 /// [`EXECUTOR_TAG`], so a Worker at `v2` holds both classes.
 pub const IMPORTER_TAG: &str = "v2";
 
+/// The migration tag a Worker is at once its transcoder's class is made too: after
+/// [`IMPORTER_TAG`], so a Worker at `v3` holds all three classes.
+pub const TRANSCODER_TAG: &str = "v3";
+
 /// Whether a Worker at migration tag `at` (`v<n>`; none: no migration yet) holds the classes
 /// made by `tag`: tags are made in order, each holding every class made before it.
 pub fn at_least(at: Option<&str>, tag: &str) -> bool {
@@ -431,6 +435,9 @@ pub struct Made<'a> {
     /// The Durable Object class `buckets.hydrate`'s runs step in, when the space selects it;
     /// only beside an executor.
     pub importer: Option<String>,
+    /// The Durable Object that starts the media container, when the space selects
+    /// `media.transcode`; only beside an importer.
+    pub transcoder: Option<Starts>,
     /// The bucket `buckets.hydrate` writes to, kept tidy (0.18.0, [`Step::TidyBucket`]): the
     /// content bucket of a space that selects it; none otherwise.
     pub tidy: Option<String>,
@@ -458,6 +465,14 @@ impl Made<'_> {
     }
 }
 
+/// A Durable Object class that starts a container, and the image it starts
+/// (`<repository>@sha256:<digest>`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Starts {
+    pub class: String,
+    pub image: String,
+}
+
 /// The space's imported buckets (plan.md S5): `[buckets] imported`, bound to the Worker in
 /// this order, and `[buckets] expiring`, being removed; and the buckets it made and no longer
 /// binds, being deleted (`[buckets] retiring`, plan.md W, rollout 5).
@@ -475,6 +490,12 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
         // Its migration tag comes after the executor's: made alone, the executor's would never be.
         return Err(problem(
             "the importer's Durable Object rides beside the executor's: the space needs a console",
+        ));
+    }
+    if m.transcoder.is_some() && m.importer.is_none() {
+        // Its runs step in the importer's object, and its tag comes after the importer's.
+        return Err(problem(
+            "the transcoder's Durable Object rides beside the importer's: the plan has none",
         ));
     }
     // Every account read below is this one.
@@ -702,12 +723,13 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
         {
             continue;
         }
-        // The executor's and the importer's Durable Objects ride on the Worker's upload; each
+        // The executor's, the importer's and the transcoder's Durable Objects ride on the Worker's upload; each
         // class is made once, in tag order.
         if let Step::UploadWorker {
             name,
             executor,
             importer,
+            transcoder,
             imported,
             ..
         } = &mut s
@@ -727,6 +749,12 @@ pub fn make(m: &Made<'_>) -> Result<HostPlan, Problems> {
                 .importer
                 .as_ref()
                 .map(|c| Box::new(object(c, IMPORTER_TAG)));
+            *transcoder = m.transcoder.as_ref().map(|t| {
+                Box::new(crate::step::ContainerObject {
+                    object: object(&t.class, TRANSCODER_TAG),
+                    image: t.image.clone(),
+                })
+            });
         }
         if !placed && is_worker(&s) {
             steps.append(&mut extra);

@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.13"
+summary = "An `upload_worker` that names a container also needs `Containers Write` on the account (`group::CONTAINERS_WRITE`), found as `Containers Edit` too: the permissions reference gives both names. Other uploads need what they did."
+
+[[entry]]
 version = "0.1.12"
 summary = "`Step::TidyBucket` (spaces.plan 0.11.0) needs R2 write on the account, as a bucket's expiry does."
 

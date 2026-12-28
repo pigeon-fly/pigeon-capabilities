@@ -79,6 +79,9 @@ pub enum Effect {
     },
     /// Delete an object; answered [`Outcome::Done`].
     Delete { bucket: String, key: String },
+    /// Wait `ms` milliseconds before asking again for what is not ready yet; answered
+    /// [`Outcome::Done`].
+    Pause { ms: u64 },
     /// Upload a Worker: `request` carries the metadata part; the runtime adds the bundle's
     /// modules (loaded by hash, checked, their digest with `texts` equal to `digest`) and sends
     /// it; answered [`Outcome::Answer`].
@@ -173,6 +176,7 @@ impl Effect {
             Effect::Delete { bucket, key } => {
                 json!({"effect": "delete", "bucket": bucket, "object": key})
             }
+            Effect::Pause { ms } => json!({"effect": "pause", "ms": ms}),
             Effect::Upload {
                 request,
                 digest,

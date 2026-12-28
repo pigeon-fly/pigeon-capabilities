@@ -870,6 +870,7 @@ audit = "a-data-audit"
                 KEEP_SECRETS,
                 Some(&m),
                 None,
+                None,
                 vec![],
             )
             .expect("an upload");
@@ -960,6 +961,7 @@ content = "a-content"
                 &b,
                 KEEP_SECRETS,
                 Some(&m),
+                None,
                 None,
                 vec![],
             )
@@ -1114,6 +1116,7 @@ imported = ["a-old-archive"]
                 "2026-11-01",
                 &[],
                 KEEP_SECRETS,
+                None,
                 None,
                 crate::apply::cpu_ms_for(&step),
                 vec![],

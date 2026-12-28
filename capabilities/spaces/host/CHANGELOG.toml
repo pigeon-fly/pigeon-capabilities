@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.8.6"
+summary = "`TRANSCODE` (`media.transcode`): a selection plans the importer's object and the `Transcoder` class (`TRANSCODER_CLASS`) that starts the image `[media] image` names in the account's `pigeon-media` repository (`MEDIA_REPOSITORY`). `transcode_problems` (`spaces.host.transcode`) refuses one without `[buckets]`, a console's executor or `[media] image`. `content.renditions`, `media`, `media.ffmpeg` and `media.images` are linked parts, without which the selection did not resolve; `TRANSCODER` is a reserved secret. Built with `spaces.plan` 0.13.0. Additive."
+
+[[entry]]
 version = "0.8.5"
 summary = "`APPS` (`apps.publish`): its `asc_key`, `buildkite_token` and `apns_key` options (`APPS_SECRETS`) name Worker secrets, never filled; `apps_problems` (`spaces.host.apps`) refuses a selection without a console's executor, or whose secrets are the Worker's own or one another's. `apps` and `apps.apple` are linked parts, and `APPLE_DIST_KEY` a reserved secret. Additive."
 

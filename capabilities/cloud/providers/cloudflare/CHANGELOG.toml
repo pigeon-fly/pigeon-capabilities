@@ -2,6 +2,12 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.11.0"
+breaking = true
+summary = "`containers`: a container a Durable Object starts by itself. An upload whose step names one waits for the image to be ready in the account's registry (at most five minutes; one the registry does not hold stops the run with nothing uploaded), names it in the metadata's `containers`, and has the container application over the class's namespace: found or made before the upload when the class is there already, since the upload may restart the executor, else right after it and before the upload is recorded. `apply::TRANSCODER_BINDING`, `apply::container_for`. `Effect::Pause` waits between tries."
+migration = "Hosts answer `Effect::Pause { ms }` by waiting, then `Outcome::Done`. `Account::upload_worker_migrating` takes the container after the migration: pass `None`."
+
+[[entry]]
 version = "0.10.2"
 summary = "`MADE_SECRETS`: the Worker secrets the runtime makes for itself, `APPLE_DIST_KEY` first (`apps.publish`'s distribution key). `PutSecret` sets them; `check_secret_name` refuses them, so no person enters one, no selection's slot is one, and `DeleteSecret` never clears one. Additive."
 

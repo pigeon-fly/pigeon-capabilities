@@ -2662,6 +2662,88 @@ fn a_space_that_exports_binds_the_importer_and_needs_an_executor() {
     );
 }
 
+/// A space that selects `media.transcode` plans the class that starts the container and the
+/// image the settings name, beside the importer's object; without the image, the buckets or a
+/// console's executor it is refused.
+#[test]
+fn a_space_that_transcodes_plans_its_container_and_needs_an_image() {
+    let transcode = pigeon_media_transcode::declaration();
+    for d in &transcode.depends {
+        assert!(
+            LINKED_PARTS.contains(&d.name.as_str()),
+            "{} is not linked",
+            d.name
+        );
+    }
+    let offered = offer(vec![
+        Declaration::new(
+            "site",
+            "The site template.",
+            pigeon_kit::Version::new(0, 2, 0),
+        ),
+        pigeon_email_receive::declaration(),
+        transcode.clone(),
+    ]);
+    let s = import_space();
+    let (head, rest) = s
+        .split_once("[capabilities.\"buckets.hydrate\"]")
+        .expect("hydrate");
+    let (_, tail) = rest.split_once("\n[[zone]]").expect("zones");
+    let v = transcode.version;
+    let record = format!(
+        "{head}[capabilities.\"media.transcode\"]\npin = \"^{}.{}\"\nplacement = \"inline\"\n\n\
+         [[zone]]{tail}",
+        v.major, v.minor
+    );
+    let image = format!("sha256:{}", "a".repeat(64));
+    let host = format!("{IMPORT_HOST}\n[media]\nimage = \"{image}\"\n");
+    let s = Space::load(&record, &host, &offered, &leaky).expect("loads");
+    s.resolve().expect("resolves");
+    let p = s
+        .plan(
+            &import_read("00000000000000000000000000000001"),
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    assert!(!p.stopped, "{:#?}", p.lines);
+    let line = upload(&p).line();
+    assert!(line.contains("Durable Object Importer"), "{line}");
+    assert!(
+        line.ends_with(&format!(
+            "making its transcoder's Durable Object Transcoder (migration v3), which starts the \
+             container image pigeon-media@{image}"
+        )),
+        "{line}"
+    );
+    let codes_of = |host: &str| -> usize {
+        let settings =
+            pigeon_spaces::host::HostSettings::parse(".pigeon/host.toml", host).expect("settings");
+        let record = pigeon_spaces::parse_file(".pigeon/space.toml", &record).expect("record");
+        transcode_problems(&record, &settings)
+            .iter()
+            .filter(|p| p.code == codes::TRANSCODE)
+            .count()
+    };
+    assert_eq!(codes_of(&host), 0);
+    assert_eq!(codes_of(IMPORT_HOST), 1, "no image");
+    assert_eq!(codes_of(&host.replace("console = true\n", "")), 1);
+    // The image alone, with nothing selected, plans no container.
+    let plain = Space::load(&import_space(), &host, &offer_with_import(), &leaky).expect("loads");
+    let p = plain
+        .plan(
+            &import_read("00000000000000000000000000000001"),
+            Some(&manifest()),
+            Some("bundle-1".into()),
+            Day(20_791),
+            vec![],
+        )
+        .expect("plan");
+    assert!(!upload(&p).line().contains("Transcoder"));
+}
+
 /// 0.8.4: a space that selects `buckets.dehydrate` beside `buckets.hydrate` plans the importer's
 /// object as before (the same binding, class and migration); its dependencies are all linked
 /// parts; without the hydrate, a console's executor or with a secret of the Worker's it is

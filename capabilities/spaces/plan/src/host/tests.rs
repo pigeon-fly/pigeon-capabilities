@@ -119,6 +119,7 @@ impl World {
             lock: None,
             executor: None,
             importer: None,
+            transcoder: None,
             tidy: None,
             imports: Default::default(),
             site: Some(&site),
@@ -493,6 +494,7 @@ fn a_site_with_no_build_is_refused() {
         lock: None,
         executor: None,
         importer: None,
+        transcoder: None,
         tidy: None,
         imports: Default::default(),
         site: None,
@@ -736,6 +738,7 @@ fn a_copy_that_is_not_an_address_is_refused() {
         lock: None,
         executor: None,
         importer: None,
+        transcoder: None,
         tidy: None,
         imports: Default::default(),
         site: Some(&built()),
@@ -757,6 +760,10 @@ fn a_copy_that_is_not_an_address_is_refused() {
 /// The Worker's upload, with the account at `tag`, carrying the executor and, if `importer`,
 /// the importer.
 fn objects_at(tag: Option<&str>, importer: bool) -> Result<Step, Problems> {
+    all_objects_at(tag, importer, false)
+}
+
+fn all_objects_at(tag: Option<&str>, importer: bool, transcoder: bool) -> Result<Step, Problems> {
     let mut w = World::new();
     w.ledger.workers.insert("example".into(), "made".into());
     if let Some(t) = tag {
@@ -781,6 +788,7 @@ fn objects_at(tag: Option<&str>, importer: bool) -> Result<Step, Problems> {
         lock: None,
         executor: Some("Executor".into()),
         importer: importer.then(|| "Importer".into()),
+        transcoder: transcoder.then(starts),
         tidy: None,
         imports: Default::default(),
         site: Some(&built()),
@@ -803,12 +811,16 @@ fn objects_at(tag: Option<&str>, importer: bool) -> Result<Step, Problems> {
 
 fn migrating(s: &Step) -> Vec<(String, String, bool)> {
     let Step::UploadWorker {
-        executor, importer, ..
+        executor,
+        importer,
+        transcoder,
+        ..
     } = s
     else {
         unreachable!()
     };
-    [executor.as_ref(), importer.as_deref()]
+    let transcoder = transcoder.as_ref().map(|t| &t.object);
+    [executor.as_ref(), importer.as_deref(), transcoder]
         .into_iter()
         .flatten()
         .map(|x| (x.class.clone(), x.tag.clone(), x.migrate))
@@ -854,6 +866,49 @@ fn the_importer_s_class_is_made_once_after_the_executor_s() {
     assert!(importer.is_none());
 }
 
+fn starts() -> Starts {
+    Starts {
+        class: "Transcoder".into(),
+        image: format!("pigeon-media@sha256:{}", "a".repeat(64)),
+    }
+}
+
+#[test]
+fn the_transcoder_s_class_is_made_once_after_the_importer_s_and_names_its_image() {
+    let t = |c: &str, tag: &str, m: bool| (c.to_owned(), tag.to_owned(), m);
+    let at = |tag| all_objects_at(tag, true, true).expect("plan");
+    // A space that imports already is at v2: the transcoder's alone is made.
+    let first = at(Some("v2"));
+    assert_eq!(
+        migrating(&first),
+        [
+            t("Executor", "v1", false),
+            t("Importer", "v2", false),
+            t("Transcoder", "v3", true)
+        ]
+    );
+    assert!(
+        first.line().ends_with(&format!(
+            "making its transcoder's Durable Object Transcoder (migration v3), which starts the \
+             container image pigeon-media@sha256:{}",
+            "a".repeat(64)
+        )),
+        "{}",
+        first.line()
+    );
+    // At v3: none again. From nothing: all three.
+    assert!(migrating(&at(Some("v3"))).iter().all(|x| !x.2));
+    assert!(migrating(&at(None)).iter().all(|x| x.2));
+    // No longer selected: the classes stay made, and the step is as it was before.
+    let dropped = objects_at(Some("v3"), true).expect("plan");
+    assert!(migrating(&dropped).iter().all(|x| !x.2));
+    let json = serde_json::to_value(&dropped).expect("json");
+    assert!(json.get("transcoder").is_none(), "{json}");
+    // Its runs step in the importer's object: without one it is refused.
+    let e = all_objects_at(None, false, true).expect_err("refused");
+    assert!(e.to_string().contains("rides beside the importer's"), "{e}");
+}
+
 #[test]
 fn an_importer_without_an_executor_is_refused() {
     let r = record();
@@ -872,6 +927,7 @@ fn an_importer_without_an_executor_is_refused() {
         lock: None,
         executor: None,
         importer: Some("Importer".into()),
+        transcoder: None,
         tidy: None,
         imports: Default::default(),
         site: Some(&built()),
@@ -925,6 +981,7 @@ fn retiring_plan(buckets: &[&str], expiring: &[&str], made: &[&str], imports: Im
         lock: None,
         executor: None,
         importer: None,
+        transcoder: None,
         tidy: None,
         imports,
         site: Some(&built()),

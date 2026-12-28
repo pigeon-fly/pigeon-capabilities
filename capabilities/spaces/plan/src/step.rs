@@ -86,6 +86,10 @@ pub enum Step {
         /// that selects it (the host's to set; plan.md, B1).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         importer: Option<Box<ExecutorObject>>,
+        /// The Durable Object that starts the media container, bound as `TRANSCODER`, and the
+        /// image it starts, for a space that selects `media.transcode` (the host's to set).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        transcoder: Option<Box<ContainerObject>>,
         /// The buckets the space imports from (`[buckets] imported`, plan.md S5), bound as
         /// `IMPORTED_<n>` in this order and never served (the host's to set).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -228,6 +232,15 @@ pub struct ExecutorObject {
     /// Whether the upload carries the migration that makes the class (SQLite-backed): the
     /// Worker is not at `tag` yet.
     pub migrate: bool,
+}
+
+/// A Durable Object class that starts a container, and the one image it may start.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContainerObject {
+    pub object: ExecutorObject,
+    /// The image, `<repository>@sha256:<digest>`, in the account's own registry.
+    pub image: String,
 }
 
 /// What an [`Step::Adopt`] takes into the ledger.
@@ -493,6 +506,7 @@ impl Step {
                 replaces,
                 executor,
                 importer,
+                transcoder,
                 imported,
                 ..
             } => {
@@ -510,6 +524,7 @@ impl Step {
                 for (whose, x) in [
                     ("executor", executor.as_ref()),
                     ("importer", importer.as_deref()),
+                    ("transcoder", transcoder.as_ref().map(|t| &t.object)),
                 ] {
                     if let Some(x) = x {
                         line.push_str(&if x.migrate {
@@ -521,6 +536,9 @@ impl Step {
                             format!(", with its {whose}'s Durable Object {}", x.class)
                         });
                     }
+                }
+                if let Some(t) = transcoder {
+                    line.push_str(&format!(", which starts the container image {}", t.image));
                 }
                 line
             }

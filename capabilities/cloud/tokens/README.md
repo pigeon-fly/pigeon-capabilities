@@ -56,6 +56,7 @@ Tools (read): `needs`, `mint_body`, `bucket_mint_body`, `parse_name`, `sweep`, `
 | `ok`, `keep`, `conflict`, `blocked`, `pending`, `adopt` | — | — |
 | `create_bucket` | Workers R2 Storage Write | — |
 | `upload_worker`, `upload_capability_worker`, `enable_workers_dev`, `disable_workers_dev` | Workers Scripts Write | — |
+| `upload_worker` that names a container | Workers Scripts Write, Containers Write | — |
 | `attach_domain` (zone id), `detach_domain` (by hostname) | Workers Scripts Write | Workers Routes Write, DNS Write |
 | `add_dns`, `remove_dns` | — | DNS Write |
 | `add_route` (zone id), `remove_route` (by pattern) | — | Workers Routes Write |

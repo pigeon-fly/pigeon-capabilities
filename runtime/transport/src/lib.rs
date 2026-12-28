@@ -63,6 +63,8 @@ pub trait Http {
 /// The waits before trying an Artifacts request again that a token minted in this run was
 /// refused with HTTP 401: about 30 s in all. Artifacts (in beta, December 2026) refuses a token
 /// in its first moments that it takes a few seconds later; Workers and R2 take it at once.
+/// Containers requests are given the same: not seen to need it, and a run would else fail alike
+/// on every proposal, each with a token of its own.
 pub const ARTIFACTS_401_WAITS_MS: &[u64] = &[1_000, 2_000, 4_000, 8_000, 15_000];
 
 /// Objects in buckets, by bucket name.
@@ -169,7 +171,14 @@ impl<H: Http, O: Objects, S: Staged> Runner<'_, H, O, S> {
         };
         let mut r = self.http.send(request, token).await?;
         // A token just minted can be refused by Artifacts for a few seconds: tried again.
-        if !(matches!(key, Key::Minted(_)) && request.path.contains("/artifacts/")) {
+        let service = if request.path.contains("/artifacts/") {
+            "Artifacts"
+        } else if request.path.contains("/containers/") {
+            "Containers"
+        } else {
+            return Ok(r);
+        };
+        if !matches!(key, Key::Minted(_)) {
             return Ok(r);
         }
         let mut waited = 0;
@@ -183,7 +192,7 @@ impl<H: Http, O: Objects, S: Staged> Runner<'_, H, O, S> {
         }
         if r.status == 401 {
             return Err(format!(
-                "{}: HTTP 401 for {} s after the token was minted ({} tries): Artifacts did not \
+                "{}: HTTP 401 for {} s after the token was minted ({} tries): {service} did not \
                  take the minted token",
                 request.what(),
                 waited / 1000,
@@ -232,6 +241,10 @@ impl<H: Http, O: Objects, S: Staged> Runner<'_, H, O, S> {
                     scope: t.scope,
                     expires_at: t.expires_at,
                 })
+            }
+            Effect::Pause { ms } => {
+                self.http.pause(*ms).await;
+                Ok(Outcome::Done)
             }
             Effect::Get { bucket, key } => {
                 Ok(Outcome::object(self.objects.get(bucket, key).await?))

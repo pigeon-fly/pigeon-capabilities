@@ -21,7 +21,9 @@ site's manifest) and `identity.passkeys`.
   The Worker's upload carries its Durable Objects (`ExecutorObject`): the executor's
   (`Made::executor`, `Executor`, migration tag `EXECUTOR_TAG` `v1`) and, for a space that
   selects `buckets.hydrate`, the importer's (`Made::importer`, `Importer`, `IMPORTER_TAG` `v2`;
-  only beside an executor). `[buckets] imported` (`Made::imports`, 0.9.0) are bound on the
+  only beside an executor) and, for one that selects `media.transcode`, the class that starts
+  the media container with its image (`Made::transcoder`, `ContainerObject`, `Transcoder`,
+  `TRANSCODER_TAG` `v3`; only beside an importer). `[buckets] imported` (`Made::imports`, 0.9.0) are bound on the
   upload (`UploadWorker::imported`) and never made: one the account lacks stops the plan. One
   being removed goes in two proposals: `ExpireBucket` (a lifecycle rule expiring every object
   after a day) while it is still bound, then, once unbound, `DeleteBucket` after the upload.

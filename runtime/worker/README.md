@@ -285,7 +285,9 @@ pinned by their digest in each host's `bundle`.
 - **Deletes** are only of pieces, under `renditions/work/<source sha256>/`.
 - **The index** has a table `renditions`: the source, the recipe, and the copy or none.
 
-Without the `TRANSCODER` binding a run fails at once and says so.
+The binding, the class and the container application are made by the plan of a space that selects
+`media.transcode` (`containers/media/README.md`, "Putting it on Cloudflare"). Without the
+`TRANSCODER` binding a run fails at once and says so.
 
 ## The space's own app
 

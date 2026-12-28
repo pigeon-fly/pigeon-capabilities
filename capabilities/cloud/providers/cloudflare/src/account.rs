@@ -185,11 +185,13 @@ impl Account {
             keep,
             None,
             None,
+            None,
             modules,
         )
     }
 
-    /// [`upload_worker`](Self::upload_worker), carrying a Durable Object `migration`.
+    /// [`upload_worker`](Self::upload_worker), carrying a Durable Object `migration` and the
+    /// `container` one of its classes starts.
     #[allow(clippy::too_many_arguments)]
     pub fn upload_worker_migrating(
         &self,
@@ -199,6 +201,7 @@ impl Account {
         bindings: &[Binding],
         keep: &[&str],
         migration: Option<&Migration>,
+        container: Option<&crate::containers::Container>,
         cpu_ms: Option<u32>,
         modules: Vec<Module>,
     ) -> Result<Call<()>, Problems> {
@@ -222,6 +225,9 @@ impl Account {
                 mig["old_tag"] = json!(old);
             }
             metadata["migrations"] = mig;
+        }
+        if let Some(c) = container {
+            metadata["containers"] = json!([c.metadata()]);
         }
         let mut parts = vec![Part {
             name: "metadata".into(),

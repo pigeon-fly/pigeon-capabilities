@@ -2,7 +2,7 @@
 
 [[entry]]
 version = "0.1.25"
-summary = "`transcodes`: `media.transcode.start` made and checked one way for `pigeon transcode`, the console and the `Importer`, its container image the settings' and no other. `FEATURE_TRANSCODE`."
+summary = "`transcodes`: `media.transcode.start` made and checked one way for `pigeon transcode`, the console and the `Importer`, its container image the settings' and no other. `FEATURE_TRANSCODE`. `Effect::Pause` waits with `Http::pause`, and a Containers request refused with HTTP 401 on a token just minted is tried again as an Artifacts one is."
 
 [[entry]]
 version = "0.1.24"

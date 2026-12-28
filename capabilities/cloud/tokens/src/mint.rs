@@ -116,6 +116,8 @@ pub const ALIASES: &[(&str, &[&str])] = &[
     (crate::needs::group::QUEUES_WRITE, &["Queues Edit"]),
     // The account names it so (December 2026), though the Artifacts docs say Edit.
     (crate::needs::group::ARTIFACTS_EDIT, &["Artifacts Write"]),
+    // The permissions reference gives both names (December 2026).
+    (crate::needs::group::CONTAINERS_WRITE, &["Containers Edit"]),
 ];
 
 /// Whole seconds: the API's times are to the second.

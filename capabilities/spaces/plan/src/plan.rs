@@ -441,6 +441,7 @@ pub fn plan(inputs: &Inputs, today: Day) -> Result<Plan, Problems> {
                 protected,
                 executor: None,
                 importer: None,
+                transcoder: None,
                 imported: Vec::new(),
             };
             for step in worker_steps(a, ledger, &inputs.adopt, name, &module, upload) {

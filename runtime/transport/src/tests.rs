@@ -520,10 +520,35 @@ fn artifacts_refusing_a_minted_token_for_half_a_minute_fails_saying_so() {
 }
 
 #[test]
-fn a_401_from_anything_but_artifacts_is_not_asked_again() {
+fn a_401_from_a_service_that_takes_new_tokens_at_once_is_not_asked_again() {
     let http = Flaky::new(1);
     let o = send_minted(&http, "/accounts/0/workers/scripts");
     assert!(matches!(o, Outcome::Answer { status: 401, .. }), "{o:?}");
     assert_eq!(http.sent.borrow().len(), 2);
     assert!(http.paused.borrow().is_empty());
+}
+
+#[test]
+fn containers_refusing_a_token_just_minted_is_asked_again() {
+    let http = Flaky::new(1);
+    let o = send_minted(&http, "/accounts/0/containers/image-preparations");
+    assert!(matches!(o, Outcome::Answer { status: 200, .. }), "{o:?}");
+    assert_eq!(*http.paused.borrow(), vec![1_000]);
+}
+
+#[test]
+fn a_pause_waits_as_long_as_it_says() {
+    let http = Flaky::new(0);
+    let (objects, staged) = (Buckets::default(), Memory::default());
+    let mut r = Runner {
+        account: "0".repeat(32),
+        http: &http,
+        objects: &objects,
+        staged: &staged,
+        keys: Keys::new(None, None),
+        seed: None,
+    };
+    let o = pollster::block_on(r.answer(&Effect::Pause { ms: 5_000 }));
+    assert_eq!(o, Outcome::Done);
+    assert_eq!(*http.paused.borrow(), vec![5_000]);
 }

@@ -750,3 +750,20 @@ fn r2_s3_credentials_are_the_token_s_id_and_its_value_s_sha256() {
     let shown = format!("{c:?}");
     assert!(!shown.contains("ba7816bf"), "{shown}");
 }
+
+#[test]
+fn an_upload_that_names_a_container_also_needs_containers_write() {
+    let mut v = json!({"step": "upload_worker", "name": "space", "module": "m", "replaces": true, "routes": "r"});
+    assert_eq!(
+        step_groups(&step(v.clone())).account,
+        [WORKERS_SCRIPTS_WRITE]
+    );
+    v["transcoder"] = json!({
+        "object": {"class": "Transcoder", "tag": "v3", "migrate": true},
+        "image": "pigeon-media@sha256:00"
+    });
+    assert_eq!(
+        step_groups(&step(v)).account,
+        [WORKERS_SCRIPTS_WRITE, CONTAINERS_WRITE]
+    );
+}

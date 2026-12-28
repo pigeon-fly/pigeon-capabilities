@@ -2,7 +2,7 @@
 
 [[entry]]
 version = "0.23.0"
-summary = "Runtime 0.23.0: `media.transcode` runs (`transcode/`). An approved run is taken by the space's `Importer`, and each of its machines stepped by a `Transcoder` object that owns one container, without internet, reading only the source in its hand. The index has a table `renditions`. A Worker without the `TRANSCODER` binding refuses a run and says why. Built with `spaces` 0.15.0, `web.console` 0.12.4 and `transport` 0.1.25."
+summary = "Runtime 0.23.0: `media.transcode` runs (`transcode/`). An approved run is taken by the space's `Importer`, and each of its machines stepped by a `Transcoder` object that owns one container, without internet, reading only the source in its hand. The index has a table `renditions`. A Worker without the `TRANSCODER` binding refuses a run and says why. Its executor plans and makes the class, its container image and the container application for a space that selects `media.transcode`. Built with `spaces` 0.15.0, `spaces.plan` 0.13.0, `spaces.host` 0.8.6, `cloud.cloudflare` 0.11.0, `cloud.tokens` 0.1.13, `web.console` 0.12.4 and `transport` 0.1.25."
 
 [[entry]]
 version = "0.22.5"
