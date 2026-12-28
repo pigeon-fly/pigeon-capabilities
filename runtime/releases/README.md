@@ -384,6 +384,15 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 - 0.22.5 plans from 0.19.0 through 0.22.4 and itself (no planning change). A dehydrate's
   `grace_days` may be 0, for a shorten only: a tombstone run still keeps at least a day
   (`buckets.dehydrate` 0.1.3, `content.dehydrate` 0.1.2).
+- 0.23.0 plans from 0.19.0 through 0.22.5 and itself: a space that does not select
+  `media.transcode` plans as before (three spaces, each with no Worker yet, at `v1` and at `v2`,
+  planned the same digests with the 0.22.5 and the 0.23.0 code). It runs `media.transcode`: lighter copies of the space's
+  media made in a container a `Transcoder` Durable Object starts (`pigeon transcode`). Its executor
+  puts that class (migration `v3`), its binding, the image and the container application on
+  Cloudflare. **Go to 0.23.0 first, on its own:** an older Worker refuses `[media]` settings. A
+  second proposal then selects `media.transcode` with `[media] image`
+  (`containers/media/README.md`). Once the class is made, no release below 0.23.0 can be uploaded.
+  A hydrate also tells more file types by their first bytes.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -480,3 +489,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.22.3 | `sha256:59ef8640dbc9e0e1610d08b01f42345ee0d5dc834b0993d723c8ee74d067c332` |
 | 0.22.4 | `sha256:f06ad87febed121b0cdea14294712d508b35f45188c06f6647d21f2ff40a1ca7` |
 | 0.22.5 | `sha256:c9d5420c397f288ea16b904921b16c23e39a6aeb380d996468ceece0865cbdad` |
+| 0.23.0 | `sha256:c14846cd0af53959ba3e1becf7367cad6f102987ec0047697228f934f2516b69` |

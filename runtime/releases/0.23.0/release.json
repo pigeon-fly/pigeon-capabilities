@@ -1,0 +1,14 @@
+{
+  "version": "0.23.0",
+  "inline": {
+    "apps.publish": "0.1.0",
+    "buckets.dehydrate": "0.1.3",
+    "buckets.export": "0.1.3",
+    "buckets.hydrate": "0.5.7",
+    "buckets.import": "0.1.8",
+    "content.dehydrate": "0.1.2",
+    "email.receive": "0.1.1",
+    "media.transcode": "0.1.0",
+    "site": "0.2.9"
+  }
+}
