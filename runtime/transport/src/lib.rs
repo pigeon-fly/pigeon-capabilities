@@ -31,6 +31,7 @@ pub mod dehydrates;
 pub mod exports;
 pub mod git;
 pub mod imports;
+pub mod transcodes;
 
 /// Sends one request to Cloudflare's API with a token's value.
 #[allow(async_fn_in_trait)]

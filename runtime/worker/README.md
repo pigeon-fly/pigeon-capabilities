@@ -262,6 +262,31 @@ seen; a run of millions of objects makes a snapshot of tens of MB, saved at ever
 Build with `worker-build --release`; the release's modules are `index.js` and `index_bg.wasm`,
 pinned by their digest in each host's `bundle`.
 
+## Transcodes
+
+`transcode/` runs `media.transcode` (`pigeon transcode`), and `transcoder.rs` binds it to Cloudflare:
+
+- **The run** is a write approved with the passkey, kept at `_pigeon/console/transcodes/<run>.json`.
+  The space's `Importer` object takes it, gives each of its machines to a `Transcoder` object
+  (binding `TRANSCODER`, named `<space>/<machine>`), sums their counts and writes the summary.
+- **A machine** is stepped by its object's alarm, a minute at a time. It is kept in the object's own
+  SQLite before every effect on the container, and in the state bucket at the end of a slice. So an
+  isolate lost at any point asks the same again, and the container knows it for the same.
+- **The container** (`containers/media`) is the image the settings' `[media] image` names by digest:
+  the job must name the same one, both when it is proposed and when it is taken. It has no internet
+  and no key. A command goes on apart from the request that began it, one at a time, and is asked
+  after every 15 s. An effect of a container that has gone is answered `lost`, and the file is taken
+  up again after its last stored piece.
+- **Its one read**, `GET http://media.internal/<sha256>`, is answered by this Worker, with ranges,
+  for the source that is in the machine's hand and no other. A request from outside cannot ask it:
+  only the binding given to the container carries the `props` it is known by.
+- **A copy** goes from the container to R2 with its SHA-256, which R2 checks. Above 4.9 GB it goes in
+  parts and is read back, and deleted when the bytes are not the same.
+- **Deletes** are only of pieces, under `renditions/work/<source sha256>/`.
+- **The index** has a table `renditions`: the source, the recipe, and the copy or none.
+
+Without the `TRANSCODER` binding a run fails at once and says so.
+
 ## The space's own app
 
 `apps/` runs `apps.publish`'s two writes (docs/apps.md) once approved, each kept under

@@ -19,6 +19,7 @@ pub mod imports;
 pub mod secrets;
 pub mod timeline;
 pub mod times;
+pub mod transcodes;
 
 pub use timeline::{PAST, PAST_PAGE};
 
@@ -1650,12 +1651,26 @@ async function dehydrateFocus(box) {
   box.scrollIntoView();
   return true;
 }
+// Transcodes (`#transcodes`, `#transcodes/<run>`): the runs, or one, read on their own into the run box.
+async function transcodesFocus(box) {
+  const h = location.hash;
+  if (h !== "#transcodes" && !h.startsWith("#transcodes/")) { return false; }
+  const run = dec(h.slice("#transcodes/".length));
+  const j = await read(run ? "/_pigeon/console/view/transcode?run=" + encodeURIComponent(run) : "/_pigeon/console/view/transcodes");
+  if (location.hash !== h) { return true; }
+  box.innerHTML = "<p><a href=\"#\">&larr; Close</a></p>" + j.html;
+  box.hidden = false;
+  rewrite(box);
+  box.scrollIntoView();
+  return true;
+}
 async function focus() {
   const at = runAt();
   const box = $("#run-focus");
   if (!box) { return; }
   if (await exportsFocus(box)) { return; }
   if (await dehydrateFocus(box)) { return; }
+  if (await transcodesFocus(box)) { return; }
   if (!at || !at.run) { box.hidden = true; box.textContent = ""; return; }
   if (at.space) { await peersRead(); }
   const sel = "#approvals [data-run=\"" + CSS.escape(at.run) + "\"]" + (at.space ? "[data-space=\"" + CSS.escape(at.space) + "\"]" : "");
@@ -1990,6 +2005,14 @@ on("[data-export-stop]", async el => {
 });
 on("[data-export-resume]", async el => {
   const r = await post("/_pigeon/console/exports/resume", { run: el.getAttribute("data-export-resume") });
+  later("Proposal " + r.id + " (run " + r.run + ") waits for your passkey under Waiting for you.", 2500);
+});
+on("[data-transcode-stop]", async el => {
+  const r = await post("/_pigeon/console/transcodes/stop", { run: el.getAttribute("data-transcode-stop") });
+  later("Transcode " + r.run + ": stop asked");
+});
+on("[data-transcode-resume]", async el => {
+  const r = await post("/_pigeon/console/transcodes/resume", { run: el.getAttribute("data-transcode-resume") });
   later("Proposal " + r.id + " (run " + r.run + ") waits for your passkey under Waiting for you.", 2500);
 });
 on("[data-dehydrate-stop]", async el => {

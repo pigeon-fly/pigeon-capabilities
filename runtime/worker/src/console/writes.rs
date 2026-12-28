@@ -186,6 +186,7 @@ use crate::apps::{APPS_IDENTITY, APPS_START};
 use crate::copy::BUCKETS_IMPORT_START;
 use crate::dehydrate::{BUCKETS_DEHYDRATE_START, BUCKETS_DEHYDRATE_STOP};
 use crate::export::{BUCKETS_EXPORT_START, BUCKETS_EXPORT_STOP};
+use crate::transcode::{MEDIA_TRANSCODE_START, MEDIA_TRANSCODE_STOP};
 use pigeon_runtime_transport::dehydrates::MODE_WRITES;
 
 use super::reads::{BUCKETS_READ_GRANT, BUCKETS_READ_REVOKE, grant_write, revoke_write};
@@ -201,6 +202,8 @@ impl CapabilityRuns for Runs {
                 | BUCKETS_EXPORT_STOP
                 | BUCKETS_DEHYDRATE_START
                 | BUCKETS_DEHYDRATE_STOP
+                | MEDIA_TRANSCODE_START
+                | MEDIA_TRANSCODE_STOP
                 | BUCKETS_READ_GRANT
                 | BUCKETS_READ_REVOKE
                 | APPS_IDENTITY
@@ -217,6 +220,8 @@ impl CapabilityRuns for Runs {
             BUCKETS_EXPORT_STOP => crate::export::check_stop(space, subject).map(drop),
             BUCKETS_DEHYDRATE_START => crate::dehydrate::check(space, subject).map(drop),
             BUCKETS_DEHYDRATE_STOP => crate::dehydrate::check_stop(space, subject).map(drop),
+            MEDIA_TRANSCODE_START => crate::transcode::check(space, subject).map(drop),
+            MEDIA_TRANSCODE_STOP => crate::transcode::check_stop(space, subject).map(drop),
             t if MODE_WRITES.contains(&t) => crate::dehydrate::check_mode(space, subject),
             BUCKETS_READ_GRANT => grant_write::check(space, subject).map(drop),
             BUCKETS_READ_REVOKE => revoke_write::check(space, subject).map(drop),
@@ -235,6 +240,8 @@ impl CapabilityRuns for Runs {
             BUCKETS_EXPORT_STOP => crate::export::dispatch_stop(state, d).await,
             BUCKETS_DEHYDRATE_START => crate::dehydrate::dispatch(state, d).await,
             BUCKETS_DEHYDRATE_STOP => crate::dehydrate::dispatch_stop(state, d).await,
+            MEDIA_TRANSCODE_START => crate::transcode::dispatch(state, d).await,
+            MEDIA_TRANSCODE_STOP => crate::transcode::dispatch_stop(state, d).await,
             t if MODE_WRITES.contains(&t) => crate::dehydrate::dispatch_mode(state, d).await,
             BUCKETS_READ_GRANT => grant_write::dispatch(state, d).await,
             BUCKETS_READ_REVOKE => revoke_write::dispatch(state, d).await,
@@ -254,6 +261,9 @@ impl CapabilityRuns for Runs {
             BUCKETS_EXPORT_START | BUCKETS_EXPORT_STOP => crate::export::kept(state, order).await,
             BUCKETS_DEHYDRATE_START | BUCKETS_DEHYDRATE_STOP => {
                 crate::dehydrate::kept(state, order).await
+            }
+            MEDIA_TRANSCODE_START | MEDIA_TRANSCODE_STOP => {
+                crate::transcode::kept(state, order).await
             }
             t if MODE_WRITES.contains(&t) => crate::dehydrate::kept(state, order).await,
             BUCKETS_READ_GRANT => grant_write::kept(state, order).await,
@@ -671,6 +681,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         }
         crate::export::admit_write(self.cfg, &tool, &subjects[0]).map_err(refused)?;
         crate::dehydrate::admit_write(self.cfg, &subjects).map_err(refused)?;
+        crate::transcode::admit_write(self.cfg, &tool, &subjects[0]).map_err(refused)?;
         self.admit_app(&tool, &subjects[0], env.now_ms)
             .await
             .map_err(refused)?;
@@ -864,6 +875,10 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                                     self.order(super::imports::Order::Dehydrate {
                                         run: run.to_owned(),
                                     });
+                                } else if v["queued_for"] == crate::transcode::QUEUED_FOR {
+                                    self.order(super::imports::Order::Transcode {
+                                        run: run.to_owned(),
+                                    });
                                 } else {
                                     self.wake_copies.set(true);
                                 }
@@ -939,6 +954,13 @@ impl<S: Store, H: Http> Console<'_, S, H> {
                         && v["queued_for"] == "Exporter"
                     {
                         self.order(super::imports::Order::Export {
+                            run: run.to_owned(),
+                        });
+                    }
+                    if let Some(run) = v["run"].as_str()
+                        && v["queued_for"] == crate::transcode::QUEUED_FOR
+                    {
+                        self.order(super::imports::Order::Transcode {
                             run: run.to_owned(),
                         });
                     }

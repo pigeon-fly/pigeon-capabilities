@@ -587,3 +587,18 @@ fn the_console_s_path_its_host_s_scripts_and_moved_names_round_trip() {
         assert!(m.to_host().is_none(), "{to}");
     }
 }
+
+#[test]
+fn the_media_image_is_one_digest() {
+    let with = |image: &str| {
+        let text = format!("{BY_ROLE}\n[media]\nimage = \"{image}\"\n");
+        HostSettings::parse(".pigeon/host.toml", &text)
+    };
+    let image = format!("sha256:{}", "ab".repeat(32));
+    let read = with(&image).unwrap();
+    assert_eq!(read.media.as_ref().unwrap().image, image);
+    for bad in ["", "media:latest", "sha256:ab", &image.to_uppercase()] {
+        assert!(with(bad).is_err(), "{bad}");
+    }
+    assert!(with(&format!("sha256:{}", "AB".repeat(32))).is_err());
+}

@@ -132,10 +132,22 @@ pub struct HostSettings {
     /// label; [`HostSettings::lease_host`] reads the full host first.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub lend: BTreeMap<String, LeaseHost>,
+    /// The container the space's media tools run in ([`Media`]); unset: it runs none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<Media>,
     /// Names the space keeps that answer `301` to where they moved (`[[moved]]`), before
     /// anything else the Worker serves; `spaces.host` checks each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moved: Vec<Moved>,
+}
+
+/// `[media]`: the container image `media.transcode` runs its tools in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Media {
+    /// The image by its digest, `sha256:<64 hex>`, as the account's registry holds it. A run
+    /// uses exactly this one, and every record of what it made names it.
+    pub image: String,
 }
 
 /// `[[moved]]`: a name of the space that now redirects, path and query kept, to another.
@@ -921,6 +933,14 @@ impl HostSettings {
         }
         if !self.bundle.is_empty() && !is_digest(&self.bundle) {
             err(format!("`bundle` `{}` is not sha256:<64 hex>", self.bundle));
+        }
+        if let Some(m) = &self.media
+            && (!is_digest(&m.image) || m.image.bytes().any(|b| b.is_ascii_uppercase()))
+        {
+            err(format!(
+                "[media] image `{}` is not sha256:<64 lowercase hex>",
+                m.image
+            ));
         }
         if self.csp.contains(['\r', '\n']) {
             err("`csp` is one line".into());

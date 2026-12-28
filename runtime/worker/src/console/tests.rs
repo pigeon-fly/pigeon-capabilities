@@ -1601,6 +1601,7 @@ fn the_status_lists_the_features_the_command_line_may_use() {
             "bucket_read",
             "export",
             "dehydrate",
+            "transcode",
             "apps",
             "hydrate_retry"
         ])
@@ -1928,6 +1929,7 @@ mod push;
 mod reads;
 mod releases;
 mod runs;
+mod transcodes;
 mod writes;
 
 // Secrets entered with the passkey (plan.md B2).

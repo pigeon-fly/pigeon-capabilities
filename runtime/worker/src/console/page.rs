@@ -581,6 +581,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             host::exports::EXPORT_VIEW => self.export_view(req, now).await?,
             host::dehydrate::DEHYDRATES_VIEW => self.dehydrates_view().await?,
             host::dehydrate::DEHYDRATE_VIEW => self.dehydrate_view(req, now).await?,
+            host::transcodes::TRANSCODES_VIEW => self.transcodes_view().await?,
+            host::transcodes::TRANSCODE_VIEW => self.transcode_view(req, now).await?,
             host::apps::SETTINGS_APPS => self.apps_view(now).await?,
             super::grants::SETTINGS_GRANTS => self.grants_view(now).await?,
             _ => Reply::error(404, "no such view"),

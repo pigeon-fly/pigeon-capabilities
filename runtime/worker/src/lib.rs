@@ -49,9 +49,12 @@ pub mod mail;
 pub mod serve;
 pub mod space;
 pub mod store;
+pub mod transcode;
 
 #[cfg(target_arch = "wasm32")]
 mod runtime;
+#[cfg(target_arch = "wasm32")]
+mod transcoder;
 
 /// Now, in Unix milliseconds.
 pub fn now() -> i64 {

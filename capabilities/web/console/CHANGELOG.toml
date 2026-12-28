@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.12.4"
+summary = "`host::transcodes`: the Transcodes view (`#transcodes`) and one run's, with Stop and Resume, and the bodies and routes of `pigeon transcode` (`/_pigeon/console/transcodes/{status,stop,resume}`)."
+
+[[entry]]
 version = "0.12.3"
 summary = "The Dehydrate view's modes take `shorten` (between tombstone and purge); after a shorten the view proposes a purge next."
 

@@ -69,6 +69,8 @@ Component `spaces`, layer 1 (Core).
   to sign in, coming back to the path asked for); `site_link` (default true), under `refuse` a
   sign-in link on the site's 404 page. A borrower's `[lender]` entry names its lender's gate
   path as `gate` when it is not the default.
+- `[media]` (`Media`, 0.15.0): `image`, the `sha256:` digest of the container image
+  `media.transcode` runs its tools in. A run in any other image is refused.
 - Tools: `parse`, `validate`, `digest`, `diff` (reads); `set`, `share`, `lease`, `trust`
   (writes, answering the subjects to propose).
 

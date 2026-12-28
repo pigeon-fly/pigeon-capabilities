@@ -86,6 +86,7 @@ mod git;
 mod http;
 mod import;
 mod site;
+mod transcode;
 mod tree;
 
 use std::path::{Path, PathBuf};
@@ -252,6 +253,12 @@ enum Command {
     /// console with the proposer key.
     #[command(subcommand)]
     Export(export::ExportCommand),
+    /// Makes lighter, checked copies of the space's videos, sounds and pictures
+    /// (`media.transcode`), run in containers by the space's `Transcoder` objects once its
+    /// approver approves the start with the passkey (a dry run too); through the console with
+    /// the proposer key. No source is changed or deleted.
+    #[command(subcommand)]
+    Transcode(transcode::TranscodeCommand),
     /// The space's own iOS app: its signing identity and its releases to TestFlight, each
     /// approved with the passkey.
     #[command(subcommand)]
@@ -354,7 +361,8 @@ fn find_root(given: Option<PathBuf>) -> Result<PathBuf> {
 /// What the runtime carries: `site` and `email.receive` inline in the space's Worker, and
 /// `buckets.hydrate`, run by the space's `Importer` Durable Object (and by `pigeon hydrate`),
 /// `buckets.import`, run by its executor (`pigeon import`), and `buckets.export`, run by its
-/// `Importer` (`pigeon export`).
+/// `Importer` (`pigeon export`), and `media.transcode`, by its `Transcoder` objects (`pigeon
+/// transcode`).
 pub fn offer() -> Offer {
     pigeon_spaces_host::offer(vec![
         pigeon_site::declaration(),
@@ -364,6 +372,7 @@ pub fn offer() -> Offer {
         pigeon_buckets_export::declaration(),
         pigeon_buckets_dehydrate::declaration(),
         pigeon_content_dehydrate::declaration(),
+        pigeon_media_transcode::declaration(),
         pigeon_apps_publish::declaration(),
     ])
 }
@@ -2295,6 +2304,7 @@ async fn main() -> Result<()> {
         }
         Command::Import(cmd) => copy::run(&root, cmd).await?,
         Command::Export(cmd) => export::run(&root, cmd).await?,
+        Command::Transcode(cmd) => transcode::run(&root, cmd).await?,
         Command::App(cmd) => app::run(&root, cmd).await?,
         Command::Dehydrate(cmd) => dehydrate::run(&root, cmd).await?,
         Command::Bucket(cmd) => bucket::run(&root, cmd).await?,
@@ -3760,6 +3770,45 @@ mod tests {
         for sub in ["stop", "resume", "restore"] {
             parse(&["pigeon", "dehydrate", sub, "r1"]);
         }
+    }
+
+    #[test]
+    fn transcode_s_commands_parse() {
+        use super::transcode::TranscodeCommand as T;
+        use clap::Parser as _;
+        let parse = |a: &[&str]| match super::Cli::try_parse_from(a).unwrap().command {
+            super::Command::Transcode(c) => c,
+            _ => panic!("not transcode: {a:?}"),
+        };
+        let all = "pigeon transcode start --dry-run --kind video --kind audio --shards 4 \
+                   --minutes 60 --max-files 500 --max-bytes 9 --max-size 8 --reason r --yes";
+        match parse(&all.split_whitespace().collect::<Vec<_>>()) {
+            T::Start {
+                dry_run: true,
+                kinds,
+                shards: Some(4),
+                minutes: Some(60),
+                max_files: Some(500),
+                max_bytes: Some(9),
+                max_size: Some(8),
+                yes: true,
+                ..
+            } => assert_eq!(kinds, ["video", "audio"]),
+            other => panic!("{other:?}"),
+        }
+        assert!(super::Cli::try_parse_from(["pigeon", "transcode", "start"]).is_err());
+        assert!(matches!(
+            parse(&["pigeon", "transcode", "status"]),
+            T::Status { run: None, .. }
+        ));
+        assert!(matches!(
+            parse(&["pigeon", "transcode", "stop", "r1"]),
+            T::Stop { run, .. } if run == "r1"
+        ));
+        assert!(matches!(
+            parse(&["pigeon", "transcode", "resume", "r1", "--minutes", "30"]),
+            T::Resume { run, minutes: Some(30), .. } if run == "r1"
+        ));
     }
 
     #[test]

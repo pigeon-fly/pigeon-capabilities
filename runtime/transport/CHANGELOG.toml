@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.25"
+summary = "`transcodes`: `media.transcode.start` made and checked one way for `pigeon transcode`, the console and the `Importer`, its container image the settings' and no other. `FEATURE_TRANSCODE`."
+
+[[entry]]
 version = "0.1.24"
 summary = "`dehydrates::MODE_WRITES` takes `content.dehydrate.shorten`."
 

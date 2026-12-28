@@ -1261,6 +1261,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-content-renditions"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pigeon-content",
+ "pigeon-kit",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "pigeon-email"
 version = "0.1.0"
 dependencies = [
@@ -1488,6 +1500,53 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigeon-media"
+version = "0.1.0"
+dependencies = [
+ "pigeon-content",
+ "pigeon-kit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-media-ffmpeg"
+version = "0.1.0"
+dependencies = [
+ "pigeon-content",
+ "pigeon-kit",
+ "pigeon-media",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-media-images"
+version = "0.1.0"
+dependencies = [
+ "pigeon-content",
+ "pigeon-kit",
+ "pigeon-media",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pigeon-media-transcode"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "pigeon-content",
+ "pigeon-content-renditions",
+ "pigeon-kit",
+ "pigeon-media",
+ "pigeon-media-ffmpeg",
+ "pigeon-media-images",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pigeon-policy"
 version = "0.1.2"
 dependencies = [
@@ -1499,7 +1558,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.22.5"
+version = "0.23.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1527,6 +1586,7 @@ dependencies = [
  "pigeon-identity-passkeys",
  "pigeon-ios",
  "pigeon-kit",
+ "pigeon-media-transcode",
  "pigeon-runtime-transport",
  "pigeon-site",
  "pigeon-spaces",
@@ -1546,7 +1606,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-transport"
-version = "0.1.24"
+version = "0.1.25"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -1558,9 +1618,11 @@ dependencies = [
  "pigeon-buckets-import",
  "pigeon-buckets-read",
  "pigeon-cloud-cloudflare",
+ "pigeon-content",
  "pigeon-content-dehydrate",
  "pigeon-identity-oauth",
  "pigeon-kit",
+ "pigeon-media-transcode",
  "pigeon-spaces",
  "pigeon-spaces-host",
  "pigeon-spaces-names",
@@ -1574,7 +1636,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.22.5"
+version = "0.23.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -1605,6 +1667,7 @@ dependencies = [
  "pigeon-content-browse",
  "pigeon-content-dehydrate",
  "pigeon-content-manifest",
+ "pigeon-content-renditions",
  "pigeon-email",
  "pigeon-email-receive",
  "pigeon-git",
@@ -1612,6 +1675,7 @@ dependencies = [
  "pigeon-identity-passkeys",
  "pigeon-ios",
  "pigeon-kit",
+ "pigeon-media-transcode",
  "pigeon-policy",
  "pigeon-runtime-transport",
  "pigeon-site",
@@ -1651,7 +1715,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-spaces"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "base64 0.22.1",
  "pigeon-kit",
@@ -1794,7 +1858,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-web-console"
-version = "0.12.3"
+version = "0.12.4"
 dependencies = [
  "hex",
  "pigeon-approvals",

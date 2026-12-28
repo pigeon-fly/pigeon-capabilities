@@ -104,6 +104,10 @@ options = { mount = "path", path = "/console/" }            # example.test/conso
   the owner's session and a proposer key. A run's view offers Retry failed when the run ended
   with failures, and a missing scan's Pull missing with its missing count; each proposes runs
   of exactly those keys.
+- `host::transcodes` (0.12.4, runtime 0.23.0): the Transcodes view (`#transcodes`,
+  `/_pigeon/console/view/transcodes` and `…/view/transcode?run=`): each run's status and counts, the
+  copies it made with their sizes, the files with no copy and why, Stop and Resume. A start is
+  `pigeon transcode start`'s.
 - `host::dehydrate` (0.11.6, runtime 0.21.12): the Dehydrate view (`#dehydrate`,
   `/_pigeon/console/view/dehydrates` and `…/view/dehydrate?run=`) beside Exports: each run's
   mode, status, counts, kept blobs by reason, throttles and failures, its machines, a start

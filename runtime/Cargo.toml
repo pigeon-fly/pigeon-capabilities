@@ -60,6 +60,8 @@ pigeon-web-console = { path = "../capabilities/web/console" }
 pigeon-identity-passkeys = { path = "../capabilities/identity/passkeys" }
 pigeon-identity-oauth = { path = "../capabilities/identity/oauth" }
 pigeon-spaces-federation = { path = "../capabilities/spaces/federation" }
+pigeon-content-renditions = { path = "../capabilities/content/renditions" }
+pigeon-media-transcode = { path = "../capabilities/media/transcode" }
 pigeon-content = { path = "../capabilities/content/core" }
 pigeon-site = { path = "../capabilities/web/templates/site" }
 pigeon-email = { path = "../capabilities/email/core" }

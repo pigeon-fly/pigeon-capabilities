@@ -46,7 +46,7 @@ const SPACE: &str = pigeon_cloud_cloudflare::machine::run::SPACE_BINDING;
 /// The binding the forward destination is read from.
 const FORWARD_TO: &str = pigeon_cloud_cloudflare::machine::run::FORWARD_TO;
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     worker::Date::now().as_millis() as i64
 }
 
@@ -71,7 +71,7 @@ fn secret(env: &Env, name: &str) -> Option<String> {
 }
 
 /// The space this Worker serves; none (logged) when it does not read.
-fn space(env: &Env) -> Option<Rc<Served>> {
+pub(crate) fn space(env: &Env) -> Option<Rc<Served>> {
     match served(var(env, SPACE), var(env, FORWARD_TO)) {
         Ok(s) => Some(s),
         Err(e) => {
@@ -118,11 +118,18 @@ fn site_bucket(env: &Env) -> Result<worker::Bucket> {
 }
 
 /// Where the host keeps its own objects: `DATA`, or before `[buckets]` `SITE`.
-fn state_store(env: &Env, s: &Served) -> Result<R2> {
+pub(crate) fn state_store(env: &Env, s: &Served) -> Result<R2> {
     Ok(R2::new(
         env.bucket(if by_role(s) { "DATA" } else { "SITE" })?,
         "",
     ))
+}
+
+/// The bucket that holds the space's content by hash (`HostSettings::content_role`); none when
+/// the Worker binds none.
+pub(crate) fn content_bucket(env: &Env, s: &Served) -> Option<worker::Bucket> {
+    let role = s.space.settings.content_role()?;
+    env.bucket(role.binding()).ok()
 }
 
 /// Where mail is kept: `DATA` under `mail/`, or before `[buckets]` `MAIL`.
@@ -460,6 +467,10 @@ fn path_and_query(req: &Request) -> Result<String> {
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     let arrived = now_ms();
+    // A media container's read of its source: the only request it can make.
+    if let Some(answer) = crate::transcoder::source(&req, &env, &ctx).await? {
+        return Ok(answer);
+    }
     let Some(s) = space(&env) else {
         return plain(404, "Not found");
     };
@@ -2122,6 +2133,16 @@ impl worker::DurableObject for Executor {
                 .await;
                 next = next.min(now_ms() + IMPORT_WATCH_MS);
             }
+            // Transcodes (`crate::transcode`): the same watch, `/transcode`.
+            if console.transcodes_under_way().await {
+                send_orders(
+                    &self.env,
+                    &s,
+                    vec![console::imports::Order::Transcode { run: String::new() }],
+                )
+                .await;
+                next = next.min(now_ms() + IMPORT_WATCH_MS);
+            }
             // Dehydrates (`crate::dehydrate`, 0.21.12): the same watch, `/dehydrate`.
             if console.dehydrates_under_way().await {
                 send_orders(
@@ -2202,7 +2223,7 @@ impl worker::DurableObject for Executor {
 }
 
 /// The binding the importer's object is reached by.
-const IMPORTER: &str = pigeon_cloud_cloudflare::apply::IMPORTER_BINDING;
+pub(crate) const IMPORTER: &str = pigeon_cloud_cloudflare::apply::IMPORTER_BINDING;
 
 /// The importer's object, one per space (by the space's id), bound as `IMPORTER` for a space
 /// that selects `buckets.hydrate` (plan.md, B1, B4): `/start` and `/stop` orders, and an alarm
@@ -2465,6 +2486,16 @@ impl worker::DurableObject for Importer {
                 Err(e) => Response::error(e, 500),
             };
         }
+        // A transcode machine's object asks the space's index.
+        if path == "/transcode-index" {
+            let Ok(body) = req.json::<serde_json::Value>().await else {
+                return Response::error("Bad request", 400);
+            };
+            return match crate::transcode::index::answer_index(&db, &body) {
+                Ok(v) => Response::from_json(&v),
+                Err(e) => Response::error(e, 500),
+            };
+        }
         let Ok(order) = req.json::<Order>().await else {
             return Response::error("Bad request", 400);
         };
@@ -2509,6 +2540,13 @@ impl worker::DurableObject for Importer {
                 worker::console_log!("dehydrator {}: {said} by the watch", order.run);
             }
             return Response::ok(said);
+        }
+        // A transcode approved, asked to stop, under way, or with a machine that has ended.
+        if path == "/transcode" {
+            if let Some(at) = crate::transcoder::runs(&self.env).await {
+                self.arm_at(at).await?;
+            }
+            return Response::ok(format!("transcodes stepped ({})", order.run));
         }
         // An export approved, asked to stop, or under way (`crate::export`): the alarm steps
         // the exports, set for now unless one is due sooner. 0.21.7: the runs taken apart are
@@ -2736,6 +2774,12 @@ impl worker::DurableObject for Importer {
             let exported = self.exports().await;
             // And the space's dehydrates (0.21.12), each slice of its own.
             let exported = soonest_of(exported, self.dehydrates().await);
+            // The space's transcodes are summed; their machines step in objects of their own.
+            let transcoded = match crate::import::ports::Db::is_shard_object(&db) {
+                Ok(true) => None,
+                _ => crate::transcoder::runs(&self.env).await,
+            };
+            let exported = soonest_of(exported, transcoded);
             let p = match self.parts() {
                 Ok(p) => p,
                 Err(e) => {
@@ -3811,7 +3855,7 @@ fn source_keys(env: &Env, s: &Served) -> (Option<pigeon_buckets::Keys>, String) 
 }
 
 /// The Worker's clock, and its randomness, for the importer's machines.
-struct WorkerClock;
+pub(crate) struct WorkerClock;
 
 impl crate::import::ports::Clock for WorkerClock {
     fn now_ms(&self) -> i64 {
@@ -3828,13 +3872,13 @@ impl crate::import::ports::Clock for WorkerClock {
 
 // Bindings.
 
-fn err(e: worker::Error) -> String {
+pub(crate) fn err(e: worker::Error) -> String {
     format!("r2: {e}")
 }
 
 /// A bucket through workers-rs, for the console: conditional writes on the etag. Its keys are
 /// under `prefix` (mail's `mail/` in the data bucket), which listing strips.
-struct R2 {
+pub(crate) struct R2 {
     bucket: worker::Bucket,
     prefix: &'static str,
     /// How many operations it was asked for (`server-timing`).
@@ -4733,6 +4777,75 @@ struct JsonRow {
 impl SqlDb {
     fn marks(n: usize) -> String {
         vec!["?"; n].join(", ")
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct SourceRow {
+    sha256: String,
+    size: i64,
+    mimes: Option<String>,
+}
+
+impl crate::transcode::index::RenditionsDb for SqlDb {
+    fn rendition_tables(&self) -> std::result::Result<(), String> {
+        for sql in [
+            "CREATE TABLE IF NOT EXISTS renditions (id TEXT PRIMARY KEY, \
+             source_sha256 TEXT NOT NULL, source_size INTEGER NOT NULL, recipe TEXT NOT NULL, \
+             version INTEGER NOT NULL, output_sha256 TEXT, output_size INTEGER) WITHOUT ROWID",
+            "CREATE INDEX IF NOT EXISTS renditions_source ON renditions (source_sha256)",
+            "CREATE INDEX IF NOT EXISTS renditions_output ON renditions (output_sha256)",
+            // The dehydrate's too: whichever asks first makes it.
+            "CREATE INDEX IF NOT EXISTS sightings_sha256 ON sightings (sha256)",
+        ] {
+            self.0.exec(sql, None).map_err(sql_err)?;
+        }
+        Ok(())
+    }
+
+    fn sources(
+        &self,
+        after: &str,
+        limit: u32,
+    ) -> std::result::Result<Vec<crate::transcode::index::Grouped>, String> {
+        let rows: Vec<SourceRow> = self
+            .0
+            .exec(
+                "SELECT sha256, MAX(size) AS size, group_concat(DISTINCT mime) AS mimes \
+                 FROM sightings WHERE sha256 > ? GROUP BY sha256 ORDER BY sha256 LIMIT ?",
+                vec![after.into(), i64::from(limit).into()],
+            )
+            .and_then(|c| c.to_array())
+            .map_err(sql_err)?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let size = u64::try_from(r.size).unwrap_or(0);
+                (r.sha256, size, r.mimes.unwrap_or_default())
+            })
+            .collect())
+    }
+
+    fn put_rendition(&self, r: &pigeon_content_renditions::Row) -> std::result::Result<(), String> {
+        let whole = |n: u64| worker::SqlStorageValue::from(i64::try_from(n).unwrap_or(i64::MAX));
+        let null = worker::SqlStorageValue::Null;
+        self.0
+            .exec(
+                "INSERT INTO renditions (id, source_sha256, source_size, recipe, version, \
+                 output_sha256, output_size) VALUES (?, ?, ?, ?, ?, ?, ?) \
+                 ON CONFLICT (id) DO NOTHING",
+                vec![
+                    r.id.as_str().into(),
+                    r.source_sha256.as_str().into(),
+                    whole(r.source_size),
+                    r.recipe.as_str().into(),
+                    i64::from(r.version).into(),
+                    r.output_sha256.as_deref().map_or(null.clone(), Into::into),
+                    r.output_size.map_or(null, whole),
+                ],
+            )
+            .map(drop)
+            .map_err(sql_err)
     }
 }
 

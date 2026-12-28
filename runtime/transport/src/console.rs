@@ -106,6 +106,10 @@ pub const FEATURE_EXPORT: &str = "export";
 /// (a [`WriteSubmission`]'s `also`) and `stop` run by the space's `Importer`, and
 /// `web.console::host::dehydrate`'s routes answered for a proposer key (`pigeon dehydrate`).
 pub const FEATURE_DEHYDRATE: &str = "dehydrate";
+/// Transcodes: `media.transcode.start` and `stop` run by the space's `Importer` and `Transcoder`
+/// objects, and `web.console::host::transcodes`' routes answered for a proposer key (`pigeon
+/// transcode`).
+pub const FEATURE_TRANSCODE: &str = "transcode";
 /// The space's own app: `apps.publish.identity` and `start` run by the executor, and
 /// [`crate::apps::APPS_STATUS`] answered for a proposer key (`pigeon app`).
 pub const FEATURE_APPS: &str = "apps";
@@ -130,6 +134,7 @@ pub const FEATURES: &[&str] = &[
     FEATURE_BUCKET_READ,
     FEATURE_EXPORT,
     FEATURE_DEHYDRATE,
+    FEATURE_TRANSCODE,
     FEATURE_APPS,
     FEATURE_HYDRATE_RETRY,
 ];

@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.23.0"
+summary = "Runtime 0.23.0: `pigeon transcode start|status|stop|resume`, through the console with the proposer key. The offer has `media.transcode`."
+
+[[entry]]
 version = "0.22.5"
 summary = "Runtime 0.22.5: built with `buckets.dehydrate` 0.1.3 and `content.dehydrate` 0.1.2 (a `grace_days` of 0, for a shorten only)."
 
