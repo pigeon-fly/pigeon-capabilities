@@ -28,8 +28,87 @@ use crate::{Account, Binding, KEEP_SECRETS};
 pub const FORWARD_TO: &str = "FORWARD_TO";
 
 /// The plain-text binding the space's record and settings are uploaded as: what the runtime's
-/// one Worker serves the space by.
+/// one Worker serves the space by. A text longer than [`TEXT_MAX`] goes on in `PIGEON_SPACE_2`,
+/// `PIGEON_SPACE_3`… ([`space_parts`], [`joined_space`]).
 pub const SPACE_BINDING: &str = "PIGEON_SPACE";
+
+/// The most bytes of the space's text one binding holds: Cloudflare refuses a text binding over
+/// 5 KiB (5,120 bytes; its error 10054).
+pub const TEXT_MAX: usize = 5_000;
+
+/// The first runtime that reads a space's text in more than one binding.
+pub const SPLIT_FROM: (u64, u64, u64) = (0, 23, 3);
+
+/// The name of the space text's binding `n`, from 1.
+fn part_name(n: usize) -> String {
+    match n {
+        1 => SPACE_BINDING.to_owned(),
+        n => format!("{SPACE_BINDING}_{n}"),
+    }
+}
+
+/// The space's text as its bindings, in order: one when it fits, so a space that fits is
+/// uploaded, and its bundle's digest made, as before.
+pub fn space_parts(text: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    loop {
+        let mut at = rest.len().min(TEXT_MAX);
+        while !rest.is_char_boundary(at) {
+            at -= 1;
+        }
+        let (part, after) = rest.split_at(at);
+        out.push((part_name(out.len() + 1), part.to_owned()));
+        if after.is_empty() {
+            return out;
+        }
+        rest = after;
+    }
+}
+
+/// The space's text joined again from its bindings, as `var` reads each: untrimmed, since a part
+/// may start or end with a space. None when the first is not there.
+pub fn joined_space(var: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let mut out = var(SPACE_BINDING)?;
+    let mut n = 2;
+    while let Some(part) = var(&part_name(n)).filter(|p| !p.is_empty()) {
+        out.push_str(&part);
+        n += 1;
+    }
+    Some(out)
+}
+
+/// Refuses `texts` that hold the space's text in more than one binding when runtime `version`
+/// reads only the first (before [`SPLIT_FROM`]): that Worker would serve nothing, its console
+/// included. An empty or unreadable version is not known and passes.
+pub fn check_split(version: &str, texts: &[(String, String)]) -> Result<(), Problems> {
+    let second = part_name(2);
+    if !texts.iter().any(|(n, _)| *n == second) {
+        return Ok(());
+    }
+    let mut parts = version.split('.').map(|p| p.parse::<u64>());
+    let old = matches!(
+        (parts.next(), parts.next(), parts.next()),
+        (Some(Ok(a)), Some(Ok(b)), Some(Ok(c))) if (a, b, c) < SPLIT_FROM
+    );
+    if !old {
+        return Ok(());
+    }
+    let (a, b, c) = SPLIT_FROM;
+    let bytes: usize = texts
+        .iter()
+        .filter(|(n, _)| n.starts_with(SPACE_BINDING))
+        .map(|(_, t)| t.len())
+        .sum();
+    Err(Problems::one(Problem::error(
+        super::codes::JOB,
+        format!(
+            "the space's record and settings take {bytes} bytes without their comments, over the \
+             {TEXT_MAX} one text binding holds, and runtime {version} reads only one: upgrade to \
+             runtime {a}.{b}.{c} or later first, with a record that fits, then add to it"
+        ),
+    )))
+}
 
 /// Runs an approved plan.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -107,7 +186,7 @@ pub fn texts(forward_to: Option<&str>, space: Option<&str>) -> Vec<(String, Stri
         out.push((FORWARD_TO.to_owned(), f.to_owned()));
     }
     if let Some(s) = space {
-        out.push((SPACE_BINDING.to_owned(), s.to_owned()));
+        out.extend(space_parts(s));
     }
     out
 }
@@ -504,6 +583,7 @@ impl Running<'_> {
             .digest
             .clone()
             .ok_or_else(|| stop("the bundle names no digest"))?;
+        check_split(&job.settings.runtime, &job.texts)?;
         let forward_to = job
             .texts
             .iter()

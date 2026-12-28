@@ -7,7 +7,7 @@
 //! what `buckets.hydrate` copies in, only when `[buckets] content` names one: without it the
 //! imports go into `DATA`, plan.md B10) and `EXECUTOR`, the executor's Durable Object, and
 //! `IMPORTER`, the importer's, for a space importing buckets; before it, `SITE` (the site bucket, the host's objects in it)
-//! and `MAIL` (the mail bucket). `PIGEON_SPACE` (the record and settings) and `FORWARD_TO`
+//! and `MAIL` (the mail bucket). `PIGEON_SPACE` (the record and settings; `PIGEON_SPACE_2`… when long) and `FORWARD_TO`
 //! (plain text; unset, mail is stored, not forwarded). Secrets, kept by every upload: a lender's `LEND_KEY` (signs what it
 //! forwards to a lent name, and a registry's delegations); a borrower's `ENROL` (the enrolment code's hash) and `MINT_KEY`
 //! (the executor's parent key, put there by the owner alone); a federating space's `TRUST_KEY`
@@ -42,7 +42,6 @@ use crate::space::{Served, served};
 use crate::store::{Got, Listed, Store};
 
 /// The binding the space is read from.
-const SPACE: &str = pigeon_cloud_cloudflare::machine::run::SPACE_BINDING;
 /// The binding the forward destination is read from.
 const FORWARD_TO: &str = pigeon_cloud_cloudflare::machine::run::FORWARD_TO;
 
@@ -72,7 +71,10 @@ fn secret(env: &Env, name: &str) -> Option<String> {
 
 /// The space this Worker serves; none (logged) when it does not read.
 pub(crate) fn space(env: &Env) -> Option<Rc<Served>> {
-    match served(var(env, SPACE), var(env, FORWARD_TO)) {
+    let text = pigeon_cloud_cloudflare::machine::run::joined_space(|n| {
+        env.var(n).ok().map(|v| v.to_string())
+    });
+    match served(text, var(env, FORWARD_TO)) {
         Ok(s) => Some(s),
         Err(e) => {
             worker::console_log!("the space does not read: {e}");

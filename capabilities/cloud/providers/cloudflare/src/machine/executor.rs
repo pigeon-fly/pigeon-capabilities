@@ -533,7 +533,8 @@ pub fn unbound(plan: &pigeon_spaces_plan::host::HostPlan, bound: Option<&[String
 
 /// The space's record and settings as the Worker is uploaded with them
 /// ([`SPACE_BINDING`]): `{"record": …, "settings": …}`, each the file's TOML written again
-/// without its comments ([`compact`]): a text binding holds at most 5 KiB.
+/// without its comments ([`compact`]). A text binding holds at most 5 KiB: a longer text is
+/// uploaded in several ([`super::run::space_parts`]).
 pub fn space_binding(record: &str, settings: &str) -> String {
     json!({"record": compact(record), "settings": compact(settings)}).to_string()
 }

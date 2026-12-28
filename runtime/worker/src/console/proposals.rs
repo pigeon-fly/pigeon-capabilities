@@ -3,6 +3,7 @@
 
 use crate::keys;
 use pigeon_cloud_cloudflare::machine::run::check_digest;
+use pigeon_cloud_cloudflare::machine::run::check_split;
 use pigeon_identity_passkeys::{
     Assertion, Challenge, issue, purpose, request_options, write_digest,
 };
@@ -537,6 +538,8 @@ impl<S: Store, H: Http> Console<'_, S, H> {
             return Ok(self.cfg.offer.clone());
         };
         let space = self.cfg.load(inputs)?;
+        let texts = space_texts(self.cfg.forward_to.as_deref(), &inputs.record, &inputs.host);
+        check_split(&space.settings.runtime, &texts).map_err(|p| p.to_string())?;
         let loaded = self.check_bundle(b, inputs, &Staged(self.state)).await?;
         let pin = &space.settings.bundle;
         let made = bundle_digest(loaded.iter().map(|(n, x)| (n.as_str(), x.as_slice())), None);

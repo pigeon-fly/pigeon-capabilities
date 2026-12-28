@@ -1174,6 +1174,48 @@ fn the_space_binding_drops_comments_and_keeps_the_values() {
     assert!(space_binding("not = [toml", "").contains("not = [toml"));
 }
 
+#[test]
+fn a_long_space_is_uploaded_in_parts_and_reads_back() {
+    use super::run::{TEXT_MAX, check_split, joined_space, space_parts};
+    let back = |parts: &[(String, String)]| {
+        joined_space(|n| parts.iter().find(|(m, _)| m == n).map(|(_, t)| t.clone()))
+    };
+    // One that fits is one binding, as before.
+    let fits = space_binding(RECORD, SETTINGS);
+    assert_eq!(
+        space_parts(&fits),
+        [("PIGEON_SPACE".to_owned(), fits.clone())]
+    );
+    let exact = "x".repeat(TEXT_MAX);
+    assert_eq!(space_parts(&exact).len(), 1);
+    check_split("0.23.2", &texts(None, Some(&fits))).expect("any runtime reads one");
+
+    // Spaces and letters of several bytes at the cuts are kept.
+    for fill in [" ", "é", "名", "a "] {
+        let long = fill.repeat(2 * TEXT_MAX);
+        let parts = texts(Some("me@example.test"), Some(&long));
+        assert_eq!(parts[1].0, "PIGEON_SPACE");
+        assert_eq!(parts[2].0, "PIGEON_SPACE_2");
+        assert!(
+            parts
+                .iter()
+                .all(|(_, t)| t.len() <= TEXT_MAX && !t.is_empty())
+        );
+        assert_eq!(back(&parts).as_deref(), Some(long.as_str()));
+    }
+    assert_eq!(back(&[]), None);
+
+    // A runtime that reads one binding only is never given two.
+    let long = texts(None, Some(&"x".repeat(TEXT_MAX + 1)));
+    for old in ["0.4.0", "0.23.2"] {
+        let e = check_split(old, &long).expect_err("refused").to_string();
+        assert!(e.contains("5001 bytes") && e.contains("0.23.3"), "{e}");
+    }
+    for new in ["0.23.3", "0.24.0", "1.0.0", ""] {
+        check_split(new, &long).expect(new);
+    }
+}
+
 /// A space that owns a zone: a lender of names under it.
 const ZONED: &str = r#"
 id = "tenant-a"

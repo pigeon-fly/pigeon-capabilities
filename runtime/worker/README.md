@@ -2,7 +2,7 @@
 
 The Worker every space runs, reading the space's record and settings as data; released once per version.
 
-It reads the space from its `PIGEON_SPACE` binding (`{"record": …, "settings": …}`), or from
+It reads the space from its `PIGEON_SPACE` binding (`{"record": …, "settings": …}`; over 5,000 bytes, it goes on in `PIGEON_SPACE_2`…), or from
 the space baked in at build time (`PIGEON_BAKED_RECORD`, `PIGEON_BAKED_SETTINGS`), and serves as
 what the space is: a lender (its names, sites and mail, names lent to borrowers) or a borrower
 (answering only its lender's signed requests). With `console = true` it also runs the

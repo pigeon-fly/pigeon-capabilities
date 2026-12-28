@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.11.1"
+summary = "A space's record and settings longer than one text binding holds (Cloudflare refuses one over 5 KiB, error 10054) are uploaded in several: `PIGEON_SPACE`, `PIGEON_SPACE_2`… (`run::space_parts`, joined by `run::joined_space`). One that fits is uploaded as before, with the same digest. `run::check_split` refuses several for a runtime before 0.23.3, which reads only the first. Additive."
+
+[[entry]]
 version = "0.11.0"
 breaking = true
 summary = "`containers`: a container a Durable Object starts by itself. An upload whose step names one waits for the image to be ready in the account's registry (at most five minutes; one the registry does not hold stops the run with nothing uploaded), names it in the metadata's `containers`, and has the container application over the class's namespace: found or made before the upload when the class is there already, since the upload may restart the executor, else right after it and before the upload is recorded. `apply::TRANSCODER_BINDING`, `apply::container_for`. `Effect::Pause` waits between tries."

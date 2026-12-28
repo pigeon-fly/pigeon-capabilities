@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.23.3"
+summary = "Runtime 0.23.3: a space whose record and settings take over 5,000 bytes without their comments is uploaded in several text bindings (`cloud.cloudflare` 0.11.1), where Cloudflare refused the Worker's upload before. The step to 0.23.3 itself needs a record that fits in one, since the Worker that answers uploads it."
+
+[[entry]]
 version = "0.23.2"
 summary = "Runtime 0.23.2: built with `media` 0.1.1, `media.transcode` makes videos by version 2 of `video-h264-1080`, in about half the encoding time; those made by version 1 are made again."
 

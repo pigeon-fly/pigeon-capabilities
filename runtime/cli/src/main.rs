@@ -97,7 +97,7 @@ use pigeon_cloud_cloudflare::machine::Key;
 use pigeon_cloud_cloudflare::machine::executor::BOOTSTRAP_KEY;
 use pigeon_cloud_cloudflare::machine::executor::check_secret_name;
 use pigeon_cloud_cloudflare::machine::read::ReadAccount;
-use pigeon_cloud_cloudflare::machine::run::RunPlan;
+use pigeon_cloud_cloudflare::machine::run::{RunPlan, check_split};
 use pigeon_kit::declare::Offer;
 use pigeon_kit::{Day, Env};
 use pigeon_runtime_transport::console::{
@@ -617,6 +617,7 @@ async fn built(r: &Repo, args: &Args) -> Result<Built> {
             .map_err(|p| anyhow!("the record and its settings do not hold:\n{p}"))?
     };
     let texts = space_texts(forward_to.as_deref(), &r.record_text, &r.settings_text);
+    check_split(&settings(r).runtime, &texts).map_err(|p| anyhow!("{p}"))?;
     let digest = bundle_digest(
         files.iter().map(|(n, b)| (n.as_str(), b.as_slice())),
         &texts,
@@ -2007,6 +2008,10 @@ async fn main() -> Result<()> {
                 check_worker(&live.version).await?;
             }
             let b = built(&r, &args).await?;
+            // The Worker that answers makes the bundle's digest again, and uploads it.
+            let texts = space_texts(b.forward_to.as_deref(), &r.record_text, &r.settings_text);
+            check_split(&live.version, &texts)
+                .map_err(|p| anyhow!("Worker {} answers this space: {p}", live.version))?;
             let s = snapshot_for(&c, &r).await?;
             let plan = plan_with(&b, &s.read, vec![])?;
             print_plan(&plan);
