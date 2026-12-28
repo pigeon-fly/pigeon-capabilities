@@ -402,6 +402,12 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   less gained for HDR, as like the source and somewhat larger. A video made by version 1 is made
   again; pictures and sounds are not. Go to it when no transcode is running: a new Worker restarts
   the objects that step one.
+- 0.23.3 plans from 0.19.0 through 0.23.2 and itself (no planning change). A space whose record
+  and settings take over 5,000 bytes without their comments goes up in several text bindings
+  (`cloud.cloudflare` 0.11.1); Cloudflare refused its Worker before (error 10054). **Step to
+  0.23.3 with a record that still fits in one, then add to it**: the Worker that answers uploads
+  the next, and an earlier runtime reads only the first, so `pigeon` refuses several for it. A
+  space over the limit cannot go back below 0.23.3.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -501,3 +507,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.23.0 | `sha256:c14846cd0af53959ba3e1becf7367cad6f102987ec0047697228f934f2516b69` |
 | 0.23.1 | `sha256:7287da9da81e8b19a38fb6a4b9de6c857525df3260f83a1527c415a650faea6a` |
 | 0.23.2 | `sha256:9f39477fb1c4f643515c93612f13f56b49a8ab091766937ae51d36e40dfe0e92` |
+| 0.23.3 | `sha256:3fe32a1f4d21e093f334f4bbcf55b9bffa407e9ab64e4b410a570dba134b197a` |
