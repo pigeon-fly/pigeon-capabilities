@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.14"
+summary = "`group::CONTAINERS_WRITE` is `Workers Containers Write`, the name the account gives it: a run that puts a container was refused at minting. `Containers Write` and `Containers Edit`, the permissions reference's names, are still found."
+
+[[entry]]
 version = "0.1.13"
 summary = "An `upload_worker` that names a container also needs `Containers Write` on the account (`group::CONTAINERS_WRITE`), found as `Containers Edit` too: the permissions reference gives both names. Other uploads need what they did."
 

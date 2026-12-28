@@ -60,7 +60,7 @@ pub mod group {
     /// Making Queues, consumers and event subscriptions.
     pub const QUEUES_WRITE: &str = "Queues Write";
     /// Making a container image ready and making container applications.
-    pub const CONTAINERS_WRITE: &str = "Containers Write";
+    pub const CONTAINERS_WRITE: &str = "Workers Containers Write";
 }
 
 use group::*;

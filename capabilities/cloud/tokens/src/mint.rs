@@ -116,8 +116,12 @@ pub const ALIASES: &[(&str, &[&str])] = &[
     (crate::needs::group::QUEUES_WRITE, &["Queues Edit"]),
     // The account names it so (December 2026), though the Artifacts docs say Edit.
     (crate::needs::group::ARTIFACTS_EDIT, &["Artifacts Write"]),
-    // The permissions reference gives both names (December 2026).
-    (crate::needs::group::CONTAINERS_WRITE, &["Containers Edit"]),
+    // The account names it `Workers Containers Write` (December 2026); the permissions reference
+    // gives these two.
+    (
+        crate::needs::group::CONTAINERS_WRITE,
+        &["Containers Write", "Containers Edit"],
+    ),
 ];
 
 /// Whole seconds: the API's times are to the second.
@@ -223,5 +227,23 @@ mod alias_tests {
         .unwrap();
         let g = groups.find(crate::needs::group::ARTIFACTS_EDIT, Scope::Account);
         assert_eq!(g.map(|g| g.id.as_str()), Some("a2"));
+    }
+
+    /// The account's own names, as a refused run of 0.23.0 read them; the reference's too.
+    #[test]
+    fn containers_write_is_found_as_the_account_names_it() {
+        for name in [
+            "Workers Containers Write",
+            "Containers Write",
+            "Containers Edit",
+        ] {
+            let groups = PermissionGroups::parse(&json!([
+                {"id": "c1", "name": "Workers Containers Read", "scopes": ["com.cloudflare.api.account"]},
+                {"id": "c2", "name": name, "scopes": ["com.cloudflare.api.account"]}
+            ]))
+            .unwrap();
+            let g = groups.find(crate::needs::group::CONTAINERS_WRITE, Scope::Account);
+            assert_eq!(g.map(|g| g.id.as_str()), Some("c2"), "{name}");
+        }
     }
 }

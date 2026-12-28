@@ -30,7 +30,7 @@ docker build --platform linux/amd64 -t pigeon-media containers/media
    ```
 
 The plan then says it makes the `Transcoder` Durable Object, which starts that image. Applying it
-needs a token with Containers Write beside Workers Scripts Write, minted from the space's parent
+needs a token with Workers Containers Write beside Workers Scripts Write, minted from the space's parent
 key; when that key cannot mint it, the run stops before it changes anything.
 
 - **A run may be cut short** by the upload itself, which restarts the executor. Propose the same

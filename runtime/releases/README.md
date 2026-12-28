@@ -393,6 +393,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   second proposal then selects `media.transcode` with `[media] image`
   (`containers/media/README.md`). Once the class is made, no release below 0.23.0 can be uploaded.
   A hydrate also tells more file types by their first bytes.
+- 0.23.1 plans from 0.19.0 through 0.23.0 and itself (no planning change). The executor finds the
+  permission to put a container by the name the account gives it, `Workers Containers Write`:
+  0.23.0 refuses, at minting and with nothing changed, a run that puts one (`cloud.tokens`
+  0.1.14). **Select `media.transcode` from 0.23.1, not 0.23.0.**
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -490,3 +494,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.22.4 | `sha256:f06ad87febed121b0cdea14294712d508b35f45188c06f6647d21f2ff40a1ca7` |
 | 0.22.5 | `sha256:c9d5420c397f288ea16b904921b16c23e39a6aeb380d996468ceece0865cbdad` |
 | 0.23.0 | `sha256:c14846cd0af53959ba3e1becf7367cad6f102987ec0047697228f934f2516b69` |
+| 0.23.1 | `sha256:7287da9da81e8b19a38fb6a4b9de6c857525df3260f83a1527c415a650faea6a` |

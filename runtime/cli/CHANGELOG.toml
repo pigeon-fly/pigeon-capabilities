@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.23.1"
+summary = "Runtime 0.23.1: built with `cloud.tokens` 0.1.14, the executor finds the permission to put a container by the name the account gives it, `Workers Containers Write`."
+
+[[entry]]
 version = "0.23.0"
 summary = "Runtime 0.23.0: `pigeon transcode start|status|stop|resume`, through the console with the proposer key. The offer has `media.transcode`."
 
