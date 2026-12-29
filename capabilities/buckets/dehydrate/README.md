@@ -4,7 +4,7 @@ Walks a space's content index and removes file blobs from its bucket once their 
 proven in a locked Backblaze B2 copy: inventory, verify, lock, tombstone, purge and restore,
 resumable and sharded.
 
-Component **`buckets.dehydrate`** 0.1.1, layer 4 (Job: `dehydrate` is a job folder in `buckets/`
+Component **`buckets.dehydrate`** 0.1.4, layer 4 (Job: `dehydrate` is a job folder in `buckets/`
 only, `kit.declare::DOMAIN_JOBS`), depending on `kit`, `buckets.s3` (throttles), `content`,
 `content.dehydrate` (the rules) and `content.manifest` (run ids). The machine is sans I/O; the
 Worker host that performs its effects is the runtime's (0.21.12: `runtime/worker/src/dehydrate`,

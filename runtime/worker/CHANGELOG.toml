@@ -2,7 +2,7 @@
 
 [[entry]]
 version = "0.23.4"
-summary = "Runtime 0.23.4: a dehydrate may let only files with a checked lighter copy leave the bucket (`buckets.dehydrate` 0.1.4, `require_rendition`). The Worker answers its `rendition`: the record read from the bucket, and the copy there now by its size and SHA-256, read back where R2 holds none (an object put in parts)."
+summary = "Runtime 0.23.4: a dehydrate may let only files with a checked lighter copy leave the bucket (`buckets.dehydrate` 0.1.4, `require_rendition`). The Worker answers its `rendition`: the record read from the bucket, and the copy there now by its size and SHA-256, read back where R2 holds none (an object put in parts). A bucket read of a dehydrated original names its lighter copy in the `410`, and gives the copy when asked (`lighter`), under the grant that reads the original."
 
 [[entry]]
 version = "0.23.3"

@@ -515,6 +515,7 @@ async fn read_whole(c: &crate::http::Console, bucket: &str, o: &ObjectView) -> R
                 key: o.key.clone(),
                 offset,
                 length: RANGE_MAX.min(o.size - offset),
+                lighter: false,
             },
         )
         .await?;

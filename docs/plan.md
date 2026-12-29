@@ -2572,8 +2572,11 @@ locked there (Object Lock, governance, at least 90 days), and never a blob mail 
   release yet): with `require_rendition = true` an original leaves the bucket only while the bucket
   holds its checked rendition, looked for in every mode and again just before the delete. Every
   other file stays. A rendition stored in parts has no SHA-256 in R2, so it is read back.
-- Left for a space that keeps renditions: showing the rendition where an original is asked for and
-  gone (today it answers 410).
+- **The copy where the original is gone** (runtime 0.23.4, built, in no release yet): a bucket read
+  of a dehydrated original names its rendition in the `410`, and gives it when asked (`lighter`),
+  said to be the copy and under the grant that reads the original. `pigeon bucket head`, `read` and
+  `get` (the whole object into a file) ask for it.
+- Left: a page that shows files in a browser; nothing does yet, originals included.
 
 ## IO: a space's own iOS app
 

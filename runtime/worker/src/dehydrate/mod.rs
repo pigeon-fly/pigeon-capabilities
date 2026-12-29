@@ -18,7 +18,8 @@
 //! - **Kept** in the console's state bucket: the run ([`Kept`]), each machine's snapshot
 //!   ([`state_key`]), report ([`report_key`]) and the run's summary ([`summary_key`]); the mail
 //!   references gathered once per run ([`mail_key`]); and, for every blob a dehydrate
-//!   tombstoned, a marker at [`dehydrated_key`] the console's reads answer `410` from.
+//!   tombstoned, a marker at [`dehydrated_key`] the console's reads answer `410` from, or its
+//!   lighter copy when asked ([`lighter`], 0.23.4).
 //! - **Shown** at `#dehydrate` (`web.console::host::dehydrate`), read as data at
 //!   [`DEHYDRATE_STATUS`].
 
@@ -39,11 +40,13 @@ use pigeon_buckets_dehydrate::{
     StopSpec, new_run,
 };
 use pigeon_content_dehydrate::{HydrateKeys, Location};
+use pigeon_content_renditions::{Outcome, Record as Made, links_prefix, rendition_key};
 use pigeon_kit::Env;
 use pigeon_kit::address::Address;
 use pigeon_kit::change::Subject;
 use pigeon_kit::problem::{Problem, Problems};
 use pigeon_runtime_transport::Http;
+use pigeon_runtime_transport::buckets::Lighter;
 use pigeon_runtime_transport::console::WriteSubmission;
 use pigeon_runtime_transport::dehydrates::{START, STOP};
 use pigeon_web_console::host::dehydrate::{
@@ -141,19 +144,68 @@ pub struct Dehydrated {
     pub at_ms: i64,
 }
 
-/// What the reads answer for a dehydrated blob: `410`, with where its bytes are.
-pub fn gone_reply(d: &Dehydrated) -> Reply {
-    Reply::json(
-        410,
-        json!({
-            "ok": false,
-            "dehydrated": true,
-            "sha256": d.sha256,
-            "state": d.state,
-            "location": d.location,
-            "error": "the blob is dehydrated: its bytes are in a locked Backblaze B2 copy",
-        }),
-    )
+/// What the reads answer for a dehydrated blob: `410`, with where its bytes are and the
+/// lighter copy the space's bucket holds of it, if any ([`lighter`]).
+pub fn gone_reply(d: &Dehydrated, lighter: Option<&Lighter>) -> Reply {
+    let mut v = json!({
+        "ok": false,
+        "dehydrated": true,
+        "sha256": d.sha256,
+        "state": d.state,
+        "location": d.location,
+        "error": "the blob is dehydrated: its bytes are in a locked Backblaze B2 copy",
+    });
+    if let Some(l) = lighter {
+        v["lighter"] = json!(l);
+        v["error"] = json!(
+            "the blob is dehydrated: its bytes are in a locked Backblaze B2 copy, and the \
+             space's bucket holds a lighter copy of it"
+        );
+    }
+    Reply::json(410, v)
+}
+
+/// The lighter copy of the blob `sha256` (at `key`) that `content` holds now, by its records:
+/// the newest recipe version's whose copy is there at its size, and by its SHA-256 where the
+/// bucket knows one. It is for showing: a purge checks a copy whole itself. A record that does
+/// not read is passed over, and logged.
+pub async fn lighter<S: Store>(
+    content: &S,
+    key: &str,
+    sha256: &str,
+) -> Result<Option<Lighter>, String> {
+    let prefix = links_prefix(sha256).map_err(|p| p.to_string())?;
+    let mut records = Vec::new();
+    for l in content.list(&prefix).await? {
+        let Some(g) = content.get(&l.key).await? else {
+            continue;
+        };
+        match Made::read(&l.key, &String::from_utf8_lossy(&g.bytes)) {
+            Ok(r) => records.push(r),
+            Err(p) => crate::log(&format!("{} not read: {p}", l.key)),
+        }
+    }
+    records.sort_by_key(|r| std::cmp::Reverse(r.recipe.version));
+    for r in records {
+        let Outcome::Rendered { output, .. } = &r.result else {
+            continue;
+        };
+        let at = rendition_key(&output.sha256).map_err(|p| p.to_string())?;
+        let whole = content.sum(&at).await?.is_some_and(|(size, sha)| {
+            size == output.size && sha.is_none_or(|s| s == output.sha256)
+        });
+        if whole {
+            return Ok(Some(Lighter {
+                of: key.to_owned(),
+                original_size: r.source.size,
+                key: at,
+                sha256: output.sha256.clone(),
+                size: output.size,
+                mime: output.mime.clone(),
+            }));
+        }
+    }
+    Ok(None)
 }
 
 /// A stop asked of a run that its host has not done yet.

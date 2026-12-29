@@ -14,6 +14,10 @@
 //!   ([`usage_key`], `buckets.read::Usage`). Only buckets the Worker binds are read, through
 //!   its bindings: the imported buckets (`IMPORTED_<n>`), the content bucket and the site
 //!   bucket. A listing leaves out every key no grant reads (`hidden`).
+//! - **A dehydrated original** is answered `410`, naming its lighter copy when the bucket holds
+//!   one. An ask with `lighter` reads that copy instead (a head or a range), under the grant
+//!   that reads the original, the answer saying so (`Lighter`): never bytes passed off as the
+//!   original's.
 //! - **On the record**: the grant made and revoked, and each hour's reads by bucket, kept in
 //!   the audit bucket (`approvals.audit`) once the hour is over, and shown in Past activity.
 
@@ -30,8 +34,8 @@ use pigeon_kit::change::Subject;
 use pigeon_kit::problem::{Problem, Problems};
 use pigeon_runtime_transport::Http;
 use pigeon_runtime_transport::buckets::{
-    BytesAnswer, BytesAsk, GrantView, GrantsAnswer, HeadAnswer, KeyAsk, ListAnswer, ListAsk,
-    ObjectView, PAGE_MAX, RevokeAsk,
+    BytesAnswer, BytesAsk, GrantView, GrantsAnswer, HeadAnswer, KeyAsk, Lighter, ListAnswer,
+    ListAsk, ObjectView, PAGE_MAX, RevokeAsk,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -471,14 +475,29 @@ impl<S: Store, H: Http> Console<'_, S, H> {
 
     /// A content blob a dehydrate tombstoned or purged is answered `410` with where its bytes
     /// are (0.21.12): its key in the content bucket only, never mail's or another bucket's.
-    async fn dehydrated(&self, b: &Bound<'_, S>, key: &str) -> Result<(), Reply> {
+    /// Its lighter copy, when the bucket holds one, is what to read instead if `lighter` asks
+    /// for it, and is named in the `410` if not (0.23.4). None for a blob that is there.
+    async fn dehydrated(
+        &self,
+        b: &Bound<'_, S>,
+        key: &str,
+        lighter: bool,
+    ) -> Result<Option<Lighter>, Reply> {
         if b.role != Role::Content {
-            return Ok(());
+            return Ok(None);
         }
-        match crate::dehydrate::dehydrated(self.state, key).await {
-            Ok(Some(d)) => Err(crate::dehydrate::gone_reply(&d)),
-            Ok(None) => Ok(()),
-            Err(e) => Err(internal(e)),
+        let Some(d) = crate::dehydrate::dehydrated(self.state, key)
+            .await
+            .map_err(internal)?
+        else {
+            return Ok(None);
+        };
+        let copy = crate::dehydrate::lighter(b.store, key, &d.sha256)
+            .await
+            .map_err(internal)?;
+        match copy {
+            Some(l) if lighter => Ok(Some(l)),
+            l => Err(crate::dehydrate::gone_reply(&d, l.as_ref())),
         }
     }
 
@@ -564,13 +583,18 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let (b, _) = self
             .admit(id, &a.bucket, Action::Head, &a.key, 0, now)
             .await?;
-        self.dehydrated(&b, &a.key).await?;
-        let object = b.store.head(&a.key).await.map_err(internal)?.map(view);
+        let lighter = self.dehydrated(&b, &a.key, a.lighter).await?;
+        let key = lighter.as_ref().map_or(&a.key, |l| &l.key);
+        let mut object = b.store.head(key).await.map_err(internal)?.map(view);
+        if let (Some(o), Some(l)) = (&mut object, &lighter) {
+            o.content_type = Some(l.mime.clone());
+        }
         Ok(Reply::json(
             200,
             json!(HeadAnswer {
                 bucket: a.bucket,
                 object,
+                lighter,
             }),
         ))
     }
@@ -589,23 +613,25 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let (b, _) = self
             .admit(id, &a.bucket, Action::Bytes, &a.key, a.length, now)
             .await?;
-        self.dehydrated(&b, &a.key).await?;
+        let lighter = self.dehydrated(&b, &a.key, a.lighter).await?;
+        let key = lighter.as_ref().map_or(a.key, |l| l.key.clone());
         let Some((bytes, size)) = b
             .store
-            .range(&a.key, a.offset, a.length)
+            .range(&key, a.offset, a.length)
             .await
             .map_err(internal)?
         else {
-            return Err(Reply::error(404, format!("no object at {}", a.key)));
+            return Err(Reply::error(404, format!("no object at {key}")));
         };
         Ok(Reply::json(
             200,
             json!(BytesAnswer {
                 bucket: a.bucket,
-                key: a.key,
+                key,
                 offset: a.offset,
                 size,
                 base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+                lighter,
             }),
         ))
     }
@@ -618,7 +644,7 @@ impl<S: Store, H: Http> Console<'_, S, H> {
         let (b, g) = self
             .admit(id, &a.bucket, Action::Zip, &a.key, 0, now)
             .await?;
-        self.dehydrated(&b, &a.key).await?;
+        self.dehydrated(&b, &a.key, false).await?;
         let Some(head) = b.store.head(&a.key).await.map_err(internal)? else {
             return Err(Reply::error(404, format!("no object at {}", a.key)));
         };

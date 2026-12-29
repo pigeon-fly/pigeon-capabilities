@@ -544,3 +544,142 @@ fn a_grant_proposed_and_approved_is_kept_and_read_under() {
     );
     assert_ne!(status, 200, "{answer}");
 }
+
+/// A content blob of `original` marked dehydrated in `site`,
+/// and (`copied`) its lighter copy `copy` in `content` with its record. The original's key and
+/// the copy's.
+fn dehydrated(
+    site: &Memory,
+    content: &Memory,
+    original: &[u8],
+    copy: Option<&[u8]>,
+) -> (String, String) {
+    use pigeon_content_renditions::{Blob, Outcome, RecipeRef, Record as Made, Verified};
+    let sha = sha256_hex(original);
+    let key = pigeon_content::blob_key(&sha).unwrap();
+    let gone = crate::dehydrate::Dehydrated {
+        sha256: sha.clone(),
+        state: "purged".into(),
+        approval: "p-1".into(),
+        location: None,
+        at_ms: NOW,
+    };
+    block(put_json(
+        site,
+        &crate::dehydrate::dehydrated_key(&key),
+        &gone,
+    ))
+    .unwrap();
+    let Some(copy) = copy else {
+        return (key, String::new());
+    };
+    let made = Made::new(
+        Blob {
+            sha256: sha,
+            size: original.len() as u64,
+            mime: "video/quicktime".into(),
+        },
+        RecipeRef {
+            name: "video-h264-1080".into(),
+            version: 2,
+            digest: pigeon_kit::change::Digest::of("media.recipe", &json!({"crf": 21})).to_string(),
+        },
+        format!("sha256:{}", "1".repeat(64)),
+        Outcome::Rendered {
+            output: Blob {
+                sha256: sha256_hex(copy),
+                size: copy.len() as u64,
+                mime: "video/mp4".into(),
+            },
+            verified: Verified {
+                decoded: true,
+                duration_delta_ms: Some(0),
+                similarity: Some(980),
+            },
+        },
+        "run-1",
+    )
+    .unwrap();
+    let at = made.output_key().unwrap().unwrap();
+    put(content, &at, copy);
+    put(
+        content,
+        &made.key().unwrap(),
+        made.text().unwrap().as_bytes(),
+    );
+    (key, at)
+}
+
+#[test]
+fn a_dehydrated_original_is_shown_by_its_lighter_copy() {
+    let (record, settings) = by_role();
+    let cfg = config_of(&record, &settings);
+    let bucket = cfg.settings.content_bucket().unwrap().to_owned();
+    let (site, mail, api, content) = (
+        Memory::default(),
+        Memory::default(),
+        Api::default(),
+        Memory::default(),
+    );
+    let console = Console {
+        content: Some(&content),
+        ..Console::new(&cfg, &site, &mail, &api)
+    };
+    let mut t = terms("read-1", KEY);
+    t.buckets = vec![Named::Role(Role::Content)];
+    // The grant reads originals: a copy is read under its original's.
+    t.prefixes = vec!["blobs/".into()];
+    keep(&site, t);
+    let (key, at) = dehydrated(&site, &content, b"the original", Some(b"the copy"));
+    let of = |lighter: bool| {
+        let mut b = json!({"bucket": bucket, "key": key});
+        if lighter {
+            b["lighter"] = json!(true);
+        }
+        b
+    };
+
+    // Not asked for, it is named and never given.
+    let (status, a) = ask(&console, KEY, HEAD_PATH, of(false), &env());
+    assert_eq!(status, 410, "{a}");
+    assert_eq!(a["dehydrated"], true);
+    assert_eq!(a["lighter"]["key"], json!(at));
+    // Asked for, it is given as what it is.
+    let (status, a) = ask(&console, KEY, HEAD_PATH, of(true), &env());
+    assert_eq!(status, 200, "{a}");
+    assert_eq!(a["object"]["key"], json!(at));
+    assert_eq!(a["object"]["content_type"], "video/mp4");
+    assert_eq!(a["lighter"]["of"], json!(key));
+    assert_eq!(a["lighter"]["original_size"], 12);
+    let mut b = of(true);
+    b["offset"] = json!(4);
+    b["length"] = json!(4);
+    let (status, a) = ask(&console, KEY, BYTES_PATH, b, &env());
+    assert_eq!(status, 200, "{a}");
+    assert_eq!((&a["key"], &a["size"]), (&json!(at), &json!(8)));
+    assert_eq!(a["base64"], "Y29weQ==");
+    assert_eq!(a["lighter"]["sha256"], json!(sha256_hex(b"the copy")));
+    // The copy's own key is not one the grant reads.
+    let own = json!({"bucket": bucket, "key": at});
+    let (status, a) = ask(&console, KEY, HEAD_PATH, own, &env());
+    assert_eq!(status, 403, "{a}");
+
+    // A copy cut short is not shown, nor is one of an original that has none.
+    put(&content, &at, b"the");
+    let (status, a) = ask(&console, KEY, HEAD_PATH, of(true), &env());
+    assert_eq!(status, 410, "{a}");
+    assert!(a.get("lighter").is_none(), "{a}");
+    let (none, _) = dehydrated(&site, &content, b"no copy", None);
+    let b = json!({"bucket": bucket, "key": none, "lighter": true});
+    let (status, _) = ask(&console, KEY, HEAD_PATH, b, &env());
+    assert_eq!(status, 410);
+
+    // An original that is there is itself, asked for either way.
+    let here = pigeon_content::blob_key(&sha256_hex(b"here")).unwrap();
+    put(&content, &here, b"here");
+    let b = json!({"bucket": bucket, "key": here, "lighter": true});
+    let (status, a) = ask(&console, KEY, HEAD_PATH, b, &env());
+    assert_eq!(status, 200, "{a}");
+    assert_eq!(a["object"]["key"], json!(here));
+    assert!(a.get("lighter").is_none(), "{a}");
+}

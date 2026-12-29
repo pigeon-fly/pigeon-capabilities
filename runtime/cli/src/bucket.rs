@@ -7,6 +7,10 @@
 //! - `ls B [PREFIX] [--all] [--flat]`, `head B KEY`, `zip B KEY`, `read B KEY --offset O
 //!   --length N [--out F]`: one read each, checked by the console against the deny list, the
 //!   key's grants and the grant's day limits.
+//! - `get B KEY --out F`: the whole object, read a range at a time into a new file and checked
+//!   by its SHA-256 where that is known (a content blob, a lighter copy).
+//! - `head`, `read` and `get` of a dehydrated original give its lighter copy, and say so on
+//!   stderr; `read` and `get` with `--original` refuse it instead.
 //! - `grants`, `revoke GRANT`: the read grants kept, and one ended at once (any proposer key
 //!   of the space may: it only narrows).
 //! - `diff A B [PREFIX]`: both listings paged through here and compared by key, size and
@@ -14,6 +18,7 @@
 //!   hydrate would do with it.
 
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow, bail};
@@ -26,14 +31,15 @@ use pigeon_kit::Env;
 use pigeon_kit::address::Address;
 use pigeon_kit::change::Subject;
 use pigeon_runtime_transport::buckets::{
-    BYTES_PATH, BytesAsk, GRANTS_PATH, HEAD_PATH, KeyAsk, LIST_PATH, ListAnswer, ListAsk,
-    ObjectView, REVOKE_PATH, RevokeAsk, ZIP_PATH,
+    BYTES_PATH, BytesAnswer, BytesAsk, GRANTS_PATH, HEAD_PATH, HeadAnswer, KeyAsk, LIST_PATH,
+    Lighter, ListAnswer, ListAsk, ObjectView, REVOKE_PATH, RevokeAsk, ZIP_PATH,
 };
 use pigeon_runtime_transport::console::{
-    FEATURE_BUCKET_READ, PROPOSE_KEY_ENV, WRITE_PATH, WriteSubmission,
+    FEATURE_BUCKET_READ, FEATURE_LIGHTER, PROPOSE_KEY_ENV, WRITE_PATH, WriteSubmission,
 };
 use serde::Serialize;
 use serde_json::Value;
+use sha2::{Digest as _, Sha256};
 
 use crate::http::Console;
 use crate::{
@@ -115,6 +121,22 @@ pub enum BucketCommand {
         length: u64,
         #[arg(long)]
         out: Option<PathBuf>,
+        /// Never a dehydrated original's lighter copy.
+        #[arg(long)]
+        original: bool,
+        #[arg(long)]
+        origin: Option<String>,
+    },
+    /// The whole of <KEY> into a new file; a dehydrated original's lighter copy in its place.
+    Get {
+        bucket: String,
+        key: String,
+        /// The file it makes (refused when there is one).
+        #[arg(long)]
+        out: PathBuf,
+        /// Never a dehydrated original's lighter copy.
+        #[arg(long)]
+        original: bool,
         #[arg(long)]
         origin: Option<String>,
     },
@@ -163,6 +185,7 @@ impl BucketCommand {
             | BucketCommand::Head { origin, .. }
             | BucketCommand::Zip { origin, .. }
             | BucketCommand::Read { origin, .. }
+            | BucketCommand::Get { origin, .. }
             | BucketCommand::Grants { origin, .. }
             | BucketCommand::Revoke { origin, .. }
             | BucketCommand::Diff { origin, .. }
@@ -253,6 +276,133 @@ pub fn object_line(o: &ObjectView) -> String {
         o.key,
         if o.dehydrated { "  [dehydrated]" } else { "" }
     )
+}
+
+/// What is said when a lighter copy is given in an original's place.
+pub fn lighter_text(l: &Lighter) -> String {
+    format!(
+        "{} is dehydrated: its {} bytes are in Backblaze B2. This is its lighter copy: {} bytes, {}",
+        l.of, l.original_size, l.size, l.mime
+    )
+}
+
+/// The SHA-256 the object is to have: its lighter copy's, or the one a content blob's key names.
+fn expected(key: &str, lighter: Option<&Lighter>) -> Option<String> {
+    match lighter {
+        Some(l) => Some(l.sha256.clone()),
+        None => pigeon_content::blob_sha256(key).ok().map(|s| s.to_string()),
+    }
+}
+
+/// Reads the whole object into the new file `out`, by way of `<out>.part`.
+async fn get(c: &Console, bucket: &str, key: &str, out: &Path, lighter: bool) -> Result<()> {
+    if out.exists() {
+        bail!("{} is already there", out.display());
+    }
+    let head: HeadAnswer = serde_json::from_value(
+        ask(
+            c,
+            HEAD_PATH,
+            &KeyAsk {
+                bucket: bucket.to_owned(),
+                key: key.to_owned(),
+                lighter,
+            },
+        )
+        .await?,
+    )?;
+    let Some(o) = head.object else {
+        bail!("no object at {key}");
+    };
+    if let Some(l) = &head.lighter {
+        eprintln!("{}", lighter_text(l));
+    }
+    let day = Limits::default().bytes;
+    if o.size > day {
+        bail!(
+            "it is {} bytes, and a grant reads at most {day} a day",
+            o.size
+        );
+    }
+    let mut name = out.as_os_str().to_owned();
+    name.push(".part");
+    let part = PathBuf::from(name);
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&part)
+        .map_err(|e| anyhow!("{}: {e}", part.display()))?;
+    let done = fetch(c, bucket, key, &o, lighter, &mut file).await;
+    drop(file);
+    let sha = match done {
+        Ok(sha) => sha,
+        Err(e) => {
+            std::fs::remove_file(&part)?;
+            return Err(e);
+        }
+    };
+    let known = expected(key, head.lighter.as_ref());
+    if known.as_ref().is_some_and(|k| *k != sha) {
+        std::fs::remove_file(&part)?;
+        bail!("the bytes read are not the object's: their SHA-256 is {sha}");
+    }
+    std::fs::rename(&part, out)?;
+    eprintln!(
+        "{} bytes written to {}{}",
+        o.size,
+        out.display(),
+        if known.is_some() {
+            ", checked by SHA-256"
+        } else {
+            ""
+        }
+    );
+    Ok(())
+}
+
+/// Reads `o` a range at a time into `file`; the SHA-256 of what was read.
+async fn fetch(
+    c: &Console,
+    bucket: &str,
+    key: &str,
+    o: &ObjectView,
+    lighter: bool,
+    file: &mut std::fs::File,
+) -> Result<String> {
+    let mut hash = Sha256::new();
+    let mut offset = 0;
+    while offset < o.size {
+        let length = RANGE_MAX.min(o.size - offset);
+        let a: BytesAnswer = serde_json::from_value(
+            ask(
+                c,
+                BYTES_PATH,
+                &BytesAsk {
+                    bucket: bucket.to_owned(),
+                    key: key.to_owned(),
+                    offset,
+                    length,
+                    lighter,
+                },
+            )
+            .await?,
+        )?;
+        let bytes = decoded(&a.base64)?;
+        if a.key != o.key || a.size != o.size || bytes.len() as u64 != length {
+            bail!("{key} changed while it was read: ask again");
+        }
+        hash.update(&bytes);
+        file.write_all(&bytes)?;
+        offset += length;
+    }
+    file.sync_all()?;
+    Ok(hex::encode(hash.finalize()))
+}
+
+fn decoded(base64: &str) -> Result<Vec<u8>> {
+    base64::engine::general_purpose::STANDARD
+        .decode(base64)
+        .map_err(|e| anyhow!("the bytes do not read: {e}"))
 }
 
 /// Every page of `bucket` under `prefix`, flat.
@@ -408,7 +558,9 @@ pub async fn run(root: &Path, cmd: BucketCommand) -> Result<()> {
         );
     }
     let c = console_at(&r, cmd.origin())?;
-    worker_with(&c, FEATURE_BUCKET_READ, "reads under a read grant").await?;
+    let live = worker_with(&c, FEATURE_BUCKET_READ, "reads under a read grant").await?;
+    // An earlier Worker refuses an ask that names it.
+    let lighter = live.has(FEATURE_LIGHTER);
     match cmd {
         BucketCommand::Grant {
             buckets,
@@ -524,9 +676,13 @@ pub async fn run(root: &Path, cmd: BucketCommand) -> Result<()> {
                 &KeyAsk {
                     bucket,
                     key: key.clone(),
+                    lighter,
                 },
             )
             .await?;
+            if let Ok(Some(l)) = serde_json::from_value::<Option<Lighter>>(a["lighter"].clone()) {
+                eprintln!("{}", lighter_text(&l));
+            }
             match serde_json::from_value::<Option<ObjectView>>(a["object"].clone())? {
                 Some(o) => println!(
                     "{}\n  {} bytes, ETag {}, uploaded {} ms{}",
@@ -542,7 +698,16 @@ pub async fn run(root: &Path, cmd: BucketCommand) -> Result<()> {
         BucketCommand::Zip {
             bucket, key, json, ..
         } => {
-            let a = ask(&c, ZIP_PATH, &KeyAsk { bucket, key }).await?;
+            let a = ask(
+                &c,
+                ZIP_PATH,
+                &KeyAsk {
+                    bucket,
+                    key,
+                    lighter: false,
+                },
+            )
+            .await?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&a)?);
             } else {
@@ -555,6 +720,7 @@ pub async fn run(root: &Path, cmd: BucketCommand) -> Result<()> {
             offset,
             length,
             out,
+            original,
             ..
         } => {
             if length == 0 || length > RANGE_MAX {
@@ -568,12 +734,14 @@ pub async fn run(root: &Path, cmd: BucketCommand) -> Result<()> {
                     key,
                     offset,
                     length,
+                    lighter: lighter && !original,
                 },
             )
             .await?;
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(a["base64"].as_str().unwrap_or(""))
-                .map_err(|e| anyhow!("the bytes do not read: {e}"))?;
+            if let Ok(Some(l)) = serde_json::from_value::<Option<Lighter>>(a["lighter"].clone()) {
+                eprintln!("{}", lighter_text(&l));
+            }
+            let bytes = decoded(a["base64"].as_str().unwrap_or(""))?;
             match out {
                 Some(p) => {
                     std::fs::write(&p, &bytes)?;
@@ -585,11 +753,17 @@ pub async fn run(root: &Path, cmd: BucketCommand) -> Result<()> {
                     );
                 }
                 None => {
-                    use std::io::Write as _;
                     std::io::stdout().write_all(&bytes)?;
                 }
             }
         }
+        BucketCommand::Get {
+            bucket,
+            key,
+            out,
+            original,
+            ..
+        } => get(&c, &bucket, &key, &out, lighter && !original).await?,
         BucketCommand::Grants { .. } => {
             let a: Value = c.get(GRANTS_PATH).await?;
             let grants = a["grants"].as_array().cloned().unwrap_or_default();
@@ -656,6 +830,7 @@ pub async fn run(root: &Path, cmd: BucketCommand) -> Result<()> {
                         &KeyAsk {
                             bucket: bucket.clone(),
                             key: o.key.clone(),
+                            lighter: false,
                         },
                     )
                     .await?;
@@ -712,6 +887,28 @@ mod tests {
         let t = diff_text("one", "two", &d, true);
         assert!(t.starts_with("1 the same, 1 differ (size or ETag), 1 only in one, 1 only in two"));
         assert!(t.contains("  only in B: d"));
+    }
+
+    #[test]
+    fn a_lighter_copy_is_said_to_be_one_and_checked_as_itself() {
+        let sha = "a".repeat(64);
+        let key = pigeon_content::blob_key(&sha).unwrap();
+        let l = Lighter {
+            of: key.clone(),
+            original_size: 900,
+            sha256: "b".repeat(64),
+            size: 90,
+            mime: "video/mp4".into(),
+            ..Lighter::default()
+        };
+        let t = lighter_text(&l);
+        assert!(
+            t.starts_with(&key) && t.contains("lighter copy: 90 bytes"),
+            "{t}"
+        );
+        assert_eq!(expected(&key, Some(&l)), Some(l.sha256.clone()));
+        assert_eq!(expected(&key, None), Some(sha));
+        assert_eq!(expected("2019/a.jpg", None), None);
     }
 
     #[test]

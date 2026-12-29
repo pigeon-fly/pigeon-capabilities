@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.26"
+summary = "`buckets`: `KeyAsk::lighter` and `BytesAsk::lighter` ask for a dehydrated original's lighter copy, which `HeadAnswer`, `BytesAnswer` and a `410` name (`Lighter`). `FEATURE_LIGHTER` (`lighter_copy`): an earlier Worker refuses an ask that names it, so it is sent only to one that lists it."
+
+[[entry]]
 version = "0.1.25"
 summary = "`transcodes`: `media.transcode.start` made and checked one way for `pigeon transcode`, the console and the `Importer`, its container image the settings' and no other. `FEATURE_TRANSCODE`. `Effect::Pause` waits with `Http::pause`, and a Containers request refused with HTTP 401 on a token just minted is tried again as an Artifacts one is."
 

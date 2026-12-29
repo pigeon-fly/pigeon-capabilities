@@ -92,6 +92,26 @@ fn is_zero(n: &u64) -> bool {
 pub struct KeyAsk {
     pub bucket: String,
     pub key: String,
+    /// Its lighter copy, when the key is a dehydrated content blob's and the bucket holds one
+    /// ([`Lighter`]). Sent only to a Worker with `console::FEATURE_LIGHTER`; a zip's read
+    /// takes no notice of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lighter: bool,
+}
+
+/// What is answered in place of a dehydrated content blob: its lighter copy
+/// (`content.renditions`), never the original's bytes. The object or the bytes beside it are
+/// the copy's.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lighter {
+    /// The original's key, as asked for.
+    pub of: String,
+    pub original_size: u64,
+    /// The copy's own key, SHA-256, size and type.
+    pub key: String,
+    pub sha256: String,
+    pub size: u64,
+    pub mime: String,
 }
 
 /// An object's metadata; none when there is no object at the key.
@@ -99,6 +119,9 @@ pub struct KeyAsk {
 pub struct HeadAnswer {
     pub bucket: String,
     pub object: Option<ObjectView>,
+    /// Set when `object` is a dehydrated original's lighter copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lighter: Option<Lighter>,
 }
 
 /// `length` bytes of `key` from `offset` (at most `buckets.read::RANGE_MAX`).
@@ -110,6 +133,9 @@ pub struct BytesAsk {
     #[serde(default)]
     pub offset: u64,
     pub length: u64,
+    /// As [`KeyAsk::lighter`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lighter: bool,
 }
 
 /// The bytes read, base64 (standard, padded), and the object's size.
@@ -120,6 +146,9 @@ pub struct BytesAnswer {
     pub offset: u64,
     pub size: u64,
     pub base64: String,
+    /// Set when the bytes, and `key` and `size`, are a dehydrated original's lighter copy's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lighter: Option<Lighter>,
 }
 
 /// A read grant as the console lists it: the grant, its state now, and what it read today.

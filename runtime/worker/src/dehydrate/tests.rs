@@ -617,7 +617,7 @@ fn a_blob_is_dehydrated_purged_and_restored_and_mail_keeps_its_own() {
         d.location.as_ref().map(|l| l.key.as_str()),
         Some("from-r2/photos/a.jpg")
     );
-    let r = gone_reply(&d);
+    let r = gone_reply(&d, None);
     let Reply::Json { status, body, .. } = r else {
         panic!("a JSON answer")
     };

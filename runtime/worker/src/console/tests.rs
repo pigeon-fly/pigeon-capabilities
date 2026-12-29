@@ -1603,7 +1603,8 @@ fn the_status_lists_the_features_the_command_line_may_use() {
             "dehydrate",
             "transcode",
             "apps",
-            "hydrate_retry"
+            "hydrate_retry",
+            "lighter_copy"
         ])
     );
 }

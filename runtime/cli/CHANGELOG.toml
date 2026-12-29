@@ -2,7 +2,7 @@
 
 [[entry]]
 version = "0.23.4"
-summary = "Runtime 0.23.4: `pigeon dehydrate start` says when only files with a checked lighter copy leave the bucket (`buckets.dehydrate` 0.1.4, `require_rendition`)."
+summary = "Runtime 0.23.4: `pigeon dehydrate start` says when only files with a checked lighter copy leave the bucket (`buckets.dehydrate` 0.1.4, `require_rendition`). `pigeon bucket get` reads a whole object into a new file, checked by its SHA-256 where that is known. `head`, `read` and `get` of a dehydrated original give its lighter copy and say so; `--original` refuses it."
 
 [[entry]]
 version = "0.23.3"

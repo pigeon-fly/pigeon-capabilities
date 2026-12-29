@@ -117,6 +117,10 @@ pub const FEATURE_APPS: &str = "apps";
 /// and `RUN_RETRY` answered for a proposer key (`pigeon hydrate failures`, `retry`), and
 /// `buckets.hydrate` 0.5.6's named keys looked for first, sharded, and missing scans.
 pub const FEATURE_HYDRATE_RETRY: &str = "hydrate_retry";
+/// A dehydrated original's lighter copy (0.23.4): `buckets::KeyAsk::lighter` and
+/// `buckets::BytesAsk::lighter` taken, and the `410` of one naming its copy (`pigeon bucket
+/// head`, `read`, `get`).
+pub const FEATURE_LIGHTER: &str = "lighter_copy";
 /// Every feature this build's console has, as its status lists them.
 pub const FEATURES: &[&str] = &[
     FEATURE_READ_AT,
@@ -137,6 +141,7 @@ pub const FEATURES: &[&str] = &[
     FEATURE_TRANSCODE,
     FEATURE_APPS,
     FEATURE_HYDRATE_RETRY,
+    FEATURE_LIGHTER,
 ];
 
 /// The file beside a release's bundle (`runtime/releases/<v>/compat.json`; never in the
