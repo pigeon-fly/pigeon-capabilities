@@ -2568,11 +2568,11 @@ locked there (Object Lock, governance, at least 90 days), and never a blob mail 
   `lock`, `tombstone`, `purge`, `restore`), sharded by SHA-256. Built; its README holds the host
   contract. `kit.declare` 0.1.2 makes `buckets/dehydrate` a job folder.
 - Built since (0.21.12): the Worker host, the console view and `pigeon dehydrate`.
-- **Only with a lighter copy** (`content.dehydrate` 0.1.3, `buckets.dehydrate` 0.1.4, built, in no
-  release yet): with `require_rendition = true` an original leaves the bucket only while the bucket
+- **Only with a lighter copy** (`content.dehydrate` 0.1.3, `buckets.dehydrate` 0.1.4, runtime
+  0.23.4): with `require_rendition = true` an original leaves the bucket only while the bucket
   holds its checked rendition, looked for in every mode and again just before the delete. Every
   other file stays. A rendition stored in parts has no SHA-256 in R2, so it is read back.
-- **The copy where the original is gone** (runtime 0.23.4, built, in no release yet): a bucket read
+- **The copy where the original is gone** (runtime 0.23.4): a bucket read
   of a dehydrated original names its rendition in the `410`, and gives it when asked (`lighter`),
   said to be the copy and under the grant that reads the original. `pigeon bucket head`, `read` and
   `get` (the whole object into a file) ask for it.

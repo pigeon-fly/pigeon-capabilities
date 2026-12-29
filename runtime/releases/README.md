@@ -408,6 +408,11 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   0.23.3 with a record that still fits in one, then add to it**: the Worker that answers uploads
   the next, and an earlier runtime reads only the first, so `pigeon` refuses several for it. A
   space over the limit cannot go back below 0.23.3.
+- 0.23.4 plans from 0.19.0 through 0.23.3 and itself (no planning change). A dehydrate may let only
+  files with a checked lighter copy leave the bucket (`buckets.dehydrate` 0.1.4,
+  `require_rendition`), and a read of a dehydrated original gives that copy (`pigeon bucket get`).
+  **Step to 0.23.4 first, then set `require_rendition`**: an earlier Worker does not know the
+  option. Go to it when no transcode is running, as for 0.23.2.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -508,3 +513,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.23.1 | `sha256:7287da9da81e8b19a38fb6a4b9de6c857525df3260f83a1527c415a650faea6a` |
 | 0.23.2 | `sha256:9f39477fb1c4f643515c93612f13f56b49a8ab091766937ae51d36e40dfe0e92` |
 | 0.23.3 | `sha256:3fe32a1f4d21e093f334f4bbcf55b9bffa407e9ab64e4b410a570dba134b197a` |
+| 0.23.4 | `sha256:2ee9c23b533aadfe7849ffc0b9cf02e60c8b2c81311840884160f47beb0de840` |
