@@ -413,6 +413,12 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   `require_rendition`), and a read of a dehydrated original gives that copy (`pigeon bucket get`).
   **Step to 0.23.4 first, then set `require_rendition`**: an earlier Worker does not know the
   option. Go to it when no transcode is running, as for 0.23.2.
+- 0.23.5 plans from 0.19.0 through 0.23.4 and itself (no planning change). A dehydrate may go by a
+  copy `buckets.export` made of the data bucket (`buckets.dehydrate` 0.1.5, `exported`), an export
+  keeps to the prefixes its selection names (`buckets.export` 0.1.4, `include`), and a restore
+  reads such a copy, and a key the index has seen before, whose purged bytes 0.23.4 and earlier do
+  not put back. **Step to 0.23.5 first, then set `exported` or `include`**: an earlier Worker does
+  not know them. Go to it when no run is in hand, as for 0.23.2.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -514,3 +520,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.23.2 | `sha256:9f39477fb1c4f643515c93612f13f56b49a8ab091766937ae51d36e40dfe0e92` |
 | 0.23.3 | `sha256:3fe32a1f4d21e093f334f4bbcf55b9bffa407e9ab64e4b410a570dba134b197a` |
 | 0.23.4 | `sha256:2ee9c23b533aadfe7849ffc0b9cf02e60c8b2c81311840884160f47beb0de840` |
+| 0.23.5 | `sha256:679062c5a5b53bb8419320377ce3fee1eb86dda5fdbaa673b45c1c75a3d97c2c` |
