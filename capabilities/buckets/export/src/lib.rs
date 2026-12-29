@@ -111,6 +111,14 @@ pub fn options() -> Vec<OptionSpec> {
             .pattern(r"\$\{[A-Z_]{1,64}\}")
             .mono()
             .optional(),
+        OptionSpec::list("include")
+            .label("Only under")
+            .hint(
+                "Only the keys that start with one of these, such as blobs/; every other key \
+                 stays out of every start. Unset: every key.",
+            )
+            .mono()
+            .optional(),
         OptionSpec::count("max_minutes")
             .label("Approved minutes")
             .hint("How long a start is approved for, at most 7 days (10080). Unset: 2 days.")
@@ -242,6 +250,9 @@ pub fn says(job: &JobSpec) -> String {
         d.prefix,
         d.account
     );
+    if !job.include.is_empty() {
+        s.push_str(&format!(", only keys under {}", job.include.join(", ")));
+    }
     if let Some(n) = job.shards.filter(|n| *n > 1) {
         s.push_str(&format!(", in {n} shards"));
     }

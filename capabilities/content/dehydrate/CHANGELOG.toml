@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.4"
+summary = "`SourceMap::exported` (left out of the wire when none, so earlier maps read and digest as before): where the space's own bucket was copied into B2 key for key. Every blob, a zip's member too, is then looked for there at its own key (`blobs/sha256/…`), before any rule; a map with it may have no rules."
+
+[[entry]]
 version = "0.1.3"
 summary = "`Policy::require_rendition` (false, and left out of the wire while false, so earlier policies read and digest as before): only a blob whose checked lighter copy the space's bucket holds (`Blob::rendition`, a `Rendition`) is dehydratable; any other is kept, `Reason::NoRendition` (`no_rendition`). The evidence digest is unchanged."
 

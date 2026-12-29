@@ -669,6 +669,52 @@ fn a_blob_is_dehydrated_purged_and_restored_and_mail_keeps_its_own() {
     assert_eq!(w.b2.sent(&format!("POST {S3}")), 0);
 }
 
+/// A data bucket copied into B2 by `buckets.export` (0.23.5): with no source rule at all,
+/// every blob is found at its own key, goes through every step, and is read back from there.
+#[test]
+fn an_exported_bucket_is_dehydrated_and_restored_by_its_own_keys() {
+    let mut w = World::new(90);
+    let i = RECORD
+        .find("[[capabilities.\"buckets.dehydrate\".options.sources]]")
+        .unwrap();
+    let j = RECORD
+        .find("[[capabilities.\"buckets.dehydrate\".options.keys]]")
+        .unwrap();
+    let text = format!(
+        "{}[[capabilities.\"buckets.dehydrate\".options.exported]]\n\
+         account = \"backblaze:home-a\"\nbucket = \"photos-copy-a\"\nprefix = \"from-r2/\"\n\
+         region = \"us-west-004\"\n\n{}",
+        &RECORD[..i],
+        &RECORD[j..]
+    );
+    w.record = pigeon_spaces::parse_file(".pigeon/space.toml", &text).unwrap();
+    let a_key = key_of(&w.blobs.a);
+    // Not exported yet: missing, whatever the old copies hold.
+    let (k, s) = w.dehydrate("inventory");
+    assert_eq!(k.status, "done", "{:?}", k.error);
+    assert_eq!(s.rules[0].missing, 1, "{:?}", s.rules);
+    w.b2.put(&format!("from-r2/{a_key}"), &w.blobs.a, false);
+    for mode in ["verify", "lock", "tombstone"] {
+        let (k, s) = w.dehydrate(mode);
+        assert_eq!(k.status, "done", "{mode}: {:?}", s.problems);
+    }
+    w.later(8 * DAY);
+    let (_, s) = w.dehydrate("purge");
+    assert_eq!(s.counts.purged, 1, "{:?}", s.counts);
+    assert!(!block(w.content.has(&a_key)).unwrap());
+    let (_, s) = w.dehydrate("restore");
+    assert_eq!(s.hydrate[0].keys, vec![format!("from-r2/{a_key}")]);
+    let job = pigeon_runtime_transport::dehydrates::restore_job(
+        &w.record,
+        &w.settings,
+        "00000000000000000000000000000001",
+        &s.hydrate[0],
+        &w.clock.env(),
+    )
+    .unwrap();
+    assert!(job.revalidate);
+}
+
 /// A shorten (0.22.4): with the selection's grace lowered to a day, the open tombstones
 /// become purgeable a day after they were written, and the purge goes on then; B2 is asked
 /// nothing.

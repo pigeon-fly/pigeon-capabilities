@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.23.5"
+summary = "Runtime 0.23.5: `pigeon dehydrate start` names the exported copy (`buckets.dehydrate` 0.1.5, `exported`), and `pigeon export start` the prefixes it keeps to (`buckets.export` 0.1.4, `include`). `pigeon dehydrate restore` proposes a read-back from a copy the hydrate selection does not read."
+
+[[entry]]
 version = "0.23.4"
 summary = "Runtime 0.23.4: `pigeon dehydrate start` says when only files with a checked lighter copy leave the bucket (`buckets.dehydrate` 0.1.4, `require_rendition`). `pigeon bucket get` reads a whole object into a new file, checked by its SHA-256 where that is known. `head`, `read` and `get` of a dehydrated original give its lighter copy and say so; `--original` refuses it."
 

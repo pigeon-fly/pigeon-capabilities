@@ -131,6 +131,12 @@ pub fn job_text(job: &JobSpec) -> String {
             r.from_account, r.from_bucket, r.from_prefix, r.to.account, r.to.bucket, r.to.prefix
         ));
     }
+    if let Some(to) = &job.sources.exported {
+        out.push_str(&format!(
+            "  every blob at its own key -> {} {}/{}\n",
+            to.account, to.bucket, to.prefix
+        ));
+    }
     out.push_str(&format!(
         "  policy: {:?}, locked {} days, {} days' grace{}\n",
         job.policy.require,

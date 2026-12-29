@@ -19,7 +19,10 @@ content index and its sightings, `quarantine/` and `derived/`.
   `buckets.export` copies keys. A zip member (`<zip key>!/<path>`, or a sighting with
   `MemberOf`) is at its zip's location: proven only with the zip's size and SHA-256 and a
   stored manifest member line (`member_proven`). `target` picks a whole object's sighting
-  first, then a proven member, then any.
+  first, then a proven member, then any. With `exported` (`{ account, bucket, prefix }`,
+  0.1.4), the space's own bucket was copied into B2 key for key: every blob, a zip's member
+  too, is at `prefix` plus its own key (`blobs/sha256/…`), before any rule, and the map may
+  have no rules. The tool `map` answers by the rules alone: it is given no blob's SHA-256.
 - **Evidence**: `{ level: hashed | sized, size, sha256?, retain_until_ms?, mode?, at_ms,
   by_run? }`. `hashed` is the bytes read back by this space and hashed; `sized` a HEAD's size
   and a claimed SHA-256 (metadata or the export's record). `evidence_digest` is the SHA-256 of

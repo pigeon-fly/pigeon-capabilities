@@ -117,6 +117,21 @@ pub fn dest_of(record: &Record) -> Result<(DestSpec, u64), String> {
     Ok((dest, minutes))
 }
 
+/// The prefixes the selection keeps every start to (`include`); empty: every key.
+pub fn include_of(record: &Record) -> Result<Vec<String>, String> {
+    match options(record)?.get("include") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|v| v.as_str().map(str::to_owned))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| format!("the {NAME} selection's include is a list of prefixes")),
+        Some(_) => Err(format!(
+            "the {NAME} selection's include is a list of prefixes"
+        )),
+    }
+}
+
 /// The job form `f` asks of the space: its source among the bound buckets, the selection's
 /// destination (its prefix narrowed by `f.dest_prefix`), and `f`'s budget.
 pub fn start_job(
@@ -153,6 +168,7 @@ pub fn start_job(
         resume: None,
         resumes: None,
         accept_retention: f.accept_retention,
+        include: include_of(record)?,
     };
     admit(record, settings, &job)?;
     Ok(job)
@@ -184,6 +200,15 @@ pub fn admit(record: &Record, settings: &HostSettings, job: &JobSpec) -> Result<
             } else {
                 bound.join(", ")
             }
+        ));
+    }
+    let include = include_of(record)?;
+    if job.include != include {
+        return Err(format!(
+            "the job copies keys under [{}], and the selection's include is [{}]: a start takes \
+             the selection's",
+            job.include.join(", "),
+            include.join(", ")
         ));
     }
     let (dest, _) = dest_of(record)?;
@@ -292,6 +317,25 @@ imported = ["home-a-temp-photos-a-2026-12-13"]
 
     fn env() -> Env {
         Env::test().with_now(1_798_243_200_000)
+    }
+
+    #[test]
+    fn a_start_keeps_to_what_the_selection_includes() {
+        let text = RECORD.replace(
+            "max_minutes = 600",
+            "max_minutes = 600\ninclude = [\"blobs/\", \"renditions/sha256/\"]",
+        );
+        let r = record(&text);
+        let (job, _) = check_start(&r, &settings(), &ExportForm::default(), &env()).unwrap();
+        assert_eq!(job.include, ["blobs/", "renditions/sha256/"]);
+        let mut wider = job.clone();
+        wider.include.clear();
+        assert!(
+            admit(&r, &settings(), &wider)
+                .unwrap_err()
+                .contains("include")
+        );
+        assert!(admit(&record(RECORD), &settings(), &job).is_err());
     }
 
     #[test]

@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.5"
+summary = "The selection's `exported` (one row: `account`, `bucket`, `prefix`, `region`): the B2 bucket `buckets.export` copied the space's data bucket into, where every blob is looked for at its own key before any source. `sources` may then be left out. Without it nothing changes."
+
+[[entry]]
 version = "0.1.4"
 summary = "The selection's `require_rendition`: only a file whose checked lighter copy the space's bucket holds leaves it. The run asks its host for it (effect `rendition`, `Answer::Rendition`) before any B2 request, in every mode but a restore and a shorten, by the records the page names (`Indexed::renditions`); a blob with none is kept `no_rendition` unasked. A purge that finds the lighter copy gone restores the tombstone, as for a blob mail references. Without the option nothing changes."
 

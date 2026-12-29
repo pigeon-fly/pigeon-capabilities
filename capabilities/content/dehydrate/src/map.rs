@@ -6,6 +6,10 @@
 //! at `from-r2/a.jpg`: the rule's `to.prefix`, then the key less `from_prefix` (as
 //! `buckets.export` copies keys). A member of a zip (a sighting key `<zip key>!/<path>`, or a
 //! sighting with [`crate::MemberOf`]) is at its zip's location.
+//!
+//! With [`SourceMap::exported`] (0.1.4), the space's own bucket was copied into B2 key for key
+//! (`buckets.export`): every blob is there at its own key, `blobs/sha256/…`, after the prefix,
+//! whatever it was seen as. It goes before every rule.
 
 use pigeon_kit::{Problem, Problems};
 use serde::{Deserialize, Serialize};
@@ -56,7 +60,11 @@ pub struct Rule {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceMap {
+    #[serde(default)]
     pub rules: Vec<Rule>,
+    /// Where the space's own bucket is copied, key for key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exported: Option<To>,
 }
 
 fn name_ok(s: &str, max: usize) -> bool {
@@ -85,11 +93,27 @@ pub fn split_member(key: &str) -> (&str, Option<&str>) {
     }
 }
 
+fn check_to(to: &To, mut bad: impl FnMut(&str, &str)) {
+    let label = to.account.strip_prefix(ACCOUNT_PREFIX).unwrap_or_default();
+    if !name_ok(label, 128) {
+        bad("account", "the copy's account is `backblaze:<label>`");
+    }
+    if !name_ok(&to.bucket, 63) {
+        bad("bucket", "a bucket's name");
+    }
+    if !prefix_ok(&to.prefix) {
+        bad(
+            "prefix",
+            "a prefix of at most 1024 bytes, no control character",
+        );
+    }
+}
+
 impl SourceMap {
     /// What is wrong with it (`content.dehydrate.map`).
     pub fn check(&self) -> Problems {
         let mut out = Problems::new();
-        if self.rules.is_empty() || self.rules.len() > MAX_RULES {
+        if (self.rules.is_empty() && self.exported.is_none()) || self.rules.len() > MAX_RULES {
             out.push(
                 Problem::error(codes::MAP, format!("1 to {MAX_RULES} rules")).at_path("rules"),
             );
@@ -110,24 +134,26 @@ impl SourceMap {
                     "a prefix of at most 1024 bytes, no control character",
                 );
             }
-            let label =
-                r.to.account
-                    .strip_prefix(ACCOUNT_PREFIX)
-                    .unwrap_or_default();
-            if !name_ok(label, 128) {
-                bad("to.account", "the copy's account is `backblaze:<label>`");
-            }
-            if !name_ok(&r.to.bucket, 63) {
-                bad("to.bucket", "a bucket's name");
-            }
-            if !prefix_ok(&r.to.prefix) {
-                bad(
-                    "to.prefix",
-                    "a prefix of at most 1024 bytes, no control character",
-                );
-            }
+            check_to(&r.to, |field, message| bad(&format!("to.{field}"), message));
+        }
+        if let Some(to) = &self.exported {
+            check_to(to, |field, message| {
+                out.push(Problem::error(codes::MAP, message).at_path(format!("exported.{field}")));
+            });
         }
         out
+    }
+
+    /// Where the blob `sha256` is by [`SourceMap::exported`]: none without it, or for what is
+    /// no SHA-256.
+    pub fn exported_at(&self, sha256: &str) -> Option<Location> {
+        let to = self.exported.as_ref()?;
+        let key = pigeon_content::blob_key(sha256).ok()?;
+        Some(Location {
+            account: to.account.clone(),
+            bucket: to.bucket.clone(),
+            key: format!("{}{key}", to.prefix),
+        })
     }
 
     /// The rule a sighting goes by, and its location: none when no rule takes it. A member
@@ -166,6 +192,7 @@ pub(crate) mod tests {
 
     pub(crate) fn map() -> SourceMap {
         SourceMap {
+            exported: None,
             rules: vec![
                 Rule {
                     from_account: "r2:home-a".into(),

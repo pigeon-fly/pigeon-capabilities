@@ -518,6 +518,10 @@ pub fn detail(k: &Kept, s: &Summary) -> DehydrateDetail {
                             ""
                         )
                     })
+                    .or_else(|| {
+                        let to = k.job.sources.exported.as_ref()?;
+                        Some(format!("its own key -> {}/{}", to.bucket, to.prefix))
+                    })
                     .unwrap_or_else(|| format!("rule {}", t.rule));
                 (
                     rule,

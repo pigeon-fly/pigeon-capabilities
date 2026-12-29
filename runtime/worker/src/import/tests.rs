@@ -438,6 +438,8 @@ struct FakeS3 {
     /// Keys a page of the objects' own listing holds at most.
     page_keys: Cell<usize>,
     sent: RefCell<Vec<pigeon_buckets_s3::Request>>,
+    /// The key id every request is signed with; [`KEY_ID`] when empty.
+    signer: RefCell<String>,
     gets: Cell<usize>,
     /// A range from this offset answers `500`.
     fail_from: Cell<Option<usize>>,
@@ -615,7 +617,9 @@ impl Fetch for FakeS3 {
             .find(|(k, _)| k == "authorization")
             .map(|(_, v)| v.clone())
             .ok_or("unsigned")?;
-        assert!(auth.contains(&format!("Credential={KEY_ID}/")), "{auth}");
+        let signer = self.signer.borrow().clone();
+        let id = if signer.is_empty() { KEY_ID } else { &signer };
+        assert!(auth.contains(&format!("Credential={id}/")), "{auth}");
         let rest = req.url.split_once("://").unwrap().1;
         let path_q = &rest[rest.find('/').unwrap()..];
         let (path, query) = path_q.split_once('?').unwrap_or((path_q, ""));
@@ -1636,6 +1640,83 @@ fn a_second_run_over_the_same_source_leaves_every_object_unchanged() {
             .all(|l| l.verdict == Verdict::Unchanged)
     );
     world.assert_no_secret();
+}
+
+/// A restore (0.23.5) of blobs purged from the space, from the copy its dehydrate selection
+/// names: read with that copy's key, only by name, and put back each time, though the index
+/// has seen the key before.
+#[test]
+fn a_restore_reads_the_dehydrated_copy_with_its_own_key_and_puts_the_bytes_back() {
+    let world = World::new(&source());
+    let bytes = b"an original, purged from the space\n";
+    let sha = sha256_hex(bytes);
+    let blob = pigeon_content::blob_key(&sha).unwrap();
+    let key = format!("r2/{blob}");
+    world.s3.put(&key, bytes);
+    world.s3.page_keys.set(1000);
+    *world.s3.signer.borrow_mut() = "read-id-a".into();
+    let copy = pigeon_buckets_s3::Source {
+        bucket: "home-a-copy".into(),
+        prefix: "r2/".into(),
+        ..source()
+    };
+    let mut restores = vec![Restore {
+        from: pigeon_runtime_transport::dehydrates::RestoreSource {
+            account: copy.account.clone(),
+            endpoint: copy.endpoint.clone(),
+            region: copy.region.clone(),
+            bucket: copy.bucket.clone(),
+            prefix: "r2/".into(),
+            key_id: "DEHYDRATE_READ_KEY_ID".into(),
+            secret: "DEHYDRATE_READ_SECRET".into(),
+        },
+        keys: Some(Keys {
+            access_key_id: "read-id-a".into(),
+            secret_access_key: SECRET.into(),
+        }),
+        missing: String::new(),
+    }];
+    let restore = |run: &str| JobSpec {
+        source: SourceSpec::S3(copy.clone()),
+        keys: Some(vec![key.clone()]),
+        revalidate: true,
+        ..job(run)
+    };
+    {
+        let mut host = world.host();
+        host.restores = &restores;
+        for run in ["run-1", "run-2"] {
+            world.queue(&restore(run), &Budget::default());
+            world.drive(&host, run);
+            assert_eq!(world.queued(run).status, "done", "{run}");
+            assert_eq!(
+                world.content.objects.borrow().get(&blob).unwrap().bytes,
+                bytes,
+                "{run}"
+            );
+            // Purged again: the second run finds the key known, and its bytes gone.
+            world.content.objects.borrow_mut().remove(&blob);
+        }
+        // Not the whole copy, nor a key outside it, nor a copy the selection does not name.
+        let mut whole = restore("run-3");
+        whole.keys = None;
+        assert!(host.admit(&whole).unwrap_err().contains("named keys"));
+        let mut outside = restore("run-3");
+        outside.keys = Some(vec!["mail/1.eml".into()]);
+        assert!(host.admit(&outside).unwrap_err().contains("prefix"));
+    }
+    assert!(world.host().admit(&restore("run-3")).is_err());
+    // Its key not set: the file is counted failed, never read with the selection's own.
+    restores[0].keys = None;
+    restores[0].missing = "${DEHYDRATE_READ_KEY_ID}".into();
+    let mut host = world.host();
+    host.restores = &restores;
+    world.queue(&restore("run-4"), &Budget::default());
+    world.drive(&host, "run-4");
+    let r = report(&world, "run-4");
+    assert_eq!(r["counters"]["failed"], 1, "{r}");
+    assert_eq!(r["counters"]["uploaded"], 0, "{r}");
+    assert!(!world.content.objects.borrow().contains_key(&blob));
 }
 
 #[test]

@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.23.5"
+summary = "Runtime 0.23.5: a dehydrate goes by a copy `buckets.export` made of the data bucket (`buckets.dehydrate` 0.1.5, `exported`), and an export keeps to the prefixes its selection includes (`buckets.export` 0.1.4, `include`). A restore reads that copy back with the dehydrate's read key, by name only, whatever bucket the hydrate selection reads. A restore reads a key the index has seen before too: it was taken for unchanged, and its purged bytes not put back."
+
+[[entry]]
 version = "0.23.4"
 summary = "Runtime 0.23.4: a dehydrate may let only files with a checked lighter copy leave the bucket (`buckets.dehydrate` 0.1.4, `require_rendition`). The Worker answers its `rendition`: the record read from the bucket, and the copy there now by its size and SHA-256, read back where R2 holds none (an object put in parts). A bucket read of a dehydrated original names its lighter copy in the `410`, and gives the copy when asked (`lighter`), under the grant that reads the original."
 

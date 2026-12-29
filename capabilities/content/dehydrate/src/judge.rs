@@ -243,6 +243,17 @@ pub struct Target {
 /// manifest line, then any member; the least location of each kind. None when no sighting
 /// maps.
 pub fn target(blob: &Blob, map: &SourceMap) -> Option<Target> {
+    if let Some(location) = map.exported_at(&blob.sha256) {
+        // The blob itself, at its own key: a zip's member too. Counted after the rules.
+        return Some(Target {
+            rule: map.rules.len(),
+            location,
+            size: blob.size,
+            sha256: blob.sha256.clone(),
+            member: None,
+            member_proven: false,
+        });
+    }
     let mut best: Option<(u8, Target)> = None;
     for s in &blob.sightings {
         let Some((rule, location)) = map.locate(&s.account, &s.bucket, &s.key) else {

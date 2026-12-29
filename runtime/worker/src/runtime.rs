@@ -2268,6 +2268,8 @@ struct ImportParts {
     content: ContentBucket,
     keys: Option<pigeon_buckets::Keys>,
     missing: String,
+    /// The B2 copies a restore reads (0.23.5).
+    restores: Vec<crate::import::Restore>,
     selected: Option<crate::import::Selected>,
     /// The space's imported buckets, by their bindings (plan.md S2, S5).
     imported: ImportedBuckets,
@@ -2365,12 +2367,36 @@ impl Importer {
                         .and_then(|p| pigeon_kit::Requirement::parse(p).ok()),
                     options: sel.options.clone(),
                 });
+        let restores = pigeon_runtime_transport::dehydrates::restore_sources(record)
+            .into_iter()
+            .map(|from| {
+                let id = secret(&self.env, &from.key_id);
+                let key = secret(&self.env, &from.secret);
+                let missing = [(&id, &from.key_id), (&key, &from.secret)]
+                    .iter()
+                    .filter(|(v, _)| v.is_none())
+                    .map(|(_, name)| format!("${{{name}}}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                crate::import::Restore {
+                    from,
+                    keys: id.zip(key).map(|(access_key_id, secret_access_key)| {
+                        pigeon_buckets::Keys {
+                            access_key_id,
+                            secret_access_key,
+                        }
+                    }),
+                    missing,
+                }
+            })
+            .collect();
         Ok(ImportParts {
             space: s,
             state,
             content,
             keys,
             missing: missing.join(", "),
+            restores,
             selected,
             imported,
             objects,
@@ -2450,6 +2476,7 @@ macro_rules! import_host {
         h.content_bucket = $p.space.space.settings.content_bucket();
         h.keys = $p.keys.as_ref();
         h.missing = &$p.missing;
+        h.restores = &$p.restores;
         h.with(Some(&$p.objects), Some(&$p.imported))
     }};
 }

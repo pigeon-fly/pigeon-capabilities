@@ -170,10 +170,13 @@ pub fn says(job: &JobSpec) -> String {
         None => "the space's blobs".into(),
     };
     let mut s = format!(
-        "{}{what} {blobs} of {} by {} rules, keeping every blob mail references",
+        "{}{what} {blobs} of {} by {}, keeping every blob mail references",
         if job.dry_run { "(dry run) " } else { "" },
         job.space,
-        job.sources.rules.len()
+        match &job.sources.exported {
+            Some(to) => format!("their exported copies in {}/{}", to.bucket, to.prefix),
+            None => format!("{} rules", job.sources.rules.len()),
+        }
     );
     if matches!(job.mode, Mode::Lock | Mode::Tombstone | Mode::Purge) {
         s.push_str(&format!(

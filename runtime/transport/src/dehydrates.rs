@@ -9,7 +9,8 @@
 //! - **The keys** are the Worker secrets the selection's `keys` rows name ([`secret_names`]),
 //!   read by the Worker, never here.
 //! - **A restore** reads purged blobs back with a `buckets.hydrate` run of exactly their B2 keys
-//!   ([`restore_job`]), from the space's hydrate selection when it reads that B2 bucket.
+//!   ([`restore_job`]), by the space's hydrate selection when it reads that B2 bucket, else as
+//!   the copy the dehydrate selection names, with its read key ([`restore_sources`]).
 //!
 //! Pure: no I/O.
 
@@ -261,9 +262,49 @@ pub fn check_start(
     Ok((job, subjects))
 }
 
+/// A B2 copy the space's dehydrate selection names, as a restore reads it: its S3 source and
+/// the Worker secrets of its read key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RestoreSource {
+    pub account: String,
+    pub endpoint: String,
+    pub region: String,
+    pub bucket: String,
+    /// The copy's prefix: a restore reads no key outside it.
+    pub prefix: String,
+    pub key_id: String,
+    pub secret: String,
+}
+
+/// Every B2 copy a restore may read back, by the dehydrate selection's map and read keys.
+/// None without the selection, or with one that does not hold.
+pub fn restore_sources(record: &Record) -> Vec<RestoreSource> {
+    let Ok(s) = selection(record) else {
+        return Vec::new();
+    };
+    s.copies()
+        .into_iter()
+        .filter_map(|(account, bucket, prefix)| {
+            let region = s.region_of(&account)?.to_owned();
+            let k = s.keys_of(&account)?;
+            Some(RestoreSource {
+                endpoint: format!("https://s3.{region}.backblazeb2.com"),
+                region,
+                bucket,
+                prefix,
+                key_id: k.read_key_id.clone(),
+                secret: k.read_secret.clone(),
+                account,
+            })
+        })
+        .collect()
+}
+
 /// A restore's `buckets.hydrate` run reading exactly `h.keys` back from its B2 bucket into
-/// the space, in Cloudflare account `account`: from the space's `buckets.hydrate` selection,
-/// which must read that bucket. Refused with what to add to the record otherwise.
+/// the space, in Cloudflare account `account`: by the space's `buckets.hydrate` selection when
+/// it reads that bucket, else as the copy its dehydrate selection names, with that copy's read
+/// key ([`restore_sources`], 0.23.5). It always `revalidate`s: a key the index has seen before
+/// is read all the same, since its bytes are gone from the space.
 pub fn restore_job(
     record: &Record,
     settings: &HostSettings,
@@ -271,42 +312,51 @@ pub fn restore_job(
     h: &HydrateKeys,
     env: &Env,
 ) -> Result<pigeon_buckets_hydrate::JobSpec, String> {
-    let s = selection(record)?;
-    let region = s.region_of(&h.account).unwrap_or("us-west-004");
-    let endpoint = format!("https://s3.{region}.backblazeb2.com");
-    let add = || {
-        format!(
-            "to read {} back from {} {}, the record's [capabilities.\"buckets.hydrate\".options] \
-             need source = \"{}\", endpoint = \"{endpoint}\", region = \"{region}\", bucket = \
-             \"{}\" (and no prefix, or one every key is under), with key_id and secret naming a \
-             key that reads it",
-            h.keys.len(),
-            h.account,
-            h.bucket,
-            h.account,
-            h.bucket
-        )
-    };
+    selection(record)?;
     let Some(sel) = record.selection(pigeon_buckets_hydrate::NAME) else {
-        return Err(add());
-    };
-    let mut form = StartForm::from_options(&sel.options);
-    if form.account != h.account || form.bucket != h.bucket || !form.imported.is_empty() {
-        return Err(add());
-    }
-    if let Some(k) = h.keys.iter().find(|k| !k.starts_with(&form.prefix)) {
         return Err(format!(
-            "{k} is not under the hydrate selection's prefix {:?}: {}",
-            form.prefix,
-            add()
+            "a restore reads blobs back with {}: the record selects none",
+            pigeon_buckets_hydrate::NAME
         ));
-    }
+    };
+    let under = |prefix: &str| h.keys.iter().all(|k| k.starts_with(prefix));
+    let own = StartForm::from_options(&sel.options);
+    let mut form = if own.account == h.account
+        && own.bucket == h.bucket
+        && own.imported.is_empty()
+        && under(&own.prefix)
+    {
+        own
+    } else {
+        let from = restore_sources(record)
+            .into_iter()
+            .find(|r| r.account == h.account && r.bucket == h.bucket && under(&r.prefix))
+            .ok_or_else(|| {
+                format!(
+                    "neither the hydrate nor the dehydrate selection names {} {} with a prefix \
+                     these {} keys are under: add it to the dehydrate's exported or sources",
+                    h.account,
+                    h.bucket,
+                    h.keys.len()
+                )
+            })?;
+        StartForm {
+            account: from.account,
+            endpoint: from.endpoint,
+            region: from.region,
+            bucket: from.bucket,
+            prefix: from.prefix,
+            imported: String::new(),
+            ..own
+        }
+    };
     form.max_minutes = Some(form.max_minutes.unwrap_or(60).max(60));
     let mut job = crate::imports::start_job(&form, &record.id, account, settings, env)?;
     let mut keys = h.keys.clone();
     keys.sort();
     keys.dedup();
     job.keys = Some(keys);
+    job.revalidate = true;
     crate::imports::start_subject(&job)?;
     Ok(job)
 }
@@ -368,7 +418,11 @@ audit = "home-a-audit"
 "#;
 
     fn record() -> Record {
-        pigeon_spaces::parse_file(".pigeon/space.toml", RECORD).unwrap()
+        record_of(RECORD)
+    }
+
+    fn record_of(text: &str) -> Record {
+        pigeon_spaces::parse_file(".pigeon/space.toml", text).unwrap()
     }
 
     fn settings() -> HostSettings {
@@ -435,11 +489,42 @@ audit = "home-a-audit"
             Some(&["from-r2/a.jpg".to_owned(), "from-r2/b.jpg".to_owned()][..])
         );
         assert_eq!(job.dest.bucket, "home-a-data");
+        assert!(job.revalidate, "a key seen before is read again");
         let other = HydrateKeys {
             bucket: "photos-copy-b".into(),
             ..h
         };
         let e = restore_job(&record(), &settings(), "0", &other, &env).unwrap_err();
-        assert!(e.contains("bucket = \"photos-copy-b\""), "{e}");
+        assert!(e.contains("photos-copy-b"), "{e}");
+    }
+
+    #[test]
+    fn a_restore_reads_the_exported_copy_the_hydrate_selection_does_not() {
+        let env = Env::test();
+        let text = format!(
+            "{RECORD}\n[[capabilities.\"buckets.dehydrate\".options.exported]]\n\
+             account = \"backblaze:home-a\"\nbucket = \"home-a-copy\"\nprefix = \"r2/\"\n\
+             region = \"us-west-004\"\n"
+        );
+        let r = record_of(&text);
+        let mut h = HydrateKeys {
+            account: "backblaze:home-a".into(),
+            bucket: "home-a-copy".into(),
+            keys: vec!["r2/blobs/sha256/aa/bb/x".into()],
+        };
+        let cf = "00000000000000000000000000000001";
+        let job = restore_job(&r, &settings(), cf, &h, &env).unwrap();
+        assert_eq!(
+            job.source.account_bucket(),
+            ("backblaze:home-a", "home-a-copy")
+        );
+        assert_eq!(job.source.prefix(), "r2/");
+        assert!(job.revalidate);
+        let from = restore_sources(&r);
+        let from = from.iter().find(|x| x.bucket == "home-a-copy").unwrap();
+        assert_eq!(from.key_id, "DEHYDRATE_READ_KEY_ID");
+        // A key outside the copy's prefix is not read.
+        h.keys.push("mail/1.eml".into());
+        assert!(restore_job(&r, &settings(), cf, &h, &env).is_err());
     }
 }

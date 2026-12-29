@@ -120,7 +120,14 @@ pub struct JobSpec {
     /// then locked for that time. Refused (`buckets.export.retention`) unless set.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub accept_retention: bool,
+    /// Only the source keys that, less the source's prefix, start with one of these (0.1.4);
+    /// empty: every key. The selection's: what is left out is never copied, nor compared.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub include: Vec<String>,
 }
+
+/// The most prefixes [`JobSpec::include`] names.
+pub const MAX_INCLUDE: usize = 32;
 
 /// Whether `run` is a run id: 1 to 96 of `a-z`, `0-9` and `-`.
 pub fn valid_run(run: &str) -> bool {
@@ -219,11 +226,14 @@ impl JobSpec {
         dest_key.strip_prefix(self.dest.prefix.as_str())
     }
 
-    /// Whether this run takes the key whose relative part is `relative`: its shard's.
+    /// Whether this run takes the key whose relative part is `relative`: one `include` names,
+    /// and its shard's.
     pub fn takes(&self, relative: &str) -> bool {
-        self.shard
-            .as_ref()
-            .is_none_or(|s| shard_of(relative, s.count) == s.index)
+        (self.include.is_empty() || self.include.iter().any(|p| relative.starts_with(p)))
+            && self
+                .shard
+                .as_ref()
+                .is_none_or(|s| shard_of(relative, s.count) == s.index)
     }
 
     /// The key the source's listing starts after: the resumed run's.
@@ -306,6 +316,17 @@ impl JobSpec {
         }
         if !valid_prefix(&self.source.prefix) || self.source.prefix.len() >= MAX_KEY {
             bad("source.prefix", "not a prefix".into());
+        }
+        if self.include.len() > MAX_INCLUDE
+            || self
+                .include
+                .iter()
+                .any(|p| p.is_empty() || !valid_prefix(p))
+        {
+            bad(
+                "include",
+                format!("at most {MAX_INCLUDE} prefixes, none empty"),
+            );
         }
         let d = &self.dest;
         let label = d.account.strip_prefix(ACCOUNT_PREFIX).unwrap_or_default();
@@ -427,6 +448,35 @@ pub(crate) mod tests {
         assert!(j.check().is_empty(), "{}", j.check());
         assert_eq!(j.max_ms(), 2880 * 60_000);
         assert!(!j.dry_run && !j.accept_retention);
+    }
+
+    #[test]
+    fn a_job_takes_only_what_it_includes() {
+        let mut j = job();
+        assert!(j.takes("mail/1.eml"));
+        assert!(
+            serde_json::to_value(&j)
+                .expect("json")
+                .get("include")
+                .is_none()
+        );
+        j.include = vec!["blobs/".into(), "renditions/sha256/".into()];
+        assert!(j.check().is_empty());
+        for (key, taken) in [
+            ("blobs/sha256/aa", true),
+            ("renditions/sha256/aa", true),
+            ("renditions/work/aa", false),
+            ("mail/blobs/1.eml", false),
+            ("_pigeon/ledger.json", false),
+        ] {
+            assert_eq!(j.takes(key), taken, "{key}");
+        }
+        // Every shard leaves it out too, and each included key is one shard's.
+        let shards = j.shards(4).expect("shards");
+        assert!(shards.iter().all(|s| !s.takes("mail/1.eml")));
+        assert_eq!(shards.iter().filter(|s| s.takes("blobs/x")).count(), 1);
+        j.include.push(String::new());
+        assert_eq!(at(&j), vec!["include"]);
     }
 
     #[test]

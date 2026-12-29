@@ -8,6 +8,7 @@ const NOW: i64 = 1_796_378_400_000;
 
 fn map() -> SourceMap {
     SourceMap {
+        exported: None,
         rules: vec![Rule {
             from_account: "r2:home-a".into(),
             from_bucket: "photos-a".into(),
@@ -431,4 +432,50 @@ fn a_policy_without_the_rule_is_written_as_before() {
         v,
         serde_json::json!({ "require": "hashed", "min_lock_days": 90, "grace_days": 7 })
     );
+}
+
+#[test]
+fn an_exported_bucket_holds_every_blob_at_its_own_key() {
+    let m = SourceMap {
+        rules: Vec::new(),
+        exported: Some(To {
+            account: "backblaze:home-a".into(),
+            bucket: "home-a-copy".into(),
+            prefix: "r2/".into(),
+        }),
+    };
+    assert!(m.check().is_empty(), "{}", m.check());
+    let mut b = blob('a');
+    let t = target(&b, &m).expect("a target");
+    let key = pigeon_content::blob_key(&sha('a')).unwrap();
+    assert_eq!(t.location.key, format!("r2/{key}"));
+    assert_eq!((t.sha256, t.size, t.member), (sha('a'), b.size, None));
+    // Whatever it was seen as, or if it was seen nowhere a rule names; before every rule.
+    b.sightings.clear();
+    assert!(target(&b, &m).is_some());
+    let both = SourceMap {
+        rules: map().rules,
+        ..m.clone()
+    };
+    let t = target(&blob('a'), &both).expect("a target");
+    assert_eq!(
+        (t.location.bucket.as_str(), t.rule),
+        ("home-a-copy", both.rules.len())
+    );
+    // A map of neither is refused, and one without it is written as before.
+    assert!(!SourceMap::default().check().is_empty());
+    assert!(
+        serde_json::to_value(map())
+            .unwrap()
+            .get("exported")
+            .is_none()
+    );
+    let bad = SourceMap {
+        exported: Some(To {
+            account: "r2:home-a".into(),
+            ..m.exported.unwrap()
+        }),
+        ..SourceMap::default()
+    };
+    assert!(!bad.check().is_empty());
 }

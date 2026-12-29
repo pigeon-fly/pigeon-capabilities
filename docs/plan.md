@@ -2576,6 +2576,12 @@ locked there (Object Lock, governance, at least 90 days), and never a blob mail 
   of a dehydrated original names its rendition in the `410`, and gives it when asked (`lighter`),
   said to be the copy and under the grant that reads the original. `pigeon bucket head`, `read` and
   `get` (the whole object into a file) ask for it.
+- **From an exported copy** (`content.dehydrate` 0.1.4, `buckets.dehydrate` 0.1.5,
+  `buckets.export` 0.1.4, runtime 0.23.5): the data bucket is exported into a B2 bucket of its
+  own (`include` keeps mail and the platform's own files out), and `exported` makes a dehydrate
+  look for every blob there at its own key. A restore reads that copy with the dehydrate's read
+  key, whatever the hydrate selection reads, and reads a key again though the index knows it:
+  before, one seen already was taken for unchanged and its purged bytes never came back.
 - Left: a page that shows files in a browser; nothing does yet, originals included.
 
 ## IO: a space's own iOS app

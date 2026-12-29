@@ -3,7 +3,7 @@
 Copies objects from one of the space's R2 buckets into a Backblaze B2 bucket, key for key,
 adding only, then compares the two.
 
-Component **`buckets.export`** 0.1.0, layer 4 (Job), depending on `kit`, `buckets` core (its
+Component **`buckets.export`**, layer 4 (Job), depending on `kit`, `buckets` core (its
 comparison), `buckets.s3` (the write requests the host signs), `buckets.backblaze` (the
 destination, its key check and its Object Lock) and `transfer` (part planning and the
 resumable SHA-256). The way back of `buckets.import`: R2 → B2, through B2's S3-compatible API.
@@ -22,7 +22,9 @@ unfinished multipart upload.
   `dest` (`DestSpec`: `account`, `backblaze:<label>`, whose key writes; `name`, `region`,
   `bucket`, `prefix`, as `buckets.backblaze::Destination`), `dry_run`, `max_minutes` (1 to
   10080), `max_bytes` and `max_writes` (optional, not 0), `shards` (1 to 32), and
-  `accept_retention` (default false). A shard's job (`JobSpec::shards`) carries `shard`
+  `accept_retention` (default false), and `include` (0.1.4, the selection's: up to 32
+  prefixes; only keys that start with one, after the source's prefix, are listed, copied and
+  compared; empty, every key). A shard's job (`JobSpec::shards`) carries `shard`
   (`index`, `count`, `parent`) and its split of the bytes and writes; a run that continues a
   stopped one carries `resume` (`run`, `after`), or `resumes` (one per shard).
 - **Keys**: a source key `k` under the source's prefix `p` goes to the destination's prefix

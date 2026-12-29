@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.1.27"
+summary = "`dehydrates::restore_job` reads a B2 copy the hydrate selection does not, as the dehydrate selection names it and with its read key (`restore_sources`), and always `revalidate`s: a key the index had seen before was answered `unchanged` and its purged bytes never read back. `exports`: a start takes the selection's `include`, and no other."
+
+[[entry]]
 version = "0.1.26"
 summary = "`buckets`: `KeyAsk::lighter` and `BytesAsk::lighter` ask for a dehydrated original's lighter copy, which `HeadAnswer`, `BytesAnswer` and a `410` name (`Lighter`). `FEATURE_LIGHTER` (`lighter_copy`): an earlier Worker refuses an ask that names it, so it is sent only to one that lists it."
 

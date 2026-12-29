@@ -115,7 +115,8 @@ nothing).
 
 **Restore after a purge.** The report's `hydrate` lists, by B2 account and bucket, the keys to
 read back: the host proposes a `buckets.hydrate` run of an S3 source (that B2 bucket and
-account) with `keys` set to them. Once it has put the blobs back, a restore run closes their
+account) with `keys` set to them, read again though the index has seen them before
+(`revalidate`: their bytes are gone). Once it has put the blobs back, a restore run closes their
 tombstones (`stored` true).
 
 ## Limits
@@ -151,6 +152,13 @@ to_bucket = "photos-copy-a"
 to_prefix = "from-r2/"
 region = "us-west-004"
 
+# Or, in place of sources: where buckets.export copied the data bucket, key for key.
+[[capabilities."buckets.dehydrate".options.exported]]
+account = "backblaze:home-a"
+bucket = "home-a-copy"
+prefix = ""          # optional: the export's
+region = "us-west-004"
+
 [[capabilities."buckets.dehydrate".options.keys]]
 account = "backblaze:home-a"
 read_key_id = "${DEHYDRATE_READ_KEY_ID}"
@@ -158,6 +166,9 @@ read_secret = "${DEHYDRATE_READ_SECRET}"
 lock_key_id = "${DEHYDRATE_LOCK_KEY_ID}"   # with lock_secret, or neither
 lock_secret = "${DEHYDRATE_LOCK_SECRET}"
 ```
+
+`exported` is one row at most, and goes before every source: each blob is looked for there at
+its own key (`blobs/sha256/…`), whatever it was seen as.
 
 `selected` reads them (`Selected`: the `SourceMap`, each account's region and keys, the
 `Policy`), refusing a secret named twice, half a lock key, an account the map names with no

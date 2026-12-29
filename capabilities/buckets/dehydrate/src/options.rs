@@ -94,7 +94,31 @@ pub fn options() -> Vec<OptionSpec> {
             ],
         )
         .label("Sources")
-        .hint("Where the space's blobs are in Backblaze B2: one row per bucket the index saw."),
+        .hint("Where the space's blobs are in Backblaze B2: one row per bucket the index saw.")
+        .optional(),
+        OptionSpec::rows(
+            "exported",
+            vec![
+                text(
+                    "account",
+                    "Copy's account",
+                    "The B2 account holding the copy, such as backblaze:home-a.",
+                )
+                .pattern(r"backblaze:[A-Za-z0-9._-]{1,128}"),
+                text("bucket", "Copy's bucket", "The B2 bucket buckets.export copied into.")
+                    .pattern(r"[A-Za-z0-9-]{6,63}"),
+                text("prefix", "Copy's prefix", "The export's prefix in the B2 bucket.")
+                    .optional(),
+                text("region", "Region", "The B2 bucket's region, such as us-west-004.")
+                    .pattern(r"[a-z0-9-]{1,64}"),
+            ],
+        )
+        .label("Exported to")
+        .hint(
+            "Where buckets.export copied the space's data bucket, key for key: one row at most. \
+             Every blob is looked for there, before any source.",
+        )
+        .optional(),
         OptionSpec::rows(
             "keys",
             vec![
@@ -232,13 +256,9 @@ impl Selected {
             .sources
             .rules
             .iter()
-            .map(|r| {
-                (
-                    r.to.account.clone(),
-                    r.to.bucket.clone(),
-                    r.to.prefix.clone(),
-                )
-            })
+            .map(|r| &r.to)
+            .chain(&self.sources.exported)
+            .map(|to| (to.account.clone(), to.bucket.clone(), to.prefix.clone()))
             .collect();
         out.sort();
         out.dedup();
@@ -313,7 +333,33 @@ pub fn selected(options: &Map<String, Value>) -> Result<Selected, Problems> {
             },
         });
     }
-    let sources = SourceMap { rules };
+    let rows_exported = rows("exported");
+    if rows_exported.len() > 1 {
+        bad("exported".into(), "one row at most".into());
+    }
+    let exported = rows_exported.first().map(|row| {
+        let account = text(row, "account");
+        let region = text(row, "region");
+        match regions.get(&account) {
+            Some(r) if *r != region => bad(
+                "exported.0.region".into(),
+                format!("{account} is in region {r} by a source, not {region}"),
+            ),
+            _ if region.is_empty() => bad(
+                "exported.0.region".into(),
+                "it names its B2 bucket's region".into(),
+            ),
+            _ => {
+                regions.insert(account.clone(), region);
+            }
+        }
+        To {
+            account,
+            bucket: text(row, "bucket"),
+            prefix: text(row, "prefix"),
+        }
+    });
+    let sources = SourceMap { rules, exported };
     let mut keys = Vec::new();
     let mut names: Vec<String> = Vec::new();
     for (i, row) in rows("keys").iter().enumerate() {
@@ -470,6 +516,34 @@ mod tests {
         assert_eq!(s.policy.grace_days, 14);
         assert_eq!(s.max_minutes, DEFAULT_MINUTES);
         assert_eq!(s.copies().len(), 1);
+    }
+
+    #[test]
+    fn a_selection_may_name_where_its_bucket_was_exported() {
+        let mut v = options_value();
+        v["exported"] = json!([{
+            "account": "backblaze:home-a", "bucket": "home-a-copy", "region": "us-west-004"
+        }]);
+        v.as_object_mut().unwrap().remove("sources");
+        assert!(pigeon_kit::options::validate(&options(), &v).is_empty());
+        let s = selected(v.as_object().unwrap()).unwrap();
+        assert!(s.sources.rules.is_empty());
+        assert_eq!(s.region_of("backblaze:home-a"), Some("us-west-004"));
+        assert_eq!(
+            s.copies(),
+            vec![(
+                "backblaze:home-a".into(),
+                "home-a-copy".into(),
+                String::new()
+            )]
+        );
+        // One bucket at most, and its account's key is named.
+        let row = v["exported"][0].clone();
+        v["exported"].as_array_mut().unwrap().push(row);
+        assert!(selected(v.as_object().unwrap()).is_err());
+        v["exported"].as_array_mut().unwrap().pop();
+        v["exported"][0]["account"] = json!("backblaze:home-b");
+        assert!(selected(v.as_object().unwrap()).is_err());
     }
 
     #[test]

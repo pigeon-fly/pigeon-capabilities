@@ -460,6 +460,15 @@ pub struct Selected {
     pub options: Map<String, Value>,
 }
 
+/// A B2 copy a restore reads back (0.23.5): the dehydrate selection's, with its read key's
+/// values, held in memory, never written.
+pub struct Restore {
+    pub from: pigeon_runtime_transport::dehydrates::RestoreSource,
+    pub keys: Option<Keys>,
+    /// The secrets the selection names that are not set, for a failure's message.
+    pub missing: String,
+}
+
 /// The object a run holds between `stage` and `put`. Kept in the isolate only: one lost with
 /// it is read from the source again when it is put.
 #[derive(Clone, Debug)]
@@ -757,6 +766,8 @@ pub struct Host<'a, D, S, C, F, K, O = NoObjects, I = NoImported> {
     pub keys: Option<&'a Keys>,
     /// The secrets the selection names that are not set, for a failure's message.
     pub missing: &'a str,
+    /// The B2 copies a restore may read, beside the selection's source.
+    pub restores: &'a [Restore],
     pub scratch: &'a Scratch,
     /// What is held whole: an object's first ranged read, of [`SINGLE_MAX`]. One that fills
     /// it is large, staged and put in parts of [`Host::part_of`] its size.
@@ -857,6 +868,7 @@ where
             clock,
             keys: None,
             missing: "",
+            restores: &[],
             scratch,
             chunk: SINGLE_MAX,
             part_of: part_size,
@@ -916,6 +928,7 @@ where
             clock: self.clock,
             keys: self.keys,
             missing: self.missing,
+            restores: self.restores,
             scratch: self.scratch,
             chunk: self.chunk,
             part_of: self.part_of,
@@ -968,6 +981,7 @@ where
             clock: self.clock,
             keys: self.keys,
             missing: self.missing,
+            restores: self.restores,
             scratch: self.scratch,
             chunk: self.chunk,
             part_of: self.part_of,
@@ -1110,6 +1124,22 @@ where
                 return Err("a hosted import reads a bucket, not a local folder".into());
             }
         };
+        if let Some(r) = self.restore_of(src) {
+            // Exactly the keys approved, each in the copy.
+            return match &job.keys {
+                Some(keys) if keys.iter().all(|k| k.starts_with(&r.from.prefix)) => {
+                    self.admit_dest(job)
+                }
+                Some(_) => Err(format!(
+                    "a key is not under the dehydrated copy's prefix ({})",
+                    r.from.prefix
+                )),
+                None => Err(format!(
+                    "{} is read only to restore named keys of a dehydrate",
+                    r.from.bucket
+                )),
+            };
+        }
         for (name, have) in [
             ("source", src.account.as_str()),
             ("endpoint", src.endpoint.as_str()),
@@ -1132,6 +1162,26 @@ where
             ));
         }
         self.admit_dest(job)
+    }
+
+    /// The dehydrated copy `src` is, when it is one and not the selection's own source.
+    fn restore_of(&self, src: &pigeon_buckets_s3::Source) -> Option<&'a Restore> {
+        let opt = |name: &str| {
+            self.selected
+                .and_then(|s| s.options.get(name))
+                .and_then(Value::as_str)
+        };
+        if opt("source") == Some(src.account.as_str()) && opt("bucket") == Some(src.bucket.as_str())
+        {
+            return None;
+        }
+        self.restores.iter().find(|r| {
+            r.from.account == src.account
+                && r.from.endpoint == src.endpoint
+                && r.from.region == src.region
+                && r.from.bucket == src.bucket
+                && src.prefix.starts_with(&r.from.prefix)
+        })
     }
 
     /// Whether `job` writes to the space's content bucket.
@@ -2754,11 +2804,16 @@ where
         self.objects.filter(|_| self.shard_object())
     }
 
-    fn s3(&self) -> S3<'_, F> {
+    /// The source `src`, with the key that reads it.
+    fn s3(&self, src: &pigeon_buckets_s3::Source) -> S3<'_, F> {
+        let (keys, missing) = match self.restore_of(src) {
+            Some(r) => (r.keys.as_ref(), r.missing.as_str()),
+            None => (self.keys, self.missing),
+        };
         S3 {
             fetch: self.fetch,
-            keys: self.keys,
-            missing: self.missing,
+            keys,
+            missing,
         }
     }
 
@@ -2805,7 +2860,7 @@ where
                     return Err(problem("a listing of another source than the job's"));
                 }
                 let (objects, next, read) = self
-                    .s3()
+                    .s3(src)
                     .list(
                         &self.clock.env(),
                         src,
@@ -2836,7 +2891,7 @@ where
                     let got: Vec<pigeon_buckets::Object> = match self.src(job)? {
                         Src::S3(s) => {
                             let (o, _, n) = self
-                                .s3()
+                                .s3(s)
                                 .list_at(&self.clock.env(), s, k, None, None, 1)
                                 .await?;
                             read += n;
@@ -3081,7 +3136,7 @@ where
         loop {
             let got = match src {
                 Src::S3(s) => self
-                    .s3()
+                    .s3(s)
                     .read(&env, s, key, at, want)
                     .await
                     .map(|b| (b.unwrap_or_default(), None)),
