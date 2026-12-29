@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.3"
+summary = "`Policy::require_rendition` (false, and left out of the wire while false, so earlier policies read and digest as before): only a blob whose checked lighter copy the space's bucket holds (`Blob::rendition`, a `Rendition`) is dehydratable; any other is kept, `Reason::NoRendition` (`no_rendition`). The evidence digest is unchanged."
+
+[[entry]]
 version = "0.1.2"
 summary = "`Policy::grace_days` 0 to 365 (was 1 to 365). `tombstone_change` and `tombstones` refuse a grace under `MIN_TOMBSTONE_GRACE_DAYS` (1) with `content.dehydrate.policy`: a tombstone is never written purgeable at once; only a shorten brings one to no grace."
 

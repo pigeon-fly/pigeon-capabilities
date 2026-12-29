@@ -59,6 +59,7 @@ pub const MAX_IDLE_MS: u64 = 30 * 24 * 3_600_000;
 pub const EFFECTS: &[&str] = &[
     "mail_refs",
     "page",
+    "rendition",
     "head",
     "export_record",
     "read",
@@ -183,6 +184,9 @@ pub fn says(job: &JobSpec) -> String {
             },
             job.policy.min_lock_days
         ));
+    }
+    if job.policy.require_rendition && !matches!(job.mode, Mode::Restore | Mode::Shorten) {
+        s.push_str(", only those whose checked lighter copy the space holds");
     }
     if job.mode == Mode::Tombstone {
         s.push_str(&format!(", purgeable after {} days", job.policy.grace_days));
@@ -331,6 +335,10 @@ mod tests {
                 below: None,
                 limit: 1,
                 only: None,
+            },
+            Ask::Rendition {
+                sha256: "a".repeat(64),
+                records: Vec::new(),
             },
             Ask::Head { location: l() },
             Ask::ExportRecord { location: l() },

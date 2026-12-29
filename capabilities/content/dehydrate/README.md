@@ -24,12 +24,15 @@ content index and its sightings, `quarantine/` and `derived/`.
   by_run? }`. `hashed` is the bytes read back by this space and hashed; `sized` a HEAD's size
   and a claimed SHA-256 (metadata or the export's record). `evidence_digest` is the SHA-256 of
   the blob, the location, the level, size and SHA-256: not when it was seen, nor the lock.
-- **Policy**: `require` (`hashed`), `min_lock_days` (90; 1 to 3650), `grace_days` (7; 1 to
-  365). A lock run sets `min_lock_days + grace_days + 7` days (`lock_until`), so a purge after
+- **Policy**: `require` (`hashed`), `min_lock_days` (90; 1 to 3650), `grace_days` (7; 0 to
+  365), `require_rendition` (false): only a blob whose checked lighter copy the space's bucket
+  holds (`Blob::rendition`, set by the host once `content.renditions::replaced` passed) may
+  leave it. A lock run sets `min_lock_days + grace_days + 7` days (`lock_until`), so a purge after
   the grace still finds the lock long enough.
 - **`judge(blob, map, mail_refs, facts, policy, now_ms)`**: `dehydratable { location,
   evidence, digest }` or `kept { reason, detail }`, the first rule that fails: `tombstoned_other`
-  (another tombstone hides it), `mail`, `quarantined`, `no_copy` (no sighting maps, or B2 holds
+  (another tombstone hides it), `mail`, `quarantined`, `no_rendition` (the policy asks for a
+  lighter copy and none is there), `no_copy` (no sighting maps, or B2 holds
   nothing there), `size_differs`, `hash_differs`, `unverified` (not to the level required),
   `unlocked` (Object Lock governance or compliance, retained less than `min_lock_days` from now).
 - **Tombstone** (write `tombstone`, effect `Delete`): `review` → `tombstone_change` → a

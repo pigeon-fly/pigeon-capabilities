@@ -24,7 +24,8 @@ pub mod plan;
 
 pub use judge::{
     Blob, DAY_MS, DEHYDRATED, Evidence, LOCK_SLACK_DAYS, Level, MIN_TOMBSTONE_GRACE_DAYS, MemberOf,
-    Policy, Reason, Sighting, Target, Verdict, evidence_digest, judge, member_proven, target,
+    NO_RENDITION, Policy, Reason, Rendition, Sighting, Target, Verdict, evidence_digest, judge,
+    member_proven, target,
 };
 pub use map::{
     ACCOUNT_PREFIX, Location, MAX_PREFIX, MAX_RULES, MEMBER_MARK, Rule, SourceMap, To, split_member,

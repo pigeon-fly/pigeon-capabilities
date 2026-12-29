@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use pigeon_content::{State, Tombstone};
-use pigeon_content_dehydrate::{Blob, DAY_MS, DEHYDRATED, Mark, MarkState, Reason, Sighting};
+use pigeon_content_dehydrate::{
+    Blob, DAY_MS, DEHYDRATED, Mark, MarkState, Reason, Rendition, Sighting,
+};
 use pigeon_kit::machine::{Common, Machine, Reply, Step};
 use pigeon_kit::{Env, Problem, Problems};
 use serde_json::json;
@@ -39,6 +41,10 @@ struct Fake {
     r2: BTreeSet<String>,
     /// B2: by key (one bucket).
     b2: BTreeMap<String, Copy>,
+    /// Lighter copies the space's bucket holds: by source, the copy's SHA-256.
+    made: BTreeMap<String, String>,
+    /// Sources the index names a record of, whether or not its copy is there.
+    recorded: BTreeSet<String>,
     failing: BTreeMap<&'static str, u32>,
     throttling: BTreeMap<&'static str, u32>,
     sleeps: Vec<u64>,
@@ -66,6 +72,8 @@ impl Fake {
             mail: BTreeSet::new(),
             r2: BTreeSet::new(),
             b2: BTreeMap::new(),
+            made: BTreeMap::new(),
+            recorded: BTreeSet::new(),
             failing: BTreeMap::new(),
             throttling: BTreeMap::new(),
             sleeps: Vec::new(),
@@ -148,6 +156,12 @@ impl Fake {
                 blob: b,
                 mark: self.marks.get(s).cloned(),
                 stored: Some(self.r2.contains(&key)),
+                renditions: self
+                    .recorded
+                    .iter()
+                    .filter(|r| *r == s)
+                    .map(|r| format!("renditions/links/{}/{r}/video.v1.json", &r[..2]))
+                    .collect(),
             });
         }
         Outcome::Answer(Answer::Page { blobs: out, more })
@@ -171,6 +185,15 @@ impl Fake {
                 *limit,
                 only.as_ref(),
             ),
+            Ask::Rendition { sha256, records } => {
+                assert!(!records.is_empty(), "asked only of a blob with a record");
+                let rendition = self.made.get(sha256).map(|r| Rendition {
+                    sha256: r.clone(),
+                    size: 10,
+                });
+                let why = rendition.is_none().then(|| "it is not there".to_owned());
+                Outcome::Answer(Answer::Rendition { rendition, why })
+            }
             Ask::Head { location } => Outcome::Answer(Answer::Head {
                 object: self.b2.get(&location.key).map(|c| Found {
                     size: c.size,
@@ -707,4 +730,104 @@ fn a_shorten_to_no_grace_lets_the_purge_go_on_now() {
     assert!(f.tombstones.iter().all(|t| t.purge_after_ms == t.at_ms));
     let r = f.run(with(Mode::Purge));
     assert_eq!(r.counts.purged, 1, "{:?}", r.counts);
+}
+
+/// `a` has a lighter copy, `b` a record whose copy is gone, `c` none.
+fn lighter() -> (Fake, impl Fn(Mode) -> JobSpec) {
+    let mut f = Fake::new(&["a.mov", "b.mov", "c.pdf"]);
+    f.recorded.insert(sha("a.mov"));
+    f.recorded.insert(sha("b.mov"));
+    f.made.insert(sha("a.mov"), sha("a.mp4"));
+    let job = |mode| {
+        let mut j = with(mode);
+        j.policy.require_rendition = true;
+        j.policy.min_lock_days = 365;
+        j
+    };
+    (f, job)
+}
+
+#[test]
+fn only_a_blob_with_a_lighter_copy_is_dehydrated() {
+    let (mut f, job) = lighter();
+    for mode in [Mode::Inventory, Mode::Verify, Mode::Lock, Mode::Tombstone] {
+        let r = f.run(job(mode));
+        assert_eq!(r.ending, Ending::Done, "{r:?}");
+        // After the verify, `b` is not taken up again: it was never verified.
+        let never = u64::from(matches!(mode, Mode::Lock | Mode::Tombstone));
+        assert_eq!(
+            r.kept.get(&Reason::NoRendition),
+            Some(&(2 - never)),
+            "{mode:?}"
+        );
+        // An inventory reads nothing back, so `a` is only a candidate.
+        if mode == Mode::Inventory {
+            assert_eq!(r.counts.candidates, 1);
+        } else {
+            assert_eq!(r.counts.kept, 2, "{mode:?}");
+        }
+        assert_eq!(r.failures, vec![], "{mode:?}");
+    }
+    // Nothing was read of, or locked for, what stays.
+    assert_eq!(f.asked("read"), 1);
+    assert_eq!(f.asked("lock"), 1);
+    assert_eq!(f.asked("head"), 4);
+    let until = f.copy("a.mov").retain_until_ms.expect("locked");
+    assert!(until >= NOW + 365 * DAY_MS);
+    f.now_ms += 8 * DAY_MS;
+    let r = f.run(job(Mode::Purge));
+    assert_eq!(r.counts.purged, 1, "{r:?}");
+    for (name, there) in [("a.mov", false), ("b.mov", true), ("c.pdf", true)] {
+        let key = pigeon_content::blob_key(&sha(name)).expect("a key");
+        assert_eq!(f.r2.contains(&key), there, "{name}");
+    }
+}
+
+#[test]
+fn a_purge_keeps_a_blob_whose_lighter_copy_went_away() {
+    for forgotten in [false, true] {
+        let (mut f, job) = lighter();
+        for mode in [Mode::Verify, Mode::Lock, Mode::Tombstone] {
+            f.run(job(mode));
+        }
+        assert_eq!(f.tombstones.len(), 1);
+        f.now_ms += 8 * DAY_MS;
+        f.made.clear();
+        if forgotten {
+            f.recorded.clear();
+        }
+        // A dry run changes nothing.
+        let mut dry = job(Mode::Purge);
+        dry.dry_run = true;
+        f.run(dry);
+        assert_eq!(f.tombstones[0].state, State::Open);
+        let r = f.run(job(Mode::Purge));
+        assert_eq!((r.counts.purged, r.counts.restored), (0, 1), "{r:?}");
+        assert_eq!(f.asked("delete"), 0);
+        // Its bytes stay and it is shown again.
+        assert_eq!(f.tombstones[0].state, State::Restored);
+        assert_eq!(f.marks[&sha("a.mov")].state, MarkState::Restored);
+        assert_eq!(f.marks[&sha("a.mov")].reason, Some(Reason::NoRendition));
+    }
+}
+
+#[test]
+fn a_lighter_copy_not_answered_deletes_nothing() {
+    let (mut f, job) = lighter();
+    for mode in [Mode::Verify, Mode::Lock, Mode::Tombstone] {
+        f.run(job(mode));
+    }
+    f.now_ms += 8 * DAY_MS;
+    f.failing.insert("rendition", ATTEMPTS);
+    let r = f.run(job(Mode::Purge));
+    assert_eq!((r.counts.failed, r.counts.purged), (1, 0), "{r:?}");
+    assert_eq!(f.tombstones[0].state, State::Open);
+}
+
+#[test]
+fn without_the_rule_no_lighter_copy_is_asked_for() {
+    let (mut f, _) = lighter();
+    let r = f.run(with(Mode::Verify));
+    assert_eq!(r.counts.verified, 3);
+    assert_eq!(f.asked("rendition"), 0);
 }

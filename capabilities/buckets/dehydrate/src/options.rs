@@ -150,6 +150,13 @@ pub fn options() -> Vec<OptionSpec> {
             .min(0)
             .max(365)
             .optional(),
+        OptionSpec::bool("require_rendition")
+            .label("Only with a lighter copy")
+            .hint(
+                "Only a file whose checked lighter copy (media.transcode) the space's bucket \
+                 holds leaves it; every other file stays.",
+            )
+            .default(false),
         OptionSpec::count("max_minutes")
             .label("Approved minutes")
             .hint("How long a start is approved for, at most 7 days (10080). Unset: 10 hours.")
@@ -388,6 +395,10 @@ pub fn selected(options: &Map<String, Value>) -> Result<Selected, Problems> {
         },
         min_lock_days: u32::try_from(count("min_lock_days", 90)).unwrap_or(u32::MAX),
         grace_days: u32::try_from(count("grace_days", 7)).unwrap_or(u32::MAX),
+        require_rendition: options
+            .get("require_rendition")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     };
     let max_minutes = count("max_minutes", DEFAULT_MINUTES);
     out.extend(sources.check().under("sources"));
@@ -459,6 +470,25 @@ mod tests {
         assert_eq!(s.policy.grace_days, 14);
         assert_eq!(s.max_minutes, DEFAULT_MINUTES);
         assert_eq!(s.copies().len(), 1);
+    }
+
+    #[test]
+    fn a_selection_may_ask_for_a_lighter_copy() {
+        let mut v = options_value();
+        assert!(
+            !selected(v.as_object().unwrap())
+                .unwrap()
+                .policy
+                .require_rendition
+        );
+        v["require_rendition"] = json!(true);
+        v["min_lock_days"] = json!(365);
+        assert!(pigeon_kit::options::validate(&options(), &v).is_empty());
+        let p = selected(v.as_object().unwrap()).unwrap().policy;
+        assert!(p.require_rendition);
+        assert_eq!(p.min_lock_days, 365);
+        v["require_rendition"] = json!("yes");
+        assert!(!pigeon_kit::options::validate(&options(), &v).is_empty());
     }
 
     #[test]

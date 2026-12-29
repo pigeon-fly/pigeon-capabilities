@@ -6,6 +6,8 @@
 //! 1. no tombstone of another reason is open or purged (`tombstoned_other`);
 //! 2. no mail line references it (`mail`): a message's bytes stay;
 //! 3. it is not quarantined (`quarantined`);
+//!    and, where the policy asks it ([`Policy::require_rendition`], 0.1.3), the space's bucket
+//!    holds its checked lighter copy (`no_rendition`);
 //! 4. a sighting maps to a B2 location ([`crate::SourceMap`]), and B2 holds an object there
 //!    (`no_copy`);
 //! 5. of the size expected (`size_differs`): the blob's, or for a member its zip's;
@@ -89,6 +91,11 @@ pub struct Policy {
     /// already written (`buckets.dehydrate`'s shorten), purgeable at once.
     #[serde(default = "seven")]
     pub grace_days: u32,
+    /// Only a blob whose checked lighter copy the space's bucket holds ([`Blob::rendition`])
+    /// may leave it (0.1.3). Left out of the wire while false, so a policy without it reads
+    /// and digests as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub require_rendition: bool,
 }
 
 /// The least grace a tombstone is written with (0.1.2): a grace of 0 only shortens.
@@ -100,6 +107,7 @@ impl Default for Policy {
             require: Level::Hashed,
             min_lock_days: 90,
             grace_days: 7,
+            require_rendition: false,
         }
     }
 }
@@ -165,6 +173,15 @@ pub struct Sighting {
     pub member: Option<MemberOf>,
 }
 
+/// A blob's lighter copy (`content.renditions`), as the host found it in the space's bucket:
+/// named only once `content.renditions::replaced` passed on it, whole and by its SHA-256.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rendition {
+    pub sha256: String,
+    pub size: u64,
+}
+
 /// What the index holds of one blob.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -177,6 +194,10 @@ pub struct Blob {
     pub quarantined: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tombstones: Vec<Tombstone>,
+    /// Its lighter copy, checked in the space's bucket; none when there is none, or it was not
+    /// looked for (0.1.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rendition: Option<Rendition>,
 }
 
 impl Blob {
@@ -279,6 +300,8 @@ pub enum Reason {
     Unlocked,
     Quarantined,
     TombstonedOther,
+    /// The policy asks for a lighter copy in the space's bucket, and none is there (0.1.3).
+    NoRendition,
 }
 
 impl Reason {
@@ -293,6 +316,7 @@ impl Reason {
             Reason::Unlocked => "unlocked",
             Reason::Quarantined => "quarantined",
             Reason::TombstonedOther => "tombstoned_other",
+            Reason::NoRendition => "no_rendition",
         }
     }
 }
@@ -322,6 +346,9 @@ impl Verdict {
         }
     }
 }
+
+/// What a blob kept for want of a lighter copy says.
+pub const NO_RENDITION: &str = "the space's bucket holds no checked lighter copy of it";
 
 fn kept(reason: Reason, detail: impl Into<String>) -> Verdict {
     Verdict::Kept {
@@ -361,6 +388,9 @@ pub fn judge(
     }
     if blob.quarantined {
         return kept(Reason::Quarantined, "it is quarantined");
+    }
+    if policy.require_rendition && blob.rendition.is_none() {
+        return kept(Reason::NoRendition, NO_RENDITION);
     }
     let Some(t) = target(blob, map) else {
         return kept(Reason::NoCopy, "no sighting maps to a B2 location");

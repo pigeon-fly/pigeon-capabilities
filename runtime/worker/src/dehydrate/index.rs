@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use pigeon_buckets_dehydrate::Indexed;
 use pigeon_content::Tombstone;
 use pigeon_content_dehydrate::{Blob, Mark, Sighting};
+use pigeon_content_renditions::links_prefix;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -49,6 +50,9 @@ pub trait DehydrateDb {
     fn marks_of(&self, shas: &[String]) -> Result<Vec<(String, String)>, String>;
     /// The tombstones of these blobs, as JSON.
     fn tombstones_of(&self, shas: &[String]) -> Result<Vec<(String, String)>, String>;
+    /// The records of these blobs' lighter copies (the transcode's table `renditions`, made if
+    /// not made): source SHA-256, recipe and version, only of those that have a copy.
+    fn renditions_of(&self, shas: &[String]) -> Result<Vec<(String, String, u32)>, String>;
     fn put_mark(&self, sha256: &str, mark: &str, at_ms: i64) -> Result<(), String>;
     fn put_tombstone(&self, sha256: &str, approval: &str, tombstone: &str) -> Result<(), String>;
 }
@@ -102,6 +106,14 @@ pub fn page<D: DehydrateDb>(db: &D, ask: &PageAsk) -> Result<(Vec<Indexed>, bool
             serde_json::from_str(&t).map_err(|e| format!("a tombstone of {sha}: {e}"))?;
         tombs.entry(sha).or_default().push(t);
     }
+    let mut records: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (sha, recipe, version) in db.renditions_of(&shas)? {
+        let prefix = links_prefix(&sha).map_err(|p| p.to_string())?;
+        records
+            .entry(sha)
+            .or_default()
+            .push(format!("{prefix}{recipe}.v{version}.json"));
+    }
     let blobs = shas
         .into_iter()
         .map(|sha| {
@@ -114,7 +126,9 @@ pub fn page<D: DehydrateDb>(db: &D, ask: &PageAsk) -> Result<(Vec<Indexed>, bool
                     sightings: s,
                     quarantined: false,
                     tombstones: tombs.remove(&sha).unwrap_or_default(),
+                    rendition: None,
                 },
+                renditions: records.remove(&sha).unwrap_or_default(),
                 mark: marks.remove(&sha),
                 stored: None,
             }
@@ -173,6 +187,8 @@ pub mod memory {
         pub rows: RefCell<Vec<Row>>,
         pub marks: RefCell<BTreeMap<String, String>>,
         pub tombstones: RefCell<BTreeMap<(String, String), String>>,
+        /// Source SHA-256, recipe, version.
+        pub renditions: RefCell<Vec<(String, String, u32)>>,
     }
 
     impl DehydrateDb for MemIndex {
@@ -231,6 +247,16 @@ pub mod memory {
                 .iter()
                 .filter(|((s, _), _)| shas.contains(s))
                 .map(|((s, _), t)| (s.clone(), t.clone()))
+                .collect())
+        }
+
+        fn renditions_of(&self, shas: &[String]) -> Result<Vec<(String, String, u32)>, String> {
+            Ok(self
+                .renditions
+                .borrow()
+                .iter()
+                .filter(|(s, _, _)| shas.contains(s))
+                .cloned()
                 .collect())
         }
 

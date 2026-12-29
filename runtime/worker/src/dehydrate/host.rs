@@ -13,6 +13,10 @@
 //!   read, so a run never judges without it. Over-inclusion only keeps more.
 //! - **`page`**: the content index ([`super::index`]), the space's object's own or asked of it;
 //!   `stored` filled for a blob a dehydrate purged, by a HEAD of its key in the space's bucket.
+//! - **`rendition`** (0.23.4): each record the index names, read from the space's content
+//!   bucket, and its copy's size and SHA-256 there now, by `content.renditions::replaced`. The
+//!   SHA-256 is the one R2 checked the bytes by when they were put; a copy put in parts has
+//!   none, and is read back by ranges and hashed, the state kept as a read's.
 //! - **`head`**, **`read`**, **`lock`**: B2's S3 API, signed with the B2 account's read key (a
 //!   lock with its lock key), every request uncached. A read goes by 16 MiB ranges (the range
 //!   unsigned), the SHA-256 state kept at [`super::read_key`] between slices. A lock reads the
@@ -47,7 +51,10 @@ use pigeon_buckets_s3::{
     parse_head_lock, parse_object_retention, parse_put_retention, put_object_retention,
 };
 use pigeon_content::{Sha256Hash, Sha256State, Tombstone, blob_key, blob_sha256};
-use pigeon_content_dehydrate::{Location, Mark, MarkState};
+use pigeon_content_dehydrate::{Location, Mark, MarkState, Rendition};
+use pigeon_content_renditions::{
+    Outcome as Made, Record as MadeRecord, Stored, links_prefix, replaced,
+};
 use pigeon_kit::machine::{Common, Machine, Reply as Done};
 use pigeon_kit::problem::Code;
 use pigeon_kit::{Env, Problem, Problems, Step};
@@ -210,6 +217,9 @@ fn soonest(a: Option<i64>, b: Option<i64>) -> Option<i64> {
 fn cost(asked: &[Effect]) -> u32 {
     let each = |e: &Effect| match e {
         Effect::Ask(Ask::Page { limit, .. }) => limit.saturating_add(1),
+        Effect::Ask(Ask::Rendition { records, .. }) => {
+            u32::try_from(records.len().saturating_mul(2)).unwrap_or(u32::MAX)
+        }
         Effect::Ask(Ask::Lock { .. }) => 4,
         Effect::Ask(Ask::Mark { .. } | Ask::Tombstone { .. }) => 3,
         // Gathered or read a part at a time: each checks its own budget.
@@ -1013,6 +1023,7 @@ impl<'a, S: Store, W: Web, C: Clock, I: Index, O: Objects> Dehydrator<'a, S, W, 
                     more: v["more"].as_bool().unwrap_or(false),
                 })
             }
+            Ask::Rendition { sha256, records } => self.rendition(id, sha256, records, began).await,
             Ask::Head { location } => {
                 let ep = self.endpoint(&location.account)?;
                 let keys = self.keys_of(&location.account, false)?;
@@ -1118,6 +1129,117 @@ impl<'a, S: Store, W: Web, C: Clock, I: Index, O: Objects> Dehydrator<'a, S, W, 
                 done()
             }
         }
+    }
+
+    /// Whether one of the `records` gives the blob `sha256` a lighter copy that the space's
+    /// content bucket holds now, whole and by its SHA-256.
+    async fn rendition(
+        &self,
+        id: &str,
+        sha256: &str,
+        records: &[String],
+        began: i64,
+    ) -> Result<Got, Fail> {
+        let prefix = links_prefix(sha256).map_err(Fail)?;
+        let mut why = None;
+        for key in records {
+            if !key.starts_with(&prefix) {
+                return Err(format!("{key} is not a record of {sha256}").into());
+            }
+            let Some(g) = self.content.get(key).await? else {
+                why = Some("its record is not in the bucket".to_owned());
+                continue;
+            };
+            let record = MadeRecord::read(key, &String::from_utf8_lossy(&g.bytes)).map_err(Fail)?;
+            let stored = match record.output_key().map_err(Fail)? {
+                None => None,
+                Some(at) => match self.content.sum(&at).await? {
+                    None => None,
+                    Some((size, Some(sha))) => Some(Stored {
+                        size,
+                        sha256: Some(sha),
+                    }),
+                    Some((size, None)) => match self.hashed_here(id, &at, size, began).await? {
+                        Some(sha) => Some(Stored {
+                            size,
+                            sha256: Some(sha),
+                        }),
+                        None => return Ok(Got::Pending),
+                    },
+                },
+            };
+            match (replaced(&record, sha256, stored.as_ref()), &record.result) {
+                (Ok(()), Made::Rendered { output, .. }) => {
+                    return Ok(Got::Outcome(Outcome::Answer(Answer::Rendition {
+                        rendition: Some(Rendition {
+                            sha256: output.sha256.clone(),
+                            size: output.size,
+                        }),
+                        why: None,
+                    })));
+                }
+                (Ok(()), Made::Passthrough { .. }) => {}
+                (Err(p), _) => {
+                    why = p.iter().next().map(|p| p.message.clone());
+                }
+            }
+        }
+        Ok(Got::Outcome(Outcome::Answer(Answer::Rendition {
+            rendition: None,
+            why,
+        })))
+    }
+
+    /// The SHA-256 of the object at `key` of the space's content bucket, read back by ranges,
+    /// the state kept between slices as a copy's read is; none while more is to read.
+    async fn hashed_here(
+        &self,
+        id: &str,
+        key: &str,
+        size: u64,
+        began: i64,
+    ) -> Result<Option<String>, Fail> {
+        let at = read_key(id);
+        let location = Location {
+            account: "space".into(),
+            bucket: String::new(),
+            key: key.to_owned(),
+        };
+        let mut h = match get_json::<S, Reading>(self.state, &at).await? {
+            Some((r, _)) if r.location == location && r.size == size => {
+                Sha256Hash::restore(&r.state).map_err(Fail)?
+            }
+            _ => Sha256Hash::new(),
+        };
+        let mut moved = false;
+        while h.len() < size {
+            if moved && self.deadline(began, 0, 2) {
+                let r = Reading {
+                    location,
+                    size,
+                    state: h.state(),
+                };
+                put_json(self.state, &at, &r).await?;
+                return Ok(None);
+            }
+            moved = true;
+            let offset = h.len();
+            let len = READ_RANGE.min(size - offset);
+            let got = self.content.range(key, offset, len).await?;
+            match got {
+                Some((bytes, whole)) if whole == size && bytes.len() as u64 == len => {
+                    h.update(&bytes);
+                }
+                _ => {
+                    self.state.delete(&at).await?;
+                    return Err(format!("{key} changed while it was read").into());
+                }
+            }
+        }
+        if moved {
+            self.state.delete(&at).await?;
+        }
+        Ok(Some(h.hex()))
     }
 
     /// Deletes the content blob at `key` of the space's content bucket: only the

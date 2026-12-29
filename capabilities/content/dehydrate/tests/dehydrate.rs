@@ -393,3 +393,42 @@ fn a_grace_of_zero_is_never_a_tombstone_s() {
     let e = tombstones(&env, &change, "a-1", None).unwrap_err();
     assert_eq!(e.codes(), ["content.dehydrate.policy"]);
 }
+
+#[test]
+fn a_policy_may_keep_every_blob_without_a_lighter_copy() {
+    let policy = Policy {
+        require_rendition: true,
+        min_lock_days: 100,
+        ..Policy::default()
+    };
+    let none = BTreeSet::new();
+    let judged = |b: &Blob| judge(b, &map(), &none, Some(&hashed('a')), &policy, NOW);
+    let mut b = blob('a');
+    // Proven and locked, and still kept: nothing lighter stands in for it.
+    assert_eq!(reason(&judged(&b)), Some("no_rendition"));
+    b.rendition = Some(Rendition {
+        sha256: sha('b'),
+        size: 10,
+    });
+    let with = judged(&b);
+    assert_eq!(reason(&with), None);
+    // What is approved is the evidence of the copy in B2, as it was without the rule.
+    let (Verdict::Dehydratable { digest: x, .. }, Verdict::Dehydratable { digest: y, .. }) =
+        (with, verdict(&blob('a'), &[], Some(&hashed('a'))))
+    else {
+        panic!("both may go");
+    };
+    assert_eq!(x, y);
+    // Its own rules still hold: the lighter copy is no proof of the original's.
+    let v = judge(&b, &map(), &none, None, &policy, NOW);
+    assert_eq!(reason(&v), Some("no_copy"));
+}
+
+#[test]
+fn a_policy_without_the_rule_is_written_as_before() {
+    let v = serde_json::to_value(Policy::default()).unwrap();
+    assert_eq!(
+        v,
+        serde_json::json!({ "require": "hashed", "min_lock_days": 90, "grace_days": 7 })
+    );
+}

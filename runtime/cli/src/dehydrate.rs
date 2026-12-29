@@ -132,8 +132,15 @@ pub fn job_text(job: &JobSpec) -> String {
         ));
     }
     out.push_str(&format!(
-        "  policy: {:?}, locked {} days, {} days' grace\n",
-        job.policy.require, job.policy.min_lock_days, job.policy.grace_days
+        "  policy: {:?}, locked {} days, {} days' grace{}\n",
+        job.policy.require,
+        job.policy.min_lock_days,
+        job.policy.grace_days,
+        if job.policy.require_rendition {
+            ", only with a checked lighter copy in the space"
+        } else {
+            ""
+        }
     ));
     out
 }

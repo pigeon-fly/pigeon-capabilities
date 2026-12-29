@@ -41,6 +41,9 @@ sightings, `quarantine/`, `derived/` and every blob mail references stay.
   - lock and tombstone take only blobs a verify marked `verified` (or `locked`, or, for a
     lock lengthening a worn lock, `tombstoned`) at the same location and evidence (else
     `unverified`);
+  - with the policy's `require_rendition`, its lighter copy is looked for in the space's own
+    bucket (`rendition`), by the records the page names: none named or none there, it is kept
+    (`no_rendition`) with no B2 request, and a purge restores its tombstone (`restored`);
   - its copy is HEADed, then by mode: **inventory** asks the export's record when the HEAD
     claims no SHA-256, and judges a `sized` evidence (`candidates`: would pass once read back
     and locked); **verify** reads the copy back (`read`) and marks it `verified` (every rule,
@@ -96,7 +99,8 @@ the snapshot; before each page), `progress`, `sleep`.
 | Effect (`{"effect": …}`) | What the host does | It answers |
 | --- | --- | --- |
 | `mail_refs` `{from, below?}` | The SHA-256 of every blob a mail record references (`email.receive`'s `index/records/…`, `index/lines/…`, `index/deliveries/…` and their `derived/…`), within `from` (inclusive) and `below` (exclusive) as strings. Built once per run (a host may cache it across a run's shards). Must be complete: if it cannot be, fail. | `{"answer": "mail_refs", "sha256s": [..]}` |
-| `page` `{from, after?, below?, limit, only?}` | The content index's blobs with `sha256 >= from`, `> after`, `< below`, in SHA-256 order, at most `limit`, only those in `only` when given. Each with all its sightings (`{account, bucket, key, member?}`; a member's `member: {zip_sha256, zip_size, path, in_manifest}`, `in_manifest` by `content.dehydrate::member_proven` over the stored manifest lines), `quarantined`, every tombstone of the blob, its dehydrate row (`mark`, the last `mark` written) and `stored` (whether the data bucket holds `blobs/sha256/…` of it now). | `{"answer": "page", "blobs": [{"blob": {sha256, size, sightings, quarantined?, tombstones?}, "mark"?, "stored"?}], "more": bool}` |
+| `page` `{from, after?, below?, limit, only?}` | The content index's blobs with `sha256 >= from`, `> after`, `< below`, in SHA-256 order, at most `limit`, only those in `only` when given. Each with all its sightings (`{account, bucket, key, member?}`; a member's `member: {zip_sha256, zip_size, path, in_manifest}`, `in_manifest` by `content.dehydrate::member_proven` over the stored manifest lines), `quarantined`, every tombstone of the blob, its dehydrate row (`mark`, the last `mark` written) and `stored` (whether the data bucket holds `blobs/sha256/…` of it now) and `renditions` (the keys of the records of its lighter copies, as the index names them: where to look, never proof). | `{"answer": "page", "blobs": [{"blob": {sha256, size, sightings, quarantined?, tombstones?}, "mark"?, "stored"?}], "more": bool}` |
+| `rendition` `{sha256, records}` | Reads each record (`renditions/links/…`) from the space's bucket and answers the first whose rendition the bucket holds now, by `content.renditions::replaced`: the size, and the SHA-256 the bucket checked the bytes by, or, where it holds none (an object put in parts), the bytes read back and hashed. None, and why, otherwise. | `{"answer": "rendition", "rendition": {"sha256", "size"}}` or `{"answer": "rendition", "why"?}` |
 | `head` `{location: {account, bucket, key}}` | `buckets.s3::head_object` of the key in that B2 bucket with the account's key. `404` is none. | `{"answer": "head", "object": {"size", "sha256"? (x-amz-meta-sha256), "retain_until_ms"? (x-amz-object-lock-retain-until-date), "mode"? (x-amz-object-lock-mode, lowercased)}}` or `{"answer": "head", "object": null}` |
 | `export_record` `{location}` | What an earlier `buckets.export` run recorded of that key (a report's `multipart` line, its SHA-256 and size), if any. | `{"answer": "export_record", "size"?, "sha256"?}` |
 | `read` `{location, size}` | Reads the object (by ranges, e.g. 16 MiB) and hashes the bytes (SHA-256, `content::Sha256Hash` to carry the state across requests). | `{"answer": "read", "size": <bytes read>, "sha256": <hex>}` |
@@ -134,7 +138,8 @@ pin = "^0.1"
 [capabilities."buckets.dehydrate".options]
 require = "hashed"   # or "sized"
 min_lock_days = 90   # 1 to 3650
-grace_days = 7       # 1 to 365
+grace_days = 7       # 0 to 365; 0 only for a shorten
+require_rendition = false  # true: only files with a checked lighter copy leave the bucket
 max_minutes = 600    # a run's approved minutes by default
 
 [[capabilities."buckets.dehydrate".options.sources]]

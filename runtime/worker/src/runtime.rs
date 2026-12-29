@@ -3987,6 +3987,12 @@ impl Store for R2 {
         self.bucket.delete(self.at(key)).await.map_err(err)
     }
 
+    async fn sum(&self, key: &str) -> std::result::Result<Option<(u64, Option<String>)>, String> {
+        self.op();
+        let o = self.bucket.head(self.at(key)).await.map_err(err)?;
+        Ok(o.map(|o| (o.size(), o.checksum().sha256.map(hex::encode))))
+    }
+
     async fn count(&self, prefix: &str, cap: usize) -> std::result::Result<(usize, bool), String> {
         self.op();
         let page = self
@@ -4770,6 +4776,14 @@ struct DehydrateSighting {
     size: i64,
 }
 
+/// A record of a lighter copy, as the index names it.
+#[derive(serde::Deserialize)]
+struct MadeRow {
+    source_sha256: String,
+    recipe: String,
+    version: u32,
+}
+
 #[derive(serde::Deserialize)]
 struct JsonRow {
     sha256: String,
@@ -4942,6 +4956,37 @@ impl crate::dehydrate::index::DehydrateDb for SqlDb {
             "SELECT sha256, tombstone AS text FROM dehydrate_tombstones",
             shas,
         )
+    }
+
+    fn renditions_of(
+        &self,
+        shas: &[String],
+    ) -> std::result::Result<Vec<(String, String, u32)>, String> {
+        crate::transcode::index::RenditionsDb::rendition_tables(self)?;
+        let mut out = Vec::new();
+        for batch in shas.chunks(crate::import::LOOKUP_BATCH) {
+            let rows: Vec<MadeRow> = self
+                .0
+                .exec(
+                    &format!(
+                        "SELECT source_sha256, recipe, version FROM renditions \
+                         WHERE output_sha256 IS NOT NULL AND source_sha256 IN ({}) \
+                         ORDER BY source_sha256, recipe, version DESC",
+                        Self::marks(batch.len())
+                    ),
+                    batch
+                        .iter()
+                        .map(|s| worker::SqlStorageValue::from(s.as_str()))
+                        .collect::<Vec<_>>(),
+                )
+                .and_then(|c| c.to_array())
+                .map_err(sql_err)?;
+            out.extend(
+                rows.into_iter()
+                    .map(|r| (r.source_sha256, r.recipe, r.version)),
+            );
+        }
+        Ok(out)
     }
 
     fn put_mark(&self, sha256: &str, mark: &str, at_ms: i64) -> std::result::Result<(), String> {

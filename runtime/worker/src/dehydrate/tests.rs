@@ -870,3 +870,122 @@ fn a_run_kept_before_this_release_reads_and_a_space_with_none_is_left_alone() {
     assert!(w.b2.sent.borrow().is_empty());
     assert_eq!(job.mode, Mode::Inventory);
 }
+
+/// The world with a selection that asks for a lighter copy and a year's lock, and `a`'s copy
+/// made: its record and its bytes, their SHA-256 known to the bucket or (`parts`) not.
+fn lighter(parts: bool) -> (World, String) {
+    use pigeon_content_renditions::{
+        Blob, Outcome, RecipeRef, Record as Made, Verified, record_key, rendition_key,
+    };
+    let mut w = World::new(365);
+    let asks = RECORD.replace(
+        "[capabilities.\"buckets.dehydrate\"]\npin = \"^0.1\"\n",
+        "[capabilities.\"buckets.dehydrate\"]\npin = \"^0.1\"\n\n\
+         [capabilities.\"buckets.dehydrate\".options]\nrequire_rendition = true\n\
+         min_lock_days = 365\n",
+    );
+    assert_ne!(asks, RECORD);
+    w.record = pigeon_spaces::parse_file(".pigeon/space.toml", &asks).unwrap();
+    let source = sha256_hex(&w.blobs.a);
+    // Over one range, so a copy read back is read in two.
+    let copy = bytes(9, 17 * MIB);
+    let recipe = RecipeRef {
+        name: "video-h264-1080".into(),
+        version: 2,
+        digest: pigeon_kit::change::Digest::of("media.recipe", &json!({"crf": 21})).to_string(),
+    };
+    let blob = |b: &[u8], mime: &str| Blob {
+        sha256: sha256_hex(b),
+        size: b.len() as u64,
+        mime: mime.into(),
+    };
+    let made = Made::new(
+        blob(&w.blobs.a, "video/quicktime"),
+        recipe.clone(),
+        format!("sha256:{}", "1".repeat(64)),
+        Outcome::Rendered {
+            output: blob(&copy, "video/mp4"),
+            verified: Verified {
+                decoded: true,
+                duration_delta_ms: Some(0),
+                similarity: Some(980),
+            },
+        },
+        "run-1",
+    )
+    .unwrap();
+    let at = rendition_key(&sha256_hex(&copy)).unwrap();
+    let text = made.text().unwrap().into_bytes();
+    let link = record_key(&source, &recipe).unwrap();
+    block(w.content.put(&link, text, "", None)).unwrap();
+    block(w.content.put(&at, copy, "", None)).unwrap();
+    if !parts {
+        w.content.summed.borrow_mut().insert(at.clone());
+    }
+    let row = made.row();
+    w.index
+        .renditions
+        .borrow_mut()
+        .push((source, row.recipe, row.version));
+    // Mail names `s` no more: only the rule keeps it now.
+    block(w.mail.delete("index/records/r-1.json")).unwrap();
+    (w, at)
+}
+
+#[test]
+fn only_an_original_with_a_lighter_copy_leaves_the_bucket() {
+    for parts in [false, true] {
+        let (w, at) = lighter(parts);
+        for mode in ["inventory", "verify", "lock", "tombstone"] {
+            let (k, s) = w.dehydrate(mode);
+            assert_eq!(k.status, "done", "{mode}: {:?}", s.problems);
+            assert_eq!(s.kept.get("no_rendition"), Some(&1), "{mode}: {:?}", s.kept);
+            assert_eq!(s.counts.failed, 0, "{mode}: {:?}", s.failures);
+        }
+        w.later(8 * DAY);
+        let (_, s) = w.dehydrate("purge");
+        assert_eq!(s.counts.purged, 1, "{:?} {:?}", s.counts, s.kept_list);
+        assert!(!block(w.content.has(&key_of(&w.blobs.a))).unwrap());
+        assert!(block(w.content.has(&key_of(&w.blobs.s))).unwrap());
+        assert!(block(w.content.has(&at)).unwrap());
+        // Its bytes are read back only where the bucket knows no SHA-256 of them.
+        assert_eq!(w.content.asked("get") > 5, parts);
+        assert!(w.state.keys(READS).is_empty());
+    }
+}
+
+#[test]
+fn a_lighter_copy_gone_or_changed_keeps_the_original() {
+    let other = bytes(8, 17 * MIB);
+    for (parts, instead) in [
+        (false, None),
+        (false, Some(&other)),
+        (true, Some(&other)),
+        (false, Some(&vec![1, 2, 3])),
+    ] {
+        let (w, at) = lighter(parts);
+        for mode in ["verify", "lock", "tombstone"] {
+            w.dehydrate(mode);
+        }
+        assert!(
+            block(dehydrated(&w.state, &key_of(&w.blobs.a)))
+                .unwrap()
+                .is_some()
+        );
+        match instead {
+            Some(b) => block(w.content.put(&at, b.clone(), "", None)).unwrap(),
+            None => block(w.content.delete(&at)).unwrap(),
+        }
+        w.later(8 * DAY);
+        let (k, s) = w.dehydrate("purge");
+        assert_eq!(k.status, "done", "{:?}", s.problems);
+        assert_eq!((s.counts.purged, s.counts.restored), (0, 1));
+        assert!(block(w.content.has(&key_of(&w.blobs.a))).unwrap());
+        // Served again.
+        assert!(
+            block(dehydrated(&w.state, &key_of(&w.blobs.a)))
+                .unwrap()
+                .is_none()
+        );
+    }
+}

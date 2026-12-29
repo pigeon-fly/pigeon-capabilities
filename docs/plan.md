@@ -2567,8 +2567,13 @@ locked there (Object Lock, governance, at least 90 days), and never a blob mail 
 - `buckets.dehydrate` 0.1.0 (job): the run over a space, by mode (`inventory`, `verify`,
   `lock`, `tombstone`, `purge`, `restore`), sharded by SHA-256. Built; its README holds the host
   contract. `kit.declare` 0.1.2 makes `buckets/dehydrate` a job folder.
-- Left: the Worker host (the index table of marks, the mail references, B2 reads and locks), the
-  console view and the CLI.
+- Built since (0.21.12): the Worker host, the console view and `pigeon dehydrate`.
+- **Only with a lighter copy** (`content.dehydrate` 0.1.3, `buckets.dehydrate` 0.1.4, built, in no
+  release yet): with `require_rendition = true` an original leaves the bucket only while the bucket
+  holds its checked rendition, looked for in every mode and again just before the delete. Every
+  other file stays. A rendition stored in parts has no SHA-256 in R2, so it is read back.
+- Left for a space that keeps renditions: showing the rendition where an original is asked for and
+  gone (today it answers 410).
 
 ## IO: a space's own iOS app
 

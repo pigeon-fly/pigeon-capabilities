@@ -32,6 +32,12 @@
 //!   the policy's grace after it was written, when that is sooner than it was (never later);
 //!   its mark is left as it is.
 //!
+//! With the policy's `require_rendition` (0.1.4), every mode but a restore and a shorten first
+//! asks whether the space's bucket holds the blob's checked lighter copy ([`Ask::Rendition`]),
+//! before any B2 request; the index naming no record of one ([`Indexed::renditions`]), it is
+//! not asked. Without one the blob is kept (`no_rendition`), and a purge restores its
+//! tombstone, as for one mail references.
+//!
 //! A dry run reads and judges and writes nothing (no lock, mark, tombstone or delete).
 //!
 //! **Failures and throttles** as `buckets.export`'s (0.1.3): each effect is tried
@@ -45,8 +51,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use pigeon_content::{State, Tombstone, blob_key, valid_sha256};
 use pigeon_content_dehydrate::{
-    DEHYDRATED, Evidence, HydrateKeys, Level, Location, Mark, MarkState, Policy, Reason, Target,
-    Verdict, evidence_digest, hydrate_keys, judge, target,
+    DEHYDRATED, Evidence, HydrateKeys, Level, Location, Mark, MarkState, NO_RENDITION, Policy,
+    Reason, Rendition, Target, Verdict, evidence_digest, hydrate_keys, judge, target,
 };
 use pigeon_kit::machine::{Common, Machine, Progress, Reply, SchemaRange, Step};
 use pigeon_kit::{Code, Declaration, Env, Problem, Problems};
@@ -146,6 +152,10 @@ pub struct Indexed {
     /// blobs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stored: Option<bool>,
+    /// The keys of its lighter copies' records, as the index names them (0.1.4): where to look,
+    /// never proof of one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub renditions: Vec<String>,
 }
 
 /// What a HEAD found at a B2 location.
@@ -186,6 +196,13 @@ pub enum Ask {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         only: Option<Vec<String>>,
     },
+    /// Whether the space's bucket holds a lighter copy of the blob `sha256` now, whole and by
+    /// its SHA-256, by one of the `records` (`content.renditions::replaced`). Answered
+    /// [`Answer::Rendition`] (0.1.4).
+    Rendition {
+        sha256: String,
+        records: Vec<String>,
+    },
     /// HEAD the copy at `location`. Answered [`Answer::Head`].
     Head { location: Location },
     /// What an earlier `buckets.export` run recorded of `location` (its multipart lines'
@@ -212,6 +229,7 @@ impl Ask {
         match self {
             Ask::MailRefs { .. } => "mail_refs",
             Ask::Page { .. } => "page",
+            Ask::Rendition { .. } => "rendition",
             Ask::Head { .. } => "head",
             Ask::ExportRecord { .. } => "export_record",
             Ask::Read { .. } => "read",
@@ -260,6 +278,13 @@ pub enum Answer {
         blobs: Vec<Indexed>,
         /// Whether more blobs follow the last.
         more: bool,
+    },
+    /// The lighter copy that stands in for the blob; none, and why not.
+    Rendition {
+        #[serde(default)]
+        rendition: Option<Rendition>,
+        #[serde(default)]
+        why: Option<String>,
     },
     /// The HEAD: none when B2 holds nothing there (`404`).
     Head {
@@ -500,6 +525,8 @@ impl Report {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
+    /// Its lighter copy, looked for in the space's bucket (0.1.4).
+    Rendition,
     Head,
     Record,
     Read,
@@ -938,15 +965,20 @@ impl Dehydrate {
             }
             _ => {}
         }
-        // The rules that need no B2 request.
-        let pre = judge(
-            &row.blob,
-            &self.job.sources,
-            &self.mail,
-            None,
-            &self.job.policy,
-            now,
-        );
+        // The rules that need no request; the lighter copy is looked for after them.
+        let wants = self.job.policy.require_rendition;
+        let free = Policy {
+            require_rendition: false,
+            ..self.job.policy.clone()
+        };
+        let mut pre = judge(&row.blob, &self.job.sources, &self.mail, None, &free, now);
+        if wants && row.renditions.is_empty() && matches!(pre.reason(), None | Some(Reason::NoCopy))
+        {
+            pre = Verdict::Kept {
+                reason: Reason::NoRendition,
+                detail: NO_RENDITION.into(),
+            };
+        }
         let t = target(&row.blob, &self.job.sources);
         if let Verdict::Kept { reason, detail } = &pre
             && (*reason != Reason::NoCopy || t.is_none())
@@ -959,23 +991,10 @@ impl Dehydrate {
                     m.reason = Some(reason);
                     writes.push_back(Ask::Mark { mark: m });
                 }
-                if mode == Mode::Purge
-                    && reason == Reason::Mail
-                    && let Some(t) = row.blob.dehydrated()
-                {
-                    // Mail references it now: its bytes stay, and it is shown again.
-                    let mut t = t.clone();
-                    if t.restore(now).is_ok() {
-                        writes.push_back(Ask::Tombstone { tombstone: t });
-                        let mut m = self.mark(&row, MarkState::Restored, now);
-                        m.reason = Some(Reason::Mail);
-                        writes.push_back(Ask::Mark { mark: m });
-                    }
+                if mode == Mode::Purge && matches!(reason, Reason::Mail | Reason::NoRendition) {
+                    // Mail references it now, or nothing stands in for it: its bytes stay.
+                    writes.extend(self.shown_again(&row, reason, now));
                 }
-            }
-            let restores = writes.iter().any(|w| matches!(w, Ask::Tombstone { .. }));
-            if restores {
-                self.counts.restored += 1;
             }
             return self.put_in_hand(Work {
                 row,
@@ -1022,13 +1041,28 @@ impl Dehydrate {
         self.work = Some(Work {
             row,
             target: Some(t),
-            stage: Stage::Head,
+            stage: if wants { Stage::Rendition } else { Stage::Head },
             found: None,
             evidence: None,
             writes: VecDeque::new(),
             tally: None,
             paced: false,
         });
+    }
+
+    /// A purge's blob whose bytes stay after all, for `reason`: its open tombstone restored, so
+    /// it is shown again, and counted.
+    fn shown_again(&mut self, row: &Indexed, reason: Reason, now_ms: i64) -> Vec<Ask> {
+        let Some(mut t) = row.blob.dehydrated().cloned() else {
+            return Vec::new();
+        };
+        if t.restore(now_ms).is_err() {
+            return Vec::new();
+        }
+        self.counts.restored += 1;
+        let mut m = self.mark(row, MarkState::Restored, now_ms);
+        m.reason = Some(reason);
+        vec![Ask::Tombstone { tombstone: t }, Ask::Mark { mark: m }]
     }
 
     fn put_in_hand(&mut self, w: Work) {
@@ -1285,6 +1319,13 @@ impl Dehydrate {
             return self.write_next(env, w);
         };
         let ask = match w.stage {
+            Stage::Rendition => {
+                // The space's own bucket: no pace of B2's.
+                return self.one(Ask::Rendition {
+                    sha256: w.row.blob.sha256.clone(),
+                    records: w.row.renditions.clone(),
+                });
+            }
             Stage::Head => Ask::Head {
                 location: t.location,
             },
@@ -1376,6 +1417,35 @@ impl Dehydrate {
             writes.push(Ask::Mark { mark: m });
         }
         self.then_write(env, w, writes, Tally::Kept { reason, detail })
+    }
+
+    /// Whether a lighter copy stands in for the blob in hand: on to its copy in B2, or kept.
+    fn looked(
+        &mut self,
+        env: &Env,
+        mut w: Work,
+        rendition: Option<Rendition>,
+        why: Option<String>,
+    ) -> Next {
+        if let Some(r) = rendition {
+            if !valid_sha256(&r.sha256) || r.sha256 == w.row.blob.sha256 {
+                return self.fail_blob(env, "the host answered no lighter copy's SHA-256".into());
+            }
+            w.row.blob.rendition = Some(r);
+            w.stage = Stage::Head;
+            self.work = Some(w);
+            return self.walk(env);
+        }
+        let detail = why.map_or_else(
+            || NO_RENDITION.to_owned(),
+            |y| format!("{NO_RENDITION}: {y}"),
+        );
+        if self.job.mode == Mode::Purge && !self.job.dry_run {
+            let writes = self.shown_again(&w.row, Reason::NoRendition, env.now_ms);
+            let reason = Reason::NoRendition;
+            return self.then_write(env, w, writes, Tally::Kept { reason, detail });
+        }
+        self.kept_now(env, w, Reason::NoRendition, detail)
     }
 
     fn headed(&mut self, env: &Env, mut w: Work, found: Option<Found>) -> Next {
@@ -1729,6 +1799,9 @@ impl Dehydrate {
 
     fn work_answer(&mut self, env: &Env, w: Work, asked: Vec<Effect>, outcome: Outcome) -> Next {
         match (&w.stage, outcome) {
+            (Stage::Rendition, Outcome::Answer(Answer::Rendition { rendition, why })) => {
+                self.looked(env, w, rendition, why)
+            }
             (Stage::Head, Outcome::Answer(Answer::Head { object })) => {
                 self.pace.succeeded();
                 self.headed(env, w, object)

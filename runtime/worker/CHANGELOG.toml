@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.23.4"
+summary = "Runtime 0.23.4: a dehydrate may let only files with a checked lighter copy leave the bucket (`buckets.dehydrate` 0.1.4, `require_rendition`). The Worker answers its `rendition`: the record read from the bucket, and the copy there now by its size and SHA-256, read back where R2 holds none (an object put in parts)."
+
+[[entry]]
 version = "0.23.3"
 summary = "Runtime 0.23.3: a space whose record and settings take over 5,000 bytes without their comments is uploaded in several text bindings (`cloud.cloudflare` 0.11.1), where Cloudflare refused the Worker's upload before. The step to 0.23.3 itself needs a record that fits in one, since the Worker that answers uploads it."
 

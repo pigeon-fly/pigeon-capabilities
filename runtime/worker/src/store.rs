@@ -137,6 +137,11 @@ pub trait Store {
             content_type: None,
         }))
     }
+    /// The size of the object at `key`, and the SHA-256 the bucket checked its bytes by when
+    /// they were put, if it did (R2 checks none of an object put in parts); none when absent.
+    async fn sum(&self, key: &str) -> Result<Option<(u64, Option<String>)>, String> {
+        Ok(self.head(key).await?.map(|o| (o.size, None)))
+    }
     /// At most `length` bytes of the object at `key` from `offset`, and the object's size;
     /// none when absent.
     async fn range(
@@ -237,6 +242,8 @@ pub mod memory {
         pub objects: RefCell<Objects>,
         pub serial: RefCell<u64>,
         pub now_ms: RefCell<i64>,
+        /// Keys whose SHA-256 the bucket checked when they were put ([`Store::sum`]).
+        pub summed: RefCell<std::collections::BTreeSet<String>>,
         /// Every operation asked for, by its name (`get`, `list`, …), in turn.
         pub asked: RefCell<Vec<&'static str>>,
     }
@@ -332,6 +339,15 @@ pub mod memory {
                     etag: e.to_string(),
                 })
                 .collect())
+        }
+
+        async fn sum(&self, key: &str) -> Result<Option<(u64, Option<String>)>, String> {
+            self.ask("sum");
+            Ok(self.objects.borrow().get(key).map(|(b, _, _)| {
+                let known = self.summed.borrow().contains(key);
+                let sum = known.then(|| pigeon_buckets_s3::sha256_hex(b));
+                (b.len() as u64, sum)
+            }))
         }
 
         fn ops(&self) -> usize {
