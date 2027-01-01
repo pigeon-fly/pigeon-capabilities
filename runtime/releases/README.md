@@ -419,6 +419,11 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   reads such a copy, and a key the index has seen before, whose purged bytes 0.23.4 and earlier do
   not put back. **Step to 0.23.5 first, then set `exported` or `include`**: an earlier Worker does
   not know them. Go to it when no run is in hand, as for 0.23.2.
+- 0.23.6 plans from 0.19.0 through 0.23.5 and itself (no planning change). A dehydrate reads a
+  large copy back from B2 through its slow-downs (`buckets.dehydrate` 0.1.6): before, it lost what
+  it had read since its last save at each, and counted the largest files failed. Nothing to set.
+  Go to it when no run is in hand, as for 0.23.2; then verify again, for the files an earlier
+  run counted failed.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -521,3 +526,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.23.3 | `sha256:3fe32a1f4d21e093f334f4bbcf55b9bffa407e9ab64e4b410a570dba134b197a` |
 | 0.23.4 | `sha256:2ee9c23b533aadfe7849ffc0b9cf02e60c8b2c81311840884160f47beb0de840` |
 | 0.23.5 | `sha256:679062c5a5b53bb8419320377ce3fee1eb86dda5fdbaa673b45c1c75a3d97c2c` |
+| 0.23.6 | `sha256:acae2004b67238ef7eb90e3c6ea978dcd9dbad7dc29baf2e3f67f3dccee9f1a0` |
