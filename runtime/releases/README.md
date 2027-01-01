@@ -428,6 +428,11 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   goes on sooner (`buckets.dehydrate` 0.1.7): at most 2 s between blobs, where it stayed at 10 s.
   Nothing to set. Go to it when no run is in hand: stop a run under way first
   (`pigeon dehydrate stop`), and continue it after (`pigeon dehydrate resume`).
+- 0.23.8 plans from 0.19.0 through 0.23.7 and itself (no planning change). A dehydrate of many
+  named blobs runs (`buckets.dehydrate` 0.1.8): a list of more than about a thousand failed it at
+  its first page. Named blobs are spread evenly over the shards, and shards that start together no
+  longer write one shared object. Nothing to set. Go to it when no run is in hand; a sharded run
+  with a list stopped before it is started again, not resumed.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -532,3 +537,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.23.5 | `sha256:679062c5a5b53bb8419320377ce3fee1eb86dda5fdbaa673b45c1c75a3d97c2c` |
 | 0.23.6 | `sha256:acae2004b67238ef7eb90e3c6ea978dcd9dbad7dc29baf2e3f67f3dccee9f1a0` |
 | 0.23.7 | `sha256:99c7457b0396753641a36ddb8a94482117140fc285cc237d4806bd593c929507` |
+| 0.23.8 | `sha256:73531a1b6911a36bed1f933fd8ccc4b4e52bd652d15b759c53bc7d5c684d94b1` |
