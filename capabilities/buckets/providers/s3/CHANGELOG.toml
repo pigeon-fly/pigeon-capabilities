@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.6"
+summary = "`parse_object_retention` takes B2's own answer for a file never locked, `404 ObjectLockConfigurationNotFoundError` (`NO_RETENTION_CODE_B2`), as no retention, like S3's `NoSuchObjectLockConfiguration`. Before, it was an error, so a file with no lock could not be given its first."
+
+[[entry]]
 version = "0.1.5"
 summary = "Object Lock retention, sans I/O (`retention`), for dehydrating a space: `put_object_retention(env, endpoint, bucket, key, version_id, retain_until_ms, keys)` → the `PUT ?retention` request and its body (`retention_body`: `<Retention><Mode>GOVERNANCE</Mode><RetainUntilDate>…</RetainUntilDate></Retention>`, the date RFC 3339 with milliseconds), signed with the body's SHA-256 and carrying `Content-MD5` (S3 requires it of the call; computed by the crate's own `md5`/`content_md5`, no new dependency), `content-length` and `content-md5` signed; GOVERNANCE only, never `x-amz-bypass-governance-retention`, a time not after now refused (`buckets.s3.retention`, new). `get_object_retention` (`GET ?retention`, only `host` and `x-amz-*` signed); `parse_object_retention(status, xml, retry_after, now_ms)` → `Option<Retention { mode, retain_until_ms }>` (a `404 NoSuchObjectLockConfiguration` or an empty `<Retention>` is `None`; an unknown mode or unreadable date is `buckets.s3.answer`, never a lock) and `parse_put_retention`, both through `answer_problem` (a throttle is `buckets.s3.slow_down`). `parse_head_lock(headers)` → `HeadLock { lock_mode, retain_until_ms, legal_hold, meta }` from `x-amz-object-lock-*` and `x-amz-meta-*`; `parse_lock_date`. `never_shortens(current, wanted_until_ms, now_ms)` → `Decision::Keep` or `Decision::Set`: a lock of either mode that holds long enough is kept, a shorter GOVERNANCE one lengthened, a shorter live COMPLIANCE one refused. Tools: `request` kinds `put_retention`, `get_retention`; `parse` kinds `retention`, `retention_set`, and `head` takes optional `headers` (its lock and metadata added to the output); a new `retention` tool for the rule. Additive."
 

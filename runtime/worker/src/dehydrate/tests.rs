@@ -322,7 +322,7 @@ impl Web for B2 {
                 None => reply(
                     404,
                     &[],
-                    "<Error><Code>NoSuchObjectLockConfiguration</Code></Error>",
+                    "<Error><Code>ObjectLockConfigurationNotFoundError</Code></Error>",
                 ),
                 Some(u) => reply(
                     200,

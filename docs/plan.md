@@ -2594,6 +2594,10 @@ locked there (Object Lock, governance, at least 90 days), and never a blob mail 
   is asked in batches (more than about a thousand failed the run), named blobs are spread evenly
   over the shards, and each shard keeps its own mail references. Shards that start together wrote
   one shared object, and R2 refused one of them in the full check, which failed it.
+- **A dehydrate locks files never locked** (`buckets.s3` 0.1.6, `buckets.dehydrate` 0.1.9,
+  runtime 0.23.9): B2 says `ObjectLockConfigurationNotFoundError` of them, which the first lock run
+  took for an error. It locked nothing and did not give up either: files passed over reset its
+  count of failures in a row, and no longer do.
 - Left: a page that shows files in a browser; nothing does yet, originals included.
 
 ## IO: a space's own iOS app

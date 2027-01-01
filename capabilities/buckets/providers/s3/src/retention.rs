@@ -26,6 +26,9 @@ pub const MAX_RETAIN_UNTIL_MS: i64 = 253_402_300_799_999;
 
 /// The S3 error code of a GetObjectRetention for a file that has no retention.
 pub const NO_RETENTION_CODE: &str = "NoSuchObjectLockConfiguration";
+/// What Backblaze B2 answers for it instead, as seen live ("The specified object does not have a
+/// ObjectLock configuration").
+pub const NO_RETENTION_CODE_B2: &str = "ObjectLockConfigurationNotFoundError";
 
 /// An Object Lock mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,7 +290,8 @@ fn tag(xml: &str, name: &str) -> Option<String> {
 
 /// The answer of [`get_object_retention`], of `status`: a 2xx `<Retention>` is the file's
 /// retention (`None` when it holds no mode, as for a file never locked); a `404
-/// NoSuchObjectLockConfiguration` is `None` too. Any other answer is [`answer_problem`]'s (a
+/// NoSuchObjectLockConfiguration` or `ObjectLockConfigurationNotFoundError` (B2's) is `None`
+/// too. Any other answer is [`answer_problem`]'s (a
 /// throttle is `buckets.s3.slow_down`, with `retry_after` read at `now_ms`). A `<Retention>`
 /// with an unknown mode or an unreadable date is `buckets.s3.answer`: never read as a lock.
 pub fn parse_object_retention(
@@ -297,7 +301,8 @@ pub fn parse_object_retention(
     now_ms: i64,
 ) -> Result<Option<Retention>, Problems> {
     if !(200..300).contains(&status) {
-        if status == 404 && tag(xml, "Code").as_deref() == Some(NO_RETENTION_CODE) {
+        let none = [NO_RETENTION_CODE, NO_RETENTION_CODE_B2];
+        if status == 404 && tag(xml, "Code").is_some_and(|c| none.contains(&c.as_str())) {
             return Ok(None);
         }
         return Err(Problems::one(answer_problem(

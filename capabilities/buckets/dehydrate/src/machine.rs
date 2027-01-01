@@ -644,7 +644,7 @@ pub struct Dehydrate {
     /// further has its tries anew, so a large copy is not failed for throttles far apart.
     #[serde(default, skip_serializing_if = "is_zero64")]
     pub read_to: u64,
-    /// Blobs that failed in a row ([`FAILS_MAX`]).
+    /// Blobs that failed in a row ([`FAILS_MAX`]), those kept without asking B2 not counted.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fails: u32,
     #[serde(default, skip_serializing_if = "Pace::is_idle")]
@@ -1306,14 +1306,17 @@ impl Dehydrate {
             }
             Tally::Counted => {}
         }
-        self.fails = 0;
+        // A blob passed over without a request to B2 says nothing of whether the next can be done.
+        if w.found.is_some() || !matches!(w.tally, Some(Tally::Kept { .. })) {
+            self.fails = 0;
+        }
         self.decided(&w.row.blob.sha256);
         self.work = None;
         self.walk(env)
     }
 
     /// The blob in hand failed for `reason`: counted, and the walk goes on, unless
-    /// [`FAILS_MAX`] blobs in a row have failed.
+    /// [`FAILS_MAX`] blobs in a row have failed (those kept without asking B2 left aside).
     fn fail_blob(&mut self, env: &Env, reason: String) -> Next {
         if let Some(w) = self.work.take() {
             self.keep_failure(&w.row.blob.sha256, reason.clone());

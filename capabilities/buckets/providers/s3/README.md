@@ -45,7 +45,7 @@ signing time is `Env`'s.
   `x-amz-bypass-governance-retention` is never sent, so no request built here can shorten
   or lift a lock. `get_object_retention` (`GET ?retention`). `parse_object_retention(status,
   xml, retry_after, now_ms)` → `Option<Retention { mode, retain_until_ms }>`: a `404
-  NoSuchObjectLockConfiguration` or a `<Retention>` without a mode is `None`; an unknown
+  NoSuchObjectLockConfiguration` (B2: `ObjectLockConfigurationNotFoundError`) or a `<Retention>` without a mode is `None`; an unknown
   mode or an unreadable date is `buckets.s3.answer`, never a lock; any other non-2xx goes
   through `answer_problem` (throttles are `buckets.s3.slow_down`), as does
   `parse_put_retention`'s. `parse_head_lock(headers)` → `HeadLock { lock_mode,

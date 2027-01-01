@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.9"
+summary = "Blobs kept without a request to B2 no longer break a row of failures: five failures with only such blobs between them fail the run. Before, a run whose every request failed went on through the whole index, as most blobs have no lighter copy."
+
+[[entry]]
 version = "0.1.8"
 summary = "`only` is cut into even parts over the shards (each shard's job holds its own part, and its `range` is the whole space), and a run has no more shards than blobs it names. Before, shards split the blobs it named by their first digits, so named blobs that began alike all fell to one. A sharded run with `only` stopped before 0.1.8 is started again, not resumed."
 

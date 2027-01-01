@@ -39,9 +39,10 @@ pub use request::{
     upload_part, versions_query,
 };
 pub use retention::{
-    Decision, HeadLock, MAX_RETAIN_UNTIL_MS, Mode, NO_RETENTION_CODE, Retention, content_md5,
-    get_object_retention, md5, never_shortens, parse_head_lock, parse_lock_date,
-    parse_object_retention, parse_put_retention, put_object_retention, retention_body,
+    Decision, HeadLock, MAX_RETAIN_UNTIL_MS, Mode, NO_RETENTION_CODE, NO_RETENTION_CODE_B2,
+    Retention, content_md5, get_object_retention, md5, never_shortens, parse_head_lock,
+    parse_lock_date, parse_object_retention, parse_put_retention, put_object_retention,
+    retention_body,
 };
 pub use sign::{
     EMPTY_SHA256, Endpoint, PRESIGN_MAX_S, Payload, UNSIGNED_PAYLOAD, amz_date, canonical_request,

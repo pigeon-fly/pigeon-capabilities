@@ -186,6 +186,11 @@ fn no_retention_is_none_and_a_bad_one_is_refused() {
     let none = "<Error><Code>NoSuchObjectLockConfiguration</Code>\
                 <Message>The specified object does not have a ObjectLock configuration</Message></Error>";
     assert_eq!(parse_object_retention(404, none, None, 0).unwrap(), None);
+    // Backblaze B2's code for the same, as it answered live.
+    let b2 = "<Error><Code>ObjectLockConfigurationNotFoundError</Code>\
+              <Message>The specified object does not have a ObjectLock configuration</Message></Error>";
+    assert_eq!(parse_object_retention(404, b2, None, 0).unwrap(), None);
+    assert!(parse_object_retention(403, b2, None, 0).is_err());
     for xml in [
         "<Retention><Mode>LOOSE</Mode><RetainUntilDate>2027-03-04T10:00:00Z</RetainUntilDate></Retention>",
         "<Retention><Mode>GOVERNANCE</Mode><RetainUntilDate>soon</RetainUntilDate></Retention>",

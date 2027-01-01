@@ -879,6 +879,26 @@ fn only_a_blob_with_a_lighter_copy_is_dehydrated() {
 }
 
 #[test]
+fn blobs_passed_over_do_not_hide_a_run_whose_every_request_fails() {
+    let names: Vec<String> = (0..60).map(|i| format!("{i}.mov")).collect();
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut f = Fake::new(&refs);
+    // One in three has a lighter copy, so others are passed over between any two.
+    let mut shas: Vec<String> = names.iter().map(|n| sha(n)).collect();
+    shas.sort();
+    for s in shas.iter().step_by(3) {
+        f.recorded.insert(s.clone());
+        f.made.insert(s.clone(), sha("lighter"));
+    }
+    f.failing.insert("head", u32::MAX);
+    let mut j = with(Mode::Verify);
+    j.policy.require_rendition = true;
+    let r = f.run(j);
+    assert_eq!(r.ending, Ending::Failed);
+    assert_eq!(r.counts.failed, u64::from(FAILS_MAX));
+}
+
+#[test]
 fn a_purge_keeps_a_blob_whose_lighter_copy_went_away() {
     for forgotten in [false, true] {
         let (mut f, job) = lighter();
