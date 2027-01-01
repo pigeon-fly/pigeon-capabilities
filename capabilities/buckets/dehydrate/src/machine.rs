@@ -43,7 +43,8 @@
 //! **Failures and throttles** as `buckets.export`'s (0.1.3): each effect is tried
 //! [`ATTEMPTS`] times ([`BACKOFF_MS`] apart); a throttle (`buckets.s3.slow_down`) is waited
 //! out ([`pigeon_buckets_s3::throttle_wait`], [`THROTTLE_TRIES`] in a row before it counts as
-//! a try) and slows the run ([`Pace`]); a blob whose effect keeps failing is counted `failed`
+//! a try) and slows the run ([`Pace`]); a read that came further since its last failure
+//! ([`Answer::Reading`]) has its tries anew; a blob whose effect keeps failing is counted `failed`
 //! with its reason and the walk goes on, [`FAILS_MAX`] in a row failing the run. A page or the
 //! mail references that cannot be read fail the run: nothing is judged without them.
 
@@ -299,6 +300,9 @@ pub enum Answer {
     },
     /// The bytes read: how many, and their SHA-256.
     Read { size: u64, sha256: String },
+    /// A read that failed part way (0.1.6): the bytes read and hashed so far, which the host
+    /// keeps and goes on from when asked again, and why it failed.
+    Reading { read: u64, problems: Problems },
     /// The lock as it now is.
     Locked { retain_until_ms: i64, mode: String },
 }
@@ -629,6 +633,10 @@ pub struct Dehydrate {
     pub attempt: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub throttles: u32,
+    /// How far the read asked has come over its failures ([`Answer::Reading`]): one that comes
+    /// further has its tries anew, so a large copy is not failed for throttles far apart.
+    #[serde(default, skip_serializing_if = "is_zero64")]
+    pub read_to: u64,
     /// Blobs that failed in a row ([`FAILS_MAX`]).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fails: u32,
@@ -694,6 +702,7 @@ impl Dehydrate {
             problems: Problems::new(),
             attempt: 0,
             throttles: 0,
+            read_to: 0,
             fails: 0,
             pace: Pace::default(),
             stopping: false,
@@ -1912,6 +1921,7 @@ impl Dehydrate {
         }
         self.attempt = 0;
         self.throttles = 0;
+        self.read_to = 0;
         let said = said(&problems);
         match (self.phase, &self.work) {
             (Phase::MailRefs, _) => {
@@ -1955,8 +1965,17 @@ impl Dehydrate {
         if let Outcome::Reply(Reply::Failed { problems }) = outcome {
             return self.failed(env, &asked, problems);
         }
+        if let Outcome::Answer(Answer::Reading { read, problems }) = outcome {
+            if read > self.read_to {
+                self.read_to = read;
+                self.attempt = 0;
+                self.throttles = 0;
+            }
+            return self.failed(env, &asked, problems);
+        }
         self.attempt = 0;
         self.throttles = 0;
+        self.read_to = 0;
         let first = asked.iter().find_map(|e| match e {
             Effect::Ask(a) => Some(a.clone()),
             Effect::Common(_) => None,

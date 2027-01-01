@@ -173,6 +173,13 @@ enum Got {
     Pending,
 }
 
+/// What one range of a read came to.
+enum Ranged {
+    Bytes(Vec<u8>),
+    /// The copy is gone, or not of its size: the read starts over, if at all.
+    Changed(String),
+}
+
 fn ok(s: &Sent) -> bool {
     (200..300).contains(&s.status)
 }
@@ -1407,61 +1414,92 @@ impl<'a, S: Store, W: Web, C: Clock, I: Index, O: Objects> Dehydrator<'a, S, W, 
         };
         let ep = self.endpoint(&location.account)?;
         let keys = self.keys_of(&location.account, false)?;
-        let mut moved = false;
+        let kept = h.len();
+        let save = |h: &Sha256Hash| Reading {
+            location: location.clone(),
+            size,
+            state: h.state(),
+        };
         while h.len() < size {
-            if moved && self.deadline(began, 0, 2) {
-                let r = Reading {
-                    location: location.clone(),
-                    size,
-                    state: h.state(),
-                };
-                put_json(self.state, &at, &r).await?;
+            if h.len() > kept && self.deadline(began, 0, 2) {
+                put_json(self.state, &at, &save(&h)).await?;
                 return Ok(Got::Pending);
             }
-            moved = true;
             let offset = h.len();
             let len = READ_RANGE.min(size - offset);
-            let req = get_object(
-                env,
-                &ep,
-                &location.bucket,
-                &location.key,
-                Some((offset, len)),
-                &keys,
-            );
-            let r = self.send(&req, Vec::new()).await?;
-            if r.status == 404 {
-                self.state.delete(&at).await?;
-                return Err(format!("{} is not in B2", location.key).into());
+            match self
+                .read_range(env, &ep, location, &keys, offset, len)
+                .await
+            {
+                Ok(Ranged::Bytes(b)) => h.update(&b),
+                Ok(Ranged::Changed(why)) => {
+                    self.state.delete(&at).await?;
+                    return Err(why.into());
+                }
+                // Nothing read of it: tried again as any effect.
+                Err(f) if h.len() == 0 => return Err(f),
+                // Part way: what is read is kept, and the run told how far it came.
+                Err(Fail(problems)) => {
+                    if h.len() > kept {
+                        put_json(self.state, &at, &save(&h)).await?;
+                    }
+                    return Ok(Got::Outcome(Outcome::Answer(Answer::Reading {
+                        read: h.len(),
+                        problems,
+                    })));
+                }
             }
-            if !ok(&r) {
-                return Err(refused(
-                    env,
-                    &r,
-                    format!(
-                        "GET {} (bytes {offset}+{len}): HTTP {}",
-                        location.key, r.status
-                    ),
-                ));
-            }
-            if r.body.len() as u64 != len {
-                self.state.delete(&at).await?;
-                return Err(format!(
-                    "{} answered {} bytes at {offset}, not {len}: its size changed",
-                    location.key,
-                    r.body.len()
-                )
-                .into());
-            }
-            h.update(&r.body);
         }
-        if moved {
+        if size > 0 {
             self.state.delete(&at).await?;
         }
         Ok(Got::Outcome(Outcome::Answer(Answer::Read {
             size: h.len(),
             sha256: h.hex(),
         })))
+    }
+
+    /// One range of the copy at `location`: its bytes, or that the copy is no longer what was
+    /// asked. A failure (a throttle among them) is the request's own.
+    async fn read_range(
+        &self,
+        env: &Env,
+        ep: &Endpoint,
+        location: &Location,
+        keys: &Keys,
+        offset: u64,
+        len: u64,
+    ) -> Result<Ranged, Fail> {
+        let req = get_object(
+            env,
+            ep,
+            &location.bucket,
+            &location.key,
+            Some((offset, len)),
+            keys,
+        );
+        let r = self.send(&req, Vec::new()).await?;
+        if r.status == 404 {
+            return Ok(Ranged::Changed(format!("{} is not in B2", location.key)));
+        }
+        if !ok(&r) {
+            return Err(refused(
+                env,
+                &r,
+                format!(
+                    "GET {} (bytes {offset}+{len}): HTTP {}",
+                    location.key, r.status
+                ),
+            ));
+        }
+        if r.body.len() as u64 != len {
+            return Ok(Ranged::Changed(format!(
+                "{} answered {} bytes at {offset}, not {len}: its size changed",
+                location.key,
+                r.body.len()
+            )));
+        }
+        Ok(Ranged::Bytes(r.body))
     }
 }
 

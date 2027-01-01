@@ -516,6 +516,60 @@ fn throttled_heads_and_reads_are_waited_out() {
     assert!(r.counts.throttle_ms >= 9 * pigeon_buckets_s3::THROTTLE_MIN_MS);
 }
 
+/// A verify of one large copy throttled `parts` times, each after more of it was read (`moves`)
+/// or at the same place.
+fn read_in_parts(parts: u64, moves: bool) -> Report {
+    let mut f = Fake::new(&["a.jpg"]);
+    lock_all(&mut f, 120);
+    let mut m = Dehydrate::new(with(Mode::Verify));
+    let (mut outcome, mut read) = (None, 0);
+    for _ in 0..100_000 {
+        f.now_ms += 1;
+        // Saved and read again at each step, as a host does between its slices.
+        m = Dehydrate::load(m.save()).unwrap();
+        let effects = match m.step(&Env::at(f.now_ms), outcome.take()) {
+            Step::Do(effects) => effects,
+            Step::Wait => panic!("the run waits"),
+            Step::Done(r) => return r,
+        };
+        let reads = effects
+            .iter()
+            .any(|e| matches!(e, Effect::Ask(Ask::Read { .. })));
+        outcome = Some(if reads && read < parts {
+            if moves {
+                read += 1;
+            }
+            Outcome::Answer(Answer::Reading {
+                read: read.max(1),
+                problems: Problems::one(pigeon_buckets_s3::answer_problem(
+                    503,
+                    "<Error><Code>SlowDown</Code></Error>",
+                    None,
+                    f.now_ms,
+                )),
+            })
+        } else {
+            f.answer(&effects)
+        });
+    }
+    panic!("the run did not end")
+}
+
+#[test]
+fn a_read_that_comes_further_has_its_tries_anew() {
+    // Far more throttles than one effect's tries bear, each after more of the copy was read.
+    let parts = u64::from(ATTEMPTS * (THROTTLE_TRIES + 1)) * 5;
+    let r = read_in_parts(parts, true);
+    assert_eq!(r.ending, Ending::Done);
+    assert_eq!(r.counts.verified, 1, "{:?}", r.failures);
+    assert_eq!(r.counts.failed, 0);
+    assert_eq!(r.counts.throttled, parts);
+    // One that comes no further still fails, so a run ends.
+    let r = read_in_parts(parts, false);
+    assert_eq!(r.counts.failed, 1);
+    assert_eq!(r.counts.verified, 0);
+}
+
 #[test]
 fn a_failing_read_counts_the_blob_failed_and_goes_on() {
     let mut f = Fake::new(&["a.jpg", "b.jpg"]);

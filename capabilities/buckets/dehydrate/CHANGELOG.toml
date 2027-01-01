@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.6"
+summary = "A read that fails part way may be answered `Answer::Reading` (`read`, the bytes hashed so far, and the `problems`): the run waits and tries again as for any failure, but one that came further since its last failure has its tries anew. Before, the throttles of one large copy added up over its whole read, and it was counted failed. A host that never answers it is run as before."
+
+[[entry]]
 version = "0.1.5"
 summary = "The selection's `exported` (one row: `account`, `bucket`, `prefix`, `region`): the B2 bucket `buckets.export` copied the space's data bucket into, where every blob is looked for at its own key before any source. `sources` may then be left out. Without it nothing changes."
 

@@ -138,6 +138,9 @@ struct B2 {
     ranges: RefCell<Vec<String>>,
     /// `PUT ?retention` answered `503 SlowDown` so many more times.
     slow: RefCell<u32>,
+    /// Every so many ranged GETs one is answered `503 SlowDown` (0: none).
+    slow_every: RefCell<u32>,
+    gets: RefCell<u32>,
     default_days: u32,
 }
 
@@ -204,6 +207,8 @@ impl B2 {
             sent: RefCell::default(),
             ranges: RefCell::default(),
             slow: RefCell::new(0),
+            slow_every: RefCell::new(0),
+            gets: RefCell::new(0),
             default_days,
         }
     }
@@ -291,6 +296,15 @@ impl Web for B2 {
             ("GET", false) => {
                 let c = objects.get(&key).expect("a copy read is in B2");
                 let range = header(headers, "range").expect("a read by ranges");
+                *self.gets.borrow_mut() += 1;
+                let every = *self.slow_every.borrow();
+                if every > 0 && (*self.gets.borrow()).is_multiple_of(every) {
+                    return Ok(reply(
+                        503,
+                        &[],
+                        "<Error><Code>SlowDown</Code><Message>Slow down</Message></Error>",
+                    ));
+                }
                 self.ranges.borrow_mut().push(range.to_owned());
                 let (a, b) = range
                     .strip_prefix("bytes=")
@@ -671,6 +685,26 @@ fn a_blob_is_dehydrated_purged_and_restored_and_mail_keeps_its_own() {
 
 /// A data bucket copied into B2 by `buckets.export` (0.23.5): with no source rule at all,
 /// every blob is found at its own key, goes through every step, and is read back from there.
+#[test]
+fn a_read_slowed_part_way_goes_on_from_the_range_it_came_to() {
+    let w = World::new(90);
+    // Every second range is refused: the second of `a`'s two, after the first is read.
+    *w.b2.slow_every.borrow_mut() = 2;
+    let (k, s) = w.dehydrate("verify");
+    assert_eq!(k.status, "done", "{:?}", s.problems);
+    assert_eq!(s.counts.verified, 1, "{:?}", s.failures);
+    assert_eq!(s.counts.throttled, 1, "{:?}", s.counts);
+    // Each range is read once: the first is not read again after the refusal.
+    assert_eq!(
+        *w.b2.ranges.borrow(),
+        vec![
+            format!("bytes=0-{}", 16 * MIB - 1),
+            format!("bytes={}-{}", 16 * MIB, 17 * MIB - 1)
+        ]
+    );
+    assert!(w.state.keys(READS).is_empty());
+}
+
 #[test]
 fn an_exported_bucket_is_dehydrated_and_restored_by_its_own_keys() {
     let mut w = World::new(90);

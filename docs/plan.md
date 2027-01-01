@@ -2582,6 +2582,10 @@ locked there (Object Lock, governance, at least 90 days), and never a blob mail 
   look for every blob there at its own key. A restore reads that copy with the dehydrate's read
   key, whatever the hydrate selection reads, and reads a key again though the index knows it:
   before, one seen already was taken for unchanged and its purged bytes never came back.
+- **A large copy's read outlasts B2's slow-downs** (`buckets.dehydrate` 0.1.6): a read refused
+  part way keeps what it hashed and goes on from there, and its tries start anew whenever it came
+  further. Before, a refusal lost the slice's reading and the refusals of one copy added up, so
+  the largest files were counted failed in the first full check.
 - Left: a page that shows files in a browser; nothing does yet, originals included.
 
 ## IO: a space's own iOS app

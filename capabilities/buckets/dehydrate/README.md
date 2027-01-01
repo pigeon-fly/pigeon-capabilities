@@ -62,7 +62,8 @@ sightings, `quarantine/`, `derived/` and every blob mail references stay.
   (`buckets.s3.slow_down`: B2's `503 SlowDown`, any `503` or `429`) is not a failed try: it is
   waited out (`buckets.s3::throttle_wait`, up to `THROTTLE_TRIES`, 12, in a row) and slows the
   run (`Pace`, per machine: 250 ms between blobs doubled per throttle to 10 s, eased after 50
-  answers in a row), counted in `counts.throttled` and `throttle_ms`. A blob whose effect keeps
+  answers in a row), counted in `counts.throttled` and `throttle_ms`. A read that came further
+  since its last failure (`reading`, 0.1.6) has its tries anew. A blob whose effect keeps
   failing is counted `failed` with its reason, and the walk goes on; `FAILS_MAX` (5) in a row
   fail the run. The mail references or a page that cannot be read fail the run
   (`buckets.dehydrate.index`): nothing is judged without them.
@@ -103,7 +104,7 @@ the snapshot; before each page), `progress`, `sleep`.
 | `rendition` `{sha256, records}` | Reads each record (`renditions/links/…`) from the space's bucket and answers the first whose rendition the bucket holds now, by `content.renditions::replaced`: the size, and the SHA-256 the bucket checked the bytes by, or, where it holds none (an object put in parts), the bytes read back and hashed. None, and why, otherwise. | `{"answer": "rendition", "rendition": {"sha256", "size"}}` or `{"answer": "rendition", "why"?}` |
 | `head` `{location: {account, bucket, key}}` | `buckets.s3::head_object` of the key in that B2 bucket with the account's key. `404` is none. | `{"answer": "head", "object": {"size", "sha256"? (x-amz-meta-sha256), "retain_until_ms"? (x-amz-object-lock-retain-until-date), "mode"? (x-amz-object-lock-mode, lowercased)}}` or `{"answer": "head", "object": null}` |
 | `export_record` `{location}` | What an earlier `buckets.export` run recorded of that key (a report's `multipart` line, its SHA-256 and size), if any. | `{"answer": "export_record", "size"?, "sha256"?}` |
-| `read` `{location, size}` | Reads the object (by ranges, e.g. 16 MiB) and hashes the bytes (SHA-256, `content::Sha256Hash` to carry the state across requests). | `{"answer": "read", "size": <bytes read>, "sha256": <hex>}` |
+| `read` `{location, size}` | Reads the object (by ranges, e.g. 16 MiB) and hashes the bytes (SHA-256, `content::Sha256Hash` to carry the state across requests). | `{"answer": "read", "size": <bytes read>, "sha256": <hex>}`; or, failed part way, `{"answer": "reading", "read": <bytes hashed so far>, "problems": […]}`, the state kept: asked again, it goes on from there |
 | `lock` `{location, until_ms}` | `PUT ?retention` (governance, `RetainUntilDate` `until_ms`) on the key, **never shortening** a retention already later (it reads it first and keeps the later). Reads it back. | `{"answer": "locked", "retain_until_ms", "mode": "governance"}` |
 | `mark` `{mark}` | Upserts the blob's dehydrate row (`content.dehydrate::Mark`: `sha256` key, `state`, `reason`, `location`, `evidence`, `digest`, `run`, `at_ms`) in a table of its own. | `{"reply": "done"}` |
 | `tombstone` `{tombstone}` | Upserts the `content::Tombstone` by `sha256` and `approval` (open: the blob is hidden from reads; `restored`: shown again; `purged`: closed). Never deletes the index row or its sightings. | `{"reply": "done"}` |
