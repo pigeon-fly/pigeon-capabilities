@@ -1068,7 +1068,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-buckets-dehydrate"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "pigeon-buckets-s3",
  "pigeon-content",
@@ -1558,7 +1558,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-cli"
-version = "0.23.6"
+version = "0.23.7"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1636,7 +1636,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-runtime-worker"
-version = "0.23.6"
+version = "0.23.7"
 dependencies = [
  "base64 0.22.1",
  "futures-util",

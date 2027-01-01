@@ -61,8 +61,8 @@ sightings, `quarantine/`, `derived/` and every blob mail references stay.
 - **Failures**: each effect is tried 3 times (`ATTEMPTS`, 1 s then 10 s apart). A throttle
   (`buckets.s3.slow_down`: B2's `503 SlowDown`, any `503` or `429`) is not a failed try: it is
   waited out (`buckets.s3::throttle_wait`, up to `THROTTLE_TRIES`, 12, in a row) and slows the
-  run (`Pace`, per machine: 250 ms between blobs doubled per throttle to 10 s, eased after 50
-  answers in a row), counted in `counts.throttled` and `throttle_ms`. A read that came further
+  run (`Pace`, per machine: 250 ms between blobs doubled per throttle to 2 s, eased by a third after
+  10 answers in a row; 10 s, a tenth and 50 before 0.1.7), counted in `counts.throttled` and `throttle_ms`. A read that came further
   since its last failure (`reading`, 0.1.6) has its tries anew. A blob whose effect keeps
   failing is counted `failed` with its reason, and the walk goes on; `FAILS_MAX` (5) in a row
   fail the run. The mail references or a page that cannot be read fail the run

@@ -73,9 +73,14 @@ pub const THROTTLE_TRIES: u32 = 12;
 /// The pace a run first keeps between blobs once throttled; doubled by each throttle, to
 /// [`PACE_MAX_MS`].
 pub const PACE_FIRST_MS: u64 = 250;
-pub const PACE_MAX_MS: u64 = 10_000;
-/// B2 answers in a row after which the pace eases by a tenth.
-pub const PACE_EASE_AFTER: u32 = 50;
+///
+/// 2 s since 0.1.7 (10 s before). Every refusal is already waited out by itself
+/// (`throttle_wait`); the pace only keeps a run from coming straight back. At 10 s, eased by a
+/// tenth each 50 answers, a run refused now and then sat at the longest pace for good: 16
+/// shards went at 1.6 blobs a second whatever B2 would have answered.
+pub const PACE_MAX_MS: u64 = 2_000;
+/// B2 answers in a row after which the pace eases by a third.
+pub const PACE_EASE_AFTER: u32 = 10;
 /// Blobs a page asks for.
 pub const PAGE_BLOBS: u32 = 100;
 /// Failures and kept blobs the report lists, each; past it, only counted.
@@ -125,7 +130,7 @@ impl Pace {
         self.calm = self.calm.saturating_add(1);
         if self.calm >= PACE_EASE_AFTER {
             self.calm = 0;
-            self.ms = self.ms.saturating_mul(9) / 10;
+            self.ms = self.ms.saturating_mul(2) / 3;
             if self.ms < PACE_FIRST_MS / 2 {
                 *self = Pace::default();
             }
@@ -137,6 +142,8 @@ impl Pace {
     }
 
     fn went(&mut self, now_ms: i64) {
+        // A snapshot from before 0.1.7 may hold a longer one.
+        self.ms = self.ms.min(PACE_MAX_MS);
         self.next_at_ms = (self.ms > 0)
             .then(|| now_ms.saturating_add(i64::try_from(self.ms).unwrap_or(i64::MAX)));
     }

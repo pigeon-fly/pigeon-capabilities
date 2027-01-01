@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.23.7"
+summary = "Runtime 0.23.7: a dehydrate B2 slows goes on sooner (`buckets.dehydrate` 0.1.7): at most 2 s between blobs, eased after 10 answers, where it stayed at 10 s. Each refusal is waited out as before."
+
+[[entry]]
 version = "0.23.6"
 summary = "Runtime 0.23.6: a large B2 copy read back by a dehydrate outlasts B2's slow-downs (`buckets.dehydrate` 0.1.6). A read refused part way keeps what it hashed and goes on from there, and its tries start anew whenever it came further; before, the refusals of one copy added up over its whole read and the largest files were counted failed."
 

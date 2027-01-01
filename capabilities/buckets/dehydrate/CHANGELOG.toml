@@ -2,6 +2,10 @@
 # and moves MAJOR (MINOR below 1.0.0).
 
 [[entry]]
+version = "0.1.7"
+summary = "A run slowed by B2 paces itself at most 2 s between blobs (10 s before) and eases by a third after 10 answers in a row (a tenth after 50). Each refusal is waited out as before. At the old pace a run refused now and then stayed at the longest one: 16 shards checked 1.6 blobs a second at best."
+
+[[entry]]
 version = "0.1.6"
 summary = "A read that fails part way may be answered `Answer::Reading` (`read`, the bytes hashed so far, and the `problems`): the run waits and tries again as for any failure, but one that came further since its last failure has its tries anew. Before, the throttles of one large copy added up over its whole read, and it was counted failed. A host that never answers it is run as before."
 

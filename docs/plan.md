@@ -2587,6 +2587,9 @@ locked there (Object Lock, governance, at least 90 days), and never a blob mail 
   part way keeps what it hashed and goes on from there, and its tries start anew whenever it came
   further. Before, a refusal lost the slice's reading and the refusals of one copy added up, so
   the largest files were counted failed in the first full check.
+- **A dehydrate B2 slows goes on sooner** (`buckets.dehydrate` 0.1.7, runtime 0.23.7): at most
+  2 s between blobs, let go within a hundred answers. The first full check, refused about once in
+  six blobs, sat at the old 10 s and went at 1.5 blobs a second over 16 shards.
 - Left: a page that shows files in a browser; nothing does yet, originals included.
 
 ## IO: a space's own iOS app

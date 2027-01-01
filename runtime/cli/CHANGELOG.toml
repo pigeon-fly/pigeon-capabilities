@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.23.7"
+summary = "Runtime 0.23.7: carries `buckets.dehydrate` 0.1.7. No command changes."
+
+[[entry]]
 version = "0.23.6"
 summary = "Runtime 0.23.6: carries `buckets.dehydrate` 0.1.6. No command changes."
 

@@ -516,6 +516,47 @@ fn throttled_heads_and_reads_are_waited_out() {
     assert!(r.counts.throttle_ms >= 9 * pigeon_buckets_s3::THROTTLE_MIN_MS);
 }
 
+#[test]
+fn a_pace_is_short_and_soon_let_go() {
+    let mut p = Pace::default();
+    for _ in 0..20 {
+        p.throttled();
+    }
+    assert_eq!(p.ms, PACE_MAX_MS);
+    // One more refusal starts the count of calm answers over.
+    for _ in 1..PACE_EASE_AFTER {
+        p.succeeded();
+    }
+    p.throttled();
+    assert_eq!((p.ms, p.calm), (PACE_MAX_MS, 0));
+    // Then it eases by a third at a time, and is let go within a hundred answers.
+    for _ in 0..PACE_EASE_AFTER {
+        p.succeeded();
+    }
+    assert_eq!(p.ms, PACE_MAX_MS * 2 / 3);
+    for _ in 0..100 {
+        p.succeeded();
+    }
+    assert!(p.is_idle(), "{p:?}");
+}
+
+#[test]
+fn a_longer_pace_kept_before_is_held_to_the_longest() {
+    let mut f = Fake::new(&["a.jpg", "b.jpg", "c.jpg"]);
+    lock_all(&mut f, 120);
+    let mut m = Dehydrate::new(with(Mode::Verify));
+    m.pace.ms = 10_000;
+    let r = f.run_machine(&mut m);
+    assert_eq!(r.ending, Ending::Done);
+    assert_eq!(r.counts.verified, 3);
+    assert!(!f.sleeps.is_empty());
+    assert!(
+        f.sleeps.iter().all(|ms| *ms <= PACE_MAX_MS),
+        "{:?}",
+        f.sleeps
+    );
+}
+
 /// A verify of one large copy throttled `parts` times, each after more of it was read (`moves`)
 /// or at the same place.
 fn read_in_parts(parts: u64, moves: bool) -> Report {
