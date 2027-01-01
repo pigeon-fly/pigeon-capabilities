@@ -424,6 +424,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   it had read since its last save at each, and counted the largest files failed. Nothing to set.
   Go to it when no run is in hand, as for 0.23.2; then verify again, for the files an earlier
   run counted failed.
+- 0.23.7 plans from 0.19.0 through 0.23.6 and itself (no planning change). A dehydrate B2 slows
+  goes on sooner (`buckets.dehydrate` 0.1.7): at most 2 s between blobs, where it stayed at 10 s.
+  Nothing to set. Go to it when no run is in hand: stop a run under way first
+  (`pigeon dehydrate stop`), and continue it after (`pigeon dehydrate resume`).
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -527,3 +531,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.23.4 | `sha256:2ee9c23b533aadfe7849ffc0b9cf02e60c8b2c81311840884160f47beb0de840` |
 | 0.23.5 | `sha256:679062c5a5b53bb8419320377ce3fee1eb86dda5fdbaa673b45c1c75a3d97c2c` |
 | 0.23.6 | `sha256:acae2004b67238ef7eb90e3c6ea978dcd9dbad7dc29baf2e3f67f3dccee9f1a0` |
+| 0.23.7 | `sha256:99c7457b0396753641a36ddb8a94482117140fc285cc237d4806bd593c929507` |
