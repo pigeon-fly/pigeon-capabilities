@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.23.6"
+summary = "Runtime 0.23.6: a large B2 copy read back by a dehydrate outlasts B2's slow-downs (`buckets.dehydrate` 0.1.6). A read refused part way keeps what it hashed and goes on from there, and its tries start anew whenever it came further; before, the refusals of one copy added up over its whole read and the largest files were counted failed."
+
+[[entry]]
 version = "0.23.5"
 summary = "Runtime 0.23.5: a dehydrate goes by a copy `buckets.export` made of the data bucket (`buckets.dehydrate` 0.1.5, `exported`), and an export keeps to the prefixes its selection includes (`buckets.export` 0.1.4, `include`). A restore reads that copy back with the dehydrate's read key, by name only, whatever bucket the hydrate selection reads. A restore reads a key the index has seen before too: it was taken for unchanged, and its purged bytes not put back."
 

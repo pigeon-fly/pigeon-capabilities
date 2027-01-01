@@ -1439,7 +1439,7 @@ impl<'a, S: Store, W: Web, C: Clock, I: Index, O: Objects> Dehydrator<'a, S, W, 
                     return Err(why.into());
                 }
                 // Nothing read of it: tried again as any effect.
-                Err(f) if h.len() == 0 => return Err(f),
+                Err(f) if h.is_empty() => return Err(f),
                 // Part way: what is read is kept, and the run told how far it came.
                 Err(Fail(problems)) => {
                     if h.len() > kept {

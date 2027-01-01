@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.23.6"
+summary = "Runtime 0.23.6: carries `buckets.dehydrate` 0.1.6. No command changes."
+
+[[entry]]
 version = "0.23.5"
 summary = "Runtime 0.23.5: `pigeon dehydrate start` names the exported copy (`buckets.dehydrate` 0.1.5, `exported`), and `pigeon export start` the prefixes it keeps to (`buckets.export` 0.1.4, `include`). `pigeon dehydrate restore` proposes a read-back from a copy the hydrate selection does not read."
 
