@@ -1431,7 +1431,9 @@ impl<'a, S: Store, W: Web, C: Clock, I: Index, O: Objects> Dehydrator<'a, S, W, 
                 .read_range(env, &ep, location, &keys, offset, len)
                 .await
             {
-                Ok(Ranged::Bytes(b)) => h.update(&b),
+                Ok(Ranged::Bytes(b)) => {
+                    h.update(&b);
+                }
                 Ok(Ranged::Changed(why)) => {
                     self.state.delete(&at).await?;
                     return Err(why.into());
